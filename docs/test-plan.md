@@ -38,7 +38,7 @@ happens, but don't file it as a new bug.
 | 6 | drm-agent + extension | Partly (no TPM, no service) | Rust, CLI helper, browser and protected viewer (`viewer-tier-e.mjs`) | Attestation + native host passed. Extension run in Edge 2026-12-09; capture blocking for Tier E works in the agent's protected viewer (P9-29), not for browser windows (P6-11, by design now) |
 | 7 | Clip grants + Office add-in | Word and PowerPoint: yes, including the viewer's Copy to Word/PowerPoint buttons | CLI helper, agent `pipe-call`, C# smoke | API + pipe checks passed (P7-01 to P7-17). In Word, scripted P7-20/23/25/27 passed; P7-21/22/24/26/28/29 (UI and capture) not run. In PowerPoint, scripted P7-40/43/44/45/47 passed; P7-41/42/46/48 (UI) not run |
 | 8 | Creator & admin console | Yes, including documents (text and images together), the Can create permission, user numbers, and adding and removing people | Vitest (P8-01 to P8-19, P8-40 to P8-58), `creator-browser.mjs` (P8-20 to P8-34) | All passed in headless Chrome (P8-31 to P8-34 and P8-50 to P8-58 on 2026-12-09). One audit-chain fork found (entry 694, two concurrent appends); fixed with an advisory lock (P8-19) |
-| 9 | Hardening | In progress: threat model written, 12 of 20 findings fixed, policy templates and MSI written | Vitest (T-01 to T-10), `viewer-lifecycle.mjs` (P9-20 to P9-24), `viewer-tier-e.mjs` (P9-25 to P9-33), agent checks by hand | Passed. MSI built and ICE-validated, not installed |
+| 9 | Hardening | In progress: threat model written, 15 of 20 findings fixed, policy templates and MSI written | Vitest (T-01 to T-10, P9-40 to P9-43), `viewer-lifecycle.mjs` (P9-20 to P9-24), `viewer-tier-e.mjs` (P9-25 to P9-33), agent checks by hand | Passed. MSI built and ICE-validated, not installed |
 
 The "dry run" column records a full pass of phases 1-3, 5, and the CLI half of 6 on the
 maintainer's Windows machine while writing this plan. Linux commands were written to match but
@@ -49,7 +49,7 @@ haven't been run end to end.
 - **Automated rows.** Most API-level rows now run as Vitest tests: `cd tests && npm test` (and
   `npm run test:slow` for the timed P3-13, P3-14, P6-04). Each test is named after its row ID;
   see `tests/README.md`. Automated: P1-01 to P1-09, the server side of P1-14/P1-15, P2-01 to
-  P2-09, P2-11, P2-12, P3-01 to P3-17, P4-10, P4-17, P5-01 to P5-12, P6-01 to P6-04, P7-01 to P7-10 (plus
+  P2-09, P2-11, P2-12, P3-01 to P3-17, P4-10, P4-17, P5-01 to P5-14, P6-01 to P6-04, P7-01 to P7-10 (plus
   P7-12/P7-13: purpose replay, `/api/clip` still cert-gated), P8-01 to P8-19 and P8-40 to P8-47. Still by hand: P1-10 (OCSP),
   browser rows (P1-11 to P1-15 and phase 4, partly scripted in `viewer-browser.mjs`), P2-10
   (RustFS console), P6-05 onward (agent build, native host, extension), and phase 7's
@@ -321,6 +321,8 @@ bob for Tier D only. Use the `$CONTENT` item from P2-01.
 | P5-10 | `$c call alice GET api/admin/audit/verify` | 200 `{"ok": true, "rowsChecked": N}` |
 | P5-11 | Tamper test (psql, from `deploy/`): `docker compose exec postgres psql -U drm -d drm -c "update audit_log set detail = detail \|\| '{\"tampered\": true}' where id = (select min(id) from audit_log where event_type='share.created')"`, then repeat P5-10 | `"ok": false`, `"brokenAtId"` = that row's id, `"reason": "hash mismatch"`. **Note:** still HTTP **200** - read the body, not the status |
 | P5-12 | Undo: same psql command with `set detail = detail - 'tampered'`, then repeat P5-10 | `"ok": true` again |
+| P5-13 | As carol, open an item bob shared with her as a snippet (paragraphs 2-3) | Only those paragraphs render; no "segment is outside the shared range". `GET /api/content/<id>` as carol lists only the shared segments. Scripted (Vitest). **Fixed 2026-12-09:** the viewer used to lease every segment and was refused |
+| P5-14 | As bob, open **Shared with me** | "Sent to you" lists the items alice addressed to him (from whom, which tiers, viewable dates, state) with **Open**; "Passed on to you" lists shares. Scripted (Vitest). **Fixed 2026-12-09:** before, addressed items opened only from their ID |
 
 The plan.md §13 Playwright check "the share flow reaches bob's inbox with the context note"
 can't run in a browser yet: there's no inbox or picker UI. P5-04/P5-05 cover the same flow at
@@ -603,6 +605,21 @@ Also checked by hand this phase:
 - drm-agent launched exactly as Chrome launches a native host (`drm-agent.exe
   chrome-extension://<id>/ --parent-window=0`, a framed `attest` message on stdin) returns an
   attestation token.
+
+Hardening checks added 2026-12-09 (Vitest, scripted):
+
+| ID | Check |
+|---|---|
+| P9-40 | A certificate revoked at the CA (`user-pki.sh remove`: new CRL, person still active in the database) is refused within seconds, with no restart; others are unaffected and Admin → People shows it revoked (T-08) |
+| P9-41 | 80 quick share requests from one certificate get 429 with `Retry-After` after the burst of 60; another certificate, and the same one on another route group, aren't limited (T-16) |
+| P9-42 | A temporary trigger makes one audit insert fail: the person it would have recorded isn't created; once the trigger is gone the same request works and is audited (T-13) |
+| P9-43 | A share whose range is malformed (unknown kind, fractional, string, negative or missing index, not an object) is a 400 before any rights check; a well-formed range still works |
+
+**Known flaky check: T-03.** About 1 run in 3, the 2 MB upload in T-03 gets no answer and the test
+times out after 30 s. Reproduced with a plain Node client, with and without a client
+certificate: the server sometimes never sends its early 413 for a body it hasn't read, and logs
+nothing. It predates the 2026-12-09 changes; reading and discarding the body before answering
+didn't fix it. Not yet diagnosed. A re-run passes.
 
 Still to come in this phase: the open findings in the threat model, an install test of the MSI
 (`deploy/msi`, built and validated, never installed), and a full re-run of this plan.

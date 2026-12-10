@@ -1,0 +1,45 @@
+// GET /api/content/received - items their creators addressed to the caller
+// ("Sent to you" in the inbox), newest first. Addressing is the creator's own
+// grant, distinct from shares (GET /api/shares/inbox); before this route an
+// addressed item could only be opened from its ID. Metadata only. Like the
+// share inbox, ended items stay listed with their state rather than vanishing.
+import { desc, eq } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { defineEventHandler } from "h3";
+import { db } from "../../db";
+import { content, contentRecipients, users } from "../../db/schema";
+import { requireUser } from "../../utils/auth";
+
+export default defineEventHandler(async (event) => {
+  const caller = requireUser(event);
+  const creator = alias(users, "creator");
+  const rows = await db
+    .select({
+      contentId: content.id,
+      title: content.title,
+      contentType: content.contentType,
+      contentStatus: content.status,
+      notBefore: content.notBefore,
+      notAfter: content.notAfter,
+      allowedTiers: contentRecipients.allowedTiers,
+      addressedAt: contentRecipients.createdAt,
+      fromName: creator.displayName,
+      fromEmail: creator.email,
+    })
+    .from(contentRecipients)
+    .innerJoin(content, eq(content.id, contentRecipients.contentId))
+    .innerJoin(creator, eq(creator.id, content.createdBy))
+    .where(eq(contentRecipients.userId, caller.userId))
+    .orderBy(desc(contentRecipients.createdAt));
+
+  const now = new Date();
+  return rows.map(({ contentStatus, ...r }) => ({
+    ...r,
+    status:
+      contentStatus === "revoked" ? "revoked"
+      : contentStatus !== "active" ? "draft"
+      : now < r.notBefore ? "not yet"
+      : now > r.notAfter ? "closed"
+      : "active",
+  }));
+});

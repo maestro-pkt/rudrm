@@ -1,7 +1,9 @@
 // The one place licenses and shares are revoked. Every path goes through
 // here: the revoke routes, policy edits (PATCH /api/content/:id) and
 // disabling a user, so each revocation gets its row, its audit entry and
-// its live SSE push the same way.
+// its live SSE push the same way. Each revocation, its revocations row and
+// its audit entry commit in one transaction (threat model T-13); the SSE
+// push goes out only after that commit.
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { db } from "../db";
 import { content, licenses, revocations, shares } from "../db/schema";
@@ -15,37 +17,42 @@ type ShareRow = typeof shares.$inferSelect;
 /** Revoke one license: next lease 401s, open viewers/agents get the SSE push now. */
 export async function revokeLicense(row: LicenseRow, actorId: string, reason: string): Promise<boolean> {
   if (row.revokedAt) return false;
-  const [updated] = await db
-    .update(licenses)
-    .set({ revokedAt: new Date() })
-    .where(and(eq(licenses.id, row.id), isNull(licenses.revokedAt)))
-    .returning({ id: licenses.id });
-  if (!updated) return false; // revoked concurrently
-  await db.insert(revocations).values({ targetType: "license", targetId: row.id, revokedBy: actorId, reason });
-  publish(row.userId, { type: "revoke", licenseId: row.id, contentId: row.contentId });
-  await appendAudit("license.revoked", actorId, row.contentId, {
-    licenseId: row.id,
-    licenseOwner: row.userId,
-    reason,
+  const done = await db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(licenses)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(licenses.id, row.id), isNull(licenses.revokedAt)))
+      .returning({ id: licenses.id });
+    if (!updated) return false; // revoked concurrently
+    await tx.insert(revocations).values({ targetType: "license", targetId: row.id, revokedBy: actorId, reason });
+    await appendAudit("license.revoked", actorId, row.contentId, {
+      licenseId: row.id,
+      licenseOwner: row.userId,
+      reason,
+    }, tx);
+    return true;
   });
-  return true;
+  if (done) publish(row.userId, { type: "revoke", licenseId: row.id, contentId: row.contentId });
+  return done;
 }
 
 export async function revokeShare(row: ShareRow, actorId: string, reason: string): Promise<boolean> {
   if (row.revokedAt) return false;
-  const [updated] = await db
-    .update(shares)
-    .set({ revokedAt: new Date() })
-    .where(and(eq(shares.id, row.id), isNull(shares.revokedAt)))
-    .returning({ id: shares.id });
-  if (!updated) return false;
-  await db.insert(revocations).values({ targetType: "share", targetId: row.id, revokedBy: actorId, reason });
-  await appendAudit("share.revoked", actorId, row.contentId, {
-    shareId: row.id,
-    sharedTo: row.sharedTo,
-    reason,
+  return db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(shares)
+      .set({ revokedAt: new Date() })
+      .where(and(eq(shares.id, row.id), isNull(shares.revokedAt)))
+      .returning({ id: shares.id });
+    if (!updated) return false;
+    await tx.insert(revocations).values({ targetType: "share", targetId: row.id, revokedBy: actorId, reason });
+    await appendAudit("share.revoked", actorId, row.contentId, {
+      shareId: row.id,
+      sharedTo: row.sharedTo,
+      reason,
+    }, tx);
+    return true;
   });
-  return true;
 }
 
 /**

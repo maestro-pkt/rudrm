@@ -67,7 +67,17 @@ export default defineEventHandler(async (event) => {
     .limit(1);
   if (!policyRow) forbidden(`no policy defined for tier ${body.tier}`);
 
-  const range: ShareRange = body.range ?? { kind: "whole" };
+  // Shape first, before any rights check (as POST /api/clip does): an
+  // unknown kind used to skip both checks below.
+  const range = (body.range ?? { kind: "whole" }) as ShareRange;
+  if (typeof range !== "object" || range === null) badRequest("range must be an object");
+  if (range.kind === "range") {
+    if (!Number.isInteger(range.startIndex) || !Number.isInteger(range.endIndex) || range.startIndex < 0) {
+      badRequest("range must be {kind:'range', startIndex, endIndex} with integer indices >= 0");
+    }
+  } else if (range.kind !== "whole") {
+    badRequest("range.kind must be 'whole' or 'range'");
+  }
   if (range.kind === "whole" && !policyRow.canShareWhole) {
     forbidden("sharing the whole item is not permitted for this tier");
   }
@@ -116,26 +126,29 @@ export default defineEventHandler(async (event) => {
     Math.min(contentRow.notAfter.getTime(), access.shareNotAfter?.getTime() ?? Infinity),
   );
 
-  const [shareRow] = await db
-    .insert(shares)
-    .values({
-      contentId: body.contentId,
-      sourceRangeKind: range.kind,
-      sourceRangeStart: range.kind === "range" ? range.startIndex : null,
-      sourceRangeEnd: range.kind === "range" ? range.endIndex : null,
-      sharedBy: mtls.userId,
-      sharedTo: recipientUser.id,
-      contextNote: body.contextNote,
-      tier: body.tier,
-      notAfter: shareNotAfter,
-    })
-    .returning();
+  const shareRow = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(shares)
+      .values({
+        contentId: body.contentId,
+        sourceRangeKind: range.kind,
+        sourceRangeStart: range.kind === "range" ? range.startIndex : null,
+        sourceRangeEnd: range.kind === "range" ? range.endIndex : null,
+        sharedBy: mtls.userId,
+        sharedTo: recipientUser.id,
+        contextNote: body.contextNote,
+        tier: body.tier,
+        notAfter: shareNotAfter,
+      })
+      .returning();
 
-  await appendAudit("share.created", mtls.userId, body.contentId, {
-    shareId: shareRow.id,
-    sharedTo: recipientUser.id,
-    tier: body.tier,
-    range,
+    await appendAudit("share.created", mtls.userId, body.contentId, {
+      shareId: row.id,
+      sharedTo: recipientUser.id,
+      tier: body.tier,
+      range,
+    }, tx);
+    return row;
   });
 
   return {

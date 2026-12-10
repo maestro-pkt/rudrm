@@ -145,11 +145,12 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
   }
 
   let renewalCount = 0;
+  let supersedes: string | undefined;
   if (body.previousLeaseId) {
     const [prevLease] = await db.select().from(leases).where(eq(leases.id, body.previousLeaseId)).limit(1);
     if (prevLease && prevLease.licenseId === body.licenseId) {
       renewalCount = prevLease.renewalCount + 1;
-      await db.update(leases).set({ revokedAt: now }).where(eq(leases.id, prevLease.id));
+      supersedes = prevLease.id;
     }
   }
 
@@ -163,17 +164,30 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
   );
   const leaseExpiresAt = new Date(Math.min(now.getTime() + leaseTtlSeconds * 1000, hardCap));
 
-  const [leaseRow] = await db
-    .insert(leases)
-    .values({
+  // The superseded lease, the new lease row and its audit entry commit
+  // together (threat model T-13).
+  const leaseRow = await db.transaction(async (tx) => {
+    if (supersedes) await tx.update(leases).set({ revokedAt: now }).where(eq(leases.id, supersedes));
+    const [row] = await tx
+      .insert(leases)
+      .values({
+        licenseId: body.licenseId,
+        segmentIds: body.segmentIds,
+        clientKemPub: JSON.stringify(body.clientKemPub),
+        issuedAt: now,
+        expiresAt: leaseExpiresAt,
+        renewalCount,
+      })
+      .returning();
+    await appendAudit("lease.granted", caller.userId, licenseRow.contentId, {
+      leaseId: row.id,
       licenseId: body.licenseId,
-      segmentIds: body.segmentIds,
-      clientKemPub: JSON.stringify(body.clientKemPub),
-      issuedAt: now,
-      expiresAt: leaseExpiresAt,
-      renewalCount,
-    })
-    .returning();
+      via: access.via,
+      channel: caller.channel,
+      segmentCount: segmentRows.length,
+    }, tx);
+    return row;
+  });
 
   // Bind the derived wrap key to this specific lease so two leases never
   // derive the same key even if a shared secret were somehow reused.
@@ -183,14 +197,6 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
     segmentId: seg.id,
     wrappedKey: aesGcmEncrypt(wrapKey, unwrapKey(seg.wrappedDek)).toString("base64"),
   }));
-
-  await appendAudit("lease.granted", caller.userId, licenseRow.contentId, {
-    leaseId: leaseRow.id,
-    licenseId: body.licenseId,
-    via: access.via,
-    channel: caller.channel,
-    segmentCount: segmentRows.length,
-  });
 
   return {
     leaseId: leaseRow.id,

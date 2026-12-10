@@ -25,13 +25,16 @@ function isNumberClash(err: unknown): boolean {
 /** Insert a user row with a fresh user number; other unique clashes (email) are rethrown. */
 export async function insertUserWithNumber(
   values: Omit<typeof users.$inferInsert, "userNumber">,
+  exec: Pick<typeof db, "select" | "transaction"> = db,
 ): Promise<typeof users.$inferSelect> {
   for (let attempt = 0; attempt < 10; attempt++) {
     const userNumber = randomUserNumber();
-    const [taken] = await db.select({ id: users.id }).from(users).where(eq(users.userNumber, userNumber)).limit(1);
+    const [taken] = await exec.select({ id: users.id }).from(users).where(eq(users.userNumber, userNumber)).limit(1);
     if (taken) continue;
     try {
-      const [row] = await db.insert(users).values({ ...values, userNumber }).returning();
+      // Its own (sub)transaction: inside a caller's transaction this is a
+      // savepoint, so a clash rolls back only this attempt, not the caller's work.
+      const [row] = await exec.transaction((sp) => sp.insert(users).values({ ...values, userNumber }).returning());
       return row;
     } catch (err) {
       if (!isNumberClash(err)) throw err;

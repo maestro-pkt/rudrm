@@ -41,12 +41,16 @@ export default defineEventHandler(async (event) => {
     bad("you can't disable or demote yourself");
   }
 
-  const [updated] = await db.update(users).set(body).where(eq(users.id, id)).returning();
+  const updated = await db.transaction(async (tx) => {
+    const [row] = await tx.update(users).set(body).where(eq(users.id, id)).returning();
+    await appendAudit("user.updated", caller.userId, null, { userId: id, ...body }, tx);
+    return row;
+  });
+  // After the commit, each with its own license.revoked entry and SSE push.
   let revokedLicenses: string[] = [];
   if (body.status === "disabled" && user.status !== "disabled") {
     revokedLicenses = await revokeUserLicenses(id, caller.userId, "user disabled by admin");
   }
-  await appendAudit("user.updated", caller.userId, null, { userId: id, ...body, revokedLicenses: revokedLicenses.length });
   return {
     id,
     status: updated.status,

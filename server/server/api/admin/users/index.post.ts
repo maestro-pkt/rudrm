@@ -45,20 +45,26 @@ export default defineEventHandler(async (event) => {
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
   if (existing) throw createError({ statusCode: 409, statusMessage: `${email} already exists` });
 
-  const row = await insertUserWithNumber({
-    email,
-    displayName,
-    canCreate: (body.canCreate as boolean | undefined) ?? true,
-    canReceive: (body.canReceive as boolean | undefined) ?? true,
-    isAdmin: (body.isAdmin as boolean | undefined) ?? false,
-  });
-  await appendAudit("user.created", caller.userId, null, {
-    userId: row.id,
-    email,
-    userNumber: row.userNumber,
-    canCreate: row.canCreate,
-    canReceive: row.canReceive,
-    isAdmin: row.isAdmin,
+  const row = await db.transaction(async (tx) => {
+    const created = await insertUserWithNumber(
+      {
+        email,
+        displayName,
+        canCreate: (body.canCreate as boolean | undefined) ?? true,
+        canReceive: (body.canReceive as boolean | undefined) ?? true,
+        isAdmin: (body.isAdmin as boolean | undefined) ?? false,
+      },
+      tx,
+    );
+    await appendAudit("user.created", caller.userId, null, {
+      userId: created.id,
+      email,
+      userNumber: created.userNumber,
+      canCreate: created.canCreate,
+      canReceive: created.canReceive,
+      isAdmin: created.isAdmin,
+    }, tx);
+    return created;
   });
   return {
     id: row.id,

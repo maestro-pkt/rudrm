@@ -25,8 +25,10 @@ export default defineEventHandler(async (event) => {
   const { device, fingerprint } = await authenticateDevice(body, "");
 
   const now = new Date();
-  await db.update(devices).set({ lastAttestationAt: now }).where(eq(devices.id, device.id));
-  await appendAudit("device.attested", null, null, { deviceId: device.id });
+  await db.transaction(async (tx) => {
+    await tx.update(devices).set({ lastAttestationAt: now }).where(eq(devices.id, device.id));
+    await appendAudit("device.attested", null, null, { deviceId: device.id }, tx);
+  });
 
   const { token, expiresAt } = issueAttestationToken(device, fingerprint, now);
   return {

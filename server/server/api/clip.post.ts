@@ -114,28 +114,30 @@ export default defineEventHandler(async (event) => {
     expiresAt: expiresAt.toISOString(),
   });
 
-  await db.insert(clipGrants).values({
-    id: grantId,
-    contentId: body.contentId,
-    userId: mtls.userId,
-    targetApp: body.targetApp,
-    tier: body.tier,
-    rangeKind: range.kind,
-    rangeStart: range.kind === "range" ? range.startIndex : null,
-    rangeEnd: range.kind === "range" ? range.endIndex : null,
-    certFingerprint: mtls.fingerprint,
-    nonce,
-    expiresAt,
-    signature: token,
-    createdAt: now,
-  });
+  await db.transaction(async (tx) => {
+    await tx.insert(clipGrants).values({
+      id: grantId,
+      contentId: body.contentId,
+      userId: mtls.userId,
+      targetApp: body.targetApp,
+      tier: body.tier,
+      rangeKind: range.kind,
+      rangeStart: range.kind === "range" ? range.startIndex : null,
+      rangeEnd: range.kind === "range" ? range.endIndex : null,
+      certFingerprint: mtls.fingerprint,
+      nonce,
+      expiresAt,
+      signature: token,
+      createdAt: now,
+    });
 
-  await appendAudit("clip.granted", mtls.userId, body.contentId, {
-    grantId,
-    tier: body.tier,
-    targetApp: body.targetApp,
-    range,
-    via: access.via,
+    await appendAudit("clip.granted", mtls.userId, body.contentId, {
+      grantId,
+      tier: body.tier,
+      targetApp: body.targetApp,
+      range,
+      via: access.via,
+    }, tx);
   });
 
   return { grantId, grant: token, expiresAt };

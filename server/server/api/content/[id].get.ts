@@ -59,6 +59,14 @@ export default defineEventHandler(async (event) => {
     })
     .from(segments)
     .where(eq(segments.contentId, id));
+  // Someone holding a snippet share sees only the segments it covers: the
+  // viewer leases exactly what's listed here (leasing the rest is refused,
+  // "segment is outside the shared range"), and the rest isn't theirs to know.
+  const range = access.shareRange;
+  const visibleSegments =
+    range?.kind === "range"
+      ? segmentRows.filter((s) => s.segmentIndex >= range.startIndex && s.segmentIndex <= range.endIndex)
+      : segmentRows;
 
   return {
     id: contentRow.id,
@@ -86,6 +94,6 @@ export default defineEventHandler(async (event) => {
     })),
     // Addressing is the creator's business; recipients don't see each other.
     recipients: isCreator ? recipientRows : undefined,
-    segments: segmentRows,
+    segments: visibleSegments,
   };
 });

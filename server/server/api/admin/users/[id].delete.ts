@@ -48,17 +48,18 @@ export default defineEventHandler(async (event) => {
       ...deviceIds.map((d) => ({ targetType: "device" as const, targetId: d, reason, revokedBy: caller.userId })),
     ];
     if (rows.length) await tx.insert(revocations).values(rows);
+    await appendAudit("user.removed", caller.userId, null, {
+      userId: id,
+      email: user.email,
+      revokedCerts: certRows.length,
+      revokedDevices: deviceIds.length,
+    }, tx);
     return { revokedCerts: certRows.length, revokedDevices: deviceIds.length };
   });
 
+  // After the commit, each with its own license.revoked entry and SSE push.
+  // The person is already disabled, so mtls.ts refuses them meanwhile.
   const revokedLicenses = await revokeUserLicenses(id, caller.userId, reason);
-  await appendAudit("user.removed", caller.userId, null, {
-    userId: id,
-    email: user.email,
-    revokedCerts,
-    revokedDevices,
-    revokedLicenses: revokedLicenses.length,
-  });
   return {
     id,
     status: "disabled",

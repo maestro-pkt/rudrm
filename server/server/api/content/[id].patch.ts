@@ -207,19 +207,22 @@ export default defineEventHandler(async (event) => {
           });
       }
     }
+
+    // In the same transaction as the edit (T-13). The revocations the edit
+    // causes come after the commit, each with its own audit entry:
+    // reconcileContentAccess reads access through `db`, so it must see the
+    // committed edit. If the process dies in between, lease-core re-checks
+    // access on the next lease anyway.
+    await appendAudit("content.updated", caller.userId, id, {
+      changed,
+      status: next.status,
+      allowedTiers: next.allowedTiers,
+      recipientCount: recipients.length,
+    }, tx);
   });
 
   const reason = next.status === "revoked" ? "content revoked" : "access removed by a policy edit";
   const { revokedLicenses, revokedShares } = await reconcileContentAccess(id, caller.userId, reason);
-
-  await appendAudit("content.updated", caller.userId, id, {
-    changed,
-    status: next.status,
-    allowedTiers: next.allowedTiers,
-    recipientCount: recipients.length,
-    revokedLicenses: revokedLicenses.length,
-    revokedShares: revokedShares.length,
-  });
 
   return { id, changed, status: next.status, revokedLicenses, revokedShares };
 });

@@ -147,12 +147,17 @@ path; Cancel works. Nuxt's internal `/__nuxt_error` render (no TLS socket) is le
 Before that, every error page, including the 401 itself, became a bare 500. Don't widen the
 public set without the same "no content, no keys, no other user's data" argument.
 
-Known gap: OCSP responders exist and are verified reachable
-(`openssl ocsp -url http://127.0.0.1:8888 ...` - see `pki/README.md`), but `mtls.ts` does not
-query them per-request - only the CRL. Revocation therefore only takes effect after you re-run
-`make-pki.sh` (which regenerates the CRL) and restart the server picks up the new file; there is
-no live OCSP check in the request path yet. Treat that as open milestone-1 work, not a solved
-problem, if you're asked about real-time revocation.
+Revocation: `mtls.ts` checks the CRL, which `utils/crl.ts` rereads whenever the file changes
+(checked at most every 2 s; T-08, 2026-12-09), so `user-pki.ps1 remove` takes effect in seconds
+without a restart. OCSP responders exist and are reachable (`openssl ocsp -url
+http://127.0.0.1:8888 ...` - see `pki/README.md`) but nothing queries them per request.
+`make-pki.sh` rebuilds the whole PKI, so it still needs a re-seed and restart (new fingerprints).
+
+Also in the request path since 2026-12-09: `middleware/rate-limit.ts` (T-16, 429 per cert and
+route group; Nitro runs middleware in file-name order, so it sees mtls's context), and every
+audited change writes its audit row in its own transaction (`appendAudit(..., tx)`, T-13) - pass
+`tx` when you add an audited change. Checking readiness after a restart: `curl` on Windows
+can't do X25519MLKEM768, so wait for "PQ-DRM listening" in the container log instead.
 
 The server's own TLS leaf is always the **classical** ECDSA cert
 (`pki/out/classical/server/server.crt`) - never the PQ one - because browsers don't validate
@@ -593,6 +598,10 @@ Chrome; `viewer-browser.mjs` renders documents too.
   people behind a toggle, and cert state counts the CRL. Tests: `p8-users.test.ts` (P8-50 to
   P8-58), `creator-browser.mjs` (P8-31 to P8-34). Pages that show dates must render them
   client-only (`<ClientOnly>`): SSR runs in UTC in the container and hydration mismatched.
+- **Inbox** (2026-12-09): "Shared with me" lists items addressed to you (`GET /api/content/received`)
+  as well as shares (`GET /api/shares/inbox`). A snippet-share holder's `GET /api/content/:id` lists
+  only the shared segments, so the viewer leases just those (before, it got "segment is outside
+  the shared range").
 - **Audit appends are serialized** with a Postgres advisory lock (`audit.ts`). Before that,
   concurrent appends forked the chain; the dev DB still carries one fork at entry 694 from that
   bug, so P8-18 fails there until the DB is reset.

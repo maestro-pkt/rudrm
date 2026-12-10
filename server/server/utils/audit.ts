@@ -44,27 +44,40 @@ function rowHash(row: {
 /** Arbitrary constant naming the audit log's advisory lock. */
 const AUDIT_LOCK_KEY = 0x50514452; // "PQDR"
 
+/** A Drizzle transaction handle (what db.transaction passes its callback). */
+export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/**
+ * Appends one audit row. Pass `tx` to write it in the same transaction as the
+ * change it records (threat model T-13): then a crash or error rolls back the
+ * change and its audit row together, so there's never an unaudited change.
+ * Append last in the transaction - the advisory lock below is held until
+ * commit and serializes every appender.
+ */
 export async function appendAudit(
   eventType: string,
   actorUserId: string | null,
   contentId: string | null,
   detail: Record<string, unknown>,
+  tx?: Tx,
 ): Promise<void> {
   // Read-the-last-hash-then-insert must be atomic: two concurrent appends
   // both chained onto the same row and forked the chain (found 2026-12-08,
   // "prevHash mismatch" with no tampering). A transaction-scoped advisory
   // lock serializes appenders, across server processes too.
-  await db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(${AUDIT_LOCK_KEY})`);
-    const [prev] = await tx
+  const write = async (t: Tx) => {
+    await t.execute(sql`select pg_advisory_xact_lock(${AUDIT_LOCK_KEY})`);
+    const [prev] = await t
       .select({ hash: auditLog.hash })
       .from(auditLog)
       .orderBy(desc(auditLog.id))
       .limit(1);
     const prevHash = prev?.hash ?? GENESIS_HASH;
     const hash = rowHash({ eventType, actorUserId, contentId, detail, prevHash });
-    await tx.insert(auditLog).values({ eventType, actorUserId, contentId, detail, prevHash, hash });
-  });
+    await t.insert(auditLog).values({ eventType, actorUserId, contentId, detail, prevHash, hash });
+  };
+  if (tx) await write(tx);
+  else await db.transaction(write);
 }
 
 export interface AuditVerifyResult {

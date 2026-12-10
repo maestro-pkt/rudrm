@@ -103,24 +103,25 @@ export default defineEventHandler(async (event) => {
     expiresAt: expiresAt.toISOString(),
   });
 
-  await db.insert(licenses).values({
-    id: licenseId,
-    contentId: body.contentId,
-    userId: mtls.userId,
-    certFingerprint: mtls.fingerprint,
-    tier: body.tier,
-    rightsSnapshot: rights,
-    issuedAt,
-    expiresAt,
-    signature: token,
-    attestedDeviceId: attested?.deviceId ?? null,
-  });
-
-  await appendAudit("license.granted", mtls.userId, body.contentId, {
-    licenseId,
-    tier: body.tier,
-    via: access.via,
-    ...(attested ? { attestedDeviceId: attested.deviceId, attestation: attested.jti } : {}),
+  await db.transaction(async (tx) => {
+    await tx.insert(licenses).values({
+      id: licenseId,
+      contentId: body.contentId,
+      userId: mtls.userId,
+      certFingerprint: mtls.fingerprint,
+      tier: body.tier,
+      rightsSnapshot: rights,
+      issuedAt,
+      expiresAt,
+      signature: token,
+      attestedDeviceId: attested?.deviceId ?? null,
+    });
+    await appendAudit("license.granted", mtls.userId, body.contentId, {
+      licenseId,
+      tier: body.tier,
+      via: access.via,
+      ...(attested ? { attestedDeviceId: attested.deviceId, attestation: attested.jti } : {}),
+    }, tx);
   });
 
   return { licenseId, license: token, expiresAt };

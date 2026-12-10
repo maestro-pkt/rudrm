@@ -29,12 +29,14 @@ export default defineEventHandler(async (event) => {
   const check = await checkUserCertificate(body.certificate as string, user.email);
   if (!check.ok) throw createError({ statusCode: check.status, statusMessage: check.reason });
 
-  await db.insert(certs).values({ ownerType: "user", ownerId: user.id, hierarchy: "classical", ...check.info });
-  await appendAudit("user.cert_enrolled", caller.userId, null, {
-    userId: user.id,
-    fingerprint: check.info.fingerprintSha256,
-    serial: check.info.serialNumber,
-    notAfter: check.info.notAfter.toISOString(),
+  await db.transaction(async (tx) => {
+    await tx.insert(certs).values({ ownerType: "user", ownerId: user.id, hierarchy: "classical", ...check.info });
+    await appendAudit("user.cert_enrolled", caller.userId, null, {
+      userId: user.id,
+      fingerprint: check.info.fingerprintSha256,
+      serial: check.info.serialNumber,
+      notAfter: check.info.notAfter.toISOString(),
+    }, tx);
   });
   return {
     userId: user.id,

@@ -1,6 +1,7 @@
 // POST /api/content - milestone 2 (plan.md §10): upload, segment, envelope-
 // encrypt, and address content in one call. Requires a user client cert
 // (not a device cert) - see server/middleware/mtls.ts.
+import { randomUUID } from "node:crypto";
 import { createError, defineEventHandler, readBody } from "h3";
 import { eq } from "drizzle-orm";
 import { db } from "../db";
@@ -188,82 +189,90 @@ export default defineEventHandler(async (event) => {
     imageHeight = Math.max(...tiles.map((t) => t.top + t.height));
   }
 
-  const [contentRow] = await db
-    .insert(content)
-    .values({
-      title: body.title,
-      contentType: body.contentType,
-      createdBy: mtls.userId,
-      notBefore,
-      notAfter,
-      leaseTtlDefaultSeconds,
-      maxOfflineGraceSeconds,
-      allowedTiers,
-      imageWidth,
-      imageHeight,
-      status: "active",
-    })
-    .returning();
+  // Encrypt and upload every segment first, then write all the rows and the
+  // audit entry in one transaction (threat model T-13). A failure before the
+  // commit leaves at most unreferenced ciphertext in the object store, never
+  // a half-created item or one without its audit entry.
+  const contentId = randomUUID();
+  const encrypted = plainSegments.map((seg, i) => {
+    const { blob, dek } = encryptSegment(seg.buffer);
+    return { ...seg, blob, wrappedDek: wrapKey(dek), objectKey: `content/${contentId}/segments/${i}` };
+  });
+  for (const e of encrypted) await putObject(e.objectKey, e.blob);
 
-  if (policyInputs.length > 0) {
-    await db.insert(policies).values(
-      policyInputs.map((p) => ({
-        contentId: contentRow.id,
-        tier: p.tier,
-        canView: p.canView ?? true,
-        canClipWord: p.canClipWord ?? false,
-        canClipPpt: p.canClipPpt ?? false,
-        canShare: p.canShare ?? false,
-        canShareWhole: p.canShareWhole ?? false,
-      })),
-    );
-  }
-
-  if (recipientInputs.length > 0) {
-    await db.insert(contentRecipients).values(
-      recipientInputs.map((r) => ({
-        contentId: contentRow.id,
-        userId: r.userId,
-        allowedTiers: r.allowedTiers,
-        leaseTtlOverrideSeconds: r.leaseTtlOverrideSeconds,
-        addressedBy: mtls.userId,
-      })),
-    );
-  }
-
-  const segmentSummaries: { id: string; segmentIndex: number; kind: string; sizeBytes: number }[] =
-    [];
-  for (let i = 0; i < plainSegments.length; i++) {
-    const { kind, buffer, tile, blockIndex } = plainSegments[i];
-    const { blob, dek } = encryptSegment(buffer);
-    const wrappedDek = wrapKey(dek);
-    const objectKey = `content/${contentRow.id}/segments/${i}`;
-    await putObject(objectKey, blob);
-
-    const [segRow] = await db
-      .insert(segments)
+  const { contentRow, segmentSummaries } = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(content)
       .values({
-        contentId: contentRow.id,
-        segmentIndex: i,
-        kind,
-        objectKey,
-        wrappedDek,
-        sizeBytes: blob.length,
-        tileLeft: tile?.left,
-        tileTop: tile?.top,
-        tileWidth: tile?.width,
-        tileHeight: tile?.height,
-        blockIndex,
+        id: contentId,
+        title: body.title,
+        contentType: body.contentType,
+        createdBy: mtls.userId,
+        notBefore,
+        notAfter,
+        leaseTtlDefaultSeconds,
+        maxOfflineGraceSeconds,
+        allowedTiers,
+        imageWidth,
+        imageHeight,
+        status: "active",
       })
       .returning();
 
-    segmentSummaries.push({ id: segRow.id, segmentIndex: i, kind, sizeBytes: blob.length });
-  }
+    if (policyInputs.length > 0) {
+      await tx.insert(policies).values(
+        policyInputs.map((p) => ({
+          contentId,
+          tier: p.tier,
+          canView: p.canView ?? true,
+          canClipWord: p.canClipWord ?? false,
+          canClipPpt: p.canClipPpt ?? false,
+          canShare: p.canShare ?? false,
+          canShareWhole: p.canShareWhole ?? false,
+        })),
+      );
+    }
 
-  await appendAudit("content.created", mtls.userId, contentRow.id, {
-    contentType: contentRow.contentType,
-    segmentCount: segmentSummaries.length,
-    recipientCount: recipientInputs.length,
+    if (recipientInputs.length > 0) {
+      await tx.insert(contentRecipients).values(
+        recipientInputs.map((r) => ({
+          contentId,
+          userId: r.userId,
+          allowedTiers: r.allowedTiers,
+          leaseTtlOverrideSeconds: r.leaseTtlOverrideSeconds,
+          addressedBy: mtls.userId,
+        })),
+      );
+    }
+
+    const summaries: { id: string; segmentIndex: number; kind: string; sizeBytes: number }[] = [];
+    for (let i = 0; i < encrypted.length; i++) {
+      const { kind, blob, wrappedDek, objectKey, tile, blockIndex } = encrypted[i];
+      const [segRow] = await tx
+        .insert(segments)
+        .values({
+          contentId,
+          segmentIndex: i,
+          kind,
+          objectKey,
+          wrappedDek,
+          sizeBytes: blob.length,
+          tileLeft: tile?.left,
+          tileTop: tile?.top,
+          tileWidth: tile?.width,
+          tileHeight: tile?.height,
+          blockIndex,
+        })
+        .returning();
+      summaries.push({ id: segRow.id, segmentIndex: i, kind, sizeBytes: blob.length });
+    }
+
+    await appendAudit("content.created", mtls.userId, contentId, {
+      contentType: row.contentType,
+      segmentCount: summaries.length,
+      recipientCount: recipientInputs.length,
+    }, tx);
+    return { contentRow: row, segmentSummaries: summaries };
   });
 
   return {

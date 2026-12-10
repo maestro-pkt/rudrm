@@ -97,18 +97,27 @@ export default defineEventHandler(async (event) => {
     issuedAt: now.toISOString(),
     expiresAt: expiresAt.toISOString(),
   });
-  await db.insert(licenses).values({
-    id: licenseId,
-    contentId: grant.contentId,
-    userId: grant.userId,
-    certFingerprint: fingerprint,
-    tier: grant.tier,
-    rightsSnapshot: rights,
-    issuedAt: now,
-    expiresAt,
-    signature: token,
+  await db.transaction(async (tx) => {
+    await tx.insert(licenses).values({
+      id: licenseId,
+      contentId: grant.contentId,
+      userId: grant.userId,
+      certFingerprint: fingerprint,
+      tier: grant.tier,
+      rightsSnapshot: rights,
+      issuedAt: now,
+      expiresAt,
+      signature: token,
+    });
+    await tx.update(clipGrants).set({ licenseId }).where(eq(clipGrants.id, grant.id));
+    await appendAudit("clip.redeemed", grant.userId, grant.contentId, {
+      grantId: grant.id,
+      licenseId,
+      deviceId: device.id,
+      targetApp: grant.targetApp,
+      segmentCount: segmentRows.length,
+    }, tx);
   });
-  await db.update(clipGrants).set({ licenseId }).where(eq(clipGrants.id, grant.id));
 
   // Ciphertext only (iv||tag||ct, as stored) - the DEKs come later, per
   // lease, ML-KEM-wrapped to the agent (POST /api/clip/lease).
@@ -120,14 +129,6 @@ export default defineEventHandler(async (event) => {
       ciphertext: (await getObject(seg.objectKey)).toString("base64"),
     })),
   );
-
-  await appendAudit("clip.redeemed", grant.userId, grant.contentId, {
-    grantId: grant.id,
-    licenseId,
-    deviceId: device.id,
-    targetApp: grant.targetApp,
-    segmentCount: segmentRows.length,
-  });
 
   return {
     grantId: grant.id,

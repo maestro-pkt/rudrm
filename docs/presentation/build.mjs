@@ -819,14 +819,14 @@ divider("2", "Endpoints and operations", "Managed devices, Office, the console, 
 // ---- 18 testing
 {
   const ctx = newSlide("CONTENT", "How it has been tested",
-    "Testing ran against the real thing wherever it could. 111 API integration tests run against the live stack, each named after a row of the manual test plan. Four Playwright scripts drive the viewer and the console in real Chrome and Edge, including the revocation and renewal checks and Tier E through the real extension and the agent's protected viewer, with a screen-capture check. Two scripts drive real Word and PowerPoint. The Rust agent's unit tests include a real capture-exclusion round trip on a real window. ML-KEM was shown to interoperate across three implementations: OpenSSL through Node on the server, noble in the browser, and RustCrypto in the agent. The threat-model review found 20 issues; 12 are fixed.");
+    "Testing ran against the real thing wherever it could. 127 API integration tests run against the live stack, each named after a row of the manual test plan. Four Playwright scripts drive the viewer and the console in real Chrome and Edge, including the revocation and renewal checks and Tier E through the real extension and the agent's protected viewer, with a screen-capture check. Two scripts drive real Word and PowerPoint. The Rust agent's unit tests include a real capture-exclusion round trip on a real window. ML-KEM was shown to interoperate across three implementations: OpenSSL through Node on the server, noble in the browser, and RustCrypto in the agent. The threat-model review found 20 issues; 15 are fixed.");
   const stats = [
-    ["111", "API integration tests passing", COL.violet],
+    ["127", "API integration tests passing", COL.violet],
     ["4", "browser scripts in real Chrome and Edge", COL.blue],
     ["2", "scripts in real Word and PowerPoint", COL.blue],
     ["11", "Rust tests, incl. real capture exclusion", COL.night],
     ["3", "ML-KEM implementations that interoperate", COL.violet],
-    ["12 of 20", "threat-model findings fixed", COL.red],
+    ["15 of 20", "threat-model findings fixed", COL.red],
   ];
   for (let i = 0; i < stats.length; i++) {
     const x = 0.6 + (i % 3) * 4.15;
@@ -871,15 +871,13 @@ divider("3", "Assessment", "What it does well, what is still open, and what no D
 // ---- 20 weaknesses
 {
   const ctx = newSlide("CONTENT", "Weaknesses still open",
-    "These are the open findings from the threat-model review, most serious first. The two that matter most are about trust in the endpoint and custody of the master key. The device key is a file, so copying it copies the device; it should be sealed in the TPM. The key-encryption key is a plaintext file on the server; it belongs in an HSM. There's no watermark on text and no invisible forensic watermark, so a photo of leaked text can't be traced. Certificate revocation needs a reissued CRL and a restart. Some state lives in one process, which blocks scaling out. Office can keep plaintext in AutoRecover or undo history. And two small ones: the audit write isn't in the same transaction as the change, and there's no rate limiting.");
+    "These are the open findings from the threat-model review, most serious first. The two that matter most are about trust in the endpoint and custody of the master key. The device key is a file, so copying it copies the device; it should be sealed in the TPM. The key-encryption key is a plaintext file on the server; it belongs in an HSM. Text gets a visible watermark drawn in the browser, which DevTools can remove, and there's no invisible forensic watermark. Some state lives in one process, which blocks scaling out. And Office can keep plaintext in AutoRecover or undo history. Certificate revocation, rate limiting and audit atomicity were fixed late in hardening.");
   const rows = [
     ["Medium", "T-15", "The device key is a file: no TPM sealing. Copying the file copies the device."],
     ["Medium", "T-11", "The master key (KEK) is a plaintext file on the server; it needs an HSM."],
     ["Medium", "T-14", "No invisible forensic mark; the text watermark can be removed in DevTools."],
-    ["Medium", "T-08", "Revoked certificates work until the CRL is reissued and the server restarts: no live OCSP."],
     ["Medium", "T-12", "Revocation push and nonces live in one process, so the server can't scale out yet."],
     ["Low", "T-18", "Word and PowerPoint may keep plaintext in AutoRecover, undo history or drag-out."],
-    ["Low", "T-13/16", "Audit not in the change's transaction; no rate limiting."],
   ];
   for (let i = 0; i < rows.length; i++) {
     const y = 1.45 + i * 0.66;
