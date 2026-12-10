@@ -45,6 +45,12 @@ param(
   [string]$IsoPath,
   # Edition inside the ISO (1 = first; multi-edition ISOs list Home first).
   [int]$ImageIndex = 1,
+  # Without a product key in the answer file, Windows Setup stops on the
+  # "Product key" page and the install isn't unattended. This is the generic
+  # (non-activating) Windows 11 *Home* edition key, matching the default
+  # ImageIndex 1. If you point -ImageIndex at Pro, pass the Pro generic key
+  # (W269N-WFGWX-YVC9B-4J6C9-T83GX) or your own via -ProductKey.
+  [string]$ProductKey = "TX9XD-98N7V-6WMQ6-BX7FG-H8Q99",
   [string]$Msi,
   [int]$MemoryMB = 4096,
   [int]$Cpus = 2,
@@ -149,6 +155,9 @@ try {
   Set-Content -Path $pwFile -Value $GuestPassword -NoNewline -Encoding ascii
 
   # VM
+  if (Test-Vm) {
+    throw "A VM named '$Name' already exists. Remove it first:  .\windows-vm.ps1 -Action Destroy -Name $Name"
+  }
   Write-Host "Creating VM $Name..."
   Invoke-VBox createvm --name $Name --ostype Windows11_64 --register | Out-Null
   $created = $true
@@ -177,13 +186,28 @@ try {
   Write-Host "Preparing the unattended install..."
   Invoke-VBox unattended install $Name "--iso=$IsoPath" "--user=$GuestUser" "--user-password-file=$pwFile" `
     "--full-user-name=PQ-DRM tester" "--hostname=$Name.test" "--image-index=$ImageIndex" `
-    --install-additions "--post-install-command=$post" | Out-Null
+    "--key=$ProductKey" --install-additions "--post-install-command=$post" | Out-Null
   Remove-Item -Force $pwFile
 
   # After `unattended install`, which attaches its own DVDs to the SATA controller.
   Invoke-VBox storageattach $Name --storagectl SATA --port 5 --device 0 --type dvddrive --medium $payloadIso | Out-Null
 
   Invoke-VBox startvm $Name --type $(if ($Headless) { "headless" } else { "gui" }) | Out-Null
+
+  # Microsoft's install media shows "Press any key to boot from CD or DVD" and
+  # waits ~5s; with no keypress, EFI falls through to the empty disk and stops
+  # at "no bootable device". Tap Enter over the first several seconds to start
+  # the install hands-off. Harmless once Setup is running - the answer file
+  # (with --key above) drives every page from there.
+  Write-Host "Starting the install..."
+  Start-Sleep -Seconds 2
+  $eap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+  try {
+    for ($i = 0; $i -lt 16; $i++) {
+      & $VBox controlvm $Name keyboardputscancode 1c 9c 2>&1 | Out-Null
+      Start-Sleep -Milliseconds 700
+    }
+  } finally { $ErrorActionPreference = $eap }
 } catch {
   if ($created) { Invoke-VBoxQuiet unregistervm $Name --delete }
   if (Test-Path $Work) { Remove-Item -Recurse -Force $Work -ErrorAction SilentlyContinue }
