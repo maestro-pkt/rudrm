@@ -1,0 +1,174 @@
+name: drm
+
+services:
+  nuxt:
+    build:
+      context: ../server
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    # DOTENV_PRIVATE_KEY comes from the host's server/.env.keys (gitignored,
+    # never committed). The app decrypts server/.env itself via dotenvx -
+    # no plaintext secrets are set here.
+    env_file:
+      - ../server/.env.keys
+    volumes:
+      - ../server:/app
+      - nuxt_node_modules:/app/node_modules
+      - nuxt_cache:/app/.nuxt
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: drm
+      POSTGRES_PASSWORD: drm
+      POSTGRES_DB: drm
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U drm -d drm"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # S3-compatible object store for encrypted content blobs (plan.md §10).
+  # RustFS in place of MinIO - same S3 API, so `mc` and the app's S3 client
+  # work unmodified against it.
+  rustfs:
+    image: rustfs/rustfs:latest
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_CONSOLE_CORS_ALLOWED_ORIGINS: "*"
+      RUSTFS_ACCESS_KEY: drm-rustfs
+      RUSTFS_SECRET_KEY: drm-rustfs-secret
+    ports:
+      - "9000:9000" # S3 API
+      - "9001:9001" # console
+    volumes:
+      - rustfs_data:/data
+      - rustfs_logs:/logs
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Creates the content bucket on first boot. Uses the AWS CLI (any
+  # S3-compatible client works) rather than MinIO's `mc` - MinIO pulled both
+  # minio/mc and quay.io/minio/mc in 2026, so don't reach for that image.
+  rustfs-init:
+    image: amazon/aws-cli:latest
+    depends_on:
+      rustfs:
+        condition: service_healthy
+    environment:
+      AWS_ACCESS_KEY_ID: drm-rustfs
+      AWS_SECRET_ACCESS_KEY: drm-rustfs-secret
+      AWS_DEFAULT_REGION: us-east-1
+    entrypoint: >
+      /bin/sh -c "
+      aws --endpoint-url http://rustfs:9000 s3 mb s3://drm-content || true
+      "
+
+  # The mTLS skeleton (plan.md §10): a built (not dev-mode) Nuxt served
+  # through server.mjs's custom https.createServer, with requestCert +
+  # hybrid-PQ TLS against the test PKI. Opt-in via the "pki" profile - it
+  # needs pki/out (`pki/make-pki.sh`) and seeded certs (`npm run db:seed`).
+  # The plain `nuxt` service above stays plain HTTP for everyday UI work;
+  # this one is specifically for testing/using mTLS.
+  nuxt-mtls:
+    build:
+      context: ../server
+      dockerfile: Dockerfile
+    command: ["sh", "-c", "npm run build && npm run start"]
+    ports:
+      - "8443:8443"
+    env_file:
+      - ../server/.env.keys
+    environment:
+      PKI_OUT: /pki
+      PORT: "8443"
+    volumes:
+      - ../server:/app
+      - ../pki/out:/pki:ro
+      - nuxt_mtls_node_modules:/app/node_modules
+      # .nuxt/.output are NOT their own volumes here (unlike the `nuxt`
+      # service's .nuxt cache) - `nuxi build` rmdir's its out dir before
+      # recreating it, which fails with EBUSY if that dir is itself a
+      # mount point. They land in the bind-mounted host tree instead
+      # (already gitignored), rebuilt fresh on every container start.
+    profiles: ["pki"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rustfs:
+        condition: service_healthy
+
+  # OCSP responders for the test PKI (plan.md §9/§10) - one per hierarchy,
+  # since each has its own intermediate/index. Opt-in via the "pki" profile
+  # (`docker compose --profile pki up -d`) because they need pki/out, which
+  # only exists after running `pki/make-pki.sh`; the default `up` shouldn't
+  # fail just because nobody's built the test PKI yet.
+  ocsp-classical:
+    image: alpine/openssl:latest
+    profiles: ["pki"]
+    entrypoint: ["openssl"]
+    working_dir: /pki
+    volumes:
+      - ../pki/out:/pki:ro
+    ports:
+      - "8888:8888"
+    command:
+      - ocsp
+      - -port
+      - "8888"
+      - -text
+      - -index
+      - classical/intermediate/index.txt
+      - -CA
+      - classical/intermediate/intermediate.crt
+      - -rkey
+      - classical/intermediate/ocsp.key
+      - -rsigner
+      - classical/intermediate/ocsp.crt
+
+  ocsp-pq:
+    image: alpine/openssl:latest
+    profiles: ["pki"]
+    entrypoint: ["openssl"]
+    working_dir: /pki
+    volumes:
+      - ../pki/out:/pki:ro
+    ports:
+      - "8889:8889"
+    command:
+      - ocsp
+      - -port
+      - "8889"
+      - -text
+      - -index
+      - pq/intermediate/index.txt
+      - -CA
+      - pq/intermediate/intermediate.crt
+      - -rkey
+      - pq/intermediate/ocsp.key
+      - -rsigner
+      - pq/intermediate/ocsp.crt
+
+volumes:
+  postgres_data:
+  rustfs_data:
+  rustfs_logs:
+  nuxt_node_modules:
+  nuxt_cache:
+  nuxt_mtls_node_modules:

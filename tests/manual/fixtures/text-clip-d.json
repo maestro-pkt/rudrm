@@ -1,0 +1,16 @@
+{
+  "title": "Test plan - Tier D viewer clip",
+  "contentType": "text",
+  "text": "Viewer paragraph one. The browser should show this.\n\nViewer paragraph two. The DOM should only hold scrambled code points.\n\nViewer paragraph three. Clipping only paragraph one leaves this out.",
+  "notBefore": "${now-1h}",
+  "notAfter": "${now+7d}",
+  "leaseTtlDefaultSeconds": 600,
+  "allowedTiers": ["E", "D"],
+  "policies": [
+    { "tier": "D", "canView": true, "canClipWord": true, "canClipPpt": false },
+    { "tier": "E", "canView": true, "canClipWord": true, "canClipPpt": true }
+  ],
+  "recipients": [
+    { "email": "alice@pq-drm.test", "allowedTiers": ["D"] }
+  ]
+}

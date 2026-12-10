@@ -1,0 +1,10 @@
+{
+  "title": "Test plan - window closes in 90 seconds",
+  "contentType": "text",
+  "text": "This item stops being available 90 seconds after creation.",
+  "notBefore": "${now-1h}",
+  "notAfter": "${now+90s}",
+  "allowedTiers": ["D"],
+  "policies": [{ "tier": "D", "canView": true }],
+  "recipients": [{ "email": "bob@pq-drm.test", "allowedTiers": ["D"] }]
+}

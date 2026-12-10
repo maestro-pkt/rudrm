@@ -1,0 +1,141 @@
+// docs/test-plan.md phase 8 - documents: text and images together, from the
+// console editor's HTML (server/utils/document.ts). Checks what the server
+// stores (only encrypted blocks, no HTML), what a client decrypts back, and
+// the parser's guards.
+import { beforeAll, describe, expect, it } from "vitest";
+import { aesGcmDecrypt, fixture, http, lease, makePng, pngSize } from "../lib/drm.mjs";
+import { expectStatus, getJson, license, psql } from "./util";
+
+const png = (w: number, h: number) => `data:image/png;base64,${makePng(w, h).toString("base64")}`;
+const docBody = (html: string, overrides: Record<string, unknown> = {}) => ({
+  ...fixture("text-basic.json"),
+  title: "P8 document",
+  contentType: "document",
+  text: undefined,
+  html,
+  ...overrides,
+});
+const create = (html: string, overrides: Record<string, unknown> = {}) =>
+  http("alice", "POST", "/api/content", docBody(html, overrides));
+
+const HTML = [
+  "<h1>Quarterly <em>outlook</em></h1>",
+  "<p>Revenue rose <strong>12%</strong>, with <u>margins</u> <s>flat</s> <code>steady</code>.</p>",
+  `<p><img src="${png(700, 300)}"></p>`,
+  '<ol><li data-list="bullet">First point</li><li data-list="ordered">Step one</li></ol>',
+  "<blockquote>Quoted line</blockquote>",
+  '<div class="ql-code-block-container"><div class="ql-code-block">let x = 1;</div></div>',
+  "<p>Ends here.<script>alert(1)</script><span onclick=\"x()\">!</span></p>",
+].join("");
+
+describe("P8 documents", () => {
+  let id: string;
+  let meta: any;
+  let plain: Map<number, Buffer>;
+
+  beforeAll(async () => {
+    const r = await create(HTML);
+    expectStatus(r, 200);
+    id = r.data.id;
+    meta = await getJson("bob", `/api/content/${id}`);
+    const segs = [...meta.segments].sort((a: any, b: any) => a.segmentIndex - b.segmentIndex);
+    const lic = await license("bob", id);
+    expectStatus(lic, 200);
+    const l = await lease("bob", lic.data.licenseId, segs.map((s: any) => s.id));
+    expect(l.error).toBeUndefined();
+    plain = new Map();
+    for (const s of segs) {
+      const res = await http("bob", "GET", `/api/segment/${s.id}?leaseId=${l.leaseId}`, undefined, { raw: true });
+      expectStatus(res, 200);
+      plain.set(s.segmentIndex, aesGcmDecrypt(l.deks.get(s.id), res.data));
+    }
+  });
+
+  const texts = () =>
+    meta.segments
+      .filter((s: any) => s.kind === "rich_text")
+      .sort((a: any, b: any) => a.blockIndex - b.blockIndex)
+      .map((s: any) => JSON.parse(plain.get(s.segmentIndex)!.toString("utf8")));
+
+  it("P8-40 a document is blocks in order: rich_text per block, an image as tiles sharing one block", () => {
+    expect(meta.contentType).toBe("document");
+    const blocks = [...new Set(meta.segments.map((s: any) => s.blockIndex))];
+    expect(blocks).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    const img = meta.segments.filter((s: any) => s.kind === "image_tile");
+    expect(new Set(img.map((s: any) => s.blockIndex))).toEqual(new Set([2]));
+    expect(img).toHaveLength(2); // 700x300 -> two 512px columns
+    expect(Math.max(...img.map((s: any) => s.tileLeft + s.tileWidth))).toBe(700);
+  });
+
+  it("P8-41 text blocks decrypt to block type, text and marks; scripts and handlers are gone", () => {
+    expect(texts()).toEqual([
+      { b: "h1", t: "Quarterly outlook", m: [[10, 17, "i"]] },
+      {
+        b: "p",
+        t: "Revenue rose 12%, with margins flat steady.",
+        m: [[13, 16, "b"], [23, 30, "u"], [31, 35, "s"], [36, 42, "c"]],
+      },
+      { b: "bullet", t: "First point", m: [] },
+      { b: "ordered", t: "Step one", m: [] },
+      { b: "quote", t: "Quoted line", m: [] },
+      { b: "code", t: "let x = 1;", m: [] },
+      { b: "p", t: "Ends here.!", m: [] },
+    ]);
+  });
+
+  it("P8-42 image tiles are watermarked PNGs of the right size", () => {
+    const tile = meta.segments.find((s: any) => s.kind === "image_tile" && s.tileLeft === 0);
+    expect(pngSize(plain.get(tile.segmentIndex)!)).toEqual({ width: 512, height: 300 });
+  });
+
+  it("P8-43 nothing of the HTML is stored in the clear", () => {
+    const row = psql(`select title, coalesce(image_width::text, '') from content where id = '${id}'`);
+    expect(row).toBe("P8 document|");
+    // segment rows carry only kind/size/position; the plaintext is only in the encrypted blobs
+    const cols = psql(`select string_agg(kind::text || ':' || coalesce(block_index::text,''), ',' order by segment_index) from segments where content_id = '${id}'`);
+    expect(cols).toBe("rich_text:0,rich_text:1,image_tile:2,image_tile:2,rich_text:3,rich_text:4,rich_text:5,rich_text:6,rich_text:7");
+  });
+
+  it("P8-44 linked images are refused; the server never fetches them", async () => {
+    expectStatus(await create('<p>x</p><img src="https://example.com/a.png">'), 400, "uploaded into the document, not linked");
+    expectStatus(await create('<p>x</p><img src="file:///etc/passwd">'), 400, "not linked");
+  });
+
+  it("P8-45 bad documents are refused before anything is stored", async () => {
+    const before = psql("select count(*) from content");
+    expectStatus(await create("<p>   </p><script>only()</script>"), 400, "the document is empty");
+    expectStatus(await create('<img src="data:image/png;base64,bm90IGFuIGltYWdl">'), 400, "couldn't be read");
+    expectStatus(await create(`<p>x</p>${('<img src="' + png(4, 4) + '">').repeat(31)}`), 400, "over 30 images");
+    expectStatus(await http("alice", "POST", "/api/content", { ...docBody(""), html: undefined }), 400, "html is required");
+    expect(psql("select count(*) from content")).toBe(before);
+  });
+
+  it("P8-46 documents can't be clipped to Office yet", async () => {
+    const r = await create("<p>clip me</p>", {
+      policies: [{ tier: "D", canView: true, canClipWord: true }, { tier: "E", canView: true, canClipWord: true }],
+    });
+    expectStatus(r, 200);
+    expectStatus(await http("bob", "POST", "/api/clip", { contentId: r.data.id, tier: "D", targetApp: "word", range: { kind: "whole" } }),
+      400, "only plain text content can be clipped");
+  });
+});
+
+describe("P8 creator role", () => {
+  const bobId = async () => (await getJson("alice", "/api/admin/users")).find((u: any) => u.email === "bob@pq-drm.test").id;
+
+  it("P8-47 anyone can create by default; turning canCreate off stops it, and the session says so", async () => {
+    expect((await getJson("bob", "/api/session")).canCreate).toBe(true);
+    const id = await bobId();
+    try {
+      expectStatus(await http("alice", "PATCH", `/api/admin/users/${id}`, { canCreate: false }), 200);
+      expectStatus(await http("bob", "POST", "/api/content", fixture("text-basic.json")), 403, "permission to create content");
+      expect((await getJson("bob", "/api/session")).canCreate).toBe(false);
+      // still a recipient: can open what's sent to him
+      const r = await http("alice", "POST", "/api/content", fixture("text-basic.json"));
+      expectStatus(await license("bob", r.data.id), 200);
+    } finally {
+      expectStatus(await http("alice", "PATCH", `/api/admin/users/${id}`, { canCreate: true }), 200);
+    }
+    expectStatus(await http("bob", "POST", "/api/content", fixture("text-basic.json")), 200);
+  });
+});

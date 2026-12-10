@@ -1,0 +1,10 @@
+{
+  "title": "Test plan - image tiles",
+  "contentType": "image",
+  "imageBase64": "${file:test-image.png}",
+  "notBefore": "${now-1h}",
+  "notAfter": "${now+7d}",
+  "allowedTiers": ["D"],
+  "policies": [{ "tier": "D", "canView": true }],
+  "recipients": [{ "email": "bob@pq-drm.test", "allowedTiers": ["D"] }]
+}

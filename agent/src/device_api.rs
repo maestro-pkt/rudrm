@@ -1,0 +1,115 @@
+//! Device-signed requests to the server (milestone 7's clip routes). Same
+//! application-layer device authentication as `attest.rs` - rustls can't
+//! present an ML-DSA client cert, see that module's doc - generalized with
+//! a *purpose* string bound into the signature, so a signature captured
+//! for one action can't be replayed as another. Wire format, matching
+//! `server/server/utils/device-auth.ts`: sign the UTF-8 bytes of
+//! `"{nonce}\n{purpose}"` with the device's ML-DSA-65 key.
+
+use crate::device_key::DeviceKey;
+use base64::Engine;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
+use std::path::Path;
+
+pub struct DeviceApi {
+    client: reqwest::Client,
+    server: String,
+    pub device_id: String,
+    key: DeviceKey,
+}
+
+impl DeviceApi {
+    pub fn new(server: &str, ca_bundle: &Path, device_id: &str, device_key: &Path) -> Result<Self, String> {
+        let ca_pem = std::fs::read(ca_bundle).map_err(|e| format!("reading CA bundle: {e}"))?;
+        let ca = reqwest::Certificate::from_pem(&ca_pem).map_err(|e| format!("parsing CA bundle: {e}"))?;
+        crate::attest::install_tls_provider();
+        let client = reqwest::Client::builder()
+            .add_root_certificate(ca)
+            .build()
+            .map_err(|e| format!("building HTTP client: {e}"))?;
+        Ok(Self {
+            client,
+            server: server.trim_end_matches('/').to_string(),
+            device_id: device_id.to_string(),
+            key: DeviceKey::load_from_pkcs8_pem(device_key)?,
+        })
+    }
+
+    async fn post_json<T: DeserializeOwned>(&self, path: &str, body: &Value) -> Result<T, String> {
+        let res = self
+            .client
+            .post(format!("{}{path}", self.server))
+            .json(body)
+            .send()
+            .await
+            .map_err(|e| format!("{path}: request failed: {e}"))?;
+        let status = res.status();
+        let text = res.text().await.map_err(|e| format!("{path}: reading response: {e}"))?;
+        if !status.is_success() {
+            // Nitro errors carry the human-readable reason in statusMessage.
+            let reason = serde_json::from_str::<Value>(&text)
+                .ok()
+                .and_then(|v| v.get("statusMessage").and_then(|m| m.as_str()).map(String::from))
+                .unwrap_or(text);
+            return Err(format!("{path}: HTTP {} {reason}", status.as_u16()));
+        }
+        serde_json::from_str(&text).map_err(|e| format!("{path}: parsing response: {e}"))
+    }
+
+    /// POST `path` with `fields` plus deviceId/nonce/signature, the
+    /// signature covering `purpose`.
+    pub async fn signed_post<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        purpose: &str,
+        mut fields: Map<String, Value>,
+    ) -> Result<T, String> {
+        #[derive(serde::Deserialize)]
+        struct Nonce {
+            nonce: String,
+        }
+        let n: Nonce = self
+            .post_json("/api/attest/nonce", &serde_json::json!({ "deviceId": self.device_id }))
+            .await?;
+        let signature = self.key.sign(signing_input(&n.nonce, purpose).as_bytes());
+        fields.insert("deviceId".into(), Value::String(self.device_id.clone()));
+        fields.insert("nonce".into(), Value::String(n.nonce));
+        fields.insert(
+            "signature".into(),
+            Value::String(base64::engine::general_purpose::STANDARD.encode(signature)),
+        );
+        self.post_json(path, &Value::Object(fields)).await
+    }
+}
+
+pub fn signing_input(nonce: &str, purpose: &str) -> String {
+    if purpose.is_empty() {
+        nonce.to_string()
+    } else {
+        format!("{nonce}\n{purpose}")
+    }
+}
+
+/// base64url(SHA-256(text)), no padding - `purposeDigest` on the server.
+pub fn purpose_digest(text: &str) -> String {
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(text.as_bytes()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signing_input_matches_server_format() {
+        assert_eq!(signing_input("abc", ""), "abc");
+        assert_eq!(signing_input("abc", "clip-redeem\nG"), "abc\nclip-redeem\nG");
+    }
+
+    #[test]
+    fn purpose_digest_is_base64url_sha256() {
+        // Node: createHash("sha256").update("hello").digest("base64url")
+        assert_eq!(purpose_digest("hello"), "LPJNul-wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ");
+    }
+}

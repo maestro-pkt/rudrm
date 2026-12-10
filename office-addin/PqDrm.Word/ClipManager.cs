@@ -1,0 +1,539 @@
+// plan.md §7 "Office protection plan", Word half. Owns every protected
+// region in every open document:
+//
+//   storage   Each clip is a locked rich-text content control tagged
+//             "pqdrm:<licenseId>". Its key-free ClipPackage (license +
+//             segment ciphertext) lives in a CustomXMLPart (ClipStore.cs).
+//   render    Opening a clip asks drm-agent for a lease and the plaintext
+//             paragraphs, writes them into the control, re-locks it, and
+//             schedules renewal at 80% of the TTL.
+//   revert    On expiry, revocation or a failed renewal the control goes
+//             back to the placeholder. Without the add-in the user only
+//             ever sees placeholders, because that is all a saved file holds.
+//   save      The add-in cancels Word's own save and saves itself: strip
+//             every region to its placeholder, save (showing Save As if
+//             Word would have), then put the plaintext back - all
+//             synchronously, so no modal dialog in between can save
+//             plaintext. See SaveStripped.
+//   capture   WDA_EXCLUDEFROMCAPTURE on the document's windows while any
+//             region shows plaintext (in-process; see CaptureExclusion).
+//
+// Known gaps (not paper over): AutoRecover snapshots (.asd) taken while
+// plaintext is on screen; drag-and-drop out of a region; Word's undo stack
+// is cleared after each render so Ctrl+Z can't fetch old placeholder or
+// plaintext states back, which also drops the user's own undo history.
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using PqDrm.Office;
+using Word = Microsoft.Office.Interop.Word;
+
+namespace PqDrm.WordAddIn
+{
+    internal sealed class ClipManager : IDisposable
+    {
+        public const string TagPrefix = "pqdrm:";
+        public const string PlaceholderText = "[Protected content: requires PQ-DRM add-in]";
+        private const int MinRenewMs = 5000;
+
+        private sealed class LiveClip
+        {
+            public ClipPackage Package;
+            public List<string> Paragraphs; // null = showing the placeholder
+            public Timer RenewTimer;
+            public string LastError;
+        }
+
+        private sealed class DocState
+        {
+            public Word.Document Doc;
+            public readonly Dictionary<string, LiveClip> Clips = new Dictionary<string, LiveClip>();
+        }
+
+        private readonly Word.Application _app;
+        private readonly AgentClient _agent;
+        private readonly Control _ui;
+        private readonly List<DocState> _docs = new List<DocState>();
+        private bool _inOwnSave;
+
+        public event Action StateChanged;
+
+        public ClipManager(Word.Application app, AgentClient agent)
+        {
+            _app = app;
+            _agent = agent;
+            // A hidden control created on Word's UI thread: agent calls run on
+            // the thread pool, and their results are marshalled back here.
+            _ui = new Control();
+            _ui.CreateControl();
+        }
+
+        public AgentClient Agent { get { return _agent; } }
+
+        // ------------------------------------------------------------ queries
+
+        public bool HasVisiblePlaintext(Word.Document doc)
+        {
+            var st = Find(doc);
+            return st != null && st.Clips.Values.Any(c => c.Paragraphs != null);
+        }
+
+        public bool HasClips(Word.Document doc)
+        {
+            var st = Find(doc);
+            return st != null && st.Clips.Count > 0;
+        }
+
+        public bool SelectionTouchesProtected(Word.Selection sel)
+        {
+            if (sel == null) return false;
+            Word.Document doc;
+            try { doc = sel.Document; } catch (COMException) { return false; }
+            var st = Find(doc);
+            if (st == null || st.Clips.Count == 0) return false;
+            int start = sel.Range.Start, end = sel.Range.End;
+            foreach (Word.ContentControl cc in doc.ContentControls)
+            {
+                if (!IsOurs(cc)) continue;
+                // Include the control's own start/end markers.
+                int ccStart = cc.Range.Start - 1, ccEnd = cc.Range.End + 1;
+                if (start < ccEnd && ccStart < end) return true;
+                if (start == end && start >= ccStart && start <= ccEnd) return true;
+            }
+            return false;
+        }
+
+        // --------------------------------------------------------- lifecycle
+
+        /// <summary>Pick up clips stored in a document (on open / at startup).</summary>
+        public void Attach(Word.Document doc)
+        {
+            Dictionary<string, ClipPackage> stored;
+            try { stored = ClipStore.Load(doc); }
+            catch (COMException) { return; } // Protected View etc.
+            if (stored.Count == 0) return;
+
+            var st = GetOrAdd(doc);
+            foreach (var kv in stored)
+            {
+                if (st.Clips.ContainsKey(kv.Key)) continue;
+                st.Clips[kv.Key] = new LiveClip { Package = kv.Value };
+                // A saved file only ever holds placeholders, but make sure.
+                foreach (var cc in Controls(doc, kv.Key)) WriteRegion(doc, cc, Placeholder(kv.Value, null));
+                OpenAsync(st, kv.Key);
+            }
+            Changed();
+        }
+
+        public void Detach(Word.Document doc)
+        {
+            var st = Find(doc);
+            if (st == null) return;
+            foreach (var kv in st.Clips)
+            {
+                StopTimer(kv.Value);
+                var licenseId = kv.Key;
+                Task.Run(() => { try { _agent.Close(licenseId); } catch (AgentException) { } });
+            }
+            _docs.Remove(st);
+            Changed();
+        }
+
+        /// <summary>Redeem a pending grant and insert it at the selection.</summary>
+        public Task InsertAsync(PendingGrant grant)
+        {
+            var doc = _app.ActiveDocument;
+            var sel = _app.Selection;
+            if (SelectionTouchesProtected(sel))
+            {
+                throw new InvalidOperationException("Put the cursor outside protected content first.");
+            }
+            var anchor = sel.Range;
+            anchor.Collapse(Word.WdCollapseDirection.wdCollapseEnd);
+
+            return _agent.RunAsync(a => a.Redeem(grant.GrantId)).ContinueWith(t => OnUi(() =>
+            {
+                if (t.IsFaulted) throw Unwrap(t.Exception);
+                var pkg = t.Result;
+                ClipStore.Add(doc, pkg);
+                var cc = doc.ContentControls.Add(Word.WdContentControlType.wdContentControlRichText, anchor);
+                cc.Tag = TagPrefix + pkg.LicenseId;
+                cc.Title = "PQ-DRM: " + pkg.Title;
+                WriteRegion(doc, cc, Placeholder(pkg, "opening..."));
+                var st = GetOrAdd(doc);
+                st.Clips[pkg.LicenseId] = new LiveClip { Package = pkg };
+                OpenAsync(st, pkg.LicenseId);
+                Changed();
+            }));
+        }
+
+        /// <summary>Re-run the lease (and so every server-side check) now.</summary>
+        public void Revalidate(Word.Document doc)
+        {
+            var st = Find(doc);
+            if (st == null) return;
+            foreach (var id in st.Clips.Keys.ToList()) OpenAsync(st, id);
+        }
+
+        // ------------------------------------------------- lease + rendering
+
+        private void OpenAsync(DocState st, string licenseId)
+        {
+            LiveClip clip;
+            if (!st.Clips.TryGetValue(licenseId, out clip)) return;
+            StopTimer(clip);
+            var pkg = clip.Package;
+            _agent.RunAsync(a => a.Open(pkg)).ContinueWith(t => OnUi(() =>
+            {
+                if (!_docs.Contains(st) || !st.Clips.ContainsKey(licenseId)) return; // closed meanwhile
+                if (t.IsFaulted)
+                {
+                    Revert(st, licenseId, Unwrap(t.Exception).Message);
+                    return;
+                }
+                Render(st, licenseId, t.Result);
+            }));
+        }
+
+        private void Render(DocState st, string licenseId, OpenedClip opened)
+        {
+            var clip = st.Clips[licenseId];
+            var changed = clip.Paragraphs == null || !clip.Paragraphs.SequenceEqual(opened.Paragraphs);
+            if (changed)
+            {
+                try
+                {
+                    foreach (var cc in Controls(st.Doc, licenseId)) WriteRegion(st.Doc, cc, RegionText(opened.Paragraphs));
+                }
+                catch (COMException e)
+                {
+                    // Only count a clip as shown once its text is really in the document.
+                    Revert(st, licenseId, "could not render: " + e.Message);
+                    return;
+                }
+                ClearUndo(st.Doc);
+            }
+            clip.Paragraphs = opened.Paragraphs;
+            clip.LastError = null;
+            UpdateCapture(st);
+
+            clip.RenewTimer = new Timer { Interval = (int)Math.Max(MinRenewMs, Math.Min(int.MaxValue, opened.RenewAfterMs)) };
+            clip.RenewTimer.Tick += (s, e) => OpenAsync(st, licenseId);
+            clip.RenewTimer.Start();
+            Changed();
+        }
+
+        /// <summary>plan.md §7: "On expiry, revocation or a failed renewal, it
+        /// reverts regions to the placeholder."</summary>
+        private void Revert(DocState st, string licenseId, string reason)
+        {
+            var clip = st.Clips[licenseId];
+            StopTimer(clip);
+            clip.Paragraphs = null;
+            clip.LastError = reason;
+            foreach (var cc in Controls(st.Doc, licenseId)) WriteRegion(st.Doc, cc, Placeholder(clip.Package, reason));
+            ClearUndo(st.Doc);
+            UpdateCapture(st);
+            Changed();
+        }
+
+        // -------------------------------------------------------------- save
+
+        /// <summary>DocumentBeforeSave: never let Word save plaintext.</summary>
+        public void OnBeforeSave(Word.Document doc, ref bool saveAsUi, ref bool cancel)
+        {
+            if (_inOwnSave || !HasClips(doc)) return;
+            cancel = true;
+            var showDialog = saveAsUi;
+            // Saving from inside the event handler re-enters Word's save; do it
+            // right after instead.
+            _ui.BeginInvoke(new Action(() => SaveStripped(doc, showDialog)));
+        }
+
+        public void SaveStripped(Word.Document doc, bool showDialog)
+        {
+            SaveStripped(doc, showDialog, null);
+        }
+
+        /// <summary>
+        /// Strip, save, restore - synchronously. <paramref name="path"/> saves to that
+        /// file (SaveAs2) instead of Save / the Save As dialog. Other code calling
+        /// Document.SaveAs2 directly gets cancelled by OnBeforeSave and its target path
+        /// is lost (the event doesn't carry it) - that fails safe, nothing is written,
+        /// but such callers need to come through here instead.
+        /// </summary>
+        public void SaveStripped(Word.Document doc, bool showDialog, string path)
+        {
+            var st = Find(doc);
+            if (st == null) return;
+            DisableAutoSave(doc);
+            var screen = _app.ScreenUpdating;
+            _app.ScreenUpdating = false;
+            _inOwnSave = true;
+            var savedNow = false;
+            try
+            {
+                StripAll(st);
+                if (path != null)
+                {
+                    doc.SaveAs2(path);
+                }
+                else if (showDialog)
+                {
+                    _app.Dialogs[Word.WdWordDialog.wdDialogFileSaveAs].Show();
+                }
+                else
+                {
+                    doc.Save();
+                }
+                savedNow = doc.Saved;
+            }
+            catch (COMException)
+            {
+                // User cancelled the dialog, or the save failed - restore below either way.
+            }
+            finally
+            {
+                _inOwnSave = false;
+                RestoreAll(st);
+                if (savedNow) doc.Saved = true; // restoring isn't an edit
+                _app.ScreenUpdating = screen;
+            }
+        }
+
+        /// <summary>DocumentBeforeClose: Word's own "save changes?" prompt would
+        /// route through BeforeSave after the close was already committed, so
+        /// ask here instead and save the stripped way.</summary>
+        public void OnBeforeClose(Word.Document doc, ref bool cancel)
+        {
+            if (!HasClips(doc))
+            {
+                Detach(doc);
+                return;
+            }
+            if (!doc.Saved)
+            {
+                var answer = MessageBox.Show(
+                    "Save changes to \"" + doc.Name + "\"?\n\nProtected content is saved as placeholders only.",
+                    "PQ-DRM", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                if (answer == DialogResult.Cancel)
+                {
+                    cancel = true;
+                    return;
+                }
+                if (answer == DialogResult.Yes)
+                {
+                    SaveStripped(doc, string.IsNullOrEmpty(doc.Path));
+                    if (!doc.Saved)
+                    {
+                        cancel = true; // Save As was cancelled
+                        return;
+                    }
+                }
+            }
+            var st = Find(doc);
+            if (st != null) StripAll(st);
+            doc.Saved = true;
+            Detach(doc);
+        }
+
+        public void OnBeforePrint(Word.Document doc, ref bool cancel)
+        {
+            if (HasVisiblePlaintext(doc))
+            {
+                cancel = true;
+                Blocked("Printing");
+            }
+        }
+
+        public static void Blocked(string what)
+        {
+            MessageBox.Show(what + " is blocked while this document shows PQ-DRM protected content.",
+                "PQ-DRM", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
+        private void StripAll(DocState st)
+        {
+            foreach (var kv in st.Clips)
+            {
+                foreach (var cc in Controls(st.Doc, kv.Key)) WriteRegion(st.Doc, cc, Placeholder(kv.Value.Package, null));
+            }
+        }
+
+        private void RestoreAll(DocState st)
+        {
+            foreach (var kv in st.Clips)
+            {
+                var text = kv.Value.Paragraphs != null
+                    ? RegionText(kv.Value.Paragraphs)
+                    : Placeholder(kv.Value.Package, kv.Value.LastError);
+                foreach (var cc in Controls(st.Doc, kv.Key)) WriteRegion(st.Doc, cc, text);
+            }
+            ClearUndo(st.Doc);
+        }
+
+        // ----------------------------------------------------------- helpers
+
+        public IEnumerable<string> Describe(Word.Document doc)
+        {
+            var st = Find(doc);
+            if (st == null) yield break;
+            foreach (var c in st.Clips.Values)
+            {
+                yield return string.Format("{0}: {1}", c.Package.Title,
+                    c.Paragraphs != null ? "shown, lease renewing" : "placeholder" + (c.LastError != null ? " (" + c.LastError + ")" : ""));
+            }
+        }
+
+        private static string Placeholder(ClipPackage pkg, string reason)
+        {
+            var s = PlaceholderText + " " + pkg.Title;
+            return reason == null ? s : s + " - " + reason;
+        }
+
+        /// <summary>
+        /// Paragraphs joined with manual line breaks (\v), not paragraph marks:
+        /// the control is created inline at the cursor, and Word refuses a
+        /// paragraph mark inside an inline rich-text control ("One of the values
+        /// passed to this method or property is incorrect" - found in the first
+        /// real run in Word).
+        /// </summary>
+        private static string RegionText(IEnumerable<string> paragraphs)
+        {
+            return string.Join("\v", paragraphs);
+        }
+
+        private static void WriteRegion(Word.Document doc, Word.ContentControl cc, string text)
+        {
+            var wasSaved = doc.Saved;
+            cc.LockContents = false;
+            try
+            {
+                cc.Range.Text = text;
+            }
+            finally
+            {
+                cc.LockContents = true;
+                cc.LockContentControl = true;
+                doc.Saved = wasSaved; // rendering/reverting isn't a user edit
+            }
+        }
+
+        private static void ClearUndo(Word.Document doc)
+        {
+            try { doc.UndoClear(); } catch (COMException) { }
+        }
+
+        private static bool IsOurs(Word.ContentControl cc)
+        {
+            return cc.Tag != null && cc.Tag.StartsWith(TagPrefix, StringComparison.Ordinal);
+        }
+
+        private static IEnumerable<Word.ContentControl> Controls(Word.Document doc, string licenseId)
+        {
+            foreach (Word.ContentControl cc in doc.SelectContentControlsByTag(TagPrefix + licenseId)) yield return cc;
+        }
+
+        private void UpdateCapture(DocState st)
+        {
+            var protect = st.Clips.Values.Any(c => c.Paragraphs != null);
+            foreach (Word.Window w in st.Doc.Windows)
+            {
+                try
+                {
+                    var hwnd = new IntPtr(w.Hwnd);
+                    if (protect) CaptureExclusion.Protect(hwnd); else CaptureExclusion.Unprotect(hwnd);
+                }
+                catch (Exception e) when (e is COMException || e is System.ComponentModel.Win32Exception)
+                {
+                    // Recorded on the clip so the pane shows it; content stays visible.
+                    foreach (var c in st.Clips.Values) c.LastError = "capture exclusion failed: " + e.Message;
+                }
+            }
+        }
+
+        private static void DisableAutoSave(Word.Document doc)
+        {
+            // plan.md §7: AutoSave off for documents with protected content.
+            // Document.AutoSaveOn is newer than the Office 15 PIA, so late-bound.
+            try { ((dynamic)doc).AutoSaveOn = false; } catch (Exception) { }
+        }
+
+        private static void StopTimer(LiveClip clip)
+        {
+            if (clip.RenewTimer == null) return;
+            clip.RenewTimer.Stop();
+            clip.RenewTimer.Dispose();
+            clip.RenewTimer = null;
+        }
+
+        private DocState Find(Word.Document doc)
+        {
+            return _docs.FirstOrDefault(d => SameComObject(d.Doc, doc));
+        }
+
+        /// <summary>
+        /// COM identity, not .NET reference identity: the Document handed to an
+        /// event (DocumentOpen, BeforeSave, ...) can be a different runtime wrapper
+        /// from Application.ActiveDocument for the same document - found in the
+        /// first real run, where a reopened document's clips were invisible to
+        /// Status(). COM guarantees one IUnknown pointer per object.
+        /// </summary>
+        public static bool SameComObject(object a, object b)
+        {
+            if (ReferenceEquals(a, b)) return true;
+            if (a == null || b == null) return false;
+            var pa = Marshal.GetIUnknownForObject(a);
+            var pb = Marshal.GetIUnknownForObject(b);
+            try { return pa == pb; }
+            finally
+            {
+                Marshal.Release(pa);
+                Marshal.Release(pb);
+            }
+        }
+
+        private DocState GetOrAdd(Word.Document doc)
+        {
+            var st = Find(doc);
+            if (st != null) return st;
+            st = new DocState { Doc = doc };
+            _docs.Add(st);
+            DisableAutoSave(doc);
+            return st;
+        }
+
+        private void OnUi(Action action)
+        {
+            _ui.BeginInvoke(new Action(() =>
+            {
+                try { action(); }
+                catch (Exception e)
+                {
+                    AddInLog.Error("UI callback", e);
+                    MessageBox.Show(e.Message, "PQ-DRM", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }));
+        }
+
+        private static Exception Unwrap(AggregateException e)
+        {
+            return e.Flatten().InnerExceptions.FirstOrDefault() ?? e;
+        }
+
+        private void Changed()
+        {
+            var handler = StateChanged;
+            if (handler != null) handler();
+        }
+
+        public void Dispose()
+        {
+            foreach (var st in _docs.ToList()) Detach(st.Doc);
+            _ui.Dispose();
+        }
+    }
+}

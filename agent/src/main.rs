@@ -1,0 +1,376 @@
+mod attest;
+mod capture;
+mod clip;
+mod config;
+mod device_api;
+mod device_key;
+mod native_msg;
+#[cfg(windows)]
+mod pipe;
+#[cfg(windows)]
+mod viewer;
+
+use clap::{Parser, Subcommand};
+use serde_json::{json, Value};
+use std::io;
+use std::path::PathBuf;
+
+/// drm-agent - the Tier E "user helper" half only (plan.md §5/§6). There
+/// is no Windows-service wrapper here; see README.md for exactly what's
+/// implemented vs. still just plan.md.
+#[derive(Parser)]
+#[command(name = "drm-agent")]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Run the attestation handshake once against the server and print the result.
+    Attest {
+        #[arg(long)]
+        device_id: String,
+        #[arg(long)]
+        device_key: PathBuf,
+        #[arg(long, default_value = "https://localhost:8443")]
+        server: String,
+        #[arg(long)]
+        ca_bundle: PathBuf,
+    },
+    /// Run as the native messaging host the browser extension launches.
+    /// Reads/writes Chrome's stdio framing on stdin/stdout. Chrome and Edge
+    /// invoke the exe as `drm-agent.exe chrome-extension://<id>/
+    /// [--parent-window=<hwnd>]` - no subcommand, no custom flags -
+    /// which `chrome_launch_args` turns into this subcommand. Settings come
+    /// from policy/registry/config file (config.rs); the --device-id/etc.
+    /// flags exist only for manual testing from a shell.
+    NativeHost {
+        #[arg(long)]
+        device_id: Option<String>,
+        #[arg(long)]
+        device_key: Option<PathBuf>,
+        #[arg(long)]
+        server: Option<String>,
+        #[arg(long)]
+        ca_bundle: Option<PathBuf>,
+        #[arg(long)]
+        config: Option<PathBuf>,
+        /// Swallows the extension-origin argument Chrome appends; unused.
+        #[arg(value_name = "EXTENSION_ORIGIN")]
+        _origin: Option<String>,
+    },
+    /// Serve the Office add-in's named pipe (`\\.\pipe\pq-drm-agent.<USERNAME>`)
+    /// until killed. Settings come from the config file, like native-host.
+    #[cfg(windows)]
+    PipeServer {
+        #[arg(long)]
+        config: Option<PathBuf>,
+        /// Accept pipe clients other than WINWORD.EXE / POWERPNT.EXE.
+        /// For manual testing with `pipe-call` only.
+        #[arg(long)]
+        allow_any_client: bool,
+        /// Detach from the console (the MSI's sign-in Run entry uses this,
+        /// so no console window stays open). Errors then go nowhere visible.
+        #[arg(long)]
+        hide_console: bool,
+    },
+    /// Open the Tier E protected viewer for one item: drm-agent's own window,
+    /// excluded from screen capture, hosting the viewer page in WebView2
+    /// (threat model T-20). The extension starts this through `open-viewer`.
+    #[cfg(windows)]
+    Viewer {
+        /// The content item's id (a UUID).
+        #[arg(long)]
+        content: String,
+        /// Pick the client certificate for this email from the user's store.
+        #[arg(long)]
+        user: Option<String>,
+        #[arg(long)]
+        config: Option<PathBuf>,
+        /// Test automation only (debug build + EnableTestAutomation).
+        #[arg(long)]
+        debug_port: Option<u16>,
+        /// Test automation only: skip capture exclusion, as a control.
+        #[arg(long)]
+        no_protect: bool,
+    },
+    /// Send one JSON request line to a running pipe-server and print the
+    /// response line - what the add-in does, for testing without Word.
+    #[cfg(windows)]
+    PipeCall {
+        /// e.g. '{"op":"pending","targetApp":"word"}'
+        json: String,
+    },
+}
+
+#[tokio::main]
+async fn main() {
+    let cli = Cli::parse_from(chrome_launch_args(std::env::args_os().collect()));
+    match cli.command {
+        Command::Attest { device_id, device_key, server, ca_bundle } => {
+            match attest::attest(&server, &ca_bundle, &device_id, &device_key).await {
+                Ok(res) => {
+                    println!("{}", serde_json::to_string_pretty(&res).unwrap());
+                }
+                Err(e) => {
+                    eprintln!("attestation failed: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        #[cfg(windows)]
+        Command::PipeServer { config, allow_any_client, hide_console } => {
+            if hide_console {
+                // SAFETY: no console handles are held across this call.
+                let _ = unsafe { windows::Win32::System::Console::FreeConsole() };
+            }
+            let result = async {
+                let (device_id, device_key, server, ca_bundle) =
+                    resolve_native_host_settings(None, None, None, None, config)?;
+                let api = device_api::DeviceApi::new(&server, &ca_bundle, &device_id, &device_key)?;
+                pipe::serve(api, allow_any_client).await
+            }
+            .await;
+            if let Err(e) = result {
+                eprintln!("drm-agent: {e}");
+                std::process::exit(1);
+            }
+        }
+        #[cfg(windows)]
+        Command::Viewer { content, user, config, debug_port, no_protect } => {
+            let result = match resolve_native_host_settings(None, None, None, None, config) {
+                Ok((device_id, device_key, server, ca_bundle)) => {
+                    let opts = viewer::ViewerOptions {
+                        server, content_id: content, user, device_id, device_key, ca_bundle, debug_port, no_protect,
+                    };
+                    let rt = tokio::runtime::Handle::current();
+                    // Its own thread: the window's message loop and WebView2
+                    // need a COM single-threaded apartment.
+                    tokio::task::spawn_blocking(move || viewer::run(opts, rt))
+                        .await
+                        .unwrap_or_else(|e| Err(e.to_string()))
+                }
+                Err(e) => Err(e),
+            };
+            if let Err(e) = result {
+                eprintln!("drm-agent viewer: {e}");
+                std::process::exit(1);
+            }
+        }
+        #[cfg(windows)]
+        Command::PipeCall { json } => {
+            if let Err(e) = pipe_call(&json).await {
+                eprintln!("drm-agent: {e}");
+                std::process::exit(1);
+            }
+        }
+        Command::NativeHost { device_id, device_key, server, ca_bundle, config, .. } => {
+            let resolved = resolve_native_host_settings(device_id, device_key, server, ca_bundle, config);
+            match resolved {
+                Ok((device_id, device_key, server, ca_bundle)) => {
+                    run_native_host(&device_id, &device_key, &server, &ca_bundle).await;
+                }
+                Err(e) => {
+                    eprintln!("drm-agent: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+    }
+}
+
+fn resolve_native_host_settings(
+    device_id: Option<String>,
+    device_key: Option<PathBuf>,
+    server: Option<String>,
+    ca_bundle: Option<PathBuf>,
+    config_path: Option<PathBuf>,
+) -> Result<(String, PathBuf, String, PathBuf), String> {
+    if let (Some(d), Some(k), Some(s), Some(c)) =
+        (device_id.clone(), device_key.clone(), server.clone(), ca_bundle.clone())
+    {
+        return Ok((d, k, s, c));
+    }
+    let cfg = config::resolve(config_path)?;
+    Ok((
+        device_id.unwrap_or(cfg.device_id),
+        device_key.unwrap_or(cfg.device_key),
+        server.unwrap_or(cfg.server),
+        ca_bundle.unwrap_or(cfg.ca_bundle),
+    ))
+}
+
+async fn run_native_host(device_id: &str, device_key: &PathBuf, server: &str, ca_bundle: &PathBuf) {
+    loop {
+        let msg = match native_msg::read_message(io::stdin()) {
+            Ok(Some(m)) => m,
+            Ok(None) => break, // Chrome closed the pipe
+            Err(e) => {
+                let _ = native_msg::write_message(
+                    io::stdout(),
+                    &json!({"type": "error", "error": e.to_string()}),
+                );
+                break;
+            }
+        };
+
+        let request_id = msg.get("requestId").cloned().unwrap_or(Value::Null);
+        let response = handle_message(&msg, device_id, device_key, server, ca_bundle).await;
+        let mut response = response;
+        if let Value::Object(ref mut map) = response {
+            map.insert("requestId".to_string(), request_id);
+        }
+        if native_msg::write_message(io::stdout(), &response).is_err() {
+            break;
+        }
+    }
+}
+
+async fn handle_message(
+    msg: &Value,
+    device_id: &str,
+    device_key: &PathBuf,
+    server: &str,
+    ca_bundle: &PathBuf,
+) -> Value {
+    let msg_type = msg.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    match msg_type {
+        #[cfg(windows)]
+        "open-viewer" => open_viewer(msg),
+        "attest" => match attest::attest(server, ca_bundle, device_id, device_key).await {
+            Ok(res) => json!({
+                "type": "attest-result",
+                "ok": true,
+                "deviceId": res.device_id,
+                "verifiedAt": res.verified_at,
+                "attestationToken": res.attestation_token,
+                "attestationExpiresAt": res.attestation_expires_at,
+            }),
+            Err(e) => json!({"type": "attest-result", "ok": false, "error": e}),
+        },
+        #[cfg(windows)]
+        "protect-window" => handle_protect_window(msg, true),
+        #[cfg(windows)]
+        "unprotect-window" => handle_protect_window(msg, false),
+        other => json!({"type": "error", "error": format!("unknown message type: {other}")}),
+    }
+}
+
+/// Start `drm-agent viewer` for an item, detached from the browser that
+/// launched this native host (T-20). Only a UUID and an email-shaped user
+/// name reach the command line.
+#[cfg(windows)]
+fn open_viewer(msg: &Value) -> Value {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+    let content = msg.get("contentId").and_then(Value::as_str).unwrap_or("");
+    if !viewer::valid_content_id(content) {
+        return json!({"type": "open-viewer-result", "ok": false, "error": "contentId must be a UUID"});
+    }
+    let user = msg.get("user").and_then(Value::as_str);
+    if let Some(u) = user {
+        if !viewer::valid_user(u) {
+            return json!({"type": "open-viewer-result", "ok": false, "error": "bad user"});
+        }
+    }
+    let exe = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(e) => return json!({"type": "open-viewer-result", "ok": false, "error": e.to_string()}),
+    };
+    let spawn = |flags: u32| {
+        let mut cmd = Command::new(&exe);
+        cmd.args(["viewer", "--content", content]);
+        if let Some(u) = user {
+            cmd.args(["--user", u]);
+        }
+        // Never inherit the native-messaging stdio pipes.
+        cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(flags).spawn()
+    };
+    // Out of the browser's job object if it allows that, so closing the
+    // browser doesn't take the viewer with it.
+    match spawn(DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB).or_else(|_| spawn(DETACHED_PROCESS)) {
+        Ok(child) => json!({"type": "open-viewer-result", "ok": true, "pid": child.id()}),
+        Err(e) => json!({"type": "open-viewer-result", "ok": false, "error": e.to_string()}),
+    }
+}
+
+#[cfg(windows)]
+fn handle_protect_window(msg: &Value, protect: bool) -> Value {
+    let Some(bounds) = msg.get("bounds") else {
+        return json!({"type": "protect-window-result", "ok": false, "error": "missing bounds"});
+    };
+    let get = |k: &str| bounds.get(k).and_then(|v| v.as_i64()).map(|v| v as i32);
+    let (Some(x), Some(y), Some(width), Some(height)) =
+        (get("x"), get("y"), get("width"), get("height"))
+    else {
+        return json!({"type": "protect-window-result", "ok": false, "error": "bounds must have x,y,width,height"});
+    };
+
+    let b = capture::Bounds { x, y, width, height };
+    match capture::find_window_by_bounds(&b, 4) {
+        Some(hwnd) => {
+            let result = if protect { capture::protect(hwnd) } else { capture::unprotect(hwnd) };
+            match result {
+                Ok(()) => json!({"type": "protect-window-result", "ok": true}),
+                Err(e) => json!({"type": "protect-window-result", "ok": false, "error": e.to_string()}),
+            }
+        }
+        None => json!({"type": "protect-window-result", "ok": false, "error": "no window matched those bounds"}),
+    }
+}
+
+#[cfg(windows)]
+async fn pipe_call(json: &str) -> Result<(), String> {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let name = pipe::pipe_name();
+    let client = tokio::net::windows::named_pipe::ClientOptions::new()
+        .open(&name)
+        .map_err(|e| format!("opening {name}: {e} (is `drm-agent pipe-server` running?)"))?;
+    let (r, mut w) = tokio::io::split(client);
+    w.write_all(format!("{}
+", json.trim()).as_bytes()).await.map_err(|e| e.to_string())?;
+    let line = BufReader::new(r)
+        .lines()
+        .next_line()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("pipe closed without a response")?;
+    let pretty = serde_json::from_str::<Value>(&line)
+        .map(|v| serde_json::to_string_pretty(&v).unwrap())
+        .unwrap_or(line);
+    println!("{pretty}");
+    Ok(())
+}
+
+/// Chrome/Edge launch a native messaging host as `<exe> chrome-extension://<id>/`
+/// (Windows adds `--parent-window=<hwnd>`), with no way to name a subcommand.
+/// Found in milestone 9: the old code expected `native-host <origin>` and
+/// would have refused every real browser launch. Rewrite that form into
+/// `native-host <origin>`; anything else passes through unchanged.
+fn chrome_launch_args(args: Vec<std::ffi::OsString>) -> Vec<std::ffi::OsString> {
+    let origin = args.get(1).and_then(|a| a.to_str()).filter(|a| a.starts_with("chrome-extension://"));
+    match origin {
+        Some(origin) => vec![args[0].clone(), "native-host".into(), origin.into()],
+        None => args,
+    }
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::*;
+
+    #[test]
+    fn chrome_style_launch_becomes_native_host() {
+        let os = |v: &[&str]| v.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
+        let cli = Cli::parse_from(chrome_launch_args(os(&["drm-agent.exe", "chrome-extension://abc/", "--parent-window=123"])));
+        assert!(matches!(cli.command, Command::NativeHost { .. }));
+        let cli = Cli::parse_from(chrome_launch_args(os(&["drm-agent.exe", "chrome-extension://abc/"])));
+        assert!(matches!(cli.command, Command::NativeHost { .. }));
+        // ordinary CLI use is untouched
+        let cli = Cli::parse_from(chrome_launch_args(os(&["drm-agent.exe", "pipe-server"])));
+        assert!(matches!(cli.command, Command::PipeServer { .. }));
+    }
+}

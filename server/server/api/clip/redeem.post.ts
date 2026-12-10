@@ -1,0 +1,143 @@
+// POST /api/clip/redeem - plan.md §6 hand-off final step: "The add-in
+// redeems the grant through the agent ... It gets the clip as encrypted
+// segments plus a license."
+//
+// Deviation from plan.md, forced by milestone 6's finding: plan.md says
+// "over mTLS with the device cert", but rustls can't present an ML-DSA
+// client cert, so the agent authenticates by signing (purpose
+// `clip-redeem\n<grantId>`) - see utils/device-auth.ts. The license this
+// issues is bound to the *device* cert's fingerprint (cnf.x5t#S256), so
+// only that device can lease keys for the clip afterwards - the same
+// channel-binding rule browser licenses follow with the user cert.
+import { randomUUID } from "node:crypto";
+import { and, asc, eq, gt, gte, isNull, lte } from "drizzle-orm";
+import { createError, defineEventHandler, readBody } from "h3";
+import { db } from "../../db";
+import { clipGrants, content, licenses, policies, segments } from "../../db/schema";
+import { getEffectiveAccess } from "../../utils/access";
+import { appendAudit } from "../../utils/audit";
+import { authenticateDevice, type DeviceSignedFields } from "../../utils/device-auth";
+import { assertUuid } from "../../utils/ids";
+import { signLicense } from "../../utils/license-token";
+import { getObject } from "../../utils/s3";
+
+interface RedeemRequest extends DeviceSignedFields {
+  grantId: string;
+}
+
+function fail(statusCode: number, statusMessage: string): never {
+  throw createError({ statusCode, statusMessage });
+}
+
+export default defineEventHandler(async (event) => {
+  const body = await readBody<RedeemRequest>(event);
+  if (!body?.grantId) fail(400, "grantId is required");
+  assertUuid(body.grantId, "grantId");
+  const { device, fingerprint } = await authenticateDevice(body, `clip-redeem\n${body.grantId}`);
+
+  const [grant] = await db.select().from(clipGrants).where(eq(clipGrants.id, body.grantId)).limit(1);
+  if (!grant) fail(404, "clip grant not found");
+  // A grant is for one user; only a device enrolled to that user may redeem it.
+  if (grant.userId !== device.userId) fail(403, "clip grant belongs to a different user");
+
+  const now = new Date();
+  // Single-use, atomically: the conditional UPDATE is the check. Two
+  // concurrent redemptions can't both see redeemedAt = null and win.
+  const [claimed] = await db
+    .update(clipGrants)
+    .set({ redeemedAt: now, redeemedByDeviceId: device.id })
+    .where(and(eq(clipGrants.id, grant.id), isNull(clipGrants.redeemedAt), gt(clipGrants.expiresAt, now)))
+    .returning();
+  if (!claimed) fail(409, "clip grant already redeemed or expired");
+
+  // Re-run the policy check at redemption: access may have changed since
+  // the grant was issued (addressing edit, share revoked, window closed).
+  const [contentRow] = await db.select().from(content).where(eq(content.id, grant.contentId)).limit(1);
+  if (!contentRow || contentRow.status !== "active") fail(403, "content is not active");
+  if (now < contentRow.notBefore || now > contentRow.notAfter) fail(403, "content is outside its access window");
+  const access = await getEffectiveAccess(contentRow, grant.userId);
+  if (!access || !access.allowedTiers.includes(grant.tier)) fail(403, "tier no longer allowed for this content");
+  const [policyRow] = await db
+    .select()
+    .from(policies)
+    .where(and(eq(policies.contentId, grant.contentId), eq(policies.tier, grant.tier)))
+    .limit(1);
+  const stillAllowed = grant.targetApp === "word" ? policyRow?.canClipWord : policyRow?.canClipPpt;
+  if (!policyRow || !stillAllowed || !policyRow.canView) fail(403, `policy no longer allows clipping to ${grant.targetApp}`);
+
+  const rangeFilter =
+    grant.rangeKind === "range"
+      ? and(gte(segments.segmentIndex, grant.rangeStart!), lte(segments.segmentIndex, grant.rangeEnd!))
+      : undefined;
+  const segmentRows = await db
+    .select()
+    .from(segments)
+    .where(and(eq(segments.contentId, grant.contentId), rangeFilter))
+    .orderBy(asc(segments.segmentIndex));
+
+  const licenseId = randomUUID();
+  const expiresAt =
+    access.shareNotAfter && access.shareNotAfter < contentRow.notAfter ? access.shareNotAfter : contentRow.notAfter;
+  const rights = {
+    canView: policyRow.canView,
+    canClipWord: policyRow.canClipWord,
+    canClipPpt: policyRow.canClipPpt,
+    canShare: policyRow.canShare,
+    canShareWhole: policyRow.canShareWhole,
+  };
+  const token = signLicense({
+    licenseId,
+    contentId: grant.contentId,
+    userId: grant.userId,
+    tier: grant.tier,
+    rights,
+    cnf: { "x5t#S256": fingerprint },
+    notBefore: contentRow.notBefore.toISOString(),
+    notAfter: contentRow.notAfter.toISOString(),
+    issuedAt: now.toISOString(),
+    expiresAt: expiresAt.toISOString(),
+  });
+  await db.insert(licenses).values({
+    id: licenseId,
+    contentId: grant.contentId,
+    userId: grant.userId,
+    certFingerprint: fingerprint,
+    tier: grant.tier,
+    rightsSnapshot: rights,
+    issuedAt: now,
+    expiresAt,
+    signature: token,
+  });
+  await db.update(clipGrants).set({ licenseId }).where(eq(clipGrants.id, grant.id));
+
+  // Ciphertext only (iv||tag||ct, as stored) - the DEKs come later, per
+  // lease, ML-KEM-wrapped to the agent (POST /api/clip/lease).
+  const segmentBlobs = await Promise.all(
+    segmentRows.map(async (seg) => ({
+      segmentId: seg.id,
+      index: seg.segmentIndex,
+      kind: seg.kind,
+      ciphertext: (await getObject(seg.objectKey)).toString("base64"),
+    })),
+  );
+
+  await appendAudit("clip.redeemed", grant.userId, grant.contentId, {
+    grantId: grant.id,
+    licenseId,
+    deviceId: device.id,
+    targetApp: grant.targetApp,
+    segmentCount: segmentRows.length,
+  });
+
+  return {
+    grantId: grant.id,
+    licenseId,
+    license: token,
+    contentId: grant.contentId,
+    title: contentRow.title,
+    tier: grant.tier,
+    targetApp: grant.targetApp,
+    expiresAt,
+    segments: segmentBlobs,
+  };
+});

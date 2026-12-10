@@ -1,0 +1,3 @@
+# The extension's packing key (its public half is manifest.json's "key", which
+# fixes the extension ID). Keep the private key out of the repo.
+.signing/

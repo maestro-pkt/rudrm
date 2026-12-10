@@ -1,0 +1,91 @@
+# Shared openssl(1) config for both the classical and PQ test CA hierarchies.
+# CA_DIR / CA_KEY / CA_CERT / DEFAULT_MD are set via environment before each
+# `openssl ca`/`openssl req` invocation - see pki/make-pki.sh.
+
+[ ca ]
+default_ca = CA_default
+
+[ CA_default ]
+dir             = $ENV::CA_DIR
+new_certs_dir   = $dir/newcerts
+database        = $dir/index.txt
+serial          = $dir/serial
+crlnumber       = $dir/crlnumber
+RANDFILE        = $dir/.rand
+
+private_key     = $ENV::CA_KEY
+certificate     = $ENV::CA_CERT
+
+default_md      = $ENV::DEFAULT_MD
+default_days    = 1825
+default_crl_days = 30
+preserve        = no
+policy          = policy_loose
+copy_extensions = none
+unique_subject  = no
+
+[ policy_loose ]
+countryName            = optional
+stateOrProvinceName    = optional
+organizationName       = optional
+organizationalUnitName = optional
+commonName             = supplied
+emailAddress           = optional
+
+[ req ]
+distinguished_name = req_dn
+string_mask        = utf8only
+
+[ req_dn ]
+
+# -- intermediate CA signing (CA:true, pathlen:0) --------------------------
+[ v3_intermediate_ca ]
+basicConstraints        = critical,CA:true,pathlen:0
+keyUsage                = critical,digitalSignature,cRLSign,keyCertSign
+subjectKeyIdentifier    = hash
+authorityKeyIdentifier  = keyid:always,issuer
+
+# -- server leaf cert (browser-facing TLS, SAN via -extfile per call) ------
+[ server_cert ]
+basicConstraints        = CA:FALSE
+keyUsage                = critical,digitalSignature,keyEncipherment
+extendedKeyUsage        = serverAuth
+subjectKeyIdentifier    = hash
+authorityKeyIdentifier  = keyid,issuer
+crlDistributionPoints   = @crl_section
+authorityInfoAccess     = @ocsp_section
+
+# -- browser user client cert -----------------------------------------------
+[ usr_cert ]
+basicConstraints        = CA:FALSE
+keyUsage                = critical,digitalSignature
+extendedKeyUsage        = clientAuth
+subjectKeyIdentifier    = hash
+authorityKeyIdentifier  = keyid,issuer
+crlDistributionPoints   = @crl_section
+authorityInfoAccess     = @ocsp_section
+
+# -- agent/device client cert + license-signing cert (PQ hierarchy) --------
+[ device_cert ]
+basicConstraints        = CA:FALSE
+keyUsage                = critical,digitalSignature
+extendedKeyUsage        = clientAuth
+subjectKeyIdentifier    = hash
+authorityKeyIdentifier  = keyid,issuer
+crlDistributionPoints   = @crl_section
+authorityInfoAccess     = @ocsp_section
+
+[ signing_cert ]
+basicConstraints        = CA:FALSE
+keyUsage                = critical,digitalSignature
+subjectKeyIdentifier    = hash
+authorityKeyIdentifier  = keyid,issuer
+
+[ crl_section ]
+URI.0 = http://drm.local/crl/intermediate.crl
+
+[ ocsp_section ]
+OCSP;URI.0 = http://drm.local:8888
+
+[ crl_ext ]
+authorityKeyIdentifier = keyid:always

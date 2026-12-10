@@ -1,0 +1,46 @@
+// GET /api/content - the caller's own items ("My content"), newest first,
+// with counts for the list page. Metadata only, like GET /api/content/:id.
+import { and, count, desc, eq, gt, isNull } from "drizzle-orm";
+import { defineEventHandler } from "h3";
+import { db } from "../../db";
+import { content, contentRecipients, licenses, segments, shares } from "../../db/schema";
+import { requireUser } from "../../utils/auth";
+
+export default defineEventHandler(async (event) => {
+  const caller = requireUser(event);
+  const items = await db
+    .select()
+    .from(content)
+    .where(eq(content.createdBy, caller.userId))
+    .orderBy(desc(content.createdAt));
+
+  const now = new Date();
+  const countBy = async (table: any, where: (id: string) => any, id: string) =>
+    (await db.select({ n: count() }).from(table).where(where(id)))[0].n;
+
+  return Promise.all(
+    items.map(async (c) => ({
+      id: c.id,
+      title: c.title,
+      contentType: c.contentType,
+      status: c.status,
+      notBefore: c.notBefore,
+      notAfter: c.notAfter,
+      allowedTiers: c.allowedTiers,
+      createdAt: c.createdAt,
+      updatedAt: c.updatedAt,
+      segmentCount: await countBy(segments, (id) => eq(segments.contentId, id), c.id),
+      recipientCount: await countBy(contentRecipients, (id) => eq(contentRecipients.contentId, id), c.id),
+      liveLicenseCount: await countBy(
+        licenses,
+        (id) => and(eq(licenses.contentId, id), isNull(licenses.revokedAt), gt(licenses.expiresAt, now)),
+        c.id,
+      ),
+      liveShareCount: await countBy(
+        shares,
+        (id) => and(eq(shares.contentId, id), isNull(shares.revokedAt), gt(shares.notAfter, now)),
+        c.id,
+      ),
+    })),
+  );
+});

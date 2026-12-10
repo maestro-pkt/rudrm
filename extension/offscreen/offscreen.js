@@ -1,0 +1,40 @@
+// Tier E segment decryption boundary (plan.md §5: "Segment decryption
+// happens in the extension offscreen document, never in page JS").
+//
+// NOT WIRED UP: this only implements the decrypt primitive itself (same
+// AES-256-GCM/tag-reordering as app/workers/decrypt-worker.ts in
+// server/, already verified there against the server's wire format).
+// There is no code here fetching segments, requesting leases, or talking
+// to the background worker to receive already-unwrapped DEKs from the
+// agent - plan.md's "Lease keys are unwrapped in the agent" implies a
+// background-worker <-> agent exchange this milestone didn't build out
+// (see CLAUDE.md "Tier E device attestation" for the reasoning on scope).
+// Treat this file as the one proven building block, not a working
+// pipeline.
+
+// Our wire/storage convention is iv(12) || authTag(16) || ciphertext.
+// SubtleCrypto's AES-GCM wants `iv` separately and `data` = ciphertext
+// with the tag appended at the end.
+function toSubtleGcmInput(blob) {
+  const iv = blob.slice(0, 12);
+  const tag = blob.slice(12, 28);
+  const ciphertext = blob.slice(28);
+  const data = new Uint8Array(ciphertext.length + tag.length);
+  data.set(ciphertext, 0);
+  data.set(tag, ciphertext.length);
+  return { iv, data };
+}
+
+async function decryptSegment(dekRawBytes, ciphertextBlob) {
+  const key = await crypto.subtle.importKey("raw", dekRawBytes, "AES-GCM", false, ["decrypt"]);
+  const { iv, data } = toSubtleGcmInput(new Uint8Array(ciphertextBlob));
+  return crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, data);
+}
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (message?.type !== "decrypt-segment") return false;
+  decryptSegment(message.dek, message.ciphertext)
+    .then((plaintext) => sendResponse({ ok: true, plaintext }))
+    .catch((err) => sendResponse({ ok: false, error: String(err?.message ?? err) }));
+  return true;
+});

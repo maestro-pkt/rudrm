@@ -1,0 +1,238 @@
+// Tier E end to end (threat model T-17, T-19, T-20; test plan P9-25 to P9-33).
+//
+// Tier E content is shown only in drm-agent's protected viewer: the agent's own
+// window, excluded from screen capture, hosting the viewer page in WebView2.
+// In Edge, the PQ-DRM extension can only open that window. This script checks
+// both halves:
+//   - Edge with the unpacked extension (the agent registered as its native
+//     host): an E-only item isn't shown in the browser and the protected
+//     viewer opens; an E-or-D item is Tier D in the browser.
+//   - The protected viewer itself, driven over the DevTools protocol, which
+//     only a debug build with HKCU\Software\PQ-DRM\EnableTestAutomation = 1
+//     allows (--debug-port): Tier E with the agent's token, capture blocked
+//     (a screen capture of the window shows the magenta backdrop behind it),
+//     renewal, device revocation, and navigation pinned to the item.
+//
+// Needs, beyond viewer-browser.mjs's setup (PLAYWRIGHT_HOME, stack up and seeded):
+//   - drm-agent built in release *and* debug (cargo build; cargo build --release),
+//     each with a drm-agent-config.json for device-01 beside it; the release one
+//     also with com.pq_drm.agent.json, registered under HKCU (extension/README.md);
+//   - alice's client certificate in her Windows store (the protected viewer
+//     picks it from there; Playwright doesn't present it);
+//   - HKCU\Software\PQ-DRM\EnableTestAutomation = 1.
+// device-01 belongs to alice after a seed, so this runs as alice. Headed:
+// windows open on the desktop. About 3 minutes.
+//
+//   node tests/manual/viewer-tier-e.mjs [--out dir]
+import { createRequire } from "node:module";
+import { execFileSync, spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { fixture, http } from "../lib/drm.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = resolve(HERE, "..", "..");
+const requireFrom = createRequire(
+  process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
+);
+const { chromium } = requireFrom("playwright");
+const PKI_OUT = resolve(process.env.PKI_OUT ?? join(ROOT, "pki", "out"));
+const EXTENSION = join(ROOT, "extension");
+const AGENT_DEBUG = join(ROOT, "agent", "target", "debug", "drm-agent.exe");
+const AGENT_RELEASE = join(ROOT, "agent", "target", "release", "drm-agent.exe");
+const CAPTURE = join(HERE, "capture-window.ps1");
+const SERVER = process.env.DRM_SERVER ?? "https://localhost:8443";
+const WINDOW_TITLE = "PQ-DRM protected viewer";
+const args = process.argv.slice(2);
+const flag = (name, dflt) => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 ? args[i + 1] : dflt;
+};
+const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `pqdrm-tier-e-${Date.now()}`)));
+mkdirSync(out, { recursive: true });
+
+const psql = (sql) => execFileSync("docker", ["exec", "drm-postgres-1", "psql", "-U", "drm", "-d", "drm", "-tAc", sql], { encoding: "utf8" }).trim();
+const ps = (script, ...a) => execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, ...a], { encoding: "utf8" }).trim();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const results = [];
+const check = (id, ok, detail = "") => results.push(`${id.padEnd(60)} ${ok ? "PASS" : "FAIL"}  ${detail}`);
+
+async function create(overrides) {
+  const r = await http("alice", "POST", "/api/content", fixture("text-basic.json", overrides));
+  if (r.status !== 200) throw new Error(`create: HTTP ${r.status} ${JSON.stringify(r.data)}`);
+  return r.data.id;
+}
+const E_ONLY = { allowedTiers: ["E"], policies: [{ tier: "E", canView: true }], recipients: [] };
+const licenses = (id) => psql(`select coalesce(string_agg(tier::text, ' ' order by issued_at), '') from licenses where content_id = '${id}'`);
+const viewerProcs = (contentId) =>
+  `Get-CimInstance Win32_Process -Filter "Name='drm-agent.exe'" | Where-Object { $_.CommandLine -like '*viewer*${contentId}*' }`;
+function killViewers(contentId) {
+  try { execFileSync("powershell", ["-NoProfile", "-Command", `${viewerProcs(contentId)} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`]); } catch {}
+}
+const countViewers = (contentId) =>
+  Number(execFileSync("powershell", ["-NoProfile", "-Command", `@(${viewerProcs(contentId)}).Count`], { encoding: "utf8" }).trim());
+
+async function viewerState(page) {
+  return page.evaluate(() => {
+    const root = document.querySelector(".viewer-root");
+    const surface = document.querySelector(".viewer-surface");
+    return {
+      tier: root?.getAttribute("data-tier") ?? "",
+      capture: root?.getAttribute("data-capture") ?? "",
+      alert: (document.querySelector("[role=alert]") ?? document.querySelector("[role=status]"))?.textContent?.trim() ?? "",
+      shown: !!surface && getComputedStyle(surface).display !== "none",
+      url: location.href,
+    };
+  });
+}
+async function settle(page) {
+  await Promise.race([
+    page.locator(".viewer-toolbar").waitFor({ state: "visible", timeout: 30000 }),
+    page.locator("[role=alert]").waitFor({ timeout: 30000 }),
+    page.locator("[role=status]").waitFor({ timeout: 30000 }),
+    page.locator("text=/^Error:/").waitFor({ timeout: 30000 }),
+  ]);
+  await page.waitForTimeout(300);
+}
+
+/** Start the debug agent's protected viewer and attach to it over CDP. */
+async function openProtected(contentId, port, extra = []) {
+  const child = spawn(AGENT_DEBUG, ["viewer", "--content", contentId, "--user", "alice@pq-drm.test", "--debug-port", String(port), ...extra], { stdio: ["ignore", "ignore", "pipe"] });
+  let stderr = "";
+  child.stderr.on("data", (d) => (stderr += d));
+  for (let i = 0; i < 60; i++) {
+    if (child.exitCode !== null) throw new Error(`viewer exited ${child.exitCode}: ${stderr.trim()}`);
+    let browser;
+    try {
+      browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+    } catch {
+      await sleep(500);
+      continue;
+    }
+    for (let j = 0; j < 40; j++) {
+      const page = browser.contexts().flatMap((c) => c.pages()).find((p) => p.url().includes("/viewer/"));
+      if (page) return { child, browser, page };
+      await sleep(250);
+    }
+    throw new Error("no viewer page in the protected viewer");
+  }
+  throw new Error(`protected viewer didn't come up: ${stderr.trim()}`);
+}
+
+const device = psql("select d.id from devices d join users u on u.id = d.user_id where u.email = 'alice@pq-drm.test' limit 1");
+if (!device) throw new Error("no device owned by alice: re-seed the DB");
+const cert = [{
+  origin: SERVER,
+  certPath: join(PKI_OUT, "classical", "users", "alice.crt"),
+  keyPath: join(PKI_OUT, "classical", "users", "alice.key"),
+}];
+const eOnly = await create({ ...E_ONLY, title: "Tier E: E only", leaseTtlDefaultSeconds: 60 });
+const both = await create({ title: "Tier E: E or D" });
+const backdrop = spawn("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", CAPTURE, "-Backdrop"], { stdio: "ignore" });
+
+try {
+  // ================================================ Edge with the extension
+  const ctx = await chromium.launchPersistentContext(join(out, "profile"), {
+    channel: "msedge",
+    headless: false,
+    ignoreHTTPSErrors: true,
+    clientCertificates: cert,
+    args: [`--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`],
+  });
+  try {
+    const sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent("serviceworker", { timeout: 10000 }).catch(() => null));
+    check("P9-25 the extension loads with its fixed ID", !!sw?.url().includes("jhkemedbachcidmohmgpdjemkocgofnk"), sw?.url() ?? "no service worker");
+
+    const p1 = await ctx.newPage();
+    await p1.goto(`${SERVER}/viewer/${eOnly}`);
+    await settle(p1);
+    await p1.waitForTimeout(4000); // the native host starts the viewer
+    const s1 = await viewerState(p1);
+    await p1.screenshot({ path: join(out, "26-browser-e-only.png") });
+    const opened = countViewers(eOnly);
+    check("P9-26 browser, E-only: not shown; the protected viewer opens", !s1.shown && /opens in the protected viewer/.test(s1.alert) && opened >= 1, `${opened} viewer process(es); "${s1.alert.slice(0, 120)}"`);
+    killViewers(eOnly);
+    await sleep(500);
+    const lic1 = licenses(eOnly);
+    check("P9-26 browser, E-only: no Tier D license (the opened viewer may hold an E one)", !/D/.test(lic1), lic1 || "none");
+
+    const p2 = await ctx.newPage();
+    await p2.goto(`${SERVER}/viewer/${both}`);
+    await settle(p2);
+    const s2 = await viewerState(p2);
+    const button = await p2.getByRole("button", { name: "Open in protected viewer" }).isVisible();
+    check("P9-27 browser, E-or-D: Tier D, with 'Open in protected viewer'", s2.shown && s2.tier === "D" && button && licenses(both) === "D", `tier ${s2.tier}, button ${button}; licenses ${licenses(both)}`);
+  } finally {
+    await ctx.close();
+  }
+
+  // ================================================ the protected viewer
+  let refused = "";
+  try { execFileSync(AGENT_RELEASE, ["viewer", "--content", eOnly, "--debug-port", "9339"], { encoding: "utf8", stdio: "pipe" }); } catch (e) { refused = String(e.stderr); }
+  check("P9-33 release build refuses --debug-port", /need a debug build/.test(refused), refused.trim().slice(0, 100));
+
+  {
+    const { child, browser, page } = await openProtected(eOnly, 9333);
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(String(e)));
+    try {
+      await settle(page);
+      const s = await viewerState(page);
+      await page.screenshot({ path: join(out, "28-protected.png") });
+      check("P9-28 protected viewer: E-only item renders as Tier E", s.shown && s.tier === "E" && s.capture === "protected", `tier ${s.tier}, capture "${s.capture}" ${s.alert.slice(0, 80)}`);
+      const lic = psql(`select tier || ' ' || coalesce(attested_device_id::text, '-') || ' ' || id from licenses where content_id = '${eOnly}' order by issued_at desc limit 1`).split(" ");
+      check("P9-28 its license is Tier E, bound to the attested device", lic[0] === "E" && lic[1] === device, lic.slice(0, 2).join(" "));
+
+      const cap = JSON.parse(ps(CAPTURE, "-Title", WINDOW_TITLE, "-Out", join(out, "29-capture-protected.png")));
+      check("P9-29 a screen capture of the window doesn't contain it", cap.magenta > 0.9 && cap.white < 0.05, `magenta ${cap.magenta}, white ${cap.white} (${cap.w}x${cap.h})`);
+
+      // Navigation is pinned to this item's viewer page.
+      await page.evaluate((u) => { location.href = u; }, `${SERVER}/content`).catch(() => {});
+      await page.waitForTimeout(1500);
+      const url = page.url();
+      check("P9-32 navigation away from the item is refused", url.includes(`/viewer/${eOnly}`), url);
+
+      // A 60 s lease renews at 48 s, with a fresh token from the agent.
+      await page.waitForTimeout(50_000);
+      const [count, maxRenewal] = psql(`select count(*) || ' ' || coalesce(max(renewal_count), 0) from leases where license_id = '${lic[2]}'`).split(" ").map(Number);
+      check("P9-30 Tier E lease renews in the protected viewer", count >= 2 && maxRenewal >= 1 && (await viewerState(page)).shown, `${count} leases, renewal ${maxRenewal}`);
+
+      psql(`update devices set status = 'revoked' where id = '${device}'`);
+      try {
+        await page.getByRole("heading", { name: "This item is closed" }).waitFor({ timeout: 70_000 });
+        const s4 = await viewerState(page);
+        await page.screenshot({ path: join(out, "31-device-revoked.png") });
+        check("P9-31 revoking the device ends the view at renewal", !s4.shown && /prove it.s managed/.test(s4.alert), s4.alert.slice(0, 120));
+      } finally {
+        psql(`update devices set status = 'active' where id = '${device}'`);
+      }
+      check("P9-31 no page errors", errors.length === 0, errors.join(" | "));
+    } finally {
+      await browser.close().catch(() => {});
+      child.kill();
+    }
+  }
+
+  // Control for P9-29: the same window without exclusion shows the page.
+  {
+    const { child, browser, page } = await openProtected(both, 9334, ["--no-protect"]);
+    try {
+      await settle(page);
+      const cap = JSON.parse(ps(CAPTURE, "-Title", WINDOW_TITLE, "-Out", join(out, "29-capture-control.png")));
+      check("P9-29 control: without exclusion the capture shows the page", cap.magenta < 0.05 && cap.white > 0.5, `magenta ${cap.magenta}, white ${cap.white}`);
+    } finally {
+      await browser.close().catch(() => {});
+      child.kill();
+    }
+  }
+} catch (e) {
+  results.push(`ERROR ${e.message.split(/\r?\n/)[0]}`);
+} finally {
+  backdrop.kill();
+  killViewers(eOnly);
+  killViewers(both);
+}
+console.log(results.join("\n"));
+console.log(`screenshots: ${out}`);
+process.exit(results.some((r) => r.includes("FAIL") || r.startsWith("ERROR")) ? 1 : 0);

@@ -1,0 +1,14 @@
+import { contentSecurityPolicy, inlineScriptHashes } from "../utils/csp";
+
+// See server/utils/csp.ts. `render:response` runs after the page is rendered
+// and before its headers are applied, with the body as a string.
+export default defineNitroPlugin((nitroApp) => {
+  nitroApp.hooks.hook("render:response", (response) => {
+    if (typeof response.body !== "string") return;
+    const headers = (response.headers ??= {}) as Record<string, string>;
+    for (const k of Object.keys(headers)) {
+      if (k.toLowerCase() === "content-security-policy") delete headers[k];
+    }
+    headers["content-security-policy"] = contentSecurityPolicy(inlineScriptHashes(response.body));
+  });
+});

@@ -1,0 +1,33 @@
+#!/bin/sh
+# Runs as "tester". On the first start, imports /keys into Chromium's NSS
+# database (~/.pki/nssdb, which Chromium on Linux uses for both trusted CAs
+# and client certificates), then deletes the .p12 and its password. Then it
+# starts a virtual display, a VNC server on localhost, noVNC on :6080, and
+# Chromium, restarted whenever it's closed.
+set -eu
+
+DB="sql:$HOME/.pki/nssdb"
+if [ -f /keys/user.p12 ]; then
+  mkdir -p "$HOME/.pki/nssdb"
+  [ -f "$HOME/.pki/nssdb/cert9.db" ] || certutil -N -d "$DB" --empty-password
+  certutil -A -d "$DB" -n "PQ-DRM Classical Root CA" -t "C,," -i /keys/root.crt
+  certutil -A -d "$DB" -n "PQ-DRM Classical Intermediate CA" -t ",," -i /keys/intermediate.crt
+  pk12util -i /keys/user.p12 -d "$DB" -w /keys/p12pass.txt
+  rm -f /keys/user.p12 /keys/p12pass.txt
+  echo "keys imported:"
+  certutil -L -d "$DB"
+fi
+
+Xvfb "$DISPLAY" -screen 0 "$SCREEN" -nolisten tcp &
+sleep 1
+openbox &
+x11vnc -display "$DISPLAY" -localhost -forever -shared -nopw -quiet -rfbport 5900 &
+websockify --web /usr/share/novnc 6080 localhost:5900 >/dev/null 2>&1 &
+
+# --no-sandbox: Docker's default seccomp profile blocks the user namespaces
+# Chromium's sandbox needs. Acceptable in a throwaway test container only.
+while true; do
+  chromium --no-sandbox --no-first-run --no-default-browser-check --disable-dev-shm-usage \
+    --start-maximized --user-data-dir="$HOME/.config/chromium" "$START_URL" >/dev/null 2>&1 || true
+  sleep 1
+done

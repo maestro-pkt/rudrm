@@ -1,0 +1,17 @@
+{
+  "title": "Test plan - clip to Word",
+  "contentType": "text",
+  "text": "Clip paragraph one. This may be clipped into Word on a Tier E device.\n\nClip paragraph two. Saved documents must never contain this sentence.\n\nClip paragraph three. Outside a two-paragraph clip.",
+  "notBefore": "${now-1h}",
+  "notAfter": "${now+7d}",
+  "leaseTtlDefaultSeconds": 600,
+  "allowedTiers": ["E", "D"],
+  "policies": [
+    { "tier": "D", "canView": true, "canClipWord": false },
+    { "tier": "E", "canView": true, "canClipWord": true, "canClipPpt": true }
+  ],
+  "recipients": [
+    { "email": "alice@pq-drm.test", "allowedTiers": ["E", "D"] },
+    { "email": "carol@pq-drm.test", "allowedTiers": ["D"] }
+  ]
+}

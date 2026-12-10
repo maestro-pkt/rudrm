@@ -1,0 +1,1 @@
+ALTER TABLE "certs" ADD COLUMN "public_key_spki_der" text;

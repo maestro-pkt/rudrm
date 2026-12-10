@@ -1,0 +1,98 @@
+// Seeds the sample PKI identities (plan.md §9) into the DB so mtls.ts has
+// something to map certs to. Idempotent - re-run after rebuilding the PKI.
+// Run with: npm run db:seed (needs DATABASE_URL reachable and pki/out built).
+import { readFileSync } from "node:fs";
+import { X509Certificate } from "node:crypto";
+import { join } from "node:path";
+import { eq } from "drizzle-orm";
+import { db } from "./index.ts";
+import { certs, devices, users } from "./schema.ts";
+import { insertUserWithNumber } from "../utils/user-number.ts";
+
+const PKI_OUT = process.env.PKI_OUT ?? join(process.cwd(), "..", "pki", "out");
+
+function certInfo(path: string) {
+  const cert = new X509Certificate(readFileSync(path));
+  return {
+    fingerprintSha256: cert.fingerprint256.replace(/:/g, "").toUpperCase(),
+    serialNumber: cert.serialNumber,
+    subject: cert.subject.replace(/\n/g, ", "),
+    notBefore: new Date(cert.validFrom),
+    notAfter: new Date(cert.validTo),
+    publicKeySpkiDer: cert.publicKey.export({ type: "spki", format: "der" }).toString("base64"),
+  };
+}
+
+async function upsertCert(
+  ownerType: "user" | "device",
+  ownerId: string,
+  hierarchy: "classical" | "pq",
+  info: ReturnType<typeof certInfo>,
+) {
+  await db
+    .insert(certs)
+    .values({ ownerType, ownerId, hierarchy, ...info })
+    .onConflictDoUpdate({
+      target: certs.fingerprintSha256,
+      set: { ownerType, ownerId, hierarchy, ...info },
+    });
+}
+
+async function main() {
+  const classicalUsers = [
+    { key: "alice", email: "alice@pq-drm.test", displayName: "Alice (creator, admin)", isAdmin: true },
+    { key: "bob", email: "bob@pq-drm.test", displayName: "Bob (recipient)", isAdmin: false },
+    { key: "carol", email: "carol@pq-drm.test", displayName: "Carol (unauthorized)", isAdmin: false },
+    { key: "mallory", email: "mallory@pq-drm.test", displayName: "Mallory (revoked)", isAdmin: false },
+  ];
+
+  let aliceId: string | undefined;
+
+  for (const u of classicalUsers) {
+    // The sample identities' roles are reset on every seed; status and
+    // canReceive changes made in the admin pages are kept, and so is the
+    // user number a person already has.
+    const [found] = await db.select().from(users).where(eq(users.email, u.email)).limit(1);
+    const userRow = found
+      ? (await db.update(users).set({ displayName: u.displayName, isAdmin: u.isAdmin }).where(eq(users.id, found.id)).returning())[0]
+      : await insertUserWithNumber({ email: u.email, displayName: u.displayName, isAdmin: u.isAdmin });
+
+    if (u.key === "alice") aliceId = userRow.id;
+
+    const info = certInfo(join(PKI_OUT, "classical", "users", `${u.key}.crt`));
+    await upsertCert("user", userRow.id, "classical", info);
+    console.log(`seeded user ${u.email} (cert ${info.fingerprintSha256.slice(0, 16)}...)`);
+  }
+
+  if (!aliceId) {
+    const [alice] = await db.select().from(users).where(eq(users.email, "alice@pq-drm.test")).limit(1);
+    aliceId = alice.id;
+  }
+
+  // device-01 stands in for alice's enrolled Tier E machine (drm-agent).
+  const [existingDevice] = await db
+    .select()
+    .from(devices)
+    .where(eq(devices.name, "alice-laptop (Tier E, device-01)"))
+    .limit(1);
+
+  const deviceRow =
+    existingDevice ??
+    (
+      await db
+        .insert(devices)
+        .values({ userId: aliceId, name: "alice-laptop (Tier E, device-01)" })
+        .returning()
+    )[0];
+
+  const deviceInfo = certInfo(join(PKI_OUT, "pq", "devices", "device-01.crt"));
+  await upsertCert("device", deviceRow.id, "pq", deviceInfo);
+  console.log(`seeded device ${deviceRow.name} (cert ${deviceInfo.fingerprintSha256.slice(0, 16)}...)`);
+}
+
+main()
+  .then(() => process.exit(0))
+  .catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });

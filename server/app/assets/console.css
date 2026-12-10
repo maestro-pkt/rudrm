@@ -1,0 +1,93 @@
+/* PQ-DRM console (milestone 8). Cool stone ground, slate ink, an oxblood
+   "seal" for primary and destructive actions. System faces only: the CSP
+   allows fonts from 'self' and data: alone, and no font files are vendored. */
+:root {
+  --pq-ground: #edefeb;
+  --pq-paper: #ffffff;
+  --pq-ink: #1c2a2f;
+  --pq-steel: #56686f;
+  --pq-line: #c8cec9;
+  --pq-seal: #7b2d3a;
+  --pq-live: #2e6a4e;
+  --pq-amber: #8a5a12;
+  --pq-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --pq-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+html { background: var(--pq-ground); }
+body {
+  margin: 0;
+  color: var(--pq-ink);
+  font-family: var(--pq-sans);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.pq-page { max-width: 1120px; margin: 0 auto; padding: 2rem 1.5rem 4rem; }
+.pq-page h1, .pq-page h2, .pq-page h3 {
+  font-family: var(--pq-serif);
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.2;
+}
+.pq-page h1 { font-size: 2rem; margin: 0 0 0.25rem; }
+.pq-page h2 { font-size: 1.35rem; margin: 2.5rem 0 0.75rem; }
+.pq-page h3 { font-size: 1.05rem; margin: 1.25rem 0 0.5rem; }
+.pq-lede { color: var(--pq-steel); max-width: 62ch; margin: 0 0 1.5rem; }
+.pq-muted { color: var(--pq-steel); }
+.pq-error { color: var(--pq-seal); }
+.pq-ok { color: var(--pq-live); }
+
+/* A section is a band of paper; no stacks of cards. */
+.pq-band {
+  background: var(--pq-paper);
+  border: 1px solid var(--pq-line);
+  border-radius: 6px;
+  padding: 1.25rem 1.5rem;
+}
+.pq-band + .pq-band { margin-top: 1rem; }
+
+.pq-grid { display: grid; gap: 1rem 1.5rem; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
+.pq-field { display: flex; flex-direction: column; gap: 0.35rem; }
+.pq-field > label { font-weight: 600; font-size: 0.9rem; }
+.pq-field small { color: var(--pq-steel); }
+.pq-actions { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; margin-top: 1.25rem; }
+.pq-row-between { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
+
+/* The one bold element: a round status seal next to an item's title. */
+.pq-seal {
+  display: inline-grid;
+  place-items: center;
+  width: 4.5rem;
+  height: 4.5rem;
+  border-radius: 50%;
+  border: 3px double currentColor;
+  font-family: var(--pq-serif);
+  font-weight: 700;
+  font-size: 0.85rem;
+  text-align: center;
+  transform: rotate(-8deg);
+  flex: none;
+}
+.pq-seal[data-state="active"], .pq-seal[data-state="live"] { color: var(--pq-live); }
+.pq-seal[data-state="revoked"] { color: var(--pq-seal); }
+.pq-seal[data-state="draft"], .pq-seal[data-state="expired"] { color: var(--pq-steel); }
+
+/* Small inline state word in tables. */
+.pq-state { font-weight: 600; }
+.pq-state[data-state="live"], .pq-state[data-state="active"], .pq-state[data-state="valid"] { color: var(--pq-live); }
+.pq-state[data-state="revoked"], .pq-state[data-state="disabled"] { color: var(--pq-seal); }
+.pq-state[data-state="expired"] { color: var(--pq-steel); }
+
+.pq-empty { padding: 2.5rem 1rem; text-align: center; color: var(--pq-steel); }
+.pq-empty p { margin: 0 0 1rem; }
+
+code, .pq-id { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.85em; }
+
+:focus-visible { outline: 2px solid var(--pq-seal); outline-offset: 2px; }
+
+@media (max-width: 640px) {
+  .pq-page { padding: 1.25rem 1rem 3rem; }
+  .pq-page h1 { font-size: 1.6rem; }
+  .pq-seal { width: 3.6rem; height: 3.6rem; font-size: 0.75rem; }
+}

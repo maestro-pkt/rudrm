@@ -1,0 +1,2 @@
+ALTER TABLE "licenses" ADD COLUMN "attested_device_id" uuid;--> statement-breakpoint
+ALTER TABLE "licenses" ADD CONSTRAINT "licenses_attested_device_id_devices_id_fk" FOREIGN KEY ("attested_device_id") REFERENCES "public"."devices"("id") ON DELETE no action ON UPDATE no action;

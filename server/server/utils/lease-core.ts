@@ -1,0 +1,201 @@
+// The one lease-issuing path (plan.md §3 step 2), shared by POST /api/lease
+// (browser, user mTLS cert) and POST /api/clip/lease (drm-agent, device-
+// signed request). Re-checks everything from scratch on every call -
+// renewals included, there's no separate renew path - and returns segment
+// DEKs ML-KEM-wrapped to the caller's ephemeral public key.
+//
+// Kept in one place for the same reason access.ts is: two copies of these
+// checks would drift, and a clip lease must never be easier to get than a
+// browser lease for the same content.
+import { and, eq, inArray } from "drizzle-orm";
+import { createError } from "h3";
+import { db } from "../db/index.ts";
+import { content, leases, licenses, policies, segments } from "../db/schema.ts";
+import { aesGcmEncrypt } from "./aes-gcm.ts";
+import { getEffectiveAccess } from "./access.ts";
+import { appendAudit } from "./audit.ts";
+import { assertUuid, assertUuids } from "./ids.ts";
+import { requireDeviceAttestation } from "./tier-e.ts";
+import { unwrapKey } from "./kms.ts";
+import {
+  deriveLeaseWrapKey,
+  encapsulateMlKem768,
+  importMlKem768PublicKeyJwk,
+  type MlKemJwk,
+} from "./pqc.ts";
+
+export interface LeaseCaller {
+  userId: string;
+  // cnf.x5t#S256 the license must be bound to: the user's mTLS cert for
+  // browser leases, the device cert for agent (clip) leases.
+  fingerprint: string;
+  channel: "browser" | "agent";
+}
+
+export interface LeaseRequestFields {
+  licenseId: string;
+  clientKemPub: MlKemJwk;
+  segmentIds: string[];
+  previousLeaseId?: string;
+  // Browser Tier E leases: a fresh attestation token (utils/tier-e.ts).
+  attestation?: string;
+}
+
+export interface LeaseOptions {
+  // Clip leases: the segment indexes the clip grant covered. A clip can
+  // never be re-leased wider than what was clipped.
+  segmentIndexRange?: { startIndex: number; endIndex: number };
+}
+
+export function validateLeaseFields(body: Partial<LeaseRequestFields> | undefined): asserts body is LeaseRequestFields {
+  if (!body?.licenseId || !body?.clientKemPub?.pub || !body?.segmentIds?.length) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: "licenseId, clientKemPub ({kty,alg,pub} JWK) and segmentIds are required",
+    });
+  }
+  // Fail malformed ids with a 400 before they reach a uuid-column query (which
+  // would otherwise surface as a 500 - see utils/ids.ts).
+  assertUuid(body.licenseId, "licenseId");
+  assertUuids(body.segmentIds, "segmentIds");
+  if (body.previousLeaseId !== undefined) assertUuid(body.previousLeaseId, "previousLeaseId");
+}
+
+export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, opts: LeaseOptions = {}) {
+  const [licenseRow] = await db.select().from(licenses).where(eq(licenses.id, body.licenseId)).limit(1);
+  if (!licenseRow) throw createError({ statusCode: 404, statusMessage: "license not found" });
+  if (licenseRow.revokedAt) throw createError({ statusCode: 401, statusMessage: "license revoked" });
+  if (licenseRow.userId !== caller.userId) {
+    throw createError({ statusCode: 403, statusMessage: "license does not belong to you" });
+  }
+  // Channel binding (plan.md §2/§3): the identity presenting this request
+  // must be the one the license was bound to at issuance.
+  if (licenseRow.certFingerprint !== caller.fingerprint) {
+    throw createError({ statusCode: 401, statusMessage: "license is bound to a different certificate" });
+  }
+
+  // A browser Tier E lease needs the device that got the license to attest
+  // again (threat model T-01). Agent (clip) leases are device-signed already.
+  if (caller.channel === "browser" && licenseRow.tier === "E") {
+    await requireDeviceAttestation(body.attestation, caller.userId, licenseRow.attestedDeviceId);
+  }
+
+  const now = new Date();
+  if (now > licenseRow.expiresAt) {
+    throw createError({ statusCode: 401, statusMessage: "license expired" });
+  }
+
+  const [contentRow] = await db.select().from(content).where(eq(content.id, licenseRow.contentId)).limit(1);
+  if (!contentRow || contentRow.status !== "active") {
+    throw createError({ statusCode: 403, statusMessage: "content is not active" });
+  }
+  if (now < contentRow.notBefore || now > contentRow.notAfter) {
+    throw createError({ statusCode: 403, statusMessage: "content is outside its access window" });
+  }
+
+  // Re-check tier/TTL/range fresh from the current addressing state - it
+  // may have changed since the license was issued (CLAUDE.md "Addressing
+  // is distinct from sharing": edits apply on next lease request, not
+  // retroactively to an already-issued lease).
+  const access = await getEffectiveAccess(contentRow, caller.userId);
+  if (!access || !access.allowedTiers.includes(licenseRow.tier)) {
+    throw createError({ statusCode: 403, statusMessage: "tier no longer allowed for this content" });
+  }
+  // The tier's View right, fresh (threat model T-02): turning it off stops
+  // the next lease, like any other policy edit.
+  const [policyRow] = await db
+    .select({ canView: policies.canView })
+    .from(policies)
+    .where(and(eq(policies.contentId, contentRow.id), eq(policies.tier, licenseRow.tier)))
+    .limit(1);
+  if (!policyRow?.canView) {
+    throw createError({ statusCode: 403, statusMessage: `viewing isn't allowed on tier ${licenseRow.tier}` });
+  }
+  let leaseTtlSeconds = access.leaseTtlOverrideSeconds ?? contentRow.leaseTtlDefaultSeconds;
+
+  // Tier D leases are capped shorter than whatever the item/recipient TTL
+  // says (plan.md §5: "Leases are shorter (TTL <= 5 min)") - Tier D has no
+  // device-backed revocation enforcement (no drm-agent), so it leans on
+  // leases expiring quickly instead.
+  if (licenseRow.tier === "D") {
+    leaseTtlSeconds = Math.min(leaseTtlSeconds, 300);
+  }
+
+  const segmentRows = await db
+    .select()
+    .from(segments)
+    .where(and(eq(segments.contentId, licenseRow.contentId), inArray(segments.id, body.segmentIds)));
+  if (segmentRows.length !== body.segmentIds.length) {
+    throw createError({ statusCode: 400, statusMessage: "one or more segmentIds do not belong to this content" });
+  }
+
+  // A snippet share can't be re-leased wider than the range the sharer
+  // themselves handed over - the sharer never gave access to the rest.
+  if (access.via === "share" && access.shareRange?.kind === "range") {
+    const { startIndex, endIndex } = access.shareRange;
+    if (segmentRows.some((seg) => seg.segmentIndex < startIndex || seg.segmentIndex > endIndex)) {
+      throw createError({ statusCode: 403, statusMessage: "segment is outside the shared range" });
+    }
+  }
+  if (opts.segmentIndexRange) {
+    const { startIndex: start, endIndex: end } = opts.segmentIndexRange;
+    if (segmentRows.some((seg) => seg.segmentIndex < start || seg.segmentIndex > end)) {
+      throw createError({ statusCode: 403, statusMessage: "segment is outside the clipped range" });
+    }
+  }
+
+  let renewalCount = 0;
+  if (body.previousLeaseId) {
+    const [prevLease] = await db.select().from(leases).where(eq(leases.id, body.previousLeaseId)).limit(1);
+    if (prevLease && prevLease.licenseId === body.licenseId) {
+      renewalCount = prevLease.renewalCount + 1;
+      await db.update(leases).set({ revokedAt: now }).where(eq(leases.id, prevLease.id));
+    }
+  }
+
+  const clientPub = importMlKem768PublicKeyJwk(body.clientKemPub);
+  const { sharedKey, ciphertext: kemCiphertext } = encapsulateMlKem768(clientPub);
+
+  const hardCap = Math.min(
+    contentRow.notAfter.getTime(),
+    licenseRow.expiresAt.getTime(),
+    access.shareNotAfter?.getTime() ?? Infinity,
+  );
+  const leaseExpiresAt = new Date(Math.min(now.getTime() + leaseTtlSeconds * 1000, hardCap));
+
+  const [leaseRow] = await db
+    .insert(leases)
+    .values({
+      licenseId: body.licenseId,
+      segmentIds: body.segmentIds,
+      clientKemPub: JSON.stringify(body.clientKemPub),
+      issuedAt: now,
+      expiresAt: leaseExpiresAt,
+      renewalCount,
+    })
+    .returning();
+
+  // Bind the derived wrap key to this specific lease so two leases never
+  // derive the same key even if a shared secret were somehow reused.
+  const wrapKey = deriveLeaseWrapKey(sharedKey, Buffer.from(leaseRow.id, "utf8"));
+
+  const wrappedSegments = segmentRows.map((seg) => ({
+    segmentId: seg.id,
+    wrappedKey: aesGcmEncrypt(wrapKey, unwrapKey(seg.wrappedDek)).toString("base64"),
+  }));
+
+  await appendAudit("lease.granted", caller.userId, licenseRow.contentId, {
+    leaseId: leaseRow.id,
+    licenseId: body.licenseId,
+    via: access.via,
+    channel: caller.channel,
+    segmentCount: segmentRows.length,
+  });
+
+  return {
+    leaseId: leaseRow.id,
+    kemCiphertext: kemCiphertext.toString("base64"),
+    expiresAt: leaseExpiresAt,
+    segments: wrappedSegments,
+  };
+}

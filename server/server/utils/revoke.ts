@@ -1,0 +1,112 @@
+// The one place licenses and shares are revoked. Every path goes through
+// here: the revoke routes, policy edits (PATCH /api/content/:id) and
+// disabling a user, so each revocation gets its row, its audit entry and
+// its live SSE push the same way.
+import { and, eq, gt, isNull } from "drizzle-orm";
+import { db } from "../db";
+import { content, licenses, revocations, shares } from "../db/schema";
+import { getEffectiveAccess } from "./access";
+import { appendAudit } from "./audit";
+import { publish } from "./events";
+
+type LicenseRow = typeof licenses.$inferSelect;
+type ShareRow = typeof shares.$inferSelect;
+
+/** Revoke one license: next lease 401s, open viewers/agents get the SSE push now. */
+export async function revokeLicense(row: LicenseRow, actorId: string, reason: string): Promise<boolean> {
+  if (row.revokedAt) return false;
+  const [updated] = await db
+    .update(licenses)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(licenses.id, row.id), isNull(licenses.revokedAt)))
+    .returning({ id: licenses.id });
+  if (!updated) return false; // revoked concurrently
+  await db.insert(revocations).values({ targetType: "license", targetId: row.id, revokedBy: actorId, reason });
+  publish(row.userId, { type: "revoke", licenseId: row.id, contentId: row.contentId });
+  await appendAudit("license.revoked", actorId, row.contentId, {
+    licenseId: row.id,
+    licenseOwner: row.userId,
+    reason,
+  });
+  return true;
+}
+
+export async function revokeShare(row: ShareRow, actorId: string, reason: string): Promise<boolean> {
+  if (row.revokedAt) return false;
+  const [updated] = await db
+    .update(shares)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(shares.id, row.id), isNull(shares.revokedAt)))
+    .returning({ id: shares.id });
+  if (!updated) return false;
+  await db.insert(revocations).values({ targetType: "share", targetId: row.id, revokedBy: actorId, reason });
+  await appendAudit("share.revoked", actorId, row.contentId, {
+    shareId: row.id,
+    sharedTo: row.sharedTo,
+    reason,
+  });
+  return true;
+}
+
+/**
+ * After a content item's policy, addressing or status changed: revoke
+ * every share and live license that the new state no longer allows.
+ *
+ * Shares first, to a fixed point: a share is only as good as its sharer's
+ * own access (CLAUDE.md "A Share can never be broader than its source"),
+ * so removing a recipient also removes the shares they made, and the
+ * shares made from those. Then each live license is checked against its
+ * holder's access now. lease-core re-checks all of this on the next lease
+ * anyway; revoking here is what makes it immediate.
+ */
+export async function reconcileContentAccess(
+  contentId: string,
+  actorId: string,
+  reason: string,
+): Promise<{ revokedLicenses: string[]; revokedShares: string[] }> {
+  const revokedLicenses: string[] = [];
+  const revokedShares: string[] = [];
+  const [item] = await db.select().from(content).where(eq(content.id, contentId)).limit(1);
+  if (!item) return { revokedLicenses, revokedShares };
+  const now = new Date();
+  const inactive = item.status !== "active";
+
+  for (;;) {
+    const live = await db
+      .select()
+      .from(shares)
+      .where(and(eq(shares.contentId, contentId), isNull(shares.revokedAt), gt(shares.notAfter, now)));
+    let changed = false;
+    for (const s of live) {
+      const sharer = inactive ? null : await getEffectiveAccess(item, s.sharedBy);
+      const ok = sharer && sharer.allowedTiers.includes(s.tier) && item.allowedTiers.includes(s.tier);
+      if (!ok && (await revokeShare(s, actorId, reason))) {
+        revokedShares.push(s.id);
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+
+  const liveLicenses = await db
+    .select()
+    .from(licenses)
+    .where(and(eq(licenses.contentId, contentId), isNull(licenses.revokedAt), gt(licenses.expiresAt, now)));
+  for (const l of liveLicenses) {
+    const access = inactive ? null : await getEffectiveAccess(item, l.userId);
+    if (access && access.allowedTiers.includes(l.tier)) continue;
+    if (await revokeLicense(l, actorId, reason)) revokedLicenses.push(l.id);
+  }
+  return { revokedLicenses, revokedShares };
+}
+
+/** Disabling a user: every live license they hold, on any item. */
+export async function revokeUserLicenses(userId: string, actorId: string, reason: string): Promise<string[]> {
+  const live = await db
+    .select()
+    .from(licenses)
+    .where(and(eq(licenses.userId, userId), isNull(licenses.revokedAt), gt(licenses.expiresAt, new Date())));
+  const out: string[] = [];
+  for (const l of live) if (await revokeLicense(l, actorId, reason)) out.push(l.id);
+  return out;
+}

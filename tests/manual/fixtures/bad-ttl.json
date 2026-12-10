@@ -1,0 +1,9 @@
+{
+  "title": "Test plan - invalid: lease TTL too short",
+  "contentType": "text",
+  "text": "Should never be stored.",
+  "notBefore": "${now-1h}",
+  "notAfter": "${now+1d}",
+  "leaseTtlDefaultSeconds": 10,
+  "allowedTiers": ["D"]
+}

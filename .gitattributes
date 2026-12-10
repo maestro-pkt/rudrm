@@ -1,0 +1,6 @@
+* text=auto
+# Run inside Linux containers: must stay LF on every checkout.
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.pptx binary
+*.png binary

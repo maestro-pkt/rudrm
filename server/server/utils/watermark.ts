@@ -1,0 +1,48 @@
+import sharp from "sharp";
+
+// Visible, per-viewer pixel watermark burned into image tiles (plan.md §5:
+// "The server burns in a visible per-viewer watermark"). Applied per-tile
+// at serve time (see api/segment/[id].get.ts), not at upload time, since
+// the label (who's viewing, when) is only known once a lease exists.
+//
+// NOT implemented: the invisible forensic/spread-spectrum watermark
+// plan.md also calls for (DCT-domain, survives screenshots). That needs a
+// real frequency-domain embedding algorithm - out of scope here, don't
+// assume it exists. This is the visible layer only.
+export async function applyVisibleWatermark(
+  tilePng: Buffer,
+  label: string,
+  width: number,
+  height: number,
+): Promise<Buffer> {
+  const svg = buildWatermarkSvg(label, width, height);
+  return sharp(tilePng)
+    .composite([{ input: Buffer.from(svg), top: 0, left: 0 }])
+    .png()
+    .toBuffer();
+}
+
+function escapeXml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+// Diagonal, tiled watermark text within a single tile's bounds. This is
+// NOT seamless across tile boundaries (each tile tiles the pattern
+// independently rather than from a single whole-image origin) - good
+// enough to demonstrate the technique, not a polished rendering.
+function buildWatermarkSvg(label: string, width: number, height: number): string {
+  const escaped = escapeXml(label);
+  const step = 140;
+  const texts: string[] = [];
+  for (let y = 0; y < height + step; y += step) {
+    for (let x = 0; x < width + step; x += step) {
+      texts.push(
+        `<text x="${x}" y="${y}" transform="rotate(-30 ${x} ${y})">${escaped}</text>`,
+      );
+    }
+  }
+  return `<svg width="${width}" height="${height}" xmlns="http://www.w3.org/2000/svg">
+  <style>text { font-family: sans-serif; font-size: 13px; fill: rgba(220,0,0,0.38); }</style>
+  ${texts.join("\n")}
+</svg>`;
+}

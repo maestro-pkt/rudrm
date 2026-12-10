@@ -1,0 +1,14 @@
+{
+  "name": "pq-drm-tests",
+  "private": true,
+  "type": "module",
+  "description": "API integration tests (plan.md \u00c2\u00a713) against a running PQ-DRM stack. See tests/README.md.",
+  "scripts": {
+    "test": "vitest run",
+    "test:slow": "vitest run --config vitest.slow.config.ts",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
+}

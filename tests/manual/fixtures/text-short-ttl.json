@@ -1,0 +1,11 @@
+{
+  "title": "Test plan - 60 second lease",
+  "contentType": "text",
+  "text": "This lease expires after one minute.\n\nSecond paragraph.",
+  "notBefore": "${now-1h}",
+  "notAfter": "${now+1d}",
+  "leaseTtlDefaultSeconds": 60,
+  "allowedTiers": ["D"],
+  "policies": [{ "tier": "D", "canView": true }],
+  "recipients": [{ "email": "bob@pq-drm.test", "allowedTiers": ["D"] }]
+}

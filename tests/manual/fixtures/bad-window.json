@@ -1,0 +1,8 @@
+{
+  "title": "Test plan - invalid: window ends before it starts",
+  "contentType": "text",
+  "text": "Should never be stored.",
+  "notBefore": "${now+1d}",
+  "notAfter": "${now}",
+  "allowedTiers": ["D"]
+}

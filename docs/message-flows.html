@@ -1,0 +1,1270 @@
+<title>PQ-DRM Message Flows</title>
+<style>
+  :root {
+    --bg: #eef1f6;
+    --surface: #ffffff;
+    --surface-2: #f5f7fb;
+    --ink: #141b2e;
+    --ink-soft: #4b5468;
+    --line: #c7cedb;
+    --accent: #b8742f;
+    --crypto: #1f7a6c;
+    --danger: #a23b3b;
+    --font-mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    --font-sans: -apple-system, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0d1220;
+      --surface: #161d2e;
+      --surface-2: #1b2338;
+      --ink: #e8ebf2;
+      --ink-soft: #9aa3b8;
+      --line: #2a3350;
+      --accent: #d99a4e;
+      --crypto: #4fd3bd;
+      --danger: #e07070;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0d1220;
+    --surface: #161d2e;
+    --surface-2: #1b2338;
+    --ink: #e8ebf2;
+    --ink-soft: #9aa3b8;
+    --line: #2a3350;
+    --accent: #d99a4e;
+    --crypto: #4fd3bd;
+    --danger: #e07070;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    line-height: 1.55;
+  }
+  .page {
+    max-width: 880px;
+    margin: 0 auto;
+    padding: 56px 24px 96px;
+  }
+  .eyebrow {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 8px;
+  }
+  h1 {
+    font-family: var(--font-mono);
+    font-size: 2rem;
+    margin: 0 0 18px;
+    text-wrap: balance;
+    letter-spacing: -0.01em;
+  }
+  .intro {
+    color: var(--ink-soft);
+    max-width: 65ch;
+    font-size: 1.02rem;
+  }
+  .intro strong { color: var(--ink); }
+  .scope-box {
+    margin-top: 24px;
+    padding: 16px 20px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    font-size: 0.92rem;
+    color: var(--ink-soft);
+  }
+  .scope-box code {
+    font-family: var(--font-mono);
+    font-size: 0.85em;
+    background: var(--surface-2);
+    padding: 1px 5px;
+    border-radius: 4px;
+    color: var(--ink);
+  }
+
+  .legend {
+    margin: 36px 0 48px;
+    padding: 18px 20px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 10px 18px;
+    font-size: 0.86rem;
+  }
+  .legend-item { display: flex; align-items: center; gap: 10px; }
+  .legend-swatch { width: 28px; height: 2px; flex: none; }
+  .legend-swatch.pill-swatch { width: 20px; height: 14px; border-radius: 7px; border: 1.5px solid; background: var(--surface-2); }
+  .legend-swatch.dashed { background: none; border-top: 2px dashed; height: 0; }
+
+  section.flow { margin: 64px 0; }
+  .flow-eyebrow {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--ink-soft);
+    letter-spacing: 0.06em;
+    margin: 0 0 4px;
+  }
+  .flow h2 {
+    font-size: 1.3rem;
+    margin: 0 0 14px;
+    text-wrap: balance;
+  }
+  figure { margin: 0; }
+  .diagram-frame {
+    overflow-x: auto;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 6px;
+  }
+  .diagram-frame svg { display: block; max-width: 100%; height: auto; }
+  figcaption {
+    margin-top: 14px;
+    color: var(--ink-soft);
+    font-size: 0.94rem;
+    max-width: 68ch;
+  }
+  figcaption code {
+    font-family: var(--font-mono);
+    font-size: 0.85em;
+    background: var(--surface-2);
+    padding: 1px 5px;
+    border-radius: 4px;
+    color: var(--ink);
+  }
+
+  .divider {
+    border: none;
+    border-top: 1px solid var(--line);
+    margin: 64px 0;
+  }
+  footer {
+    color: var(--ink-soft);
+    font-size: 0.85rem;
+    margin-top: 72px;
+  }
+
+  /* --- shared SVG diagram vocabulary --- */
+  svg text { font-family: var(--font-mono); fill: var(--ink); }
+  .lane-box { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.5; rx: 8; }
+  .lane-label { font-size: 12px; text-anchor: middle; dominant-baseline: middle; }
+  .lifeline { stroke: var(--line); stroke-width: 1.4; stroke-dasharray: 3 4; }
+  .msg { stroke: var(--ink); stroke-width: 1.6; fill: none; }
+  .msg-crypto { stroke: var(--crypto); }
+  .msg-accent { stroke: var(--accent); }
+  .msg-danger { stroke: var(--danger); }
+  .msg-label { font-size: 11px; fill: var(--ink-soft); text-anchor: middle; }
+  .step-num { font-size: 10px; fill: var(--ink-soft); text-anchor: middle; }
+  .pill { fill: var(--surface); stroke: var(--line); stroke-width: 1.4; rx: 13; }
+  .pill-crypto { stroke: var(--crypto); }
+  .pill-accent { stroke: var(--accent); }
+  .pill-danger { stroke: var(--danger); }
+  .pill-text { font-size: 11px; text-anchor: middle; dominant-baseline: middle; }
+  .planned { stroke-dasharray: 5 4; opacity: 0.85; }
+  .planned-box { fill: none; stroke: var(--ink-soft); stroke-dasharray: 5 4; stroke-width: 1.4; rx: 8; }
+  .phase-label { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; fill: var(--ink-soft); }
+</style>
+
+<div class="page">
+  <p class="eyebrow">PQ-DRM — architecture reference</p>
+  <h1>Message Flows</h1>
+  <p class="intro">
+    Every request/response and in-process step for the parts of PQ-DRM that exist and have been
+    run end-to-end. This
+    is a companion to <code>CLAUDE.md</code>, not a replacement — read the prose there for why
+    each decision was made; these diagrams show <strong>what actually moves, between which
+    components, in what order</strong>.
+  </p>
+  <div class="scope-box">
+    Every diagram describes code in this repo that has run against the live stack
+    (<code>docker compose --profile pki up</code>). The Tier D viewer (diagram 6) has run in real
+    Chrome and Edge; the Office flow (diagram 10) in real Word and PowerPoint. The one browser
+    piece that has never run in a browser is the MV3 extension in diagram 9. See
+    <code>CLAUDE.md</code>'s per-milestone sections for exactly what was tested. Most rows are
+    covered by the Vitest suite in <code>tests/api/</code>.
+  </div>
+
+  <div class="legend">
+    <div class="legend-item"><span class="legend-swatch" style="background:var(--ink)"></span> control-plane call (HTTP / SQL)</div>
+    <div class="legend-item"><span class="legend-swatch" style="background:var(--accent)"></span> credential signing (ML-DSA)</div>
+    <div class="legend-item"><span class="legend-swatch" style="background:var(--crypto)"></span> key-wrap / encrypted payload (ML-KEM · AES-GCM · HKDF)</div>
+    <div class="legend-item"><span class="legend-swatch" style="background:var(--danger)"></span> rejection / revocation</div>
+    <div class="legend-item"><span class="legend-swatch pill-swatch" style="border-color:var(--line)"></span> internal step (no network hop)</div>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- DIAGRAM 1 — component map -->
+  <!-- ============================================================ -->
+  <section class="flow">
+    <p class="flow-eyebrow">01 / system map</p>
+    <h2>Who talks to whom</h2>
+    <figure>
+      <div class="diagram-frame">
+        <svg viewBox="0 0 700 460" role="img" aria-label="Component map of PQ-DRM: Tier D browser, Tier E browser with extension and drm-agent, Word/PowerPoint with its add-in, all reaching the Nuxt server, which talks to Postgres, RustFS, and the test PKI.">
+          <defs>
+            <marker id="arrow-1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
+            </marker>
+          </defs>
+          <!-- row 1: clients -->
+          <rect x="15" y="24" width="150" height="56" class="lane-box" />
+          <text x="90" y="46" class="lane-label">Chrome / Edge</text>
+          <text x="90" y="64" class="lane-label" fill="var(--ink-soft)">Tier D (no install)</text>
+
+          <rect x="205" y="24" width="180" height="56" class="lane-box" />
+          <text x="295" y="40" class="lane-label">Chrome/Edge +</text>
+          <text x="295" y="56" class="lane-label">extension + drm-agent</text>
+          <text x="295" y="72" class="lane-label" fill="var(--ink-soft)">Tier E (managed)</text>
+
+          <rect x="425" y="24" width="190" height="56" class="lane-box" />
+          <text x="520" y="46" class="lane-label">Word / PowerPoint</text>
+          <text x="520" y="64" class="lane-label" fill="var(--ink-soft)">+ VSTO add-in</text>
+
+          <!-- row 2: server -->
+          <rect x="220" y="170" width="190" height="56" class="lane-box" />
+          <text x="315" y="192" class="lane-label">Nuxt 4 / Nitro</text>
+          <text x="315" y="210" class="lane-label" fill="var(--ink-soft)">server.mjs (mTLS)</text>
+
+          <!-- row 3: infra -->
+          <rect x="30" y="340" width="150" height="56" class="lane-box" />
+          <text x="105" y="362" class="lane-label">Postgres</text>
+          <text x="105" y="380" class="lane-label" fill="var(--ink-soft)">Drizzle</text>
+
+          <rect x="220" y="340" width="150" height="56" class="lane-box" />
+          <text x="295" y="362" class="lane-label">RustFS</text>
+          <text x="295" y="380" class="lane-label" fill="var(--ink-soft)">segment ciphertext</text>
+
+          <rect x="420" y="340" width="220" height="56" class="lane-box" />
+          <text x="530" y="358" class="lane-label">Test PKI</text>
+          <text x="530" y="374" class="lane-label" fill="var(--ink-soft)">classical CA · PQ CA</text>
+          <text x="530" y="390" class="lane-label" fill="var(--ink-soft)">OCSP (reachable, unused)</text>
+
+          <!-- arrows -->
+          <line x1="110" y1="80" x2="280" y2="170" class="msg" marker-end="url(#arrow-1)" />
+          <text x="150" y="130" class="msg-label">mTLS · classical cert</text>
+
+          <line x1="310" y1="80" x2="320" y2="170" class="msg" marker-end="url(#arrow-1)" />
+          <text x="420" y="122" class="msg-label">mTLS (browser) ·</text>
+          <text x="420" y="138" class="msg-label">device-signed (agent)</text>
+
+          <line x1="423" y1="52" x2="390" y2="52" class="msg" marker-end="url(#arrow-1)" />
+          <text x="405" y="98" class="msg-label">named pipe</text>
+
+          <line x1="280" y1="226" x2="150" y2="340" class="msg" marker-end="url(#arrow-1)" />
+          <text x="175" y="290" class="msg-label">SQL</text>
+
+          <line x1="310" y1="226" x2="300" y2="340" class="msg" marker-end="url(#arrow-1)" />
+          <text x="320" y="290" class="msg-label">S3 API</text>
+
+          <line x1="360" y1="226" x2="500" y2="340" class="msg" marker-end="url(#arrow-1)" />
+          <text x="455" y="290" class="msg-label">CRL at boot</text>
+        </svg>
+      </div>
+      <figcaption>
+        Every box here is running code. Browsers authenticate with a classical client cert over
+        hybrid-PQ TLS. <code>drm-agent</code> can't present its ML-DSA device cert in TLS (rustls
+        doesn't support it), so it signs its requests at the application layer instead (diagrams 9
+        and 10). The Office add-in never talks to the server: it goes through the agent's named
+        pipe, so Word and PowerPoint hold no device key. The extension half of Tier E has not yet
+        run in a real browser.
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ -->
+  <!-- DIAGRAM 2 — mTLS auth -->
+  <!-- ============================================================ -->
+  <section class="flow">
+    <p class="flow-eyebrow">02 / every request</p>
+    <h2>mTLS authentication</h2>
+    <figure>
+      <div class="diagram-frame">
+        <svg viewBox="0 0 640 470" role="img" aria-label="Sequence diagram: browser and server negotiate hybrid post-quantum TLS, the browser presents a client certificate, and the server's middleware checks the CRL and looks up the certificate's owner in Postgres before attaching it to the request.">
+          <defs>
+            <marker id="arrow-2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
+            </marker>
+          </defs>
+          <rect x="30" y="16" width="140" height="40" class="lane-box" /><text x="100" y="36" class="lane-label">Browser</text>
+          <rect x="250" y="16" width="160" height="40" class="lane-box" /><text x="330" y="30" class="lane-label">Server</text><text x="330" y="46" class="lane-label" fill="var(--ink-soft)">mtls.ts</text>
+          <rect x="500" y="16" width="120" height="40" class="lane-box" /><text x="560" y="36" class="lane-label">Postgres</text>
+
+          <line x1="100" y1="56" x2="100" y2="440" class="lifeline" />
+          <line x1="330" y1="56" x2="330" y2="440" class="lifeline" />
+          <line x1="560" y1="56" x2="560" y2="440" class="lifeline" />
+
+          <!-- step 1 -->
+          <text x="40" y="92" class="step-num">1</text>
+          <line x1="100" y1="96" x2="325" y2="96" class="msg" marker-end="url(#arrow-2)" />
+          <text x="215" y="86" class="msg-label">ClientHello (X25519MLKEM768)</text>
+
+          <text x="40" y="136" class="step-num">2</text>
+          <line x1="330" y1="140" x2="105" y2="140" class="msg" marker-end="url(#arrow-2)" />
+          <text x="215" y="130" class="msg-label">ServerHello + CertificateRequest</text>
+
+          <text x="40" y="180" class="step-num">3</text>
+          <line x1="100" y1="184" x2="325" y2="184" class="msg" marker-end="url(#arrow-2)" />
+          <text x="215" y="174" class="msg-label">client certificate</text>
+
+          <text x="40" y="224" class="step-num">4</text>
+          <rect x="230" y="210" width="200" height="28" class="pill" />
+          <text x="330" y="225" class="pill-text">TLS up — rejectUnauthorized: false</text>
+
+          <text x="40" y="268" class="step-num">5</text>
+          <rect x="230" y="254" width="200" height="28" class="pill" />
+          <text x="330" y="269" class="pill-text">check socket.authorized + CRL</text>
+
+          <text x="40" y="312" class="step-num">6</text>
+          <line x1="330" y1="316" x2="555" y2="316" class="msg" marker-end="url(#arrow-2)" />
+          <text x="445" y="306" class="msg-label">SELECT certs WHERE fingerprint=?</text>
+
+          <text x="40" y="356" class="step-num">7</text>
+          <line x1="560" y1="360" x2="335" y2="360" class="msg" marker-end="url(#arrow-2)" />
+          <text x="445" y="350" class="msg-label">cert row → owner user/device</text>
+
+          <text x="40" y="400" class="step-num">8</text>
+          <rect x="230" y="386" width="200" height="28" class="pill" />
+          <text x="330" y="401" class="pill-text">event.context.mtls attached</text>
+        </svg>
+      </div>
+      <figcaption>
+        Runs on <strong>every</strong> request, not just login — there's no session token.
+        <code>rejectUnauthorized</code> is deliberately <code>false</code> so a missing or
+        invalid cert reaches step 5 and gets a real <code>401</code> instead of the TLS layer
+        just dropping the connection. Step 5's CRL is loaded once at boot; a cert revoked after
+        that won't be caught here until the server restarts — OCSP exists (diagram 1) but isn't
+        queried per request yet. Exceptions: <code>/</code> (the landing page),
+        <code>/api/session</code>, <code>/favicon.ico</code> and <code>/_nuxt/*</code> skip the 401 and
+        just leave <code>event.context.mtls</code> unset; the device-signed routes (diagrams 9 and
+        10) authenticate themselves instead.
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ -->
+  <!-- DIAGRAM 3 — content creation -->
+  <!-- ============================================================ -->
+  <section class="flow">
+    <p class="flow-eyebrow">03 / creator</p>
+    <h2>Content creation &amp; addressing</h2>
+    <figure>
+      <div class="diagram-frame">
+        <svg viewBox="0 0 760 590" role="img" aria-label="Sequence diagram: a creator posts content to the API, which validates policy, resolves recipients in Postgres, segments and encrypts the content, stores ciphertext in RustFS, and writes metadata rows to Postgres.">
+          <defs>
+            <marker id="arrow-3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
+            </marker>
+          </defs>
+          <rect x="20" y="16" width="130" height="40" class="lane-box" /><text x="85" y="36" class="lane-label">Creator</text>
+          <rect x="270" y="16" width="180" height="40" class="lane-box" /><text x="360" y="30" class="lane-label">Server</text><text x="360" y="46" class="lane-label" fill="var(--ink-soft)">content.post.ts</text>
+          <rect x="560" y="16" width="100" height="40" class="lane-box" /><text x="610" y="36" class="lane-label">RustFS</text>
+          <rect x="680" y="16" width="70" height="40" class="lane-box" /><text x="715" y="36" class="lane-label">Postgres</text>
+
+          <line x1="85" y1="56" x2="85" y2="560" class="lifeline" />
+          <line x1="360" y1="56" x2="360" y2="560" class="lifeline" />
+          <line x1="610" y1="56" x2="610" y2="560" class="lifeline" />
+          <line x1="715" y1="56" x2="715" y2="560" class="lifeline" />
+
+          <text x="36" y="100" class="step-num">1</text>
+          <line x1="85" y1="104" x2="355" y2="104" class="msg" marker-end="url(#arrow-3)" />
+          <text x="222" y="94" class="msg-label">POST /api/content</text>
+
+          <text x="36" y="144" class="step-num">2</text>
+          <rect x="260" y="130" width="200" height="28" class="pill" /><text x="360" y="145" class="pill-text">validate window / TTL / tiers</text>
+
+          <text x="36" y="188" class="step-num">3</text>
+          <line x1="360" y1="192" x2="710" y2="192" class="msg" marker-end="url(#arrow-3)" />
+          <text x="535" y="182" class="msg-label">SELECT users (recipients)</text>
+
+          <text x="36" y="232" class="step-num">4</text>
+          <line x1="715" y1="236" x2="365" y2="236" class="msg" marker-end="url(#arrow-3)" />
+          <text x="535" y="226" class="msg-label">user rows</text>
+
+          <text x="36" y="276" class="step-num">5</text>
+          <rect x="255" y="262" width="210" height="28" class="pill" /><text x="360" y="277" class="pill-text">segment: paragraphs / 512px tiles</text>
+
+          <text x="36" y="320" class="step-num">6</text>
+          <rect x="255" y="306" width="210" height="28" class="pill pill-crypto" /><text x="360" y="321" class="pill-text">per segment: fresh DEK, AES-256-GCM</text>
+
+          <text x="36" y="364" class="step-num">7</text>
+          <rect x="255" y="350" width="210" height="28" class="pill pill-crypto" /><text x="360" y="365" class="pill-text">wrap DEK with KMS KEK</text>
+
+          <text x="36" y="408" class="step-num">8</text>
+          <line x1="360" y1="412" x2="605" y2="412" class="msg" marker-end="url(#arrow-3)" />
+          <text x="482" y="402" class="msg-label">PUT segment ciphertext</text>
+
+          <text x="36" y="452" class="step-num">9</text>
+          <line x1="360" y1="456" x2="710" y2="456" class="msg" marker-end="url(#arrow-3)" />
+          <text x="535" y="446" class="msg-label">INSERT content/policies/recipients/segments</text>
+
+          <text x="36" y="496" class="step-num">10</text>
+          <line x1="360" y1="500" x2="90" y2="500" class="msg" marker-end="url(#arrow-3)" />
+          <text x="222" y="490" class="msg-label">200 { contentId, segments[] }</text>
+        </svg>
+      </div>
+      <figcaption>
+        All of steps 1–9 happen before any response — a bad recipient or a corrupt image fails
+        the whole call rather than leaving a half-created item in Postgres. Addressing
+        (<code>content_recipients</code>, step 9) is written in the same call as the content
+        itself; it's distinct from <em>sharing</em>, where a recipient later extends access to
+        someone new — that's always bounded by what the sharer themselves can see, never by the
+        item's own superset of tiers.
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ -->
+  <!-- DIAGRAM 4 — license -->
+  <!-- ============================================================ -->
+  <section class="flow">
+    <p class="flow-eyebrow">04 / before viewing</p>
+    <h2>License issuance</h2>
+    <figure>
+      <div class="diagram-frame">
+        <svg viewBox="0 0 680 440" role="img" aria-label="Sequence diagram: a viewer requests a license for a content item and tier, the server checks addressing and policy in Postgres, signs a JWS license with its ML-DSA key, and stores it.">
+          <defs>
+            <marker id="arrow-4" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
+            </marker>
+          </defs>
+          <rect x="20" y="16" width="120" height="40" class="lane-box" /><text x="80" y="36" class="lane-label">Viewer</text>
+          <rect x="280" y="16" width="170" height="40" class="lane-box" /><text x="365" y="30" class="lane-label">Server</text><text x="365" y="46" class="lane-label" fill="var(--ink-soft)">license.post.ts</text>
+          <rect x="560" y="16" width="100" height="40" class="lane-box" /><text x="610" y="36" class="lane-label">Postgres</text>
+
+          <line x1="80" y1="56" x2="80" y2="410" class="lifeline" />
+          <line x1="365" y1="56" x2="365" y2="410" class="lifeline" />
+          <line x1="610" y1="56" x2="610" y2="410" class="lifeline" />
+
+          <text x="36" y="100" class="step-num">1</text>
+          <line x1="80" y1="104" x2="360" y2="104" class="msg" marker-end="url(#arrow-4)" />
+          <text x="222" y="94" class="msg-label">POST /api/license {contentId, tier}</text>
+
+          <text x="36" y="144" class="step-num">2</text>
+          <line x1="365" y1="148" x2="605" y2="148" class="msg" marker-end="url(#arrow-4)" />
+          <text x="487" y="138" class="msg-label">SELECT content + policy(tier)</text>
+
+          <text x="36" y="188" class="step-num">3</text>
+          <line x1="610" y1="192" x2="370" y2="192" class="msg" marker-end="url(#arrow-4)" />
+          <text x="487" y="182" class="msg-label">rows</text>
+
+          <text x="36" y="232" class="step-num">4</text>
+          <rect x="265" y="218" width="200" height="28" class="pill" /><text x="365" y="233" class="pill-text">tier ⊆ your allowedTiers?</text>
+
+          <text x="36" y="276" class="step-num">5</text>
+          <rect x="265" y="262" width="200" height="28" class="pill pill-accent" /><text x="365" y="277" class="pill-text">sign JWS — alg ML-DSA-65</text>
+
+          <text x="36" y="320" class="step-num">6</text>
+          <line x1="365" y1="324" x2="605" y2="324" class="msg msg-accent" marker-end="url(#arrow-4)" />
+          <text x="487" y="314" class="msg-label">INSERT licenses</text>
+
+          <text x="36" y="364" class="step-num">7</text>
+          <line x1="365" y1="368" x2="85" y2="368" class="msg" marker-end="url(#arrow-4)" />
+          <text x="222" y="358" class="msg-label">200 { licenseId, license }</text>
+        </svg>
+      </div>
+      <figcaption>
+        The license payload carries <code>cnf["x5t#S256"]</code> — the SHA-256 of the caller's
+        mTLS certificate — binding the credential to that specific cert. It lists rights and the
+        content's window but <strong>never a key</strong>; <code>expiresAt</code> is the
+        content's own <code>notAfter</code>, not a lease TTL. Tier is self-declared here — there's
+        no device attestation yet (diagram 8) to cryptographically back a Tier E claim.
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ -->
+  <!-- DIAGRAM 5 — lease / ML-KEM -->
+  <!-- ============================================================ -->
+  <section class="flow">
+    <p class="flow-eyebrow">05 / the crux</p>
+    <h2>Lease issuance — ML-KEM key delivery</h2>
+    <figure>
+      <div class="diagram-frame">
+        <svg viewBox="0 0 900 700" role="img" aria-label="Sequence diagram: a Worker generates an ML-KEM-768 keypair, the main thread requests a lease, the server encapsulates to the client's public key and wraps each segment's data key with an HKDF-derived AES key, and the Worker decapsulates and unwraps the same keys.">
+          <defs>
+            <marker id="arrow-5" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
+            </marker>
+          </defs>
+          <rect x="15" y="16" width="130" height="40" class="lane-box" /><text x="80" y="30" class="lane-label">Worker</text><text x="80" y="46" class="lane-label" fill="var(--ink-soft)">noble</text>
+          <rect x="245" y="16" width="130" height="40" class="lane-box" /><text x="310" y="36" class="lane-label">Main thread</text>
+          <rect x="475" y="16" width="170" height="40" class="lane-box" /><text x="560" y="30" class="lane-label">Server</text><text x="560" y="46" class="lane-label" fill="var(--ink-soft)">lease.post.ts</text>
+          <rect x="745" y="16" width="140" height="40" class="lane-box" /><text x="815" y="36" class="lane-label">Postgres</text>
+
+          <line x1="80" y1="56" x2="80" y2="660" class="lifeline" />
+          <line x1="310" y1="56" x2="310" y2="660" class="lifeline" />
+          <line x1="560" y1="56" x2="560" y2="660" class="lifeline" />
+          <line x1="815" y1="56" x2="815" y2="660" class="lifeline" />
+
+          <text x="34" y="92" class="step-num">1</text>
+          <rect x="10" y="78" width="140" height="28" class="pill pill-crypto" /><text x="80" y="93" class="pill-text">ml_kem768.keygen()</text>
+
+          <text x="34" y="132" class="step-num">2</text>
+          <line x1="80" y1="136" x2="305" y2="136" class="msg msg-crypto" marker-end="url(#arrow-5)" />
+          <text x="195" y="126" class="msg-label">pubkey (JWK)</text>
+
+          <text x="34" y="172" class="step-num">3</text>
+          <line x1="310" y1="176" x2="555" y2="176" class="msg" marker-end="url(#arrow-5)" />
+          <text x="432" y="166" class="msg-label">POST /api/lease {licenseId, clientKemPub, segmentIds}</text>
+
+          <text x="34" y="212" class="step-num">4</text>
+          <line x1="560" y1="216" x2="810" y2="216" class="msg" marker-end="url(#arrow-5)" />
+          <text x="685" y="206" class="msg-label">re-check license / tier / window</text>
+
+          <text x="34" y="252" class="step-num">5</text>
+          <line x1="815" y1="256" x2="565" y2="256" class="msg" marker-end="url(#arrow-5)" />
+          <text x="685" y="246" class="msg-label">rows</text>
+
+          <text x="34" y="292" class="step-num">6</text>
+          <rect x="460" y="278" width="200" height="28" class="pill pill-crypto" /><text x="560" y="293" class="pill-text">unwrap each segment DEK</text>
+
+          <text x="34" y="332" class="step-num">7</text>
+          <rect x="460" y="318" width="200" height="28" class="pill pill-crypto" /><text x="560" y="333" class="pill-text">encapsulate(clientPub)</text>
+
+          <text x="34" y="372" class="step-num">8</text>
+          <rect x="460" y="358" width="200" height="28" class="pill pill-crypto" /><text x="560" y="373" class="pill-text">HKDF-SHA-384 → wrapKey</text>
+
+          <text x="34" y="412" class="step-num">9</text>
+          <rect x="460" y="398" width="200" height="28" class="pill pill-crypto" /><text x="560" y="413" class="pill-text">AES-256-GCM wrap each DEK</text>
+
+          <text x="34" y="452" class="step-num">10</text>
+          <line x1="560" y1="456" x2="810" y2="456" class="msg" marker-end="url(#arrow-5)" />
+          <text x="685" y="446" class="msg-label">INSERT leases (TTL ≤ 5 min for Tier D)</text>
+
+          <text x="34" y="492" class="step-num">11</text>
+          <line x1="560" y1="496" x2="315" y2="496" class="msg msg-crypto" marker-end="url(#arrow-5)" />
+          <text x="432" y="486" class="msg-label">200 { leaseId, kemCiphertext, wrappedKeys }</text>
+
+          <text x="34" y="532" class="step-num">12</text>
+          <line x1="310" y1="536" x2="85" y2="536" class="msg msg-crypto" marker-end="url(#arrow-5)" />
+          <text x="195" y="526" class="msg-label">lease-ready</text>
+
+          <text x="34" y="572" class="step-num">13</text>
+          <rect x="10" y="558" width="140" height="28" class="pill pill-crypto" /><text x="80" y="573" class="pill-text">decapsulate(kemCiphertext)</text>
+
+          <text x="34" y="612" class="step-num">14</text>
+          <rect x="10" y="598" width="140" height="28" class="pill pill-crypto" /><text x="80" y="613" class="pill-text">HKDF + unwrap DEKs</text>
+        </svg>
+      </div>
+      <figcaption>
+        The one piece of this whole project where getting a detail wrong would silently break
+        everything downstream: no browser ships native ML-KEM, so the real client uses
+        <code>@noble/post-quantum</code> (pure JS) while the server uses <code>node:crypto</code>
+        (OpenSSL). Both were verified directly — a noble-generated public key round-trips through
+        Node's JWK import, and Node's <code>hkdfSync</code> matches the browser's
+        <code>SubtleCrypto</code> HKDF bit-for-bit — before any of this code was written. Step 14's
+        keys never leave the Worker; the main thread never sees a DEK.
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ -->
+  <!-- DIAGRAM 6 — segment fetch & render -->
+  <!-- ============================================================ -->
+  <section class="flow">
+    <p class="flow-eyebrow">06 / Tier D viewer</p>
+    <h2>Segment fetch, watermark &amp; render</h2>
+    <figure>
+      <div class="diagram-frame">
+        <svg viewBox="0 0 900 620" role="img" aria-label="Sequence diagram: the viewer fetches segment ciphertext, the server watermarks image tiles and re-encrypts with the same key, the Worker decrypts with its cached key, and the main thread renders text into a shadow root or an image onto canvas.">
+          <defs>
+            <marker id="arrow-6" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
+            </marker>
+          </defs>
+          <rect x="15" y="16" width="120" height="40" class="lane-box" /><text x="75" y="36" class="lane-label">Worker</text>
+          <rect x="245" y="16" width="130" height="40" class="lane-box" /><text x="310" y="36" class="lane-label">Main thread</text>
+          <rect x="475" y="16" width="170" height="40" class="lane-box" /><text x="560" y="30" class="lane-label">Server</text><text x="560" y="46" class="lane-label" fill="var(--ink-soft)">segment.get.ts</text>
+          <rect x="755" y="16" width="120" height="40" class="lane-box" /><text x="815" y="36" class="lane-label">RustFS</text>
+
+          <line x1="75" y1="56" x2="75" y2="590" class="lifeline" />
+          <line x1="310" y1="56" x2="310" y2="590" class="lifeline" />
+          <line x1="560" y1="56" x2="560" y2="590" class="lifeline" />
+          <line x1="815" y1="56" x2="815" y2="590" class="lifeline" />
+
+          <text x="34" y="92" class="step-num">1</text>
+          <line x1="310" y1="96" x2="555" y2="96" class="msg" marker-end="url(#arrow-6)" />
+          <text x="432" y="86" class="msg-label">GET /api/segment/:id?leaseId=…</text>
+
+          <text x="34" y="132" class="step-num">2</text>
+          <rect x="460" y="118" width="200" height="28" class="pill" /><text x="560" y="133" class="pill-text">validate lease covers segment</text>
+
+          <text x="34" y="172" class="step-num">3</text>
+          <line x1="560" y1="176" x2="810" y2="176" class="msg" marker-end="url(#arrow-6)" />
+          <text x="685" y="166" class="msg-label">GET object</text>
+
+          <text x="34" y="212" class="step-num">4</text>
+          <line x1="815" y1="216" x2="565" y2="216" class="msg" marker-end="url(#arrow-6)" />
+          <text x="685" y="206" class="msg-label">ciphertext blob</text>
+
+          <text x="34" y="252" class="step-num">5</text>
+          <rect x="460" y="238" width="200" height="28" class="pill pill-crypto" /><text x="560" y="253" class="pill-text">decrypt tile (image only)</text>
+
+          <text x="34" y="292" class="step-num">6</text>
+          <rect x="460" y="278" width="200" height="28" class="pill pill-accent" /><text x="560" y="293" class="pill-text">burn visible watermark</text>
+
+          <text x="34" y="332" class="step-num">7</text>
+          <rect x="460" y="318" width="200" height="28" class="pill pill-crypto" /><text x="560" y="333" class="pill-text">re-encrypt, same DEK</text>
+
+          <text x="34" y="372" class="step-num">8</text>
+          <line x1="560" y1="376" x2="315" y2="376" class="msg" marker-end="url(#arrow-6)" />
+          <text x="432" y="366" class="msg-label">200 ciphertext</text>
+
+          <text x="34" y="412" class="step-num">9</text>
+          <line x1="310" y1="416" x2="80" y2="416" class="msg" marker-end="url(#arrow-6)" />
+          <text x="195" y="406" class="msg-label">decrypt-segment (transferred)</text>
+
+          <text x="34" y="452" class="step-num">10</text>
+          <rect x="10" y="438" width="130" height="28" class="pill pill-crypto" /><text x="75" y="453" class="pill-text">AES-GCM decrypt</text>
+
+          <text x="34" y="492" class="step-num">11</text>
+          <line x1="75" y1="496" x2="305" y2="496" class="msg" marker-end="url(#arrow-6)" />
+          <text x="195" y="486" class="msg-label">segment-plaintext</text>
+
+          <text x="34" y="532" class="step-num">12</text>
+          <rect x="195" y="518" width="230" height="28" class="pill" /><text x="310" y="533" class="pill-text">shadow root text / canvas image</text>
+        </svg>
+      </div>
+      <figcaption>
+        Step 6's watermark is why step 7 has to re-encrypt: the server decrypts the tile (it
+        already holds the DEK), composites a per-viewer label onto the pixels, then re-wraps it
+        under the <em>same</em> key with a fresh IV — the client never needs a second key
+        delivery for this. Text is watermarked by the page itself as it renders: the viewer's
+        7-digit user number down both sides and in Morse under every line, inside the closed
+        shadow root. Only visible layers exist; <code>plan.md</code>'s invisible forensic
+        watermark isn't implemented. On <code>blur</code>/<code>visibilitychange</code> the page
+        clears the shadow root and canvas, then re-renders on <code>focus</code> or when the tab
+        shows again, from the Worker's cached plaintext (fetching again only a segment the
+        Worker doesn't hold), with no exposed rendering while hidden.
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ -->
+  <!-- DIAGRAM 7 — revoke + SSE -->
+  <!-- ============================================================ -->
+  <section class="flow">
+    <p class="flow-eyebrow">07 / revocation</p>
+    <h2>Revoke, renewal &amp; the end of a view</h2>
+    <figure>
+      <div class="diagram-frame">
+        <svg viewBox="0 0 900 680" role="img" aria-label="Sequence diagram: a viewer holds an open server-sent-events connection; the creator revokes a license, the server updates Postgres and publishes to an in-memory pub-sub, which pushes a revoke event over the open connection immediately; the viewer wipes its keys and blanks the page; without a push, the viewer renews its lease at 80% of its life and wipes when the renewal is refused or the lease runs out.">
+          <defs>
+            <marker id="arrow-7" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
+            </marker>
+          </defs>
+          <rect x="15" y="16" width="110" height="40" class="lane-box" /><text x="70" y="36" class="lane-label">Creator</text>
+          <rect x="195" y="16" width="130" height="40" class="lane-box" /><text x="260" y="36" class="lane-label">Server</text>
+          <rect x="385" y="16" width="120" height="40" class="lane-box" /><text x="445" y="36" class="lane-label">Postgres</text>
+          <rect x="565" y="16" width="140" height="40" class="lane-box" /><text x="635" y="30" class="lane-label">Pub/Sub</text><text x="635" y="46" class="lane-label" fill="var(--ink-soft)">events.ts</text>
+          <rect x="765" y="16" width="120" height="40" class="lane-box" /><text x="825" y="36" class="lane-label">Viewer</text>
+
+          <line x1="70" y1="56" x2="70" y2="650" class="lifeline" />
+          <line x1="260" y1="56" x2="260" y2="650" class="lifeline" />
+          <line x1="445" y1="56" x2="445" y2="650" class="lifeline" />
+          <line x1="635" y1="56" x2="635" y2="650" class="lifeline" />
+          <line x1="825" y1="56" x2="825" y2="650" class="lifeline" />
+
+          <text x="34" y="92" class="step-num">1</text>
+          <line x1="825" y1="96" x2="265" y2="96" class="msg" marker-end="url(#arrow-7)" />
+          <text x="545" y="86" class="msg-label">GET /api/events (stays open)</text>
+
+          <text x="34" y="132" class="step-num">2</text>
+          <rect x="560" y="118" width="150" height="28" class="pill" /><text x="635" y="133" class="pill-text">subscribe(userId)</text>
+
+          <text x="34" y="172" class="step-num">3</text>
+          <line x1="70" y1="176" x2="255" y2="176" class="msg" marker-end="url(#arrow-7)" />
+          <text x="162" y="166" class="msg-label">POST /api/license/:id/revoke</text>
+
+          <text x="34" y="212" class="step-num">4</text>
+          <line x1="260" y1="216" x2="440" y2="216" class="msg msg-danger" marker-end="url(#arrow-7)" />
+          <text x="350" y="206" class="msg-label">UPDATE licenses.revokedAt</text>
+
+          <text x="34" y="252" class="step-num">5</text>
+          <line x1="260" y1="256" x2="440" y2="256" class="msg" marker-end="url(#arrow-7)" />
+          <text x="350" y="246" class="msg-label">INSERT revocations</text>
+
+          <text x="34" y="292" class="step-num">6</text>
+          <line x1="260" y1="296" x2="630" y2="296" class="msg" marker-end="url(#arrow-7)" />
+          <text x="445" y="286" class="msg-label">publish(userId, revoke)</text>
+
+          <text x="34" y="332" class="step-num">7</text>
+          <line x1="635" y1="336" x2="820" y2="336" class="msg msg-danger" marker-end="url(#arrow-7)" />
+          <text x="730" y="326" class="msg-label">SSE: event revoke</text>
+
+          <text x="34" y="372" class="step-num">8</text>
+          <rect x="735" y="358" width="160" height="28" class="pill pill-danger" /><text x="815" y="373" class="pill-text">wipe keys, blank page</text>
+
+          <text x="34" y="412" class="step-num">9</text>
+          <line x1="260" y1="416" x2="75" y2="416" class="msg" marker-end="url(#arrow-7)" />
+          <text x="162" y="406" class="msg-label">200 { revoked: true }</text>
+
+          <text x="34" y="472" class="step-num">10</text>
+          <text x="545" y="456" class="msg-label">no push (offline, or a policy edit): renew at 80%</text>
+          <line x1="825" y1="476" x2="265" y2="476" class="msg" marker-end="url(#arrow-7)" />
+          <text x="545" y="496" class="msg-label">POST /api/lease { previousLeaseId }</text>
+
+          <text x="34" y="532" class="step-num">11</text>
+          <line x1="260" y1="536" x2="440" y2="536" class="msg" marker-end="url(#arrow-7)" />
+          <text x="350" y="526" class="msg-label">re-check license, access</text>
+
+          <text x="34" y="572" class="step-num">12</text>
+          <rect x="160" y="558" width="200" height="28" class="pill pill-danger" /><text x="260" y="573" class="pill-text">401 / 403 refused</text>
+          <line x1="365" y1="572" x2="820" y2="572" class="msg msg-danger" marker-end="url(#arrow-7)" />
+
+          <text x="34" y="622" class="step-num">13</text>
+          <rect x="735" y="608" width="160" height="28" class="pill pill-danger" /><text x="815" y="623" class="pill-text">wipe keys, blank page</text>
+        </svg>
+      </div>
+      <figcaption>
+        Step 7 is what makes revocation <em>immediate</em> rather than "eventually, next time the
+        client happens to renew": the viewer finds out the instant it happens, over a connection
+        it already had open, not by polling. Step 8 is the viewer acting on it: the page blanks,
+        the decrypt Worker drops every key and plaintext it held and is terminated, and nothing
+        re-renders on refocus. Steps 10 to 13 cover a viewer that missed the push, and access that
+        ended without one (a policy edit turning View off, the window closing): the viewer renews
+        its lease at 80% of its life, the server re-checks everything from Postgres, and a refusal
+        wipes the page the same way. If the lease simply runs out (a background tab, the network
+        down), the viewer wipes at expiry on its own. The server pushes a <code>ready</code> event
+        as soon as step 2's subscription exists: without it no bytes (not even headers) were sent
+        until the first revoke, so a client couldn't tell when it was safe to rely on the stream.
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ -->
+  <!-- DIAGRAM 8 — sharing -->
+  <!-- ============================================================ -->
+  <section class="flow">
+    <p class="flow-eyebrow">08 / extending access</p>
+    <h2>Sharing</h2>
+    <figure>
+      <div class="diagram-frame">
+        <svg viewBox="0 0 900 600" role="img" aria-label="Sequence diagram: a sharer posts a share request, the server checks the sharer's own effective access and writes a share row, the recipient sees it in their inbox, and the recipient's subsequent license request resolves through that share.">
+          <defs>
+            <marker id="arrow-8" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
+            </marker>
+          </defs>
+          <rect x="20" y="16" width="130" height="40" class="lane-box" /><text x="85" y="36" class="lane-label">Sharer</text>
+          <rect x="270" y="16" width="170" height="40" class="lane-box" /><text x="355" y="30" class="lane-label">Server</text><text x="355" y="46" class="lane-label" fill="var(--ink-soft)">share.post.ts</text>
+          <rect x="560" y="16" width="120" height="40" class="lane-box" /><text x="620" y="36" class="lane-label">Postgres</text>
+          <rect x="800" y="16" width="100" height="40" class="lane-box" /><text x="850" y="36" class="lane-label">Recipient</text>
+
+          <line x1="85" y1="56" x2="85" y2="570" class="lifeline" />
+          <line x1="355" y1="56" x2="355" y2="570" class="lifeline" />
+          <line x1="620" y1="56" x2="620" y2="570" class="lifeline" />
+          <line x1="850" y1="56" x2="850" y2="570" class="lifeline" />
+
+          <text x="34" y="100" class="step-num">1</text>
+          <line x1="85" y1="104" x2="350" y2="104" class="msg" marker-end="url(#arrow-8)" />
+          <text x="220" y="94" class="msg-label">POST /api/share {contentId, sharedToEmail, tier, range}</text>
+
+          <text x="34" y="144" class="step-num">2</text>
+          <rect x="255" y="130" width="200" height="28" class="pill" /><text x="355" y="145" class="pill-text">check sharer's own access/rights</text>
+
+          <text x="34" y="188" class="step-num">3</text>
+          <line x1="355" y1="192" x2="615" y2="192" class="msg" marker-end="url(#arrow-8)" />
+          <text x="487" y="182" class="msg-label">SELECT users; INSERT shares</text>
+
+          <text x="34" y="232" class="step-num">4</text>
+          <line x1="620" y1="236" x2="360" y2="236" class="msg" marker-end="url(#arrow-8)" />
+          <text x="487" y="226" class="msg-label">share row</text>
+
+          <text x="34" y="276" class="step-num">5</text>
+          <line x1="355" y1="280" x2="90" y2="280" class="msg" marker-end="url(#arrow-8)" />
+          <text x="220" y="270" class="msg-label">200 { shareId, notAfter }</text>
+
+          <text x="34" y="320" class="step-num">6</text>
+          <line x1="850" y1="324" x2="360" y2="324" class="msg" marker-end="url(#arrow-8)" />
+          <text x="605" y="314" class="msg-label">GET /api/shares/inbox</text>
+
+          <text x="34" y="364" class="step-num">7</text>
+          <line x1="355" y1="368" x2="615" y2="368" class="msg" marker-end="url(#arrow-8)" />
+          <text x="487" y="358" class="msg-label">SELECT shares JOIN content</text>
+
+          <text x="34" y="408" class="step-num">8</text>
+          <line x1="355" y1="412" x2="845" y2="412" class="msg" marker-end="url(#arrow-8)" />
+          <text x="605" y="402" class="msg-label">200 [{ title, contextNote, status }]</text>
+
+          <text x="34" y="452" class="step-num">9</text>
+          <line x1="850" y1="456" x2="360" y2="456" class="msg" marker-end="url(#arrow-8)" />
+          <text x="605" y="446" class="msg-label">POST /api/license {contentId, tier}</text>
+
+          <text x="34" y="496" class="step-num">10</text>
+          <rect x="255" y="482" width="200" height="28" class="pill" /><text x="355" y="497" class="pill-text">getEffectiveAccess → via: "share"</text>
+
+          <text x="34" y="540" class="step-num">11</text>
+          <line x1="355" y1="544" x2="845" y2="544" class="msg" marker-end="url(#arrow-8)" />
+          <text x="605" y="534" class="msg-label">200 { licenseId, license } (→ diagram 4/5)</text>
+        </svg>
+      </div>
+      <figcaption>
+        Step 2 is where sharing is kept distinct from addressing: the sharer can only grant what
+        their <em>own</em> access already covers - their own tier, their own range if they
+        themselves arrived via a snippet share, never the item's full superset. Step 10 re-runs
+        that same check on every subsequent license request, not just at share-creation time, so
+        narrowing a share (or revoking the content) takes effect immediately. Every write here -
+        the share, each license, each lease - also appends a row to the hash-chained
+        <code>audit_log</code> (not drawn separately; see <code>server/utils/audit.ts</code>).
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ -->
+  <!-- DIAGRAM 9 — device attestation -->
+  <!-- ============================================================ -->
+  <section class="flow">
+    <p class="flow-eyebrow">09 / Tier E, milestones 6 and 9</p>
+    <h2>Device attestation &amp; Tier E</h2>
+    <figure>
+      <div class="diagram-frame">
+        <svg viewBox="0 0 900 820" role="img" aria-label="Sequence diagram: in the browser, the PQ-DRM extension asks drm-agent to open its protected viewer; the agent excludes its own window from capture, then loads the viewer page in it; the page asks the agent to attest; the agent requests a single-use nonce from the server, signs it with its ML-DSA device key, and the server verifies the signature against the device's enrolled public key and returns a short-lived signed attestation token, which the viewer sends with the Tier E license request and with every lease.">
+          <defs>
+            <marker id="arrow-9" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
+            </marker>
+          </defs>
+          <rect x="15" y="16" width="130" height="40" class="lane-box" /><text x="80" y="30" class="lane-label">Viewer</text><text x="80" y="46" class="lane-label" fill="var(--ink-soft)">page</text>
+          <rect x="245" y="16" width="150" height="40" class="lane-box" /><text x="320" y="36" class="lane-label">drm-agent</text>
+          <rect x="475" y="16" width="190" height="40" class="lane-box" /><text x="570" y="30" class="lane-label">Server</text><text x="570" y="46" class="lane-label" fill="var(--ink-soft)">tier-e.ts</text>
+          <rect x="745" y="16" width="140" height="40" class="lane-box" /><text x="815" y="36" class="lane-label">Postgres</text>
+
+          <line x1="80" y1="56" x2="80" y2="800" class="lifeline" />
+          <line x1="320" y1="56" x2="320" y2="800" class="lifeline" />
+          <line x1="570" y1="56" x2="570" y2="800" class="lifeline" />
+          <line x1="815" y1="56" x2="815" y2="800" class="lifeline" />
+
+          <text x="34" y="92" class="step-num">1</text>
+          <line x1="80" y1="96" x2="315" y2="96" class="msg" marker-end="url(#arrow-9)" />
+          <text x="195" y="86" class="msg-label">browser: extension → open-viewer {item}</text>
+
+          <text x="34" y="132" class="step-num">2</text>
+          <rect x="200" y="118" width="300" height="28" class="pill pill-crypto" /><text x="350" y="133" class="pill-text">own window: exclude from capture, then load</text>
+
+          <text x="34" y="172" class="step-num">3</text>
+          <line x1="80" y1="176" x2="315" y2="176" class="msg" marker-end="url(#arrow-9)" />
+          <text x="195" y="166" class="msg-label">page in agent window → bridge: attest</text>
+
+          <text x="34" y="212" class="step-num">4</text>
+          <line x1="320" y1="216" x2="565" y2="216" class="msg" marker-end="url(#arrow-9)" />
+          <text x="440" y="206" class="msg-label">POST /api/attest/nonce {deviceId}</text>
+
+          <text x="34" y="252" class="step-num">5</text>
+          <line x1="570" y1="256" x2="810" y2="256" class="msg" marker-end="url(#arrow-9)" />
+          <text x="690" y="246" class="msg-label">SELECT certs WHERE device</text>
+
+          <text x="34" y="292" class="step-num">6</text>
+          <line x1="815" y1="296" x2="575" y2="296" class="msg" marker-end="url(#arrow-9)" />
+          <text x="690" y="286" class="msg-label">cert row</text>
+
+          <text x="34" y="332" class="step-num">7</text>
+          <line x1="570" y1="336" x2="325" y2="336" class="msg" marker-end="url(#arrow-9)" />
+          <text x="440" y="326" class="msg-label">200 { nonce } (single-use, 60s TTL)</text>
+
+          <text x="34" y="372" class="step-num">8</text>
+          <rect x="245" y="358" width="150" height="28" class="pill pill-crypto" /><text x="320" y="373" class="pill-text">sign(nonce), ML-DSA-65</text>
+
+          <text x="34" y="412" class="step-num">9</text>
+          <line x1="320" y1="416" x2="565" y2="416" class="msg msg-accent" marker-end="url(#arrow-9)" />
+          <text x="440" y="406" class="msg-label">POST /api/attest {nonce, signature}</text>
+
+          <text x="34" y="452" class="step-num">10</text>
+          <rect x="470" y="438" width="200" height="28" class="pill" /><text x="570" y="453" class="pill-text">consume nonce (single-use)</text>
+
+          <text x="34" y="492" class="step-num">11</text>
+          <rect x="470" y="478" width="200" height="28" class="pill pill-crypto" /><text x="570" y="493" class="pill-text">verify sig vs enrolled pubkey</text>
+
+          <text x="34" y="532" class="step-num">12</text>
+          <line x1="570" y1="536" x2="810" y2="536" class="msg" marker-end="url(#arrow-9)" />
+          <text x="690" y="526" class="msg-label">UPDATE devices; INSERT audit_log</text>
+
+          <text x="34" y="572" class="step-num">13</text>
+          <line x1="570" y1="576" x2="325" y2="576" class="msg" marker-end="url(#arrow-9)" />
+          <text x="440" y="566" class="msg-label">200 { attestationToken } (ML-DSA, 5 min)</text>
+
+          <text x="34" y="612" class="step-num">14</text>
+          <line x1="320" y1="616" x2="85" y2="616" class="msg" marker-end="url(#arrow-9)" />
+          <text x="195" y="606" class="msg-label">attest-result + token</text>
+          <text x="34" y="652" class="step-num">15</text>
+          <line x1="80" y1="656" x2="565" y2="656" class="msg msg-accent" marker-end="url(#arrow-9)" />
+          <text x="322" y="646" class="msg-label">POST /api/license {tier: E, attestation} (user mTLS)</text>
+
+          <text x="34" y="692" class="step-num">16</text>
+          <rect x="425" y="678" width="290" height="28" class="pill pill-crypto" /><text x="570" y="693" class="pill-text">verify token; device active and the caller's</text>
+
+          <text x="34" y="732" class="step-num">17</text>
+          <line x1="565" y1="736" x2="85" y2="736" class="msg" marker-end="url(#arrow-9)" />
+          <text x="322" y="726" class="msg-label">200 license (attested device recorded)</text>
+
+          <text x="34" y="772" class="step-num">18</text>
+          <line x1="80" y1="776" x2="565" y2="776" class="msg" marker-end="url(#arrow-9)" />
+          <text x="322" y="766" class="msg-label">every lease: fresh token from the same device</text>
+        </svg>
+      </div>
+      <figcaption>
+        Verified with the real extension, agent and WebView2 (<code>tests/manual/viewer-tier-e.mjs</code>,
+        2026-12-09). Tier E content is shown only in drm-agent's protected viewer, threat model T-20:
+        Windows lets a process exclude only its <em>own</em> windows from capture, so the agent opens
+        its own window, excludes it (step 2, read back; if it doesn't stick nothing loads), and hosts
+        the viewer page there in WebView2 (InPrivate, no DevTools, navigation pinned to the item). In
+        Chrome or Edge the extension can only ask for that window (step 1, as Chrome launches a native
+        host: <code>drm-agent.exe chrome-extension://&lt;id&gt;/</code>); it never hands a token to a
+        browser tab, so a tab gets Tier D at most. There's no TLS client certificate in steps 4 to 13:
+        rustls can't present an ML-DSA one, so the device signs a single-use nonce instead. The token
+        from step 13 makes the session Tier E (T-01): signed with the license key, naming the device
+        and its owner, 5 minutes. Step 15 sends it next to the user's own client certificate, which
+        WebView2 takes from the user's Windows store. Every Tier E lease (step 18) needs a fresh token
+        from the same device; if the server refuses the device, the view ends at the next renewal.
+        Nothing here involves a TPM (T-15).
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ -->
+  <!-- DIAGRAM 10 — Office clip grants (milestone 7) -->
+  <!-- ============================================================ -->
+  <section class="flow">
+    <p class="flow-eyebrow">10 / office</p>
+    <h2>Office clip grants</h2>
+    <figure>
+      <div class="diagram-frame">
+        <svg viewBox="0 0 1000 866" role="img" aria-label="Sequence diagram: the viewer requests a signed clip grant; the Office add-in, through drm-agent's named pipe, lists and redeems it with device-signed requests, gets a device-bound clip license and ciphertext, leases keys with an ephemeral ML-KEM key, and receives only plaintext paragraphs to render in a locked, capture-excluded region.">
+          <defs>
+            <marker id="arrow-10" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
+            </marker>
+          </defs>
+          <rect x="30" y="16" width="160" height="40" class="lane-box" /><text x="110" y="30" class="lane-label">Viewer</text><text x="110" y="46" class="lane-label" fill="var(--ink-soft)">browser, Tier D</text>
+          <rect x="310" y="16" width="160" height="40" class="lane-box" /><text x="390" y="30" class="lane-label">Server</text><text x="390" y="46" class="lane-label" fill="var(--ink-soft)">/api/clip*</text>
+          <rect x="580" y="16" width="160" height="40" class="lane-box" /><text x="660" y="30" class="lane-label">drm-agent</text><text x="660" y="46" class="lane-label" fill="var(--ink-soft)">pipe-server</text>
+          <rect x="800" y="16" width="160" height="40" class="lane-box" /><text x="880" y="30" class="lane-label">Office add-in</text><text x="880" y="46" class="lane-label" fill="var(--ink-soft)">Word / PowerPoint</text>
+          <line x1="110" y1="56" x2="110" y2="856" class="lifeline" />
+          <line x1="390" y1="56" x2="390" y2="856" class="lifeline" />
+          <line x1="660" y1="56" x2="660" y2="856" class="lifeline" />
+          <line x1="880" y1="56" x2="880" y2="856" class="lifeline" />
+          <text x="24" y="92" class="step-num">1</text>
+          <line x1="110" y1="96" x2="385" y2="96" class="msg" marker-end="url(#arrow-10)" />
+          <text x="250" y="86" class="msg-label">POST /api/clip {contentId, range, targetApp} (mTLS)</text>
+          <text x="24" y="132" class="step-num">2</text>
+          <rect x="226" y="118" width="329" height="28" class="pill" /><text x="390" y="133" class="pill-text">check canClipWord/Ppt, share range, text only</text>
+          <text x="24" y="172" class="step-num">3</text>
+          <rect x="236" y="158" width="309" height="28" class="pill pill-accent" /><text x="390" y="173" class="pill-text">sign ML-DSA ClipGrant (single use, 10 min)</text>
+          <text x="24" y="212" class="step-num">4</text>
+          <line x1="390" y1="216" x2="115" y2="216" class="msg" marker-end="url(#arrow-10)" />
+          <text x="250" y="206" class="msg-label">200 { grantId }</text>
+          <text x="24" y="252" class="step-num">5</text>
+          <line x1="880" y1="256" x2="665" y2="256" class="msg" marker-end="url(#arrow-10)" />
+          <text x="770" y="246" class="msg-label">pipe: pending(targetApp)</text>
+          <text x="24" y="292" class="step-num">6</text>
+          <line x1="660" y1="296" x2="395" y2="296" class="msg" marker-end="url(#arrow-10)" />
+          <text x="525" y="286" class="msg-label">POST /api/clip/pending (device-signed nonce)</text>
+          <text x="24" y="332" class="step-num">7</text>
+          <line x1="390" y1="336" x2="655" y2="336" class="msg" marker-end="url(#arrow-10)" />
+          <text x="525" y="326" class="msg-label">this user's open grants</text>
+          <text x="24" y="372" class="step-num">8</text>
+          <line x1="880" y1="376" x2="665" y2="376" class="msg" marker-end="url(#arrow-10)" />
+          <text x="770" y="366" class="msg-label">pipe: redeem(grantId) - user clicks Insert</text>
+          <text x="24" y="412" class="step-num">9</text>
+          <line x1="660" y1="416" x2="395" y2="416" class="msg" marker-end="url(#arrow-10)" />
+          <text x="525" y="406" class="msg-label">POST /api/clip/redeem, signs "clip-redeem\n&lt;grantId&gt;"</text>
+          <text x="24" y="452" class="step-num">10</text>
+          <rect x="216" y="438" width="349" height="28" class="pill pill-accent" /><text x="390" y="453" class="pill-text">claim once · re-check policy · sign clip license</text>
+          <text x="24" y="492" class="step-num">11</text>
+          <line x1="390" y1="496" x2="655" y2="496" class="msg msg-crypto" marker-end="url(#arrow-10)" />
+          <text x="525" y="486" class="msg-label">license (bound to device cert) + segment ciphertext</text>
+          <text x="24" y="532" class="step-num">12</text>
+          <line x1="660" y1="536" x2="875" y2="536" class="msg" marker-end="url(#arrow-10)" />
+          <text x="770" y="526" class="msg-label">key-free package → CustomXMLPart</text>
+          <text x="24" y="572" class="step-num">13</text>
+          <line x1="880" y1="576" x2="665" y2="576" class="msg" marker-end="url(#arrow-10)" />
+          <text x="770" y="566" class="msg-label">pipe: open(package)</text>
+          <text x="24" y="612" class="step-num">14</text>
+          <rect x="553" y="598" width="215" height="28" class="pill pill-crypto" /><text x="660" y="613" class="pill-text">ephemeral ML-KEM-768 keypair</text>
+          <text x="24" y="652" class="step-num">15</text>
+          <line x1="660" y1="656" x2="395" y2="656" class="msg" marker-end="url(#arrow-10)" />
+          <text x="525" y="646" class="msg-label">POST /api/clip/lease {kemPub, segmentIds} (signed purpose)</text>
+          <text x="24" y="692" class="step-num">16</text>
+          <line x1="390" y1="696" x2="655" y2="696" class="msg msg-crypto" marker-end="url(#arrow-10)" />
+          <text x="525" y="686" class="msg-label">KEM ciphertext + HKDF/AES-GCM-wrapped DEKs (issueLease)</text>
+          <text x="24" y="732" class="step-num">17</text>
+          <rect x="516" y="718" width="289" height="28" class="pill pill-crypto" /><text x="660" y="733" class="pill-text">decapsulate → HKDF → AES-GCM; drop keys</text>
+          <text x="24" y="772" class="step-num">18</text>
+          <line x1="660" y1="776" x2="875" y2="776" class="msg" marker-end="url(#arrow-10)" />
+          <text x="770" y="766" class="msg-label">plaintext paragraphs (in memory only)</text>
+          <text x="24" y="812" class="step-num">19</text>
+          <rect x="761" y="798" width="235" height="28" class="pill" /><text x="878" y="813" class="pill-text">locked region, capture-excluded</text>
+        </svg>
+      </div>
+      <figcaption>
+        The clipboard never carries content: the viewer gets back only a grant id, and the add-in
+        fetches everything through <code>drm-agent</code>'s named pipe (owner-only, Word/PowerPoint
+        processes only). Steps 6, 9 and 15 are <strong>device-signed</strong>, not mTLS (rustls can't
+        present an ML-DSA client cert): each signs a fresh single-use nonce plus a purpose string
+        naming the exact action, so a captured signature can't be replayed as another call. The clip
+        license is bound to the <em>device</em> certificate, so another machine can't lease it.
+        Step 16 goes through the same <code>issueLease()</code> as the browser's
+        <code>/api/lease</code>. The add-in keeps only the key-free package in the document; it renews
+        the lease at 80% of its TTL, strips plaintext out of every save, and falls back to a
+        placeholder on revocation or expiry. Capture exclusion is set by the add-in itself, because
+        <code>SetWindowDisplayAffinity</code> only works on the calling process's own windows.
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ -->
+  <!-- DIAGRAM 11 — policy edit and cascade revocation (milestone 8) -->
+  <!-- ============================================================ -->
+  <section class="flow">
+    <p class="flow-eyebrow">11 / console, milestone 8</p>
+    <h2>Policy edit &amp; cascade revocation</h2>
+    <figure>
+      <div class="diagram-frame">
+        <svg viewBox="0 0 900 520" role="img" aria-label="Sequence diagram: the creator saves a policy change from the console; the server validates the merged state, writes it in one transaction, then reconciles access: shares whose sharer lost access are revoked, then licenses whose holder no longer has access, each pushed over SSE to open viewers and written to the audit log.">
+          <defs>
+            <marker id="arrow-11" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
+            </marker>
+          </defs>
+          <rect x="15" y="16" width="130" height="40" class="lane-box" /><text x="80" y="30" class="lane-label">Console</text><text x="80" y="46" class="lane-label" fill="var(--ink-soft)">content/[id]</text>
+          <rect x="215" y="16" width="150" height="40" class="lane-box" /><text x="290" y="30" class="lane-label">Server</text><text x="290" y="46" class="lane-label" fill="var(--ink-soft)">revoke.ts</text>
+          <rect x="435" y="16" width="120" height="40" class="lane-box" /><text x="495" y="36" class="lane-label">Postgres</text>
+          <rect x="625" y="16" width="120" height="40" class="lane-box" /><text x="685" y="36" class="lane-label">Pub/Sub</text>
+          <rect x="775" y="16" width="110" height="40" class="lane-box" /><text x="830" y="30" class="lane-label">Viewers</text><text x="830" y="46" class="lane-label" fill="var(--ink-soft)">affected</text>
+
+          <line x1="80" y1="56" x2="80" y2="490" class="lifeline" />
+          <line x1="290" y1="56" x2="290" y2="490" class="lifeline" />
+          <line x1="495" y1="56" x2="495" y2="490" class="lifeline" />
+          <line x1="685" y1="56" x2="685" y2="490" class="lifeline" />
+          <line x1="830" y1="56" x2="830" y2="490" class="lifeline" />
+
+          <text x="34" y="92" class="step-num">1</text>
+          <line x1="80" y1="96" x2="285" y2="96" class="msg" marker-end="url(#arrow-11)" />
+          <text x="182" y="86" class="msg-label">PATCH /api/content/:id</text>
+
+          <text x="34" y="132" class="step-num">2</text>
+          <rect x="165" y="118" width="250" height="28" class="pill" /><text x="290" y="133" class="pill-text">creator? validate merged state</text>
+
+          <text x="34" y="172" class="step-num">3</text>
+          <line x1="290" y1="176" x2="490" y2="176" class="msg" marker-end="url(#arrow-11)" />
+          <text x="392" y="166" class="msg-label">txn: content, policies, recipients</text>
+
+          <text x="34" y="212" class="step-num">4</text>
+          <rect x="175" y="198" width="230" height="28" class="pill" /><text x="290" y="213" class="pill-text">reconcileContentAccess()</text>
+
+          <text x="34" y="252" class="step-num">5</text>
+          <line x1="290" y1="256" x2="490" y2="256" class="msg msg-danger" marker-end="url(#arrow-11)" />
+          <text x="392" y="246" class="msg-label">revoke shares (to a fixed point)</text>
+
+          <text x="34" y="292" class="step-num">6</text>
+          <line x1="290" y1="296" x2="490" y2="296" class="msg msg-danger" marker-end="url(#arrow-11)" />
+          <text x="392" y="286" class="msg-label">revoke licenses without access</text>
+
+          <text x="34" y="332" class="step-num">7</text>
+          <line x1="290" y1="336" x2="680" y2="336" class="msg" marker-end="url(#arrow-11)" />
+          <text x="485" y="326" class="msg-label">publish(holder, revoke)</text>
+
+          <text x="34" y="372" class="step-num">8</text>
+          <line x1="685" y1="376" x2="825" y2="376" class="msg msg-danger" marker-end="url(#arrow-11)" />
+          <text x="755" y="366" class="msg-label">SSE: revoke</text>
+
+          <text x="34" y="412" class="step-num">9</text>
+          <line x1="290" y1="416" x2="490" y2="416" class="msg" marker-end="url(#arrow-11)" />
+          <text x="392" y="406" class="msg-label">audit (advisory-locked chain)</text>
+
+          <text x="34" y="452" class="step-num">10</text>
+          <line x1="285" y1="456" x2="85" y2="456" class="msg" marker-end="url(#arrow-11)" />
+          <text x="182" y="446" class="msg-label">200 + what was revoked</text>
+        </svg>
+      </div>
+      <figcaption>
+        Removing a recipient, narrowing their tiers, dropping a tier from the item, revoking a share
+        or revoking the whole item all end in step 4. Shares are revoked first and repeatedly until
+        nothing changes, because a share is only as good as its sharer's own access; then any live
+        license whose holder no longer has access at its tier goes. Each revocation is pushed and
+        audited like a manual one (diagram 7). A key-lifetime change needs no revocation: the next
+        lease uses it. Audit appends take a Postgres advisory lock so concurrent writers can't fork
+        the hash chain.
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ -->
+  <!-- DIAGRAM 12 — documents: text and images together (milestone 8) -->
+  <!-- ============================================================ -->
+  <section class="flow">
+    <p class="flow-eyebrow">12 / documents, milestone 8</p>
+    <h2>Documents: text and images together</h2>
+    <figure>
+      <div class="diagram-frame">
+        <svg viewBox="0 0 900 520" role="img" aria-label="Sequence diagram: the creator writes in the editor with images embedded as base64; the server parses the HTML against an allowlist, splits it into text blocks and image tiles, encrypts each as its own segment and stores it; the viewer later leases, decrypts each block in its Worker and renders it in a closed shadow root through the scrambled font, with images drawn on canvases.">
+          <defs>
+            <marker id="arrow-12" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
+            </marker>
+          </defs>
+          <rect x="15" y="16" width="130" height="40" class="lane-box" /><text x="80" y="30" class="lane-label">Editor</text><text x="80" y="46" class="lane-label" fill="var(--ink-soft)">content/new</text>
+          <rect x="215" y="16" width="150" height="40" class="lane-box" /><text x="290" y="30" class="lane-label">Server</text><text x="290" y="46" class="lane-label" fill="var(--ink-soft)">document.ts</text>
+          <rect x="435" y="16" width="120" height="40" class="lane-box" /><text x="495" y="30" class="lane-label">KMS + RustFS</text><text x="495" y="46" class="lane-label" fill="var(--ink-soft)">+ Postgres</text>
+          <rect x="625" y="16" width="260" height="40" class="lane-box" /><text x="755" y="30" class="lane-label">Viewer</text><text x="755" y="46" class="lane-label" fill="var(--ink-soft)">Worker + closed shadow root</text>
+
+          <line x1="80" y1="56" x2="80" y2="490" class="lifeline" />
+          <line x1="290" y1="56" x2="290" y2="490" class="lifeline" />
+          <line x1="495" y1="56" x2="495" y2="490" class="lifeline" />
+          <line x1="755" y1="56" x2="755" y2="490" class="lifeline" />
+
+          <text x="34" y="92" class="step-num">1</text>
+          <line x1="80" y1="96" x2="285" y2="96" class="msg" marker-end="url(#arrow-12)" />
+          <text x="182" y="86" class="msg-label">POST /api/content {document, html}</text>
+
+          <text x="34" y="132" class="step-num">2</text>
+          <rect x="155" y="118" width="270" height="28" class="pill" /><text x="290" y="133" class="pill-text">parse5 allowlist, data: images only</text>
+
+          <text x="34" y="172" class="step-num">3</text>
+          <rect x="155" y="158" width="270" height="28" class="pill" /><text x="290" y="173" class="pill-text">blocks: rich_text JSON · PNG tiles</text>
+
+          <text x="34" y="212" class="step-num">4</text>
+          <line x1="290" y1="216" x2="490" y2="216" class="msg" marker-end="url(#arrow-12)" />
+          <text x="392" y="206" class="msg-label">per segment: DEK, AES-GCM, store</text>
+
+          <text x="34" y="252" class="step-num">5</text>
+          <line x1="285" y1="256" x2="85" y2="256" class="msg" marker-end="url(#arrow-12)" />
+          <text x="182" y="246" class="msg-label">200 { id, segments }</text>
+
+          <text x="34" y="302" class="step-num">6</text>
+          <line x1="750" y1="306" x2="295" y2="306" class="msg" marker-end="url(#arrow-12)" />
+          <text x="522" y="296" class="msg-label">license · lease (ML-KEM) · segments · font</text>
+
+          <text x="34" y="352" class="step-num">7</text>
+          <rect x="625" y="338" width="260" height="28" class="pill" /><text x="755" y="353" class="pill-text">Worker decrypts each block</text>
+
+          <text x="34" y="402" class="step-num">8</text>
+          <rect x="625" y="388" width="260" height="28" class="pill" /><text x="755" y="403" class="pill-text">text: marks → spans, scrambled</text>
+
+          <text x="34" y="452" class="step-num">9</text>
+          <rect x="625" y="438" width="260" height="28" class="pill" /><text x="755" y="453" class="pill-text">images: tiles → canvas, watermarked</text>
+        </svg>
+      </div>
+      <figcaption>
+        Images arrive embedded in the HTML as base64; a linked image is refused rather than fetched,
+        so the server never makes an outbound request for content. Scripts, styles and event
+        handlers are dropped by the allowlist in step 2, and the HTML itself is never stored: only
+        one encrypted segment per text block and per image tile, with <code>block_index</code>
+        giving reading order. Steps 6 to 9 are the Tier D viewer flow (diagrams 5 and 6) with
+        block-aware layout. Documents can't be clipped to Office yet.
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ -->
+  <!-- DIAGRAM 13 — adding and removing a person (2026-12-09) -->
+  <!-- ============================================================ -->
+  <section class="flow">
+    <p class="flow-eyebrow">13 / people</p>
+    <h2>Adding &amp; removing a person</h2>
+    <figure>
+      <div class="diagram-frame">
+        <svg viewBox="0 0 900 662" role="img" aria-label="Sequence diagram: an admin adds a person in the console, and the server stores them with a random 7-digit user number. The admin issues the certificate on the CA machine with user-pki, which signs it with the intermediate CA and writes a .crt and a password-protected .p12. The admin enrols the .crt in the console; the server checks it against the CA, the email and the CRL, then stores it. Removing the person disables them and revokes their certificates, devices and licenses in the database; user-pki remove revokes the certificate at the CA and reissues the CRL.">
+          <defs>
+            <marker id="arrow-13" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
+            </marker>
+          </defs>
+          <rect x="15" y="16" width="130" height="40" class="lane-box" /><text x="80" y="30" class="lane-label">Admin</text><text x="80" y="46" class="lane-label" fill="var(--ink-soft)">a person</text>
+          <rect x="185" y="16" width="130" height="40" class="lane-box" /><text x="250" y="30" class="lane-label">Console</text><text x="250" y="46" class="lane-label" fill="var(--ink-soft)">admin.vue</text>
+          <rect x="365" y="16" width="150" height="40" class="lane-box" /><text x="440" y="30" class="lane-label">Server</text><text x="440" y="46" class="lane-label" fill="var(--ink-soft)">user-certs.ts</text>
+          <rect x="560" y="16" width="120" height="40" class="lane-box" /><text x="620" y="36" class="lane-label">Postgres</text>
+          <rect x="735" y="16" width="150" height="40" class="lane-box" /><text x="810" y="30" class="lane-label">CA machine</text><text x="810" y="46" class="lane-label" fill="var(--ink-soft)">user-pki.sh</text>
+
+          <line x1="80" y1="56" x2="80" y2="632" class="lifeline" />
+          <line x1="250" y1="56" x2="250" y2="632" class="lifeline" />
+          <line x1="440" y1="56" x2="440" y2="632" class="lifeline" />
+          <line x1="620" y1="56" x2="620" y2="632" class="lifeline" />
+          <line x1="810" y1="56" x2="810" y2="632" class="lifeline" />
+
+          <text x="34" y="92" class="step-num">1</text>
+          <line x1="80" y1="96" x2="245" y2="96" class="msg" marker-end="url(#arrow-13)" />
+          <text x="165" y="86" class="msg-label">Add person: email, name, roles</text>
+
+          <text x="34" y="132" class="step-num">2</text>
+          <line x1="250" y1="136" x2="435" y2="136" class="msg" marker-end="url(#arrow-13)" />
+          <text x="345" y="126" class="msg-label">POST /api/admin/users (admin)</text>
+
+          <text x="34" y="172" class="step-num">3</text>
+          <line x1="440" y1="176" x2="615" y2="176" class="msg" marker-end="url(#arrow-13)" />
+          <text x="530" y="166" class="msg-label">insert user + random 7-digit number</text>
+
+          <text x="34" y="212" class="step-num">4</text>
+          <line x1="440" y1="216" x2="255" y2="216" class="msg" marker-end="url(#arrow-13)" />
+          <text x="345" y="206" class="msg-label">200 { userNumber, CA command }</text>
+
+          <text x="34" y="252" class="step-num">5</text>
+          <line x1="80" y1="256" x2="805" y2="256" class="msg" marker-end="url(#arrow-13)" />
+          <text x="445" y="246" class="msg-label">user-pki.ps1 add &lt;email&gt;</text>
+
+          <text x="34" y="292" class="step-num">6</text>
+          <rect x="735" y="278" width="150" height="28" class="pill" /><text x="810" y="293" class="pill-text">sign with intermediate</text>
+
+          <text x="34" y="332" class="step-num">7</text>
+          <line x1="810" y1="336" x2="85" y2="336" class="msg" marker-end="url(#arrow-13)" />
+          <text x="445" y="326" class="msg-label">.crt, .p12, one-time password</text>
+
+          <text x="34" y="372" class="step-num">8</text>
+          <line x1="250" y1="376" x2="435" y2="376" class="msg" marker-end="url(#arrow-13)" />
+          <text x="345" y="366" class="msg-label">POST …/users/:id/certs { .crt }</text>
+
+          <text x="34" y="412" class="step-num">9</text>
+          <rect x="315" y="398" width="250" height="28" class="pill" /><text x="440" y="413" class="pill-text">our CA? CN = email? CRL? no key?</text>
+
+          <text x="34" y="452" class="step-num">10</text>
+          <line x1="440" y1="456" x2="615" y2="456" class="msg" marker-end="url(#arrow-13)" />
+          <text x="530" y="446" class="msg-label">insert certs row</text>
+
+          <text x="34" y="492" class="step-num">11</text>
+          <line x1="80" y1="496" x2="245" y2="496" class="msg msg-danger" marker-end="url(#arrow-13)" />
+          <text x="165" y="486" class="msg-label">Remove… (later)</text>
+
+          <text x="34" y="532" class="step-num">12</text>
+          <line x1="250" y1="536" x2="435" y2="536" class="msg msg-danger" marker-end="url(#arrow-13)" />
+          <text x="345" y="526" class="msg-label">DELETE /api/admin/users/:id</text>
+
+          <text x="34" y="572" class="step-num">13</text>
+          <line x1="440" y1="576" x2="615" y2="576" class="msg msg-danger" marker-end="url(#arrow-13)" />
+          <text x="530" y="566" class="msg-label">disable; revoke certs, devices, licenses</text>
+
+          <text x="34" y="612" class="step-num">14</text>
+          <line x1="80" y1="616" x2="805" y2="616" class="msg msg-danger" marker-end="url(#arrow-13)" />
+          <text x="445" y="606" class="msg-label">user-pki.ps1 remove &lt;email&gt;: new CRL</text>
+        </svg>
+      </div>
+      <figcaption>
+        The server holds no CA key, so issuing a certificate is the admin's own step on the CA
+        machine (steps 5 to 7, <code>docs/user-management.md</code>). Step 9 is everything the server
+        can check without one: the certificate chains to the classical intermediate, is a
+        client-auth leaf whose CN is this person's email, is in date, isn't on the CRL (reread on
+        every enrolment) and isn't enrolled already; an upload with a private key in it is refused.
+        The <code>.p12</code> goes to the person, its password by another channel, and they import
+        it themselves. Removal takes effect at step 13: the next request with that certificate gets
+        a 401, open viewers are wiped (diagram 7). Step 14 brings the CRL up to date for everything
+        else that trusts the CA, once the server restarts (T-08). Verified by
+        <code>p8-users.test.ts</code> and <code>creator-browser.mjs</code>, 2026-12-09.
+      </figcaption>
+    </figure>
+  </section>
+
+  <footer>
+    Generated alongside the PQ-DRM build. Source: <code>docs/message-flows.html</code> in the repo
+    — update both when the flows it describes change.
+  </footer>
+</div>

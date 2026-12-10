@@ -1,0 +1,91 @@
+// GET /api/content/:id - metadata only, never segment plaintext/keys.
+// Authentication (mtls.ts) establishes who you are; this adds the minimal
+// authorization needed to prove the policy model works: visible to the
+// creator, an addressed recipient, or a share recipient - nobody else.
+// Full license/lease gating (actually *viewing* a segment) is milestone
+// 3's job, not this. A share recipient sees the whole item's metadata
+// here even for a snippet share - the actual lease (lease.post.ts) is
+// what enforces the range; this route only ever reveals sizes/kinds, not
+// plaintext, so that's a deliberately minor relaxation, not a real leak.
+import { createError, defineEventHandler, getRouterParam } from "h3";
+import { eq } from "drizzle-orm";
+import { db } from "../../db";
+import { content, contentRecipients, policies, segments, users } from "../../db/schema";
+import type { MtlsContext } from "../../middleware/mtls";
+import { getEffectiveAccess } from "../../utils/access";
+import { assertUuid } from "../../utils/ids";
+
+export default defineEventHandler(async (event) => {
+  const mtls = event.context.mtls as MtlsContext | undefined;
+  if (!mtls || mtls.ownerType !== "user") {
+    throw createError({ statusCode: 401, statusMessage: "a user client certificate is required" });
+  }
+
+  const id = assertUuid(getRouterParam(event, "id"), "id");
+
+  const [contentRow] = await db.select().from(content).where(eq(content.id, id)).limit(1);
+  if (!contentRow) throw createError({ statusCode: 404, statusMessage: "not found" });
+
+  const access = await getEffectiveAccess(contentRow, mtls.userId);
+  if (!access) {
+    throw createError({ statusCode: 403, statusMessage: "not addressed on this content" });
+  }
+  const isCreator = access.via === "creator";
+
+  const recipientRows = await db
+    .select({
+      userId: contentRecipients.userId,
+      email: users.email,
+      displayName: users.displayName,
+      allowedTiers: contentRecipients.allowedTiers,
+      leaseTtlOverrideSeconds: contentRecipients.leaseTtlOverrideSeconds,
+    })
+    .from(contentRecipients)
+    .innerJoin(users, eq(users.id, contentRecipients.userId))
+    .where(eq(contentRecipients.contentId, id));
+
+  const policyRows = await db.select().from(policies).where(eq(policies.contentId, id));
+  const segmentRows = await db
+    .select({
+      id: segments.id,
+      segmentIndex: segments.segmentIndex,
+      kind: segments.kind,
+      sizeBytes: segments.sizeBytes,
+      tileLeft: segments.tileLeft,
+      tileTop: segments.tileTop,
+      tileWidth: segments.tileWidth,
+      tileHeight: segments.tileHeight,
+      blockIndex: segments.blockIndex,
+    })
+    .from(segments)
+    .where(eq(segments.contentId, id));
+
+  return {
+    id: contentRow.id,
+    title: contentRow.title,
+    contentType: contentRow.contentType,
+    status: contentRow.status,
+    notBefore: contentRow.notBefore,
+    notAfter: contentRow.notAfter,
+    leaseTtlDefaultSeconds: contentRow.leaseTtlDefaultSeconds,
+    maxOfflineGraceSeconds: contentRow.maxOfflineGraceSeconds,
+    allowedTiers: contentRow.allowedTiers,
+    imageWidth: contentRow.imageWidth,
+    imageHeight: contentRow.imageHeight,
+    isCreator,
+    accessVia: access.via,
+    yourAllowedTiers: access.allowedTiers,
+    yourShareRange: access.shareRange,
+    policies: policyRows.map((p) => ({
+      tier: p.tier,
+      canView: p.canView,
+      canClipWord: p.canClipWord,
+      canClipPpt: p.canClipPpt,
+      canShare: p.canShare,
+      canShareWhole: p.canShareWhole,
+    })),
+    // Addressing is the creator's business; recipients don't see each other.
+    recipients: isCreator ? recipientRows : undefined,
+    segments: segmentRows,
+  };
+});

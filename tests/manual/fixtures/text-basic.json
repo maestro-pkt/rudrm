@@ -1,0 +1,16 @@
+{
+  "title": "Test plan - basic text",
+  "contentType": "text",
+  "text": "Paragraph one. Only addressed recipients should ever see this.\n\nParagraph two. Copying this should not produce readable text.\n\nParagraph three. Shared ranges stop before here.\n\nParagraph four. The last paragraph.",
+  "notBefore": "${now-1h}",
+  "notAfter": "${now+7d}",
+  "leaseTtlDefaultSeconds": 600,
+  "allowedTiers": ["E", "D"],
+  "policies": [
+    { "tier": "D", "canView": true, "canShare": true, "canShareWhole": false },
+    { "tier": "E", "canView": true, "canShare": true, "canShareWhole": true }
+  ],
+  "recipients": [
+    { "email": "bob@pq-drm.test", "allowedTiers": ["D"] }
+  ]
+}

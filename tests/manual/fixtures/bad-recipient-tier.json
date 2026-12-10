@@ -1,0 +1,10 @@
+{
+  "title": "Test plan - invalid: recipient tier wider than item",
+  "contentType": "text",
+  "text": "Should never be stored.",
+  "notBefore": "${now-1h}",
+  "notAfter": "${now+1d}",
+  "allowedTiers": ["D"],
+  "policies": [{ "tier": "D", "canView": true }],
+  "recipients": [{ "email": "bob@pq-drm.test", "allowedTiers": ["E"] }]
+}

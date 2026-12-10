@@ -1,0 +1,371 @@
+// Shared client for PQ-DRM's test tooling: real mTLS requests with the test
+// PKI identities, and the same client-side crypto a real viewer / drm-agent
+// does (ML-KEM-768 decapsulation, HKDF-SHA-384, AES-256-GCM, ML-DSA device
+// signatures). Used by tests/manual/drm-client.mjs (the CLI the test plan
+// drives by hand) and tests/api (the Vitest suite), so both exercise the
+// server exactly the same way.
+//
+// Needs Node >= 24.7 (bundled OpenSSL 3.5: ML-KEM, ML-DSA, X25519MLKEM768).
+//
+// Environment: DRM_SERVER (default https://localhost:8443), PKI_OUT (default
+// <repo>/pki/out).
+import { request } from "node:https";
+import {
+  createDecipheriv,
+  createHash,
+  createPrivateKey,
+  decapsulate,
+  generateKeyPairSync,
+  hkdfSync,
+  sign,
+  X509Certificate,
+} from "node:crypto";
+import { readFileSync } from "node:fs";
+import { deflateSync } from "node:zlib";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+export const REPO = resolve(HERE, "..", "..");
+export const PKI_OUT = resolve(process.env.PKI_OUT ?? join(REPO, "pki", "out"));
+export const SERVER = new URL(process.env.DRM_SERVER ?? "https://localhost:8443");
+export const FIXTURES = join(REPO, "tests", "manual", "fixtures");
+
+export function nodeVersionOk() {
+  const [major, minor] = process.versions.node.split(".").map(Number);
+  return major > 24 || (major === 24 && minor >= 7);
+}
+
+// ---------------------------------------------------------------- identities
+
+/** TLS client identity: alice | bob | carol | mallory | device-01 | none, or {cert, key} in memory. */
+export function identity(who) {
+  if (typeof who === "object" && who) return { cert: who.cert, key: who.key };
+  if (who === "none") return {};
+  if (who.startsWith("device-")) {
+    return {
+      cert: readFileSync(join(PKI_OUT, "pq", "devices", `${who}.crt`)),
+      key: readFileSync(join(PKI_OUT, "pq", "devices", `${who}.key`)),
+    };
+  }
+  return {
+    cert: readFileSync(join(PKI_OUT, "classical", "users", `${who}.crt`)),
+    key: readFileSync(join(PKI_OUT, "classical", "users", `${who}.key`)),
+  };
+}
+
+// ------------------------------------------------------------------ transport
+
+/**
+ * One HTTPS request as `who`. Resolves {status, headers, data, group}, where
+ * data is parsed JSON when possible (raw: true keeps the Buffer) and group is
+ * the negotiated TLS key-exchange group.
+ */
+export function http(who, method, path, body, { raw = false, ecdhCurve = "X25519MLKEM768:X25519", headers = {} } = {}) {
+  const payload = body === undefined ? undefined : Buffer.from(typeof body === "string" ? body : JSON.stringify(body));
+  return new Promise((resolvePromise, reject) => {
+    const req = request(
+      {
+        host: SERVER.hostname,
+        port: SERVER.port || 443,
+        path,
+        method,
+        ca: readFileSync(join(PKI_OUT, "classical", "ca-bundle.pem")),
+        servername: SERVER.hostname === "127.0.0.1" ? undefined : SERVER.hostname,
+        ecdhCurve,
+        agent: false,
+        ...identity(who),
+        headers: payload
+          ? { "content-type": "application/json", "content-length": payload.length, ...headers }
+          : headers,
+      },
+      (res) => {
+        const group = res.socket?.getEphemeralKeyInfo?.()?.name;
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => {
+          const buf = Buffer.concat(chunks);
+          let data = buf;
+          if (!raw) {
+            const text = buf.toString("utf8");
+            try {
+              data = JSON.parse(text);
+            } catch {
+              data = text;
+            }
+          }
+          resolvePromise({ status: res.statusCode, headers: res.headers, data, group });
+        });
+      },
+    );
+    req.on("error", reject);
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
+export function errorText(res) {
+  const d = res.data;
+  if (d && typeof d === "object" && !Buffer.isBuffer(d)) return d.statusMessage ?? d.message ?? JSON.stringify(d);
+  return Buffer.isBuffer(d) ? tryJson(d)?.statusMessage ?? d.toString("utf8") : String(d);
+}
+
+export function tryJson(buf) {
+  try {
+    return JSON.parse(Buffer.from(buf).toString("utf8"));
+  } catch {
+    return Buffer.from(buf).toString("utf8");
+  }
+}
+
+/**
+ * Subscribe to /api/events (SSE) as `who`. Collects parsed events; `next(type,
+ * ms)` resolves with the first event of that type, `close()` ends the stream.
+ */
+export function openEvents(who) {
+  const events = [];
+  const waiters = [];
+  let buffer = "";
+  let status;
+  let req;
+  const ready = new Promise((resolveReady, rejectReady) => {
+    req = request(
+      {
+        host: SERVER.hostname,
+        port: SERVER.port || 443,
+        path: "/api/events",
+        method: "GET",
+        ca: readFileSync(join(PKI_OUT, "classical", "ca-bundle.pem")),
+        agent: false,
+        ...identity(who),
+        headers: { accept: "text/event-stream" },
+      },
+      (res) => {
+        status = res.statusCode;
+        resolveReady(status);
+        res.setEncoding("utf8");
+        res.on("data", (chunk) => {
+          buffer += chunk;
+          let i;
+          while ((i = buffer.indexOf("\n\n")) >= 0) {
+            const block = buffer.slice(0, i);
+            buffer = buffer.slice(i + 2);
+            const ev = { type: "message", data: "" };
+            for (const line of block.split("\n")) {
+              if (line.startsWith("event:")) ev.type = line.slice(6).trim();
+              else if (line.startsWith("data:")) ev.data += line.slice(5).trim();
+            }
+            try {
+              ev.json = JSON.parse(ev.data);
+            } catch {}
+            events.push(ev);
+            for (const w of waiters.filter((w) => w.type === ev.type)) w.resolve(ev);
+          }
+        });
+      },
+    );
+    req.on("error", rejectReady);
+    req.end();
+  });
+  return {
+    events,
+    ready,
+    get status() {
+      return status;
+    },
+    next(type, ms = 5000) {
+      const found = events.find((e) => e.type === type);
+      if (found) return Promise.resolve(found);
+      return new Promise((res, rej) => {
+        const w = { type, resolve: res };
+        waiters.push(w);
+        setTimeout(() => rej(new Error(`no "${type}" event within ${ms} ms`)), ms);
+      });
+    },
+    close() {
+      req?.destroy();
+    },
+  };
+}
+
+// ------------------------------------------------------------------ templates
+
+/**
+ * Body templates: ${now}, ${now+90s}, ${now-1h}, ${now+2d} -> ISO timestamps;
+ * ${file:path} -> base64 of that file, relative to baseDir.
+ */
+export function expandTemplate(text, baseDir = process.cwd()) {
+  return text
+    .replace(/\$\{now(?:([+-])(\d+)([smhd]))?\}/g, (_, sign, n, unit) => {
+      const mult = { s: 1e3, m: 6e4, h: 36e5, d: 864e5 }[unit ?? "s"];
+      const offset = sign ? (sign === "+" ? 1 : -1) * Number(n) * mult : 0;
+      return new Date(Date.now() + offset).toISOString();
+    })
+    .replace(/\$\{file:([^}]+)\}/g, (_, p) => readFileSync(resolve(baseDir, p)).toString("base64"));
+}
+
+/** `json` as-is, or `@file.json` read and expanded relative to its folder. */
+export function readBodyArg(arg) {
+  if (arg === undefined) return undefined;
+  if (!arg.startsWith("@")) return expandTemplate(arg);
+  const file = resolve(arg.slice(1));
+  return expandTemplate(readFileSync(file, "utf8"), dirname(file));
+}
+
+/** A tests/manual/fixtures JSON body, templates expanded, as an object. */
+export function fixture(name, overrides = {}) {
+  const file = join(FIXTURES, name);
+  return { ...JSON.parse(expandTemplate(readFileSync(file, "utf8"), FIXTURES)), ...overrides };
+}
+
+// --------------------------------------------------------------------- crypto
+
+/** This repo's wire format: iv(12) || tag(16) || ciphertext. */
+export function aesGcmDecrypt(key, blob) {
+  const d = createDecipheriv("aes-256-gcm", key, blob.subarray(0, 12));
+  d.setAuthTag(blob.subarray(12, 28));
+  return Buffer.concat([d.update(blob.subarray(28)), d.final()]);
+}
+
+export function b64url(buf) {
+  return Buffer.from(buf).toString("base64url");
+}
+
+export function sha256b64url(text) {
+  return createHash("sha256").update(text, "utf8").digest("base64url");
+}
+
+/** Split a compact ML-DSA token (license / clip grant) into its parts. */
+export function decodeToken(token) {
+  const [h, p, s] = token.split(".");
+  return {
+    header: JSON.parse(Buffer.from(h, "base64url").toString("utf8")),
+    payload: JSON.parse(Buffer.from(p, "base64url").toString("utf8")),
+    signingInput: Buffer.from(`${h}.${p}`, "ascii"),
+    signature: Buffer.from(s, "base64url"),
+    parts: [h, p, s],
+  };
+}
+
+export function licenseSignerKey() {
+  return new X509Certificate(readFileSync(join(PKI_OUT, "pq", "license", "license-signing.crt"))).publicKey;
+}
+
+/** SHA-256 fingerprint as the server stores it (uppercase hex, no colons). */
+export function certFingerprint(who) {
+  return new X509Certificate(identity(who).cert).fingerprint256.replace(/:/g, "").toUpperCase();
+}
+
+function unwrapLease(l, privateKey) {
+  const shared = Buffer.from(decapsulate(privateKey, Buffer.from(l.kemCiphertext, "base64")));
+  const wrapKey = Buffer.from(hkdfSync("sha384", shared, Buffer.alloc(0), Buffer.from(l.leaseId, "utf8"), 32));
+  const deks = new Map(l.segments.map((s) => [s.segmentId, aesGcmDecrypt(wrapKey, Buffer.from(s.wrappedKey, "base64"))]));
+  return { leaseId: l.leaseId, expiresAt: l.expiresAt, renewalCount: l.renewalCount, deks };
+}
+
+/** Browser-style lease: fresh ML-KEM-768 key, POST /api/lease, unwrap the DEKs. */
+/** attestation: a Tier E attestation token (POST /api/attest), for Tier E licenses. */
+export async function lease(who, licenseId, segmentIds, previousLeaseId, attestation) {
+  const { publicKey, privateKey } = generateKeyPairSync("ml-kem-768");
+  const jwk = publicKey.export({ format: "jwk" });
+  const res = await http(who, "POST", "/api/lease", { licenseId, clientKemPub: jwk, segmentIds, previousLeaseId, attestation });
+  if (res.status >= 400) return { status: res.status, error: `HTTP ${res.status} ${errorText(res)}` };
+  return { status: res.status, ...unwrapLease(res.data, privateKey) };
+}
+
+// ------------------------------------------------------------ device signing
+
+/** The enrolled device key, or (wrongKey) a fresh random ML-DSA-65 key. */
+export function deviceKeyFor({ device = "device-01", wrongKey = false } = {}) {
+  return wrongKey
+    ? generateKeyPairSync("ml-dsa-65").privateKey
+    : createPrivateKey(readFileSync(join(PKI_OUT, "pq", "devices", `${device}.key`)));
+}
+
+/**
+ * Device-signed request fields, exactly as drm-agent builds them
+ * (server/utils/device-auth.ts): a fresh nonce, then sign `${nonce}\n${purpose}`.
+ */
+export async function deviceSigned(deviceId, key, purpose) {
+  const n = await http("none", "POST", "/api/attest/nonce", { deviceId });
+  if (n.status >= 400) throw new Error(`nonce: HTTP ${n.status} ${errorText(n)}`);
+  const { nonce } = n.data;
+  const signature = sign(null, Buffer.from(purpose ? `${nonce}\n${purpose}` : nonce, "utf8"), key).toString("base64");
+  return { deviceId, nonce, signature };
+}
+
+/** One real attestation (nonce, device signature, POST /api/attest); returns the token. */
+export async function attestDevice(deviceId, key = deviceKeyFor()) {
+  const res = await http("none", "POST", "/api/attest", await deviceSigned(deviceId, key, ""));
+  if (res.status >= 400) throw new Error(`attest: HTTP ${res.status} ${errorText(res)}`);
+  return res.data.attestationToken;
+}
+
+/** drm-agent's clip lease: device-signed, purpose bound to the KEM key + segments. */
+export async function clipLease(deviceId, key, licenseId, segmentIds, previousLeaseId) {
+  const { publicKey, privateKey } = generateKeyPairSync("ml-kem-768");
+  const jwk = publicKey.export({ format: "jwk" });
+  const digest = sha256b64url(`${jwk.pub}\n${segmentIds.join(",")}\n${previousLeaseId ?? ""}`);
+  const fields = await deviceSigned(deviceId, key, `clip-lease\n${licenseId}\n${digest}`);
+  const res = await http("none", "POST", "/api/clip/lease", {
+    ...fields, licenseId, clientKemPub: jwk, segmentIds, previousLeaseId,
+  });
+  if (res.status >= 400) return { status: res.status, error: `HTTP ${res.status} ${errorText(res)}` };
+  return { status: res.status, ...unwrapLease(res.data, privateKey) };
+}
+
+// --------------------------------------------------------------------- images
+
+/**
+ * Minimal PNG encoder (RGB, no external deps): a colour gradient with a grid
+ * every 128px, so tile placement and watermarks are easy to judge.
+ */
+export function makePng(width = 1200, height = 800) {
+  const w = Number(width);
+  const h = Number(height);
+  const rows = [];
+  for (let y = 0; y < h; y++) {
+    const row = Buffer.alloc(1 + w * 3);
+    for (let x = 0; x < w; x++) {
+      const grid = x % 128 === 0 || y % 128 === 0;
+      row[1 + x * 3] = grid ? 0 : Math.round((x / w) * 255);
+      row[2 + x * 3] = grid ? 0 : Math.round((y / h) * 255);
+      row[3 + x * 3] = grid ? 0 : 160;
+    }
+    rows.push(row);
+  }
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (buf) => {
+    let c = 0xffffffff;
+    for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const c = Buffer.alloc(4);
+    c.writeUInt32BE(crc(td));
+    return Buffer.concat([len, td, c]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", deflateSync(Buffer.concat(rows))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+/** Width and height from a PNG's IHDR. */
+export function pngSize(buf) {
+  if (buf.subarray(1, 4).toString("ascii") !== "PNG") throw new Error("not a PNG");
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+}

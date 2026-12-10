@@ -1,0 +1,277 @@
+// POST /api/content - milestone 2 (plan.md §10): upload, segment, envelope-
+// encrypt, and address content in one call. Requires a user client cert
+// (not a device cert) - see server/middleware/mtls.ts.
+import { createError, defineEventHandler, readBody } from "h3";
+import { eq } from "drizzle-orm";
+import { db } from "../db";
+import { content, contentRecipients, policies, segments, users } from "../db/schema";
+import type { MtlsContext } from "../middleware/mtls";
+import { appendAudit } from "../utils/audit";
+import { encryptSegment } from "../utils/content-crypto";
+import { wrapKey } from "../utils/kms";
+import {
+  isTier,
+  validateLeaseTtlOverride,
+  validatePolicyWindow,
+  validateSubsetTiers,
+  type Tier,
+} from "../utils/policy";
+import { segmentImage, segmentText } from "../utils/segmenting";
+import { DocumentError, segmentDocument } from "../utils/document";
+import { putObject } from "../utils/s3";
+import { canBeAddressed } from "../utils/recipients";
+
+interface PolicyRightsInput {
+  tier: Tier;
+  canView?: boolean;
+  canClipWord?: boolean;
+  canClipPpt?: boolean;
+  canShare?: boolean;
+  canShareWhole?: boolean;
+}
+
+interface RecipientInput {
+  email: string;
+  allowedTiers: Tier[];
+  leaseTtlOverrideSeconds?: number;
+}
+
+interface ContentCreateInput {
+  title: string;
+  contentType: "text" | "image" | "document";
+  text?: string;
+  /** contentType "document": the console editor's HTML, images embedded as data: URLs. */
+  html?: string;
+  imageBase64?: string;
+  notBefore: string;
+  notAfter: string;
+  leaseTtlDefaultSeconds?: number;
+  maxOfflineGraceSeconds?: number;
+  allowedTiers: Tier[];
+  policies?: PolicyRightsInput[];
+  recipients?: RecipientInput[];
+}
+
+function badRequest(message: string): never {
+  throw createError({ statusCode: 400, statusMessage: message });
+}
+
+export default defineEventHandler(async (event) => {
+  const mtls = event.context.mtls as MtlsContext | undefined;
+  if (!mtls || mtls.ownerType !== "user") {
+    throw createError({
+      statusCode: 401,
+      statusMessage: "a user client certificate is required to create content",
+    });
+  }
+
+  const [creator] = await db
+    .select({ canCreate: users.canCreate })
+    .from(users)
+    .where(eq(users.id, mtls.userId))
+    .limit(1);
+  if (!creator?.canCreate) {
+    throw createError({ statusCode: 403, statusMessage: "you don't have permission to create content" });
+  }
+
+  const body = await readBody<ContentCreateInput>(event);
+
+  if (!body?.title) badRequest("title is required");
+  if (body.contentType !== "text" && body.contentType !== "image" && body.contentType !== "document") {
+    badRequest("contentType must be 'text', 'image' or 'document'");
+  }
+  if (body.contentType === "document" && typeof body.html !== "string") {
+    badRequest("html is required for contentType 'document'");
+  }
+  if (body.contentType === "text" && !body.text) {
+    badRequest("text is required for contentType 'text'");
+  }
+  if (body.contentType === "image" && !body.imageBase64) {
+    badRequest("imageBase64 is required for contentType 'image'");
+  }
+
+  const notBefore = new Date(body.notBefore);
+  const notAfter = new Date(body.notAfter);
+  const leaseTtlDefaultSeconds = body.leaseTtlDefaultSeconds ?? 600;
+  const maxOfflineGraceSeconds = body.maxOfflineGraceSeconds ?? 0;
+  const allowedTiers = body.allowedTiers;
+
+  try {
+    validatePolicyWindow({
+      notBefore,
+      notAfter,
+      leaseTtlDefaultSeconds,
+      maxOfflineGraceSeconds,
+      allowedTiers,
+    });
+  } catch (err) {
+    badRequest((err as Error).message);
+  }
+
+  const policyInputs = body.policies ?? [];
+  for (const p of policyInputs) {
+    if (!isTier(p.tier) || !allowedTiers.includes(p.tier)) {
+      badRequest(`policy tier ${p.tier} is not in allowedTiers`);
+    }
+  }
+
+  // Resolve + validate recipients before writing anything, so a bad
+  // recipient list fails cleanly instead of leaving a half-created item.
+  const recipientInputs: {
+    userId: string;
+    allowedTiers: Tier[];
+    leaseTtlOverrideSeconds: number;
+  }[] = [];
+  for (const r of body.recipients ?? []) {
+    const [userRow] = await db.select().from(users).where(eq(users.email, r.email)).limit(1);
+    if (!userRow) badRequest(`no such recipient: ${r.email}`);
+    if (!(await canBeAddressed(userRow))) badRequest(`${r.email} can't receive content`);
+    try {
+      validateSubsetTiers(r.allowedTiers, allowedTiers, `recipient ${r.email}`);
+    } catch (err) {
+      badRequest((err as Error).message);
+    }
+    recipientInputs.push({
+      userId: userRow.id,
+      allowedTiers: r.allowedTiers,
+      leaseTtlOverrideSeconds: validateLeaseTtlOverride(
+        r.leaseTtlOverrideSeconds,
+        leaseTtlDefaultSeconds,
+      ),
+    });
+  }
+
+  // Segment before writing any DB rows - a bad image shouldn't leave a
+  // half-created content item behind.
+  type PlainSegment = {
+    kind: "text_paragraph" | "image_tile" | "rich_text";
+    buffer: Buffer;
+    blockIndex?: number;
+    tile?: { left: number; top: number; width: number; height: number };
+  };
+  let plainSegments: PlainSegment[];
+  let imageWidth: number | undefined;
+  let imageHeight: number | undefined;
+  if (body.contentType === "text") {
+    plainSegments = segmentText(body.text!).map((p) => ({
+      kind: "text_paragraph" as const,
+      buffer: Buffer.from(p, "utf8"),
+    }));
+    if (plainSegments.length === 0) badRequest("text produced no segments");
+  } else if (body.contentType === "document") {
+    let blocks;
+    try {
+      blocks = await segmentDocument(body.html!);
+    } catch (e) {
+      if (e instanceof DocumentError) badRequest(e.message);
+      throw e;
+    }
+    plainSegments = blocks.flatMap((b, blockIndex) =>
+      b.kind === "text"
+        ? [{ kind: "rich_text" as const, buffer: Buffer.from(JSON.stringify(b.text), "utf8"), blockIndex }]
+        : b.tiles.map((t) => ({
+            kind: "image_tile" as const,
+            buffer: t.buffer,
+            blockIndex,
+            tile: { left: t.left, top: t.top, width: t.width, height: t.height },
+          })),
+    );
+  } else {
+    const image = Buffer.from(body.imageBase64!, "base64");
+    const tiles = await segmentImage(image);
+    plainSegments = tiles.map((t) => ({
+      kind: "image_tile" as const,
+      buffer: t.buffer,
+      tile: { left: t.left, top: t.top, width: t.width, height: t.height },
+    }));
+    imageWidth = Math.max(...tiles.map((t) => t.left + t.width));
+    imageHeight = Math.max(...tiles.map((t) => t.top + t.height));
+  }
+
+  const [contentRow] = await db
+    .insert(content)
+    .values({
+      title: body.title,
+      contentType: body.contentType,
+      createdBy: mtls.userId,
+      notBefore,
+      notAfter,
+      leaseTtlDefaultSeconds,
+      maxOfflineGraceSeconds,
+      allowedTiers,
+      imageWidth,
+      imageHeight,
+      status: "active",
+    })
+    .returning();
+
+  if (policyInputs.length > 0) {
+    await db.insert(policies).values(
+      policyInputs.map((p) => ({
+        contentId: contentRow.id,
+        tier: p.tier,
+        canView: p.canView ?? true,
+        canClipWord: p.canClipWord ?? false,
+        canClipPpt: p.canClipPpt ?? false,
+        canShare: p.canShare ?? false,
+        canShareWhole: p.canShareWhole ?? false,
+      })),
+    );
+  }
+
+  if (recipientInputs.length > 0) {
+    await db.insert(contentRecipients).values(
+      recipientInputs.map((r) => ({
+        contentId: contentRow.id,
+        userId: r.userId,
+        allowedTiers: r.allowedTiers,
+        leaseTtlOverrideSeconds: r.leaseTtlOverrideSeconds,
+        addressedBy: mtls.userId,
+      })),
+    );
+  }
+
+  const segmentSummaries: { id: string; segmentIndex: number; kind: string; sizeBytes: number }[] =
+    [];
+  for (let i = 0; i < plainSegments.length; i++) {
+    const { kind, buffer, tile, blockIndex } = plainSegments[i];
+    const { blob, dek } = encryptSegment(buffer);
+    const wrappedDek = wrapKey(dek);
+    const objectKey = `content/${contentRow.id}/segments/${i}`;
+    await putObject(objectKey, blob);
+
+    const [segRow] = await db
+      .insert(segments)
+      .values({
+        contentId: contentRow.id,
+        segmentIndex: i,
+        kind,
+        objectKey,
+        wrappedDek,
+        sizeBytes: blob.length,
+        tileLeft: tile?.left,
+        tileTop: tile?.top,
+        tileWidth: tile?.width,
+        tileHeight: tile?.height,
+        blockIndex,
+      })
+      .returning();
+
+    segmentSummaries.push({ id: segRow.id, segmentIndex: i, kind, sizeBytes: blob.length });
+  }
+
+  await appendAudit("content.created", mtls.userId, contentRow.id, {
+    contentType: contentRow.contentType,
+    segmentCount: segmentSummaries.length,
+    recipientCount: recipientInputs.length,
+  });
+
+  return {
+    id: contentRow.id,
+    title: contentRow.title,
+    contentType: contentRow.contentType,
+    status: contentRow.status,
+    segments: segmentSummaries,
+    recipients: recipientInputs.length,
+  };
+});

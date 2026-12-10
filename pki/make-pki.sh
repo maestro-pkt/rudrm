@@ -1,0 +1,250 @@
+#!/bin/sh
+# Builds the PQ-DRM test PKI (plan.md §9): a classical ECDSA P-384 hierarchy
+# for browsers, and a PQ ML-DSA hierarchy for devices/licenses. Run inside
+# the openssl:3.5+ Alpine image (alpine/openssl - the plain "openssl"
+# Docker Hub repo does not exist):
+#
+#   docker run --rm -v "$(pwd):/pki" -e HOME=/tmp --entrypoint sh \
+#     alpine/openssl:latest /pki/make-pki.sh
+#
+# POSIX /bin/sh only (busybox ash in the container has no bash). Everything
+# lands in out/ (gitignored) - delete it and re-run to start clean; this
+# script always wipes out/ first.
+set -eu
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+OUT="$HERE/out"
+CNF="$HERE/openssl-ca.cnf"
+
+rm -rf "$OUT"
+mkdir -p "$OUT"
+
+# ---------------------------------------------------------------------------
+# helpers
+# ---------------------------------------------------------------------------
+
+init_ca_db() {
+  dir="$1"
+  mkdir -p "$dir/newcerts"
+  : > "$dir/index.txt"
+  echo 1000 > "$dir/serial"
+  echo 1000 > "$dir/crlnumber"
+}
+
+# sign_with_ca <signer_dir> <signer_key> <signer_cert> <md> <csr> <out_cert> <extensions> <days> <extfile|->
+#
+# `-extensions NAME` and `-extfile FILE` are mutually exclusive in how
+# openssl ca resolves them: with -extfile, NAME would be looked up as a
+# *section inside extfile*, not in the main -config file. So when an
+# extfile is given it must be fully self-contained (own
+# basicConstraints/keyUsage/etc, not just subjectAltName) and -extensions
+# is omitted entirely.
+sign_with_ca() {
+  signer_dir="$1"; signer_key="$2"; signer_cert="$3"; md="$4"
+  csr="$5"; out_cert="$6"; ext="$7"; days="$8"; extfile="$9"
+  if [ "$extfile" = "-" ]; then
+    CA_DIR="$signer_dir" CA_KEY="$signer_key" CA_CERT="$signer_cert" DEFAULT_MD="$md" \
+      openssl ca -batch -config "$CNF" -extensions "$ext" -days "$days" \
+        -in "$csr" -out "$out_cert"
+  else
+    CA_DIR="$signer_dir" CA_KEY="$signer_key" CA_CERT="$signer_cert" DEFAULT_MD="$md" \
+      openssl ca -batch -config "$CNF" -days "$days" \
+        -extfile "$extfile" -in "$csr" -out "$out_cert"
+  fi
+}
+
+revoke_with_ca() {
+  signer_dir="$1"; signer_key="$2"; signer_cert="$3"; md="$4"; cert="$5"
+  CA_DIR="$signer_dir" CA_KEY="$signer_key" CA_CERT="$signer_cert" DEFAULT_MD="$md" \
+    openssl ca -config "$CNF" -revoke "$cert"
+}
+
+gencrl_with_ca() {
+  signer_dir="$1"; signer_key="$2"; signer_cert="$3"; md="$4"; out_crl="$5"
+  CA_DIR="$signer_dir" CA_KEY="$signer_key" CA_CERT="$signer_cert" DEFAULT_MD="$md" \
+    openssl ca -config "$CNF" -gencrl -out "$out_crl"
+}
+
+# needed because the CA config's $ENV:: vars are evaluated for the whole
+# file at load time, even by `openssl req` calls that never touch [ca].
+export CA_DIR="$OUT" CA_KEY="$OUT" CA_CERT="$OUT" DEFAULT_MD="sha384"
+
+echo "== classical hierarchy (ECDSA P-384) =="
+
+CLASSICAL="$OUT/classical"
+mkdir -p "$CLASSICAL/ca" "$CLASSICAL/intermediate" "$CLASSICAL/server" "$CLASSICAL/users"
+init_ca_db "$CLASSICAL/ca"
+init_ca_db "$CLASSICAL/intermediate"
+
+# root CA
+openssl ecparam -name secp384r1 -genkey -noout -out "$CLASSICAL/ca/root.key"
+openssl req -x509 -new -key "$CLASSICAL/ca/root.key" -sha384 -days 7300 \
+  -subj "/O=PQ-DRM Test/CN=PQ-DRM Classical Root CA" \
+  -addext "basicConstraints=critical,CA:true" \
+  -addext "keyUsage=critical,keyCertSign,cRLSign" \
+  -out "$CLASSICAL/ca/root.crt"
+
+# intermediate CA, signed by root
+openssl ecparam -name secp384r1 -genkey -noout -out "$CLASSICAL/intermediate/intermediate.key"
+openssl req -new -key "$CLASSICAL/intermediate/intermediate.key" -sha384 \
+  -subj "/O=PQ-DRM Test/CN=PQ-DRM Classical Intermediate CA" \
+  -out "$CLASSICAL/intermediate/intermediate.csr"
+sign_with_ca "$CLASSICAL/ca" "$CLASSICAL/ca/root.key" "$CLASSICAL/ca/root.crt" sha384 \
+  "$CLASSICAL/intermediate/intermediate.csr" "$CLASSICAL/intermediate/intermediate.crt" \
+  v3_intermediate_ca 5475 -
+
+cat "$CLASSICAL/intermediate/intermediate.crt" "$CLASSICAL/ca/root.crt" > "$CLASSICAL/ca-bundle.pem"
+
+# server TLS leaf (drm.local, localhost) - the one Nuxt's https entry presents
+openssl ecparam -name secp384r1 -genkey -noout -out "$CLASSICAL/server/server.key"
+openssl req -new -key "$CLASSICAL/server/server.key" -sha384 \
+  -subj "/O=PQ-DRM Test/CN=drm.local" \
+  -out "$CLASSICAL/server/server.csr"
+cat > "$CLASSICAL/server/server.ext" <<'EOF'
+basicConstraints = CA:FALSE
+keyUsage = critical,digitalSignature,keyEncipherment
+extendedKeyUsage = serverAuth
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+crlDistributionPoints = URI:http://drm.local/crl/intermediate.crl
+authorityInfoAccess = OCSP;URI:http://drm.local:8888
+subjectAltName = DNS:drm.local,DNS:localhost,IP:127.0.0.1
+EOF
+sign_with_ca "$CLASSICAL/intermediate" "$CLASSICAL/intermediate/intermediate.key" \
+  "$CLASSICAL/intermediate/intermediate.crt" sha384 \
+  "$CLASSICAL/server/server.csr" "$CLASSICAL/server/server.crt" \
+  server_cert 825 "$CLASSICAL/server/server.ext"
+
+# sample user identities (plan.md §9): alice (creator), bob (recipient),
+# carol (unauthorized - valid cert, just never granted anything by policy),
+# mallory (revoked below)
+for user in alice bob carol mallory; do
+  udir="$CLASSICAL/users"
+  openssl ecparam -name secp384r1 -genkey -noout -out "$udir/$user.key"
+  openssl req -new -key "$udir/$user.key" -sha384 \
+    -subj "/O=PQ-DRM Test/CN=$user@pq-drm.test" \
+    -out "$udir/$user.csr"
+  sign_with_ca "$CLASSICAL/intermediate" "$CLASSICAL/intermediate/intermediate.key" \
+    "$CLASSICAL/intermediate/intermediate.crt" sha384 \
+    "$udir/$user.csr" "$udir/$user.crt" usr_cert 825 -
+  openssl pkcs12 -export \
+    -inkey "$udir/$user.key" -in "$udir/$user.crt" -certfile "$CLASSICAL/ca-bundle.pem" \
+    -name "$user@pq-drm.test" -passout pass:drm-dev \
+    -out "$udir/$user.p12"
+done
+
+# revoke mallory, then issue the CRL
+revoke_with_ca "$CLASSICAL/intermediate" "$CLASSICAL/intermediate/intermediate.key" \
+  "$CLASSICAL/intermediate/intermediate.crt" sha384 "$CLASSICAL/users/mallory.crt"
+gencrl_with_ca "$CLASSICAL/intermediate" "$CLASSICAL/intermediate/intermediate.key" \
+  "$CLASSICAL/intermediate/intermediate.crt" sha384 "$CLASSICAL/intermediate/intermediate.crl"
+
+# OCSP responder cert for the classical intermediate
+openssl ecparam -name secp384r1 -genkey -noout -out "$CLASSICAL/intermediate/ocsp.key"
+openssl req -new -key "$CLASSICAL/intermediate/ocsp.key" -sha384 \
+  -subj "/O=PQ-DRM Test/CN=PQ-DRM Classical OCSP Responder" \
+  -out "$CLASSICAL/intermediate/ocsp.csr"
+cat > "$CLASSICAL/intermediate/ocsp.ext" <<'EOF'
+extendedKeyUsage = OCSPSigning
+basicConstraints = CA:FALSE
+keyUsage = critical,digitalSignature
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+EOF
+sign_with_ca "$CLASSICAL/intermediate" "$CLASSICAL/intermediate/intermediate.key" \
+  "$CLASSICAL/intermediate/intermediate.crt" sha384 \
+  "$CLASSICAL/intermediate/ocsp.csr" "$CLASSICAL/intermediate/ocsp.crt" \
+  signing_cert 825 "$CLASSICAL/intermediate/ocsp.ext"
+
+echo "== PQ hierarchy (ML-DSA) =="
+
+PQ="$OUT/pq"
+mkdir -p "$PQ/ca" "$PQ/intermediate" "$PQ/server" "$PQ/devices" "$PQ/license"
+init_ca_db "$PQ/ca"
+init_ca_db "$PQ/intermediate"
+
+# root CA
+openssl genpkey -algorithm ML-DSA-87 -out "$PQ/ca/root.key"
+openssl req -x509 -new -key "$PQ/ca/root.key" -days 7300 \
+  -subj "/O=PQ-DRM Test/CN=PQ-DRM PQ Root CA" \
+  -addext "basicConstraints=critical,CA:true" \
+  -addext "keyUsage=critical,keyCertSign,cRLSign" \
+  -out "$PQ/ca/root.crt"
+
+# intermediate CA, signed by root
+openssl genpkey -algorithm ML-DSA-65 -out "$PQ/intermediate/intermediate.key"
+openssl req -new -key "$PQ/intermediate/intermediate.key" \
+  -subj "/O=PQ-DRM Test/CN=PQ-DRM PQ Intermediate CA" \
+  -out "$PQ/intermediate/intermediate.csr"
+sign_with_ca "$PQ/ca" "$PQ/ca/root.key" "$PQ/ca/root.crt" sha384 \
+  "$PQ/intermediate/intermediate.csr" "$PQ/intermediate/intermediate.crt" \
+  v3_intermediate_ca 5475 -
+
+cat "$PQ/intermediate/intermediate.crt" "$PQ/ca/root.crt" > "$PQ/ca-bundle.pem"
+
+# PQ service/server cert - reserved for a future PQ-only listener (e.g. the
+# drm-agent-facing endpoint, if split from the browser-facing one). The
+# Nuxt https entry itself presents the classical server cert above, since
+# browsers validate TLS leaf signatures classically even over hybrid-PQ KEX.
+openssl genpkey -algorithm ML-DSA-65 -out "$PQ/server/server.key"
+openssl req -new -key "$PQ/server/server.key" \
+  -subj "/O=PQ-DRM Test/CN=drm-agent-svc.local" \
+  -out "$PQ/server/server.csr"
+cat > "$PQ/server/server.ext" <<'EOF'
+basicConstraints = CA:FALSE
+keyUsage = critical,digitalSignature,keyEncipherment
+extendedKeyUsage = serverAuth
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+crlDistributionPoints = URI:http://drm.local/crl/intermediate.crl
+authorityInfoAccess = OCSP;URI:http://drm.local:8889
+subjectAltName = DNS:drm-agent-svc.local,DNS:localhost,IP:127.0.0.1
+EOF
+sign_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
+  "$PQ/intermediate/intermediate.crt" sha384 \
+  "$PQ/server/server.csr" "$PQ/server/server.crt" \
+  server_cert 825 "$PQ/server/server.ext"
+
+# license-signing cert (server/utils/pqc.ts signs ML-DSA-65 licenses with this)
+openssl genpkey -algorithm ML-DSA-65 -out "$PQ/license/license-signing.key"
+openssl req -new -key "$PQ/license/license-signing.key" \
+  -subj "/O=PQ-DRM Test/CN=PQ-DRM License Signer" \
+  -out "$PQ/license/license-signing.csr"
+sign_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
+  "$PQ/intermediate/intermediate.crt" sha384 \
+  "$PQ/license/license-signing.csr" "$PQ/license/license-signing.crt" \
+  signing_cert 1825 -
+
+# one sample enrolled device identity (stands in for a drm-agent install)
+openssl genpkey -algorithm ML-DSA-65 -out "$PQ/devices/device-01.key"
+openssl req -new -key "$PQ/devices/device-01.key" \
+  -subj "/O=PQ-DRM Test/CN=device-01.pq-drm.test" \
+  -out "$PQ/devices/device-01.csr"
+sign_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
+  "$PQ/intermediate/intermediate.crt" sha384 \
+  "$PQ/devices/device-01.csr" "$PQ/devices/device-01.crt" device_cert 825 -
+
+# CRL (empty - nothing revoked on this hierarchy yet, but the responder/
+# middleware code path should exercise both hierarchies identically)
+gencrl_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
+  "$PQ/intermediate/intermediate.crt" sha384 "$PQ/intermediate/intermediate.crl"
+
+# OCSP responder cert for the PQ intermediate
+openssl genpkey -algorithm ML-DSA-65 -out "$PQ/intermediate/ocsp.key"
+openssl req -new -key "$PQ/intermediate/ocsp.key" \
+  -subj "/O=PQ-DRM Test/CN=PQ-DRM PQ OCSP Responder" \
+  -out "$PQ/intermediate/ocsp.csr"
+cat > "$PQ/intermediate/ocsp.ext" <<'EOF'
+extendedKeyUsage = OCSPSigning
+basicConstraints = CA:FALSE
+keyUsage = critical,digitalSignature
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+EOF
+sign_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
+  "$PQ/intermediate/intermediate.crt" sha384 \
+  "$PQ/intermediate/ocsp.csr" "$PQ/intermediate/ocsp.crt" \
+  signing_cert 825 "$PQ/intermediate/ocsp.ext"
+
+chmod -R a+r "$OUT"
+echo "== done: $OUT =="

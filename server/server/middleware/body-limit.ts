@@ -1,0 +1,31 @@
+import { createError, defineEventHandler, setResponseHeader } from "h3";
+
+// Request size limits (threat model T-03). h3's readBody buffers the whole
+// body with no cap, so before this a 200 MB POST to any route sat in memory
+// before the route could reject it. Every client this system has (browsers'
+// fetch, the test client, drm-agent's reqwest) sends Content-Length, so a
+// body without one (chunked) is refused rather than counted while streaming.
+const MB = 1024 * 1024;
+const DEFAULT_LIMIT = 1 * MB;
+// POST /api/content carries documents with embedded images (document.ts
+// allows 40 MB of HTML; base64 JSON adds a little).
+const LIMITS: Record<string, number> = { "POST /api/content": 48 * MB };
+
+export default defineEventHandler((event) => {
+  const method = event.node.req.method ?? "GET";
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") return;
+  const path = (event.node.req.url ?? "").split("?")[0].replace(/\/+$/, "");
+  const limit = LIMITS[`${method} ${path}`] ?? DEFAULT_LIMIT;
+  const headers = event.node.req.headers;
+  if (headers["transfer-encoding"]) {
+    throw createError({ statusCode: 411, statusMessage: "send the body with a Content-Length" });
+  }
+  const length = Number(headers["content-length"] ?? 0);
+  if (!Number.isFinite(length) || length < 0) {
+    throw createError({ statusCode: 400, statusMessage: "bad Content-Length" });
+  }
+  if (length > limit) {
+    setResponseHeader(event, "Connection", "close");
+    throw createError({ statusCode: 413, statusMessage: `request body over ${Math.round(limit / MB)} MB` });
+  }
+});

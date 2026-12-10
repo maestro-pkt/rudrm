@@ -1,0 +1,10 @@
+{
+  "title": "Test plan - Tier E only",
+  "contentType": "text",
+  "text": "Managed devices only.\n\nA Tier D browser must not get this.",
+  "notBefore": "${now-1h}",
+  "notAfter": "${now+1d}",
+  "allowedTiers": ["E"],
+  "policies": [{ "tier": "E", "canView": true }],
+  "recipients": [{ "email": "bob@pq-drm.test", "allowedTiers": ["E"] }]
+}

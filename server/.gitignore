@@ -1,0 +1,10 @@
+node_modules
+.nuxt
+.output
+
+# .env is dotenvx-encrypted and safe to commit. The private key never is.
+.env.keys*
+.env.local
+
+# dev-only file-backed KMS KEK (server/utils/kms.ts) - never commit this.
+.kms/

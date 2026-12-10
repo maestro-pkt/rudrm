@@ -1,0 +1,100 @@
+import { createHash } from "node:crypto";
+import { asc, desc, sql } from "drizzle-orm";
+import { db } from "../db/index.ts";
+import { auditLog } from "../db/schema.ts";
+
+// Append-only, hash-chained audit log (plan.md §8: "every grant, lease,
+// clip, share and revoke goes to an append-only, hash-chained audit
+// table"). Each row's hash covers its own fields plus the previous row's
+// hash, so forging history means rewriting the whole chain from that
+// point forward, not just one row.
+//
+// `detail` is stored as jsonb, and Postgres's jsonb storage does NOT
+// preserve key insertion order - it can come back from a SELECT with
+// keys reordered even though nothing was tampered with. Hashing
+// `JSON.stringify(detail)` directly would make `verifyAuditChain` fail
+// on perfectly legitimate rows for that reason alone. `canonicalJson`
+// recursively sorts object keys before stringifying, at both write and
+// verify time, so the hash is independent of whatever order Postgres
+// happens to return.
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalJson).join(",")}]`;
+  }
+  const keys = Object.keys(value as Record<string, unknown>).sort();
+  const entries = keys.map((k) => `${JSON.stringify(k)}:${canonicalJson((value as Record<string, unknown>)[k])}`);
+  return `{${entries.join(",")}}`;
+}
+
+const GENESIS_HASH = "0".repeat(64);
+
+function rowHash(row: {
+  eventType: string;
+  actorUserId: string | null;
+  contentId: string | null;
+  detail: unknown;
+  prevHash: string;
+}): string {
+  return createHash("sha256").update(canonicalJson(row)).digest("hex");
+}
+
+/** Arbitrary constant naming the audit log's advisory lock. */
+const AUDIT_LOCK_KEY = 0x50514452; // "PQDR"
+
+export async function appendAudit(
+  eventType: string,
+  actorUserId: string | null,
+  contentId: string | null,
+  detail: Record<string, unknown>,
+): Promise<void> {
+  // Read-the-last-hash-then-insert must be atomic: two concurrent appends
+  // both chained onto the same row and forked the chain (found 2026-12-08,
+  // "prevHash mismatch" with no tampering). A transaction-scoped advisory
+  // lock serializes appenders, across server processes too.
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${AUDIT_LOCK_KEY})`);
+    const [prev] = await tx
+      .select({ hash: auditLog.hash })
+      .from(auditLog)
+      .orderBy(desc(auditLog.id))
+      .limit(1);
+    const prevHash = prev?.hash ?? GENESIS_HASH;
+    const hash = rowHash({ eventType, actorUserId, contentId, detail, prevHash });
+    await tx.insert(auditLog).values({ eventType, actorUserId, contentId, detail, prevHash, hash });
+  });
+}
+
+export interface AuditVerifyResult {
+  ok: boolean;
+  rowsChecked: number;
+  brokenAtId?: number;
+  reason?: string;
+}
+
+// Walks the whole table in id order and recomputes every hash. O(n) and
+// meant for operator/debug use (plan.md's audit table has no built-in
+// query UI yet), not a per-request check.
+export async function verifyAuditChain(): Promise<AuditVerifyResult> {
+  const rows = await db.select().from(auditLog).orderBy(asc(auditLog.id));
+  let prevHash = GENESIS_HASH;
+  for (const row of rows) {
+    if (row.prevHash !== prevHash) {
+      return { ok: false, rowsChecked: rows.length, brokenAtId: row.id, reason: "prevHash mismatch" };
+    }
+    const expected = rowHash({
+      eventType: row.eventType,
+      actorUserId: row.actorUserId,
+      contentId: row.contentId,
+      detail: row.detail,
+      prevHash: row.prevHash,
+    });
+    if (expected !== row.hash) {
+      return { ok: false, rowsChecked: rows.length, brokenAtId: row.id, reason: "hash mismatch" };
+    }
+    prevHash = row.hash;
+  }
+  return { ok: true, rowsChecked: rows.length };
+}

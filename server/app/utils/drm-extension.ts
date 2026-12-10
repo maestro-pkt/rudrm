@@ -1,0 +1,101 @@
+// Tier E from the viewer page's side (threat model T-19, T-20).
+//
+// Tier E content is shown only in drm-agent's protected viewer: the agent's
+// own window, excluded from screen capture, hosting this same page in
+// WebView2. There the page talks to the agent through WebView2's bridge
+// (window.chrome.webview) and gets its attestation token from it.
+//
+// In Chrome or Edge, the PQ-DRM extension can only *open* the protected
+// viewer (it asks drm-agent over native messaging). It never hands a token
+// to a browser page: Windows won't let the agent hide a browser window from
+// capture, so a browser tab gets Tier D at most.
+
+// Fixed by the "key" in extension/manifest.json.
+export const DRM_EXTENSION_ID = "jhkemedbachcidmohmgpdjemkocgofnk";
+
+type Reply = { ok: boolean; error?: string; [k: string]: unknown };
+
+// ------------------------------------------------- inside the protected viewer
+const hostBridge = () => (globalThis as any).chrome?.webview as
+  | { postMessage(m: unknown): void; addEventListener(t: "message", f: (e: MessageEvent) => void): void; removeEventListener(t: "message", f: (e: MessageEvent) => void): void }
+  | undefined;
+
+/** True when this page runs inside drm-agent's protected viewer window. */
+export function inProtectedViewer(): boolean {
+  return !!hostBridge();
+}
+
+let nextId = 1;
+function hostCall(type: string, timeoutMs = 20000): Promise<Reply> {
+  const bridge = hostBridge();
+  if (!bridge) return Promise.resolve({ ok: false, error: "not in the protected viewer" });
+  const id = nextId++;
+  return new Promise((resolve) => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.id !== id) return;
+      clearTimeout(timer);
+      bridge.removeEventListener("message", onMessage);
+      resolve(e.data as Reply);
+    };
+    const timer = setTimeout(() => {
+      bridge.removeEventListener("message", onMessage);
+      resolve({ ok: false, error: "drm-agent didn't answer" });
+    }, timeoutMs);
+    bridge.addEventListener("message", onMessage);
+    bridge.postMessage({ type, id });
+  });
+}
+
+/** The agent's view of its window: capture is "protected", or why not. */
+export async function hostInfo(): Promise<{ capture: string }> {
+  const r = await hostCall("host-info", 5000);
+  return { capture: r.ok ? String(r.capture ?? "") : `unknown: ${r.error}` };
+}
+
+/** A fresh attestation token from drm-agent. Only inside the protected viewer. */
+export async function attestDevice(): Promise<string> {
+  if (!inProtectedViewer()) throw new Error("Tier E opens only in the PQ-DRM protected viewer");
+  const reply = await hostCall("attest");
+  if (!reply.ok || typeof reply.attestationToken !== "string") {
+    const error = String(reply.error ?? "no token");
+    // The server refused the device (revoked, owner disabled): reqwest's
+    // error_for_status reads "HTTP status client error (401 Unauthorized)".
+    // Carried as .status so the viewer ends the view, as for a refused lease;
+    // anything else (network) stays retryable.
+    const refused = /client error \((4\d\d)/.exec(error);
+    throw Object.assign(new Error(`this device couldn't prove it's managed (${error})`), {
+      status: refused ? Number(refused[1]) : undefined,
+    });
+  }
+  return reply.attestationToken;
+}
+
+// ------------------------------------------------------- in Chrome or Edge
+function extensionCall(message: { type: string; [k: string]: unknown }, timeoutMs = 15000): Promise<Reply> {
+  const runtime = (globalThis as any).chrome?.runtime;
+  if (!runtime?.sendMessage) return Promise.resolve({ ok: false, error: "the PQ-DRM extension isn't installed" });
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve({ ok: false, error: "the PQ-DRM extension didn't answer" }), timeoutMs);
+    try {
+      runtime.sendMessage(DRM_EXTENSION_ID, message, (reply: Reply | undefined) => {
+        clearTimeout(timer);
+        // lastError: no extension with that ID, or it's disabled.
+        const lastError = runtime.lastError?.message;
+        resolve(reply ?? { ok: false, error: lastError ?? "the PQ-DRM extension isn't installed" });
+      });
+    } catch (err) {
+      clearTimeout(timer);
+      resolve({ ok: false, error: String((err as Error)?.message ?? err) });
+    }
+  });
+}
+
+/** True if the extension is installed and enabled for this page. */
+export async function extensionPresent(): Promise<boolean> {
+  return (await extensionCall({ type: "ping" }, 2000)).ok;
+}
+
+/** Ask drm-agent, through the extension, to open this item in the protected viewer. */
+export async function openProtectedViewer(contentId: string, user?: string): Promise<Reply> {
+  return extensionCall({ type: "open-viewer", contentId, user });
+}

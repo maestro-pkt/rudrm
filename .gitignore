@@ -1,0 +1,9 @@
+# Local tool state and security-test artifacts (may hold evidence/secrets).
+.last-engagement
+engagement-*/
+.claude/settings.local.json
+TODO.md# Agent skills installed locally (third-party, not project code).
+tests/.agents/
+tests/.claude/
+tests/skills-lock.json
+.remember/

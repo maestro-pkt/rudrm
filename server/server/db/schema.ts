@@ -1,0 +1,291 @@
+import { sql } from "drizzle-orm";
+import {
+  bigserial,
+  boolean,
+  check,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+// --- enums -------------------------------------------------------------
+
+export const tierEnum = pgEnum("tier", ["E", "D"]);
+// "document" (milestone 8): text and images together, from the console editor.
+export const contentTypeEnum = pgEnum("content_type", ["text", "image", "document"]);
+export const contentStatusEnum = pgEnum("content_status", ["draft", "active", "revoked"]);
+// rich_text: one block of a document; its plaintext is JSON {b, t, m} (block
+// type, text, marks), so formatting is encrypted along with the words.
+export const segmentKindEnum = pgEnum("segment_kind", ["text_paragraph", "image_tile", "rich_text"]);
+export const certOwnerTypeEnum = pgEnum("cert_owner_type", ["user", "device"]);
+export const certHierarchyEnum = pgEnum("cert_hierarchy", ["classical", "pq"]);
+export const userStatusEnum = pgEnum("user_status", ["active", "disabled"]);
+export const deviceStatusEnum = pgEnum("device_status", ["active", "revoked"]);
+export const targetAppEnum = pgEnum("target_app", ["word", "ppt"]);
+export const rangeKindEnum = pgEnum("range_kind", ["whole", "range"]);
+export const revocationTargetEnum = pgEnum("revocation_target", [
+  "cert",
+  "license",
+  "lease",
+  "share",
+  "device",
+  "clip_grant",
+]);
+
+// --- identity ------------------------------------------------------------
+
+export const users = pgTable("users", {
+  id: uuid().defaultRandom().primaryKey(),
+  email: text().notNull(),
+  // A unique random 7-digit number per person (1000000-9999999), shown in the
+  // console and in the image watermark. Not a secret and not a credential.
+  // Set by utils/user-number.ts; migration 0008 backfilled existing rows.
+  userNumber: text("user_number").notNull(),
+  displayName: text("display_name").notNull(),
+  // Whether this identity may appear in the recipient/share picker.
+  // Milestone 8 roles. canCreate: may protect new content (POST /api/content).
+  // canReceive: may be addressed or shared to. One person can be both.
+  canCreate: boolean("can_create").notNull().default(true),
+  canReceive: boolean("can_receive").notNull().default(true),
+  // Milestone 8: admin pages (users, revocations, audit). Set by the seed for alice.
+  isAdmin: boolean("is_admin").notNull().default(false),
+  status: userStatusEnum().notNull().default("active"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("users_email_idx").on(table.email),
+  uniqueIndex("users_user_number_idx").on(table.userNumber),
+  check("users_user_number_check", sql`${table.userNumber} ~ '^[1-9][0-9]{6}$'`),
+]);
+
+export const devices = pgTable("devices", {
+  id: uuid().defaultRandom().primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  name: text().notNull(),
+  // drm-agent enrollment: Tier E gate. Attestation key material lives in `certs`.
+  status: deviceStatusEnum().notNull().default("active"),
+  enrolledAt: timestamp("enrolled_at", { withTimezone: true }).defaultNow().notNull(),
+  lastAttestationAt: timestamp("last_attestation_at", { withTimezone: true }),
+});
+
+// Polymorphic: a cert belongs to either a user (browser client cert) or a
+// device (agent/service cert). ownerId is not FK-constrained across both
+// tables; ownerType disambiguates and the app layer enforces the join.
+export const certs = pgTable("certs", {
+  id: uuid().defaultRandom().primaryKey(),
+  ownerType: certOwnerTypeEnum("owner_type").notNull(),
+  ownerId: uuid("owner_id").notNull(),
+  hierarchy: certHierarchyEnum().notNull(),
+  serialNumber: text("serial_number").notNull(),
+  subject: text().notNull(),
+  // cnf.x5t#S256 channel-binding value used on every license/lease check.
+  fingerprintSha256: text("fingerprint_sha256").notNull(),
+  // Base64 SPKI DER of the public key - needed to verify an application-
+  // layer signature (device attestation, milestone 6) without an active
+  // mTLS connection to read it off the live socket. See CLAUDE.md "Tier E
+  // device attestation" for why this is app-layer, not TLS-layer, for
+  // device/PQ certs specifically.
+  publicKeySpkiDer: text("public_key_spki_der"),
+  notBefore: timestamp("not_before", { withTimezone: true }).notNull(),
+  notAfter: timestamp("not_after", { withTimezone: true }).notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  // Serials are only unique within one issuing CA, not globally - the
+  // classical and PQ hierarchies both mint their own 1000-based sequence,
+  // so this must be composite.
+  uniqueIndex("certs_hierarchy_serial_idx").on(table.hierarchy, table.serialNumber),
+  uniqueIndex("certs_fingerprint_idx").on(table.fingerprintSha256),
+]);
+
+// --- content ---------------------------------------------------------------
+
+export const content = pgTable("content", {
+  id: uuid().defaultRandom().primaryKey(),
+  title: text().notNull(),
+  contentType: contentTypeEnum("content_type").notNull(),
+  createdBy: uuid("created_by").notNull().references(() => users.id),
+  notBefore: timestamp("not_before", { withTimezone: true }).notNull(),
+  notAfter: timestamp("not_after", { withTimezone: true }).notNull(),
+  // Item default; a content_recipients row may override this per user. 1-60 min range.
+  leaseTtlDefaultSeconds: integer("lease_ttl_default_seconds").notNull().default(600),
+  // Office-only; 0 unless the creator raises it.
+  maxOfflineGraceSeconds: integer("max_offline_grace_seconds").notNull().default(0),
+  // Superset of tiers allowed on this item; each content_recipients row must be a subset.
+  allowedTiers: tierEnum("allowed_tiers").array().notNull(),
+  // Original pixel dimensions, image content only - the viewer needs these
+  // to size the <canvas> and place tiles (milestone 4).
+  imageWidth: integer("image_width"),
+  imageHeight: integer("image_height"),
+  status: contentStatusEnum().notNull().default("draft"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const segments = pgTable("segments", {
+  id: uuid().defaultRandom().primaryKey(),
+  contentId: uuid("content_id").notNull().references(() => content.id),
+  segmentIndex: integer("segment_index").notNull(),
+  kind: segmentKindEnum().notNull(),
+  // Pointer into the encrypted blob object store (not the plaintext).
+  objectKey: text("object_key").notNull(),
+  // DEK wrapped by the KMS KEK, base64.
+  wrappedDek: text("wrapped_dek").notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  // image_tile only - position within the original image (milestone 4's
+  // canvas reassembly needs this; text_paragraph rows leave these null).
+  tileLeft: integer("tile_left"),
+  tileTop: integer("tile_top"),
+  tileWidth: integer("tile_width"),
+  tileHeight: integer("tile_height"),
+  // Documents: the block a segment belongs to, in reading order. Each text
+  // block is one segment; an image's tiles share one block (tile_left/top
+  // are relative to that image). Null for plain text/image items.
+  blockIndex: integer("block_index"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("segments_content_index_idx").on(table.contentId, table.segmentIndex),
+]);
+
+// Per-tier rights for a content item (view / clip:word / clip:ppt / share / shareWhole).
+export const policies = pgTable("policies", {
+  id: uuid().defaultRandom().primaryKey(),
+  contentId: uuid("content_id").notNull().references(() => content.id),
+  tier: tierEnum().notNull(),
+  canView: boolean("can_view").notNull().default(true),
+  canClipWord: boolean("can_clip_word").notNull().default(false),
+  canClipPpt: boolean("can_clip_ppt").notNull().default(false),
+  canShare: boolean("can_share").notNull().default(false),
+  canShareWhole: boolean("can_share_whole").notNull().default(false),
+}, (table) => [
+  uniqueIndex("policies_content_tier_idx").on(table.contentId, table.tier),
+]);
+
+// Addressing: the creator's per-recipient tier + lease TTL assignment, set at
+// (or edited after) content creation. Distinct from `shares`, which is a
+// recipient extending access to someone new.
+export const contentRecipients = pgTable("content_recipients", {
+  id: uuid().defaultRandom().primaryKey(),
+  contentId: uuid("content_id").notNull().references(() => content.id),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  // Must be a subset of content.allowedTiers; enforced at the app layer.
+  allowedTiers: tierEnum("allowed_tiers").array().notNull(),
+  // Overrides content.leaseTtlDefaultSeconds for this user only; null = use item default.
+  leaseTtlOverrideSeconds: integer("lease_ttl_override_seconds"),
+  addressedBy: uuid("addressed_by").notNull().references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("content_recipients_content_user_idx").on(table.contentId, table.userId),
+]);
+
+// --- licenses / leases -------------------------------------------------------
+
+export const licenses = pgTable("licenses", {
+  id: uuid().defaultRandom().primaryKey(),
+  contentId: uuid("content_id").notNull().references(() => content.id),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  // Bound to the cert presented at issuance (cnf.x5t#S256); re-checked on every lease call.
+  certFingerprint: text("cert_fingerprint").notNull(),
+  tier: tierEnum().notNull(),
+  // Snapshot of the rights this license carries, taken from policies + content_recipients.
+  rightsSnapshot: jsonb("rights_snapshot").notNull(),
+  issuedAt: timestamp("issued_at", { withTimezone: true }).defaultNow().notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  // ML-DSA-65 signature over the license, compact JWS-style (alg: ML-DSA-65).
+  signature: text().notNull(),
+  // Tier E browser licenses: the device whose attestation token was presented
+  // (threat model T-01). Its leases need a fresh token from the same device.
+  attestedDeviceId: uuid("attested_device_id").references(() => devices.id),
+});
+
+export const leases = pgTable("leases", {
+  id: uuid().defaultRandom().primaryKey(),
+  licenseId: uuid("license_id").notNull().references(() => licenses.id),
+  segmentIds: jsonb("segment_ids").notNull(),
+  clientKemPub: text("client_kem_pub").notNull(),
+  issuedAt: timestamp("issued_at", { withTimezone: true }).defaultNow().notNull(),
+  // min(now + leaseTtl, license.expiresAt, content.notAfter) at issuance time.
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  renewalCount: integer("renewal_count").notNull().default(0),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+});
+
+// --- clipping / sharing -------------------------------------------------------
+
+export const clipGrants = pgTable("clip_grants", {
+  id: uuid().defaultRandom().primaryKey(),
+  contentId: uuid("content_id").notNull().references(() => content.id),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  targetApp: targetAppEnum("target_app").notNull(),
+  // The tier the user was viewing under when they clipped; the clip's own
+  // license carries this tier, so every later lease re-checks it against
+  // the user's current addressing exactly like a browser lease does.
+  tier: tierEnum().notNull(),
+  rangeKind: rangeKindEnum("range_kind").notNull(),
+  rangeStart: integer("range_start"),
+  rangeEnd: integer("range_end"),
+  // cnf.x5t#S256 of the *user* cert that requested the grant (signed into it).
+  certFingerprint: text("cert_fingerprint").notNull(),
+  // Single-use; redemption must check and set redeemedAt atomically.
+  nonce: text().notNull(),
+  // Redemption deadline (<= the content's notAfter). After redemption the
+  // clip's lifetime is governed by its license + leases, not this.
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  // ML-DSA-signed ClipGrant (user, cert binding, target app, range, expiry, nonce).
+  signature: text().notNull(),
+  redeemedAt: timestamp("redeemed_at", { withTimezone: true }),
+  // Set on redemption: the agent device that redeemed it, and the clip
+  // license issued to that device (bound to the device cert, not the user's).
+  redeemedByDeviceId: uuid("redeemed_by_device_id").references(() => devices.id),
+  licenseId: uuid("license_id").references(() => licenses.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("clip_grants_nonce_idx").on(table.nonce),
+]);
+
+export const shares = pgTable("shares", {
+  id: uuid().defaultRandom().primaryKey(),
+  contentId: uuid("content_id").notNull().references(() => content.id),
+  sourceRangeKind: rangeKindEnum("source_range_kind").notNull(),
+  sourceRangeStart: integer("source_range_start"),
+  sourceRangeEnd: integer("source_range_end"),
+  sharedBy: uuid("shared_by").notNull().references(() => users.id),
+  sharedTo: uuid("shared_to").notNull().references(() => users.id),
+  contextNote: text("context_note"),
+  tier: tierEnum().notNull(),
+  // Narrower of the sharer's own expiry and the content window; never wider.
+  notAfter: timestamp("not_after", { withTimezone: true }).notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+// --- revocation / audit -------------------------------------------------------
+
+export const revocations = pgTable("revocations", {
+  id: uuid().defaultRandom().primaryKey(),
+  targetType: revocationTargetEnum("target_type").notNull(),
+  targetId: uuid("target_id").notNull(),
+  reason: text(),
+  revokedBy: uuid("revoked_by").references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+// Append-only, hash-chained: each row's hash covers its own fields plus the
+// previous row's hash, so the chain (not just a row) must be rewritten to
+// forge history. bigserial id preserves a strict, gap-free append order.
+export const auditLog = pgTable("audit_log", {
+  id: bigserial({ mode: "number" }).primaryKey(),
+  eventType: text("event_type").notNull(),
+  actorUserId: uuid("actor_user_id").references(() => users.id),
+  contentId: uuid("content_id").references(() => content.id),
+  detail: jsonb().notNull().default(sql`'{}'::jsonb`),
+  prevHash: text("prev_hash").notNull(),
+  hash: text().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});

@@ -1,0 +1,129 @@
+# PQ-DRM threat model
+
+Milestone 9 review, started 2026-12-08. It covers the system as built (milestones 1 to 8), not
+as planned: where plan.md promises something the code doesn't do yet, that's a finding.
+Findings are fixed in code with a regression test (`tests/api/p9-hardening.test.ts`, named after
+the finding ID), or stay open here with the reason.
+
+## What's protected, and from whom
+
+**Assets**, most valuable first:
+
+1. Content plaintext: text paragraphs, document blocks, image tiles.
+2. Segment keys (DEKs) and the KEK that wraps them at rest.
+3. The license-signing key (ML-DSA-65). Whoever holds it can mint licenses and clip grants.
+4. Device keys (ML-DSA-65), which stand for a managed Windows machine (Tier E).
+5. The audit log's integrity.
+6. Who can see what: addressing, shares, policy.
+
+**Actors:**
+
+| Actor | Has | Wants |
+|---|---|---|
+| Recipient (bob) | An enrolled cert; legitimate access to some items, at some tiers | More than they were given: other tiers, longer, wider ranges, a copy that outlives revocation |
+| Unaddressed insider (carol) | An enrolled cert, no access to the item | Any access |
+| Revoked user (mallory) | A cert on the CRL | Anything |
+| Network attacker | Path between client and server, now or recorded for later ("harvest now, decrypt later") | Plaintext or keys |
+| Unauthenticated caller | Reachability of the server | Resource exhaustion, enumeration |
+| Malicious server operator | The host | Out of scope: the server holds the KEK and sees plaintext at upload |
+
+**Out of scope by design** (see "Honest limits" below): a phone camera pointed at the screen,
+kernel-level capture tools on Tier E, anything on Tier D that a screenshot can take, and a
+compromised server.
+
+## Trust boundaries
+
+1. **Browser ↔ server.** mTLS with an ECDSA P-384 client cert over `X25519MLKEM768`. Every
+   request goes through `middleware/mtls.ts`, except the public landing paths and the
+   device-signed routes.
+2. **drm-agent ↔ server.** Plain HTTPS. The device proves itself by signing a single-use nonce
+   plus a purpose string with its ML-DSA key (`utils/device-auth.ts`), because rustls can't
+   present an ML-DSA client cert.
+3. **Office add-in ↔ drm-agent.** A per-user named pipe: owner-only DACL, remote clients refused,
+   and the client process image must be WINWORD or POWERPNT.
+4. **Server ↔ Postgres / RustFS.** Inside the compose network. RustFS holds only ciphertext.
+5. **Page ↔ decrypt Worker.** Keys and plaintext stay in the Worker; the page gets
+   scrambled-font text and tile bitmaps.
+
+## Findings
+
+| ID | Severity | Finding | Status |
+|---|---|---|---|
+| T-01 | High | **Tier E is self-declared.** `POST /api/license` accepts `tier: "E"` from any browser whose user is allowed E. There's no link between a device attestation and a browser session. So an E-only item opens in a plain browser, with E's rights and E's longer key lifetime (Tier D is capped at 5 minutes). plan.md §6: "A Tier D user cannot fake Tier E without an enrolled device key." | **Fixed**: `/api/attest` returns a 5-minute ML-DSA-signed attestation token naming the device and its owner. A Tier E license needs one for a device the caller owns, and is recorded against that device; every browser Tier E lease needs a fresh token from the same device (`utils/tier-e.ts`). The token is a bearer token for its owner: it doesn't prove the browser runs on that device (that needs the TPM work, T-15) |
+| T-02 | High | **The View right wasn't enforced.** A tier with View off still got licenses and every key. | **Fixed**: license, lease and clip redeem all check it; turning View off stops the next lease |
+| T-03 | Medium | **No request size limit.** h3 buffers a whole body before the route runs; a 200 MB POST to any route took the server to about 1 GB of memory. | **Fixed**: `middleware/body-limit.ts`. 1 MB by default, 48 MB for `POST /api/content`; bodies without a Content-Length are refused (411) |
+| T-04 | Medium | **Unbounded nonces.** `POST /api/attest/nonce` needs no credentials, and nonces were kept in memory without a cap. | **Fixed**: at most 8 outstanding per device (the oldest is dropped), 10,000 in total (then 429) |
+| T-05 | Medium | **A disabled person's device kept working.** Device-signed routes checked the device, not its owner, so a clip grant issued before the owner was disabled could still be redeemed for a new license. | **Fixed**: `authenticateDevice` requires an active owner |
+| T-06 | Low | **Unreachable people could be sent content.** The directory listed mallory, whose only cert is on the CRL. `POST /api/content` checked neither status nor "can receive" (edits and shares did). | **Fixed**: one rule (`utils/recipients.ts`): active, can receive, and holds a usable cert. Directory, creation, edits and shares all use it |
+| T-07 | High | **Revocation and expiry don't reach an open browser view.** The viewer never renews its lease, never subscribes to `/api/events`, and never clears the page when the lease ends. Revoking stops the *next* fetch, but what's on screen stays. plan.md §3: "clients wipe right away". | **Fixed** (2026-12-08): the viewer subscribes to `/api/events` before its first lease and renews at 80% of the lease's life. A pushed revoke, a refused renewal (401/403) or the lease running out blanks the page, has the decrypt Worker clear its keys and plaintext, and terminates it; nothing re-renders afterwards. A network error during renewal retries until the lease expires. Checked in Chrome by `tests/manual/viewer-lifecycle.mjs` (P9-20 to P9-24). Limit: anything already captured from the screen before the wipe stays captured |
+| T-08 | Medium | **Cert revocation is CRL-only, loaded once at boot.** The OCSP responders run but nothing queries them. A newly revoked cert keeps working until the CRL is reissued and the server restarts. Disabling the *user* (admin) is immediate and is the workaround. | **Open** |
+| T-09 | Low | **Missing response hardening headers.** | **Fixed**: HSTS, `nosniff`, `Referrer-Policy: no-referrer`, a Permissions-Policy that denies display capture, COOP and CORP `same-origin` (`middleware/security-headers.ts`). The CSP already had `frame-ancestors 'none'` |
+| T-10 | Medium | **Classical TLS fallback.** `server.mjs` offers `X25519MLKEM768:X25519`, so a client without ML-KEM negotiates plain X25519, and that traffic isn't protected against harvest-now-decrypt-later. Chrome and Edge both send the hybrid group, so they get it. | **Fixed**: the server offers `X25519MLKEM768` only (`TLS_ALLOW_CLASSICAL_KEX=1` re-allows X25519 for debugging). drm-agent moved from rustls's ring provider (no ML-KEM) to aws-lc-rs, and was re-verified: attestation and the whole Office clip path |
+| T-11 | Medium | **The KEK is a plaintext file** (`server/.kms/kek.bin`, mode 0600). That's the dev KMS plan.md asked for; `wrapKey`/`unwrapKey` are the seam for an HSM. | **Open**: deployment requirement |
+| T-12 | Medium | **Single-process state.** The revocation pub/sub and attestation nonces live in memory. With more than one server process, a revoke push misses viewers connected to another process, and a nonce only works on the process that issued it. | **Open**: deployment constraint (one process), or a shared broker |
+| T-13 | Low | **Audit isn't in the same transaction as the change it records.** A crash between the two leaves an unaudited change. Appends themselves are now serialized (milestone 8 found a fork from concurrent appends). | **Open** |
+| T-14 | Medium | **Attribution gaps.** Images get a visible per-viewer watermark burned in by the server. Since 2026-12-09 text gets a visible one too, drawn by the viewer: the viewer's 7-digit user number down both sides and in Morse under every line (`app/utils/text-watermark.ts`). The text mark is drawn client-side, so on Tier D anyone with DevTools can remove it before a screenshot; a photo of an unaltered screen does name the viewer. The invisible forensic watermark plan.md describes doesn't exist. | **Open** (partly addressed) |
+| T-15 | Medium | **The device key is a PEM file.** No TPM sealing, no TPM quote, no Windows service. Copying the file copies the device. | **Open** |
+| T-16 | Low | **No rate limiting** on license, lease, share or clip routes. Each needs an enrolled cert, which limits who can try. | **Open** |
+| T-17 | Info | **The MV3 extension has never run in a browser**, so the Tier E browser path is untested end to end. Writing the MSI exposed one consequence: Chrome launches a native host as `drm-agent.exe chrome-extension://<id>/`, but the agent only accepted `native-host <origin>`, so every real launch would have failed. Fixed, and tested by launching the exe exactly that way. The extension also had no fixed ID; it has one now (a `key` in its manifest) | **Fixed** (2026-12-09): run in Edge with the real agent as its native host (`tests/manual/viewer-tier-e.mjs`, P9-25 to P9-31): the extension loads with its fixed ID, launches drm-agent and relays attestation. Branded Chrome 137+ ignores `--load-extension`, so Chrome isn't scripted; the extension and the host registration are the same |
+| T-19 | Low | **Tier E in the browser now depends on the extension.** The viewer page doesn't yet ask the extension for a token, so E-only items show "needs a managed device" in every browser. That's correct as a refusal, but there's no working Tier E browser path until the extension is verified (T-17) and the viewer requests and sends the token | **Fixed** (2026-12-09): the viewer pings the extension; when the item allows E and the agent attests, it requests a Tier E license with the token and sends a fresh token with every lease. A device the server refuses ends the view at the next renewal; without the extension an E-only item gets "needs a managed device" with the reason, and an E-or-D item opens as D. Checked by `viewer-tier-e.mjs` |
+| T-20 | High | **Tier E can't block screen capture of the browser.** Found running T-19 for real: the extension asks drm-agent to exclude the viewer's window, and `SetWindowDisplayAffinity` fails with access denied, because Windows applies it only to the calling process's own windows and the browser window belongs to the browser. So a Tier E view in Chrome or Edge gets attestation, device-bound licenses and Tier D's deterrents, but not the OS-level capture blocking plan.md promises. The viewer says so ("capture not blocked") instead of hiding it. Office isn't affected: the add-ins set it on their own windows. Ways out: a Tier E viewer window owned by drm-agent itself (for example WebView2, which also puts the lease keys in the agent, as plan.md wants), or browser-vendor capture protection, which plan.md rules out (no Purview). Injecting code into the browser process isn't one | **Fixed** (2026-12-09): Tier E content is shown only in drm-agent's **protected viewer** (`agent/src/viewer.rs`): the agent's own window, excluded from capture before anything loads (read back; if it doesn't stick, nothing loads), hosting the viewer page in WebView2 (InPrivate, DevTools, context menu and browser shortcuts off, navigation pinned to the item, new windows and downloads refused, `WEBVIEW2_*` overrides dropped). The page gets its token from the agent over WebView2's bridge, which answers only the server's origin. The extension no longer relays tokens or window requests: it can only ask the agent to open the protected viewer, so a browser tab gets Tier D at most. Checked by `viewer-tier-e.mjs` (P9-25 to P9-33): a screen capture of the window shows only what's behind it, and the same window without exclusion shows the page. Limits: the token is still a bearer token (whoever holds the device key can mint one with `drm-agent attest` and use it from any client, T-01/T-15); anyone who can read the agent's or WebView2's memory, or an admin who sets WebView2 policy, gets past this; a camera still works |
+| T-18 | Low | **Office gaps** listed in `office-addin/README.md`: AutoRecover snapshots, drag-out and undo history may hold plaintext. | **Open** |
+
+Checked and found sound (no change):
+
+- **Channel binding.** Licenses carry `cnf.x5t#S256`, and lease, segment and font fetches all
+  check the caller's cert fingerprint.
+- **Cross-user license theft is refused** (P3 tests).
+- **Device signatures can't be replayed.** The purpose string binds a signature to its action,
+  and the nonce is single-use, consumed even when the signature fails.
+- **Clip grants are single-use** through a conditional UPDATE.
+- **Shares can't widen.** The range, tier and expiry are capped by the sharer, and leases
+  re-check the range.
+- **Policy edits revoke to a fixed point** (`reconcileContentAccess`).
+- **Documents:**
+  - parse5 allowlist; scripts and handlers are dropped.
+  - Linked images are refused (no server-side fetch, so no SSRF).
+  - Images are re-encoded, which strips metadata.
+- **The CSP** has per-page script hashes and no `unsafe-inline` scripts.
+
+## Honest limits
+
+From plan.md, as built:
+
+- **A web page can't block screenshots.** Tier D deters: watermarks on images, a scrambled font so
+  copied text is gibberish (letters, digits and punctuation; spaces stay real so lines wrap, which
+  shows word lengths), copy and shortcut blocking, and clearing on blur. A screenshot or a
+  camera still works.
+- **Tier E** blocks OS screenshot and recording APIs for protected windows: Word and PowerPoint
+  (the add-in sets it in-process) and drm-agent's protected viewer (the agent's own window).
+  Windows only lets a process do this to its own windows, so a browser tab can't be protected,
+  and Tier E content isn't shown in one (T-20). Neither stops a phone camera or kernel-level
+  capture tools. Forensic watermarking is the fallback plan.md names, and it isn't built (T-14).
+- **Browsers can't use ML-DSA client certs.** So the TLS key exchange is hybrid PQ, browser certs are
+  ECDSA P-384, and PQ assurance at the application layer comes from ML-KEM-wrapped lease keys and
+  ML-DSA-signed licenses bound to the cert.
+- **The server sees plaintext.** It does at upload, and when it watermarks image tiles. This is
+  rights management, not end-to-end encryption.
+- **Someone who can legitimately view the content can always transcribe it.** Every protection here
+  raises the cost of copying and attributes it; none makes copying impossible.
+
+## Adding and removing people
+
+Added 2026-12-09 (`docs/user-management.md`). Certificates are issued and revoked by
+`pki/user-pki.sh` on the CA machine, never by the server, so a compromised server still can't
+mint a user certificate. The cost is a second manual step. What the server does check on
+enrolment (`server/utils/user-certs.ts`): the certificate chains to the classical intermediate,
+is a client-auth leaf for exactly that person's email, is in date, isn't on the CRL, isn't already
+enrolled, and comes without a private key. Removing a person revokes their certificates and
+devices in the database at once. The CRL catches up only after `user-pki.sh remove` and a restart
+(T-08). Limits: any admin can enrol any certificate the CA issued for a person's email, so the
+CA operator and the admins are trusted together; the script leaves an unencrypted `.key` in
+`pki/out` until someone deletes it. The 7-digit user number is an identifier, not a secret.
+
+## Deployment templates
+
+`deploy/policy` (Group Policy ADMX for the agent, plus the Chrome/Edge lockdown from plan.md §6)
+and `deploy/msi` (the endpoint MSI) carry these findings into deployment. Their READMEs list
+what's verified. Both browsers apply DevTools and printing policy to every site, not just the
+viewer origin, so plan.md's "for the viewer origin" can't be met as written.

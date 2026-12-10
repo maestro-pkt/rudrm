@@ -1,0 +1,264 @@
+// Drives the milestone 8 creator/admin pages in a real Chrome/Edge, as
+// alice, bob and carol (each a fresh context presenting their test-PKI
+// cert, like viewer-browser.mjs). Walks the whole flow through the UI:
+// create + address, edit rules, revoke a license, enable sharing, share,
+// inbox, admin (people, audit chain, revocations), adding a person and
+// enrolling a certificate issued by pki/user-pki.sh (run in Docker, as an
+// admin would), the new person in step 3's picker, removing them, revoke
+// the item.
+// Fails on any console error, CSP violation or unexpected HTTP error.
+//
+// Needs the `playwright` package; see viewer-browser.mjs for PLAYWRIGHT_HOME.
+//   node tests/manual/creator-browser.mjs [--channel chrome|msedge] [--out dir] [--headed]
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { mkdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const requireFrom = createRequire(
+  process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
+);
+const { chromium } = requireFrom("playwright");
+const PKI_OUT = resolve(process.env.PKI_OUT ?? join(HERE, "..", "..", "pki", "out"));
+const SERVER = process.env.DRM_SERVER ?? "https://localhost:8443";
+
+const args = process.argv.slice(2);
+const flag = (name, dflt) => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 ? args[i + 1] : dflt;
+};
+const channel = flag("channel", "chrome");
+const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `pqdrm-creator-${Date.now()}`)));
+mkdirSync(out, { recursive: true });
+
+const results = [];
+const check = (id, ok, detail = "") => {
+  results.push(`${id.padEnd(46)} ${ok ? "PASS" : "FAIL"}  ${detail}`);
+  if (!ok) throw new Error(`${id} failed: ${detail}`);
+};
+const problems = [];
+const shot = (page, name) => page.screenshot({ path: join(out, `${name}.png`), fullPage: true });
+
+const pages = [];
+const browser = await chromium.launch({ channel, headless: !args.includes("--headed") });
+async function as(who, { allow = [] } = {}) {
+  const context = await browser.newContext({
+    ignoreHTTPSErrors: true,
+    viewport: { width: 1280, height: 900 },
+    clientCertificates: [{
+      origin: SERVER,
+      certPath: join(PKI_OUT, "classical", "users", `${who}.crt`),
+      keyPath: join(PKI_OUT, "classical", "users", `${who}.key`),
+    }],
+  });
+  const page = await context.newPage();
+  pages.push(page);
+  const ok = (s) => allow.some((re) => re.test(s));
+  page.on("console", (m) => m.type() === "error" && !ok(m.text()) && problems.push(`[${who}] console: ${m.text()}`));
+  page.on("pageerror", (e) => problems.push(`[${who}] page error: ${e}`));
+  page.on("response", (r) => r.status() >= 400 && !ok(`${r.status()} ${r.url()}`) && problems.push(`[${who}] HTTP ${r.status()} ${r.url()}`));
+  return page;
+}
+const api = (page, path, init) =>
+  page.evaluate(async ([p, i]) => {
+    const r = await fetch(p, i && { method: i.method, headers: { "content-type": "application/json" }, body: JSON.stringify(i.body) });
+    return { status: r.status, data: await r.json().catch(() => null) };
+  }, [path, init]);
+
+let itemId;
+const title = `Browser check ${new Date().toISOString().slice(0, 16)}`;
+try {
+  // ---------------------------------------------------------------- alice
+  const alice = await as("alice");
+  await alice.goto(`${SERVER}/content`);
+  await alice.getByRole("heading", { name: "My content" }).waitFor();
+  await alice.getByRole("link", { name: "Admin" }).waitFor();
+  await alice.getByRole("table").waitFor();
+  await shot(alice, "01-my-content");
+  check("P8-20 My content lists items, admin sees Admin", true);
+
+  await alice.getByRole("link", { name: "New item" }).click();
+  await alice.getByLabel("Title").fill(title);
+  // The editor: two paragraphs, an image through Quill's image button, a third paragraph.
+  const editor = alice.locator(".ql-editor");
+  await editor.click();
+  await alice.keyboard.type("First paragraph of the browser check.");
+  await alice.keyboard.press("Enter");
+  await alice.keyboard.type("Second paragraph, ");
+  await alice.keyboard.press("Control+b");
+  await alice.keyboard.type("shared later");
+  await alice.keyboard.press("Control+b");
+  await alice.keyboard.press("Enter");
+  const chooser = alice.waitForEvent("filechooser");
+  await alice.getByRole("button", { name: "Add an image" }).click();
+  await (await chooser).setFiles(join(HERE, "fixtures", "test-image.png"));
+  await editor.locator("img").waitFor();
+  await editor.press("Control+End");
+  await alice.keyboard.press("Enter");
+  await alice.keyboard.type("Third paragraph, kept back.");
+  await alice.getByText("Now: 3 paragraphs and 1 image.").waitFor();
+  await shot(alice, "02a-editor");
+  await alice.getByRole("button", { name: "Next: rules" }).click();
+  await alice.getByRole("heading", { name: "Devices it can be opened on" }).waitFor();
+  await shot(alice, "02-new-rules");
+  await alice.getByRole("button", { name: "Next: people" }).click();
+  await alice.getByRole("combobox", { name: "Person to send to" }).click();
+  await alice.getByRole("option", { name: /Bob/ }).click();
+  await alice.getByRole("button", { name: "Add", exact: true }).click();
+  await alice.getByRole("cell", { name: /bob@pq-drm.test/ }).waitFor();
+  await shot(alice, "03-new-people");
+  await alice.getByRole("button", { name: "Next: check" }).click();
+  await alice.getByText("3 paragraphs and 1 image", { exact: true }).waitFor();
+  await alice.getByRole("button", { name: "Encrypt and create" }).click();
+  await alice.waitForURL(/\/content\/[0-9a-f-]{36}$/, { timeout: 30000 });
+  itemId = alice.url().split("/").pop();
+  await alice.getByRole("img", { name: "State: Active" }).waitFor();
+  await shot(alice, "04-item");
+  const created = await api(alice, `/api/content/${itemId}`);
+  const kinds = created.data.segments.map((x) => x.kind);
+  check("P8-21 create + address through the UI (text + image document)", created.data.contentType === "document" &&
+    kinds.filter((k) => k === "rich_text").length === 3 && kinds.includes("image_tile") &&
+    created.data.recipients[0]?.email === "bob@pq-drm.test", `item ${itemId}`);
+
+  // edit: key lifetime 15 min, and let Tier D share parts
+  await alice.locator("#ttl").fill("15");
+  await alice.locator("#ttl").blur();
+  await alice.getByLabel("Share a part, Any browser (Tier D)").click({ force: true });
+  await alice.getByRole("button", { name: "Save changes" }).click();
+  await alice.getByText("Changes saved").waitFor();
+  const edited = await api(alice, `/api/content/${itemId}`);
+  check("P8-22 policy editor saves", edited.data.leaseTtlDefaultSeconds === 900 &&
+    edited.data.policies.find((p) => p.tier === "D").canShare === true, "TTL 15 min, D can share parts");
+
+  // ---------------------------------------------------------------- bob
+  const bob = await as("bob", { allow: [/403/, /admin role required/] });
+  await bob.goto(`${SERVER}/`);
+  const lic = await api(bob, "/api/license", { method: "POST", body: { contentId: itemId, tier: "D" } });
+  check("P8-23 bob (addressed) gets a license", lic.status === 200);
+
+  await alice.reload();
+  await alice.getByRole("cell", { name: "viewer", exact: true }).waitFor();
+  await alice.getByRole("row", { name: /viewer/ }).getByRole("button", { name: "Revoke" }).click();
+  await alice.getByRole("button", { name: "Revoke license" }).click();
+  await alice.getByText("License revoked").waitFor();
+  const acc = await api(alice, `/api/content/${itemId}/access`);
+  check("P8-24 revoke a license from the item page", acc.data.licenses[0].state === "revoked");
+
+  await bob.goto(`${SERVER}/share/${itemId}`);
+  await bob.getByRole("combobox", { name: "Share with" }).click();
+  await bob.getByRole("option", { name: /Carol/ }).click();
+  await bob.locator("#from").fill("2");
+  await bob.locator("#until").fill("2");
+  await bob.locator("#until").blur();
+  await bob.getByLabel("Note").fill("Carol, the second paragraph is the one I meant.");
+  await shot(bob, "05-share");
+  await bob.getByRole("button", { name: "Share", exact: true }).click();
+  await bob.waitForURL(/\/inbox$/);
+  check("P8-25 a recipient shares part of it", true);
+
+  await bob.goto(`${SERVER}/admin`);
+  await bob.getByText("admin role required").first().waitFor();
+  const bobNav = await bob.getByRole("navigation", { name: "Main" }).innerText();
+  check("P8-26 non-admin: no Admin link, admin page refuses", !bobNav.includes("Admin"));
+
+  // ---------------------------------------------------------------- carol
+  const carol = await as("carol");
+  await carol.goto(`${SERVER}/inbox`);
+  const row = carol.getByRole("row", { name: new RegExp(title) }).first();
+  await row.waitFor();
+  const rowText = await row.innerText();
+  await shot(carol, "06-inbox");
+  check("P8-27 the share shows in carol's inbox with its note", /part 2/.test(rowText) && /active/.test(rowText) && rowText.includes("the one I meant"));
+
+  // ---------------------------------------------------------------- admin
+  await alice.goto(`${SERVER}/admin`);
+  await alice.getByRole("cell", { name: /carol@pq-drm.test/ }).waitFor();
+  await shot(alice, "07-admin-people");
+  await alice.getByRole("tab", { name: "Audit log" }).click();
+  await alice.getByRole("button", { name: "Check the chain" }).click();
+  // The page must give a verdict; whether the chain is intact is the API
+  // suite's job (P8-18/P8-19), since a dev DB can carry an old break.
+  const verdict = alice.getByText(/(Intact: all \d+ entries|Broken at entry \d+)/);
+  await verdict.waitFor();
+  const chainText = await verdict.innerText();
+  await shot(alice, "08-admin-audit");
+  await alice.getByRole("tab", { name: "Revocations" }).click();
+  await alice.getByRole("cell", { name: "revoked by creator" }).first().waitFor();
+  check("P8-28 admin: people, audit chain check, revocations", true, chainText);
+
+  // ---------------------------------------------------------------- people
+  const newEmail = `gus.${Date.now().toString(36)}@pq-drm.test`;
+  const userPki = (...a) => execFileSync("docker", ["run", "--rm", "-v", `${resolve(PKI_OUT, "..")}:/pki`, "-e", "HOME=/tmp",
+    "--entrypoint", "sh", "alpine/openssl:latest", "/pki/user-pki.sh", ...a], { encoding: "utf8", stdio: "pipe" });
+  await alice.getByRole("tab", { name: "People" }).click();
+  await alice.getByRole("button", { name: "Add person…" }).click();
+  await alice.getByLabel("Email").fill(newEmail);
+  await alice.getByLabel("Display name").fill("Gus (browser check)");
+  await alice.getByRole("button", { name: "Add person", exact: true }).click();
+  const enrolDialog = alice.getByRole("dialog", { name: /Enrol a certificate for Gus/ });
+  await enrolDialog.waitFor();
+  const shownNumber = (await enrolDialog.locator(".user-number").innerText()).trim();
+  const shownCommand = await enrolDialog.locator(".cmd code").innerText();
+  await shot(alice, "10-add-person");
+  check("P8-31 add a person: user number and the CA command shown", /^[1-9]\d{6}$/.test(shownNumber) &&
+    shownCommand === String.raw`.\pki\user-pki.ps1 add ` + newEmail, `${shownNumber} / ${shownCommand}`);
+
+  userPki("add", newEmail);
+  await enrolDialog.locator('input[type="file"]').setInputFiles(join(PKI_OUT, "classical", "users", `${newEmail}.crt`));
+  await alice.getByRole("button", { name: "Enrol certificate", exact: true }).click();
+  await alice.getByText(`Certificate enrolled for Gus (browser check)`).waitFor();
+  const gusRow = alice.getByRole("row").filter({ hasText: newEmail });
+  await gusRow.getByText("Classical, valid").waitFor();
+  await shot(alice, "11-enrolled");
+  const gus = await as(newEmail);
+  await gus.goto(`${SERVER}/content`);
+  await gus.getByRole("heading", { name: "My content" }).waitFor();
+  check("P8-32 enrol the issued .crt; the person signs in with it", true);
+
+  await alice.goto(`${SERVER}/content/new`);
+  await alice.getByLabel("Title").fill("Picker check (not created)");
+  await alice.locator(".ql-editor").click();
+  await alice.keyboard.type("Only to reach the people step.");
+  await alice.getByRole("button", { name: "Next: rules" }).click();
+  await alice.getByRole("button", { name: "Next: people" }).click();
+  await alice.getByRole("combobox", { name: "Person to send to" }).click();
+  await alice.getByRole("searchbox").or(alice.locator(".p-select-filter")).first().fill(shownNumber);
+  await alice.getByRole("option", { name: /Gus \(browser check\)/ }).waitFor();
+  await shot(alice, "12-picker");
+  await alice.keyboard.press("Escape");
+  check("P8-33 the new person is in step 3's picker (found by user number)", true);
+
+  await alice.goto(`${SERVER}/admin`);
+  await alice.getByTestId(`remove-${newEmail}`).click();
+  await alice.getByRole("button", { name: "Remove", exact: true }).click();
+  const banner = alice.getByRole("status").filter({ hasText: "removed." });
+  await banner.waitFor();
+  const removeCmd = await banner.locator(".cmd code").innerText();
+  await shot(alice, "13-removed");
+  userPki("remove", newEmail);
+  const gone = await api(alice, "/api/users/directory");
+  check("P8-34 remove the person: disabled, CA command shown, not a recipient",
+    removeCmd === String.raw`.\pki\user-pki.ps1 remove ` + newEmail && !gone.data.some((d) => d.email === newEmail), removeCmd);
+
+  // ---------------------------------------------------------------- revoke item
+  await alice.goto(`${SERVER}/content/${itemId}`);
+  await alice.getByRole("button", { name: "Revoke item…" }).click();
+  await alice.getByRole("button", { name: "Revoke item", exact: true }).click();
+  await alice.getByRole("img", { name: "State: Revoked" }).waitFor();
+  await shot(alice, "09-revoked");
+  const after = await api(alice, `/api/content/${itemId}/access`);
+  check("P8-29 revoke the item; its share goes too", after.data.shares.every((s) => s.state === "revoked"));
+
+  check("P8-30 no console errors, CSP violations or HTTP errors", problems.length === 0, problems.join(" | "));
+} catch (e) {
+  results.push(`error: ${e.message.split("\n")[0]}`);
+  for (const [i, p] of pages.entries()) await p.screenshot({ path: join(out, `fail-${i}.png`), fullPage: true }).catch(() => {});
+  if (problems.length) results.push(...problems.map((p) => `  ${p}`));
+  process.exitCode = 1;
+} finally {
+  await browser.close();
+}
+console.log(results.join("\n"));
+console.log(`screenshots: ${out}`);

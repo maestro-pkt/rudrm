@@ -1,0 +1,29 @@
+{
+  "_comment": [
+    "Chrome and Edge lockdown for managed (Tier E) devices, plan.md section 6.",
+    "Placeholders: {EXTENSION_ID}, {UPDATE_URL}, {SERVER_ORIGIN}, {ISSUER_CN}. browser-policy.ps1 fills them in",
+    "and writes a .reg file (Group Policy Preferences / import) or applies them (Intune platform script).",
+    "Policy names are the browsers' own; Chrome and Edge differ only where noted."
+  ],
+  "policies": [
+    { "name": "ExtensionInstallForcelist", "type": "list", "value": ["{EXTENSION_ID};{UPDATE_URL}"],
+      "why": "Install the PQ-DRM Tier E helper and keep it installed." },
+    { "name": "ExtensionSettings", "type": "json",
+      "value": { "*": { "installation_mode": "blocked" },
+                 "{EXTENSION_ID}": { "installation_mode": "force_installed", "update_url": "{UPDATE_URL}" } },
+      "why": "Block other extensions, which could read the page. Add an allowlist for extensions your organization needs." },
+    { "name": "DeveloperToolsAvailability", "type": "dword", "value": 2,
+      "why": "No DevTools. Browsers can't scope this to one origin, so it applies to every site." },
+    { "name": "PrintingEnabled", "type": "dword", "value": 0,
+      "why": "No printing. Like DevTools, this is browser-wide." },
+    { "name": "ScreenCaptureAllowed", "type": "dword", "value": 0,
+      "why": "Pages can't capture the screen (getDisplayMedia), so another tab can't record the viewer." },
+    { "name": "URLBlocklist", "type": "list", "value": ["view-source:*"],
+      "why": "No view-source." },
+    { "name": "IncognitoModeAvailability", "edgeName": "InPrivateModeAvailability", "type": "dword", "value": 1,
+      "why": "No incognito / InPrivate windows, where the extension may not run." },
+    { "name": "AutoSelectCertificateForUrls", "type": "list",
+      "value": [{ "pattern": "{SERVER_ORIGIN}", "filter": { "ISSUER": { "CN": "{ISSUER_CN}" } } }],
+      "why": "Pick the user's PQ-DRM client certificate for the server without the certificate prompt." }
+  ]
+}

@@ -1,0 +1,148 @@
+// POST /api/share - plan.md §8. A recipient (or the creator) extending
+// access to someone new. Distinct from addressing (content.post.ts):
+// addressing is the creator assigning the initial audience; a Share is
+// always bounded by what the *sharer* themselves can see - see
+// CLAUDE.md "Addressing is distinct from sharing". No plaintext or keys
+// move here; this just points a new (contentId, range, tier) triple at
+// the recipient for them to license/lease against later.
+import { and, eq, max, min } from "drizzle-orm";
+import { createError, defineEventHandler, readBody } from "h3";
+import { db } from "../db";
+import { content, policies, segments, shares, users } from "../db/schema";
+import type { MtlsContext } from "../middleware/mtls";
+import { getEffectiveAccess } from "../utils/access";
+import { appendAudit } from "../utils/audit";
+import { assertUuid } from "../utils/ids";
+import { canBeAddressed } from "../utils/recipients";
+import type { Tier } from "../utils/policy";
+
+type ShareRange = { kind: "whole" } | { kind: "range"; startIndex: number; endIndex: number };
+
+interface ShareRequest {
+  contentId: string;
+  sharedToEmail: string;
+  tier: Tier;
+  contextNote?: string;
+  range?: ShareRange;
+}
+
+function badRequest(message: string): never {
+  throw createError({ statusCode: 400, statusMessage: message });
+}
+function forbidden(message: string): never {
+  throw createError({ statusCode: 403, statusMessage: message });
+}
+
+export default defineEventHandler(async (event) => {
+  const mtls = event.context.mtls as MtlsContext | undefined;
+  if (!mtls || mtls.ownerType !== "user") {
+    throw createError({ statusCode: 401, statusMessage: "a user client certificate is required" });
+  }
+
+  const body = await readBody<ShareRequest>(event);
+  if (!body?.contentId) badRequest("contentId is required");
+  assertUuid(body.contentId, "contentId");
+  if (!body.sharedToEmail) badRequest("sharedToEmail is required");
+  if (body.tier !== "E" && body.tier !== "D") badRequest("tier must be 'E' or 'D'");
+
+  const [contentRow] = await db.select().from(content).where(eq(content.id, body.contentId)).limit(1);
+  if (!contentRow) throw createError({ statusCode: 404, statusMessage: "content not found" });
+  if (contentRow.status !== "active") forbidden("content is not active");
+
+  const now = new Date();
+  if (now < contentRow.notBefore || now > contentRow.notAfter) {
+    forbidden("content is outside its access window");
+  }
+
+  const access = await getEffectiveAccess(contentRow, mtls.userId);
+  if (!access) forbidden("you have no access to this content to share");
+  if (!access.allowedTiers.includes(body.tier)) {
+    forbidden(`tier ${body.tier} is not available to you for this content`);
+  }
+
+  const [policyRow] = await db
+    .select()
+    .from(policies)
+    .where(and(eq(policies.contentId, body.contentId), eq(policies.tier, body.tier)))
+    .limit(1);
+  if (!policyRow) forbidden(`no policy defined for tier ${body.tier}`);
+
+  const range: ShareRange = body.range ?? { kind: "whole" };
+  if (range.kind === "whole" && !policyRow.canShareWhole) {
+    forbidden("sharing the whole item is not permitted for this tier");
+  }
+  if (range.kind === "range" && !policyRow.canShare) {
+    forbidden("sharing is not permitted for this tier");
+  }
+
+  // A Share can never be broader than the original (plan.md §8) - here
+  // that means never broader than what the *sharer* themselves holds.
+  if (access.via === "share" && access.shareRange) {
+    if (access.shareRange.kind === "range") {
+      if (range.kind === "whole") {
+        forbidden("you were only given a snippet of this item - you can't re-share the whole thing");
+      }
+      if (range.startIndex < access.shareRange.startIndex || range.endIndex > access.shareRange.endIndex) {
+        forbidden("you can't re-share outside the range you were given");
+      }
+    }
+  }
+
+  if (range.kind === "range") {
+    if (range.startIndex > range.endIndex) badRequest("range.startIndex must be <= range.endIndex");
+    const [bounds] = await db
+      .select({ min: min(segments.segmentIndex), max: max(segments.segmentIndex) })
+      .from(segments)
+      .where(eq(segments.contentId, body.contentId));
+    if (
+      bounds.min === null ||
+      range.startIndex < bounds.min ||
+      range.endIndex > (bounds.max ?? -1)
+    ) {
+      badRequest(`range must be within this content's segment indices (0-${bounds.max})`);
+    }
+  }
+
+  const [recipientUser] = await db
+    .select()
+    .from(users)
+    .where(eq(users.email, body.sharedToEmail))
+    .limit(1);
+  if (!recipientUser) badRequest(`no such user: ${body.sharedToEmail}`);
+  if (!(await canBeAddressed(recipientUser))) forbidden(`${body.sharedToEmail} is not allowed to receive shares`);
+  if (recipientUser.id === mtls.userId) badRequest("cannot share with yourself");
+
+  const shareNotAfter = new Date(
+    Math.min(contentRow.notAfter.getTime(), access.shareNotAfter?.getTime() ?? Infinity),
+  );
+
+  const [shareRow] = await db
+    .insert(shares)
+    .values({
+      contentId: body.contentId,
+      sourceRangeKind: range.kind,
+      sourceRangeStart: range.kind === "range" ? range.startIndex : null,
+      sourceRangeEnd: range.kind === "range" ? range.endIndex : null,
+      sharedBy: mtls.userId,
+      sharedTo: recipientUser.id,
+      contextNote: body.contextNote,
+      tier: body.tier,
+      notAfter: shareNotAfter,
+    })
+    .returning();
+
+  await appendAudit("share.created", mtls.userId, body.contentId, {
+    shareId: shareRow.id,
+    sharedTo: recipientUser.id,
+    tier: body.tier,
+    range,
+  });
+
+  return {
+    shareId: shareRow.id,
+    sharedTo: { id: recipientUser.id, email: recipientUser.email },
+    tier: shareRow.tier,
+    range,
+    notAfter: shareRow.notAfter,
+  };
+});

@@ -1,0 +1,60 @@
+# Turns browser-policies.json into Chrome + Edge machine policy.
+#   default: writes a .reg file (import it, or use it in Group Policy Preferences)
+#   -Apply : writes HKLM\SOFTWARE\Policies\{Google\Chrome,Microsoft\Edge} directly
+#            (run elevated; this is the Intune "platform script" path).
+# The same names are in Google's and Microsoft's ADMX templates if you'd rather
+# set them by hand in the Group Policy editor.
+param(
+  [Parameter(Mandatory)] [string]$ServerOrigin,          # https://drm.example.com
+  [Parameter(Mandatory)] [string]$UpdateUrl,             # where your packed .crx's update manifest lives
+  [string]$ExtensionId = "jhkemedbachcidmohmgpdjemkocgofnk",
+  [string]$IssuerCn = "PQ-DRM Classical Intermediate CA",
+  [string]$OutFile = (Join-Path $PSScriptRoot "out\pq-drm-browser-policy.reg"),
+  [switch]$Apply
+)
+$ErrorActionPreference = "Stop"
+$spec = Get-Content -Raw (Join-Path $PSScriptRoot "browser-policies.json") | ConvertFrom-Json
+$fill = { param($s) $s.Replace("{EXTENSION_ID}", $ExtensionId).Replace("{UPDATE_URL}", $UpdateUrl).Replace("{SERVER_ORIGIN}", $ServerOrigin).Replace("{ISSUER_CN}", $IssuerCn) }
+$browsers = @(@{ Key = "SOFTWARE\Policies\Google\Chrome"; Edge = $false }, @{ Key = "SOFTWARE\Policies\Microsoft\Edge"; Edge = $true })
+
+# One entry per value: key (relative to HKLM), name, kind (String|DWord), data.
+$values = foreach ($b in $browsers) {
+  foreach ($p in $spec.policies) {
+    $name = if ($b.Edge -and $p.edgeName) { $p.edgeName } else { $p.name }
+    switch ($p.type) {
+      "dword" { [pscustomobject]@{ Key = $b.Key; Name = $name; Kind = "DWord"; Data = [int]$p.value } }
+      "json"  { [pscustomobject]@{ Key = $b.Key; Name = $name; Kind = "String"; Data = (& $fill ($p.value | ConvertTo-Json -Depth 10 -Compress)) } }
+      "list"  {
+        $i = 1
+        foreach ($item in $p.value) {
+          $data = if ($item -is [string]) { & $fill $item } else { & $fill ($item | ConvertTo-Json -Depth 10 -Compress) }
+          [pscustomobject]@{ Key = "$($b.Key)\$name"; Name = "$i"; Kind = "String"; Data = $data }
+          $i++
+        }
+      }
+    }
+  }
+}
+
+if ($Apply) {
+  foreach ($v in $values) {
+    $path = "HKLM:\$($v.Key)"
+    if (-not (Test-Path $path)) { New-Item -Path $path -Force | Out-Null }
+    New-ItemProperty -Path $path -Name $v.Name -PropertyType $v.Kind -Value $v.Data -Force | Out-Null
+  }
+  Write-Output "applied $($values.Count) policy values"
+  return
+}
+
+$esc = { param($s) $s.Replace('\', '\').Replace('"', '\"') }
+$lines = @("Windows Registry Editor Version 5.00", "")
+foreach ($group in $values | Group-Object Key) {
+  $lines += "[HKEY_LOCAL_MACHINE\$($group.Name)]"
+  foreach ($v in $group.Group) {
+    $lines += if ($v.Kind -eq "DWord") { '"{0}"=dword:{1:x8}' -f $v.Name, $v.Data } else { '"{0}"="{1}"' -f $v.Name, (& $esc $v.Data) }
+  }
+  $lines += ""
+}
+New-Item -ItemType Directory -Force (Split-Path $OutFile) | Out-Null
+Set-Content -Path $OutFile -Value $lines -Encoding Unicode   # regedit expects UTF-16
+Write-Output "wrote $OutFile ($($values.Count) values)"
