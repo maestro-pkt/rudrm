@@ -7,3 +7,5 @@ tests/.agents/
 tests/.claude/
 tests/skills-lock.json
 .remember/
+# Local database dumps.
+deploy/backups/

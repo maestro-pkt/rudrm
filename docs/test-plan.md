@@ -668,13 +668,34 @@ gap**, and note the OS and browser.
 | P1-01 … P1-15 | | |
 | P2-01 … P2-12 | | |
 | P3-01 … P3-17 | | |
-| P4-00 … P4-15 | | |
-| P5-01 … P5-12 | | |
+| P4-00 … P4-17 | | |
+| P5-01 … P5-14 | | |
 | P6-01 … P6-12 | | |
 | P7-01 … P7-48 | | |
 | P8-01 … P8-58 | | |
 | T-01 … T-10 | | |
-| P9-20 … P9-33 | | |
+| P9-20 … P9-43 | | |
 
 For any **Fail**, record the command, the full output, and the server log around that time
 (`cd deploy && docker compose logs --since 5m nuxt-mtls`).
+
+### Re-run 2026-12-09 (clean database)
+
+Windows 11, headless Chrome and headed Edge (Playwright), commit `a13c879`. The database was
+reset first (`drop schema` + migrate + seed; a dump of the old one is in `deploy/backups/`,
+which is gitignored). The audit chain restarted, so the fork at entry 694 is gone.
+
+| ID | Result | Notes |
+|---|---|---|
+| Vitest, all scripted rows incl. timed (P3-13, P3-14, P6-04) | **Pass** | `npm run test:slow`: 130 of 130. P8-18 (audit chain) passes again. T-03 is flaky (see phase 9) and passed this run |
+| P4 text, image, document (`viewer-browser.mjs`) | **Pass** | Including P4-09 (blur and tab switch), P4-11, P7 clip buttons, no console errors |
+| P5-13 snippet share in the viewer | **Pass** | carol sees only her two paragraphs |
+| P8-20 … P8-34 (`creator-browser.mjs`) | **Pass** | 15 of 15 on the second run. The first run stopped after P8-32 with no result for the last four and no error printed; not reproduced |
+| P9-20 … P9-24 (`viewer-lifecycle.mjs`) | **Pass** | |
+| P9-25 … P9-33 (`viewer-tier-e.mjs`, Edge) | **Pass** | After pointing the agent's `drm-agent-config.json` at device-01's new id: re-seeding gives the device a new UUID, and the first run failed P9-28 on that |
+| drm-agent `cargo test` | **Pass** | 13 of 13 |
+| Phase 7 Office scripts (`word-phase7.ps1`, `ppt-phase7.ps1`) | **Not run** | They go through the running agent pipe server, which still holds device-01's old id; it needs a restart first |
+| Rows by hand (P1-10 to P1-15, P4-03 to P4-07, P4-12, P6, P7 UI blocking) | **Not run** | Need a person at the keyboard |
+
+After a database reset, update the device id in `agent/target/{debug,release}/drm-agent-config.json`
+(`select id from devices where name like '%device-01%'`) and restart the agent's pipe server.
