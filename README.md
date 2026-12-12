@@ -161,3 +161,7 @@ These are properties of the design, not bugs to fix.
   TPM quote.
 
 [`docs/threat-model.md`](docs/threat-model.md) records the full review and the open items.
+
+## License
+
+RUDRM is free and open source under the [Apache License 2.0](LICENSE).

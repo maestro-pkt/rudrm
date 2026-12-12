@@ -1,6 +1,6 @@
 # Product Marketing Context
 
-**Document version:** v1
+**Document version:** v2
 **Last updated:** 2026-12-12
 
 > Auto-drafted from the repository (README.md, CLAUDE.md, docs/threat-model.md, docs/test-plan.md,
@@ -12,7 +12,7 @@
 **What it does:** A creator writes or uploads text, images or mixed documents, addresses them to named people, and sets per-person rules (which devices, how long, whether they may share a part or clip it into Word or PowerPoint). Readers view in an ordinary Chrome or Edge, or, on managed Windows machines, in a capture-protected viewer. Every key crosses the wire under post-quantum cryptography, licenses are bound to the reader's certificate, and revocation blanks screens that are already open.
 **Product category:** Document / information rights management (DRM, IRM, "secure document sharing"). Searchers use: "document DRM", "information rights management", "secure document viewer", "self-hosted DRM", "post-quantum encryption for documents".
 **Product type:** Self-hosted open-source software: a Nuxt/Node server, a Rust Windows agent, a browser extension and Office add-ins.
-**Business model:** Open source, no paid tier. **TO CONFIRM:** license (none is in the repo yet), and whether support or hosting will ever be offered.
+**Business model:** Free and open source under Apache-2.0. No paid tier, no paid support, no hosted version, now or planned.
 
 ## Target Audience
 **Target organizations:** Security-conscious teams that share sensitive text and images with named people and want to host the system themselves: research groups, legal and compliance teams, journalists' and NGOs' document desks, small regulated firms, and security engineers evaluating post-quantum migration. **TO CONFIRM** which one to lead with.
@@ -71,7 +71,7 @@
 |-----------|----------|
 | "DRM never works; someone can photograph the screen." | True, and RUDRM says so on its first page. It raises the cost and attributes leaks (per-viewer watermarks), blocks OS capture on Tier E, and lets you revoke. It doesn't claim more. |
 | "Post-quantum is premature." | Key exchange recorded today can be decrypted later ("harvest now, decrypt later"). The hybrid group keeps classical security too, and browsers already ship it. |
-| "Running our own PKI and server is a lot." | **TO CONFIRM:** docs/deploy/README.md covers dev and two production setups; a hosted demo or a one-command install would answer this better. |
+| "Running our own PKI and server is a lot." | Planned: a hosted demo and a one-command install. Today, deploy/README.md covers dev and two production setups. Don't promise either before it ships. |
 | "Is it production-ready?" | Not yet: 5 threat-model findings are open (device key in a file, KEK in a file, single process, no forensic watermark, Office AutoRecover). They're listed publicly. |
 
 **Anti-persona:** Anyone who needs audio or video DRM, Mac or web Office, Firefox, or a guarantee that content can never leak. Also teams that want a fully managed SaaS today.
@@ -80,7 +80,7 @@
 **Push:** Vendor lock-in and opacity of commercial IRM; post-quantum migration deadlines; leaks from "secure" links.
 **Pull:** Open code, own keys, PQ by default, revocation that reaches open screens.
 **Habit:** Existing Microsoft 365 / Purview labels, emailing PDFs, data rooms already paid for.
-**Anxiety:** Running a PKI and an agent fleet; a young project's longevity; whether the crypto has been reviewed. **TO CONFIRM:** plan for an external review.
+**Anxiety:** Running a PKI and an agent fleet; a young project's longevity; whether the crypto has been reviewed. No external review is planned yet (maintainer undecided), so never imply one has happened.
 
 ## Customer Language
 **How they describe the problem:** **TO CONFIRM** - no user interviews yet. Collect verbatim phrases from issues, discussions and first deployers.
@@ -100,7 +100,7 @@
 | Extension request | A reader whose access timed out asks the creator for more time |
 
 ## Brand Values
-*Proposed from what the project already enforces or refused. TO CONFIRM each one.*
+*Drawn from what the project already enforces or refused. Confirmed by the maintainer 2026-12-12.*
 
 **1. We say what we can't stop.** You'll always know what a protection does and doesn't do.
 *Costs us:* Weaker headlines. We can't say "prevents screenshots" or "leak-proof", and Tier D is described as deterrence only.
@@ -155,17 +155,19 @@
 | Works where people are | Tier D in any Chrome/Edge; clips in Word and PowerPoint |
 
 ## Goals
-**Primary goal (open source):** **TO CONFIRM.** Proposed: first 10 outside people who run the stack end to end, and first 3 outside contributors, within 6 months of going public.
+**Primary goal (open source):** None set (maintainer's choice). Don't plan against numeric targets; report what happens.
 **Conversion action:** Clone and run the dev stack (`docker compose up`), then star or open an issue/discussion.
-**Current metrics:** Repository not yet public (**TO CONFIRM**). No license file yet, which blocks contributions.
+**Current metrics:** Repository goes public in January 2027, under Apache-2.0 (LICENSE added 2026-12-12).
 
 ## Learnings
 *Decisions and tested lessons. Newest first. Keep it to about 20 active entries.*
 | Date | Learning | Evidence | Applies to | Status |
 |------|----------|----------|------------|--------|
+| 2026-12-12 | Apache-2.0; free only, never paid support or hosting; public in January 2027; no numeric goal; hosted demo and one-command install planned; external security review undecided | Maintainer decisions | All marketing skills; launch timing | active |
 | 2026-12-12 | Positioned as an open-source project (adoption and contributors), not a commercial product | Maintainer decision | All marketing skills | active |
 | 2026-12-12 | Name is RUDRM, said "roo-drum": Reasonable Use Digital Rights Management. Show the pronunciation wherever the name first appears | Maintainer decision; "rude-rum" misreading risk | Copy, README, deck, social | active |
 
 ## Changelog
 *Newest first. One line per revision: what changed and why.*
+- v2 (2026-12-12) — Maintainer answers: Apache-2.0, free only, public January 2027, no goal, values confirmed, hosted demo and one-command install planned, external review undecided.
 - v1 (2026-12-12) — Initial context, auto-drafted from the repository after the rename to RUDRM; open-source positioning.
