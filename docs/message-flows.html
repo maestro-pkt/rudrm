@@ -210,7 +210,7 @@
     <h2>Who talks to whom</h2>
     <figure>
       <div class="diagram-frame">
-        <svg viewBox="0 0 700 460" role="img" aria-label="Component map of PQ-DRM: Tier D browser, Tier E browser with extension and drm-agent, Word/PowerPoint with its add-in, all reaching the Nuxt server, which talks to Postgres, RustFS, and the test PKI.">
+        <svg viewBox="0 0 700 520" role="img" aria-label="Component map of PQ-DRM: Tier D browser, Tier E browser with extension and drm-agent, Word/PowerPoint with its add-in, all reaching the Nuxt server, which talks to Postgres, RustFS, and the test PKI; Prometheus scrapes its metrics for Grafana, and the audit log and logs are shipped to OpenSearch.">
           <defs>
             <marker id="arrow-1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
@@ -234,6 +234,10 @@
           <rect x="220" y="170" width="190" height="56" class="lane-box" />
           <text x="315" y="192" class="lane-label">Nuxt 4 / Nitro</text>
           <text x="315" y="210" class="lane-label" fill="var(--ink-soft)">server.mjs (mTLS)</text>
+
+          <rect x="480" y="170" width="190" height="56" class="lane-box" />
+          <text x="575" y="192" class="lane-label">Prometheus → Grafana</text>
+          <text x="575" y="210" class="lane-label" fill="var(--ink-soft)">monitoring profile</text>
 
           <!-- row 3: infra -->
           <rect x="30" y="340" width="150" height="56" class="lane-box" />
@@ -266,7 +270,18 @@
           <line x1="310" y1="226" x2="300" y2="340" class="msg" marker-end="url(#arrow-1)" />
           <text x="320" y="290" class="msg-label">S3 API</text>
 
+          <line x1="478" y1="198" x2="412" y2="198" class="msg" marker-end="url(#arrow-1)" />
+          <text x="445" y="160" class="msg-label">scrape /metrics</text>
+          <text x="445" y="174" class="msg-label">:9464 (internal)</text>
+
           <line x1="360" y1="226" x2="500" y2="340" class="msg" marker-end="url(#arrow-1)" />
+
+          <!-- row 4: audit and logs -->
+          <rect x="30" y="450" width="340" height="48" class="lane-box" />
+          <text x="200" y="470" class="lane-label">audit-shipper → Vector → OpenSearch</text>
+          <text x="200" y="487" class="lane-label" fill="var(--ink-soft)">audit log + container logs (diagram 15)</text>
+          <line x1="105" y1="396" x2="105" y2="448" class="msg" marker-end="url(#arrow-1)" />
+          <text x="160" y="428" class="msg-label">audit rows</text>
           <text x="455" y="290" class="msg-label">CRL, reread on change</text>
         </svg>
       </div>
@@ -275,8 +290,12 @@
         hybrid-PQ TLS. <code>drm-agent</code> can't present its ML-DSA device cert in TLS (rustls
         doesn't support it), so it signs its requests at the application layer instead (diagrams 9
         and 10). The Office add-in never talks to the server: it goes through the agent's named
-        pipe, so Word and PowerPoint hold no device key. The extension half of Tier E has not yet
-        run in a real browser.
+        pipe, so Word and PowerPoint hold no device key. Tier E content opens in the agent's own
+        protected viewer (diagram 9). Prometheus scrapes the server's metrics on a separate
+        plain-HTTP port that isn't published outside the compose network; the metrics carry no
+        people or content identifiers (2026-12-12, <code>deploy/README.md</code> "Monitoring").
+        The audit log and the containers' logs are copied to OpenSearch for search and alerting
+        (diagram 15).
       </figcaption>
     </figure>
   </section>
@@ -289,7 +308,7 @@
     <h2>mTLS authentication</h2>
     <figure>
       <div class="diagram-frame">
-        <svg viewBox="0 0 640 470" role="img" aria-label="Sequence diagram: browser and server negotiate hybrid post-quantum TLS, the browser presents a client certificate, and the server's middleware checks the CRL and looks up the certificate's owner in Postgres before attaching it to the request.">
+        <svg viewBox="0 0 640 514" role="img" aria-label="Sequence diagram: browser and server negotiate hybrid post-quantum TLS, the browser presents a client certificate, and the server refuses cross-site state-changing requests, its middleware checks the CRL and looks up the certificate's owner in Postgres before attaching it to the request.">
           <defs>
             <marker id="arrow-2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
@@ -299,9 +318,9 @@
           <rect x="250" y="16" width="160" height="40" class="lane-box" /><text x="330" y="30" class="lane-label">Server</text><text x="330" y="46" class="lane-label" fill="var(--ink-soft)">mtls.ts</text>
           <rect x="500" y="16" width="120" height="40" class="lane-box" /><text x="560" y="36" class="lane-label">Postgres</text>
 
-          <line x1="100" y1="56" x2="100" y2="440" class="lifeline" />
-          <line x1="330" y1="56" x2="330" y2="440" class="lifeline" />
-          <line x1="560" y1="56" x2="560" y2="440" class="lifeline" />
+          <line x1="100" y1="56" x2="100" y2="484" class="lifeline" />
+          <line x1="330" y1="56" x2="330" y2="484" class="lifeline" />
+          <line x1="560" y1="56" x2="560" y2="484" class="lifeline" />
 
           <!-- step 1 -->
           <text x="40" y="92" class="step-num">1</text>
@@ -321,33 +340,43 @@
           <text x="330" y="225" class="pill-text">TLS up — rejectUnauthorized: false</text>
 
           <text x="40" y="268" class="step-num">5</text>
-          <rect x="230" y="254" width="200" height="28" class="pill" />
-          <text x="330" y="269" class="pill-text">check socket.authorized + CRL</text>
+          <rect x="195" y="254" width="270" height="28" class="pill" />
+          <text x="330" y="269" class="pill-text">POST/PATCH/DELETE: same-origin + JSON?</text>
 
           <text x="40" y="312" class="step-num">6</text>
-          <line x1="330" y1="316" x2="555" y2="316" class="msg" marker-end="url(#arrow-2)" />
-          <text x="445" y="306" class="msg-label">SELECT certs WHERE fingerprint=?</text>
+          <rect x="230" y="298" width="200" height="28" class="pill" />
+          <text x="330" y="313" class="pill-text">check socket.authorized + CRL</text>
 
           <text x="40" y="356" class="step-num">7</text>
-          <line x1="560" y1="360" x2="335" y2="360" class="msg" marker-end="url(#arrow-2)" />
-          <text x="445" y="350" class="msg-label">cert row → owner user/device</text>
+          <line x1="330" y1="360" x2="555" y2="360" class="msg" marker-end="url(#arrow-2)" />
+          <text x="445" y="350" class="msg-label">SELECT certs WHERE fingerprint=?</text>
 
           <text x="40" y="400" class="step-num">8</text>
-          <rect x="230" y="386" width="200" height="28" class="pill" />
-          <text x="330" y="401" class="pill-text">event.context.mtls attached</text>
+          <line x1="560" y1="404" x2="335" y2="404" class="msg" marker-end="url(#arrow-2)" />
+          <text x="445" y="394" class="msg-label">cert row → owner user/device</text>
+
+          <text x="40" y="444" class="step-num">9</text>
+          <rect x="230" y="430" width="200" height="28" class="pill" />
+          <text x="330" y="445" class="pill-text">event.context.mtls attached</text>
         </svg>
       </div>
       <figcaption>
         Runs on <strong>every</strong> request, not just login — there's no session token.
-        <code>rejectUnauthorized</code> is deliberately <code>false</code> so a missing or
-        invalid cert reaches step 5 and gets a real <code>401</code> instead of the TLS layer
-        just dropping the connection. Step 5's CRL is reread whenever the file changes (checked
+        Because the browser presents the certificate by itself, like a cookie, step 5
+        (<code>middleware/cross-site.ts</code>, threat model T-21, 2026-12-12) refuses any
+        state-changing <code>/api</code> request that comes from another site (<code>Sec-Fetch-Site</code>
+        other than same-origin, a foreign or <code>null</code> <code>Origin</code>: 403) or whose
+        body isn't JSON (415). Before it, a plain form on any web page could make a signed-in
+        browser share an item. <code>rejectUnauthorized</code> is deliberately <code>false</code> so a missing or
+        invalid cert reaches step 6 and gets a real <code>401</code> instead of the TLS layer
+        just dropping the connection. Step 6's CRL is reread whenever the file changes (checked
         at most every 2 s), so a cert revoked at the CA is refused within seconds, with no restart
         (T-08); OCSP exists (diagram 1) but isn't queried per request. The license, lease, share,
         clip, attest and revoke routes are also rate-limited per certificate (429, T-16). Exceptions: <code>/</code> (the landing page),
         <code>/api/session</code>, <code>/favicon.ico</code> and <code>/_nuxt/*</code> skip the 401 and
-        just leave <code>event.context.mtls</code> unset; the device-signed routes (diagrams 9 and
-        10) authenticate themselves instead.
+        just leave <code>event.context.mtls</code> unset; the device-attestation routes (diagram 9)
+        authenticate themselves instead. The Office clip routes (diagram 10) need both: the
+        person's cert here and a device signature.
       </figcaption>
     </figure>
   </section>
@@ -977,10 +1006,10 @@
           <text x="770" y="246" class="msg-label">pipe: pending(targetApp)</text>
           <text x="24" y="292" class="step-num">6</text>
           <line x1="660" y1="296" x2="395" y2="296" class="msg" marker-end="url(#arrow-10)" />
-          <text x="525" y="286" class="msg-label">POST /api/clip/pending (device-signed nonce)</text>
+          <text x="525" y="286" class="msg-label">POST /api/clip/pending (user cert mTLS + device-signed nonce)</text>
           <text x="24" y="332" class="step-num">7</text>
           <line x1="390" y1="336" x2="655" y2="336" class="msg" marker-end="url(#arrow-10)" />
-          <text x="525" y="326" class="msg-label">this user's open grants</text>
+          <text x="525" y="326" class="msg-label">the cert holder's open grants</text>
           <text x="24" y="372" class="step-num">8</text>
           <line x1="880" y1="376" x2="665" y2="376" class="msg" marker-end="url(#arrow-10)" />
           <text x="770" y="366" class="msg-label">pipe: redeem(grantId) - user clicks Insert</text>
@@ -991,7 +1020,7 @@
           <rect x="216" y="438" width="349" height="28" class="pill pill-accent" /><text x="390" y="453" class="pill-text">claim once · re-check policy · sign clip license</text>
           <text x="24" y="492" class="step-num">11</text>
           <line x1="390" y1="496" x2="655" y2="496" class="msg msg-crypto" marker-end="url(#arrow-10)" />
-          <text x="525" y="486" class="msg-label">license (bound to device cert) + segment ciphertext</text>
+          <text x="525" y="486" class="msg-label">license (bound to user cert + device) + text ciphertext</text>
           <text x="24" y="532" class="step-num">12</text>
           <line x1="660" y1="536" x2="875" y2="536" class="msg" marker-end="url(#arrow-10)" />
           <text x="770" y="526" class="msg-label">key-free package → CustomXMLPart</text>
@@ -1005,9 +1034,9 @@
           <text x="525" y="646" class="msg-label">POST /api/clip/lease {kemPub, segmentIds} (signed purpose)</text>
           <text x="24" y="692" class="step-num">16</text>
           <line x1="390" y1="696" x2="655" y2="696" class="msg msg-crypto" marker-end="url(#arrow-10)" />
-          <text x="525" y="686" class="msg-label">KEM ciphertext + HKDF/AES-GCM-wrapped DEKs (issueLease)</text>
+          <text x="525" y="686" class="msg-label">KEM ciphertext + wrapped DEKs (issueLease) + trim (snippet)</text>
           <text x="24" y="732" class="step-num">17</text>
-          <rect x="516" y="718" width="289" height="28" class="pill pill-crypto" /><text x="660" y="733" class="pill-text">decapsulate → HKDF → AES-GCM; drop keys</text>
+          <rect x="490" y="718" width="340" height="28" class="pill pill-crypto" /><text x="660" y="733" class="pill-text">decapsulate → HKDF → AES-GCM; trim; drop keys</text>
           <text x="24" y="772" class="step-num">18</text>
           <line x1="660" y1="776" x2="875" y2="776" class="msg" marker-end="url(#arrow-10)" />
           <text x="770" y="766" class="msg-label">plaintext paragraphs (in memory only)</text>
@@ -1018,14 +1047,25 @@
       <figcaption>
         The clipboard never carries content: the viewer gets back only a grant id, and the add-in
         fetches everything through <code>drm-agent</code>'s named pipe (owner-only, Word/PowerPoint
-        processes only). Steps 6, 9 and 15 are <strong>device-signed</strong>, not mTLS (rustls can't
-        present an ML-DSA client cert): each signs a fresh single-use nonce plus a purpose string
-        naming the exact action, so a captured signature can't be replayed as another call. The clip
-        license is bound to the <em>device</em> certificate, so another machine can't lease it.
+        processes only). Steps 6, 9 and 15 carry <strong>two identities</strong>: the person's ECDSA
+        client cert over mTLS, which <code>drm-agent</code> takes from the Windows certificate store
+        (its key never leaves CNG), says <em>who</em>; a <strong>device signature</strong> says
+        <em>which machine</em> (rustls can't present the device's ML-DSA cert, so it signs a fresh
+        single-use nonce plus a purpose string naming the exact action instead). The device is the
+        machine's, so anyone enrolled can clip on any enrolled machine. The clip license is bound to
+        the person's cert and names the device, so neither another person nor another machine, nor
+        the person's own browser, can lease it.
         Step 16 goes through the same <code>issueLease()</code> as the browser's
-        <code>/api/lease</code>. The add-in keeps only the key-free package in the document; it renews
+        <code>/api/lease</code>. A <strong>snippet</strong> (part of a paragraph selected in the
+        viewer) is still whole segments on the wire, since each is encrypted as one piece; the grant
+        records character offsets, step 16 returns them as <code>trim</code> from the grant row on
+        every lease, and <code>drm-agent</code> cuts the decrypted text to them in step 17 before
+        anything reaches Office. Who the agent acts for is the <em>registered user</em>, switchable
+        from its tray icon without a restart. The add-in keeps only the key-free package in the document; it renews
         the lease at 80% of its TTL, strips plaintext out of every save, and falls back to a
-        placeholder on revocation or expiry. Capture exclusion is set by the add-in itself, because
+        placeholder on revocation or expiry. A clip is text only: for a document, step 11 sends
+        just its text blocks (never image tiles, which a clip license can't lease either), and the
+        agent turns each block's <code>{b, t, m}</code> JSON into a plain paragraph. Capture exclusion is set by the add-in itself, because
         <code>SetWindowDisplayAffinity</code> only works on the calling process's own windows.
       </figcaption>
     </figure>
@@ -1170,7 +1210,8 @@
         handlers are dropped by the allowlist in step 2, and the HTML itself is never stored: only
         one encrypted segment per text block and per image tile, with <code>block_index</code>
         giving reading order. Steps 6 to 9 are the Tier D viewer flow (diagrams 5 and 6) with
-        block-aware layout. Documents can't be clipped to Office yet.
+        block-aware layout. A document's text can be clipped to Office (diagram 10 shows the clip
+        flow); its images can't.
       </figcaption>
     </figure>
   </section>
@@ -1267,6 +1308,174 @@
         a 401, open viewers are wiped (diagram 7). Step 14 brings the CRL up to date for everything
         else that trusts the CA; the server rereads it within seconds (T-08). Verified by
         <code>p8-users.test.ts</code> and <code>creator-browser.mjs</code>, 2026-12-09.
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ -->
+  <!-- DIAGRAM 14 — extension requests -->
+  <!-- ============================================================ -->
+  <section class="flow">
+    <p class="flow-eyebrow">14 / more time</p>
+    <h2>Extension requests</h2>
+    <figure>
+      <div class="diagram-frame">
+        <svg viewBox="0 0 900 640" role="img" aria-label="Sequence diagram: a requester whose access timed out posts an extension request; the server checks it ended by time, stores it and pushes an event to the owner; the owner approves with a date; the server stores the per-person end and pushes the decision; the requester's next license and lease use that end.">
+          <defs>
+            <marker id="arrow-14" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
+            </marker>
+          </defs>
+          <rect x="20" y="16" width="130" height="40" class="lane-box" /><text x="85" y="36" class="lane-label">Requester</text>
+          <rect x="270" y="16" width="170" height="40" class="lane-box" /><text x="355" y="30" class="lane-label">Server</text><text x="355" y="46" class="lane-label" fill="var(--ink-soft)">extension-requests/*</text>
+          <rect x="560" y="16" width="120" height="40" class="lane-box" /><text x="620" y="36" class="lane-label">Postgres</text>
+          <rect x="790" y="16" width="110" height="40" class="lane-box" /><text x="845" y="30" class="lane-label">Owner</text><text x="845" y="46" class="lane-label" fill="var(--ink-soft)">(creator)</text>
+
+          <line x1="85" y1="56" x2="85" y2="610" class="lifeline" />
+          <line x1="355" y1="56" x2="355" y2="610" class="lifeline" />
+          <line x1="620" y1="56" x2="620" y2="610" class="lifeline" />
+          <line x1="845" y1="56" x2="845" y2="610" class="lifeline" />
+
+          <text x="34" y="100" class="step-num">1</text>
+          <line x1="85" y1="104" x2="350" y2="104" class="msg" marker-end="url(#arrow-14)" />
+          <text x="220" y="94" class="msg-label">POST /api/extension-requests</text>
+
+          <text x="34" y="144" class="step-num">2</text>
+          <rect x="215" y="130" width="280" height="28" class="pill" /><text x="355" y="145" class="pill-text">timed out? not revoked? none pending?</text>
+
+          <text x="34" y="188" class="step-num">3</text>
+          <line x1="355" y1="192" x2="615" y2="192" class="msg" marker-end="url(#arrow-14)" />
+          <text x="487" y="182" class="msg-label">INSERT extension_requests; audit</text>
+
+          <text x="34" y="232" class="step-num">4</text>
+          <line x1="355" y1="236" x2="840" y2="236" class="msg" marker-end="url(#arrow-14)" />
+          <text x="600" y="226" class="msg-label">SSE extension-request → Requests badge</text>
+
+          <text x="34" y="276" class="step-num">5</text>
+          <line x1="845" y1="280" x2="360" y2="280" class="msg" marker-end="url(#arrow-14)" />
+          <text x="600" y="270" class="msg-label">POST …/:id/decide {approve, until}</text>
+
+          <text x="34" y="320" class="step-num">6</text>
+          <rect x="255" y="306" width="200" height="28" class="pill" /><text x="355" y="321" class="pill-text">caller = content.createdBy?</text>
+
+          <text x="34" y="364" class="step-num">7</text>
+          <line x1="355" y1="368" x2="615" y2="368" class="msg" marker-end="url(#arrow-14)" />
+          <text x="487" y="358" class="msg-label">status=approved, extendedUntil; share.notAfter</text>
+
+          <text x="34" y="408" class="step-num">8</text>
+          <line x1="355" y1="412" x2="90" y2="412" class="msg" marker-end="url(#arrow-14)" />
+          <text x="220" y="402" class="msg-label">SSE extension-decided → inbox reloads</text>
+
+          <text x="34" y="452" class="step-num">9</text>
+          <line x1="85" y1="456" x2="350" y2="456" class="msg" marker-end="url(#arrow-14)" />
+          <text x="220" y="446" class="msg-label">POST /api/license, /api/lease</text>
+
+          <text x="34" y="496" class="step-num">10</text>
+          <rect x="200" y="482" width="310" height="28" class="pill" /><text x="355" y="497" class="pill-text">accessWindowEnd = max(item end, extension)</text>
+
+          <text x="34" y="540" class="step-num">11</text>
+          <line x1="355" y1="544" x2="90" y2="544" class="msg" marker-end="url(#arrow-14)" />
+          <text x="220" y="534" class="msg-label">200, capped at the extension</text>
+
+          <text x="34" y="584" class="step-num">12</text>
+          <line x1="845" y1="588" x2="360" y2="588" class="msg" marker-end="url(#arrow-14)" />
+          <text x="600" y="578" class="msg-label">decide {end} → revoke live licenses (diagram 7)</text>
+        </svg>
+      </div>
+      <figcaption>
+        Added 2026-12-12. Shared with me offers <strong>Request extension</strong> on an item whose
+        window closed (kind <code>recipient</code>) or a share that expired (kind
+        <code>share</code>); revoked access can't be extended. The owner is always the item's
+        creator, read fresh at step 6. Approving changes the end for <em>that person only</em>:
+        step 10 (<code>server/utils/extensions.ts</code>) is used by both
+        <code>license.post.ts</code> and <code>lease-core.ts</code>, so the item's window stays
+        where it was for everyone else. A share extension also moves that share's
+        <code>notAfter</code>, keeping its tier and range, and from then on the creator, not the
+        sharer, is its source (<code>reconcileContentAccess</code> skips the sharer check for it).
+        An extension lets the person view only: re-sharing and Office clips still use the item's
+        own window. Decline and End are the other answers; End revokes the requester's live
+        licenses if their access is over. Verified by <code>p5-extensions.test.ts</code> (P5-20
+        to P5-28) and <code>tests/manual/extension-browser.mjs</code> (P5-29 to P5-31).
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ -->
+  <!-- DIAGRAM 15 — audit and logs to OpenSearch -->
+  <!-- ============================================================ -->
+  <section class="flow">
+    <p class="flow-eyebrow">15 / who did what</p>
+    <h2>Audit log and server logs to OpenSearch</h2>
+    <figure>
+      <div class="diagram-frame">
+        <svg viewBox="0 0 900 560" role="img" aria-label="Sequence diagram: the server appends a hash-chained audit row in Postgres; audit-shipper polls new rows, adds people's emails and a chain-link check, and posts them to Vector, moving its cursor only on a 200; Vector also reads the containers' logs and writes both to OpenSearch with the audit id as document id; OpenSearch runs alerting monitors and an analyst reads the dashboard.">
+          <defs>
+            <marker id="arrow-15" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
+            </marker>
+          </defs>
+          <rect x="20" y="16" width="130" height="40" class="lane-box" /><text x="85" y="30" class="lane-label">Postgres</text><text x="85" y="46" class="lane-label" fill="var(--ink-soft)">audit_log</text>
+          <rect x="220" y="16" width="140" height="40" class="lane-box" /><text x="290" y="36" class="lane-label">audit-shipper</text>
+          <rect x="430" y="16" width="120" height="40" class="lane-box" /><text x="490" y="36" class="lane-label">Vector</text>
+          <rect x="620" y="16" width="130" height="40" class="lane-box" /><text x="685" y="36" class="lane-label">OpenSearch</text>
+          <rect x="790" y="16" width="100" height="40" class="lane-box" /><text x="840" y="30" class="lane-label">Analyst</text><text x="840" y="46" class="lane-label" fill="var(--ink-soft)">Dashboards</text>
+
+          <line x1="85" y1="56" x2="85" y2="530" class="lifeline" />
+          <line x1="290" y1="56" x2="290" y2="530" class="lifeline" />
+          <line x1="490" y1="56" x2="490" y2="530" class="lifeline" />
+          <line x1="685" y1="56" x2="685" y2="530" class="lifeline" />
+          <line x1="840" y1="56" x2="840" y2="530" class="lifeline" />
+
+          <text x="34" y="100" class="step-num">1</text>
+          <rect x="60" y="86" width="210" height="28" class="pill" /><text x="165" y="101" class="pill-text">appendAudit: hash-chained row</text>
+
+          <text x="34" y="148" class="step-num">2</text>
+          <line x1="290" y1="152" x2="90" y2="152" class="msg" marker-end="url(#arrow-15)" />
+          <text x="190" y="142" class="msg-label">every 2 s: rows after cursor</text>
+
+          <text x="34" y="192" class="step-num">3</text>
+          <line x1="85" y1="196" x2="285" y2="196" class="msg" marker-end="url(#arrow-15)" />
+          <text x="190" y="186" class="msg-label">+ emails, hour, chain_ok</text>
+
+          <text x="34" y="236" class="step-num">4</text>
+          <line x1="290" y1="240" x2="485" y2="240" class="msg" marker-end="url(#arrow-15)" />
+          <text x="390" y="230" class="msg-label">POST /audit (basic auth)</text>
+
+          <text x="34" y="280" class="step-num">5</text>
+          <line x1="490" y1="284" x2="295" y2="284" class="msg" marker-end="url(#arrow-15)" />
+          <text x="390" y="274" class="msg-label">200 → cursor moves</text>
+
+          <text x="34" y="324" class="step-num">6</text>
+          <rect x="385" y="310" width="210" height="28" class="pill" /><text x="490" y="325" class="pill-text">+ container logs (Docker API)</text>
+
+          <text x="34" y="368" class="step-num">7</text>
+          <line x1="490" y1="372" x2="680" y2="372" class="msg" marker-end="url(#arrow-15)" />
+          <text x="585" y="362" class="msg-label">_bulk, _id = audit id</text>
+
+          <text x="34" y="412" class="step-num">8</text>
+          <rect x="555" y="398" width="260" height="28" class="pill" /><text x="685" y="413" class="pill-text">monitors: lease burst, chain break</text>
+
+          <text x="34" y="456" class="step-num">9</text>
+          <line x1="840" y1="460" x2="690" y2="460" class="msg" marker-end="url(#arrow-15)" />
+          <text x="765" y="450" class="msg-label">who did what</text>
+
+          <text x="34" y="500" class="step-num">10</text>
+          <line x1="490" y1="504" x2="85" y2="504" class="msg" stroke-dasharray="4 4" marker-end="url(#arrow-15)" />
+          <text x="290" y="494" class="msg-label">Prometheus: audited vs shipped (alert)</text>
+        </svg>
+      </div>
+      <figcaption>
+        Added 2026-12-12, after a side-by-side trial against Loki (<code>deploy/README.md</code>
+        "Logs and audit events"). Postgres stays the record; OpenSearch is a searchable copy that
+        can be rebuilt by replaying from the start. That's safe because step 7 uses the audit id as
+        the document id. The shipper only reads (step 2) and adds what an investigator needs:
+        the actor's and target's emails, and whether each row's <code>prev_hash</code> links to
+        the row before (<code>/api/admin/audit/verify</code> stays the real check). Its cursor
+        moves only when Vector accepts the batch (step 5). Step 10 isn't a message: Prometheus
+        compares the server's audited-events counter with Vector's written-events counter and
+        raises <code>PqDrmAuditNotShipped</code> if they drift. Unlike the metrics, these
+        indices name people, so access to them is an admin matter. Verified by
+        <code>p9-log-shipping.test.ts</code> (P9-54) and by hand (P9-55).
       </figcaption>
     </figure>
   </section>

@@ -5,6 +5,11 @@
 //! for one action can't be replayed as another. Wire format, matching
 //! `server/server/utils/device-auth.ts`: sign the UTF-8 bytes of
 //! `"{nonce}\n{purpose}"` with the device's ML-DSA-65 key.
+//!
+//! The clip routes also need the *person*: since 2026-12-10 the client
+//! presents their PQ-DRM certificate from the Windows store over mTLS
+//! (user_cert.rs). The device signature says which machine; the certificate
+//! says who.
 
 use crate::device_key::DeviceKey;
 use base64::Engine;
@@ -21,14 +26,37 @@ pub struct DeviceApi {
 }
 
 impl DeviceApi {
-    pub fn new(server: &str, ca_bundle: &Path, device_id: &str, device_key: &Path) -> Result<Self, String> {
+    /// `user`: the person's certificate to present over mTLS. The clip
+    /// routes refuse requests without one.
+    pub fn new(
+        server: &str,
+        ca_bundle: &Path,
+        device_id: &str,
+        device_key: &Path,
+        user: Option<crate::user_cert::UserCert>,
+    ) -> Result<Self, String> {
         let ca_pem = std::fs::read(ca_bundle).map_err(|e| format!("reading CA bundle: {e}"))?;
-        let ca = reqwest::Certificate::from_pem(&ca_pem).map_err(|e| format!("parsing CA bundle: {e}"))?;
         crate::attest::install_tls_provider();
-        let client = reqwest::Client::builder()
-            .add_root_certificate(ca)
-            .build()
-            .map_err(|e| format!("building HTTP client: {e}"))?;
+        let client = match user {
+            None => {
+                let ca = reqwest::Certificate::from_pem(&ca_pem).map_err(|e| format!("parsing CA bundle: {e}"))?;
+                reqwest::Client::builder().add_root_certificate(ca).build()
+            }
+            Some(u) => {
+                use rustls::pki_types::{pem::PemObject, CertificateDer};
+                use rustls_cng::config::WithClientCngCredentials;
+                let mut roots = rustls::RootCertStore::empty();
+                for c in CertificateDer::pem_slice_iter(&ca_pem) {
+                    roots.add(c.map_err(|e| format!("parsing CA bundle: {e}"))?).map_err(|e| format!("CA bundle: {e}"))?;
+                }
+                let tls = rustls::ClientConfig::builder()
+                    .with_root_certificates(roots)
+                    .with_client_cng_credentials(u.credentials)
+                    .map_err(|e| format!("using the certificate for {}: {e}", u.email))?;
+                reqwest::Client::builder().use_preconfigured_tls(tls).build()
+            }
+        }
+        .map_err(|e| format!("building HTTP client: {e}"))?;
         Ok(Self {
             client,
             server: server.trim_end_matches('/').to_string(),

@@ -1,0 +1,30 @@
+{
+  "index_patterns": ["pqdrm-audit*"],
+  "priority": 100,
+  "template": {
+    "settings": { "number_of_shards": 1, "number_of_replicas": 0 },
+    "mappings": {
+      "dynamic": false,
+      "properties": {
+        "timestamp":     { "type": "date" },
+        "id":            { "type": "long" },
+        "kind":          { "type": "keyword" },
+        "service":       { "type": "keyword" },
+        "event_type":    { "type": "keyword" },
+        "actor_email":   { "type": "keyword" },
+        "actor_number":  { "type": "keyword" },
+        "content_id":    { "type": "keyword" },
+        "target_email":  { "type": "keyword" },
+        "tier":          { "type": "keyword" },
+        "channel":       { "type": "keyword" },
+        "target_app":    { "type": "keyword" },
+        "via":           { "type": "keyword" },
+        "reason":        { "type": "keyword" },
+        "segment_count": { "type": "integer" },
+        "hour_utc":      { "type": "integer" },
+        "chain_ok":      { "type": "boolean" },
+        "detail":        { "type": "flat_object" }
+      }
+    }
+  }
+}

@@ -2,21 +2,26 @@
 // Shared with me: items their creators sent to you (addressing,
 // GET /api/content/received) and shares other recipients passed on to you
 // (plan.md §8, with their notes). Ended items stay listed, marked, so nothing
-// silently disappears.
+// silently disappears. An item or share that timed out offers "Request
+// extension", which asks the item's creator for more time (2026-12-12;
+// POST /api/extension-requests, answered on the Requests page).
+type ExtReq = { id: string; status: "pending" | "approved" | "declined" | "ended"; createdAt: string } | null;
 type Received = {
   contentId: string; title: string; contentType: string; allowedTiers: Tier[];
   notBefore: string; notAfter: string; addressedAt: string; fromName: string; fromEmail: string;
   status: "active" | "not yet" | "closed" | "revoked" | "draft";
+  extendedUntil: string | null; extensionRequest: ExtReq; canRequestExtension: boolean;
 };
 type Share = {
   shareId: string; contentId: string; title: string; contentType: string; tier: Tier;
   sourceRangeKind: "whole" | "range"; sourceRangeStart: number | null; sourceRangeEnd: number | null;
   contextNote: string | null; notAfter: string; createdAt: string; status: "active" | "expired" | "revoked";
+  ownerName: string; ownerEmail: string; extensionRequest: ExtReq; canRequestExtension: boolean;
 };
 const rows = ref<Share[] | null>(null);
 const received = ref<Received[] | null>(null);
 const error = ref("");
-onMounted(async () => {
+async function load() {
   try {
     [received.value, rows.value] = await Promise.all([
       api<Received[]>("/api/content/received"),
@@ -25,7 +30,43 @@ onMounted(async () => {
   } catch (e) {
     error.value = (e as Error).message;
   }
-});
+}
+onMounted(load);
+// The owner answered one of my requests (pushed over /api/events by the layout).
+const events = useDrmEvents();
+watch(() => events.value.decided, load);
+
+// "Request extension" dialog.
+const asking = ref<{ title: string; ownerName: string; contentId: string; shareId?: string } | null>(null);
+const askMessage = ref("");
+const askError = ref("");
+const askBusy = ref(false);
+const notice = ref("");
+function openAsk(target: { title: string; ownerName: string; contentId: string; shareId?: string }) {
+  asking.value = target;
+  askMessage.value = "";
+  askError.value = "";
+}
+async function sendAsk() {
+  if (!asking.value) return;
+  askBusy.value = true;
+  askError.value = "";
+  try {
+    await api("/api/extension-requests", {
+      method: "POST",
+      body: { contentId: asking.value.contentId, shareId: asking.value.shareId, message: askMessage.value || undefined },
+    });
+    notice.value = `Asked ${asking.value.ownerName} for more time on "${asking.value.title}".`;
+    asking.value = null;
+    await load();
+  } catch (e) {
+    askError.value = (e as Error).message;
+  } finally {
+    askBusy.value = false;
+  }
+}
+const reqLabel = (r: ExtReq) =>
+  !r ? "" : r.status === "pending" ? "Extension requested" : r.status === "declined" ? "Extension declined" : r.status === "ended" ? "Extension ended" : "";
 const tiers = (t: Tier[]) => t.map((x) => TIER_NAMES[x]).join(" or ");
 const what = (s: Share) => {
   const w = ({ image: "tile", text: "paragraph" } as Record<string, string>)[s.contentType] ?? "part";
@@ -39,6 +80,7 @@ const stateKey = (s: string) => (s === "active" ? "live" : s === "closed" || s =
   <main class="pq-page">
     <h1>Shared with me</h1>
     <p class="pq-lede">Everything you can open: items sent to you by the people who made them, and parts other people passed on to you.</p>
+    <p v-if="notice" class="pq-ok" role="status" data-testid="ext-notice">{{ notice }}</p>
     <p v-if="error" class="pq-error">Couldn't load your items: {{ error }}</p>
     <p v-else-if="!rows || !received" class="pq-muted">Loading…</p>
     <template v-else>
@@ -53,7 +95,10 @@ const stateKey = (s: string) => (s === "active" ? "live" : s === "closed" || s =
             </template>
           </Column>
           <Column header="Viewable">
-            <template #body="{ data }">{{ fmtDate(data.notBefore) }} to {{ fmtDate(data.notAfter) }}</template>
+            <template #body="{ data }">
+              {{ fmtDate(data.notBefore) }} to {{ fmtDate(data.notAfter) }}
+              <div v-if="data.extendedUntil" class="pq-ok small">extended for you to {{ fmtDate(data.extendedUntil) }}</div>
+            </template>
           </Column>
           <Column header="State">
             <template #body="{ data }"><span class="pq-state" :data-state="stateKey(data.status)">{{ data.status }}</span></template>
@@ -63,6 +108,12 @@ const stateKey = (s: string) => (s === "active" ? "live" : s === "closed" || s =
               <div v-if="data.status === 'active'" class="acts">
                 <NuxtLink :to="`/viewer/${data.contentId}`" target="_blank"><Button label="Open" size="small" /></NuxtLink>
                 <NuxtLink :to="`/share/${data.contentId}`"><Button label="Share on…" size="small" severity="secondary" text /></NuxtLink>
+              </div>
+              <div v-else class="acts ext">
+                <span v-if="reqLabel(data.extensionRequest)" class="pq-muted small">{{ reqLabel(data.extensionRequest) }}</span>
+                <Button v-if="data.canRequestExtension" label="Request extension" size="small" severity="secondary"
+                        data-testid="request-extension"
+                        @click="openAsk({ title: data.title, ownerName: data.fromName, contentId: data.contentId })" />
               </div>
             </template>
           </Column>
@@ -92,11 +143,37 @@ const stateKey = (s: string) => (s === "active" ? "live" : s === "closed" || s =
                 <NuxtLink :to="`/viewer/${data.contentId}`" target="_blank"><Button label="Open" size="small" /></NuxtLink>
                 <NuxtLink :to="`/share/${data.contentId}`"><Button label="Share on…" size="small" severity="secondary" text /></NuxtLink>
               </div>
+              <div v-else class="acts ext">
+                <span v-if="reqLabel(data.extensionRequest)" class="pq-muted small">{{ reqLabel(data.extensionRequest) }}</span>
+                <Button v-if="data.canRequestExtension" label="Request extension" size="small" severity="secondary"
+                        data-testid="request-extension"
+                        @click="openAsk({ title: data.title, ownerName: data.ownerName, contentId: data.contentId, shareId: data.shareId })" />
+              </div>
             </template>
           </Column>
         </DataTable>
       </div>
     </template>
+
+    <Dialog :visible="!!asking" modal header="Request an extension" :style="{ width: '32rem' }"
+            @update:visible="(v: boolean) => { if (!v) asking = null }">
+      <form v-if="asking" class="dlg" @submit.prevent="sendAsk">
+        <p>
+          Your access to <strong>{{ asking.title }}</strong> has ended. This asks its owner,
+          {{ asking.ownerName }}, to let you view it for longer. They pick the new end date.
+        </p>
+        <div class="pq-field">
+          <label for="ext-msg">Message (optional)</label>
+          <Textarea id="ext-msg" v-model="askMessage" rows="3" auto-resize maxlength="500"
+                    placeholder="Why you need more time" />
+        </div>
+        <p v-if="askError" class="pq-error">{{ askError }}</p>
+        <div class="dlg-acts">
+          <Button label="Cancel" severity="secondary" text type="button" @click="asking = null" />
+          <Button label="Send request" type="submit" :loading="askBusy" data-testid="send-extension" />
+        </div>
+      </form>
+    </Dialog>
   </main>
 </template>
 
@@ -106,4 +183,8 @@ h2 { margin: 1.6rem 0 0.6rem; }
 .small { font-size: 0.85rem; }
 .note { white-space: pre-line; }
 .acts { display: flex; gap: 0.25rem; }
+.acts.ext { align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.dlg { display: grid; gap: 0.9rem; }
+.dlg p { margin: 0; }
+.dlg-acts { display: flex; justify-content: flex-end; gap: 0.5rem; }
 </style>

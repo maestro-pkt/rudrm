@@ -280,7 +280,7 @@ async function cmdClip(who, contentId, targetApp = "word", rest = []) {
 async function cmdPending(deviceId, targetApp = "word", rest = []) {
   const { flags } = parseFlags(rest);
   const fields = await deviceSigned(deviceId, deviceKey(flags), `clip-pending\n${targetApp}`);
-  const res = await http("none", "POST", "/api/clip/pending", { ...fields, targetApp });
+  const res = await http(flags.who ?? "alice", "POST", "/api/clip/pending", { ...fields, targetApp });
   console.log(`pending: HTTP ${res.status} ${JSON.stringify(res.data, null, 2)}`);
 }
 
@@ -291,7 +291,8 @@ async function cmdRedeem(deviceId, grantId, rest = []) {
   const { flags } = parseFlags(rest);
   const key = deviceKey(flags);
   const fields = await deviceSigned(deviceId, key, `clip-redeem\n${grantId}`);
-  const res = await http("none", "POST", "/api/clip/redeem", { ...fields, grantId });
+  const who = flags.who ?? "alice";
+  const res = await http(who, "POST", "/api/clip/redeem", { ...fields, grantId });
   if (res.status >= 400) {
     console.log(`redeem: HTTP ${res.status} ${errorText(res)}`);
     process.exitCode = 1;
@@ -300,15 +301,15 @@ async function cmdRedeem(deviceId, grantId, rest = []) {
   const r = res.data;
   const lic = decodeToken(r.license);
   console.log(`redeemed grant ${r.grantId} -> clip license ${r.licenseId} (tier ${r.tier}, ${r.targetApp}), "${r.title}"`);
-  console.log(`license bound to device cert: cnf.x5t#S256 = ${lic.payload.cnf["x5t#S256"].slice(0, 16)}...`);
+  console.log(`license bound to ${who}'s cert (cnf.x5t#S256 = ${lic.payload.cnf["x5t#S256"].slice(0, 16)}...) and the device (dev#S256 = ${String(lic.payload.cnf["dev#S256"]).slice(0, 16)}...)`);
   console.log(`segments returned (ciphertext only): ${r.segments.map((s) => s.index).join(", ")}`);
   if (flags.replay) {
     const again = await deviceSigned(deviceId, key, `clip-redeem\n${grantId}`);
-    const res2 = await http("none", "POST", "/api/clip/redeem", { ...again, grantId });
+    const res2 = await http(who, "POST", "/api/clip/redeem", { ...again, grantId });
     console.log(`second redeem of the same grant: HTTP ${res2.status} ${errorText(res2)}`);
   }
   const ids = r.segments.map((s) => s.segmentId);
-  const l = await clipLease(deviceId, key, r.licenseId, ids);
+  const l = await clipLease(deviceId, key, r.licenseId, ids, undefined, who);
   if (l.error) {
     console.log(`clip lease: ${l.error}`);
     process.exitCode = 1;
@@ -324,7 +325,7 @@ async function cmdRedeem(deviceId, grantId, rest = []) {
     const res3 = await http("alice", "GET", `/api/content/${r.contentId}`);
     const outside = (res3.data?.segments ?? []).filter((x) => !ids.includes(x.id)).map((x) => x.id);
     if (outside.length) {
-      const bad = await clipLease(deviceId, key, r.licenseId, [outside[0]]);
+      const bad = await clipLease(deviceId, key, r.licenseId, [outside[0]], undefined, who);
       console.log(`clip lease for a segment outside the clip: ${bad.error ?? "GRANTED - BAD"}`);
     }
   }
@@ -332,7 +333,7 @@ async function cmdRedeem(deviceId, grantId, rest = []) {
 
 async function cmdClipLease(deviceId, licenseId, segmentIdsCsv, rest = []) {
   const { flags } = parseFlags(rest);
-  const l = await clipLease(deviceId, deviceKey(flags), licenseId, segmentIdsCsv.split(","));
+  const l = await clipLease(deviceId, deviceKey(flags), licenseId, segmentIdsCsv.split(","), undefined, flags.who ?? "alice");
   console.log(`clip lease on license ${licenseId}: ${l.error ?? `granted ${l.leaseId}, expires ${l.expiresAt}`}`);
 }
 
@@ -376,10 +377,10 @@ const HELP = `PQ-DRM manual test client (docs/test-plan.md)
                                                        device attestation as drm-agent does it, without Rust
   clip    <who> <contentId> [word|ppt] [--tier E|D] [--range 0-1]
                                                        request a clip grant, verify its ML-DSA signature
-  pending <deviceId> [word|ppt]                       device-signed list of the owner's unredeemed grants
-  redeem  <deviceId> <grantId> [--replay] [--lease-outside] [--wrong-key] [--device device-01]
+  pending <deviceId> [word|ppt] [--who alice]         a person's unredeemed grants (their cert + device signature)
+  redeem  <deviceId> <grantId> [--who alice] [--replay] [--lease-outside] [--wrong-key] [--device device-01]
                                                        redeem + lease + decrypt a clip as drm-agent does, without Rust
-  clip-lease <deviceId> <licenseId> <segmentId,...>  just the device-signed clip lease step, for negative tests
+  clip-lease <deviceId> <licenseId> <segmentId,...> [--who alice]  just the clip lease step, for negative tests
   native  <path-to-drm-agent> '<json message>'        talk to drm-agent's native-messaging host mode
   make-image <out.png> [width height]                 write a test PNG (default 1200x800) for image content
 

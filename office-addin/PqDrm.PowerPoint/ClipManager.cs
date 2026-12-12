@@ -9,11 +9,16 @@
 //             one store format for Word and PowerPoint.
 //   render    Same as Word: agent lease -> plaintext -> region, renew at 80%.
 //   revert    Same as Word.
-//   lock      PowerPoint has no content-control lock. Shape.Locked is set
-//             where the PowerPoint build has it (late-bound); text editing in
-//             a region is deselected in WindowSelectionChange (plan.md: "for
-//             shapes, re-lock in WindowSelectionChange"); and a 1 s guard
-//             rewrites any region whose text differs from what it should show.
+//   lock      PowerPoint has no content-control lock. A region can be moved
+//             and resized like any shape (2026-12-10; Shape.Locked used to
+//             stop that), and its text shrinks to fit the box. Its *text*
+//             can't be edited: text editing in a region is deselected in
+//             WindowSelectionChange (plan.md: "for shapes, re-lock in
+//             WindowSelectionChange"); and a 1 s guard rewrites any region
+//             whose text differs from what it should show. Copy/Cut stay
+//             blocked (DrmRibbon.xml). A region that ends up in a presentation
+//             without its clip (dragged or duplicated into another window) is
+//             blanked by the same guard.
 //             PowerPoint can't clear its undo stack either, so that guard is
 //             also what stops Ctrl+Z bringing back plaintext after a revert -
 //             for at most one tick, while capture exclusion stays on.
@@ -210,9 +215,7 @@ namespace PqDrm.PowerPointAddIn
                     w * 0.08f, pres.PageSetup.SlideHeight * 0.25f, w * 0.84f, 100f);
                 sh.Tags.Add(TagName, pkg.LicenseId);
                 sh.Name = "PQ-DRM: " + pkg.Title;
-                sh.TextFrame.WordWrap = Mso.MsoTriState.msoTrue;
-                sh.TextFrame.AutoSize = PowerPoint.PpAutoSize.ppAutoSizeShapeToFitText;
-                TryLock(sh);
+                FormatRegion(sh);
                 WriteRegion(pres, sh, Placeholder(pkg, "opening..."));
                 var st = GetOrAdd(pres);
                 st.Clips[pkg.LicenseId] = new LiveClip { Package = pkg };
@@ -297,11 +300,70 @@ namespace PqDrm.PowerPointAddIn
                         if (Normalize(sh.TextFrame.TextRange.Text) == Normalize(expected)) continue;
                         AddInLog.Write("region " + kv.Key + " changed outside the add-in (edit or undo); rewritten");
                         WriteRegion(st.Pres, sh, expected);
-                        TryLock(sh);
                     }
                 }
             }
+            BlankStrays();
             UpdateCapture();
+        }
+
+        /// <summary>A tagged region in a presentation that doesn't hold its clip
+        /// (dragged or duplicated into another window) gets the placeholder, so
+        /// plaintext never sits where no save strip or lease covers it.</summary>
+        private void BlankStrays()
+        {
+            PowerPoint.Presentations all;
+            try { all = _app.Presentations; } catch (COMException) { return; }
+            foreach (PowerPoint.Presentation pres in all)
+            {
+                var st = Find(pres);
+                foreach (var sh in AllRegions(pres))
+                {
+                    string tag;
+                    try { tag = sh.Tags[TagName]; } catch (COMException) { continue; }
+                    if (st != null && st.Clips.ContainsKey(tag)) continue;
+                    if (sh.TextFrame.TextRange.Text.StartsWith(PlaceholderText)) continue;
+                    AddInLog.Write("region " + tag + " found outside its presentation; blanked");
+                    WriteRegion(pres, sh, PlaceholderText);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Another copy of a clip already in this presentation, on the current
+        /// slide. No new grant: it's a second shape tagged with the same clip
+        /// license, so it shows, renews, reverts and is stripped on save together
+        /// with the first.
+        /// </summary>
+        public void InsertCopy(string licenseId)
+        {
+            PowerPoint.Presentation pres;
+            PowerPoint.Slide slide;
+            try
+            {
+                var window = _app.ActiveWindow;
+                pres = window.Presentation;
+                slide = (PowerPoint.Slide)window.View.Slide;
+            }
+            catch (Exception e) when (e is COMException || e is InvalidCastException)
+            {
+                throw new InvalidOperationException("Open a slide in Normal view first.");
+            }
+            var st = Find(pres);
+            LiveClip clip;
+            if (st == null || !st.Clips.TryGetValue(licenseId, out clip))
+            {
+                throw new InvalidOperationException("That clip isn't in this presentation.");
+            }
+            var w = pres.PageSetup.SlideWidth;
+            var sh = slide.Shapes.AddTextbox(Mso.MsoTextOrientation.msoTextOrientationHorizontal,
+                w * 0.08f, pres.PageSetup.SlideHeight * 0.25f, w * 0.84f, 100f);
+            sh.Tags.Add(TagName, licenseId);
+            sh.Name = "PQ-DRM: " + clip.Package.Title;
+            FormatRegion(sh);
+            WriteRegion(pres, sh, Expected(clip));
+            UpdateCapture();
+            Changed();
         }
 
         // -------------------------------------------------------------- save
@@ -415,16 +477,19 @@ namespace PqDrm.PowerPointAddIn
 
         // ----------------------------------------------------------- helpers
 
-        public IEnumerable<string> Describe(PowerPoint.Presentation pres)
+        public IEnumerable<InDocClip> Describe(PowerPoint.Presentation pres)
         {
             var st = Find(pres);
             if (st == null) yield break;
-            foreach (var c in st.Clips.Values)
+            foreach (var kv in st.Clips)
             {
-                yield return string.Format("{0}: {1}", c.Package.Title,
-                    c.Paragraphs != null ? "shown, lease renewing" : "placeholder" + (c.LastError != null ? " (" + c.LastError + ")" : ""));
+                var c = kv.Value;
+                var copies = Regions(pres, kv.Key).Count;
+                yield return new InDocClip(kv.Key, string.Format("{0}{1}: {2}", c.Package.Title,
+                    copies > 1 ? " (" + copies + " copies)" : "",
+                    c.Paragraphs != null ? "shown, lease renewing" : "placeholder" + (c.LastError != null ? " (" + c.LastError + ")" : "")));
             }
-            if (_captureError != null) yield return "capture exclusion: " + _captureError;
+            if (_captureError != null) yield return new InDocClip(null, "capture exclusion: " + _captureError);
         }
 
         private static string Expected(LiveClip clip)
@@ -455,10 +520,15 @@ namespace PqDrm.PowerPointAddIn
             finally { pres.Saved = wasSaved; } // rendering/reverting isn't a user edit
         }
 
-        private static void TryLock(PowerPoint.Shape sh)
+        /// <summary>A region moves and resizes like any text box; its text wraps
+        /// and shrinks to fit whatever size the user gives it.</summary>
+        private static void FormatRegion(PowerPoint.Shape sh)
         {
-            // Shape.Locked is newer than the Office 15 PIA; absent on older builds.
-            try { ((dynamic)sh).Locked = Mso.MsoTriState.msoTrue; } catch (Exception) { }
+            sh.TextFrame.WordWrap = Mso.MsoTriState.msoTrue;
+            try { sh.TextFrame2.AutoSize = Mso.MsoAutoSize.msoAutoSizeTextToFitShape; }
+            catch (COMException) { sh.TextFrame.AutoSize = PowerPoint.PpAutoSize.ppAutoSizeNone; }
+            // Regions saved by earlier versions were locked; unlock them.
+            try { ((dynamic)sh).Locked = Mso.MsoTriState.msoFalse; } catch (Exception) { }
         }
 
         private static bool IsOurs(PowerPoint.Shape sh)
@@ -477,6 +547,21 @@ namespace PqDrm.PowerPointAddIn
             yield return sh;
             if (sh.Type != Mso.MsoShapeType.msoGroup) yield break;
             foreach (PowerPoint.Shape child in sh.GroupItems) yield return child;
+        }
+
+        /// <summary>Every tagged shape with a text frame, any license.</summary>
+        private static List<PowerPoint.Shape> AllRegions(PowerPoint.Presentation pres)
+        {
+            var found = new List<PowerPoint.Shape>();
+            try
+            {
+                foreach (PowerPoint.Slide slide in pres.Slides)
+                    foreach (PowerPoint.Shape top in slide.Shapes)
+                        foreach (var sh in Flatten(top))
+                            if (IsOurs(sh) && sh.HasTextFrame == Mso.MsoTriState.msoTrue) found.Add(sh);
+            }
+            catch (COMException) { }
+            return found;
         }
 
         /// <summary>Every shape tagged with this license, on every slide, inside groups too.</summary>

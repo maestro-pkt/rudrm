@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { timed } from "./metrics.ts";
 
 // Envelope key wrapping (plan.md §2: "DEK wrapped by KEK in KMS - file-backed
 // in dev, HSM/PKCS#11 interface later"). This IS the dev KMS: a single
@@ -27,7 +28,7 @@ function getKek(): Buffer {
 
 // Wire format: iv(12) || authTag(16) || ciphertext, base64-encoded. Stored
 // as-is in segments.wrapped_dek.
-export function wrapKey(dek: Buffer): string {
+function wrapKeyUntimed(dek: Buffer): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", getKek(), iv);
   const ciphertext = Buffer.concat([cipher.update(dek), cipher.final()]);
@@ -35,7 +36,7 @@ export function wrapKey(dek: Buffer): string {
   return Buffer.concat([iv, tag, ciphertext]).toString("base64");
 }
 
-export function unwrapKey(wrapped: string): Buffer {
+function unwrapKeyUntimed(wrapped: string): Buffer {
   const buf = Buffer.from(wrapped, "base64");
   const iv = buf.subarray(0, 12);
   const tag = buf.subarray(12, 28);
@@ -44,3 +45,9 @@ export function unwrapKey(wrapped: string): Buffer {
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
 }
+
+// Timed under pqdrm_op_duration_seconds (utils/metrics.ts).
+export const wrapKey = (...args: Parameters<typeof wrapKeyUntimed>): ReturnType<typeof wrapKeyUntimed> =>
+  timed("kms_wrap", () => wrapKeyUntimed(...args));
+export const unwrapKey = (...args: Parameters<typeof unwrapKeyUntimed>): ReturnType<typeof unwrapKeyUntimed> =>
+  timed("kms_unwrap", () => unwrapKeyUntimed(...args));

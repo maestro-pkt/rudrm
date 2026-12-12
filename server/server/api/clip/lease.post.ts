@@ -1,14 +1,16 @@
 // POST /api/clip/lease - leases keys for a redeemed clip to the drm-agent
 // that redeemed it. Same checks as a browser lease (utils/lease-core.ts),
-// plus: the caller is device-authenticated (purpose binds the license,
-// KEM key, segment list and previous lease - see clipLeasePurpose), the
-// license must be bound to that device's cert, and the segments can't go
-// outside the clipped range.
+// plus: the caller presents the person's cert and a device signature
+// (utils/clip-caller.ts; the purpose binds the license, KEM key, segment
+// list and previous lease - see clipLeasePurpose), the license must be bound
+// to that cert and redeemed by that device, and the segments can't go
+// outside the clipped range or include images.
 import { eq } from "drizzle-orm";
 import { createError, defineEventHandler, readBody } from "h3";
 import { db } from "../../db";
 import { clipGrants } from "../../db/schema";
-import { authenticateDevice, purposeDigest, type DeviceSignedFields } from "../../utils/device-auth";
+import { authenticateClipCaller } from "../../utils/clip-caller";
+import { purposeDigest, type DeviceSignedFields } from "../../utils/device-auth";
 import { issueLease, validateLeaseFields, type LeaseRequestFields } from "../../utils/lease-core";
 
 type ClipLeaseRequest = DeviceSignedFields & LeaseRequestFields;
@@ -26,7 +28,7 @@ function clipLeasePurpose(body: LeaseRequestFields): string {
 export default defineEventHandler(async (event) => {
   const body = await readBody<ClipLeaseRequest>(event);
   validateLeaseFields(body);
-  const { device, fingerprint } = await authenticateDevice(body, clipLeasePurpose(body));
+  const { user, device } = await authenticateClipCaller(event, body, clipLeasePurpose(body));
 
   const [grant] = await db.select().from(clipGrants).where(eq(clipGrants.licenseId, body.licenseId)).limit(1);
   if (!grant) throw createError({ statusCode: 404, statusMessage: "no clip is associated with this license" });
@@ -34,9 +36,20 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 403, statusMessage: "clip was redeemed by a different device" });
   }
 
-  return issueLease(
-    { userId: device.userId, fingerprint, channel: "agent" },
+  const lease = await issueLease(
+    { userId: user.userId, fingerprint: user.fingerprint, channel: "agent" },
     body,
-    grant.rangeKind === "range" ? { segmentIndexRange: { startIndex: grant.rangeStart!, endIndex: grant.rangeEnd! } } : {},
+    {
+      textOnly: true,
+      ...(grant.rangeKind === "range" ? { segmentIndexRange: { startIndex: grant.rangeStart!, endIndex: grant.rangeEnd! } } : {}),
+    },
   );
+  // A snippet clip: drm-agent trims the decrypted text to this before it
+  // hands anything to Office. It comes from the grant row on every lease, so
+  // an edited package in the document can't widen it.
+  const trim =
+    grant.rangeKind === "range" && grant.rangeStartOffset !== null && grant.rangeEndOffset !== null
+      ? { startIndex: grant.rangeStart!, startOffset: grant.rangeStartOffset, endIndex: grant.rangeEnd!, endOffset: grant.rangeEndOffset }
+      : null;
+  return { ...lease, trim };
 });

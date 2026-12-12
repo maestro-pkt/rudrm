@@ -53,6 +53,10 @@ bypassed through Word's own COM object model. The repo's own test script reads c
   generate them per environment. Add a line to `threat-model.md` that a production deployment must never publish the
   datastores.
 - **Effort:** Low
+- **Status (2026-12-12): partly fixed.** `deploy/docker-compose.yml` no longer publishes Postgres or RustFS at all. Only
+  3000, 8443 and Grafana (127.0.0.1:3300) are published. `docker-compose.debug.yml` publishes the datastores on
+  127.0.0.1 for manual checks only. Still open: the fixed credentials, and the RustFS console CORS `*` (the console is
+  now reachable from the compose network only).
 
 ### MEDIUM: Office clip plaintext is readable through Word's COM object model
 - **Fingerprint:** `office-addin/PqDrm.Word:content-control-render:com-object-model-read`

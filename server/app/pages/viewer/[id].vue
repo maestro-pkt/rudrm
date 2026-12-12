@@ -74,8 +74,8 @@ const clipMessage = ref("");
 const clipBusy = ref(false);
 const viewPolicy = computed(() => contentMeta.value?.policies.find((p) => p.tier === viewTier.value));
 const canClip = computed(() => ({
-  word: contentMeta.value?.contentType === "text" && !!viewPolicy.value?.canClipWord,
-  ppt: contentMeta.value?.contentType === "text" && !!viewPolicy.value?.canClipPpt,
+  word: !!contentMeta.value && contentMeta.value.contentType !== "image" && !!viewPolicy.value?.canClipWord,
+  ppt: !!contentMeta.value && contentMeta.value.contentType !== "image" && !!viewPolicy.value?.canClipPpt,
 }));
 
 const textHost = ref<HTMLDivElement | null>(null);
@@ -356,23 +356,34 @@ function blockCopyShortcuts(e: KeyboardEvent) {
 // shadow root, or null for "nothing selected" (= clip the whole item).
 // ShadowRoot.getSelection() is Chromium-only, which matches the supported
 // browsers (Chrome/Edge); elsewhere this falls back to the whole item.
-function selectedSegmentRange(): { startIndex: number; endIndex: number } | null {
+function selectedSegmentRange(): { startIndex: number; endIndex: number; startOffset: number; endOffset: number } | null {
   const sel = (shadow as any)?.getSelection?.() as Selection | null | undefined;
   if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
-  const indexOf = (node: Node | null): number | null => {
+  // Where a selection end sits: which segment (the element carrying its
+  // index - text items render <p>, documents headings, list items, quotes
+  // and code blocks too; image canvases carry none) and how far into its
+  // text. The scrambled font maps one character to one PUA character, so a
+  // DOM offset is the same offset in the plaintext (UTF-16 code units).
+  const point = (node: Node | null, offset: number): { index: number; offset: number } | null => {
     const el = node instanceof Element ? node : node?.parentElement;
-    const p = el?.closest?.("p[data-segment-index]") as HTMLElement | null | undefined;
-    return p ? Number(p.dataset.segmentIndex) : null;
+    const seg = el?.closest?.("[data-segment-index]") as HTMLElement | null | undefined;
+    if (!seg || !node) return null;
+    const r = document.createRange();
+    r.setStart(seg, 0);
+    r.setEnd(node, offset);
+    return { index: Number(seg.dataset.segmentIndex), offset: r.toString().length };
   };
-  const a = indexOf(sel.anchorNode);
-  const b = indexOf(sel.focusNode);
-  if (a === null || b === null) return null;
-  return { startIndex: Math.min(a, b), endIndex: Math.max(a, b) };
+  const a = point(sel.anchorNode, sel.anchorOffset);
+  const b = point(sel.focusNode, sel.focusOffset);
+  if (!a || !b) return null;
+  const [first, last] = a.index < b.index || (a.index === b.index && a.offset <= b.offset) ? [a, b] : [b, a];
+  if (first.index === last.index && first.offset === last.offset) return null;
+  return { startIndex: first.index, endIndex: last.index, startOffset: first.offset, endOffset: last.offset };
 }
 
 // plan.md §6 "Clip to Word / PowerPoint" step 1: ask for a signed clip
 // grant. Nothing leaves the page - the grant shows up in the Office
-// add-in's "Pending DRM clips" pane, which redeems it through drm-agent.
+// add-in's "Authorized clips" pane, which redeems it through drm-agent.
 async function copyTo(targetApp: "word" | "ppt") {
   const range = selectedSegmentRange();
   clipBusy.value = true;
@@ -391,8 +402,8 @@ async function copyTo(targetApp: "word" | "ppt") {
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body.statusMessage ?? `HTTP ${res.status}`);
     const app = targetApp === "word" ? "Word" : "PowerPoint";
-    const what = range ? `paragraphs ${range.startIndex + 1}-${range.endIndex + 1}` : "the whole item";
-    clipMessage.value = `Ready to insert ${what} in ${app}: open PQ-DRM > Pending DRM clips within 10 minutes.`;
+    const what = range ? "the selected text" : "the whole item";
+    clipMessage.value = `Ready to insert ${what} in ${app}: open PQ-DRM > Authorized clips within 10 minutes.`;
   } catch (err) {
     clipMessage.value = `Copy failed: ${(err as Error).message}`;
   } finally {

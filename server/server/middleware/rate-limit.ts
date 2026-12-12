@@ -21,6 +21,7 @@ function groupFor(method: string, path: string): string | undefined {
   if (path === "/api/clip" || path.startsWith("/api/clip/")) return "clip";
   if (path === "/api/attest" || path === "/api/attest/nonce") return "attest";
   if (/^\/api\/(license|share)\/[^/]+\/revoke$/.test(path)) return "revoke";
+  if (path === "/api/extension-requests" || path.startsWith("/api/extension-requests/")) return "extension";
   return undefined;
 }
 
@@ -59,6 +60,7 @@ export default defineEventHandler((event) => {
   const who = mtls ? `cert:${mtls.fingerprint}` : `addr:${event.node.req.socket.remoteAddress ?? "?"}`;
   const wait = take(`${group}|${who}`);
   if (wait > 0) {
+    event.context.rateLimitGroup = group; // counted by plugins/metrics.ts
     setResponseHeader(event, "Retry-After", String(wait));
     throw createError({ statusCode: 429, statusMessage: `too many ${group} requests; retry in ${wait} s` });
   }

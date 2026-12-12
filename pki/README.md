@@ -242,7 +242,8 @@ docker compose exec nuxt-mtls npm run db:seed
 Seeding maps each cert's SHA-256 fingerprint to a user/device row. Without it, every request is
 `401 client certificate not enrolled`. (Running `npm run build && npm run start` and
 `npm run db:seed` from `server/` on the host also works. That needs Node ≥ 24.7 and
-`DATABASE_URL` pointing at `localhost:5432` - see the root `CLAUDE.md`.)
+`DATABASE_URL` pointing at `localhost:5432`, and Postgres's port published, which it isn't by
+default: add `-f docker-compose.debug.yml` to the compose command. See the root `CLAUDE.md`.)
 
 ### 5. Check it works
 
@@ -560,7 +561,9 @@ shortcut. Harden it:
 Each hierarchy's intermediate has its own OCSP responder identity and CRL. They're separate
 because they're separate issuers; one OCSP process can't answer for both.
 `deploy/docker-compose.yml` has `ocsp-classical` (`:8888`) and `ocsp-pq` (`:8889`) under the `pki`
-compose profile:
+compose profile. Their ports aren't published to the host by default; for the host-side check
+below, add `-f docker-compose.yml -f docker-compose.debug.yml`, which publishes them on
+127.0.0.1:
 
 ```sh
 docker compose --profile pki up -d ocsp-classical ocsp-pq

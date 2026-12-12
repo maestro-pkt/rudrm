@@ -81,6 +81,45 @@ struct LeaseResponse {
     kem_ciphertext: String,
     expires_at: String,
     segments: Vec<WrappedKey>,
+    /// A snippet clip: keep only this much of the text (from the grant,
+    /// server-side - the package in the document never decides it).
+    #[serde(default)]
+    trim: Option<Trim>,
+}
+
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct Trim {
+    start_index: u32,
+    start_offset: usize,
+    end_index: u32,
+    end_offset: usize,
+}
+
+/// Cuts the first and last paragraph down to the selected text. Offsets are
+/// UTF-16 code units (what the browser counted), clamped to the text and
+/// moved off a surrogate pair's middle; end exclusive.
+fn apply_trim(paragraphs: &mut Vec<Paragraph>, trim: Trim) {
+    let cut = |text: &str, from: usize, to: Option<usize>| -> String {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let fix = |mut i: usize| {
+            i = i.min(units.len());
+            if i > 0 && i < units.len() && (0xDC00..0xE000).contains(&units[i]) {
+                i -= 1;
+            }
+            i
+        };
+        let (a, b) = (fix(from), fix(to.unwrap_or(units.len())));
+        String::from_utf16_lossy(&units[a..b.max(a)])
+    };
+    for p in paragraphs.iter_mut() {
+        let from = if p.index == trim.start_index { trim.start_offset } else { 0 };
+        let to = (p.index == trim.end_index).then_some(trim.end_offset);
+        if from > 0 || to.is_some() {
+            p.text = cut(&p.text, from, to);
+        }
+    }
+    paragraphs.retain(|p| p.index >= trim.start_index && p.index <= trim.end_index);
 }
 
 #[derive(Deserialize)]
@@ -146,10 +185,13 @@ pub async fn open(api: &DeviceApi, state: &ClipState, pkg: &ClipPackage) -> Resu
         let mut dek = aes_gcm_decrypt(&wrap_key, &B64.decode(&wrapped.wrapped_key).map_err(|e| e.to_string())?)?;
         let plain = aes_gcm_decrypt(&dek, &B64.decode(&seg.ciphertext).map_err(|e| e.to_string())?);
         dek.fill(0);
-        let text = String::from_utf8(plain?).map_err(|_| format!("segment {} is not UTF-8 text", seg.index))?;
+        let text = segment_text(&seg.kind, plain?).map_err(|e| format!("segment {}: {e}", seg.index))?;
         paragraphs.push(Paragraph { index: seg.index, text });
     }
 
+    if let Some(t) = lease.trim {
+        apply_trim(&mut paragraphs, t);
+    }
     state.last_lease.lock().unwrap().insert(pkg.license_id.clone(), lease.lease_id.clone());
     Ok(OpenedClip {
         license_id: pkg.license_id.clone(),
@@ -158,6 +200,23 @@ pub async fn open(api: &DeviceApi, state: &ClipState, pkg: &ClipPackage) -> Resu
         expires_at: lease.expires_at,
         paragraphs,
     })
+}
+
+/// A segment's plaintext as one paragraph for the add-ins. Plain-text items
+/// store the paragraph itself; a document's text blocks (`rich_text`) store
+/// JSON `{b, t, m}` (block type, text, formatting marks - server/utils/
+/// document.ts), of which only the text goes into Office. Headings, list
+/// items and quotes arrive as plain paragraphs, without bold or italic.
+fn segment_text(kind: &str, plain: Vec<u8>) -> Result<String, String> {
+    let text = String::from_utf8(plain).map_err(|_| "not UTF-8 text".to_string())?;
+    match kind {
+        "text_paragraph" => Ok(text),
+        "rich_text" => {
+            let v: Value = serde_json::from_str(&text).map_err(|_| "rich_text block is not JSON".to_string())?;
+            v.get("t").and_then(Value::as_str).map(str::to_owned).ok_or_else(|| "rich_text block has no text".to_string())
+        }
+        other => Err(format!("a {other} segment can't be clipped")),
+    }
 }
 
 /// Forget the lease chain for a clip (document closed / region reverted).
@@ -240,6 +299,17 @@ mod tests {
     use aes_gcm::aead::Aead;
 
     #[test]
+    fn segment_text_handles_each_kind() {
+        assert_eq!(segment_text("text_paragraph", b"Plain para".to_vec()).unwrap(), "Plain para");
+        let rt = br#"{"b":"h1","t":"Quarterly outlook","m":[[10,17,"i"]]}"#.to_vec();
+        assert_eq!(segment_text("rich_text", rt).unwrap(), "Quarterly outlook");
+        assert!(segment_text("rich_text", b"not json".to_vec()).is_err());
+        assert!(segment_text("rich_text", br#"{"b":"p"}"#.to_vec()).is_err());
+        assert!(segment_text("image_tile", vec![0x89, b'P']).is_err());
+        assert!(segment_text("text_paragraph", vec![0xff, 0xfe]).is_err());
+    }
+
+    #[test]
     fn parses_json_dates() {
         assert_eq!(parse_rfc3339_ms("1970-01-01T00:00:00.000Z"), Some(0));
         assert_eq!(parse_rfc3339_ms("2026-12-08T18:22:35.330Z"), Some(1_796_754_155_330));
@@ -258,6 +328,24 @@ mod tests {
         let mut bad = blob.clone();
         bad[30] ^= 1;
         assert!(aes_gcm_decrypt(&key, &bad).is_err());
+    }
+
+    #[test]
+    fn apply_trim_keeps_only_the_selection() {
+        let ps = |v: &[(u32, &str)]| v.iter().map(|(i, t)| Paragraph { index: *i, text: t.to_string() }).collect::<Vec<_>>();
+        let texts = |v: &Vec<Paragraph>| v.iter().map(|p| p.text.clone()).collect::<Vec<_>>();
+        // Inside one paragraph.
+        let mut one = ps(&[(2, "Revenue rose 12% this quarter.")]);
+        apply_trim(&mut one, Trim { start_index: 2, start_offset: 8, end_index: 2, end_offset: 16 });
+        assert_eq!(texts(&one), ["rose 12%"]);
+        // Across paragraphs: tail of the first, all of the middle, head of the last.
+        let mut many = ps(&[(0, "First para."), (1, "Middle."), (3, "Last one here.")]);
+        apply_trim(&mut many, Trim { start_index: 0, start_offset: 6, end_index: 3, end_offset: 4 });
+        assert_eq!(texts(&many), ["para.", "Middle.", "Last"]);
+        // Offsets past the end clamp; a surrogate pair isn't split.
+        let mut odd = ps(&[(0, "a😀b")]);
+        apply_trim(&mut odd, Trim { start_index: 0, start_offset: 2, end_index: 0, end_offset: 99 });
+        assert_eq!(texts(&odd), ["😀b"]);
     }
 
     #[test]

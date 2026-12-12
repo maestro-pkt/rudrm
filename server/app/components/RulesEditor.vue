@@ -61,14 +61,15 @@ function toggleTier(t: Tier, on: boolean) {
             <th scope="row">{{ TIER_NAMES[t] }}</th>
             <td v-for="[k, label] in RIGHT_LABELS" :key="k">
               <Checkbox v-model="rules.rights[t][k]" binary
-                        :disabled="!!contentType && contentType !== 'text' && (k === 'canClipWord' || k === 'canClipPpt')"
+                        :disabled="contentType === 'image' && (k === 'canClipWord' || k === 'canClipPpt')"
                         :aria-label="`${label}, ${TIER_NAMES[t]}`" />
             </td>
           </tr>
         </tbody>
       </table>
     </div>
-    <p v-if="contentType && contentType !== 'text'" class="pq-muted note">Only plain-text items can be copied into Word or PowerPoint so far.</p>
+    <p v-if="contentType === 'image'" class="pq-muted note">Images can't be copied into Word or PowerPoint yet.</p>
+    <p v-else-if="contentType === 'document'" class="pq-muted note">Copying into Word or PowerPoint takes the text only, as plain paragraphs: images and formatting stay behind.</p>
   </div>
 </template>
 

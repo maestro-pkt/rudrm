@@ -170,6 +170,40 @@ namespace PqDrm.WordAddIn
             }));
         }
 
+        /// <summary>
+        /// Insert another copy of a clip that's already in this document, at the
+        /// cursor. No new grant: the copy is a second region tagged with the same
+        /// clip license, so it shows, renews, reverts and is stripped on save
+        /// together with the first. Copies stay inside this document; another
+        /// document needs its own grant from the viewer.
+        /// </summary>
+        public void InsertCopy(string licenseId)
+        {
+            var doc = _app.ActiveDocument;
+            var st = Find(doc);
+            LiveClip clip;
+            if (st == null || !st.Clips.TryGetValue(licenseId, out clip))
+            {
+                throw new InvalidOperationException("That clip isn't in this document.");
+            }
+            var sel = _app.Selection;
+            if (SelectionTouchesProtected(sel))
+            {
+                throw new InvalidOperationException("Put the cursor outside protected content first.");
+            }
+            var anchor = sel.Range;
+            anchor.Collapse(Word.WdCollapseDirection.wdCollapseEnd);
+            var cc = doc.ContentControls.Add(Word.WdContentControlType.wdContentControlRichText, anchor);
+            cc.Tag = TagPrefix + licenseId;
+            cc.Title = "PQ-DRM: " + clip.Package.Title;
+            WriteRegion(doc, cc, clip.Paragraphs != null
+                ? RegionText(clip.Paragraphs)
+                : Placeholder(clip.Package, clip.LastError));
+            ClearUndo(doc);
+            UpdateCapture(st);
+            Changed();
+        }
+
         /// <summary>Re-run the lease (and so every server-side check) now.</summary>
         public void Revalidate(Word.Document doc)
         {
@@ -377,14 +411,17 @@ namespace PqDrm.WordAddIn
 
         // ----------------------------------------------------------- helpers
 
-        public IEnumerable<string> Describe(Word.Document doc)
+        public IEnumerable<InDocClip> Describe(Word.Document doc)
         {
             var st = Find(doc);
             if (st == null) yield break;
-            foreach (var c in st.Clips.Values)
+            foreach (var kv in st.Clips)
             {
-                yield return string.Format("{0}: {1}", c.Package.Title,
-                    c.Paragraphs != null ? "shown, lease renewing" : "placeholder" + (c.LastError != null ? " (" + c.LastError + ")" : ""));
+                var c = kv.Value;
+                var copies = Controls(doc, kv.Key).Count();
+                yield return new InDocClip(kv.Key, string.Format("{0}{1}: {2}", c.Package.Title,
+                    copies > 1 ? " (" + copies + " copies)" : "",
+                    c.Paragraphs != null ? "shown, lease renewing" : "placeholder" + (c.LastError != null ? " (" + c.LastError + ")" : "")));
             }
         }
 

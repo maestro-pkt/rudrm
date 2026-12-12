@@ -49,7 +49,7 @@ haven't been run end to end.
 - **Automated rows.** Most API-level rows now run as Vitest tests: `cd tests && npm test` (and
   `npm run test:slow` for the timed P3-13, P3-14, P6-04). Each test is named after its row ID;
   see `tests/README.md`. Automated: P1-01 to P1-09, the server side of P1-14/P1-15, P2-01 to
-  P2-09, P2-11, P2-12, P3-01 to P3-17, P4-10, P4-17, P5-01 to P5-14, P6-01 to P6-04, P7-01 to P7-10 (plus
+  P2-09, P2-11, P2-12, P3-01 to P3-17, P4-10, P4-17, P5-01 to P5-14, P5-20 to P5-28, P9-50, P9-52, P9-54 (with the opensearch profile), P6-01 to P6-04, P7-01 to P7-10 (plus
   P7-12/P7-13: purpose replay, `/api/clip` still cert-gated), P8-01 to P8-19 and P8-40 to P8-47. Still by hand: P1-10 (OCSP),
   browser rows (P1-11 to P1-15 and phase 4, partly scripted in `viewer-browser.mjs`), P2-10
   (RustFS console), P6-05 onward (agent build, native host, extension), and phase 7's
@@ -191,7 +191,7 @@ stored only as ciphertext. Only the creator and addressed recipients can see its
 | P2-07 | `$c call bob GET api/content/$CONTENT` | 200, `"accessVia": "recipient"`, `"yourAllowedTiers": ["D"]`, no `recipients` |
 | P2-08 | `$c call carol GET api/content/$CONTENT` | 403 `not addressed on this content` |
 | P2-09 | Ciphertext at rest: `docker run --rm --network drm_default -e AWS_ACCESS_KEY_ID=drm-rustfs -e AWS_SECRET_ACCESS_KEY=drm-rustfs-secret -e AWS_DEFAULT_REGION=us-east-1 amazon/aws-cli --endpoint-url http://rustfs:9000 s3 cp s3://drm-content/content/$CONTENT/segments/0 - \| od -c \| head` | Random-looking bytes. No `Paragraph one` text anywhere |
-| P2-10 | Same check in the RustFS console: <http://localhost:9001>, log in `drm-rustfs` / `drm-rustfs-secret`, browse `drm-content/content/<id>/segments/` | 4 objects, none readable as text |
+| P2-10 | Same check in the RustFS console. Its port isn't published by default: start compose with `-f docker-compose.yml -f docker-compose.debug.yml`, then open <http://127.0.0.1:9001>, log in `drm-rustfs` / `drm-rustfs-secret`, browse `drm-content/content/<id>/segments/` | 4 objects, none readable as text |
 | P2-11 | Image: `$c make-image $F/test-image.png`, then `$c call alice POST api/content @$F/image-basic.json` | 200, **6** `image_tile` segments (1200×800 split on a 512px grid). Set `IMAGE=<id>` |
 | P2-12 | `$c call bob GET api/content/$IMAGE` | Tile sizes 512×512 ×2, 176×512, 512×288 ×2, 176×288. Positions at 0/512/1024 × 0/512 |
 
@@ -324,6 +324,29 @@ bob for Tier D only. Use the `$CONTENT` item from P2-01.
 | P5-13 | As carol, open an item bob shared with her as a snippet (paragraphs 2-3) | Only those paragraphs render; no "segment is outside the shared range". `GET /api/content/<id>` as carol lists only the shared segments. Scripted (Vitest). **Fixed 2026-12-09:** the viewer used to lease every segment and was refused |
 | P5-14 | As bob, open **Shared with me** | "Sent to you" lists the items alice addressed to him (from whom, which tiers, viewable dates, state) with **Open**; "Passed on to you" lists shares. Scripted (Vitest). **Fixed 2026-12-09:** before, addressed items opened only from their ID |
 
+### Extension requests (added 2026-12-12)
+
+Someone whose access timed out asks the item's creator for more time; approving extends that one
+person only (`server/utils/extensions.ts`, diagram 14 in `message-flows.html`). P5-20 to P5-28
+are scripted in `tests/api/p5-extensions.test.ts`; they close the window by moving dates in
+Postgres. P5-29 to P5-31 are scripted in the browser: `PLAYWRIGHT_HOME=<dir> node
+tests/manual/extension-browser.mjs [--channel msedge]`.
+
+| ID | Do | Expect |
+|---|---|---|
+| P5-20 | Ask while access is still live (bob on an addressed item, carol on a live share), or as the creator | 409 `hasn't timed out`; the creator gets 400 `you made this item` |
+| P5-21 | Close the item's window; bob asks with a message while alice listens on `/api/events` | bob's license 403 `outside its access window`; inbox row `closed`, `canRequestExtension: true`; request 200; alice gets an `extension-request` event and her pending count goes up by one; a second request 409 `already asked` |
+| P5-22 | `GET /api/extension-requests` as alice, bob, carol; bob or carol tries to decide | alice's `incoming` has both requests (share requests name the sharer and range); bob sees his in `outgoing`; deciding as anyone but the creator is 404; approve without `until`, or with a past `until`, is 400 |
+| P5-23 | alice approves bob's request for an hour | bob gets `extension-decided`; his license is 200 and expires at the chosen time; leases work; inbox row `active`. carol (not extended) still 403 |
+| P5-24 | During the extension, bob re-shares or asks for a Word clip | 403 `outside its access window`: an extension is for viewing |
+| P5-25 | alice approves carol's share request | carol can license and lease her shared segments again, not the others; her share shows `active` |
+| P5-26 | alice ends bob's extension (`decision: "end"`) | `revokedLicenses` non-empty; bob's next license 403; deciding it again 409 |
+| P5-27 | bob asks again; alice declines | Nothing granted; inbox shows `declined` and offers the button again; audit has `extension.requested/approved/ended/declined` |
+| P5-28 | Revoke carol's share, then she asks | 403 `revoked` |
+| P5-29 | Browser: as bob, **Shared with me** → a closed item → **Request extension**, add a message, **Send request** | Notice "Asked Alice … for more time"; the row says "Extension requested" |
+| P5-30 | Browser: alice's page already open | A badge "1" appears on **Requests** without a reload |
+| P5-31 | Browser: alice → **Requests** → **Approve…** → **Approve** | The request moves to Answered as approved and the badge goes; bob's inbox row shows **Open** and "extended for you to …" without a reload; the viewer renders the item |
+
 The plan.md §13 Playwright check "the share flow reaches bob's inbox with the context note"
 can't run in a browser yet: there's no inbox or picker UI. P5-04/P5-05 cover the same flow at
 the API level.
@@ -400,20 +423,26 @@ Set `DEVICE=<deviceId>` from P1-08 (device-01 belongs to **alice**). Create the 
 | P7-01 | `$c clip alice $CLIP word --tier D` | 403 `tier D policy does not allow clipping to word` |
 | P7-02 | `$c clip carol $CLIP word --tier E` | 403 `tier E is not available to you for this content` (carol is D-only) |
 | P7-03 | `$c clip alice $CLIP word --range 0-1` → set `G=<grantId>` | `grant signature valid (ML-DSA-65): YES`. Payload has `targetApp: word`, `range 0-1`, a `nonce`, `cnf.x5t#S256`, `expiresAt` ≤ 10 min away |
-| P7-04 | `$c pending $DEVICE word` | Lists `G` with its title and range |
+| P7-04 | `$c pending $DEVICE word` (as alice, the default `--who`) | Lists `G` with its title and range. The clip routes take the person from the client cert and the machine from the device signature |
 | P7-05 | `$c redeem $DEVICE $G --wrong-key` | 401 `signature does not verify` (the grant is **not** used up) |
-| P7-06 | `$c redeem $DEVICE $G --replay --lease-outside` → set `CLIPLIC=<clip license>` | License bound to the device cert. Segments 0-1 come back as ciphertext and decrypt to the first two paragraphs. Second redeem: 409 `already redeemed or expired`. Lease for segment 2: 403 `segment is outside the clipped range` |
+| P7-06 | `$c redeem $DEVICE $G --replay --lease-outside` → set `CLIPLIC=<clip license>` | License bound to alice's cert (`cnf.x5t#S256`) and naming the device (`cnf.dev#S256`). Segments 0-1 come back as ciphertext and decrypt to the first two paragraphs. Second redeem: 409 `already redeemed or expired`. Lease for segment 2: 403 `segment is outside the clipped range` |
 | P7-07 | `$c pending $DEVICE word` | `G` is gone |
-| P7-08 | `$c clip bob $CLIP word`, set `G2` from the output, then `$c redeem $DEVICE $G2` | 403 `clip grant belongs to a different user` (alice's device, bob's grant) |
-| P7-09 | `$c lease alice $CLIPLIC <segment-0-id>` | 401 `license is bound to a different certificate` (alice's *browser* cert can't use a device-bound clip license) |
+| P7-08 | `$c clip bob $CLIP word`, set `G2` from the output, then `$c redeem $DEVICE $G2` | 403 `clip grant belongs to a different user` (alice's cert, bob's grant) |
+| P7-09 | `$c lease alice $CLIPLIC <segment-0-id>`, then `$c clip-lease $DEVICE $CLIPLIC <segment-0-id> --who bob` | 403 `a clip license can only be leased by drm-agent on the device that redeemed it` (alice's *browser* can't use the clip license), then 403 `license does not belong to you` |
 | P7-10 | `$c call bob POST api/license/$CLIPLIC/revoke`, then `$c clip-lease $DEVICE $CLIPLIC <segment-0-id>` | Revoke 200. Clip lease: 401 `license revoked` |
+| P7-60 | `$c redeem $DEVICE $G2 --who bob` (G2 from P7-08) | The device is the machine's: bob redeems his own grant on device-01 (alice's) with his cert; the license names bob's cert and the device, and decrypts |
+| P7-61 | `$c call none POST api/clip/redeem '{}'` | 401 `client certificate required`: the device signature alone isn't enough (Vitest also checks the device's own cert: 401 `a user client certificate is required`) |
+| P7-62 | `$c call alice POST api/clip '{"contentId":"'$CLIP'","tier":"E","targetApp":"word","range":{"kind":"range","startIndex":0,"endIndex":1,"startOffset":6,"endOffset":12}}'`, then redeem it and `clip-lease` | A snippet: the grant's `range` carries both offsets; every clip lease (renewals too) returns `trim: {startIndex:0, startOffset:6, endIndex:1, endOffset:12}`; one offset alone is a 400 |
 | P7-11 | `$c attest $DEVICE --replay` and `$c view bob <any text item>` | Unchanged from P6-01 / P3-05: attest and browser leases still work after the refactor that moved them onto shared code |
 
 ### Agent pipe (Windows)
 
 Write a `drm-agent-config.json` (see `extension/README.md` step 4), then start
-`agent/target/debug/drm-agent.exe pipe-server --config <it> --allow-any-client` in its own
-terminal. Make a fresh grant with `$c clip alice $CLIP word` before P7-13.
+`agent/target/debug/drm-agent.exe pipe-server --config <it> --allow-any-client --user alice@pq-drm.test`
+in its own terminal. The agent acts for the person whose PQ-DRM certificate it takes from the
+Windows store: `--user` (or `DRM_AGENT_USER`) pins one for the run; otherwise the *registered
+user* (`drm-agent user set <email>`, or the tray menu with `--tray`), otherwise the only one.
+With several and no choice, `hello` reports `user: null` and a `userError` listing them. Make a fresh grant with `$c clip alice $CLIP word` before P7-13.
 
 | ID | Steps | Expected result |
 |---|---|---|
@@ -423,6 +452,10 @@ terminal. Make a fresh grant with `$c clip alice $CLIP word` before P7-13.
 | P7-15 | `office-addin/PqDrm.Office.Smoke/bin/Debug/net48/PqDrm.Office.Smoke.exe word` (after `dotnet build office-addin/PqDrm.Office.Smoke` and a fresh grant) | Same flow from C#: the package JSON contains no key, both opens succeed |
 | P7-16 | Restart `pipe-server` **without** `--allow-any-client`, then `pipe-call '{"op":"hello"}'` | `client process drm-agent.exe is not allowed` |
 | P7-17 | Start a second `pipe-server` while one is running | Exits: `... already running, or squatted?` |
+| P7-18 | `drm-agent user list`, `user set bob@pq-drm.test`, then `pipe-call '{"op":"hello"}'` within 3 s; `user set alice@pq-drm.test` | `list` marks the current one with `*`; the running server's `hello` says bob, then alice, without restarting |
+| P7-19 | Start `pipe-server --tray`; click the shield icon by the clock | Menu: "acting for <email>", the server, one entry per PQ-DRM certificate (current one checked), Quit. Picking another switches within a second (tooltip and P7-18's `hello` follow); with `--user` the entries are greyed |
+| P7-35 | In the viewer select part of a paragraph (or from mid-paragraph into the next), **Copy to Word…**, insert it from **Authorized clips** | The message says "the selected text"; the pane lists it as "selected text"; Word shows only the highlighted characters, not whole paragraphs |
+| P7-36 | Open **Authorized clips** in Word and PowerPoint, then switch user in the tray and click **Refresh** | A read-only "Signed in as" box shows the agent's person; after the switch it shows the new one and lists their grants |
 
 ### In Word
 
@@ -436,7 +469,7 @@ setup. The rest go through Word's UI, which COM calls bypass, so they still need
 
 | ID | Steps | Expected result |
 |---|---|---|
-| P7-20 | Make a grant, then in Word: **PQ-DRM → Pending DRM clips → Insert at cursor** | Placeholder, then the plaintext in a locked content control. Typing inside it does nothing |
+| P7-20 | Make a grant, then in Word: **PQ-DRM → Authorized clips → Insert at cursor** | Placeholder, then the plaintext in a locked content control. Typing inside it does nothing |
 | P7-21 | Select across the region and press Ctrl+C, then Ctrl+X | Both blocked with a PQ-DRM message. Copying text outside the region still works |
 | P7-22 | Ctrl+P, **File → Print**, **File → Export**, **File → Share** | Print is blocked. The Print, Share and Export backstage tabs are hidden |
 | P7-23 | Save as `.docx`, then unzip it and run `grep -r "Saved documents must never" word/ customXml/` | No match. `customXml/` holds the clip package (ciphertext + license) |
@@ -446,6 +479,7 @@ setup. The rest go through Word's UI, which COM calls bypass, so they still need
 | P7-27 | Revoke the clip license as bob and wait for the renewal (≤ 80% of the lease TTL), or click **Re-validate** | The region reverts to the placeholder with `license revoked` |
 | P7-28 | With plaintext showing: Print Screen, Snipping Tool, OBS window capture | The Word window captures as black |
 | P7-29 | Open the saved `.docx` on a machine without the add-in | Placeholder only |
+| P7-34 | **Authorized clips**: choose the "In this file: …" entry with the cursor elsewhere and insert | A second locked region with the same text, no new grant needed; the list shows "(2 copies)". Both revert on revocation and both are stripped on save |
 | P7-30 | In the viewer (`text-clip-d.json`, as alice), select inside paragraph 1 and click **Copy to Word…**, then click again with nothing selected | "Ready to insert paragraphs 1-1", then "the whole item". The grants appear in Word's Pending pane. **Copy to PowerPoint…** is disabled because tier D's `canClipPpt` is false. Scripted in `viewer-browser.mjs` (passed in Chrome and Edge). The Word pane part is by hand |
 
 ### In PowerPoint
@@ -455,7 +489,7 @@ Grants: `$c clip alice $CLIP ppt`. Scripted rows: `pwsh tests/manual/ppt-phase7.
 
 | ID | Steps | Expected result |
 |---|---|---|
-| P7-40 | **PQ-DRM → Pending DRM clips → Insert on current slide** | A text box with the placeholder, then the plaintext (scripted) |
+| P7-40 | **PQ-DRM → Authorized clips → Insert on current slide** | A text box with the placeholder, then the plaintext (scripted) |
 | P7-41 | Click into the region's text and type | The text selection is dropped. Edits don't stick: the guard rewrites the region within 1 s |
 | P7-42 | Select the region (or its slide thumbnail) and press Ctrl+C / Ctrl+X | Blocked with a PQ-DRM message |
 | P7-43 | Save, then unzip the `.pptx` and grep for the clip text | No match. The clip package is in `customXml/` (scripted) |
@@ -464,6 +498,9 @@ Grants: `$c clip alice $CLIP ppt`. Scripted rows: `pwsh tests/manual/ppt-phase7.
 | P7-46 | F12 (Save As), and File → Save As | F12 opens the add-in's own save dialog. The backstage Save As tab is hidden |
 | P7-47 | Revoke the clip license as bob, then **Re-validate** | The placeholder, with "license revoked". Capture exclusion is released (scripted) |
 | P7-48 | Ctrl+P, File → Print / Export / Share | Print blocked; those tabs hidden |
+| P7-49 | Drag the region to another place on the slide and resize it by a corner handle | It moves and resizes; the text wraps and shrinks to fit. Its text still can't be edited (P7-41) |
+| P7-50 | **Authorized clips**: choose the "In this file: …" entry and insert it on another slide | A second region with the same text, no new grant needed; the list shows "(2 copies)". Revoke: both revert together. Save: both stripped |
+| P7-51 | With two presentations open, drag a region from one into the other | In the other presentation it turns into the placeholder within a second |
 
 ## Phase 8 - Creator & admin console (browser)
 
@@ -500,7 +537,8 @@ unless a row says otherwise. Admin rights come from `users.is_admin`, set by `np
 | P8-43 | Nothing of the HTML is stored in the clear |
 | P8-44 | Linked images (`https:`, `file:`) are refused; the server never fetches them |
 | P8-45 | Empty documents, unreadable images and more than 30 images are refused before anything is stored |
-| P8-46 | Documents can't be clipped to Office yet |
+| P8-46 | A document's text can be clipped to Office: the grant follows the tier's policy, a range covering only an image is refused ("no text to clip"), redeem hands out the text blocks only, in order, and the clip license can't lease an image tile's key |
+| P8-48 | Image items still can't be clipped (400) |
 | P8-47 | Anyone can create by default; an admin turning **Can create** off stops it (403), and `/api/session` says so |
 
 People (`tests/api/p8-users.test.ts`; certificates issued for real by `pki/user-pki.sh` in Docker,
@@ -615,6 +653,19 @@ Hardening checks added 2026-12-09 (Vitest, scripted):
 | P9-42 | A temporary trigger makes one audit insert fail: the person it would have recorded isn't created; once the trigger is gone the same request works and is audited (T-13) |
 | P9-43 | A share whose range is malformed (unknown kind, fractional, string, negative or missing index, not an object) is a 400 before any rights check; a well-formed range still works |
 
+Cross-site requests, monitoring and the log store, added 2026-12-12 (T-21; P9-50 and P9-52 in
+Vitest, `p9-cross-site.test.ts`; P9-54 in `p9-log-shipping.test.ts`; P9-51 in a real browser: `PLAYWRIGHT_HOME=<dir> node
+tests/manual/csrf-browser.mjs [--channel msedge]`):
+
+| ID | Check |
+|---|---|
+| P9-50 | State-changing requests from another site are refused: form-encoded with `Sec-Fetch-Site: cross-site` (403), a foreign or `null` `Origin` (403), `same-site` (403), a form or `text/plain` body without browser headers (415); no share is created. Same-origin fetches, JSON without browser headers (drm-agent, scripts), `Sec-Fetch-Site: none` and GETs still work |
+| P9-51 | Browser: a page on `http://127.0.0.1:<port>` auto-submits a form to `POST /api/share` while bob's certificate is available. Expect 403 and no share. **Before the fix this returned 200 and shared a whole Tier E item with carol** |
+| P9-52 | The server's metrics (`:9464/metrics` inside the container, not published) count requests by route and status, cross-site refusals, certificate refusals, operation timings and audit events; they contain no UUIDs, emails or titles; any other path is 404 |
+| P9-53 | Monitoring (by hand): `docker compose --profile pki --profile monitoring up -d`, open http://127.0.0.1:3300 (admin / `GRAFANA_ADMIN_PASSWORD`, default `pq-drm-dev`). The PQ-DRM folder has Overview, Crypto & content pipeline, Security signals and Postgres, all with data after running the API suite; Alerting → Alert rules lists the Prometheus rules |
+| P9-54 | Audit rows reach OpenSearch (automated when the `opensearch` profile is running): a new item's `content.created` row appears in `pqdrm-audit` within seconds. Its document id is the audit id, it carries the actor's email and user number and `chain_ok: true`, and the count up to it equals Postgres's |
+| P9-55 | OpenSearch (by hand): `docker compose --profile pki --profile opensearch up -d`, then sign in at http://127.0.0.1:5601 (admin / `OPENSEARCH_ADMIN_PASSWORD`). "PQ-DRM - Audit & logs (OpenSearch)" draws every panel, with "Audited events" equal to `select count(*) from audit_log`. Alerting lists "lease burst" and "audit chain link break". Clearing the `audit_shipper_state` volume and restarting `audit-shipper` leaves `pqdrm-audit/_count` unchanged. A forced server error (P9-42) is one log entry, not one per line |
+
 **Known flaky check: T-03.** About 1 run in 3, the 2 MB upload in T-03 gets no answer and the test
 times out after 30 s. Reproduced with a plain Node client, with and without a client
 certificate: the server sometimes never sends its early 413 for a body it hasn't read, and logs
@@ -670,11 +721,13 @@ gap**, and note the OS and browser.
 | P3-01 … P3-17 | | |
 | P4-00 … P4-17 | | |
 | P5-01 … P5-14 | | |
+| P5-20 … P5-31 | | |
 | P6-01 … P6-12 | | |
 | P7-01 … P7-48 | | |
 | P8-01 … P8-58 | | |
 | T-01 … T-10 | | |
 | P9-20 … P9-43 | | |
+| P9-50 … P9-55 | | |
 
 For any **Fail**, record the command, the full output, and the server log around that time
 (`cd deploy && docker compose logs --since 5m nuxt-mtls`).

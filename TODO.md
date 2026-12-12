@@ -1,13 +1,20 @@
 TODO:
 
-- each user should have a unique 7 digit random user number
-- Add a ui that create new users, creates their pki, downloads their cert/key. Do not automatically import the certificates into a browser. Also add the new user to the list of users available in step 3 (people) of protect something new. How does Step 3 know which users can receive content?
-- can the watermark put the user number on the sides of the text vertically
-- can the watermark be morse code of the user number between the text lines in a slightly lighter shade.
-- how are the keys separated from the content in the backend? does postgress need any at-rest encryption or cell-level encryption paired with Vault?
-- when switching to a different window or tab and viewing a piece of shasred content, the content disappears and never returns. This isn't very usable. Can the content return or automatically be re-requested when focus is restored to the tab?
-- Both Tier D and Tier E were able to be screenshotted by Greenshot's capture region functionality
-- Add to the pptx documentation screenshots of Alice creating a new shared piece of content, going through the steps to share it with Bob and include diagrams of all of the messages being passed between the various components. Show when things get stored in postgress and rustfs, show when those get queried, etc. Show Bob retreiving the content on a Tier D and a Tier E client and highlight the differences in the slides.
+- make git.thegoobs.com auto-build and run tests
+- when someone creates new content and shares it with me, why do I not see it in the /inbox? It seems like I have to first enter the uuid in "Open Content"
+
+PS S:\DRM> .\pki\user-pki.ps1 add goober@pq-drm.test
+issued goober@pq-drm.test
+serial 1013
+sha-256 DBAC8AC653EBF344D40E223AEFA1733835F8583131B77CCE8916BE11A87DD408
+expires Mar 13 22:06:54 2029 GMT
+certificate pki/out/classical/users/goober@pq-drm.test.crt (enrol this in the console)
+bundle pki/out/classical/users/goober@pq-drm.test.p12 (give this to the person)
+password qIm1VXpm9xsb9dGYsZkk
+Send the password separately from the .p12. Nothing has been imported anywhere.
+
+HSM
+TPM
 
 None of the SAST tools (semgrep, gitleaks, cargo-audit and the rest) are installed. So instead of a scan, I read all of server/server/\*\* by hand, plus the compose file, the extension and the agent's pipe and viewer code.
 
@@ -23,8 +30,118 @@ Findings:
   - share.post.ts doesn't validate the shape of the share range before checking rights.
 - Dependencies: npm audit flags drizzle-orm (High), tar (High) and quill (Low), plus image-size (High) in the presentation build. None can be reached at runtime here: drizzle's advisory needs dynamic SQL identifiers and this code has none, tar is build-time only, and the image-size issue is in the slide-deck tool.
 
-Ruled out by testing: I suspected the dev server on port 3000 might serve .kms/kek.bin or .env.keys. I requested those paths on the running stack, checking only status codes and sizes. Every path returned 404 or the normal HTML page, never the file. Other suspects I ruled out are listed in the report.
+2. deploy/README.md
 
-Not covered: the agent's 195 Rust crates and the add-ins' NuGet packages weren't checked for known vulnerabilities, because no scanner for them is installed. I also didn't review the MSI or the policy templates.
+It covers three setups:
 
-I haven't changed any code. Should I make the compose-file fix and add the COM-read issue to the threat model as T-21?
+1. Development: install, first start, browser setup, day-to-day commands.
+2. Production with a hardware HSM, TPM and enterprise PKI: step-by-step runbook and operating tasks.
+3. Production with simulated or local equivalents: SoftHSM2, file-based device keys locked down with ACLs and BitLocker (or a TPM simulator for development only), and a properly run local PKI. It includes a sample compose override for this, which I haven't tested.
+
+It says plainly that setups 2 and 3 need code that isn't built yet, and a table at the end lists each piece:
+
+- the key store using PKCS#11 (for an HSM or SoftHSM);
+- license signing done inside the HSM;
+- trusted certificate issuers read from configuration instead of hard-coded test names;
+- revocation lists fetched from the CA, or live OCSP;
+- TPM-bound device keys and a Windows service for the agent;
+- a prebuilt server image (today's compose file builds at start-up and exposes the database).
+
+3. Monitoring performance
+
+- Server timing: OpenTelemetry for Node, sent to a self-hosted Prometheus + Grafana (or Tempo/Jaeger). Add spans around the steps most likely to be slow:
+  - license signing (ML-DSA);
+  - lease issuance (unwrapping each content key, plus ML-KEM encapsulation);
+  - image watermarking (sharp);
+  - generating the per-session font (opentype.js + WOFF2), probably the most expensive step.
+- The Node process: everything runs in one process, so event-loop delay is the most important health number (perf_hooks.monitorEventLoopDelay). Use clinic doctor / clinic flame or node --cpu-prof to find hot spots. Image and font work run on the main thread.
+- Postgres: pg_stat_statements plus postgres_exporter. Also watch the lock that serializes audit-log writes (pg_locks); it's a likely bottleneck under load.
+- Containers: docker stats or cAdvisor. Measure object-store latency from the server side.
+- Load testing: a Node script built on tests/lib/drm.mjs (license → lease → segment → font) is the surest option, since the server only accepts the hybrid post-quantum key exchange and curl on Windows can't do it. autocannon or k6 should also work, but check that they negotiate the hybrid post-quantum key exchange (X25519MLKEM768) first.
+- Agent and Office: the tracing crate for timings inside drm-agent; Windows Performance Recorder/Analyzer or PerfView for the add-ins. Also check Office's own add-in load times, because Office disables add-ins it decides are slow to start.
+- Browser viewer: performance.mark around decryption and rendering, collected through the Playwright scripts. DevTools is turned off by policy on Tier E machines.
+- Privacy: keep keys, plaintext, emails and certificate fingerprints out of traces and metrics, and keep the monitoring stack self-hosted.
+
+If you want, I can add a /metrics endpoint that requires a client certificate, plus timing around those hot spots.
+
+I've done the remaining work: I confirmed and fixed a cross-site request forgery hole, added monitoring with four Grafana dashboards, and stopped publishing ports the host doesn't need. The docs, flow diagrams and presentation are updated to match. Nothing is committed, and the drm-agent pipe server is still stopped from earlier.
+
+Cross-site request forgery: confirmed and fixed (threat model T-21, High)
+
+- The hole: the browser presents the client certificate automatically, the way it sends a cookie. In real Edge, a plain HTML form on another website made bob's signed-in browser share a whole Tier E item with carol. The server returned 200.
+- The fix: server/middleware/cross-site.ts now checks every /api request that changes something:
+  - a request marked as coming from another site, or carrying another site's Origin, gets 403;
+  - a body that isn't JSON gets 415.
+- After the fix: the same attack gets 403 and no share is created. drm-agent and the scripts are unaffected, because they already send JSON and no browser headers.
+
+Monitoring
+
+- Metrics: the server exposes Prometheus metrics on its own port, 9464, which isn't published to the host. They cover:
+  - requests by route and status;
+  - timings for each expensive step (ML-DSA, ML-KEM, key wrapping, watermarking, font generation, object store, audit-log writes and lock waits);
+  - audited events by type;
+  - certificate refusals, rate limiting and cross-site refusals;
+  - live viewer connections and the Node runtime.
+- Privacy: no metric label carries a person or a piece of content, and test P9-52 checks this.
+- Running it: docker compose --profile pki --profile monitoring up -d, then Grafana at http://127.0.0.1:3300 (admin / pq-drm-dev).
+- Dashboards: Overview, Crypto & pipeline, Security signals and Postgres. All four load with live data, and every panel query returns results. The status-class graph had a broken query; I fixed it in build-dashboards.py.
+- Alerts: 9 rules, which Prometheus's own checker accepts. Only the cross-site alert is firing, from the attack test.
+- One quirk: on this Windows bind mount Grafana didn't pick up regenerated dashboards by itself. deploy/README.md now gives the reload command.
+
+Ports
+
+Only 3000, 8443 and Grafana (127.0.0.1:3300) are published now. Postgres, RustFS, the OCSP responders, the metrics port and Prometheus are reachable only inside Docker. -f docker-compose.debug.yml publishes them on 127.0.0.1 when you need them for a manual check. The security audit's High finding about exposed Postgres and RustFS is now partly fixed; the fixed passwords are still open.
+
+Tests
+
+- API suite: 143 passed, 3 skipped. That includes the new cross-site tests (3 of 3) and the extension-request tests (9 of 9).
+- Browser scripts in Edge all pass: the creator console, extension requests, the CSRF attack, and the viewer.
+
+Docs kept in sync
+
+- deploy/README.md: a new Monitoring section, port notes, and an updated production example.
+- Threat model: now 21 findings, 16 fixed.
+- Test plan: new rows P9-50 to P9-53.
+- CLAUDE.md, pki/README.md and SECURITY_FINDINGS.md: updated for the port and monitoring changes.
+- Flow diagrams: the request diagram has the cross-site step, and the system map shows Prometheus and Grafana. I also fixed some labels in diagram 14 that overlapped.
+- Presentation (rebuilt, 25 slides): I exported the changed slides to images and checked them.
+  - The identity slide lists the new "a change comes from this site, as JSON" check.
+  - The deployment slide has a Monitoring tile.
+  - The testing slide now reads 143 API tests, 6 browser scripts, 18 Rust tests and 16 of 21 findings fixed.
+  - The sharing and weaknesses notes mention extension requests and the forgery fix.
+
+tirreno: pros and cons
+
+Pros
+
+- It works out of the box: per-person risk scores, a review queue, and blocking rules.
+- It's fully self-hosted, so the data stays in-house.
+- Its stack is simple (PHP and Postgres), with an event API you send events to.
+- The AGPL licence is fine for running it as a separate service.
+
+Cons
+
+- It's built for fraud and account takeover in web apps. Our events (leases, clips, shares, attestations) would have to be squeezed into its event types.
+- Scores are recalculated by a cron job every 10 minutes, so it isn't real-time.
+- It adds a second stack (PHP and Apache) to run and keep patched.
+- Its external lookups would have to stay switched off.
+- It comes from a small vendor, under AGPL plus a contributor agreement.
+- It wouldn't know what "taking content out" looks like for DRM unless we write the rules ourselves.
+
+Mainstream free alternatives you can self-host
+
+- Grafana Loki plus Grafana alert rules: the smallest step, since Grafana is now running. Send the container logs and the audit log there and alert on queries.
+- Wazuh (GPL): a full SIEM with rules, agents and compliance reports. Heavier to run.
+- OpenSearch (Apache 2.0): has Security Analytics (Sigma rules) and Anomaly Detection.
+- Elastic (has an AGPL option), Graylog Open (SSPL), and Security Onion (a whole network-security distribution).
+
+Recommendation: send the audit events to Loki or OpenSearch and write alert rules for the patterns we care about first, such as many leases in a short time, clips at unusual hours, or share chains. Consider tirreno later only if you want a per-person risk score with a review screen. Either way, the hash-chained audit log stays the record of truth.
+
+LOAD TESTING of different size notezs
+is nuxt the reverse proxy to all other services or is a bigger reverse proxy needed?
+
+REDRUM
+reasonable
+rights
+management
+users

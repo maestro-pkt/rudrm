@@ -6,6 +6,7 @@ import { createError, defineEventHandler, readBody } from "h3";
 import { db } from "../db";
 import { content, licenses, policies } from "../db/schema";
 import type { MtlsContext } from "../middleware/mtls";
+import { accessWindowEnd } from "../utils/extensions";
 import { getEffectiveAccess } from "../utils/access";
 import { appendAudit } from "../utils/audit";
 import { assertUuid } from "../utils/ids";
@@ -42,7 +43,9 @@ export default defineEventHandler(async (event) => {
   }
 
   const now = new Date();
-  if (now < contentRow.notBefore || now > contentRow.notAfter) {
+  // The item's window, or this person's approved extension (utils/extensions.ts).
+  const windowEnd = await accessWindowEnd(contentRow, mtls.userId);
+  if (now < contentRow.notBefore || now > windowEnd) {
     throw createError({ statusCode: 403, statusMessage: "content is outside its access window" });
   }
 
@@ -80,8 +83,8 @@ export default defineEventHandler(async (event) => {
   // (plan.md §8: "never broader than the original").
   const expiresAt =
     access.via === "share" && access.shareNotAfter
-      ? new Date(Math.min(access.shareNotAfter.getTime(), contentRow.notAfter.getTime()))
-      : contentRow.notAfter;
+      ? new Date(Math.min(access.shareNotAfter.getTime(), windowEnd.getTime()))
+      : windowEnd;
   const rights = {
     canView: policyRow.canView,
     canClipWord: policyRow.canClipWord,
@@ -98,7 +101,7 @@ export default defineEventHandler(async (event) => {
     rights,
     cnf: { "x5t#S256": mtls.fingerprint },
     notBefore: contentRow.notBefore.toISOString(),
-    notAfter: contentRow.notAfter.toISOString(),
+    notAfter: windowEnd.toISOString(),
     issuedAt: issuedAt.toISOString(),
     expiresAt: expiresAt.toISOString(),
   });

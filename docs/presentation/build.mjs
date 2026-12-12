@@ -384,7 +384,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
 // ---- 6 identity
 {
   const ctx = newSlide("CONTENT", "Every request is tied to a person",
-    "The project runs its own test PKI with two hierarchies: a classical ECDSA P-384 one for people's browser certificates, and a post-quantum ML-DSA-65 one for devices and the license-signing key. Every request goes through one middleware before any route runs. It checks the TLS client certificate, checks its serial against the CRL, looks up its fingerprint among enrolled certificates, and checks the person is active. Anything that fails gets a 401. A handful of public paths, like the landing page, work without a certificate but carry no content.");
+    "The project runs its own test PKI with two hierarchies: a classical ECDSA P-384 one for people's browser certificates, and a post-quantum ML-DSA-65 one for devices and the license-signing key. Every request goes through one middleware before any route runs. It checks the TLS client certificate, checks its serial against the CRL, looks up its fingerprint among enrolled certificates, and checks the person is active. Anything that fails gets a 401. And because the browser presents the certificate by itself, like a cookie, any change must come from this site's own pages, as JSON: a form on another website is refused. That hole was found and closed in December. A handful of public paths, like the landing page, work without a certificate but carry no content.");
   const tree = (x, label, fill, leaves) => {
     const root = panel(ctx, x, 1.6, 2.6, 0.6, { fill, color: COL.paper, fontSize: 15, bold: true }, label);
     const mid = panel(ctx, x, 2.6, 2.6, 0.5, { fill, fillT: 80, fontSize: 14 }, "Intermediate CA");
@@ -403,18 +403,19 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
     "Serial not on the revocation list",
     "Fingerprint enrolled to a person",
     "That person is active",
+    "A change comes from this site, as JSON",
   ];
   const hdr = text(ctx, "On every request, before any route runs", { x: 7.0, y: 1.55, w: 5.7, h: 0.4, fontSize: 18, bold: true, fontFace: "Cambria" });
   anim(ctx, "click", "fade", hdr);
   for (let i = 0; i < checks.length; i++) {
-    const y = 2.15 + i * 0.68;
+    const y = 2.15 + i * 0.58;
     anim(ctx, "after", "wipeL", [
       await badge(ctx, "LuCheck", 7.0, y, 0.46, COL.green),
       text(ctx, checks[i], { x: 7.65, y, w: 5.1, h: 0.46, fontSize: 16, valign: "middle" }),
     ], { delay: 80, dur: 350 });
   }
   const fail = panel(ctx, 7.0, 5.65, 5.7, 0.6, { fill: COL.red, fillT: 85, align: "left", margin: 10, fontSize: 15 },
-    "Any check fails: 401, and nothing else runs.");
+    "Any check fails: 401 (403 from another site), and nothing else runs.");
   anim(ctx, "after", "fade", fail);
 }
 
@@ -613,7 +614,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
 // ---- 12 sharing
 {
   const ctx = newSlide("CONTENT", "A share can never be wider than its source",
-    "Two different grants exist. Addressing is the creator's own: at creation they pick recipients and, per recipient, tiers and key lifetime. Sharing is a recipient passing access on, and it is always bounded by the sharer's own access: their tiers, their range of segments, their window. So bob, who was addressed for tier D, can share paragraphs one and two with carol until Friday, but never more than he has. And when bob loses access, carol's share is revoked with it, automatically.");
+    "Two different grants exist. Addressing is the creator's own: at creation they pick recipients and, per recipient, tiers and key lifetime. Sharing is a recipient passing access on, and it is always bounded by the sharer's own access: their tiers, their range of segments, their window. So bob, who was addressed for tier D, can share paragraphs one and two with carol until Friday, but never more than he has. And when bob loses access, carol's share is revoked with it, automatically. When access simply times out, the person can ask the item's creator for more time from their inbox; the creator approves a new end date for that one person on the Requests page, and nobody else's access changes.");
   const outer = panel(ctx, 0.6, 1.5, 6.6, 4.65, { fill: COL.violet, fillT: 90, valign: "top", align: "left", margin: 12 }, [
     { text: "The item", options: { bold: true, fontSize: 17, breakLine: true } },
     { text: "creator's rules: tiers E and D, viewable until Jan 7", options: { fontSize: 13, color: COL.muted } },
@@ -796,22 +797,23 @@ divider("2", "Endpoints and operations", "Managed devices, Office, the console, 
 
 // ---- 17 deployment
 {
-  const ctx = newSlide("CONTENT", "Deploying to managed machines",
-    "Managed machines get three things. An MSI installs the agent, registers it as the native-messaging host for Chrome and Edge, installs both Office add-ins for all users, and starts the agent's named-pipe server at sign-in. A Group Policy template sets the agent's server, CA bundle, device id and device key. Browser policies force-install the extension and lock the browser down. The MSI is built and passes Windows Installer validation but has not yet been installed on a test machine.");
+  const ctx = newSlide("CONTENT", "Deploying and running it",
+    "Managed machines get three things. An MSI installs the agent, registers it as the native-messaging host for Chrome and Edge, installs both Office add-ins for all users, and starts the agent's named-pipe server at sign-in. A Group Policy template sets the agent's server, CA bundle, device id and device key. Browser policies force-install the extension and lock the browser down. On the server side, Prometheus and Grafana come with four dashboards and alert rules: traffic and latency, the cost of each cryptographic step, security signals such as refused cross-site requests, and the database. The metrics never name people or content. The audit log and the server's logs are also copied to OpenSearch, so an administrator can ask who did what: who shared with whom, who took an unusual burst of leases, who clipped to Office. Monitors there raise an alert on a lease burst or a broken link in the audit chain. Postgres stays the record; the copy can be rebuilt from it. The MSI is built and passes Windows Installer validation but has not yet been installed on a test machine.");
   const tiles = [
     ["LuPackage", "MSI installer", ["drm-agent, started at sign-in", "Native host for Chrome and Edge", "Word and PowerPoint add-ins", "Settings as msiexec properties"], "Built and validated; not yet installed on a test machine"],
-    ["LuSettings", "Group Policy template", ["Server address", "CA bundle", "Device id", "Device key location"], "ADMX and ADML; registry fallback"],
+    ["LuSettings", "Group Policy", ["Server address", "CA bundle", "Device id", "Device key location"], "ADMX and ADML template; registry fallback"],
     ["LuGlobe", "Browser policies", ["Force-install the extension", "No DevTools, no printing", "No screen-capture API", "Auto-select the client certificate"], "As a .reg file or applied directly"],
+    ["LuActivity", "Monitoring", ["Prometheus metrics and Grafana dashboards", "Alert rules", "Audit log searchable in OpenSearch", "Alerts for lease bursts and chain breaks"], "Server, Postgres, audit; not yet the agent"],
   ];
   for (let i = 0; i < tiles.length; i++) {
-    const x = 0.6 + i * 4.15;
+    const x = 0.6 + i * 3.1;
     const [ic, head, lines, foot] = tiles[i];
     anim(ctx, i === 0 ? "after" : "click", "wipeU", [
-      panel(ctx, x, 1.5, 3.85, 4.75, { fill: COL.mist }),
-      await badge(ctx, ic, x + 0.3, 1.8, 0.8, COL.violet),
-      text(ctx, head, { x: x + 0.3, y: 2.8, w: 3.3, h: 0.5, fontSize: 20, bold: true, fontFace: "Cambria" }),
-      text(ctx, lines.map((l, j) => ({ text: l, options: { bullet: true, breakLine: j < lines.length - 1 } })), { x: x + 0.3, y: 3.4, w: 3.3, h: 1.85, fontSize: 15, paraSpaceAfter: 6 }),
-      text(ctx, foot, { x: x + 0.3, y: 5.4, w: 3.3, h: 0.7, fontSize: 13, color: i === 0 ? COL.red : COL.muted, italic: true }),
+      panel(ctx, x, 1.5, 2.9, 4.75, { fill: COL.mist }),
+      await badge(ctx, ic, x + 0.25, 1.8, 0.75, COL.violet),
+      text(ctx, head, { x: x + 0.25, y: 2.75, w: 2.5, h: 0.55, fontSize: 18, bold: true, fontFace: "Cambria" }),
+      text(ctx, lines.map((l, j) => ({ text: l, options: { bullet: true, breakLine: j < lines.length - 1 } })), { x: x + 0.25, y: 3.35, w: 2.5, h: 1.95, fontSize: 13, paraSpaceAfter: 6 }),
+      text(ctx, foot, { x: x + 0.25, y: 5.4, w: 2.5, h: 0.75, fontSize: 12, color: i === 0 ? COL.red : COL.muted, italic: true }),
     ], { delay: i === 0 ? 200 : 0 });
   }
 }
@@ -819,14 +821,14 @@ divider("2", "Endpoints and operations", "Managed devices, Office, the console, 
 // ---- 18 testing
 {
   const ctx = newSlide("CONTENT", "How it has been tested",
-    "Testing ran against the real thing wherever it could. 127 API integration tests run against the live stack, each named after a row of the manual test plan. Four Playwright scripts drive the viewer and the console in real Chrome and Edge, including the revocation and renewal checks and Tier E through the real extension and the agent's protected viewer, with a screen-capture check. Two scripts drive real Word and PowerPoint. The Rust agent's unit tests include a real capture-exclusion round trip on a real window. ML-KEM was shown to interoperate across three implementations: OpenSSL through Node on the server, noble in the browser, and RustCrypto in the agent. The threat-model review found 20 issues; 15 are fixed.");
+    "Testing ran against the real thing wherever it could. 144 API integration tests run against the live stack, each named after a row of the manual test plan. Six Playwright scripts drive the viewer and the console in real Chrome and Edge, including the revocation and renewal checks, Tier E through the real extension and the agent's protected viewer with a screen-capture check, extension requests, and a hostile page attempting cross-site request forgery. Two scripts drive real Word and PowerPoint. The Rust agent's unit tests include a real capture-exclusion round trip on a real window. ML-KEM was shown to interoperate across three implementations: OpenSSL through Node on the server, noble in the browser, and RustCrypto in the agent. The threat-model review found 21 issues; 16 are fixed.");
   const stats = [
-    ["127", "API integration tests passing", COL.violet],
-    ["4", "browser scripts in real Chrome and Edge", COL.blue],
+    ["144", "API integration tests passing", COL.violet],
+    ["6", "browser scripts in real Chrome and Edge", COL.blue],
     ["2", "scripts in real Word and PowerPoint", COL.blue],
-    ["11", "Rust tests, incl. real capture exclusion", COL.night],
+    ["18", "Rust tests, incl. real capture exclusion", COL.night],
     ["3", "ML-KEM implementations that interoperate", COL.violet],
-    ["15 of 20", "threat-model findings fixed", COL.red],
+    ["16 of 21", "threat-model findings fixed", COL.red],
   ];
   for (let i = 0; i < stats.length; i++) {
     const x = 0.6 + (i % 3) * 4.15;
@@ -871,7 +873,7 @@ divider("3", "Assessment", "What it does well, what is still open, and what no D
 // ---- 20 weaknesses
 {
   const ctx = newSlide("CONTENT", "Weaknesses still open",
-    "These are the open findings from the threat-model review, most serious first. The two that matter most are about trust in the endpoint and custody of the master key. The device key is a file, so copying it copies the device; it should be sealed in the TPM. The key-encryption key is a plaintext file on the server; it belongs in an HSM. Text gets a visible watermark drawn in the browser, which DevTools can remove, and there's no invisible forensic watermark. Some state lives in one process, which blocks scaling out. And Office can keep plaintext in AutoRecover or undo history. Certificate revocation, rate limiting and audit atomicity were fixed late in hardening.");
+    "These are the open findings from the threat-model review, most serious first. The two that matter most are about trust in the endpoint and custody of the master key. The device key is a file, so copying it copies the device; it should be sealed in the TPM. The key-encryption key is a plaintext file on the server; it belongs in an HSM. Text gets a visible watermark drawn in the browser, which DevTools can remove, and there's no invisible forensic watermark. Some state lives in one process, which blocks scaling out. And Office can keep plaintext in AutoRecover or undo history. Certificate revocation, rate limiting and audit atomicity were fixed late in hardening, and so was a cross-site request forgery hole: a form on any website could make a signed-in browser share an item, because the browser presents its certificate like a cookie. It now refuses changes that don't come from its own pages.");
   const rows = [
     ["Medium", "T-15", "The device key is a file: no TPM sealing. Copying the file copies the device."],
     ["Medium", "T-11", "The master key (KEK) is a plaintext file on the server; it needs an HSM."],

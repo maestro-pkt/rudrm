@@ -52,16 +52,18 @@ describe("P7 clip grants (API level)", () => {
   const requestClip = (who: "alice" | "bob" | "carol", body: Record<string, unknown>) =>
     http(who, "POST", "/api/clip", { contentId: clip.id, tier: "E", targetApp: "word", ...body });
 
-  async function pending(app = "word") {
+  // drm-agent sends the person's cert (from the Windows store) and signs
+  // with the device key: who, and which machine.
+  async function pending(app = "word", who: "alice" | "bob" | "carol" = "alice") {
     const fields = await deviceSigned(dev, deviceKeyFor(), `clip-pending\n${app}`);
-    const res = await http("none", "POST", "/api/clip/pending", { ...fields, targetApp: app });
+    const res = await http(who, "POST", "/api/clip/pending", { ...fields, targetApp: app });
     expectStatus(res, 200);
     return res.data.grants as any[];
   }
 
-  async function redeem(grantId: string, opts: { wrongKey?: boolean } = {}) {
+  async function redeem(grantId: string, opts: { wrongKey?: boolean; who?: "alice" | "bob" | "carol" | "none" | "device-01" } = {}) {
     const fields = await deviceSigned(dev, deviceKeyFor(opts), `clip-redeem\n${grantId}`);
-    return http("none", "POST", "/api/clip/redeem", { ...fields, grantId });
+    return http(opts.who ?? "alice", "POST", "/api/clip/redeem", { ...fields, grantId });
   }
 
   beforeAll(async () => {
@@ -104,11 +106,13 @@ describe("P7 clip grants (API level)", () => {
       expect((await pending()).map((g) => g.grantId)).toContain(grantId);
     });
 
-    it("P7-06 redeem: device-bound license, ciphertext for 0-1 only, single use", async () => {
+    it("P7-06 redeem: license bound to the person and the device, ciphertext for 0-1 only, single use", async () => {
       const res = await redeem(grantId);
       expectStatus(res, 200);
       redeemed = res.data;
-      expect(decodeToken(redeemed.license).payload.cnf["x5t#S256"]).toBe(certFingerprint("device-01"));
+      const cnf = decodeToken(redeemed.license).payload.cnf;
+      expect(cnf["x5t#S256"]).toBe(certFingerprint("alice"));
+      expect(cnf["dev#S256"]).toBe(certFingerprint("device-01"));
       expect(redeemed.segments.map((s: any) => s.index)).toEqual([0, 1]);
 
       const l = await clipLease(dev, deviceKeyFor(), redeemed.licenseId, redeemed.segments.map((s: any) => s.segmentId));
@@ -127,10 +131,13 @@ describe("P7 clip grants (API level)", () => {
       expect((await pending()).map((g) => g.grantId)).not.toContain(grantId);
     });
 
-    it("P7-09 alice's browser cert can't use the device-bound clip license", async () => {
+    it("P7-09 alice's browser can't lease the clip license, and nobody else's cert can", async () => {
       const l = await lease("alice", redeemed.licenseId, [segByIndex[0]]);
-      expect(l.status).toBe(401);
-      expect(l.error).toContain("license is bound to a different certificate");
+      expect(l.status).toBe(403);
+      expect(l.error).toContain("a clip license can only be leased by drm-agent");
+      const other = await clipLease(dev, deviceKeyFor(), redeemed.licenseId, [segByIndex[0]], undefined, "bob");
+      expect(other.status).toBe(403);
+      expect(other.error).toContain("license does not belong to you");
     });
 
     it("P7-10 revoking the clip license stops clip leases", async () => {
@@ -141,19 +148,70 @@ describe("P7 clip grants (API level)", () => {
     });
   });
 
-  it("P7-08 a device can't redeem another user's grant", async () => {
+  it("P7-08 one person's cert can't redeem another person's grant", async () => {
     const res = await requestClip("bob", {});
     expectStatus(res, 200);
     expectStatus(await redeem(res.data.grantId), 403, "clip grant belongs to a different user");
   });
 
+  it("P7-60 the device is the machine's: bob clips on alice's device with his own cert", async () => {
+    const res = await requestClip("bob", {});
+    expectStatus(res, 200);
+    // alice's pending list doesn't show bob's grant; bob's does.
+    expect((await pending("word", "alice")).map((g) => g.grantId)).not.toContain(res.data.grantId);
+    expect((await pending("word", "bob")).map((g) => g.grantId)).toContain(res.data.grantId);
+    const r = await redeem(res.data.grantId, { who: "bob" });
+    expectStatus(r, 200);
+    const cnf = decodeToken(r.data.license).payload.cnf;
+    expect(cnf["x5t#S256"]).toBe(certFingerprint("bob"));
+    expect(cnf["dev#S256"]).toBe(certFingerprint("device-01"));
+    const l = await clipLease(dev, deviceKeyFor(), r.data.licenseId, r.data.segments.map((s: any) => s.segmentId), undefined, "bob");
+    expect(l.error).toBeUndefined();
+    expect(aesGcmDecrypt(l.deks.get(r.data.segments[0].segmentId), Buffer.from(r.data.segments[0].ciphertext, "base64")).toString("utf8"))
+      .toBe(paragraphs[r.data.segments[0].index]);
+  });
+
+  it("P7-62 a snippet clip: the grant keeps the selection's offsets and every clip lease returns them", async () => {
+    // Validation: both offsets or neither, end after start in one segment.
+    expectStatus(await requestClip("bob", { range: { kind: "range", startIndex: 0, endIndex: 0, startOffset: 3 } }), 400, "must both be");
+    expectStatus(await requestClip("bob", { range: { kind: "range", startIndex: 0, endIndex: 0, startOffset: 5, endOffset: 5 } }), 400, "after range.startOffset");
+    const res = await requestClip("bob", { range: { kind: "range", startIndex: 0, endIndex: 1, startOffset: 4, endOffset: 9, junk: 1 } });
+    expectStatus(res, 200);
+    // Signed into the grant, without the unknown field.
+    expect(decodeToken(res.data.grant).payload.range).toEqual({ kind: "range", startIndex: 0, endIndex: 1, startOffset: 4, endOffset: 9 });
+    const r = await redeem(res.data.grantId, { who: "bob" });
+    expectStatus(r, 200);
+    expect(r.data.segments.map((s: any) => s.index)).toEqual([0, 1]);
+    const ids = r.data.segments.map((s: any) => s.segmentId);
+    const l = await clipLease(dev, deviceKeyFor(), r.data.licenseId, ids, undefined, "bob");
+    expect(l.error).toBeUndefined();
+    expect(l.trim).toEqual({ startIndex: 0, startOffset: 4, endIndex: 1, endOffset: 9 });
+    // A renewal gets it again; a whole-paragraph clip gets none.
+    const again = await clipLease(dev, deviceKeyFor(), r.data.licenseId, ids, l.leaseId, "bob");
+    expect(again.trim).toEqual(l.trim);
+    const whole = await requestClip("bob", { range: { kind: "range", startIndex: 0, endIndex: 0 } });
+    const rw = await redeem(whole.data.grantId, { who: "bob" });
+    const lw = await clipLease(dev, deviceKeyFor(), rw.data.licenseId, rw.data.segments.map((s: any) => s.segmentId), undefined, "bob");
+    expect(lw.trim).toBeNull();
+  });
+
+  it("P7-61 the clip routes need a person's cert as well as the device signature", async () => {
+    const res = await requestClip("alice", {});
+    expectStatus(res, 200);
+    expectStatus(await redeem(res.data.grantId, { who: "none" }), 401, "client certificate required");
+    // The device's own cert over mTLS doesn't stand in for a person.
+    expectStatus(await redeem(res.data.grantId, { who: "device-01" }), 401, "a user client certificate is required");
+    // Neither attempt used the grant up.
+    expect((await pending()).map((g) => g.grantId)).toContain(res.data.grantId);
+  });
+
   it("P7-12 a device-signed purpose can't be replayed as another action", async () => {
     const res = await requestClip("alice", {});
     const fields = await deviceSigned(dev, deviceKeyFor(), "clip-pending\nword"); // signed for a different action
-    expectStatus(await http("none", "POST", "/api/clip/redeem", { ...fields, grantId: res.data.grantId }), 401, "signature does not verify");
+    expectStatus(await http("alice", "POST", "/api/clip/redeem", { ...fields, grantId: res.data.grantId }), 401, "signature does not verify");
   });
 
-  it("P7-13 POST /api/clip itself still needs a user cert (only the device routes are exempt)", async () => {
+  it("P7-13 POST /api/clip itself needs a user cert", async () => {
     expectStatus(await http("none", "POST", "/api/clip", { contentId: clip.id, tier: "E", targetApp: "word" }), 401, "client certificate required");
   });
 });

@@ -26,8 +26,8 @@
     <tabs>
       <tab id="PqDrmTab" label="PQ-DRM">
         <group id="PqDrmClips" label="Protected clips">
-          <button id="PqDrmPending" label="Pending DRM clips" size="large" imageMso="ProtectDocument"
-                  screentip="Show clip grants waiting to be inserted" onAction="OnShowPending" />
+          <button id="PqDrmPending" label="Authorized clips" size="large" imageMso="ProtectDocument"
+                  screentip="Clips you can insert: new ones from the viewer, and those already in this file" onAction="OnShowPending" />
           <button id="PqDrmRevalidate" label="Re-validate" size="large" imageMso="Lock"
                   screentip="Re-check every protected region in this presentation with the server now"
                   onAction="OnRevalidate" />

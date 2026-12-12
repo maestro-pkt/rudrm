@@ -1,0 +1,118 @@
+// POST /api/extension-requests/:id/decide - the item's creator answers an
+// extension request (2026-12-12). Body:
+//   {decision: "approve", until: ISO}   give the requester access until `until`
+//   {decision: "decline"}
+//   {decision: "end"}                   take an approval back now
+// Only the item's creator decides (read from content.createdBy now, not
+// stored on the request). Approving moves only the requester's end
+// (utils/extensions.ts accessWindowEnd); for a share it also moves that
+// share's notAfter, which may then run past the item's window. The share
+// keeps its tier and range. Ending revokes the requester's live licenses on
+// the item if they no longer have access, with the usual SSE push.
+import { and, eq, gt, isNull } from "drizzle-orm";
+import { createError, defineEventHandler, getRouterParam, readBody } from "h3";
+import { db } from "../../../db";
+import { content, contentRecipients, extensionRequests, licenses, shares } from "../../../db/schema";
+import { getEffectiveAccess } from "../../../utils/access";
+import { appendAudit } from "../../../utils/audit";
+import { requireUser } from "../../../utils/auth";
+import { publish } from "../../../utils/events";
+import { accessWindowEnd } from "../../../utils/extensions";
+import { assertUuid } from "../../../utils/ids";
+import { revokeLicense } from "../../../utils/revoke";
+
+const MIN_MS = 60_000;
+const MAX_MS = 365 * 24 * 3600_000;
+
+function fail(statusCode: number, statusMessage: string): never {
+  throw createError({ statusCode, statusMessage });
+}
+
+export default defineEventHandler(async (event) => {
+  const caller = requireUser(event);
+  const id = assertUuid(getRouterParam(event, "id"), "id");
+  const body = await readBody<{ decision?: string; until?: string }>(event);
+  const decision = body?.decision;
+  if (decision !== "approve" && decision !== "decline" && decision !== "end") {
+    fail(400, "decision must be 'approve', 'decline' or 'end'");
+  }
+
+  const [req] = await db.select().from(extensionRequests).where(eq(extensionRequests.id, id)).limit(1);
+  if (!req) fail(404, "request not found");
+  const [item] = await db.select().from(content).where(eq(content.id, req.contentId)).limit(1);
+  // Not the owner: 404, so request ids don't confirm anything to anyone else.
+  if (!item || item.createdBy !== caller.userId) fail(404, "request not found");
+
+  const now = new Date();
+  const expected = decision === "end" ? "approved" : "pending";
+  if (req.status !== expected) fail(409, `this request is ${req.status}`);
+
+  let until: Date | null = null;
+  if (decision === "approve") {
+    if (item.status !== "active") fail(403, "content is not active");
+    if (typeof body.until !== "string") fail(400, "until is required to approve");
+    until = new Date(body.until);
+    if (Number.isNaN(until.getTime())) fail(400, "until must be a date");
+    if (until.getTime() < now.getTime() + MIN_MS) fail(400, "until must be at least a minute from now");
+    if (until.getTime() > now.getTime() + MAX_MS) fail(400, "until must be within a year");
+    if (req.kind === "share") {
+      const [share] = await db.select().from(shares).where(eq(shares.id, req.shareId!)).limit(1);
+      if (!share || share.revokedAt) fail(409, "the share has been revoked since it was asked for");
+    } else {
+      const [addressed] = await db
+        .select({ id: contentRecipients.id })
+        .from(contentRecipients)
+        .where(and(eq(contentRecipients.contentId, item.id), eq(contentRecipients.userId, req.requestedBy)))
+        .limit(1);
+      if (!addressed) fail(409, "this person is no longer addressed on the item");
+    }
+  }
+
+  const status = decision === "approve" ? "approved" : decision === "decline" ? "declined" : "ended";
+  await db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(extensionRequests)
+      .set({
+        status,
+        decidedBy: caller.userId,
+        decidedAt: now,
+        ...(decision === "approve" ? { extendedUntil: until } : {}),
+      })
+      .where(and(eq(extensionRequests.id, id), eq(extensionRequests.status, expected)))
+      .returning({ id: extensionRequests.id });
+    if (!updated) fail(409, "this request was answered meanwhile");
+
+    if (req.kind === "share" && req.shareId) {
+      if (decision === "approve") {
+        await tx.update(shares).set({ notAfter: until! }).where(eq(shares.id, req.shareId));
+      } else if (decision === "end") {
+        // Back to what it was: ended now, unless the item's own window still runs.
+        const end = item.notAfter > now ? item.notAfter : now;
+        await tx.update(shares).set({ notAfter: end }).where(and(eq(shares.id, req.shareId), gt(shares.notAfter, end)));
+      }
+    }
+    await appendAudit(`extension.${status}`, caller.userId, item.id, {
+      requestId: id,
+      requestedBy: req.requestedBy,
+      kind: req.kind,
+      shareId: req.shareId,
+      ...(until ? { until: until.toISOString() } : {}),
+    }, tx);
+  });
+
+  let revokedLicenses: string[] = [];
+  if (decision === "end") {
+    const access = await getEffectiveAccess(item, req.requestedBy);
+    const stillOpen = access && new Date() <= (await accessWindowEnd(item, req.requestedBy));
+    if (!stillOpen) {
+      const live = await db
+        .select()
+        .from(licenses)
+        .where(and(eq(licenses.contentId, item.id), eq(licenses.userId, req.requestedBy), isNull(licenses.revokedAt), gt(licenses.expiresAt, new Date())));
+      for (const l of live) if (await revokeLicense(l, caller.userId, "extension ended")) revokedLicenses.push(l.id);
+    }
+  }
+
+  publish(req.requestedBy, { type: "extension-decided", requestId: id, contentId: item.id, status });
+  return { requestId: id, status, extendedUntil: until, revokedLicenses };
+});

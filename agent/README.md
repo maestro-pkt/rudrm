@@ -134,8 +134,22 @@ is documented in `src/pipe.rs`. The ops are `hello`, `pending`, `redeem`, `open`
 - **Who may connect:** the pipe's DACL allows only the current user and SYSTEM, remote clients
   are rejected, and the client process must be `WINWORD.EXE` or `POWERPNT.EXE`.
   `--allow-any-client` lifts the last check for testing with `pipe-call`.
-- **Device auth:** `redeem` and `open` call the device-signed clip routes (`src/device_api.rs`,
-  `src/clip.rs`). Each request signs `"{nonce}\n{purpose}"` with the device's ML-DSA key. The
+- **Who:** the pipe server acts for the person whose PQ-DRM certificate it finds in the Windows
+  store (`CurrentUser\My`, issued by "PQ-DRM Classical Intermediate CA", in date, with a key;
+  `src/user_cert.rs`) and presents it over mTLS on the clip routes. The key isn't exportable:
+  `rustls-cng` has CNG sign the handshake. Which one: `--user <email>` or `DRM_AGENT_USER`
+  (pinned for the run), else the **registered user** (`HKCU\Software\PQ-DRM\Agent\User`,
+  `src/user_setting.rs`; `drm-agent user list|show|set <email>|clear`), else the only one. With
+  several and no choice it won't guess. The server re-reads the choice every 2 s and switches
+  in-process, the pipe staying up; clips leased for the previous person stop renewing and revert.
+  `hello` reports `user` (or `userError`).
+- **Tray icon** (`pipe-server --tray`, `src/tray.rs`; the MSI's sign-in entry uses it): a shield
+  by the clock. Its menu shows who the agent acts for and the server, lists the PQ-DRM
+  certificates (current one checked; choosing one sets the registered user) and has Quit.
+- **Snippets:** a clip lease may carry `trim` (offsets from the grant); `open` cuts the first and
+  last paragraph to them after decrypting (`clip.rs` `apply_trim`).
+- **Device auth:** `redeem` and `open` also sign each clip request with the device key
+  (`src/device_api.rs`, `src/clip.rs`). Each request signs `"{nonce}\n{purpose}"` with the device's ML-DSA key. The
   purpose names the action (`clip-redeem\n<grantId>`, `clip-lease\n<licenseId>\n<digest>`), so
   a captured signature can't be replayed as a different action. The server builds the same
   strings in `server/server/utils/device-auth.ts`. Change both together.
@@ -175,8 +189,8 @@ Tier E content in its own window instead of protecting the browser's.
   device key and certificate fails with "failed to parse private key as RSA, ECDSA, or EdDSA".
   So device authentication signs a nonce at the application layer instead of using mTLS. On the
   server that means the exact-path exemptions in `server/server/middleware/mtls.ts` (`/api/attest`,
-  `/api/attest/nonce`, `/api/clip/{pending,redeem,lease}`) and the `certs.publicKeySpkiDer`
-  column.
+  `/api/attest/nonce`) and the `certs.publicKeySpkiDer` column. The clip routes need the
+  person's ECDSA cert over mTLS as well as the device signature (since 2026-12-10).
 
 ## What's not here
 

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { asc, desc, sql } from "drizzle-orm";
 import { db } from "../db/index.ts";
 import { auditLog } from "../db/schema.ts";
+import { metrics, timed } from "./metrics.ts";
 
 // Append-only, hash-chained audit log (plan.md §8: "every grant, lease,
 // clip, share and revoke goes to an append-only, hash-chained audit
@@ -66,7 +67,7 @@ export async function appendAudit(
   // "prevHash mismatch" with no tampering). A transaction-scoped advisory
   // lock serializes appenders, across server processes too.
   const write = async (t: Tx) => {
-    await t.execute(sql`select pg_advisory_xact_lock(${AUDIT_LOCK_KEY})`);
+    await timed("audit_lock_wait", () => t.execute(sql`select pg_advisory_xact_lock(${AUDIT_LOCK_KEY})`));
     const [prev] = await t
       .select({ hash: auditLog.hash })
       .from(auditLog)
@@ -76,8 +77,10 @@ export async function appendAudit(
     const hash = rowHash({ eventType, actorUserId, contentId, detail, prevHash });
     await t.insert(auditLog).values({ eventType, actorUserId, contentId, detail, prevHash, hash });
   };
-  if (tx) await write(tx);
-  else await db.transaction(write);
+  const timedWrite = (t: Tx) => timed("audit_append", () => write(t));
+  if (tx) await timedWrite(tx);
+  else await db.transaction(timedWrite);
+  metrics().auditEvents.inc({ type: eventType });
 }
 
 export interface AuditVerifyResult {

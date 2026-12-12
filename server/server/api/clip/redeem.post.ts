@@ -2,21 +2,22 @@
 // redeems the grant through the agent ... It gets the clip as encrypted
 // segments plus a license."
 //
-// Deviation from plan.md, forced by milestone 6's finding: plan.md says
-// "over mTLS with the device cert", but rustls can't present an ML-DSA
-// client cert, so the agent authenticates by signing (purpose
-// `clip-redeem\n<grantId>`) - see utils/device-auth.ts. The license this
-// issues is bound to the *device* cert's fingerprint (cnf.x5t#S256), so
-// only that device can lease keys for the clip afterwards - the same
-// channel-binding rule browser licenses follow with the user cert.
+// Two identities (utils/clip-caller.ts): the person's client cert over mTLS
+// (drm-agent takes it from the Windows certificate store), and the device,
+// which signs (purpose `clip-redeem\n<grantId>`) because rustls can't
+// present an ML-DSA client cert. The license is bound to both: cnf.x5t#S256
+// is the person's cert and cnf["dev#S256"] the device cert, and the grant
+// records which device redeemed it, so only that person on that machine can
+// lease keys for the clip afterwards.
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, gt, gte, isNull, lte } from "drizzle-orm";
+import { and, asc, eq, gt, gte, isNull, lte, ne } from "drizzle-orm";
 import { createError, defineEventHandler, readBody } from "h3";
 import { db } from "../../db";
 import { clipGrants, content, licenses, policies, segments } from "../../db/schema";
 import { getEffectiveAccess } from "../../utils/access";
 import { appendAudit } from "../../utils/audit";
-import { authenticateDevice, type DeviceSignedFields } from "../../utils/device-auth";
+import { authenticateClipCaller } from "../../utils/clip-caller";
+import type { DeviceSignedFields } from "../../utils/device-auth";
 import { assertUuid } from "../../utils/ids";
 import { signLicense } from "../../utils/license-token";
 import { getObject } from "../../utils/s3";
@@ -33,12 +34,12 @@ export default defineEventHandler(async (event) => {
   const body = await readBody<RedeemRequest>(event);
   if (!body?.grantId) fail(400, "grantId is required");
   assertUuid(body.grantId, "grantId");
-  const { device, fingerprint } = await authenticateDevice(body, `clip-redeem\n${body.grantId}`);
+  const { user, device, fingerprint: deviceFingerprint } = await authenticateClipCaller(event, body, `clip-redeem\n${body.grantId}`);
 
   const [grant] = await db.select().from(clipGrants).where(eq(clipGrants.id, body.grantId)).limit(1);
   if (!grant) fail(404, "clip grant not found");
-  // A grant is for one user; only a device enrolled to that user may redeem it.
-  if (grant.userId !== device.userId) fail(403, "clip grant belongs to a different user");
+  // A grant is for one person; only that person's cert may redeem it.
+  if (grant.userId !== user.userId) fail(403, "clip grant belongs to a different user");
 
   const now = new Date();
   // Single-use, atomically: the conditional UPDATE is the check. Two
@@ -72,7 +73,8 @@ export default defineEventHandler(async (event) => {
   const segmentRows = await db
     .select()
     .from(segments)
-    .where(and(eq(segments.contentId, grant.contentId), rangeFilter))
+    // Text only: a document's image tiles stay out of Office clips.
+    .where(and(eq(segments.contentId, grant.contentId), ne(segments.kind, "image_tile"), rangeFilter))
     .orderBy(asc(segments.segmentIndex));
 
   const licenseId = randomUUID();
@@ -91,7 +93,7 @@ export default defineEventHandler(async (event) => {
     userId: grant.userId,
     tier: grant.tier,
     rights,
-    cnf: { "x5t#S256": fingerprint },
+    cnf: { "x5t#S256": user.fingerprint, "dev#S256": deviceFingerprint },
     notBefore: contentRow.notBefore.toISOString(),
     notAfter: contentRow.notAfter.toISOString(),
     issuedAt: now.toISOString(),
@@ -102,7 +104,7 @@ export default defineEventHandler(async (event) => {
       id: licenseId,
       contentId: grant.contentId,
       userId: grant.userId,
-      certFingerprint: fingerprint,
+      certFingerprint: user.fingerprint,
       tier: grant.tier,
       rightsSnapshot: rights,
       issuedAt: now,

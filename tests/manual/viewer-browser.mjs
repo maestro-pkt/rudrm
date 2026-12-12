@@ -171,9 +171,30 @@ try {
     // Documents (milestone 8): blocks render inside the closed shadow root, so
     // the page can't see them; the screenshot is the check that they drew.
     check("P8 document: no plaintext in page DOM text", !/Quarterly|Revenue|paragraph/i.test(domText), `${domText.length} chars`);
-    const off = await page.getByRole("button", { name: "Copy to Word…" }).isDisabled() &&
-      await page.getByRole("button", { name: "Copy to PowerPoint…" }).isDisabled();
-    check("P8 document: clip buttons off", off, "documents can't be clipped to Office yet");
+    // A document's text can be clipped (images stay behind): the buttons
+    // follow the viewing tier's policy, as for plain text.
+    const pol = (meta.policies ?? []).find((p) => p.tier === "D") ?? {};
+    const wordOff = await page.getByRole("button", { name: "Copy to Word…" }).isDisabled();
+    const pptOff = await page.getByRole("button", { name: "Copy to PowerPoint…" }).isDisabled();
+    check("P8 document: clip buttons follow policy", wordOff === !pol.canClipWord && pptOff === !pol.canClipPpt,
+      `word ${wordOff ? "off" : "on"}, ppt ${pptOff ? "off" : "on"}`);
+    if (!wordOff) {
+      // A snippet: drag-select inside the first block, then Copy to Word.
+      const body = page.locator(".viewer-surface > div").first();
+      const b = await body.boundingBox();
+      await page.mouse.move(b.x + 5, b.y + 20);
+      await page.mouse.down();
+      await page.mouse.move(b.x + 60, b.y + 20, { steps: 5 });
+      await page.mouse.up();
+      await page.getByRole("button", { name: "Copy to Word…" }).click();
+      const msg = page.locator(".clip-message");
+      await msg.filter({ hasText: /Ready|failed/ }).waitFor({ timeout: 10_000 });
+      check("P8 document: Copy to Word (selection)", (await msg.innerText()).includes("the selected text"), await msg.innerText());
+      await page.evaluate(() => document.getSelection()?.removeAllRanges());
+      await page.getByRole("button", { name: "Copy to Word…" }).click();
+      await page.waitForTimeout(1500);
+      check("P8 document: Copy to Word (whole)", (await msg.innerText()).includes("the whole item"), await msg.innerText());
+    }
     check("no console errors", consoleErrors.length === 0, consoleErrors.join(" | ").slice(0, 300));
     throw { done: true };
   }
@@ -189,7 +210,7 @@ try {
   const msg = page.locator(".clip-message");
   await msg.filter({ hasText: /Ready|failed/ }).waitFor({ timeout: 10000 });
   const text = await msg.innerText();
-  check("P7 viewer Copy to Word (selection)", text.startsWith("Ready to insert paragraphs 1-1"), text);
+  check("P7 viewer Copy to Word (selection)", text.startsWith("Ready to insert the selected text"), text);
 
   // Without a selection: the whole item.
   await page.evaluate(() => document.getSelection()?.removeAllRanges());

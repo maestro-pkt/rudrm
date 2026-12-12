@@ -43,7 +43,9 @@ namespace PqDrm.Office
                 ContentId = Field.Str(d, "contentId"),
                 Title = Field.Str(d, "title"),
                 Tier = Field.Str(d, "tier"),
-                RangeLabel = kind == "range"
+                RangeLabel = kind == "range" && d.ContainsKey("snippet") && d["snippet"] is bool sn && sn
+                    ? "selected text"
+                    : kind == "range"
                     ? string.Format("paragraphs {0}-{1}", Field.Long(d, "rangeStart") + 1, Field.Long(d, "rangeEnd") + 1)
                     : "whole item",
                 ExpiresAt = Field.Str(d, "expiresAt"),
@@ -114,5 +116,23 @@ namespace PqDrm.Office
                 Paragraphs = new List<string>(paragraphs.Values),
             };
         }
+    }
+}
+
+namespace PqDrm.Office
+{
+    /// <summary>One clip in the open document, for the add-ins' pane. LicenseId
+    /// is null for a status line that isn't a clip.</summary>
+    public sealed class InDocClip
+    {
+        public InDocClip(string licenseId, string text)
+        {
+            LicenseId = licenseId;
+            Text = text;
+        }
+
+        public string LicenseId { get; private set; }
+        public string Text { get; private set; }
+        public override string ToString() { return Text; }
     }
 }

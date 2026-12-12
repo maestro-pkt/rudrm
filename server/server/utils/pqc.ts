@@ -11,6 +11,7 @@ import {
 } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { timed } from "./metrics.ts";
 
 // node:crypto's ML-DSA/ML-KEM surface (Node >=24.7, OpenSSL >=3.5 - see
 // CLAUDE.md). Key type strings are lowercase-hyphenated ("ml-dsa-65",
@@ -38,11 +39,11 @@ export function getLicenseSigningKey() {
   return licenseSigningKey;
 }
 
-export function signMlDsa65(privateKey: KeyObject, data: Buffer): Buffer {
+function signMlDsa65Untimed(privateKey: KeyObject, data: Buffer): Buffer {
   return sign(null, data, privateKey);
 }
 
-export function verifyMlDsa65(publicKey: KeyObject, data: Buffer, signature: Buffer): boolean {
+function verifyMlDsa65Untimed(publicKey: KeyObject, data: Buffer, signature: Buffer): boolean {
   return verify(null, data, publicKey, signature);
 }
 
@@ -81,7 +82,7 @@ export function importMlKem768PublicKeyJwk(jwk: MlKemJwk): KeyObject {
   return createPublicKey({ key: jwk, format: "jwk" });
 }
 
-export function encapsulateMlKem768(clientPublicKey: KeyObject): {
+function encapsulateMlKem768Untimed(clientPublicKey: KeyObject): {
   sharedKey: Buffer;
   ciphertext: Buffer;
 } {
@@ -101,3 +102,11 @@ export function decapsulateMlKem768(privateKey: KeyObject, ciphertext: Buffer): 
 export function deriveLeaseWrapKey(sharedKey: Buffer, info: Buffer): Buffer {
   return Buffer.from(hkdfSync("sha384", sharedKey, Buffer.alloc(0), info, 32));
 }
+
+// Timed under pqdrm_op_duration_seconds (utils/metrics.ts).
+export const signMlDsa65 = (...args: Parameters<typeof signMlDsa65Untimed>): ReturnType<typeof signMlDsa65Untimed> =>
+  timed("mldsa_sign", () => signMlDsa65Untimed(...args));
+export const verifyMlDsa65 = (...args: Parameters<typeof verifyMlDsa65Untimed>): ReturnType<typeof verifyMlDsa65Untimed> =>
+  timed("mldsa_verify", () => verifyMlDsa65Untimed(...args));
+export const encapsulateMlKem768 = (...args: Parameters<typeof encapsulateMlKem768Untimed>): ReturnType<typeof encapsulateMlKem768Untimed> =>
+  timed("mlkem_encapsulate", () => encapsulateMlKem768Untimed(...args));

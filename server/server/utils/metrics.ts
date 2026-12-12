@@ -1,0 +1,129 @@
+// Prometheus metrics (2026-12-12; deploy/README.md "Monitoring").
+//
+// One registry per process, kept on globalThis so server.mjs - which lives
+// outside the Nitro bundle - can serve it on its own plain-HTTP port
+// (METRICS_PORT, default 9464; never the mTLS port, and not published beyond
+// the compose network / 127.0.0.1). Labels are bounded and carry nothing
+// about people or content: no user ids, emails, fingerprints, content ids or
+// titles. Route labels have ids replaced by ":id".
+import client from "prom-client";
+
+type Metrics = ReturnType<typeof create>;
+const KEY = "__pqdrmMetrics";
+
+function create() {
+  const registry = new client.Registry();
+  client.collectDefaultMetrics({ register: registry, prefix: "pqdrm_" });
+
+  const httpRequests = new client.Counter({
+    name: "pqdrm_http_requests_total",
+    help: "HTTP requests by route group, method and status",
+    labelNames: ["route", "method", "status"] as const,
+    registers: [registry],
+  });
+  const httpDuration = new client.Histogram({
+    name: "pqdrm_http_request_duration_seconds",
+    help: "HTTP request duration by route group and method",
+    labelNames: ["route", "method"] as const,
+    buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
+    registers: [registry],
+  });
+  const opDuration = new client.Histogram({
+    name: "pqdrm_op_duration_seconds",
+    help: "Duration of expensive server operations (crypto, watermark, font, object store, audit)",
+    labelNames: ["op"] as const,
+    buckets: [0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5],
+    registers: [registry],
+  });
+  const opErrors = new client.Counter({
+    name: "pqdrm_op_errors_total",
+    help: "Expensive operations that threw",
+    labelNames: ["op"] as const,
+    registers: [registry],
+  });
+  const auditEvents = new client.Counter({
+    name: "pqdrm_audit_events_total",
+    help: "Audit log appends by event type (licenses, leases, shares, revocations, extensions, ...)",
+    labelNames: ["type"] as const,
+    registers: [registry],
+  });
+  const mtlsRejections = new client.Counter({
+    name: "pqdrm_mtls_rejections_total",
+    help: "Requests refused by mtls.ts, by reason",
+    labelNames: ["reason"] as const,
+    registers: [registry],
+  });
+  const rateLimited = new client.Counter({
+    name: "pqdrm_rate_limited_total",
+    help: "Requests refused with 429, by route group",
+    labelNames: ["group"] as const,
+    registers: [registry],
+  });
+  const crossSiteBlocked = new client.Counter({
+    name: "pqdrm_cross_site_blocked_total",
+    help: "State-changing requests refused as cross-site (threat model T-21)",
+    registers: [registry],
+  });
+  const sseConnections = new client.Gauge({
+    name: "pqdrm_sse_connections",
+    help: "Open /api/events streams",
+    registers: [registry],
+  });
+  const ssePushes = new client.Counter({
+    name: "pqdrm_sse_events_total",
+    help: "Events pushed to open /api/events streams, by type",
+    labelNames: ["type"] as const,
+    registers: [registry],
+  });
+  return {
+    registry, httpRequests, httpDuration, opDuration, opErrors, auditEvents,
+    mtlsRejections, rateLimited, crossSiteBlocked, sseConnections, ssePushes,
+  };
+}
+
+export function metrics(): Metrics {
+  const g = globalThis as unknown as Record<string, Metrics | undefined>;
+  return (g[KEY] ??= create());
+}
+
+/** Time a synchronous or async operation under pqdrm_op_duration_seconds{op}. */
+export function timed<T>(op: string, fn: () => T): T {
+  const m = metrics();
+  const end = m.opDuration.startTimer({ op });
+  let result: T;
+  try {
+    result = fn();
+  } catch (e) {
+    end();
+    m.opErrors.inc({ op });
+    throw e;
+  }
+  if (result instanceof Promise) {
+    return result.then(
+      (v) => (end(), v),
+      (e) => {
+        end();
+        m.opErrors.inc({ op });
+        throw e;
+      },
+    ) as T;
+  }
+  end();
+  return result;
+}
+
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+/** A bounded route label: ids become ":id", pages and assets are grouped. */
+export function routeLabel(url: string, status: number): string {
+  const path = url.split("?")[0].replace(/\/+$/, "") || "/";
+  if (path.startsWith("/_nuxt/")) return "asset";
+  if (!path.startsWith("/api/")) return "page";
+  if (status === 404) return "unmatched"; // probes would otherwise mint labels
+  return path.replace(UUID, ":id").replace(/\/\d+(?=\/|$)/g, "/:n");
+}
+
+/** mtls.ts reasons, with the variable tail dropped. */
+export function mtlsReasonLabel(reason: string): string {
+  return reason.startsWith("client certificate not trusted") ? "client certificate not trusted" : reason;
+}

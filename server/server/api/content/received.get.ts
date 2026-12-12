@@ -9,6 +9,7 @@ import { defineEventHandler } from "h3";
 import { db } from "../../db";
 import { content, contentRecipients, users } from "../../db/schema";
 import { requireUser } from "../../utils/auth";
+import { approvedExtensionsFor, latestRequestsBy } from "../../utils/extensions";
 
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
@@ -32,14 +33,27 @@ export default defineEventHandler(async (event) => {
     .where(eq(contentRecipients.userId, caller.userId))
     .orderBy(desc(contentRecipients.createdAt));
 
+  // An approved extension request moves this person's end past the item's
+  // (utils/extensions.ts); the latest request lets the inbox show "asked".
+  const ext = await approvedExtensionsFor(caller.userId, rows.map((r) => r.contentId));
+  const { byContent } = await latestRequestsBy(caller.userId);
   const now = new Date();
-  return rows.map(({ contentStatus, ...r }) => ({
-    ...r,
-    status:
-      contentStatus === "revoked" ? "revoked"
-      : contentStatus !== "active" ? "draft"
-      : now < r.notBefore ? "not yet"
-      : now > r.notAfter ? "closed"
-      : "active",
-  }));
+  return rows.map(({ contentStatus, ...r }) => {
+    const extendedUntil = ext.get(r.contentId);
+    const end = extendedUntil && extendedUntil > r.notAfter ? extendedUntil : r.notAfter;
+    const req = byContent.get(r.contentId);
+    const closed = contentStatus === "active" && now > end;
+    return {
+      ...r,
+      canRequestExtension: closed && req?.status !== "pending",
+      extendedUntil: extendedUntil && extendedUntil > r.notAfter ? extendedUntil : null,
+      extensionRequest: req ? { id: req.id, status: req.status, createdAt: req.createdAt } : null,
+      status:
+        contentStatus === "revoked" ? "revoked"
+        : contentStatus !== "active" ? "draft"
+        : now < r.notBefore ? "not yet"
+        : now > end ? "closed"
+        : "active",
+    };
+  });
 });

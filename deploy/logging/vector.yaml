@@ -1,0 +1,115 @@
+# Vector: the log collector. Two inputs: audit events, which audit-shipper POSTs to audit_in,
+# and the PQ-DRM containers' logs, read through the Docker socket. Both go to OpenSearch
+# (indices pqdrm-audit and pqdrm-logs-YYYY.MM.DD). If OpenSearch is down, events wait in a
+# memory buffer and new ones are dropped once it is full.
+#
+# The Docker socket is root on the host. Fine for a dev laptop; in production read the log
+# files instead (file source) or use your platform's collector (e.g. the kubernetes_logs source).
+
+api:
+  enabled: false
+
+# Secrets come from files that vector-entrypoint.sh writes from the container's environment.
+secret:
+  env:
+    type: directory
+    path: /tmp/secrets
+
+sources:
+  # Vector's own counters (events in/out/dropped per component), scraped by Prometheus.
+  vector_metrics:
+    type: internal_metrics
+
+  # Not published; only audit-shipper posts here, over the compose network. A 200 means the
+  # batch is in Vector's buffers (the shipper then moves on), not that a store has it.
+  audit_in:
+    type: http_server
+    address: 0.0.0.0:8687
+    path: /audit
+    strict_path: true
+    method: POST
+    framing: { method: newline_delimited }
+    decoding: { codec: json }
+    # Only the shipper may post: anything else on the network could plant fake audit events.
+    auth: { strategy: basic, username: audit-shipper, password: "SECRET[env.audit_ship_token]" }
+
+  docker:
+    type: docker_logs
+    include_labels: ["com.docker.compose.project=drm"]
+    # Only the PQ-DRM parts and the shipper's status messages, not the monitoring and logging
+    # stack itself.
+    include_containers: ["drm-nuxt", "drm-postgres-1", "drm-rustfs-1", "drm-ocsp", "drm-audit-shipper"]
+    # Node prints an error object over many lines; join the indented and closing lines onto
+    # the line that started it, so one error is one event in both stores.
+    multiline:
+      mode: continue_through
+      start_pattern: '^[^\s}\]]'
+      condition_pattern: '^(\s|\}|\])'
+      timeout_ms: 1000
+
+transforms:
+  audit:
+    type: remap
+    inputs: [audit_in]
+    source: |
+      ts = parse_timestamp(.ts, "%+") ?? now()
+      . = merge({"service": "audit"}, .)
+      del(.ts)
+      del(.path)
+      del(.source_type)
+      .kind = "audit"
+      .timestamp = ts
+      # Document id: the audit id as a string (Vector's id_key wants a string, and removes the
+      # field from the document again), so a replay overwrites instead of duplicating.
+      .doc_id = to_string(.id) ?? null
+
+  logs:
+    type: remap
+    inputs: [docker]
+    source: |
+      svc = string(.label."com.docker.compose.service") ?? "unknown"
+      msg = string(.message) ?? ""
+      # Strip terminal colours that Nuxt and Node put in their output.
+      msg = replace(msg, r'\x1b\[[0-9;]*[A-Za-z]', "")
+      lower = downcase(msg)
+      level = "info"
+      if contains(lower, "error") || contains(lower, "fatal") || contains(lower, "panic") {
+        level = "error"
+      } else if contains(lower, "warn") {
+        level = "warn"
+      }
+      . = {"kind": "log", "service": svc, "level": level, "stream": .stream, "message": msg, "timestamp": .timestamp}
+
+sinks:
+  # :9598 on the compose network only (deploy/monitoring/prometheus.yml, job "vector").
+  prometheus:
+    type: prometheus_exporter
+    inputs: [vector_metrics]
+    address: 0.0.0.0:9598
+
+  opensearch_audit:
+    type: elasticsearch
+    inputs: [audit]
+    endpoints: ["https://opensearch:9200"]
+    api_version: v8
+    mode: bulk
+    bulk: { index: pqdrm-audit }
+    # The audit id is the document id, so a resend overwrites instead of duplicating.
+    id_key: doc_id
+    auth: { strategy: basic, user: vector, password: "SECRET[env.opensearch_password]" }
+    # Dev only: OpenSearch's demo certificate. Point tls.ca_file at your CA in production.
+    tls: { verify_certificate: false, verify_hostname: false }
+    healthcheck: { enabled: false }
+    buffer: { type: memory, max_events: 20000, when_full: drop_newest }
+
+  opensearch_logs:
+    type: elasticsearch
+    inputs: [logs]
+    endpoints: ["https://opensearch:9200"]
+    api_version: v8
+    mode: bulk
+    bulk: { index: "pqdrm-logs-%Y.%m.%d" }
+    auth: { strategy: basic, user: vector, password: "SECRET[env.opensearch_password]" }
+    tls: { verify_certificate: false, verify_hostname: false }
+    healthcheck: { enabled: false }
+    buffer: { type: memory, max_events: 20000, when_full: drop_newest }

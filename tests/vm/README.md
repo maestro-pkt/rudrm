@@ -100,11 +100,18 @@ a random password, which is also kept in `%LOCALAPPDATA%\PQ-DRM-test-vms\pqdrm-w
 - VirtualBox's unattended step then refused the dummy ISO, and the script rolled back: the VM, its
   disk, the work folder and the temporary keys were all gone.
 
-**Not yet verified:**
+**Real install, 2026-12-10** (Windows 11 ISO, image 1, `-User goober`):
 
-- A real Windows install.
-- In particular, that VirtualBox's post-install command runs as SYSTEM with the payload CD
-  visible.
+- Setup ran unattended. The post-install command ran as SYSTEM and found the payload CD; the log
+  shows `machine stage done`, and the root and intermediate are in `LocalMachine\Root` and `\CA`.
+- At the tester's sign-in the user stage imported `CN=goober@pq-drm.test` into `CurrentUser\My`
+  with its private key, deleted the .p12 and its password, and wrote the desktop shortcut.
+- Edge 158 opened `https://drm.local:8443/` with no certificate prompt and showed "Signed in as
+  Goober".
+- `VBoxManage guestcontrol run` hung against this guest, so the checks were made by typing into
+  it (`controlvm keyboardputstring`) and reading `controlvm screenshotpng`.
+
+**Not yet verified:** the `-Msi` install, and Tier D or Tier E viewing from the VM.
 
 If the guest has no `C:\PQDRM\setup.log` after setup, run `pqdrm-guest.ps1 -Stage machine` from
 the CD as administrator.

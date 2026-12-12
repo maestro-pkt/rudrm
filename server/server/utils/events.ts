@@ -10,7 +10,23 @@ export interface RevokeEvent {
   contentId: string;
 }
 
-type Listener = (event: RevokeEvent) => void;
+// Extension requests (utils/extensions.ts): the creator hears about a new
+// request, the requester about the decision. Pages refresh their lists on
+// these; the viewer listens only for "revoke".
+export interface ExtensionRequestEvent {
+  type: "extension-request";
+  requestId: string;
+  contentId: string;
+}
+export interface ExtensionDecidedEvent {
+  type: "extension-decided";
+  requestId: string;
+  contentId: string;
+  status: "approved" | "declined" | "ended";
+}
+export type DrmEvent = RevokeEvent | ExtensionRequestEvent | ExtensionDecidedEvent;
+
+type Listener = (event: DrmEvent) => void;
 
 const subscribers = new Map<string, Set<Listener>>();
 
@@ -27,7 +43,7 @@ export function subscribe(userId: string, listener: Listener): () => void {
   };
 }
 
-export function publish(userId: string, event: RevokeEvent): void {
+export function publish(userId: string, event: DrmEvent): void {
   const set = subscribers.get(userId);
   if (!set) return;
   for (const listener of set) listener(event);

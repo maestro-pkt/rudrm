@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import { timed } from "./metrics.ts";
 
 // Visible, per-viewer pixel watermark burned into image tiles (plan.md §5:
 // "The server burns in a visible per-viewer watermark"). Applied per-tile
@@ -9,7 +10,7 @@ import sharp from "sharp";
 // plan.md also calls for (DCT-domain, survives screenshots). That needs a
 // real frequency-domain embedding algorithm - out of scope here, don't
 // assume it exists. This is the visible layer only.
-export async function applyVisibleWatermark(
+async function applyVisibleWatermarkUntimed(
   tilePng: Buffer,
   label: string,
   width: number,
@@ -46,3 +47,7 @@ function buildWatermarkSvg(label: string, width: number, height: number): string
   ${texts.join("\n")}
 </svg>`;
 }
+
+// Timed under pqdrm_op_duration_seconds (utils/metrics.ts).
+export const applyVisibleWatermark = (...args: Parameters<typeof applyVisibleWatermarkUntimed>): ReturnType<typeof applyVisibleWatermarkUntimed> =>
+  timed("watermark", () => applyVisibleWatermarkUntimed(...args));

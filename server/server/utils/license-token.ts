@@ -18,7 +18,9 @@ export interface LicensePayload {
   };
   // Channel binding (plan.md §2): SHA-256 of the client cert this license
   // is bound to. A lease request presenting any other cert is rejected.
-  cnf: { "x5t#S256": string };
+  // Clip licenses also name the device that redeemed them ("dev#S256", the
+  // device cert's SHA-256); only that machine can lease for them.
+  cnf: { "x5t#S256": string; "dev#S256"?: string };
   notBefore: string;
   notAfter: string;
   issuedAt: string;
@@ -33,7 +35,11 @@ export interface ClipGrantPayload {
   userId: string;
   tier: "E" | "D";
   targetApp: "word" | "ppt";
-  range: { kind: "whole" } | { kind: "range"; startIndex: number; endIndex: number };
+  // startOffset/endOffset (a snippet): UTF-16 code units into the first and
+  // last segment's text, end exclusive. Absent: whole segments.
+  range:
+    | { kind: "whole" }
+    | { kind: "range"; startIndex: number; endIndex: number; startOffset?: number; endOffset?: number };
   cnf: { "x5t#S256": string };
   nonce: string;
   issuedAt: string;

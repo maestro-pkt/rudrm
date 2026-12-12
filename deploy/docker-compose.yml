@@ -28,8 +28,9 @@ services:
       POSTGRES_USER: drm
       POSTGRES_PASSWORD: drm
       POSTGRES_DB: drm
-    ports:
-      - "5432:5432"
+    # Not published: the app, migrations (`docker compose exec nuxt-mtls npm
+    # run db:migrate`) and the tests (`docker exec ... psql`) use the compose
+    # network. For host tools add docker-compose.debug.yml.
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -51,9 +52,8 @@ services:
       RUSTFS_CONSOLE_CORS_ALLOWED_ORIGINS: "*"
       RUSTFS_ACCESS_KEY: drm-rustfs
       RUSTFS_SECRET_KEY: drm-rustfs-secret
-    ports:
-      - "9000:9000" # S3 API
-      - "9001:9001" # console
+    # Not published (S3 API :9000, console :9001); docker-compose.debug.yml
+    # publishes both on 127.0.0.1 for the P2-10 console check.
     volumes:
       - rustfs_data:/data
       - rustfs_logs:/logs
@@ -93,6 +93,8 @@ services:
     command: ["sh", "-c", "npm run build && npm run start"]
     ports:
       - "8443:8443"
+      # Prometheus metrics (server.mjs, plain HTTP :9464) are not published:
+      # the monitoring profile scrapes them over the compose network.
     env_file:
       - ../server/.env.keys
     environment:
@@ -126,8 +128,7 @@ services:
     working_dir: /pki
     volumes:
       - ../pki/out:/pki:ro
-    ports:
-      - "8888:8888"
+    # :8888, not published (docker-compose.debug.yml does, on 127.0.0.1).
     command:
       - ocsp
       - -port
@@ -149,8 +150,7 @@ services:
     working_dir: /pki
     volumes:
       - ../pki/out:/pki:ro
-    ports:
-      - "8889:8889"
+    # :8889, not published (docker-compose.debug.yml does, on 127.0.0.1).
     command:
       - ocsp
       - -port
@@ -165,10 +165,156 @@ services:
       - -rsigner
       - pq/intermediate/ocsp.crt
 
+  # Monitoring (deploy/README.md "Monitoring"): `docker compose --profile pki
+  # --profile monitoring up -d`. Prometheus scrapes the server's own metrics
+  # (nuxt-mtls:9464) and Postgres; Grafana shows the dashboards provisioned
+  # from deploy/monitoring/grafana. Only Grafana is published, on 127.0.0.1.
+  prometheus:
+    image: prom/prometheus:latest
+    profiles: ["monitoring"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    # :9090 not published: Grafana reads it over the compose network and
+    # shows its alert rules (Alerting -> Alert rules).
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:latest
+    profiles: ["monitoring"]
+    environment:
+      DATA_SOURCE_NAME: postgresql://drm:drm@postgres:5432/drm?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  grafana:
+    image: grafana/grafana:latest
+    profiles: ["monitoring"]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      # Dev default; set GRAFANA_ADMIN_PASSWORD for anything shared.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-pq-drm-dev}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/pqdrm-overview.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      # GRAFANA_HOST_PORT if 3300 is taken (Windows sometimes reserves ports).
+      - "127.0.0.1:${GRAFANA_HOST_PORT:-3300}:3000"
+    depends_on:
+      - prometheus
+
+  # Logs and audit events (deploy/README.md "Logs and audit events"):
+  #   docker compose --profile pki --profile opensearch up -d
+  # audit-shipper reads new audit_log rows and posts them to Vector, which also reads the
+  # PQ-DRM containers' logs and writes both to OpenSearch. OpenSearch Dashboards on
+  # http://127.0.0.1:5601 (admin / OPENSEARCH_ADMIN_PASSWORD). Chosen over Loki on 2026-12-12.
+  audit-shipper:
+    image: postgres:17-alpine
+    profiles: ["opensearch"]
+    entrypoint: ["sh", "/ship.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: drm
+      PGPASSWORD: drm
+      PGDATABASE: drm
+      # Shared with vector; dev default - set your own for anything shared.
+      AUDIT_SHIP_TOKEN: ${AUDIT_SHIP_TOKEN:-pq-drm-dev-audit}
+    volumes:
+      - ./logging/audit-shipper.sh:/ship.sh:ro
+      - audit_shipper_state:/state
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  vector:
+    image: timberio/vector:0.63.0-alpine
+    profiles: ["opensearch"]
+    entrypoint: ["sh", "/etc/vector/entrypoint.sh"]
+    environment:
+      # Vector's own write-only OpenSearch user (created by opensearch-init), not admin.
+      VECTOR_OPENSEARCH_PASSWORD: ${VECTOR_OPENSEARCH_PASSWORD:-PqDrm-Ship-2026}
+      AUDIT_SHIP_TOKEN: ${AUDIT_SHIP_TOKEN:-pq-drm-dev-audit}
+    volumes:
+      - ./logging/vector.yaml:/etc/vector/vector.yaml:ro
+      - ./logging/vector-entrypoint.sh:/etc/vector/entrypoint.sh:ro
+      # Reads container logs through the Docker API; dev only (see vector.yaml).
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    mem_limit: 256m
+    depends_on:
+      # Its user exists only once the setup job has run.
+      opensearch-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    # :8687 (audit_in) not published: only audit-shipper posts to it.
+
+  opensearch:
+    image: opensearchproject/opensearch:3.10.1
+    profiles: ["opensearch"]
+    environment:
+      discovery.type: single-node
+      bootstrap.memory_lock: "false"
+      OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
+      # Security plugin with the demo certificates; the admin password must have upper and
+      # lower case, a digit and a symbol. Dev default - set your own for anything shared.
+      OPENSEARCH_INITIAL_ADMIN_PASSWORD: ${OPENSEARCH_ADMIN_PASSWORD:-PqDrm-Dev-2026}
+      DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI: "true"
+    volumes:
+      - opensearch_data:/usr/share/opensearch/data
+    mem_limit: 1200m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sk -u admin:$$OPENSEARCH_INITIAL_ADMIN_PASSWORD https://localhost:9200/_cluster/health | grep -q '\"status\":\"\\(green\\|yellow\\)\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    # :9200 not published: Vector and Dashboards reach it on the compose network.
+
+  opensearch-dashboards:
+    image: opensearchproject/opensearch-dashboards:3.10.0
+    profiles: ["opensearch"]
+    environment:
+      NODE_OPTIONS: --max-old-space-size=512
+    volumes:
+      - ./logging/opensearch/opensearch_dashboards.yml:/usr/share/opensearch-dashboards/config/opensearch_dashboards.yml:ro
+    mem_limit: 900m
+    ports:
+      # OPENSEARCH_DASHBOARDS_HOST_PORT if 5601 is taken.
+      - "127.0.0.1:${OPENSEARCH_DASHBOARDS_HOST_PORT:-5601}:5601"
+    depends_on:
+      opensearch:
+        condition: service_healthy
+
+  opensearch-init:
+    image: curlimages/curl:latest
+    profiles: ["opensearch"]
+    entrypoint: ["sh", "/init/init.sh"]
+    environment:
+      OPENSEARCH_ADMIN_PASSWORD: ${OPENSEARCH_ADMIN_PASSWORD:-PqDrm-Dev-2026}
+      VECTOR_OPENSEARCH_PASSWORD: ${VECTOR_OPENSEARCH_PASSWORD:-PqDrm-Ship-2026}
+    volumes:
+      - ./logging/opensearch:/init:ro
+    depends_on:
+      opensearch:
+        condition: service_healthy
+    restart: "no"
+
 volumes:
+  prometheus_data:
+  grafana_data:
   postgres_data:
   rustfs_data:
   rustfs_logs:
   nuxt_node_modules:
   nuxt_cache:
   nuxt_mtls_node_modules:
+  audit_shipper_state:
+  opensearch_data:

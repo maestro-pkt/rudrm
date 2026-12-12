@@ -31,21 +31,21 @@ function hierarchyFor(cert: PeerCertificate): "classical" | "pq" | undefined {
   return undefined;
 }
 
-// Device-signed routes are the one deliberate exception to "every request
+// Device attestation is the one deliberate exception to "every request
 // needs a TLS-layer client cert": a real Rust drm-agent uses rustls, which
 // cannot present an ML-DSA client certificate (verified directly against
 // this repo's own device cert - see CLAUDE.md "Tier E device attestation").
 // These routes authenticate the device at the *application* layer instead
-// (utils/device-auth.ts: a single-use nonce + purpose signed with the
-// device's ML-DSA key, verified against its enrolled public key) and must
-// never be relaxed further than that. Exact paths, not a prefix: POST
-// /api/clip itself is a *user* route and must keep requiring the user cert.
+// (utils/device-auth.ts: a single-use nonce signed with the device's ML-DSA
+// key, verified against its enrolled public key) and must never be relaxed
+// further than that. Exact paths, not a prefix. The clip routes
+// (/api/clip/{pending,redeem,lease}) are device-signed too, but since
+// 2026-12-10 they also need the person's own (ECDSA) client cert, which
+// drm-agent takes from the Windows certificate store: mTLS says who, the
+// device signature says which machine.
 const DEVICE_SIGNED_PATHS = new Set([
   "/api/attest",
   "/api/attest/nonce",
-  "/api/clip/pending",
-  "/api/clip/redeem",
-  "/api/clip/lease",
 ]);
 
 function isDeviceSignedPath(url: string): boolean {
@@ -124,5 +124,6 @@ export default defineEventHandler(async (event) => {
     event.context.mtlsFailure = check.reason; // for /api/session to report
     return;
   }
+  event.context.mtlsRejection = check.reason; // counted by plugins/metrics.ts
   throw createError({ statusCode: 401, statusMessage: check.reason });
 });

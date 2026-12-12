@@ -35,10 +35,14 @@ compromised server.
 
 1. **Browser ↔ server.** mTLS with an ECDSA P-384 client cert over `X25519MLKEM768`. Every
    request goes through `middleware/mtls.ts`, except the public landing paths and the
-   device-signed routes.
-2. **drm-agent ↔ server.** Plain HTTPS. The device proves itself by signing a single-use nonce
-   plus a purpose string with its ML-DSA key (`utils/device-auth.ts`), because rustls can't
-   present an ML-DSA client cert.
+   device-attestation routes.
+2. **drm-agent ↔ server.** The device proves itself by signing a single-use nonce plus a
+   purpose string with its ML-DSA key (`utils/device-auth.ts`), because rustls can't present an
+   ML-DSA client cert. Attestation is plain HTTPS. The Office clip routes also need the
+   *person*: since 2026-12-10 the agent presents their ECDSA client cert from the Windows store
+   over mTLS (its key stays in CNG), so a clip needs an enrolled person *and* an enrolled
+   machine, and its license is bound to both. Anyone signed in to Windows with a PQ-DRM cert
+   on an enrolled machine can clip as that cert's person.
 3. **Office add-in ↔ drm-agent.** A per-user named pipe: owner-only DACL, remote clients refused,
    and the client process image must be WINWORD or POWERPNT.
 4. **Server ↔ Postgres / RustFS.** Inside the compose network. RustFS holds only ciphertext.
@@ -69,6 +73,7 @@ compromised server.
 | T-19 | Low | **Tier E in the browser now depends on the extension.** The viewer page doesn't yet ask the extension for a token, so E-only items show "needs a managed device" in every browser. That's correct as a refusal, but there's no working Tier E browser path until the extension is verified (T-17) and the viewer requests and sends the token | **Fixed** (2026-12-09): the viewer pings the extension; when the item allows E and the agent attests, it requests a Tier E license with the token and sends a fresh token with every lease. A device the server refuses ends the view at the next renewal; without the extension an E-only item gets "needs a managed device" with the reason, and an E-or-D item opens as D. Checked by `viewer-tier-e.mjs` |
 | T-20 | High | **Tier E can't block screen capture of the browser.** Found running T-19 for real: the extension asks drm-agent to exclude the viewer's window, and `SetWindowDisplayAffinity` fails with access denied, because Windows applies it only to the calling process's own windows and the browser window belongs to the browser. So a Tier E view in Chrome or Edge gets attestation, device-bound licenses and Tier D's deterrents, but not the OS-level capture blocking plan.md promises. The viewer says so ("capture not blocked") instead of hiding it. Office isn't affected: the add-ins set it on their own windows. Ways out: a Tier E viewer window owned by drm-agent itself (for example WebView2, which also puts the lease keys in the agent, as plan.md wants), or browser-vendor capture protection, which plan.md rules out (no Purview). Injecting code into the browser process isn't one | **Fixed** (2026-12-09): Tier E content is shown only in drm-agent's **protected viewer** (`agent/src/viewer.rs`): the agent's own window, excluded from capture before anything loads (read back; if it doesn't stick, nothing loads), hosting the viewer page in WebView2 (InPrivate, DevTools, context menu and browser shortcuts off, navigation pinned to the item, new windows and downloads refused, `WEBVIEW2_*` overrides dropped). The page gets its token from the agent over WebView2's bridge, which answers only the server's origin. The extension no longer relays tokens or window requests: it can only ask the agent to open the protected viewer, so a browser tab gets Tier D at most. Checked by `viewer-tier-e.mjs` (P9-25 to P9-33): a screen capture of the window shows only what's behind it, and the same window without exclusion shows the page. Limits: the token is still a bearer token (whoever holds the device key can mint one with `drm-agent attest` and use it from any client, T-01/T-15); anyone who can read the agent's or WebView2's memory, or an admin who sets WebView2 policy, gets past this; a camera still works |
 | T-18 | Low | **Office gaps** listed in `office-addin/README.md`: AutoRecover snapshots, drag-out and undo history may hold plaintext. | **Open** |
+| T-21 | High | **Cross-site request forgery.** The client certificate is an ambient credential: the browser presents it to the PQ-DRM origin by itself, like a cookie, and silently once `AutoSelectCertificateForUrls` is set (`deploy/policy`). No route checked where a request came from. An ordinary HTML form on any other site, a "simple" request with no CORS preflight, is form-encoded, and h3's `readBody` turns that into an object. So a page bob visited made his browser `POST /api/share` and share a whole Tier E item with carol (HTTP 200, confirmed in Edge on 2026-12-12, `tests/manual/csrf-browser.mjs`). The same works on any state-changing route whose fields are flat: clip grants, extension requests, revocations, and an admin's Add person. A `text/plain` body wasn't parsed as JSON, so that variant failed, by luck rather than design. Found comparing the design with repass, which checks Fetch Metadata | **Fixed** (2026-12-12): `server/middleware/cross-site.ts` refuses every state-changing `/api` request whose `Sec-Fetch-Site` isn't `same-origin` (or `none`), whose `Origin` isn't this server's own (including `null`), or whose body isn't `application/json` (415). Forms can't send JSON without a preflight, and the server answers none. drm-agent and scripts send neither header and always JSON; the protected viewer is same-origin. Refusals are counted (`pqdrm_cross_site_blocked_total`) and alert in Prometheus. Tested by `p9-cross-site.test.ts` (P9-50) and `csrf-browser.mjs` (P9-51) |
 
 Checked and found sound (no change):
 
@@ -86,6 +91,16 @@ Checked and found sound (no change):
   - Linked images are refused (no server-side fetch, so no SSRF).
   - Images are re-encoded, which strips metadata.
 - **The CSP** has per-page script hashes and no `unsafe-inline` scripts.
+- **Extension requests** (2026-12-12): only the item's creator can decide (checked against
+  `content.createdBy` at decision time, 404 for anyone else); an approval extends one person's
+  view, not re-sharing or clipping; revoked shares and removed recipients can't be extended.
+- **Audit copy in OpenSearch** (2026-12-12, `deploy/logging/`): the shipper only reads Postgres,
+  and the copy can't change the record, which stays in Postgres with its hash chain. Only the
+  shipper can post audit events to Vector (basic auth), so nothing else on the network can plant
+  fake ones. The new risk is exposure: these indices name people and what they opened, shared and
+  clipped, so access needs the same care as Admin → Audit log. In dev, OpenSearch runs with its
+  demo certificates and demo internal users, and Vector reads container logs through the
+  Docker socket; `deploy/README.md` lists what to change for production.
 
 ## Honest limits
 

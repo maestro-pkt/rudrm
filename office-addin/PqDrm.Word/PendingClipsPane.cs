@@ -1,5 +1,5 @@
 // plan.md §6 hand-off: "the grant also shows up in the add-in's 'Pending
-// DRM clips' pane". Lists the device owner's unredeemed Word grants (via
+// DRM clips' pane". Lists the signed-in person's unredeemed Word grants (via
 // drm-agent) and inserts the chosen one at the cursor. Built in code, no
 // designer file.
 using System;
@@ -17,6 +17,10 @@ namespace PqDrm.WordAddIn
         private readonly ListBox _inDoc = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false };
         private readonly Label _status = new Label { Dock = DockStyle.Bottom, Height = 48, ForeColor = Color.DimGray };
         private readonly Button _refresh = new Button { Text = "Refresh", Dock = DockStyle.Top };
+        // Whose clips these are: the person drm-agent acts for (their PQ-DRM
+        // certificate from the Windows store). Read-only here - it's chosen in
+        // the agent's tray menu or with `drm-agent user set`.
+        private readonly TextBox _user = new TextBox { Dock = DockStyle.Top, ReadOnly = true, TabStop = false, Text = "..." };
         private readonly Button _insert = new Button { Text = "Insert at cursor", Dock = DockStyle.Top };
 
         public PendingClipsPane(ClipManager clips)
@@ -24,12 +28,17 @@ namespace PqDrm.WordAddIn
             _clips = clips;
             var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
             split.Panel1.Controls.Add(_list);
-            split.Panel1.Controls.Add(new Label { Text = "Pending clips (from the viewer)", Dock = DockStyle.Top, Height = 18 });
+            split.Panel1.Controls.Add(new Label { Text = "Authorized clips", Dock = DockStyle.Top, Height = 18 });
             split.Panel2.Controls.Add(_inDoc);
             split.Panel2.Controls.Add(new Label { Text = "Protected regions in this document", Dock = DockStyle.Top, Height = 18 });
             Controls.Add(split);
             Controls.Add(_insert);
             Controls.Add(_refresh);
+            var userRow = new Panel { Dock = DockStyle.Top, Height = 24 };
+            userRow.Controls.Add(_user);
+            userRow.Controls.Add(new Label { Text = "Signed in as", Dock = DockStyle.Left, Width = 74, TextAlign = ContentAlignment.MiddleLeft });
+            _user.Dock = DockStyle.Fill;
+            Controls.Add(userRow);
             Controls.Add(_status);
 
             _refresh.Click += (s, e) => RefreshPending();
@@ -47,20 +56,44 @@ namespace PqDrm.WordAddIn
         public void RefreshPending()
         {
             _status.Text = "Asking drm-agent...";
-            _clips.Agent.RunAsync(a => a.Pending("word")).ContinueWith(t => BeginInvoke(new Action(() =>
+            // drm-agent acts for the person whose PQ-DRM certificate it took from
+            // the Windows store; say whose clips these are.
+            _clips.Agent.RunAsync(a =>
+            {
+                object user, userError;
+                var hello = a.Hello();
+                hello.TryGetValue("user", out user);
+                hello.TryGetValue("userError", out userError);
+                var u = user as string;
+                BeginInvoke(new Action(() => _user.Text = u ?? "nobody - " + ((userError as string) ?? "drm-agent has no certificate chosen")));
+                return Tuple.Create(u, a.Pending("word"));
+            }).ContinueWith(t => BeginInvoke(new Action(() =>
             {
                 _list.Items.Clear();
                 if (t.IsFaulted)
                 {
+                    if (_user.Text == "...") _user.Text = "unknown - drm-agent isn't answering";
                     _status.Text = t.Exception.Flatten().InnerExceptions.First().Message;
                     return;
                 }
-                foreach (var g in t.Result) _list.Items.Add(g);
-                _status.Text = t.Result.Count == 0
-                    ? "No pending clips. Use \"Copy to Word\" in the viewer first."
-                    : t.Result.Count + " pending clip(s). Grants expire 10 minutes after they're made.";
+                var grants = t.Result.Item2;
+                // Authorized clips: grants from the viewer (inserting redeems one),
+                // then the clips already in this file (inserting adds another copy,
+                // no new grant).
+                foreach (var g in grants) _list.Items.Add(g);
+                foreach (var c in InFile()) if (c.LicenseId != null) _list.Items.Add(new InDocClip(c.LicenseId, "In this file: " + c.Text));
+                _status.Text = (_list.Items.Count == 0
+                    ? "No authorized clips. Use \"Copy to Word\" in the viewer first."
+                    : grants.Count == 0 ? "Clips in this file can be inserted again."
+                    : grants.Count + " new clip(s) from the viewer: insert within 10 minutes of making them.");
                 RefreshInDoc();
             })));
+        }
+
+        private System.Collections.Generic.List<InDocClip> InFile()
+        {
+            try { return _clips.Describe(Globals.ThisAddIn.Application.ActiveDocument).ToList(); }
+            catch (System.Runtime.InteropServices.COMException) { return new System.Collections.Generic.List<InDocClip>(); }
         }
 
         private void RefreshInDoc()
@@ -75,6 +108,21 @@ namespace PqDrm.WordAddIn
 
         private void InsertSelected()
         {
+            var inFile = _list.SelectedItem as InDocClip;
+            if (inFile != null)
+            {
+                try
+                {
+                    _clips.InsertCopy(inFile.LicenseId);
+                    _status.Text = "Inserted another copy.";
+                    RefreshPending();
+                }
+                catch (Exception e) // e.g. cursor inside a protected region, no slide open
+                {
+                    _status.Text = e.Message;
+                }
+                return;
+            }
             var grant = _list.SelectedItem as PendingGrant;
             if (grant == null) return;
             try

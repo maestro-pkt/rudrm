@@ -1,0 +1,18 @@
+{
+  "index_patterns": ["pqdrm-logs-*"],
+  "priority": 100,
+  "template": {
+    "settings": { "number_of_shards": 1, "number_of_replicas": 0 },
+    "mappings": {
+      "dynamic": false,
+      "properties": {
+        "timestamp": { "type": "date" },
+        "kind":      { "type": "keyword" },
+        "service":   { "type": "keyword" },
+        "level":     { "type": "keyword" },
+        "stream":    { "type": "keyword" },
+        "message":   { "type": "text", "fields": { "raw": { "type": "keyword", "ignore_above": 512 } } }
+      }
+    }
+  }
+}

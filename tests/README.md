@@ -11,9 +11,11 @@
 | `manual/capture-window.ps1` | Helper for the above: the backdrop window and a BitBlt capture of a window's rectangle | |
 | `manual/remove-dev-registry.ps1` | Removes the dev machine's HKCU test registrations when testing is done: both native-messaging hosts and `EnableTestAutomation`. `-WhatIf` shows what it would remove | |
 | `manual/creator-browser.mjs` | The creator & admin console end to end as alice, bob and carol (Playwright) | see `docs/test-plan.md` phase 8 |
+| `manual/extension-browser.mjs` | Extension requests: bob asks, alice's badge appears live, alice approves, bob's inbox reopens (Playwright) | see `docs/test-plan.md` phase 5, P5-29 to P5-31 |
+| `manual/csrf-browser.mjs` | A hostile page on another origin auto-submits a form to `POST /api/share` as bob; expects 403 and no share (threat model T-21) | see `docs/test-plan.md` phase 9, P9-51 |
 | `manual/word-phase7.ps1`, `manual/ppt-phase7.ps1` | Office add-ins driven over COM | see `docs/test-plan.md` phase 7 |
 | `vm/linux-browser.ps1` | Disposable Debian + Chromium container (noVNC) with one person's keys installed (`-User bob`, a PEM pair, or a `.p12`) | see `tests/vm/README.md` |
-| `vm/windows-vm.ps1` | Disposable Windows 11 VirtualBox VM from your ISO, keys installed at setup, optional `-Msi`. Not yet run through a real install | see `tests/vm/README.md` |
+| `vm/windows-vm.ps1` | Disposable Windows 11 VirtualBox VM from your ISO, keys installed at setup, optional `-Msi`. Run end to end 2026-12-10 (MSI not yet) | see `tests/vm/README.md` |
 
 ## Running the Vitest suite
 
@@ -28,7 +30,10 @@ npm run test:slow   # + the timed checks P3-13, P3-14, P6-04: ~4 min
 
 `api/global-setup.ts` stops early with a clear message if the server, the PKI or the seed is
 missing. A few tests call `docker` (openssl chain checks, the S3 at-rest check, psql for the
-renewal and audit-tamper checks) and are skipped when docker isn't available. The tamper test
+renewal and audit-tamper checks) and are skipped when docker isn't available. Under heavy memory
+pressure `docker ps` itself can fail, and those tests then skip rather than fail: check that a run
+skipped only the 3 slow tests. P9-54 (`p9-log-shipping.test.ts`) runs only when the `opensearch`
+compose profile is up. The tamper test
 always restores the row it changes.
 
 Every test creates its own content from `manual/fixtures/`, so the suite can run repeatedly

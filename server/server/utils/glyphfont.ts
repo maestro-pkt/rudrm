@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 // @ts-expect-error - no published types for opentype.js
 import opentype from "opentype.js";
 import wawoff2 from "wawoff2";
+import { timed } from "./metrics.ts";
 
 // Per-session glyph-scrambled WOFF2 font (plan.md §5): same visual glyph
 // shapes as a real font, but remapped onto randomized-per-session Private
@@ -74,7 +75,7 @@ export interface SessionFont {
   charMap: Record<string, number>;
 }
 
-export async function generateSessionFont(seed: string): Promise<SessionFont> {
+async function generateSessionFontUntimed(seed: string): Promise<SessionFont> {
   const base = getBaseFont();
   const permutation = seededPermutation(CHARSET.length, seed);
 
@@ -132,3 +133,7 @@ export function scrambleText(text: string, charMap: Record<string, number>): str
     })
     .join("");
 }
+
+// Timed under pqdrm_op_duration_seconds (utils/metrics.ts).
+export const generateSessionFont = (...args: Parameters<typeof generateSessionFontUntimed>): ReturnType<typeof generateSessionFontUntimed> =>
+  timed("font_generate", () => generateSessionFontUntimed(...args));

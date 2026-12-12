@@ -5,6 +5,7 @@
 import { createError, createEventStream, defineEventHandler } from "h3";
 import type { MtlsContext } from "../middleware/mtls";
 import { subscribe } from "../utils/events";
+import { metrics } from "../utils/metrics";
 
 export default defineEventHandler((event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
@@ -14,11 +15,15 @@ export default defineEventHandler((event) => {
 
   const stream = createEventStream(event);
 
+  const m = metrics();
   const unsubscribe = subscribe(mtls.userId, (payload) => {
+    m.ssePushes.inc({ type: payload.type });
     stream.push({ event: payload.type, data: JSON.stringify(payload) });
   });
+  m.sseConnections.inc();
 
   stream.onClosed(async () => {
+    m.sseConnections.dec();
     unsubscribe();
     await stream.close();
   });

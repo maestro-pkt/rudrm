@@ -1,0 +1,239 @@
+//! The notification-area (tray) icon of `pipe-server --tray`: shows whose
+//! PQ-DRM certificate the agent is acting with and lets the person switch.
+//!
+//! Menu (right- or left-click the icon):
+//!   PQ-DRM agent - acting for alice@pq-drm.test      (or the reason it isn't)
+//!   Server https://...                               (greyed)
+//!   ---
+//!   alice@pq-drm.test  (checked)    one entry per usable certificate
+//!   bob@pq-drm.test
+//!   ---
+//!   Quit
+//!
+//! Choosing a person writes the registered user (user_setting.rs) and wakes
+//! the pipe server, which switches to that certificate in-process within a
+//! moment - no restart, the pipe stays up. With `--user`/`DRM_AGENT_USER`
+//! the choice is pinned for the run, so the entries are greyed.
+//!
+//! Its own thread with a hidden window and message loop, like viewer.rs.
+
+use std::sync::{Arc, Mutex, OnceLock};
+use windows::core::{w, HSTRING, PCWSTR};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Shell::{
+    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
+};
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+#[derive(Default, Clone)]
+pub struct TrayStatus {
+    pub usable: Vec<String>,
+    pub current: Option<String>,
+    pub error: Option<String>,
+}
+
+struct Shared {
+    status: Arc<Mutex<TrayStatus>>,
+    server: String,
+    pinned: bool,
+    on_choose: Box<dyn Fn(String) + Send + Sync>,
+    taskbar_created: u32,
+}
+
+static SHARED: OnceLock<Shared> = OnceLock::new();
+static HWND_VALUE: OnceLock<isize> = OnceLock::new();
+
+const WM_TRAY: u32 = WM_APP + 1;
+const WM_REFRESH: u32 = WM_APP + 2;
+const ID_QUIT: usize = 1;
+const ID_FIRST_USER: usize = 100;
+
+/// Handle to the tray thread: tell it the status changed.
+#[derive(Clone)]
+pub struct Tray;
+
+impl Tray {
+    pub fn refresh(&self) {
+        if let Some(h) = HWND_VALUE.get() {
+            unsafe {
+                let _ = PostMessageW(Some(HWND(*h as *mut _)), WM_REFRESH, WPARAM(0), LPARAM(0));
+            }
+        }
+    }
+}
+
+/// Starts the tray icon on its own thread. `on_choose` runs on that thread
+/// when the person picks a certificate.
+pub fn start(
+    status: Arc<Mutex<TrayStatus>>,
+    server: String,
+    pinned: bool,
+    on_choose: impl Fn(String) + Send + Sync + 'static,
+) -> Tray {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
+        let _ = SHARED.set(Shared { status, server, pinned, on_choose: Box::new(on_choose), taskbar_created });
+        match create_window() {
+            Ok(hwnd) => {
+                let _ = HWND_VALUE.set(hwnd.0 as isize);
+                add_icon(hwnd);
+                let _ = tx.send(());
+                let mut msg = MSG::default();
+                unsafe {
+                    while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+                        let _ = TranslateMessage(&msg);
+                        DispatchMessageW(&msg);
+                    }
+                }
+            }
+            Err(e) => {
+                eprintln!("drm-agent: tray icon: {e}");
+                let _ = tx.send(());
+            }
+        }
+    });
+    let _ = rx.recv();
+    Tray
+}
+
+fn create_window() -> Result<HWND, String> {
+    unsafe {
+        let instance = GetModuleHandleW(None).map_err(|e| e.to_string())?;
+        let class = w!("PqDrmAgentTray");
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(window_proc),
+            hInstance: HINSTANCE(instance.0),
+            lpszClassName: class,
+            ..Default::default()
+        };
+        RegisterClassW(&wc);
+        // A hidden top-level window (not message-only: TrackPopupMenu needs
+        // a window that can be made foreground).
+        CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            class,
+            w!("PQ-DRM agent"),
+            WS_OVERLAPPED,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Some(HINSTANCE(instance.0)),
+            None,
+        )
+        .map_err(|e| format!("CreateWindowEx: {e}"))
+    }
+}
+
+fn tooltip() -> String {
+    let Some(sh) = SHARED.get() else { return "PQ-DRM agent".into() };
+    let st = sh.status.lock().unwrap().clone();
+    match (&st.current, &st.error) {
+        (Some(u), _) => format!("PQ-DRM agent: {u}"),
+        (None, Some(_)) => "PQ-DRM agent: no user chosen - click to choose".into(),
+        (None, None) => "PQ-DRM agent: starting".into(),
+    }
+}
+
+fn icon_data(hwnd: HWND) -> NOTIFYICONDATAW {
+    let mut nid = NOTIFYICONDATAW {
+        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: hwnd,
+        uID: 1,
+        uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
+        uCallbackMessage: WM_TRAY,
+        hIcon: unsafe { LoadIconW(None, IDI_SHIELD).unwrap_or_default() },
+        ..Default::default()
+    };
+    let tip: Vec<u16> = tooltip().encode_utf16().take(nid.szTip.len() - 1).collect();
+    nid.szTip[..tip.len()].copy_from_slice(&tip);
+    nid
+}
+
+fn add_icon(hwnd: HWND) {
+    unsafe {
+        let _ = Shell_NotifyIconW(NIM_ADD, &icon_data(hwnd));
+    }
+}
+
+fn show_menu(hwnd: HWND) {
+    let Some(sh) = SHARED.get() else { return };
+    let st = sh.status.lock().unwrap().clone();
+    unsafe {
+        let Ok(menu) = CreatePopupMenu() else { return };
+        let header = match (&st.current, &st.error) {
+            (Some(u), _) => format!("PQ-DRM agent - acting for {u}"),
+            (None, Some(e)) => format!("PQ-DRM agent - {e}"),
+            (None, None) => "PQ-DRM agent - starting".into(),
+        };
+        let add = |flags: MENU_ITEM_FLAGS, id: usize, text: &str| {
+            let _ = AppendMenuW(menu, flags, id, &HSTRING::from(text));
+        };
+        add(MF_STRING | MF_GRAYED, 0, &header);
+        add(MF_STRING | MF_GRAYED, 0, &format!("Server {}", sh.server));
+        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+        if st.usable.is_empty() {
+            add(MF_STRING | MF_GRAYED, 0, "No PQ-DRM certificate in your Windows store");
+        }
+        for (i, email) in st.usable.iter().enumerate() {
+            let mut flags = MF_STRING;
+            if st.current.as_deref() == Some(email.as_str()) {
+                flags |= MF_CHECKED;
+            }
+            if sh.pinned {
+                flags |= MF_GRAYED;
+            }
+            add(flags, ID_FIRST_USER + i, email);
+        }
+        if sh.pinned {
+            add(MF_STRING | MF_GRAYED, 0, "(chosen by --user / DRM_AGENT_USER for this run)");
+        }
+        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+        add(MF_STRING, ID_QUIT, "Quit");
+
+        let mut pt = POINT::default();
+        let _ = GetCursorPos(&mut pt);
+        let _ = SetForegroundWindow(hwnd);
+        let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, Some(0), hwnd, None);
+        let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
+        let _ = DestroyMenu(menu);
+
+        let cmd = cmd.0 as usize;
+        if cmd == ID_QUIT {
+            let _ = Shell_NotifyIconW(NIM_DELETE, &icon_data(hwnd));
+            eprintln!("drm-agent: quit from the tray menu");
+            std::process::exit(0);
+        }
+        if cmd >= ID_FIRST_USER {
+            if let Some(email) = st.usable.get(cmd - ID_FIRST_USER) {
+                (sh.on_choose)(email.clone());
+            }
+        }
+    }
+}
+
+unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    match msg {
+        WM_TRAY => {
+            let event = (lparam.0 as u32) & 0xffff;
+            if event == WM_RBUTTONUP || event == WM_LBUTTONUP {
+                show_menu(hwnd);
+            }
+            LRESULT(0)
+        }
+        WM_REFRESH => {
+            let _ = Shell_NotifyIconW(NIM_MODIFY, &icon_data(hwnd));
+            LRESULT(0)
+        }
+        _ if SHARED.get().is_some_and(|s| s.taskbar_created != 0 && msg == s.taskbar_created) => {
+            // Explorer restarted: the icon is gone, add it again.
+            add_icon(hwnd);
+            LRESULT(0)
+        }
+        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}

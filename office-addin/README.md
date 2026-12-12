@@ -26,10 +26,15 @@ The add-in never talks to the server and never holds a key. Every server call go
    the selected paragraphs; without a selection, it covers the whole item. The buttons are
    disabled when the tier's policy doesn't allow the clip. For scripts:
    `node tests/manual/drm-client.mjs clip <who> <contentId> word`.
-2. **PQ-DRM tab → Pending DRM clips** lists the device owner's grants (agent `pending`).
-   Choosing **Insert at cursor** redeems the grant (agent `redeem`, device-signed). The result
-   is a key-free package: the clip license, bound to the *device* cert, plus the segment
-   ciphertext.
+2. **PQ-DRM tab → Authorized clips** lists the signed-in person's grants (agent `pending`); a
+   read-only **Signed in as** box at the top shows whose (agent `hello`). drm-agent takes the
+   person's PQ-DRM certificate from the Windows store (the registered user, switched from the
+   agent's tray icon or `drm-agent user set`) and presents it alongside a device signature. A
+   grant made from a highlighted part of the text is listed as "selected text" and inserts only
+   those characters.
+   Choosing **Insert at cursor** redeems the grant (agent `redeem`). The result is a key-free
+   package: the clip license, bound to the person's cert and naming the device, plus the text
+   segment ciphertext.
 3. The package goes into a CustomXMLPart (`urn:pq-drm:clips:v1`). A locked rich-text content
    control tagged `pqdrm:<licenseId>` marks where the clip sits.
 4. The agent's `open` leases keys, decrypts, and returns plaintext. The add-in writes it into
@@ -109,8 +114,11 @@ point below is documented in its `ClipManager.cs`:
   found inside groups too, so grouping a region can't hide it from the save strip. The package
   is stored in `Presentation.CustomXMLParts`, the same format as Word. plan.md says Tags; a
   CustomXMLPart holds the same data without size limits.
-- **No content-control lock.** `Shape.Locked` is set where the PowerPoint build supports it.
-  Text editing in a region is deselected in `WindowSelectionChange`. A 1-second guard rewrites
+- **No content-control lock.** A region moves and resizes like any text box (since
+  2026-12-10; `Shape.Locked` used to stop that), and its text shrinks to fit. Its *text* can't
+  be edited: text editing in a region is deselected in `WindowSelectionChange`. A region that
+  lands in a presentation without its clip (dragged into another window) is blanked to the
+  placeholder within a second. A 1-second guard rewrites
   any region whose text was edited or undone. PowerPoint has no API to clear the undo stack,
   so Ctrl+Z after a revert can show old plaintext for up to one tick. Capture exclusion stays
   on during that tick.
@@ -168,7 +176,7 @@ Get-ChildItem Cert:\CurrentUser\My | ? Subject -like "CN=PQ-DRM Dev Add-in Signi
 Smoke test, without Word:
 
 ```sh
-drm-agent pipe-server --config <drm-agent-config.json> --allow-any-client   # separate terminal
+drm-agent pipe-server --config <drm-agent-config.json> --allow-any-client --user alice@pq-drm.test   # separate terminal
 node tests/manual/drm-client.mjs clip alice <contentId> word
 office-addin/PqDrm.Office.Smoke/bin/Debug/net48/PqDrm.Office.Smoke.exe word
 ```

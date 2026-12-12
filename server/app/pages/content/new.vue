@@ -56,8 +56,6 @@ async function create() {
       html: html.value,
       ...rulesBody(rules.value, recipients.value),
     };
-    // Documents can't be copied into Office yet (the server refuses it too).
-    for (const p of body.policies) Object.assign(p, { canClipWord: false, canClipPpt: false });
     const res = await api<{ id: string }>("/api/content", { method: "POST", body });
     toast.add({ severity: "success", summary: "Protected", detail: `"${body.title}" is encrypted and stored.`, life: 5000 });
     await navigateTo(`/content/${res.id}`);

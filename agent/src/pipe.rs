@@ -8,7 +8,7 @@
 //! response per line, any number of requests per connection:
 //!
 //!   -> {"id":1,"op":"hello"}
-//!   <- {"id":1,"ok":true,"result":{"agent":"drm-agent 0.1.0","deviceId":"..."}}
+//!   <- {"id":1,"ok":true,"result":{"agent":"drm-agent 0.1.0","deviceId":"...","user":"alice@pq-drm.test"}}
 //!   -> {"id":2,"op":"pending","targetApp":"word"}
 //!   -> {"id":3,"op":"redeem","grantId":"..."}          result: ClipPackage
 //!   -> {"id":4,"op":"open","package":{...ClipPackage}} result: OpenedClip
@@ -30,8 +30,12 @@
 
 use crate::clip::{self, ClipPackage, ClipState};
 use crate::device_api::DeviceApi;
+use crate::tray::{Tray, TrayStatus};
+use crate::{user_cert, user_setting};
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
 
@@ -42,16 +46,46 @@ pub fn pipe_name() -> String {
 
 const ALLOWED_CLIENTS: &[&str] = &["winword.exe", "powerpnt.exe"];
 
-struct Ctx {
-    api: DeviceApi,
-    state: ClipState,
-    allow_any_client: bool,
+/// What the pipe server needs to build a client for any person.
+pub struct Settings {
+    pub server: String,
+    pub ca_bundle: PathBuf,
+    pub device_id: String,
+    pub device_key: PathBuf,
+    /// `--user` / `DRM_AGENT_USER`: fixed for this run.
+    pub pinned: Option<String>,
 }
 
-pub async fn serve(api: DeviceApi, allow_any_client: bool) -> Result<(), String> {
+/// The person the agent currently acts for. Swapped whole when the
+/// registered user changes; a new person starts with an empty lease chain.
+#[derive(Default)]
+struct Identity {
+    api: Option<Arc<DeviceApi>>,
+    state: Arc<ClipState>,
+    email: Option<String>,
+    error: Option<String>,
+}
+
+struct Ctx {
+    settings: Settings,
+    identity: RwLock<Identity>,
+    allow_any_client: bool,
+    wake: tokio::sync::Notify,
+}
+
+/// How often the server re-reads the registered user and the certificate
+/// store (a tray choice also wakes it at once).
+const IDENTITY_POLL: Duration = Duration::from_secs(2);
+
+pub async fn serve(settings: Settings, allow_any_client: bool, tray: bool) -> Result<(), String> {
     let name = pipe_name();
     let sa = security::OwnerOnly::new().map_err(|e| format!("building pipe security descriptor: {e}"))?;
-    let ctx = Arc::new(Ctx { api, state: ClipState::default(), allow_any_client });
+    let ctx = Arc::new(Ctx {
+        settings,
+        identity: RwLock::new(Identity::default()),
+        allow_any_client,
+        wake: tokio::sync::Notify::new(),
+    });
 
     let mut opts = ServerOptions::new();
     opts.reject_remote_clients(true);
@@ -61,6 +95,19 @@ pub async fn serve(api: DeviceApi, allow_any_client: bool) -> Result<(), String>
         .create(&mut first, &name)
         .map_err(|e| format!("creating {name} (already running, or squatted?): {e}"))?;
     eprintln!("drm-agent: listening on {name}{}", if allow_any_client { " (any client process allowed)" } else { "" });
+
+    let status = Arc::new(Mutex::new(TrayStatus::default()));
+    let tray = tray.then(|| {
+        let wake_ctx = ctx.clone();
+        crate::tray::start(status.clone(), ctx.settings.server.clone(), ctx.settings.pinned.is_some(), move |email| {
+            match user_setting::write(Some(&email)) {
+                Ok(()) => eprintln!("drm-agent: registered user set to {email} (tray)"),
+                Err(e) => eprintln!("drm-agent: {e}"),
+            }
+            wake_ctx.wake.notify_one();
+        })
+    });
+    tokio::spawn(follow_identity(ctx.clone(), status, tray));
 
     loop {
         server.connect().await.map_err(|e| format!("accepting pipe client: {e}"))?;
@@ -72,6 +119,69 @@ pub async fn serve(api: DeviceApi, allow_any_client: bool) -> Result<(), String>
                 eprintln!("drm-agent: pipe client: {e}");
             }
         });
+    }
+}
+
+/// Keeps `ctx.identity` on the person chosen by `user_cert::resolve_choice`
+/// (pinned, else registered, else the only certificate). Switching builds a
+/// new HTTPS client with the new certificate; the pipe stays up throughout.
+async fn follow_identity(ctx: Arc<Ctx>, status: Arc<Mutex<TrayStatus>>, tray: Option<Tray>) {
+    loop {
+        let pinned = ctx.settings.pinned.clone();
+        let looked = tokio::task::spawn_blocking(move || {
+            let usable = user_cert::list();
+            let choice = usable.clone().and_then(|u| user_cert::resolve_choice(pinned.as_deref(), user_setting::read().as_deref(), &u));
+            (usable.unwrap_or_default(), choice)
+        })
+        .await;
+        if let Ok((usable, choice)) = looked {
+            let current = ctx.identity.read().unwrap().email.clone();
+            match choice {
+                Ok(email) if current.as_deref() != Some(email.as_str()) => {
+                    let s = &ctx.settings;
+                    let (server, ca, dev, key) = (s.server.clone(), s.ca_bundle.clone(), s.device_id.clone(), s.device_key.clone());
+                    let wanted = email.clone();
+                    let built = tokio::task::spawn_blocking(move || {
+                        let person = user_cert::find(Some(&wanted))?;
+                        let fp = person.fingerprint[..16].to_string();
+                        DeviceApi::new(&server, &ca, &dev, &key, Some(person)).map(|api| (api, fp))
+                    })
+                    .await
+                    .unwrap_or_else(|e| Err(e.to_string()));
+                    let mut id = ctx.identity.write().unwrap();
+                    match built {
+                        Ok((api, fp)) => {
+                            eprintln!("drm-agent: acting for {email} (certificate {fp})");
+                            *id = Identity { api: Some(Arc::new(api)), state: Arc::default(), email: Some(email), error: None };
+                        }
+                        Err(e) => {
+                            eprintln!("drm-agent: can't act for {email}: {e}");
+                            *id = Identity { error: Some(format!("can't act for {email}: {e}")), ..Identity::default() };
+                        }
+                    }
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    let mut id = ctx.identity.write().unwrap();
+                    if id.email.is_some() || id.error.as_deref() != Some(e.as_str()) {
+                        eprintln!("drm-agent: {e}");
+                        *id = Identity { error: Some(e), ..Identity::default() };
+                    }
+                }
+            }
+            {
+                let id = ctx.identity.read().unwrap();
+                let mut st = status.lock().unwrap();
+                *st = TrayStatus { usable, current: id.email.clone(), error: id.error.clone() };
+            }
+            if let Some(t) = &tray {
+                t.refresh();
+            }
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(IDENTITY_POLL) => {}
+            _ = ctx.wake.notified() => {}
+        }
     }
 }
 
@@ -116,20 +226,44 @@ async fn dispatch(ctx: &Ctx, req: &Value) -> Result<Value, String> {
             .ok_or_else(|| format!("{name} is required"))
     };
     match req.get("op").and_then(|v| v.as_str()).unwrap_or("") {
-        "hello" => Ok(json!({ "agent": concat!("drm-agent ", env!("CARGO_PKG_VERSION")), "deviceId": ctx.api.device_id })),
-        "pending" => clip::pending(&ctx.api, &str_field("targetApp")?).await,
+        "hello" => {
+            let id = ctx.identity.read().unwrap();
+            return Ok(json!({
+                "agent": concat!("drm-agent ", env!("CARGO_PKG_VERSION")),
+                "deviceId": ctx.settings.device_id,
+                "user": id.email,
+                "userError": id.error,
+            }));
+        }
+        _ => {}
+    }
+    // Every other op acts for the current person.
+    let (api, state) = {
+        let id = ctx.identity.read().unwrap();
+        match &id.api {
+            Some(api) => (api.clone(), id.state.clone()),
+            None => {
+                return Err(id
+                    .error
+                    .clone()
+                    .unwrap_or_else(|| "drm-agent is still choosing a certificate; try again".into()))
+            }
+        }
+    };
+    match req.get("op").and_then(|v| v.as_str()).unwrap_or("") {
+        "pending" => clip::pending(&api, &str_field("targetApp")?).await,
         "redeem" => {
-            let pkg = clip::redeem(&ctx.api, &str_field("grantId")?).await?;
+            let pkg = clip::redeem(&api, &str_field("grantId")?).await?;
             serde_json::to_value(pkg).map_err(|e| e.to_string())
         }
         "open" => {
             let pkg: ClipPackage = serde_json::from_value(req.get("package").cloned().ok_or("package is required")?)
                 .map_err(|e| format!("package: {e}"))?;
-            let opened = clip::open(&ctx.api, &ctx.state, &pkg).await?;
+            let opened = clip::open(&api, &state, &pkg).await?;
             serde_json::to_value(opened).map_err(|e| e.to_string())
         }
         "close" => {
-            clip::close(&ctx.state, &str_field("licenseId")?);
+            clip::close(&state, &str_field("licenseId")?);
             Ok(json!({}))
         }
         other => Err(format!("unknown op '{other}'")),

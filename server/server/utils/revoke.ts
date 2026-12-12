@@ -10,6 +10,7 @@ import { content, licenses, revocations, shares } from "../db/schema";
 import { getEffectiveAccess } from "./access";
 import { appendAudit } from "./audit";
 import { publish } from "./events";
+import { extendedShareIds } from "./extensions.ts";
 
 type LicenseRow = typeof licenses.$inferSelect;
 type ShareRow = typeof shares.$inferSelect;
@@ -84,8 +85,12 @@ export async function reconcileContentAccess(
       .from(shares)
       .where(and(eq(shares.contentId, contentId), isNull(shares.revokedAt), gt(shares.notAfter, now)));
     let changed = false;
+    // A share the creator extended (an approved extension request) is the
+    // creator's own grant from then on, so it no longer hangs on its
+    // sharer's access - only on the item and its tiers.
+    const extended = await extendedShareIds(contentId);
     for (const s of live) {
-      const sharer = inactive ? null : await getEffectiveAccess(item, s.sharedBy);
+      const sharer = inactive ? null : extended.has(s.id) ? { allowedTiers: [s.tier] } : await getEffectiveAccess(item, s.sharedBy);
       const ok = sharer && sharer.allowedTiers.includes(s.tier) && item.allowedTiers.includes(s.tier);
       if (!ok && (await revokeShare(s, actorId, reason))) {
         revokedShares.push(s.id);

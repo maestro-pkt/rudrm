@@ -1,0 +1,141 @@
+// Browser check for extension requests (docs/test-plan.md P5-29 to P5-31),
+// in real Chrome/Edge through Playwright's clientCertificates, like
+// creator-browser.mjs. Needs the stack up and seeded, and docker on PATH (the
+// window is closed by moving the item's dates in Postgres).
+//
+//   node tests/manual/extension-browser.mjs [--channel chrome|msedge] [--headed] [--out <dir>]
+//
+// alice makes an item for bob and closes its window; bob asks for more time
+// from Shared with me; alice's Requests badge appears without a reload (SSE);
+// alice approves on the Requests page; bob's inbox shows the item open again
+// without a reload, and the viewer renders it.
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { mkdirSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const requireFrom = createRequire(
+  process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
+);
+const { chromium } = requireFrom("playwright");
+const PKI_OUT = resolve(process.env.PKI_OUT ?? join(HERE, "..", "..", "pki", "out"));
+const SERVER = process.env.DRM_SERVER ?? "https://localhost:8443";
+
+const args = process.argv.slice(2);
+const flag = (name, dflt) => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 ? args[i + 1] : dflt;
+};
+const channel = flag("channel", "chrome");
+const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `pqdrm-extension-${Date.now()}`)));
+mkdirSync(out, { recursive: true });
+
+const results = [];
+const check = (id, ok, detail = "") => {
+  results.push({ id, ok, detail });
+  console.log(`${ok ? "PASS" : "FAIL"} ${id}${detail ? ` - ${detail}` : ""}`);
+};
+const problems = [];
+const shot = (page, name) => page.screenshot({ path: join(out, `${name}.png`), fullPage: true });
+const psql = (sql) =>
+  execFileSync("docker", ["exec", "drm-postgres-1", "psql", "-U", "drm", "-d", "drm", "-tAc", sql], { encoding: "utf8" }).trim();
+
+const browser = await chromium.launch({ channel, headless: !args.includes("--headed") });
+async function as(who) {
+  const context = await browser.newContext({
+    ignoreHTTPSErrors: true,
+    viewport: { width: 1280, height: 900 },
+    clientCertificates: [{
+      origin: SERVER,
+      certPath: join(PKI_OUT, "classical", "users", `${who}.crt`),
+      keyPath: join(PKI_OUT, "classical", "users", `${who}.key`),
+    }],
+  });
+  const page = await context.newPage();
+  page.on("console", (m) => m.type() === "error" && !/403/.test(m.text()) && problems.push(`[${who}] console: ${m.text()}`));
+  page.on("pageerror", (e) => problems.push(`[${who}] page error: ${e}`));
+  return page;
+}
+const api = (page, path, init) =>
+  page.evaluate(async ([p, i]) => {
+    const r = await fetch(p, i && { method: i.method, headers: { "content-type": "application/json" }, body: JSON.stringify(i.body) });
+    return { status: r.status, data: await r.json().catch(() => null) };
+  }, [path, init]);
+
+const title = `Extension check ${new Date().toISOString().slice(0, 16)}`;
+try {
+  const alice = await as("alice");
+  await alice.goto(`${SERVER}/content`);
+  const now = Date.now();
+  const made = await api(alice, "/api/content", {
+    method: "POST",
+    body: {
+      title, contentType: "text",
+      text: "First paragraph, for the extension check.\n\nSecond paragraph.",
+      notBefore: new Date(now - 3600e3).toISOString(), notAfter: new Date(now + 7 * 864e5).toISOString(),
+      leaseTtlDefaultSeconds: 600, allowedTiers: ["D"],
+      policies: [{ tier: "D", canView: true }],
+      recipients: [{ email: "bob@pq-drm.test", allowedTiers: ["D"] }],
+    },
+  });
+  if (made.status !== 200) throw new Error(`create failed: ${JSON.stringify(made)}`);
+  const id = made.data.id;
+  psql(`update content set not_before = now() - interval '2 hours', not_after = now() - interval '1 minute' where id = '${id}'`);
+  // Nothing of alice's left pending from earlier runs, so the badge starts at 0.
+  psql(`update extension_requests set status = 'declined' where status = 'pending' and content_id in (select id from content where created_by = (select id from users where email = 'alice@pq-drm.test'))`);
+  await alice.reload();
+  await alice.waitForLoadState("networkidle");
+  const badgeBefore = await alice.getByTestId("requests-badge").count();
+
+  // bob asks.
+  const bob = await as("bob");
+  await bob.goto(`${SERVER}/inbox`);
+  const row = bob.locator("tr", { hasText: title });
+  await row.getByTestId("request-extension").click();
+  await bob.locator("#ext-msg").fill("Please, one more hour.");
+  await shot(bob, "1-bob-request-dialog");
+  await bob.getByTestId("send-extension").click();
+  await bob.getByTestId("ext-notice").waitFor();
+  await row.getByText("Extension requested").waitFor();
+  check("P5-29 bob can request an extension on a closed item from Shared with me", true);
+  await shot(bob, "2-bob-requested");
+
+  // alice's badge, live.
+  await alice.getByTestId("requests-badge").waitFor({ timeout: 10_000 });
+  const badge = await alice.getByTestId("requests-badge").innerText();
+  check("P5-30 alice's Requests badge appears without a reload", badgeBefore === 0 && badge === "1", `badge ${badge}`);
+  await shot(alice, "3-alice-badge");
+
+  await alice.getByRole("link", { name: /Requests/ }).click();
+  const waiting = alice.getByTestId("waiting").locator("tr", { hasText: title });
+  await waiting.getByText("Please, one more hour.").waitFor();
+  await shot(alice, "4-alice-requests");
+  await waiting.getByTestId("approve").click();
+  await alice.getByTestId("confirm-approve").click();
+  await alice.getByTestId("requests-notice").waitFor();
+  await alice.getByTestId("answered").locator("tr", { hasText: title }).getByText("approved").waitFor();
+  const badgeAfter = await alice.getByTestId("requests-badge").count();
+  await shot(alice, "5-alice-approved");
+
+  // bob's inbox flips to active on the pushed decision; the viewer renders.
+  await row.getByRole("button", { name: "Open" }).waitFor({ timeout: 10_000 });
+  await row.getByText("extended for you").waitFor();
+  await shot(bob, "6-bob-extended");
+  const viewer = await bob.context().newPage();
+  await viewer.goto(`${SERVER}/viewer/${id}`);
+  await viewer.waitForFunction(() => document.querySelector("[data-testid=status], .status")?.textContent?.length !== 0, null, { timeout: 15_000 }).catch(() => {});
+  await viewer.waitForTimeout(3000);
+  const errorShown = await viewer.getByText(/outside its access window|isn't available/i).count();
+  await shot(viewer, "7-bob-viewer");
+  check("P5-31 alice approves on Requests; bob's inbox reopens live and the viewer opens", badgeAfter === 0 && errorShown === 0,
+    `badge after ${badgeAfter}, viewer errors ${errorShown}`);
+} catch (e) {
+  check("run", false, String(e));
+} finally {
+  await browser.close();
+}
+if (problems.length) console.log("Problems:\n  " + problems.join("\n  "));
+console.log(`Screenshots: ${out}`);
+process.exit(results.every((r) => r.ok) ? 0 : 1);

@@ -59,3 +59,20 @@ const server = createServer(tlsOptions, handler);
 server.listen(port, host, () => {
   console.log(`PQ-DRM listening on https://${host}:${port}`);
 });
+
+// Prometheus metrics (server/utils/metrics.ts) on their own plain-HTTP port,
+// not on the mTLS listener: a scraper has no person's certificate, and the
+// metrics carry no personal or content data. Keep this port off the public
+// network (compose publishes it on 127.0.0.1 only). METRICS_PORT=0 turns it off.
+const metricsPort = Number(process.env.METRICS_PORT ?? 9464);
+if (metricsPort > 0) {
+  const { createServer: createHttpServer } = await import("node:http");
+  createHttpServer(async (req, res) => {
+    const m = globalThis.__pqdrmMetrics;
+    if (req.method !== "GET" || req.url !== "/metrics") return res.writeHead(404).end();
+    if (!m) return res.writeHead(503).end("metrics not ready\n");
+    res.writeHead(200, { "content-type": m.registry.contentType }).end(await m.registry.metrics());
+  }).listen(metricsPort, process.env.METRICS_HOST ?? "0.0.0.0", () => {
+    console.log(`PQ-DRM metrics on http://${process.env.METRICS_HOST ?? "0.0.0.0"}:${metricsPort}/metrics`);
+  });
+}

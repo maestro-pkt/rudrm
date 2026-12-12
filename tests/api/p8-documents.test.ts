@@ -3,8 +3,8 @@
 // stores (only encrypted blocks, no HTML), what a client decrypts back, and
 // the parser's guards.
 import { beforeAll, describe, expect, it } from "vitest";
-import { aesGcmDecrypt, fixture, http, lease, makePng, pngSize } from "../lib/drm.mjs";
-import { expectStatus, getJson, license, psql } from "./util";
+import { aesGcmDecrypt, clipLease, deviceKeyFor, deviceSigned, fixture, http, lease, makePng, pngSize } from "../lib/drm.mjs";
+import { createContent, deviceId, expectStatus, getJson, license, psql } from "./util";
 
 const png = (w: number, h: number) => `data:image/png;base64,${makePng(w, h).toString("base64")}`;
 const docBody = (html: string, overrides: Record<string, unknown> = {}) => ({
@@ -110,13 +110,48 @@ describe("P8 documents", () => {
     expect(psql("select count(*) from content")).toBe(before);
   });
 
-  it("P8-46 documents can't be clipped to Office yet", async () => {
-    const r = await create("<p>clip me</p>", {
-      policies: [{ tier: "D", canView: true, canClipWord: true }, { tier: "E", canView: true, canClipWord: true }],
+  it("P8-46 a document's text can be clipped to Office; its images can't", async () => {
+    // alice creates it, so her device (device-01) can redeem the grant.
+    const clipHtml = `<h1>Clip <em>title</em></h1><p>${'<img src="' + png(600, 100) + '">'}</p><p>After the image.</p>`;
+    const r = await create(clipHtml, {
+      policies: [{ tier: "D", canView: true, canClipWord: true, canClipPpt: false }, { tier: "E", canView: true }],
     });
     expectStatus(r, 200);
-    expectStatus(await http("bob", "POST", "/api/clip", { contentId: r.data.id, tier: "D", targetApp: "word", range: { kind: "whole" } }),
-      400, "only plain text content can be clipped");
+    const docId = r.data.id;
+    const segs = [...(await getJson("alice", `/api/content/${docId}`)).segments].sort((a: any, b: any) => a.segmentIndex - b.segmentIndex);
+    const tiles = segs.filter((s: any) => s.kind === "image_tile");
+    expect(tiles.length).toBeGreaterThan(1);
+    const clipReq = (body: Record<string, unknown>) =>
+      http("alice", "POST", "/api/clip", { contentId: docId, tier: "D", targetApp: "word", ...body });
+
+    // Policy still decides: PowerPoint is off for D.
+    expectStatus(await clipReq({ targetApp: "ppt" }), 403, "does not allow clipping to ppt");
+    // A range that covers only image tiles has nothing to clip.
+    const t0 = tiles[0].segmentIndex, t1 = tiles[tiles.length - 1].segmentIndex;
+    expectStatus(await clipReq({ range: { kind: "range", startIndex: t0, endIndex: t1 } }), 400, "no text to clip");
+
+    const g = await clipReq({ range: { kind: "whole" } });
+    expectStatus(g, 200);
+    const dev = await deviceId();
+    const fields = await deviceSigned(dev, deviceKeyFor(), `clip-redeem\n${g.data.grantId}`);
+    const red = await http("alice", "POST", "/api/clip/redeem", { ...fields, grantId: g.data.grantId });
+    expectStatus(red, 200);
+    // Text blocks only, in order; no image tile is handed out.
+    expect(red.data.segments.map((s: any) => s.kind)).toEqual(["rich_text", "rich_text"]);
+    const l = await clipLease(dev, deviceKeyFor(), red.data.licenseId, red.data.segments.map((s: any) => s.segmentId));
+    expect(l.error).toBeUndefined();
+    const blocks = red.data.segments.map((s: any) =>
+      JSON.parse(aesGcmDecrypt(l.deks.get(s.segmentId), Buffer.from(s.ciphertext, "base64")).toString("utf8")));
+    expect(blocks.map((b: any) => [b.b, b.t])).toEqual([["h1", "Clip title"], ["p", "After the image."]]);
+    // Nor can the clip license lease an image tile's key.
+    const img = await clipLease(dev, deviceKeyFor(), red.data.licenseId, [tiles[0].id]);
+    expect(img.error).toContain("images aren't part of a clip");
+  });
+
+  it("P8-48 image items still can't be clipped", async () => {
+    const item = await createContent("alice", "image-basic.json", { policies: [{ tier: "D", canView: true, canClipWord: true }] });
+    expectStatus(await http("alice", "POST", "/api/clip", { contentId: item.id, tier: "D", targetApp: "word" }),
+      400, "images can't be clipped");
   });
 });
 

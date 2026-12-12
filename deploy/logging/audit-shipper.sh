@@ -1,0 +1,75 @@
+#!/bin/sh
+# Ships new audit_log rows to Vector (deploy/logging/vector.yaml, source audit_in) as
+# newline-delimited JSON over HTTP; Vector sends them on to Loki and OpenSearch. Runs in the
+# postgres image for its psql (and busybox wget); reads the database, never writes it.
+#
+# Each line carries the row, the actor's email and user number, the email of the person the
+# action was aimed at (share recipient, license owner, extension requester) and chain_ok:
+# whether the row's prev_hash matches the hash of the row before it. That checks the links
+# only; GET /api/admin/audit/verify recomputes the hashes and stays the authority.
+#
+# A batch only counts as shipped once Vector has accepted it (HTTP 200); until then it is
+# retried. The last shipped id is kept in /state so a restart doesn't resend everything.
+# Resending is harmless anyway: OpenSearch uses the audit id as the document id and Loki drops
+# exact duplicates. Status messages go to stderr.
+set -eu
+
+STATE=/state/last-id
+INTERVAL="${SHIP_INTERVAL:-2}"
+TARGET="${SHIP_URL:-http://vector:8687/audit}"
+# busybox wget won't send credentials from the URL unless challenged, so send the header.
+AUTH="Authorization: Basic $(printf 'audit-shipper:%s' "$AUDIT_SHIP_TOKEN" | base64 | tr -d '\n')"
+BATCH="${SHIP_BATCH:-500}"
+mkdir -p "$(dirname "$STATE")"
+last=$(cat "$STATE" 2>/dev/null || echo 0)
+echo "audit-shipper: starting after id $last" >&2
+
+until psql -XAtqc "select 1" >/dev/null 2>&1; do sleep 2; done
+
+while :; do
+  out=$(psql -XAtq -v ON_ERROR_STOP=1 -v last="$last" -v batch="$BATCH" <<'SQL'
+select json_build_object(
+  'kind', 'audit',
+  'id', a.id,
+  'ts', to_char(a.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+  'hour_utc', extract(hour from a.created_at at time zone 'UTC')::int,
+  'event_type', a.event_type,
+  'actor_email', u.email,
+  'actor_number', u.user_number,
+  'content_id', a.content_id,
+  'target_email', t.email,
+  'tier', a.detail->>'tier',
+  'channel', a.detail->>'channel',
+  'target_app', a.detail->>'targetApp',
+  'via', a.detail->>'via',
+  'reason', a.detail->>'reason',
+  'segment_count', (a.detail->>'segmentCount')::int,
+  'chain_ok', a.prev_hash = coalesce(
+    (select p.hash from audit_log p where p.id < a.id order by p.id desc limit 1),
+    repeat('0', 64)),
+  'detail', a.detail
+)
+from audit_log a
+left join users u on u.id = a.actor_user_id
+left join users t on t.id::text = coalesce(a.detail->>'sharedTo', a.detail->>'licenseOwner', a.detail->>'requestedBy')
+where a.id > :last
+order by a.id
+limit :batch;
+SQL
+  ) || { echo "audit-shipper: query failed, retrying" >&2; sleep "$INTERVAL"; continue; }
+
+  if [ -n "$out" ]; then
+    printf '%s\n' "$out" > /tmp/batch
+    if ! wget -q -O /dev/null --header 'Content-Type: application/x-ndjson' --header "$AUTH" --post-file=/tmp/batch "$TARGET"; then
+      echo "audit-shipper: $TARGET refused or unreachable, retrying after id $last" >&2
+      sleep 5
+      continue
+    fi
+    # The id is the first number in the line ("kind" comes before it and holds none).
+    last=$(printf '%s\n' "$out" | tail -n 1 | sed -n 's/^[^0-9]*"id" *: *\([0-9][0-9]*\).*/\1/p')
+    echo "$last" > "$STATE"
+    echo "audit-shipper: shipped up to id $last" >&2
+  else
+    sleep "$INTERVAL"
+  fi
+done

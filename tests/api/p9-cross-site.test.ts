@@ -1,0 +1,106 @@
+// docs/test-plan.md P9-50 (threat model T-21, 2026-12-12): state-changing
+// requests from another site are refused. The browser presents the client
+// certificate to this origin by itself, so before this a plain HTML form on
+// any site could make a signed-in person share, clip or revoke.
+// P9-52: the Prometheus endpoint answers, counts, and carries no personal data.
+// (P9-51, the same attack from a real browser page: tests/manual/csrf-browser.mjs.)
+import { execFileSync } from "node:child_process";
+import { beforeAll, describe, expect, it } from "vitest";
+import { http, SERVER } from "../lib/drm.mjs";
+import { createContent, expectStatus, psql } from "./util";
+
+let item: Awaited<ReturnType<typeof createContent>>;
+const ORIGIN = `https://${SERVER.host}`;
+// The metrics port isn't published to the host (deploy/docker-compose.yml);
+// read it from inside the server container. DRM_METRICS (a URL) overrides,
+// e.g. with docker-compose.debug.yml: http://127.0.0.1:9464/metrics.
+const METRICS = process.env.DRM_METRICS;
+function inContainer(path: string): { status: number; text: string } {
+  const out = execFileSync("docker", ["exec", "drm-nuxt-mtls-1", "node", "-e",
+    `fetch("http://127.0.0.1:9464${path}").then(async r => process.stdout.write(r.status + "\\n" + await r.text()))`,
+  ], { encoding: "utf8" });
+  const nl = out.indexOf("\n");
+  return { status: Number(out.slice(0, nl)), text: out.slice(nl + 1) };
+}
+async function get(path: string) {
+  if (!METRICS) return inContainer(path);
+  const res = await fetch(new URL(path, METRICS));
+  return { status: res.status, text: await res.text() };
+}
+
+const shareBody = () => ({ contentId: item.id, sharedToEmail: "carol@pq-drm.test", tier: "E", contextNote: "P9-50" });
+const shares = () => Number(psql(`select count(*) from shares where content_id = '${item.id}'`));
+
+async function scrape(): Promise<string> {
+  const res = await get("/metrics");
+  expect(res.status).toBe(200);
+  return res.text;
+}
+const counter = (text: string, line: string) => {
+  const hit = text.split("\n").find((l) => l.startsWith(line + " "));
+  return hit ? Number(hit.slice(line.length + 1)) : 0;
+};
+
+describe("P9 cross-site requests (T-21)", () => {
+  beforeAll(async () => {
+    // bob on E and D; E allows sharing the whole item - the case the attack used.
+    item = await createContent("alice", "text-basic.json", {
+      title: `P9-50 cross-site ${Date.now()}`,
+      recipients: [{ email: "bob@pq-drm.test", allowedTiers: ["E", "D"] }],
+    });
+  });
+
+  it("P9-50 a form post from another site is refused, whatever its encoding, and nothing is created", async () => {
+    const form = new URLSearchParams(shareBody()).toString();
+    expectStatus(await http("bob", "POST", "/api/share", form, {
+      headers: { "content-type": "application/x-www-form-urlencoded", origin: "http://evil.example", "sec-fetch-site": "cross-site" },
+    }), 403, "cross-site request refused");
+    // A browser that sends only Origin (older engines, some redirects).
+    expectStatus(await http("bob", "POST", "/api/share", shareBody(), { headers: { origin: "http://evil.example" } }), 403, "Origin doesn't match");
+    // Sandboxed frames and data: pages send Origin: null.
+    expectStatus(await http("bob", "POST", "/api/share", shareBody(), { headers: { origin: "null" } }), 403);
+    // A sibling subdomain is same-site but not same-origin.
+    expectStatus(await http("bob", "POST", "/api/share", shareBody(), { headers: { "sec-fetch-site": "same-site" } }), 403);
+    // Without any browser header, a form body still isn't accepted.
+    expectStatus(await http("bob", "POST", "/api/share", form, { headers: { "content-type": "application/x-www-form-urlencoded" } }), 415);
+    expectStatus(await http("bob", "POST", "/api/share", JSON.stringify(shareBody()), { headers: { "content-type": "text/plain" } }), 415);
+    expect(shares()).toBe(0);
+  });
+
+  it("P9-50 the app's own pages, drm-agent and reads still work", async () => {
+    // Read-only requests aren't affected by a cross-site header.
+    expectStatus(await http("bob", "GET", `/api/content/${item.id}`, undefined, { headers: { "sec-fetch-site": "cross-site" } }), 200);
+    // The browser's same-origin fetch.
+    expectStatus(await http("bob", "POST", "/api/share", { ...shareBody(), sharedToEmail: "carol@pq-drm.test" }, {
+      headers: { origin: ORIGIN, "sec-fetch-site": "same-origin" },
+    }), 200);
+    // drm-agent / scripts: JSON with no browser headers.
+    expectStatus(await http("alice", "POST", "/api/license", { contentId: item.id, tier: "D" }), 200);
+    // A typed URL ("none") isn't a page acting for someone.
+    expectStatus(await http("alice", "POST", "/api/license", { contentId: item.id, tier: "D" }, { headers: { "sec-fetch-site": "none" } }), 200);
+    expect(shares()).toBe(1);
+  });
+
+  it("P9-52 /metrics counts requests and refusals, and holds no people or content ids", async () => {
+    const before = await scrape();
+    const blockedBefore = counter(before, "pqdrm_cross_site_blocked_total");
+    const sharesBefore = counter(before, 'pqdrm_http_requests_total{route="/api/share",method="POST",status="403"}');
+    expectStatus(await http("bob", "POST", "/api/share", shareBody(), { headers: { "sec-fetch-site": "cross-site" } }), 403);
+    expectStatus(await http("none", "GET", "/api/content/received"), 401);
+
+    const after = await scrape();
+    expect(counter(after, "pqdrm_cross_site_blocked_total")).toBe(blockedBefore + 1);
+    expect(counter(after, 'pqdrm_http_requests_total{route="/api/share",method="POST",status="403"}')).toBe(sharesBefore + 1);
+    expect(after).toMatch(/pqdrm_mtls_rejections_total\{reason="client certificate required"\} \d+/);
+    expect(after).toMatch(/pqdrm_op_duration_seconds_count\{op="mldsa_sign"\} \d+/);
+    expect(after).toMatch(/pqdrm_audit_events_total\{type="license.granted"\} \d+/);
+    expect(after).toMatch(/pqdrm_nodejs_eventloop_lag_p99_seconds/);
+    // Ids become ":id" in route labels; no emails, fingerprints or titles anywhere.
+    expect(after).toContain('route="/api/content/:id"');
+    expect(after).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+    expect(after).not.toContain("@pq-drm.test");
+    expect(after).not.toContain("P9-50");
+    // Only /metrics, only GET.
+    expect((await get("/")).status).toBe(404);
+  });
+});

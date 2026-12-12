@@ -5,7 +5,7 @@
 // the grant is redeemed later by drm-agent (POST /api/clip/redeem), which
 // is what actually receives the encrypted segments.
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, eq, max } from "drizzle-orm";
+import { and, count, eq, gte, lte, max, ne } from "drizzle-orm";
 import { createError, defineEventHandler, readBody } from "h3";
 import { db } from "../db";
 import { clipGrants, content, policies, segments } from "../db/schema";
@@ -16,7 +16,7 @@ import { assertUuid } from "../utils/ids";
 import { signClipGrant, type ClipGrantPayload } from "../utils/license-token";
 import type { Tier } from "../utils/policy";
 
-// How long a grant can sit unredeemed in the "Pending DRM clips" pane.
+// How long a grant can sit unredeemed in the "Authorized clips" pane.
 // Short on purpose: it's a hand-off token, not an access grant - the
 // clip's lifetime after redemption comes from its license + leases.
 const REDEEM_WINDOW_MS = 10 * 60 * 1000;
@@ -41,24 +41,44 @@ export default defineEventHandler(async (event) => {
   assertUuid(body.contentId, "contentId");
   if (body.tier !== "E" && body.tier !== "D") fail(400, "tier must be 'E' or 'D'");
   if (body.targetApp !== "word" && body.targetApp !== "ppt") fail(400, "targetApp must be 'word' or 'ppt'");
-  const range: ClipGrantPayload["range"] = body.range ?? { kind: "whole" };
+  const asked: ClipGrantPayload["range"] = body.range ?? { kind: "whole" };
+  const range = asked;
   if (range.kind === "range") {
     if (!Number.isInteger(range.startIndex) || !Number.isInteger(range.endIndex) || range.startIndex < 0 || range.endIndex < range.startIndex) {
       fail(400, "range must be {kind:'range', startIndex, endIndex} with 0 <= startIndex <= endIndex");
     }
+    // A snippet: both offsets or neither.
+    const { startOffset: so, endOffset: eo } = range;
+    if (so !== undefined || eo !== undefined) {
+      if (!Number.isInteger(so) || !Number.isInteger(eo) || so! < 0 || eo! < 0 || so! > 1_000_000 || eo! > 1_000_000) {
+        fail(400, "range.startOffset and range.endOffset must both be non-negative integers");
+      }
+      if (range.startIndex === range.endIndex && eo! <= so!) fail(400, "range.endOffset must be after range.startOffset");
+    }
   } else if (range.kind !== "whole") {
     fail(400, "range.kind must be 'whole' or 'range'");
   }
+  // Only the known fields go into the signed grant and the row.
+  const snippet = range.kind === "range" && range.startOffset !== undefined;
+  const clean: ClipGrantPayload["range"] =
+    range.kind === "whole"
+      ? { kind: "whole" }
+      : {
+          kind: "range",
+          startIndex: range.startIndex,
+          endIndex: range.endIndex,
+          ...(snippet ? { startOffset: range.startOffset, endOffset: range.endOffset } : {}),
+        };
 
   const [contentRow] = await db.select().from(content).where(eq(content.id, body.contentId)).limit(1);
   if (!contentRow) fail(404, "content not found");
   if (contentRow.status !== "active") fail(403, "content is not active");
-  // Images into Office are planned but not built - the add-in only renders
+  // Images into Office are planned but not built - the add-ins only render
   // text paragraphs so far. Refuse up front rather than hand out a grant
-  // the add-in can't use.
-  // Documents (text + images) aren't clippable yet: the agent and add-ins
-  // expect plain paragraphs, and a document's text blocks are JSON.
-  if (contentRow.contentType !== "text") fail(400, "only plain text content can be clipped so far");
+  // the add-in can't use. A document's text blocks can be clipped (drm-agent
+  // turns each rich_text block into a plain paragraph); its images stay
+  // out of the clip (redeem only sends text segments).
+  if (contentRow.contentType === "image") fail(400, "images can't be clipped into Office yet");
 
   const now = new Date();
   if (now < contentRow.notBefore || now > contentRow.notAfter) {
@@ -87,6 +107,18 @@ export default defineEventHandler(async (event) => {
   if (range.kind === "range" && range.endIndex > maxIndex) {
     fail(400, `range is past the last segment (index ${maxIndex})`);
   }
+  // A document range can cover only images; then there's nothing to clip.
+  if (contentRow.contentType === "document") {
+    const [{ textCount }] = await db
+      .select({ textCount: count() })
+      .from(segments)
+      .where(and(
+        eq(segments.contentId, body.contentId),
+        ne(segments.kind, "image_tile"),
+        range.kind === "range" ? and(gte(segments.segmentIndex, range.startIndex), lte(segments.segmentIndex, range.endIndex)) : undefined,
+      ));
+    if (textCount === 0) fail(400, "there is no text to clip in that range");
+  }
 
   // A share recipient can only clip within what was shared to them.
   if (access.via === "share" && access.shareRange?.kind === "range") {
@@ -107,7 +139,7 @@ export default defineEventHandler(async (event) => {
     userId: mtls.userId,
     tier: body.tier,
     targetApp: body.targetApp,
-    range,
+    range: clean,
     cnf: { "x5t#S256": mtls.fingerprint },
     nonce,
     issuedAt: now.toISOString(),
@@ -124,6 +156,8 @@ export default defineEventHandler(async (event) => {
       rangeKind: range.kind,
       rangeStart: range.kind === "range" ? range.startIndex : null,
       rangeEnd: range.kind === "range" ? range.endIndex : null,
+      rangeStartOffset: clean.kind === "range" ? (clean.startOffset ?? null) : null,
+      rangeEndOffset: clean.kind === "range" ? (clean.endOffset ?? null) : null,
       certFingerprint: mtls.fingerprint,
       nonce,
       expiresAt,
@@ -135,7 +169,7 @@ export default defineEventHandler(async (event) => {
       grantId,
       tier: body.tier,
       targetApp: body.targetApp,
-      range,
+      range: clean,
       via: access.via,
     }, tx);
   });

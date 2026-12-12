@@ -8,6 +8,12 @@ mod native_msg;
 #[cfg(windows)]
 mod pipe;
 #[cfg(windows)]
+mod tray;
+#[cfg(windows)]
+mod user_cert;
+#[cfg(windows)]
+mod user_setting;
+#[cfg(windows)]
 mod viewer;
 
 use clap::{Parser, Subcommand};
@@ -70,6 +76,16 @@ enum Command {
         /// For manual testing with `pipe-call` only.
         #[arg(long)]
         allow_any_client: bool,
+        /// Whose PQ-DRM certificate (email) to use from the Windows
+        /// certificate store, pinned for this run. Default: the
+        /// `DRM_AGENT_USER` environment variable, else the registered user
+        /// (`drm-agent user set`, or the tray menu), else the only one.
+        #[arg(long)]
+        user: Option<String>,
+        /// Show a notification-area icon: whose certificate the agent uses,
+        /// a menu to switch (the registered user), and Quit.
+        #[arg(long)]
+        tray: bool,
         /// Detach from the console (the MSI's sign-in Run entry uses this,
         /// so no console window stays open). Errors then go nowhere visible.
         #[arg(long)]
@@ -95,6 +111,14 @@ enum Command {
         #[arg(long)]
         no_protect: bool,
     },
+    /// The registered user: whose PQ-DRM certificate (from the Windows
+    /// store) the pipe server acts with. A running pipe-server follows a
+    /// change within a couple of seconds, without restarting.
+    #[cfg(windows)]
+    User {
+        #[command(subcommand)]
+        action: UserAction,
+    },
     /// Send one JSON request line to a running pipe-server and print the
     /// response line - what the add-in does, for testing without Word.
     #[cfg(windows)]
@@ -102,6 +126,21 @@ enum Command {
         /// e.g. '{"op":"pending","targetApp":"word"}'
         json: String,
     },
+}
+
+#[cfg(windows)]
+#[derive(clap::Subcommand)]
+enum UserAction {
+    /// The usable PQ-DRM certificates in your Windows store; `*` marks the one
+    /// the agent would use now.
+    List,
+    /// The registered user, if any.
+    Show,
+    /// Register this person (an email from `list`).
+    Set { email: String },
+    /// Forget the registered user (the agent then uses the only certificate,
+    /// or asks).
+    Clear,
 }
 
 #[tokio::main]
@@ -120,7 +159,7 @@ async fn main() {
             }
         }
         #[cfg(windows)]
-        Command::PipeServer { config, allow_any_client, hide_console } => {
+        Command::PipeServer { config, allow_any_client, user, tray, hide_console } => {
             if hide_console {
                 // SAFETY: no console handles are held across this call.
                 let _ = unsafe { windows::Win32::System::Console::FreeConsole() };
@@ -128,8 +167,9 @@ async fn main() {
             let result = async {
                 let (device_id, device_key, server, ca_bundle) =
                     resolve_native_host_settings(None, None, None, None, config)?;
-                let api = device_api::DeviceApi::new(&server, &ca_bundle, &device_id, &device_key)?;
-                pipe::serve(api, allow_any_client).await
+                let pinned = user.or_else(|| std::env::var("DRM_AGENT_USER").ok().filter(|u| !u.trim().is_empty()));
+                let settings = pipe::Settings { server, ca_bundle, device_id, device_key, pinned };
+                pipe::serve(settings, allow_any_client, tray).await
             }
             .await;
             if let Err(e) = result {
@@ -155,6 +195,37 @@ async fn main() {
             };
             if let Err(e) = result {
                 eprintln!("drm-agent viewer: {e}");
+                std::process::exit(1);
+            }
+        }
+        #[cfg(windows)]
+        Command::User { action } => {
+            let result = match action {
+                UserAction::List => user_cert::list().map(|usable| {
+                    let chosen = user_cert::resolve_choice(None, user_setting::read().as_deref(), &usable).ok();
+                    for e in &usable {
+                        println!("{} {e}", if chosen.as_deref() == Some(e.as_str()) { "*" } else { " " });
+                    }
+                    if usable.is_empty() {
+                        println!("no PQ-DRM user certificate in CurrentUser\\My");
+                    }
+                }),
+                UserAction::Show => {
+                    println!("{}", user_setting::read().unwrap_or_else(|| "(none registered)".into()));
+                    Ok(())
+                }
+                UserAction::Set { email } => user_cert::list().and_then(|usable| {
+                    let found = usable.iter().find(|u| u.eq_ignore_ascii_case(&email)).cloned().ok_or_else(|| {
+                        format!("no usable PQ-DRM certificate for {email} in your Windows store (found: {})", usable.join(", "))
+                    })?;
+                    user_setting::write(Some(&found))?;
+                    println!("registered {found}");
+                    Ok(())
+                }),
+                UserAction::Clear => user_setting::write(None).map(|()| println!("cleared")),
+            };
+            if let Err(e) = result {
+                eprintln!("drm-agent: {e}");
                 std::process::exit(1);
             }
         }

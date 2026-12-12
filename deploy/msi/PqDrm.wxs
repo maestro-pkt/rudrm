@@ -56,7 +56,7 @@
         <!-- Office add-ins talk to the agent's per-user pipe server: start it at every sign-in. -->
         <RegistryValue Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
                        Name="PQ-DRM agent" Type="string"
-                       Value="&quot;[INSTALLFOLDER]drm-agent.exe&quot; pipe-server --hide-console" />
+                       Value="&quot;[INSTALLFOLDER]drm-agent.exe&quot; pipe-server --hide-console --tray" />
       </Component>
       <Component Id="NativeHost" Bitness="always64">
         <!-- "path" in it is relative (drm-agent.exe), which Chrome allows on Windows. -->

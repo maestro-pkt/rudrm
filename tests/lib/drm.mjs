@@ -302,16 +302,18 @@ export async function attestDevice(deviceId, key = deviceKeyFor()) {
 }
 
 /** drm-agent's clip lease: device-signed, purpose bound to the KEM key + segments. */
-export async function clipLease(deviceId, key, licenseId, segmentIds, previousLeaseId) {
+export async function clipLease(deviceId, key, licenseId, segmentIds, previousLeaseId, who = "alice") {
   const { publicKey, privateKey } = generateKeyPairSync("ml-kem-768");
   const jwk = publicKey.export({ format: "jwk" });
   const digest = sha256b64url(`${jwk.pub}\n${segmentIds.join(",")}\n${previousLeaseId ?? ""}`);
   const fields = await deviceSigned(deviceId, key, `clip-lease\n${licenseId}\n${digest}`);
-  const res = await http("none", "POST", "/api/clip/lease", {
+  // The person's cert over mTLS (drm-agent takes it from the Windows store)
+  // plus the device signature: both are required since 2026-12-10.
+  const res = await http(who, "POST", "/api/clip/lease", {
     ...fields, licenseId, clientKemPub: jwk, segmentIds, previousLeaseId,
   });
   if (res.status >= 400) return { status: res.status, error: `HTTP ${res.status} ${errorText(res)}` };
-  return { status: res.status, ...unwrapLease(res.data, privateKey) };
+  return { status: res.status, trim: res.data.trim ?? null, ...unwrapLease(res.data, privateKey) };
 }
 
 // --------------------------------------------------------------------- images

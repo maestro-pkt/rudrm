@@ -230,6 +230,11 @@ export const clipGrants = pgTable("clip_grants", {
   rangeKind: rangeKindEnum("range_kind").notNull(),
   rangeStart: integer("range_start"),
   rangeEnd: integer("range_end"),
+  // A snippet: UTF-16 code units into the first / last segment's text (end
+  // exclusive). Null: whole segments. drm-agent trims the decrypted text to
+  // these, from the clip lease response - never from the add-in's package.
+  rangeStartOffset: integer("range_start_offset"),
+  rangeEndOffset: integer("range_end_offset"),
   // cnf.x5t#S256 of the *user* cert that requested the grant (signed into it).
   certFingerprint: text("cert_fingerprint").notNull(),
   // Single-use; redemption must check and set redeemedAt atomically.
@@ -264,6 +269,36 @@ export const shares = pgTable("shares", {
   revokedAt: timestamp("revoked_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+// Extension requests (2026-12-12): someone whose access timed out - an item
+// addressed to them whose window closed ("recipient"), or a share that
+// expired ("share") - asks the item's creator for more time. Approving gives
+// that one person a later end date (extendedUntil) without moving the item's
+// window for anyone else: utils/extensions.ts accessWindowEnd() is the one
+// place that applies it. "ended": the creator took an approval back early.
+export const extensionKindEnum = pgEnum("extension_kind", ["recipient", "share"]);
+export const extensionStatusEnum = pgEnum("extension_status", ["pending", "approved", "declined", "ended"]);
+
+export const extensionRequests = pgTable("extension_requests", {
+  id: uuid().defaultRandom().primaryKey(),
+  contentId: uuid("content_id").notNull().references(() => content.id),
+  requestedBy: uuid("requested_by").notNull().references(() => users.id),
+  kind: extensionKindEnum().notNull(),
+  // kind "share": the expired share being extended. Null for "recipient".
+  shareId: uuid("share_id").references(() => shares.id),
+  message: text(),
+  status: extensionStatusEnum().notNull().default("pending"),
+  // Set on approval: the requester's own access end for this item.
+  extendedUntil: timestamp("extended_until", { withTimezone: true }),
+  decidedBy: uuid("decided_by").references(() => users.id),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  // One open request per person and item.
+  uniqueIndex("extension_requests_pending_idx")
+    .on(table.contentId, table.requestedBy)
+    .where(sql`status = 'pending'`),
+]);
 
 // --- revocation / audit -------------------------------------------------------
 

@@ -10,8 +10,9 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { createError } from "h3";
 import { db } from "../db/index.ts";
-import { content, leases, licenses, policies, segments } from "../db/schema.ts";
+import { clipGrants, content, leases, licenses, policies, segments } from "../db/schema.ts";
 import { aesGcmEncrypt } from "./aes-gcm.ts";
+import { accessWindowEnd } from "./extensions.ts";
 import { getEffectiveAccess } from "./access.ts";
 import { appendAudit } from "./audit.ts";
 import { assertUuid, assertUuids } from "./ids.ts";
@@ -26,8 +27,9 @@ import {
 
 export interface LeaseCaller {
   userId: string;
-  // cnf.x5t#S256 the license must be bound to: the user's mTLS cert for
-  // browser leases, the device cert for agent (clip) leases.
+  // cnf.x5t#S256 the license must be bound to: the user's mTLS cert, for
+  // browser and agent (clip) leases alike. Clip leases also need the device
+  // that redeemed the clip (checked by /api/clip/lease).
   fingerprint: string;
   channel: "browser" | "agent";
 }
@@ -45,6 +47,8 @@ export interface LeaseOptions {
   // Clip leases: the segment indexes the clip grant covered. A clip can
   // never be re-leased wider than what was clipped.
   segmentIndexRange?: { startIndex: number; endIndex: number };
+  // Clip leases: text segments only (a clip never carries images).
+  textOnly?: boolean;
 }
 
 export function validateLeaseFields(body: Partial<LeaseRequestFields> | undefined): asserts body is LeaseRequestFields {
@@ -74,6 +78,13 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
     throw createError({ statusCode: 401, statusMessage: "license is bound to a different certificate" });
   }
 
+  // A clip license is the agent's: the same person's browser can't lease it
+  // (that would hand clip keys to a page outside Office's protections).
+  if (caller.channel === "browser") {
+    const [clip] = await db.select({ id: clipGrants.id }).from(clipGrants).where(eq(clipGrants.licenseId, licenseRow.id)).limit(1);
+    if (clip) throw createError({ statusCode: 403, statusMessage: "a clip license can only be leased by drm-agent on the device that redeemed it" });
+  }
+
   // A browser Tier E lease needs the device that got the license to attest
   // again (threat model T-01). Agent (clip) leases are device-signed already.
   if (caller.channel === "browser" && licenseRow.tier === "E") {
@@ -89,7 +100,9 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
   if (!contentRow || contentRow.status !== "active") {
     throw createError({ statusCode: 403, statusMessage: "content is not active" });
   }
-  if (now < contentRow.notBefore || now > contentRow.notAfter) {
+  // The item's window, or this person's approved extension (utils/extensions.ts).
+  const windowEnd = await accessWindowEnd(contentRow, caller.userId);
+  if (now < contentRow.notBefore || now > windowEnd) {
     throw createError({ statusCode: 403, statusMessage: "content is outside its access window" });
   }
 
@@ -137,6 +150,9 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
       throw createError({ statusCode: 403, statusMessage: "segment is outside the shared range" });
     }
   }
+  if (opts.textOnly && segmentRows.some((seg) => seg.kind === "image_tile")) {
+    throw createError({ statusCode: 403, statusMessage: "images aren't part of a clip" });
+  }
   if (opts.segmentIndexRange) {
     const { startIndex: start, endIndex: end } = opts.segmentIndexRange;
     if (segmentRows.some((seg) => seg.segmentIndex < start || seg.segmentIndex > end)) {
@@ -158,7 +174,7 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
   const { sharedKey, ciphertext: kemCiphertext } = encapsulateMlKem768(clientPub);
 
   const hardCap = Math.min(
-    contentRow.notAfter.getTime(),
+    windowEnd.getTime(),
     licenseRow.expiresAt.getTime(),
     access.shareNotAfter?.getTime() ?? Infinity,
   );

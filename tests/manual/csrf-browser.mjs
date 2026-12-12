@@ -1,0 +1,76 @@
+// Cross-site request forgery check (threat model T-21, docs/test-plan.md
+// P9-50/P9-51), in real Chrome/Edge through Playwright's clientCertificates.
+// The browser presents the client certificate to the PQ-DRM origin on its
+// own, like a cookie (with AutoSelectCertificateForUrls, silently), so a page
+// on another origin can make it send requests. This serves a hostile page on
+// http://127.0.0.1:<port> that auto-submits an ordinary form (form-encoded, a
+// "simple" request with no CORS preflight) to POST /api/share as bob.
+//
+//   PLAYWRIGHT_HOME=<dir> node tests/manual/csrf-browser.mjs [--channel chrome|msedge] [--headed]
+//
+// PASS means the server refused it (403) and no share was created.
+// Needs the stack up and seeded, and docker on PATH (to look for the share).
+import { execFileSync } from "node:child_process";
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { fixture, http } from "../lib/drm.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const requireFrom = createRequire(
+  process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
+);
+const { chromium } = requireFrom("playwright");
+const PKI_OUT = resolve(process.env.PKI_OUT ?? join(HERE, "..", "..", "pki", "out"));
+const SERVER = process.env.DRM_SERVER ?? "https://localhost:8443";
+const args = process.argv.slice(2);
+const channel = args.includes("--channel") ? args[args.indexOf("--channel") + 1] : "chrome";
+const psql = (sql) =>
+  execFileSync("docker", ["exec", "drm-postgres-1", "psql", "-U", "drm", "-d", "drm", "-tAc", sql], { encoding: "utf8" }).trim();
+
+// An item addressed to bob on E and D; its E policy allows sharing the whole item.
+const made = await http("alice", "POST", "/api/content", fixture("text-basic.json", {
+  title: `CSRF check ${Date.now()}`, recipients: [{ email: "bob@pq-drm.test", allowedTiers: ["E", "D"] }],
+}));
+if (made.status !== 200) throw new Error(`create failed: HTTP ${made.status}`);
+const contentId = made.data.id;
+
+// A plain HTML form: application/x-www-form-urlencoded is a "simple" request
+// (no CORS preflight), and h3's readBody turns it into an object, so flat
+// fields are enough. range is left out, so the share is the whole item.
+const fields = { contentId, sharedToEmail: "carol@pq-drm.test", tier: "E", contextNote: "forged" };
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+const page = `<!doctype html><title>Nothing to see</title>
+<iframe name="sink" id="sink"></iframe>
+<form id="f" method="POST" action="${SERVER}/api/share" target="sink">
+${Object.entries(fields).map(([k, v]) => `  <input type="hidden" name="${k}" value="${esc(v)}">`).join("\n")}
+</form>
+<script>document.getElementById("f").submit()</script>`;
+const site = createServer((_, res) => res.writeHead(200, { "content-type": "text/html" }).end(page));
+await new Promise((r) => site.listen(0, "127.0.0.1", r));
+const evil = `http://127.0.0.1:${site.address().port}/`;
+
+const browser = await chromium.launch({ channel, headless: !args.includes("--headed") });
+let status;
+try {
+  const context = await browser.newContext({
+    ignoreHTTPSErrors: true,
+    clientCertificates: [{
+      origin: SERVER,
+      certPath: join(PKI_OUT, "classical", "users", "bob.crt"),
+      keyPath: join(PKI_OUT, "classical", "users", "bob.key"),
+    }],
+  });
+  const tab = await context.newPage();
+  const response = tab.waitForResponse((r) => r.url().endsWith("/api/share"), { timeout: 15_000 });
+  await tab.goto(evil);
+  status = (await response).status();
+} finally {
+  await browser.close();
+  site.close();
+}
+const forged = Number(psql(`select count(*) from shares where content_id = '${contentId}' and context_note = 'forged'`));
+const ok = status === 403 && forged === 0;
+console.log(`${ok ? "PASS" : "FAIL"} P9-51 cross-site form POST /api/share from ${evil}: HTTP ${status}, forged shares created: ${forged}`);
+process.exit(ok ? 0 : 1);

@@ -4,10 +4,12 @@
 // shows up, just flagged) so a recipient isn't left wondering where a
 // share went.
 import { desc, eq } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { createError, defineEventHandler } from "h3";
 import { db } from "../../db";
-import { content, shares } from "../../db/schema";
+import { content, shares, users } from "../../db/schema";
 import type { MtlsContext } from "../../middleware/mtls";
+import { latestRequestsBy } from "../../utils/extensions";
 
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
@@ -15,6 +17,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 401, statusMessage: "a user client certificate is required" });
   }
 
+  const owner = alias(users, "owner");
   const rows = await db
     .select({
       shareId: shares.id,
@@ -30,15 +33,27 @@ export default defineEventHandler(async (event) => {
       notAfter: shares.notAfter,
       revokedAt: shares.revokedAt,
       createdAt: shares.createdAt,
+      ownerName: owner.displayName,
+      ownerEmail: owner.email,
+      contentStatus: content.status,
     })
     .from(shares)
     .innerJoin(content, eq(shares.contentId, content.id))
+    .innerJoin(owner, eq(owner.id, content.createdBy))
     .where(eq(shares.sharedTo, mtls.userId))
     .orderBy(desc(shares.createdAt));
 
+  // The latest extension request per share, so the inbox can say "asked".
+  const { byShare } = await latestRequestsBy(mtls.userId);
   const now = new Date();
-  return rows.map((r) => ({
-    ...r,
-    status: r.revokedAt ? "revoked" : now > r.notAfter ? "expired" : "active",
-  }));
+  return rows.map(({ contentStatus, ...r }) => {
+    const req = byShare.get(r.shareId);
+    return {
+      ...r,
+      extensionRequest: req ? { id: req.id, status: req.status, createdAt: req.createdAt } : null,
+      // Only a share that ran out on an active item can be asked to be extended.
+      canRequestExtension: !r.revokedAt && now > r.notAfter && contentStatus === "active" && req?.status !== "pending",
+      status: r.revokedAt ? "revoked" : now > r.notAfter ? "expired" : "active",
+    };
+  });
 });

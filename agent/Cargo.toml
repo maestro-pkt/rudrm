@@ -21,8 +21,10 @@ aes-gcm = "0.11"
 hkdf = "0.13"
 sha2 = "0.11"
 getrandom = "0.4"
+x509-cert = { version = "0.3", default-features = false, features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]
+rustls-cng = { version = "0.8", default-features = false, features = ["aws-lc-rs", "logging", "tls12"] }
 webview2-com = "0.39"
 windows = { version = "0.62", features = [
   "Win32_Foundation",
@@ -36,4 +38,5 @@ windows = { version = "0.62", features = [
   "Win32_System_Registry",
   "Win32_System_Console",
   "Win32_System_Com",
+  "Win32_UI_Shell",
 ] }
