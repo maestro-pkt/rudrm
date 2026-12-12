@@ -21,7 +21,7 @@ export const TIER_NAMES: Record<Tier, string> = {
   D: "Any browser (Tier D)",
 };
 export const TIER_HELP: Record<Tier, string> = {
-  E: "Windows with the PQ-DRM agent. Screenshots and recording are blocked.",
+  E: "Windows with the RUDRM agent. Screenshots and recording are blocked.",
   D: "Chrome or Edge with nothing installed. Watermarked and copy-blocked, but screenshots can't be stopped.",
 };
 

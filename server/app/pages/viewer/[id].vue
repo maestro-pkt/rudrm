@@ -4,11 +4,11 @@ definePageMeta({ layout: false });
 import { attestDevice, extensionPresent, hostInfo, inProtectedViewer, openProtectedViewer } from "~/utils/drm-extension";
 import { sideText, watermarkStyle } from "~/utils/text-watermark";
 // Viewer for both tiers (plan.md §4/§5). Tier E (threat model T-19, T-20)
-// runs only inside drm-agent's protected viewer: the agent's own window,
+// runs only inside rudrm-agent's protected viewer: the agent's own window,
 // excluded from screen capture, hosting this page in WebView2. There the
 // agent's attestation token goes with the license and with every lease. In
 // Chrome or Edge this page is the Tier D viewer; for an item that allows E,
-// the PQ-DRM extension offers to open the protected viewer instead.
+// the RUDRM extension offers to open the protected viewer instead.
 // Runs against the mTLS entry (server.mjs / nuxt-mtls) only - the plain
 // `nuxt` dev service has no client cert, so this page can't authenticate
 // there. See CLAUDE.md "Tier D viewer".
@@ -50,7 +50,7 @@ const errorMessage = ref("");
 const contentMeta = ref<ContentMeta | null>(null);
 const watermarkLabel = ref("");
 const hidden = ref(false);
-// "E" inside the protected viewer once drm-agent attests, else "D".
+// "E" inside the protected viewer once rudrm-agent attests, else "D".
 const viewTier = ref<"E" | "D">("D");
 // Why Tier E isn't available here (shown on the managed-only page).
 const tierEReason = ref("");
@@ -67,7 +67,7 @@ async function openProtected() {
   protectedMessage.value = "Opening the protected viewer…";
   const r = await openProtectedViewer(contentId, userEmail);
   protectedMessage.value = r.ok
-    ? "Opened in the PQ-DRM protected viewer. Look for its window."
+    ? "Opened in the RUDRM protected viewer. Look for its window."
     : `The protected viewer didn't open: ${r.error}`;
 }
 const clipMessage = ref("");
@@ -151,7 +151,7 @@ async function renderSegment(seg: SegmentMeta, plaintext: ArrayBuffer) {
     const p = document.createElement("p");
     p.dataset.segmentIndex = String(seg.segmentIndex);
     p.textContent = scrambleText(new TextDecoder().decode(plaintext));
-    p.style.fontFamily = "PQDRMSession, sans-serif";
+    p.style.fontFamily = "RUDRMSession, sans-serif";
     p.style.userSelect = "text";
     textBody.appendChild(p);
   } else {
@@ -170,7 +170,7 @@ async function renderSegment(seg: SegmentMeta, plaintext: ArrayBuffer) {
 // drawn inside the same closed shadow root as plain text, images on their
 // own canvas between the paragraphs.
 const DOC_STYLE = `
-.doc { font-family: PQDRMSession, sans-serif; line-height: 1.6; max-width: 46rem; }
+.doc { font-family: RUDRMSession, sans-serif; line-height: 1.6; max-width: 46rem; }
 .doc > * { white-space: pre-wrap; margin: 0 0 0.8em; }
 .doc h1 { font-size: 1.8em; line-height: 1.25; } .doc h2 { font-size: 1.4em; } .doc h3 { font-size: 1.15em; }
 .doc .li { padding-left: 1.6em; position: relative; margin-bottom: 0.3em; }
@@ -383,7 +383,7 @@ function selectedSegmentRange(): { startIndex: number; endIndex: number; startOf
 
 // plan.md §6 "Clip to Word / PowerPoint" step 1: ask for a signed clip
 // grant. Nothing leaves the page - the grant shows up in the Office
-// add-in's "Authorized clips" pane, which redeems it through drm-agent.
+// add-in's "Authorized clips" pane, which redeems it through rudrm-agent.
 async function copyTo(targetApp: "word" | "ppt") {
   const range = selectedSegmentRange();
   clipBusy.value = true;
@@ -403,7 +403,7 @@ async function copyTo(targetApp: "word" | "ppt") {
     if (!res.ok) throw new Error(body.statusMessage ?? `HTTP ${res.status}`);
     const app = targetApp === "word" ? "Word" : "PowerPoint";
     const what = range ? "the selected text" : "the whole item";
-    clipMessage.value = `Ready to insert ${what} in ${app}: open PQ-DRM > Authorized clips within 10 minutes.`;
+    clipMessage.value = `Ready to insert ${what} in ${app}: open RUDRM > Authorized clips within 10 minutes.`;
   } catch (err) {
     clipMessage.value = `Copy failed: ${(err as Error).message}`;
   } finally {
@@ -530,7 +530,7 @@ onMounted(async () => {
     if (!metaRes.ok) throw new Error(`content fetch failed: ${metaRes.status}`);
     const meta: ContentMeta = await metaRes.json();
     contentMeta.value = meta;
-    // Tier E only inside the protected viewer, once drm-agent attests. In a
+    // Tier E only inside the protected viewer, once rudrm-agent attests. In a
     // browser, an item allowing E can be opened there through the extension;
     // an E-only item isn't shown in the browser at all. plan.md §6: without a
     // managed device it gets a "requires managed device" page, not a bare 403.
@@ -555,7 +555,7 @@ onMounted(async () => {
           return;
         }
       } else {
-        tierEReason.value = "The PQ-DRM extension isn't installed in this browser.";
+        tierEReason.value = "The RUDRM extension isn't installed in this browser.";
       }
     }
     if (viewTier.value === "D" && !tiers.includes("D")) {
@@ -594,7 +594,7 @@ onMounted(async () => {
       const fontData = await fontRes.json();
       charMap = fontData.charMap;
       const fontFace = new FontFace(
-        "PQDRMSession",
+        "RUDRMSession",
         `url(data:font/woff2;base64,${fontData.fontWoff2Base64})`,
       );
       await fontFace.load();
@@ -642,7 +642,7 @@ onUnmounted(() => {
     <div v-else-if="status === 'elsewhere'" class="managed-only" role="status">
       <h1>This item opens in the protected viewer</h1>
       <p>
-        It's allowed only on a managed device, in the PQ-DRM protected viewer, where screenshots
+        It's allowed only on a managed device, in the RUDRM protected viewer, where screenshots
         and recording are blocked. It isn't shown in the browser.
       </p>
       <p>{{ protectedMessage }}</p>
@@ -651,7 +651,7 @@ onUnmounted(() => {
     <div v-else-if="status === 'managed-only'" class="managed-only" role="alert">
       <h1>This item needs a managed device</h1>
       <p>
-        The person who sent it allows it only on a managed Windows device with the PQ-DRM agent,
+        The person who sent it allows it only on a managed Windows device with the RUDRM agent,
         where screenshots and recording are blocked. It can't be opened in an ordinary browser.
       </p>
       <p v-if="tierEReason">{{ tierEReason }}</p>

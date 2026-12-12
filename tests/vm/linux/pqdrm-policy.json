@@ -1,5 +1,0 @@
-{
-  "AutoSelectCertificateForUrls": [
-    "{\"pattern\":\"https://drm.local:8443\",\"filter\":{\"ISSUER\":{\"CN\":\"PQ-DRM Classical Intermediate CA\"}}}"
-  ]
-}

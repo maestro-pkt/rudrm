@@ -156,7 +156,7 @@ describe("P8 documents", () => {
 });
 
 describe("P8 creator role", () => {
-  const bobId = async () => (await getJson("alice", "/api/admin/users")).find((u: any) => u.email === "bob@pq-drm.test").id;
+  const bobId = async () => (await getJson("alice", "/api/admin/users")).find((u: any) => u.email === "bob@rudrm.test").id;
 
   it("P8-47 anyone can create by default; turning canCreate off stops it, and the session says so", async () => {
     expect((await getJson("bob", "/api/session")).canCreate).toBe(true);

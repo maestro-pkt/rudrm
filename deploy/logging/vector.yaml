@@ -1,6 +1,6 @@
 # Vector: the log collector. Two inputs: audit events, which audit-shipper POSTs to audit_in,
-# and the PQ-DRM containers' logs, read through the Docker socket. Both go to OpenSearch
-# (indices pqdrm-audit and pqdrm-logs-YYYY.MM.DD). If OpenSearch is down, events wait in a
+# and the RUDRM containers' logs, read through the Docker socket. Both go to OpenSearch
+# (indices rudrm-audit and rudrm-logs-YYYY.MM.DD). If OpenSearch is down, events wait in a
 # memory buffer and new ones are dropped once it is full.
 #
 # The Docker socket is root on the host. Fine for a dev laptop; in production read the log
@@ -36,7 +36,7 @@ sources:
   docker:
     type: docker_logs
     include_labels: ["com.docker.compose.project=drm"]
-    # Only the PQ-DRM parts and the shipper's status messages, not the monitoring and logging
+    # Only the RUDRM parts and the shipper's status messages, not the monitoring and logging
     # stack itself.
     include_containers: ["drm-nuxt", "drm-postgres-1", "drm-rustfs-1", "drm-ocsp", "drm-audit-shipper"]
     # Node prints an error object over many lines; join the indented and closing lines onto
@@ -93,11 +93,13 @@ sinks:
     endpoints: ["https://opensearch:9200"]
     api_version: v8
     mode: bulk
-    bulk: { index: pqdrm-audit }
+    bulk: { index: rudrm-audit }
     # The audit id is the document id, so a resend overwrites instead of duplicating.
     id_key: doc_id
     auth: { strategy: basic, user: vector, password: "SECRET[env.opensearch_password]" }
-    # Dev only: OpenSearch's demo certificate. Point tls.ca_file at your CA in production.
+    # Dev only: OpenSearch runs on its demo certificate, whose keys ship with OpenSearch, so
+    # checking it would prove nothing. In production give OpenSearch a real certificate naming
+    # its host and use tls: { ca_file: <your CA> } with both checks on (deploy/README.md).
     tls: { verify_certificate: false, verify_hostname: false }
     healthcheck: { enabled: false }
     buffer: { type: memory, max_events: 20000, when_full: drop_newest }
@@ -108,8 +110,8 @@ sinks:
     endpoints: ["https://opensearch:9200"]
     api_version: v8
     mode: bulk
-    bulk: { index: "pqdrm-logs-%Y.%m.%d" }
+    bulk: { index: "rudrm-logs-%Y.%m.%d" }
     auth: { strategy: basic, user: vector, password: "SECRET[env.opensearch_password]" }
-    tls: { verify_certificate: false, verify_hostname: false }
+    tls: { verify_certificate: false, verify_hostname: false }   # dev only, as above
     healthcheck: { enabled: false }
     buffer: { type: memory, max_events: 20000, when_full: drop_newest }

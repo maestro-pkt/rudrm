@@ -1,6 +1,6 @@
-# drm-agent
+# rudrm-agent
 
-`drm-agent` is the Rust endpoint agent for Tier E. It proves a device is enrolled (plan.md §6),
+`rudrm-agent` is the Rust endpoint agent for Tier E. It proves a device is enrolled (plan.md §6),
 opens Tier E content in a window that screen capture can't see (threat model T-20), and serves
 the Office add-ins over a named pipe (milestone 7).
 
@@ -26,13 +26,31 @@ runs before any HTTP client is built.
 
 ## Subcommands
 
-| Subcommand | Started by | What it does |
-|---|---|---|
-| `attest` | You, from a shell | One attestation against the server. Prints the result, including `attestationToken` |
-| `native-host` | Chrome or Edge, through the extension | Native-messaging host. See [Native host](#native-host) |
-| `viewer` | `native-host` (`open-viewer`), or you | The Tier E protected viewer. See [Protected viewer](#protected-viewer) |
-| `pipe-server` | Sign-in (MSI Run entry, `--hide-console`), or you | The Office add-ins' named pipe. See [Office pipe](#office-pipe) |
-| `pipe-call` | You, from a shell | Sends one JSON line to a running `pipe-server` and prints the reply |
+Who starts each subcommand, and what it does:
+
+```mermaid
+flowchart LR
+  you(["You, from a shell"])
+  browser(["Chrome or Edge,<br/>through the extension"])
+  signin(["Sign-in<br/>(MSI Run entry, --hide-console)"])
+
+  attest["attest<br/>one attestation; prints the result,<br/>including attestationToken"]
+  host["native-host<br/>native-messaging host"]
+  viewer["viewer<br/>the Tier E protected viewer"]
+  pipe["pipe-server<br/>the Office add-ins' named pipe"]
+  pcall["pipe-call<br/>sends one JSON line to a running<br/>pipe-server, prints the reply"]
+
+  you --> attest
+  browser --> host
+  host -- "open-viewer" --> viewer
+  you --> viewer
+  signin --> pipe
+  you --> pipe
+  you --> pcall
+  pcall -. "named pipe" .-> pipe
+```
+
+Details: [Native host](#native-host), [Protected viewer](#protected-viewer), [Office pipe](#office-pipe).
 
 ### attest
 
@@ -56,11 +74,11 @@ E licenses and leases need that token, from the same device (`server/server/util
 Every subcommand except `attest` reads its settings (`DeviceId`, `DeviceKey`, `Server`,
 `CaBundle`) through `config::resolve` in `src/config.rs`:
 
-1. A file named by `--config` or `DRM_AGENT_CONFIG`. If one is given, only that file is used.
+1. A file named by `--config` or `RUDRM_AGENT_CONFIG`. If one is given, only that file is used.
 2. Otherwise each setting comes from the first place that has it:
-   `HKLM\Software\Policies\PQ-DRM\Agent` (policy, `deploy/policy`),
-   then `HKLM\Software\PQ-DRM\Agent` (install defaults),
-   then `drm-agent-config.json` next to the exe.
+   `HKLM\Software\Policies\RUDRM\Agent` (policy, `deploy/policy`),
+   then `HKLM\Software\RUDRM\Agent` (install defaults),
+   then `rudrm-agent-config.json` next to the exe.
 
 The JSON file uses camelCase keys:
 
@@ -70,7 +88,7 @@ The JSON file uses camelCase keys:
 
 ## Native host
 
-Chrome and Edge launch a native host as `drm-agent.exe chrome-extension://<id>/
+Chrome and Edge launch a native host as `rudrm-agent.exe chrome-extension://<id>/
 [--parent-window=N]`, with no subcommand and no custom flags. `chrome_launch_args` in
 `src/main.rs` turns that into `native-host`, which then reads its settings as described in
 [Configuration](#configuration).
@@ -80,7 +98,7 @@ Rust's stdio does no CRLF translation on Windows, so the framing needs no binary
 
 | Message `type` | Reply `type` | Notes |
 |---|---|---|
-| `open-viewer` `{contentId, user}` | `open-viewer-result` | Starts `drm-agent viewer --content <id> --user <email>`, detached from the browser. `contentId` must be a UUID and `user` must look like an email. This is the only message the extension sends |
+| `open-viewer` `{contentId, user}` | `open-viewer-result` | Starts `rudrm-agent viewer --content <id> --user <email>`, detached from the browser. `contentId` must be a UUID and `user` must look like an email. This is the only message the extension sends |
 | `attest` | `attest-result` | Same as the `attest` subcommand, with `attestationToken` |
 | `protect-window`, `unprotect-window` `{bounds}` | `protect-window-result` | Finds a window by its screen bounds and sets capture exclusion. On a browser window this fails with `Access is denied` (T-20). Kept for P6-09 and P6-11. Nothing calls it in normal use |
 
@@ -90,7 +108,7 @@ that tab Tier E without capture protection.
 ## Protected viewer
 
 ```sh
-drm-agent viewer --content <content id> [--user <email>] [--config <json>]
+rudrm-agent viewer --content <content id> [--user <email>] [--config <json>]
 ```
 
 Windows lets a process exclude only its **own** windows from screen capture. So Tier E content is
@@ -99,52 +117,52 @@ shown only in this window, never in a browser tab. `src/viewer.rs`:
 - Creates the agent's own window, sets `WDA_EXCLUDEFROMCAPTURE` and reads it back before
   anything loads. If the setting doesn't stick, nothing loads.
 - Hosts `<server>/viewer/<id>` in WebView2 (`webview2-com`, loader linked statically).
-- Uses an InPrivate profile in `%LOCALAPPDATA%\PQ-DRM\viewer\<pid>`, deleted on close.
+- Uses an InPrivate profile in `%LOCALAPPDATA%\RUDRM\viewer\<pid>`, deleted on close.
 - Turns off DevTools, the context menu and browser shortcuts, and refuses downloads and new
   windows.
 - Pins navigation to `<server>/viewer/`.
 - Drops `WEBVIEW2_*` environment overrides.
 
 WebView2 takes the client certificate from the user's Windows certificate store. `--user` picks
-it by subject. WebView2 reports the subject as the bare CN (`alice@pq-drm.test`), not a full DN.
+it by subject. WebView2 reports the subject as the bare CN (`alice@rudrm.test`), not a full DN.
 
 The page talks to the agent through `window.chrome.webview`, and the agent answers only the
 server's origin:
 
-- `host-info` returns `{host: "drm-agent", capture}`, where `capture` says whether exclusion is
+- `host-info` returns `{host: "rudrm-agent", capture}`, where `capture` says whether exclusion is
   on.
 - `attest` returns a fresh `attestationToken`. The page asks for one before its Tier E license
   and before every lease.
 
 Two switches exist only for `tests/manual/viewer-tier-e.mjs`: `--debug-port <port>` (Playwright
 drives the page over CDP) and `--no-protect` (skips capture exclusion, as a control). Both need a
-debug build **and** `HKCU\Software\PQ-DRM\EnableTestAutomation` = 1. The release build refuses
+debug build **and** `HKCU\Software\RUDRM\EnableTestAutomation` = 1. The release build refuses
 them (P9-33).
 
 ## Office pipe
 
 ```sh
-cargo run -- pipe-server --config <drm-agent-config.json> [--allow-any-client]
+cargo run -- pipe-server --config <rudrm-agent-config.json> [--allow-any-client]
 cargo run -- pipe-call '{"op":"pending","targetApp":"word"}'
 ```
 
-`pipe-server` serves `\\.\pipe\pq-drm-agent.<USERNAME>`, one JSON request per line. The protocol
+`pipe-server` serves `\\.\pipe\rudrm-agent.<USERNAME>`, one JSON request per line. The protocol
 is documented in `src/pipe.rs`. The ops are `hello`, `pending`, `redeem`, `open` and `close`.
 
 - **Who may connect:** the pipe's DACL allows only the current user and SYSTEM, remote clients
   are rejected, and the client process must be `WINWORD.EXE` or `POWERPNT.EXE`.
   `--allow-any-client` lifts the last check for testing with `pipe-call`.
-- **Who:** the pipe server acts for the person whose PQ-DRM certificate it finds in the Windows
-  store (`CurrentUser\My`, issued by "PQ-DRM Classical Intermediate CA", in date, with a key;
+- **Who:** the pipe server acts for the person whose RUDRM certificate it finds in the Windows
+  store (`CurrentUser\My`, issued by "RUDRM Classical Intermediate CA", in date, with a key;
   `src/user_cert.rs`) and presents it over mTLS on the clip routes. The key isn't exportable:
-  `rustls-cng` has CNG sign the handshake. Which one: `--user <email>` or `DRM_AGENT_USER`
-  (pinned for the run), else the **registered user** (`HKCU\Software\PQ-DRM\Agent\User`,
-  `src/user_setting.rs`; `drm-agent user list|show|set <email>|clear`), else the only one. With
+  `rustls-cng` has CNG sign the handshake. Which one: `--user <email>` or `RUDRM_AGENT_USER`
+  (pinned for the run), else the **registered user** (`HKCU\Software\RUDRM\Agent\User`,
+  `src/user_setting.rs`; `rudrm-agent user list|show|set <email>|clear`), else the only one. With
   several and no choice it won't guess. The server re-reads the choice every 2 s and switches
   in-process, the pipe staying up; clips leased for the previous person stop renewing and revert.
   `hello` reports `user` (or `userError`).
 - **Tray icon** (`pipe-server --tray`, `src/tray.rs`; the MSI's sign-in entry uses it): a shield
-  by the clock. Its menu shows who the agent acts for and the server, lists the PQ-DRM
+  by the clock. Its menu shows who the agent acts for and the server, lists the RUDRM
   certificates (current one checked; choosing one sets the registered user) and has Quit.
 - **Snippets:** a clip lease may carry `trim` (offsets from the grant); `open` cuts the first and
   last paragraph to them after decrypting (`clip.rs` `apply_trim`).
@@ -160,7 +178,7 @@ is documented in `src/pipe.rs`. The ops are `hello`, `pending`, `redeem`, `open`
 - A second `pipe-server` exits with "already running, or squatted?" instead of running
   alongside the first.
 
-Verified live with `pipe-call` and `office-addin/PqDrm.Office.Smoke` (pending, redeem, open,
+Verified live with `pipe-call` and `office-addin/Rudrm.Office.Smoke` (pending, redeem, open,
 open again), including a refused revoked license and a refused non-Office client. Rust ML-KEM
 interoperated with Node's OpenSSL ML-KEM on the first run.
 
@@ -169,7 +187,7 @@ interoperated with Node's OpenSSL ML-KEM on the first run.
 `src/capture.rs` wraps `SetWindowDisplayAffinity` and `GetWindowDisplayAffinity`. The protected
 viewer calls it on its own window. The Word and PowerPoint add-ins don't use the agent for this:
 they run inside `WINWORD.EXE` and `POWERPNT.EXE` and call it themselves
-(`office-addin/PqDrm.Office.Core/CaptureExclusion.cs`).
+(`office-addin/Rudrm.Office.Core/CaptureExclusion.cs`).
 
 The rule that shaped the design: **`SetWindowDisplayAffinity` succeeds only on windows owned by
 the calling process.** Being the same user in the same session isn't enough. Calling it on
@@ -203,7 +221,7 @@ Tier E content in its own window instead of protecting the browser's.
   persistent system change.
 - **The attestation token is a bearer token.** Tier E licenses and leases need a token from the
   device recorded on the license (`licenses.attested_device_id`). The token isn't bound to the
-  protected viewer's process. Whoever holds the device key file can mint one with `drm-agent
+  protected viewer's process. Whoever holds the device key file can mint one with `rudrm-agent
   attest` and use it from any client with the owner's certificate (T-01, T-15).
 - **The protected viewer doesn't stop memory readers.** Anyone who can read the agent's or
   WebView2's process memory, or an admin who sets WebView2 policy, gets past it. Lease keys are

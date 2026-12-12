@@ -2,7 +2,7 @@
 # with OpenSearch's demo certificates and demo internal users: sign in as admin with
 # OPENSEARCH_ADMIN_PASSWORD. Published on 127.0.0.1 only.
 server.host: "0.0.0.0"
-server.name: pq-drm
+server.name: rudrm
 opensearch.hosts: ["https://opensearch:9200"]
 opensearch.ssl.verificationMode: none
 # The demo config's internal user for Dashboards itself (dev only).

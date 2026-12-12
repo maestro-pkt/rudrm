@@ -25,15 +25,15 @@ pub fn load(path: &Path) -> Result<AgentConfig, String> {
 /// Where an installed agent's settings come from, first match per setting
 /// (milestone 9: enterprise policy templates and the MSI):
 ///
-/// 1. `--config <file>` or the `DRM_AGENT_CONFIG` env var: that file only.
-/// 2. `HKLM\Software\Policies\PQ-DRM\Agent` (set by Group Policy / Intune via
-///    `deploy/policy/pq-drm.admx`).
-/// 3. `HKLM\Software\PQ-DRM\Agent` (defaults the MSI writes).
-/// 4. `drm-agent-config.json` next to the executable.
+/// 1. `--config <file>` or the `RUDRM_AGENT_CONFIG` env var: that file only.
+/// 2. `HKLM\Software\Policies\RUDRM\Agent` (set by Group Policy / Intune via
+///    `deploy/policy/rudrm.admx`).
+/// 3. `HKLM\Software\RUDRM\Agent` (defaults the MSI writes).
+/// 4. `rudrm-agent-config.json` next to the executable.
 ///
 /// Registry values (REG_SZ): `DeviceId`, `DeviceKey`, `Server`, `CaBundle`.
 pub fn resolve(explicit: Option<PathBuf>) -> Result<AgentConfig, String> {
-    if let Some(p) = explicit.or_else(|| std::env::var("DRM_AGENT_CONFIG").ok().map(PathBuf::from)) {
+    if let Some(p) = explicit.or_else(|| std::env::var("RUDRM_AGENT_CONFIG").ok().map(PathBuf::from)) {
         return load(&p);
     }
     let file: Option<PartialConfig> = std::fs::read_to_string(default_config_path())
@@ -45,7 +45,7 @@ pub fn resolve(explicit: Option<PathBuf>) -> Result<AgentConfig, String> {
             .or_else(|| registry::read(registry::SETTINGS_KEY, name))
             .or(from_file)
     };
-    let missing = |what: &str| format!("drm-agent setting {what} is not set (policy, install defaults, or {:?})", default_config_path());
+    let missing = |what: &str| format!("rudrm-agent setting {what} is not set (policy, install defaults, or {:?})", default_config_path());
     Ok(AgentConfig {
         device_id: pick("DeviceId", file.device_id).ok_or_else(|| missing("DeviceId"))?,
         device_key: pick("DeviceKey", file.device_key).map(PathBuf::from).ok_or_else(|| missing("DeviceKey"))?,
@@ -68,8 +68,8 @@ mod registry {
     use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
 
-    pub const POLICY_KEY: &str = r"Software\Policies\PQ-DRM\Agent";
-    pub const SETTINGS_KEY: &str = r"Software\PQ-DRM\Agent";
+    pub const POLICY_KEY: &str = r"Software\Policies\RUDRM\Agent";
+    pub const SETTINGS_KEY: &str = r"Software\RUDRM\Agent";
 
     /// A REG_SZ under HKLM, or None if the key or value is absent or empty.
     pub fn read(key: &str, name: &str) -> Option<String> {
@@ -107,17 +107,17 @@ mod registry {
     }
 }
 
-/// `DRM_AGENT_CONFIG` env var if set, else `drm-agent-config.json` next to
+/// `RUDRM_AGENT_CONFIG` env var if set, else `rudrm-agent-config.json` next to
 /// the running executable (where the native-messaging-host manifest's
 /// install step places it - see extension/README.md).
 pub fn default_config_path() -> PathBuf {
-    if let Ok(p) = std::env::var("DRM_AGENT_CONFIG") {
+    if let Ok(p) = std::env::var("RUDRM_AGENT_CONFIG") {
         return PathBuf::from(p);
     }
     std::env::current_exe()
         .ok()
-        .and_then(|p| p.parent().map(|d| d.join("drm-agent-config.json")))
-        .unwrap_or_else(|| PathBuf::from("drm-agent-config.json"))
+        .and_then(|p| p.parent().map(|d| d.join("rudrm-agent-config.json")))
+        .unwrap_or_else(|| PathBuf::from("rudrm-agent-config.json"))
 }
 
 #[cfg(all(test, windows))]
@@ -130,6 +130,6 @@ mod tests {
         // without writing to HKLM.
         let name = registry::read(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "ProductName");
         assert!(name.as_deref().is_some_and(|n| n.starts_with("Windows")), "{name:?}");
-        assert_eq!(registry::read(r"Software\PQ-DRM\NoSuchKey", "Nothing"), None);
+        assert_eq!(registry::read(r"Software\RUDRM\NoSuchKey", "Nothing"), None);
     }
 }

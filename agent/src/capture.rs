@@ -12,7 +12,7 @@
 //! into a logged-on user's Session 1, where their browser actually runs)
 //! does not - confirmed directly: calling it against another process's
 //! console window here returned ERROR_ACCESS_DENIED. This is exactly why
-//! plan.md's repo layout describes `drm-agent` as "Windows service + user
+//! plan.md's repo layout describes `rudrm-agent` as "Windows service + user
 //! helper" rather than one process - the service alone cannot touch the
 //! user's browser window; a companion process running *in the user's
 //! session* (the "helper") has to be the one calling this. Only that
@@ -138,7 +138,7 @@ mod tests {
     #[test]
     fn find_by_bounds_then_protect_roundtrip() {
         unsafe {
-            let class_name = to_wide("DrmAgentCaptureTestWindow");
+            let class_name = to_wide("RudrmAgentCaptureTestWindow");
             let hinstance = GetModuleHandleW(PCWSTR::null()).unwrap();
             let wc = WNDCLASSW {
                 lpfnWndProc: Some(wndproc),
@@ -148,7 +148,7 @@ mod tests {
             };
             RegisterClassW(&wc);
 
-            let title = to_wide("drm-agent capture test");
+            let title = to_wide("rudrm-agent capture test");
             let hwnd = CreateWindowExW(
                 Default::default(),
                 PCWSTR(class_name.as_ptr()),

@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Creates or destroys a throwaway Windows 11 VirtualBox VM with one person's
-  PQ-DRM keys installed, for testing the viewer and console from a clean
+  RUDRM keys installed, for testing the viewer and console from a clean
   Windows machine (and, with -Msi, the endpoint MSI).
 
 .DESCRIPTION
@@ -11,35 +11,35 @@
        password (common.ps1);
     2. builds a small payload CD (in Docker, with xorriso) holding the .p12,
        the classical root and intermediate CA certificates, the guest script
-       (windows\pqdrm-guest.ps1) and, with -Msi, the MSI;
+       (windows\rudrm-guest.ps1) and, with -Msi, the MSI;
     3. creates the VM (EFI, Secure Boot, TPM 2.0, NAT), sets up VirtualBox's
        unattended Windows install with the Guest Additions, attaches the
        payload CD, and starts it.
   Windows installs by itself (20 to 40 minutes). At the end of setup the guest
-  script, as SYSTEM, trusts the PQ-DRM root, maps drm.local to the host
+  script, as SYSTEM, trusts the RUDRM root, maps drm.local to the host
   (10.0.2.2, VirtualBox NAT's address for this machine), sets an Edge policy
-  that picks the PQ-DRM certificate for the server, and installs the MSI if
+  that picks the RUDRM certificate for the server, and installs the MSI if
   there is one. At the test user's first sign-in it imports the .p12 into the
   user's certificate store (not exportable) and deletes it. Progress is in
-  C:\PQDRM\setup.log in the guest.
+  C:\RUDRM\setup.log in the guest.
 
   Edge must support the X25519MLKEM768 key exchange (version 131 or later).
   An older ISO's Edge updates itself once the VM is online; until then the
   server refuses the connection.
 
   On this machine it creates a VirtualBox VM and a work folder,
-  %LOCALAPPDATA%\PQ-DRM-test-vms\<Name> (payload CD and the guest password).
+  %LOCALAPPDATA%\RUDRM-test-vms\<Name> (payload CD and the guest password).
   Destroy powers the VM off and deletes both.
 
 .EXAMPLE
   .\tests\vm\windows-vm.ps1 -IsoPath D:\iso\Win11_Eval.iso -User bob
-  .\tests\vm\windows-vm.ps1 -IsoPath D:\iso\Win11.iso -CertPath .\me.crt -KeyPath .\me.key -Msi .\deploy\msi\out\pq-drm-0.9.0.msi
+  .\tests\vm\windows-vm.ps1 -IsoPath D:\iso\Win11.iso -CertPath .\me.crt -KeyPath .\me.key -Msi .\deploy\msi\out\rudrm-0.9.0.msi
   .\tests\vm\windows-vm.ps1 -Action Destroy
 #>
 [CmdletBinding()]
 param(
   [ValidateSet("Create", "Destroy", "Start", "Stop", "Status")] [string]$Action = "Create",
-  [string]$Name = "pqdrm-win11",
+  [string]$Name = "rudrm-win11",
   # The keys (see common.ps1): a PKI user name or email, a PEM pair, or a .p12.
   [string]$User, [string]$CertPath, [string]$KeyPath, [string]$P12Path, [string]$P12Password,
   [string]$IsoPath,
@@ -66,7 +66,7 @@ param(
 $VBox = (Get-Command VBoxManage -ErrorAction SilentlyContinue).Source
 if (-not $VBox) { $VBox = Join-Path $env:ProgramFiles "Oracle\VirtualBox\VBoxManage.exe" }
 if (-not (Test-Path $VBox)) { throw "VBoxManage not found. Install VirtualBox 7.1 or later." }
-$Work = Join-Path $env:LOCALAPPDATA "PQ-DRM-test-vms\$Name"
+$Work = Join-Path $env:LOCALAPPDATA "RUDRM-test-vms\$Name"
 
 function Invoke-VBox {
   # EAP=Stop (set in common.ps1) makes Windows PowerShell 5.1 turn any native
@@ -133,7 +133,7 @@ try {
   $payload = Join-Path $keys.Dir "payload"
   New-Item -ItemType Directory -Path $payload | Out-Null
   foreach ($f in "user.p12", "p12pass.txt", "root.crt", "intermediate.crt") { Copy-Item (Join-Path $keys.Dir $f) $payload }
-  Copy-Item (Join-Path $PSScriptRoot "windows\pqdrm-guest.ps1") $payload
+  Copy-Item (Join-Path $PSScriptRoot "windows\rudrm-guest.ps1") $payload
   if ($Msi) { Copy-Item $Msi $payload }
   $hostName = ([uri]$ServerOrigin).Host
   @{ hostIp = "10.0.2.2"; hostName = $hostName; serverOrigin = $ServerOrigin.TrimEnd("/") } |
@@ -144,7 +144,7 @@ try {
   $eap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
   try {
     $out = & docker run --rm -v "${payload}:/in:ro" -v "${Work}:/out" alpine:3 sh -c `
-      "apk add -q --no-cache xorriso >/dev/null && xorriso -as mkisofs -quiet -J -R -V PQDRM -o /out/payload.iso /in" 2>&1
+      "apk add -q --no-cache xorriso >/dev/null && xorriso -as mkisofs -quiet -J -R -V RUDRM -o /out/payload.iso /in" 2>&1
   } finally { $ErrorActionPreference = $eap }
   if ($LASTEXITCODE -ne 0) { throw "Couldn't build the payload CD:`n$($out -join "`n")" }
   $payloadIso = Join-Path $Work "payload.iso"
@@ -178,14 +178,14 @@ try {
   # The post-install step runs as SYSTEM at the end of Windows setup. It finds
   # the payload CD by its guest script and runs it. Encoded so that no quote
   # or percent sign has to survive VirtualBox's batch-file template.
-  $find = 'foreach ($d in Get-PSDrive -PSProvider FileSystem) { $f = Join-Path $d.Root ''pqdrm-guest.ps1''; ' +
+  $find = 'foreach ($d in Get-PSDrive -PSProvider FileSystem) { $f = Join-Path $d.Root ''rudrm-guest.ps1''; ' +
           'if (Test-Path $f) { & $f -Stage machine; break } }'
   $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($find))
   $post = "powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand $encoded"
 
   Write-Host "Preparing the unattended install..."
   Invoke-VBox unattended install $Name "--iso=$IsoPath" "--user=$GuestUser" "--user-password-file=$pwFile" `
-    "--full-user-name=PQ-DRM tester" "--hostname=$Name.test" "--image-index=$ImageIndex" `
+    "--full-user-name=RUDRM tester" "--hostname=$Name.test" "--image-index=$ImageIndex" `
     "--key=$ProductKey" --install-additions "--post-install-command=$post" | Out-Null
   Remove-Item -Force $pwFile
 
@@ -220,6 +220,6 @@ Write-Host ""
 Write-Host "Started $Name. Windows now installs by itself (20 to 40 minutes, several restarts)."
 Write-Host "  keys      $($keys.Subject) (expires $($keys.Expires))"
 Write-Host "  sign in   $GuestUser / $GuestPassword   (also in $Work\guest-password.txt)"
-Write-Host "  then      open the PQ-DRM shortcut on the desktop ($ServerOrigin/); the guest log is C:\PQDRM\setup.log"
+Write-Host "  then      open the RUDRM shortcut on the desktop ($ServerOrigin/); the guest log is C:\RUDRM\setup.log"
 Write-Host "  server    must be up on this machine's port $(([uri]$ServerOrigin).Port) (deploy: docker compose --profile pki up -d)"
 Write-Host "  remove    .\tests\vm\windows-vm.ps1 -Action Destroy -Name $Name"

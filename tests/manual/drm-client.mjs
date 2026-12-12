@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Manual test client for PQ-DRM - used by docs/test-plan.md.
+// Manual test client for RUDRM - used by docs/test-plan.md.
 //
 // Makes real mTLS requests with the test PKI identities and does the same
 // client-side crypto a real viewer does (ML-KEM-768 decapsulation,
@@ -284,7 +284,7 @@ async function cmdPending(deviceId, targetApp = "word", rest = []) {
   console.log(`pending: HTTP ${res.status} ${JSON.stringify(res.data, null, 2)}`);
 }
 
-// What drm-agent does for the Office add-in, without Rust: redeem the
+// What rudrm-agent does for the Office add-in, without Rust: redeem the
 // grant (device-signed), lease the clip's keys, decrypt the ciphertext the
 // redeem returned.
 async function cmdRedeem(deviceId, grantId, rest = []) {
@@ -339,7 +339,7 @@ async function cmdClipLease(deviceId, licenseId, segmentIdsCsv, rest = []) {
 
 async function cmdNative(exe, json) {
   // Speaks Chrome's native-messaging framing (4-byte little-endian length +
-  // UTF-8 JSON) to drm-agent exactly as the browser would launch it.
+  // UTF-8 JSON) to rudrm-agent exactly as the browser would launch it.
   const child = spawn(resolve(exe), ["native-host", "chrome-extension://test-plan/"], {
     stdio: ["pipe", "pipe", "inherit"],
   });
@@ -357,7 +357,7 @@ async function cmdNative(exe, json) {
       child.stdin.end();
     }
   });
-  child.on("exit", (code) => console.error(`drm-agent exited with ${code}`));
+  child.on("exit", (code) => console.error(`rudrm-agent exited with ${code}`));
 }
 
 function cmdMakeImage(out, width = 1200, height = 800) {
@@ -365,7 +365,7 @@ function cmdMakeImage(out, width = 1200, height = 800) {
   console.log(`wrote ${width}x${height} PNG to ${resolve(out)}`);
 }
 
-const HELP = `PQ-DRM manual test client (docs/test-plan.md)
+const HELP = `RUDRM manual test client (docs/test-plan.md)
 
   call    <who> <METHOD> <path> [json | @file.json]   raw API request, prints status + body
   license <who> <contentId> [E|D]                     issue a license, verify its ML-DSA signature + a tampered copy
@@ -374,14 +374,14 @@ const HELP = `PQ-DRM manual test client (docs/test-plan.md)
   lease   <who> <licenseId> <segmentId,segmentId,...> just the lease step, for negative tests (theft, revoked)
   events  <who>                                       print revocation events (SSE) until Ctrl+C
   attest  <deviceId> [--replay] [--wrong-key] [--delay N]
-                                                       device attestation as drm-agent does it, without Rust
+                                                       device attestation as rudrm-agent does it, without Rust
   clip    <who> <contentId> [word|ppt] [--tier E|D] [--range 0-1]
                                                        request a clip grant, verify its ML-DSA signature
   pending <deviceId> [word|ppt] [--who alice]         a person's unredeemed grants (their cert + device signature)
   redeem  <deviceId> <grantId> [--who alice] [--replay] [--lease-outside] [--wrong-key] [--device device-01]
-                                                       redeem + lease + decrypt a clip as drm-agent does, without Rust
+                                                       redeem + lease + decrypt a clip as rudrm-agent does, without Rust
   clip-lease <deviceId> <licenseId> <segmentId,...> [--who alice]  just the clip lease step, for negative tests
-  native  <path-to-drm-agent> '<json message>'        talk to drm-agent's native-messaging host mode
+  native  <path-to-rudrm-agent> '<json message>'        talk to rudrm-agent's native-messaging host mode
   make-image <out.png> [width height]                 write a test PNG (default 1200x800) for image content
 
 <who> is alice | bob | carol | mallory | device-01 | none (no client cert).

@@ -2,9 +2,9 @@
 .SYNOPSIS
   Runs pki/user-pki.sh in the alpine/openssl container (needs Docker).
 .EXAMPLE
-  .\pki\user-pki.ps1 add dave@pq-drm.test
-  .\pki\user-pki.ps1 add dave@pq-drm.test -Days 365
-  .\pki\user-pki.ps1 remove dave@pq-drm.test
+  .\pki\user-pki.ps1 add dave@rudrm.test
+  .\pki\user-pki.ps1 add dave@rudrm.test -Days 365
+  .\pki\user-pki.ps1 remove dave@rudrm.test
   .\pki\user-pki.ps1 list
 .NOTES
   See docs/user-management.md. Set $env:P12_PASSWORD first to choose the .p12 password.

@@ -51,7 +51,7 @@ function verifyMlDsa65Untimed(publicKey: KeyObject, data: Buffer, signature: Buf
 // SPKI DER (certs.publicKeySpkiDer) - see "Tier E device attestation" in
 // CLAUDE.md for why this is looked up from a DB column rather than read
 // off a live mTLS connection: attestation is deliberately app-layer, not
-// TLS-layer, because rustls (what a real Rust drm-agent would use) can't
+// TLS-layer, because rustls (what a real Rust rudrm-agent would use) can't
 // present an ML-DSA client certificate - verified directly, not assumed.
 export function importMlDsa65PublicKeySpki(spkiDerBase64: string): KeyObject {
   return createPublicKey({
@@ -103,7 +103,7 @@ export function deriveLeaseWrapKey(sharedKey: Buffer, info: Buffer): Buffer {
   return Buffer.from(hkdfSync("sha384", sharedKey, Buffer.alloc(0), info, 32));
 }
 
-// Timed under pqdrm_op_duration_seconds (utils/metrics.ts).
+// Timed under rudrm_op_duration_seconds (utils/metrics.ts).
 export const signMlDsa65 = (...args: Parameters<typeof signMlDsa65Untimed>): ReturnType<typeof signMlDsa65Untimed> =>
   timed("mldsa_sign", () => signMlDsa65Untimed(...args));
 export const verifyMlDsa65 = (...args: Parameters<typeof verifyMlDsa65Untimed>): ReturnType<typeof verifyMlDsa65Untimed> =>

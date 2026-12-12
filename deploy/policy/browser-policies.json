@@ -7,7 +7,7 @@
   ],
   "policies": [
     { "name": "ExtensionInstallForcelist", "type": "list", "value": ["{EXTENSION_ID};{UPDATE_URL}"],
-      "why": "Install the PQ-DRM Tier E helper and keep it installed." },
+      "why": "Install the RUDRM Tier E helper and keep it installed." },
     { "name": "ExtensionSettings", "type": "json",
       "value": { "*": { "installation_mode": "blocked" },
                  "{EXTENSION_ID}": { "installation_mode": "force_installed", "update_url": "{UPDATE_URL}" } },
@@ -24,6 +24,6 @@
       "why": "No incognito / InPrivate windows, where the extension may not run." },
     { "name": "AutoSelectCertificateForUrls", "type": "list",
       "value": [{ "pattern": "{SERVER_ORIGIN}", "filter": { "ISSUER": { "CN": "{ISSUER_CN}" } } }],
-      "why": "Pick the user's PQ-DRM client certificate for the server without the certificate prompt." }
+      "why": "Pick the user's RUDRM client certificate for the server without the certificate prompt." }
   ]
 }

@@ -28,7 +28,7 @@ describe("P2 text content", () => {
 
   it("P2-03 recipient tiers must be a subset of the item's", async () => {
     expectStatus(await http("alice", "POST", "/api/content", fixture("bad-recipient-tier.json")), 400,
-      "recipient bob@pq-drm.test: tier E is not in the item's allowedTiers");
+      "recipient bob@rudrm.test: tier E is not in the item's allowedTiers");
   });
 
   it("P2-04 window must be ordered", async () => {

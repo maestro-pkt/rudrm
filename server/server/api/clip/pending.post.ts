@@ -1,5 +1,5 @@
 // POST /api/clip/pending - the add-in's "Authorized clips" pane (plan.md
-// §6 hand-off, "both tiers"). drm-agent asks, with the person's client cert
+// §6 hand-off, "both tiers"). rudrm-agent asks, with the person's client cert
 // and a device signature (purpose `clip-pending\n<targetApp>`, see
 // utils/clip-caller.ts), for that person's unredeemed, unexpired grants for
 // one target app. Returns grant metadata only.

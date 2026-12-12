@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "PQ-DRM Tier E Helper",
+  "name": "RUDRM Tier E Helper",
   "version": "0.1.0",
-  "description": "Bridges the PQ-DRM viewer page to drm-agent for device attestation and capture exclusion (plan.md §6).",
+  "description": "Bridges the RUDRM viewer page to rudrm-agent for device attestation and capture exclusion (plan.md §6).",
   "permissions": [
     "nativeMessaging",
     "offscreen"

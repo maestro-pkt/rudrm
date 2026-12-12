@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { http, PKI_OUT } from "../lib/drm.mjs";
 import { expectStatus, userPki } from "./util";
 
-const gina = `gina.${Date.now().toString(36)}@pq-drm.test`;
+const gina = `gina.${Date.now().toString(36)}@rudrm.test`;
 let ginaId = "";
 
 describe("P9 rate limits", () => {

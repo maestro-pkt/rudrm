@@ -30,7 +30,7 @@ const flag = (name, dflt) => {
   return i >= 0 ? args[i + 1] : dflt;
 };
 const channel = flag("channel", "chrome");
-const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `pqdrm-creator-${Date.now()}`)));
+const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `rudrm-creator-${Date.now()}`)));
 mkdirSync(out, { recursive: true });
 
 const results = [];
@@ -107,7 +107,7 @@ try {
   await alice.getByRole("combobox", { name: "Person to send to" }).click();
   await alice.getByRole("option", { name: /Bob/ }).click();
   await alice.getByRole("button", { name: "Add", exact: true }).click();
-  await alice.getByRole("cell", { name: /bob@pq-drm.test/ }).waitFor();
+  await alice.getByRole("cell", { name: /bob@rudrm.test/ }).waitFor();
   await shot(alice, "03-new-people");
   await alice.getByRole("button", { name: "Next: check" }).click();
   await alice.getByText("3 paragraphs and 1 image", { exact: true }).waitFor();
@@ -120,7 +120,7 @@ try {
   const kinds = created.data.segments.map((x) => x.kind);
   check("P8-21 create + address through the UI (text + image document)", created.data.contentType === "document" &&
     kinds.filter((k) => k === "rich_text").length === 3 && kinds.includes("image_tile") &&
-    created.data.recipients[0]?.email === "bob@pq-drm.test", `item ${itemId}`);
+    created.data.recipients[0]?.email === "bob@rudrm.test", `item ${itemId}`);
 
   // edit: key lifetime 15 min, and let Tier D share parts
   await alice.locator("#ttl").fill("15");
@@ -174,7 +174,7 @@ try {
 
   // ---------------------------------------------------------------- admin
   await alice.goto(`${SERVER}/admin`);
-  await alice.getByRole("cell", { name: /carol@pq-drm.test/ }).waitFor();
+  await alice.getByRole("cell", { name: /carol@rudrm.test/ }).waitFor();
   await shot(alice, "07-admin-people");
   await alice.getByRole("tab", { name: "Audit log" }).click();
   await alice.getByRole("button", { name: "Check the chain" }).click();
@@ -189,7 +189,7 @@ try {
   check("P8-28 admin: people, audit chain check, revocations", true, chainText);
 
   // ---------------------------------------------------------------- people
-  const newEmail = `gus.${Date.now().toString(36)}@pq-drm.test`;
+  const newEmail = `gus.${Date.now().toString(36)}@rudrm.test`;
   const userPki = (...a) => execFileSync("docker", ["run", "--rm", "-v", `${resolve(PKI_OUT, "..")}:/pki`, "-e", "HOME=/tmp",
     "--entrypoint", "sh", "alpine/openssl:latest", "/pki/user-pki.sh", ...a], { encoding: "utf8", stdio: "pipe" });
   await alice.getByRole("tab", { name: "People" }).click();

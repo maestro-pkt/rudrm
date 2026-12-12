@@ -3,7 +3,7 @@ import { createError, defineEventHandler, setResponseHeader } from "h3";
 // Request size limits (threat model T-03). h3's readBody buffers the whole
 // body with no cap, so before this a 200 MB POST to any route sat in memory
 // before the route could reject it. Every client this system has (browsers'
-// fetch, the test client, drm-agent's reqwest) sends Content-Length, so a
+// fetch, the test client, rudrm-agent's reqwest) sends Content-Length, so a
 // body without one (chunked) is refused rather than counted while streaming.
 const MB = 1024 * 1024;
 const DEFAULT_LIMIT = 1 * MB;

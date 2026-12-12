@@ -11,6 +11,6 @@
     { "tier": "E", "canView": true, "canClipWord": true, "canClipPpt": true }
   ],
   "recipients": [
-    { "email": "alice@pq-drm.test", "allowedTiers": ["D"] }
+    { "email": "alice@rudrm.test", "allowedTiers": ["D"] }
   ]
 }

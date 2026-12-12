@@ -3,12 +3,12 @@
 # PowerPoint window (incl. the slide show), P7-45 reopen, P7-47 revocation.
 # Copy/print blocking goes through PowerPoint's UI and still needs a human.
 #
-# Needs: the mTLS stack up, `drm-agent pipe-server` running (no
+# Needs: the mTLS stack up, `rudrm-agent pipe-server` running (no
 # --allow-any-client), the add-in built in Debug and already trusted once
 # (start PowerPoint by hand and click Install at the VSTO prompt), and the
 # test-automation opt-in:
-#   New-Item HKCU:\Software\PQ-DRM -Force | Out-Null
-#   New-ItemProperty HKCU:\Software\PQ-DRM -Name EnableTestAutomation -PropertyType DWord -Value 1 -Force
+#   New-Item HKCU:\Software\RUDRM -Force | Out-Null
+#   New-ItemProperty HKCU:\Software\RUDRM -Name EnableTestAutomation -PropertyType DWord -Value 1 -Force
 #
 #   pwsh tests/manual/ppt-phase7.ps1 -ContentId <id of text-clip.json created by bob>
 param(
@@ -18,7 +18,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $helper = Join-Path $Repo "tests\manual\drm-client.mjs"
-$out = Join-Path ([IO.Path]::GetTempPath()) "pqdrm-p7ppt-$(Get-Date -Format yyyyMMddHHmmss)"
+$out = Join-Path ([IO.Path]::GetTempPath()) "rudrm-p7ppt-$(Get-Date -Format yyyyMMddHHmmss)"
 New-Item -ItemType Directory $out | Out-Null
 $results = [ordered]@{}
 
@@ -49,10 +49,10 @@ $ppt = New-Object -ComObject PowerPoint.Application
 $ppt.Visible = -1   # msoTrue
 $pptPid = (Get-Process POWERPNT | Sort-Object StartTime | Select-Object -Last 1).Id
 try {
-    $addin = $ppt.COMAddIns.Item("PqDrm.PowerPointAddIn")
+    $addin = $ppt.COMAddIns.Item("Rudrm.PowerPointAddIn")
     if (-not $addin.Connect) { throw "add-in not loaded (File > Options > Add-ins > COM Add-ins)" }
     $api = $addin.Object
-    if ($null -eq $api) { throw "no automation object: Debug build + HKCU\Software\PQ-DRM\EnableTestAutomation=1 needed" }
+    if ($null -eq $api) { throw "no automation object: Debug build + HKCU\Software\RUDRM\EnableTestAutomation=1 needed" }
 
     # P7-40: insert onto slide 1
     $pres = $ppt.Presentations.Add(-1)
@@ -81,7 +81,7 @@ try {
     $unzipped = Join-Path $out "unzipped"
     Expand-Archive $copy $unzipped
     $leak = Get-ChildItem $unzipped -Recurse -File | Select-String -SimpleMatch $Secret -List
-    $pkg = Get-ChildItem $unzipped -Recurse -File -Filter *.xml | Select-String -SimpleMatch "urn:pq-drm:clips:v1" -List
+    $pkg = Get-ChildItem $unzipped -Recurse -File -Filter *.xml | Select-String -SimpleMatch "urn:rudrm:clips:v1" -List
     $results["P7-43 saved file has no plaintext"] =
         if ($leak) { "FAIL: plaintext in $($leak.Path -join ', ')" }
         elseif (-not $pkg) { "FAIL: no clip package in customXml" }

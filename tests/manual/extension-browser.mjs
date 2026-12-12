@@ -29,7 +29,7 @@ const flag = (name, dflt) => {
   return i >= 0 ? args[i + 1] : dflt;
 };
 const channel = flag("channel", "chrome");
-const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `pqdrm-extension-${Date.now()}`)));
+const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `rudrm-extension-${Date.now()}`)));
 mkdirSync(out, { recursive: true });
 
 const results = [];
@@ -77,14 +77,14 @@ try {
       notBefore: new Date(now - 3600e3).toISOString(), notAfter: new Date(now + 7 * 864e5).toISOString(),
       leaseTtlDefaultSeconds: 600, allowedTiers: ["D"],
       policies: [{ tier: "D", canView: true }],
-      recipients: [{ email: "bob@pq-drm.test", allowedTiers: ["D"] }],
+      recipients: [{ email: "bob@rudrm.test", allowedTiers: ["D"] }],
     },
   });
   if (made.status !== 200) throw new Error(`create failed: ${JSON.stringify(made)}`);
   const id = made.data.id;
   psql(`update content set not_before = now() - interval '2 hours', not_after = now() - interval '1 minute' where id = '${id}'`);
   // Nothing of alice's left pending from earlier runs, so the badge starts at 0.
-  psql(`update extension_requests set status = 'declined' where status = 'pending' and content_id in (select id from content where created_by = (select id from users where email = 'alice@pq-drm.test'))`);
+  psql(`update extension_requests set status = 'declined' where status = 'pending' and content_id in (select id from content where created_by = (select id from users where email = 'alice@rudrm.test'))`);
   await alice.reload();
   await alice.waitForLoadState("networkidle");
   const badgeBefore = await alice.getByTestId("requests-badge").count();

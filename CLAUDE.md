@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Status: early scaffolding
 
-`plan.md` is the design/build plan for **PQ-DRM**, a post-quantum-cryptography DRM system for
+`plan.md` is the design/build plan for **RUDRM**, a post-quantum-cryptography DRM system for
 text and images. It was written on a different machine, targeting workspace path
 `/home/me/dev/drm`; this repo is where it's actually being implemented, so paths in `plan.md`
 that assume that location don't apply here.
@@ -13,7 +13,7 @@ So far: the data layer, local dev stack, and milestones 1-6 (test PKI + Nuxt mTL
 content pipeline, licenses + leases, Tier D viewer, sharing + audit, Tier E device attestation)
 exist (see "mTLS enforcement", "Content pipeline", "Licenses + leases", "Tier D viewer", "Sharing
 &amp; audit", and "Tier E device attestation" below). Milestone 6's browser extension has run
-in real Edge since 2026-12-09. Tier E content is shown **only in drm-agent's protected viewer**
+in real Edge since 2026-12-09. Tier E content is shown **only in rudrm-agent's protected viewer**
 (the agent's own window, excluded from capture, hosting the viewer page in WebView2 - threat
 model T-20), never in a browser tab; read that section before trusting Tier E claims. (Milestone 4's viewer has been run in real Chrome/Edge since 2026-12-08.)
 This repo now has a **second language and toolchain**: `agent/` is Rust (needs `cargo`/`rustc` +
@@ -80,7 +80,7 @@ install Rustlang.Rustup`; the MSVC linker already existed here from a prior VS B
 install, so that step wasn't re-verified from scratch - see "Tier E device attestation" below if
 you need to set this up fresh):
 
-- `cargo build` / `cargo build --release` — compiles `drm-agent`.
+- `cargo build` / `cargo build --release` — compiles `rudrm-agent`.
 - `cargo test` — unit tests, including a real (not mocked) `SetWindowDisplayAffinity` round-trip
   against a window the test creates and owns.
 - `cargo run -- attest --device-id <uuid> --device-key <path to device-01.key> --server
@@ -90,10 +90,10 @@ you need to set this up fresh):
 
 Run from `office-addin/` (see `office-addin/README.md`):
 
-- `dotnet build PqDrm.Office.Smoke` - builds the Office-independent core (`net48`, SDK-style)
-  plus a console smoke test that drives a live `drm-agent pipe-server --allow-any-client`.
+- `dotnet build Rudrm.Office.Smoke` - builds the Office-independent core (`net48`, SDK-style)
+  plus a console smoke test that drives a live `rudrm-agent pipe-server --allow-any-client`.
 - `"C:/Program Files/Microsoft Visual Studio/18/Community/MSBuild/Current/Bin/MSBuild.exe"
-  PqDrm.Word/PqDrm.Word.csproj -restore` - the VSTO Word add-in. Needs `PqDrm.Word.csproj.user`
+  Rudrm.Word/Rudrm.Word.csproj -restore` - the VSTO Word add-in. Needs `Rudrm.Word.csproj.user`
   (gitignored) naming a manifest-signing cert thumbprint; without it the build stops at
   "ClickOnce manifest signing option is not selected". On the dev machine a self-signed cert
   (user-approved, CurrentUser\My) is set up and the add-in is registered in HKCU - undo steps in
@@ -167,7 +167,7 @@ http://127.0.0.1:8888 ...` with `docker-compose.debug.yml` - see `pki/README.md`
 another site could make a signed-in browser share or revoke (confirmed in Edge). Every
 state-changing `/api` request now goes through `middleware/cross-site.ts`: `Sec-Fetch-Site` must
 be `same-origin`/`none`, `Origin` must be this server, bodies must be `application/json` (415
-otherwise). drm-agent and scripts send no browser headers and always JSON. A new client that
+otherwise). rudrm-agent and scripts send no browser headers and always JSON. A new client that
 posts forms or another content type will be refused - send JSON. Tests: `p9-cross-site.test.ts`,
 `tests/manual/csrf-browser.mjs`.
 
@@ -175,13 +175,13 @@ Also in the request path since 2026-12-09: `middleware/rate-limit.ts` (T-16, 429
 route group; Nitro runs middleware in file-name order, so it sees mtls's context), and every
 audited change writes its audit row in its own transaction (`appendAudit(..., tx)`, T-13) - pass
 `tx` when you add an audited change. Checking readiness after a restart: `curl` on Windows
-can't do X25519MLKEM768, so wait for "PQ-DRM listening" in the container log instead.
+can't do X25519MLKEM768, so wait for "RUDRM listening" in the container log instead.
 
 The server's own TLS leaf is always the **classical** ECDSA cert
 (`pki/out/classical/server/server.crt`) - never the PQ one - because browsers don't validate
 ML-DSA-signed leaf certificates, only the hybrid-PQ KEX group. `pki/out/pq/server/` exists but is
 unused by `server.mjs`; it's reserved for a possible future PQ-only listener (e.g. dedicated to
-`drm-agent` traffic) if the two are ever split onto separate ports.
+`rudrm-agent` traffic) if the two are ever split onto separate ports.
 
 Seeding note: certs are matched to users/devices by SHA-256 fingerprint
 (`cert.fingerprint256` with colons stripped, uppercase). If you regenerate the PKI
@@ -481,7 +481,7 @@ above) implementing the "user helper" half only:
   **zero custom flags plus a trailing origin argument** - exactly how Chrome actually launches a
   native host, which cannot be given custom arguments via the manifest. That's why
   `native-host` mode reads `deviceId`/`deviceKey`/`server`/`caBundle` from a JSON config file
-  (`config.rs`, `DRM_AGENT_CONFIG` env var or a file next to the exe) instead of requiring flags.
+  (`config.rs`, `RUDRM_AGENT_CONFIG` env var or a file next to the exe) instead of requiring flags.
 - `capture.rs` implements finding-by-bounds + `SetWindowDisplayAffinity`, because a browser
   extension has no API exposing its own native window handle - only on-screen bounds (plan.md:
   "the extension content script reports the browser window bounds"). `cargo test` creates and
@@ -491,22 +491,22 @@ above) implementing the "user helper" half only:
   (access denied, 2026-12-09): Windows applies display affinity only to the calling process's
   own windows. Same session isn't enough. That's threat model T-20, fixed by the protected
   viewer below rather than by more work on `capture.rs`.
-- `viewer.rs` (T-20) is the **protected viewer**: `drm-agent viewer --content <id> --user
+- `viewer.rs` (T-20) is the **protected viewer**: `rudrm-agent viewer --content <id> --user
   <email>` opens the agent's own window, sets and reads back `WDA_EXCLUDEFROMCAPTURE` before
   anything loads, and hosts `<server>/viewer/<id>` in WebView2 (`webview2-com` 0.39, loader
   linked statically; InPrivate, per-process profile folder deleted on close, DevTools/context
   menu/browser shortcuts off, navigation pinned to `/viewer/`, downloads and new windows
   refused, `WEBVIEW2_*` env vars dropped). WebView2 picks the client cert from the user's
-  Windows store - its `Subject` is the bare CN (`alice@pq-drm.test`), not a DN. The page talks
+  Windows store - its `Subject` is the bare CN (`alice@rudrm.test`), not a DN. The page talks
   to the agent over `window.chrome.webview` (`host-info`, `attest`; only the server's origin is
-  answered). `--debug-port`/`--no-protect` need a debug build *and* `HKCU\Software\PQ-DRM\
+  answered). `--debug-port`/`--no-protect` need a debug build *and* `HKCU\Software\RUDRM\
   EnableTestAutomation` = 1.
 
 `extension/` (MV3) and the native-messaging-host manifest **run in real Edge** (2026-12-09,
 `tests/manual/viewer-tier-e.mjs`, P9-25 to P9-33): Playwright's `launchPersistentContext` with
 `--load-extension`, the host registered in HKCU (on the dev machine, for Chrome and Edge,
-pointing at `agent/target/release/com.pq_drm.agent.json` with a device-01
-`drm-agent-config.json` beside it; undo steps in `extension/README.md`). Branded Chrome 137+
+pointing at `agent/target/release/com.rudrm.agent.json` with a device-01
+`rudrm-agent-config.json` beside it; undo steps in `extension/README.md`). Branded Chrome 137+
 ignores `--load-extension`, so scripts use Edge. The extension answers only `ping` and
 `open-viewer` (the native host then starts the protected viewer, detached); it **never relays
 attestation tokens to a page** - a token in a browser tab would be Tier E without capture
@@ -533,14 +533,14 @@ between an attestation and a specific lease. See `agent/README.md` for the full 
 
 ### Clip grants + Office add-in - milestone 7
 
-**Server, agent, C# core and the Word add-in are verified live.** The Word checks ran in real Word through `tests/manual/word-phase7.ps1`: insert, no plaintext in the saved .docx, reopen, revocation. Copy/print blocking and capture exclusion haven't been checked by hand yet. **PowerPoint** (`office-addin/PqDrm.PowerPoint`) is verified in real PowerPoint by `tests/manual/ppt-phase7.ps1` (insert, capture exclusion in editing and slide show, no plaintext in the saved .pptx, reopen, revocation); its differences from Word are in `office-addin/README.md`. `docs/test-plan.md` phase 7 is the step-by-step.
+**Server, agent, C# core and the Word add-in are verified live.** The Word checks ran in real Word through `tests/manual/word-phase7.ps1`: insert, no plaintext in the saved .docx, reopen, revocation. Copy/print blocking and capture exclusion haven't been checked by hand yet. **PowerPoint** (`office-addin/Rudrm.PowerPoint`) is verified in real PowerPoint by `tests/manual/ppt-phase7.ps1` (insert, capture exclusion in editing and slide show, no plaintext in the saved .pptx, reopen, revocation); its differences from Word are in `office-addin/README.md`. `docs/test-plan.md` phase 7 is the step-by-step.
 
 Flow: `POST /api/clip` (user cert; checks the tier's `canClipWord`/`canClipPpt`, the caller's
 share range, no image items) issues an ML-DSA-signed, single-use ClipGrant (`license-token.ts`
-`signClipGrant`, same compact form as licenses) redeemable for 10 minutes. drm-agent then calls
+`signClipGrant`, same compact form as licenses) redeemable for 10 minutes. rudrm-agent then calls
 three routes that each need **two identities** (2026-12-10, `utils/clip-caller.ts`): the
-*person's* ECDSA client cert over mTLS, which drm-agent takes from the Windows store
-(`CurrentUser\My`, issuer "PQ-DRM Classical Intermediate CA", non-exportable key signed through
+*person's* ECDSA client cert over mTLS, which rudrm-agent takes from the Windows store
+(`CurrentUser\My`, issuer "RUDRM Classical Intermediate CA", non-exportable key signed through
 CNG by the `rustls-cng` crate - `agent/src/user_cert.rs`), and a *device* signature. The device
 is the machine's, not the person's: any enrolled person can clip on any enrolled device.
 `/api/clip/pending` lists the cert holder's grants; `/api/clip/redeem` (atomic single-use claim;
@@ -548,9 +548,9 @@ the grant must be the cert holder's; re-runs the policy check) issues a clip lic
 the person's cert (`cnf.x5t#S256`, `licenses.cert_fingerprint`) and naming the device
 (`cnf["dev#S256"]`, `clip_grants.redeemed_by_device_id`), returns it + text segment ciphertext;
 `/api/clip/lease` needs the same cert and the redeeming device, and `issueLease` refuses a clip
-license on the browser channel. Whose cert: `--user <email>`/`DRM_AGENT_USER` (pinned), else the
-**registered user** `HKCU\Software\PQ-DRM\Agent\User` (`agent/src/user_setting.rs`; written by
-`drm-agent user set` and the tray menu of `pipe-server --tray`, `tray.rs`), else the only one; with
+license on the browser channel. Whose cert: `--user <email>`/`RUDRM_AGENT_USER` (pinned), else the
+**registered user** `HKCU\Software\RUDRM\Agent\User` (`agent/src/user_setting.rs`; written by
+`rudrm-agent user set` and the tray menu of `pipe-server --tray`, `tray.rs`), else the only one; with
 several and no choice the agent won't guess. The pipe server re-reads it every 2 s and switches
 in-process (new HTTPS client, empty lease chain), so the pipe stays up. **Snippets** (2026-12-10):
 the viewer sends UTF-16 offsets into the first/last selected segment; `clip_grants.range_start_offset`
@@ -566,20 +566,20 @@ plan.md, both following from milestone 6's findings:
   of kemPub+segments+previousLeaseId>`), so a captured signature can't be replayed as a different
   action. The agent's `device_api.rs`/`clip.rs` build the identical strings - change both together.
 - **Capture exclusion for Office is done by the add-in, in-process** (`office-addin/
-  PqDrm.Office.Core/CaptureExclusion.cs`), not by the agent: `SetWindowDisplayAffinity` only
+  Rudrm.Office.Core/CaptureExclusion.cs`), not by the agent: `SetWindowDisplayAffinity` only
   works on the caller's own windows, and the add-in *is* WINWORD.EXE.
 
 `server/utils/lease-core.ts` is now the **only** lease-issuing path: `/api/lease` (browser) and
 `/api/clip/lease` (agent) both call `issueLease()`, which also gained a lease cap at the license's
 own `expiresAt`. Same rule as `access.ts`: don't fork a second copy of these checks.
 
-The agent's `pipe-server` (`agent/src/pipe.rs`) serves `\\.\pipe\pq-drm-agent.<USERNAME>`
+The agent's `pipe-server` (`agent/src/pipe.rs`) serves `\\.\pipe\rudrm-agent.<USERNAME>`
 (owner-only DACL, remote clients rejected, client image must be WINWORD/POWERPNT unless
 `--allow-any-client`). `open` generates an ephemeral ML-KEM-768 key (`ml-kem` 0.3 crate),
 decapsulates, HKDFs, decrypts, and drops every key before returning plaintext - **Rust ML-KEM
 interop with Node/OpenSSL worked first time, verified live**. The Word add-in
-(`office-addin/PqDrm.Word`, namespace `PqDrm.WordAddIn` - see its README for why not
-`PqDrm.Word`) stores each clip's key-free package in a CustomXMLPart, renders into a locked
+(`office-addin/Rudrm.Word`, namespace `Rudrm.WordAddIn` - see its README for why not
+`Rudrm.Word`) stores each clip's key-free package in a CustomXMLPart, renders into a locked
 content control, renews at 80% TTL, reverts to a placeholder on failure, and **replaces Word's
 save** with strip-save-restore done synchronously (a posted restore could run inside a modal
 Save As/compatibility dialog *before* the save). Ribbon idMso names were checked against
@@ -628,7 +628,7 @@ Chrome; `viewer-browser.mjs` renders documents too.
   re-encoded to PNG by sharp, as 512px tiles; `segments.block_index` is reading order. The
   viewer renders blocks inside the closed shadow root through the scrambled font. A document's
   **text** can be clipped to Office (2026-12-10): `/api/clip/redeem` sends only its non-image
-  segments, `issueLease` refuses image tiles on clip leases (`textOnly`), and drm-agent
+  segments, `issueLease` refuses image tiles on clip leases (`textOnly`), and rudrm-agent
   (`clip.rs` `segment_text`) turns each `rich_text` block into a plain paragraph (no formatting;
   headings and list items become paragraphs). Image items still can't be clipped.
 - **People** (2026-12-09, `docs/user-management.md`): every user has a unique random 7-digit
@@ -659,13 +659,15 @@ table `extension_requests`, migration 0010). The creator answers on the new **Re
 (nav badge with a pending count, live over `/api/events` events `extension-request` /
 `extension-decided`; `app/composables/useDrmEvents.ts` opens one stream from the layout):
 approve with a date, decline, or later **End now**. Approving is **per person** (user's choice):
-`server/utils/extensions.ts` `accessWindowEnd()` = max(item end, approved extension), used by
-`license.post.ts` and `lease-core.ts` instead of `content.notAfter`. Don't read
-`content.notAfter` directly for a window check in a new view path - use that helper. A share
-extension also moves the share's `notAfter`, and `reconcileContentAccess` then stops checking its
-sharer (the creator granted it). Re-sharing and Office clips still use the item's own window, so an
+`server/utils/extensions.ts` `accessWindowEnd(item, user, access)` = max(item end, an extension
+approved **for that access path**), used by `license.post.ts` and `lease-core.ts` instead of
+`content.notAfter`; pass it `getEffectiveAccess()`'s result. Don't read `content.notAfter`
+directly for a window check in a new view path - use that helper. A recipient extension counts
+only for addressed access; a share extension only moves that share's `notAfter` (T-22: before,
+any approval extended every path the person had), and `reconcileContentAccess` then stops
+checking its sharer (the creator granted it). **End now** on a share sets its end to now. Re-sharing and Office clips still use the item's own window, so an
 extension is view-only. Ending revokes the requester's live licenses if their access is over.
-Tests: `tests/api/p5-extensions.test.ts` (P5-20 to P5-28), `tests/manual/extension-browser.mjs`
+Tests: `tests/api/p5-extensions.test.ts` (P5-20 to P5-28, P5-32, P5-33), `tests/manual/extension-browser.mjs`
 (P5-29 to P5-31, verified in Edge).
 
 ### Monitoring (2026-12-12)
@@ -682,23 +684,23 @@ counted; don't add per-route counters for those. **Labels never carry people or 
 user ids, emails, fingerprints, content ids, titles); `p9-cross-site.test.ts` P9-52 checks it.
 `deploy/monitoring/`: `prometheus.yml`, `alerts.yml`, Grafana provisioning, and
 `build-dashboards.py` writing four dashboards (Overview, Crypto & pipeline, Security signals,
-Postgres). Grafana: http://127.0.0.1:3300, admin / `GRAFANA_ADMIN_PASSWORD` (default `pq-drm-dev`).
+Postgres). Grafana: http://127.0.0.1:3300, admin / `GRAFANA_ADMIN_PASSWORD` (default `rudrm-dev`).
 
 ### Logs and audit events: OpenSearch (2026-12-12)
 
-The audit log and the PQ-DRM containers' logs go to **OpenSearch** (compose profile
+The audit log and the RUDRM containers' logs go to **OpenSearch** (compose profile
 `opensearch`; OpenSearch Dashboards on 127.0.0.1:5601, admin / `OPENSEARCH_ADMIN_PASSWORD`).
 It was chosen over Loki after a side-by-side trial; the results are in `deploy/README.md`
 "Logs and audit events".
 
 - `deploy/logging/audit-shipper.sh` (postgres image, psql) POSTs new `audit_log` rows to
   Vector, advancing its cursor only on a 200.
-- `vector.yaml` adds the container logs (Docker API) and writes `pqdrm-audit` (document id =
-  audit id, so replays are idempotent) and `pqdrm-logs-*`.
+- `vector.yaml` adds the container logs (Docker API) and writes `rudrm-audit` (document id =
+  audit id, so replays are idempotent) and `rudrm-logs-*`.
 - `opensearch/init.sh` (the `opensearch-init` job) loads the templates, the Alerting monitors
   (`monitors/*.json`: lease burst, chain link break) and the dashboard
   (`build-saved-objects.py` writes it - edit that, not the ndjson).
-- Prometheus scrapes Vector; alerts `PqDrmAuditNotShipped` and `PqDrmLogShippingErrors`.
+- Prometheus scrapes Vector; alerts `RudrmAuditNotShipped` and `RudrmLogShippingErrors`.
 - Test: `tests/api/p9-log-shipping.test.ts` (P9-54), skipped when the profile is down.
 - **New audit fields**: if you add audit event types or detail keys worth charting, lift them
   to the top level in `audit-shipper.sh` and add them to `template-audit.json` (the mapping
@@ -714,6 +716,9 @@ Traps already hit:
 - **The `id_key` field must be a string** (`doc_id`). With the numeric `id`, OpenSearch
   silently auto-generated ids, and replays duplicated.
 - OpenSearch Dashboards is 3.10.0; there is no 3.10.1 tag.
+- Vector writes as its own `vector` user (role `rudrm_shipper`: create `rudrm-*` indices and
+  index into them, nothing else), created by `opensearch-init`; it never gets the admin password.
+  OpenSearch rejects a password "similar to user name", hence `Rudrm-Ship-2026`, not `...Vector...`.
 
 ### `.env` is encrypted — read this before touching it
 
@@ -733,12 +738,12 @@ crypto and mTLS authentication against a self-run test PKI. No audio/video suppo
 
 Two endpoint tiers, chosen per content item by the creator:
 - **Tier E (Enforced)** — managed Windows machine with the browser extension *and* the
-  `drm-agent` native service/helper installed. Gets OS-level screen-capture blocking and device
+  `rudrm-agent` native service/helper installed. Gets OS-level screen-capture blocking and device
   attestation.
 - **Tier D (Deterrence)** — any Chrome/Edge, nothing installed. Gets watermarking, copy blocking,
   and a scrambled-font/canvas rendering pipeline, but cannot block OS-level screenshots.
 
-A single endpoint agent (`drm-agent`, Rust) serves **both** the browser extension and the Office
+A single endpoint agent (`rudrm-agent`, Rust) serves **both** the browser extension and the Office
 add-in, so device keys, leases, capture-exclusion, and attestation logic are written once and
 shared.
 
@@ -750,7 +755,7 @@ Chrome/Edge (Nuxt viewer UI, Vue)              Word/PowerPoint (VSTO add-in, C#/
   offscreen doc)                                 content controls/shapes
        │ mTLS (hybrid PQ TLS)   │ native messaging          │ named pipe
        │                        ▼                            ▼
-       │              drm-agent (Rust, Windows service + user helper)
+       │              rudrm-agent (Rust, Windows service + user helper)
        │              TPM-sealed device keys, ML-KEM/ML-DSA, lease cache,
        │              mTLS client, WDA_EXCLUDEFROMCAPTURE, attestation
        ▼                                   ▼ mTLS (PQ cert chain + hybrid KEX)
@@ -789,18 +794,18 @@ Chrome/Edge (Nuxt viewer UI, Vue)              Word/PowerPoint (VSTO add-in, C#/
 - `packages/crypto` — not started. The plan called for a shared package holding
   `@noble/post-quantum` + the envelope/license schema; it landed directly in `server/` instead
   (`app/workers/decrypt-worker.ts`'s noble usage, `server/utils/license-token.ts`'s schema) since
-  nothing else consumes it yet. Revisit if `drm-agent` or `packages/crypto` itself needs the same
+  nothing else consumes it yet. Revisit if `rudrm-agent` or `packages/crypto` itself needs the same
   noble-based logic - don't duplicate it, factor it out then.
 - `extension/` — MV3 extension + native-messaging-host manifest, run in real Edge with the agent
   as native host (see "Tier E device attestation" above). It only opens the agent's protected
   viewer (T-20).
-- `agent/` — Rust `drm-agent`, **user-session helper only** - attestation (`attest`/`native-host`
+- `agent/` — Rust `rudrm-agent`, **user-session helper only** - attestation (`attest`/`native-host`
   subcommands) and capture exclusion (`capture.rs`) are real, built, and tested (`cargo test`
   includes a real `SetWindowDisplayAffinity` round-trip, not mocked). **Not started**: the
   Windows-service wrapper (SCM install/lifecycle - this is a plain CLI binary), TPM sealing, a
   TPM quote. The named-pipe API for the Office add-in exists (milestone 7, `pipe.rs`).
-- `office-addin/` — `PqDrm.Office.Core` (pipe client, models, capture exclusion; verified live via
-  `PqDrm.Office.Smoke`) and `PqDrm.Word` / `PqDrm.PowerPoint` (VSTO add-ins, both verified in
+- `office-addin/` — `Rudrm.Office.Core` (pipe client, models, capture exclusion; verified live via
+  `Rudrm.Office.Smoke`) and `Rudrm.Word` / `Rudrm.PowerPoint` (VSTO add-ins, both verified in
   Office by script). See "Clip grants + Office add-in" above.
 - `deploy/` — **Exists**: `README.md` (install/operate for dev, production with HSM/TPM/enterprise PKI, and production with SoftHSM/file keys/local PKI, with what code each still needs), `docker-compose.yml` with `nuxt`/`postgres`/`rustfs`/`rustfs-init`
   (default group, no PKI needed) plus `nuxt-mtls`/`ocsp-classical`/`ocsp-pq` (under the `pki`
@@ -813,7 +818,7 @@ Chrome/Edge (Nuxt viewer UI, Vue)              Word/PowerPoint (VSTO add-in, C#/
 - `docs/` — `test-plan.md` (manual steps per phase) and `message-flows.html` (SVG sequence
   diagrams of every flow, from the system map to Office clip grants). **Update the matching
   diagram whenever a flow is built or changes.** `threat-model.md` is the milestone 9 review,
-  with the honest limits. `presentation/` builds `pq-drm.pptx`, the animated 25-slide overview ending in strengths and weaknesses (`npm install && npm run build` there; facts come from this file, the threat model and the test plan, so rebuild it when they change). Not started: operator guide.
+  with the honest limits. `presentation/` builds `rudrm.pptx`, the animated 25-slide overview ending in strengths and weaknesses (`npm install && npm run build` there; facts come from this file, the threat model and the test plan, so rebuild it when they change). Not started: operator guide.
 
 Object store: plan.md originally called this MinIO; it's **RustFS** instead (S3-compatible,
 same client API) because MinIO pulled both `minio/mc` and `quay.io/minio/mc` from their
@@ -888,7 +893,7 @@ content-pipeline + license/lease/share + attestation path.
    server-side; client-side unverified in a real browser - see "Tier D viewer" above.**
 5. ~~Sharing (picker backend, context note, inbox, derived policy, audit).~~ **Done** - "picker"
    here means `GET /api/users/directory`, the backend a picker UI would call; no picker UI exists.
-6. ~~`drm-agent` + extension / Tier E (attestation, capture exclusion, in-agent key handling).~~
+6. ~~`rudrm-agent` + extension / Tier E (attestation, capture exclusion, in-agent key handling).~~
    **Done** for attestation + capture exclusion, both server/native-side verified live - **not
    done**: TPM, Windows Service, session correlation (see "Tier E device attestation" above).
    Tier E browser content goes to the agent's protected viewer (T-20). "In-agent key handling"
@@ -901,10 +906,10 @@ content-pipeline + license/lease/share + attestation path.
 9. Hardening - **in progress**: `docs/threat-model.md` (findings T-01 to T-19, open ones listed
    there - read it before security work); fixes tested in `tests/api/p9-hardening.test.ts`.
    Since milestone 9: the server accepts **only** the hybrid `X25519MLKEM768` key exchange
-   (`TLS_ALLOW_CLASSICAL_KEX=1` re-allows X25519 for debugging), so drm-agent uses rustls's
+   (`TLS_ALLOW_CLASSICAL_KEX=1` re-allows X25519 for debugging), so rudrm-agent uses rustls's
    **aws-lc-rs** provider, not ring. The agent reads settings from policy/registry before its JSON
    file (`agent/src/config.rs`), and handles Chrome's real launch form
-   (`drm-agent.exe chrome-extension://<id>/`). Policy templates: `deploy/policy`; MSI:
+   (`rudrm-agent.exe chrome-extension://<id>/`). Policy templates: `deploy/policy`; MSI:
    `deploy/msi` (WiX 7, EULA accepted; `build-msi.ps1` builds and validates it, never installed yet). Remaining: open findings, MSI
    install test, a full re-run of the test plan. (threat-model review, enterprise policy templates, MSI, docs of limits).
 

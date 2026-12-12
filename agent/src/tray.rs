@@ -1,18 +1,18 @@
 //! The notification-area (tray) icon of `pipe-server --tray`: shows whose
-//! PQ-DRM certificate the agent is acting with and lets the person switch.
+//! RUDRM certificate the agent is acting with and lets the person switch.
 //!
 //! Menu (right- or left-click the icon):
-//!   PQ-DRM agent - acting for alice@pq-drm.test      (or the reason it isn't)
+//!   RUDRM agent - acting for alice@rudrm.test      (or the reason it isn't)
 //!   Server https://...                               (greyed)
 //!   ---
-//!   alice@pq-drm.test  (checked)    one entry per usable certificate
-//!   bob@pq-drm.test
+//!   alice@rudrm.test  (checked)    one entry per usable certificate
+//!   bob@rudrm.test
 //!   ---
 //!   Quit
 //!
 //! Choosing a person writes the registered user (user_setting.rs) and wakes
 //! the pipe server, which switches to that certificate in-process within a
-//! moment - no restart, the pipe stays up. With `--user`/`DRM_AGENT_USER`
+//! moment - no restart, the pipe stays up. With `--user`/`RUDRM_AGENT_USER`
 //! the choice is pinned for the run, so the entries are greyed.
 //!
 //! Its own thread with a hidden window and message loop, like viewer.rs.
@@ -89,7 +89,7 @@ pub fn start(
                 }
             }
             Err(e) => {
-                eprintln!("drm-agent: tray icon: {e}");
+                eprintln!("rudrm-agent: tray icon: {e}");
                 let _ = tx.send(());
             }
         }
@@ -101,7 +101,7 @@ pub fn start(
 fn create_window() -> Result<HWND, String> {
     unsafe {
         let instance = GetModuleHandleW(None).map_err(|e| e.to_string())?;
-        let class = w!("PqDrmAgentTray");
+        let class = w!("RudrmAgentTray");
         let wc = WNDCLASSW {
             lpfnWndProc: Some(window_proc),
             hInstance: HINSTANCE(instance.0),
@@ -114,7 +114,7 @@ fn create_window() -> Result<HWND, String> {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             class,
-            w!("PQ-DRM agent"),
+            w!("RUDRM agent"),
             WS_OVERLAPPED,
             0,
             0,
@@ -130,12 +130,12 @@ fn create_window() -> Result<HWND, String> {
 }
 
 fn tooltip() -> String {
-    let Some(sh) = SHARED.get() else { return "PQ-DRM agent".into() };
+    let Some(sh) = SHARED.get() else { return "RUDRM agent".into() };
     let st = sh.status.lock().unwrap().clone();
     match (&st.current, &st.error) {
-        (Some(u), _) => format!("PQ-DRM agent: {u}"),
-        (None, Some(_)) => "PQ-DRM agent: no user chosen - click to choose".into(),
-        (None, None) => "PQ-DRM agent: starting".into(),
+        (Some(u), _) => format!("RUDRM agent: {u}"),
+        (None, Some(_)) => "RUDRM agent: no user chosen - click to choose".into(),
+        (None, None) => "RUDRM agent: starting".into(),
     }
 }
 
@@ -166,9 +166,9 @@ fn show_menu(hwnd: HWND) {
     unsafe {
         let Ok(menu) = CreatePopupMenu() else { return };
         let header = match (&st.current, &st.error) {
-            (Some(u), _) => format!("PQ-DRM agent - acting for {u}"),
-            (None, Some(e)) => format!("PQ-DRM agent - {e}"),
-            (None, None) => "PQ-DRM agent - starting".into(),
+            (Some(u), _) => format!("RUDRM agent - acting for {u}"),
+            (None, Some(e)) => format!("RUDRM agent - {e}"),
+            (None, None) => "RUDRM agent - starting".into(),
         };
         let add = |flags: MENU_ITEM_FLAGS, id: usize, text: &str| {
             let _ = AppendMenuW(menu, flags, id, &HSTRING::from(text));
@@ -177,7 +177,7 @@ fn show_menu(hwnd: HWND) {
         add(MF_STRING | MF_GRAYED, 0, &format!("Server {}", sh.server));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         if st.usable.is_empty() {
-            add(MF_STRING | MF_GRAYED, 0, "No PQ-DRM certificate in your Windows store");
+            add(MF_STRING | MF_GRAYED, 0, "No RUDRM certificate in your Windows store");
         }
         for (i, email) in st.usable.iter().enumerate() {
             let mut flags = MF_STRING;
@@ -190,7 +190,7 @@ fn show_menu(hwnd: HWND) {
             add(flags, ID_FIRST_USER + i, email);
         }
         if sh.pinned {
-            add(MF_STRING | MF_GRAYED, 0, "(chosen by --user / DRM_AGENT_USER for this run)");
+            add(MF_STRING | MF_GRAYED, 0, "(chosen by --user / RUDRM_AGENT_USER for this run)");
         }
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         add(MF_STRING, ID_QUIT, "Quit");
@@ -205,7 +205,7 @@ fn show_menu(hwnd: HWND) {
         let cmd = cmd.0 as usize;
         if cmd == ID_QUIT {
             let _ = Shell_NotifyIconW(NIM_DELETE, &icon_data(hwnd));
-            eprintln!("drm-agent: quit from the tray menu");
+            eprintln!("rudrm-agent: quit from the tray menu");
             std::process::exit(0);
         }
         if cmd >= ID_FIRST_USER {

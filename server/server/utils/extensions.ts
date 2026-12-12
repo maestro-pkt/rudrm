@@ -8,13 +8,20 @@
 // other. Clipping (POST /api/clip, /api/clip/redeem) and re-sharing
 // (POST /api/share) still use the item's own window: an extension lets the
 // person view, nothing more.
+//
+// An extension belongs to the access path it was asked for (security review,
+// 2026-12-12): a "recipient" approval extends addressed access only, and a
+// "share" approval extends that one share only (through shares.notAfter). Before
+// this, any approval moved the person's whole window, so extending someone's
+// snippet share also extended their addressed whole-item access.
 import { and, eq, inArray, isNotNull, max } from "drizzle-orm";
 import { db } from "../db/index.ts";
 import { content, extensionRequests } from "../db/schema.ts";
+import type { EffectiveAccess } from "./access.ts";
 
 type ContentRow = typeof content.$inferSelect;
 
-/** The latest approved extension for this person on this item, if any. */
+/** The latest approved *recipient* extension for this person on this item, if any. */
 export async function approvedExtensionUntil(contentId: string, userId: string): Promise<Date | null> {
   const [row] = await db
     .select({ until: max(extensionRequests.extendedUntil) })
@@ -23,6 +30,7 @@ export async function approvedExtensionUntil(contentId: string, userId: string):
       and(
         eq(extensionRequests.contentId, contentId),
         eq(extensionRequests.requestedBy, userId),
+        eq(extensionRequests.kind, "recipient"),
         eq(extensionRequests.status, "approved"),
         isNotNull(extensionRequests.extendedUntil),
       ),
@@ -30,16 +38,40 @@ export async function approvedExtensionUntil(contentId: string, userId: string):
   return row?.until ? new Date(row.until) : null;
 }
 
+/** Whether the creator approved an extension of this share. */
+async function shareIsExtended(shareId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: extensionRequests.id })
+    .from(extensionRequests)
+    .where(
+      and(
+        eq(extensionRequests.shareId, shareId),
+        eq(extensionRequests.kind, "share"),
+        eq(extensionRequests.status, "approved"),
+      ),
+    )
+    .limit(1);
+  return !!row;
+}
+
 /**
- * When this person's access to the item ends: the item's notAfter, or their
- * approved extension if that's later. Never earlier than the item's own end.
+ * When this person's access to the item ends, through the path `access`
+ * describes (getEffectiveAccess): the item's notAfter, moved later only by an
+ * extension approved for that same path - a recipient extension for addressed
+ * access, the share's own (extended) notAfter for an extended share. Never
+ * earlier than the item's own end. No access: the item's end.
  */
-export async function accessWindowEnd(contentRow: ContentRow, userId: string): Promise<Date> {
-  const ext = await approvedExtensionUntil(contentRow.id, userId);
+export async function accessWindowEnd(contentRow: ContentRow, userId: string, access: EffectiveAccess | null): Promise<Date> {
+  let ext: Date | null = null;
+  if (access?.via === "recipient") {
+    ext = await approvedExtensionUntil(contentRow.id, userId);
+  } else if (access?.via === "share" && access.shareId && access.shareNotAfter && (await shareIsExtended(access.shareId))) {
+    ext = access.shareNotAfter;
+  }
   return ext && ext > contentRow.notAfter ? ext : contentRow.notAfter;
 }
 
-/** Approved extensions for one person across several items: contentId -> until. */
+/** Approved recipient extensions for one person across several items: contentId -> until. */
 export async function approvedExtensionsFor(userId: string, contentIds: string[]): Promise<Map<string, Date>> {
   const out = new Map<string, Date>();
   if (contentIds.length === 0) return out;
@@ -49,6 +81,7 @@ export async function approvedExtensionsFor(userId: string, contentIds: string[]
     .where(
       and(
         eq(extensionRequests.requestedBy, userId),
+        eq(extensionRequests.kind, "recipient"),
         eq(extensionRequests.status, "approved"),
         inArray(extensionRequests.contentId, contentIds),
       ),

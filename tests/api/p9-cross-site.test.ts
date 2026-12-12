@@ -28,7 +28,7 @@ async function get(path: string) {
   return { status: res.status, text: await res.text() };
 }
 
-const shareBody = () => ({ contentId: item.id, sharedToEmail: "carol@pq-drm.test", tier: "E", contextNote: "P9-50" });
+const shareBody = () => ({ contentId: item.id, sharedToEmail: "carol@rudrm.test", tier: "E", contextNote: "P9-50" });
 const shares = () => Number(psql(`select count(*) from shares where content_id = '${item.id}'`));
 
 async function scrape(): Promise<string> {
@@ -46,7 +46,7 @@ describe("P9 cross-site requests (T-21)", () => {
     // bob on E and D; E allows sharing the whole item - the case the attack used.
     item = await createContent("alice", "text-basic.json", {
       title: `P9-50 cross-site ${Date.now()}`,
-      recipients: [{ email: "bob@pq-drm.test", allowedTiers: ["E", "D"] }],
+      recipients: [{ email: "bob@rudrm.test", allowedTiers: ["E", "D"] }],
     });
   });
 
@@ -67,14 +67,14 @@ describe("P9 cross-site requests (T-21)", () => {
     expect(shares()).toBe(0);
   });
 
-  it("P9-50 the app's own pages, drm-agent and reads still work", async () => {
+  it("P9-50 the app's own pages, rudrm-agent and reads still work", async () => {
     // Read-only requests aren't affected by a cross-site header.
     expectStatus(await http("bob", "GET", `/api/content/${item.id}`, undefined, { headers: { "sec-fetch-site": "cross-site" } }), 200);
     // The browser's same-origin fetch.
-    expectStatus(await http("bob", "POST", "/api/share", { ...shareBody(), sharedToEmail: "carol@pq-drm.test" }, {
+    expectStatus(await http("bob", "POST", "/api/share", { ...shareBody(), sharedToEmail: "carol@rudrm.test" }, {
       headers: { origin: ORIGIN, "sec-fetch-site": "same-origin" },
     }), 200);
-    // drm-agent / scripts: JSON with no browser headers.
+    // rudrm-agent / scripts: JSON with no browser headers.
     expectStatus(await http("alice", "POST", "/api/license", { contentId: item.id, tier: "D" }), 200);
     // A typed URL ("none") isn't a page acting for someone.
     expectStatus(await http("alice", "POST", "/api/license", { contentId: item.id, tier: "D" }, { headers: { "sec-fetch-site": "none" } }), 200);
@@ -83,22 +83,22 @@ describe("P9 cross-site requests (T-21)", () => {
 
   it("P9-52 /metrics counts requests and refusals, and holds no people or content ids", async () => {
     const before = await scrape();
-    const blockedBefore = counter(before, "pqdrm_cross_site_blocked_total");
-    const sharesBefore = counter(before, 'pqdrm_http_requests_total{route="/api/share",method="POST",status="403"}');
+    const blockedBefore = counter(before, "rudrm_cross_site_blocked_total");
+    const sharesBefore = counter(before, 'rudrm_http_requests_total{route="/api/share",method="POST",status="403"}');
     expectStatus(await http("bob", "POST", "/api/share", shareBody(), { headers: { "sec-fetch-site": "cross-site" } }), 403);
     expectStatus(await http("none", "GET", "/api/content/received"), 401);
 
     const after = await scrape();
-    expect(counter(after, "pqdrm_cross_site_blocked_total")).toBe(blockedBefore + 1);
-    expect(counter(after, 'pqdrm_http_requests_total{route="/api/share",method="POST",status="403"}')).toBe(sharesBefore + 1);
-    expect(after).toMatch(/pqdrm_mtls_rejections_total\{reason="client certificate required"\} \d+/);
-    expect(after).toMatch(/pqdrm_op_duration_seconds_count\{op="mldsa_sign"\} \d+/);
-    expect(after).toMatch(/pqdrm_audit_events_total\{type="license.granted"\} \d+/);
-    expect(after).toMatch(/pqdrm_nodejs_eventloop_lag_p99_seconds/);
+    expect(counter(after, "rudrm_cross_site_blocked_total")).toBe(blockedBefore + 1);
+    expect(counter(after, 'rudrm_http_requests_total{route="/api/share",method="POST",status="403"}')).toBe(sharesBefore + 1);
+    expect(after).toMatch(/rudrm_mtls_rejections_total\{reason="client certificate required"\} \d+/);
+    expect(after).toMatch(/rudrm_op_duration_seconds_count\{op="mldsa_sign"\} \d+/);
+    expect(after).toMatch(/rudrm_audit_events_total\{type="license.granted"\} \d+/);
+    expect(after).toMatch(/rudrm_nodejs_eventloop_lag_p99_seconds/);
     // Ids become ":id" in route labels; no emails, fingerprints or titles anywhere.
     expect(after).toContain('route="/api/content/:id"');
     expect(after).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
-    expect(after).not.toContain("@pq-drm.test");
+    expect(after).not.toContain("@rudrm.test");
     expect(after).not.toContain("P9-50");
     // Only /metrics, only GET.
     expect((await get("/")).status).toBe(404);

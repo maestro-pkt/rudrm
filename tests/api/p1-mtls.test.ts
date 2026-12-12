@@ -85,7 +85,7 @@ describe("P1 public landing page (no cert needed) vs everything else", () => {
   });
 
   it("P1-15 /api/session names the signed-in user, or the cert problem", async () => {
-    expect((await http("alice", "GET", "/api/session")).data).toMatchObject({ signedIn: true, email: "alice@pq-drm.test" });
+    expect((await http("alice", "GET", "/api/session")).data).toMatchObject({ signedIn: true, email: "alice@rudrm.test" });
     expect((await http("mallory", "GET", "/api/session")).data).toMatchObject({ signedIn: false, reason: "client certificate revoked" });
   });
 

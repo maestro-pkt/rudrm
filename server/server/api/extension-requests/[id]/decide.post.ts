@@ -5,10 +5,11 @@
 //   {decision: "end"}                   take an approval back now
 // Only the item's creator decides (read from content.createdBy now, not
 // stored on the request). Approving moves only the requester's end
-// (utils/extensions.ts accessWindowEnd); for a share it also moves that
+// (utils/extensions.ts accessWindowEnd); for a share it moves only that
 // share's notAfter, which may then run past the item's window. The share
-// keeps its tier and range. Ending revokes the requester's live licenses on
-// the item if they no longer have access, with the usual SSE push.
+// keeps its tier and range. Ending closes it again now (the share had already
+// timed out when it was asked for) and revokes the requester's live licenses
+// on the item if they no longer have access, with the usual SSE push.
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { createError, defineEventHandler, getRouterParam, readBody } from "h3";
 import { db } from "../../../db";
@@ -86,9 +87,11 @@ export default defineEventHandler(async (event) => {
       if (decision === "approve") {
         await tx.update(shares).set({ notAfter: until! }).where(eq(shares.id, req.shareId));
       } else if (decision === "end") {
-        // Back to what it was: ended now, unless the item's own window still runs.
-        const end = item.notAfter > now ? item.notAfter : now;
-        await tx.update(shares).set({ notAfter: end }).where(and(eq(shares.id, req.shareId), gt(shares.notAfter, end)));
+        // Back to timed out, now. Not the item's end: a share can only be
+        // extended after it expired, so its own end was already past -
+        // restoring the item's end would have given it more time than it
+        // ever had (security review, 2026-12-12).
+        await tx.update(shares).set({ notAfter: now }).where(and(eq(shares.id, req.shareId), gt(shares.notAfter, now)));
       }
     }
     await appendAudit(`extension.${status}`, caller.userId, item.id, {
@@ -103,7 +106,7 @@ export default defineEventHandler(async (event) => {
   let revokedLicenses: string[] = [];
   if (decision === "end") {
     const access = await getEffectiveAccess(item, req.requestedBy);
-    const stillOpen = access && new Date() <= (await accessWindowEnd(item, req.requestedBy));
+    const stillOpen = access && new Date() <= (await accessWindowEnd(item, req.requestedBy, access));
     if (!stillOpen) {
       const live = await db
         .select()

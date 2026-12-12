@@ -30,7 +30,7 @@ const { handler } = await import("./.output/server/index.mjs");
 // The server's own TLS leaf is the classical ECDSA cert, not a PQ one:
 // browsers don't validate ML-DSA-signed leaf certs, only the hybrid-PQ KEX
 // group below. The `ca` list covers both hierarchies because *client*
-// certs come from either one (browsers via classical, drm-agent via PQ) -
+// certs come from either one (browsers via classical, rudrm-agent via PQ) -
 // see CLAUDE.md "mTLS enforcement".
 const tlsOptions = {
   cert: readFileSync(join(pkiOut, "classical/server/server.crt")),
@@ -47,7 +47,7 @@ const tlsOptions = {
   // Hybrid PQ key exchange only (threat model T-10): a client without ML-KEM
   // gets a handshake failure, not a classical-only session that a recorded
   // capture could later be decrypted from. Chrome, Edge, Node 24.7+ and
-  // drm-agent (rustls + aws-lc-rs) all offer X25519MLKEM768.
+  // rudrm-agent (rustls + aws-lc-rs) all offer X25519MLKEM768.
   // TLS_ALLOW_CLASSICAL_KEX=1 re-allows plain X25519, for debugging only.
   ecdhCurve: process.env.TLS_ALLOW_CLASSICAL_KEX === "1" ? "X25519MLKEM768:X25519" : "X25519MLKEM768",
 };
@@ -57,7 +57,7 @@ const host = process.env.HOST ?? "0.0.0.0";
 
 const server = createServer(tlsOptions, handler);
 server.listen(port, host, () => {
-  console.log(`PQ-DRM listening on https://${host}:${port}`);
+  console.log(`RUDRM listening on https://${host}:${port}`);
 });
 
 // Prometheus metrics (server/utils/metrics.ts) on their own plain-HTTP port,
@@ -68,11 +68,11 @@ const metricsPort = Number(process.env.METRICS_PORT ?? 9464);
 if (metricsPort > 0) {
   const { createServer: createHttpServer } = await import("node:http");
   createHttpServer(async (req, res) => {
-    const m = globalThis.__pqdrmMetrics;
+    const m = globalThis.__rudrmMetrics;
     if (req.method !== "GET" || req.url !== "/metrics") return res.writeHead(404).end();
     if (!m) return res.writeHead(503).end("metrics not ready\n");
     res.writeHead(200, { "content-type": m.registry.contentType }).end(await m.registry.metrics());
   }).listen(metricsPort, process.env.METRICS_HOST ?? "0.0.0.0", () => {
-    console.log(`PQ-DRM metrics on http://${process.env.METRICS_HOST ?? "0.0.0.0"}:${metricsPort}/metrics`);
+    console.log(`RUDRM metrics on http://${process.env.METRICS_HOST ?? "0.0.0.0"}:${metricsPort}/metrics`);
   });
 }

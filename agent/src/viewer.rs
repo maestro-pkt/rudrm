@@ -1,7 +1,7 @@
 //! The Tier E protected viewer (threat model T-20).
 //!
 //! `SetWindowDisplayAffinity` only works on the calling process's own
-//! windows, so drm-agent can't keep a Chrome or Edge window out of screen
+//! windows, so rudrm-agent can't keep a Chrome or Edge window out of screen
 //! capture (tried for real in T-19: access denied). Instead the agent opens
 //! its *own* top-level window, excludes it from capture before anything is
 //! shown, and hosts the same viewer page in it with WebView2. The page gets
@@ -18,7 +18,7 @@
 //!   are refused;
 //! - `WEBVIEW2_*` environment overrides are dropped, so remote debugging
 //!   can't be switched on from outside, except in a debug build with
-//!   `HKCU\Software\PQ-DRM\EnableTestAutomation` = 1 (`--debug-port`,
+//!   `HKCU\Software\RUDRM\EnableTestAutomation` = 1 (`--debug-port`,
 //!   `--no-protect`, used by tests/manual/viewer-protected.mjs).
 //! - the bridge answers only messages whose source is the server origin.
 //!
@@ -80,7 +80,7 @@ pub fn test_automation_enabled() -> bool {
     if !cfg!(debug_assertions) {
         return false;
     }
-    let key = HSTRING::from(r"Software\PQ-DRM");
+    let key = HSTRING::from(r"Software\RUDRM");
     let name = HSTRING::from("EnableTestAutomation");
     let mut value: u32 = 0;
     let mut len = std::mem::size_of::<u32>() as u32;
@@ -145,7 +145,7 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
     }
     let automation = test_automation_enabled();
     if (opts.debug_port.is_some() || opts.no_protect) && !automation {
-        return Err("--debug-port and --no-protect need a debug build and HKCU\\Software\\PQ-DRM\\EnableTestAutomation = 1".into());
+        return Err("--debug-port and --no-protect need a debug build and HKCU\\Software\\RUDRM\\EnableTestAutomation = 1".into());
     }
     // No outside overrides of the WebView2 runtime, profile or arguments.
     for (k, _) in std::env::vars() {
@@ -167,7 +167,7 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
     // ---- the window, excluded from capture before it's ever shown
     let hwnd = unsafe {
         let instance = GetModuleHandleW(None).map_err(|e| e.to_string())?;
-        let class = windows::core::w!("PqDrmProtectedViewer");
+        let class = windows::core::w!("RudrmProtectedViewer");
         let wc = WNDCLASSW {
             lpfnWndProc: Some(window_proc),
             hInstance: HINSTANCE(instance.0),
@@ -179,7 +179,7 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             class,
-            &HSTRING::from("PQ-DRM protected viewer"),
+            &HSTRING::from("RUDRM protected viewer"),
             WS_OVERLAPPEDWINDOW,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
@@ -212,7 +212,7 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
     let data_path = std::env::var("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir())
-        .join("PQ-DRM")
+        .join("RUDRM")
         .join("viewer")
         .join(std::process::id().to_string());
     let _ = std::fs::create_dir_all(&data_path);
@@ -332,7 +332,7 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
                     let mut subject = PWSTR::null();
                     cert.Subject(&mut subject)?;
                     let subject = take_pwstr(subject).to_ascii_lowercase();
-                    // WebView2 gives the subject's common name ("alice@pq-drm.test");
+                    // WebView2 gives the subject's common name ("alice@rudrm.test");
                     // accept a full DN too.
                     let matches = match &want {
                         Some(w) => subject == *w || subject.split(',').any(|p| p.trim() == format!("cn={w}")),
@@ -376,7 +376,7 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
                     let id = msg.get("id").cloned().unwrap_or(Value::Null);
                     match msg.get("type").and_then(Value::as_str) {
                         Some("host-info") => {
-                            let r = json!({"id": id, "ok": true, "host": "drm-agent", "capture": capture_state});
+                            let r = json!({"id": id, "ok": true, "host": "rudrm-agent", "capture": capture_state});
                             reply_tx.send(r.to_string()).ok();
                             PostThreadMessageW(ui_thread, WM_APP, WPARAM(0), LPARAM(0)).ok();
                         }
@@ -457,8 +457,8 @@ mod tests {
         assert!(!valid_content_id("7c405506-a7d0-4b58-9a2a-f454813bea4"));
         assert!(!valid_content_id("../../admin-a7d0-4b58-9a2a-f454813bea46"));
         assert!(!valid_content_id("7c405506 a7d0-4b58-9a2a-f454813bea46"));
-        assert!(valid_user("alice@pq-drm.test"));
-        assert!(!valid_user("alice@pq-drm.test --debug-port 9"));
+        assert!(valid_user("alice@rudrm.test"));
+        assert!(!valid_user("alice@rudrm.test --debug-port 9"));
         assert!(!valid_user(""));
     }
 

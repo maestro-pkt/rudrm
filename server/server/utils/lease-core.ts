@@ -1,5 +1,5 @@
 // The one lease-issuing path (plan.md §3 step 2), shared by POST /api/lease
-// (browser, user mTLS cert) and POST /api/clip/lease (drm-agent, device-
+// (browser, user mTLS cert) and POST /api/clip/lease (rudrm-agent, device-
 // signed request). Re-checks everything from scratch on every call -
 // renewals included, there's no separate renew path - and returns segment
 // DEKs ML-KEM-wrapped to the caller's ephemeral public key.
@@ -82,7 +82,7 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
   // (that would hand clip keys to a page outside Office's protections).
   if (caller.channel === "browser") {
     const [clip] = await db.select({ id: clipGrants.id }).from(clipGrants).where(eq(clipGrants.licenseId, licenseRow.id)).limit(1);
-    if (clip) throw createError({ statusCode: 403, statusMessage: "a clip license can only be leased by drm-agent on the device that redeemed it" });
+    if (clip) throw createError({ statusCode: 403, statusMessage: "a clip license can only be leased by rudrm-agent on the device that redeemed it" });
   }
 
   // A browser Tier E lease needs the device that got the license to attest
@@ -100,17 +100,17 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
   if (!contentRow || contentRow.status !== "active") {
     throw createError({ statusCode: 403, statusMessage: "content is not active" });
   }
-  // The item's window, or this person's approved extension (utils/extensions.ts).
-  const windowEnd = await accessWindowEnd(contentRow, caller.userId);
-  if (now < contentRow.notBefore || now > windowEnd) {
-    throw createError({ statusCode: 403, statusMessage: "content is outside its access window" });
-  }
-
   // Re-check tier/TTL/range fresh from the current addressing state - it
   // may have changed since the license was issued (CLAUDE.md "Addressing
   // is distinct from sharing": edits apply on next lease request, not
   // retroactively to an already-issued lease).
   const access = await getEffectiveAccess(contentRow, caller.userId);
+  // The item's window, or an extension approved for this access path (utils/extensions.ts).
+  const windowEnd = await accessWindowEnd(contentRow, caller.userId, access);
+  if (now < contentRow.notBefore || now > windowEnd) {
+    throw createError({ statusCode: 403, statusMessage: "content is outside its access window" });
+  }
+
   if (!access || !access.allowedTiers.includes(licenseRow.tier)) {
     throw createError({ statusCode: 403, statusMessage: "tier no longer allowed for this content" });
   }
@@ -128,7 +128,7 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
 
   // Tier D leases are capped shorter than whatever the item/recipient TTL
   // says (plan.md §5: "Leases are shorter (TTL <= 5 min)") - Tier D has no
-  // device-backed revocation enforcement (no drm-agent), so it leans on
+  // device-backed revocation enforcement (no rudrm-agent), so it leans on
   // leases expiring quickly instead.
   if (licenseRow.tier === "D") {
     leaseTtlSeconds = Math.min(leaseTtlSeconds, 300);

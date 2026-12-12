@@ -30,7 +30,7 @@ const isCurrent = (to: string) =>
 <template>
   <div class="shell">
     <header class="bar">
-      <NuxtLink to="/" class="brand">PQ-DRM</NuxtLink>
+      <NuxtLink to="/" class="brand">RUDRM</NuxtLink>
       <nav aria-label="Main">
         <NuxtLink v-for="l in links" :key="l.to" :to="l.to" :aria-current="isCurrent(l.to) ? 'page' : undefined">
           {{ l.label }}

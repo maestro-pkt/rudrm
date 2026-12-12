@@ -3,22 +3,34 @@
 plan.md §7 (milestone 7): the Word and PowerPoint add-ins, plus an Office-independent core
 they share. **Both are verified in their Office app by script; the UI blocking checks are still by hand.**
 
-| Project | What | Builds with |
-|---|---|---|
-| `PqDrm.Office.Core` | drm-agent pipe client, wire models, capture exclusion (P/Invoke) | `dotnet build` (SDK-style `net48`) |
-| `PqDrm.Office.Smoke` | console smoke test of Core against a live agent | `dotnet build` |
-| `PqDrm.Word` | the VSTO Word add-in (assembly/namespace `PqDrm.WordAddIn`) | Visual Studio 2026 MSBuild + the Office/SharePoint workload |
+```mermaid
+flowchart LR
+  subgraph dotnet["Builds with dotnet build"]
+    core["Rudrm.Office.Core<br/>SDK-style net48<br/>rudrm-agent pipe client, wire models,<br/>capture exclusion (P/Invoke)"]
+    smoke["Rudrm.Office.Smoke<br/>console smoke test of Core<br/>against a live agent"]
+  end
+  subgraph vs["Builds with Visual Studio 2026 MSBuild<br/>+ the Office/SharePoint workload"]
+    word["Rudrm.Word<br/>VSTO Word add-in<br/>(assembly/namespace Rudrm.WordAddIn)"]
+    ppt["Rudrm.PowerPoint<br/>VSTO PowerPoint add-in<br/>(Rudrm.PowerPointAddIn)"]
+  end
+  agent(["rudrm-agent pipe-server"])
 
-`PqDrm.Word` was created from Visual Studio's own `VSTOWord15AddInV4` template (tokens
-substituted by hand). The namespace is `PqDrm.WordAddIn`, not `PqDrm.Word`: inside a namespace
-called `PqDrm.Word`, the template's `using Word = Microsoft.Office.Interop.Word` alias would be
-shadowed. The Core namespace `PqDrm.Office` shadows an `Office =` alias the same way, which is
+  smoke --> core
+  word --> core
+  ppt --> core
+  core -- "named pipe rudrm-agent.#lt;USERNAME#gt;" --> agent
+```
+
+`Rudrm.Word` was created from Visual Studio's own `VSTOWord15AddInV4` template (tokens
+substituted by hand). The namespace is `Rudrm.WordAddIn`, not `Rudrm.Word`: inside a namespace
+called `Rudrm.Word`, the template's `using Word = Microsoft.Office.Interop.Word` alias would be
+shadowed. The Core namespace `Rudrm.Office` shadows an `Office =` alias the same way, which is
 why the add-in uses `Mso =` for `Microsoft.Office.Core`.
 
 ## How it works
 
 The add-in never talks to the server and never holds a key. Every server call goes through
-`drm-agent pipe-server` over `\\.\pipe\pq-drm-agent.<USERNAME>` (see `agent/README.md`).
+`rudrm-agent pipe-server` over `\\.\pipe\rudrm-agent.<USERNAME>` (see `agent/README.md`).
 
 1. In the viewer, the user picks "Copy to Word". The viewer calls `POST /api/clip` (user mTLS
    cert), which checks the tier's `canClipWord` right and issues an ML-DSA-signed, single-use
@@ -26,21 +38,21 @@ The add-in never talks to the server and never holds a key. Every server call go
    the selected paragraphs; without a selection, it covers the whole item. The buttons are
    disabled when the tier's policy doesn't allow the clip. For scripts:
    `node tests/manual/drm-client.mjs clip <who> <contentId> word`.
-2. **PQ-DRM tab → Authorized clips** lists the signed-in person's grants (agent `pending`); a
-   read-only **Signed in as** box at the top shows whose (agent `hello`). drm-agent takes the
-   person's PQ-DRM certificate from the Windows store (the registered user, switched from the
-   agent's tray icon or `drm-agent user set`) and presents it alongside a device signature. A
+2. **RUDRM tab → Authorized clips** lists the signed-in person's grants (agent `pending`); a
+   read-only **Signed in as** box at the top shows whose (agent `hello`). rudrm-agent takes the
+   person's RUDRM certificate from the Windows store (the registered user, switched from the
+   agent's tray icon or `rudrm-agent user set`) and presents it alongside a device signature. A
    grant made from a highlighted part of the text is listed as "selected text" and inserts only
    those characters.
    Choosing **Insert at cursor** redeems the grant (agent `redeem`). The result is a key-free
    package: the clip license, bound to the person's cert and naming the device, plus the text
    segment ciphertext.
-3. The package goes into a CustomXMLPart (`urn:pq-drm:clips:v1`). A locked rich-text content
-   control tagged `pqdrm:<licenseId>` marks where the clip sits.
+3. The package goes into a CustomXMLPart (`urn:rudrm:clips:v1`). A locked rich-text content
+   control tagged `rudrm:<licenseId>` marks where the clip sits.
 4. The agent's `open` leases keys, decrypts, and returns plaintext. The add-in writes it into
    the control, re-locks it, and renews at 80% of the TTL. If a renewal fails (revoked,
    expired, window closed, agent gone), the region reverts to
-   `[Protected content: requires PQ-DRM add-in] <title> - <reason>`.
+   `[Protected content: requires RUDRM add-in] <title> - <reason>`.
 5. **Save:** the add-in cancels Word's save and does its own instead. It strips every region to
    its placeholder, saves (showing Save As when Word would have), then restores the plaintext,
    all synchronously, so no dialog in between can save plaintext. Closing the document prompts
@@ -61,16 +73,16 @@ The add-in never talks to the server and never holds a key. Every server call go
 |---|---|
 | Server: `POST /api/clip`, `/api/clip/{pending,redeem,lease}` | **Verified live** (see `docs/test-plan.md` phase 7) |
 | Agent: `pipe-server` redeem/open/renew/close | **Verified live**, including Rust↔Node ML-KEM interop |
-| `PqDrm.Office.Core` + Smoke | **Verified live** against the agent |
-| `PqDrm.Word` | **Runs in Word.** Scripted checks passed (`tests/manual/word-phase7.ps1`): insert and render, no plaintext in the saved `.docx`, reopen renders again, revocation reverts. Copy/print blocking and capture exclusion are not yet checked by hand |
-| `PqDrm.PowerPoint` | **Runs in PowerPoint** (2026-12-08): `tests/manual/ppt-phase7.ps1` passes insert, capture exclusion (editing and slide show), no plaintext in the saved .pptx, reopen, revocation. Copy/print/Save As blocking not yet checked by hand |
+| `Rudrm.Office.Core` + Smoke | **Verified live** against the agent |
+| `Rudrm.Word` | **Runs in Word.** Scripted checks passed (`tests/manual/word-phase7.ps1`): insert and render, no plaintext in the saved `.docx`, reopen renders again, revocation reverts. Copy/print blocking and capture exclusion are not yet checked by hand |
+| `Rudrm.PowerPoint` | **Runs in PowerPoint** (2026-12-08): `tests/manual/ppt-phase7.ps1` passes insert, capture exclusion (editing and slide show), no plaintext in the saved .pptx, reopen, revocation. Copy/print/Save As blocking not yet checked by hand |
 
 Not built, by design or not yet:
 
 - Copying between protected regions (plan.md: "re-wraps the content as a new protected region").
 - The Tier E `DRM-Clip` clipboard format. The pending pane covers both tiers.
 - Offline grace (`maxOfflineGrace`): leases need the agent and the server every time.
-- The add-in doesn't verify that the pipe server really is drm-agent.
+- The add-in doesn't verify that the pipe server really is rudrm-agent.
 - Image clips. `POST /api/clip` refuses non-text content.
 - Programmatic `Document.SaveAs2` from other code is cancelled, failing safe: `DocumentBeforeSave`
   doesn't carry the target path, so the add-in can't redo that save stripped. Callers need
@@ -88,7 +100,7 @@ Known gaps to record rather than paper over:
   at all. The add-in can't stop it, and it is the same class of limit as Tier D's "the browser
   has the plaintext".
 - `TestAutomation.cs` (Debug builds only, and only with
-  `HKCU\Software\PQ-DRM\EnableTestAutomation=1`) lets a script insert grants and save. Never
+  `HKCU\Software\RUDRM\EnableTestAutomation=1`) lets a script insert grants and save. Never
   ship it enabled. Release builds don't compile it.
 
 Bugs found by the first real runs in Word (both fixed, and noted in the code):
@@ -102,15 +114,15 @@ Bugs found by the first real runs in Word (both fixed, and noted in the code):
   matched by COM identity (`ClipManager.SameComObject`). A reopened document's clips were
   invisible until this was fixed.
 
-Event-handler exceptions go to `%TEMP%\pqdrm-word.log` (`AddInLog.cs`) instead of escaping into
+Event-handler exceptions go to `%TEMP%\rudrm-word.log` (`AddInLog.cs`) instead of escaping into
 Word as modal dialogs.
 
 ## PowerPoint: what differs from Word
 
-`PqDrm.PowerPoint` (namespace `PqDrm.PowerPointAddIn`) follows the Word add-in's design. Each
+`Rudrm.PowerPoint` (namespace `Rudrm.PowerPointAddIn`) follows the Word add-in's design. Each
 point below is documented in its `ClipManager.cs`:
 
-- **Region.** A text box on the current slide, tagged `PQDRM=<licenseId>`. Tagged shapes are
+- **Region.** A text box on the current slide, tagged `RUDRM=<licenseId>`. Tagged shapes are
   found inside groups too, so grouping a region can't hide it from the save strip. The package
   is stored in `Presentation.CustomXMLParts`, the same format as Word. plan.md says Tags; a
   CustomXMLPart holds the same data without size limits.
@@ -132,14 +144,14 @@ point below is documented in its `ClipManager.cs`:
 - **No print event to cancel.** PowerPoint's `PresentationPrint` can't cancel, so blocking
   relies on the repurposed print commands and the hidden backstage tabs.
 
-Event errors go to `%TEMP%\pqdrm-powerpoint.log`.
+Event errors go to `%TEMP%\rudrm-powerpoint.log`.
 
 ## Building
 
 ```sh
-dotnet build office-addin/PqDrm.Office.Smoke        # Core + smoke test
+dotnet build office-addin/Rudrm.Office.Smoke        # Core + smoke test
 "C:/Program Files/Microsoft Visual Studio/18/Community/MSBuild/Current/Bin/MSBuild.exe" \
-  office-addin/PqDrm.Word/PqDrm.Word.csproj -restore -p:Configuration=Debug
+  office-addin/Rudrm.Word/Rudrm.Word.csproj -restore -p:Configuration=Debug
 ```
 
 The VSTO build needs Visual Studio Community/Professional with the "Office/SharePoint
@@ -151,32 +163,32 @@ development machine.
 
 VSTO won't build without signed ClickOnce manifests. On the development machine:
 
-- A self-signed code-signing cert, "PQ-DRM Dev Add-in Signing (local, self-signed)", is in
-  `Cert:\CurrentUser\My`. Its thumbprint is set in `PqDrm.Word/PqDrm.Word.csproj.user`, which is
+- A self-signed code-signing cert, "RUDRM Dev Add-in Signing (local, self-signed)", is in
+  `Cert:\CurrentUser\My`. Its thumbprint is set in `Rudrm.Word/Rudrm.Word.csproj.user`, which is
   machine-specific and gitignored. To make your own:
   `New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=..." -CertStoreLocation Cert:\CurrentUser\My`.
 - The add-in is registered for the current user under
-  `HKCU\Software\Microsoft\Office\Word\Addins\PqDrm.WordAddIn`, with `LoadBehavior` 3 and
-  `Manifest` set to `file:///S:/DRM/office-addin/PqDrm.Word/bin/Debug/PqDrm.WordAddIn.vsto|vstolocal`.
+  `HKCU\Software\Microsoft\Office\Word\Addins\Rudrm.WordAddIn`, with `LoadBehavior` 3 and
+  `Manifest` set to `file:///S:/DRM/office-addin/Rudrm.Word/bin/Debug/Rudrm.WordAddIn.vsto|vstolocal`.
   The Debug build also writes this key itself.
 - The first time Word loads the add-in, the VSTO installer asks whether to install it, because
   the publisher is unverified (self-signed). Choose **Install**.
 - If Word turns the add-in off after an error, `LoadBehavior` becomes 2. Check **File → Options
   → Add-ins → COM Add-ins**.
-- The agent reads `drm-agent-config.json` from next to `drm-agent.exe`
-  (`agent/target/debug/`). Run `drm-agent pipe-server` there, **without** `--allow-any-client`.
+- The agent reads `rudrm-agent-config.json` from next to `rudrm-agent.exe`
+  (`agent/target/debug/`). Run `rudrm-agent pipe-server` there, **without** `--allow-any-client`.
 
 To undo:
 
 ```powershell
-Remove-Item HKCU:\Software\Microsoft\Office\Word\Addins\PqDrm.WordAddIn
-Get-ChildItem Cert:\CurrentUser\My | ? Subject -like "CN=PQ-DRM Dev Add-in Signing*" | Remove-Item
+Remove-Item HKCU:\Software\Microsoft\Office\Word\Addins\Rudrm.WordAddIn
+Get-ChildItem Cert:\CurrentUser\My | ? Subject -like "CN=RUDRM Dev Add-in Signing*" | Remove-Item
 ```
 
 Smoke test, without Word:
 
 ```sh
-drm-agent pipe-server --config <drm-agent-config.json> --allow-any-client --user alice@pq-drm.test   # separate terminal
+rudrm-agent pipe-server --config <rudrm-agent-config.json> --allow-any-client --user alice@rudrm.test   # separate terminal
 node tests/manual/drm-client.mjs clip alice <contentId> word
-office-addin/PqDrm.Office.Smoke/bin/Debug/net48/PqDrm.Office.Smoke.exe word
+office-addin/Rudrm.Office.Smoke/bin/Debug/net48/Rudrm.Office.Smoke.exe word
 ```

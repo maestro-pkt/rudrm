@@ -1,12 +1,12 @@
 {
   "type": "monitor",
   "monitor_type": "query_level_monitor",
-  "name": "PQ-DRM - lease burst",
+  "name": "RUDRM - lease burst",
   "enabled": true,
   "schedule": { "period": { "interval": 5, "unit": "MINUTES" } },
   "inputs": [{
     "search": {
-      "indices": ["pqdrm-audit"],
+      "indices": ["rudrm-audit"],
       "query": {
         "size": 0,
         "query": { "bool": { "filter": [

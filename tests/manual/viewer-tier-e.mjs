@@ -1,25 +1,25 @@
 // Tier E end to end (threat model T-17, T-19, T-20; test plan P9-25 to P9-33).
 //
-// Tier E content is shown only in drm-agent's protected viewer: the agent's own
+// Tier E content is shown only in rudrm-agent's protected viewer: the agent's own
 // window, excluded from screen capture, hosting the viewer page in WebView2.
-// In Edge, the PQ-DRM extension can only open that window. This script checks
+// In Edge, the RUDRM extension can only open that window. This script checks
 // both halves:
 //   - Edge with the unpacked extension (the agent registered as its native
 //     host): an E-only item isn't shown in the browser and the protected
 //     viewer opens; an E-or-D item is Tier D in the browser.
 //   - The protected viewer itself, driven over the DevTools protocol, which
-//     only a debug build with HKCU\Software\PQ-DRM\EnableTestAutomation = 1
+//     only a debug build with HKCU\Software\RUDRM\EnableTestAutomation = 1
 //     allows (--debug-port): Tier E with the agent's token, capture blocked
 //     (a screen capture of the window shows the magenta backdrop behind it),
 //     renewal, device revocation, and navigation pinned to the item.
 //
 // Needs, beyond viewer-browser.mjs's setup (PLAYWRIGHT_HOME, stack up and seeded):
-//   - drm-agent built in release *and* debug (cargo build; cargo build --release),
-//     each with a drm-agent-config.json for device-01 beside it; the release one
-//     also with com.pq_drm.agent.json, registered under HKCU (extension/README.md);
+//   - rudrm-agent built in release *and* debug (cargo build; cargo build --release),
+//     each with a rudrm-agent-config.json for device-01 beside it; the release one
+//     also with com.rudrm.agent.json, registered under HKCU (extension/README.md);
 //   - alice's client certificate in her Windows store (the protected viewer
 //     picks it from there; Playwright doesn't present it);
-//   - HKCU\Software\PQ-DRM\EnableTestAutomation = 1.
+//   - HKCU\Software\RUDRM\EnableTestAutomation = 1.
 // device-01 belongs to alice after a seed, so this runs as alice. Headed:
 // windows open on the desktop. About 3 minutes.
 //
@@ -39,17 +39,17 @@ const requireFrom = createRequire(
 const { chromium } = requireFrom("playwright");
 const PKI_OUT = resolve(process.env.PKI_OUT ?? join(ROOT, "pki", "out"));
 const EXTENSION = join(ROOT, "extension");
-const AGENT_DEBUG = join(ROOT, "agent", "target", "debug", "drm-agent.exe");
-const AGENT_RELEASE = join(ROOT, "agent", "target", "release", "drm-agent.exe");
+const AGENT_DEBUG = join(ROOT, "agent", "target", "debug", "rudrm-agent.exe");
+const AGENT_RELEASE = join(ROOT, "agent", "target", "release", "rudrm-agent.exe");
 const CAPTURE = join(HERE, "capture-window.ps1");
 const SERVER = process.env.DRM_SERVER ?? "https://localhost:8443";
-const WINDOW_TITLE = "PQ-DRM protected viewer";
+const WINDOW_TITLE = "RUDRM protected viewer";
 const args = process.argv.slice(2);
 const flag = (name, dflt) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : dflt;
 };
-const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `pqdrm-tier-e-${Date.now()}`)));
+const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `rudrm-tier-e-${Date.now()}`)));
 mkdirSync(out, { recursive: true });
 
 const psql = (sql) => execFileSync("docker", ["exec", "drm-postgres-1", "psql", "-U", "drm", "-d", "drm", "-tAc", sql], { encoding: "utf8" }).trim();
@@ -66,7 +66,7 @@ async function create(overrides) {
 const E_ONLY = { allowedTiers: ["E"], policies: [{ tier: "E", canView: true }], recipients: [] };
 const licenses = (id) => psql(`select coalesce(string_agg(tier::text, ' ' order by issued_at), '') from licenses where content_id = '${id}'`);
 const viewerProcs = (contentId) =>
-  `Get-CimInstance Win32_Process -Filter "Name='drm-agent.exe'" | Where-Object { $_.CommandLine -like '*viewer*${contentId}*' }`;
+  `Get-CimInstance Win32_Process -Filter "Name='rudrm-agent.exe'" | Where-Object { $_.CommandLine -like '*viewer*${contentId}*' }`;
 function killViewers(contentId) {
   try { execFileSync("powershell", ["-NoProfile", "-Command", `${viewerProcs(contentId)} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`]); } catch {}
 }
@@ -98,7 +98,7 @@ async function settle(page) {
 
 /** Start the debug agent's protected viewer and attach to it over CDP. */
 async function openProtected(contentId, port, extra = []) {
-  const child = spawn(AGENT_DEBUG, ["viewer", "--content", contentId, "--user", "alice@pq-drm.test", "--debug-port", String(port), ...extra], { stdio: ["ignore", "ignore", "pipe"] });
+  const child = spawn(AGENT_DEBUG, ["viewer", "--content", contentId, "--user", "alice@rudrm.test", "--debug-port", String(port), ...extra], { stdio: ["ignore", "ignore", "pipe"] });
   let stderr = "";
   child.stderr.on("data", (d) => (stderr += d));
   for (let i = 0; i < 60; i++) {
@@ -120,7 +120,7 @@ async function openProtected(contentId, port, extra = []) {
   throw new Error(`protected viewer didn't come up: ${stderr.trim()}`);
 }
 
-const device = psql("select d.id from devices d join users u on u.id = d.user_id where u.email = 'alice@pq-drm.test' limit 1");
+const device = psql("select d.id from devices d join users u on u.id = d.user_id where u.email = 'alice@rudrm.test' limit 1");
 if (!device) throw new Error("no device owned by alice: re-seed the DB");
 const cert = [{
   origin: SERVER,

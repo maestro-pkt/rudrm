@@ -40,10 +40,10 @@ async function upsertCert(
 
 async function main() {
   const classicalUsers = [
-    { key: "alice", email: "alice@pq-drm.test", displayName: "Alice (creator, admin)", isAdmin: true },
-    { key: "bob", email: "bob@pq-drm.test", displayName: "Bob (recipient)", isAdmin: false },
-    { key: "carol", email: "carol@pq-drm.test", displayName: "Carol (unauthorized)", isAdmin: false },
-    { key: "mallory", email: "mallory@pq-drm.test", displayName: "Mallory (revoked)", isAdmin: false },
+    { key: "alice", email: "alice@rudrm.test", displayName: "Alice (creator, admin)", isAdmin: true },
+    { key: "bob", email: "bob@rudrm.test", displayName: "Bob (recipient)", isAdmin: false },
+    { key: "carol", email: "carol@rudrm.test", displayName: "Carol (unauthorized)", isAdmin: false },
+    { key: "mallory", email: "mallory@rudrm.test", displayName: "Mallory (revoked)", isAdmin: false },
   ];
 
   let aliceId: string | undefined;
@@ -65,11 +65,11 @@ async function main() {
   }
 
   if (!aliceId) {
-    const [alice] = await db.select().from(users).where(eq(users.email, "alice@pq-drm.test")).limit(1);
+    const [alice] = await db.select().from(users).where(eq(users.email, "alice@rudrm.test")).limit(1);
     aliceId = alice.id;
   }
 
-  // device-01 stands in for alice's enrolled Tier E machine (drm-agent).
+  // device-01 stands in for alice's enrolled Tier E machine (rudrm-agent).
   const [existingDevice] = await db
     .select()
     .from(devices)

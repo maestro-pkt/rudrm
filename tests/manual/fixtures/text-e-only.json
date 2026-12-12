@@ -6,5 +6,5 @@
   "notAfter": "${now+1d}",
   "allowedTiers": ["E"],
   "policies": [{ "tier": "E", "canView": true }],
-  "recipients": [{ "email": "bob@pq-drm.test", "allowedTiers": ["E"] }]
+  "recipients": [{ "email": "bob@rudrm.test", "allowedTiers": ["E"] }]
 }

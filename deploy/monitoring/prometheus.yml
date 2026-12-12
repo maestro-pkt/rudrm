@@ -8,9 +8,9 @@ rule_files:
   - /etc/prometheus/alerts.yml
 
 scrape_configs:
-  # The PQ-DRM server's own metrics (server/utils/metrics.ts), served by
+  # The RUDRM server's own metrics (server/utils/metrics.ts), served by
   # server.mjs on plain HTTP :9464 - not the mTLS port.
-  - job_name: pq-drm
+  - job_name: rudrm
     static_configs:
       - targets: ["nuxt-mtls:9464"]
 

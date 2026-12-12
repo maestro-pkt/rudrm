@@ -1,13 +1,13 @@
 #!/bin/sh
-# Issues and revokes PQ-DRM user certificates against the classical
+# Issues and revokes RUDRM user certificates against the classical
 # intermediate CA that make-pki.sh built. The server never holds a CA key:
 # an admin runs this, then enrols the certificate in the console
 # (Admin > People > Enrol certificate). See docs/user-management.md.
 #
 #   docker run --rm -v "$(pwd):/pki" -e HOME=/tmp --entrypoint sh \
-#     alpine/openssl:latest /pki/user-pki.sh add dave@pq-drm.test
+#     alpine/openssl:latest /pki/user-pki.sh add dave@rudrm.test
 #
-# or, from PowerShell: .\pki\user-pki.ps1 add dave@pq-drm.test
+# or, from PowerShell: .\pki\user-pki.ps1 add dave@rudrm.test
 #
 #   add <email> [--days N]   new P-384 key + certificate (CN=<email>), and a
 #                            .p12 bundle for the person, in out/classical/users/
@@ -73,7 +73,7 @@ case "$cmd" in
     key="$USERS/$email.key"; csr="$USERS/$email.csr"; crt="$USERS/$email.crt"; p12="$USERS/$email.p12"
     umask 077
     openssl ecparam -name secp384r1 -genkey -noout -out "$key"
-    openssl req -new -key "$key" -sha384 -subj "/O=PQ-DRM Test/CN=$email" -out "$csr"
+    openssl req -new -key "$key" -sha384 -subj "/O=RUDRM Test/CN=$email" -out "$csr"
     openssl ca -batch -config "$CNF" -extensions usr_cert -days "$days" -notext -in "$csr" -out "$crt" 2>/dev/null
     pass="${P12_PASSWORD:-$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-20)}"
     openssl pkcs12 -export -inkey "$key" -in "$crt" -certfile "$OUT/classical/ca-bundle.pem" \

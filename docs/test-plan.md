@@ -1,4 +1,4 @@
-# PQ-DRM test plan
+# RUDRM test plan
 
 Step-by-step instructions to set up the project and test each phase (plan.md §12 milestones),
 on **Windows** and **Linux**. Every check has an ID (`P3-08`), exact commands, and the result to
@@ -18,7 +18,7 @@ happens, but don't file it as a new bug.
 - [Phase 3 - Licenses + leases](#phase-3---licenses--leases)
 - [Phase 4 - Tier D viewer (browser)](#phase-4---tier-d-viewer-browser)
 - [Phase 5 - Sharing + audit](#phase-5---sharing--audit)
-- [Phase 6 - drm-agent + extension (Tier E)](#phase-6---drm-agent--extension-tier-e)
+- [Phase 6 - rudrm-agent + extension (Tier E)](#phase-6---rudrm-agent--extension-tier-e)
 - [Phase 7 - Clip grants + Office add-in (Word, PowerPoint)](#phase-7---clip-grants--office-add-in-word-powerpoint)
 - [Phase 8 - Creator & admin console (browser)](#phase-8---creator--admin-console-browser)
 - [Phase 9 - Hardening (in progress)](#phase-9---hardening-in-progress)
@@ -35,7 +35,7 @@ happens, but don't file it as a new bug.
 | 3 | Licenses + leases | Yes | CLI helper | All passed, including the timed P3-13 (lease expiry) and P3-14 (window close) |
 | 4 | Tier D viewer | Yes | Browser: scripted (`tests/manual/viewer-browser.mjs`) and by hand | Scripted run in headless Chrome and Edge passed: text renders through the session font with no plaintext in the DOM, copy is cancelled, image tiles assemble (P4-11), an unaddressed user gets an error (P4-13). The by-hand rows (P4-03 to P4-07, P4-09, P4-12, P4-14, P4-15) not run |
 | 5 | Sharing + audit | Yes (no UI) | CLI helper, psql | All passed. Two access-control issues noted |
-| 6 | drm-agent + extension | Partly (no TPM, no service) | Rust, CLI helper, browser and protected viewer (`viewer-tier-e.mjs`) | Attestation + native host passed. Extension run in Edge 2026-12-09; capture blocking for Tier E works in the agent's protected viewer (P9-29), not for browser windows (P6-11, by design now) |
+| 6 | rudrm-agent + extension | Partly (no TPM, no service) | Rust, CLI helper, browser and protected viewer (`viewer-tier-e.mjs`) | Attestation + native host passed. Extension run in Edge 2026-12-09; capture blocking for Tier E works in the agent's protected viewer (P9-29), not for browser windows (P6-11, by design now) |
 | 7 | Clip grants + Office add-in | Word and PowerPoint: yes, including the viewer's Copy to Word/PowerPoint buttons | CLI helper, agent `pipe-call`, C# smoke | API + pipe checks passed (P7-01 to P7-17). In Word, scripted P7-20/23/25/27 passed; P7-21/22/24/26/28/29 (UI and capture) not run. In PowerPoint, scripted P7-40/43/44/45/47 passed; P7-41/42/46/48 (UI) not run |
 | 8 | Creator & admin console | Yes, including documents (text and images together), the Can create permission, user numbers, and adding and removing people | Vitest (P8-01 to P8-19, P8-40 to P8-58), `creator-browser.mjs` (P8-20 to P8-34) | All passed in headless Chrome (P8-31 to P8-34 and P8-50 to P8-58 on 2026-12-09). One audit-chain fork found (entry 694, two concurrent appends); fixed with an advisory lock (P8-19) |
 | 9 | Hardening | In progress: threat model written, 15 of 20 findings fixed, policy templates and MSI written | Vitest (T-01 to T-10, P9-40 to P9-43), `viewer-lifecycle.mjs` (P9-20 to P9-24), `viewer-tier-e.mjs` (P9-25 to P9-33), agent checks by hand | Passed. MSI built and ICE-validated, not installed |
@@ -49,7 +49,7 @@ haven't been run end to end.
 - **Automated rows.** Most API-level rows now run as Vitest tests: `cd tests && npm test` (and
   `npm run test:slow` for the timed P3-13, P3-14, P6-04). Each test is named after its row ID;
   see `tests/README.md`. Automated: P1-01 to P1-09, the server side of P1-14/P1-15, P2-01 to
-  P2-09, P2-11, P2-12, P3-01 to P3-17, P4-10, P4-17, P5-01 to P5-14, P5-20 to P5-28, P9-50, P9-52, P9-54 (with the opensearch profile), P6-01 to P6-04, P7-01 to P7-10 (plus
+  P2-09, P2-11, P2-12, P3-01 to P3-17, P4-10, P4-17, P5-01 to P5-14, P5-20 to P5-28, P5-32, P5-33, P9-50, P9-52, P9-54 (with the opensearch profile), P6-01 to P6-04, P7-01 to P7-10 (plus
   P7-12/P7-13: purpose replay, `/api/clip` still cert-gated), P8-01 to P8-19 and P8-40 to P8-47. Still by hand: P1-10 (OCSP),
   browser rows (P1-11 to P1-15 and phase 4, partly scripted in `viewer-browser.mjs`), P2-10
   (RustFS console), P6-05 onward (agent build, native host, extension), and phase 7's
@@ -70,7 +70,7 @@ haven't been run end to end.
   steps name (`CONTENT=...`). Variables only last for the current terminal.
 - **Identities** (from `pki/README.md`): **alice** creates content; **bob** is addressed on it;
   **carol** has a valid cert but no rights; **mallory**'s cert is revoked; **device-01** is a
-  `drm-agent` device.
+  `rudrm-agent` device.
 
 ---
 
@@ -108,7 +108,7 @@ Check: `node -v` prints `v24.7.0` or later. `docker compose version` prints a ve
    ```
 
    The first start runs `npm ci` and a Nuxt build inside the container, which takes a few
-   minutes. Wait until `docker compose logs nuxt-mtls` shows `PQ-DRM listening on https://0.0.0.0:8443`.
+   minutes. Wait until `docker compose logs nuxt-mtls` shows `RUDRM listening on https://0.0.0.0:8443`.
 3. **Create the tables and load the test identities** (still in `deploy/`):
 
    ```sh
@@ -184,7 +184,7 @@ stored only as ciphertext. Only the creator and addressed recipients can see its
 |---|---|---|
 | P2-01 | `$c call alice POST api/content @$F/text-basic.json` | HTTP 200, `"status": "active"`, **4** segments of kind `text_paragraph`. Set `CONTENT=<id>` and `SEG0=<segments[0].id>` |
 | P2-02 | `$c call device-01 POST api/content @$F/text-basic.json` | HTTP 401 `a user client certificate is required to create content` |
-| P2-03 | `$c call alice POST api/content @$F/bad-recipient-tier.json` | HTTP 400 `recipient bob@pq-drm.test: tier E is not in the item's allowedTiers` |
+| P2-03 | `$c call alice POST api/content @$F/bad-recipient-tier.json` | HTTP 400 `recipient bob@rudrm.test: tier E is not in the item's allowedTiers` |
 | P2-04 | `$c call alice POST api/content @$F/bad-window.json` | HTTP 400 `notAfter must be after notBefore` |
 | P2-05 | `$c call alice POST api/content @$F/bad-ttl.json` | HTTP 400 `leaseTtlDefaultSeconds must be between 60 and 3600 ...` |
 | P2-06 | `$c call alice GET api/content/$CONTENT` | 200, `"accessVia": "creator"`, `recipients` listed |
@@ -220,8 +220,8 @@ take effect.
 | P3-13 | Lease expiry: `$c call alice POST api/content @$F/text-short-ttl.json` → set `SHORT=<id>`, then `$c view bob $SHORT --wait 70` | First fetch shows both paragraphs. After 70 s: `HTTP 401 lease expired` for both segments, then `new lease after waiting: granted` (the license is still good) |
 | P3-14 | Access window: `$c call alice POST api/content @$F/text-closing-window.json` → set `CLOSING=<id>`. Run `$c license bob $CLOSING D` at once, then again after 95 s | First: valid license. Second: 403 `content is outside its access window` |
 | P3-15 | Tier E only: `$c call alice POST api/content @$F/text-e-only.json` → set `EONLY=<id>`. Run `$c view bob $EONLY`, then `$c view bob $EONLY --tier E` | Tier D: 403 `tier D is not available to you`. Tier E: 403 `tier E needs a managed device`. As alice (owner of device-01) `$c view alice $EONLY --tier E` attests device-01 first and shows the content (threat model T-01) |
-| P3-16 | Image + watermark: `$c view bob $IMAGE --save tiles-bob` and open the PNGs in `tiles-bob/` | 6 PNGs with the sizes from P2-12. Each tile shows the test gradient and grid, overlaid with a diagonal red watermark: `bob@pq-drm.test · <timestamp> · lease:<8 chars>` |
-| P3-17 | Same as P3-16 as **alice** (`--save tiles-alice`) | Watermark shows `alice@pq-drm.test` instead. Watermarks are per viewer |
+| P3-16 | Image + watermark: `$c view bob $IMAGE --save tiles-bob` and open the PNGs in `tiles-bob/` | 6 PNGs with the sizes from P2-12. Each tile shows the test gradient and grid, overlaid with a diagonal red watermark: `bob@rudrm.test · <timestamp> · lease:<8 chars>` |
+| P3-17 | Same as P3-16 as **alice** (`--save tiles-alice`) | Watermark shows `alice@rudrm.test` instead. Watermarks are per viewer |
 
 ---
 
@@ -310,9 +310,9 @@ bob for Tier D only. Use the `$CONTENT` item from P2-01.
 | ID | Steps | Expected result |
 |---|---|---|
 | P5-01 | `$c call bob GET api/users/directory` | alice, carol, mallory (never bob himself) |
-| P5-02 | Bob tries to share the whole item: `$c call bob POST api/share "{\"contentId\":\"$CONTENT\",\"sharedToEmail\":\"carol@pq-drm.test\",\"tier\":\"D\",\"range\":{\"kind\":\"whole\"}}"` | 403 `sharing the whole item is not permitted for this tier` |
+| P5-02 | Bob tries to share the whole item: `$c call bob POST api/share "{\"contentId\":\"$CONTENT\",\"sharedToEmail\":\"carol@rudrm.test\",\"tier\":\"D\",\"range\":{\"kind\":\"whole\"}}"` | 403 `sharing the whole item is not permitted for this tier` |
 | P5-03 | Bob shares at a tier he doesn't have: same as P5-02 with `"tier":"E"` and `"range":{"kind":"range","startIndex":0,"endIndex":1}` | 403 `tier E is not available to you for this content` |
-| P5-04 | Bob shares paragraphs 0-1 with a note: `$c call bob POST api/share "{\"contentId\":\"$CONTENT\",\"sharedToEmail\":\"carol@pq-drm.test\",\"tier\":\"D\",\"contextNote\":\"Carol - see the first two paragraphs\",\"range\":{\"kind\":\"range\",\"startIndex\":0,\"endIndex\":1}}"` | 200 |
+| P5-04 | Bob shares paragraphs 0-1 with a note: `$c call bob POST api/share "{\"contentId\":\"$CONTENT\",\"sharedToEmail\":\"carol@rudrm.test\",\"tier\":\"D\",\"contextNote\":\"Carol - see the first two paragraphs\",\"range\":{\"kind\":\"range\",\"startIndex\":0,\"endIndex\":1}}"` | 200 |
 | P5-05 | `$c call carol GET api/shares/inbox` | An entry for this content: `"status": "active"`, range 0-1, the context note |
 | P5-06 | `$c view carol $CONTENT --segments 0,1` | Access `via share`; paragraphs one and two |
 | P5-07 | `$c view carol $CONTENT` (all four) | 403 `segment is outside the shared range`. Enforced at lease time, not just when the share was made |
@@ -346,6 +346,8 @@ tests/manual/extension-browser.mjs [--channel msedge]`.
 | P5-29 | Browser: as bob, **Shared with me** → a closed item → **Request extension**, add a message, **Send request** | Notice "Asked Alice … for more time"; the row says "Extension requested" |
 | P5-30 | Browser: alice's page already open | A badge "1" appears on **Requests** without a reload |
 | P5-31 | Browser: alice → **Requests** → **Approve…** → **Approve** | The request moves to Answered as approved and the badge goes; bob's inbox row shows **Open** and "extended for you to …" without a reload; the viewer renders the item |
+| P5-32 | Vitest: carol's share times out while the item's window is open; alice approves an extension, then **End now** | The share's end is now, not the item's end; carol's next license is 403 |
+| P5-33 | Vitest: bob is addressed on an item and also holds a share of it; both have timed out | bob's share-kind request is 409 "addressed to you"; an approved share extension on record doesn't reopen his addressed access (403), a recipient extension does (200) |
 
 The plan.md §13 Playwright check "the share flow reaches bob's inbox with the context note"
 can't run in a browser yet: there's no inbox or picker UI. P5-04/P5-05 cover the same flow at
@@ -353,12 +355,12 @@ the API level.
 
 ---
 
-## Phase 6 - drm-agent + extension (Tier E)
+## Phase 6 - rudrm-agent + extension (Tier E)
 
 **What it proves today:** a device holding an enrolled ML-DSA key can prove that against a
 fresh single-use nonce, the agent speaks Chrome's native-messaging protocol, and the agent can
 exclude its *own* windows from screen capture. It can't exclude a browser window (P6-11), so
-Tier E content opens in drm-agent's protected viewer instead of a browser tab (threat model
+Tier E content opens in rudrm-agent's protected viewer instead of a browser tab (threat model
 T-20). The scripted end-to-end checks for that are in phase 9, P9-25 to P9-33.
 
 **Not built yet**, so it can't be tested: TPM-sealed keys, TPM quotes and a Windows service.
@@ -374,17 +376,17 @@ Set `DEVICE=<deviceId>` from P1-08.
 | P6-03 | `$c attest 00000000-0000-0000-0000-000000000000` | 404 `device not enrolled` |
 | P6-04 | `$c attest $DEVICE --delay 65` (signs after the nonce's 60 s lifetime) | 401 `invalid, expired, or reused nonce` |
 
-### drm-agent (Windows only)
+### rudrm-agent (Windows only)
 
 Run in `agent/`:
 
 | ID | Steps | Expected result |
 |---|---|---|
-| P6-05 | `cargo build --release` | Builds `target/release/drm-agent.exe` |
+| P6-05 | `cargo build --release` | Builds `target/release/rudrm-agent.exe` |
 | P6-06 | `cargo test` | All tests pass, including the real `SetWindowDisplayAffinity` round-trip (a window briefly appears) |
 | P6-07 | `cargo run --release -- attest --device-id $DEVICE --device-key ../pki/out/pq/devices/device-01.key --server https://localhost:8443 --ca-bundle ../pki/out/classical/ca-bundle.pem` | JSON with `"attested": true` |
-| P6-08 | Native-messaging mode. Create `agent/target/release/drm-agent-config.json`: `{"deviceId":"<DEVICE>","deviceKey":"<repo>/pki/out/pq/devices/device-01.key","server":"https://localhost:8443","caBundle":"<repo>/pki/out/classical/ca-bundle.pem"}` (absolute paths, forward slashes). Then from the repo root: `$c native agent/target/release/drm-agent.exe '{"type":"attest","requestId":"t1"}'` | `reply (...): {... "ok":true, "type":"attest-result" ...}`, then `drm-agent exited with 0` |
-| P6-09 | `$c native agent/target/release/drm-agent.exe '{"type":"protect-window","requestId":"t2","bounds":{"x":0,"y":0,"width":10,"height":10}}'` | `"ok":false`, `"error":"no window matched those bounds"` |
+| P6-08 | Native-messaging mode. Create `agent/target/release/rudrm-agent-config.json`: `{"deviceId":"<DEVICE>","deviceKey":"<repo>/pki/out/pq/devices/device-01.key","server":"https://localhost:8443","caBundle":"<repo>/pki/out/classical/ca-bundle.pem"}` (absolute paths, forward slashes). Then from the repo root: `$c native agent/target/release/rudrm-agent.exe '{"type":"attest","requestId":"t1"}'` | `reply (...): {... "ok":true, "type":"attest-result" ...}`, then `rudrm-agent exited with 0` |
+| P6-09 | `$c native agent/target/release/rudrm-agent.exe '{"type":"protect-window","requestId":"t2","bounds":{"x":0,"y":0,"width":10,"height":10}}'` | `"ok":false`, `"error":"no window matched those bounds"` |
 
 ### Extension and capture (Windows only)
 
@@ -428,7 +430,7 @@ Set `DEVICE=<deviceId>` from P1-08 (device-01 belongs to **alice**). Create the 
 | P7-06 | `$c redeem $DEVICE $G --replay --lease-outside` → set `CLIPLIC=<clip license>` | License bound to alice's cert (`cnf.x5t#S256`) and naming the device (`cnf.dev#S256`). Segments 0-1 come back as ciphertext and decrypt to the first two paragraphs. Second redeem: 409 `already redeemed or expired`. Lease for segment 2: 403 `segment is outside the clipped range` |
 | P7-07 | `$c pending $DEVICE word` | `G` is gone |
 | P7-08 | `$c clip bob $CLIP word`, set `G2` from the output, then `$c redeem $DEVICE $G2` | 403 `clip grant belongs to a different user` (alice's cert, bob's grant) |
-| P7-09 | `$c lease alice $CLIPLIC <segment-0-id>`, then `$c clip-lease $DEVICE $CLIPLIC <segment-0-id> --who bob` | 403 `a clip license can only be leased by drm-agent on the device that redeemed it` (alice's *browser* can't use the clip license), then 403 `license does not belong to you` |
+| P7-09 | `$c lease alice $CLIPLIC <segment-0-id>`, then `$c clip-lease $DEVICE $CLIPLIC <segment-0-id> --who bob` | 403 `a clip license can only be leased by rudrm-agent on the device that redeemed it` (alice's *browser* can't use the clip license), then 403 `license does not belong to you` |
 | P7-10 | `$c call bob POST api/license/$CLIPLIC/revoke`, then `$c clip-lease $DEVICE $CLIPLIC <segment-0-id>` | Revoke 200. Clip lease: 401 `license revoked` |
 | P7-60 | `$c redeem $DEVICE $G2 --who bob` (G2 from P7-08) | The device is the machine's: bob redeems his own grant on device-01 (alice's) with his cert; the license names bob's cert and the device, and decrypts |
 | P7-61 | `$c call none POST api/clip/redeem '{}'` | 401 `client certificate required`: the device signature alone isn't enough (Vitest also checks the device's own cert: 401 `a user client certificate is required`) |
@@ -437,23 +439,23 @@ Set `DEVICE=<deviceId>` from P1-08 (device-01 belongs to **alice**). Create the 
 
 ### Agent pipe (Windows)
 
-Write a `drm-agent-config.json` (see `extension/README.md` step 4), then start
-`agent/target/debug/drm-agent.exe pipe-server --config <it> --allow-any-client --user alice@pq-drm.test`
-in its own terminal. The agent acts for the person whose PQ-DRM certificate it takes from the
-Windows store: `--user` (or `DRM_AGENT_USER`) pins one for the run; otherwise the *registered
-user* (`drm-agent user set <email>`, or the tray menu with `--tray`), otherwise the only one.
+Write a `rudrm-agent-config.json` (see `extension/README.md` step 4), then start
+`agent/target/debug/rudrm-agent.exe pipe-server --config <it> --allow-any-client --user alice@rudrm.test`
+in its own terminal. The agent acts for the person whose RUDRM certificate it takes from the
+Windows store: `--user` (or `RUDRM_AGENT_USER`) pins one for the run; otherwise the *registered
+user* (`rudrm-agent user set <email>`, or the tray menu with `--tray`), otherwise the only one.
 With several and no choice, `hello` reports `user: null` and a `userError` listing them. Make a fresh grant with `$c clip alice $CLIP word` before P7-13.
 
 | ID | Steps | Expected result |
 |---|---|---|
-| P7-12 | `drm-agent pipe-call '{"op":"hello"}'` | `ok: true`, your deviceId |
+| P7-12 | `rudrm-agent pipe-call '{"op":"hello"}'` | `ok: true`, your deviceId |
 | P7-13 | `pipe-call '{"op":"pending","targetApp":"word"}'`, then `redeem` that grantId, then `open` with `{"op":"open","package":<redeem result>}` twice | Redeem result has `segments[].ciphertext` and no keys. `open` returns the plaintext paragraphs and `renewAfterMs` ≈ 80% of the lease. In Postgres the first lease is superseded and the second has `renewal_count = 1` |
 | P7-14 | Revoke that clip license as bob, then `open` again | `ok: false`, `/api/clip/lease: HTTP 401 license revoked` |
-| P7-15 | `office-addin/PqDrm.Office.Smoke/bin/Debug/net48/PqDrm.Office.Smoke.exe word` (after `dotnet build office-addin/PqDrm.Office.Smoke` and a fresh grant) | Same flow from C#: the package JSON contains no key, both opens succeed |
-| P7-16 | Restart `pipe-server` **without** `--allow-any-client`, then `pipe-call '{"op":"hello"}'` | `client process drm-agent.exe is not allowed` |
+| P7-15 | `office-addin/Rudrm.Office.Smoke/bin/Debug/net48/Rudrm.Office.Smoke.exe word` (after `dotnet build office-addin/Rudrm.Office.Smoke` and a fresh grant) | Same flow from C#: the package JSON contains no key, both opens succeed |
+| P7-16 | Restart `pipe-server` **without** `--allow-any-client`, then `pipe-call '{"op":"hello"}'` | `client process rudrm-agent.exe is not allowed` |
 | P7-17 | Start a second `pipe-server` while one is running | Exits: `... already running, or squatted?` |
-| P7-18 | `drm-agent user list`, `user set bob@pq-drm.test`, then `pipe-call '{"op":"hello"}'` within 3 s; `user set alice@pq-drm.test` | `list` marks the current one with `*`; the running server's `hello` says bob, then alice, without restarting |
-| P7-19 | Start `pipe-server --tray`; click the shield icon by the clock | Menu: "acting for <email>", the server, one entry per PQ-DRM certificate (current one checked), Quit. Picking another switches within a second (tooltip and P7-18's `hello` follow); with `--user` the entries are greyed |
+| P7-18 | `rudrm-agent user list`, `user set bob@rudrm.test`, then `pipe-call '{"op":"hello"}'` within 3 s; `user set alice@rudrm.test` | `list` marks the current one with `*`; the running server's `hello` says bob, then alice, without restarting |
+| P7-19 | Start `pipe-server --tray`; click the shield icon by the clock | Menu: "acting for <email>", the server, one entry per RUDRM certificate (current one checked), Quit. Picking another switches within a second (tooltip and P7-18's `hello` follow); with `--user` the entries are greyed |
 | P7-35 | In the viewer select part of a paragraph (or from mid-paragraph into the next), **Copy to Word…**, insert it from **Authorized clips** | The message says "the selected text"; the pane lists it as "selected text"; Word shows only the highlighted characters, not whole paragraphs |
 | P7-36 | Open **Authorized clips** in Word and PowerPoint, then switch user in the tray and click **Refresh** | A read-only "Signed in as" box shows the agent's person; after the switch it shows the new one and lists their grants |
 
@@ -464,18 +466,18 @@ Needs the signed, registered add-in (`office-addin/README.md`) and `pipe-server`
 
 P7-20, P7-23, P7-25 and P7-27 are scripted: `pwsh tests/manual/word-phase7.ps1 -ContentId $CLIP`.
 It drives Word over COM through a test-only automation object, which exists only in Debug builds
-and only when `HKCU\Software\PQ-DRM\EnableTestAutomation` = 1. The script header has the
+and only when `HKCU\Software\RUDRM\EnableTestAutomation` = 1. The script header has the
 setup. The rest go through Word's UI, which COM calls bypass, so they still need a person.
 
 | ID | Steps | Expected result |
 |---|---|---|
-| P7-20 | Make a grant, then in Word: **PQ-DRM → Authorized clips → Insert at cursor** | Placeholder, then the plaintext in a locked content control. Typing inside it does nothing |
-| P7-21 | Select across the region and press Ctrl+C, then Ctrl+X | Both blocked with a PQ-DRM message. Copying text outside the region still works |
+| P7-20 | Make a grant, then in Word: **RUDRM → Authorized clips → Insert at cursor** | Placeholder, then the plaintext in a locked content control. Typing inside it does nothing |
+| P7-21 | Select across the region and press Ctrl+C, then Ctrl+X | Both blocked with a RUDRM message. Copying text outside the region still works |
 | P7-22 | Ctrl+P, **File → Print**, **File → Export**, **File → Share** | Print is blocked. The Print, Share and Export backstage tabs are hidden |
 | P7-23 | Save as `.docx`, then unzip it and run `grep -r "Saved documents must never" word/ customXml/` | No match. `customXml/` holds the clip package (ciphertext + license) |
 | P7-24 | **File → Save As → PDF** | The PDF shows the placeholder, not the plaintext |
 | P7-25 | Close and reopen the document | Placeholder, then plaintext once the lease comes back |
-| P7-26 | Close Word, stop `pipe-server`, reopen the document | The placeholder stays, with a "drm-agent is not running" reason |
+| P7-26 | Close Word, stop `pipe-server`, reopen the document | The placeholder stays, with a "rudrm-agent is not running" reason |
 | P7-27 | Revoke the clip license as bob and wait for the renewal (≤ 80% of the lease TTL), or click **Re-validate** | The region reverts to the placeholder with `license revoked` |
 | P7-28 | With plaintext showing: Print Screen, Snipping Tool, OBS window capture | The Word window captures as black |
 | P7-29 | Open the saved `.docx` on a machine without the add-in | Placeholder only |
@@ -489,9 +491,9 @@ Grants: `$c clip alice $CLIP ppt`. Scripted rows: `pwsh tests/manual/ppt-phase7.
 
 | ID | Steps | Expected result |
 |---|---|---|
-| P7-40 | **PQ-DRM → Authorized clips → Insert on current slide** | A text box with the placeholder, then the plaintext (scripted) |
+| P7-40 | **RUDRM → Authorized clips → Insert on current slide** | A text box with the placeholder, then the plaintext (scripted) |
 | P7-41 | Click into the region's text and type | The text selection is dropped. Edits don't stick: the guard rewrites the region within 1 s |
-| P7-42 | Select the region (or its slide thumbnail) and press Ctrl+C / Ctrl+X | Blocked with a PQ-DRM message |
+| P7-42 | Select the region (or its slide thumbnail) and press Ctrl+C / Ctrl+X | Blocked with a RUDRM message |
 | P7-43 | Save, then unzip the `.pptx` and grep for the clip text | No match. The clip package is in `customXml/` (scripted) |
 | P7-44 | With plaintext showing, Print Screen in editing view, then start the slide show and again with presenter view | Black every time. The script checks every PowerPoint window's display affinity, editing and slide show |
 | P7-45 | Close and reopen | Plaintext comes back (scripted) |
@@ -615,17 +617,17 @@ Viewer lease life (T-07), scripted in Chrome by `node tests/manual/viewer-lifecy
 
 Tier E end to end (T-17, T-19, T-20), scripted by `node tests/manual/viewer-tier-e.mjs` (about
 3 minutes, headed: windows open on the desktop, and a full-screen magenta backdrop flashes up for
-the capture check). Beyond `viewer-browser.mjs`'s setup it needs drm-agent built in debug and
-release, each with a `drm-agent-config.json` for device-01 beside it, the release one registered
+the capture check). Beyond `viewer-browser.mjs`'s setup it needs rudrm-agent built in debug and
+release, each with a `rudrm-agent-config.json` for device-01 beside it, the release one registered
 as the native host in HKCU (`extension/README.md`), alice's client cert in her Windows store,
-and `HKCU\Software\PQ-DRM\EnableTestAutomation` = 1 (the debug build's `--debug-port` lets
+and `HKCU\Software\RUDRM\EnableTestAutomation` = 1 (the debug build's `--debug-port` lets
 Playwright drive the protected viewer over CDP). It runs as alice, who owns device-01 after a
 seed. Edge, because branded Chrome 137+ ignores `--load-extension`:
 
 | ID | Check |
 |---|---|
 | P9-25 | The unpacked extension loads with its fixed ID `jhkemedbachcidmohmgpdjemkocgofnk` |
-| P9-26 | In Edge, an E-only item isn't shown ("This item opens in the protected viewer"), the browser gets no Tier D license, and the extension has drm-agent open its protected viewer |
+| P9-26 | In Edge, an E-only item isn't shown ("This item opens in the protected viewer"), the browser gets no Tier D license, and the extension has rudrm-agent open its protected viewer |
 | P9-27 | In Edge, an item allowing E and D renders as Tier D, with an "Open in protected viewer" button |
 | P9-28 | In the protected viewer, the E-only item renders as Tier E with capture "protected"; its license is tier E and records device-01 |
 | P9-29 | A screen capture (BitBlt) of the protected viewer's rectangle shows only the magenta backdrop behind it. Control: the same window with `--no-protect` shows the page |
@@ -636,11 +638,11 @@ seed. Edge, because branded Chrome 137+ ignores `--load-extension`:
 
 Also checked by hand this phase:
 
-- drm-agent attests, and the Office smoke test redeems, leases and renews a clip, over the
+- rudrm-agent attests, and the Office smoke test redeems, leases and renews a clip, over the
   hybrid-only server.
 - `viewer-browser.mjs` on an E-only item as bob shows "This item needs a managed device" and
   requests no license.
-- drm-agent launched exactly as Chrome launches a native host (`drm-agent.exe
+- rudrm-agent launched exactly as Chrome launches a native host (`rudrm-agent.exe
   chrome-extension://<id>/ --parent-window=0`, a framed `attest` message on stdin) returns an
   attestation token.
 
@@ -659,12 +661,12 @@ tests/manual/csrf-browser.mjs [--channel msedge]`):
 
 | ID | Check |
 |---|---|
-| P9-50 | State-changing requests from another site are refused: form-encoded with `Sec-Fetch-Site: cross-site` (403), a foreign or `null` `Origin` (403), `same-site` (403), a form or `text/plain` body without browser headers (415); no share is created. Same-origin fetches, JSON without browser headers (drm-agent, scripts), `Sec-Fetch-Site: none` and GETs still work |
+| P9-50 | State-changing requests from another site are refused: form-encoded with `Sec-Fetch-Site: cross-site` (403), a foreign or `null` `Origin` (403), `same-site` (403), a form or `text/plain` body without browser headers (415); no share is created. Same-origin fetches, JSON without browser headers (rudrm-agent, scripts), `Sec-Fetch-Site: none` and GETs still work |
 | P9-51 | Browser: a page on `http://127.0.0.1:<port>` auto-submits a form to `POST /api/share` while bob's certificate is available. Expect 403 and no share. **Before the fix this returned 200 and shared a whole Tier E item with carol** |
 | P9-52 | The server's metrics (`:9464/metrics` inside the container, not published) count requests by route and status, cross-site refusals, certificate refusals, operation timings and audit events; they contain no UUIDs, emails or titles; any other path is 404 |
-| P9-53 | Monitoring (by hand): `docker compose --profile pki --profile monitoring up -d`, open http://127.0.0.1:3300 (admin / `GRAFANA_ADMIN_PASSWORD`, default `pq-drm-dev`). The PQ-DRM folder has Overview, Crypto & content pipeline, Security signals and Postgres, all with data after running the API suite; Alerting → Alert rules lists the Prometheus rules |
-| P9-54 | Audit rows reach OpenSearch (automated when the `opensearch` profile is running): a new item's `content.created` row appears in `pqdrm-audit` within seconds. Its document id is the audit id, it carries the actor's email and user number and `chain_ok: true`, and the count up to it equals Postgres's |
-| P9-55 | OpenSearch (by hand): `docker compose --profile pki --profile opensearch up -d`, then sign in at http://127.0.0.1:5601 (admin / `OPENSEARCH_ADMIN_PASSWORD`). "PQ-DRM - Audit & logs (OpenSearch)" draws every panel, with "Audited events" equal to `select count(*) from audit_log`. Alerting lists "lease burst" and "audit chain link break". Clearing the `audit_shipper_state` volume and restarting `audit-shipper` leaves `pqdrm-audit/_count` unchanged. A forced server error (P9-42) is one log entry, not one per line |
+| P9-53 | Monitoring (by hand): `docker compose --profile pki --profile monitoring up -d`, open http://127.0.0.1:3300 (admin / `GRAFANA_ADMIN_PASSWORD`, default `rudrm-dev`). The RUDRM folder has Overview, Crypto & content pipeline, Security signals and Postgres, all with data after running the API suite; Alerting → Alert rules lists the Prometheus rules |
+| P9-54 | Audit rows reach OpenSearch (automated when the `opensearch` profile is running): a new item's `content.created` row appears in `rudrm-audit` within seconds. Its document id is the audit id, it carries the actor's email and user number and `chain_ok: true`, and the count up to it equals Postgres's |
+| P9-55 | OpenSearch (by hand): `docker compose --profile pki --profile opensearch up -d`, then sign in at http://127.0.0.1:5601 (admin / `OPENSEARCH_ADMIN_PASSWORD`). "RUDRM - Audit & logs (OpenSearch)" draws every panel, with "Audited events" equal to `select count(*) from audit_log`. Alerting lists "lease burst" and "audit chain link break". Clearing the `audit_shipper_state` volume and restarting `audit-shipper` leaves `rudrm-audit/_count` unchanged. A forced server error (P9-42) is one log entry, not one per line |
 
 **Known flaky check: T-03.** About 1 run in 3, the 2 MB upload in T-03 gets no answer and the test
 times out after 30 s. Reproduced with a plain Node client, with and without a client
@@ -745,10 +747,10 @@ which is gitignored). The audit chain restarted, so the fork at entry 694 is gon
 | P5-13 snippet share in the viewer | **Pass** | carol sees only her two paragraphs |
 | P8-20 … P8-34 (`creator-browser.mjs`) | **Pass** | 15 of 15 on the second run. The first run stopped after P8-32 with no result for the last four and no error printed; not reproduced |
 | P9-20 … P9-24 (`viewer-lifecycle.mjs`) | **Pass** | |
-| P9-25 … P9-33 (`viewer-tier-e.mjs`, Edge) | **Pass** | After pointing the agent's `drm-agent-config.json` at device-01's new id: re-seeding gives the device a new UUID, and the first run failed P9-28 on that |
-| drm-agent `cargo test` | **Pass** | 13 of 13 |
+| P9-25 … P9-33 (`viewer-tier-e.mjs`, Edge) | **Pass** | After pointing the agent's `rudrm-agent-config.json` at device-01's new id: re-seeding gives the device a new UUID, and the first run failed P9-28 on that |
+| rudrm-agent `cargo test` | **Pass** | 13 of 13 |
 | Phase 7 Office scripts (`word-phase7.ps1`, `ppt-phase7.ps1`) | **Not run** | They go through the running agent pipe server, which still holds device-01's old id; it needs a restart first |
 | Rows by hand (P1-10 to P1-15, P4-03 to P4-07, P4-12, P6, P7 UI blocking) | **Not run** | Need a person at the keyboard |
 
-After a database reset, update the device id in `agent/target/{debug,release}/drm-agent-config.json`
+After a database reset, update the device id in `agent/target/{debug,release}/rudrm-agent-config.json`
 (`select id from devices where name like '%device-01%'`) and restart the agent's pipe server.

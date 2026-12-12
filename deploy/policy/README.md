@@ -4,11 +4,11 @@ Milestone 9 (plan.md §6, "ships as a GPO/Intune template"). Two halves:
 
 | File | What it sets | How to deploy |
 |---|---|---|
-| `pq-drm.admx`, `en-US/pq-drm.adml` | drm-agent's settings (`Server`, `CaBundle`, `DeviceId`, `DeviceKey`) under `HKLM\Software\Policies\PQ-DRM\Agent` | Group Policy: copy both into the central store (`PolicyDefinitions` and `PolicyDefinitions\en-US`), then *Computer Configuration → Administrative Templates → PQ-DRM → Endpoint agent*. Intune: import the ADMX (Devices → Configuration → Import ADMX), then a profile from it |
-| `browser-policies.json` + `browser-policy.ps1` | Chrome and Edge lockdown for Tier E machines (below) | `browser-policy.ps1 -ServerOrigin … -UpdateUrl …` writes `out\pq-drm-browser-policy.reg` for Group Policy Preferences or import. With `-Apply` (elevated) it writes the registry directly; use that as an Intune platform script |
+| `rudrm.admx`, `en-US/rudrm.adml` | rudrm-agent's settings (`Server`, `CaBundle`, `DeviceId`, `DeviceKey`) under `HKLM\Software\Policies\RUDRM\Agent` | Group Policy: copy both into the central store (`PolicyDefinitions` and `PolicyDefinitions\en-US`), then *Computer Configuration → Administrative Templates → RUDRM → Endpoint agent*. Intune: import the ADMX (Devices → Configuration → Import ADMX), then a profile from it |
+| `browser-policies.json` + `browser-policy.ps1` | Chrome and Edge lockdown for Tier E machines (below) | `browser-policy.ps1 -ServerOrigin … -UpdateUrl …` writes `out\rudrm-browser-policy.reg` for Group Policy Preferences or import. With `-Apply` (elevated) it writes the registry directly; use that as an Intune platform script |
 
-The agent reads its settings in this order: `--config`/`DRM_AGENT_CONFIG`, then this policy key,
-then `HKLM\Software\PQ-DRM\Agent` (the MSI's defaults), then `drm-agent-config.json` next to the
+The agent reads its settings in this order: `--config`/`RUDRM_AGENT_CONFIG`, then this policy key,
+then `HKLM\Software\RUDRM\Agent` (the MSI's defaults), then `rudrm-agent-config.json` next to the
 exe (`agent/src/config.rs`). `DeviceId` and `DeviceKey` are per device; set them with item-level
 targeting or the MSI, not for a whole group.
 
@@ -23,7 +23,7 @@ targeting or the MSI, not for a whole group.
 | ScreenCaptureAllowed | 0 | No page-initiated screen capture |
 | URLBlocklist | `view-source:*` | No view-source |
 | IncognitoModeAvailability (InPrivateModeAvailability) | 1 | No private windows, where the helper may not run |
-| AutoSelectCertificateForUrls | the server origin, filtered to the PQ-DRM issuer | The user's client cert is picked without a prompt |
+| AutoSelectCertificateForUrls | the server origin, filtered to the RUDRM issuer | The user's client cert is picked without a prompt |
 
 **Limits.** plan.md asks for DevTools and printing to be off "for the viewer origin"; neither
 browser can scope these policies to one site, so they apply to all of them. Decide whether that

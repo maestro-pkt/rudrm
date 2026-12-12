@@ -48,6 +48,6 @@ function buildWatermarkSvg(label: string, width: number, height: number): string
 </svg>`;
 }
 
-// Timed under pqdrm_op_duration_seconds (utils/metrics.ts).
+// Timed under rudrm_op_duration_seconds (utils/metrics.ts).
 export const applyVisibleWatermark = (...args: Parameters<typeof applyVisibleWatermarkUntimed>): ReturnType<typeof applyVisibleWatermarkUntimed> =>
   timed("watermark", () => applyVisibleWatermarkUntimed(...args));

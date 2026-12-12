@@ -6,7 +6,7 @@
 export type DrmEventCounters = { requests: number; decided: number };
 
 export function useDrmEvents() {
-  return useState<DrmEventCounters>("pq-drm-events", () => ({ requests: 0, decided: 0 }));
+  return useState<DrmEventCounters>("rudrm-events", () => ({ requests: 0, decided: 0 }));
 }
 
 /** Pending extension requests on the caller's items, for the nav badge. */

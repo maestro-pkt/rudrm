@@ -3,7 +3,7 @@
 // segments plus a license."
 //
 // Two identities (utils/clip-caller.ts): the person's client cert over mTLS
-// (drm-agent takes it from the Windows certificate store), and the device,
+// (rudrm-agent takes it from the Windows certificate store), and the device,
 // which signs (purpose `clip-redeem\n<grantId>`) because rustls can't
 // present an ML-DSA client cert. The license is bound to both: cnf.x5t#S256
 // is the person's cert and cnf["dev#S256"] the device cert, and the grant

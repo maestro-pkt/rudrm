@@ -1,5 +1,5 @@
-// Shared client for PQ-DRM's test tooling: real mTLS requests with the test
-// PKI identities, and the same client-side crypto a real viewer / drm-agent
+// Shared client for RUDRM's test tooling: real mTLS requests with the test
+// PKI identities, and the same client-side crypto a real viewer / rudrm-agent
 // does (ML-KEM-768 decapsulation, HKDF-SHA-384, AES-256-GCM, ML-DSA device
 // signatures). Used by tests/manual/drm-client.mjs (the CLI the test plan
 // drives by hand) and tests/api (the Vitest suite), so both exercise the
@@ -283,7 +283,7 @@ export function deviceKeyFor({ device = "device-01", wrongKey = false } = {}) {
 }
 
 /**
- * Device-signed request fields, exactly as drm-agent builds them
+ * Device-signed request fields, exactly as rudrm-agent builds them
  * (server/utils/device-auth.ts): a fresh nonce, then sign `${nonce}\n${purpose}`.
  */
 export async function deviceSigned(deviceId, key, purpose) {
@@ -301,13 +301,13 @@ export async function attestDevice(deviceId, key = deviceKeyFor()) {
   return res.data.attestationToken;
 }
 
-/** drm-agent's clip lease: device-signed, purpose bound to the KEM key + segments. */
+/** rudrm-agent's clip lease: device-signed, purpose bound to the KEM key + segments. */
 export async function clipLease(deviceId, key, licenseId, segmentIds, previousLeaseId, who = "alice") {
   const { publicKey, privateKey } = generateKeyPairSync("ml-kem-768");
   const jwk = publicKey.export({ format: "jwk" });
   const digest = sha256b64url(`${jwk.pub}\n${segmentIds.join(",")}\n${previousLeaseId ?? ""}`);
   const fields = await deviceSigned(deviceId, key, `clip-lease\n${licenseId}\n${digest}`);
-  // The person's cert over mTLS (drm-agent takes it from the Windows store)
+  // The person's cert over mTLS (rudrm-agent takes it from the Windows store)
   // plus the device signature: both are required since 2026-12-10.
   const res = await http(who, "POST", "/api/clip/lease", {
     ...fields, licenseId, clientKemPub: jwk, segmentIds, previousLeaseId,

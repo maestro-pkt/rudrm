@@ -1,5 +1,5 @@
 // docs/test-plan.md phase 6 (API-level attestation) and phase 7 (clip grants,
-// API level): device-signed requests built exactly as drm-agent builds them.
+// API level): device-signed requests built exactly as rudrm-agent builds them.
 // The agent binary, its pipe and the Office add-ins have their own checks
 // (cargo test, tests/manual/{word,ppt}-phase7.ps1).
 import { sign, verify } from "node:crypto";
@@ -52,7 +52,7 @@ describe("P7 clip grants (API level)", () => {
   const requestClip = (who: "alice" | "bob" | "carol", body: Record<string, unknown>) =>
     http(who, "POST", "/api/clip", { contentId: clip.id, tier: "E", targetApp: "word", ...body });
 
-  // drm-agent sends the person's cert (from the Windows store) and signs
+  // rudrm-agent sends the person's cert (from the Windows store) and signs
   // with the device key: who, and which machine.
   async function pending(app = "word", who: "alice" | "bob" | "carol" = "alice") {
     const fields = await deviceSigned(dev, deviceKeyFor(), `clip-pending\n${app}`);
@@ -134,7 +134,7 @@ describe("P7 clip grants (API level)", () => {
     it("P7-09 alice's browser can't lease the clip license, and nobody else's cert can", async () => {
       const l = await lease("alice", redeemed.licenseId, [segByIndex[0]]);
       expect(l.status).toBe(403);
-      expect(l.error).toContain("a clip license can only be leased by drm-agent");
+      expect(l.error).toContain("a clip license can only be leased by rudrm-agent");
       const other = await clipLease(dev, deviceKeyFor(), redeemed.licenseId, [segByIndex[0]], undefined, "bob");
       expect(other.status).toBe(403);
       expect(other.error).toContain("license does not belong to you");

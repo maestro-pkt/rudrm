@@ -4,12 +4,12 @@
 # go through Word's UI and still need a human - COM automation calls
 # bypass the ribbon's repurposed commands.
 #
-# Needs: the mTLS stack up, `drm-agent pipe-server` running (no
+# Needs: the mTLS stack up, `rudrm-agent pipe-server` running (no
 # --allow-any-client), the add-in built in Debug and already trusted once
 # (start Word by hand and click Install at the VSTO prompt), and the
 # test-automation opt-in:
-#   New-Item HKCU:\Software\PQ-DRM -Force | Out-Null
-#   New-ItemProperty HKCU:\Software\PQ-DRM -Name EnableTestAutomation -PropertyType DWord -Value 1 -Force
+#   New-Item HKCU:\Software\RUDRM -Force | Out-Null
+#   New-ItemProperty HKCU:\Software\RUDRM -Name EnableTestAutomation -PropertyType DWord -Value 1 -Force
 #
 #   pwsh tests/manual/word-phase7.ps1 -ContentId <id of text-clip.json created by bob>
 param(
@@ -19,7 +19,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $helper = Join-Path $Repo "tests\manual\drm-client.mjs"
-$out = Join-Path ([IO.Path]::GetTempPath()) "pqdrm-p7-$(Get-Date -Format yyyyMMddHHmmss)"
+$out = Join-Path ([IO.Path]::GetTempPath()) "rudrm-p7-$(Get-Date -Format yyyyMMddHHmmss)"
 New-Item -ItemType Directory $out | Out-Null
 $results = [ordered]@{}
 
@@ -44,10 +44,10 @@ $word = New-Object -ComObject Word.Application
 $word.Visible = $true
 $wordPid = (Get-Process WINWORD | Sort-Object StartTime | Select-Object -Last 1).Id
 try {
-    $addin = $word.COMAddIns.Item("PqDrm.WordAddIn")
+    $addin = $word.COMAddIns.Item("Rudrm.WordAddIn")
     if (-not $addin.Connect) { throw "add-in not loaded (File > Options > Add-ins > COM Add-ins)" }
     $api = $addin.Object
-    if ($null -eq $api) { throw "no automation object: Debug build + HKCU\Software\PQ-DRM\EnableTestAutomation=1 needed" }
+    if ($null -eq $api) { throw "no automation object: Debug build + HKCU\Software\RUDRM\EnableTestAutomation=1 needed" }
 
     # P7-20: insert
     $doc = $word.Documents.Add()
@@ -68,7 +68,7 @@ try {
     $unzipped = Join-Path $out "unzipped"
     Expand-Archive $copy $unzipped
     $leak = Get-ChildItem $unzipped -Recurse -File | Select-String -SimpleMatch $Secret -List
-    $pkg = Get-ChildItem (Join-Path $unzipped "customXml") -File | Select-String -SimpleMatch "urn:pq-drm:clips:v1" -List
+    $pkg = Get-ChildItem (Join-Path $unzipped "customXml") -File | Select-String -SimpleMatch "urn:rudrm:clips:v1" -List
     $results["P7-23 saved file has no plaintext"] =
         if ($leak) { "FAIL: plaintext in $($leak.Path -join ', ')" }
         elseif (-not $pkg) { "FAIL: no clip package in customXml" }

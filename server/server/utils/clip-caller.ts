@@ -1,9 +1,9 @@
-// The clip routes drm-agent calls for Word and PowerPoint (/api/clip/
+// The clip routes rudrm-agent calls for Word and PowerPoint (/api/clip/
 // pending, /redeem, /lease) need two identities (2026-12-10):
-//   - the person: their own client cert over mTLS, which drm-agent takes from
+//   - the person: their own client cert over mTLS, which rudrm-agent takes from
 //     the Windows certificate store (CurrentUser\My), so Office acts as
 //     whoever is signed in to Windows;
-//   - the machine: drm-agent's device key, signing a single-use nonce plus a
+//   - the machine: rudrm-agent's device key, signing a single-use nonce plus a
 //     purpose naming the action (utils/device-auth.ts).
 // The device is the machine's, not the person's: any enrolled, active person
 // can clip on any enrolled, active device. A clip license is bound to both

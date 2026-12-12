@@ -137,11 +137,21 @@ Mainstream free alternatives you can self-host
 
 Recommendation: send the audit events to Loki or OpenSearch and write alert rules for the patterns we care about first, such as many leases in a short time, clips at unusual hours, or share chains. Consider tirreno later only if you want a per-person risk score with a review screen. Either way, the hash-chained audit log stays the record of truth.
 
-LOAD TESTING of different size notezs
-is nuxt the reverse proxy to all other services or is a bigger reverse proxy needed?
-
 REDRUM
+
+trying to think of a name for this project. I like the sound of the word redrum; but i dont want to name a project after murder spelled backwards.
+
+Here are some words that that describe this project:
+
 reasonable
+use
 rights
 management
 users
+
+The name of the project should probably be an acronym.
+
+LOAD TESTING of different size notezs
+is nuxt the reverse proxy to all other services or is a bigger reverse proxy needed? nuxt or nginx? if nginx, then the cert username needs to be passed to nuxt.
+is admin mode required to install the word/pptx add-ins?
+there is an extension directory in the repo, how is it used and how does the extension get installed?

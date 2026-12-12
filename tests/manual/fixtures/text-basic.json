@@ -11,6 +11,6 @@
     { "tier": "E", "canView": true, "canShare": true, "canShareWhole": true }
   ],
   "recipients": [
-    { "email": "bob@pq-drm.test", "allowedTiers": ["D"] }
+    { "email": "bob@rudrm.test", "allowedTiers": ["D"] }
   ]
 }

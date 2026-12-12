@@ -9,8 +9,8 @@ import { http, PKI_OUT } from "../lib/drm.mjs";
 import { createContent, expectStatus, getJson, license, psql, userPki } from "./util";
 
 const stamp = Date.now().toString(36);
-const dave = `dave.${stamp}@pq-drm.test`; // added, enrolled, then removed
-const erin = `erin.${stamp}@pq-drm.test`; // revoked at the CA before enrolment
+const dave = `dave.${stamp}@rudrm.test`; // added, enrolled, then removed
+const erin = `erin.${stamp}@rudrm.test`; // revoked at the CA before enrolment
 const as = (email: string) => email as any; // http() takes a who; an email loads users/<email>.crt
 const crt = (name: string) => readFileSync(join(PKI_OUT, "classical", "users", `${name}.crt`), "utf8");
 
@@ -27,9 +27,9 @@ describe("P8 user numbers", () => {
     for (const u of list) expect(u.userNumber).toMatch(/^[1-9][0-9]{6}$/);
     // Each person sees their own number (the viewer's text watermark uses it).
     const bob = await getJson("bob", "/api/session");
-    expect(bob.userNumber).toBe(list.find((u: any) => u.email === "bob@pq-drm.test").userNumber);
+    expect(bob.userNumber).toBe(list.find((u: any) => u.email === "bob@rudrm.test").userNumber);
     // The database refuses anything else.
-    expect(() => psql("update users set user_number = '0123456' where email = 'carol@pq-drm.test'")).toThrow();
+    expect(() => psql("update users set user_number = '0123456' where email = 'carol@rudrm.test'")).toThrow();
   });
 });
 
@@ -64,10 +64,10 @@ describe("P8 adding and removing people", () => {
   });
 
   it("P8-52 bad or duplicate people are refused", async () => {
-    expectStatus(await http("alice", "POST", "/api/admin/users", { email: "x/y@pq-drm.test", displayName: "X" }), 400, "email");
+    expectStatus(await http("alice", "POST", "/api/admin/users", { email: "x/y@rudrm.test", displayName: "X" }), 400, "email");
     expectStatus(await http("alice", "POST", "/api/admin/users", { email: "no-at-sign", displayName: "X" }), 400, "email");
-    expectStatus(await http("alice", "POST", "/api/admin/users", { email: `z.${stamp}@pq-drm.test`, displayName: "" }), 400, "displayName");
-    expectStatus(await http("alice", "POST", "/api/admin/users", { email: `z.${stamp}@pq-drm.test`, displayName: "Z", userNumber: "1234567" }), 400, "unknown");
+    expectStatus(await http("alice", "POST", "/api/admin/users", { email: `z.${stamp}@rudrm.test`, displayName: "" }), 400, "displayName");
+    expectStatus(await http("alice", "POST", "/api/admin/users", { email: `z.${stamp}@rudrm.test`, displayName: "Z", userNumber: "1234567" }), 400, "unknown");
     expectStatus(await http("alice", "POST", "/api/admin/users", { email: dave, displayName: "Again" }), 409, "already exists");
   });
 
@@ -83,7 +83,7 @@ describe("P8 adding and removing people", () => {
     expectStatus(await post(crt(dave), "bob"), 403);
     const key = readFileSync(join(PKI_OUT, "classical", "users", `${dave}.key`), "utf8");
     expectStatus(await post(crt(dave) + key), 400, "private key");
-    expectStatus(await post(crt("alice")), 400, "for alice@pq-drm.test");
+    expectStatus(await post(crt("alice")), 400, "for alice@rudrm.test");
     expectStatus(await post(readFileSync(join(PKI_OUT, "pq", "devices", "device-01.crt"), "utf8")), 400, "not issued by");
     expectStatus(await post(readFileSync(join(PKI_OUT, "classical", "intermediate", "intermediate.crt"), "utf8")), 400);
     expectStatus(await post("hello"), 400);
@@ -122,7 +122,7 @@ describe("P8 adding and removing people", () => {
     const licenseId = (lic.data as any).licenseId;
 
     expectStatus(await http("bob", "DELETE", `/api/admin/users/${daveId}`), 403);
-    const me = psql("select id from users where email = 'alice@pq-drm.test'");
+    const me = psql("select id from users where email = 'alice@rudrm.test'");
     expectStatus(await http("alice", "DELETE", `/api/admin/users/${me}`), 400, "yourself");
 
     const res = await http("alice", "DELETE", `/api/admin/users/${daveId}`);
@@ -144,7 +144,7 @@ describe("P8 adding and removing people", () => {
 
   it("P8-58 removing a person revokes their devices too", async () => {
     // A throwaway person who owns a device row (no real device key needed).
-    const res = await http("alice", "POST", "/api/admin/users", { email: `fay.${stamp}@pq-drm.test`, displayName: "Fay" });
+    const res = await http("alice", "POST", "/api/admin/users", { email: `fay.${stamp}@rudrm.test`, displayName: "Fay" });
     expectStatus(res, 200);
     const fayId = (res.data as any).id;
     const devId = psql(`insert into devices (user_id, name) values ('${fayId}', 'fay-laptop') returning id`).split("\n")[0];

@@ -16,7 +16,7 @@ import { createError, defineEventHandler, getRequestHeader } from "h3";
 //   3. A body must be JSON. Forms can only send form-encoded, multipart or
 //      text/plain without a preflight; application/json from another origin
 //      needs one, and this server answers no CORS preflight.
-// drm-agent (reqwest) and the test client send neither Origin nor
+// rudrm-agent (reqwest) and the test client send neither Origin nor
 // Sec-Fetch-Site, and always JSON, so they pass; the protected viewer is
 // same-origin. Runs before mtls.ts (Nitro orders middleware by file name),
 // so a refused request costs no lookup.

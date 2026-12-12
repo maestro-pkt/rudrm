@@ -1,6 +1,6 @@
 # Adding and removing people
 
-How an admin gives someone access to PQ-DRM, and takes it away again. You need:
+How an admin gives someone access to RUDRM, and takes it away again. You need:
 
 - the admin console (alice is the admin after a seed);
 - the CA machine, meaning a checkout of this repo with `pki/out/` built by `make-pki.sh`, and
@@ -32,7 +32,7 @@ secret and nothing signs in with it.
 2. On the CA machine, from the repo root, issue the certificate with the command the dialog shows:
 
    ```powershell
-   .\pki\user-pki.ps1 add dave@pq-drm.test
+   .\pki\user-pki.ps1 add dave@rudrm.test
    ```
 
    From Git Bash or Linux, run the script in the container directly:
@@ -40,7 +40,7 @@ secret and nothing signs in with it.
    ```sh
    cd pki
    MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd):/pki" -e HOME=/tmp --entrypoint sh \
-     alpine/openssl:latest /pki/user-pki.sh add dave@pq-drm.test
+     alpine/openssl:latest /pki/user-pki.sh add dave@rudrm.test
    ```
 
    It prints the serial, the SHA-256 fingerprint, the expiry, and a one-time password. It writes
@@ -48,9 +48,9 @@ secret and nothing signs in with it.
 
    | File | What it is | Who gets it |
    |---|---|---|
-   | `dave@pq-drm.test.crt` | the certificate (public) | you enrol it in the console |
-   | `dave@pq-drm.test.p12` | key + certificate + chain, encrypted with the printed password | the person |
-   | `dave@pq-drm.test.key` | the private key, unencrypted | no one; delete it once the person has the `.p12` |
+   | `dave@rudrm.test.crt` | the certificate (public) | you enrol it in the console |
+   | `dave@rudrm.test.p12` | key + certificate + chain, encrypted with the printed password | the person |
+   | `dave@rudrm.test.key` | the private key, unencrypted | no one; delete it once the person has the `.p12` |
 
    The certificate is ECDSA P-384, client authentication only, valid for 825 days. Pass
    `-Days N` (or `--days N` to the `.sh`) for less. To choose the `.p12` password, set
@@ -72,7 +72,7 @@ secret and nothing signs in with it.
    themselves. Nothing in this flow imports a certificate into any browser. On Windows:
 
    ```powershell
-   Import-PfxCertificate -FilePath .\dave@pq-drm.test.p12 -CertStoreLocation Cert:\CurrentUser\My `
+   Import-PfxCertificate -FilePath .\dave@rudrm.test.p12 -CertStoreLocation Cert:\CurrentUser\My `
      -Password (Read-Host -AsSecureString "Password")
    ```
 
@@ -99,7 +99,7 @@ step 3, **People**, of **New item**, and in **Share with**. The picker also find
 2. On the CA machine, revoke the certificate at the CA:
 
    ```powershell
-   .\pki\user-pki.ps1 remove dave@pq-drm.test
+   .\pki\user-pki.ps1 remove dave@rudrm.test
    ```
 
    This revokes every valid certificate issued for that email and reissues

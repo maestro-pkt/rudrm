@@ -1,6 +1,6 @@
-# Deploying PQ-DRM
+# Deploying RUDRM
 
-This explains how to install and run PQ-DRM in three setups:
+This explains how to install and run RUDRM in three setups:
 
 1. **[Development](#1-development)**: one machine, Docker Compose, the test PKI from `pki/make-pki.sh`.
    This is the only setup that has been run end to end.
@@ -19,16 +19,33 @@ This explains how to install and run PQ-DRM in three setups:
 
 ## The parts
 
-| Part | What it is | Where it runs |
-|---|---|---|
-| Server | Nuxt 4 / Nitro on Node ≥ 24.7, behind `server/server.mjs` (mTLS, hybrid PQ key exchange) | Linux container, port 8443 |
-| Postgres 17 | Users, certs, content metadata, licenses, the audit chain | Container or managed service |
-| Object store | Encrypted content blobs, any S3 API (RustFS in dev) | Container or managed S3 |
-| PKI | Classical hierarchy (server TLS, people's certificates) and PQ hierarchy (devices, license signing) | `pki/` in dev; your CAs in production |
-| KMS | Wraps each content key (DEK) under a KEK (`server/server/utils/kms.ts`) | A file in dev |
-| `drm-agent` | Windows endpoint agent: Tier E attestation, the protected viewer, the Office pipe | Each managed Windows PC |
-| Browser extension | Opens Tier E items in the agent's protected viewer | Chrome/Edge on managed PCs |
-| Office add-ins | Word and PowerPoint clips | Each managed Windows PC |
+```mermaid
+flowchart LR
+  subgraph pc["Each managed Windows PC (one MSI)"]
+    ext["Browser extension<br/>Chrome / Edge<br/>opens Tier E items in the protected viewer"]
+    agent["rudrm-agent<br/>Tier E attestation, protected viewer,<br/>Office pipe"]
+    addins["Office add-ins<br/>Word and PowerPoint clips"]
+  end
+
+  subgraph host["Server side"]
+    server["Server<br/>Nuxt 4 / Nitro on Node ≥ 24.7<br/>server/server.mjs: mTLS, hybrid PQ key exchange<br/>Linux container, port 8443"]
+    kms["KMS<br/>wraps each DEK under a KEK<br/>(server/server/utils/kms.ts)<br/>a file in dev"]
+    pg[("Postgres 17<br/>users, certs, content metadata,<br/>licenses, the audit chain<br/>container or managed service")]
+    s3[("Object store<br/>encrypted content blobs, any S3 API<br/>RustFS in dev, or managed S3")]
+  end
+
+  pki["PKI<br/>classical: server TLS, people's certificates<br/>PQ: devices, license signing<br/>pki/ in dev, your CAs in production"]
+
+  ext -- "native messaging" --> agent
+  addins -- "named pipe" --> agent
+  ext -. "viewer page" .-> server
+  agent -- "mTLS" --> server
+  server --> kms
+  server --> pg
+  server --> s3
+  pki -. "issues certs to" .-> server
+  pki -. "issues certs to" .-> agent
+```
 
 The endpoint parts (agent, extension manifest, add-ins) ship as one MSI (`deploy/msi`). Group
 Policy and Intune templates are in `deploy/policy`.
@@ -63,7 +80,7 @@ and Tier D. The root `CLAUDE.md` and `docs/test-plan.md` phase 0 have more detai
 | Docker Desktop | Runs the server, Postgres, RustFS and OCSP | `winget install Docker.DockerDesktop` |
 | Node ≥ 24.7 (host, optional) | Tests and `tests/manual/*` scripts | `winget install OpenJS.NodeJS` |
 | dotenvx | Decrypts `server/.env` | `npm i -g @dotenvx/dotenvx` |
-| Rust + MSVC linker (Tier E only) | Builds `drm-agent` | `winget install Rustlang.Rustup`, plus VS Build Tools |
+| Rust + MSVC linker (Tier E only) | Builds `rudrm-agent` | `winget install Rustlang.Rustup`, plus VS Build Tools |
 | Visual Studio 2026 + Office workload (Office only) | Builds the VSTO add-ins | See `office-addin/README.md` |
 
 You also need **`server/.env.keys`**. It holds the private key that decrypts `server/.env`. It
@@ -87,7 +104,7 @@ docker compose exec -T nuxt-mtls npm run db:seed
 ```
 
 `nuxt-mtls` builds the app every time it starts, which takes 1-3 minutes. It's ready when its
-log shows `PQ-DRM listening on https://0.0.0.0:8443`:
+log shows `RUDRM listening on https://0.0.0.0:8443`:
 
 ```powershell
 docker compose logs -f nuxt-mtls
@@ -110,7 +127,7 @@ The landing page shows which person you're signed in as.
 
 ```powershell
 cd agent; cargo build --release
-.\target\release\drm-agent.exe pipe-server --tray      # Office pipe, tray icon to pick the person
+.\target\release\rudrm-agent.exe pipe-server --tray      # Office pipe, tray icon to pick the person
 ```
 
 - Native-messaging registration for the extension: see `extension/README.md`.
@@ -167,13 +184,14 @@ section is the operator's runbook.
 
 ### Architecture
 
-```
-Internet / intranet ──TCP passthrough──▶ server host (1 process, :8443)
-                                            ├── Postgres (private network, TLS, own credentials)
-                                            ├── S3 bucket (private endpoint, server-side encryption on)
-                                            ├── HSM (PKCS#11 / vendor client): KEK + license-signing key
-                                            └── CRL/OCSP of each issuing CA (fetched over HTTP)
-Managed Windows PCs: MSI (agent + add-ins + native host), GPO/Intune policy, TPM-bound device key
+```mermaid
+flowchart LR
+  net["Internet / intranet"] -- "TCP passthrough" --> srv["Server host<br/>(1 process, :8443)"]
+  srv --> pg[("Postgres<br/>private network, TLS, own credentials")]
+  srv --> s3[("S3 bucket<br/>private endpoint, server-side encryption on")]
+  srv --> hsm["HSM (PKCS#11 / vendor client)<br/>KEK + license-signing key"]
+  srv -- "HTTP" --> crl["CRL / OCSP<br/>of each issuing CA"]
+  pcs["Managed Windows PCs<br/>MSI: agent + add-ins + native host<br/>GPO / Intune policy, TPM-bound device key"] --> net
 ```
 
 ### Step 1: Prepare the PKI
@@ -224,7 +242,7 @@ publishes Postgres and RustFS on every interface, and uses fixed passwords. Inst
    first admin user and their certificate fingerprint once, by SQL or a one-off script that
    calls `insertUserWithNumber()`. Add everyone else under Admin → People.
 5. **Single replica**, restarted by the orchestrator on failure. Health check: a TCP check on
-   8443, or the log line `PQ-DRM listening`.
+   8443, or the log line `RUDRM listening`.
 
 ### Step 4: Install the endpoints
 
@@ -267,10 +285,10 @@ SoftHSM2 is a PKCS#11 token that stores keys encrypted on disk.
 
 ```sh
 apt install softhsm2                                  # in the server image
-softhsm2-util --init-token --free --label pq-drm --so-pin <so-pin> --pin <user-pin>
+softhsm2-util --init-token --free --label rudrm --so-pin <so-pin> --pin <user-pin>
 # AES-256 KEK, non-extractable:
 pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login --pin <user-pin> \
-  --keygen --key-type AES:32 --label pq-drm-kek --id 01 --sensitive
+  --keygen --key-type AES:32 --label rudrm-kek --id 01 --sensitive
 ```
 
 - This needs the same `kms.ts` PKCS#11 change as setup 2, so the code then works unchanged with
@@ -295,7 +313,7 @@ This is threat model T-11, still open. Say so in your risk register.
 The agent can't use a TPM yet (setup 2, step 2). Until it can:
 
 - **File key (what's built):**
-  - Install the device key with the MSI under `C:\ProgramData\PQ-DRM\`.
+  - Install the device key with the MSI under `C:\ProgramData\RUDRM\`.
   - Set its ACL to SYSTEM and the device's users only (`icacls ... /inheritance:r /grant
     SYSTEM:F /grant "<group>":R`).
   - Turn on BitLocker, so a stolen disk doesn't hand over the key.
@@ -354,11 +372,11 @@ Run the server as in [setup 2, steps 3-5](#step-3-run-the-server), with these di
     nuxt:
       profiles: ["dev-only"]          # don't start the plain-HTTP dev server
     nuxt-mtls:
-      image: pq-drm-server:1.0        # built once from server/Dockerfile + npm run build
+      image: rudrm-server:1.0        # built once from server/Dockerfile + npm run build
       command: ["node", "server.mjs"]
       volumes: !override
-        - /srv/pq-drm/pki:/pki:ro     # server cert/key, CA bundles, current CRLs; no CA keys
-        - /srv/pq-drm/kms:/kms        # KEK file or SoftHSM token, own backup
+        - /srv/rudrm/pki:/pki:ro     # server cert/key, CA bundles, current CRLs; no CA keys
+        - /srv/rudrm/kms:/kms        # KEK file or SoftHSM token, own backup
       environment:
         PKI_OUT: /pki
         KMS_KEK_PATH: /kms/kek.bin
@@ -373,7 +391,7 @@ Run the server as in [setup 2, steps 3-5](#step-3-run-the-server), with these di
 
 ## Monitoring
 
-PQ-DRM exposes Prometheus metrics, and `deploy/monitoring/` holds a ready Prometheus, Grafana and
+RUDRM exposes Prometheus metrics, and `deploy/monitoring/` holds a ready Prometheus, Grafana and
 postgres-exporter setup with four dashboards and alert rules.
 
 ### Start it (dev)
@@ -381,15 +399,15 @@ postgres-exporter setup with four dashboards and alert rules.
 ```powershell
 cd deploy
 docker compose --profile pki --profile monitoring up -d
-# Grafana: http://127.0.0.1:3300   user admin, password $env:GRAFANA_ADMIN_PASSWORD (default pq-drm-dev)
+# Grafana: http://127.0.0.1:3300   user admin, password $env:GRAFANA_ADMIN_PASSWORD (default rudrm-dev)
 ```
 
 | Dashboard | What it answers |
 |---|---|
-| **PQ-DRM - Overview** (home) | Traffic, error rate, latency per route, 401/403/429 refusals, open viewers, CPU, memory, event-loop lag, GC |
-| **PQ-DRM - Crypto & content pipeline** | p50/p95 of each expensive step: ML-DSA sign and verify, ML-KEM encapsulation, KMS wrap/unwrap, image watermarking, session-font generation, object store, audit append and audit-lock wait; audited events per minute |
-| **PQ-DRM - Security signals** | Cross-site refusals (T-21), certificate refusals by reason, rate limiting by route group, 403s by route, grants, revocations and extensions, pushes to open viewers |
-| **PQ-DRM - Postgres** | Connections, transactions, rollbacks, locks (the audit chain's advisory lock), cache hit ratio, size, deadlocks |
+| **RUDRM - Overview** (home) | Traffic, error rate, latency per route, 401/403/429 refusals, open viewers, CPU, memory, event-loop lag, GC |
+| **RUDRM - Crypto & content pipeline** | p50/p95 of each expensive step: ML-DSA sign and verify, ML-KEM encapsulation, KMS wrap/unwrap, image watermarking, session-font generation, object store, audit append and audit-lock wait; audited events per minute |
+| **RUDRM - Security signals** | Cross-site refusals (T-21), certificate refusals by reason, rate limiting by route group, 403s by route, grants, revocations and extensions, pushes to open viewers |
+| **RUDRM - Postgres** | Connections, transactions, rollbacks, locks (the audit chain's advisory lock), cache hit ratio, size, deadlocks |
 
 **Alert rules** (`monitoring/alerts.yml`):
 
@@ -412,7 +430,7 @@ next run overwrites it. On a Windows bind mount Grafana may not notice the new f
 reload them:
 
 ```powershell
-curl.exe -s -X POST -u admin:pq-drm-dev http://127.0.0.1:3300/api/admin/provisioning/dashboards/reload
+curl.exe -s -X POST -u admin:rudrm-dev http://127.0.0.1:3300/api/admin/provisioning/dashboards/reload
 ```
 
 ### What the server exposes
@@ -420,7 +438,7 @@ curl.exe -s -X POST -u admin:pq-drm-dev http://127.0.0.1:3300/api/admin/provisio
 - `server.mjs` serves `GET /metrics` on its own plain-HTTP port, `METRICS_PORT` (default 9464;
   `0` turns it off), never on the mTLS port.
 - In compose it isn't published. Prometheus scrapes `nuxt-mtls:9464` over the compose network.
-- Metric names start with `pqdrm_`:
+- Metric names start with `rudrm_`:
 
   | Metric | What it is |
   |---|---|
@@ -449,7 +467,7 @@ read by more people than the audit log.
   The audit log in Postgres stays the source of truth: check the hash chain
   (`/api/admin/audit/verify`) before trusting a copy.
 - **Not yet instrumented:**
-  - `drm-agent`: no metrics endpoint. Use the Windows event log and Windows Performance Recorder
+  - `rudrm-agent`: no metrics endpoint. Use the Windows event log and Windows Performance Recorder
     for now.
   - The Office add-ins: watch Office's own add-in load-time and resiliency reports.
   - The browser viewer.
@@ -464,7 +482,7 @@ Metrics say how much; the audit log and the server's logs say who and what. Both
 
 ```text
 Postgres audit_log --> audit-shipper --HTTP--> Vector --+--> OpenSearch --> OpenSearch Dashboards
-container logs ---------- Docker API ------->  Vector --+     (pqdrm-audit, pqdrm-logs-*)
+container logs ---------- Docker API ------->  Vector --+     (rudrm-audit, rudrm-logs-*)
 ```
 
 ### Start it
@@ -472,8 +490,8 @@ container logs ---------- Docker API ------->  Vector --+     (pqdrm-audit, pqdr
 ```powershell
 cd deploy
 docker compose --profile pki --profile opensearch up -d
-# http://127.0.0.1:5601  admin / $env:OPENSEARCH_ADMIN_PASSWORD (default PqDrm-Dev-2026)
-# Dashboards -> "PQ-DRM - Audit & logs (OpenSearch)"; Alerting -> the two monitors
+# http://127.0.0.1:5601  admin / $env:OPENSEARCH_ADMIN_PASSWORD (default Rudrm-Dev-2026)
+# Dashboards -> "RUDRM - Audit & logs (OpenSearch)"; Alerting -> the two monitors
 ```
 
 Add `--profile monitoring` for Grafana: the Overview dashboard's last row shows audit events
@@ -487,11 +505,11 @@ It needs about 1.1 GB of the Docker VM's memory: OpenSearch with a 512 MB heap, 
 | Part | What it does |
 |---|---|
 | `audit-shipper.sh` | Reads new `audit_log` rows every 2 s and POSTs them to Vector as JSON lines. Records a batch as sent only after Vector accepts it, and keeps its place in the `audit_shipper_state` volume. Adds the actor's and target's emails, the hour of day, and `chain_ok` (does `prev_hash` match the row before; `/api/admin/audit/verify` remains the real check). Reads the database, never writes it. |
-| `vector.yaml`, `vector-entrypoint.sh` | The collector. Inputs: the shipper's posts (basic auth, `AUDIT_SHIP_TOKEN`) and the PQ-DRM containers' logs (Docker API, with multi-line Node errors joined into one event). Writes `pqdrm-audit`, using the audit id as the document id so a replay overwrites, and `pqdrm-logs-YYYY.MM.DD`. Exposes its counters to Prometheus (job `vector`). |
+| `vector.yaml`, `vector-entrypoint.sh` | The collector. Inputs: the shipper's posts (basic auth, `AUDIT_SHIP_TOKEN`) and the RUDRM containers' logs (Docker API, with multi-line Node errors joined into one event). Writes `rudrm-audit`, using the audit id as the document id so a replay overwrites, and `rudrm-logs-YYYY.MM.DD`. Exposes its counters to Prometheus (job `vector`). Signs in to OpenSearch as its own `vector` user, which can only create `rudrm-*` indices and add documents to them: it can't read, delete or administer anything. |
 | `opensearch/template-*.json` | Index mappings. `detail` is a `flat_object`, so new keys can't explode the mapping; the fields worth aggregating are lifted to the top level by the shipper. |
 | `opensearch/monitors/*.json` | Alerting monitors, every 5 minutes: **lease burst** (one person, more than 20 leases in 10 minutes) and **audit chain link break**. They have no actions yet; add an email or webhook destination in Alerting. |
 | `opensearch/build-saved-objects.py` | Writes the dashboard (`saved-objects.ndjson`). |
-| `opensearch/init.sh` | The `opensearch-init` job: templates, indices, monitors (replaced by name), saved objects. Safe to re-run. |
+| `opensearch/init.sh` | The `opensearch-init` job: templates, indices, Vector's write-only user and role (`rudrm_shipper`), monitors (replaced by name), saved objects. Safe to re-run; Vector starts only after it has finished. |
 
 **The dashboard shows:**
 
@@ -508,14 +526,14 @@ It needs about 1.1 GB of the Docker VM's memory: OpenSearch with a 512 MB heap, 
 
 **Prometheus alerts:**
 
-- `PqDrmAuditNotShipped`: audited events aren't reaching OpenSearch;
-- `PqDrmLogShippingErrors`: Vector can't write.
+- `RudrmAuditNotShipped`: audited events aren't reaching OpenSearch;
+- `RudrmLogShippingErrors`: Vector can't write.
 
 Both are silent when the profile isn't running.
 
 **These indices name people**, unlike the metrics. Give access to them as you would to Admin →
 Audit log. In production, use the security plugin's roles: a read-only analyst role on
-`pqdrm-*`, and field-level security if some readers shouldn't see emails.
+`rudrm-*`, and field-level security if some readers shouldn't see emails.
 
 **Postgres stays the record.** OpenSearch is a searchable copy. If it is lost, clear the
 `audit_shipper_state` volume and restart `audit-shipper` to rebuild it. The replay is
@@ -545,14 +563,14 @@ log stream, so OpenSearch won despite the memory.
   `kibanaserver`/`kibanaserver`). Install real certificates, change every internal password,
   put Dashboards behind your SSO (OpenID Connect or SAML in the security plugin), and point
   Vector's `tls.ca_file` at your CA rather than `verify_certificate: false`.
-- **Set your own secrets**: `OPENSEARCH_ADMIN_PASSWORD` and `AUDIT_SHIP_TOKEN`.
+- **Set your own secrets**: `OPENSEARCH_ADMIN_PASSWORD`, `VECTOR_OPENSEARCH_PASSWORD` (OpenSearch refuses one resembling the user name `vector`) and `AUDIT_SHIP_TOKEN`.
 - **One node, no replicas.** For production, run three nodes with one replica, and take
   snapshots, or accept rebuilding from Postgres.
 - **Retention**: logs are one index per day. Add an Index State Management policy to delete
-  them after your retention period. Keep `pqdrm-audit` as long as Postgres keeps the audit
+  them after your retention period. Keep `rudrm-audit` as long as Postgres keeps the audit
   log.
 - **The shipper's 200 means "in Vector's buffer"**, not "stored". If Vector restarts with
-  events still buffered, they're lost from OpenSearch. `PqDrmAuditNotShipped` notices the
+  events still buffered, they're lost from OpenSearch. `RudrmAuditNotShipped` notices the
   gap; re-ship as above.
 
 ---

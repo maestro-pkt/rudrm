@@ -1,4 +1,6 @@
-# PQ-DRM
+# RUDRM
+
+**RUDRM** (*roo-drum*): **R**easonable **U**se **D**igital **R**ights **M**anagement.
 
 A digital-rights-management system for text and images, with post-quantum cryptography and mutual-TLS
 authentication against a self-run test PKI. A creator restricts who may view, copy, and share an item.
@@ -13,7 +15,7 @@ deviations from the plan and the known gaps. Read those two before changing a su
 
 A creator picks the allowed tier or tiers per content item.
 
-- Tier E (Enforced) runs on a managed Windows machine with the browser extension and the `drm-agent`
+- Tier E (Enforced) runs on a managed Windows machine with the browser extension and the `rudrm-agent`
   helper installed. It adds OS-level screen-capture blocking and device attestation. Tier E content is
   shown only inside the agent's own protected viewer window, never in a browser tab.
 - Tier D (Deterrence) runs in any Chrome or Edge with nothing installed. It adds watermarking, copy
@@ -25,18 +27,31 @@ new, bounded by the recipient's own tier, window, and rights.
 
 ## Architecture
 
-```
-Chrome/Edge (Nuxt viewer, Vue)              Word/PowerPoint (VSTO add-in, C#/.NET 4.8)
-  Tier E: MV3 extension -> protected viewer   locked content controls, ribbon repurposing
-       |  mTLS (hybrid PQ TLS)   | native msg          | named pipe
-       |                         v                      v
-       |                 drm-agent (Rust, user-session helper)
-       |                 device keys, ML-KEM/ML-DSA, capture exclusion, attestation
-       v                                   v  mTLS (hybrid KEX)
-              Nuxt 4 / Nitro on Node 24 (custom HTTPS entry, server.mjs)
-   /api/content /api/license /api/lease /api/clip /api/share /api/attest /api/admin
-   policy engine, KMS envelope keys, watermarking, glyph-font generator, audit log
-              Postgres (Drizzle)  +  object store (encrypted blobs, RustFS/S3)
+```mermaid
+flowchart TB
+  subgraph endpoint["Reader's machine"]
+    browser["Chrome / Edge<br/>Nuxt viewer (Vue)<br/>Tier D: decrypts in a Web Worker"]
+    ext["MV3 extension<br/>(Tier E)"]
+    office["Word / PowerPoint<br/>VSTO add-in (C#, .NET 4.8)<br/>locked content controls, ribbon repurposing"]
+    agent["rudrm-agent (Rust, user-session helper)<br/>device keys, ML-KEM / ML-DSA,<br/>capture exclusion, attestation,<br/>protected viewer (WebView2)"]
+  end
+
+  subgraph server["Nuxt 4 / Nitro on Node 24 (server.mjs, custom HTTPS entry)"]
+    api["/api/content /api/license /api/lease /api/clip<br/>/api/share /api/attest /api/admin"]
+    engine["policy engine · KMS envelope keys · watermarking<br/>glyph-font generator · audit log"]
+  end
+
+  pg[("Postgres<br/>(Drizzle)")]
+  s3[("Object store<br/>encrypted blobs, RustFS / S3")]
+
+  browser -- "mTLS, hybrid PQ TLS" --> api
+  browser --> ext
+  ext -- "native messaging" --> agent
+  office -- "named pipe" --> agent
+  agent -- "mTLS, hybrid key exchange" --> api
+  api --- engine
+  engine --> pg
+  engine --> s3
 ```
 
 The sequence diagrams for every flow are in [`docs/message-flows.html`](docs/message-flows.html).
@@ -48,7 +63,7 @@ The sequence diagrams for every flow are in [`docs/message-flows.html`](docs/mes
 | [`pki/`](pki/README.md) | The test PKI build. Two hierarchies (classical ECDSA P-384 and PQ ML-DSA-65), sample identities, CRLs, OCSP responder identities. |
 | `server/` | The Nuxt 4 app. `app/` is the Vue UI, `server/` is the Nitro API, the Drizzle schema, mTLS middleware, content pipeline, licenses, leases, viewer, sharing, audit, attestation, and clip grants. Commands are in [`CLAUDE.md`](CLAUDE.md). |
 | `deploy/` | `docker-compose.yml` for the dev stack and the mTLS profile, plus policy templates and the WiX MSI. |
-| [`agent/`](agent/README.md) | The Rust `drm-agent`: device attestation, capture exclusion, the WebView2 protected viewer, and the named-pipe API for the Office add-ins. User-session helper only. |
+| [`agent/`](agent/README.md) | The Rust `rudrm-agent`: device attestation, capture exclusion, the WebView2 protected viewer, and the named-pipe API for the Office add-ins. User-session helper only. |
 | [`extension/`](extension/README.md) | The MV3 browser extension and its native-messaging host manifest. It opens the agent's protected viewer and never relays an attestation token to a page. |
 | [`office-addin/`](office-addin/README.md) | The VSTO add-ins for Word and PowerPoint, and the Office-independent core they share. |
 | [`tests/`](tests/README.md) | The Vitest API suite, the shared mTLS and PQ-crypto client, and the manual browser and Office scripts. |

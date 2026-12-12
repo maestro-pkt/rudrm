@@ -129,34 +129,34 @@ describe("P9 hardening", () => {
   it("T-06 people who can't sign in (mallory: cert on the CRL) aren't offered and can't be sent content", async () => {
     const dir = await getJson("alice", "/api/users/directory");
     const emails = dir.map((u: any) => u.email);
-    expect(emails).toContain("bob@pq-drm.test");
-    expect(emails).not.toContain("mallory@pq-drm.test");
+    expect(emails).toContain("bob@rudrm.test");
+    expect(emails).not.toContain("mallory@rudrm.test");
 
     const body = fixture("text-basic.json");
-    body.recipients = [{ email: "mallory@pq-drm.test", allowedTiers: ["D"] }];
-    expectStatus(await http("alice", "POST", "/api/content", body), 400, "mallory@pq-drm.test can't receive content");
+    body.recipients = [{ email: "mallory@rudrm.test", allowedTiers: ["D"] }];
+    expectStatus(await http("alice", "POST", "/api/content", body), 400, "mallory@rudrm.test can't receive content");
 
     const shareable = fixture("text-basic.json");
     shareable.policies = shareable.policies.map((p: any) => ({ ...p, canShare: true, canShareWhole: true }));
     const item = (await http("alice", "POST", "/api/content", shareable)).data;
     expectStatus(
       await http("alice", "PATCH", `/api/content/${item.id}`, {
-        recipients: [{ email: "bob@pq-drm.test", allowedTiers: ["D"] }, { email: "mallory@pq-drm.test", allowedTiers: ["D"] }],
+        recipients: [{ email: "bob@rudrm.test", allowedTiers: ["D"] }, { email: "mallory@rudrm.test", allowedTiers: ["D"] }],
       }),
       400,
       "can't receive content",
     );
     expectStatus(
-      await http("alice", "POST", "/api/share", { contentId: item.id, sharedToEmail: "mallory@pq-drm.test", tier: "D" }),
+      await http("alice", "POST", "/api/share", { contentId: item.id, sharedToEmail: "mallory@rudrm.test", tier: "D" }),
       403,
       "not allowed to receive shares",
     );
     // canReceive off is refused at creation too (before, only edits checked it)
-    const carol = psql("select id from users where email = 'carol@pq-drm.test'");
+    const carol = psql("select id from users where email = 'carol@rudrm.test'");
     try {
       psql(`update users set can_receive = false where id = '${carol}'`);
       const b2 = fixture("text-basic.json");
-      b2.recipients = [{ email: "carol@pq-drm.test", allowedTiers: ["D"] }];
+      b2.recipients = [{ email: "carol@rudrm.test", allowedTiers: ["D"] }];
       expectStatus(await http("alice", "POST", "/api/content", b2), 400, "can't receive content");
     } finally {
       psql(`update users set can_receive = true where id = '${carol}'`);

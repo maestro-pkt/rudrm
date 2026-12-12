@@ -1,6 +1,6 @@
-//! The *registered user*: whose PQ-DRM certificate drm-agent acts with, per
-//! Windows account. `HKCU\Software\PQ-DRM\Agent`, REG_SZ `User` (an email).
-//! Written by the tray menu and `drm-agent user set`; read by the pipe
+//! The *registered user*: whose RUDRM certificate rudrm-agent acts with, per
+//! Windows account. `HKCU\Software\RUDRM\Agent`, REG_SZ `User` (an email).
+//! Written by the tray menu and `rudrm-agent user set`; read by the pipe
 //! server every couple of seconds, which switches to the new person without
 //! restarting (pipe.rs). HKCU, not HKLM: it's a per-person choice, and the
 //! agent runs in the user's session.
@@ -11,7 +11,7 @@ use windows::Win32::System::Registry::{
     RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ,
 };
 
-const KEY: &str = r"Software\PQ-DRM\Agent";
+const KEY: &str = r"Software\RUDRM\Agent";
 const VALUE: &str = "User";
 
 /// The registered user, or None when unset or empty.

@@ -1,7 +1,7 @@
-// PQ-DRM Tier E helper - background service worker (plan.md §6).
+// RUDRM Tier E helper - background service worker (plan.md §6).
 // The viewer page in Chrome or Edge can ask two things:
 //   1. "ping" - is the extension installed?
-//   2. "open-viewer" {contentId, user} - ask drm-agent, over native
+//   2. "open-viewer" {contentId, user} - ask rudrm-agent, over native
 //      messaging (agent/src/native_msg.rs), to open the item in its
 //      protected viewer: the agent's own window, excluded from screen
 //      capture, hosting the viewer page in WebView2 (threat model T-20).
@@ -13,7 +13,7 @@
 //
 // Run in a real browser by tests/manual/viewer-tier-e.mjs.
 
-const NATIVE_HOST_NAME = "com.pq_drm.agent";
+const NATIVE_HOST_NAME = "com.rudrm.agent";
 
 function relayToAgent(message) {
   return new Promise((resolve, reject) => {
@@ -22,7 +22,7 @@ function relayToAgent(message) {
 
     const timeout = setTimeout(() => {
       port.disconnect();
-      reject(new Error("drm-agent did not respond in time"));
+      reject(new Error("rudrm-agent did not respond in time"));
     }, 10_000);
 
     port.onMessage.addListener((response) => {

@@ -1,6 +1,6 @@
 # Test PKI
 
-Dev/test-only PKI for PQ-DRM (plan.md §9). Never use these roots, intermediates, or sample
+Dev/test-only PKI for RUDRM (plan.md §9). Never use these roots, intermediates, or sample
 identities outside local development - private keys live unencrypted under `out/` and the
 hierarchy has no real-world trust anchoring. For what replaces each piece in a real deployment,
 see [Production: what to keep, what to replace](#production-what-to-keep-what-to-replace).
@@ -13,14 +13,20 @@ Firefox keeps its own trust store and isn't a target for this project.
 
 Each step is explained in detail further down.
 
-| # | Step | Windows | Linux |
-|---|---|---|---|
-| 1 | Build the PKI | [Build it](#build-it) (Git Bash) | [Build it](#build-it) |
-| 2 | Map `drm.local` → `127.0.0.1` | [hosts file](#1-hosts-entry) | [`/etc/hosts`](#1-hosts-entry) |
-| 3 | Trust the classical root | Windows cert store | browser NSS database |
-| 4 | Import a user `.p12` (password `drm-dev`) | Windows cert store | browser NSS database |
-| 5 | Start the mTLS stack, seed the DB | [same on both](#4-start-the-mtls-server-and-seed) | |
-| 6 | Open <https://drm.local:8443/api/whoami> and pick an identity | [same on both](#5-check-it-works) | |
+```mermaid
+flowchart TB
+  s1["1. Build the PKI<br/>Windows: Git Bash · Linux: any shell"]
+  s2["2. Map drm.local → 127.0.0.1<br/>Windows: hosts file · Linux: /etc/hosts"]
+  s3["3. Trust the classical root<br/>Windows: cert store · Linux: browser NSS database"]
+  s4["4. Import a user .p12 (password drm-dev)<br/>Windows: cert store · Linux: browser NSS database"]
+  s5["5. Start the mTLS stack, seed the DB<br/>same on both"]
+  s6["6. Open https://drm.local:8443/api/whoami<br/>and pick an identity"]
+  s1 --> s2 --> s3 --> s4 --> s5 --> s6
+```
+
+Sections: [Build it](#build-it) (1), [hosts entry](#1-hosts-entry) (2),
+[Start the mTLS server and seed](#4-start-the-mtls-server-and-seed) (5),
+[Check it works](#5-check-it-works) (6).
 
 Steps 3-4 are covered in [Trust the classical root](#2-trust-the-classical-root) and
 [Install a client certificate](#3-install-a-client-certificate). If you rebuild the PKI later,
@@ -56,29 +62,41 @@ what actually ships a recent enough OpenSSL (ML-DSA/ML-KEM landed in 3.5).
 
 ## What you get
 
+Everything lands in `out/`. Arrows mean "signs".
+
+```mermaid
+flowchart TB
+  subgraph classical["out/classical/ : ECDSA P-384 hierarchy, for browsers"]
+    croot["ca/root.crt<br/>self-signed root CA"]
+    cint["intermediate/intermediate.crt<br/>+ intermediate.crl (mallory is on it, see below)"]
+    cocsp["intermediate/{ocsp.key,.crt}<br/>OCSP responder identity"]
+    csrv["server/server.crt<br/>drm.local TLS leaf<br/>SAN: drm.local, localhost, 127.0.0.1"]
+    cusers["users/{alice,bob,carol,mallory}.{key,crt,p12}"]
+    cbundle["ca-bundle.pem<br/>intermediate + root, for verifying client certs"]
+    croot --> cint
+    cint --> cocsp
+    cint --> csrv
+    cint --> cusers
+  end
+
+  subgraph pq["out/pq/ : ML-DSA hierarchy, for devices and licenses"]
+    proot["ca/root.crt<br/>ML-DSA-87 self-signed root CA"]
+    pint["intermediate/intermediate.crt<br/>ML-DSA-65 + intermediate.crl"]
+    pocsp["intermediate/{ocsp.key,.crt}"]
+    psrv["server/server.crt<br/>ML-DSA-65 service cert (rudrm-agent-svc.local)<br/>reserved for a future PQ-only listener"]
+    plic["license/license-signing.crt<br/>ML-DSA-65: signs licenses<br/>(server/utils/license-token.ts)"]
+    pdev["devices/device-01.{key,crt}<br/>one sample enrolled rudrm-agent device"]
+    pbundle["ca-bundle.pem"]
+    proot --> pint
+    pint --> pocsp
+    pint --> psrv
+    pint --> plic
+    pint --> pdev
+  end
 ```
-out/
-  classical/                       ECDSA P-384 hierarchy - browsers
-    ca/root.crt                    self-signed root CA
-    intermediate/intermediate.crt  signed by root
-    intermediate/intermediate.crl  CRL (mallory is on it - see below)
-    intermediate/{ocsp.key,.crt}   OCSP responder identity
-    server/server.crt              drm.local TLS leaf (SAN: drm.local, localhost, 127.0.0.1)
-    users/{alice,bob,carol,mallory}.{key,crt,p12}
-    ca-bundle.pem                  intermediate+root, for verifying client certs
-  pq/                               ML-DSA hierarchy - devices/licenses
-    ca/root.crt                    ML-DSA-87 self-signed root CA
-    intermediate/intermediate.crt  ML-DSA-65, signed by root
-    intermediate/intermediate.crl
-    intermediate/{ocsp.key,.crt}
-    server/server.crt              ML-DSA-65 service cert (drm-agent-svc.local) - reserved for
-                                    a future PQ-only listener; the Nuxt HTTPS entry itself
-                                    presents the classical server cert, since browsers validate
-                                    TLS leaf signatures classically even over hybrid-PQ KEX
-    license/license-signing.crt    ML-DSA-65 - what server/utils/license-token.ts signs licenses with
-    devices/device-01.{key,crt}    one sample enrolled drm-agent device identity
-    ca-bundle.pem
-```
+
+The Nuxt HTTPS entry presents the **classical** server cert, not `pq/server/server.crt`:
+browsers validate TLS leaf signatures classically, even over the hybrid-PQ key exchange.
 
 ### What uses which file
 
@@ -91,7 +109,7 @@ out/
 | `{classical,pq}/ca-bundle.pem` | `server.mjs` - which CAs it accepts *client* certs from | No |
 | `{classical,pq}/intermediate/intermediate.crl` | `server/middleware/mtls.ts` - revocation check, loaded once at boot | No |
 | `pq/license/license-signing.{key,crt}` | the server, to sign ML-DSA licenses | No |
-| `pq/devices/device-01.{key,crt}` | stand-in for a `drm-agent` install (CLI/Node only - browsers can't present ML-DSA certs) | No |
+| `pq/devices/device-01.{key,crt}` | stand-in for a `rudrm-agent` install (CLI/Node only - browsers can't present ML-DSA certs) | No |
 | `*/intermediate/ocsp.{key,crt}` | the `ocsp-classical` / `ocsp-pq` compose services | No |
 
 The PQ root never needs to go in any OS or browser store. Nothing in a browser validates ML-DSA
@@ -105,7 +123,7 @@ chains. The server trusts it directly via `pq/ca-bundle.pem`.
 | **bob** | recipient | `200`, his user JSON |
 | **carol** | never granted anything - a *valid* cert with no rights, not an invalid one | `200`. She's only refused at `/api/license` etc., not at the mTLS layer |
 | **mallory** | revoked - on `classical/intermediate/intermediate.crl`, and OCSP returns `revoked` | `401 client certificate revoked` |
-| **device-01** | enrolled `drm-agent` device (PQ hierarchy) | `200` with `ownerType: "device"` (CLI only) |
+| **device-01** | enrolled `rudrm-agent` device (PQ hierarchy) | `200` with `ownerType: "device"` (CLI only) |
 
 PKCS#12 export password for the sample `users/*.p12` files is `drm-dev`.
 
@@ -115,8 +133,8 @@ PKCS#12 export password for the sample `users/*.p12` files is `drm-dev`.
 certificates for people added in the admin console, against the same classical intermediate:
 
 ```powershell
-.\pki\user-pki.ps1 add dave@pq-drm.test      # key, .crt and .p12 in out/classical/users/, password printed once
-.\pki\user-pki.ps1 remove dave@pq-drm.test   # revoke at the CA, reissue the CRL, delete key and .p12
+.\pki\user-pki.ps1 add dave@rudrm.test      # key, .crt and .p12 in out/classical/users/, password printed once
+.\pki\user-pki.ps1 remove dave@rudrm.test   # revoke at the CA, reissue the CRL, delete key and .p12
 .\pki\user-pki.ps1 list                      # every user certificate the CA has issued
 ```
 
@@ -163,7 +181,7 @@ echo "127.0.0.1 drm.local" | sudo tee -a /etc/hosts
 Import-Certificate -FilePath .\out\classical\ca\root.crt -CertStoreLocation Cert:\CurrentUser\Root
 ```
 
-Windows shows a security warning asking you to confirm installing a root CA called "PQ-DRM
+Windows shows a security warning asking you to confirm installing a root CA called "RUDRM
 Classical Root CA". Click **Yes**. `CurrentUser\Root` avoids an admin prompt; use
 `Cert:\LocalMachine\Root` (elevated) for machine-wide trust instead.
 
@@ -177,7 +195,7 @@ sudo dnf install nss-tools            # Fedora/RHEL
 # create the DB if no Chromium-based browser has run yet (harmless if it already exists)
 mkdir -p ~/.pki/nssdb && certutil -d sql:$HOME/.pki/nssdb -N --empty-password 2>/dev/null
 
-certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "PQ-DRM Classical Root CA" \
+certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "RUDRM Classical Root CA" \
   -i out/classical/ca/root.crt
 ```
 
@@ -219,7 +237,7 @@ To check what's installed:
 
 ```powershell
 # Windows
-Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -like "*O=PQ-DRM Test*" |
+Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -like "*O=RUDRM Test*" |
   Format-Table Subject, Thumbprint, NotAfter
 ```
 
@@ -248,7 +266,7 @@ default: add `-f docker-compose.debug.yml` to the compose command. See the root 
 ### 5. Check it works
 
 Open <https://drm.local:8443/api/whoami>. The browser shows a "Select a certificate" dialog
-listing the installed PQ-DRM identities. Pick one, and the response should match the table
+listing the installed RUDRM identities. Pick one, and the response should match the table
 under [Sample identities](#sample-identities).
 
 To confirm the hybrid post-quantum key exchange, open DevTools → **Security** (Edge: **Privacy
@@ -293,9 +311,9 @@ post-quantum. Check your curl's OpenSSL version with `curl -V`.
 If you'd rather not pass `--cacert` every time, add the root to the **system** store. CLI
 tools use this store; the browsers mostly don't:
 - **Linux Debian/Ubuntu:**
-  `sudo cp out/classical/ca/root.crt /usr/local/share/ca-certificates/pq-drm-classical-root.crt && sudo update-ca-certificates`
+  `sudo cp out/classical/ca/root.crt /usr/local/share/ca-certificates/rudrm-classical-root.crt && sudo update-ca-certificates`
 - **Linux Fedora/RHEL:**
-  `sudo cp out/classical/ca/root.crt /etc/pki/ca-trust/source/anchors/pq-drm-classical-root.crt && sudo update-ca-trust`
+  `sudo cp out/classical/ca/root.crt /etc/pki/ca-trust/source/anchors/rudrm-classical-root.crt && sudo update-ca-trust`
 - **Windows:** step 2 already covers it (Schannel-based tools read the Windows store).
 
 **Node** (≥ 24.7, which gets the hybrid group and can also present the ML-DSA device cert):
@@ -359,7 +377,7 @@ Look for `X25519MLKEM768` as the negotiated group and `Verification: OK`.
    # Windows
    foreach ($store in "Root", "CA", "My") {
      Get-ChildItem "Cert:\CurrentUser\$store" |
-       Where-Object Subject -like "*O=PQ-DRM Test*" |
+       Where-Object Subject -like "*O=RUDRM Test*" |
        Remove-Item
    }
    ```
@@ -368,10 +386,10 @@ Look for `X25519MLKEM768` as the negotiated group and `Verification: OK`.
    root machine-wide.)
 
    ```sh
-   # Linux - delete every PQ-DRM cert by nickname (the root, chain certs, and user certs)
+   # Linux - delete every RUDRM cert by nickname (the root, chain certs, and user certs)
    nss="sql:$HOME/.pki/nssdb"
    certutil -d "$nss" -L |
-     awk '/PQ-DRM|pq-drm\.test/ { sub(/[[:space:]]+[[:alpha:]]*,[[:alpha:]]*,[[:alpha:]]*[[:space:]]*$/, ""); print }' |
+     awk '/RUDRM|rudrm\.test/ { sub(/[[:space:]]+[[:alpha:]]*,[[:alpha:]]*,[[:alpha:]]*[[:space:]]*$/, ""); print }' |
      while IFS= read -r nick; do certutil -d "$nss" -D -n "$nick"; done
    ```
 
@@ -400,7 +418,7 @@ run wipes the hierarchy. What carries over is the *shape*: two hierarchies (clas
 browsers, PQ for agents/devices/licenses), a server leaf that's always classical, client certs
 mapped to users by fingerprint, and CRL + OCSP per issuer.
 
-**Platform note:** Tier E (`drm-agent`, capture blocking, attestation) is Windows-only per
+**Platform note:** Tier E (`rudrm-agent`, capture blocking, attestation) is Windows-only per
 plan.md, so Linux endpoints can only ever be **Tier D** users. Linux needs browser client
 certs and trust distribution, but never device certs.
 
@@ -414,7 +432,7 @@ certs and trust distribution, but never device certs.
 | Classical root/intermediate | Self-run, keys on disk | **Replace**: the enterprise CA *is* the classical hierarchy |
 | PQ root/intermediate (ML-DSA) | Self-run, keys on disk | **Keep your own, run properly**: offline root, HSM-backed issuing CA |
 | License-signing key | `pq/license/license-signing.key` on disk | **Keep, move into an HSM/KMS** |
-| Device certs (`drm-agent`, Windows only) | `pq/devices/device-01` | **Keep your own hierarchy**, issued by an enrollment flow, TPM-bound keys |
+| Device certs (`rudrm-agent`, Windows only) | `pq/devices/device-01` | **Keep your own hierarchy**, issued by an enrollment flow, TPM-bound keys |
 | CRL / OCSP | Generated files + `openssl ocsp` containers | **Replace**: served by the CA products themselves at real URLs |
 | `drm.local` hosts entry | Hosts file | **Replace**: real DNS |
 
@@ -486,7 +504,7 @@ browser never offers it.
 **Code that has to change** when you switch (it's written for the test PKI):
 
 - `server/server/middleware/mtls.ts` → `hierarchyFor()` matches the **issuer CN** against the
-  hard-coded test names (`"PQ-DRM Classical Intermediate CA"`, ...). Replace this with
+  hard-coded test names (`"RUDRM Classical Intermediate CA"`, ...). Replace this with
   configuration: a list of trusted issuers, ideally matched by issuer key ID or cert
   fingerprint rather than CN. A mixed fleet may have several issuers (AD CS for Windows,
   IdM for Linux), and all of them need to be listed.
@@ -509,7 +527,7 @@ browser never offers it.
 
 No enterprise or public CA offering can replace this today. AD CS, Intune Cloud PKI, and
 FreeIPA don't issue ML-DSA certs. It only needs to be trusted by your own components (server,
-`drm-agent`, license verifiers), so a private hierarchy is the right design, not a dev
+`rudrm-agent`, license verifiers), so a private hierarchy is the right design, not a dev
 shortcut. Harden it:
 
 - **Root**: generated and kept **offline** (air-gapped machine or HSM partition). Used only to
@@ -522,7 +540,7 @@ shortcut. Harden it:
   key in the system. Move it into the same HSM/KMS and sign through its API. Swap the loader
   in `license-token.ts` for the KMS call, like `kms.ts`'s `wrapKey`/`unwrapKey` boundary for
   content keys. (Plan.md §2's file-backed dev KEK has the same production requirement.)
-- **Device certs** (Windows `drm-agent` only): issued per install through an enrollment API.
+- **Device certs** (Windows `rudrm-agent` only): issued per install through an enrollment API.
   The private key should be generated in or sealed to the **TPM** and never exported
   (plan.md §6). Bind issuance to device attestation, not just "someone asked".
 - **Revocation**: real CRL distribution points and an OCSP responder for the PQ issuer,

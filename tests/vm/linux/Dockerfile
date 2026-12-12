@@ -11,12 +11,12 @@ RUN apt-get update \
  && useradd --create-home --shell /bin/bash tester \
  && mkdir /keys && chown tester /keys
 
-# Pick the PQ-DRM certificate for drm.local without asking.
-COPY pqdrm-policy.json /etc/chromium/policies/managed/pqdrm.json
-COPY --chmod=0755 entrypoint.sh /usr/local/bin/pqdrm-entrypoint
+# Pick the RUDRM certificate for drm.local without asking.
+COPY rudrm-policy.json /etc/chromium/policies/managed/rudrm.json
+COPY --chmod=0755 entrypoint.sh /usr/local/bin/rudrm-entrypoint
 
 USER tester
 WORKDIR /home/tester
 ENV DISPLAY=:0 SCREEN=1440x900x24 START_URL=https://drm.local:8443/
 EXPOSE 6080
-ENTRYPOINT ["/usr/local/bin/pqdrm-entrypoint"]
+ENTRYPOINT ["/usr/local/bin/rudrm-entrypoint"]

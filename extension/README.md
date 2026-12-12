@@ -1,6 +1,6 @@
-# PQ-DRM Tier E extension
+# RUDRM Tier E extension
 
-This MV3 extension lets the viewer page open a Tier E item in drm-agent's **protected viewer**:
+This MV3 extension lets the viewer page open a Tier E item in rudrm-agent's **protected viewer**:
 the agent's own window, excluded from screen capture, hosting the viewer page in WebView2
 (`agent/src/viewer.rs`, threat model T-20).
 
@@ -21,8 +21,8 @@ manifest's `externally_connectable` allows only `https://localhost:8443/*` and
 `https://drm.local:8443/*`.
 
 - `ping` tells the page the extension is installed.
-- `open-viewer {contentId, user}` asks drm-agent, over native messaging, to run
-  `drm-agent viewer --content <id> --user <email>`, detached from the browser.
+- `open-viewer {contentId, user}` asks rudrm-agent, over native messaging, to run
+  `rudrm-agent viewer --content <id> --user <email>`, detached from the browser.
 
 What the page shows in a browser:
 
@@ -40,9 +40,9 @@ before every lease (`server/server/utils/tier-e.ts`).
 - `manifest.json`: MV3, `nativeMessaging` and `offscreen` permissions, `externally_connectable`
   as above, and a `key` that fixes the extension ID.
 - `background.js`: the service worker. Answers `ping` and relays `open-viewer` to the native
-  host `com.pq_drm.agent` with `chrome.runtime.connectNative`.
-- `com.pq_drm.agent.json`: the native-messaging host manifest. It allows the fixed extension ID
-  and names `drm-agent.exe` by a relative path, so it works from the folder drm-agent is
+  host `com.rudrm.agent` with `chrome.runtime.connectNative`.
+- `com.rudrm.agent.json`: the native-messaging host manifest. It allows the fixed extension ID
+  and names `rudrm-agent.exe` by a relative path, so it works from the folder rudrm-agent is
   installed in.
 - `offscreen/`: an unused stub from milestone 6, when Tier E decryption was planned for an
   offscreen document (plan.md §5). Tier E now decrypts in the page's Worker inside the protected
@@ -54,19 +54,19 @@ The extension ID is always `jhkemedbachcidmohmgpdjemkocgofnk`, packed or unpacke
 `manifest.json` carries the public half of a packing key. The private key is in `.signing/`
 (gitignored). Use it to pack the `.crx` you deploy.
 
-The MSI (`deploy/msi`) installs drm-agent and registers the native host for Chrome and Edge. To
+The MSI (`deploy/msi`) installs rudrm-agent and registers the native host for Chrome and Edge. To
 do it by hand:
 
 1. Load this directory as an unpacked extension: `chrome://extensions` (or `edge://extensions`),
    turn on Developer mode, then Load unpacked. Check that the ID matches the one above.
-2. Copy `com.pq_drm.agent.json` next to `drm-agent.exe`.
+2. Copy `com.rudrm.agent.json` next to `rudrm-agent.exe`.
 3. Register the host. Set the default value of this key to the absolute path of the copied
    manifest:
-   - Chrome: `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.pq_drm.agent`
-   - Edge: `HKCU\Software\Microsoft\Edge\NativeMessagingHosts\com.pq_drm.agent`
-4. Give drm-agent its settings, through policy, `HKLM\Software\PQ-DRM\Agent`, or a
-   `drm-agent-config.json` next to `drm-agent.exe`. The order is in `agent/README.md`,
-   "Configuration". The browser launches the host as `drm-agent.exe chrome-extension://<id>/`,
+   - Chrome: `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.rudrm.agent`
+   - Edge: `HKCU\Software\Microsoft\Edge\NativeMessagingHosts\com.rudrm.agent`
+4. Give rudrm-agent its settings, through policy, `HKLM\Software\RUDRM\Agent`, or a
+   `rudrm-agent-config.json` next to `rudrm-agent.exe`. The order is in `agent/README.md`,
+   "Configuration". The browser launches the host as `rudrm-agent.exe chrome-extension://<id>/`,
    with no flags, so the settings can't come from the command line.
 5. For the protected viewer, import the user's client certificate into their Windows
    certificate store. WebView2 picks it from there, not from the browser.
@@ -74,11 +74,11 @@ do it by hand:
 ## Dev machine state
 
 On the dev machine (2026-12-09) the host is registered for Chrome and Edge under HKCU, pointing
-at `S:\DRM\agent\target\release\com.pq_drm.agent.json`, with a `drm-agent-config.json` for
+at `S:\DRM\agent\target\release\com.rudrm.agent.json`, with a `rudrm-agent-config.json` for
 device-01 beside it. To undo, run `.\tests\manual\remove-dev-registry.ps1` (add `-WhatIf` to
 see what it would remove; it also removes the test-automation switch), or by hand:
 
 ```powershell
-Remove-Item HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.pq_drm.agent
-Remove-Item HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\com.pq_drm.agent
+Remove-Item HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.rudrm.agent
+Remove-Item HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\com.rudrm.agent
 ```

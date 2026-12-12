@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 
 OUT = Path(__file__).parent / "grafana" / "dashboards"
-DS = {"type": "prometheus", "uid": "pqdrm-prom"}
+DS = {"type": "prometheus", "uid": "rudrm-prom"}
 
 
 class Board:
@@ -97,7 +97,7 @@ class Board:
     def write(self):
         board = {
             "uid": self.uid, "title": self.title, "description": self.description,
-            "tags": ["pq-drm"], "timezone": "browser", "schemaVersion": 39, "version": 1,
+            "tags": ["rudrm"], "timezone": "browser", "schemaVersion": 39, "version": 1,
             "refresh": "30s", "time": {"from": self.time_from, "to": "now"},
             "panels": self.panels, "templating": {"list": []}, "annotations": {"list": []},
             "editable": False,
@@ -116,32 +116,32 @@ def q(quantile, metric, by="", where=""):
 
 
 # --- Overview --------------------------------------------------------------
-b = Board("pqdrm-overview", "PQ-DRM - Overview", "Traffic, errors, latency and the health of the single server process.")
+b = Board("rudrm-overview", "RUDRM - Overview", "Traffic, errors, latency and the health of the single server process.")
 b.row("Now")
-b.stat("Requests / s", f"sum(rate(pqdrm_http_requests_total{R}))", "reqps")
-b.stat("Server errors (5xx) / s", f'sum(rate(pqdrm_http_requests_total{{status=~"5.."}}{R})) or vector(0)', "reqps",
+b.stat("Requests / s", f"sum(rate(rudrm_http_requests_total{R}))", "reqps")
+b.stat("Server errors (5xx) / s", f'sum(rate(rudrm_http_requests_total{{status=~"5.."}}{R})) or vector(0)', "reqps",
        thresholds=[(0.01, "orange"), (0.05, "red")])
-b.stat("Lease p95", q(0.95, "pqdrm_http_request_duration_seconds", where='route="/api/lease"'), "s",
+b.stat("Lease p95", q(0.95, "rudrm_http_request_duration_seconds", where='route="/api/lease"'), "s",
        "95th percentile time of POST /api/lease (license checks, KMS unwrap, ML-KEM, audit).", thresholds=[(0.5, "orange"), (1, "red")])
-b.stat("Open viewers (SSE)", "sum(pqdrm_sse_connections)", "short", "Open /api/events streams: viewers and console pages.")
-b.stat("Event loop p99 lag", "max(pqdrm_nodejs_eventloop_lag_p99_seconds)", "s",
+b.stat("Open viewers (SSE)", "sum(rudrm_sse_connections)", "short", "Open /api/events streams: viewers and console pages.")
+b.stat("Event loop p99 lag", "max(rudrm_nodejs_eventloop_lag_p99_seconds)", "s",
        "One process does everything (threat model T-12). Lag means it is saturated.", thresholds=[(0.05, "orange"), (0.2, "red")])
-b.stat("Leases granted (1 h)", 'sum(increase(pqdrm_audit_events_total{type="lease.granted"}[1h])) or vector(0)', "short")
+b.stat("Leases granted (1 h)", 'sum(increase(rudrm_audit_events_total{type="lease.granted"}[1h])) or vector(0)', "short")
 b.row("Traffic")
-b.ts("Requests by status class", [(f'sum by (class) (label_replace(sum by (status) (rate(pqdrm_http_requests_total{R})), "class", "${{1}}xx", "status", "(.).."))', "{{class}}")],
+b.ts("Requests by status class", [(f'sum by (class) (label_replace(sum by (status) (rate(rudrm_http_requests_total{R})), "class", "${{1}}xx", "status", "(.).."))', "{{class}}")],
      "reqps", stack=True)
-b.ts("Latency by route (p95)", [(q(0.95, "pqdrm_http_request_duration_seconds", "route", 'route=~"/api/.*"'), "{{route}}")], "s")
-b.ts("Refusals: 401 / 403 / 429 by route", [(f'sum by (route, status) (rate(pqdrm_http_requests_total{{status=~"401|403|429"}}{R}))', "{{status}} {{route}}")], "reqps")
-b.table("Busiest routes (last hour)", 'topk(15, sum by (route, method) (increase(pqdrm_http_requests_total{route=~"/api/.*"}[1h])))')
+b.ts("Latency by route (p95)", [(q(0.95, "rudrm_http_request_duration_seconds", "route", 'route=~"/api/.*"'), "{{route}}")], "s")
+b.ts("Refusals: 401 / 403 / 429 by route", [(f'sum by (route, status) (rate(rudrm_http_requests_total{{status=~"401|403|429"}}{R}))', "{{status}} {{route}}")], "reqps")
+b.table("Busiest routes (last hour)", 'topk(15, sum by (route, method) (increase(rudrm_http_requests_total{route=~"/api/.*"}[1h])))')
 b.row("Process")
-b.ts("CPU", [(f"rate(pqdrm_process_cpu_user_seconds_total{R})", "user"), (f"rate(pqdrm_process_cpu_system_seconds_total{R})", "system")], "percentunit")
-b.ts("Memory", [("pqdrm_process_resident_memory_bytes", "resident"), ("pqdrm_nodejs_heap_size_used_bytes", "heap used"),
-                ("pqdrm_nodejs_external_memory_bytes", "external (buffers, sharp)")], "bytes")
-b.ts("Event loop lag", [("pqdrm_nodejs_eventloop_lag_p50_seconds", "p50"), ("pqdrm_nodejs_eventloop_lag_p99_seconds", "p99")], "s")
-b.ts("Garbage collection time", [(f"sum by (kind) (rate(pqdrm_nodejs_gc_duration_seconds_sum{R}))", "{{kind}}")], "percentunit")
+b.ts("CPU", [(f"rate(rudrm_process_cpu_user_seconds_total{R})", "user"), (f"rate(rudrm_process_cpu_system_seconds_total{R})", "system")], "percentunit")
+b.ts("Memory", [("rudrm_process_resident_memory_bytes", "resident"), ("rudrm_nodejs_heap_size_used_bytes", "heap used"),
+                ("rudrm_nodejs_external_memory_bytes", "external (buffers, sharp)")], "bytes")
+b.ts("Event loop lag", [("rudrm_nodejs_eventloop_lag_p50_seconds", "p50"), ("rudrm_nodejs_eventloop_lag_p99_seconds", "p99")], "s")
+b.ts("Garbage collection time", [(f"sum by (kind) (rate(rudrm_nodejs_gc_duration_seconds_sum{R}))", "{{kind}}")], "percentunit")
 b.row("Audit and log shipping to OpenSearch")
 b.ts("Audit events: audited vs shipped vs stored", [
-    (f"sum(rate(pqdrm_audit_events_total{R})) * 60", "audited (server)"),
+    (f"sum(rate(rudrm_audit_events_total{R})) * 60", "audited (server)"),
     (f'sum(rate(vector_component_received_events_total{{component_id="audit_in"}}{R})) * 60', "received by Vector"),
     (f'sum(rate(vector_component_sent_events_total{{component_id="opensearch_audit"}}{R})) * 60', "written to OpenSearch")],
      "short", "Per minute. The three lines should overlap; the shipper polls every 2 s. "
@@ -154,62 +154,62 @@ b.ts("Shipping errors and drops", [
 b.write()
 
 # --- Crypto & pipeline -----------------------------------------------------
-b = Board("pqdrm-pipeline", "PQ-DRM - Crypto & content pipeline",
+b = Board("rudrm-pipeline", "RUDRM - Crypto & content pipeline",
           "Time spent in each expensive step: post-quantum crypto, the KMS, watermarking, the per-session font, the object store and the audit chain.")
 b.row("Latency per operation")
-b.ts("p95 by operation", [(q(0.95, "pqdrm_op_duration_seconds", "op"), "{{op}}")], "s", w=24, h=9,
+b.ts("p95 by operation", [(q(0.95, "rudrm_op_duration_seconds", "op"), "{{op}}")], "s", w=24, h=9,
      description="mldsa_sign: licenses, clip grants, attestation tokens. mlkem_encapsulate + kms_unwrap: every lease. "
                  "watermark: every image tile served. font_generate: every viewer session. audit_append includes the chain-lock wait.")
-b.ts("p50 by operation", [(q(0.5, "pqdrm_op_duration_seconds", "op"), "{{op}}")], "s")
-b.ts("Operations / s", [(f"sum by (op) (rate(pqdrm_op_duration_seconds_count{R}))", "{{op}}")], "ops")
+b.ts("p50 by operation", [(q(0.5, "rudrm_op_duration_seconds", "op"), "{{op}}")], "s")
+b.ts("Operations / s", [(f"sum by (op) (rate(rudrm_op_duration_seconds_count{R}))", "{{op}}")], "ops")
 b.row("Hot spots")
-b.ts("Session font generation", [(q(0.5, "pqdrm_op_duration_seconds", where='op="font_generate"'), "p50"),
-                                  (q(0.95, "pqdrm_op_duration_seconds", where='op="font_generate"'), "p95")], "s",
+b.ts("Session font generation", [(q(0.5, "rudrm_op_duration_seconds", where='op="font_generate"'), "p50"),
+                                  (q(0.95, "rudrm_op_duration_seconds", where='op="font_generate"'), "p95")], "s",
      "opentype.js + WOFF2 on the event loop, once per lease. The likeliest CPU hot spot under load.", w=8)
-b.ts("Image watermarking", [(q(0.5, "pqdrm_op_duration_seconds", where='op="watermark"'), "p50"),
-                            (q(0.95, "pqdrm_op_duration_seconds", where='op="watermark"'), "p95")], "s", w=8)
-b.ts("Audit chain lock wait", [(q(0.5, "pqdrm_op_duration_seconds", where='op="audit_lock_wait"'), "p50"),
-                               (q(0.95, "pqdrm_op_duration_seconds", where='op="audit_lock_wait"'), "p95")], "s",
+b.ts("Image watermarking", [(q(0.5, "rudrm_op_duration_seconds", where='op="watermark"'), "p50"),
+                            (q(0.95, "rudrm_op_duration_seconds", where='op="watermark"'), "p95")], "s", w=8)
+b.ts("Audit chain lock wait", [(q(0.5, "rudrm_op_duration_seconds", where='op="audit_lock_wait"'), "p50"),
+                               (q(0.95, "rudrm_op_duration_seconds", where='op="audit_lock_wait"'), "p95")], "s",
      "Every audited action takes one Postgres advisory lock, so appends are serial. Rising waits mean contention.", w=8)
-b.ts("Object store", [(q(0.95, "pqdrm_op_duration_seconds", where='op="s3_get"'), "get p95"),
-                      (q(0.95, "pqdrm_op_duration_seconds", where='op="s3_put"'), "put p95")], "s", w=8)
-b.ts("Post-quantum crypto", [(q(0.95, "pqdrm_op_duration_seconds", where='op="mldsa_sign"'), "ML-DSA sign p95"),
-                             (q(0.95, "pqdrm_op_duration_seconds", where='op="mldsa_verify"'), "ML-DSA verify p95"),
-                             (q(0.95, "pqdrm_op_duration_seconds", where='op="mlkem_encapsulate"'), "ML-KEM encapsulate p95")], "s", w=8)
-b.ts("Operation errors", [(f"sum by (op) (increase(pqdrm_op_errors_total[5m]))", "{{op}}")], "short", w=8)
+b.ts("Object store", [(q(0.95, "rudrm_op_duration_seconds", where='op="s3_get"'), "get p95"),
+                      (q(0.95, "rudrm_op_duration_seconds", where='op="s3_put"'), "put p95")], "s", w=8)
+b.ts("Post-quantum crypto", [(q(0.95, "rudrm_op_duration_seconds", where='op="mldsa_sign"'), "ML-DSA sign p95"),
+                             (q(0.95, "rudrm_op_duration_seconds", where='op="mldsa_verify"'), "ML-DSA verify p95"),
+                             (q(0.95, "rudrm_op_duration_seconds", where='op="mlkem_encapsulate"'), "ML-KEM encapsulate p95")], "s", w=8)
+b.ts("Operation errors", [(f"sum by (op) (increase(rudrm_op_errors_total[5m]))", "{{op}}")], "short", w=8)
 b.row("What the system is doing")
-b.ts("Audited events / min", [(f"sum by (type) (rate(pqdrm_audit_events_total{R})) * 60", "{{type}}")], "short", w=24, h=9, stack=True)
+b.ts("Audited events / min", [(f"sum by (type) (rate(rudrm_audit_events_total{R})) * 60", "{{type}}")], "short", w=24, h=9, stack=True)
 b.write()
 
 # --- Security signals ------------------------------------------------------
-b = Board("pqdrm-security", "PQ-DRM - Security signals",
+b = Board("rudrm-security", "RUDRM - Security signals",
           "Refused requests and access changes. Counts only: who did what is in the audit log (Admin -> Audit log).")
 b.row("Now (last hour)")
-b.stat("Cross-site requests refused", "sum(increase(pqdrm_cross_site_blocked_total[1h])) or vector(0)", "short",
+b.stat("Cross-site requests refused", "sum(increase(rudrm_cross_site_blocked_total[1h])) or vector(0)", "short",
        "Threat model T-21. Any value here means a page on another site tried to act as a signed-in person.", thresholds=[(1, "red")])
-b.stat("Certificate refusals", "sum(increase(pqdrm_mtls_rejections_total[1h])) or vector(0)", "short", thresholds=[(10, "orange")])
-b.stat("Rate limited", "sum(increase(pqdrm_rate_limited_total[1h])) or vector(0)", "short", thresholds=[(1, "orange")])
-b.stat("Licenses revoked", 'sum(increase(pqdrm_audit_events_total{type="license.revoked"}[1h])) or vector(0)', "short")
-b.stat("Shares revoked", 'sum(increase(pqdrm_audit_events_total{type="share.revoked"}[1h])) or vector(0)', "short")
-b.stat("403 refusals", 'sum(increase(pqdrm_http_requests_total{status="403"}[1h])) or vector(0)', "short",
+b.stat("Certificate refusals", "sum(increase(rudrm_mtls_rejections_total[1h])) or vector(0)", "short", thresholds=[(10, "orange")])
+b.stat("Rate limited", "sum(increase(rudrm_rate_limited_total[1h])) or vector(0)", "short", thresholds=[(1, "orange")])
+b.stat("Licenses revoked", 'sum(increase(rudrm_audit_events_total{type="license.revoked"}[1h])) or vector(0)', "short")
+b.stat("Shares revoked", 'sum(increase(rudrm_audit_events_total{type="share.revoked"}[1h])) or vector(0)', "short")
+b.stat("403 refusals", 'sum(increase(rudrm_http_requests_total{status="403"}[1h])) or vector(0)', "short",
        "Requests for content, tiers or ranges the caller doesn't have. A burst from one person can be probing.")
 b.row("Refusals over time")
-b.ts("Certificate refusals by reason", [(f"sum by (reason) (rate(pqdrm_mtls_rejections_total{R}))", "{{reason}}")], "reqps")
-b.ts("Rate limited by route group", [(f"sum by (group) (rate(pqdrm_rate_limited_total{R}))", "{{group}}")], "reqps")
-b.ts("403 by route", [(f'sum by (route) (rate(pqdrm_http_requests_total{{status="403"}}{R}))', "{{route}}")], "reqps")
-b.ts("Cross-site requests refused", [(f"sum(rate(pqdrm_cross_site_blocked_total{R}))", "refused")], "reqps")
+b.ts("Certificate refusals by reason", [(f"sum by (reason) (rate(rudrm_mtls_rejections_total{R}))", "{{reason}}")], "reqps")
+b.ts("Rate limited by route group", [(f"sum by (group) (rate(rudrm_rate_limited_total{R}))", "{{group}}")], "reqps")
+b.ts("403 by route", [(f'sum by (route) (rate(rudrm_http_requests_total{{status="403"}}{R}))', "{{route}}")], "reqps")
+b.ts("Cross-site requests refused", [(f"sum(rate(rudrm_cross_site_blocked_total{R}))", "refused")], "reqps")
 b.row("Access changes")
-b.ts("Grants", [(f'sum by (type) (rate(pqdrm_audit_events_total{{type=~"license.granted|share.created|clip.granted|clip.redeemed|device.attested"}}{R})) * 60', "{{type}}")],
+b.ts("Grants", [(f'sum by (type) (rate(rudrm_audit_events_total{{type=~"license.granted|share.created|clip.granted|clip.redeemed|device.attested"}}{R})) * 60', "{{type}}")],
      "short", "Per minute.")
-b.ts("Revocations and extensions", [(f'sum by (type) (rate(pqdrm_audit_events_total{{type=~".*revoked|extension.*|user.removed"}}{R})) * 60', "{{type}}")],
+b.ts("Revocations and extensions", [(f'sum by (type) (rate(rudrm_audit_events_total{{type=~".*revoked|extension.*|user.removed"}}{R})) * 60', "{{type}}")],
      "short", "Per minute.")
-b.ts("Events pushed to open viewers", [(f"sum by (type) (rate(pqdrm_sse_events_total{R})) * 60", "{{type}}")], "short",
+b.ts("Events pushed to open viewers", [(f"sum by (type) (rate(rudrm_sse_events_total{R})) * 60", "{{type}}")], "short",
      "revoke wipes open viewers; extension-* refreshes the console.")
-b.ts("People and certificates", [(f'sum by (type) (increase(pqdrm_audit_events_total{{type=~"user.*"}}[1h]))', "{{type}}")], "short")
+b.ts("People and certificates", [(f'sum by (type) (increase(rudrm_audit_events_total{{type=~"user.*"}}[1h]))', "{{type}}")], "short")
 b.write()
 
 # --- Postgres ---------------------------------------------------------------
-b = Board("pqdrm-postgres", "PQ-DRM - Postgres", "From postgres_exporter.")
+b = Board("rudrm-postgres", "RUDRM - Postgres", "From postgres_exporter.")
 b.stat("Up", 'max(pg_up)', "short", thresholds=[])
 b.stat("Connections", 'sum(pg_stat_database_numbackends{datname="drm"})', "short")
 b.stat("Database size", 'max(pg_database_size_bytes{datname="drm"})', "bytes")

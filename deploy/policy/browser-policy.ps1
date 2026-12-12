@@ -8,8 +8,8 @@ param(
   [Parameter(Mandatory)] [string]$ServerOrigin,          # https://drm.example.com
   [Parameter(Mandatory)] [string]$UpdateUrl,             # where your packed .crx's update manifest lives
   [string]$ExtensionId = "jhkemedbachcidmohmgpdjemkocgofnk",
-  [string]$IssuerCn = "PQ-DRM Classical Intermediate CA",
-  [string]$OutFile = (Join-Path $PSScriptRoot "out\pq-drm-browser-policy.reg"),
+  [string]$IssuerCn = "RUDRM Classical Intermediate CA",
+  [string]$OutFile = (Join-Path $PSScriptRoot "out\rudrm-browser-policy.reg"),
   [switch]$Apply
 )
 $ErrorActionPreference = "Stop"

@@ -1,7 +1,7 @@
 This plan was developed by claude on a different machine
 
 ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
-PQ-DRM: Design & Build Plan (text + images, Chrome/Edge, Word/PowerPoint)
+RUDRM: Design & Build Plan (text + images, Chrome/Edge, Word/PowerPoint)
 
 Context
 
@@ -57,7 +57,7 @@ Honest limits, to be written into the docs:
              └──────┬───────────────┬────────────────┘         └──────────┬──────────────────────┘
                     │ mTLS (hybrid  │ native messaging                     │ named pipe
                     │ PQ TLS)       ▼                                      ▼
-                    │        ┌──────────────── drm-agent (Rust, Windows service + user helper) ───┐
+                    │        ┌──────────────── rudrm-agent (Rust, Windows service + user helper) ───┐
                     │        │ TPM-sealed device keys, ML-KEM/ML-DSA, lease cache, mTLS client,   │
                     │        │ SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE), attestation      │
                     │        └───────────────────────────┬────────────────────────────────────────┘
@@ -67,7 +67,7 @@ Honest limits, to be written into the docs:
          │ policy engine · KMS (envelope keys) · watermarking · glyph-font generator · audit log    │
          └──────────────── Postgres (Drizzle) ───────── object store (encrypted blobs) ──────────────┘
 
-One endpoint agent (drm-agent) serves both the browser extension and the Office add-in. It handles crypto, leases, capture exclusion and device attestation, so security code is written only once.
+One endpoint agent (rudrm-agent) serves both the browser extension and the Office add-in. It handles crypto, leases, capture exclusion and device attestation, so security code is written only once.
 
 2.  Cryptography
 
@@ -223,7 +223,7 @@ Context menu (selection or whole item):
 
 1.  Office protection plan (Word & PowerPoint, Windows desktop M365)
 
-VSTO add-in (C#, .NET Framework 4.8) that talks to drm-agent over a named pipe. All crypto and leases stay in the agent.
+VSTO add-in (C#, .NET Framework 4.8) that talks to rudrm-agent over a named pipe. All crypto and leases stay in the agent.
 
 > **Implementation note (milestone 7, 2026-12-08):** two forced deviations, both from milestone 6
 > findings. (1) The agent redeems grants and leases clip keys with *application-layer* ML-DSA
@@ -240,7 +240,7 @@ Storage in the file:
 - Encrypted segments, the license and policy go in a CustomXMLPart (Word) or presentation and shape Tags
   (PowerPoint).
 - The plaintext is never saved:
-  - Word: DocumentBeforeSave swaps the protected regions for a placeholder ("Protected content: requires PQ-DRM add-in"), saves, then restores them.
+  - Word: DocumentBeforeSave swaps the protected regions for a placeholder ("Protected content: requires RUDRM add-in"), saves, then restores them.
   - PowerPoint: PresentationBeforeSave does the same.
 - AutoSave and co-authoring are turned off for documents that contain protected content, through the add-in and
   GPO.
@@ -350,7 +350,7 @@ pki/ make-pki.sh, openssl configs, out/ (gitignored)
 server/ Nuxt 4 app (app/ UI + server/ API), drizzle/, server.mjs
 packages/crypto shared TS: envelope format, license schema, @noble/post-quantum worker
 extension/ MV3 extension (Chrome+Edge), native-messaging manifest
-agent/ Rust drm-agent (service + native host + named-pipe API)
+agent/ Rust rudrm-agent (service + native host + named-pipe API)
 office-addin/ VSTO solution: Word + PowerPoint add-ins, ribbon XML
 deploy/ docker-compose.yml, GPO/ADMX + Intune JSON, MSI (WiX)
 tests/ Playwright (viewer), integration (API), Office manual test scripts
@@ -363,7 +363,7 @@ docs/ threat model, limits, operator guide
 1. Licenses + leases. ML-DSA licenses, ML-KEM lease wrapping, renewal, expiry wipe, SSE revoke.
 1. Tier D viewer. Scrambled font, canvas tiles, watermarks, copy blocking, custom context menu.
 1. Sharing. Picker, context note, inbox, derived policy, audit.
-1. drm-agent + extension (Tier E). Attestation, capture exclusion, in-agent key handling.
+1. rudrm-agent + extension (Tier E). Attestation, capture exclusion, in-agent key handling.
 1. Clip grants + Office add-in. Word first, then PowerPoint. Save stripping, command repurposing, leases in Office.
 1. Creator & admin UI (added 2026-12-08). The §10 pages in OpenVue: create + address, policy editor (with the missing
    update API: edits take effect on the next lease, removals revoke live licenses), my content, share + inbox, admin

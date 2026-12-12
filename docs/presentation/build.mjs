@@ -1,4 +1,4 @@
-// Builds docs/presentation/pq-drm.pptx: an animated walk through PQ-DRM,
+// Builds docs/presentation/rudrm.pptx: an animated walk through RUDRM,
 // ending with an assessment of its strengths and weaknesses.
 //
 //   cd docs/presentation && npm install && npm run build
@@ -21,7 +21,7 @@ import * as Lu from "react-icons/lu";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 const JSZip = require(require.resolve("jszip", { paths: [require.resolve("pptxgenjs")] }));
-const OUT = process.env.DECK_OUT ?? join(HERE, "pq-drm.pptx");
+const OUT = process.env.DECK_OUT ?? join(HERE, "rudrm.pptx");
 // Debug switches: DECK_NO_ANIM=1, DECK_NO_TRANS=1, DECK_NO_THEME=1, DECK_ONLY=<slide numbers to animate>.
 const DBG = { anim: !process.env.DECK_NO_ANIM, trans: !process.env.DECK_NO_TRANS, theme: !process.env.DECK_NO_THEME, only: process.env.DECK_ONLY?.split(",").map(Number) };
 const asset = (f) => join(HERE, "assets", f);
@@ -34,7 +34,7 @@ const HEX = {
   violet: "6A4BD8", amber: "E79A2E", green: "2F8F6B", red: "C8423B", blue: "4F79B5", muted: "6E6987",
 };
 const THEME = {
-  name: "PQ-DRM",
+  name: "RUDRM",
   colors: {
     dk1: HEX.ink, lt1: HEX.paper, dk2: HEX.night, lt2: HEX.mist,
     accent1: HEX.violet, accent2: HEX.amber, accent3: HEX.green, accent4: HEX.red, accent5: HEX.blue, accent6: HEX.muted,
@@ -46,8 +46,8 @@ const H = 7.5;
 
 const pres = new pptxgen();
 pres.layout = "LAYOUT_WIDE";
-pres.title = "PQ-DRM: how it works, and how strong it is";
-pres.author = "PQ-DRM project";
+pres.title = "RUDRM: how it works, and how strong it is";
+pres.author = "RUDRM project";
 pres.theme = { headFontFace: "Cambria", bodyFontFace: "Calibri" };
 const C = pres.SchemeColor;
 const COL = {
@@ -112,7 +112,7 @@ pres.defineSlideMaster({
   background: { color: HEX.paper },
   objects: [
     { placeholder: { options: { name: "title", type: "title", x: 0.6, y: 0.4, w: 12.1, h: 0.75, fontFace: "Cambria", fontSize: 30, bold: true, color: COL.ink, margin: 0, valign: "top", align: "left" }, text: "" } },
-    { text: { text: "PQ-DRM", options: { x: 0.6, y: 7.02, w: 3, h: 0.28, fontSize: 10, color: COL.muted, margin: 0 } } },
+    { text: { text: "RUDRM", options: { x: 0.6, y: 7.02, w: 3, h: 0.28, fontSize: 10, color: COL.muted, margin: 0 } } },
   ],
   slideNumber: { x: 12.23, y: 7.02, w: 0.5, h: 0.28, fontSize: 10, color: HEX.muted, align: "right", margin: 0 },
 });
@@ -209,9 +209,9 @@ function move(ctx, on, target, x1, y1, x2, y2, o = {}) {
 startSection("Introduction");
 {
   const ctx = newSlide("TITLE", null,
-    "PQ-DRM lets a creator decide who can read a piece of text or an image, on what kind of device, for how long, and take it back at any time. Everything that crosses the network is protected with post-quantum cryptography. This deck covers how it works, how it was tested, and an honest look at its strengths and weaknesses.");
-  ctx.s.addText("PQ-DRM", { placeholder: "title" });
-  ctx.s.addText("Rights management for text and images, built for the post-quantum era", { placeholder: "body" });
+    "RUDRM lets a creator decide who can read a piece of text or an image, on what kind of device, for how long, and take it back at any time. Everything that crosses the network is protected with post-quantum cryptography. This deck covers how it works, how it was tested, and an honest look at its strengths and weaknesses.");
+  ctx.s.addText("RUDRM", { placeholder: "title" });
+  ctx.s.addText("Reasonable Use Digital Rights Management (roo-drum): text and images, built for the post-quantum era", { placeholder: "body" });
   const t = text(ctx, "How it works, how it was tested, and where it is still weak", { x: 0.8, y: 4.75, w: 9, h: 0.45, fontSize: 18, color: COL.amber });
   const d = text(ctx, "December 2026", { x: 0.8, y: 6.55, w: 4, h: 0.35, fontSize: 14, color: COL.mist });
   anim(ctx, "after", "fade", t, { delay: 300, dur: 700 });
@@ -220,7 +220,7 @@ startSection("Introduction");
 
 // ---- 2 what it does
 {
-  const ctx = newSlide("CONTENT", "What PQ-DRM does",
+  const ctx = newSlide("CONTENT", "What RUDRM does",
     "Four moves. A creator writes something: text, an image, or a document mixing both. They address it to specific people and choose, per person, which devices it may open on and how long keys last. Recipients read it in Chrome or Edge, or clip it into Word or PowerPoint. And the creator can take it back at any time: open copies go blank within seconds.");
   const items = [
     ["LuPenLine", "Write", "A creator writes text, uploads an image, or builds a document with both."],
@@ -250,9 +250,9 @@ startSection("Introduction");
 // ---- 3 two tiers
 {
   const ctx = newSlide("CONTENT", "Two kinds of endpoint, chosen per item",
-    "The creator picks, per item and per recipient, which endpoint tiers may open it. Tier E, Enforced, is a managed Windows machine with the browser extension and the drm-agent installed: the device proves itself with its own post-quantum key, and protected windows are kept out of screenshots and recordings: Word and PowerPoint holding protected clips, and the agent's own protected viewer, which is where Tier E content opens instead of a browser tab. Tier D, Deterrence, is any Chrome or Edge with nothing installed: it can't stop a screenshot, so it deters and attributes instead.");
+    "The creator picks, per item and per recipient, which endpoint tiers may open it. Tier E, Enforced, is a managed Windows machine with the browser extension and the rudrm-agent installed: the device proves itself with its own post-quantum key, and protected windows are kept out of screenshots and recordings: Word and PowerPoint holding protected clips, and the agent's own protected viewer, which is where Tier E content opens instead of a browser tab. Tier D, Deterrence, is any Chrome or Edge with nothing installed: it can't stop a screenshot, so it deters and attributes instead.");
   const rows = [
-    ["Needs", "Managed Windows, extension and drm-agent", "Any Chrome or Edge, nothing installed"],
+    ["Needs", "Managed Windows, extension and rudrm-agent", "Any Chrome or Edge, nothing installed"],
     ["Screenshots and recording", "Blocked: protected viewer, Word, PowerPoint", "Can't be blocked, only deterred"],
     ["Device proof", "ML-DSA device key, fresh 5-minute token", "None"],
     ["Visible watermark", "Images and text, per viewer", "Images and text, per viewer"],
@@ -287,7 +287,7 @@ startSection("Introduction");
 // ---- 4 architecture
 {
   const ctx = newSlide("CONTENT", "The parts and how they connect",
-    "The server is a Nuxt 4 and Nitro application on Node 24, behind mutual TLS. It holds the policy engine, the key management, watermarking, the per-session font generator and the audit log. Postgres holds metadata and wrapped keys; the RustFS object store holds only ciphertext. On the endpoint side: the Chrome or Edge viewer, the MV3 extension for Tier E, one Rust drm-agent, and the Word and PowerPoint add-ins. The agent serves both the extension and the add-ins, so device keys, leases and capture exclusion are written once.");
+    "The server is a Nuxt 4 and Nitro application on Node 24, behind mutual TLS. It holds the policy engine, the key management, watermarking, the per-session font generator and the audit log. Postgres holds metadata and wrapped keys; the RustFS object store holds only ciphertext. On the endpoint side: the Chrome or Edge viewer, the MV3 extension for Tier E, one Rust rudrm-agent, and the Word and PowerPoint add-ins. The agent serves both the extension and the add-ins, so device keys, leases and capture exclusion are written once.");
   const L = 0.6, LW = 3.0;
   const ep = (y, h, head, sub, fill = COL.mist) => panel(ctx, L, y, LW, h, { fill, align: "left", margin: 10 }, [
     { text: head, options: { bold: true, fontSize: 16, breakLine: true } },
@@ -296,7 +296,7 @@ startSection("Introduction");
   // server
   const SX = 5.2, SY = 1.5, SW = 4.3, SH = 3.65;
   const srv = panel(ctx, SX, SY, SW, SH, { fill: COL.violet, fillT: 86, valign: "top", align: "left", margin: 10 }, [
-    { text: "PQ-DRM server", options: { bold: true, fontSize: 18, fontFace: "Cambria", breakLine: true } },
+    { text: "RUDRM server", options: { bold: true, fontSize: 18, fontFace: "Cambria", breakLine: true } },
     { text: "Nuxt 4 / Nitro on Node 24, mTLS on :8443", options: { fontSize: 13, color: COL.muted } },
   ]);
   const chips = ["Policy and access", "Licenses and leases", "KMS (envelope keys)", "Watermarking", "Session fonts", "Audit log"];
@@ -319,7 +319,7 @@ startSection("Introduction");
   anim(ctx, "click", "wipeL", [br, a1, l1]);
   // extension + agent
   const ex = ep(2.95, 0.75, "MV3 extension", "Tier E only");
-  const ag = ep(4.15, 1.0, "drm-agent (Rust)", "device key, attestation, capture");
+  const ag = ep(4.15, 1.0, "rudrm-agent (Rust)", "device key, attestation, capture");
   const a2 = arrow(ctx, L + 1.5, 2.5, L + 1.5, 2.95, { both: true });
   const a3 = arrow(ctx, L + 1.5, 3.7, L + 1.5, 4.15, { both: true });
   const l3 = text(ctx, "native messaging", { x: L + 1.6, y: 3.77, w: 1.4, h: 0.3, fontSize: 11, color: COL.muted });
@@ -697,8 +697,8 @@ divider("2", "Endpoints and operations", "Managed devices, Office, the console, 
 // ---- 14 Tier E
 {
   const ctx = newSlide("CONTENT", "Tier E: the device proves itself, Windows blocks capture",
-    "On a managed machine, drm-agent holds an ML-DSA-65 device key. To prove itself, it gets a single-use nonce from the server, signs it, and receives a signed attestation token that lasts five minutes. A Tier E license, and every Tier E lease to a browser, needs such a token for a device the person owns. Device authentication happens at the application layer because the Rust TLS library can't present an ML-DSA client certificate yet. On screen, protected windows are marked with Windows' exclude-from-capture display affinity, so screenshots and recordings leave them out. Windows only lets a process do this to its own windows, which a browser tab isn't. So Tier E content opens in drm-agent's protected viewer: the agent's own window, hosting the same viewer page in WebView2. In the browser, the extension's only job is to open that window. Word and PowerPoint protect their own windows. A phone camera still works.");
-  const ag = panel(ctx, 0.6, 1.5, 2.6, 0.55, { fill: COL.night, color: COL.paper, bold: true, fontSize: 15 }, "drm-agent");
+    "On a managed machine, rudrm-agent holds an ML-DSA-65 device key. To prove itself, it gets a single-use nonce from the server, signs it, and receives a signed attestation token that lasts five minutes. A Tier E license, and every Tier E lease to a browser, needs such a token for a device the person owns. Device authentication happens at the application layer because the Rust TLS library can't present an ML-DSA client certificate yet. On screen, protected windows are marked with Windows' exclude-from-capture display affinity, so screenshots and recordings leave them out. Windows only lets a process do this to its own windows, which a browser tab isn't. So Tier E content opens in rudrm-agent's protected viewer: the agent's own window, hosting the same viewer page in WebView2. In the browser, the extension's only job is to open that window. Word and PowerPoint protect their own windows. A phone camera still works.");
+  const ag = panel(ctx, 0.6, 1.5, 2.6, 0.55, { fill: COL.night, color: COL.paper, bold: true, fontSize: 15 }, "rudrm-agent");
   const sv = panel(ctx, 4.4, 1.5, 2.6, 0.55, { fill: COL.violet, color: COL.paper, bold: true, fontSize: 15 }, "Server");
   const l1 = arrow(ctx, 1.9, 2.05, 1.9, 5.6, { noHead: true, dash: "dash", width: 1 });
   const l2 = arrow(ctx, 5.7, 2.05, 5.7, 5.6, { noHead: true, dash: "dash", width: 1 });
@@ -744,7 +744,7 @@ divider("2", "Endpoints and operations", "Managed devices, Office, the console, 
   const steps = [
     ["LuMonitor", "Copy to Word…", "in the viewer, for a range or the whole item"],
     ["LuStamp", "Signed clip grant", "single use, 10 minutes, rules re-checked"],
-    ["LuPuzzle", "Add-in pane", "asks drm-agent over a private named pipe"],
+    ["LuPuzzle", "Add-in pane", "asks rudrm-agent over a private named pipe"],
     ["LuFingerprint", "Agent redeems", "with its device key; license bound to the device"],
     ["LuKeyRound", "Agent leases, decrypts", "in memory; keys dropped before returning text"],
     ["LuFileLock", "Locked content control", "saving strips plaintext; renews at 80%"],
@@ -800,7 +800,7 @@ divider("2", "Endpoints and operations", "Managed devices, Office, the console, 
   const ctx = newSlide("CONTENT", "Deploying and running it",
     "Managed machines get three things. An MSI installs the agent, registers it as the native-messaging host for Chrome and Edge, installs both Office add-ins for all users, and starts the agent's named-pipe server at sign-in. A Group Policy template sets the agent's server, CA bundle, device id and device key. Browser policies force-install the extension and lock the browser down. On the server side, Prometheus and Grafana come with four dashboards and alert rules: traffic and latency, the cost of each cryptographic step, security signals such as refused cross-site requests, and the database. The metrics never name people or content. The audit log and the server's logs are also copied to OpenSearch, so an administrator can ask who did what: who shared with whom, who took an unusual burst of leases, who clipped to Office. Monitors there raise an alert on a lease burst or a broken link in the audit chain. Postgres stays the record; the copy can be rebuilt from it. The MSI is built and passes Windows Installer validation but has not yet been installed on a test machine.");
   const tiles = [
-    ["LuPackage", "MSI installer", ["drm-agent, started at sign-in", "Native host for Chrome and Edge", "Word and PowerPoint add-ins", "Settings as msiexec properties"], "Built and validated; not yet installed on a test machine"],
+    ["LuPackage", "MSI installer", ["rudrm-agent, started at sign-in", "Native host for Chrome and Edge", "Word and PowerPoint add-ins", "Settings as msiexec properties"], "Built and validated; not yet installed on a test machine"],
     ["LuSettings", "Group Policy", ["Server address", "CA bundle", "Device id", "Device key location"], "ADMX and ADML template; registry fallback"],
     ["LuGlobe", "Browser policies", ["Force-install the extension", "No DevTools, no printing", "No screen-capture API", "Auto-select the client certificate"], "As a .reg file or applied directly"],
     ["LuActivity", "Monitoring", ["Prometheus metrics and Grafana dashboards", "Alert rules", "Audit log searchable in OpenSearch", "Alerts for lease bursts and chain breaks"], "Server, Postgres, audit; not yet the agent"],
@@ -821,14 +821,14 @@ divider("2", "Endpoints and operations", "Managed devices, Office, the console, 
 // ---- 18 testing
 {
   const ctx = newSlide("CONTENT", "How it has been tested",
-    "Testing ran against the real thing wherever it could. 144 API integration tests run against the live stack, each named after a row of the manual test plan. Six Playwright scripts drive the viewer and the console in real Chrome and Edge, including the revocation and renewal checks, Tier E through the real extension and the agent's protected viewer with a screen-capture check, extension requests, and a hostile page attempting cross-site request forgery. Two scripts drive real Word and PowerPoint. The Rust agent's unit tests include a real capture-exclusion round trip on a real window. ML-KEM was shown to interoperate across three implementations: OpenSSL through Node on the server, noble in the browser, and RustCrypto in the agent. The threat-model review found 21 issues; 16 are fixed.");
+    "Testing ran against the real thing wherever it could. 146 API integration tests run against the live stack, each named after a row of the manual test plan. Six Playwright scripts drive the viewer and the console in real Chrome and Edge, including the revocation and renewal checks, Tier E through the real extension and the agent's protected viewer with a screen-capture check, extension requests, and a hostile page attempting cross-site request forgery. Two scripts drive real Word and PowerPoint. The Rust agent's unit tests include a real capture-exclusion round trip on a real window. ML-KEM was shown to interoperate across three implementations: OpenSSL through Node on the server, noble in the browser, and RustCrypto in the agent. The threat-model review found 21 issues; 16 are fixed.");
   const stats = [
-    ["144", "API integration tests passing", COL.violet],
+    ["146", "API integration tests passing", COL.violet],
     ["6", "browser scripts in real Chrome and Edge", COL.blue],
     ["2", "scripts in real Word and PowerPoint", COL.blue],
     ["18", "Rust tests, incl. real capture exclusion", COL.night],
     ["3", "ML-KEM implementations that interoperate", COL.violet],
-    ["16 of 21", "threat-model findings fixed", COL.red],
+    ["17 of 22", "threat-model findings fixed", COL.red],
   ];
   for (let i = 0; i < stats.length; i++) {
     const x = 0.6 + (i % 3) * 4.15;

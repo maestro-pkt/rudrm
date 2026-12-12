@@ -1,12 +1,12 @@
 {
   "type": "monitor",
   "monitor_type": "query_level_monitor",
-  "name": "PQ-DRM - audit chain link break",
+  "name": "RUDRM - audit chain link break",
   "enabled": true,
   "schedule": { "period": { "interval": 5, "unit": "MINUTES" } },
   "inputs": [{
     "search": {
-      "indices": ["pqdrm-audit"],
+      "indices": ["rudrm-audit"],
       "query": {
         "size": 5,
         "_source": ["id", "event_type", "actor_email"],

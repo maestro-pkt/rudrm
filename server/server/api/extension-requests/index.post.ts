@@ -14,6 +14,7 @@ import { content, contentRecipients, extensionRequests, shares } from "../../db/
 import { appendAudit } from "../../utils/audit";
 import { requireUser } from "../../utils/auth";
 import { publish } from "../../utils/events";
+import { getEffectiveAccess } from "../../utils/access";
 import { accessWindowEnd } from "../../utils/extensions";
 import { assertUuid } from "../../utils/ids";
 
@@ -46,6 +47,16 @@ export default defineEventHandler(async (event) => {
     if (!share || share.sharedTo !== caller.userId || share.contentId !== item.id) fail(404, "share not found");
     if (share.revokedAt) fail(403, "this share was revoked, not timed out");
     if (now <= share.notAfter) fail(409, "this share hasn't timed out");
+    // Someone addressed on the item uses their addressed access, never the
+    // share (access.ts checks recipient first), so extending the share would
+    // do nothing for them - and the owner would think it did. They ask for
+    // their own access instead (security review, 2026-12-12).
+    const [addressed] = await db
+      .select({ id: contentRecipients.id })
+      .from(contentRecipients)
+      .where(and(eq(contentRecipients.contentId, item.id), eq(contentRecipients.userId, caller.userId)))
+      .limit(1);
+    if (addressed) fail(409, "this item is addressed to you; ask for an extension of your own access instead");
   } else {
     kind = "recipient";
     const [addressed] = await db
@@ -55,7 +66,8 @@ export default defineEventHandler(async (event) => {
       .limit(1);
     if (!addressed) fail(403, "this item isn't addressed to you");
     if (now < item.notBefore) fail(409, "this item's window hasn't opened yet");
-    if (now <= (await accessWindowEnd(item, caller.userId))) fail(409, "your access hasn't timed out");
+    const access = await getEffectiveAccess(item, caller.userId);
+    if (now <= (await accessWindowEnd(item, caller.userId, access))) fail(409, "your access hasn't timed out");
   }
 
   const row = await db.transaction(async (tx) => {

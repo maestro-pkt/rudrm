@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Creates or destroys a throwaway Debian container with Chromium and one
-  person's PQ-DRM keys installed, for testing the Tier D viewer and console
+  person's RUDRM keys installed, for testing the Tier D viewer and console
   from Linux. You use it through noVNC in your own browser.
 
 .DESCRIPTION
@@ -11,7 +11,7 @@
   On its first start the container imports them into Chromium's NSS database
   and deletes the .p12. Chromium opens https://drm.local:8443/, which the
   container resolves to this machine (Docker's host-gateway), and a policy
-  picks the PQ-DRM certificate there without asking.
+  picks the RUDRM certificate there without asking.
 
   noVNC listens on 127.0.0.1 only, with no password: anyone who can open
   ports on this machine can use the browser, and with it the person's key.
@@ -22,7 +22,7 @@
 
 .EXAMPLE
   .\tests\vm\linux-browser.ps1 -User bob
-  .\tests\vm\linux-browser.ps1 -CertPath .\me.crt -KeyPath .\me.key -Name pqdrm-me -Port 6081
+  .\tests\vm\linux-browser.ps1 -CertPath .\me.crt -KeyPath .\me.key -Name rudrm-me -Port 6081
   .\tests\vm\linux-browser.ps1 -Action Destroy -User bob
 #>
 [CmdletBinding()]
@@ -30,7 +30,7 @@ param(
   [ValidateSet("Create", "Destroy", "Status")] [string]$Action = "Create",
   # The keys (see common.ps1): a PKI user name or email, a PEM pair, or a .p12.
   [string]$User, [string]$CertPath, [string]$KeyPath, [string]$P12Path, [string]$P12Password,
-  # Container name; defaults to pqdrm-browser-<user>.
+  # Container name; defaults to rudrm-browser-<user>.
   [string]$Name,
   # Port on 127.0.0.1 for noVNC.
   [int]$Port = 6080,
@@ -39,12 +39,12 @@ param(
   [switch]$NoOpen
 )
 . (Join-Path $PSScriptRoot "common.ps1")
-$Image = "pqdrm-linux-browser"
+$Image = "rudrm-linux-browser"
 
 if (-not $Name) {
   $tag = if ($User) { $User } elseif ($CertPath) { [IO.Path]::GetFileNameWithoutExtension($CertPath) } elseif ($P12Path) { [IO.Path]::GetFileNameWithoutExtension($P12Path) } else { "" }
   if (-not $tag) { throw "Give -Name, or the keys (-User, -CertPath, -P12Path) so the name can be derived." }
-  $Name = "pqdrm-browser-" + ($tag.ToLower() -replace '[^a-z0-9_.-]', '-')
+  $Name = "rudrm-browser-" + ($tag.ToLower() -replace '[^a-z0-9_.-]', '-')
 }
 
 function Test-Container { (& docker ps -a --filter "name=^/$Name$" --format "{{.Names}}") -eq $Name }
@@ -69,7 +69,7 @@ try {
   Write-Host "Building image $Image (first time takes a few minutes)..."
   & docker build -q -t $Image (Join-Path $PSScriptRoot "linux") | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "docker build failed." }
-  & docker create --name $Name --hostname pqdrm-linux `
+  & docker create --name $Name --hostname rudrm-linux `
     --add-host "drm.local:host-gateway" --shm-size 1g `
     -p "127.0.0.1:${Port}:6080" -e "START_URL=$Server" $Image | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "docker create failed." }

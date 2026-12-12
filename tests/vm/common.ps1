@@ -50,7 +50,7 @@ function Resolve-UserKeys {
     if (-not (Test-Path (Join-Path $script:PkiOut $f))) { throw "Missing pki\out\classical\$f. Build the PKI first (pki\README.md)." }
   }
 
-  $stage = Join-Path ([IO.Path]::GetTempPath()) ("pqdrm-keys-" + [guid]::NewGuid().ToString("N"))
+  $stage = Join-Path ([IO.Path]::GetTempPath()) ("rudrm-keys-" + [guid]::NewGuid().ToString("N"))
   New-Item -ItemType Directory -Path $stage | Out-Null
   $in = Join-Path $stage "in"
   New-Item -ItemType Directory -Path $in | Out-Null
@@ -58,25 +58,25 @@ function Resolve-UserKeys {
   Copy-Item (Join-Path $script:PkiOut "intermediate\intermediate.crt") (Join-Path $stage "intermediate.crt")
 
   $pass = New-RandomSecret
-  $env:PQDRM_NEW_PASS = $pass
+  $env:RUDRM_NEW_PASS = $pass
   try {
     if ($P12Path) {
       Copy-Item $P12Path (Join-Path $in "src.p12")
-      $env:PQDRM_OLD_PASS = $P12Password
-      $sh = 'openssl pkcs12 -in /w/in/src.p12 -nodes -passin env:PQDRM_OLD_PASS -out /w/in/all.pem && ' +
-            'openssl pkcs12 -export -in /w/in/all.pem -certfile /w/intermediate.crt -passout env:PQDRM_NEW_PASS -out /w/user.p12'
+      $env:RUDRM_OLD_PASS = $P12Password
+      $sh = 'openssl pkcs12 -in /w/in/src.p12 -nodes -passin env:RUDRM_OLD_PASS -out /w/in/all.pem && ' +
+            'openssl pkcs12 -export -in /w/in/all.pem -certfile /w/intermediate.crt -passout env:RUDRM_NEW_PASS -out /w/user.p12'
     } else {
       Copy-Item $CertPath (Join-Path $in "user.crt")
       Copy-Item $KeyPath (Join-Path $in "user.key")
       $sh = 'openssl pkcs12 -export -in /w/in/user.crt -inkey /w/in/user.key -certfile /w/intermediate.crt ' +
-            '-passout env:PQDRM_NEW_PASS -out /w/user.p12'
+            '-passout env:RUDRM_NEW_PASS -out /w/user.p12'
     }
     # Print the subject so the caller can say whose keys these are.
-    $sh += ' && openssl pkcs12 -in /w/user.p12 -passin env:PQDRM_NEW_PASS -nokeys -clcerts | openssl x509 -noout -subject -enddate'
-    $out = & docker run --rm -v "${stage}:/w" -e PQDRM_NEW_PASS -e PQDRM_OLD_PASS --entrypoint sh $script:OpenSslImage -c $sh 2>&1
+    $sh += ' && openssl pkcs12 -in /w/user.p12 -passin env:RUDRM_NEW_PASS -nokeys -clcerts | openssl x509 -noout -subject -enddate'
+    $out = & docker run --rm -v "${stage}:/w" -e RUDRM_NEW_PASS -e RUDRM_OLD_PASS --entrypoint sh $script:OpenSslImage -c $sh 2>&1
     if ($LASTEXITCODE -ne 0) { throw "Couldn't build the .p12 (is Docker running?):`n$($out -join "`n")" }
   } finally {
-    Remove-Item Env:PQDRM_NEW_PASS, Env:PQDRM_OLD_PASS -ErrorAction SilentlyContinue
+    Remove-Item Env:RUDRM_NEW_PASS, Env:RUDRM_OLD_PASS -ErrorAction SilentlyContinue
     Remove-Item -Recurse -Force $in -ErrorAction SilentlyContinue
   }
   Set-Content -Path (Join-Path $stage "p12pass.txt") -Value $pass -NoNewline -Encoding ascii

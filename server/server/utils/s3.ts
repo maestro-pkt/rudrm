@@ -27,7 +27,7 @@ async function getObjectUntimed(key: string): Promise<Buffer> {
   return Buffer.from(bytes);
 }
 
-// Timed under pqdrm_op_duration_seconds (utils/metrics.ts).
+// Timed under rudrm_op_duration_seconds (utils/metrics.ts).
 export const putObject = (...args: Parameters<typeof putObjectUntimed>): ReturnType<typeof putObjectUntimed> =>
   timed("s3_put", () => putObjectUntimed(...args));
 export const getObject = (...args: Parameters<typeof getObjectUntimed>): ReturnType<typeof getObjectUntimed> =>

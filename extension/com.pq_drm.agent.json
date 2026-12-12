@@ -1,9 +1,0 @@
-{
-  "name": "com.pq_drm.agent",
-  "description": "PQ-DRM drm-agent native messaging host",
-  "path": "drm-agent.exe",
-  "type": "stdio",
-  "allowed_origins": [
-    "chrome-extension://jhkemedbachcidmohmgpdjemkocgofnk/"
-  ]
-}

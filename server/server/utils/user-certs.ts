@@ -8,7 +8,7 @@ import { isRevoked, loadRevokedSerials } from "./crl.ts";
 
 // Enrolling a user certificate that pki/user-pki.sh issued (docs/user-
 // management.md). The server holds no CA key: it only checks that what an
-// admin uploads really is a client certificate from the PQ-DRM user CA, for
+// admin uploads really is a client certificate from the RUDRM user CA, for
 // this person, and still good. A private key in the upload is refused, never
 // stored.
 
@@ -50,7 +50,7 @@ export async function checkUserCertificate(pem: string, email: string): Promise<
   const dir = join(PKI_OUT, "classical", "intermediate");
   const issuer = new X509Certificate(readFileSync(join(dir, "intermediate.crt")));
   if (!cert.checkIssued(issuer) || !cert.verify(issuer.publicKey)) {
-    return bad("not issued by the PQ-DRM user CA");
+    return bad("not issued by the RUDRM user CA");
   }
   if (cert.ca) return bad("that's a CA certificate, not a person's");
   if (!(cert.keyUsage ?? []).includes(CLIENT_AUTH)) return bad("not a client-authentication certificate");

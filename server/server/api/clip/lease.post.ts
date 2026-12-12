@@ -1,4 +1,4 @@
-// POST /api/clip/lease - leases keys for a redeemed clip to the drm-agent
+// POST /api/clip/lease - leases keys for a redeemed clip to the rudrm-agent
 // that redeemed it. Same checks as a browser lease (utils/lease-core.ts),
 // plus: the caller presents the person's cert and a device signature
 // (utils/clip-caller.ts; the purpose binds the license, KEM key, segment
@@ -17,7 +17,7 @@ type ClipLeaseRequest = DeviceSignedFields & LeaseRequestFields;
 
 // `clip-lease\n<licenseId>\n<digest>`, digest = base64url(SHA-256(
 // kemPub + "\n" + segmentIds.join(",") + "\n" + (previousLeaseId ?? ""))).
-// drm-agent's lease.rs builds the identical string - change both together.
+// rudrm-agent's lease.rs builds the identical string - change both together.
 function clipLeasePurpose(body: LeaseRequestFields): string {
   const digest = purposeDigest(
     `${body.clientKemPub.pub}\n${body.segmentIds.join(",")}\n${body.previousLeaseId ?? ""}`,
@@ -44,7 +44,7 @@ export default defineEventHandler(async (event) => {
       ...(grant.rangeKind === "range" ? { segmentIndexRange: { startIndex: grant.rangeStart!, endIndex: grant.rangeEnd! } } : {}),
     },
   );
-  // A snippet clip: drm-agent trims the decrypted text to this before it
+  // A snippet clip: rudrm-agent trims the decrypted text to this before it
   // hands anything to Office. It comes from the grant row on every lease, so
   // an edited package in the document can't widen it.
   const trim =

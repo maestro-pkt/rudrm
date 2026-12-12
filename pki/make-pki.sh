@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the PQ-DRM test PKI (plan.md §9): a classical ECDSA P-384 hierarchy
+# Builds the RUDRM test PKI (plan.md §9): a classical ECDSA P-384 hierarchy
 # for browsers, and a PQ ML-DSA hierarchy for devices/licenses. Run inside
 # the openssl:3.5+ Alpine image (alpine/openssl - the plain "openssl"
 # Docker Hub repo does not exist):
@@ -79,7 +79,7 @@ init_ca_db "$CLASSICAL/intermediate"
 # root CA
 openssl ecparam -name secp384r1 -genkey -noout -out "$CLASSICAL/ca/root.key"
 openssl req -x509 -new -key "$CLASSICAL/ca/root.key" -sha384 -days 7300 \
-  -subj "/O=PQ-DRM Test/CN=PQ-DRM Classical Root CA" \
+  -subj "/O=RUDRM Test/CN=RUDRM Classical Root CA" \
   -addext "basicConstraints=critical,CA:true" \
   -addext "keyUsage=critical,keyCertSign,cRLSign" \
   -out "$CLASSICAL/ca/root.crt"
@@ -87,7 +87,7 @@ openssl req -x509 -new -key "$CLASSICAL/ca/root.key" -sha384 -days 7300 \
 # intermediate CA, signed by root
 openssl ecparam -name secp384r1 -genkey -noout -out "$CLASSICAL/intermediate/intermediate.key"
 openssl req -new -key "$CLASSICAL/intermediate/intermediate.key" -sha384 \
-  -subj "/O=PQ-DRM Test/CN=PQ-DRM Classical Intermediate CA" \
+  -subj "/O=RUDRM Test/CN=RUDRM Classical Intermediate CA" \
   -out "$CLASSICAL/intermediate/intermediate.csr"
 sign_with_ca "$CLASSICAL/ca" "$CLASSICAL/ca/root.key" "$CLASSICAL/ca/root.crt" sha384 \
   "$CLASSICAL/intermediate/intermediate.csr" "$CLASSICAL/intermediate/intermediate.crt" \
@@ -98,7 +98,7 @@ cat "$CLASSICAL/intermediate/intermediate.crt" "$CLASSICAL/ca/root.crt" > "$CLAS
 # server TLS leaf (drm.local, localhost) - the one Nuxt's https entry presents
 openssl ecparam -name secp384r1 -genkey -noout -out "$CLASSICAL/server/server.key"
 openssl req -new -key "$CLASSICAL/server/server.key" -sha384 \
-  -subj "/O=PQ-DRM Test/CN=drm.local" \
+  -subj "/O=RUDRM Test/CN=drm.local" \
   -out "$CLASSICAL/server/server.csr"
 cat > "$CLASSICAL/server/server.ext" <<'EOF'
 basicConstraints = CA:FALSE
@@ -122,14 +122,14 @@ for user in alice bob carol mallory; do
   udir="$CLASSICAL/users"
   openssl ecparam -name secp384r1 -genkey -noout -out "$udir/$user.key"
   openssl req -new -key "$udir/$user.key" -sha384 \
-    -subj "/O=PQ-DRM Test/CN=$user@pq-drm.test" \
+    -subj "/O=RUDRM Test/CN=$user@rudrm.test" \
     -out "$udir/$user.csr"
   sign_with_ca "$CLASSICAL/intermediate" "$CLASSICAL/intermediate/intermediate.key" \
     "$CLASSICAL/intermediate/intermediate.crt" sha384 \
     "$udir/$user.csr" "$udir/$user.crt" usr_cert 825 -
   openssl pkcs12 -export \
     -inkey "$udir/$user.key" -in "$udir/$user.crt" -certfile "$CLASSICAL/ca-bundle.pem" \
-    -name "$user@pq-drm.test" -passout pass:drm-dev \
+    -name "$user@rudrm.test" -passout pass:drm-dev \
     -out "$udir/$user.p12"
 done
 
@@ -142,7 +142,7 @@ gencrl_with_ca "$CLASSICAL/intermediate" "$CLASSICAL/intermediate/intermediate.k
 # OCSP responder cert for the classical intermediate
 openssl ecparam -name secp384r1 -genkey -noout -out "$CLASSICAL/intermediate/ocsp.key"
 openssl req -new -key "$CLASSICAL/intermediate/ocsp.key" -sha384 \
-  -subj "/O=PQ-DRM Test/CN=PQ-DRM Classical OCSP Responder" \
+  -subj "/O=RUDRM Test/CN=RUDRM Classical OCSP Responder" \
   -out "$CLASSICAL/intermediate/ocsp.csr"
 cat > "$CLASSICAL/intermediate/ocsp.ext" <<'EOF'
 extendedKeyUsage = OCSPSigning
@@ -166,7 +166,7 @@ init_ca_db "$PQ/intermediate"
 # root CA
 openssl genpkey -algorithm ML-DSA-87 -out "$PQ/ca/root.key"
 openssl req -x509 -new -key "$PQ/ca/root.key" -days 7300 \
-  -subj "/O=PQ-DRM Test/CN=PQ-DRM PQ Root CA" \
+  -subj "/O=RUDRM Test/CN=RUDRM PQ Root CA" \
   -addext "basicConstraints=critical,CA:true" \
   -addext "keyUsage=critical,keyCertSign,cRLSign" \
   -out "$PQ/ca/root.crt"
@@ -174,7 +174,7 @@ openssl req -x509 -new -key "$PQ/ca/root.key" -days 7300 \
 # intermediate CA, signed by root
 openssl genpkey -algorithm ML-DSA-65 -out "$PQ/intermediate/intermediate.key"
 openssl req -new -key "$PQ/intermediate/intermediate.key" \
-  -subj "/O=PQ-DRM Test/CN=PQ-DRM PQ Intermediate CA" \
+  -subj "/O=RUDRM Test/CN=RUDRM PQ Intermediate CA" \
   -out "$PQ/intermediate/intermediate.csr"
 sign_with_ca "$PQ/ca" "$PQ/ca/root.key" "$PQ/ca/root.crt" sha384 \
   "$PQ/intermediate/intermediate.csr" "$PQ/intermediate/intermediate.crt" \
@@ -183,12 +183,12 @@ sign_with_ca "$PQ/ca" "$PQ/ca/root.key" "$PQ/ca/root.crt" sha384 \
 cat "$PQ/intermediate/intermediate.crt" "$PQ/ca/root.crt" > "$PQ/ca-bundle.pem"
 
 # PQ service/server cert - reserved for a future PQ-only listener (e.g. the
-# drm-agent-facing endpoint, if split from the browser-facing one). The
+# rudrm-agent-facing endpoint, if split from the browser-facing one). The
 # Nuxt https entry itself presents the classical server cert above, since
 # browsers validate TLS leaf signatures classically even over hybrid-PQ KEX.
 openssl genpkey -algorithm ML-DSA-65 -out "$PQ/server/server.key"
 openssl req -new -key "$PQ/server/server.key" \
-  -subj "/O=PQ-DRM Test/CN=drm-agent-svc.local" \
+  -subj "/O=RUDRM Test/CN=rudrm-agent-svc.local" \
   -out "$PQ/server/server.csr"
 cat > "$PQ/server/server.ext" <<'EOF'
 basicConstraints = CA:FALSE
@@ -198,7 +198,7 @@ subjectKeyIdentifier = hash
 authorityKeyIdentifier = keyid,issuer
 crlDistributionPoints = URI:http://drm.local/crl/intermediate.crl
 authorityInfoAccess = OCSP;URI:http://drm.local:8889
-subjectAltName = DNS:drm-agent-svc.local,DNS:localhost,IP:127.0.0.1
+subjectAltName = DNS:rudrm-agent-svc.local,DNS:localhost,IP:127.0.0.1
 EOF
 sign_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
   "$PQ/intermediate/intermediate.crt" sha384 \
@@ -208,17 +208,17 @@ sign_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
 # license-signing cert (server/utils/pqc.ts signs ML-DSA-65 licenses with this)
 openssl genpkey -algorithm ML-DSA-65 -out "$PQ/license/license-signing.key"
 openssl req -new -key "$PQ/license/license-signing.key" \
-  -subj "/O=PQ-DRM Test/CN=PQ-DRM License Signer" \
+  -subj "/O=RUDRM Test/CN=RUDRM License Signer" \
   -out "$PQ/license/license-signing.csr"
 sign_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
   "$PQ/intermediate/intermediate.crt" sha384 \
   "$PQ/license/license-signing.csr" "$PQ/license/license-signing.crt" \
   signing_cert 1825 -
 
-# one sample enrolled device identity (stands in for a drm-agent install)
+# one sample enrolled device identity (stands in for a rudrm-agent install)
 openssl genpkey -algorithm ML-DSA-65 -out "$PQ/devices/device-01.key"
 openssl req -new -key "$PQ/devices/device-01.key" \
-  -subj "/O=PQ-DRM Test/CN=device-01.pq-drm.test" \
+  -subj "/O=RUDRM Test/CN=device-01.rudrm.test" \
   -out "$PQ/devices/device-01.csr"
 sign_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
   "$PQ/intermediate/intermediate.crt" sha384 \
@@ -232,7 +232,7 @@ gencrl_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
 # OCSP responder cert for the PQ intermediate
 openssl genpkey -algorithm ML-DSA-65 -out "$PQ/intermediate/ocsp.key"
 openssl req -new -key "$PQ/intermediate/ocsp.key" \
-  -subj "/O=PQ-DRM Test/CN=PQ-DRM PQ OCSP Responder" \
+  -subj "/O=RUDRM Test/CN=RUDRM PQ OCSP Responder" \
   -out "$PQ/intermediate/ocsp.csr"
 cat > "$PQ/intermediate/ocsp.ext" <<'EOF'
 extendedKeyUsage = OCSPSigning

@@ -108,7 +108,7 @@ async function generateSessionFontUntimed(seed: string): Promise<SessionFont> {
   });
 
   const sessionFont = new opentype.Font({
-    familyName: "PQDRMSession",
+    familyName: "RUDRMSession",
     styleName: "Regular",
     unitsPerEm: base.unitsPerEm,
     ascender: base.ascender,
@@ -134,6 +134,6 @@ export function scrambleText(text: string, charMap: Record<string, number>): str
     .join("");
 }
 
-// Timed under pqdrm_op_duration_seconds (utils/metrics.ts).
+// Timed under rudrm_op_duration_seconds (utils/metrics.ts).
 export const generateSessionFont = (...args: Parameters<typeof generateSessionFontUntimed>): ReturnType<typeof generateSessionFontUntimed> =>
   timed("font_generate", () => generateSessionFontUntimed(...args));

@@ -1,5 +1,5 @@
 // Application-layer device authentication (CLAUDE.md "Tier E device
-// attestation"): rustls can't present an ML-DSA client cert, so drm-agent
+// attestation"): rustls can't present an ML-DSA client cert, so rudrm-agent
 // proves possession of its enrolled device key by signing a single-use,
 // server-issued nonce (POST /api/attest/nonce) plus a purpose string that
 // names exactly what the request is for. Binding the purpose into the

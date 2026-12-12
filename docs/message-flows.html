@@ -1,4 +1,4 @@
-<title>PQ-DRM Message Flows</title>
+<title>RUDRM Message Flows</title>
 <style>
   :root {
     --bg: #eef1f6;
@@ -176,10 +176,10 @@
 </style>
 
 <div class="page">
-  <p class="eyebrow">PQ-DRM — architecture reference</p>
+  <p class="eyebrow">RUDRM — architecture reference</p>
   <h1>Message Flows</h1>
   <p class="intro">
-    Every request/response and in-process step for the parts of PQ-DRM that exist and have been
+    Every request/response and in-process step for the parts of RUDRM that exist and have been
     run end-to-end. This
     is a companion to <code>CLAUDE.md</code>, not a replacement — read the prose there for why
     each decision was made; these diagrams show <strong>what actually moves, between which
@@ -210,7 +210,7 @@
     <h2>Who talks to whom</h2>
     <figure>
       <div class="diagram-frame">
-        <svg viewBox="0 0 700 520" role="img" aria-label="Component map of PQ-DRM: Tier D browser, Tier E browser with extension and drm-agent, Word/PowerPoint with its add-in, all reaching the Nuxt server, which talks to Postgres, RustFS, and the test PKI; Prometheus scrapes its metrics for Grafana, and the audit log and logs are shipped to OpenSearch.">
+        <svg viewBox="0 0 700 520" role="img" aria-label="Component map of RUDRM: Tier D browser, Tier E browser with extension and rudrm-agent, Word/PowerPoint with its add-in, all reaching the Nuxt server, which talks to Postgres, RustFS, and the test PKI; Prometheus scrapes its metrics for Grafana, and the audit log and logs are shipped to OpenSearch.">
           <defs>
             <marker id="arrow-1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
@@ -223,7 +223,7 @@
 
           <rect x="205" y="24" width="180" height="56" class="lane-box" />
           <text x="295" y="40" class="lane-label">Chrome/Edge +</text>
-          <text x="295" y="56" class="lane-label">extension + drm-agent</text>
+          <text x="295" y="56" class="lane-label">extension + rudrm-agent</text>
           <text x="295" y="72" class="lane-label" fill="var(--ink-soft)">Tier E (managed)</text>
 
           <rect x="425" y="24" width="190" height="56" class="lane-box" />
@@ -287,7 +287,7 @@
       </div>
       <figcaption>
         Every box here is running code. Browsers authenticate with a classical client cert over
-        hybrid-PQ TLS. <code>drm-agent</code> can't present its ML-DSA device cert in TLS (rustls
+        hybrid-PQ TLS. <code>rudrm-agent</code> can't present its ML-DSA device cert in TLS (rustls
         doesn't support it), so it signs its requests at the application layer instead (diagrams 9
         and 10). The Office add-in never talks to the server: it goes through the agent's named
         pipe, so Word and PowerPoint hold no device key. Tier E content opens in the agent's own
@@ -867,14 +867,14 @@
     <h2>Device attestation &amp; Tier E</h2>
     <figure>
       <div class="diagram-frame">
-        <svg viewBox="0 0 900 820" role="img" aria-label="Sequence diagram: in the browser, the PQ-DRM extension asks drm-agent to open its protected viewer; the agent excludes its own window from capture, then loads the viewer page in it; the page asks the agent to attest; the agent requests a single-use nonce from the server, signs it with its ML-DSA device key, and the server verifies the signature against the device's enrolled public key and returns a short-lived signed attestation token, which the viewer sends with the Tier E license request and with every lease.">
+        <svg viewBox="0 0 900 820" role="img" aria-label="Sequence diagram: in the browser, the RUDRM extension asks rudrm-agent to open its protected viewer; the agent excludes its own window from capture, then loads the viewer page in it; the page asks the agent to attest; the agent requests a single-use nonce from the server, signs it with its ML-DSA device key, and the server verifies the signature against the device's enrolled public key and returns a short-lived signed attestation token, which the viewer sends with the Tier E license request and with every lease.">
           <defs>
             <marker id="arrow-9" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
             </marker>
           </defs>
           <rect x="15" y="16" width="130" height="40" class="lane-box" /><text x="80" y="30" class="lane-label">Viewer</text><text x="80" y="46" class="lane-label" fill="var(--ink-soft)">page</text>
-          <rect x="245" y="16" width="150" height="40" class="lane-box" /><text x="320" y="36" class="lane-label">drm-agent</text>
+          <rect x="245" y="16" width="150" height="40" class="lane-box" /><text x="320" y="36" class="lane-label">rudrm-agent</text>
           <rect x="475" y="16" width="190" height="40" class="lane-box" /><text x="570" y="30" class="lane-label">Server</text><text x="570" y="46" class="lane-label" fill="var(--ink-soft)">tier-e.ts</text>
           <rect x="745" y="16" width="140" height="40" class="lane-box" /><text x="815" y="36" class="lane-label">Postgres</text>
 
@@ -952,12 +952,12 @@
       </div>
       <figcaption>
         Verified with the real extension, agent and WebView2 (<code>tests/manual/viewer-tier-e.mjs</code>,
-        2026-12-09). Tier E content is shown only in drm-agent's protected viewer, threat model T-20:
+        2026-12-09). Tier E content is shown only in rudrm-agent's protected viewer, threat model T-20:
         Windows lets a process exclude only its <em>own</em> windows from capture, so the agent opens
         its own window, excludes it (step 2, read back; if it doesn't stick nothing loads), and hosts
         the viewer page there in WebView2 (InPrivate, no DevTools, navigation pinned to the item). In
         Chrome or Edge the extension can only ask for that window (step 1, as Chrome launches a native
-        host: <code>drm-agent.exe chrome-extension://&lt;id&gt;/</code>); it never hands a token to a
+        host: <code>rudrm-agent.exe chrome-extension://&lt;id&gt;/</code>); it never hands a token to a
         browser tab, so a tab gets Tier D at most. There's no TLS client certificate in steps 4 to 13:
         rustls can't present an ML-DSA one, so the device signs a single-use nonce instead. The token
         from step 13 makes the session Tier E (T-01): signed with the license key, naming the device
@@ -977,7 +977,7 @@
     <h2>Office clip grants</h2>
     <figure>
       <div class="diagram-frame">
-        <svg viewBox="0 0 1000 866" role="img" aria-label="Sequence diagram: the viewer requests a signed clip grant; the Office add-in, through drm-agent's named pipe, lists and redeems it with device-signed requests, gets a device-bound clip license and ciphertext, leases keys with an ephemeral ML-KEM key, and receives only plaintext paragraphs to render in a locked, capture-excluded region.">
+        <svg viewBox="0 0 1000 866" role="img" aria-label="Sequence diagram: the viewer requests a signed clip grant; the Office add-in, through rudrm-agent's named pipe, lists and redeems it with device-signed requests, gets a device-bound clip license and ciphertext, leases keys with an ephemeral ML-KEM key, and receives only plaintext paragraphs to render in a locked, capture-excluded region.">
           <defs>
             <marker id="arrow-10" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
@@ -985,7 +985,7 @@
           </defs>
           <rect x="30" y="16" width="160" height="40" class="lane-box" /><text x="110" y="30" class="lane-label">Viewer</text><text x="110" y="46" class="lane-label" fill="var(--ink-soft)">browser, Tier D</text>
           <rect x="310" y="16" width="160" height="40" class="lane-box" /><text x="390" y="30" class="lane-label">Server</text><text x="390" y="46" class="lane-label" fill="var(--ink-soft)">/api/clip*</text>
-          <rect x="580" y="16" width="160" height="40" class="lane-box" /><text x="660" y="30" class="lane-label">drm-agent</text><text x="660" y="46" class="lane-label" fill="var(--ink-soft)">pipe-server</text>
+          <rect x="580" y="16" width="160" height="40" class="lane-box" /><text x="660" y="30" class="lane-label">rudrm-agent</text><text x="660" y="46" class="lane-label" fill="var(--ink-soft)">pipe-server</text>
           <rect x="800" y="16" width="160" height="40" class="lane-box" /><text x="880" y="30" class="lane-label">Office add-in</text><text x="880" y="46" class="lane-label" fill="var(--ink-soft)">Word / PowerPoint</text>
           <line x1="110" y1="56" x2="110" y2="856" class="lifeline" />
           <line x1="390" y1="56" x2="390" y2="856" class="lifeline" />
@@ -1046,9 +1046,9 @@
       </div>
       <figcaption>
         The clipboard never carries content: the viewer gets back only a grant id, and the add-in
-        fetches everything through <code>drm-agent</code>'s named pipe (owner-only, Word/PowerPoint
+        fetches everything through <code>rudrm-agent</code>'s named pipe (owner-only, Word/PowerPoint
         processes only). Steps 6, 9 and 15 carry <strong>two identities</strong>: the person's ECDSA
-        client cert over mTLS, which <code>drm-agent</code> takes from the Windows certificate store
+        client cert over mTLS, which <code>rudrm-agent</code> takes from the Windows certificate store
         (its key never leaves CNG), says <em>who</em>; a <strong>device signature</strong> says
         <em>which machine</em> (rustls can't present the device's ML-DSA cert, so it signs a fresh
         single-use nonce plus a purpose string naming the exact action instead). The device is the
@@ -1059,7 +1059,7 @@
         <code>/api/lease</code>. A <strong>snippet</strong> (part of a paragraph selected in the
         viewer) is still whole segments on the wire, since each is encrypted as one piece; the grant
         records character offsets, step 16 returns them as <code>trim</code> from the grant row on
-        every lease, and <code>drm-agent</code> cuts the decrypted text to them in step 17 before
+        every lease, and <code>rudrm-agent</code> cuts the decrypted text to them in step 17 before
         anything reaches Office. Who the agent acts for is the <em>registered user</em>, switchable
         from its tray icon without a restart. The add-in keeps only the key-free package in the document; it renews
         the lease at 80% of its TTL, strips plaintext out of every save, and falls back to a
@@ -1371,7 +1371,7 @@
           <text x="220" y="446" class="msg-label">POST /api/license, /api/lease</text>
 
           <text x="34" y="496" class="step-num">10</text>
-          <rect x="200" y="482" width="310" height="28" class="pill" /><text x="355" y="497" class="pill-text">accessWindowEnd = max(item end, extension)</text>
+          <rect x="200" y="482" width="310" height="28" class="pill" /><text x="355" y="497" class="pill-text">window = max(item end, extension for this path)</text>
 
           <text x="34" y="540" class="step-num">11</text>
           <line x1="355" y1="544" x2="90" y2="544" class="msg" marker-end="url(#arrow-14)" />
@@ -1473,7 +1473,7 @@
         the row before (<code>/api/admin/audit/verify</code> stays the real check). Its cursor
         moves only when Vector accepts the batch (step 5). Step 10 isn't a message: Prometheus
         compares the server's audited-events counter with Vector's written-events counter and
-        raises <code>PqDrmAuditNotShipped</code> if they drift. Unlike the metrics, these
+        raises <code>RudrmAuditNotShipped</code> if they drift. Unlike the metrics, these
         indices name people, so access to them is an admin matter. Verified by
         <code>p9-log-shipping.test.ts</code> (P9-54) and by hand (P9-55).
       </figcaption>
@@ -1481,7 +1481,7 @@
   </section>
 
   <footer>
-    Generated alongside the PQ-DRM build. Source: <code>docs/message-flows.html</code> in the repo
+    Generated alongside the RUDRM build. Source: <code>docs/message-flows.html</code> in the repo
     — update both when the flows it describes change.
   </footer>
 </div>

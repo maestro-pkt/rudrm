@@ -39,7 +39,7 @@ export async function license(who: Who, contentId: string, tier: "D" | "E" = "D"
 export async function withDevice<T>(who: Who, fn: (attestation: string) => Promise<T>): Promise<T> {
   const dev = await deviceId();
   const owner = psql(`select user_id from devices where id = '${dev}'`);
-  const target = psql(`select id from users where email = '${who}@pq-drm.test'`);
+  const target = psql(`select id from users where email = '${who}@rudrm.test'`);
   if (!target) throw new Error(`no user ${who}`);
   psql(`update devices set user_id = '${target}' where id = '${dev}'`);
   try {

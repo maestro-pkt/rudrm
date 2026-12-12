@@ -26,13 +26,13 @@ export function revokedSerials(): { classical: RevokedSet; pq: RevokedSet } {
 
 function hierarchyFor(cert: PeerCertificate): "classical" | "pq" | undefined {
   const issuerCn = cert.issuer?.CN ?? "";
-  if (issuerCn === "PQ-DRM Classical Intermediate CA") return "classical";
-  if (issuerCn === "PQ-DRM PQ Intermediate CA") return "pq";
+  if (issuerCn === "RUDRM Classical Intermediate CA") return "classical";
+  if (issuerCn === "RUDRM PQ Intermediate CA") return "pq";
   return undefined;
 }
 
 // Device attestation is the one deliberate exception to "every request
-// needs a TLS-layer client cert": a real Rust drm-agent uses rustls, which
+// needs a TLS-layer client cert": a real Rust rudrm-agent uses rustls, which
 // cannot present an ML-DSA client certificate (verified directly against
 // this repo's own device cert - see CLAUDE.md "Tier E device attestation").
 // These routes authenticate the device at the *application* layer instead
@@ -41,7 +41,7 @@ function hierarchyFor(cert: PeerCertificate): "classical" | "pq" | undefined {
 // further than that. Exact paths, not a prefix. The clip routes
 // (/api/clip/{pending,redeem,lease}) are device-signed too, but since
 // 2026-12-10 they also need the person's own (ECDSA) client cert, which
-// drm-agent takes from the Windows certificate store: mTLS says who, the
+// rudrm-agent takes from the Windows certificate store: mTLS says who, the
 // device signature says which machine.
 const DEVICE_SIGNED_PATHS = new Set([
   "/api/attest",

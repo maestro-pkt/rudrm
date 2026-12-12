@@ -1,8 +1,8 @@
 {
-  "name": "pq-drm-presentation",
+  "name": "rudrm-presentation",
   "private": true,
   "type": "module",
-  "description": "Generates docs/presentation/pq-drm.pptx (npm run build)",
+  "description": "Generates docs/presentation/rudrm.pptx (npm run build)",
   "scripts": {
     "build": "node build.mjs"
   },

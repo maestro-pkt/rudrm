@@ -1,6 +1,6 @@
 # Test machines
 
-Two scripts that stand up a disposable machine holding one person's PQ-DRM keys, already
+Two scripts that stand up a disposable machine holding one person's RUDRM keys, already
 installed, and tear it down again. Both reach the server running on this machine as
 `https://drm.local:8443`, so start the stack first (`docker compose --profile pki up -d` in
 `deploy/`).
@@ -34,10 +34,10 @@ certificate is installed. The server still has to know the person: enrol the cer
 .\tests\vm\linux-browser.ps1 -Action Destroy -User bob # add -RemoveImage to drop the image too
 ```
 
-The container is named `pqdrm-browser-<user>` (`-Name` to change it). noVNC is on
+The container is named `rudrm-browser-<user>` (`-Name` to change it). noVNC is on
 `http://127.0.0.1:6080/` (`-Port` for a second container). Chromium opens the server, with
 `drm.local` pointing at this machine (Docker's `host-gateway`). A Chromium policy picks the
-PQ-DRM certificate for that address, so there's no certificate prompt.
+RUDRM certificate for that address, so there's no certificate prompt.
 
 - **noVNC has no password.** It listens only on 127.0.0.1, but anything on this machine can open
   it and browse as that person.
@@ -54,7 +54,7 @@ Verified 2026-12-09 with bob:
 
 ```powershell
 .\tests\vm\windows-vm.ps1 -IsoPath D:\iso\Win11_Eval.iso -User bob
-.\tests\vm\windows-vm.ps1 -IsoPath D:\iso\Win11_Eval.iso -User bob -Msi .\deploy\msi\out\pq-drm-0.9.0.msi
+.\tests\vm\windows-vm.ps1 -IsoPath D:\iso\Win11_Eval.iso -User bob -Msi .\deploy\msi\out\rudrm-0.9.0.msi
 .\tests\vm\windows-vm.ps1 -Action Status       # or Start, Stop
 .\tests\vm\windows-vm.ps1 -Action Destroy
 ```
@@ -64,25 +64,25 @@ product key. On a multi-edition ISO, `-ImageIndex` picks the edition (default 1)
 
 **What Create does:**
 
-1. Builds a payload CD in Docker (xorriso) with the keys and `windows\pqdrm-guest.ps1`.
-2. Creates `pqdrm-win11` with EFI, Secure Boot, TPM 2.0, 4 GB RAM, 2 CPUs, a 64 GB dynamic disk
+1. Builds a payload CD in Docker (xorriso) with the keys and `windows\rudrm-guest.ps1`.
+2. Creates `rudrm-win11` with EFI, Secure Boot, TPM 2.0, 4 GB RAM, 2 CPUs, a 64 GB dynamic disk
    and NAT.
 3. Runs VirtualBox's unattended install with the Guest Additions, and starts the VM.
 
 Windows installs by itself in 20 to 40 minutes. The script prints the test user (`tester`) and
-a random password, which is also kept in `%LOCALAPPDATA%\PQ-DRM-test-vms\pqdrm-win11\`.
+a random password, which is also kept in `%LOCALAPPDATA%\RUDRM-test-vms\rudrm-win11\`.
 
 **Inside the guest:**
 
 - **At the end of setup (as SYSTEM)**, the guest script:
-  - trusts the PQ-DRM root;
+  - trusts the RUDRM root;
   - adds `10.0.2.2 drm.local` to `hosts` (10.0.2.2 is this machine as seen through VirtualBox
     NAT);
   - sets the Edge policy `AutoSelectCertificateForUrls` for the server;
   - installs the MSI, when there is one, with `SERVER` and `CABUNDLE` set.
 - **At `tester`'s first sign-in**, it imports the `.p12` into the user's store (key not
-  exportable), deletes it, and puts a **PQ-DRM** shortcut on the desktop.
-- **The log** is `C:\PQDRM\setup.log`, with `msi-install.log` beside it.
+  exportable), deletes it, and puts a **RUDRM** shortcut on the desktop.
+- **The log** is `C:\RUDRM\setup.log`, with `msi-install.log` beside it.
 
 **Requirements and limits:**
 
@@ -104,7 +104,7 @@ a random password, which is also kept in `%LOCALAPPDATA%\PQ-DRM-test-vms\pqdrm-w
 
 - Setup ran unattended. The post-install command ran as SYSTEM and found the payload CD; the log
   shows `machine stage done`, and the root and intermediate are in `LocalMachine\Root` and `\CA`.
-- At the tester's sign-in the user stage imported `CN=goober@pq-drm.test` into `CurrentUser\My`
+- At the tester's sign-in the user stage imported `CN=goober@rudrm.test` into `CurrentUser\My`
   with its private key, deleted the .p12 and its password, and wrote the desktop shortcut.
 - Edge 158 opened `https://drm.local:8443/` with no certificate prompt and showed "Signed in as
   Goober".
@@ -113,5 +113,5 @@ a random password, which is also kept in `%LOCALAPPDATA%\PQ-DRM-test-vms\pqdrm-w
 
 **Not yet verified:** the `-Msi` install, and Tier D or Tier E viewing from the VM.
 
-If the guest has no `C:\PQDRM\setup.log` after setup, run `pqdrm-guest.ps1 -Stage machine` from
+If the guest has no `C:\RUDRM\setup.log` after setup, run `rudrm-guest.ps1 -Stage machine` from
 the CD as administrator.

@@ -27,7 +27,7 @@ if ($Backdrop) {
   $f.FormBorderStyle = 'None'
   $f.WindowState = 'Maximized'
   $f.ShowInTaskbar = $false
-  $f.Text = 'pqdrm-capture-backdrop'
+  $f.Text = 'rudrm-capture-backdrop'
   [System.Windows.Forms.Application]::Run($f)
   return
 }
@@ -37,7 +37,7 @@ $h = [W]::FindWindow([NullString]::Value, $Title)
 if ($h -eq [IntPtr]::Zero) { '{"error":"window not found"}'; exit 1 }
 # The backdrop topmost, then the window above it (and both back afterwards):
 # only magenta is behind the window, and nothing of the desktop is captured.
-$bd = [W]::FindWindow([NullString]::Value, 'pqdrm-capture-backdrop')
+$bd = [W]::FindWindow([NullString]::Value, 'rudrm-capture-backdrop')
 if ($bd -eq [IntPtr]::Zero) { '{"error":"backdrop not found"}'; exit 1 }
 [void][W]::SetWindowPos($bd, [IntPtr](-1), 0, 0, 0, 0, 0x43)
 [void][W]::SetWindowPos($h, [IntPtr](-1), 0, 0, 0, 0, 0x43)

@@ -1,4 +1,4 @@
-# Builds deploy/msi/out/pq-drm-<version>.msi from Release builds of the agent and
+# Builds deploy/msi/out/rudrm-<version>.msi from Release builds of the agent and
 # both add-ins. Builds them first unless -NoBuild. Needs: cargo, Visual Studio
 # 2026 MSBuild (Office workload), and WiX 7 (`dotnet tool install --global wix`).
 # WiX 7 asks you to accept its EULA once (`wix eula accept wix7`), which this
@@ -14,7 +14,7 @@ $wix = Join-Path $env:USERPROFILE ".dotnet\tools\wix.exe"
 
 if (-not $NoBuild) {
   Push-Location (Join-Path $repo "agent"); cargo build --release; if ($LASTEXITCODE) { throw "cargo failed" }; Pop-Location
-  foreach ($p in "PqDrm.Word\PqDrm.Word.csproj", "PqDrm.PowerPoint\PqDrm.PowerPoint.csproj") {
+  foreach ($p in "Rudrm.Word\Rudrm.Word.csproj", "Rudrm.PowerPoint\Rudrm.PowerPoint.csproj") {
     & $msbuild (Join-Path $repo "office-addin\$p") -restore -p:Configuration=Release -v:minimal -nologo
     if ($LASTEXITCODE) { throw "MSBuild failed: $p" }
   }
@@ -22,12 +22,12 @@ if (-not $NoBuild) {
 
 $out = Join-Path $PSScriptRoot "out"
 New-Item -ItemType Directory -Force $out | Out-Null
-$msi = Join-Path $out "pq-drm-$Version.msi"
-& $wix build (Join-Path $PSScriptRoot "PqDrm.wxs") -arch x64 -o $msi `
+$msi = Join-Path $out "rudrm-$Version.msi"
+& $wix build (Join-Path $PSScriptRoot "Rudrm.wxs") -arch x64 -o $msi `
   -d "Version=$Version" `
   -d "AgentDir=$repo\agent\target\release" `
   -d "ExtensionDir=$repo\extension" `
-  -d "WordDir=$repo\office-addin\PqDrm.Word\bin\Release" `
-  -d "PowerPointDir=$repo\office-addin\PqDrm.PowerPoint\bin\Release"
+  -d "WordDir=$repo\office-addin\Rudrm.Word\bin\Release" `
+  -d "PowerPointDir=$repo\office-addin\Rudrm.PowerPoint\bin\Release"
 if ($LASTEXITCODE) { throw "wix build failed" }
 Write-Output "built $msi"

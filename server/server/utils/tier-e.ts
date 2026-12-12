@@ -1,7 +1,7 @@
 // Tier E is proven, not declared (threat model T-01; plan.md §6: "A Tier D
 // user cannot fake Tier E without an enrolled device key").
 //
-// POST /api/attest, after drm-agent signs a single-use nonce with its device
+// POST /api/attest, after rudrm-agent signs a single-use nonce with its device
 // key, returns an attestation token: ML-DSA-signed with the license key,
 // naming the device and its owner, valid for ATTESTATION_TTL_SECONDS. In the
 // browser the extension gets it from the agent and hands it to the viewer.
@@ -41,7 +41,7 @@ function refuse(message: string): never {
 /** The caller's attested device, or a 403 saying why not. */
 export async function requireDeviceAttestation(token: unknown, userId: string, deviceId?: string | null) {
   if (!token || typeof token !== "string") {
-    refuse("tier E needs a managed device: attest with drm-agent and send its attestation token");
+    refuse("tier E needs a managed device: attest with rudrm-agent and send its attestation token");
   }
   let p: AttestationPayload;
   try {

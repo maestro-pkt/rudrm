@@ -1,25 +1,25 @@
-# PQ-DRM endpoint MSI
+# RUDRM endpoint MSI
 
-`build-msi.ps1` builds `out\pq-drm-<version>.msi` from Release builds of drm-agent and the Word and
+`build-msi.ps1` builds `out\rudrm-<version>.msi` from Release builds of rudrm-agent and the Word and
 PowerPoint add-ins (`-NoBuild` to skip rebuilding). It needs WiX 7 (`dotnet tool install --global
 wix`). WiX 7 refuses to build until you accept its Open Source Maintenance Fee EULA
 (`wix eula accept wix7`, once per machine); the script doesn't do that for you. On the dev machine
 it was accepted on 2026-12-08, at the user's request.
 
-It installs into `Program Files\PQ-DRM`, per machine:
+It installs into `Program Files\RUDRM`, per machine:
 
-- `drm-agent.exe`, and a sign-in Run entry (`HKLM\...\Run`, "PQ-DRM agent") that starts
-  `drm-agent pipe-server --hide-console` in each user's session for the Office add-ins.
-- `com.pq_drm.agent.json`, the native messaging host manifest, registered for Chrome and Edge
-  under `HKLM\SOFTWARE\{Google\Chrome,Microsoft\Edge}\NativeMessagingHosts\com.pq_drm.agent`. Its
-  `path` is relative (`drm-agent.exe`). It allows only the helper extension's fixed ID.
+- `rudrm-agent.exe`, and a sign-in Run entry (`HKLM\...\Run`, "RUDRM agent") that starts
+  `rudrm-agent pipe-server --hide-console` in each user's session for the Office add-ins.
+- `com.rudrm.agent.json`, the native messaging host manifest, registered for Chrome and Edge
+  under `HKLM\SOFTWARE\{Google\Chrome,Microsoft\Edge}\NativeMessagingHosts\com.rudrm.agent`. Its
+  `path` is relative (`rudrm-agent.exe`). It allows only the helper extension's fixed ID.
 - The Word and PowerPoint add-ins (`Word\`, `PowerPoint\`), registered for all users under
   `HKLM\SOFTWARE\Microsoft\Office\<app>\Addins`, with `LoadBehavior` 3.
-- Optional agent defaults in `HKLM\SOFTWARE\PQ-DRM\Agent`, from properties:
+- Optional agent defaults in `HKLM\SOFTWARE\RUDRM\Agent`, from properties:
 
 ```
-msiexec /i pq-drm-0.9.0.msi SERVER=https://drm.example.com CABUNDLE="C:\ProgramData\PQ-DRM\ca-bundle.pem" ^
-        DEVICEID=<uuid from enrollment> DEVICEKEY="C:\ProgramData\PQ-DRM\device.key"
+msiexec /i rudrm-0.9.0.msi SERVER=https://drm.example.com CABUNDLE="C:\ProgramData\RUDRM\ca-bundle.pem" ^
+        DEVICEID=<uuid from enrollment> DEVICEKEY="C:\ProgramData\RUDRM\device.key"
 ```
 
 Group Policy (`deploy/policy`) overrides any of them.
@@ -38,7 +38,7 @@ Group Policy (`deploy/policy`) overrides any of them.
 
 **Verified (2026-12-08):**
 
-- **Built:** `pq-drm-0.9.0.msi`, 2 MB.
+- **Built:** `rudrm-0.9.0.msi`, 2 MB.
 - **Validation:** `wix msi validate` (Windows Installer's ICE rules) passes.
 - **Contents:** decompiling it back (`wix msi decompile`) shows the expected file, registry and
   conditional-setting entries.

@@ -7,5 +7,5 @@
   "leaseTtlDefaultSeconds": 60,
   "allowedTiers": ["D"],
   "policies": [{ "tier": "D", "canView": true }],
-  "recipients": [{ "email": "bob@pq-drm.test", "allowedTiers": ["D"] }]
+  "recipients": [{ "email": "bob@rudrm.test", "allowedTiers": ["D"] }]
 }

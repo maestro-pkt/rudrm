@@ -1,20 +1,20 @@
-//! The person's PQ-DRM client certificate, from the Windows certificate store
+//! The person's RUDRM client certificate, from the Windows certificate store
 //! (2026-12-10). The clip routes the Office add-ins use need two identities:
 //! the *person* (this certificate, over mTLS) and the *machine* (the device
 //! key, signing - see device_api.rs). So Word and PowerPoint act as whoever
 //! is signed in to Windows, not as the device's owner.
 //!
 //! The certificate is the same one Edge and the protected viewer's WebView2
-//! sign in with: `CurrentUser\My`, issued by the PQ-DRM classical
+//! sign in with: `CurrentUser\My`, issued by the RUDRM classical
 //! intermediate, ECDSA P-384. Its key is not exportable, so it never leaves
 //! Windows: rustls-cng has CNG sign the TLS handshake. (rustls can't present
 //! an ML-DSA certificate - the device's - but ECDSA is fine.)
 //!
 //! Which certificate, first match (`resolve_choice`):
-//! 1. `--user <email>` or the `DRM_AGENT_USER` environment variable: pinned
+//! 1. `--user <email>` or the `RUDRM_AGENT_USER` environment variable: pinned
 //!    for this run (tests, scripts);
-//! 2. the *registered user*, `HKCU\Software\PQ-DRM\Agent\User` - what the
-//!    tray icon's menu and `drm-agent user set` write, per Windows account;
+//! 2. the *registered user*, `HKCU\Software\RUDRM\Agent\User` - what the
+//!    tray icon's menu and `rudrm-agent user set` write, per Windows account;
 //! 3. the only usable certificate.
 //! Several usable certificates and no choice is an error that lists them,
 //! rather than a guess.
@@ -27,8 +27,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use x509_cert::der::Decode;
 use x509_cert::Certificate;
 
-/// Issuer CN of every PQ-DRM user certificate (pki/user-pki.sh).
-pub const USER_CA_CN: &str = "PQ-DRM Classical Intermediate CA";
+/// Issuer CN of every RUDRM user certificate (pki/user-pki.sh).
+pub const USER_CA_CN: &str = "RUDRM Classical Intermediate CA";
 
 pub struct UserCert {
     pub email: String,
@@ -62,7 +62,7 @@ fn candidate_from_der(der: &[u8]) -> Option<Candidate> {
 }
 
 fn common_name(name: &x509_cert::name::Name) -> Option<String> {
-    // RFC 4514 string, e.g. "CN=alice@pq-drm.test,O=PQ-DRM Test".
+    // RFC 4514 string, e.g. "CN=alice@rudrm.test,O=RUDRM Test".
     let s = name.to_string();
     s.split(',').find_map(|part| part.trim().strip_prefix("CN=").map(|v| v.to_string()))
 }
@@ -76,15 +76,15 @@ fn choose<'a>(usable: &'a [String], wanted: Option<&str>) -> Result<&'a String, 
             .find(|e| e.eq_ignore_ascii_case(w))
             .ok_or_else(|| {
                 format!(
-                    "no usable PQ-DRM certificate for {w} in your Windows certificate store (found: {})",
+                    "no usable RUDRM certificate for {w} in your Windows certificate store (found: {})",
                     if usable.is_empty() { "none".to_string() } else { usable.join(", ") }
                 )
             }),
         None => match usable {
-            [] => Err("no PQ-DRM user certificate in your Windows certificate store (CurrentUser\\My). Import your .p12 first".into()),
+            [] => Err("no RUDRM user certificate in your Windows certificate store (CurrentUser\\My). Import your .p12 first".into()),
             [one] => Ok(one),
             many => Err(format!(
-                "several PQ-DRM certificates in your Windows certificate store ({}); choose one with --user <email> or DRM_AGENT_USER",
+                "several RUDRM certificates in your Windows certificate store ({}); choose one with --user <email> or RUDRM_AGENT_USER",
                 many.join(", ")
             )),
         },
@@ -98,13 +98,13 @@ pub fn resolve_choice(pinned: Option<&str>, registered: Option<&str>, usable: &[
     }
     if let Some(r) = registered {
         return choose(usable, Some(r)).cloned().map_err(|_| {
-            format!("the registered user {r} has no usable PQ-DRM certificate here; choose another in the tray menu or with drm-agent user set")
+            format!("the registered user {r} has no usable RUDRM certificate here; choose another in the tray menu or with rudrm-agent user set")
         });
     }
     choose(usable, None).cloned()
 }
 
-/// Emails of the usable PQ-DRM certificates in CurrentUser\My, sorted.
+/// Emails of the usable RUDRM certificates in CurrentUser\My, sorted.
 pub fn list() -> Result<Vec<String>, String> {
     let mut v: Vec<String> = usable_contexts()?.into_iter().map(|(e, _, _)| e).collect();
     v.sort();
@@ -175,13 +175,13 @@ mod tests {
     }
 
     #[test]
-    fn reads_a_real_pq_drm_user_cert() {
+    fn reads_a_real_rudrm_user_cert() {
         // The test PKI's alice certificate, if this checkout has one.
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../pki/out/classical/users/alice.crt");
         let Ok(pem) = std::fs::read(path) else { return };
         let der = pem::parse(pem).unwrap().into_contents();
-        let c = candidate_from_der(&der).expect("a PQ-DRM user cert");
-        assert_eq!(c.email, "alice@pq-drm.test");
+        let c = candidate_from_der(&der).expect("a RUDRM user cert");
+        assert_eq!(c.email, "alice@rudrm.test");
         assert!(c.not_after > c.not_before);
         // The device cert has a different issuer: not a user certificate.
         let dev = concat!(env!("CARGO_MANIFEST_DIR"), "/../pki/out/pq/devices/device-01.crt");

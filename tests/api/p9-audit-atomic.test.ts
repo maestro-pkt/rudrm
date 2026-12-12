@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { http } from "../lib/drm.mjs";
 import { psql } from "./util";
 
-const victim = `audit-fail.${Date.now().toString(36)}@pq-drm.test`;
+const victim = `audit-fail.${Date.now().toString(36)}@rudrm.test`;
 
 describe("P9 audit entries are atomic with their change", () => {
   afterAll(() => {

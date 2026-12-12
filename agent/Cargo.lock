@@ -354,31 +354,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "drm-agent"
-version = "0.1.0"
-dependencies = [
- "aes-gcm",
- "base64 0.22.1",
- "clap",
- "getrandom 0.4.4",
- "hkdf",
- "ml-dsa",
- "ml-kem",
- "pem",
- "reqwest",
- "rustls",
- "rustls-cng",
- "serde",
- "serde_json",
- "sha2",
- "signature",
- "tokio",
- "webview2-com",
- "windows",
- "x509-cert",
-]
-
-[[package]]
 name = "dunce"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1013,6 +988,31 @@ dependencies = [
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "rudrm-agent"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "base64 0.22.1",
+ "clap",
+ "getrandom 0.4.4",
+ "hkdf",
+ "ml-dsa",
+ "ml-kem",
+ "pem",
+ "reqwest",
+ "rustls",
+ "rustls-cng",
+ "serde",
+ "serde_json",
+ "sha2",
+ "signature",
+ "tokio",
+ "webview2-com",
+ "windows",
+ "x509-cert",
 ]
 
 [[package]]

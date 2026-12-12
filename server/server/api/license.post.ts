@@ -43,15 +43,14 @@ export default defineEventHandler(async (event) => {
   }
 
   const now = new Date();
-  // The item's window, or this person's approved extension (utils/extensions.ts).
-  const windowEnd = await accessWindowEnd(contentRow, mtls.userId);
-  if (now < contentRow.notBefore || now > windowEnd) {
-    throw createError({ statusCode: 403, statusMessage: "content is outside its access window" });
-  }
-
   // Creator, addressed recipient, or share recipient - see access.ts for
   // why a share can never grant more than the sharer themselves had.
   const access = await getEffectiveAccess(contentRow, mtls.userId);
+  // The item's window, or an extension approved for this access path (utils/extensions.ts).
+  const windowEnd = await accessWindowEnd(contentRow, mtls.userId, access);
+  if (now < contentRow.notBefore || now > windowEnd) {
+    throw createError({ statusCode: 403, statusMessage: "content is outside its access window" });
+  }
   if (!access) {
     throw createError({ statusCode: 403, statusMessage: "not addressed on this content" });
   }

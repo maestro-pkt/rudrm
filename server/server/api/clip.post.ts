@@ -2,7 +2,7 @@
 // The viewer (user mTLS cert) asks to clip a range (or the whole item)
 // into Word or PowerPoint. Runs the policy check, then issues an
 // ML-DSA-signed, single-use ClipGrant. No keys or plaintext move here -
-// the grant is redeemed later by drm-agent (POST /api/clip/redeem), which
+// the grant is redeemed later by rudrm-agent (POST /api/clip/redeem), which
 // is what actually receives the encrypted segments.
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, count, eq, gte, lte, max, ne } from "drizzle-orm";
@@ -75,7 +75,7 @@ export default defineEventHandler(async (event) => {
   if (contentRow.status !== "active") fail(403, "content is not active");
   // Images into Office are planned but not built - the add-ins only render
   // text paragraphs so far. Refuse up front rather than hand out a grant
-  // the add-in can't use. A document's text blocks can be clipped (drm-agent
+  // the add-in can't use. A document's text blocks can be clipped (rudrm-agent
   // turns each rich_text block into a plain paragraph); its images stay
   // out of the clip (redeem only sends text segments).
   if (contentRow.contentType === "image") fail(400, "images can't be clipped into Office yet");

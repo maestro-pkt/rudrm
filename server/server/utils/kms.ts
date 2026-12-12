@@ -46,7 +46,7 @@ function unwrapKeyUntimed(wrapped: string): Buffer {
   return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
 }
 
-// Timed under pqdrm_op_duration_seconds (utils/metrics.ts).
+// Timed under rudrm_op_duration_seconds (utils/metrics.ts).
 export const wrapKey = (...args: Parameters<typeof wrapKeyUntimed>): ReturnType<typeof wrapKeyUntimed> =>
   timed("kms_wrap", () => wrapKeyUntimed(...args));
 export const unwrapKey = (...args: Parameters<typeof unwrapKeyUntimed>): ReturnType<typeof unwrapKeyUntimed> =>

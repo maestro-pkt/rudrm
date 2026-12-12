@@ -1,6 +1,6 @@
 // Cross-site request forgery check (threat model T-21, docs/test-plan.md
 // P9-50/P9-51), in real Chrome/Edge through Playwright's clientCertificates.
-// The browser presents the client certificate to the PQ-DRM origin on its
+// The browser presents the client certificate to the RUDRM origin on its
 // own, like a cookie (with AutoSelectCertificateForUrls, silently), so a page
 // on another origin can make it send requests. This serves a hostile page on
 // http://127.0.0.1:<port> that auto-submits an ordinary form (form-encoded, a
@@ -31,7 +31,7 @@ const psql = (sql) =>
 
 // An item addressed to bob on E and D; its E policy allows sharing the whole item.
 const made = await http("alice", "POST", "/api/content", fixture("text-basic.json", {
-  title: `CSRF check ${Date.now()}`, recipients: [{ email: "bob@pq-drm.test", allowedTiers: ["E", "D"] }],
+  title: `CSRF check ${Date.now()}`, recipients: [{ email: "bob@rudrm.test", allowedTiers: ["E", "D"] }],
 }));
 if (made.status !== 200) throw new Error(`create failed: HTTP ${made.status}`);
 const contentId = made.data.id;
@@ -39,7 +39,7 @@ const contentId = made.data.id;
 // A plain HTML form: application/x-www-form-urlencoded is a "simple" request
 // (no CORS preflight), and h3's readBody turns it into an object, so flat
 // fields are enough. range is left out, so the share is the whole item.
-const fields = { contentId, sharedToEmail: "carol@pq-drm.test", tier: "E", contextNote: "forged" };
+const fields = { contentId, sharedToEmail: "carol@rudrm.test", tier: "E", contextNote: "forged" };
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 const page = `<!doctype html><title>Nothing to see</title>
 <iframe name="sink" id="sink"></iframe>

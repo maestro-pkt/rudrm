@@ -1,4 +1,4 @@
-# Security Audit Report: PQ-DRM
+# Security Audit Report: RUDRM
 
 **Date:** 2026-12-09
 **Auditor:** Claude Security Auditor (default mode: SAST inventory + manual OWASP review + secrets + deps)
@@ -59,8 +59,8 @@ bypassed through Word's own COM object model. The repo's own test script reads c
   now reachable from the compose network only).
 
 ### MEDIUM: Office clip plaintext is readable through Word's COM object model
-- **Fingerprint:** `office-addin/PqDrm.Word:content-control-render:com-object-model-read`
-- **Location:** design of `office-addin/PqDrm.Word` (renders plaintext into a locked content control); evidence in
+- **Fingerprint:** `office-addin/Rudrm.Word:content-control-render:com-object-model-read`
+- **Location:** design of `office-addin/Rudrm.Word` (renders plaintext into a locked content control); evidence in
   `tests/manual/word-phase7.ps1:43,58,63`
 - **Source:** manual review
 - **Category:** OWASP A04 (Insecure Design), threat-model actor "Recipient wants a copy that outlives revocation"
@@ -88,7 +88,7 @@ bypassed through Word's own COM object model. The repo's own test script reads c
 - **Triage:** reality=`real`, confidence=`high`. Severity is Low because the same user can already get the plaintext
   through the MEDIUM finding above, and same-user code can read process memory anyway.
 - **Description:** `exe = image.rsplit('\\').next()…to_ascii_lowercase()` compares the basename only. Copy
-  `drm-agent.exe` to `%TEMP%\x\WINWORD.EXE`, run `pipe-call '{"op":"open",…}'`, and the agent returns decrypted clip
+  `rudrm-agent.exe` to `%TEMP%\x\WINWORD.EXE`, run `pipe-call '{"op":"open",…}'`, and the agent returns decrypted clip
   plaintext. The threat model lists this image check as trust boundary 3.
 - **Remediation:** Require the full path to sit under the Office install root (`HKLM\SOFTWARE\Microsoft\Office\
   ClickToRun\Configuration\InstallationPath` or the `App Paths\WINWORD.EXE` key), and check the Authenticode signer

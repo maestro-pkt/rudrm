@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { http, PKI_OUT } from "../lib/drm.mjs";
 import { expectStatus, sleep, userPki } from "./util";
 
-const frank = `frank.${Date.now().toString(36)}@pq-drm.test`;
+const frank = `frank.${Date.now().toString(36)}@rudrm.test`;
 const file = (ext: string) => readFileSync(join(PKI_OUT, "classical", "users", `${frank}.${ext}`));
 let frankId = "";
 let id: { cert: Buffer; key: Buffer };

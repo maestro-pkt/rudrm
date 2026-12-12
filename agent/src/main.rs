@@ -21,11 +21,11 @@ use serde_json::{json, Value};
 use std::io;
 use std::path::PathBuf;
 
-/// drm-agent - the Tier E "user helper" half only (plan.md §5/§6). There
+/// rudrm-agent - the Tier E "user helper" half only (plan.md §5/§6). There
 /// is no Windows-service wrapper here; see README.md for exactly what's
 /// implemented vs. still just plan.md.
 #[derive(Parser)]
-#[command(name = "drm-agent")]
+#[command(name = "rudrm-agent")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -46,7 +46,7 @@ enum Command {
     },
     /// Run as the native messaging host the browser extension launches.
     /// Reads/writes Chrome's stdio framing on stdin/stdout. Chrome and Edge
-    /// invoke the exe as `drm-agent.exe chrome-extension://<id>/
+    /// invoke the exe as `rudrm-agent.exe chrome-extension://<id>/
     /// [--parent-window=<hwnd>]` - no subcommand, no custom flags -
     /// which `chrome_launch_args` turns into this subcommand. Settings come
     /// from policy/registry/config file (config.rs); the --device-id/etc.
@@ -66,7 +66,7 @@ enum Command {
         #[arg(value_name = "EXTENSION_ORIGIN")]
         _origin: Option<String>,
     },
-    /// Serve the Office add-in's named pipe (`\\.\pipe\pq-drm-agent.<USERNAME>`)
+    /// Serve the Office add-in's named pipe (`\\.\pipe\rudrm-agent.<USERNAME>`)
     /// until killed. Settings come from the config file, like native-host.
     #[cfg(windows)]
     PipeServer {
@@ -76,10 +76,10 @@ enum Command {
         /// For manual testing with `pipe-call` only.
         #[arg(long)]
         allow_any_client: bool,
-        /// Whose PQ-DRM certificate (email) to use from the Windows
+        /// Whose RUDRM certificate (email) to use from the Windows
         /// certificate store, pinned for this run. Default: the
-        /// `DRM_AGENT_USER` environment variable, else the registered user
-        /// (`drm-agent user set`, or the tray menu), else the only one.
+        /// `RUDRM_AGENT_USER` environment variable, else the registered user
+        /// (`rudrm-agent user set`, or the tray menu), else the only one.
         #[arg(long)]
         user: Option<String>,
         /// Show a notification-area icon: whose certificate the agent uses,
@@ -91,7 +91,7 @@ enum Command {
         #[arg(long)]
         hide_console: bool,
     },
-    /// Open the Tier E protected viewer for one item: drm-agent's own window,
+    /// Open the Tier E protected viewer for one item: rudrm-agent's own window,
     /// excluded from screen capture, hosting the viewer page in WebView2
     /// (threat model T-20). The extension starts this through `open-viewer`.
     #[cfg(windows)]
@@ -111,7 +111,7 @@ enum Command {
         #[arg(long)]
         no_protect: bool,
     },
-    /// The registered user: whose PQ-DRM certificate (from the Windows
+    /// The registered user: whose RUDRM certificate (from the Windows
     /// store) the pipe server acts with. A running pipe-server follows a
     /// change within a couple of seconds, without restarting.
     #[cfg(windows)]
@@ -131,7 +131,7 @@ enum Command {
 #[cfg(windows)]
 #[derive(clap::Subcommand)]
 enum UserAction {
-    /// The usable PQ-DRM certificates in your Windows store; `*` marks the one
+    /// The usable RUDRM certificates in your Windows store; `*` marks the one
     /// the agent would use now.
     List,
     /// The registered user, if any.
@@ -167,13 +167,13 @@ async fn main() {
             let result = async {
                 let (device_id, device_key, server, ca_bundle) =
                     resolve_native_host_settings(None, None, None, None, config)?;
-                let pinned = user.or_else(|| std::env::var("DRM_AGENT_USER").ok().filter(|u| !u.trim().is_empty()));
+                let pinned = user.or_else(|| std::env::var("RUDRM_AGENT_USER").ok().filter(|u| !u.trim().is_empty()));
                 let settings = pipe::Settings { server, ca_bundle, device_id, device_key, pinned };
                 pipe::serve(settings, allow_any_client, tray).await
             }
             .await;
             if let Err(e) = result {
-                eprintln!("drm-agent: {e}");
+                eprintln!("rudrm-agent: {e}");
                 std::process::exit(1);
             }
         }
@@ -194,7 +194,7 @@ async fn main() {
                 Err(e) => Err(e),
             };
             if let Err(e) = result {
-                eprintln!("drm-agent viewer: {e}");
+                eprintln!("rudrm-agent viewer: {e}");
                 std::process::exit(1);
             }
         }
@@ -207,7 +207,7 @@ async fn main() {
                         println!("{} {e}", if chosen.as_deref() == Some(e.as_str()) { "*" } else { " " });
                     }
                     if usable.is_empty() {
-                        println!("no PQ-DRM user certificate in CurrentUser\\My");
+                        println!("no RUDRM user certificate in CurrentUser\\My");
                     }
                 }),
                 UserAction::Show => {
@@ -216,7 +216,7 @@ async fn main() {
                 }
                 UserAction::Set { email } => user_cert::list().and_then(|usable| {
                     let found = usable.iter().find(|u| u.eq_ignore_ascii_case(&email)).cloned().ok_or_else(|| {
-                        format!("no usable PQ-DRM certificate for {email} in your Windows store (found: {})", usable.join(", "))
+                        format!("no usable RUDRM certificate for {email} in your Windows store (found: {})", usable.join(", "))
                     })?;
                     user_setting::write(Some(&found))?;
                     println!("registered {found}");
@@ -225,14 +225,14 @@ async fn main() {
                 UserAction::Clear => user_setting::write(None).map(|()| println!("cleared")),
             };
             if let Err(e) = result {
-                eprintln!("drm-agent: {e}");
+                eprintln!("rudrm-agent: {e}");
                 std::process::exit(1);
             }
         }
         #[cfg(windows)]
         Command::PipeCall { json } => {
             if let Err(e) = pipe_call(&json).await {
-                eprintln!("drm-agent: {e}");
+                eprintln!("rudrm-agent: {e}");
                 std::process::exit(1);
             }
         }
@@ -243,7 +243,7 @@ async fn main() {
                     run_native_host(&device_id, &device_key, &server, &ca_bundle).await;
                 }
                 Err(e) => {
-                    eprintln!("drm-agent: {e}");
+                    eprintln!("rudrm-agent: {e}");
                     std::process::exit(1);
                 }
             }
@@ -328,7 +328,7 @@ async fn handle_message(
     }
 }
 
-/// Start `drm-agent viewer` for an item, detached from the browser that
+/// Start `rudrm-agent viewer` for an item, detached from the browser that
 /// launched this native host (T-20). Only a UUID and an email-shaped user
 /// name reach the command line.
 #[cfg(windows)]
@@ -399,7 +399,7 @@ async fn pipe_call(json: &str) -> Result<(), String> {
     let name = pipe::pipe_name();
     let client = tokio::net::windows::named_pipe::ClientOptions::new()
         .open(&name)
-        .map_err(|e| format!("opening {name}: {e} (is `drm-agent pipe-server` running?)"))?;
+        .map_err(|e| format!("opening {name}: {e} (is `rudrm-agent pipe-server` running?)"))?;
     let (r, mut w) = tokio::io::split(client);
     w.write_all(format!("{}
 ", json.trim()).as_bytes()).await.map_err(|e| e.to_string())?;
@@ -436,12 +436,12 @@ mod launch_tests {
     #[test]
     fn chrome_style_launch_becomes_native_host() {
         let os = |v: &[&str]| v.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
-        let cli = Cli::parse_from(chrome_launch_args(os(&["drm-agent.exe", "chrome-extension://abc/", "--parent-window=123"])));
+        let cli = Cli::parse_from(chrome_launch_args(os(&["rudrm-agent.exe", "chrome-extension://abc/", "--parent-window=123"])));
         assert!(matches!(cli.command, Command::NativeHost { .. }));
-        let cli = Cli::parse_from(chrome_launch_args(os(&["drm-agent.exe", "chrome-extension://abc/"])));
+        let cli = Cli::parse_from(chrome_launch_args(os(&["rudrm-agent.exe", "chrome-extension://abc/"])));
         assert!(matches!(cli.command, Command::NativeHost { .. }));
         // ordinary CLI use is untouched
-        let cli = Cli::parse_from(chrome_launch_args(os(&["drm-agent.exe", "pipe-server"])));
+        let cli = Cli::parse_from(chrome_launch_args(os(&["rudrm-agent.exe", "pipe-server"])));
         assert!(matches!(cli.command, Command::PipeServer { .. }));
     }
 }

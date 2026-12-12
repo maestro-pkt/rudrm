@@ -24,7 +24,7 @@ describe("P5 extension requests", () => {
       ],
     });
     const share = await http("bob", "POST", "/api/share", {
-      contentId: item.id, sharedToEmail: "carol@pq-drm.test", tier: "D",
+      contentId: item.id, sharedToEmail: "carol@rudrm.test", tier: "D",
       range: { kind: "range", startIndex: 0, endIndex: 1 },
     });
     expectStatus(share, 200);
@@ -46,7 +46,7 @@ describe("P5 extension requests", () => {
     const received = (await getJson("bob", "/api/content/received")).find((r: any) => r.contentId === item.id);
     expect(received).toMatchObject({ status: "closed", canRequestExtension: true, extensionRequest: null });
     const shared = (await getJson("carol", "/api/shares/inbox")).find((r: any) => r.shareId === shareId);
-    expect(shared).toMatchObject({ status: "expired", canRequestExtension: true, ownerEmail: "alice@pq-drm.test" });
+    expect(shared).toMatchObject({ status: "expired", canRequestExtension: true, ownerEmail: "alice@rudrm.test" });
 
     const events = openEvents("alice");
     try {
@@ -75,9 +75,9 @@ describe("P5 extension requests", () => {
   it("P5-22 the owner sees the requests; nobody else can answer them", async () => {
     const { incoming } = await getJson("alice", "/api/extension-requests");
     const bob = incoming.find((r: any) => r.id === bobReq);
-    expect(bob).toMatchObject({ kind: "recipient", status: "pending", requesterEmail: "bob@pq-drm.test", message: "Need it for Monday's review" });
+    expect(bob).toMatchObject({ kind: "recipient", status: "pending", requesterEmail: "bob@rudrm.test", message: "Need it for Monday's review" });
     expect(incoming.find((r: any) => r.id === carolReq)).toMatchObject({
-      kind: "share", share: { sharedByEmail: "bob@pq-drm.test", range: { start: 0, end: 1 } },
+      kind: "share", share: { sharedByEmail: "bob@rudrm.test", range: { start: 0, end: 1 } },
     });
     expect((await getJson("bob", "/api/extension-requests")).outgoing.map((r: any) => r.id)).toContain(bobReq);
     expect((await getJson("carol", "/api/extension-requests")).incoming.some((r: any) => r.id === bobReq)).toBe(false);
@@ -117,7 +117,7 @@ describe("P5 extension requests", () => {
 
   it("P5-24 an extension is for viewing: no re-sharing and no clipping past the item's own end", async () => {
     expectStatus(await http("bob", "POST", "/api/share", {
-      contentId: item.id, sharedToEmail: "carol@pq-drm.test", tier: "D", range: { kind: "range", startIndex: 2, endIndex: 2 },
+      contentId: item.id, sharedToEmail: "carol@rudrm.test", tier: "D", range: { kind: "range", startIndex: 2, endIndex: 2 },
     }), 403, "outside its access window");
     expectStatus(await http("bob", "POST", "/api/clip", { contentId: item.id, tier: "D", targetApp: "word" }), 403, "outside its access window");
   });
@@ -164,5 +164,63 @@ describe("P5 extension requests", () => {
   afterAll(() => {
     // Leave nothing pending in alice's Requests list.
     if (item) psql(`update extension_requests set status = 'declined' where content_id = '${item.id}' and status = 'pending'`);
+  });
+});
+
+// Security review of the extension routes (2026-12-12): an extension belongs
+// to the access path it was approved for, and ending one never leaves the
+// share with more time than it had.
+describe("P5 extensions stay on their own access path", () => {
+  it("P5-32 ending a share extension closes the share now, even while the item's window is open", async () => {
+    const it2 = await createContent("alice", "text-basic.json", {
+      title: `P5-32 end share ext ${Date.now()}`,
+      policies: [{ tier: "D", canView: true, canShare: true, canShareWhole: false }],
+    });
+    const share = await http("bob", "POST", "/api/share", {
+      contentId: it2.id, sharedToEmail: "carol@rudrm.test", tier: "D", range: { kind: "range", startIndex: 0, endIndex: 0 },
+    });
+    expectStatus(share, 200);
+    const sid = (share.data as any).shareId;
+    // The share timed out; the item's own window still runs for 7 days.
+    psql(`update shares set not_after = now() - interval '1 minute' where id = '${sid}'`);
+    const req = await http("carol", "POST", "/api/extension-requests", { contentId: it2.id, shareId: sid });
+    expectStatus(req, 200);
+    const rid = (req.data as any).requestId;
+    expectStatus(await http("alice", "POST", `/api/extension-requests/${rid}/decide`, { decision: "approve", until: inAnHour() }), 200);
+    expectStatus(await license("carol", it2.id, "D"), 200);
+
+    expectStatus(await http("alice", "POST", `/api/extension-requests/${rid}/decide`, { decision: "end" }), 200);
+    // Before the fix the share was set to the item's end (7 days), so carol kept access.
+    expect(psql(`select not_after <= now() from shares where id = '${sid}'`)).toBe("t");
+    expectStatus(await license("carol", it2.id, "D"), 403);
+  });
+
+  it("P5-33 a share extension never extends the same person's addressed access", async () => {
+    // bob is addressed (whole item, D) and also holds a 1-paragraph share from alice.
+    const it3 = await createContent("alice", "text-basic.json", {
+      title: `P5-33 two paths ${Date.now()}`,
+      policies: [{ tier: "D", canView: true, canShare: true, canShareWhole: false }],
+    });
+    const share = await http("alice", "POST", "/api/share", {
+      contentId: it3.id, sharedToEmail: "bob@rudrm.test", tier: "D", range: { kind: "range", startIndex: 0, endIndex: 0 },
+    });
+    expectStatus(share, 200);
+    const sid = (share.data as any).shareId;
+    psql(`update content set not_before = now() - interval '2 hours', not_after = now() - interval '1 minute' where id = '${it3.id}'`);
+    psql(`update shares set not_after = now() - interval '1 minute' where id = '${sid}'`);
+
+    // An addressed person asks for their own access, not the share.
+    expectStatus(await http("bob", "POST", "/api/extension-requests", { contentId: it3.id, shareId: sid }), 409, "addressed to you");
+
+    // Even an approved share extension on record (as an older server allowed)
+    // doesn't reopen his addressed, whole-item access.
+    psql(`insert into extension_requests (content_id, requested_by, kind, share_id, status, extended_until, decided_at)
+          select '${it3.id}', id, 'share', '${sid}', 'approved', now() + interval '1 hour', now() from users where email = 'bob@rudrm.test'`);
+    psql(`update shares set not_after = now() + interval '1 hour' where id = '${sid}'`);
+    expectStatus(await license("bob", it3.id, "D"), 403, "outside its access window");
+    // ...while a recipient extension does.
+    psql(`insert into extension_requests (content_id, requested_by, kind, status, extended_until, decided_at)
+          select '${it3.id}', id, 'recipient', 'approved', now() + interval '1 hour', now() from users where email = 'bob@rudrm.test'`);
+    expectStatus(await license("bob", it3.id, "D"), 200);
   });
 });

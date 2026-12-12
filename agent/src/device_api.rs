@@ -7,7 +7,7 @@
 //! `"{nonce}\n{purpose}"` with the device's ML-DSA-65 key.
 //!
 //! The clip routes also need the *person*: since 2026-12-10 the client
-//! presents their PQ-DRM certificate from the Windows store over mTLS
+//! presents their RUDRM certificate from the Windows store over mTLS
 //! (user_cert.rs). The device signature says which machine; the certificate
 //! says who.
 

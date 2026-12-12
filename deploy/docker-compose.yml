@@ -197,11 +197,11 @@ services:
     environment:
       GF_SECURITY_ADMIN_USER: admin
       # Dev default; set GRAFANA_ADMIN_PASSWORD for anything shared.
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-pq-drm-dev}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-rudrm-dev}
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
-      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/pqdrm-overview.json
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/rudrm-overview.json
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
@@ -215,7 +215,7 @@ services:
   # Logs and audit events (deploy/README.md "Logs and audit events"):
   #   docker compose --profile pki --profile opensearch up -d
   # audit-shipper reads new audit_log rows and posts them to Vector, which also reads the
-  # PQ-DRM containers' logs and writes both to OpenSearch. OpenSearch Dashboards on
+  # RUDRM containers' logs and writes both to OpenSearch. OpenSearch Dashboards on
   # http://127.0.0.1:5601 (admin / OPENSEARCH_ADMIN_PASSWORD). Chosen over Loki on 2026-12-12.
   audit-shipper:
     image: postgres:17-alpine
@@ -227,7 +227,7 @@ services:
       PGPASSWORD: drm
       PGDATABASE: drm
       # Shared with vector; dev default - set your own for anything shared.
-      AUDIT_SHIP_TOKEN: ${AUDIT_SHIP_TOKEN:-pq-drm-dev-audit}
+      AUDIT_SHIP_TOKEN: ${AUDIT_SHIP_TOKEN:-rudrm-dev-audit}
     volumes:
       - ./logging/audit-shipper.sh:/ship.sh:ro
       - audit_shipper_state:/state
@@ -242,8 +242,8 @@ services:
     entrypoint: ["sh", "/etc/vector/entrypoint.sh"]
     environment:
       # Vector's own write-only OpenSearch user (created by opensearch-init), not admin.
-      VECTOR_OPENSEARCH_PASSWORD: ${VECTOR_OPENSEARCH_PASSWORD:-PqDrm-Ship-2026}
-      AUDIT_SHIP_TOKEN: ${AUDIT_SHIP_TOKEN:-pq-drm-dev-audit}
+      VECTOR_OPENSEARCH_PASSWORD: ${VECTOR_OPENSEARCH_PASSWORD:-Rudrm-Ship-2026}
+      AUDIT_SHIP_TOKEN: ${AUDIT_SHIP_TOKEN:-rudrm-dev-audit}
     volumes:
       - ./logging/vector.yaml:/etc/vector/vector.yaml:ro
       - ./logging/vector-entrypoint.sh:/etc/vector/entrypoint.sh:ro
@@ -266,7 +266,7 @@ services:
       OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
       # Security plugin with the demo certificates; the admin password must have upper and
       # lower case, a digit and a symbol. Dev default - set your own for anything shared.
-      OPENSEARCH_INITIAL_ADMIN_PASSWORD: ${OPENSEARCH_ADMIN_PASSWORD:-PqDrm-Dev-2026}
+      OPENSEARCH_INITIAL_ADMIN_PASSWORD: ${OPENSEARCH_ADMIN_PASSWORD:-Rudrm-Dev-2026}
       DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI: "true"
     volumes:
       - opensearch_data:/usr/share/opensearch/data
@@ -298,8 +298,8 @@ services:
     profiles: ["opensearch"]
     entrypoint: ["sh", "/init/init.sh"]
     environment:
-      OPENSEARCH_ADMIN_PASSWORD: ${OPENSEARCH_ADMIN_PASSWORD:-PqDrm-Dev-2026}
-      VECTOR_OPENSEARCH_PASSWORD: ${VECTOR_OPENSEARCH_PASSWORD:-PqDrm-Ship-2026}
+      OPENSEARCH_ADMIN_PASSWORD: ${OPENSEARCH_ADMIN_PASSWORD:-Rudrm-Dev-2026}
+      VECTOR_OPENSEARCH_PASSWORD: ${VECTOR_OPENSEARCH_PASSWORD:-Rudrm-Ship-2026}
     volumes:
       - ./logging/opensearch:/init:ro
     depends_on:

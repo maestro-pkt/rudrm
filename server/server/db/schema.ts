@@ -66,7 +66,7 @@ export const devices = pgTable("devices", {
   id: uuid().defaultRandom().primaryKey(),
   userId: uuid("user_id").notNull().references(() => users.id),
   name: text().notNull(),
-  // drm-agent enrollment: Tier E gate. Attestation key material lives in `certs`.
+  // rudrm-agent enrollment: Tier E gate. Attestation key material lives in `certs`.
   status: deviceStatusEnum().notNull().default("active"),
   enrolledAt: timestamp("enrolled_at", { withTimezone: true }).defaultNow().notNull(),
   lastAttestationAt: timestamp("last_attestation_at", { withTimezone: true }),
@@ -231,7 +231,7 @@ export const clipGrants = pgTable("clip_grants", {
   rangeStart: integer("range_start"),
   rangeEnd: integer("range_end"),
   // A snippet: UTF-16 code units into the first / last segment's text (end
-  // exclusive). Null: whole segments. drm-agent trims the decrypted text to
+  // exclusive). Null: whole segments. rudrm-agent trims the decrypted text to
   // these, from the clip lease response - never from the add-in's package.
   rangeStartOffset: integer("range_start_offset"),
   rangeEndOffset: integer("range_end_offset"),

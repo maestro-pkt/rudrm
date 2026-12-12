@@ -30,7 +30,7 @@ const flag = (name, dflt) => {
 };
 const who = flag("who", "alice");
 const channel = flag("channel", "chrome");
-const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `pqdrm-viewer-${Date.now()}`)));
+const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `rudrm-viewer-${Date.now()}`)));
 if (!contentId) {
   console.error("usage: node tests/manual/viewer-browser.mjs <contentId> [--who alice] [--channel chrome|msedge]");
   process.exit(2);

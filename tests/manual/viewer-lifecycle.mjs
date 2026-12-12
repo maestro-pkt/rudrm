@@ -27,7 +27,7 @@ const flag = (name, dflt) => {
   return i >= 0 ? args[i + 1] : dflt;
 };
 const channel = flag("channel", "chrome");
-const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `pqdrm-lifecycle-${Date.now()}`)));
+const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `rudrm-lifecycle-${Date.now()}`)));
 mkdirSync(out, { recursive: true });
 
 const psql = (sql) => execFileSync("docker", ["exec", "drm-postgres-1", "psql", "-U", "drm", "-d", "drm", "-tAc", sql], { encoding: "utf8" }).trim();

@@ -25,6 +25,9 @@ export interface EffectiveAccess {
   // Share-only: a share's own expiry, which may be earlier than the
   // content's notAfter (plan.md §8: "never broader than the original").
   shareNotAfter?: Date;
+  // Share-only: which share, so an extension approved for it can be found
+  // (utils/extensions.ts accessWindowEnd).
+  shareId?: string;
 }
 
 export async function getEffectiveAccess(
@@ -74,6 +77,7 @@ export async function getEffectiveAccess(
           ? { kind: "whole" }
           : { kind: "range", startIndex: shareRow.sourceRangeStart!, endIndex: shareRow.sourceRangeEnd! },
       shareNotAfter: shareRow.notAfter,
+      shareId: shareRow.id,
     };
   }
 

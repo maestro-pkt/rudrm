@@ -1,6 +1,6 @@
 // docs/test-plan.md P9-54: the audit log reaches the log store (OpenSearch, deploy/README.md
 // "Logs and audit events"). audit-shipper posts new audit_log rows to Vector, which writes them
-// to the pqdrm-audit index with the audit id as the document id.
+// to the rudrm-audit index with the audit id as the document id.
 // Skipped unless the opensearch compose profile is running. OpenSearch isn't published to the
 // host, so it's queried from inside its own container.
 import { execFileSync } from "node:child_process";
@@ -28,7 +28,7 @@ function os(path: string, body?: unknown): any {
 async function waitForDoc(id: number, timeoutMs = 30_000): Promise<any> {
   const until = Date.now() + timeoutMs;
   for (;;) {
-    const doc = os(`/pqdrm-audit/_doc/${id}`);
+    const doc = os(`/rudrm-audit/_doc/${id}`);
     if (doc.found) return doc;
     if (Date.now() > until) return doc;
     await sleep(1000);
@@ -47,15 +47,15 @@ describe.skipIf(!enabled)("P9 log shipping to OpenSearch", () => {
     expect(doc._id).toBe(String(id));
     expect(doc._source).toMatchObject({
       id, kind: "audit", event_type: "content.created",
-      actor_email: "alice@pq-drm.test", content_id: item.id, chain_ok: true,
+      actor_email: "alice@rudrm.test", content_id: item.id, chain_ok: true,
     });
     expect(doc._source.actor_number).toMatch(/^\d{7}$/);
     expect(doc._source.detail).toMatchObject({ contentType: "text" });
 
     // The shipper sends in id order, so every earlier row is there too, each exactly once.
-    os("/pqdrm-audit/_refresh", {});
+    os("/rudrm-audit/_refresh", {});
     const inPostgres = Number(psql(`select count(*) from audit_log where id <= ${id}`));
-    const inOpenSearch = os("/pqdrm-audit/_count", { query: { range: { id: { lte: id } } } }).count;
+    const inOpenSearch = os("/rudrm-audit/_count", { query: { range: { id: { lte: id } } } }).count;
     expect(inOpenSearch).toBe(inPostgres);
   });
 });

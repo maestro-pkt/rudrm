@@ -1,14 +1,14 @@
 //! Named-pipe API for the Office add-in (plan.md §1/§7: "VSTO add-in ...
-//! talks to drm-agent over a named pipe. All crypto and leases stay in the
+//! talks to rudrm-agent over a named pipe. All crypto and leases stay in the
 //! agent.").
 //!
-//! Pipe: `\\.\pipe\pq-drm-agent.<USERNAME>` - one per logged-on user, run
+//! Pipe: `\\.\pipe\rudrm-agent.<USERNAME>` - one per logged-on user, run
 //! by the user-session helper (no Windows-service half exists yet, see
 //! README.md). Protocol: newline-delimited JSON, one request per line, one
 //! response per line, any number of requests per connection:
 //!
 //!   -> {"id":1,"op":"hello"}
-//!   <- {"id":1,"ok":true,"result":{"agent":"drm-agent 0.1.0","deviceId":"...","user":"alice@pq-drm.test"}}
+//!   <- {"id":1,"ok":true,"result":{"agent":"rudrm-agent 0.1.0","deviceId":"...","user":"alice@rudrm.test"}}
 //!   -> {"id":2,"op":"pending","targetApp":"word"}
 //!   -> {"id":3,"op":"redeem","grantId":"..."}          result: ClipPackage
 //!   -> {"id":4,"op":"open","package":{...ClipPackage}} result: OpenedClip
@@ -41,7 +41,7 @@ use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
 
 pub fn pipe_name() -> String {
     let user = std::env::var("USERNAME").unwrap_or_else(|_| "unknown".into());
-    format!(r"\\.\pipe\pq-drm-agent.{user}")
+    format!(r"\\.\pipe\rudrm-agent.{user}")
 }
 
 const ALLOWED_CLIENTS: &[&str] = &["winword.exe", "powerpnt.exe"];
@@ -52,7 +52,7 @@ pub struct Settings {
     pub ca_bundle: PathBuf,
     pub device_id: String,
     pub device_key: PathBuf,
-    /// `--user` / `DRM_AGENT_USER`: fixed for this run.
+    /// `--user` / `RUDRM_AGENT_USER`: fixed for this run.
     pub pinned: Option<String>,
 }
 
@@ -94,15 +94,15 @@ pub async fn serve(settings: Settings, allow_any_client: bool, tray: bool) -> Re
     let mut server = sa
         .create(&mut first, &name)
         .map_err(|e| format!("creating {name} (already running, or squatted?): {e}"))?;
-    eprintln!("drm-agent: listening on {name}{}", if allow_any_client { " (any client process allowed)" } else { "" });
+    eprintln!("rudrm-agent: listening on {name}{}", if allow_any_client { " (any client process allowed)" } else { "" });
 
     let status = Arc::new(Mutex::new(TrayStatus::default()));
     let tray = tray.then(|| {
         let wake_ctx = ctx.clone();
         crate::tray::start(status.clone(), ctx.settings.server.clone(), ctx.settings.pinned.is_some(), move |email| {
             match user_setting::write(Some(&email)) {
-                Ok(()) => eprintln!("drm-agent: registered user set to {email} (tray)"),
-                Err(e) => eprintln!("drm-agent: {e}"),
+                Ok(()) => eprintln!("rudrm-agent: registered user set to {email} (tray)"),
+                Err(e) => eprintln!("rudrm-agent: {e}"),
             }
             wake_ctx.wake.notify_one();
         })
@@ -116,7 +116,7 @@ pub async fn serve(settings: Settings, allow_any_client: bool, tray: bool) -> Re
         let ctx = ctx.clone();
         tokio::spawn(async move {
             if let Err(e) = handle(connected, ctx).await {
-                eprintln!("drm-agent: pipe client: {e}");
+                eprintln!("rudrm-agent: pipe client: {e}");
             }
         });
     }
@@ -151,11 +151,11 @@ async fn follow_identity(ctx: Arc<Ctx>, status: Arc<Mutex<TrayStatus>>, tray: Op
                     let mut id = ctx.identity.write().unwrap();
                     match built {
                         Ok((api, fp)) => {
-                            eprintln!("drm-agent: acting for {email} (certificate {fp})");
+                            eprintln!("rudrm-agent: acting for {email} (certificate {fp})");
                             *id = Identity { api: Some(Arc::new(api)), state: Arc::default(), email: Some(email), error: None };
                         }
                         Err(e) => {
-                            eprintln!("drm-agent: can't act for {email}: {e}");
+                            eprintln!("rudrm-agent: can't act for {email}: {e}");
                             *id = Identity { error: Some(format!("can't act for {email}: {e}")), ..Identity::default() };
                         }
                     }
@@ -164,7 +164,7 @@ async fn follow_identity(ctx: Arc<Ctx>, status: Arc<Mutex<TrayStatus>>, tray: Op
                 Err(e) => {
                     let mut id = ctx.identity.write().unwrap();
                     if id.email.is_some() || id.error.as_deref() != Some(e.as_str()) {
-                        eprintln!("drm-agent: {e}");
+                        eprintln!("rudrm-agent: {e}");
                         *id = Identity { error: Some(e), ..Identity::default() };
                     }
                 }
@@ -229,7 +229,7 @@ async fn dispatch(ctx: &Ctx, req: &Value) -> Result<Value, String> {
         "hello" => {
             let id = ctx.identity.read().unwrap();
             return Ok(json!({
-                "agent": concat!("drm-agent ", env!("CARGO_PKG_VERSION")),
+                "agent": concat!("rudrm-agent ", env!("CARGO_PKG_VERSION")),
                 "deviceId": ctx.settings.device_id,
                 "user": id.email,
                 "userError": id.error,
@@ -246,7 +246,7 @@ async fn dispatch(ctx: &Ctx, req: &Value) -> Result<Value, String> {
                 return Err(id
                     .error
                     .clone()
-                    .unwrap_or_else(|| "drm-agent is still choosing a certificate; try again".into()))
+                    .unwrap_or_else(|| "rudrm-agent is still choosing a certificate; try again".into()))
             }
         }
     };
