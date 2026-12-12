@@ -1,6 +1,6 @@
 # Product Marketing Context
 
-**Document version:** v2
+**Document version:** v3
 **Last updated:** 2026-12-12
 
 > Auto-drafted from the repository (README.md, CLAUDE.md, docs/threat-model.md, docs/test-plan.md,
@@ -45,7 +45,7 @@
 - Commercial IRM ties you to one vendor's cloud and identity system, and you can't inspect how it protects anything.
 - "Secure sharing" links stop forwarding of the link, not copying of the content.
 - Plain encryption (PGP, encrypted ZIP) protects the file in transit, not after the recipient opens it.
-- Few rights-management products say what they protect against post-quantum attacks. **TO CONFIRM** with a competitor review before claiming this publicly.
+- We found no document-DRM vendor that documents post-quantum key exchange (Seclore, Fasoo, Locklizard, Vitrium, Digify, FileOpen, Microsoft Purview; checked 2026-12-12, record in the marketing plan's research.md). Say it exactly that way, dated; never "the only" or "the first". Re-check before launch.
 **What it costs them:** Leaked drafts, lost deals, regulatory exposure, and records encrypted today that can be decrypted later.
 **Emotional tension:** "Did I just lose control of this?" and distrust of DRM that over-promises.
 
@@ -169,5 +169,6 @@
 
 ## Changelog
 *Newest first. One line per revision: what changed and why.*
+- v3 (2026-12-12) — Competitor check of the post-quantum claim done; claim reworded and dated.
 - v2 (2026-12-12) — Maintainer answers: Apache-2.0, free only, public January 2027, no goal, values confirmed, hosted demo and one-command install planned, external review undecided.
 - v1 (2026-12-12) — Initial context, auto-drafted from the repository after the rename to RUDRM; open-source positioning.
