@@ -735,6 +735,13 @@ Viewer process lock-down, added 2026-12-13 (`cargo test harden` covers the rest)
 |---|---|
 | P9-89 | (By hand) `New-Item -Force HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments \| New-ItemProperty -Name rudrm-agent.exe -Value "--remote-debugging-port=9222"`, then `rudrm-agent viewer --content <id>`: it refuses with "WebView2 policy AdditionalBrowserArguments is set for rudrm-agent.exe; the protected viewer won't open", and no window loads. Afterwards `Remove-ItemProperty` the value |
 
+The add-in checks the agent, added 2026-12-13 (`office-addin/Rudrm.Office.Smoke`):
+
+| ID | Check |
+|---|---|
+| P9-90 | With no agent running, `Rudrm.Office.Smoke --squat-test` takes the pipe name itself: the client throws "the process serving the RUDRM pipe is not rudrm-agent" and the squatter receives nothing |
+| P9-91 | With `HKCU\Software\RUDRM` `EnableTestAutomation` = 1 and `TestAgentPath` = the debug `rudrm-agent.exe`, and that agent's `pipe-server --allow-any-client` running, the smoke test's `hello` succeeds (Debug builds only; an installed add-in accepts only the MSI's `InstallDir`) |
+
 **Known flaky check: T-03.** About 1 run in 3, the 2 MB upload in T-03 gets no answer and the test
 times out after 30 s. Reproduced with a plain Node client, with and without a client
 certificate: the server sometimes never sends its early 413 for a body it hasn't read, and logs

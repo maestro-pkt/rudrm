@@ -89,6 +89,8 @@
         <RegistryValue Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
                        Name="RUDRM agent" Type="string"
                        Value="&quot;[INSTALLFOLDER]rudrm-agent.exe&quot; pipe-server --hide-console --tray" />
+        <!-- The add-ins refuse a pipe served by any other program (office-addin AgentServer.cs). -->
+        <RegistryValue Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" />
       </Component>
       <Component Id="NativeHost" Bitness="always64">
         <!-- "path" in it is relative (rudrm-agent.exe), which Chrome allows on Windows. -->

@@ -82,7 +82,6 @@ Not built, by design or not yet:
 - Copying between protected regions (plan.md: "re-wraps the content as a new protected region").
 - The Tier E `DRM-Clip` clipboard format. The pending pane covers both tiers.
 - Offline grace (`maxOfflineGrace`): leases need the agent and the server every time.
-- The add-in doesn't verify that the pipe server really is rudrm-agent.
 - Image clips. `POST /api/clip` refuses non-text content.
 - Programmatic `Document.SaveAs2` from other code is cancelled, failing safe: `DocumentBeforeSave`
   doesn't carry the target path, so the add-in can't redo that save stripped. Callers need
@@ -177,6 +176,15 @@ VSTO won't build without signed ClickOnce manifests. On the development machine:
   → Add-ins → COM Add-ins**.
 - The agent reads `rudrm-agent-config.json` from next to `rudrm-agent.exe`
   (`agent/target/debug/`). Run `rudrm-agent pipe-server` there, **without** `--allow-any-client`.
+- The add-in only talks to the installed agent: it compares the process serving the pipe with
+  `rudrm-agent.exe` in the MSI's `HKLM\SOFTWARE\RUDRM\Agent` `InstallDir`, and sends nothing to
+  anything else. For an agent run from the source tree, a **Debug** build of the add-in also
+  accepts the path in `TestAgentPath`, while test automation is on (Release builds never do):
+
+  ```powershell
+  New-ItemProperty HKCU:\Software\RUDRM -Force -Name EnableTestAutomation -PropertyType DWord -Value 1
+  New-ItemProperty HKCU:\Software\RUDRM -Force -Name TestAgentPath -Value S:\DRM\agent\target\debug\rudrm-agent.exe
+  ```
 
 To undo:
 
@@ -185,7 +193,8 @@ Remove-Item HKCU:\Software\Microsoft\Office\Word\Addins\Rudrm.WordAddIn
 Get-ChildItem Cert:\CurrentUser\My | ? Subject -like "CN=RUDRM Dev Add-in Signing*" | Remove-Item
 ```
 
-Smoke test, without Word:
+Smoke test, without Word (`--squat-test`, with no agent running, checks that another program on
+the pipe name gets nothing):
 
 ```sh
 rudrm-agent pipe-server --config <rudrm-agent-config.json> --allow-any-client --user alice@rudrm.test   # separate terminal

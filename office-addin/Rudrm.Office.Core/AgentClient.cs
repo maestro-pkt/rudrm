@@ -7,6 +7,10 @@
 //
 // Protocol: newline-delimited JSON over \\.\pipe\rudrm-agent.<USERNAME>,
 // request {"id", "op", ...}, response {"id", "ok", "result" | "error"}.
+//
+// Anyone running as this user can create a pipe of that name first, so right
+// after connecting the client checks that the process serving it is the
+// installed rudrm-agent.exe, and sends nothing to any other (AgentServer).
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -18,10 +22,16 @@ using System.Web.Script.Serialization;
 
 namespace Rudrm.Office
 {
-    public sealed class AgentException : Exception
+    public class AgentException : Exception
     {
         public AgentException(string message) : base(message) { }
         public AgentException(string message, Exception inner) : base(message, inner) { }
+    }
+
+    /// <summary>No rudrm-agent to talk to: nothing was sent.</summary>
+    public sealed class AgentUnavailableException : AgentException
+    {
+        public AgentUnavailableException(string message) : base(message) { }
     }
 
     public sealed class AgentClient : IDisposable
@@ -139,6 +149,11 @@ namespace Rudrm.Office
             DisconnectLocked();
             var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut, PipeOptions.None);
             pipe.Connect(ConnectTimeoutMs);
+            if (!AgentServer.IsRudrmAgent(pipe))
+            {
+                pipe.Dispose();
+                throw new AgentUnavailableException("the process serving the RUDRM pipe is not rudrm-agent");
+            }
             _pipe = pipe;
             var utf8 = new UTF8Encoding(false);
             _reader = new StreamReader(pipe, utf8, false, 4096, true);
