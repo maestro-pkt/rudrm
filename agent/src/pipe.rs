@@ -79,7 +79,7 @@ const IDENTITY_POLL: Duration = Duration::from_secs(2);
 
 pub async fn serve(settings: Settings, allow_any_client: bool, tray: bool) -> Result<(), String> {
     let name = pipe_name();
-    let sa = security::OwnerOnly::new().map_err(|e| format!("building pipe security descriptor: {e}"))?;
+    let sa = security::PipeSd::owner_only().map_err(|e| format!("building pipe security descriptor: {e}"))?;
     let ctx = Arc::new(Ctx {
         settings,
         identity: RwLock::new(Identity::default()),
@@ -186,7 +186,9 @@ async fn follow_identity(ctx: Arc<Ctx>, status: Arc<Mutex<TrayStatus>>, tray: Op
 }
 
 async fn handle(pipe: NamedPipeServer, ctx: Arc<Ctx>) -> Result<(), String> {
-    let image = security::client_image_name(&pipe).unwrap_or_else(|e| format!("<unknown: {e}>"));
+    let image = security::client_image_path(&pipe)
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|e| format!("<unknown: {e}>"));
     let exe = image.rsplit('\\').next().unwrap_or(&image).to_ascii_lowercase();
     let permitted = ctx.allow_any_client || ALLOWED_CLIENTS.contains(&exe.as_str());
 
@@ -270,9 +272,10 @@ async fn dispatch(ctx: &Ctx, req: &Value) -> Result<Value, String> {
     }
 }
 
-mod security {
+pub(crate) mod security {
     use std::ffi::c_void;
     use std::os::windows::io::AsRawHandle;
+    use std::path::PathBuf;
     use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
     use windows::core::{PCWSTR, PWSTR};
     use windows::Win32::Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL};
@@ -288,19 +291,24 @@ mod security {
         PROCESS_QUERY_LIMITED_INFORMATION,
     };
 
-    /// SECURITY_ATTRIBUTES whose DACL is protected (no inheritance) and
-    /// grants GENERIC_ALL to the current user's SID and SYSTEM only.
-    pub struct OwnerOnly {
+    /// A security descriptor to create pipes with.
+    pub struct PipeSd {
         sd: PSECURITY_DESCRIPTOR,
     }
 
-    unsafe impl Send for OwnerOnly {}
-    unsafe impl Sync for OwnerOnly {}
+    unsafe impl Send for PipeSd {}
+    unsafe impl Sync for PipeSd {}
 
-    impl OwnerOnly {
-        pub fn new() -> windows::core::Result<Self> {
+    impl PipeSd {
+        /// DACL protected (no inheritance), GENERIC_ALL for the current user's
+        /// SID and SYSTEM only.
+        pub fn owner_only() -> windows::core::Result<Self> {
             let sid = current_user_sid()?;
-            let sddl: Vec<u16> = format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)\0").encode_utf16().collect();
+            Self::from_sddl(&format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)"))
+        }
+
+        pub fn from_sddl(sddl: &str) -> windows::core::Result<Self> {
+            let sddl: Vec<u16> = sddl.encode_utf16().chain([0]).collect();
             let mut sd = PSECURITY_DESCRIPTOR::default();
             unsafe {
                 ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -323,7 +331,7 @@ mod security {
         }
     }
 
-    impl Drop for OwnerOnly {
+    impl Drop for PipeSd {
         fn drop(&mut self) {
             unsafe {
                 let _ = LocalFree(Some(HLOCAL(self.sd.0)));
@@ -331,7 +339,7 @@ mod security {
         }
     }
 
-    fn current_user_sid() -> windows::core::Result<String> {
+    pub fn current_user_sid() -> windows::core::Result<String> {
         unsafe {
             let mut token = HANDLE::default();
             OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token)?;
@@ -350,17 +358,23 @@ mod security {
         }
     }
 
-    pub fn client_image_name(pipe: &NamedPipeServer) -> Result<String, String> {
+    pub fn client_image_path(pipe: &NamedPipeServer) -> Result<PathBuf, String> {
         unsafe {
             let mut pid = 0u32;
             GetNamedPipeClientProcessId(HANDLE(pipe.as_raw_handle()), &mut pid).map_err(|e| e.to_string())?;
             let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).map_err(|e| e.to_string())?;
-            let mut buf = [0u16; 1024];
-            let mut len = buf.len() as u32;
-            let res = QueryFullProcessImageNameW(proc, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len);
+            let path = image_path(proc);
             let _ = CloseHandle(proc);
-            res.map_err(|e| e.to_string())?;
-            Ok(String::from_utf16_lossy(&buf[..len as usize]))
+            path
         }
+    }
+
+    /// The executable of a process handle with query-limited access.
+    pub fn image_path(proc: HANDLE) -> Result<PathBuf, String> {
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        unsafe { QueryFullProcessImageNameW(proc, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len) }
+            .map_err(|e| e.to_string())?;
+        Ok(PathBuf::from(String::from_utf16_lossy(&buf[..len as usize])))
     }
 }

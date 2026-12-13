@@ -4,6 +4,8 @@ mod clip;
 mod config;
 mod device_api;
 mod device_key;
+#[cfg(windows)]
+mod device_service;
 mod native_msg;
 mod signer;
 #[cfg(windows)]
@@ -68,6 +70,17 @@ enum Command {
         /// Swallows the extension-origin argument Chrome appends; unused.
         #[arg(value_name = "EXTENSION_ORIGIN")]
         _origin: Option<String>,
+    },
+    /// The device signing service (`\\.\pipe\rudrm-device`): holds the
+    /// device key for the viewer and the pipe server.
+    #[cfg(windows)]
+    DeviceService {
+        /// Run in the foreground instead of under the service manager.
+        #[arg(long)]
+        console: bool,
+        /// Settings file, with --console only.
+        #[arg(long)]
+        config: Option<PathBuf>,
     },
     /// Serve the Office add-in's named pipe (`\\.\pipe\rudrm-agent.<USERNAME>`)
     /// until killed. Settings come from the config file, like native-host.
@@ -166,6 +179,22 @@ async fn main() {
                     eprintln!("attestation failed: {e}");
                     std::process::exit(1);
                 }
+            }
+        }
+        #[cfg(windows)]
+        Command::DeviceService { console, config } => {
+            let result = async {
+                if !console {
+                    return Err("only --console is implemented".to_string());
+                }
+                let signer = device_service::load_signer(&config::resolve(config)?)?;
+                eprintln!("rudrm-agent: device service on {}", device_service::DEVICE_PIPE);
+                device_service::serve(device_service::DEVICE_PIPE, signer, false).await
+            }
+            .await;
+            if let Err(e) = result {
+                eprintln!("rudrm-agent device-service: {e}");
+                std::process::exit(1);
             }
         }
         #[cfg(windows)]

@@ -1,0 +1,348 @@
+//! The device signing service: the only process that holds the device key.
+//!
+//! Installed as the SYSTEM service `RudrmDevice`, it serves
+//! `\\.\pipe\rudrm-device` to the per-user helpers: one JSON line per request.
+//!
+//!   -> {"op":"hello"}
+//!   <- {"ok":true,"deviceId":"<uuid>","tpm":false}
+//!   -> {"op":"sign","nonce":"..","purpose":".."}
+//!   <- {"ok":true,"signature":"<b64>","tpmSignature":"<b64>"|null}
+//!   <- {"ok":false,"error":"..."}
+//!
+//! It never hands out the key, and it signs only for the installed
+//! `rudrm-agent.exe` (the same file as the service) running as `viewer` or
+//! `pipe-server`, and only the purposes that role uses ([`purpose_allowed`]).
+//!
+//! Honest limit: code running as the same user can start the installed exe
+//! and inject into it. This keeps the key from being copied, not from being
+//! used by the signed-in user's own malware.
+
+use crate::config::AgentConfig;
+use crate::signer::DeviceSigner;
+use crate::viewer::valid_content_id as valid_uuid;
+use base64::Engine;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
+
+pub const DEVICE_PIPE: &str = r"\\.\pipe\rudrm-device";
+
+/// Longest request line (a sign request is about 300 bytes).
+const MAX_LINE: u64 = 4096;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CallerRole {
+    Viewer,
+    PipeServer,
+    Other,
+}
+
+/// The client must be this same executable; its first argument says which
+/// helper it is.
+pub fn caller_role(image: &Path, own_exe: &Path, command_line: &str) -> CallerRole {
+    let canonical = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()).to_string_lossy().to_lowercase();
+    if canonical(image) != canonical(own_exe) {
+        return CallerRole::Other;
+    }
+    let args = split_command_line(command_line);
+    match args.get(1).map(String::as_str) {
+        Some("viewer") => CallerRole::Viewer,
+        // With --allow-any-client, any process could drive this pipe server.
+        Some("pipe-server") if !args.iter().any(|a| a.starts_with("--allow-any-client")) => CallerRole::PipeServer,
+        _ => CallerRole::Other,
+    }
+}
+
+/// The server's nonces are base64url.
+pub fn valid_nonce(n: &str) -> bool {
+    (16..=128).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// What each helper may have signed. Every line is checked and the number of
+/// lines is exact, so a purpose can't carry a second action.
+pub fn purpose_allowed(role: CallerRole, purpose: &str) -> bool {
+    let digest = |d: &str| d.len() == 43 && valid_nonce(d);
+    let lines: Vec<&str> = purpose.split('\n').collect();
+    match (role, lines.as_slice()) {
+        (CallerRole::Viewer, [""]) => true,
+        (CallerRole::Viewer, ["tier-e-lease", id, d]) => valid_uuid(id) && digest(d),
+        (CallerRole::PipeServer, ["clip-pending", app]) => matches!(*app, "word" | "ppt"),
+        (CallerRole::PipeServer, ["clip-redeem", id]) => valid_uuid(id),
+        (CallerRole::PipeServer, ["clip-lease", id, d]) => valid_uuid(id) && digest(d),
+        _ => false,
+    }
+}
+
+/// SYSTEM and this service's own account: everything. Signed-in users: read
+/// and write, but not FILE_CREATE_PIPE_INSTANCE (0x4), so they can't add an
+/// instance of the pipe and answer in the service's place.
+fn pipe_security() -> Result<security::PipeSd, String> {
+    let own = security::current_user_sid().map_err(|e| e.to_string())?;
+    security::PipeSd::from_sddl(&format!("D:P(A;;GA;;;SY)(A;;0x12019b;;;IU)(A;;GA;;;{own})"))
+        .map_err(|e| format!("pipe security descriptor: {e}"))
+}
+
+/// The key the service holds. Never the service itself (which is what
+/// `signer_from_config` falls back to in the helpers).
+pub fn load_signer(cfg: &AgentConfig) -> Result<Arc<dyn DeviceSigner>, String> {
+    if cfg.device_key.is_none() {
+        return Err("the device service needs DeviceKey (and DeviceId)".into());
+    }
+    crate::signer::signer_from_config(cfg)
+}
+
+/// Serves `pipe_name` until it fails. `test_callers` treats this executable as
+/// a pipe server whatever its command line (tests only).
+pub async fn serve(pipe_name: &str, signer: Arc<dyn DeviceSigner>, test_callers: bool) -> Result<(), String> {
+    if test_callers && !(cfg!(test) || crate::viewer::test_automation_enabled()) {
+        return Err("test callers need a debug build and HKCU\\Software\\RUDRM\\EnableTestAutomation = 1".into());
+    }
+    let sd = pipe_security()?;
+    let own_exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut opts = ServerOptions::new();
+    opts.reject_remote_clients(true);
+    let mut first = opts.clone();
+    first.first_pipe_instance(true);
+    let mut server = sd
+        .create(&mut first, pipe_name)
+        .map_err(|e| format!("creating {pipe_name} (already running, or squatted?): {e}"))?;
+    loop {
+        server.connect().await.map_err(|e| format!("accepting a client: {e}"))?;
+        let connected = server;
+        server = sd.create(&mut opts, pipe_name).map_err(|e| format!("creating the next pipe instance: {e}"))?;
+        let role = client_role(&connected, &own_exe, test_callers);
+        let signer = signer.clone();
+        tokio::spawn(async move {
+            if let Err(e) = handle(connected, signer, role).await {
+                eprintln!("rudrm-agent device-service: client: {e}");
+            }
+        });
+    }
+}
+
+fn client_role(pipe: &NamedPipeServer, own_exe: &Path, test_callers: bool) -> CallerRole {
+    let Ok((image, command_line)) = client_process(pipe) else { return CallerRole::Other };
+    match caller_role(&image, own_exe, &command_line) {
+        CallerRole::Other if test_callers && image == own_exe => CallerRole::PipeServer,
+        role => role,
+    }
+}
+
+async fn handle(pipe: NamedPipeServer, signer: Arc<dyn DeviceSigner>, role: CallerRole) -> Result<(), String> {
+    let (r, mut w) = tokio::io::split(pipe);
+    let mut reader = BufReader::new(r);
+    loop {
+        let mut line = String::new();
+        let n = (&mut reader).take(MAX_LINE).read_line(&mut line).await.map_err(|e| e.to_string())?;
+        if n == 0 {
+            return Ok(());
+        }
+        if !line.ends_with('\n') {
+            return Err("request too long, or cut off".into());
+        }
+        let response = match answer(&line, signer.clone(), role).await {
+            Ok(v) => v,
+            Err(error) => json!({"ok": false, "error": error}),
+        };
+        w.write_all(format!("{response}\n").as_bytes()).await.map_err(|e| e.to_string())?;
+        w.flush().await.map_err(|e| e.to_string())?;
+    }
+}
+
+async fn answer(line: &str, signer: Arc<dyn DeviceSigner>, role: CallerRole) -> Result<Value, String> {
+    let req: Value = serde_json::from_str(line).map_err(|e| format!("bad JSON: {e}"))?;
+    let field = |name: &str| req.get(name).and_then(Value::as_str).map(str::to_string).ok_or_else(|| format!("{name} is required"));
+    match req.get("op").and_then(Value::as_str) {
+        Some("hello") => Ok(json!({"ok": true, "deviceId": signer.device_id(), "tpm": signer.has_tpm()})),
+        Some("sign") => {
+            let (nonce, purpose) = (field("nonce")?, field("purpose")?);
+            if !valid_nonce(&nonce) {
+                return Err("bad nonce".into());
+            }
+            if !purpose_allowed(role, &purpose) {
+                return Err("this program may not use the device key for that".into());
+            }
+            let signed = crate::signer::sign(signer, nonce, purpose).await?;
+            let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+            Ok(json!({"ok": true, "signature": b64(&signed.signature), "tpmSignature": signed.tpm_signature.as_deref().map(b64)}))
+        }
+        _ => Err("unknown op".into()),
+    }
+}
+
+/// The client's executable and command line.
+fn client_process(pipe: &NamedPipeServer) -> Result<(PathBuf, String), String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Wdk::System::Threading::{NtQueryInformationProcess, PROCESSINFOCLASS};
+    use windows::Win32::Foundation::{CloseHandle, HANDLE, UNICODE_STRING};
+    use windows::Win32::System::Pipes::GetNamedPipeClientProcessId;
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    const PROCESS_COMMAND_LINE_INFORMATION: PROCESSINFOCLASS = PROCESSINFOCLASS(60);
+
+    unsafe {
+        let mut pid = 0u32;
+        GetNamedPipeClientProcessId(HANDLE(pipe.as_raw_handle()), &mut pid).map_err(|e| e.to_string())?;
+        let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).map_err(|e| e.to_string())?;
+        let queried = (|| {
+            let image = security::image_path(proc)?;
+            // A UNICODE_STRING followed by its characters; u64 for alignment.
+            let mut buf = vec![0u64; 9000];
+            let mut len = 0u32;
+            NtQueryInformationProcess(proc, PROCESS_COMMAND_LINE_INFORMATION, buf.as_mut_ptr().cast(), (buf.len() * 8) as u32, &mut len)
+                .ok()
+                .map_err(|e| e.to_string())?;
+            let s = &*(buf.as_ptr() as *const UNICODE_STRING);
+            let chars = std::slice::from_raw_parts(s.Buffer.0, s.Length as usize / 2);
+            Ok::<_, String>((image, String::from_utf16_lossy(chars)))
+        })();
+        let _ = CloseHandle(proc);
+        queried
+    }
+}
+
+fn split_command_line(command_line: &str) -> Vec<String> {
+    use windows::core::HSTRING;
+    use windows::Win32::Foundation::{LocalFree, HLOCAL};
+    use windows::Win32::UI::Shell::CommandLineToArgvW;
+    // An empty string would give this process's own exe name.
+    if command_line.is_empty() {
+        return Vec::new();
+    }
+    unsafe {
+        let mut n = 0i32;
+        let argv = CommandLineToArgvW(&HSTRING::from(command_line), &mut n);
+        if argv.is_null() {
+            return Vec::new();
+        }
+        let args = (0..n as usize).map(|i| (*argv.add(i)).to_string().unwrap_or_default()).collect();
+        let _ = LocalFree(Some(HLOCAL(argv.cast())));
+        args
+    }
+}
+
+use crate::pipe::security;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+    use signature::Verifier;
+    use std::path::Path;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::windows::named_pipe::ClientOptions;
+
+    const ID: &str = "7c405506-a7d0-4b58-9a2a-f454813bea46";
+    const DIGEST: &str = "LPJNul-wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ";
+
+    #[test]
+    fn caller_role_needs_same_exe() {
+        let own = std::env::current_exe().unwrap();
+        let other = Path::new(r"C:\Windows\System32\cmd.exe");
+        let line = |rest: &str| format!("\"{}\" {rest}", own.display());
+        assert_eq!(caller_role(other, &own, "\"C:\\x\\rudrm-agent.exe\" viewer --content x"), CallerRole::Other);
+        assert_eq!(caller_role(&own, &own, &line("viewer --content x")), CallerRole::Viewer);
+        assert_eq!(caller_role(&own, &own, &line("pipe-server --hide-console --tray")), CallerRole::PipeServer);
+        assert_eq!(caller_role(&own, &own, &line("attest")), CallerRole::Other);
+        assert_eq!(caller_role(&own, &own, &line("chrome-extension://abc/")), CallerRole::Other);
+        assert_eq!(caller_role(&own, &own, &line("")), CallerRole::Other);
+        // --allow-any-client would let any process use the pipe server, so
+        // that pipe server doesn't get the device key.
+        assert_eq!(caller_role(&own, &own, &line("pipe-server --allow-any-client")), CallerRole::Other);
+    }
+
+    #[test]
+    fn purpose_allowed_by_role() {
+        use CallerRole::*;
+        let tier_e = format!("tier-e-lease\n{ID}\n{DIGEST}");
+        let clip_lease = format!("clip-lease\n{ID}\n{DIGEST}");
+        let redeem = format!("clip-redeem\n{ID}");
+        assert!(purpose_allowed(Viewer, ""));
+        assert!(purpose_allowed(Viewer, &tier_e));
+        assert!(!purpose_allowed(Viewer, &clip_lease));
+        assert!(!purpose_allowed(Viewer, &redeem));
+        assert!(!purpose_allowed(PipeServer, ""));
+        assert!(!purpose_allowed(PipeServer, &tier_e));
+        assert!(purpose_allowed(PipeServer, &clip_lease));
+        assert!(purpose_allowed(PipeServer, &redeem));
+        assert!(purpose_allowed(PipeServer, "clip-pending\nword"));
+        assert!(purpose_allowed(PipeServer, "clip-pending\nppt"));
+        assert!(!purpose_allowed(PipeServer, "clip-pending\nexcel"));
+        for p in ["", tier_e.as_str(), clip_lease.as_str(), redeem.as_str()] {
+            assert!(!purpose_allowed(Other, p));
+        }
+    }
+
+    #[test]
+    fn purpose_rejects_smuggled_lines() {
+        use CallerRole::*;
+        assert!(!purpose_allowed(PipeServer, &format!("clip-redeem\n{ID}\nextra")));
+        assert!(!purpose_allowed(PipeServer, &format!("clip-redeem\n{ID}\n")));
+        assert!(!purpose_allowed(PipeServer, "clip-redeem\nnot-a-uuid"));
+        assert!(!purpose_allowed(PipeServer, &format!("clip-lease\n{ID}\nshort")));
+        assert!(!purpose_allowed(Viewer, "\n"));
+    }
+
+    #[test]
+    fn nonce_rejects_newline() {
+        assert!(valid_nonce("0123456789abcdef_-XY"));
+        assert!(!valid_nonce("abc\nclip-lease"));
+        assert!(!valid_nonce("0123456789abcdef\nclip-lease"));
+        assert!(!valid_nonce("0123456789abcde")); // 15
+        assert!(!valid_nonce(&"a".repeat(129)));
+    }
+
+    #[tokio::test]
+    async fn serve_signs_for_allowed_caller() {
+        let key_path = crate::signer::tests::device_01_key();
+        let signer = std::sync::Arc::new(crate::signer::FileSigner::load("dev-1", &key_path).unwrap());
+        let name = format!(r"\\.\pipe\rudrm-device-test-{}", std::process::id());
+        let server = {
+            let name = name.clone();
+            tokio::spawn(async move { serve(&name, signer, true).await })
+        };
+        let mut client = None;
+        for _ in 0..100 {
+            match ClientOptions::new().open(&name) {
+                Ok(c) => {
+                    client = Some(c);
+                    break;
+                }
+                Err(_) => tokio::time::sleep(std::time::Duration::from_millis(20)).await,
+            }
+        }
+        let (r, mut w) = tokio::io::split(client.expect("service pipe"));
+        let mut lines = BufReader::new(r).lines();
+        let mut ask = async |req: Value| -> Value {
+            w.write_all(format!("{req}\n").as_bytes()).await.unwrap();
+            serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap()
+        };
+
+        let hello = ask(json!({"op": "hello"})).await;
+        assert_eq!(hello, json!({"ok": true, "deviceId": "dev-1", "tpm": false}));
+
+        let nonce = "0123456789abcdefghij";
+        let purpose = format!("clip-redeem\n{ID}");
+        let signed = ask(json!({"op": "sign", "nonce": nonce, "purpose": purpose})).await;
+        assert_eq!(signed["ok"], true, "{signed}");
+        assert_eq!(signed["tpmSignature"], Value::Null);
+        use base64::Engine;
+        let sig = base64::engine::general_purpose::STANDARD.decode(signed["signature"].as_str().unwrap()).unwrap();
+        let sig = ml_dsa::Signature::<ml_dsa::MlDsa65>::try_from(sig.as_slice()).unwrap();
+        crate::device_key::DeviceKey::load_from_pkcs8_pem(&key_path)
+            .unwrap()
+            .verifying_key()
+            .verify(format!("{nonce}\n{purpose}").as_bytes(), &sig)
+            .unwrap();
+
+        // The test binary counts as a pipe server: it may not attest.
+        let refused = ask(json!({"op": "sign", "nonce": nonce, "purpose": ""})).await;
+        assert_eq!(refused["ok"], false, "{refused}");
+        let bad = ask(json!({"op": "sign", "nonce": "x\ny", "purpose": purpose})).await;
+        assert_eq!(bad["ok"], false, "{bad}");
+        let unknown = ask(json!({"op": "export-key"})).await;
+        assert_eq!(unknown["ok"], false, "{unknown}");
+        server.abort();
+    }
+}

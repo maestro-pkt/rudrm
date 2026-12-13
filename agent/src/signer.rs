@@ -19,6 +19,10 @@ pub struct DeviceSignature {
 pub trait DeviceSigner: Send + Sync {
     fn device_id(&self) -> &str;
     fn sign(&self, nonce: &str, purpose: &str) -> Result<DeviceSignature, String>;
+    /// Whether signatures carry a TPM half.
+    fn has_tpm(&self) -> bool {
+        false
+    }
 }
 
 /// `signer.sign` off the async threads.
@@ -56,7 +60,7 @@ pub fn signer_from_config(cfg: &AgentConfig) -> Result<Arc<dyn DeviceSigner>, St
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use signature::Verifier;
 
