@@ -11,23 +11,29 @@
 //
 // What this still doesn't prove: that the browser making the request runs on
 // that device (the token is a bearer token for its owner, and the owner's cert
-// is the other half), or anything a TPM would (threat model T-15).
+// is the other half), or that a TPM-enrolled device's TPM is genuine or its
+// boot state good: no key attestation or PCR quote (threat model T-15).
 import { randomUUID } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import { createError } from "h3";
 import { db } from "../db/index.ts";
 import { certs, devices, users } from "../db/schema.ts";
+import type { AuthenticatedDevice } from "./device-auth.ts";
 import { signAttestation, verifyCompact, type AttestationPayload } from "./license-token.ts";
 
 export const ATTESTATION_TTL_SECONDS = 300;
 
-export async function issueAttestationToken(device: { id: string; userId: string }, fingerprint: string, now = new Date()) {
+export async function issueAttestationToken(
+  { device, fingerprint, keyStorage }: AuthenticatedDevice,
+  now = new Date(),
+) {
   const exp = new Date(now.getTime() + ATTESTATION_TTL_SECONDS * 1000);
   const token = await signAttestation({
     jti: randomUUID(),
     deviceId: device.id,
     userId: device.userId,
     cnf: { "x5t#S256": fingerprint },
+    keyStorage,
     iat: now.toISOString(),
     exp: exp.toISOString(),
   });

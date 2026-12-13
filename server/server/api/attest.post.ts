@@ -5,10 +5,10 @@
 //
 // What this proves: the caller holds the ML-DSA private key matching an
 // enrolled, non-revoked device cert, checked fresh (a single-use nonce,
-// not a cached/replayed signature). What this does NOT prove: that the
-// key is TPM-sealed (this repo's agent reads it from a PEM file - see
-// CLAUDE.md), or anything about a TPM quote/boot-state (not implemented
-// at all - plan.md's "plus a TPM ECDSA quote" is not built). 
+// not a cached/replayed signature). A device enrolled with a TPM key also
+// signs with it (utils/device-auth.ts). What this does NOT prove: that the
+// TPM is genuine (no EK chain or key attestation) or anything about its boot
+// state (no PCR quote).
 // The returned attestationToken is what makes a browser session Tier E
 // (utils/tier-e.ts, threat model T-01).
 import { eq } from "drizzle-orm";
@@ -22,15 +22,16 @@ import { ATTESTATION_TTL_SECONDS, issueAttestationToken } from "../utils/tier-e"
 export default defineEventHandler(async (event) => {
   const body = await readBody<DeviceSignedFields>(event);
   // Empty purpose: the signed bytes are just the nonce (milestone 6 wire format).
-  const { device, fingerprint } = await authenticateDevice(body, "");
+  const authenticated = await authenticateDevice(body, "");
+  const { device, keyStorage } = authenticated;
 
   const now = new Date();
   await db.transaction(async (tx) => {
     await tx.update(devices).set({ lastAttestationAt: now }).where(eq(devices.id, device.id));
-    await appendAudit("device.attested", null, null, { deviceId: device.id }, tx);
+    await appendAudit("device.attested", null, null, { deviceId: device.id, keyStorage }, tx);
   });
 
-  const { token, expiresAt } = await issueAttestationToken(device, fingerprint, now);
+  const { token, expiresAt } = await issueAttestationToken(authenticated, now);
   return {
     attested: true,
     deviceId: device.id,

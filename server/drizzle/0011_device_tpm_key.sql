@@ -1,0 +1,1 @@
+ALTER TABLE "devices" ADD COLUMN "tpm_public_key_spki_der" text;

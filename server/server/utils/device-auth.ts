@@ -10,7 +10,12 @@
 // Signed bytes: UTF-8 of `${nonce}` when purpose is empty (plain
 // attestation - unchanged from milestone 6's wire format), otherwise
 // `${nonce}\n${purpose}`.
-import { createHash } from "node:crypto";
+//
+// A device enrolled with a TPM key (devices.tpm_public_key_spki_der) also
+// signs the same bytes with it (ECDSA P-256, SHA-256, r||s): ML-DSA-65 for
+// the post-quantum half, the TPM for a key that can't leave the machine.
+// DEVICE_REQUIRE_TPM=1 refuses devices without one.
+import { createHash, createPublicKey, verify } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import { createError } from "h3";
 import { db } from "../db/index.ts";
@@ -23,7 +28,10 @@ export interface DeviceSignedFields {
   deviceId: string;
   nonce: string;
   signature: string; // base64
+  tpmSignature?: string; // base64, 64 bytes
 }
+
+export type KeyStorage = "tpm" | "software";
 
 export interface AuthenticatedDevice {
   device: typeof devices.$inferSelect;
@@ -31,6 +39,13 @@ export interface AuthenticatedDevice {
   // (cnf.x5t#S256) for anything issued to this device, mirroring how
   // browser licenses bind to the user cert's fingerprint.
   fingerprint: string;
+  keyStorage: KeyStorage;
+}
+
+function tpmSignatureVerifies(spkiDerBase64: string, data: Buffer, signature: unknown): boolean {
+  if (typeof signature !== "string") return false;
+  const key = createPublicKey({ key: Buffer.from(spkiDerBase64, "base64"), format: "der", type: "spki" });
+  return verify("sha256", data, { key, dsaEncoding: "ieee-p1363" }, Buffer.from(signature, "base64"));
 }
 
 export function deviceSigningInput(nonce: string, purpose: string): Buffer {
@@ -93,5 +108,16 @@ export async function authenticateDevice(
     throw createError({ statusCode: 401, statusMessage: "signature does not verify" });
   }
 
-  return { device: deviceRow, fingerprint: certRow.fingerprintSha256 };
+  // After the ML-DSA check, so the nonce is spent either way.
+  const tpmKey = deviceRow.tpmPublicKeySpkiDer;
+  if (tpmKey) {
+    if (!fields.tpmSignature) throw createError({ statusCode: 401, statusMessage: "TPM signature required" });
+    if (!tpmSignatureVerifies(tpmKey, deviceSigningInput(fields.nonce, purpose), fields.tpmSignature)) {
+      throw createError({ statusCode: 401, statusMessage: "TPM signature does not verify" });
+    }
+  } else if (process.env.DEVICE_REQUIRE_TPM === "1") {
+    throw createError({ statusCode: 401, statusMessage: "device has no TPM key" });
+  }
+
+  return { device: deviceRow, fingerprint: certRow.fingerprintSha256, keyStorage: tpmKey ? "tpm" : "software" };
 }

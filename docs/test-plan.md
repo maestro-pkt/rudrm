@@ -698,6 +698,16 @@ test VM). The signing rules themselves are `cargo test` (`device_service.rs`, `s
 | P9-68 | The protected viewer still opens a Tier E item |
 | P9-69 | With the service stopped, the viewer exits with "rudrm-agent device service isn't running" |
 
+TPM-backed device keys, added 2026-12-13 (`p9-device-tpm.test.ts`):
+
+| ID | Check |
+|---|---|
+| P9-70 | With a TPM key on the device row, a request with both signatures attests; the token and the `device.attested` audit row say `keyStorage: tpm` |
+| P9-71 | The ML-DSA signature alone: 401 "TPM signature required" |
+| P9-72 | A TPM signature over something else, or from another key: 401 "TPM signature does not verify"; the clip routes require it too |
+| P9-73 | A device without a TPM key still attests, with `keyStorage: software` |
+| P9-74 | (By hand) `$env:DEVICE_REQUIRE_TPM="1"; docker compose --profile pki up -d nuxt-mtls`: device-01 gets 401 "device has no TPM key". Unset it and `up` again |
+
 **Known flaky check: T-03.** About 1 run in 3, the 2 MB upload in T-03 gets no answer and the test
 times out after 30 s. Reproduced with a plain Node client, with and without a client
 certificate: the server sometimes never sends its early 413 for a body it hasn't read, and logs

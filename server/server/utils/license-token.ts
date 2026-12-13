@@ -71,6 +71,8 @@ export interface AttestationPayload {
   userId: string;
   // the device cert's fingerprint
   cnf: { "x5t#S256": string };
+  // Whether the device also signed with a TPM-held key (utils/device-auth.ts).
+  keyStorage: "tpm" | "software";
   iat: string;
   exp: string;
 }

@@ -110,6 +110,8 @@ services:
       # Set KMS_PROVIDER in the shell before `up`. LICENSE_SIGNER overrides the signer alone.
       KMS_PROVIDER: ${KMS_PROVIDER:-file}
       LICENSE_SIGNER: ${LICENSE_SIGNER:-}
+      # 1 refuses attestation and clip requests from devices without a TPM key.
+      DEVICE_REQUIRE_TPM: ${DEVICE_REQUIRE_TPM:-}
       KMIP_URL: https://kms:9998
       KMIP_CLIENT_CERT: /kms-certs/rudrm-server.crt
       KMIP_CLIENT_KEY: /kms-certs/rudrm-server.key

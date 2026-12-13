@@ -67,6 +67,9 @@ export const devices = pgTable("devices", {
   userId: uuid("user_id").notNull().references(() => users.id),
   name: text().notNull(),
   // rudrm-agent enrollment: Tier E gate. Attestation key material lives in `certs`.
+  // The TPM half of the device key (ECDSA P-256, base64 SPKI); null for a
+  // software device (utils/device-auth.ts).
+  tpmPublicKeySpkiDer: text("tpm_public_key_spki_der"),
   status: deviceStatusEnum().notNull().default("active"),
   enrolledAt: timestamp("enrolled_at", { withTimezone: true }).defaultNow().notNull(),
   lastAttestationAt: timestamp("last_attestation_at", { withTimezone: true }),

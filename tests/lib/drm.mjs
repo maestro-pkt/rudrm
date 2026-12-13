@@ -300,13 +300,18 @@ export function deviceKeyFor({ device = "device-01", wrongKey = false } = {}) {
 /**
  * Device-signed request fields, exactly as rudrm-agent builds them
  * (server/utils/device-auth.ts): a fresh nonce, then sign `${nonce}\n${purpose}`.
+ * tpmKey (a P-256 private key) adds tpmSignature, as a TPM-enrolled device
+ * does; tpmPurpose makes that one sign something else (tests only).
  */
-export async function deviceSigned(deviceId, key, purpose) {
+export async function deviceSigned(deviceId, key, purpose, tpmKey, tpmPurpose = purpose) {
   const n = await http("none", "POST", "/api/attest/nonce", { deviceId });
   if (n.status >= 400) throw new Error(`nonce: HTTP ${n.status} ${errorText(n)}`);
   const { nonce } = n.data;
-  const signature = sign(null, Buffer.from(purpose ? `${nonce}\n${purpose}` : nonce, "utf8"), key).toString("base64");
-  return { deviceId, nonce, signature };
+  const input = (p) => Buffer.from(p ? `${nonce}\n${p}` : nonce, "utf8");
+  const signature = sign(null, input(purpose), key).toString("base64");
+  if (!tpmKey) return { deviceId, nonce, signature };
+  const tpmSignature = sign("sha256", input(tpmPurpose), { key: tpmKey, dsaEncoding: "ieee-p1363" }).toString("base64");
+  return { deviceId, nonce, signature, tpmSignature };
 }
 
 /** One real attestation (nonce, device signature, POST /api/attest); returns the token. */
