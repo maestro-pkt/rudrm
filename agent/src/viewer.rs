@@ -44,7 +44,7 @@ use windows::Win32::Foundation::{E_POINTER, HINSTANCE, HWND, LPARAM, LRESULT, RE
 use windows::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
-use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentThreadId};
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::capture;
@@ -247,7 +247,7 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
         return Err("--debug-port and --no-protect need a debug build and HKCU\\Software\\RUDRM\\EnableTestAutomation = 1".into());
     }
     // Before anything sensitive is in memory.
-    crate::harden::restrict_process(unsafe { GetCurrentProcess() })?;
+    crate::harden::restrict_self()?;
     // No outside overrides of the WebView2 runtime, profile or arguments:
     // not by policy (the registry), which would silently apply, ...
     let exe = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));

@@ -1,33 +1,117 @@
 //! Making the agent's own processes harder to tamper with from the same user.
+//!
+//! This raises the bar; it isn't a sandbox. A program of the same user that
+//! acts before these run (starting the agent suspended, or in the moment a
+//! thread exists before its own permissions are set), an administrator, or a
+//! window hook can still get in. WebView2's own processes, which draw the
+//! viewer page and so hold its plaintext, are not restricted: they are
+//! another product's sandbox, and they start and stop as it likes.
 
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicPtr, Ordering};
 use windows::core::{HSTRING, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{LocalFree, ERROR_SUCCESS, HANDLE, HLOCAL};
+use windows::Win32::Foundation::{CloseHandle, LocalFree, ERROR_INVALID_PARAMETER, ERROR_SUCCESS, HANDLE, HLOCAL};
 use windows::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
 use windows::Win32::Security::{
     SetKernelObjectSecurity, DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
+};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32,
+};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, GetCurrentProcessId, GetCurrentThread, OpenThread, THREAD_ACCESS_RIGHTS,
 };
 use windows::Win32::System::Registry::{
     RegCloseKey, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ,
 };
 
+/// This process and its threads. Call it before anything sensitive is in memory.
+pub fn restrict_self() -> Result<(), String> {
+    restrict_process(unsafe { GetCurrentProcess() })?;
+    restrict_threads()
+}
+
 /// Replaces a process's permissions so that other programs run by the same
 /// user can't read its memory, inject into it or give themselves back the
 /// right to: SYSTEM keeps everything, the user can only identify, wait for and
 /// end it, and `OWNER RIGHTS` takes away the owner's implicit WRITE_DAC.
-/// It doesn't help against an administrator, or a program that opened the
-/// process before this ran.
 pub fn restrict_process(process: HANDLE) -> Result<(), String> {
-    let user = crate::pipe::security::current_user_sid().map_err(|e| format!("reading the current user: {e}"))?;
     // 0x101001: QUERY_LIMITED_INFORMATION | SYNCHRONIZE | TERMINATE.
-    let sddl = HSTRING::from(format!("D:P(A;;0x1fffff;;;SY)(A;;RC;;;OW)(A;;0x101001;;;{user})"));
-    let failed = |e: windows::core::Error| format!("restricting the process: {}", e.message());
+    let sd = descriptor("0x101001")?;
+    let set = apply(process, sd);
     unsafe {
-        let mut sd = PSECURITY_DESCRIPTOR::default();
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(PCWSTR(sddl.as_ptr()), SDDL_REVISION_1, &mut sd, None).map_err(failed)?;
-        let set = SetKernelObjectSecurity(process, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, sd);
         let _ = LocalFree(Some(HLOCAL(sd.0)));
-        set.map_err(failed)
     }
+    set.map_err(|e| format!("restricting the process: {}", e.message()))
+}
+
+/// The same for every thread of this process, now and from here on: a thread
+/// has its own permissions, and whoever may set its context can run code in
+/// the process without opening the process at all.
+pub fn restrict_threads() -> Result<(), String> {
+    if !THREAD_SD.load(Ordering::SeqCst).is_null() {
+        return Ok(());
+    }
+    // 0x100800: SYNCHRONIZE | THREAD_QUERY_LIMITED_INFORMATION. Kept for good:
+    // every new thread reads it. Set before the list is taken, so none is missed.
+    THREAD_SD.store(descriptor("0x100800")?.0, Ordering::SeqCst);
+    let sd = PSECURITY_DESCRIPTOR(THREAD_SD.load(Ordering::SeqCst));
+    let failed = |e: windows::core::Error| format!("restricting the threads: {}", e.message());
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0).map_err(failed)?;
+        let mut entry = THREADENTRY32 { dwSize: std::mem::size_of::<THREADENTRY32>() as u32, ..Default::default() };
+        let mut more = Thread32First(snapshot, &mut entry);
+        let mut result = Ok(());
+        while more.is_ok() && result.is_ok() {
+            if entry.th32OwnerProcessID == GetCurrentProcessId() {
+                const WRITE_DAC: THREAD_ACCESS_RIGHTS = THREAD_ACCESS_RIGHTS(0x0004_0000);
+                match OpenThread(WRITE_DAC, false, entry.th32ThreadID) {
+                    Ok(thread) => {
+                        result = apply(thread, sd);
+                        let _ = CloseHandle(thread);
+                    }
+                    // It ended meanwhile.
+                    Err(e) if e.code() == ERROR_INVALID_PARAMETER.to_hresult() => {}
+                    // Already restricted by the callback below.
+                    Err(e) if e.code() == windows::Win32::Foundation::ERROR_ACCESS_DENIED.to_hresult() => {}
+                    Err(e) => result = Err(e),
+                }
+            }
+            more = Thread32Next(snapshot, &mut entry);
+        }
+        let _ = CloseHandle(snapshot);
+        result.map_err(failed)
+    }
+}
+
+static THREAD_SD: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
+
+/// Windows calls this on every new thread before the thread's own code (a PE
+/// TLS callback), including threads this program didn't create itself.
+unsafe extern "system" fn on_thread_start(_module: *mut c_void, reason: u32, _reserved: *mut c_void) {
+    const DLL_THREAD_ATTACH: u32 = 2;
+    let sd = THREAD_SD.load(Ordering::SeqCst);
+    if reason == DLL_THREAD_ATTACH && !sd.is_null() {
+        let _ = apply(unsafe { GetCurrentThread() }, PSECURITY_DESCRIPTOR(sd));
+    }
+}
+
+#[used]
+#[link_section = ".CRT$XLB"]
+static THREAD_CALLBACK: unsafe extern "system" fn(*mut c_void, u32, *mut c_void) = on_thread_start;
+
+/// SYSTEM everything, the current user `user_mask`, no implicit owner rights.
+fn descriptor(user_mask: &str) -> Result<PSECURITY_DESCRIPTOR, String> {
+    let user = crate::pipe::security::current_user_sid().map_err(|e| format!("reading the current user: {e}"))?;
+    let sddl = HSTRING::from(format!("D:P(A;;0x1fffff;;;SY)(A;;RC;;;OW)(A;;{user_mask};;;{user})"));
+    let mut sd = PSECURITY_DESCRIPTOR::default();
+    unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(PCWSTR(sddl.as_ptr()), SDDL_REVISION_1, &mut sd, None) }
+        .map_err(|e| format!("building permissions: {}", e.message()))?;
+    Ok(sd)
+}
+
+fn apply(object: HANDLE, sd: PSECURITY_DESCRIPTOR) -> windows::core::Result<()> {
+    unsafe { SetKernelObjectSecurity(object, DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, sd) }
 }
 
 /// Of (policy, value name) pairs, the policies that apply to `exe`.
@@ -142,6 +226,7 @@ mod tests {
 
         let restricted = restrict_process(HANDLE(child.as_raw_handle()));
         let results = (open(PROCESS_VM_READ), open(PROCESS_ACCESS_RIGHTS(0x0004_0000)), open(PROCESS_QUERY_LIMITED_INFORMATION));
+        let terminate = open(PROCESS_ACCESS_RIGHTS(0x0001));
         child.kill().unwrap(); // the handle from spawn still can
         child.wait().unwrap();
 
@@ -150,5 +235,46 @@ mod tests {
         assert!(denied(results.0), "VM_READ");
         assert!(denied(results.1), "WRITE_DAC");
         assert!(results.2.is_ok(), "the device service and the add-ins can still identify it");
+        assert!(terminate.is_ok(), "its user can still end it");
+    }
+
+    /// A thread has its own permissions: with them, a process's memory needn't
+    /// be opened at all to run code in it.
+    #[test]
+    fn restricted_threads_refuse_set_context() {
+        use std::sync::mpsc;
+        use windows::Win32::System::Threading::{
+            GetCurrentThreadId, OpenThread, THREAD_ACCESS_RIGHTS, THREAD_QUERY_LIMITED_INFORMATION, THREAD_SET_CONTEXT,
+        };
+        let open = |tid: u32, rights: THREAD_ACCESS_RIGHTS| unsafe {
+            OpenThread(rights, false, tid).map(|h| CloseHandle(h).unwrap())
+        };
+        // A thread that lives until the sender is dropped.
+        let spawn = || {
+            let (tid_tx, tid_rx) = mpsc::channel();
+            let (stop_tx, stop_rx) = mpsc::channel::<()>();
+            let thread = std::thread::spawn(move || {
+                tid_tx.send(unsafe { GetCurrentThreadId() }).unwrap();
+                let _ = stop_rx.recv();
+            });
+            (tid_rx.recv().unwrap(), stop_tx, thread)
+        };
+        let before = spawn();
+        assert!(open(before.0, THREAD_SET_CONTEXT).is_ok());
+
+        restrict_threads().unwrap();
+        let after = spawn();
+
+        for (name, tid) in [("started before", before.0), ("started after", after.0)] {
+            let denied = open(tid, THREAD_SET_CONTEXT).unwrap_err().code() == ERROR_ACCESS_DENIED.to_hresult();
+            assert!(denied, "{name}: SET_CONTEXT");
+            // The owner can't give itself the right back (WRITE_DAC).
+            assert!(open(tid, THREAD_ACCESS_RIGHTS(0x0004_0000)).is_err(), "{name}: WRITE_DAC");
+            assert!(open(tid, THREAD_QUERY_LIMITED_INFORMATION).is_ok(), "{name}: query");
+        }
+        for (_, stop, thread) in [before, after] {
+            drop(stop);
+            thread.join().unwrap();
+        }
     }
 }
