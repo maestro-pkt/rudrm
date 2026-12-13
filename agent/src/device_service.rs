@@ -93,9 +93,13 @@ pub fn load_signer(cfg: &AgentConfig) -> Result<Arc<dyn DeviceSigner>, String> {
     crate::signer::signer_from_config(cfg)
 }
 
+/// The key, or why there isn't one: the service runs either way (so an
+/// installed, not yet enrolled machine says so) and reads it once, at start.
+pub type Signer = Result<Arc<dyn DeviceSigner>, String>;
+
 /// Serves `pipe_name` until it fails. `test_callers` treats this executable as
 /// a pipe server whatever its command line (tests only).
-pub async fn serve(pipe_name: &str, signer: Arc<dyn DeviceSigner>, test_callers: bool) -> Result<(), String> {
+pub async fn serve(pipe_name: &str, signer: Signer, test_callers: bool) -> Result<(), String> {
     if test_callers && !(cfg!(test) || crate::viewer::test_automation_enabled()) {
         return Err("test callers need a debug build and HKCU\\Software\\RUDRM\\EnableTestAutomation = 1".into());
     }
@@ -130,7 +134,7 @@ fn client_role(pipe: &NamedPipeServer, own_exe: &Path, test_callers: bool) -> Ca
     }
 }
 
-async fn handle(pipe: NamedPipeServer, signer: Arc<dyn DeviceSigner>, role: CallerRole) -> Result<(), String> {
+async fn handle(pipe: NamedPipeServer, signer: Signer, role: CallerRole) -> Result<(), String> {
     let (r, mut w) = tokio::io::split(pipe);
     let mut reader = BufReader::new(r);
     loop {
@@ -151,9 +155,10 @@ async fn handle(pipe: NamedPipeServer, signer: Arc<dyn DeviceSigner>, role: Call
     }
 }
 
-async fn answer(line: &str, signer: Arc<dyn DeviceSigner>, role: CallerRole) -> Result<Value, String> {
+async fn answer(line: &str, signer: Signer, role: CallerRole) -> Result<Value, String> {
     let req: Value = serde_json::from_str(line).map_err(|e| format!("bad JSON: {e}"))?;
     let field = |name: &str| req.get(name).and_then(Value::as_str).map(str::to_string).ok_or_else(|| format!("{name} is required"));
+    let signer = signer.map_err(|e| format!("this device isn't enrolled: {e}"))?;
     match req.get("op").and_then(Value::as_str) {
         Some("hello") => Ok(json!({"ok": true, "deviceId": signer.device_id(), "tpm": signer.has_tpm()})),
         Some("sign") => {
@@ -223,6 +228,90 @@ fn split_command_line(command_line: &str) -> Vec<String> {
 }
 
 use crate::pipe::security;
+
+// ------------------------------------------------------------------ service
+
+pub const SERVICE_NAME: &str = "RudrmDevice";
+
+windows_service::define_windows_service!(ffi_service_main, service_main);
+
+/// Hands this process to the service control manager; returns when the
+/// service stops. Fails when not started by it (use --console).
+pub fn run_as_service() -> Result<(), String> {
+    windows_service::service_dispatcher::start(SERVICE_NAME, ffi_service_main)
+        .map_err(|e| format!("not started by the service manager (use --console to run it here): {e}"))
+}
+
+fn service_main(_args: Vec<std::ffi::OsString>) {
+    if let Err(e) = service_body() {
+        log(&e);
+    }
+}
+
+/// A service has no console; the data folder is readable by admins only.
+fn log(message: &str) {
+    use std::io::Write;
+    let dir = data_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("service.log")) {
+        let _ = writeln!(f, "{message}");
+    }
+}
+
+/// `C:\ProgramData\RUDRM\device`: the service's key material.
+pub fn data_dir() -> PathBuf {
+    PathBuf::from(std::env::var_os("ProgramData").unwrap_or_else(|| r"C:\ProgramData".into())).join("RUDRM").join("device")
+}
+
+fn service_body() -> Result<(), String> {
+    use std::time::Duration;
+    use windows_service::service::{ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus, ServiceType};
+    use windows_service::service_control_handler::{self, ServiceControlHandlerResult};
+
+    let (stop_tx, stop_rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let status = service_control_handler::register(SERVICE_NAME, move |control| match control {
+        ServiceControl::Stop | ServiceControl::Shutdown => {
+            let _ = stop_tx.send(());
+            ServiceControlHandlerResult::NoError
+        }
+        ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
+        _ => ServiceControlHandlerResult::NotImplemented,
+    })
+    .map_err(|e| format!("registering the service: {e}"))?;
+    let report = |state: ServiceState, exit: u32| {
+        let accepts = match state {
+            ServiceState::Running => ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN,
+            _ => ServiceControlAccept::empty(),
+        };
+        status
+            .set_service_status(ServiceStatus {
+                service_type: ServiceType::OWN_PROCESS,
+                current_state: state,
+                controls_accepted: accepts,
+                exit_code: ServiceExitCode::Win32(exit),
+                checkpoint: 0,
+                wait_hint: Duration::default(),
+                process_id: None,
+            })
+            .map_err(|e| format!("reporting service status: {e}"))
+    };
+
+    let signer = crate::config::resolve(None).and_then(|c| load_signer(&c));
+    if let Err(e) = &signer {
+        log(&format!("no device key: {e}"));
+    }
+    let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+    report(ServiceState::Running, 0)?;
+    let mut stop_rx = stop_rx;
+    let ended = runtime.block_on(async {
+        tokio::select! {
+            r = serve(DEVICE_PIPE, signer, false) => r,
+            _ = stop_rx.recv() => Ok(()),
+        }
+    });
+    report(ServiceState::Stopped, u32::from(ended.is_err()))?;
+    ended
+}
 
 #[cfg(test)]
 mod tests {
@@ -300,7 +389,7 @@ mod tests {
         let name = format!(r"\\.\pipe\rudrm-device-test-{}", std::process::id());
         let server = {
             let name = name.clone();
-            tokio::spawn(async move { serve(&name, signer, true).await })
+            tokio::spawn(async move { serve(&name, Ok(signer), true).await })
         };
         let mut client = None;
         for _ in 0..100 {

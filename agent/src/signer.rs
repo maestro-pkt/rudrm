@@ -53,10 +53,28 @@ impl DeviceSigner for FileSigner {
     }
 }
 
+/// The key file named by the settings, or (the managed case) the device
+/// service.
 pub fn signer_from_config(cfg: &AgentConfig) -> Result<Arc<dyn DeviceSigner>, String> {
-    let key = cfg.device_key.as_ref().ok_or("rudrm-agent setting DeviceKey is not set")?;
-    let device_id = cfg.device_id.as_ref().ok_or("rudrm-agent setting DeviceId is not set")?;
-    Ok(Arc::new(FileSigner::load(device_id, key)?))
+    if let Some(key) = &cfg.device_key {
+        let device_id = cfg.device_id.as_ref().ok_or("rudrm-agent setting DeviceId is not set")?;
+        return Ok(Arc::new(FileSigner::load(device_id, key)?));
+    }
+    // The service signs whatever nonce the server hands this process. If the
+    // user chose that server, they could relay the signature elsewhere.
+    if cfg.user_supplied {
+        return Err("the device service is only used with the machine's settings (policy or install defaults), \
+                    not --config, RUDRM_AGENT_CONFIG or command-line values"
+            .into());
+    }
+    #[cfg(windows)]
+    {
+        Ok(Arc::new(crate::service_signer::ServiceSigner::connect()?))
+    }
+    #[cfg(not(windows))]
+    {
+        Err("rudrm-agent setting DeviceKey is not set".into())
+    }
 }
 
 #[cfg(test)]
@@ -77,5 +95,19 @@ pub(crate) mod tests {
         key.verifying_key().verify(b"n1\nclip-redeem\nG", &sig).unwrap();
         assert!(signed.tpm_signature.is_none());
         assert_eq!(signer.device_id(), "dev-1");
+    }
+
+    #[test]
+    fn service_key_needs_machine_settings() {
+        // A user-supplied server must not get the machine key's signatures.
+        let cfg = crate::config::AgentConfig {
+            device_id: None,
+            device_key: None,
+            server: "https://evil.test".into(),
+            ca_bundle: "evil.pem".into(),
+            user_supplied: true,
+        };
+        let err = signer_from_config(&cfg).err().unwrap();
+        assert!(err.contains("machine's settings"), "{err}");
     }
 }

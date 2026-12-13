@@ -88,8 +88,10 @@ a random password, which is also kept in `%LOCALAPPDATA%\RUDRM-test-vms\rudrm-wi
 
 - **Edge must be 131 or later** for the X25519MLKEM768 key exchange, which is the only one the
   server accepts. An older ISO's Edge updates itself once the VM is online.
-- **Tier E needs more than the MSI.** It also needs an enrolled device key, and the browser
-  extension pushed by policy (`deploy/msi/README.md`). The script doesn't do either.
+- **Tier E needs more than the MSI.** It also needs an enrolled device key
+  (`docs/user-management.md`), and the browser extension pushed by policy
+  (`deploy/msi/README.md`). The script doesn't do either. The device service's checks are
+  `tests/manual/agent-service.ps1` (test plan P9-65 to P9-69).
 
 **Verified 2026-12-09:**
 

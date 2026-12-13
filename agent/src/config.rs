@@ -16,6 +16,10 @@ pub struct AgentConfig {
     pub device_key: Option<PathBuf>,
     pub server: String,
     pub ca_bundle: PathBuf,
+    /// The server or CA bundle came from the user (a file they named, or the
+    /// command line) rather than the machine's settings.
+    #[serde(skip)]
+    pub user_supplied: bool,
 }
 
 pub fn load(path: &Path) -> Result<AgentConfig, String> {
@@ -35,7 +39,7 @@ pub fn load(path: &Path) -> Result<AgentConfig, String> {
 /// Registry values (REG_SZ): `DeviceId`, `DeviceKey`, `Server`, `CaBundle`.
 pub fn resolve(explicit: Option<PathBuf>) -> Result<AgentConfig, String> {
     if let Some(p) = explicit.or_else(|| std::env::var("RUDRM_AGENT_CONFIG").ok().map(PathBuf::from)) {
-        return load(&p);
+        return load(&p).map(|c| AgentConfig { user_supplied: true, ..c });
     }
     let file: Option<PartialConfig> = std::fs::read_to_string(default_config_path())
         .ok()
@@ -52,6 +56,7 @@ pub fn resolve(explicit: Option<PathBuf>) -> Result<AgentConfig, String> {
         device_key: pick("DeviceKey", file.device_key).map(PathBuf::from),
         server: pick("Server", file.server).ok_or_else(|| missing("Server"))?,
         ca_bundle: pick("CaBundle", file.ca_bundle).map(PathBuf::from).ok_or_else(|| missing("CaBundle"))?,
+        user_supplied: false,
     })
 }
 

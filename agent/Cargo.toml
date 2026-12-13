@@ -26,6 +26,7 @@ x509-cert = { version = "0.3", default-features = false, features = ["std"] }
 [target.'cfg(windows)'.dependencies]
 rustls-cng = { version = "0.8", default-features = false, features = ["aws-lc-rs", "logging", "tls12"] }
 webview2-com = "0.39"
+windows-service = "0.8"
 windows = { version = "0.62", features = [
   "Win32_Foundation",
   "Win32_UI_WindowsAndMessaging",

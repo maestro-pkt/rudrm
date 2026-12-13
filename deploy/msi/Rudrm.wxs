@@ -7,6 +7,8 @@
     - rudrm-agent.exe, plus the native messaging host manifest, registered
       for Chrome and Edge (HKLM\SOFTWARE\{Google\Chrome,Microsoft\Edge}\NativeMessagingHosts);
     - the Word and PowerPoint VSTO add-ins, registered in HKLM for every user;
+    - the device service `RudrmDevice` (LocalSystem), which holds the device
+      key, and its folder ProgramData\RUDRM\device (SYSTEM and Administrators);
     - a sign-in Run entry that starts the agent's named-pipe server for the
       Office add-ins in each user's session;
     - optional agent settings (SERVER, CABUNDLE, DEVICEID, DEVICEKEY) in
@@ -40,7 +42,15 @@
       </Directory>
     </StandardDirectory>
 
-    <Feature Id="Agent" Title="rudrm-agent and browser native messaging host" Level="1">
+    <!-- The device service's key material: SYSTEM and administrators only. -->
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="RudrmData" Name="RUDRM">
+        <Directory Id="DeviceData" Name="device" />
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="Agent" Title="Agent, device service and browser host" Level="1">
+      <ComponentRef Id="DeviceDataFolder" />
       <ComponentGroupRef Id="AgentFiles" />
     </Feature>
     <Feature Id="OfficeAddIns" Title="Word and PowerPoint add-ins" Level="1">
@@ -50,9 +60,23 @@
   </Package>
 
   <Fragment>
+    <Component Id="DeviceDataFolder" Directory="DeviceData" Bitness="always64" Guid="76B8C342-ADAB-442A-9841-9AC082B23C1C">
+      <CreateFolder>
+        <PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" />
+      </CreateFolder>
+    </Component>
+  </Fragment>
+
+  <Fragment>
     <ComponentGroup Id="AgentFiles" Directory="INSTALLFOLDER">
       <Component Id="AgentExe" Bitness="always64">
         <File Id="RudrmAgentExe" Source="$(var.AgentDir)\rudrm-agent.exe" KeyPath="yes" />
+        <!-- The only process that holds the device key: it signs for the helpers below. -->
+        <ServiceInstall Id="DeviceService" Name="RudrmDevice" DisplayName="RUDRM device key"
+                        Description="Signs RUDRM device requests with this machine's key."
+                        Type="ownProcess" Start="auto" ErrorControl="normal" Account="LocalSystem"
+                        Arguments="device-service" />
+        <ServiceControl Id="DeviceServiceControl" Name="RudrmDevice" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
         <!-- Office add-ins talk to the agent's per-user pipe server: start it at every sign-in. -->
         <RegistryValue Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
                        Name="RUDRM agent" Type="string"

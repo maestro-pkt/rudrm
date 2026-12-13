@@ -686,6 +686,18 @@ otherwise. Run them once with each:
 | P9-61 | Unwrap follows the stored format: a DEK wrapped by the file KEK still opens under `kmip`; a KMS-wrapped DEK with one bit flipped, or naming a key id the KMS doesn't have, fails |
 | P9-62 | `npm run kms:rewrap -- --content <id>` with `KMS_PROVIDER=file` moves an item's DEKs to the file KEK, and with the key server's provider back again; it opens with the same text after each move |
 
+Device service, added 2026-12-13 (manual, on a machine installed from the MSI and enrolled as in
+P9-79: `tests/manual/agent-service.ps1 -ContentId <tier E item>` in an elevated PowerShell in the
+test VM). The signing rules themselves are `cargo test` (`device_service.rs`, `service_signer.rs`).
+
+| ID | Check |
+|---|---|
+| P9-65 | The `RudrmDevice` service is running as LocalSystem |
+| P9-66 | The test user, not elevated, can't list `C:\ProgramData\RUDRM\device` |
+| P9-67 | `rudrm-agent attest` from a user shell is refused: "this program may not use the device key" |
+| P9-68 | The protected viewer still opens a Tier E item |
+| P9-69 | With the service stopped, the viewer exits with "rudrm-agent device service isn't running" |
+
 **Known flaky check: T-03.** About 1 run in 3, the 2 MB upload in T-03 gets no answer and the test
 times out after 30 s. Reproduced with a plain Node client, with and without a client
 certificate: the server sometimes never sends its early 413 for a body it hasn't read, and logs

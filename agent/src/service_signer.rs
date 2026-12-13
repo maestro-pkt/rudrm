@@ -1,0 +1,171 @@
+//! Signing through the device service (`device_service.rs`).
+
+use crate::device_service::DEVICE_PIPE;
+use crate::signer::{DeviceSignature, DeviceSigner};
+use base64::Engine;
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Write};
+use std::os::windows::fs::OpenOptionsExt;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+const NOT_RUNNING: &str = "rudrm-agent device service isn't running";
+/// FILE_GENERIC_READ | FILE_WRITE_DATA | FILE_WRITE_EA | FILE_WRITE_ATTRIBUTES:
+/// what the service grants. GENERIC_WRITE would also ask for
+/// FILE_CREATE_PIPE_INSTANCE and be refused.
+const PIPE_ACCESS: u32 = 0x0012_019b;
+/// Whoever serves the pipe may look at who's asking, not act as them.
+const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
+const ERROR_PIPE_BUSY: i32 = 231;
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+/// A signature may include a TPM operation.
+const SIGN_TIMEOUT: Duration = Duration::from_secs(10);
+
+pub struct ServiceSigner {
+    pipe: String,
+    device_id: String,
+    tpm: bool,
+}
+
+impl ServiceSigner {
+    pub fn connect() -> Result<Self, String> {
+        Self::connect_to(DEVICE_PIPE)
+    }
+
+    pub fn connect_to(pipe: &str) -> Result<Self, String> {
+        let hello = request(pipe, json!({"op": "hello"}), CONNECT_TIMEOUT)?;
+        let device_id = hello.get("deviceId").and_then(Value::as_str).ok_or("device service: no deviceId")?;
+        Ok(Self {
+            pipe: pipe.to_string(),
+            device_id: device_id.to_string(),
+            tpm: hello.get("tpm").and_then(Value::as_bool).unwrap_or(false),
+        })
+    }
+}
+
+impl DeviceSigner for ServiceSigner {
+    fn device_id(&self) -> &str {
+        &self.device_id
+    }
+
+    fn has_tpm(&self) -> bool {
+        self.tpm
+    }
+
+    fn sign(&self, nonce: &str, purpose: &str) -> Result<DeviceSignature, String> {
+        let res = request(&self.pipe, json!({"op": "sign", "nonce": nonce, "purpose": purpose}), SIGN_TIMEOUT)?;
+        let decode = |v: &str| base64::engine::general_purpose::STANDARD.decode(v).map_err(|e| format!("device service: {e}"));
+        Ok(DeviceSignature {
+            signature: decode(res.get("signature").and_then(Value::as_str).ok_or("device service: no signature")?)?,
+            tpm_signature: res.get("tpmSignature").and_then(Value::as_str).map(decode).transpose()?,
+        })
+    }
+}
+
+/// One connection per request, on its own thread so a service that hangs
+/// can't hang the caller.
+fn request(pipe: &str, body: Value, timeout: Duration) -> Result<Value, String> {
+    let (tx, rx) = mpsc::channel();
+    let pipe = pipe.to_string();
+    std::thread::spawn(move || {
+        let _ = tx.send(exchange(&pipe, &body));
+    });
+    let res = rx.recv_timeout(timeout).map_err(|_| "rudrm-agent device service didn't answer".to_string())??;
+    if res.get("ok").and_then(Value::as_bool) != Some(true) {
+        let why = res.get("error").and_then(Value::as_str).unwrap_or("refused");
+        return Err(format!("device service: {why}"));
+    }
+    Ok(res)
+}
+
+fn exchange(pipe: &str, body: &Value) -> Result<Value, String> {
+    let started = Instant::now();
+    let mut file = loop {
+        let opened = std::fs::OpenOptions::new()
+            .access_mode(PIPE_ACCESS)
+            .security_qos_flags(SECURITY_IDENTIFICATION)
+            .open(pipe);
+        match opened {
+            Ok(f) => break f,
+            // Between two instances of the pipe: try again.
+            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) && started.elapsed() < CONNECT_TIMEOUT => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(NOT_RUNNING.into()),
+            Err(e) => return Err(format!("{NOT_RUNNING} ({e})")),
+        }
+    };
+    file.write_all(format!("{body}\n").as_bytes()).map_err(|e| format!("device service: {e}"))?;
+    let mut line = String::new();
+    BufReader::new(file).read_line(&mut line).map_err(|e| format!("device service: {e}"))?;
+    serde_json::from_str(&line).map_err(|_| "device service: bad answer".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::signer::DeviceSigner;
+    use signature::Verifier;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn connect_without_service_fails_fast() {
+        let started = Instant::now();
+        let err = ServiceSigner::connect_to(r"\\.\pipe\rudrm-device-nobody-serves-this").err().unwrap();
+        assert_eq!(err, "rudrm-agent device service isn't running");
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn signs_through_the_service() {
+        let key_path = crate::signer::tests::device_01_key();
+        let signer = std::sync::Arc::new(crate::signer::FileSigner::load("dev-1", &key_path).unwrap());
+        let name = format!(r"\\.\pipe\rudrm-device-test2-{}", std::process::id());
+        let server = {
+            let name = name.clone();
+            tokio::spawn(async move { crate::device_service::serve(&name, Ok(signer), true).await })
+        };
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let (signed, id, tpm) = tokio::task::spawn_blocking(move || {
+            let s = ServiceSigner::connect_to(&name).unwrap();
+            (s.sign("0123456789abcdefghij", "clip-redeem\n7c405506-a7d0-4b58-9a2a-f454813bea46"), s.device_id().to_string(), s.has_tpm())
+        })
+        .await
+        .unwrap();
+        assert_eq!(id, "dev-1");
+        assert!(!tpm);
+        let signed = signed.unwrap();
+        let sig = ml_dsa::Signature::<ml_dsa::MlDsa65>::try_from(signed.signature.as_slice()).unwrap();
+        crate::device_key::DeviceKey::load_from_pkcs8_pem(&key_path)
+            .unwrap()
+            .verifying_key()
+            .verify(b"0123456789abcdefghij\nclip-redeem\n7c405506-a7d0-4b58-9a2a-f454813bea46", &sig)
+            .unwrap();
+        server.abort();
+    }
+
+    /// What an ordinary signed-in user gets on the service's pipe: no
+    /// FILE_CREATE_PIPE_INSTANCE, so asking for GENERIC_WRITE would be refused.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn interactive_rights_are_enough_to_connect() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let name = format!(r"\\.\pipe\rudrm-device-test3-{}", std::process::id());
+        let sd = crate::pipe::security::PipeSd::from_sddl("D:P(A;;GA;;;SY)(A;;0x12019b;;;IU)").unwrap();
+        let mut opts = tokio::net::windows::named_pipe::ServerOptions::new();
+        let server = sd.create(&mut opts, &name).unwrap();
+        let answering = tokio::spawn(async move {
+            server.connect().await.unwrap();
+            let (r, mut w) = tokio::io::split(server);
+            let mut lines = BufReader::new(r).lines();
+            lines.next_line().await.unwrap().unwrap();
+            w.write_all(b"{\"ok\":true,\"deviceId\":\"d\",\"tpm\":true}\n").await.unwrap();
+            w.flush().await.unwrap();
+            let _ = lines.next_line().await;
+        });
+        let n = name.clone();
+        let signer = tokio::task::spawn_blocking(move || ServiceSigner::connect_to(&n)).await.unwrap().unwrap();
+        assert!(signer.has_tpm());
+        answering.await.unwrap();
+    }
+}

@@ -10,6 +10,9 @@ It installs into `Program Files\RUDRM`, per machine:
 
 - `rudrm-agent.exe`, and a sign-in Run entry (`HKLM\...\Run`, "RUDRM agent") that starts
   `rudrm-agent pipe-server --hide-console` in each user's session for the Office add-ins.
+- The device service `RudrmDevice` (`rudrm-agent device-service`, LocalSystem, automatic start),
+  the only process that holds the device key, and `C:\ProgramData\RUDRM\device`, readable by
+  SYSTEM and Administrators only. It runs even before the machine is enrolled, and says so.
 - `com.rudrm.agent.json`, the native messaging host manifest, registered for Chrome and Edge
   under `HKLM\SOFTWARE\{Google\Chrome,Microsoft\Edge}\NativeMessagingHosts\com.rudrm.agent`. Its
   `path` is relative (`rudrm-agent.exe`). It allows only the helper extension's fixed ID.
@@ -18,23 +21,25 @@ It installs into `Program Files\RUDRM`, per machine:
 - Optional agent defaults in `HKLM\SOFTWARE\RUDRM\Agent`, from properties:
 
 ```
-msiexec /i rudrm-0.9.0.msi SERVER=https://drm.example.com CABUNDLE="C:\ProgramData\RUDRM\ca-bundle.pem" ^
-        DEVICEID=<uuid from enrollment> DEVICEKEY="C:\ProgramData\RUDRM\device.key"
+msiexec /i rudrm-0.9.0.msi SERVER=https://drm.example.com CABUNDLE="C:\ProgramData\RUDRM\ca-bundle.pem"
 ```
 
-Group Policy (`deploy/policy`) overrides any of them.
+Group Policy (`deploy/policy`) overrides any of them. The helpers use the service's key only with
+these machine settings, never with `--config` or `RUDRM_AGENT_CONFIG`.
+
+`DEVICEID` and `DEVICEKEY` (a PEM path) are for a machine without the service's own key: the
+helpers then read that file themselves, so anyone who can run them can copy the key. Leave them
+unset on real machines.
 
 **What it doesn't do:**
 
-- **Enroll the device.** The device key and cert come from the PKI; put the key somewhere only
-  SYSTEM and the device's users can read.
+- **Enroll the device.** See `docs/user-management.md`.
 - **Make Office trust the add-ins.** They're signed with whatever certificate the build used. On
   the dev machine that's a self-signed certificate, so each user gets Office's trust prompt. For
   production, sign with a real code-signing certificate and push it to Trusted Publishers by
   policy.
 - **Install the browser extension.** That's `ExtensionInstallForcelist`, in `deploy/policy`.
-- **Run the agent as a Windows service.** There's no service yet (threat model T-15). The Run
-  entry starts a per-user process at sign-in.
+- **Authenticode-sign** `rudrm-agent.exe` or the MSI.
 
 **Verified (2026-12-08):**
 

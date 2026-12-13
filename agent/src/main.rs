@@ -9,6 +9,8 @@ mod device_service;
 mod native_msg;
 mod signer;
 #[cfg(windows)]
+mod service_signer;
+#[cfg(windows)]
 mod pipe;
 #[cfg(windows)]
 mod tray;
@@ -185,9 +187,9 @@ async fn main() {
         Command::DeviceService { console, config } => {
             let result = async {
                 if !console {
-                    return Err("only --console is implemented".to_string());
+                    return device_service::run_as_service();
                 }
-                let signer = device_service::load_signer(&config::resolve(config)?)?;
+                let signer = config::resolve(config).and_then(|c| device_service::load_signer(&c));
                 eprintln!("rudrm-agent: device service on {}", device_service::DEVICE_PIPE);
                 device_service::serve(device_service::DEVICE_PIPE, signer, false).await
             }
@@ -301,10 +303,12 @@ fn resolve_settings(
     if let (Some(d), Some(k), Some(s), Some(c)) =
         (device_id.clone(), device_key.clone(), server.clone(), ca_bundle.clone())
     {
-        return Ok(config::AgentConfig { device_id: Some(d), device_key: Some(k), server: s, ca_bundle: c });
+        return Ok(config::AgentConfig { device_id: Some(d), device_key: Some(k), server: s, ca_bundle: c, user_supplied: true });
     }
+    let overridden = server.is_some() || ca_bundle.is_some();
     let cfg = config::resolve(config_path)?;
     Ok(config::AgentConfig {
+        user_supplied: cfg.user_supplied || overridden,
         device_id: device_id.or(cfg.device_id),
         device_key: device_key.or(cfg.device_key),
         server: server.unwrap_or(cfg.server),
