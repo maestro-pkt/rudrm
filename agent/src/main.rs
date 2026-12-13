@@ -9,6 +9,8 @@ mod lease_crypto;
 mod device_service;
 #[cfg(windows)]
 mod enroll;
+#[cfg(windows)]
+mod harden;
 mod native_msg;
 mod signer;
 #[cfg(windows)]

@@ -729,6 +729,12 @@ Tier E lease proofs, added 2026-12-13 (`p9-tier-e-lease.test.ts`):
 | P9-84 | The same proof twice: 401, nonce reused |
 | P9-85 | A device other than the one the license was issued to: 403 |
 
+Viewer process lock-down, added 2026-12-13 (`cargo test harden` covers the rest):
+
+| ID | Check |
+|---|---|
+| P9-89 | (By hand) `New-Item -Force HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments \| New-ItemProperty -Name rudrm-agent.exe -Value "--remote-debugging-port=9222"`, then `rudrm-agent viewer --content <id>`: it refuses with "WebView2 policy AdditionalBrowserArguments is set for rudrm-agent.exe; the protected viewer won't open", and no window loads. Afterwards `Remove-ItemProperty` the value |
+
 **Known flaky check: T-03.** About 1 run in 3, the 2 MB upload in T-03 gets no answer and the test
 times out after 30 s. Reproduced with a plain Node client, with and without a client
 certificate: the server sometimes never sends its early 413 for a body it hasn't read, and logs

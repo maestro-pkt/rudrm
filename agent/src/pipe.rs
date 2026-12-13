@@ -78,6 +78,8 @@ struct Ctx {
 const IDENTITY_POLL: Duration = Duration::from_secs(2);
 
 pub async fn serve(settings: Settings, allow_any_client: bool, tray: bool) -> Result<(), String> {
+    // The person's lease keys pass through this process.
+    crate::harden::restrict_process(unsafe { windows::Win32::System::Threading::GetCurrentProcess() })?;
     let name = pipe_name();
     let sa = security::PipeSd::owner_only().map_err(|e| format!("building pipe security descriptor: {e}"))?;
     let ctx = Arc::new(Ctx {
