@@ -96,7 +96,7 @@ fn request(pipe: &str, server: Server, body: Value, timeout: Duration) -> Result
 
 /// SYSTEM's default owner is the Administrators group, and a user who isn't
 /// elevated can give a pipe neither owner.
-fn owned_by_the_system(pipe: &std::fs::File) -> bool {
+pub fn owned_by_the_system(object: &std::fs::File) -> bool {
     use windows::Win32::Foundation::{LocalFree, HANDLE, HLOCAL};
     use windows::Win32::Security::Authorization::{GetSecurityInfo, SE_KERNEL_OBJECT};
     use windows::Win32::Security::{
@@ -106,7 +106,7 @@ fn owned_by_the_system(pipe: &std::fs::File) -> bool {
         let mut owner = PSID::default();
         let mut sd = PSECURITY_DESCRIPTOR::default();
         let read = GetSecurityInfo(
-            HANDLE(pipe.as_raw_handle()),
+            HANDLE(object.as_raw_handle()),
             SE_KERNEL_OBJECT,
             OWNER_SECURITY_INFORMATION,
             Some(&mut owner),

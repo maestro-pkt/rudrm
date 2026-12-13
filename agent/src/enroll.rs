@@ -17,6 +17,41 @@ use base64::Engine;
 use serde_json::json;
 use std::path::Path;
 
+/// The key folder: SYSTEM and Administrators only, owned by Administrators.
+pub const KEY_DIR_SDDL: &str = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+/// `ProgramData\RUDRM` above it (the MSI sets the same): whoever controls it
+/// could swap the key folder or the CA bundle. Users may read.
+const PARENT_DIR_SDDL: &str = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)";
+
+const READ_CONTROL: u32 = 0x0002_0000;
+const WRITE_DAC: u32 = 0x0004_0000;
+const WRITE_OWNER: u32 = 0x0008_0000;
+
+/// Opens a file or folder itself, never what a link points to.
+fn open_no_follow(path: &Path, access: u32) -> Result<std::fs::File, String> {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    const BACKUP_SEMANTICS_OPEN_REPARSE_POINT: u32 = 0x0200_0000 | 0x0020_0000;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+    let file = std::fs::OpenOptions::new()
+        .access_mode(access)
+        .custom_flags(BACKUP_SEMANTICS_OPEN_REPARSE_POINT)
+        .open(path)
+        .map_err(|e| format!("opening {}: {e}", path.display()))?;
+    let attributes = file.metadata().map_err(|e| format!("reading {}: {e}", path.display()))?.file_attributes();
+    if attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(format!("{} is a link; remove it and enrol again", path.display()));
+    }
+    Ok(file)
+}
+
+/// Refuses anything a user could have put there or could change.
+pub fn system_owned(path: &Path) -> Result<(), String> {
+    if !crate::service_signer::owned_by_the_system(&open_no_follow(path, READ_CONTROL)?) {
+        return Err(format!("{} is not owned by SYSTEM or Administrators; remove it and enrol again", path.display()));
+    }
+    Ok(())
+}
+
 pub fn enroll(data_dir: &Path, out_dir: &Path) -> Result<(), String> {
     let seed_file = data_dir.join(SEED_FILE);
     // A second enrolment would orphan the certificate the first one got.
@@ -48,7 +83,11 @@ pub fn enroll(data_dir: &Path, out_dir: &Path) -> Result<(), String> {
 
 fn make_keys(data_dir: &Path, out_dir: &Path, seed_file: &Path) -> Result<(), String> {
     let elevated = |e: String| format!("{e}. enroll must run in an elevated (administrator) prompt");
-    protect_dir(data_dir).map_err(elevated)?;
+    // Parent first: once it's protected, the folder under it can't be swapped.
+    if let Some(parent) = data_dir.parent() {
+        protect_dir(parent, PARENT_DIR_SDDL).map_err(elevated)?;
+    }
+    protect_dir(data_dir, KEY_DIR_SDDL).map_err(elevated)?;
     let sign = TpmKey::open_or_create(SIGN_KEY, TpmAlg::EcdsaP256, true).map_err(elevated)?;
     let seal = TpmKey::open_or_create(SEAL_KEY, TpmAlg::Rsa2048, true).map_err(elevated)?;
     let (key, seed) = DeviceKey::generate()?;
@@ -78,21 +117,24 @@ pub fn set_device_id(data_dir: &Path, id: &str) -> Result<(), String> {
     std::fs::write(&file, json!({ "deviceId": id }).to_string()).map_err(|e| format!("writing {}: {e}", file.display()))
 }
 
-/// The key folder: SYSTEM and Administrators only, owned by Administrators.
-/// ProgramData lets any user create folders, so an existing one is taken over.
-fn protect_dir(dir: &Path) -> Result<(), String> {
+/// Takes the folder over: owner and DACL, on a handle to the folder itself.
+pub fn protect_dir(dir: &Path, sddl: &str) -> Result<(), String> {
+    use std::os::windows::io::AsRawHandle;
     use windows::core::{HSTRING, PCWSTR};
-    use windows::Win32::Foundation::{LocalFree, HLOCAL};
+    use windows::Win32::Foundation::{LocalFree, HANDLE, HLOCAL};
     use windows::Win32::Security::Authorization::{
-        ConvertStringSecurityDescriptorToSecurityDescriptorW, SetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT,
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, SetSecurityInfo, SDDL_REVISION_1, SE_FILE_OBJECT,
     };
     use windows::Win32::Security::{
         GetSecurityDescriptorDacl, GetSecurityDescriptorOwner, ACL, DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION,
         PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
     };
     std::fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
+    // Links are refused before anything else, so that needs no rights.
+    drop(open_no_follow(dir, READ_CONTROL)?);
+    let handle = open_no_follow(dir, READ_CONTROL | WRITE_DAC | WRITE_OWNER)?;
     let failed = |e: windows::core::Error| format!("protecting {}: {}", dir.display(), e.message());
-    let sddl = HSTRING::from("O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)");
+    let sddl = HSTRING::from(sddl);
     unsafe {
         let mut sd = PSECURITY_DESCRIPTOR::default();
         ConvertStringSecurityDescriptorToSecurityDescriptorW(PCWSTR(sddl.as_ptr()), SDDL_REVISION_1, &mut sd, None).map_err(failed)?;
@@ -102,8 +144,8 @@ fn protect_dir(dir: &Path) -> Result<(), String> {
         let set = GetSecurityDescriptorOwner(sd, &mut owner, &mut defaulted)
             .and_then(|()| GetSecurityDescriptorDacl(sd, &mut present, &mut dacl, &mut defaulted))
             .and_then(|()| {
-                SetNamedSecurityInfoW(
-                    &HSTRING::from(dir.as_os_str()),
+                SetSecurityInfo(
+                    HANDLE(handle.as_raw_handle()),
                     SE_FILE_OBJECT,
                     OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
                     Some(owner),

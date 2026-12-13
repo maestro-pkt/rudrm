@@ -104,6 +104,16 @@ pub struct TpmSigner {
 
 impl TpmSigner {
     pub fn load(dir: &Path) -> Result<Self, String> {
+        // Nothing a user could have planted or could change.
+        crate::enroll::system_owned(dir)?;
+        if let Some(parent) = dir.parent() {
+            crate::enroll::system_owned(parent)?;
+        }
+        for file in [SEED_FILE, ID_FILE] {
+            if dir.join(file).exists() {
+                crate::enroll::system_owned(&dir.join(file))?;
+            }
+        }
         let device_id = read_device_id(dir)?;
         let sealed = std::fs::read(dir.join(SEED_FILE)).map_err(|e| format!("reading {SEED_FILE}: {e}"))?;
         let seed = TpmKey::open(SEAL_KEY, true)?.decrypt_oaep_sha256(&sealed)?;
@@ -547,5 +557,40 @@ mod tests {
         crate::enroll::set_device_id(&dir, ID).unwrap();
         assert_eq!(read_device_id(&dir).unwrap(), ID);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Any user can create folders in ProgramData; theirs isn't trusted.
+    #[test]
+    fn a_key_folder_a_user_owns_is_refused() {
+        let dir = temp_dir("planted");
+        std::fs::write(dir.join("seed.sealed"), b"x").unwrap();
+        std::fs::write(dir.join("device.json"), br#"{"deviceId":"d"}"#).unwrap();
+        let owned = std::process::Command::new("icacls")
+            .arg(&dir)
+            .args(["/setowner", &std::env::var("USERNAME").unwrap()])
+            .output()
+            .unwrap();
+        assert!(owned.status.success());
+        let err = TpmSigner::load(&dir).err().unwrap();
+        assert!(err.contains("not owned by SYSTEM or Administrators"), "{err}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_key_folder_that_is_a_link_is_refused() {
+        let base = temp_dir("link");
+        let target = base.join("target");
+        std::fs::create_dir_all(&target).unwrap();
+        let link = base.join("device");
+        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&target).output().unwrap();
+        assert!(made.status.success());
+        for err in [
+            TpmSigner::load(&link).err().unwrap(),
+            crate::enroll::protect_dir(&link, crate::enroll::KEY_DIR_SDDL).err().unwrap(),
+        ] {
+            assert!(err.contains("is a link"), "{err}");
+        }
+        std::fs::remove_dir(&link).unwrap();
+        std::fs::remove_dir_all(&base).unwrap();
     }
 }

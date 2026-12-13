@@ -50,6 +50,7 @@
     </StandardDirectory>
 
     <Feature Id="Agent" Title="Agent, device service and browser host" Level="1">
+      <ComponentRef Id="DataFolder" />
       <ComponentRef Id="DeviceDataFolder" />
       <ComponentGroupRef Id="AgentFiles" />
     </Feature>
@@ -60,9 +61,16 @@
   </Package>
 
   <Fragment>
+    <!-- Also the parent: a user may have created it first, and whoever controls
+         it could swap the key folder or the CA bundle in it. Users may read. -->
+    <Component Id="DataFolder" Directory="RudrmData" Bitness="always64" Guid="7CF02DDB-AB2E-4393-8A0D-145000408C39">
+      <CreateFolder>
+        <PermissionEx Sddl="O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)" />
+      </CreateFolder>
+    </Component>
     <Component Id="DeviceDataFolder" Directory="DeviceData" Bitness="always64" Guid="76B8C342-ADAB-442A-9841-9AC082B23C1C">
       <CreateFolder>
-        <PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" />
+        <PermissionEx Sddl="O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" />
       </CreateFolder>
     </Component>
   </Fragment>
