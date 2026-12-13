@@ -1,0 +1,4 @@
+# Link the C runtime statically: a clean Windows has no vcruntime140.dll, and
+# the MSI doesn't carry the redistributable (rudrm-agent.exe didn't start).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

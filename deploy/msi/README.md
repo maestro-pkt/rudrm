@@ -8,7 +8,8 @@ it was accepted on 2026-12-08, at the user's request.
 
 It installs into `Program Files\RUDRM`, per machine:
 
-- `rudrm-agent.exe`, and a sign-in Run entry (`HKLM\...\Run`, "RUDRM agent") that starts
+- `rudrm-agent.exe` (C runtime linked in, so it needs no Visual C++ redistributable;
+  `agent/.cargo/config.toml`), and a sign-in Run entry (`HKLM\...\Run`, "RUDRM agent") that starts
   `rudrm-agent pipe-server --hide-console` in each user's session for the Office add-ins.
 - The device service `RudrmDevice` (`rudrm-agent device-service`, LocalSystem, automatic start),
   the only process that holds the device key, and `C:\ProgramData\RUDRM\device`, readable by

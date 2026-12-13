@@ -171,8 +171,9 @@ impl TpmKey {
 
     /// Removes the key from the TPM's store.
     pub fn delete(mut self) -> Result<(), String> {
-        // NCryptDeleteKey frees the handle when it succeeds.
-        unsafe { NCryptDeleteKey(self.key, NCRYPT_SILENT_FLAG.0) }.map_err(failed("deleting a TPM key"))?;
+        // NCryptDeleteKey frees the handle when it succeeds. The TPM provider
+        // refuses the silent flag here (NTE_BAD_FLAGS).
+        unsafe { NCryptDeleteKey(self.key, 0) }.map_err(failed("deleting a TPM key"))?;
         self.key = NCRYPT_KEY_HANDLE::default();
         Ok(())
     }
