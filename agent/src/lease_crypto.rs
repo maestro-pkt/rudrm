@@ -1,0 +1,134 @@
+//! The client half of a lease: an ephemeral ML-KEM-768 key, HKDF-SHA-384 and
+//! AES-256-GCM, matching server/utils/pqc.ts. Used for Office clips (clip.rs)
+//! and for the protected viewer's Tier E keys (viewer.rs).
+
+use crate::device_api::purpose_digest;
+use aes_gcm::aead::{Aead, KeyInit};
+use aes_gcm::{Aes256Gcm, Nonce};
+use base64::engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD as B64URL};
+use base64::Engine;
+use hkdf::Hkdf;
+use ml_kem::{Ciphertext, Decapsulate, DecapsulationKey, EncapsulationKey, KeyExport, MlKem768, Seed};
+use sha2::Sha384;
+use std::collections::HashMap;
+use zeroize::Zeroizing;
+
+/// A fresh ephemeral ML-KEM-768 key, one per lease, and its public half as
+/// the JWK `pub` value (server/utils/pqc.ts MlKemJwk). The key zeroizes on drop.
+pub fn new_kem() -> (DecapsulationKey<MlKem768>, String) {
+    let mut seed = Zeroizing::new([0u8; 64]);
+    getrandom::fill(seed.as_mut_slice()).expect("the system random source");
+    let dk = DecapsulationKey::<MlKem768>::from_seed(Seed::from(*seed));
+    let public = B64URL.encode(dk.encapsulation_key().to_bytes());
+    (dk, public)
+}
+
+/// What is signed for a lease (`prefix`: clip-lease or tier-e-lease). Matches
+/// `leaseRequestDigest` in server/server/utils/device-auth.ts.
+pub fn lease_purpose(prefix: &str, license_id: &str, pub_b64url: &str, segment_ids: &[String], previous: Option<&str>) -> String {
+    let digest = purpose_digest(&format!("{pub_b64url}\n{}\n{}", segment_ids.join(","), previous.unwrap_or("")));
+    format!("{prefix}\n{license_id}\n{digest}")
+}
+
+/// The segment keys of a lease, from (segmentId, wrappedKey) pairs.
+pub fn unwrap_lease(
+    dk: &DecapsulationKey<MlKem768>,
+    kem_ct_b64: &str,
+    lease_id: &str,
+    wrapped: &[(String, String)],
+) -> Result<HashMap<String, Zeroizing<Vec<u8>>>, String> {
+    let kem_ct = B64.decode(kem_ct_b64).map_err(|e| format!("kemCiphertext: {e}"))?;
+    let kem_ct = Ciphertext::<MlKem768>::try_from(kem_ct.as_slice())
+        .map_err(|_| format!("kemCiphertext: wrong length {}", kem_ct.len()))?;
+    let mut shared = dk.decapsulate(&kem_ct);
+    // HKDF-SHA-384, empty salt, info = leaseId - pqc.ts `deriveLeaseWrapKey`.
+    let mut wrap_key = Zeroizing::new([0u8; 32]);
+    let expanded = Hkdf::<Sha384>::new(None, shared.as_slice()).expand(lease_id.as_bytes(), wrap_key.as_mut_slice());
+    shared.as_mut_slice().fill(0);
+    expanded.map_err(|_| "HKDF failed".to_string())?;
+    wrapped
+        .iter()
+        .map(|(segment_id, key)| {
+            let blob = B64.decode(key).map_err(|e| format!("wrappedKey: {e}"))?;
+            Ok((segment_id.clone(), Zeroizing::new(decrypt_segment(wrap_key.as_slice(), &blob)?)))
+        })
+        .collect()
+}
+
+/// AES-256-GCM over this repo's wire layout, iv(12) || tag(16) || ciphertext
+/// (the `aead` API wants ciphertext || tag).
+pub fn decrypt_segment(key: &[u8], blob: &[u8]) -> Result<Vec<u8>, String> {
+    if blob.len() < 28 {
+        return Err("AES-GCM blob too short".into());
+    }
+    let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| "AES-256 key must be 32 bytes".to_string())?;
+    let nonce = Nonce::try_from(&blob[..12]).map_err(|_| "bad IV".to_string())?;
+    let mut ct_tag = Vec::with_capacity(blob.len() - 12);
+    ct_tag.extend_from_slice(&blob[28..]);
+    ct_tag.extend_from_slice(&blob[12..28]);
+    cipher
+        .decrypt(&nonce, ct_tag.as_slice())
+        .map_err(|_| "AES-GCM authentication failed".to_string())
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// iv || tag || ciphertext, as the server writes it.
+    pub(crate) fn server_encrypt(key: &[u8], plain: &[u8]) -> Vec<u8> {
+        let mut iv = [0u8; 12];
+        getrandom::fill(&mut iv).unwrap();
+        let cipher = Aes256Gcm::new_from_slice(key).unwrap();
+        let ct_tag = cipher.encrypt(&Nonce::try_from(&iv[..]).unwrap(), plain).unwrap();
+        let (ct, tag) = ct_tag.split_at(ct_tag.len() - 16);
+        [&iv[..], tag, ct].concat()
+    }
+
+    /// What the server does for a lease to `pub_b64url`: (kemCiphertext, wrapped keys).
+    pub(crate) fn server_lease(pub_b64url: &str, lease_id: &str, deks: &[(&str, [u8; 32])]) -> (String, Vec<(String, String)>) {
+        let bytes = B64URL.decode(pub_b64url).unwrap();
+        let ek = EncapsulationKey::<MlKem768>::new(&bytes.as_slice().try_into().unwrap()).unwrap();
+        let mut m = [0u8; 32];
+        getrandom::fill(&mut m).unwrap();
+        let (ct, shared) = ek.encapsulate_deterministic(&m.into());
+        let mut wrap = [0u8; 32];
+        Hkdf::<Sha384>::new(None, shared.as_slice()).expand(lease_id.as_bytes(), &mut wrap).unwrap();
+        let wrapped = deks.iter().map(|(id, dek)| (id.to_string(), B64.encode(server_encrypt(&wrap, dek)))).collect();
+        (B64.encode(ct), wrapped)
+    }
+
+    /// The digest is Node's: tierELeasePurpose("L","PUB",["a","b"],"p") from tests/lib/drm.mjs.
+    #[test]
+    fn lease_purpose_matches_server() {
+        assert_eq!(
+            lease_purpose("tier-e-lease", "L", "PUB", &["a".into(), "b".into()], Some("p")),
+            "tier-e-lease\nL\nzoSX6XQee6u25wEgZZ9baj6hA6Kjs53BKYEgyp2IsGg"
+        );
+        assert_eq!(
+            lease_purpose("clip-lease", "L", "PUB", &["a".into(), "b".into()], None),
+            format!("clip-lease\nL\n{}", crate::device_api::purpose_digest("PUB\na,b\n"))
+        );
+    }
+
+    #[test]
+    fn unwrap_round_trip() {
+        let (dk, public) = new_kem();
+        let (kem_ct, wrapped) = server_lease(&public, "lease-1", &[("a", [1; 32]), ("b", [2; 32])]);
+        let deks = unwrap_lease(&dk, &kem_ct, "lease-1", &wrapped).unwrap();
+        assert_eq!(deks["a"].as_slice(), [1; 32]);
+        assert_eq!(decrypt_segment(&deks["b"], &server_encrypt(&[2; 32], b"hello")).unwrap(), b"hello");
+        // Bound to the lease id.
+        assert!(unwrap_lease(&dk, &kem_ct, "lease-2", &wrapped).is_err());
+    }
+
+    #[test]
+    fn a_tampered_blob_is_refused() {
+        let blob = server_encrypt(&[7; 32], b"hello");
+        assert_eq!(decrypt_segment(&[7; 32], &blob).unwrap(), b"hello");
+        let mut bad = blob.clone();
+        bad[30] ^= 1;
+        assert!(decrypt_segment(&[7; 32], &bad).is_err());
+        assert!(decrypt_segment(&[7; 32], &blob[..20]).is_err());
+    }
+}

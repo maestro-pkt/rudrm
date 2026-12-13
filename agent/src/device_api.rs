@@ -84,14 +84,9 @@ impl DeviceApi {
         serde_json::from_str(&text).map_err(|e| format!("{path}: parsing response: {e}"))
     }
 
-    /// POST `path` with `fields` plus deviceId/nonce/signature, the
-    /// signature covering `purpose`.
-    pub async fn signed_post<T: DeserializeOwned>(
-        &self,
-        path: &str,
-        purpose: &str,
-        mut fields: Map<String, Value>,
-    ) -> Result<T, String> {
+    /// `deviceId`, `nonce`, `signature` (and `tpmSignature`): a fresh nonce,
+    /// signed over `purpose` (`DeviceSignedFields` on the server).
+    pub async fn proof(&self, purpose: &str) -> Result<Map<String, Value>, String> {
         #[derive(serde::Deserialize)]
         struct Nonce {
             nonce: String,
@@ -101,12 +96,24 @@ impl DeviceApi {
             .await?;
         let signed = signer::sign(self.signer.clone(), n.nonce.clone(), purpose.to_string()).await?;
         let b64 = |b: &[u8]| Value::String(base64::engine::general_purpose::STANDARD.encode(b));
+        let mut fields = Map::new();
         fields.insert("deviceId".into(), Value::String(self.signer.device_id().to_string()));
         fields.insert("nonce".into(), Value::String(n.nonce));
         fields.insert("signature".into(), b64(&signed.signature));
         if let Some(t) = &signed.tpm_signature {
             fields.insert("tpmSignature".into(), b64(t));
         }
+        Ok(fields)
+    }
+
+    /// POST `path` with `fields` plus the device's proof over `purpose`.
+    pub async fn signed_post<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        purpose: &str,
+        mut fields: Map<String, Value>,
+    ) -> Result<T, String> {
+        fields.extend(self.proof(purpose).await?);
         self.post_json(path, &Value::Object(fields)).await
     }
 }

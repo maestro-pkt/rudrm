@@ -16,16 +16,12 @@
 //! The only state kept between calls is the lease chain (licenseId ->
 //! last leaseId), so renewals bump `renewalCount` server-side.
 
-use crate::device_api::{purpose_digest, DeviceApi};
-use aes_gcm::aead::{Aead, KeyInit};
-use aes_gcm::{Aes256Gcm, Nonce};
-use base64::engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD as B64URL};
+use crate::device_api::DeviceApi;
+use crate::lease_crypto::{decrypt_segment, lease_purpose, new_kem, unwrap_lease};
+use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
-use hkdf::Hkdf;
-use ml_kem::{Ciphertext, Decapsulate, DecapsulationKey, KeyExport, MlKem768, Seed};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use sha2::Sha384;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -151,14 +147,8 @@ pub async fn open(api: &DeviceApi, state: &ClipState, pkg: &ClipPackage) -> Resu
     let segment_ids: Vec<String> = pkg.segments.iter().map(|s| s.segment_id.clone()).collect();
     let previous = state.last_lease.lock().unwrap().get(&pkg.license_id).cloned();
 
-    // Fresh ephemeral ML-KEM-768 keypair per lease.
-    let mut seed = [0u8; 64];
-    getrandom::fill(&mut seed).map_err(|e| format!("getrandom: {e}"))?;
-    let dk = DecapsulationKey::<MlKem768>::from_seed(Seed::from(seed));
-    seed.fill(0);
-    let pub_b64url = B64URL.encode(dk.encapsulation_key().to_bytes());
-
-    let purpose = clip_lease_purpose(&pkg.license_id, &pub_b64url, &segment_ids, previous.as_deref());
+    let (dk, pub_b64url) = new_kem();
+    let purpose = lease_purpose("clip-lease", &pkg.license_id, &pub_b64url, &segment_ids, previous.as_deref());
     let mut fields = Map::new();
     fields.insert("licenseId".into(), json!(pkg.license_id));
     // Same JWK shape the browser sends (server/utils/pqc.ts MlKemJwk).
@@ -169,23 +159,14 @@ pub async fn open(api: &DeviceApi, state: &ClipState, pkg: &ClipPackage) -> Resu
     }
     let lease: LeaseResponse = api.signed_post("/api/clip/lease", &purpose, fields).await?;
 
-    let kem_ct = B64.decode(&lease.kem_ciphertext).map_err(|e| format!("kemCiphertext: {e}"))?;
-    let kem_ct = Ciphertext::<MlKem768>::try_from(kem_ct.as_slice())
-        .map_err(|_| format!("kemCiphertext: wrong length {}", kem_ct.len()))?;
-    let shared = dk.decapsulate(&kem_ct);
-    let wrap_key = derive_lease_wrap_key(shared.as_slice(), &lease.lease_id);
+    let wrapped: Vec<(String, String)> = lease.segments.iter().map(|w| (w.segment_id.clone(), w.wrapped_key.clone())).collect();
+    let deks = unwrap_lease(&dk, &lease.kem_ciphertext, &lease.lease_id, &wrapped)?;
 
     let mut paragraphs = Vec::with_capacity(pkg.segments.len());
     for seg in &pkg.segments {
-        let wrapped = lease
-            .segments
-            .iter()
-            .find(|w| w.segment_id == seg.segment_id)
-            .ok_or_else(|| format!("lease has no key for segment {}", seg.segment_id))?;
-        let mut dek = aes_gcm_decrypt(&wrap_key, &B64.decode(&wrapped.wrapped_key).map_err(|e| e.to_string())?)?;
-        let plain = aes_gcm_decrypt(&dek, &B64.decode(&seg.ciphertext).map_err(|e| e.to_string())?);
-        dek.fill(0);
-        let text = segment_text(&seg.kind, plain?).map_err(|e| format!("segment {}: {e}", seg.index))?;
+        let dek = deks.get(&seg.segment_id).ok_or_else(|| format!("lease has no key for segment {}", seg.segment_id))?;
+        let plain = decrypt_segment(dek, &B64.decode(&seg.ciphertext).map_err(|e| e.to_string())?)?;
+        let text = segment_text(&seg.kind, plain).map_err(|e| format!("segment {}: {e}", seg.index))?;
         paragraphs.push(Paragraph { index: seg.index, text });
     }
 
@@ -231,38 +212,6 @@ fn check_target_app(app: &str) -> Result<(), String> {
     }
 }
 
-/// Must match `clipLeasePurpose` in server/server/api/clip/lease.post.ts.
-fn clip_lease_purpose(license_id: &str, pub_b64url: &str, segment_ids: &[String], previous: Option<&str>) -> String {
-    let digest = purpose_digest(&format!("{pub_b64url}\n{}\n{}", segment_ids.join(","), previous.unwrap_or("")));
-    format!("clip-lease\n{license_id}\n{digest}")
-}
-
-/// HKDF-SHA-384, empty salt, info = leaseId, 32 bytes - server/utils/pqc.ts
-/// `deriveLeaseWrapKey`.
-fn derive_lease_wrap_key(shared: &[u8], lease_id: &str) -> [u8; 32] {
-    let mut out = [0u8; 32];
-    Hkdf::<Sha384>::new(None, shared)
-        .expand(lease_id.as_bytes(), &mut out)
-        .expect("32 bytes is a valid HKDF-SHA-384 output length");
-    out
-}
-
-/// This repo's wire convention is iv(12) || tag(16) || ciphertext; the
-/// `aead` API wants ciphertext || tag.
-fn aes_gcm_decrypt(key: &[u8], blob: &[u8]) -> Result<Vec<u8>, String> {
-    if blob.len() < 28 {
-        return Err("AES-GCM blob too short".into());
-    }
-    let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| "AES-256 key must be 32 bytes".to_string())?;
-    let nonce = Nonce::try_from(&blob[..12]).map_err(|_| "bad IV".to_string())?;
-    let mut ct_tag = Vec::with_capacity(blob.len() - 12);
-    ct_tag.extend_from_slice(&blob[28..]);
-    ct_tag.extend_from_slice(&blob[12..28]);
-    cipher
-        .decrypt(&nonce, ct_tag.as_slice())
-        .map_err(|_| "AES-GCM authentication failed".to_string())
-}
-
 fn renew_after_ms(expires_at: &str) -> u64 {
     let Some(expiry) = parse_rfc3339_ms(expires_at) else { return 60_000 };
     let now = std::time::SystemTime::now()
@@ -296,7 +245,6 @@ fn parse_rfc3339_ms(s: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aes_gcm::aead::Aead;
 
     #[test]
     fn segment_text_handles_each_kind() {
@@ -317,20 +265,6 @@ mod tests {
     }
 
     #[test]
-    fn aes_gcm_wire_format_round_trips() {
-        let key = [7u8; 32];
-        let iv = [9u8; 12];
-        let cipher = Aes256Gcm::new_from_slice(&key).unwrap();
-        let ct_tag = cipher.encrypt(&Nonce::try_from(&iv[..]).unwrap(), b"hello".as_ref()).unwrap();
-        let (ct, tag) = ct_tag.split_at(ct_tag.len() - 16);
-        let blob = [&iv[..], tag, ct].concat();
-        assert_eq!(aes_gcm_decrypt(&key, &blob).unwrap(), b"hello");
-        let mut bad = blob.clone();
-        bad[30] ^= 1;
-        assert!(aes_gcm_decrypt(&key, &bad).is_err());
-    }
-
-    #[test]
     fn apply_trim_keeps_only_the_selection() {
         let ps = |v: &[(u32, &str)]| v.iter().map(|(i, t)| Paragraph { index: *i, text: t.to_string() }).collect::<Vec<_>>();
         let texts = |v: &Vec<Paragraph>| v.iter().map(|p| p.text.clone()).collect::<Vec<_>>();
@@ -346,11 +280,5 @@ mod tests {
         let mut odd = ps(&[(0, "a😀b")]);
         apply_trim(&mut odd, Trim { start_index: 0, start_offset: 2, end_index: 0, end_offset: 99 });
         assert_eq!(texts(&odd), ["😀b"]);
-    }
-
-    #[test]
-    fn lease_purpose_matches_server_shape() {
-        let p = clip_lease_purpose("L", "PUB", &["a".into(), "b".into()], None);
-        assert_eq!(p, format!("clip-lease\nL\n{}", purpose_digest("PUB\na,b\n")));
     }
 }

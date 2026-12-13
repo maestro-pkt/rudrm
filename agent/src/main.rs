@@ -4,6 +4,7 @@ mod clip;
 mod config;
 mod device_api;
 mod device_key;
+mod lease_crypto;
 #[cfg(windows)]
 mod device_service;
 #[cfg(windows)]

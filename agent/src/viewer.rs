@@ -22,10 +22,17 @@
 //!   `--no-protect`, used by tests/manual/viewer-protected.mjs).
 //! - the bridge answers only messages whose source is the server origin.
 //!
+//! Tier E lease keys stay here (`TierESession`): the page asks for a lease
+//! request this device signs (`tier-e-lease-key`), hands back what the server
+//! answered (`tier-e-unwrap`), and then sends ciphertext to `decrypt`. The
+//! ML-KEM key and the segment keys never reach the page, and `wipe` drops
+//! them.
+//!
 //! What it doesn't stop: a camera, kernel-level capture, or someone who can
 //! read this process's (or WebView2's) memory - the same limits as Office.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{mpsc, Arc};
 
@@ -41,7 +48,13 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::capture;
+use crate::device_api::DeviceApi;
+use crate::lease_crypto::{decrypt_segment, lease_purpose, new_kem, unwrap_lease};
 use crate::signer::DeviceSigner;
+use base64::engine::general_purpose::STANDARD as B64;
+use base64::Engine;
+use ml_kem::{DecapsulationKey, MlKem768};
+use zeroize::Zeroizing;
 
 pub struct ViewerOptions {
     pub server: String,
@@ -53,6 +66,92 @@ pub struct ViewerOptions {
     /// Test automation only (see the module comment).
     pub debug_port: Option<u16>,
     pub no_protect: bool,
+}
+
+/// The viewer's Tier E keys. Both zeroize when dropped or replaced.
+#[derive(Default)]
+struct TierESession {
+    /// The licence asked about and the key its lease is wrapped to.
+    pending: Option<(String, DecapsulationKey<MlKem768>)>,
+    /// segmentId -> key, of the latest lease only.
+    deks: HashMap<String, Zeroizing<Vec<u8>>>,
+}
+
+fn field<'a>(msg: &'a Value, name: &str) -> std::result::Result<&'a str, String> {
+    msg.get(name).and_then(Value::as_str).ok_or_else(|| format!("{name} is required"))
+}
+
+/// An id from the page, before it becomes part of anything signed.
+fn uuid(value: Option<&Value>, name: &str) -> std::result::Result<String, String> {
+    value
+        .and_then(Value::as_str)
+        .filter(|s| valid_content_id(s))
+        .map(str::to_string)
+        .ok_or_else(|| format!("{name} must be a UUID"))
+}
+
+impl TierESession {
+    /// A new key for a lease: what the device must sign, and the public JWK.
+    fn lease_key(&mut self, msg: &Value) -> std::result::Result<(String, Value), String> {
+        let license_id = uuid(msg.get("licenseId"), "licenseId")?;
+        let segments = msg
+            .get("segmentIds")
+            .and_then(Value::as_array)
+            .filter(|a| !a.is_empty())
+            .ok_or("segmentIds is required")?
+            .iter()
+            .map(|s| uuid(Some(s), "segmentIds"))
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let previous = match msg.get("previousLeaseId") {
+            None | Some(Value::Null) => None,
+            v => Some(uuid(v, "previousLeaseId")?),
+        };
+        let (dk, public) = new_kem();
+        let purpose = lease_purpose("tier-e-lease", &license_id, &public, &segments, previous.as_deref());
+        self.pending = Some((license_id, dk));
+        Ok((purpose, json!({ "kty": "AKP", "alg": "ML-KEM-768", "pub": public })))
+    }
+
+    /// The requests answered without the server: `tier-e-unwrap`, `decrypt`, `wipe`.
+    fn handle(&mut self, kind: &str, msg: &Value) -> std::result::Result<Value, String> {
+        match kind {
+            "tier-e-unwrap" => {
+                let (_, dk) = self.pending.take().ok_or("no lease was asked for")?;
+                let wrapped = msg
+                    .get("segments")
+                    .and_then(Value::as_array)
+                    .ok_or("segments is required")?
+                    .iter()
+                    .map(|s| Ok((field(s, "segmentId")?.to_string(), field(s, "wrappedKey")?.to_string())))
+                    .collect::<std::result::Result<Vec<_>, String>>()?;
+                self.deks = unwrap_lease(&dk, field(msg, "kemCiphertext")?, field(msg, "leaseId")?, &wrapped)?;
+                Ok(json!({}))
+            }
+            "decrypt" => {
+                let dek = self.deks.get(field(msg, "segmentId")?).ok_or("no key for segment")?;
+                let blob = B64.decode(field(msg, "blob")?).map_err(|e| format!("blob: {e}"))?;
+                Ok(json!({ "plaintext": B64.encode(decrypt_segment(dek, &blob)?) }))
+            }
+            "wipe" => {
+                *self = Self::default();
+                Ok(json!({}))
+            }
+            _ => Err("unknown request".into()),
+        }
+    }
+}
+
+/// A bridge reply: the request's id, `ok`, and the result or the error.
+fn reply(id: Value, result: std::result::Result<Value, String>) -> String {
+    let mut out = match result {
+        Ok(mut fields) => {
+            fields["ok"] = json!(true);
+            fields
+        }
+        Err(e) => json!({ "ok": false, "error": e }),
+    };
+    out["id"] = id;
+    out.to_string()
 }
 
 thread_local! {
@@ -359,6 +458,8 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
     let ui_thread = unsafe { GetCurrentThreadId() };
     let (reply_tx, reply_rx) = mpsc::channel::<String>();
     let att = (opts.server.clone(), opts.ca_bundle.clone(), opts.signer.clone());
+    let api = Arc::new(DeviceApi::new(&opts.server, &opts.ca_bundle, opts.signer.clone(), None)?);
+    let session = RefCell::new(TierESession::default());
     unsafe {
         let capture_state = capture_state.clone();
         webview
@@ -374,31 +475,37 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
                     args.WebMessageAsJson(&mut raw)?;
                     let msg: Value = serde_json::from_str(&take_pwstr(raw)).unwrap_or(Value::Null);
                     let id = msg.get("id").cloned().unwrap_or(Value::Null);
+                    let tx = reply_tx.clone();
+                    let send = move |r: String| {
+                        tx.send(r).ok();
+                        PostThreadMessageW(ui_thread, WM_APP, WPARAM(0), LPARAM(0)).ok();
+                    };
                     match msg.get("type").and_then(Value::as_str) {
-                        Some("host-info") => {
-                            let r = json!({"id": id, "ok": true, "host": "rudrm-agent", "capture": capture_state});
-                            reply_tx.send(r.to_string()).ok();
-                            PostThreadMessageW(ui_thread, WM_APP, WPARAM(0), LPARAM(0)).ok();
-                        }
+                        Some("host-info") => send(reply(id, Ok(json!({"host": "rudrm-agent", "capture": capture_state})))),
                         Some("attest") => {
-                            let tx = reply_tx.clone();
                             let (server, ca, signer) = att.clone();
                             rt.spawn(async move {
-                                let r = match crate::attest::attest(&server, &ca, signer).await {
-                                    Ok(res) => json!({"id": id, "ok": true,
-                                        "attestationToken": res.attestation_token,
-                                        "attestationExpiresAt": res.attestation_expires_at}),
-                                    Err(e) => json!({"id": id, "ok": false, "error": e}),
-                                };
-                                tx.send(r.to_string()).ok();
-                                PostThreadMessageW(ui_thread, WM_APP, WPARAM(0), LPARAM(0)).ok();
+                                let r = crate::attest::attest(&server, &ca, signer).await.map(|res| {
+                                    json!({"attestationToken": res.attestation_token,
+                                        "attestationExpiresAt": res.attestation_expires_at})
+                                });
+                                send(reply(id, r));
                             });
                         }
-                        _ => {
-                            let r = json!({"id": id, "ok": false, "error": "unknown request"});
-                            reply_tx.send(r.to_string()).ok();
-                            PostThreadMessageW(ui_thread, WM_APP, WPARAM(0), LPARAM(0)).ok();
-                        }
+                        Some("tier-e-lease-key") => match session.borrow_mut().lease_key(&msg) {
+                            Ok((purpose, kem)) => {
+                                let api = api.clone();
+                                rt.spawn(async move {
+                                    let r = api
+                                        .proof(&purpose)
+                                        .await
+                                        .map(|proof| json!({"clientKemPub": kem, "deviceProof": proof}));
+                                    send(reply(id, r));
+                                });
+                            }
+                            Err(e) => send(reply(id, Err(e))),
+                        },
+                        kind => send(reply(id, session.borrow_mut().handle(kind.unwrap_or(""), &msg))),
                     }
                     Ok(())
                 })),
@@ -450,6 +557,72 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lease_crypto::tests::{server_encrypt, server_lease};
+    use base64::engine::general_purpose::STANDARD as B64;
+    use base64::Engine;
+
+    const LIC: &str = "7c405506-a7d0-4b58-9a2a-f454813bea46";
+    const SEG_A: &str = "0862fe97-ccae-4188-9d9b-53e28ac78d53";
+    const SEG_B: &str = "7f2b7c15-385b-4c33-9b46-ed0a08ced06a";
+
+    fn lease(session: &mut TierESession, lease_id: &str, segment: &str, key: [u8; 32]) {
+        let (_, kem) = session.lease_key(&json!({"licenseId": LIC, "segmentIds": [segment]})).unwrap();
+        let (ct, wrapped) = server_lease(kem["pub"].as_str().unwrap(), lease_id, &[(segment, key)]);
+        let segments: Vec<Value> = wrapped.iter().map(|(s, k)| json!({"segmentId": s, "wrappedKey": k})).collect();
+        session
+            .handle("tier-e-unwrap", &json!({"leaseId": lease_id, "kemCiphertext": ct, "segments": segments}))
+            .unwrap();
+    }
+
+    fn decrypt(session: &mut TierESession, segment: &str, key: [u8; 32]) -> std::result::Result<Value, String> {
+        let blob = B64.encode(server_encrypt(&key, b"text"));
+        session.handle("decrypt", &json!({"segmentId": segment, "blob": blob}))
+    }
+
+    #[test]
+    fn tier_e_lease_key_signs_for_its_own_key() {
+        let mut session = TierESession::default();
+        let msg = json!({"licenseId": LIC, "segmentIds": [SEG_A, SEG_B], "previousLeaseId": SEG_B});
+        let (purpose, kem) = session.lease_key(&msg).unwrap();
+        assert_eq!((kem["kty"].as_str(), kem["alg"].as_str()), (Some("AKP"), Some("ML-KEM-768")));
+        let ids = [SEG_A.to_string(), SEG_B.to_string()];
+        let public = kem["pub"].as_str().unwrap();
+        assert_eq!(purpose, crate::lease_crypto::lease_purpose("tier-e-lease", LIC, public, &ids, Some(SEG_B)));
+    }
+
+    #[test]
+    fn tier_e_refuses_ids_that_are_not_uuids() {
+        let mut session = TierESession::default();
+        for msg in [
+            json!({"licenseId": "L\nclip-pending", "segmentIds": [SEG_A]}),
+            json!({"licenseId": LIC, "segmentIds": []}),
+            json!({"licenseId": LIC, "segmentIds": [format!("{SEG_A},{SEG_B}")]}),
+            json!({"licenseId": LIC, "segmentIds": [SEG_A], "previousLeaseId": "x\ny"}),
+        ] {
+            assert!(session.lease_key(&msg).is_err(), "{msg}");
+        }
+    }
+
+    #[test]
+    fn tier_e_unwrap_replaces_and_zeroizes() {
+        let mut session = TierESession::default();
+        lease(&mut session, "lease-1", SEG_A, [1; 32]);
+        let plain = decrypt(&mut session, SEG_A, [1; 32]).unwrap();
+        assert_eq!(B64.decode(plain["plaintext"].as_str().unwrap()).unwrap(), b"text");
+        lease(&mut session, "lease-2", SEG_B, [2; 32]);
+        assert_eq!(session.deks.keys().collect::<Vec<_>>(), [SEG_B]);
+        assert_eq!(decrypt(&mut session, SEG_A, [1; 32]).unwrap_err(), "no key for segment");
+    }
+
+    #[test]
+    fn tier_e_wipe_clears_session() {
+        let mut session = TierESession::default();
+        lease(&mut session, "lease-1", SEG_A, [1; 32]);
+        session.lease_key(&json!({"licenseId": LIC, "segmentIds": [SEG_A]})).unwrap();
+        session.handle("wipe", &json!({})).unwrap();
+        assert!(session.deks.is_empty() && session.pending.is_none());
+        assert!(session.handle("tier-e-unwrap", &json!({"leaseId": "l", "kemCiphertext": "", "segments": []})).is_err());
+    }
 
     #[test]
     fn content_ids_and_users_are_checked_before_use() {
