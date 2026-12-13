@@ -147,6 +147,12 @@ Only these ports are published to the host:
 
 Everything else talks over the compose network.
 
+On an installed machine (the MSI) the device key is not a file: the `RudrmDevice` service holds
+it, made in the TPM by `rudrm-agent enroll` and enrolled by an administrator
+(`docs/user-management.md`, "Enrol a device"). Set `DEVICE_REQUIRE_TPM=1` in the server's
+environment to refuse devices that have no TPM key; leave it unset while development machines
+still sign with a PEM file.
+
 ### Day to day
 
 | Task | Command (from `deploy/`) |
@@ -216,8 +222,8 @@ flowchart LR
 | Trusted issuers by config | `server/server/middleware/mtls.ts` (`hierarchyFor()`), `server.mjs` (`ca:`) | The issuer CNs of the test PKI are hard-coded. Read a list of trusted issuing CAs, matched by key ID or fingerprint, from configuration. |
 | People's cert enrolment | `server/server/utils/user-certs.ts` | Checks against `classical/intermediate/intermediate.crt`. Point it at the enterprise issuers, or map certs to people by email SAN on first use. Auto-renewal changes the fingerprint, so add remapping or people get locked out at renewal. |
 | Revocation from the CA | `server/server/utils/crl.ts` | Reads CRL files from `PKI_OUT`. Fetch from each issuer's CDP on a schedule, and/or query OCSP. |
-| TPM device keys (T-15) | `agent/src/device_key.rs` | Today it reads a PEM. Generate or import the key into the TPM through the Windows Platform Crypto Provider (NCrypt). Note that **TPM 2.0 has no ML-DSA**. Options: keep ML-DSA in software, sealed by a TPM key, and decrypted only in memory; or add a TPM ECDSA key and quote alongside it (plan.md §6). Neither is built. |
-| Windows service (T-15) | `agent/` | The agent is a per-user process started from a Run key. A SYSTEM service plus the per-user helper is planned and not built. |
+| TPM key attestation (T-15) | `agent/src/enroll.rs`, `server/api/admin/devices.post.ts` | Keys are made in the TPM (`rudrm-agent enroll`: ECDSA P-256 to sign, RSA to seal the ML-DSA seed, since **TPM 2.0 has no ML-DSA**), but enrolment trusts the administrator that they are. Verify the EK certificate chain and a key attestation claim at enrolment, and a PCR quote at attestation. Not built. |
+| Signed agent binaries | `deploy/msi` | The MSI installs the `RudrmDevice` service and the per-user pipe server, but neither the exe nor the MSI is Authenticode-signed. Sign both with the organisation's certificate. |
 
 ### Step 3: Run the server
 
@@ -251,10 +257,10 @@ publishes Postgres and RustFS on every interface, and uses fixed passwords. Inst
 
 ### Step 4: Install the endpoints
 
-1. Enrol each PC's device: the PQ issuing CA issues a device cert, and the admin registers it
-   (`devices` and `certs` rows with `public_key_spki_der`).
-2. Install the MSI with the server, CA bundle, device id and key location
-   (`deploy/msi/README.md`).
+1. Install the MSI with the server and CA bundle (`deploy/msi/README.md`).
+2. Enrol each PC's device (`docs/user-management.md`, "Enrol a device"): `rudrm-agent enroll`
+   makes the key in the TPM, the PQ issuing CA issues a device cert for it, and the admin
+   registers it (`POST /api/admin/devices`).
 3. Push `deploy/policy`:
    - the ADMX for agent settings;
    - `browser-policy.ps1` for the Chrome/Edge lockdown;
@@ -318,16 +324,15 @@ This is threat model T-11, still open for the file KEK. Say so in your risk regi
 
 ### Device keys: no TPM, or a TPM simulator
 
-The agent can't use a TPM yet (setup 2, step 2). Until it can:
+The agent keeps the device key in a TPM 2.0 (setup 2, step 2). For a machine without one:
 
-- **File key (what's built):**
-  - Install the device key with the MSI under `C:\ProgramData\RUDRM\`.
-  - Set its ACL to SYSTEM and the device's users only (`icacls ... /inheritance:r /grant
-    SYSTEM:F /grant "<group>":R`).
+- **File key:**
+  - Set the MSI's device id and key location; keep the key under `C:\ProgramData\RUDRM\`.
+  - Set its ACL to SYSTEM only: the `RudrmDevice` service is what reads it.
   - Turn on BitLocker, so a stolen disk doesn't hand over the key.
 
   Copying the file copies the device (T-15). Keep device certs short-lived and revoke them
-  quickly.
+  quickly, and leave `DEVICE_REQUIRE_TPM` unset.
 - **TPM simulator (for developing the TPM code):**
   - Microsoft's TPM 2.0 reference simulator, or `swtpm` on Linux, lets you build and test TPM
     sealing without hardware.
@@ -800,8 +805,9 @@ log stream, so OpenSearch won despite the memory.
 | Direct PKCS#11 from the server | No | Not needed with a KMS | No | **No** |
 | Issuers from config instead of test CNs (`mtls.ts`, `user-certs.ts`, `server.mjs`) | No | Yes | Only with a CA product | **No** |
 | CRL from CDP / live OCSP (`crl.ts`) | No | Yes | Optional (file copy works) | **No** (file reload is built) |
-| TPM device keys / quote (`agent`) | No | Yes | No (file + ACL + BitLocker) | **No** |
-| Agent as a Windows service | No | Yes | Optional | **No** |
+| TPM device keys (`agent`, `DEVICE_REQUIRE_TPM`) | No | Yes | No (file + ACL + BitLocker) | Yes |
+| TPM key attestation and PCR quote | No | Yes | No | **No** |
+| Device key held by a Windows service (`RudrmDevice`) | No | Yes | Yes | Yes (MSI; run on a test VM) |
 | Prebuilt server image, no source mounts | No | Yes | Yes | **No** (compose builds at start) |
 | Shared pub/sub for more than one replica | No | Only to scale | No | **No** (one process) |
 | MSI, GPO/Intune templates | Optional | Yes | Yes | Yes (MSI built and validated, never installed on a clean PC) |

@@ -157,8 +157,9 @@ These are properties of the design, not bugs to fix.
 - Revocation reaches a browser through a server-sent event and the next lease check. The OCSP
   responders are reachable but are not yet queried per request, so a revoked certificate is refused
   only after the CRL is regenerated and the server restarts.
-- The agent is a user-session helper. There is no Windows service wrapper, no TPM key sealing, and no
-  TPM quote.
+- The device key is held by a Windows service and made in the machine's TPM, but there is no TPM key
+  attestation or quote, so enrolment trusts the administrator. Programs running as the signed-in user
+  can still use the key, not copy it.
 
 [`docs/threat-model.md`](docs/threat-model.md) records the full review and the open items.
 

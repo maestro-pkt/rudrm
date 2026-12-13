@@ -4,8 +4,9 @@
 opens Tier E content in a window that screen capture can't see (threat model T-20), and serves
 the Office add-ins over a named pipe (milestone 7).
 
-It runs in the signed-in user's session as a plain CLI binary. The Windows service, TPM sealing
-and TPM quote from plan.md are not built. See [What's not here](#whats-not-here).
+The helpers run in the signed-in user's session. The device key belongs to a SYSTEM service,
+`RudrmDevice` (the same executable), and lives in the TPM once the machine is enrolled. A TPM
+quote and key attestation are not built. See [What's not here](#whats-not-here).
 
 ## Build and test
 
@@ -31,6 +32,8 @@ Who starts each subcommand, and what it does:
 ```mermaid
 flowchart LR
   you(["You, from a shell"])
+  admin(["Administrator,<br/>elevated"])
+  scm(["Service manager"])
   browser(["Chrome or Edge,<br/>through the extension"])
   signin(["Sign-in<br/>(MSI Run entry, --hide-console)"])
 
@@ -39,6 +42,8 @@ flowchart LR
   viewer["viewer<br/>the Tier E protected viewer"]
   pipe["pipe-server<br/>the Office add-ins' named pipe"]
   pcall["pipe-call<br/>sends one JSON line to a running<br/>pipe-server, prints the reply"]
+  enroll["enroll<br/>makes the device key in the TPM"]
+  service["device-service<br/>RudrmDevice, SYSTEM:<br/>the only holder of the key"]
 
   you --> attest
   browser --> host
@@ -48,9 +53,13 @@ flowchart LR
   you --> pipe
   you --> pcall
   pcall -. "named pipe" .-> pipe
+  admin --> enroll
+  scm --> service
+  viewer -. "sign (\\.\pipe\rudrm-device)" .-> service
+  pipe -. "sign" .-> service
 ```
 
-Details: [Native host](#native-host), [Protected viewer](#protected-viewer), [Office pipe](#office-pipe).
+Details: [Device key and service](#device-key-and-service), [Native host](#native-host), [Protected viewer](#protected-viewer), [Office pipe](#office-pipe).
 
 ### attest
 
@@ -64,6 +73,10 @@ cargo run --release -- attest \
 
 Use the **classical** CA bundle, not `pq/ca-bundle.pem`. The server's TLS certificate is always
 the classical one, even though this call proves the PQ device identity.
+
+The flags are for a development key file. Without `--device-id`/`--device-key` the settings say
+which key; on an enrolled machine the device service refuses `attest` (P9-67), since a token is
+only for the viewer to use.
 
 The call gets a nonce from `POST /api/attest/nonce`, signs it with the device's ML-DSA-65 key and
 posts the signature to `POST /api/attest`. The server returns a 5-minute attestation token. Tier
@@ -86,6 +99,29 @@ The JSON file uses camelCase keys:
 {"deviceId":"<uuid>","deviceKey":"C:/.../device-01.key","server":"https://localhost:8443","caBundle":"C:/.../classical/ca-bundle.pem"}
 ```
 
+With no `DeviceKey` the helpers sign through the device service. They do that only with the
+machine's own settings (policy or install defaults): not with `--config`,
+`RUDRM_AGENT_CONFIG` or command-line values, so a user can't point the service's signature at
+another server.
+
+## Device key and service
+
+A TPM can't hold an ML-DSA key, so an enrolled machine has three things, all made by
+`rudrm-agent enroll --out <dir>` (elevated, once; `docs/user-management.md` "Enrol a device"):
+
+- `RUDRM-Device-Sign`, an ECDSA P-256 key in the TPM. It signs beside ML-DSA.
+- `RUDRM-Device-Seal`, an RSA-2048 key in the TPM. It only seals the next item.
+- `C:\ProgramData\RUDRM\device\seed.sealed`, the ML-DSA-65 seed, readable by SYSTEM and
+  administrators only.
+
+`device-service` (the MSI installs it as `RudrmDevice`, LocalSystem) unseals the seed at start
+and serves `\\.\pipe\rudrm-device`: `hello`, and `sign {nonce, purpose}`. It signs only for
+the installed `rudrm-agent.exe` running as `viewer` or `pipe-server`, and only the purposes that
+role uses, one exact set of lines each. The helpers only talk to a pipe owned by SYSTEM or
+Administrators. If the service isn't running they say "rudrm-agent device service isn't running";
+`pipe-server` exits. An enrolled machine never falls back to a key file. To run it from a
+terminal: `device-service --console --config <json>`, elevated.
+
 ## Native host
 
 Chrome and Edge launch a native host as `rudrm-agent.exe chrome-extension://<id>/
@@ -99,7 +135,7 @@ Rust's stdio does no CRLF translation on Windows, so the framing needs no binary
 | Message `type` | Reply `type` | Notes |
 |---|---|---|
 | `open-viewer` `{contentId, user}` | `open-viewer-result` | Starts `rudrm-agent viewer --content <id> --user <email>`, detached from the browser. `contentId` must be a UUID and `user` must look like an email. This is the only message the extension sends |
-| `attest` | `attest-result` | Same as the `attest` subcommand, with `attestationToken` |
+| `attest` | `attest-result` | Same as the `attest` subcommand, with `attestationToken`. Refused by the device service on an installed machine |
 | `protect-window`, `unprotect-window` `{bounds}` | `protect-window-result` | Finds a window by its screen bounds and sets capture exclusion. On a browser window this fails with `Access is denied` (T-20). Kept for P6-09 and P6-11. Nothing calls it in normal use |
 
 The extension never passes an attestation token to a browser page. A token in a tab would give
@@ -133,6 +169,20 @@ server's origin:
   on.
 - `attest` returns a fresh `attestationToken`. The page asks for one before its Tier E license
   and before every lease.
+- `tier-e-lease-key {licenseId, segmentIds, previousLeaseId?}` returns `{clientKemPub,
+  deviceProof}`: a new ML-KEM-768 public key, and the device's signature over the lease request
+  with that key.
+- `tier-e-unwrap {leaseId, kemCiphertext, segments}` unwraps the server's segment keys and keeps
+  them.
+- `decrypt {segmentId, blob}` returns `{plaintext}`, both base64.
+- `wipe` drops every key.
+
+The ML-KEM key and the segment keys never reach the page (`server/app/utils/key-holder.ts`).
+
+The viewer restricts its own process and threads (`src/harden.rs`), so another program of the
+same user can't read its memory or add threads to it, and it refuses to start when a WebView2
+policy in the registry names it (P9-89). A side effect: `Stop-Process` and `taskkill` are refused
+to the same user unless elevated. Close the window instead.
 
 Two switches exist only for `tests/manual/viewer-tier-e.mjs`: `--debug-port <port>` (Playwright
 drives the page over CDP) and `--no-protect` (skips capture exclusion, as a control). Both need a
@@ -150,8 +200,13 @@ cargo run -- pipe-call '{"op":"pending","targetApp":"word"}'
 is documented in `src/pipe.rs`. The ops are `hello`, `pending`, `redeem`, `open` and `close`.
 
 - **Who may connect:** the pipe's DACL allows only the current user and SYSTEM, remote clients
-  are rejected, and the client process must be `WINWORD.EXE` or `POWERPNT.EXE`.
-  `--allow-any-client` lifts the last check for testing with `pipe-call`.
+  are rejected, and the client process must be Word or PowerPoint signed by Microsoft
+  (`src/authenticode.rs`, no revocation lookup). `--allow-any-client` lifts the last check for
+  testing with `pipe-call`; such a pipe server can't use the device service, so it needs a
+  `DeviceKey` file.
+- **Who is serving:** the add-ins check in turn that the pipe is served by the installed
+  `rudrm-agent.exe` (`office-addin/Rudrm.Office.Core/AgentServer.cs`).
+- The pipe server restricts its own process and threads, like the viewer.
 - **Who:** the pipe server acts for the person whose RUDRM certificate it finds in the Windows
   store (`CurrentUser\My`, issued by "RUDRM Classical Intermediate CA", in date, with a key;
   `src/user_cert.rs`) and presents it over mTLS on the clip routes. The key isn't exportable:
@@ -166,8 +221,8 @@ is documented in `src/pipe.rs`. The ops are `hello`, `pending`, `redeem`, `open`
   certificates (current one checked; choosing one sets the registered user) and has Quit.
 - **Snippets:** a clip lease may carry `trim` (offsets from the grant); `open` cuts the first and
   last paragraph to them after decrypting (`clip.rs` `apply_trim`).
-- **Device auth:** `redeem` and `open` also sign each clip request with the device key
-  (`src/device_api.rs`, `src/clip.rs`). Each request signs `"{nonce}\n{purpose}"` with the device's ML-DSA key. The
+- **Device auth:** `redeem` and `open` also sign each clip request with the device key, through
+  the device service (`src/device_api.rs`, `src/clip.rs`). Each request signs `"{nonce}\n{purpose}"` with the device's ML-DSA key (and its TPM key). The
   purpose names the action (`clip-redeem\n<grantId>`, `clip-lease\n<licenseId>\n<digest>`), so
   a captured signature can't be replayed as a different action. The server builds the same
   strings in `server/server/utils/device-auth.ts`. Change both together.
@@ -212,20 +267,17 @@ Tier E content in its own window instead of protecting the browser's.
 
 ## What's not here
 
-- **No TPM.** The device key is a plain PEM file. There is no TPM-sealed key and no TPM quote,
-  so attestation proves possession of a key file, not of hardware. Real TPM support means the
-  CNG Microsoft Platform Crypto Provider (`NCRYPT_PLATFORM_KEY`) or the TBS API, and the agent
-  uses neither.
-- **No Windows service.** There is no SCM registration or service lifecycle. Don't install the
-  binary as a service without building that layer. It was left out on purpose because it is a
-  persistent system change.
-- **The attestation token is a bearer token.** Tier E licenses and leases need a token from the
-  device recorded on the license (`licenses.attested_device_id`). The token isn't bound to the
-  protected viewer's process. Whoever holds the device key file can mint one with `rudrm-agent
-  attest` and use it from any client with the owner's certificate (T-01, T-15).
-- **The protected viewer doesn't stop memory readers.** Anyone who can read the agent's or
-  WebView2's process memory, or an admin who sets WebView2 policy, gets past it. Lease keys are
-  unwrapped in the page's Worker inside WebView2, not in the agent's process.
-- **The pipe client check slows an attacker down but doesn't stop one.** Same-user code can
-  inject into Word, or create the predictable pipe name before the agent starts. The add-in
-  doesn't verify the server process yet.
+- **No TPM key attestation, EK certificate chain or PCR quote.** Enrolment trusts the
+  administrator that the two keys are in a real TPM, and nothing reports the machine's boot
+  state.
+- **Plaintext lives in WebView2's renderer processes**, which aren't restricted: they are another
+  product's sandbox. Keys are in the agent; the content on screen isn't.
+- **Administrators and the kernel can read anything.** The DACLs and the service keep out
+  programs running as the signed-in user, and not all of those: one that starts the agent
+  suspended, or uses a window hook, gets in. Whether Task Manager can still end a restricted
+  process wasn't checked.
+- **Code running as the same user can inject into Word** (a macro, a DLL) and use the Office
+  pipe as Word, or start the installed agent and drive it.
+- **rudrm-agent and the MSI aren't Authenticode-signed.** The add-in checks the install path
+  instead.
+- **Software device keys still work** unless the server sets `DEVICE_REQUIRE_TPM=1`.

@@ -104,6 +104,8 @@ you need to set this up fresh):
 - `cargo build` / `cargo build --release` — compiles `rudrm-agent`.
 - `cargo test` — unit tests, including a real (not mocked) `SetWindowDisplayAffinity` round-trip
   against a window the test creates and owns.
+- `cargo run -- enroll --out <dir>` (elevated, on an installed machine, never the dev one) and
+  `device-service [--console --config <json>]` - see "Tier E device attestation".
 - `cargo run -- attest --device-id <uuid> --device-key <path to device-01.key> --server
   https://localhost:8443 --ca-bundle <path to classical/ca-bundle.pem>` — runs one real
   attestation against a live server (needs `nuxt-mtls` up and the DB seeded, from the commands
@@ -121,7 +123,7 @@ Run from `office-addin/` (see `office-addin/README.md`):
   `office-addin/README.md`.
 
 From `agent/`, also: `cargo run -- pipe-server --config <json> [--allow-any-client]` (the Office
-add-in's named pipe) and `cargo run -- pipe-call '<json>'` (one-shot client for testing it).
+add-in's named pipe) and `cargo run -- pipe-call '<json>'` (one-shot client for testing it). `--allow-any-client` can't use the device service, so it needs a `DeviceKey` file. The agent restricts its own process: `Stop-Process`/`taskkill` are refused unelevated and its command line can't be read; end it with a terminate-only handle.
 
 Run from the repo root (needs Docker): `.\pki\user-pki.ps1 add|remove|list <email>` issues or
 revokes a user certificate against the classical intermediate (`pki/user-pki.sh` in the
@@ -489,15 +491,14 @@ used or expired nonce is a 401, not a silent no-op).
 
 **What this does and doesn't prove**: a successful `/api/attest` call proves the caller holds the
 ML-DSA private key matching an enrolled, non-revoked device - checked fresh, not a cached
-signature, since the nonce is single-use. It does **not** prove the key is TPM-sealed (`agent/`
-reads it from a PEM file - see below), prove anything about a TPM quote (plan.md's "plus a TPM
-ECDSA quote" isn't implemented at all), or that the browser sending the token runs on that
-device (the token is a 5-minute bearer token for its owner, alongside the owner's own cert).
+signature, since the nonce is single-use. For an enrolled device it also needs the TPM key's signature; it
+proves nothing about a TPM quote (plan.md's "plus a TPM ECDSA quote" isn't implemented), and the
+token alone doesn't show that whoever sends it runs on that device (the token is a 5-minute bearer token for its owner, alongside the owner's own cert).
 Since milestone 9 `/api/attest` returns that token and Tier E licenses and leases require it
 (see "Licenses + leases").
 
-`agent/` is a new Rust project (`cargo build`/`cargo test` - needs the toolchain, see Commands
-above) implementing the "user helper" half only:
+`agent/` is the Rust project (`cargo build`/`cargo test` - needs the toolchain, see Commands
+above). As first built it had the user helper only; the service came with agent hardening, below:
 - `device_key.rs` loads the real device PEM and signs. **OpenSSL's ML-DSA PKCS8 encoding and the
   `ml-dsa` crate's `from_pkcs8_der` disagree** - OpenSSL encodes the "both seed+expanded-key"
   CHOICE variant, which that crate version's PKCS8 support doesn't parse (`KeyMalformed`). This
@@ -556,10 +557,29 @@ Milestone 7 changed two things in this area: `attest.post.ts` now goes through
 an `/api/attest` prefix. The clip routes were exempt too until 2026-12-10; they now need the
 person's cert as well (see "Clip grants" below). The named-pipe API is built now (see below).
 
-Not implemented at all, don't assume otherwise: TPM sealing, a TPM quote, a Windows Service
-wrapper (this is a plain CLI binary - installing it as a system service is a persistent,
-hard-to-reverse change that was deliberately not done without being asked), session correlation
-between an attestation and a specific lease. See `agent/README.md` for the full list.
+**Agent hardening (2026-12-13, `docs/plan-agent-hardening.md`)** changed this section's picture:
+
+- **Device service**: the SYSTEM service `RudrmDevice` (`device_service.rs`, installed by the MSI -
+  never install it or the MSI on the dev machine; use the test VM) is the only holder of the
+  device key and signs, over `\\.\pipe\rudrm-device`, only for the installed exe as `viewer` or
+  `pipe-server` and only that role's purposes. Everything signs through `signer::DeviceSigner`;
+  the dev machine still uses a PEM `DeviceKey` file (`FileSigner`).
+- **TPM**: `rudrm-agent enroll` makes an ECDSA P-256 signing key and an RSA sealing key in the TPM
+  and seals the ML-DSA seed; `pki/device-pki.sh` issues the cert, `POST /api/admin/devices` (admin)
+  enrols it with `tpm_public_key_spki_der`. `device-auth.ts` then requires both signatures;
+  `DEVICE_REQUIRE_TPM=1` refuses devices without a TPM key. No EK chain or PCR quote.
+- **Tier E leases** (`lease-core.ts`) need the licensed device's signature over the lease's ML-KEM
+  key (`tier-e-lease\n<licenseId>\n<digest>`), and only the agent has that key: the viewer page's
+  `utils/key-holder.ts` uses the agent's bridge messages (`tier-e-lease-key`, `tier-e-unwrap`,
+  `decrypt`, `wipe`); Tier D still uses the Worker. Tests get proofs with `withDevice`'s prover.
+- **Hardening**: the viewer and pipe server restrict their process and thread DACLs
+  (`harden.rs`), the viewer refuses WebView2 policies aimed at it, the pipe accepts only
+  Microsoft-signed Word/PowerPoint (`authenticode.rs`), and the add-ins accept only the agent at
+  `HKLM\SOFTWARE\RUDRM\Agent\InstallDir` (Debug builds also `HKCU\Software\RUDRM\TestAgentPath`
+  with test automation on).
+
+Not implemented: TPM key attestation, a TPM quote, protection of WebView2's renderers,
+Authenticode-signing of the agent. See `agent/README.md`.
 
 ### Clip grants + Office add-in - milestone 7
 
@@ -845,11 +865,10 @@ Chrome/Edge (Nuxt viewer UI, Vue)              Word/PowerPoint (VSTO add-in, C#/
 - `extension/` — MV3 extension + native-messaging-host manifest, run in real Edge with the agent
   as native host (see "Tier E device attestation" above). It only opens the agent's protected
   viewer (T-20).
-- `agent/` — Rust `rudrm-agent`, **user-session helper only** - attestation (`attest`/`native-host`
-  subcommands) and capture exclusion (`capture.rs`) are real, built, and tested (`cargo test`
-  includes a real `SetWindowDisplayAffinity` round-trip, not mocked). **Not started**: the
-  Windows-service wrapper (SCM install/lifecycle - this is a plain CLI binary), TPM sealing, a
-  TPM quote. The named-pipe API for the Office add-in exists (milestone 7, `pipe.rs`).
+- `agent/` — Rust `rudrm-agent`: the per-user helpers (`viewer`, `pipe-server`, `native-host`,
+  `attest`), the SYSTEM service `device-service` that holds the device key, and `enroll` (TPM).
+  Capture exclusion, TPM signing and the DACLs have real tests (`cargo test`; TPM tests are
+  ignored by default). **Not started**: TPM key attestation or quote, Authenticode-signing.
 - `office-addin/` — `Rudrm.Office.Core` (pipe client, models, capture exclusion; verified live via
   `Rudrm.Office.Smoke`) and `Rudrm.Word` / `Rudrm.PowerPoint` (VSTO add-ins, both verified in
   Office by script). See "Clip grants + Office add-in" above.
@@ -925,8 +944,7 @@ done - 1-5 verified live end-to-end (4 in real Chrome/Edge since 2026-12-08); 6 
 the MV3 extension in real Edge since 2026-12-09 -
 see "mTLS enforcement", "Content pipeline", "Licenses + leases", "Tier D viewer", "Sharing &amp;
 audit", and "Tier E device attestation" above for exactly what was tested and the known gaps:
-live OCSP, the invisible watermark, no TPM/Windows-
-service/session-correlation for attestation.
+live OCSP, the invisible watermark, no TPM key attestation or quote.
 Don't build milestone 7+ work against fake or unauthenticated requests, bypassed
 addressing/sharing, self-issued keys, or unverified attestation; route it through the real mTLS +
 content-pipeline + license/lease/share + attestation path.
@@ -940,11 +958,10 @@ content-pipeline + license/lease/share + attestation path.
 5. ~~Sharing (picker backend, context note, inbox, derived policy, audit).~~ **Done** - "picker"
    here means `GET /api/users/directory`, the backend a picker UI would call; no picker UI exists.
 6. ~~`rudrm-agent` + extension / Tier E (attestation, capture exclusion, in-agent key handling).~~
-   **Done** for attestation + capture exclusion, both server/native-side verified live - **not
-   done**: TPM, Windows Service, session correlation (see "Tier E device attestation" above).
+   **Done**, with the device service, TPM keys and proof-bound leases added 2026-12-13 - **not
+   done**: TPM key attestation and quote (see "Tier E device attestation" above).
    Tier E browser content goes to the agent's protected viewer (T-20). "In-agent key handling"
-   (lease keys unwrapped in the agent rather than the page's Worker) isn't built: in the
-   protected viewer the Worker runs inside WebView2, in the agent's window but not its process.
+   (lease keys unwrapped in the agent) was built 2026-12-13 for the protected viewer.
 7. Clip grants + Office add-in (Word first, then PowerPoint). **In progress**: Word end to end
    verified live (scripted), viewer Copy to Word/PowerPoint buttons verified in Chrome/Edge;
    PowerPoint verified live (scripted); Office UI blocking checks by hand not done.
@@ -956,7 +973,7 @@ content-pipeline + license/lease/share + attestation path.
    **aws-lc-rs** provider, not ring. The agent reads settings from policy/registry before its JSON
    file (`agent/src/config.rs`), and handles Chrome's real launch form
    (`rudrm-agent.exe chrome-extension://<id>/`). Policy templates: `deploy/policy`; MSI:
-   `deploy/msi` (WiX 7, EULA accepted; `build-msi.ps1` builds and validates it, never installed yet). Remaining: open findings, MSI
+   `deploy/msi` (WiX 7, EULA accepted; `build-msi.ps1` builds and validates it; installed on the test VM 2026-12-13). Remaining: open findings, MSI
    install test, a full re-run of the test plan. (threat-model review, enterprise policy templates, MSI, docs of limits).
 
 ## Verification plan (plan.md §13)
