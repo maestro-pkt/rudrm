@@ -77,7 +77,8 @@ enum Command {
     /// device key for the viewer and the pipe server.
     #[cfg(windows)]
     DeviceService {
-        /// Run in the foreground instead of under the service manager.
+        /// Run in the foreground instead of under the service manager. The
+        /// helpers only accept it when it's run elevated.
         #[arg(long)]
         console: bool,
         /// Settings file, with --console only.

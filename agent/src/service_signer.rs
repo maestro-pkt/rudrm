@@ -6,6 +6,7 @@ use base64::Engine;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::AsRawHandle;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -22,7 +23,20 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 /// A signature may include a TPM operation.
 const SIGN_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Who must be on the other end of the pipe.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Server {
+    /// The installed service: the pipe's owner is SYSTEM or Administrators.
+    /// Anyone can create the pipe name while the service is down, and would
+    /// otherwise answer for it with a device of their own.
+    Service,
+    /// Tests only, where the "service" runs as the test user.
+    #[cfg(test)]
+    Any,
+}
+
 pub struct ServiceSigner {
+    server: Server,
     pipe: String,
     device_id: String,
     tpm: bool,
@@ -30,13 +44,14 @@ pub struct ServiceSigner {
 
 impl ServiceSigner {
     pub fn connect() -> Result<Self, String> {
-        Self::connect_to(DEVICE_PIPE)
+        Self::connect_to(DEVICE_PIPE, Server::Service)
     }
 
-    pub fn connect_to(pipe: &str) -> Result<Self, String> {
-        let hello = request(pipe, json!({"op": "hello"}), CONNECT_TIMEOUT)?;
+    pub fn connect_to(pipe: &str, server: Server) -> Result<Self, String> {
+        let hello = request(pipe, server, json!({"op": "hello"}), CONNECT_TIMEOUT)?;
         let device_id = hello.get("deviceId").and_then(Value::as_str).ok_or("device service: no deviceId")?;
         Ok(Self {
+            server,
             pipe: pipe.to_string(),
             device_id: device_id.to_string(),
             tpm: hello.get("tpm").and_then(Value::as_bool).unwrap_or(false),
@@ -54,7 +69,7 @@ impl DeviceSigner for ServiceSigner {
     }
 
     fn sign(&self, nonce: &str, purpose: &str) -> Result<DeviceSignature, String> {
-        let res = request(&self.pipe, json!({"op": "sign", "nonce": nonce, "purpose": purpose}), SIGN_TIMEOUT)?;
+        let res = request(&self.pipe, self.server, json!({"op": "sign", "nonce": nonce, "purpose": purpose}), SIGN_TIMEOUT)?;
         let decode = |v: &str| base64::engine::general_purpose::STANDARD.decode(v).map_err(|e| format!("device service: {e}"));
         Ok(DeviceSignature {
             signature: decode(res.get("signature").and_then(Value::as_str).ok_or("device service: no signature")?)?,
@@ -65,11 +80,11 @@ impl DeviceSigner for ServiceSigner {
 
 /// One connection per request, on its own thread so a service that hangs
 /// can't hang the caller.
-fn request(pipe: &str, body: Value, timeout: Duration) -> Result<Value, String> {
+fn request(pipe: &str, server: Server, body: Value, timeout: Duration) -> Result<Value, String> {
     let (tx, rx) = mpsc::channel();
     let pipe = pipe.to_string();
     std::thread::spawn(move || {
-        let _ = tx.send(exchange(&pipe, &body));
+        let _ = tx.send(exchange(&pipe, server, &body));
     });
     let res = rx.recv_timeout(timeout).map_err(|_| "rudrm-agent device service didn't answer".to_string())??;
     if res.get("ok").and_then(Value::as_bool) != Some(true) {
@@ -79,7 +94,37 @@ fn request(pipe: &str, body: Value, timeout: Duration) -> Result<Value, String> 
     Ok(res)
 }
 
-fn exchange(pipe: &str, body: &Value) -> Result<Value, String> {
+/// SYSTEM's default owner is the Administrators group, and a user who isn't
+/// elevated can give a pipe neither owner.
+fn owned_by_the_system(pipe: &std::fs::File) -> bool {
+    use windows::Win32::Foundation::{LocalFree, HANDLE, HLOCAL};
+    use windows::Win32::Security::Authorization::{GetSecurityInfo, SE_KERNEL_OBJECT};
+    use windows::Win32::Security::{
+        IsWellKnownSid, WinBuiltinAdministratorsSid, WinLocalSystemSid, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+    };
+    unsafe {
+        let mut owner = PSID::default();
+        let mut sd = PSECURITY_DESCRIPTOR::default();
+        let read = GetSecurityInfo(
+            HANDLE(pipe.as_raw_handle()),
+            SE_KERNEL_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            Some(&mut owner),
+            None,
+            None,
+            None,
+            Some(&mut sd),
+        );
+        if read.is_err() {
+            return false;
+        }
+        let trusted = IsWellKnownSid(owner, WinLocalSystemSid).as_bool() || IsWellKnownSid(owner, WinBuiltinAdministratorsSid).as_bool();
+        let _ = LocalFree(Some(HLOCAL(sd.0)));
+        trusted
+    }
+}
+
+fn exchange(pipe: &str, server: Server, body: &Value) -> Result<Value, String> {
     let started = Instant::now();
     let mut file = loop {
         let opened = std::fs::OpenOptions::new()
@@ -96,6 +141,9 @@ fn exchange(pipe: &str, body: &Value) -> Result<Value, String> {
             Err(e) => return Err(format!("{NOT_RUNNING} ({e})")),
         }
     };
+    if server == Server::Service && !owned_by_the_system(&file) {
+        return Err(format!("{NOT_RUNNING}: what answers on its pipe is not the RUDRM device service"));
+    }
     file.write_all(format!("{body}\n").as_bytes()).map_err(|e| format!("device service: {e}"))?;
     let mut line = String::new();
     BufReader::new(file).read_line(&mut line).map_err(|e| format!("device service: {e}"))?;
@@ -112,7 +160,7 @@ mod tests {
     #[test]
     fn connect_without_service_fails_fast() {
         let started = Instant::now();
-        let err = ServiceSigner::connect_to(r"\\.\pipe\rudrm-device-nobody-serves-this").err().unwrap();
+        let err = ServiceSigner::connect_to(r"\\.\pipe\rudrm-device-nobody-serves-this", Server::Service).err().unwrap();
         assert_eq!(err, "rudrm-agent device service isn't running");
         assert!(started.elapsed() < Duration::from_secs(2));
     }
@@ -128,7 +176,7 @@ mod tests {
         };
         tokio::time::sleep(Duration::from_millis(100)).await;
         let (signed, id, tpm) = tokio::task::spawn_blocking(move || {
-            let s = ServiceSigner::connect_to(&name).unwrap();
+            let s = ServiceSigner::connect_to(&name, Server::Any).unwrap();
             (s.sign("0123456789abcdefghij", "clip-redeem\n7c405506-a7d0-4b58-9a2a-f454813bea46"), s.device_id().to_string(), s.has_tpm())
         })
         .await
@@ -164,8 +212,28 @@ mod tests {
             let _ = lines.next_line().await;
         });
         let n = name.clone();
-        let signer = tokio::task::spawn_blocking(move || ServiceSigner::connect_to(&n)).await.unwrap().unwrap();
+        let signer = tokio::task::spawn_blocking(move || ServiceSigner::connect_to(&n, Server::Any)).await.unwrap().unwrap();
         assert!(signer.has_tpm());
         answering.await.unwrap();
+    }
+
+    /// Anyone can create the pipe while the service is down. Only one owned by
+    /// SYSTEM or Administrators is the service.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn refuses_a_pipe_a_user_created() {
+        let name = format!(r"\\.\pipe\rudrm-device-test4-{}", std::process::id());
+        let own = crate::pipe::security::current_user_sid().unwrap();
+        let sddl = format!("O:{own}D:P(A;;GA;;;{own})");
+        let sd = crate::pipe::security::PipeSd::from_sddl(&sddl).unwrap();
+        let mut opts = tokio::net::windows::named_pipe::ServerOptions::new();
+        let server = sd.create(&mut opts, &name).unwrap();
+        let waiting = tokio::spawn(async move {
+            server.connect().await.unwrap();
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        });
+        let n = name.clone();
+        let err = tokio::task::spawn_blocking(move || ServiceSigner::connect_to(&n, Server::Service)).await.unwrap().err().unwrap();
+        assert!(err.contains("not the RUDRM device service"), "{err}");
+        waiting.abort();
     }
 }
