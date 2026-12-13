@@ -52,6 +52,26 @@ pub fn system_owned(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// A file with one name only: not a hard link to something else.
+pub fn single_link(file: &std::fs::File) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }.is_ok() && info.nNumberOfLinks == 1
+}
+
+/// Writes a file that wasn't there: never through one someone else left.
+fn write_new(file: &Path, contents: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(file)
+        .and_then(|mut f| f.write_all(contents))
+        .map_err(|e| format!("writing {}: {e}", file.display()))
+}
+
 pub fn enroll(data_dir: &Path, out_dir: &Path) -> Result<(), String> {
     let seed_file = data_dir.join(SEED_FILE);
     // A second enrolment would orphan the certificate the first one got.
@@ -96,7 +116,7 @@ fn make_keys(data_dir: &Path, out_dir: &Path, seed_file: &Path) -> Result<(), St
     if seal.decrypt_oaep_sha256(&sealed)?.as_slice() != seed.as_slice() {
         return Err("the TPM could not unseal what it sealed".into());
     }
-    std::fs::write(seed_file, sealed).map_err(|e| format!("writing {}: {e}", seed_file.display()))?;
+    write_new(seed_file, &sealed)?;
 
     let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
     let request = json!({
@@ -113,8 +133,18 @@ pub fn set_device_id(data_dir: &Path, id: &str) -> Result<(), String> {
     if !crate::viewer::valid_content_id(id) {
         return Err("the device id is the UUID the server gave at enrolment".into());
     }
+    system_owned(data_dir)?;
+    if let Some(parent) = data_dir.parent() {
+        system_owned(parent)?;
+    }
+    // Removing drops only this name, whatever it was linked to.
     let file = data_dir.join(ID_FILE);
-    std::fs::write(&file, json!({ "deviceId": id }).to_string()).map_err(|e| format!("writing {}: {e}", file.display()))
+    if let Err(e) = std::fs::remove_file(&file) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            return Err(format!("replacing {}: {e}", file.display()));
+        }
+    }
+    write_new(&file, json!({ "deviceId": id }).to_string().as_bytes())
 }
 
 /// Takes the folder over: owner and DACL, on a handle to the folder itself.

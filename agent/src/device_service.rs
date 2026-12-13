@@ -333,11 +333,28 @@ fn service_main(_args: Vec<std::ffi::OsString>) {
 
 /// A service has no console; the data folder is readable by admins only.
 fn log(message: &str) {
+    log_to(&data_dir(), message);
+}
+
+/// Writes nothing unless a user can't redirect it: the folder and its parent
+/// trusted (this is LocalSystem), the file a plain one with a single name. The
+/// reason a key didn't load still reaches the callers of the pipe.
+fn log_to(dir: &Path, message: &str) {
     use std::io::Write;
-    let dir = data_dir();
-    let _ = std::fs::create_dir_all(&dir);
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("service.log")) {
-        let _ = writeln!(f, "{message}");
+    use std::os::windows::fs::OpenOptionsExt;
+    let trusted = |p: &Path| crate::enroll::system_owned(p).is_ok();
+    if !trusted(dir) || !dir.parent().is_some_and(trusted) {
+        return;
+    }
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .custom_flags(0x0020_0000) // FILE_FLAG_OPEN_REPARSE_POINT
+        .open(dir.join("service.log"));
+    if let Ok(mut file) = file {
+        if crate::enroll::single_link(&file) {
+            let _ = writeln!(file, "{message}");
+        }
     }
 }
 
@@ -550,12 +567,47 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    fn give_to_current_user(path: &Path) {
+        let owned = std::process::Command::new("icacls")
+            .arg(path)
+            .args(["/setowner", &std::env::var("USERNAME").unwrap()])
+            .output()
+            .unwrap();
+        assert!(owned.status.success());
+    }
+
+    /// enroll --set-device-id runs elevated and writes into the folder.
     #[test]
-    fn set_device_id_wants_a_uuid() {
+    fn set_device_id_wants_a_uuid_and_a_trusted_folder() {
         let dir = temp_dir("id");
-        assert!(crate::enroll::set_device_id(&dir, "not-a-uuid").is_err());
-        crate::enroll::set_device_id(&dir, ID).unwrap();
-        assert_eq!(read_device_id(&dir).unwrap(), ID);
+        give_to_current_user(&dir);
+        assert!(crate::enroll::set_device_id(&dir, "not-a-uuid").err().unwrap().contains("UUID"));
+        let err = crate::enroll::set_device_id(&dir, ID).err().unwrap();
+        assert!(err.contains("not owned by SYSTEM or Administrators"), "{err}");
+        assert!(!dir.join("device.json").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The service is LocalSystem: it must not append where a user can redirect it.
+    #[test]
+    fn the_service_does_not_log_into_an_untrusted_folder() {
+        let dir = temp_dir("log");
+        give_to_current_user(&dir);
+        log_to(&dir, "hello");
+        assert!(!dir.join("service.log").exists());
+        log_to(&dir.join("missing"), "hello");
+        assert!(!dir.join("missing").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_hard_linked_file_is_noticed() {
+        let dir = temp_dir("hardlink");
+        let file = dir.join("a");
+        std::fs::write(&file, b"x").unwrap();
+        assert!(crate::enroll::single_link(&std::fs::File::open(&file).unwrap()));
+        std::fs::hard_link(&file, dir.join("b")).unwrap();
+        assert!(!crate::enroll::single_link(&std::fs::File::open(&file).unwrap()));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
