@@ -148,3 +148,52 @@ subject, from the CA's own database (`pki/out/classical/intermediate/index.txt`)
 - The API behind the console is `POST /api/admin/users`, `POST /api/admin/users/:id/certs` and
   `DELETE /api/admin/users/:id`. Their checks are tested by `tests/api/p8-users.test.ts`
   (P8-50 to P8-58), and the console steps by `tests/manual/creator-browser.mjs` (P8-31 to P8-34).
+
+## Enrol a device (Tier E)
+
+The device key is made on the machine and never leaves it. The machine needs a TPM 2.0 and the
+RUDRM MSI.
+
+1. **On the machine**, in an elevated PowerShell:
+
+   ```powershell
+   & "$env:ProgramFiles\RUDRM\rudrm-agent.exe" enroll --out C:\Temp\enrol
+   ```
+
+   It writes `C:\Temp\enrol\enroll.json` (two public keys, nothing secret).
+
+2. **On the admin's machine**, write the ML-DSA key to a file inside `pki\` and issue the
+   certificate. The name is yours to choose, for example the machine's DNS name:
+
+   ```powershell
+   $e = Get-Content .\enroll.json | ConvertFrom-Json
+   [IO.File]::WriteAllBytes("$PWD\pki\out\pc-042.spki.der", [Convert]::FromBase64String($e.mlDsaSpki))
+   .\pki\device-pki.ps1 issue pc-042.example.com out\pc-042.spki.der
+   ```
+
+3. **Enrol it** (admin only; there's no console page yet). `userId` is the person the device
+   belongs to, from **Admin → People** or `GET /api/admin/users`:
+
+   ```powershell
+   @{
+     userId = "<uuid>"; name = "pc-042.example.com"; tpmPublicKeySpki = $e.tpmSpki
+     certPem = (Get-Content -Raw pki\out\pq\devices\pc-042.example.com.crt)
+   } | ConvertTo-Json | Set-Content device.json
+   node tests\manual\drm-client.mjs call alice POST /api/admin/devices "@device.json"
+   ```
+
+   The answer is `{"deviceId": "..."}`.
+
+4. **On the machine**, elevated again:
+
+   ```powershell
+   & "$env:ProgramFiles\RUDRM\rudrm-agent.exe" enroll --set-device-id <deviceId>
+   Restart-Service RudrmDevice
+   ```
+
+From then on the server requires both signatures from that device. Set `DEVICE_REQUIRE_TPM=1` on
+the server to refuse devices without a TPM key.
+
+To enrol a machine again, delete `C:\ProgramData\RUDRM\device\seed.sealed` and `device.json`
+first. Removing the person revokes their devices in the server's database.
+

@@ -142,6 +142,19 @@ The server holds no CA key; the admin enrols the `.crt` in the console. The whol
 [`docs/user-management.md`](../docs/user-management.md). `make-pki.sh` wipes `out/`, and with it
 every certificate issued this way.
 
+### Devices added later: `device-pki.sh`
+
+`device-pki.sh` (and `device-pki.ps1`) issues a device certificate against the PQ intermediate from
+the ML-DSA-65 public key that `rudrm-agent enroll` made on the machine, so the private key never
+travels:
+
+```powershell
+.\pki\device-pki.ps1 issue pc-042.example.com out\pc-042.spki.der   # the .crt in out/pq/devices/
+```
+
+The admin then enrols it with `POST /api/admin/devices`. The whole procedure is in
+[`docs/user-management.md`](../docs/user-management.md#enrol-a-device-tier-e).
+
 ## Using the certs in Chrome / Edge
 
 Where each OS keeps browser certificates:

@@ -62,6 +62,24 @@ pub fn tpm_present() -> bool {
 }
 
 impl TpmKey {
+    /// The key called `name`, which must exist.
+    pub fn open(name: &str, machine: bool) -> Result<Self, String> {
+        let name_w = HSTRING::from(name);
+        let mut flags = NCRYPT_SILENT_FLAG;
+        if machine {
+            flags |= NCRYPT_MACHINE_KEY_FLAG;
+        }
+        let mut provider = NCRYPT_PROV_HANDLE::default();
+        unsafe { NCryptOpenStorageProvider(&mut provider, MS_PLATFORM_CRYPTO_PROVIDER, 0) }.map_err(failed("opening the TPM"))?;
+        let mut key = NCRYPT_KEY_HANDLE::default();
+        let opened = unsafe { NCryptOpenKey(provider, &mut key, PCWSTR(name_w.as_ptr()), CERT_KEY_SPEC(0), flags) };
+        unsafe {
+            let _ = NCryptFreeObject(provider.into());
+        }
+        opened.map_err(failed("opening a TPM key"))?;
+        Ok(Self { key })
+    }
+
     /// The key called `name`, created if it isn't there. `machine` keys belong
     /// to the machine (SYSTEM and Administrators) and need elevation to make.
     pub fn open_or_create(name: &str, alg: TpmAlg, machine: bool) -> Result<Self, String> {

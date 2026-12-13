@@ -6,6 +6,8 @@ mod device_api;
 mod device_key;
 #[cfg(windows)]
 mod device_service;
+#[cfg(windows)]
+mod enroll;
 mod native_msg;
 mod signer;
 #[cfg(windows)]
@@ -74,6 +76,16 @@ enum Command {
         /// Swallows the extension-origin argument Chrome appends; unused.
         #[arg(value_name = "EXTENSION_ORIGIN")]
         _origin: Option<String>,
+    },
+    /// Make this machine's device key in its TPM (elevated), or record the
+    /// id the server gave it. See docs/user-management.md.
+    #[cfg(windows)]
+    Enroll {
+        /// Folder to write enroll.json (the public keys) into.
+        #[arg(long, required_unless_present = "set_device_id", conflicts_with = "set_device_id")]
+        out: Option<PathBuf>,
+        #[arg(long)]
+        set_device_id: Option<String>,
     },
     /// The device signing service (`\\.\pipe\rudrm-device`): holds the
     /// device key for the viewer and the pipe server.
@@ -187,12 +199,30 @@ async fn main() {
             }
         }
         #[cfg(windows)]
+        Command::Enroll { out, set_device_id } => {
+            let dir = device_service::data_dir();
+            let result = match (out, set_device_id) {
+                (_, Some(id)) => enroll::set_device_id(&dir, &id)
+                    .map(|()| println!("recorded. Restart the service: Restart-Service {}", device_service::SERVICE_NAME)),
+                (Some(out), None) => enroll::enroll(&dir, &out).map(|()| println!("wrote {}", out.join("enroll.json").display())),
+                (None, None) => Err("--out or --set-device-id is required".into()),
+            };
+            if let Err(e) = result {
+                eprintln!("rudrm-agent enroll: {e}");
+                std::process::exit(1);
+            }
+        }
+        #[cfg(windows)]
         Command::DeviceService { console, config } => {
             let result = async {
                 if !console {
                     return device_service::run_as_service();
                 }
-                let signer = config::resolve(config).and_then(|c| device_service::load_signer(&c));
+                let cfg = match config {
+                    Some(path) => Some(config::resolve(Some(path))?),
+                    None => config::resolve(None).ok(),
+                };
+                let signer = device_service::load_signer(cfg, &device_service::data_dir());
                 eprintln!("rudrm-agent: device service on {}", device_service::DEVICE_PIPE);
                 device_service::serve(device_service::DEVICE_PIPE, signer, false).await
             }

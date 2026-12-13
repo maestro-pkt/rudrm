@@ -18,7 +18,11 @@
 //! used by the signed-in user's own malware.
 
 use crate::config::AgentConfig;
-use crate::signer::DeviceSigner;
+use crate::device_api::signing_input;
+use crate::device_key::DeviceKey;
+use crate::signer::{DeviceSignature, DeviceSigner};
+use crate::tpm::TpmKey;
+use zeroize::Zeroizing;
 use crate::viewer::valid_content_id as valid_uuid;
 use base64::Engine;
 use serde_json::{json, Value};
@@ -84,13 +88,82 @@ fn pipe_security() -> Result<security::PipeSd, String> {
         .map_err(|e| format!("pipe security descriptor: {e}"))
 }
 
-/// The key the service holds. Never the service itself (which is what
-/// `signer_from_config` falls back to in the helpers).
-pub fn load_signer(cfg: &AgentConfig) -> Result<Arc<dyn DeviceSigner>, String> {
-    if cfg.device_key.is_none() {
-        return Err("the device service needs DeviceKey (and DeviceId)".into());
+/// Names of the enrolled key's parts (`enroll.rs` makes them).
+pub const SIGN_KEY: &str = "RUDRM-Device-Sign";
+pub const SEAL_KEY: &str = "RUDRM-Device-Seal";
+pub const SEED_FILE: &str = "seed.sealed";
+pub const ID_FILE: &str = "device.json";
+
+/// The enrolled key: ML-DSA-65 from a seed the TPM sealed, unsealed once and
+/// kept in memory, and an ECDSA P-256 key that never leaves the TPM.
+pub struct TpmSigner {
+    device_id: String,
+    key: DeviceKey,
+    tpm: TpmKey,
+}
+
+impl TpmSigner {
+    pub fn load(dir: &Path) -> Result<Self, String> {
+        let device_id = read_device_id(dir)?;
+        let sealed = std::fs::read(dir.join(SEED_FILE)).map_err(|e| format!("reading {SEED_FILE}: {e}"))?;
+        let seed = TpmKey::open(SEAL_KEY, true)?.decrypt_oaep_sha256(&sealed)?;
+        let seed: Zeroizing<[u8; 32]> = Zeroizing::new(seed.as_slice().try_into().map_err(|_| "the sealed seed is not 32 bytes")?);
+        Ok(Self { device_id, key: DeviceKey::from_seed(&seed), tpm: TpmKey::open(SIGN_KEY, true)? })
     }
-    crate::signer::signer_from_config(cfg)
+}
+
+impl DeviceSigner for TpmSigner {
+    fn device_id(&self) -> &str {
+        &self.device_id
+    }
+    fn has_tpm(&self) -> bool {
+        true
+    }
+    fn sign(&self, nonce: &str, purpose: &str) -> Result<DeviceSignature, String> {
+        let input = signing_input(nonce, purpose);
+        Ok(DeviceSignature {
+            signature: self.key.sign(input.as_bytes()),
+            tpm_signature: Some(self.tpm.sign_sha256_p1363(input.as_bytes())?.to_vec()),
+        })
+    }
+}
+
+fn read_device_id(dir: &Path) -> Result<String, String> {
+    let text = std::fs::read_to_string(dir.join(ID_FILE))
+        .map_err(|_| "no device id yet: run `rudrm-agent enroll --set-device-id <id>`".to_string())?;
+    serde_json::from_str::<Value>(&text)
+        .ok()
+        .and_then(|v| v.get("deviceId").and_then(Value::as_str).map(str::to_string))
+        .ok_or_else(|| format!("{ID_FILE} has no deviceId"))
+}
+
+#[derive(Debug, PartialEq)]
+pub enum SignerSource {
+    Tpm,
+    File,
+    None,
+}
+
+/// An enrolled machine uses its TPM-sealed key and nothing else.
+pub fn signer_source(dir: &Path, device_key: Option<&Path>) -> SignerSource {
+    if dir.join(SEED_FILE).exists() {
+        SignerSource::Tpm
+    } else if device_key.is_some() {
+        SignerSource::File
+    } else {
+        SignerSource::None
+    }
+}
+
+/// The key the service holds. Never the service itself (which is what
+/// `signer_from_config` falls back to in the helpers). `cfg` may be absent:
+/// an enrolled key needs no settings.
+pub fn load_signer(cfg: Option<AgentConfig>, dir: &Path) -> Result<Arc<dyn DeviceSigner>, String> {
+    match (signer_source(dir, cfg.as_ref().and_then(|c| c.device_key.as_deref())), cfg) {
+        (SignerSource::Tpm, _) => Ok(Arc::new(TpmSigner::load(dir)?)),
+        (SignerSource::File, Some(cfg)) => crate::signer::signer_from_config(&cfg),
+        _ => Err("run `rudrm-agent enroll` (or set DeviceKey)".into()),
+    }
 }
 
 /// The key, or why there isn't one: the service runs either way (so an
@@ -296,7 +369,7 @@ fn service_body() -> Result<(), String> {
             .map_err(|e| format!("reporting service status: {e}"))
     };
 
-    let signer = crate::config::resolve(None).and_then(|c| load_signer(&c));
+    let signer = load_signer(crate::config::resolve(None).ok(), &data_dir());
     if let Err(e) = &signer {
         log(&format!("no device key: {e}"));
     }
@@ -433,5 +506,46 @@ mod tests {
         let unknown = ask(json!({"op": "export-key"})).await;
         assert_eq!(unknown["ok"], false, "{unknown}");
         server.abort();
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("rudrm-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn service_prefers_tpm_signer() {
+        let dir = temp_dir("source");
+        let with_key = |k: Option<&str>| signer_source(&dir, k.map(Path::new));
+        assert_eq!(with_key(None), SignerSource::None);
+        assert_eq!(with_key(Some("device.key")), SignerSource::File);
+        std::fs::write(dir.join("seed.sealed"), b"x").unwrap();
+        // Enrolled but not yet told its id: never fall back to a key file.
+        assert_eq!(with_key(Some("device.key")), SignerSource::Tpm);
+        std::fs::write(dir.join("device.json"), br#"{"deviceId":"d"}"#).unwrap();
+        assert_eq!(with_key(Some("device.key")), SignerSource::Tpm);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn enrolment_never_overwrites_a_key() {
+        let dir = temp_dir("enrolled");
+        std::fs::write(dir.join("seed.sealed"), b"x").unwrap();
+        let err = crate::enroll::enroll(&dir, &dir.join("out")).err().unwrap();
+        assert!(err.contains("already enrolled"), "{err}");
+        assert_eq!(std::fs::read(dir.join("seed.sealed")).unwrap(), b"x");
+        assert!(!dir.join("out").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn set_device_id_wants_a_uuid() {
+        let dir = temp_dir("id");
+        assert!(crate::enroll::set_device_id(&dir, "not-a-uuid").is_err());
+        crate::enroll::set_device_id(&dir, ID).unwrap();
+        assert_eq!(read_device_id(&dir).unwrap(), ID);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

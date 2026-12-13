@@ -708,6 +708,16 @@ TPM-backed device keys, added 2026-12-13 (`p9-device-tpm.test.ts`):
 | P9-73 | A device without a TPM key still attests, with `keyStorage: software` |
 | P9-74 | (By hand) `$env:DEVICE_REQUIRE_TPM="1"; docker compose --profile pki up -d nuxt-mtls`: device-01 gets 401 "device has no TPM key". Unset it and `up` again |
 
+Device enrolment, added 2026-12-13 (`p9-device-enrol.test.ts`):
+
+| ID | Check |
+|---|---|
+| P9-75 | An admin enrols a certificate from `pki/device-pki.sh` with a TPM key; attesting with both keys works, as `keyStorage: tpm`, and `device.enrolled` is audited |
+| P9-76 | Someone who isn't an admin gets 403 |
+| P9-77 | A certificate from the user CA, for another device name, or with a private key, is refused; so is a TPM key that isn't ECDSA P-256 |
+| P9-78 | The same certificate again: 409 |
+| P9-79 | (By hand, test VM with the MSI) `rudrm-agent enroll`, `device-pki.ps1`, `POST /api/admin/devices`, `enroll --set-device-id`, restart the service (`docs/user-management.md`): a Tier E view works and `device.attested` says `keyStorage: tpm` |
+
 **Known flaky check: T-03.** About 1 run in 3, the 2 MB upload in T-03 gets no answer and the test
 times out after 30 s. Reproduced with a plain Node client, with and without a client
 certificate: the server sometimes never sends its early 413 for a body it hasn't read, and logs

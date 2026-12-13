@@ -83,3 +83,12 @@ export function userPki(...args: string[]): string {
     { encoding: "utf8", stdio: "pipe" },
   );
 }
+
+/** Run pki/device-pki.sh in the alpine/openssl container (as an admin would). */
+export function devicePki(...args: string[]): string {
+  return execFileSync(
+    "docker",
+    ["run", "--rm", "-v", `${join(REPO, "pki")}:/pki`, "-e", "HOME=/tmp", "--entrypoint", "sh", "alpine/openssl:latest", "/pki/device-pki.sh", ...args],
+    { encoding: "utf8", stdio: "pipe" },
+  );
+}
