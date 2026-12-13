@@ -30,7 +30,7 @@ export default defineEventHandler(async (event) => {
     await appendAudit("device.attested", null, null, { deviceId: device.id }, tx);
   });
 
-  const { token, expiresAt } = issueAttestationToken(device, fingerprint, now);
+  const { token, expiresAt } = await issueAttestationToken(device, fingerprint, now);
   return {
     attested: true,
     deviceId: device.id,

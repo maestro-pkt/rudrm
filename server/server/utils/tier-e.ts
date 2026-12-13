@@ -21,9 +21,9 @@ import { signAttestation, verifyCompact, type AttestationPayload } from "./licen
 
 export const ATTESTATION_TTL_SECONDS = 300;
 
-export function issueAttestationToken(device: { id: string; userId: string }, fingerprint: string, now = new Date()) {
+export async function issueAttestationToken(device: { id: string; userId: string }, fingerprint: string, now = new Date()) {
   const exp = new Date(now.getTime() + ATTESTATION_TTL_SECONDS * 1000);
-  const token = signAttestation({
+  const token = await signAttestation({
     jti: randomUUID(),
     deviceId: device.id,
     userId: device.userId,

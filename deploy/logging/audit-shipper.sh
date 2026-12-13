@@ -1,6 +1,6 @@
 #!/bin/sh
 # Ships new audit_log rows to Vector (deploy/logging/vector.yaml, source audit_in) as
-# newline-delimited JSON over HTTP; Vector sends them on to Loki and OpenSearch. Runs in the
+# newline-delimited JSON over HTTP; Vector sends them on to OpenSearch. Runs in the
 # postgres image for its psql (and busybox wget); reads the database, never writes it.
 #
 # Each line carries the row, the actor's email and user number, the email of the person the
@@ -8,10 +8,10 @@
 # whether the row's prev_hash matches the hash of the row before it. That checks the links
 # only; GET /api/admin/audit/verify recomputes the hashes and stays the authority.
 #
-# A batch only counts as shipped once Vector has accepted it (HTTP 200); until then it is
-# retried. The last shipped id is kept in /state so a restart doesn't resend everything.
-# Resending is harmless anyway: OpenSearch uses the audit id as the document id and Loki drops
-# exact duplicates. Status messages go to stderr.
+# A batch only counts as shipped once Vector answers 200, which it does only after OpenSearch
+# has stored it (end-to-end acknowledgements); until then it is retried. The last shipped id is
+# kept in /state so a restart doesn't resend everything. Resending is harmless anyway:
+# OpenSearch uses the audit id as the document id. To re-ship everything, write 0 to /state/last-id. Status messages go to stderr.
 set -eu
 
 STATE=/state/last-id
@@ -60,7 +60,8 @@ SQL
 
   if [ -n "$out" ]; then
     printf '%s\n' "$out" > /tmp/batch
-    if ! wget -q -O /dev/null --header 'Content-Type: application/x-ndjson' --header "$AUTH" --post-file=/tmp/batch "$TARGET"; then
+    # -T: Vector answers only once OpenSearch has the batch, so bound the wait.
+    if ! wget -q -T 60 -O /dev/null --header 'Content-Type: application/x-ndjson' --header "$AUTH" --post-file=/tmp/batch "$TARGET"; then
       echo "audit-shipper: $TARGET refused or unreachable, retrying after id $last" >&2
       sleep 5
       continue

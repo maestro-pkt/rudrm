@@ -194,10 +194,10 @@ export default defineEventHandler(async (event) => {
   // commit leaves at most unreferenced ciphertext in the object store, never
   // a half-created item or one without its audit entry.
   const contentId = randomUUID();
-  const encrypted = plainSegments.map((seg, i) => {
+  const encrypted = await Promise.all(plainSegments.map(async (seg, i) => {
     const { blob, dek } = encryptSegment(seg.buffer);
-    return { ...seg, blob, wrappedDek: wrapKey(dek), objectKey: `content/${contentId}/segments/${i}` };
-  });
+    return { ...seg, blob, wrappedDek: await wrapKey(dek), objectKey: `content/${contentId}/segments/${i}` };
+  }));
   for (const e of encrypted) await putObject(e.objectKey, e.blob);
 
   const { contentRow, segmentSummaries } = await db.transaction(async (tx) => {

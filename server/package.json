@@ -13,6 +13,7 @@
     "db:migrate": "dotenvx run -- drizzle-kit migrate",
     "db:studio": "dotenvx run -- drizzle-kit studio",
     "db:seed": "dotenvx run -- node server/db/seed.ts",
+    "kms:rewrap": "dotenvx run -- node server/db/rewrap-keys.ts",
     "start": "dotenvx run -- node server.mjs"
   },
   "dependencies": {

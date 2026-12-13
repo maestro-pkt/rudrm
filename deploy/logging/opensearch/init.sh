@@ -15,9 +15,25 @@ echo "waiting for OpenSearch"
 until curl -sk -u "$AUTH" "$OS/_cluster/health" | grep -q '"status":"\(green\|yellow\)"'; do sleep 3; done
 c -X PUT "$OS/_index_template/rudrm-audit" -H 'Content-Type: application/json' --data-binary @/init/template-audit.json
 c -X PUT "$OS/_index_template/rudrm-logs" -H 'Content-Type: application/json' --data-binary @/init/template-logs.json
+c -X PUT "$OS/_index_template/rudrm-metrics" -H 'Content-Type: application/json' --data-binary @/init/template-metrics.json
 # Create the indices now so the index patterns find their fields before the first event.
 curl -sk -u "$AUTH" -X PUT "$OS/rudrm-audit" >/dev/null || true
 curl -sk -u "$AUTH" -X PUT "$OS/rudrm-logs-$(date -u +%Y.%m.%d)" >/dev/null || true
+curl -sk -u "$AUTH" -X PUT "$OS/rudrm-metrics-$(date -u +%Y.%m.%d)" >/dev/null || true
+
+# Metrics are a sample every 30 s per series: keep 7 days. (Logs and audit have no policy yet;
+# deploy/README.md "Retention".) The ism_template attaches it to every new rudrm-metrics-* index.
+# PUT on an existing policy needs its seq_no/primary_term, so delete it first.
+curl -sk -u "$AUTH" -X DELETE "$OS/_plugins/_ism/policies/rudrm-metrics-7d" >/dev/null || true
+c -X PUT "$OS/_plugins/_ism/policies/rudrm-metrics-7d" -H 'Content-Type: application/json' -d '{"policy": {
+  "description": "Delete RUDRM metrics after 7 days", "default_state": "hot",
+  "states": [
+    { "name": "hot", "actions": [], "transitions": [{ "state_name": "delete", "conditions": { "min_index_age": "7d" } }] },
+    { "name": "delete", "actions": [{ "delete": {} }], "transitions": [] } ],
+  "ism_template": [{ "index_patterns": ["rudrm-metrics-*"], "priority": 100 }] } }' | cut -c1-80
+# Indices created before the policy existed (today's, above) get it attached by hand.
+curl -sk -u "$AUTH" -X POST "$OS/_plugins/_ism/add/rudrm-metrics-*" -H 'Content-Type: application/json' \
+  -d '{"policy_id": "rudrm-metrics-7d"}' >/dev/null || true
 
 # Vector's own login: it may create rudrm-* indices and index documents into them, nothing
 # else (no delete, no search, no cluster admin), so Vector never holds the admin password.

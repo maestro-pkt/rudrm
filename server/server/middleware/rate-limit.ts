@@ -1,5 +1,6 @@
 import { createError, defineEventHandler, setResponseHeader } from "h3";
 import type { MtlsContext } from "./mtls";
+import { clientAddress } from "../utils/client-address";
 
 // Rate limits on the routes that issue rights or keys (threat model T-16).
 // A token bucket per caller and route group: RATE_LIMIT_BURST requests at
@@ -57,7 +58,7 @@ export default defineEventHandler((event) => {
   const group = groupFor(method, path);
   if (!group) return;
   const mtls = event.context.mtls as MtlsContext | undefined;
-  const who = mtls ? `cert:${mtls.fingerprint}` : `addr:${event.node.req.socket.remoteAddress ?? "?"}`;
+  const who = mtls ? `cert:${mtls.fingerprint}` : `addr:${clientAddress(event)}`;
   const wait = take(`${group}|${who}`);
   if (wait > 0) {
     event.context.rateLimitGroup = group; // counted by plugins/metrics.ts

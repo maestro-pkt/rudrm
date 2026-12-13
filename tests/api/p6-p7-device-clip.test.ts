@@ -90,7 +90,7 @@ describe("P7 clip grants (API level)", () => {
       expectStatus(res, 200);
       grantId = res.data.grantId;
       const t = decodeToken(res.data.grant);
-      expect(verify(null, t.signingInput, licenseSignerKey(), t.signature)).toBe(true);
+      expect(verify(null, t.signingInput, await licenseSignerKey(), t.signature)).toBe(true);
       expect(t.payload).toMatchObject({ targetApp: "word", range: { kind: "range", startIndex: 0, endIndex: 1 } });
       expect(t.payload.nonce).toBeTruthy();
       expect(t.payload.cnf["x5t#S256"]).toBe(certFingerprint("alice"));

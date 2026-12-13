@@ -1,0 +1,164 @@
+{
+  "type": "monitor",
+  "monitor_type": "query_level_monitor",
+  "name": "RUDRM - audit not shipped",
+  "enabled": true,
+  "schedule": {
+    "period": {
+      "interval": 5,
+      "unit": "MINUTES"
+    }
+  },
+  "inputs": [
+    {
+      "search": {
+        "indices": [
+          "rudrm-metrics-*"
+        ],
+        "query": {
+          "size": 0,
+          "query": {
+            "bool": {
+              "filter": [
+                {
+                  "terms": {
+                    "name": [
+                      "rudrm_audit_events_total",
+                      "vector_component_sent_events_total"
+                    ]
+                  }
+                },
+                {
+                  "range": {
+                    "timestamp": {
+                      "gte": "{{period_end}}||-15m",
+                      "lte": "{{period_end}}",
+                      "format": "epoch_millis"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "aggs": {
+            "made": {
+              "filter": {
+                "term": {
+                  "name": "rudrm_audit_events_total"
+                }
+              },
+              "aggs": {
+                "s": {
+                  "terms": {
+                    "field": "series",
+                    "size": 1000
+                  },
+                  "aggs": {
+                    "first": {
+                      "top_hits": {
+                        "size": 1,
+                        "sort": [
+                          {
+                            "timestamp": {
+                              "order": "asc"
+                            }
+                          }
+                        ],
+                        "_source": {
+                          "includes": [
+                            "value"
+                          ]
+                        }
+                      }
+                    },
+                    "last": {
+                      "top_hits": {
+                        "size": 1,
+                        "sort": [
+                          {
+                            "timestamp": {
+                              "order": "desc"
+                            }
+                          }
+                        ],
+                        "_source": {
+                          "includes": [
+                            "value"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "sent": {
+              "filter": {
+                "term": {
+                  "component_id": "opensearch_audit"
+                }
+              },
+              "aggs": {
+                "s": {
+                  "terms": {
+                    "field": "series",
+                    "size": 1000
+                  },
+                  "aggs": {
+                    "first": {
+                      "top_hits": {
+                        "size": 1,
+                        "sort": [
+                          {
+                            "timestamp": {
+                              "order": "asc"
+                            }
+                          }
+                        ],
+                        "_source": {
+                          "includes": [
+                            "value"
+                          ]
+                        }
+                      }
+                    },
+                    "last": {
+                      "top_hits": {
+                        "size": 1,
+                        "sort": [
+                          {
+                            "timestamp": {
+                              "order": "desc"
+                            }
+                          }
+                        ],
+                        "_source": {
+                          "includes": [
+                            "value"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "name": "Audit events are not reaching OpenSearch (audit-shipper, Vector or OpenSearch is failing)",
+      "severity": "2",
+      "condition": {
+        "script": {
+          "lang": "painless",
+          "source": "double inc(def buckets, String field) {\n  double t = 0;\n  for (def b : buckets) {\n    double first = b.first.hits.hits[0]._source[field];\n    double last = b.last.hits.hits[0]._source[field];\n    t += last >= first ? last - first : last;\n  }\n  return t;\n}\n\ndef a = ctx.results[0].aggregations;\nreturn inc(a.made.s.buckets, 'value') - inc(a.sent.s.buckets, 'value') > 10;"
+        }
+      },
+      "actions": []
+    }
+  ]
+}

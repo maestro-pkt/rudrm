@@ -102,7 +102,7 @@ async function cmdLicense(who, contentId, tier = "D") {
   const attestation = await tierEAttestation(tier);
   const lic = await must(await http(who, "POST", "/api/license", { contentId, tier, attestation }), "license");
   const t = decodeToken(lic.license);
-  const pub = licenseSignerKey();
+  const pub = await licenseSignerKey(who);
   const ok = verify(null, t.signingInput, pub, t.signature);
 
   // Tamper check: change the tier claim, re-encode, keep the old signature.
@@ -271,7 +271,7 @@ async function cmdClip(who, contentId, targetApp = "word", rest = []) {
     return;
   }
   const t = decodeToken(res.data.grant);
-  const ok = verify(null, t.signingInput, licenseSignerKey(), t.signature);
+  const ok = verify(null, t.signingInput, await licenseSignerKey(who), t.signature);
   console.log(JSON.stringify({ grantId: res.data.grantId, header: t.header, payload: t.payload }, null, 2));
   console.log(`grant signature valid (ML-DSA-65): ${ok ? "YES" : "NO"}`);
   process.exitCode = ok ? 0 : 1;

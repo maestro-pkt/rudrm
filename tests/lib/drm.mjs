@@ -247,8 +247,23 @@ export function decodeToken(token) {
   };
 }
 
-export function licenseSignerKey() {
-  return new X509Certificate(readFileSync(join(PKI_OUT, "pq", "license", "license-signing.crt"))).publicKey;
+/**
+ * The key that signs licenses, clip grants and attestation tokens, from the
+ * certificate the server reports (GET /api/license/signer). With
+ * KMS_PROVIDER=kmip that's the KMS key's certificate, not
+ * pki/out/pq/license/license-signing.crt. Fetched once per process.
+ */
+let signerCert;
+export async function licenseSignerCert(who = "alice") {
+  if (!signerCert) {
+    const res = await http(who, "GET", "/api/license/signer");
+    if (res.status !== 200) throw new Error(`GET /api/license/signer: HTTP ${res.status}`);
+    signerCert = res.data.certPem;
+  }
+  return signerCert;
+}
+export async function licenseSignerKey(who) {
+  return new X509Certificate(await licenseSignerCert(who)).publicKey;
 }
 
 /** SHA-256 fingerprint as the server stores it (uppercase hex, no colons). */

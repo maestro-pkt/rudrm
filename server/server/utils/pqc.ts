@@ -1,16 +1,12 @@
 import {
-  createPrivateKey,
   createPublicKey,
   decapsulate,
   encapsulate,
   hkdfSync,
   sign,
   verify,
-  X509Certificate,
   type KeyObject,
 } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { timed } from "./metrics.ts";
 
 // node:crypto's ML-DSA/ML-KEM surface (Node >=24.7, OpenSSL >=3.5 - see
@@ -20,24 +16,7 @@ import { timed } from "./metrics.ts";
 // sign()/verify() take `null` for the digest algorithm (ML-DSA, like
 // EdDSA, has no separate digest step).
 
-const PKI_OUT = process.env.PKI_OUT ?? join(process.cwd(), "..", "pki", "out");
-
-let licenseSigningKey: { privateKey: KeyObject; publicKey: KeyObject } | undefined;
-
-// The license-signing identity minted by pki/make-pki.sh
-// (pki/out/pq/license/license-signing.{key,crt}), ML-DSA-65. Loaded once;
-// restart the server if you regenerate the PKI.
-export function getLicenseSigningKey() {
-  if (!licenseSigningKey) {
-    const keyPem = readFileSync(join(PKI_OUT, "pq", "license", "license-signing.key"));
-    const certPem = readFileSync(join(PKI_OUT, "pq", "license", "license-signing.crt"));
-    licenseSigningKey = {
-      privateKey: createPrivateKey(keyPem),
-      publicKey: new X509Certificate(certPem).publicKey,
-    };
-  }
-  return licenseSigningKey;
-}
+// The license-signing key moved to license-signer.ts (KMS_PROVIDER / LICENSE_SIGNER).
 
 function signMlDsa65Untimed(privateKey: KeyObject, data: Buffer): Buffer {
   return sign(null, data, privateKey);

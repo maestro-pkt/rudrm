@@ -359,7 +359,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
     ["Browser client certificates", "ECDSA P-384", "classical", "browsers can't present ML-DSA certificates"],
     ["Device and signing certificates", "ML-DSA-65", "pq", "their own post-quantum CA"],
     ["Content", "AES-256-GCM", "sym", "a fresh key for every segment"],
-    ["Keys at rest", "DEK wrapped by a KEK", "sym", "file-backed KMS now; HSM later"],
+    ["Keys at rest", "DEK wrapped by a KEK", "sym", "file in dev, or a key server (KMIP or OpenBao)"],
     ["Lease key delivery", "ML-KEM-768 + HKDF-SHA-384", "pq", "per lease, to a key made in the client"],
     ["Licenses, clip grants, tokens", "ML-DSA-65", "pq", "compact signed tokens"],
   ];
@@ -798,12 +798,12 @@ divider("2", "Endpoints and operations", "Managed devices, Office, the console, 
 // ---- 17 deployment
 {
   const ctx = newSlide("CONTENT", "Deploying and running it",
-    "Managed machines get three things. An MSI installs the agent, registers it as the native-messaging host for Chrome and Edge, installs both Office add-ins for all users, and starts the agent's named-pipe server at sign-in. A Group Policy template sets the agent's server, CA bundle, device id and device key. Browser policies force-install the extension and lock the browser down. On the server side, Prometheus and Grafana come with four dashboards and alert rules: traffic and latency, the cost of each cryptographic step, security signals such as refused cross-site requests, and the database. The metrics never name people or content. The audit log and the server's logs are also copied to OpenSearch, so an administrator can ask who did what: who shared with whom, who took an unusual burst of leases, who clipped to Office. Monitors there raise an alert on a lease burst or a broken link in the audit chain. Postgres stays the record; the copy can be rebuilt from it. The MSI is built and passes Windows Installer validation but has not yet been installed on a test machine.");
+    "Managed machines get three things. An MSI installs the agent, registers it as the native-messaging host for Chrome and Edge, installs both Office add-ins for all users, and starts the agent's named-pipe server at sign-in. A Group Policy template sets the agent's server, CA bundle, device id and device key. Browser policies force-install the extension and lock the browser down. On the server side, everything goes to OpenSearch: metrics, logs and the audit log, with dashboards for traffic and latency, the cost of each cryptographic step, and security signals such as refused cross-site requests. The metrics never name people or content. The audit log and the server's logs are also copied to OpenSearch, so an administrator can ask who did what: who shared with whom, who took an unusual burst of leases, who clipped to Office. Thirteen monitors there raise alerts, from a lease burst or a broken link in the audit chain to slow leases and audit events that didn't arrive. Postgres stays the record; the copy can be rebuilt from it. An optional nginx front door puts the app and the admin tools behind one port; for the app it only passes the encrypted connection through, so certificates and the post-quantum key exchange still end at the server. The MSI is built and passes Windows Installer validation but has not yet been installed on a test machine.");
   const tiles = [
     ["LuPackage", "MSI installer", ["rudrm-agent, started at sign-in", "Native host for Chrome and Edge", "Word and PowerPoint add-ins", "Settings as msiexec properties"], "Built and validated; not yet installed on a test machine"],
     ["LuSettings", "Group Policy", ["Server address", "CA bundle", "Device id", "Device key location"], "ADMX and ADML template; registry fallback"],
     ["LuGlobe", "Browser policies", ["Force-install the extension", "No DevTools, no printing", "No screen-capture API", "Auto-select the client certificate"], "As a .reg file or applied directly"],
-    ["LuActivity", "Monitoring", ["Prometheus metrics and Grafana dashboards", "Alert rules", "Audit log searchable in OpenSearch", "Alerts for lease bursts and chain breaks"], "Server, Postgres, audit; not yet the agent"],
+    ["LuActivity", "Monitoring", ["Metrics, logs and audit in OpenSearch", "13 alert monitors", "Who-did-what dashboards", "Audit shipping acknowledged end to end"], "Server and audit; not yet the agent"],
   ];
   for (let i = 0; i < tiles.length; i++) {
     const x = 0.6 + i * 3.1;
@@ -821,9 +821,9 @@ divider("2", "Endpoints and operations", "Managed devices, Office, the console, 
 // ---- 18 testing
 {
   const ctx = newSlide("CONTENT", "How it has been tested",
-    "Testing ran against the real thing wherever it could. 146 API integration tests run against the live stack, each named after a row of the manual test plan. Six Playwright scripts drive the viewer and the console in real Chrome and Edge, including the revocation and renewal checks, Tier E through the real extension and the agent's protected viewer with a screen-capture check, extension requests, and a hostile page attempting cross-site request forgery. Two scripts drive real Word and PowerPoint. The Rust agent's unit tests include a real capture-exclusion round trip on a real window. ML-KEM was shown to interoperate across three implementations: OpenSSL through Node on the server, noble in the browser, and RustCrypto in the agent. The threat-model review found 21 issues; 16 are fixed.");
+    "Testing ran against the real thing wherever it could. 156 API integration tests run against the live stack, each named after a row of the manual test plan. Six Playwright scripts drive the viewer and the console in real Chrome and Edge, including the revocation and renewal checks, Tier E through the real extension and the agent's protected viewer with a screen-capture check, extension requests, and a hostile page attempting cross-site request forgery. Two scripts drive real Word and PowerPoint. The Rust agent's unit tests include a real capture-exclusion round trip on a real window. ML-KEM was shown to interoperate across three implementations: OpenSSL through Node on the server, noble in the browser, and RustCrypto in the agent. The threat-model review found 21 issues; 16 are fixed.");
   const stats = [
-    ["146", "API integration tests passing", COL.violet],
+    ["156", "API integration tests passing", COL.violet],
     ["6", "browser scripts in real Chrome and Edge", COL.blue],
     ["2", "scripts in real Word and PowerPoint", COL.blue],
     ["18", "Rust tests, incl. real capture exclusion", COL.night],
@@ -873,10 +873,10 @@ divider("3", "Assessment", "What it does well, what is still open, and what no D
 // ---- 20 weaknesses
 {
   const ctx = newSlide("CONTENT", "Weaknesses still open",
-    "These are the open findings from the threat-model review, most serious first. The two that matter most are about trust in the endpoint and custody of the master key. The device key is a file, so copying it copies the device; it should be sealed in the TPM. The key-encryption key is a plaintext file on the server; it belongs in an HSM. Text gets a visible watermark drawn in the browser, which DevTools can remove, and there's no invisible forensic watermark. Some state lives in one process, which blocks scaling out. And Office can keep plaintext in AutoRecover or undo history. Certificate revocation, rate limiting and audit atomicity were fixed late in hardening, and so was a cross-site request forgery hole: a form on any website could make a signed-in browser share an item, because the browser presents its certificate like a cookie. It now refuses changes that don't come from its own pages.");
+    "These are the open findings from the threat-model review, most serious first. The two that matter most are about trust in the endpoint and custody of the master key. The device key is a file, so copying it copies the device; it should be sealed in the TPM. The key-encryption key is a plaintext file on the server by default. It can now live in a key server instead, together with the license-signing key: Eviden KMS over the KMIP standard, or open-source OpenBao, so neither key reaches the server; but no hardware sits behind that server yet. Text gets a visible watermark drawn in the browser, which DevTools can remove, and there's no invisible forensic watermark. Some state lives in one process, which blocks scaling out. And Office can keep plaintext in AutoRecover or undo history. Certificate revocation, rate limiting and audit atomicity were fixed late in hardening, and so was a cross-site request forgery hole: a form on any website could make a signed-in browser share an item, because the browser presents its certificate like a cookie. It now refuses changes that don't come from its own pages.");
   const rows = [
     ["Medium", "T-15", "The device key is a file: no TPM sealing. Copying the file copies the device."],
-    ["Medium", "T-11", "The master key (KEK) is a plaintext file on the server; it needs an HSM."],
+    ["Medium", "T-11", "The KEK is a file by default; the KMIP KMS option has no HSM behind it yet."],
     ["Medium", "T-14", "No invisible forensic mark; the text watermark can be removed in DevTools."],
     ["Medium", "T-12", "Revocation push and nonces live in one process, so the server can't scale out yet."],
     ["Low", "T-18", "Word and PowerPoint may keep plaintext in AutoRecover, undo history or drag-out."],
@@ -916,7 +916,7 @@ divider("3", "Assessment", "What it does well, what is still open, and what no D
 // ---- 22 verdict
 {
   const ctx = newSlide("CLOSING", "Verdict and next steps",
-    "The verdict: the cryptographic core and the server-side policy are strong. Post-quantum protection is complete on the wire, keys are short-lived and memory-only, and revocation reaches open screens. The system is weakest where it has to trust an endpoint, with no TPM, and in how it guards its own master key. The next steps, in order: move device keys into the TPM and the agent into a Windows service, put the key-encryption key in an HSM and add live OCSP, build forensic watermarking, and install-test the MSI on a clean machine before re-running the full test plan.", "fade");
+    "The verdict: the cryptographic core and the server-side policy are strong. Post-quantum protection is complete on the wire, keys are short-lived and memory-only, and revocation reaches open screens. The system is weakest where it has to trust an endpoint, with no TPM, and in how it guards its own master key. The next steps, in order: move device keys into the TPM and the agent into a Windows service, put an HSM behind the new key server and add live OCSP, build forensic watermarking, and install-test the MSI on a clean machine before re-running the full test plan.", "fade");
   ctx.s.addText("Verdict and next steps", { placeholder: "title" });
   const v = text(ctx, [
     { text: "Strong", options: { bold: true, color: COL.amber, fontSize: 22, fontFace: "Cambria", breakLine: true } },
@@ -928,7 +928,7 @@ divider("3", "Assessment", "What it does well, what is still open, and what no D
   anim(ctx, "after", "fade", v, { delay: 200, dur: 700 });
   const next = [
     ["T-15", "Device keys in the TPM; the agent as a Windows service"],
-    ["T-11, T-08", "The KEK in an HSM; live OCSP checks"],
+    ["T-11, T-08", "An HSM behind the KMS; live OCSP checks"],
     ["T-14", "Forensic watermarking for text and images"],
     ["Ops", "Install-test the MSI on a clean VM; re-run the test plan"],
   ];

@@ -1,0 +1,75 @@
+// docs/test-plan.md P9-56 and P9-57: the passthrough proxy (deploy/proxy, compose profile
+// `proxy`). The rest of the suite also passes through it with DRM_SERVER=https://localhost:443,
+// which covers mTLS, the hybrid key exchange and live events end to end; these tests cover what
+// only the proxy changes: who the server thinks the caller is.
+// Skipped unless the proxy is running. Requests "from another machine" are made from inside
+// the nuxt-mtls container, whose address differs from the host's.
+import { execFileSync } from "node:child_process";
+import { describe, expect, it } from "vitest";
+import { http } from "../lib/drm.mjs";
+
+function running(name: string): boolean {
+  try {
+    return execFileSync("docker", ["ps", "--filter", `name=^${name}$`, "--format", "{{.Names}}"],
+      { encoding: "utf8" }).trim() === name;
+  } catch {
+    return false;
+  }
+}
+const enabled = running("drm-proxy-1") && running("drm-nuxt-mtls-1");
+
+// Runs a script with node inside nuxt-mtls and returns its stdout.
+function inServerContainer(script: string): string {
+  return execFileSync("docker", ["exec", "drm-nuxt-mtls-1", "node", "--input-type=module", "-e", script],
+    { encoding: "utf8", timeout: 60_000 });
+}
+
+// POSTs /api/attest/nonce `count` times from inside nuxt-mtls to `url` (no client cert, as a
+// device would), and prints the status codes. The body is irrelevant: the rate limit runs first.
+const nonceBurst = (url: string, count: number) => `
+  import https from "node:https";
+  import { readFileSync } from "node:fs";
+  // The server certificate names localhost; check it against the test CA (mounted at /pki).
+  const agent = new https.Agent({ ca: readFileSync("/pki/classical/ca-bundle.pem"), ecdhCurve: "X25519MLKEM768", keepAlive: true });
+  const one = () => new Promise((ok) => {
+    const req = https.request(${JSON.stringify(url)} + "/api/attest/nonce", { method: "POST", agent,
+      servername: "localhost", headers: { "content-type": "application/json" } },
+      (res) => { res.resume(); res.on("end", () => ok(res.statusCode)); });
+    req.on("error", (e) => ok("error " + e.code));
+    req.end(JSON.stringify({ deviceId: "00000000-0000-0000-0000-000000000000" }));
+  });
+  const out = [];
+  for (let i = 0; i < ${count}; i++) out.push(await one());
+  console.log(JSON.stringify(out));
+  agent.destroy();
+`;
+const statuses = (url: string, count: number): (number | string)[] => JSON.parse(inServerContainer(nonceBurst(url, count)));
+
+describe.skipIf(!enabled)("P9 passthrough proxy", () => {
+  it("P9-56 rate limits behind the proxy count the real client, not the proxy", async () => {
+    // Use up this container's allowance through the proxy (burst 60, refills 2 per second).
+    const viaProxy = statuses("https://proxy:443", 70);
+    expect(viaProxy.filter((s) => s === 429).length, JSON.stringify(viaProxy)).toBeGreaterThan(0);
+
+    // The same client without the proxy is the same caller, so it's still limited ...
+    const direct = statuses("https://nuxt-mtls:8443", 3);
+    expect(direct, "direct to :8443 from the same container").toContain(429);
+
+    // ... while another client through the same proxy is not.
+    const res = await http("none", "POST", "/api/attest/nonce", { deviceId: "00000000-0000-0000-0000-000000000000" });
+    expect(res.status, "the host through the proxy").not.toBe(429);
+  });
+
+  it("P9-57 the proxy-protocol port accepts only the proxy: anyone else is cut off, even with a valid header", () => {
+    const out = inServerContainer(`
+      import net from "node:net";
+      const s = net.connect(8445, "127.0.0.1", () => s.write("PROXY TCP4 9.9.9.9 10.0.0.1 1234 443\\r\\n"));
+      let data = 0;
+      s.on("data", (d) => { data += d.length; });
+      s.on("error", () => {});
+      s.on("close", () => { console.log(JSON.stringify({ closed: true, data })); process.exit(0); });
+      setTimeout(() => { console.log(JSON.stringify({ closed: false, data })); process.exit(0); }, 8000);
+    `);
+    expect(JSON.parse(out)).toEqual({ closed: true, data: 0 });
+  });
+});

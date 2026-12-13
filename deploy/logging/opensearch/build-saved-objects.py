@@ -1,28 +1,32 @@
 #!/usr/bin/env python3
 """Writes saved-objects.ndjson: the OpenSearch Dashboards index patterns, visualizations,
-saved searches and the "RUDRM - Audit & logs" dashboard. init.sh imports it.
+saved searches and two dashboards, "RUDRM - Audit & logs" and "RUDRM - Server metrics".
+init.sh imports it.
 
 Edit this file, not the ndjson: `python deploy/logging/opensearch/build-saved-objects.py`, then
 re-run the init container (`docker compose --profile opensearch up opensearch-init`).
-The views match the Grafana/Loki dashboard (deploy/monitoring/build-dashboards.py,
-"RUDRM - Audit & logs (Loki)") so the two stores can be compared side by side.
-Fields come from deploy/logging/audit-shipper.sh and template-*.json.
+Fields come from deploy/logging/audit-shipper.sh, vector.yaml and template-*.json. The metrics
+dashboard replaces the Grafana dashboards removed on 2026-12-12; Postgres internals are not
+collected any more (no postgres-exporter).
 """
 import json
 from pathlib import Path
 
 OUT = Path(__file__).parent / "saved-objects.ndjson"
-AUDIT, LOGS = "rudrm-audit", "rudrm-logs"
+AUDIT, LOGS, METRICS = "rudrm-audit", "rudrm-logs", "rudrm-metrics"
 objects = []
 
 
 def index_pattern(oid, title):
     objects.append({"type": "index-pattern", "id": oid,
-                    "attributes": {"title": title, "timeFieldName": "timestamp"}, "references": []})
+                    # "fields" must be present (TSVB and Timeline JSON.parse it, and fail on a missing
+                    # one); Dashboards fills the real list in when the pattern is first used.
+                    "attributes": {"title": title, "timeFieldName": "timestamp", "fields": "[]"}, "references": []})
 
 
 index_pattern(AUDIT, "rudrm-audit*")
 index_pattern(LOGS, "rudrm-logs-*")
+index_pattern(METRICS, "rudrm-metrics-*")
 
 
 def search_source(index, query=""):
@@ -102,7 +106,7 @@ def saved_search(oid, title, index, columns, query=""):
     return oid
 
 
-# --- visualizations (same set as the Loki dashboard) --------------------------
+# --- audit and logs ---------------------------------------------------------------
 panels = [  # (object id, type, width, height) on a 48-column grid, laid out left to right
     (metric("rudrm-m-events", "Audited events"), "visualization", 8, 7),
     (metric("rudrm-m-people", "People active", agg={
@@ -163,29 +167,124 @@ panels = [  # (object id, type, width, height) on a 48-column grid, laid out lef
                   "level:(error or warn)"), "search", 48, 16),
 ]
 
-panels_json, refs, x, y, row_h = [], [], 0, 0, 0
-for i, (oid, otype, w, h) in enumerate(panels):
-    if x + w > 48:
-        x, y, row_h = 0, y + row_h, 0
-    panels_json.append({"version": "3.10.0", "gridData": {"x": x, "y": y, "w": w, "h": h, "i": str(i + 1)},
-                        "panelIndex": str(i + 1), "embeddableConfig": {}, "panelRefName": f"panel_{i}"})
-    refs.append({"name": f"panel_{i}", "type": otype, "id": oid})
-    x += w
-    row_h = max(row_h, h)
+def dashboard(oid, title, description, panels, time_from="now-24h"):
+    panels_json, refs, x, y, row_h = [], [], 0, 0, 0
+    for i, (pid, otype, w, h) in enumerate(panels):
+        if x + w > 48:
+            x, y, row_h = 0, y + row_h, 0
+        panels_json.append({"version": "3.10.0", "gridData": {"x": x, "y": y, "w": w, "h": h, "i": str(i + 1)},
+                            "panelIndex": str(i + 1), "embeddableConfig": {}, "panelRefName": f"panel_{i}"})
+        refs.append({"name": f"panel_{i}", "type": otype, "id": pid})
+        x += w
+        row_h = max(row_h, h)
+    objects.append({
+        "type": "dashboard", "id": oid,
+        "attributes": {
+            "title": title, "description": description,
+            "hits": 0, "version": 1, "timeRestore": True, "timeFrom": time_from, "timeTo": "now",
+            "refreshInterval": {"pause": False, "value": 30000},
+            "optionsJSON": json.dumps({"useMargins": True, "hidePanelTitles": False}),
+            "panelsJSON": json.dumps(panels_json),
+            "kibanaSavedObjectMeta": {"searchSourceJSON": json.dumps({"query": {"query": "", "language": "kuery"}, "filter": []})},
+        },
+        "references": refs,
+    })
 
-objects.append({
-    "type": "dashboard", "id": "rudrm-audit-opensearch",
-    "attributes": {
-        "title": "RUDRM - Audit & logs (OpenSearch)",
-        "description": "Audit events (audit-shipper) and server logs, through Vector into OpenSearch. Names people: treat access like the audit log.",
-        "hits": 0, "version": 1, "timeRestore": True, "timeFrom": "now-24h", "timeTo": "now",
-        "refreshInterval": {"pause": False, "value": 30000},
-        "optionsJSON": json.dumps({"useMargins": True, "hidePanelTitles": False}),
-        "panelsJSON": json.dumps(panels_json),
-        "kibanaSavedObjectMeta": {"searchSourceJSON": json.dumps({"query": {"query": "", "language": "kuery"}, "filter": []})},
-    },
-    "references": refs,
-})
+
+dashboard("rudrm-audit-opensearch", "RUDRM - Audit & logs (OpenSearch)",
+          "Audit events (audit-shipper) and server logs, through Vector into OpenSearch. Names people: treat access like the audit log.",
+          panels)
+
+
+# --- server metrics (TSVB) ------------------------------------------------------
+# Vector scrapes the server every 30 s (vector.yaml). Counters are cumulative: positive_rate
+# turns them into per-second rates and ignores the drop when the server restarts. Histograms
+# carry only count and sum, so durations are averages. No people or content in any label.
+COLORS = ["#54B399", "#6092C0", "#D36086", "#9170B8", "#CA8EAE", "#D6BF57", "#B9A888", "#DA8B45", "#AA6556", "#E7664C"]
+
+
+def series(sid, label, query, metrics, split=None, size=10, fmt="number", value_template="{{value}}", chart="line",
+           stacked="none"):
+    return {"id": sid, "label": label, "color": COLORS[int(sid[1:]) % len(COLORS)],
+            "split_mode": "terms" if split else "everything", "terms_field": split, "terms_size": str(size),
+            "terms_order_by": "_count", "split_color_mode": "rainbow",
+            "metrics": metrics, "filter": {"query": query, "language": "kuery"},
+            "chart_type": chart, "line_width": 2, "point_size": 0, "fill": 0.2 if chart == "line" else 0.5,
+            "stacked": stacked, "formatter": fmt, "value_template": value_template,
+            "axis_position": "right", "separate_axis": 0, "override_index_pattern": 0, "series_drop_last_bucket": 1}
+
+
+def rate(mid="m1", field="value"):
+    return [{"id": mid, "type": "positive_rate", "field": field, "unit": "1s"}]
+
+
+def gauge(mid="m1"):
+    return [{"id": mid, "type": "max", "field": "value"}]
+
+
+def mean():
+    return [{"id": "m1", "type": "positive_rate", "field": "sum", "unit": "1s"},
+            {"id": "m2", "type": "positive_rate", "field": "count", "unit": "1s"},
+            {"id": "m3", "type": "math", "script": "params.n > 0 ? params.s / params.n : 0",
+             "variables": [{"id": "v1", "name": "s", "field": "m1"}, {"id": "v2", "name": "n", "field": "m2"}]}]
+
+
+def tsvb(oid, title, all_series, description="", interval=">=1m"):
+    params = {"id": oid, "type": "timeseries", "index_pattern": "rudrm-metrics-*", "time_field": "timestamp",
+              "interval": interval, "axis_position": "left", "axis_formatter": "number", "axis_scale": "normal",
+              "show_legend": 1, "show_grid": 1, "tooltip_mode": "show_all", "legend_position": "bottom",
+              "drop_last_bucket": 1, "isModelInvalid": False, "series": all_series}
+    objects.append({
+        "type": "visualization", "id": oid,
+        "attributes": {"title": title, "description": description, "version": 1, "uiStateJSON": "{}",
+                       "visState": json.dumps({"title": title, "type": "metrics", "aggs": [], "params": params}),
+                       "kibanaSavedObjectMeta": {"searchSourceJSON": json.dumps({"query": {"query": "", "language": "kuery"}, "filter": []})}},
+        "references": [],
+    })
+    return oid
+
+
+metrics_panels = [
+    (tsvb("rudrm-x-requests", "Requests per second, by route and status",
+          [series("s1", "", "name:rudrm_http_requests_total", rate(), "label", 12)]), "visualization", 24, 14),
+    (tsvb("rudrm-x-5xx", "Server errors (5xx) per second",
+          [series("s2", "", "name:rudrm_http_requests_total and status:5*", rate(), "route", 10, chart="bar", stacked="stacked")],
+          "The 'server errors' monitor fires above 15 in 5 minutes."), "visualization", 24, 14),
+    (tsvb("rudrm-x-route-time", "Average request time, by route (s)",
+          [series("s3", "", "name:rudrm_http_request_duration_seconds", mean(), "route", 10, value_template="{{value}} s")],
+          "Averages, not percentiles: Vector keeps only count and sum."), "visualization", 24, 14),
+    (tsvb("rudrm-x-ops", "Average time per crypto and pipeline step (s)",
+          [series("s4", "", "name:rudrm_op_duration_seconds", mean(), "op", 15, value_template="{{value}} s")],
+          "mldsa_sign/verify, mlkem_encapsulate, kms_wrap/unwrap, watermark, font_generate, s3_get/put, audit_append, audit_lock_wait."),
+     "visualization", 24, 14),
+    (tsvb("rudrm-x-audit", "Audited events per second, by type",
+          [series("s5", "", "name:rudrm_audit_events_total", rate(), "type", 15, chart="bar", stacked="stacked")],
+          "Licenses, leases, shares, revocations and extensions are counted here, not per route."), "visualization", 24, 14),
+    (tsvb("rudrm-x-security", "Security signals per second",
+          [series("s6", "mTLS refusals", "name:rudrm_mtls_rejections_total", rate(), "reason", 8, chart="bar", stacked="stacked"),
+           series("s7", "Cross-site refusals (T-21)", "name:rudrm_cross_site_blocked_total", rate(), chart="bar", stacked="stacked"),
+           series("s8", "Rate limited", "name:rudrm_rate_limited_total", rate(), "group", 8, chart="bar", stacked="stacked")]),
+     "visualization", 24, 14),
+    (tsvb("rudrm-x-loop", "Event loop lag, p99 (s)",
+          [series("s9", "p99 lag", "name:rudrm_nodejs_eventloop_lag_p99_seconds", gauge(), value_template="{{value}} s")],
+          "Over 0.2 s for 5 minutes fires the 'event loop lag' monitor (T-12: one server process)."), "visualization", 16, 12),
+    (tsvb("rudrm-x-memory", "Server memory (bytes)",
+          [series("s10", "", "name:rudrm_nodejs_heap_size_used_bytes or name:rudrm_process_resident_memory_bytes", gauge(),
+                  "name", 2, fmt="bytes")]), "visualization", 16, 12),
+    (tsvb("rudrm-x-live", "Live connections and pushes",
+          [series("s11", "Open /api/events streams", "name:rudrm_sse_connections", gauge()),
+           series("s12", "Pushes per second", "name:rudrm_sse_events_total", rate(), "type", 5)]), "visualization", 16, 12),
+    (tsvb("rudrm-x-shipping", "Log shipping: Vector sent and errors per second, by component",
+          [series("s13", "", "name:vector_component_sent_events_total and component_id:(opensearch_audit or opensearch_logs or opensearch_metrics)",
+                  rate(), "component_id", 5),
+           series("s14", "errors", "name:vector_component_errors_total", rate(), "component_id", 5, chart="bar")],
+          "Audit events made vs shipped is the 'audit not shipped' monitor."), "visualization", 48, 12),
+]
+
+dashboard("rudrm-metrics", "RUDRM - Server metrics",
+          "The server's own metrics (server/server/utils/metrics.ts), scraped by Vector every 30 s. "
+          "Alerts are the 'RUDRM - ...' monitors in Alerting. No people or content ids in any label.",
+          metrics_panels, time_from="now-6h")
 
 OUT.write_text("".join(json.dumps(o) + "\n" for o in objects), encoding="utf-8", newline="\n")
 print(f"wrote {len(objects)} saved objects to {OUT}")

@@ -60,6 +60,70 @@ server.listen(port, host, () => {
   console.log(`RUDRM listening on https://${host}:${port}`);
 });
 
+// Second listener for a TCP passthrough proxy (deploy/proxy, compose profile `proxy`).
+// The proxy doesn't decrypt anything: TLS, mTLS and the hybrid key exchange still end here.
+// It only prefixes each connection with a PROXY protocol v1 line naming the real client, so
+// per-address rate limits (middleware/rate-limit.ts, for callers without a certificate) see
+// that client, not the proxy. Off unless PROXY_PROTOCOL_PORT is set; connections are accepted
+// only from PROXY_PROTOCOL_TRUSTED (comma-separated addresses or host names), and a missing
+// or malformed header closes the connection. Never publish this port.
+const proxyPort = Number(process.env.PROXY_PROTOCOL_PORT ?? 0);
+if (proxyPort > 0) {
+  const net = await import("node:net");
+  const { lookup } = await import("node:dns/promises");
+  const trustedNames = (process.env.PROXY_PROTOCOL_TRUSTED ?? "").split(",").map((t) => t.trim()).filter(Boolean);
+  const plain = (a) => (a ?? "").replace(/^::ffff:/, "");
+  async function isTrusted(addr) {
+    for (const name of trustedNames) {
+      if (net.isIP(name)) { if (plain(name) === plain(addr)) return true; continue; }
+      try {
+        if ((await lookup(name, { all: true })).some((r) => plain(r.address) === plain(addr))) return true;
+      } catch { /* the proxy isn't running: nothing to trust */ }
+    }
+    return false;
+  }
+  // "<proxy address>:<proxy port>" of the open connection -> real client address. The TLS
+  // socket Node builds on top keeps the same remote address and port, so the app can look
+  // it up with public fields only (server/utils/client-address.ts).
+  const clients = new Map();
+  globalThis.__rudrmProxiedClients = clients;
+
+  net.createServer((raw) => {
+    raw.pause();
+    const fail = () => raw.destroy();
+    const timer = setTimeout(fail, 5000);
+    raw.on("error", fail);
+    isTrusted(raw.remoteAddress).then((ok) => {
+      if (!ok) { clearTimeout(timer); console.warn(`proxy listener: refused ${raw.remoteAddress} (not in PROXY_PROTOCOL_TRUSTED)`); return fail(); }
+      let buf = Buffer.alloc(0);
+      const onData = (chunk) => {
+        buf = Buffer.concat([buf, chunk]);
+        const end = buf.indexOf("\r\n");
+        if (end < 0) { if (buf.length > 107) { clearTimeout(timer); fail(); } return; } // v1 lines are at most 107 bytes
+        raw.off("data", onData);
+        clearTimeout(timer);
+        const parts = buf.subarray(0, end).toString("latin1").split(" ");
+        if (parts[0] !== "PROXY") return fail();
+        let client = raw.remoteAddress; // "PROXY UNKNOWN": keep the proxy's own address
+        if (parts[1] === "TCP4" || parts[1] === "TCP6") {
+          if (parts.length !== 6 || !net.isIP(parts[2])) return fail();
+          client = parts[2];
+        } else if (parts[1] !== "UNKNOWN") return fail();
+        const key = `${raw.remoteAddress}:${raw.remotePort}`;
+        clients.set(key, client);
+        raw.once("close", () => clients.delete(key));
+        raw.pause();
+        raw.unshift(buf.subarray(end + 2));
+        server.emit("connection", raw); // the HTTPS server does the TLS handshake as usual
+      };
+      raw.on("data", onData);
+      raw.resume();
+    }, fail);
+  }).listen(proxyPort, host, () => {
+    console.log(`RUDRM proxy-protocol listener on ${host}:${proxyPort}, trusting ${trustedNames.join(", ") || "nobody"}`);
+  });
+}
+
 // Prometheus metrics (server/utils/metrics.ts) on their own plain-HTTP port,
 // not on the mTLS listener: a scraper has no person's certificate, and the
 // metrics carry no personal or content data. Keep this port off the public

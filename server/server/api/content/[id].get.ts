@@ -58,7 +58,9 @@ export default defineEventHandler(async (event) => {
       blockIndex: segments.blockIndex,
     })
     .from(segments)
-    .where(eq(segments.contentId, id));
+    .where(eq(segments.contentId, id))
+    // Without an ORDER BY Postgres may return rows in any order (P8-40 caught it on 2026-12-12).
+    .orderBy(segments.segmentIndex);
   // Someone holding a snippet share sees only the segments it covers: the
   // viewer leases exactly what's listed here (leasing the rest is refused,
   // "segment is outside the shared range"), and the rest isn't theirs to know.

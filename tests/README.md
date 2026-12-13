@@ -32,8 +32,13 @@ npm run test:slow   # + the timed checks P3-13, P3-14, P6-04: ~4 min
 missing. A few tests call `docker` (openssl chain checks, the S3 at-rest check, psql for the
 renewal and audit-tamper checks) and are skipped when docker isn't available. Under heavy memory
 pressure `docker ps` itself can fail, and those tests then skip rather than fail: check that a run
-skipped only the 3 slow tests. P9-54 (`p9-log-shipping.test.ts`) runs only when the `opensearch`
-compose profile is up. The tamper test
+skipped only the 3 slow tests. P9-54, P9-63 and P9-64 (`p9-log-shipping.test.ts`) run only when the `opensearch`
+compose profile is up, P9-56/P9-57 (`p9-proxy.test.ts`) only when the `proxy` profile is, and P9-59 to P9-62
+(`p9-kms.test.ts`) only when nuxt-mtls runs with `KMS_PROVIDER=kmip` (profile `kms`) or
+`openbao` (profile `openbao`); they test whichever it is.
+`licenseSignerKey()` in `lib/drm.mjs` fetches the signing certificate from the server
+(`GET /api/license/signer`), because with the KMS it isn't the one in `pki/out`.
+`DRM_SERVER=https://localhost:443 npm test` runs the whole suite through the passthrough proxy. The tamper test
 always restores the row it changes.
 
 Every test creates its own content from `manual/fixtures/`, so the suite can run repeatedly

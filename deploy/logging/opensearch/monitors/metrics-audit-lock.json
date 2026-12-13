@@ -1,0 +1,108 @@
+{
+  "type": "monitor",
+  "monitor_type": "query_level_monitor",
+  "name": "RUDRM - audit lock contention",
+  "enabled": true,
+  "schedule": {
+    "period": {
+      "interval": 5,
+      "unit": "MINUTES"
+    }
+  },
+  "inputs": [
+    {
+      "search": {
+        "indices": [
+          "rudrm-metrics-*"
+        ],
+        "query": {
+          "size": 0,
+          "query": {
+            "bool": {
+              "filter": [
+                {
+                  "term": {
+                    "name": "rudrm_op_duration_seconds"
+                  }
+                },
+                {
+                  "term": {
+                    "op": "audit_lock_wait"
+                  }
+                },
+                {
+                  "range": {
+                    "timestamp": {
+                      "gte": "{{period_end}}||-10m",
+                      "lte": "{{period_end}}",
+                      "format": "epoch_millis"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "aggs": {
+            "s": {
+              "terms": {
+                "field": "series",
+                "size": 1000
+              },
+              "aggs": {
+                "first": {
+                  "top_hits": {
+                    "size": 1,
+                    "sort": [
+                      {
+                        "timestamp": {
+                          "order": "asc"
+                        }
+                      }
+                    ],
+                    "_source": {
+                      "includes": [
+                        "count",
+                        "sum"
+                      ]
+                    }
+                  }
+                },
+                "last": {
+                  "top_hits": {
+                    "size": 1,
+                    "sort": [
+                      {
+                        "timestamp": {
+                          "order": "desc"
+                        }
+                      }
+                    ],
+                    "_source": {
+                      "includes": [
+                        "count",
+                        "sum"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "name": "Audit appends waited over 250 ms on average for the chain lock",
+      "severity": "2",
+      "condition": {
+        "script": {
+          "lang": "painless",
+          "source": "double inc(def buckets, String field) {\n  double t = 0;\n  for (def b : buckets) {\n    double first = b.first.hits.hits[0]._source[field];\n    double last = b.last.hits.hits[0]._source[field];\n    t += last >= first ? last - first : last;\n  }\n  return t;\n}\n\ndef b = ctx.results[0].aggregations.s.buckets;\ndouble n = inc(b, 'count');\nreturn n > 0 && inc(b, 'sum') / n > 0.25;"
+        }
+      },
+      "actions": []
+    }
+  ]
+}

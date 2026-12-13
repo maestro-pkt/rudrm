@@ -1,0 +1,106 @@
+{
+  "type": "monitor",
+  "monitor_type": "query_level_monitor",
+  "name": "RUDRM - audit appends failing",
+  "enabled": true,
+  "schedule": {
+    "period": {
+      "interval": 5,
+      "unit": "MINUTES"
+    }
+  },
+  "inputs": [
+    {
+      "search": {
+        "indices": [
+          "rudrm-metrics-*"
+        ],
+        "query": {
+          "size": 0,
+          "query": {
+            "bool": {
+              "filter": [
+                {
+                  "term": {
+                    "name": "rudrm_op_errors_total"
+                  }
+                },
+                {
+                  "term": {
+                    "op": "audit_append"
+                  }
+                },
+                {
+                  "range": {
+                    "timestamp": {
+                      "gte": "{{period_end}}||-10m",
+                      "lte": "{{period_end}}",
+                      "format": "epoch_millis"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "aggs": {
+            "s": {
+              "terms": {
+                "field": "series",
+                "size": 1000
+              },
+              "aggs": {
+                "first": {
+                  "top_hits": {
+                    "size": 1,
+                    "sort": [
+                      {
+                        "timestamp": {
+                          "order": "asc"
+                        }
+                      }
+                    ],
+                    "_source": {
+                      "includes": [
+                        "value"
+                      ]
+                    }
+                  }
+                },
+                "last": {
+                  "top_hits": {
+                    "size": 1,
+                    "sort": [
+                      {
+                        "timestamp": {
+                          "order": "desc"
+                        }
+                      }
+                    ],
+                    "_source": {
+                      "includes": [
+                        "value"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "name": "Audit appends are failing: audited actions are being refused (T-13)",
+      "severity": "1",
+      "condition": {
+        "script": {
+          "lang": "painless",
+          "source": "double inc(def buckets, String field) {\n  double t = 0;\n  for (def b : buckets) {\n    double first = b.first.hits.hits[0]._source[field];\n    double last = b.last.hits.hits[0]._source[field];\n    t += last >= first ? last - first : last;\n  }\n  return t;\n}\nreturn inc(ctx.results[0].aggregations.s.buckets, 'value') > 0;"
+        }
+      },
+      "actions": []
+    }
+  ]
+}

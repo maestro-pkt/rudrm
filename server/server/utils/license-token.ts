@@ -1,4 +1,5 @@
-import { getLicenseSigningKey, signMlDsa65, verifyMlDsa65 } from "./pqc";
+import { verifyMlDsa65 } from "./pqc";
+import { licenseVerifyKey, signWithLicenseKey } from "./license-signer";
 
 // JWS-style compact license (plan.md §2: "ML-DSA-65 signatures (JWS-style
 // compact form with alg: ML-DSA-65)"). Format: base64url(header) +
@@ -46,20 +47,19 @@ export interface ClipGrantPayload {
   expiresAt: string;
 }
 
-function signCompact(typ: string, payload: unknown): string {
+async function signCompact(typ: string, payload: unknown): Promise<string> {
   const headerB64 = Buffer.from(JSON.stringify({ alg: "ML-DSA-65", typ })).toString("base64url");
   const payloadB64 = Buffer.from(JSON.stringify(payload)).toString("base64url");
   const signingInput = Buffer.from(`${headerB64}.${payloadB64}`, "ascii");
-  const { privateKey } = getLicenseSigningKey();
-  const signature = signMlDsa65(privateKey, signingInput).toString("base64url");
+  const signature = (await signWithLicenseKey(signingInput)).toString("base64url");
   return `${headerB64}.${payloadB64}.${signature}`;
 }
 
-export function signLicense(payload: LicensePayload): string {
+export function signLicense(payload: LicensePayload): Promise<string> {
   return signCompact("DRM-LICENSE", payload);
 }
 
-export function signClipGrant(payload: ClipGrantPayload): string {
+export function signClipGrant(payload: ClipGrantPayload): Promise<string> {
   return signCompact("DRM-CLIP-GRANT", payload);
 }
 
@@ -75,7 +75,7 @@ export interface AttestationPayload {
   exp: string;
 }
 
-export function signAttestation(payload: AttestationPayload): string {
+export function signAttestation(payload: AttestationPayload): Promise<string> {
   return signCompact("DRM-ATTESTATION", payload);
 }
 
@@ -87,7 +87,7 @@ export function verifyCompact<T>(token: string, typ: string): T {
   const header = JSON.parse(Buffer.from(headerB64, "base64url").toString("utf8"));
   if (header.alg !== "ML-DSA-65" || header.typ !== typ) throw new Error("wrong token type");
   const signingInput = Buffer.from(`${headerB64}.${payloadB64}`, "ascii");
-  if (!verifyMlDsa65(getLicenseSigningKey().publicKey, signingInput, Buffer.from(sigB64, "base64url"))) {
+  if (!verifyMlDsa65(licenseVerifyKey(), signingInput, Buffer.from(sigB64, "base64url"))) {
     throw new Error("token signature invalid");
   }
   return JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8")) as T;
@@ -103,8 +103,7 @@ export function verifyLicenseToken(token: string): LicensePayload {
 
   const signingInput = Buffer.from(`${headerB64}.${payloadB64}`, "ascii");
   const signature = Buffer.from(sigB64, "base64url");
-  const { publicKey } = getLicenseSigningKey();
-  if (!verifyMlDsa65(publicKey, signingInput, signature)) {
+  if (!verifyMlDsa65(licenseVerifyKey(), signingInput, signature)) {
     throw new Error("license signature invalid");
   }
 

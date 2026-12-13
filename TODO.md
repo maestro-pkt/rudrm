@@ -1,5 +1,17 @@
 TODO:
 
+The OpenSearch logins:
+
+┌──────────────────────────────────────────────────────────┬────────┬─────────────────┐
+│ Where │ User │ Password │
+├──────────────────────────────────────────────────────────┼────────┼─────────────────┤
+│ OpenSearch Dashboards, http://127.0.0.1:5601 │ admin │ Rudrm-Dev-2026 │
+├──────────────────────────────────────────────────────────┼────────┼─────────────────┤
+│ Vector's shipping account (internal, not for logging in) │ vector │ Rudrm-Ship-2026 │
+└──────────────────────────────────────────────────────────┴────────┴─────────────────┘
+
+Both are the compose defaults; set OPENSEARCH_ADMIN_PASSWORD to change the admin one.
+
 - make git.thegoobs.com auto-build and run tests
 - when someone creates new content and shares it with me, why do I not see it in the /inbox? It seems like I have to first enter the uuid in "Open Content"
 
@@ -152,6 +164,62 @@ users
 The name of the project should probably be an acronym.
 
 LOAD TESTING of different size notezs
-is nuxt the reverse proxy to all other services or is a bigger reverse proxy needed? nuxt or nginx? if nginx, then the cert username needs to be passed to nuxt.
+
+done: is nuxt the reverse proxy to all other services or is a bigger reverse proxy needed? nuxt or nginx? if nginx, then the cert username needs to be passed to nuxt.
+
 is admin mode required to install the word/pptx add-ins?
+
+No, not for one person on their own machine. The add-ins can be registered per user, without admin rights. But the MSI we ship installs for every user, and that needs admin.
+
+┌────────────────────────┬────────┬───────────────────────────────────────────────────────────────────────────────┐
+│ How │ Admin? │ Notes │
+├────────────────────────┼────────┼───────────────────────────────────────────────────────────────────────────────┤
+│ Per user (the dev │ No │ Registration under HKCU\Software\Microsoft\Office\{Word,PowerPoint}\Addins\… │
+│ setup) │ │ (office-addin/README.md). Applies to that user only. │
+├────────────────────────┼────────┼───────────────────────────────────────────────────────────────────────────────┤
+│ │ │ Scope="perMachine". Installs into Program Files and registers the add-ins in │
+│ The MSI │ Yes │ HKLM for every user, along with drm-agent, its start at sign-in, the │
+│ (deploy/msi/Rudrm.wxs) │ │ Chrome/Edge native-messaging host and HKLM\SOFTWARE\RUDRM\Agent, all of which │
+│ │ │ need admin. │
+└────────────────────────┴────────┴───────────────────────────────────────────────────────────────────────────────┘
+
+Things that matter either way:
+
+- Prerequisites: the VSTO runtime and .NET Framework 4.8 come with Microsoft 365 desktop and Windows 11, so normally nothing extra needs installing.
+- The trust prompt:
+  - A per-user add-in signed with our self-signed certificate makes Office ask the user whether to trust it on first load. Answering doesn't need admin, but a managed machine may block the prompt by policy.
+  - To skip the prompt, the signing certificate must be trusted by Windows. Putting it in the machine-wide trusted stores needs admin, or it can be pushed by Group Policy.
+  - Microsoft documents that an add-in installed per machine into Program Files and registered in HKLM loads without the prompt. That's from Microsoft's documentation, not something we've tested here.
+- Managed fleets: the intended route is software deployment (Intune, SCCM or Group Policy) installing the MSI as SYSTEM. Users then never need admin.
+
+For Tier E as a whole, admin (or a deployment tool) is effectively required anyway. The agent's machine-wide settings and the native-messaging host for all users live in HKLM, and device enrolment sits at the machine level. A per-user install fits dev or a single Word/PowerPoint user, not a managed endpoint.
+
+Caveat: the MSI has been built and validated but never installed on a test machine. The HKLM registration and the no-prompt behaviour are untested here. Running it on the Windows test VM (tests/vm/windows-vm.ps1 -Msi …) would settle both.
+
+Back to the proxy profile now.
+
 there is an extension directory in the repo, how is it used and how does the extension get installed?
+
+Would Eviden KMS (https://docs.cosmian.com/key_management_system/) be a good placeholder for an enterprise KMS? Would it also be a good drop-in for our PKI? Would using SoftHSM also indicate that some of the compoents in our project should be replaced with enterprise grade components? Would it make the transition to enterprise components easier from an API/interface perspective?
+
+Also in the installation instructions, do we explain how to use/configure different PKI, KMS and HSM components?
+
+docker compose --profile pki --profile proxy up -d
+
+Routes:
+
+- https://localhost/ goes to the app.
+- https://grafana.localhost/ and https://logs.localhost/ go to the admin tools. For these, nginx does the TLS itself, using a certificate a one-shot job issues from the dev CA, so browsers here don't warn.
+
+The server change: behind a passthrough proxy every connection appears to come from the proxy. That would have made all callers without a certificate (device attestation) share one rate limit. So nginx now tells the server who the real client is, using the standard PROXY protocol, on a second, unpublished server port (8445).
+
+- That port only accepts connections from the proxy container. Anything else is cut off before TLS, even with a well-formed header.
+- The header only affects which address those rate limits count. It can't change who someone is; that still comes from the certificate.
+- The normal port, 8443, is unchanged and still works alongside the proxy.
+
+Running KMS_PROVIDER=kmip docker compose --profile pki --… · 11s
+⎿ $ KMS_PROVIDER=kmip docker compose --profile pki --profile kms up -d nuxt-mtls 2>&1 | tail -3; for i in $(seq 1 60); do docker compose logs --since 3m nuxt-mtls 2>&1 | grep -q "RUDRM listening" && break; sleep 5; done; docker compose logs --since 3m nuxt-mtls 2>&1 | grep -i -E "error|listening|warn… (11s · 3 lines)
+
+LOAD TESTING of different size notezs
+postgres encryption? Can the KMS manage it?
+does rustfs have encryption? Can the KMS manage it?

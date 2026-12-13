@@ -1,6 +1,8 @@
 // docs/test-plan.md P9-54: the audit log reaches the log store (OpenSearch, deploy/README.md
 // "Logs and audit events"). audit-shipper posts new audit_log rows to Vector, which writes them
 // to the rudrm-audit index with the audit id as the document id.
+// P9-63/P9-64: Vector scrapes the server's metrics into rudrm-metrics-*, and the alerting
+// monitors built from them (build-monitors.py) all run.
 // Skipped unless the opensearch compose profile is running. OpenSearch isn't published to the
 // host, so it's queried from inside its own container.
 import { execFileSync } from "node:child_process";
@@ -57,5 +59,39 @@ describe.skipIf(!enabled)("P9 log shipping to OpenSearch", () => {
     const inPostgres = Number(psql(`select count(*) from audit_log where id <= ${id}`));
     const inOpenSearch = os("/rudrm-audit/_count", { query: { range: { id: { lte: id } } } }).count;
     expect(inOpenSearch).toBe(inPostgres);
+  });
+
+  it("P9-63 the server's metrics reach OpenSearch, and no label names a person or a content item", () => {
+    os("/rudrm-metrics-*/_refresh", {});
+    const newest = os("/rudrm-metrics-*/_search", {
+      size: 1, sort: [{ timestamp: "desc" }], query: { prefix: { name: "rudrm_" } }, _source: ["timestamp", "name"],
+    }).hits.hits[0];
+    expect(newest, "no server metrics in rudrm-metrics-*").toBeTruthy();
+    // Vector scrapes every 30 s.
+    expect(Date.now() - Date.parse(newest._source.timestamp)).toBeLessThan(90_000);
+
+    const labels: string[] = os("/rudrm-metrics-*/_search", {
+      size: 0, aggs: { l: { terms: { field: "label", size: 2000 } } },
+    }).aggregations.l.buckets.map((b: any) => b.key);
+    expect(labels.length).toBeGreaterThan(0);
+    const uuid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+    expect(labels.filter((l) => l.includes("@") || uuid.test(l))).toEqual([]);
+  });
+
+  it("P9-64 every metrics alert monitor is loaded and runs without errors", () => {
+    const found = os("/_plugins/_alerting/monitors/_search", {
+      size: 100, query: { match_phrase_prefix: { "monitor.name": "RUDRM" } },
+    }).hits.hits;
+    // A monitor search hit's _source is the monitor itself.
+    const metricMonitors = found.filter((h: any) =>
+      h._source.inputs?.[0]?.search?.indices?.includes("rudrm-metrics-*"));
+    expect(metricMonitors.length).toBe(11);
+    for (const m of metricMonitors) {
+      const run = os(`/_plugins/_alerting/monitors/${m._id}/_execute?dryrun=true`, {});
+      expect(run.input_results.error, m._source.name).toBeFalsy();
+      for (const t of Object.values<any>(run.trigger_results)) {
+        expect(t.error, m._source.name).toBeFalsy();
+      }
+    }
   });
 });

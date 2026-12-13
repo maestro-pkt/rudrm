@@ -180,6 +180,10 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
   );
   const leaseExpiresAt = new Date(Math.min(now.getTime() + leaseTtlSeconds * 1000, hardCap));
 
+  // Unwrap the DEKs before anything is written: if the KMS is unreachable
+  // the request fails without leaving a lease row behind.
+  const deks = await Promise.all(segmentRows.map((seg) => unwrapKey(seg.wrappedDek)));
+
   // The superseded lease, the new lease row and its audit entry commit
   // together (threat model T-13).
   const leaseRow = await db.transaction(async (tx) => {
@@ -209,9 +213,9 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
   // derive the same key even if a shared secret were somehow reused.
   const wrapKey = deriveLeaseWrapKey(sharedKey, Buffer.from(leaseRow.id, "utf8"));
 
-  const wrappedSegments = segmentRows.map((seg) => ({
+  const wrappedSegments = segmentRows.map((seg, i) => ({
     segmentId: seg.id,
-    wrappedKey: aesGcmEncrypt(wrapKey, unwrapKey(seg.wrappedDek)).toString("base64"),
+    wrappedKey: aesGcmEncrypt(wrapKey, deks[i]).toString("base64"),
   }));
 
   return {

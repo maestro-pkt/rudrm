@@ -1,0 +1,106 @@
+{
+  "type": "monitor",
+  "monitor_type": "query_level_monitor",
+  "name": "RUDRM - server errors",
+  "enabled": true,
+  "schedule": {
+    "period": {
+      "interval": 5,
+      "unit": "MINUTES"
+    }
+  },
+  "inputs": [
+    {
+      "search": {
+        "indices": [
+          "rudrm-metrics-*"
+        ],
+        "query": {
+          "size": 0,
+          "query": {
+            "bool": {
+              "filter": [
+                {
+                  "term": {
+                    "name": "rudrm_http_requests_total"
+                  }
+                },
+                {
+                  "prefix": {
+                    "status": "5"
+                  }
+                },
+                {
+                  "range": {
+                    "timestamp": {
+                      "gte": "{{period_end}}||-5m",
+                      "lte": "{{period_end}}",
+                      "format": "epoch_millis"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "aggs": {
+            "s": {
+              "terms": {
+                "field": "series",
+                "size": 1000
+              },
+              "aggs": {
+                "first": {
+                  "top_hits": {
+                    "size": 1,
+                    "sort": [
+                      {
+                        "timestamp": {
+                          "order": "asc"
+                        }
+                      }
+                    ],
+                    "_source": {
+                      "includes": [
+                        "value"
+                      ]
+                    }
+                  }
+                },
+                "last": {
+                  "top_hits": {
+                    "size": 1,
+                    "sort": [
+                      {
+                        "timestamp": {
+                          "order": "desc"
+                        }
+                      }
+                    ],
+                    "_source": {
+                      "includes": [
+                        "value"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "name": "More than 15 server errors (5xx) in 5 minutes",
+      "severity": "2",
+      "condition": {
+        "script": {
+          "lang": "painless",
+          "source": "double inc(def buckets, String field) {\n  double t = 0;\n  for (def b : buckets) {\n    double first = b.first.hits.hits[0]._source[field];\n    double last = b.last.hits.hits[0]._source[field];\n    t += last >= first ? last - first : last;\n  }\n  return t;\n}\nreturn inc(ctx.results[0].aggregations.s.buckets, 'value') > 15;"
+        }
+      },
+      "actions": []
+    }
+  ]
+}

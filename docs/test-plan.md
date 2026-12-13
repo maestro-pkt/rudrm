@@ -49,7 +49,7 @@ haven't been run end to end.
 - **Automated rows.** Most API-level rows now run as Vitest tests: `cd tests && npm test` (and
   `npm run test:slow` for the timed P3-13, P3-14, P6-04). Each test is named after its row ID;
   see `tests/README.md`. Automated: P1-01 to P1-09, the server side of P1-14/P1-15, P2-01 to
-  P2-09, P2-11, P2-12, P3-01 to P3-17, P4-10, P4-17, P5-01 to P5-14, P5-20 to P5-28, P5-32, P5-33, P9-50, P9-52, P9-54 (with the opensearch profile), P6-01 to P6-04, P7-01 to P7-10 (plus
+  P2-09, P2-11, P2-12, P3-01 to P3-17, P4-10, P4-17, P5-01 to P5-14, P5-20 to P5-28, P5-32, P5-33, P9-50, P9-52, P9-54, P9-63 and P9-64 (with the opensearch profile), P9-56 and P9-57 (with the proxy profile), P9-58, P9-59 to P9-62 (with the kms or openbao profile and `KMS_PROVIDER` set to match), P6-01 to P6-04, P7-01 to P7-10 (plus
   P7-12/P7-13: purpose replay, `/api/clip` still cert-gated), P8-01 to P8-19 and P8-40 to P8-47. Still by hand: P1-10 (OCSP),
   browser rows (P1-11 to P1-15 and phase 4, partly scripted in `viewer-browser.mjs`), P2-10
   (RustFS console), P6-05 onward (agent build, native host, extension), and phase 7's
@@ -656,7 +656,7 @@ Hardening checks added 2026-12-09 (Vitest, scripted):
 | P9-43 | A share whose range is malformed (unknown kind, fractional, string, negative or missing index, not an object) is a 400 before any rights check; a well-formed range still works |
 
 Cross-site requests, monitoring and the log store, added 2026-12-12 (T-21; P9-50 and P9-52 in
-Vitest, `p9-cross-site.test.ts`; P9-54 in `p9-log-shipping.test.ts`; P9-51 in a real browser: `PLAYWRIGHT_HOME=<dir> node
+Vitest, `p9-cross-site.test.ts`; P9-54, P9-63 and P9-64 in `p9-log-shipping.test.ts`; P9-56 and P9-57 in `p9-proxy.test.ts`; P9-58 to P9-62 in `p9-kms.test.ts`; P9-51 in a real browser: `PLAYWRIGHT_HOME=<dir> node
 tests/manual/csrf-browser.mjs [--channel msedge]`):
 
 | ID | Check |
@@ -664,9 +664,27 @@ tests/manual/csrf-browser.mjs [--channel msedge]`):
 | P9-50 | State-changing requests from another site are refused: form-encoded with `Sec-Fetch-Site: cross-site` (403), a foreign or `null` `Origin` (403), `same-site` (403), a form or `text/plain` body without browser headers (415); no share is created. Same-origin fetches, JSON without browser headers (rudrm-agent, scripts), `Sec-Fetch-Site: none` and GETs still work |
 | P9-51 | Browser: a page on `http://127.0.0.1:<port>` auto-submits a form to `POST /api/share` while bob's certificate is available. Expect 403 and no share. **Before the fix this returned 200 and shared a whole Tier E item with carol** |
 | P9-52 | The server's metrics (`:9464/metrics` inside the container, not published) count requests by route and status, cross-site refusals, certificate refusals, operation timings and audit events; they contain no UUIDs, emails or titles; any other path is 404 |
-| P9-53 | Monitoring (by hand): `docker compose --profile pki --profile monitoring up -d`, open http://127.0.0.1:3300 (admin / `GRAFANA_ADMIN_PASSWORD`, default `rudrm-dev`). The RUDRM folder has Overview, Crypto & content pipeline, Security signals and Postgres, all with data after running the API suite; Alerting → Alert rules lists the Prometheus rules |
+| P9-53 | Monitoring (by hand): `docker compose --profile pki --profile opensearch up -d`, sign in at http://127.0.0.1:5601 (admin / `OPENSEARCH_ADMIN_PASSWORD`, default `Rudrm-Dev-2026`). Dashboards → **RUDRM - Server metrics** has data in every panel after running the API suite; Alerting lists the 13 `RUDRM - ...` monitors, and after `p9-cross-site.test.ts` **cross-site attempts** goes to Triggered within 5 minutes. (Grafana and Prometheus were removed 2026-12-12.) |
 | P9-54 | Audit rows reach OpenSearch (automated when the `opensearch` profile is running): a new item's `content.created` row appears in `rudrm-audit` within seconds. Its document id is the audit id, it carries the actor's email and user number and `chain_ok: true`, and the count up to it equals Postgres's |
 | P9-55 | OpenSearch (by hand): `docker compose --profile pki --profile opensearch up -d`, then sign in at http://127.0.0.1:5601 (admin / `OPENSEARCH_ADMIN_PASSWORD`). "RUDRM - Audit & logs (OpenSearch)" draws every panel, with "Audited events" equal to `select count(*) from audit_log`. Alerting lists "lease burst" and "audit chain link break". Clearing the `audit_shipper_state` volume and restarting `audit-shipper` leaves `rudrm-audit/_count` unchanged. A forced server error (P9-42) is one log entry, not one per line |
+| P9-56 | Passthrough proxy (automated when the `proxy` profile is running): requests without a client certificate are rate limited per real client behind the proxy. One client using up its allowance through the proxy is also limited when it connects directly, while another client through the same proxy is not. Also by hand: `DRM_SERVER=https://localhost:443 npm test` passes in full, and `drm-client.mjs` through it reports `TLS group: X25519MLKEM768` |
+| P9-57 | The proxy-protocol port (8445) accepts only the proxy: a connection from anywhere else is closed before TLS, even with a well-formed `PROXY` line naming another address |
+| P9-63 | Server metrics reach OpenSearch (automated when the `opensearch` profile is running): the newest `rudrm_*` sample in `rudrm-metrics-*` is under 90 s old, and no `label` contains an email address or a UUID |
+| P9-64 | Every metrics monitor is loaded (11 over `rudrm-metrics-*`) and a dry run of each has no input or trigger error |
+
+Key backend, added 2026-12-12 (T-11; `p9-kms.test.ts`). P9-58 runs with any backend; P9-59 to
+P9-62 need a key server, `$env:KMS_PROVIDER="kmip"; docker compose --profile pki --profile kms up
+-d` (Eviden KMS) or `$env:KMS_PROVIDER="openbao"; docker compose --profile pki --profile openbao
+up -d` (OpenBao), from `deploy/`, and test whichever one the server uses; they're skipped
+otherwise. Run them once with each:
+
+| ID | Check |
+|---|---|
+| P9-58 | `GET /api/license/signer` returns an ML-DSA-65 certificate issued by the PQ intermediate, in date, and a fresh license verifies against it; without a client certificate it's a 401 |
+| P9-59 | Every new segment's `wrapped_dek` is `kmip:rudrm-kek:...` (or `openbao:rudrm-kek:vault:v1:...`), and the item opens end to end (license signed by the key server, lease, decrypt) |
+| P9-60 | Eviden KMS refuses to export `rudrm-kek` or the private `rudrm-license` key, even to their owner (`Sensitive`); alice's certificate, from the same CA, can't encrypt with the KEK or sign with the license key. OpenBao: the server's token can encrypt but gets 403 on exporting either key, reading the KEK or making it exportable; alice's certificate can't log in to the `rudrm-server` role |
+| P9-61 | Unwrap follows the stored format: a DEK wrapped by the file KEK still opens under `kmip`; a KMS-wrapped DEK with one bit flipped, or naming a key id the KMS doesn't have, fails |
+| P9-62 | `npm run kms:rewrap -- --content <id>` with `KMS_PROVIDER=file` moves an item's DEKs to the file KEK, and with the key server's provider back again; it opens with the same text after each move |
 
 **Known flaky check: T-03.** About 1 run in 3, the 2 MB upload in T-03 gets no answer and the test
 times out after 30 s. Reproduced with a plain Node client, with and without a client

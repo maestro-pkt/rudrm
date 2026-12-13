@@ -38,9 +38,9 @@ describe("P3 licenses", () => {
     expectStatus(res, 200);
     const t = decodeToken(res.data.license);
     expect(t.header.alg).toBe("ML-DSA-65");
-    expect(verify(null, t.signingInput, licenseSignerKey(), t.signature)).toBe(true);
+    expect(verify(null, t.signingInput, await licenseSignerKey(), t.signature)).toBe(true);
     const forged = Buffer.from(`${t.parts[0]}.${b64url(JSON.stringify({ ...t.payload, tier: "E" }))}`, "ascii");
-    expect(verify(null, forged, licenseSignerKey(), t.signature)).toBe(false);
+    expect(verify(null, forged, await licenseSignerKey(), t.signature)).toBe(false);
   });
 
   it("P3-02 license is bound to the requester's cert (cnf.x5t#S256)", async () => {

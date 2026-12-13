@@ -94,16 +94,40 @@ services:
     ports:
       - "8443:8443"
       # Prometheus metrics (server.mjs, plain HTTP :9464) are not published:
-      # the monitoring profile scrapes them over the compose network.
+      # Vector (opensearch profile) scrapes them over the compose network.
     env_file:
       - ../server/.env.keys
     environment:
       PKI_OUT: /pki
       PORT: "8443"
+      # For the passthrough proxy (profile `proxy`): a second TLS listener that expects a
+      # PROXY protocol line from the proxy container and from nothing else. Not published.
+      PROXY_PROTOCOL_PORT: "8445"
+      PROXY_PROTOCOL_TRUSTED: proxy
+      # Key backend (deploy/README.md "Key backends"): `file` (default) keeps the KEK in
+      # server/.kms/kek.bin and signs licenses with pki/out/pq/license; `kmip` uses the
+      # Eviden KMS of profile `kms` for both, `openbao` the OpenBao of profile `openbao`.
+      # Set KMS_PROVIDER in the shell before `up`. LICENSE_SIGNER overrides the signer alone.
+      KMS_PROVIDER: ${KMS_PROVIDER:-file}
+      LICENSE_SIGNER: ${LICENSE_SIGNER:-}
+      KMIP_URL: https://kms:9998
+      KMIP_CLIENT_CERT: /kms-certs/rudrm-server.crt
+      KMIP_CLIENT_KEY: /kms-certs/rudrm-server.key
+      KMIP_CA: /kms-certs/ca-bundle.pem
+      KMIP_LICENSE_CERT: /kms-state/license-signing.crt
+      OPENBAO_ADDR: https://openbao:8200
+      OPENBAO_CLIENT_CERT: /openbao-certs/rudrm-server.crt
+      OPENBAO_CLIENT_KEY: /openbao-certs/rudrm-server.key
+      OPENBAO_CA: /openbao-certs/ca-bundle.pem
+      OPENBAO_LICENSE_CERT: /openbao-state/license-signing.crt
     volumes:
       - ../server:/app
       - ../pki/out:/pki:ro
       - nuxt_mtls_node_modules:/app/node_modules
+      - kms_certs:/kms-certs:ro
+      - kms_state:/kms-state:ro
+      - openbao_certs:/openbao-certs:ro
+      - openbao_state:/openbao-state:ro
       # .nuxt/.output are NOT their own volumes here (unlike the `nuxt`
       # service's .nuxt cache) - `nuxi build` rmdir's its out dir before
       # recreating it, which fails with EBUSY if that dir is itself a
@@ -115,6 +139,13 @@ services:
         condition: service_healthy
       rustfs:
         condition: service_healthy
+      # Only when profile `kms` / `openbao` is up; ignored otherwise.
+      kms-license-cert:
+        condition: service_completed_successfully
+        required: false
+      openbao-license-cert:
+        condition: service_completed_successfully
+        required: false
 
   # OCSP responders for the test PKI (plan.md §9/§10) - one per hierarchy,
   # since each has its own intermediate/index. Opt-in via the "pki" profile
@@ -165,57 +196,12 @@ services:
       - -rsigner
       - pq/intermediate/ocsp.crt
 
-  # Monitoring (deploy/README.md "Monitoring"): `docker compose --profile pki
-  # --profile monitoring up -d`. Prometheus scrapes the server's own metrics
-  # (nuxt-mtls:9464) and Postgres; Grafana shows the dashboards provisioned
-  # from deploy/monitoring/grafana. Only Grafana is published, on 127.0.0.1.
-  prometheus:
-    image: prom/prometheus:latest
-    profiles: ["monitoring"]
-    command:
-      - --config.file=/etc/prometheus/prometheus.yml
-      - --storage.tsdb.retention.time=15d
-    volumes:
-      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
-      - prometheus_data:/prometheus
-    # :9090 not published: Grafana reads it over the compose network and
-    # shows its alert rules (Alerting -> Alert rules).
-
-  postgres-exporter:
-    image: prometheuscommunity/postgres-exporter:latest
-    profiles: ["monitoring"]
-    environment:
-      DATA_SOURCE_NAME: postgresql://drm:drm@postgres:5432/drm?sslmode=disable
-    depends_on:
-      postgres:
-        condition: service_healthy
-
-  grafana:
-    image: grafana/grafana:latest
-    profiles: ["monitoring"]
-    environment:
-      GF_SECURITY_ADMIN_USER: admin
-      # Dev default; set GRAFANA_ADMIN_PASSWORD for anything shared.
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-rudrm-dev}
-      GF_USERS_ALLOW_SIGN_UP: "false"
-      GF_ANALYTICS_REPORTING_ENABLED: "false"
-      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
-      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/rudrm-overview.json
-    volumes:
-      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
-      - grafana_data:/var/lib/grafana
-    ports:
-      # GRAFANA_HOST_PORT if 3300 is taken (Windows sometimes reserves ports).
-      - "127.0.0.1:${GRAFANA_HOST_PORT:-3300}:3000"
-    depends_on:
-      - prometheus
-
   # Logs and audit events (deploy/README.md "Logs and audit events"):
   #   docker compose --profile pki --profile opensearch up -d
   # audit-shipper reads new audit_log rows and posts them to Vector, which also reads the
-  # RUDRM containers' logs and writes both to OpenSearch. OpenSearch Dashboards on
+  # RUDRM containers' logs and scrapes the server's metrics (nuxt-mtls:9464), and writes all
+  # three to OpenSearch; the alerts are OpenSearch Alerting monitors. (Prometheus and Grafana
+  # were removed 2026-12-12: OpenSearch is the one place for dashboards and alerts.) OpenSearch Dashboards on
   # http://127.0.0.1:5601 (admin / OPENSEARCH_ADMIN_PASSWORD). Chosen over Loki on 2026-12-12.
   audit-shipper:
     image: postgres:17-alpine
@@ -307,9 +293,168 @@ services:
         condition: service_healthy
     restart: "no"
 
+  # Single front door (deploy/README.md "Single front door"):
+  #   docker compose --profile pki --profile proxy up -d
+  # https://localhost (the app, TLS passed through to nuxt-mtls untouched),
+  # https://logs.localhost (OpenSearch Dashboards, TLS ends at nginx).
+  # Bound to 127.0.0.1 by default; PROXY_BIND=0.0.0.0 to serve other machines (test VMs).
+  proxy-cert:
+    image: alpine/openssl:latest
+    profiles: ["proxy"]
+    entrypoint: ["sh", "/make-admin-cert.sh"]
+    volumes:
+      - ./proxy/make-admin-cert.sh:/make-admin-cert.sh:ro
+      - ../pki/out:/pki:ro
+      - proxy_certs:/certs
+    restart: "no"
+
+  proxy:
+    image: nginx:1.29.8-alpine
+    profiles: ["proxy"]
+    volumes:
+      - ./proxy/nginx.conf:/etc/nginx/nginx.conf:ro
+      - proxy_certs:/certs:ro
+    ports:
+      - "${PROXY_BIND:-127.0.0.1}:${PROXY_HOST_PORT:-443}:443"
+    depends_on:
+      proxy-cert:
+        condition: service_completed_successfully
+    mem_limit: 64m
+    restart: unless-stopped
+
+  # --- Key backend: Eviden KMS (formerly Cosmian KMS), profile `kms` -------------------------
+  # A KMIP server holding the KEK and the license-signing key, non-exportable; the RUDRM server
+  # sends it DEKs to wrap and data to sign (KMS_PROVIDER=kmip). Stands in for an enterprise
+  # KMS or HSM: see deploy/README.md "Key backends". BSL 1.1 licence (production use is free
+  # up to 2 vCPUs). Nothing is published; the server reaches it over mTLS as rudrm-server.
+  kms-certs:
+    image: alpine/openssl:latest
+    profiles: ["kms"]
+    entrypoint: ["sh", "/make-kms-certs.sh", "tls"]
+    volumes:
+      - ./kms/make-kms-certs.sh:/make-kms-certs.sh:ro
+      - ../pki/out:/pki:ro
+      - kms_certs:/kms-certs
+    restart: "no"
+
+  kms:
+    image: ghcr.io/cosmian/kms:5.30.0
+    profiles: ["kms"]
+    environment:
+      KMS_TLS_CERT_FILE: /kms-certs/kms.crt
+      KMS_TLS_KEY_FILE: /kms-certs/kms.key
+      # mTLS for clients: only certificates from our classical CA, CN = KMS user name.
+      KMS_CLIENTS_CA_CERT_FILE: /kms-certs/ca-bundle.pem
+      KMS_DATABASE_TYPE: sqlite
+      KMS_SQLITE_PATH: /data
+    volumes:
+      - kms_certs:/kms-certs:ro
+      - kms_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "--cacert", "/kms-certs/ca-bundle.pem", "--cert", "/kms-certs/rudrm-server.crt",
+             "--key", "/kms-certs/rudrm-server.key", "-o", "/dev/null", "https://kms:9998/version"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    depends_on:
+      kms-certs:
+        condition: service_completed_successfully
+    mem_limit: 512m
+    restart: unless-stopped
+
+  kms-init:
+    image: ghcr.io/cosmian/kms:5.30.0
+    profiles: ["kms"]
+    entrypoint: ["bash", "/kms-init.sh"]
+    volumes:
+      - ./kms/kms-init.sh:/kms-init.sh:ro
+      - kms_certs:/kms-certs:ro
+      - kms_state:/kms-state
+    depends_on:
+      kms:
+        condition: service_healthy
+    restart: "no"
+
+  kms-license-cert:
+    image: alpine/openssl:latest
+    profiles: ["kms"]
+    entrypoint: ["sh", "/make-kms-certs.sh", "license"]
+    volumes:
+      - ./kms/make-kms-certs.sh:/make-kms-certs.sh:ro
+      - ../pki/out:/pki:ro
+      - kms_state:/kms-state
+    depends_on:
+      kms-init:
+        condition: service_completed_successfully
+    restart: "no"
+
+  # --- Key backend: OpenBao Transit, profile `openbao` -----------------------------------------
+  # MPL-2.0, no usage limits. Transit holds the KEK (aes256-gcm96) and the license-signing key
+  # (mldsa-65), neither exportable; the server logs in with its certificate (cert auth, role
+  # rudrm-server) and may only encrypt, decrypt and sign (KMS_PROVIDER=openbao). Not published.
+  openbao-certs:
+    image: alpine/openssl:latest
+    profiles: ["openbao"]
+    entrypoint: ["sh", "/make-kms-certs.sh", "tls"]
+    environment:
+      SERVER_NAME: openbao
+    volumes:
+      - ./kms/make-kms-certs.sh:/make-kms-certs.sh:ro
+      - ../pki/out:/pki:ro
+      - openbao_certs:/kms-certs
+    restart: "no"
+
+  openbao:
+    image: ghcr.io/openbao/openbao:2.7.3
+    profiles: ["openbao"]
+    command: ["bao", "server", "-config=/openbao/config/openbao.hcl"]
+    volumes:
+      - ./openbao/openbao.hcl:/openbao/config/openbao.hcl:ro
+      - openbao_certs:/certs:ro
+      - openbao_data:/openbao/file
+    healthcheck:
+      # 0 unsealed, 2 sealed: both mean it's up (openbao-init unseals it).
+      test: ["CMD-SHELL", "BAO_ADDR=https://openbao:8200 BAO_CACERT=/certs/ca-bundle.pem BAO_CLIENT_CERT=/certs/rudrm-server.crt BAO_CLIENT_KEY=/certs/rudrm-server.key bao status >/dev/null 2>&1; [ $$? -ne 1 ]"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    depends_on:
+      openbao-certs:
+        condition: service_completed_successfully
+    mem_limit: 256m
+    restart: unless-stopped
+
+  openbao-init:
+    image: ghcr.io/openbao/openbao:2.7.3
+    profiles: ["openbao"]
+    entrypoint: ["sh", "/openbao-init.sh"]
+    user: "0"   # writes to fresh named volumes, which are root-owned
+    volumes:
+      - ./openbao/openbao-init.sh:/openbao-init.sh:ro
+      - openbao_certs:/certs:ro
+      - openbao_init:/init
+      - openbao_state:/state
+    depends_on:
+      openbao:
+        condition: service_healthy
+    restart: "no"
+
+  openbao-license-cert:
+    image: alpine/openssl:latest
+    profiles: ["openbao"]
+    entrypoint: ["sh", "/make-kms-certs.sh", "license"]
+    environment:
+      SIGNER_LABEL: OpenBao
+    volumes:
+      - ./kms/make-kms-certs.sh:/make-kms-certs.sh:ro
+      - ../pki/out:/pki:ro
+      - openbao_state:/kms-state
+    depends_on:
+      openbao-init:
+        condition: service_completed_successfully
+    restart: "no"
+
 volumes:
-  prometheus_data:
-  grafana_data:
   postgres_data:
   rustfs_data:
   rustfs_logs:
@@ -318,3 +463,11 @@ volumes:
   nuxt_mtls_node_modules:
   audit_shipper_state:
   opensearch_data:
+  proxy_certs:
+  kms_certs:
+  kms_state:
+  kms_data:
+  openbao_certs:
+  openbao_state:
+  openbao_init:
+  openbao_data:

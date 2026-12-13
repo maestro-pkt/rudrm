@@ -63,7 +63,7 @@ export default defineEventHandler(async (event) => {
     // delivery round-trip is needed for this.
     const [userRow] = await db.select().from(users).where(eq(users.id, mtls.userId)).limit(1);
     const label = `${userRow?.email ?? mtls.userId} · ${now.toISOString()} · lease:${leaseId.slice(0, 8)}`;
-    const dek = unwrapKey(segRow.wrappedDek);
+    const dek = await unwrapKey(segRow.wrappedDek);
     const plaintext = aesGcmDecrypt(dek, blob);
     const watermarked = await applyVisibleWatermark(
       plaintext,

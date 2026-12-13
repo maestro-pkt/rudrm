@@ -1,6 +1,7 @@
-# Vector: the log collector. Two inputs: audit events, which audit-shipper POSTs to audit_in,
-# and the RUDRM containers' logs, read through the Docker socket. Both go to OpenSearch
-# (indices rudrm-audit and rudrm-logs-YYYY.MM.DD). If OpenSearch is down, events wait in a
+# Vector: the collector. Three inputs: audit events, which audit-shipper POSTs to audit_in;
+# the RUDRM containers' logs, read through the Docker socket; and metrics, scraped from the
+# server (nuxt-mtls:9464) plus Vector's own. All go to OpenSearch (indices rudrm-audit,
+# rudrm-logs-YYYY.MM.DD and rudrm-metrics-YYYY.MM.DD). If OpenSearch is down, events wait in a
 # memory buffer and new ones are dropped once it is full.
 #
 # The Docker socket is root on the host. Fine for a dev laptop; in production read the log
@@ -16,12 +17,22 @@ secret:
     path: /tmp/secrets
 
 sources:
-  # Vector's own counters (events in/out/dropped per component), scraped by Prometheus.
+  # Vector's own counters (events in/out/errors per component): the log-shipping alerts use them.
   vector_metrics:
     type: internal_metrics
+    scrape_interval_secs: 30
 
-  # Not published; only audit-shipper posts here, over the compose network. A 200 means the
-  # batch is in Vector's buffers (the shipper then moves on), not that a store has it.
+  # The server's Prometheus endpoint (server/server/utils/metrics.ts), compose network only.
+  # Silent when nuxt-mtls isn't running; the "server down" monitor notices the gap.
+  server_metrics:
+    type: prometheus_scrape
+    endpoints: ["http://nuxt-mtls:9464/metrics"]
+    scrape_interval_secs: 30
+
+  # Not published; only audit-shipper posts here, over the compose network. A 200 means
+  # OpenSearch has stored the batch: the audit sink has end-to-end acknowledgements on, so the
+  # source answers only once the sink has delivered (until 2026-12-12 it answered on receipt, and
+  # 442 rows were lost when Vector restarted with them still in its memory buffer).
   audit_in:
     type: http_server
     address: 0.0.0.0:8687
@@ -80,12 +91,59 @@ transforms:
       }
       . = {"kind": "log", "service": svc, "level": level, "stream": .stream, "message": msg, "timestamp": .timestamp}
 
+  # One document per sample. Counters stay cumulative (the alerting monitors take max - min
+  # per series over their window); histograms keep only count and sum, so averages, not
+  # percentiles. Labels are lifted to fields because a flat_object can't be aggregated.
+  metrics_as_logs:
+    type: metric_to_log
+    inputs: [server_metrics, vector_metrics]
+
+  metrics_log:
+    type: remap
+    inputs: [metrics_as_logs]
+    drop_on_abort: true
+    source: |
+      name = string(.name) ?? ""
+      ns = string(.namespace) ?? ""
+      if ns != "" { name = ns + "_" + name }
+      # Node's default metrics are many; keep the few the monitors and dashboard use.
+      if starts_with(name, "rudrm_nodejs_") || starts_with(name, "rudrm_process_") {
+        if !includes(["rudrm_nodejs_eventloop_lag_p99_seconds", "rudrm_nodejs_heap_size_used_bytes",
+                      "rudrm_process_resident_memory_bytes", "rudrm_process_cpu_seconds_total"], name) { abort }
+      }
+      # Of Vector's own, only per-component event and error counters.
+      if ns == "vector" && !includes(["vector_component_sent_events_total", "vector_component_errors_total",
+                                      "vector_component_discarded_events_total"], name) { abort }
+      tags = object(.tags) ?? {}
+      doc = {"kind": "metric", "timestamp": .timestamp, "name": name,
+             "series": name + encode_json(tags), "labels": tags}
+      doc.route = tags.route
+      doc.method = tags.method
+      doc.status = tags.status
+      doc.op = tags.op
+      doc.type = tags.type
+      doc.reason = tags.reason
+      doc.group = tags.group
+      doc.component_id = tags.component_id
+      doc = compact(doc)
+      # A short, readable series name for legends ("/api/lease POST 200"); never people or content.
+      doc.label = join(compact([doc.route, doc.method, doc.status, doc.op, doc.type, doc.reason, doc.group, doc.component_id]), " ") ?? ""
+      if exists(.counter) {
+        doc.metric_type = "counter"
+        doc.value = .counter.value
+      } else if exists(.gauge) {
+        doc.metric_type = "gauge"
+        doc.value = .gauge.value
+      } else if exists(.aggregated_histogram) {
+        doc.metric_type = "histogram"
+        doc.count = .aggregated_histogram.count
+        doc.sum = .aggregated_histogram.sum
+      } else {
+        abort
+      }
+      . = doc
+
 sinks:
-  # :9598 on the compose network only (deploy/monitoring/prometheus.yml, job "vector").
-  prometheus:
-    type: prometheus_exporter
-    inputs: [vector_metrics]
-    address: 0.0.0.0:9598
 
   opensearch_audit:
     type: elasticsearch
@@ -96,13 +154,17 @@ sinks:
     bulk: { index: rudrm-audit }
     # The audit id is the document id, so a resend overwrites instead of duplicating.
     id_key: doc_id
+    # Hold the shipper's request until OpenSearch has the batch; a failure becomes an error
+    # response, and the shipper resends from its cursor.
+    acknowledgements: { enabled: true }
     auth: { strategy: basic, user: vector, password: "SECRET[env.opensearch_password]" }
     # Dev only: OpenSearch runs on its demo certificate, whose keys ship with OpenSearch, so
     # checking it would prove nothing. In production give OpenSearch a real certificate naming
     # its host and use tls: { ca_file: <your CA> } with both checks on (deploy/README.md).
     tls: { verify_certificate: false, verify_hostname: false }
     healthcheck: { enabled: false }
-    buffer: { type: memory, max_events: 20000, when_full: drop_newest }
+    # Block, never drop: back-pressure reaches the shipper, which waits; Postgres keeps the rows.
+    buffer: { type: memory, max_events: 20000, when_full: block }
 
   opensearch_logs:
     type: elasticsearch
@@ -111,6 +173,18 @@ sinks:
     api_version: v8
     mode: bulk
     bulk: { index: "rudrm-logs-%Y.%m.%d" }
+    auth: { strategy: basic, user: vector, password: "SECRET[env.opensearch_password]" }
+    tls: { verify_certificate: false, verify_hostname: false }   # dev only, as above
+    healthcheck: { enabled: false }
+    buffer: { type: memory, max_events: 20000, when_full: drop_newest }
+
+  opensearch_metrics:
+    type: elasticsearch
+    inputs: [metrics_log]
+    endpoints: ["https://opensearch:9200"]
+    api_version: v8
+    mode: bulk
+    bulk: { index: "rudrm-metrics-%Y.%m.%d" }
     auth: { strategy: basic, user: vector, password: "SECRET[env.opensearch_password]" }
     tls: { verify_certificate: false, verify_hostname: false }   # dev only, as above
     healthcheck: { enabled: false }

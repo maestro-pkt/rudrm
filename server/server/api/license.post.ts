@@ -92,7 +92,7 @@ export default defineEventHandler(async (event) => {
     canShareWhole: policyRow.canShareWhole,
   };
 
-  const token = signLicense({
+  const token = await signLicense({
     licenseId,
     contentId: body.contentId,
     userId: mtls.userId,

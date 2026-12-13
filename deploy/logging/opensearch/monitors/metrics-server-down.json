@@ -1,0 +1,58 @@
+{
+  "type": "monitor",
+  "monitor_type": "query_level_monitor",
+  "name": "RUDRM - server not answering",
+  "enabled": true,
+  "schedule": {
+    "period": {
+      "interval": 1,
+      "unit": "MINUTES"
+    }
+  },
+  "inputs": [
+    {
+      "search": {
+        "indices": [
+          "rudrm-metrics-*"
+        ],
+        "query": {
+          "size": 0,
+          "query": {
+            "bool": {
+              "filter": [
+                {
+                  "prefix": {
+                    "name": "rudrm_"
+                  }
+                },
+                {
+                  "range": {
+                    "timestamp": {
+                      "gte": "{{period_end}}||-3m",
+                      "lte": "{{period_end}}",
+                      "format": "epoch_millis"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "aggs": {}
+        }
+      }
+    }
+  ],
+  "triggers": [
+    {
+      "name": "No metrics from the RUDRM server for 3 minutes",
+      "severity": "1",
+      "condition": {
+        "script": {
+          "lang": "painless",
+          "source": "return ctx.results[0].hits.total.value == 0;"
+        }
+      },
+      "actions": []
+    }
+  ]
+}

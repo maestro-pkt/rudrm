@@ -133,7 +133,7 @@ export default defineEventHandler(async (event) => {
   const grantId = randomUUID();
   const nonce = randomBytes(32).toString("base64url");
 
-  const token = signClipGrant({
+  const token = await signClipGrant({
     grantId,
     contentId: body.contentId,
     userId: mtls.userId,
