@@ -16,7 +16,7 @@ import { accessWindowEnd } from "./extensions.ts";
 import { getEffectiveAccess } from "./access.ts";
 import { appendAudit } from "./audit.ts";
 import { assertUuid, assertUuids } from "./ids.ts";
-import { requireDeviceAttestation } from "./tier-e.ts";
+import { authenticateDevice, tierELeasePurpose, type DeviceSignedFields } from "./device-auth.ts";
 import { unwrapKey } from "./kms.ts";
 import {
   deriveLeaseWrapKey,
@@ -39,8 +39,9 @@ export interface LeaseRequestFields {
   clientKemPub: MlKemJwk;
   segmentIds: string[];
   previousLeaseId?: string;
-  // Browser Tier E leases: a fresh attestation token (utils/tier-e.ts).
-  attestation?: string;
+  // Browser Tier E leases: the licensed device's signature over this request
+  // (utils/device-auth.ts tierELeasePurpose).
+  deviceProof?: DeviceSignedFields;
 }
 
 export interface LeaseOptions {
@@ -85,10 +86,17 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
     if (clip) throw createError({ statusCode: 403, statusMessage: "a clip license can only be leased by rudrm-agent on the device that redeemed it" });
   }
 
-  // A browser Tier E lease needs the device that got the license to attest
-  // again (threat model T-01). Agent (clip) leases are device-signed already.
+  // A browser Tier E lease needs the device that got the license to sign for
+  // the key it will be wrapped to, every time (threat model T-01): nothing
+  // replayable, and no keys for anyone but whoever that device signed for.
+  // Agent (clip) leases are device-signed already.
   if (caller.channel === "browser" && licenseRow.tier === "E") {
-    await requireDeviceAttestation(body.attestation, caller.userId, licenseRow.attestedDeviceId);
+    if (!body.deviceProof) throw createError({ statusCode: 403, statusMessage: "tier E lease needs a device proof" });
+    const { device } = await authenticateDevice(body.deviceProof, tierELeasePurpose(body));
+    if (device.userId !== caller.userId) throw createError({ statusCode: 403, statusMessage: "that device belongs to someone else" });
+    if (device.id !== licenseRow.attestedDeviceId) {
+      throw createError({ statusCode: 403, statusMessage: "this license was issued to a different device" });
+    }
   }
 
   const now = new Date();

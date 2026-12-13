@@ -718,6 +718,17 @@ Device enrolment, added 2026-12-13 (`p9-device-enrol.test.ts`):
 | P9-78 | The same certificate again: 409 |
 | P9-79 | (By hand, test VM with the MSI) `rudrm-agent enroll`, `device-pki.ps1`, `POST /api/admin/devices`, `enroll --set-device-id`, restart the service (`docs/user-management.md`): a Tier E view works and `device.attested` says `keyStorage: tpm` |
 
+Tier E lease proofs, added 2026-12-13 (`p9-tier-e-lease.test.ts`):
+
+| ID | Check |
+|---|---|
+| P9-80 | A browser Tier E lease with the licensed device's signature over `tier-e-lease`, the license, KEM key, segments and previous lease: 200 |
+| P9-81 | An attestation token alone: 403 "tier E lease needs a device proof" |
+| P9-82 | A proof signed for another KEM key: 401 |
+| P9-83 | A renewal whose proof leaves out `previousLeaseId`: 401; with it: 200 |
+| P9-84 | The same proof twice: 401, nonce reused |
+| P9-85 | A device other than the one the license was issued to: 403 |
+
 **Known flaky check: T-03.** About 1 run in 3, the 2 MB upload in T-03 gets no answer and the test
 times out after 30 s. Reproduced with a plain Node client, with and without a client
 certificate: the server sometimes never sends its early 413 for a body it hasn't read, and logs

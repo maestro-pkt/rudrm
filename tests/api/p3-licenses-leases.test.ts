@@ -17,11 +17,11 @@ beforeAll(async () => {
 });
 
 /** license -> lease -> fetch -> decrypt, as the viewer does. Returns plaintexts by index. */
-async function view(who: "alice" | "bob", contentId: string, tier: "D" | "E" = "D", attestation?: string) {
+async function view(who: "alice" | "bob", contentId: string, tier: "D" | "E" = "D", attestation?: string, prove?: Parameters<typeof lease>[4]) {
   const lic = await license(who, contentId, tier, attestation);
   expectStatus(lic, 200);
   const m = await getJson(who, `/api/content/${contentId}`);
-  const l = await lease(who, lic.data.licenseId, m.segments.map((s: any) => s.id), undefined, attestation);
+  const l = await lease(who, lic.data.licenseId, m.segments.map((s: any) => s.id), undefined, prove);
   expect(l.error).toBeUndefined();
   const out: Buffer[] = [];
   for (const seg of m.segments) {
@@ -130,7 +130,7 @@ describe("P3 leases", () => {
     const eonly = await createContent("alice", "text-e-only.json");
     expectStatus(await license("bob", eonly.id, "D"), 403, "tier D is not available to you");
     expectStatus(await license("bob", eonly.id, "E"), 403, "tier E needs a managed device");
-    const v = await withDevice("bob", (att) => view("bob", eonly.id, "E", att));
+    const v = await withDevice("bob", (att, prove) => view("bob", eonly.id, "E", att, prove));
     expect(v.plaintexts.length).toBeGreaterThan(0);
   });
 

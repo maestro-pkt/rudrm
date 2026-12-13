@@ -5,14 +5,13 @@
 // key, returns an attestation token: ML-DSA-signed with the license key,
 // naming the device and its owner, valid for ATTESTATION_TTL_SECONDS. In the
 // browser the extension gets it from the agent and hands it to the viewer.
-// A Tier E license needs one whose device belongs to the caller; every Tier E
-// lease to a browser needs a fresh one from that same device, so a Tier E
-// license can't outlive the device's presence by more than the token TTL.
+// A Tier E license needs one whose device belongs to the caller. The token
+// gets no keys: every Tier E lease to a browser needs that same device's
+// signature over the lease request, its KEM key included
+// (utils/device-auth.ts tierELeasePurpose, checked in utils/lease-core.ts).
 //
-// What this still doesn't prove: that the browser making the request runs on
-// that device (the token is a bearer token for its owner, and the owner's cert
-// is the other half), or that a TPM-enrolled device's TPM is genuine or its
-// boot state good: no key attestation or PCR quote (threat model T-15).
+// What this still doesn't prove: that a TPM-enrolled device's TPM is genuine
+// or its boot state good: no key attestation or PCR quote (threat model T-15).
 import { randomUUID } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import { createError } from "h3";

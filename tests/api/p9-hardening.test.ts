@@ -2,7 +2,7 @@
 // (docs/threat-model.md). Each test is named after its finding ID.
 import { sign } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { attestDevice, decodeToken, deviceKeyFor, deviceSigned, fixture, http, lease } from "../lib/drm.mjs";
+import { attestDevice, decodeToken, deviceKeyFor, deviceSigned, fixture, http, lease, tierEProver } from "../lib/drm.mjs";
 import { createContent, deviceId, expectStatus, getJson, license, psql, withDevice } from "./util";
 
 describe("P9 hardening", () => {
@@ -30,17 +30,18 @@ describe("P9 hardening", () => {
     // alice's token is no use to bob, even though bob is addressed for E
     expectStatus(await license("bob", item.id, "E", att), 403, "someone else's device");
 
-    // with it: a license recorded against the device; the lease needs a token too
+    // with it: a license recorded against the device; each lease needs the device too
     const lic = await license("alice", item.id, "E", att);
     expectStatus(lic, 200);
     expect(psql(`select attested_device_id from licenses where id = '${lic.data.licenseId}'`)).toBe(dev);
-    expect((await lease("alice", lic.data.licenseId, segs)).error).toMatch(/tier E needs a managed device/);
-    expect((await lease("alice", lic.data.licenseId, segs, undefined, att)).error).toBeUndefined();
+    const prove = tierEProver(dev);
+    expect((await lease("alice", lic.data.licenseId, segs)).error).toMatch(/tier E lease needs a device proof/);
+    expect((await lease("alice", lic.data.licenseId, segs, undefined, prove)).error).toBeUndefined();
 
-    // a token from a device that has since been revoked is refused
+    // a device that has since been revoked is refused
     psql(`update devices set status = 'revoked' where id = '${dev}'`);
     try {
-      expect((await lease("alice", lic.data.licenseId, segs, undefined, att)).error).toMatch(/attested device is not active/);
+      expect((await lease("alice", lic.data.licenseId, segs, undefined, prove)).error).toMatch(/device is not active/);
     } finally {
       psql(`update devices set status = 'active' where id = '${dev}'`);
     }
@@ -61,13 +62,13 @@ describe("P9 hardening", () => {
     // pretend bob's license came from another device of his
     const other = psql("insert into devices (user_id, name) select user_id, 'bob-other' from devices limit 1 returning id").split("\n")[0];
     psql(`update licenses set attested_device_id = '${other}' where id = '${lic.data.licenseId}'`);
-    await withDevice("bob", async (att) => {
-      expect((await lease("bob", lic.data.licenseId, segs, undefined, att)).error).toMatch(/different device/);
+    await withDevice("bob", async (_att, prove) => {
+      expect((await lease("bob", lic.data.licenseId, segs, undefined, prove)).error).toMatch(/different device/);
     });
     psql(`update licenses set attested_device_id = '${dev}' where id = '${lic.data.licenseId}'`);
     psql(`delete from devices where id = '${other}'`);
-    await withDevice("bob", async (att) => {
-      expect((await lease("bob", lic.data.licenseId, segs, undefined, att)).error).toBeUndefined();
+    await withDevice("bob", async (_att, prove) => {
+      expect((await lease("bob", lic.data.licenseId, segs, undefined, prove)).error).toBeUndefined();
     });
   });
 

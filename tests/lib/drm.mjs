@@ -279,16 +279,27 @@ function unwrapLease(l, privateKey) {
 }
 
 /** Browser-style lease: fresh ML-KEM-768 key, POST /api/lease, unwrap the DEKs. */
-/** attestation: a Tier E attestation token (POST /api/attest), for Tier E licenses. */
-export async function lease(who, licenseId, segmentIds, previousLeaseId, attestation) {
+/** prover: Tier E leases only - tierEProver(deviceId). */
+export async function lease(who, licenseId, segmentIds, previousLeaseId, prover) {
   const { publicKey, privateKey } = generateKeyPairSync("ml-kem-768");
   const jwk = publicKey.export({ format: "jwk" });
-  const res = await http(who, "POST", "/api/lease", { licenseId, clientKemPub: jwk, segmentIds, previousLeaseId, attestation });
+  const deviceProof = prover ? await prover(tierELeasePurpose(licenseId, jwk.pub, segmentIds, previousLeaseId)) : undefined;
+  const res = await http(who, "POST", "/api/lease", { licenseId, clientKemPub: jwk, segmentIds, previousLeaseId, deviceProof });
   if (res.status >= 400) return { status: res.status, error: `HTTP ${res.status} ${errorText(res)}` };
   return { status: res.status, ...unwrapLease(res.data, privateKey) };
 }
 
 // ------------------------------------------------------------ device signing
+
+/** What a device signs for one lease (server/utils/device-auth.ts). */
+const leaseRequestDigest = (pub, segmentIds, previousLeaseId) =>
+  sha256b64url(`${pub}\n${segmentIds.join(",")}\n${previousLeaseId ?? ""}`);
+
+export const tierELeasePurpose = (licenseId, pub, segmentIds, previousLeaseId) =>
+  `tier-e-lease\n${licenseId}\n${leaseRequestDigest(pub, segmentIds, previousLeaseId)}`;
+
+/** For lease()'s prover: signs a Tier E lease with an enrolled device's key. */
+export const tierEProver = (deviceId, key = deviceKeyFor()) => (purpose) => deviceSigned(deviceId, key, purpose);
 
 /** The enrolled device key, or (wrongKey) a fresh random ML-DSA-65 key. */
 export function deviceKeyFor({ device = "device-01", wrongKey = false } = {}) {
@@ -325,7 +336,7 @@ export async function attestDevice(deviceId, key = deviceKeyFor()) {
 export async function clipLease(deviceId, key, licenseId, segmentIds, previousLeaseId, who = "alice") {
   const { publicKey, privateKey } = generateKeyPairSync("ml-kem-768");
   const jwk = publicKey.export({ format: "jwk" });
-  const digest = sha256b64url(`${jwk.pub}\n${segmentIds.join(",")}\n${previousLeaseId ?? ""}`);
+  const digest = leaseRequestDigest(jwk.pub, segmentIds, previousLeaseId);
   const fields = await deviceSigned(deviceId, key, `clip-lease\n${licenseId}\n${digest}`);
   // The person's cert over mTLS (rudrm-agent takes it from the Windows store)
   // plus the device signature: both are required since 2026-12-10.

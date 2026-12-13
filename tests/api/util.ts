@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { expect } from "vitest";
 import { join } from "node:path";
-import { attestDevice, errorText, fixture, http, REPO } from "../lib/drm.mjs";
+import { attestDevice, errorText, fixture, http, REPO, tierEProver } from "../lib/drm.mjs";
 
 export type Who = "alice" | "bob" | "carol" | "mallory" | "device-01" | "none";
 
@@ -31,19 +31,22 @@ export async function license(who: Who, contentId: string, tier: "D" | "E" = "D"
 }
 
 /**
- * Runs fn with device-01 (alice's) lent to `who`, and an attestation token
- * from it. The PKI has one device, and a Tier E token only holds while its
+ * Runs fn with device-01 (alice's) lent to `who`, an attestation token from
+ * it (for the license) and a prover (for Tier E leases). The PKI has one device, and a Tier E token only holds while its
  * device belongs to the caller, so Tier E calls for bob or carol go inside.
  * Test files run one at a time (vitest.config.ts), so lending is safe.
  */
-export async function withDevice<T>(who: Who, fn: (attestation: string) => Promise<T>): Promise<T> {
+export async function withDevice<T>(
+  who: Who,
+  fn: (attestation: string, prove: ReturnType<typeof tierEProver>) => Promise<T>,
+): Promise<T> {
   const dev = await deviceId();
   const owner = psql(`select user_id from devices where id = '${dev}'`);
   const target = psql(`select id from users where email = '${who}@rudrm.test'`);
   if (!target) throw new Error(`no user ${who}`);
   psql(`update devices set user_id = '${target}' where id = '${dev}'`);
   try {
-    return await fn(await attestDevice(dev));
+    return await fn(await attestDevice(dev), tierEProver(dev));
   } finally {
     psql(`update devices set user_id = '${owner}' where id = '${dev}'`);
   }

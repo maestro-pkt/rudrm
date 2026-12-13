@@ -10,20 +10,13 @@ import { createError, defineEventHandler, readBody } from "h3";
 import { db } from "../../db";
 import { clipGrants } from "../../db/schema";
 import { authenticateClipCaller } from "../../utils/clip-caller";
-import { purposeDigest, type DeviceSignedFields } from "../../utils/device-auth";
+import { leaseRequestDigest, type DeviceSignedFields } from "../../utils/device-auth";
 import { issueLease, validateLeaseFields, type LeaseRequestFields } from "../../utils/lease-core";
 
 type ClipLeaseRequest = DeviceSignedFields & LeaseRequestFields;
 
-// `clip-lease\n<licenseId>\n<digest>`, digest = base64url(SHA-256(
-// kemPub + "\n" + segmentIds.join(",") + "\n" + (previousLeaseId ?? ""))).
-// rudrm-agent's lease.rs builds the identical string - change both together.
-function clipLeasePurpose(body: LeaseRequestFields): string {
-  const digest = purposeDigest(
-    `${body.clientKemPub.pub}\n${body.segmentIds.join(",")}\n${body.previousLeaseId ?? ""}`,
-  );
-  return `clip-lease\n${body.licenseId}\n${digest}`;
-}
+// rudrm-agent's device_api.rs builds the identical string - change both together.
+const clipLeasePurpose = (body: LeaseRequestFields) => `clip-lease\n${body.licenseId}\n${leaseRequestDigest(body)}`;
 
 export default defineEventHandler(async (event) => {
   const body = await readBody<ClipLeaseRequest>(event);

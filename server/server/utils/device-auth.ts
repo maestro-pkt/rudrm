@@ -58,6 +58,17 @@ export function purposeDigest(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("base64url");
 }
 
+/** What a lease is for: the key it's wrapped to, the segments, the lease it renews. */
+export function leaseRequestDigest(b: { clientKemPub: { pub: string }; segmentIds: string[]; previousLeaseId?: string }): string {
+  return purposeDigest(`${b.clientKemPub.pub}\n${b.segmentIds.join(",")}\n${b.previousLeaseId ?? ""}`);
+}
+
+// What a device signs for one browser Tier E lease. rudrm-agent builds the
+// identical string (agent/src/device_api.rs) - change both together.
+export function tierELeasePurpose(b: Parameters<typeof leaseRequestDigest>[0] & { licenseId: string }): string {
+  return `tier-e-lease\n${b.licenseId}\n${leaseRequestDigest(b)}`;
+}
+
 export async function authenticateDevice(
   fields: Partial<DeviceSignedFields> | undefined,
   purpose: string,

@@ -23,6 +23,7 @@ import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";
 import {
   attestDevice,
+  tierEProver,
   PKI_OUT,
   SERVER,
   identity,
@@ -86,20 +87,20 @@ async function cmdCall(who, method, rawPath, bodyArg) {
 }
 
 /**
- * Tier E needs an attestation token from the caller's own device (threat model
- * T-01). device-01 is alice's, so this works as alice; for anyone else the
- * server says why not.
+ * Tier E needs the caller's own device (threat model T-01): an attestation
+ * token for the license, and a proof for every lease. device-01 is alice's, so
+ * this works as alice; for anyone else the server says why not.
  */
-async function tierEAttestation(tier) {
-  if (tier !== "E") return undefined;
+async function tierEDevice(tier) {
+  if (tier !== "E") return {};
   const dev = (await must(await http("device-01", "GET", "/api/whoami"), "device-01 whoami")).deviceId;
   const token = await attestDevice(dev);
   console.log(`attested device-01 (${dev}) for tier E`);
-  return token;
+  return { attestation: token, prove: tierEProver(dev) };
 }
 
 async function cmdLicense(who, contentId, tier = "D") {
-  const attestation = await tierEAttestation(tier);
+  const { attestation, prove } = await tierEDevice(tier);
   const lic = await must(await http(who, "POST", "/api/license", { contentId, tier, attestation }), "license");
   const t = decodeToken(lic.license);
   const pub = await licenseSignerKey(who);
@@ -163,7 +164,7 @@ async function cmdView(who, contentId, rest) {
     chosen = chosen.filter((s) => wanted.has(s.segmentIndex));
   }
 
-  const attestation = await tierEAttestation(tier);
+  const { attestation, prove } = await tierEDevice(tier);
   const lic = await http(who, "POST", "/api/license", { contentId, tier, attestation });
   if (lic.status >= 400) {
     console.log(`license (tier ${tier}): HTTP ${lic.status} ${errorText(lic)}`);
@@ -171,7 +172,7 @@ async function cmdView(who, contentId, rest) {
   }
   console.log(`license ${lic.data.licenseId} (tier ${tier})`);
 
-  let l = await lease(who, lic.data.licenseId, chosen.map((s) => s.id), undefined, attestation);
+  let l = await lease(who, lic.data.licenseId, chosen.map((s) => s.id), undefined, prove);
   if (l.error) {
     console.log(`lease: ${l.error}`);
     process.exit(1);
@@ -180,7 +181,7 @@ async function cmdView(who, contentId, rest) {
   await fetchSegments(who, meta, chosen, l, saveDir);
 
   if (flags.renew) {
-    const r = await lease(who, lic.data.licenseId, chosen.map((s) => s.id), l.leaseId, attestation);
+    const r = await lease(who, lic.data.licenseId, chosen.map((s) => s.id), l.leaseId, prove);
     if (r.error) console.log(`renewal: ${r.error}`);
     else console.log(`renewed: new lease ${r.leaseId} expires ${r.expiresAt} (previous ${l.leaseId} superseded)`);
     if (!r.error) l = r;
@@ -191,7 +192,7 @@ async function cmdView(who, contentId, rest) {
     console.log(`waiting ${secs}s, then re-fetching with the same lease...`);
     await new Promise((r) => setTimeout(r, secs * 1000));
     await fetchSegments(who, meta, chosen, l, saveDir);
-    const again = await lease(who, lic.data.licenseId, chosen.map((s) => s.id), l.leaseId, attestation);
+    const again = await lease(who, lic.data.licenseId, chosen.map((s) => s.id), l.leaseId, prove);
     console.log(`  new lease after waiting: ${again.error ?? `granted ${again.leaseId}`}`);
   }
 }
