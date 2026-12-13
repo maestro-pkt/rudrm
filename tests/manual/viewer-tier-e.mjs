@@ -1,4 +1,5 @@
-// Tier E end to end (threat model T-17, T-19, T-20; test plan P9-25 to P9-33).
+// Tier E end to end (threat model T-17, T-19, T-20; test plan P9-25 to P9-33 and
+// P9-86 to P9-88).
 //
 // Tier E content is shown only in rudrm-agent's protected viewer: the agent's own
 // window, excluded from screen capture, hosting the viewer page in WebView2.
@@ -65,13 +66,41 @@ async function create(overrides) {
 }
 const E_ONLY = { allowedTiers: ["E"], policies: [{ tier: "E", canView: true }], recipients: [] };
 const licenses = (id) => psql(`select coalesce(string_agg(tier::text, ' ' order by issued_at), '') from licenses where content_id = '${id}'`);
-const viewerProcs = (contentId) =>
-  `Get-CimInstance Win32_Process -Filter "Name='rudrm-agent.exe'" | Where-Object { $_.CommandLine -like '*viewer*${contentId}*' }`;
-function killViewers(contentId) {
-  try { execFileSync("powershell", ["-NoProfile", "-Command", `${viewerProcs(contentId)} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`]); } catch {}
+// The agent restricts its own process, so its command line can't be read and
+// Stop-Process is refused. Viewers this run started are those with the viewer's
+// window title whose process id wasn't there before; they are ended through a
+// terminate-only handle.
+const powershell = (command) => execFileSync("powershell", ["-NoProfile", "-Command", command], { encoding: "utf8" }).trim();
+const agentPids = (filter = "$true") =>
+  powershell(`Get-Process rudrm-agent -ErrorAction SilentlyContinue | Where-Object { ${filter} } | ForEach-Object Id; exit 0`).split(/\s+/).filter(Boolean).map(Number);
+const before = new Set(agentPids());
+const newViewers = () => agentPids(`$_.MainWindowTitle -eq '${WINDOW_TITLE}'`).filter((pid) => !before.has(pid));
+function killViewers() {
+  const pids = newViewers();
+  if (!pids.length) return;
+  powershell(
+    `Add-Type -Namespace W -Name K -MemberDefinition '[DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint a, bool i, int p); [DllImport("kernel32.dll")] public static extern bool TerminateProcess(IntPtr h, uint c);'; ` +
+      pids.map((pid) => `[void][W.K]::TerminateProcess([W.K]::OpenProcess(1, $false, ${pid}), 0)`).join("; "),
+  );
 }
-const countViewers = (contentId) =>
-  Number(execFileSync("powershell", ["-NoProfile", "-Command", `@(${viewerProcs(contentId)}).Count`], { encoding: "utf8" }).trim());
+
+/** Send one message over the protected viewer's bridge, as the page would. */
+const bridge = (page, message) =>
+  page.evaluate(
+    (m) =>
+      new Promise((done) => {
+        const host = window.chrome.webview;
+        const id = 1_000_000 + Math.floor(Math.random() * 1_000_000);
+        const reply = (e) => {
+          if (e.data?.id !== id) return;
+          host.removeEventListener("message", reply);
+          done(e.data);
+        };
+        host.addEventListener("message", reply);
+        host.postMessage({ ...m, id });
+      }),
+    message,
+  );
 
 async function viewerState(page) {
   return page.evaluate(() => {
@@ -80,6 +109,7 @@ async function viewerState(page) {
     return {
       tier: root?.getAttribute("data-tier") ?? "",
       capture: root?.getAttribute("data-capture") ?? "",
+      keys: root?.getAttribute("data-key-holder") ?? "",
       alert: (document.querySelector("[role=alert]") ?? document.querySelector("[role=status]"))?.textContent?.trim() ?? "",
       shown: !!surface && getComputedStyle(surface).display !== "none",
       url: location.href,
@@ -120,7 +150,7 @@ async function openProtected(contentId, port, extra = []) {
   throw new Error(`protected viewer didn't come up: ${stderr.trim()}`);
 }
 
-const device = psql("select d.id from devices d join users u on u.id = d.user_id where u.email = 'alice@rudrm.test' limit 1");
+const device = psql("select d.id from devices d join users u on u.id = d.user_id where u.email = 'alice@rudrm.test' and d.name like '%device-01%' limit 1");
 if (!device) throw new Error("no device owned by alice: re-seed the DB");
 const cert = [{
   origin: SERVER,
@@ -150,9 +180,9 @@ try {
     await p1.waitForTimeout(4000); // the native host starts the viewer
     const s1 = await viewerState(p1);
     await p1.screenshot({ path: join(out, "26-browser-e-only.png") });
-    const opened = countViewers(eOnly);
+    const opened = newViewers().length;
     check("P9-26 browser, E-only: not shown; the protected viewer opens", !s1.shown && /opens in the protected viewer/.test(s1.alert) && opened >= 1, `${opened} viewer process(es); "${s1.alert.slice(0, 120)}"`);
-    killViewers(eOnly);
+    killViewers();
     await sleep(500);
     const lic1 = licenses(eOnly);
     check("P9-26 browser, E-only: no Tier D license (the opened viewer may hold an E one)", !/D/.test(lic1), lic1 || "none");
@@ -162,7 +192,7 @@ try {
     await settle(p2);
     const s2 = await viewerState(p2);
     const button = await p2.getByRole("button", { name: "Open in protected viewer" }).isVisible();
-    check("P9-27 browser, E-or-D: Tier D, with 'Open in protected viewer'", s2.shown && s2.tier === "D" && button && licenses(both) === "D", `tier ${s2.tier}, button ${button}; licenses ${licenses(both)}`);
+    check("P9-27 browser, E-or-D: Tier D, with 'Open in protected viewer'", s2.shown && s2.tier === "D" && s2.keys === "worker" && button && licenses(both) === "D", `tier ${s2.tier}, keys ${s2.keys}, button ${button}; licenses ${licenses(both)}`);
   } finally {
     await ctx.close();
   }
@@ -187,6 +217,24 @@ try {
       const cap = JSON.parse(ps(CAPTURE, "-Title", WINDOW_TITLE, "-Out", join(out, "29-capture-protected.png")));
       check("P9-29 a screen capture of the window doesn't contain it", cap.magenta > 0.9 && cap.white < 0.05, `magenta ${cap.magenta}, white ${cap.white} (${cap.w}x${cap.h})`);
 
+      // Lease keys stay in the agent: reload with every Worker counted.
+      await page.addInitScript(() => {
+        window.__workers = 0;
+        const Real = window.Worker;
+        window.Worker = class extends Real {
+          constructor(...a) {
+            window.__workers++;
+            super(...a);
+          }
+        };
+      });
+      await page.reload();
+      await settle(page);
+      const k = await viewerState(page);
+      const workers = await page.evaluate(() => window.__workers);
+      check("P9-86 Tier E keys are held by the agent; no decrypt Worker", k.shown && k.keys === "agent" && workers === 0, `key holder "${k.keys}", ${workers} Worker(s) ${k.alert.slice(0, 80)}`);
+      const licE = psql(`select id from licenses where content_id = '${eOnly}' order by issued_at desc limit 1`);
+
       // Navigation is pinned to this item's viewer page.
       await page.evaluate((u) => { location.href = u; }, `${SERVER}/content`).catch(() => {});
       await page.waitForTimeout(1500);
@@ -195,8 +243,15 @@ try {
 
       // A 60 s lease renews at 48 s, with a fresh token from the agent.
       await page.waitForTimeout(50_000);
-      const [count, maxRenewal] = psql(`select count(*) || ' ' || coalesce(max(renewal_count), 0) from leases where license_id = '${lic[2]}'`).split(" ").map(Number);
+      const [count, maxRenewal] = psql(`select count(*) || ' ' || coalesce(max(renewal_count), 0) from leases where license_id = '${licE}'`).split(" ").map(Number);
       check("P9-30 Tier E lease renews in the protected viewer", count >= 2 && maxRenewal >= 1 && (await viewerState(page)).shown, `${count} leases, renewal ${maxRenewal}`);
+
+      // ...and the agent now holds the keys of the renewed lease.
+      const segment = psql(`select id from segments where content_id = '${eOnly}' order by segment_index limit 1`);
+      const leaseNow = psql(`select id from leases where license_id = '${licE}' order by renewal_count desc limit 1`);
+      const blob = await page.evaluate(async (u) => btoa(String.fromCharCode(...new Uint8Array(await (await fetch(u)).arrayBuffer()))), `/api/segment/${segment}?leaseId=${leaseNow}`);
+      const opened = await bridge(page, { type: "decrypt", segmentId: segment, blob });
+      check("P9-87 after renewal the agent decrypts under the new lease", maxRenewal >= 1 && opened.ok === true && !!opened.plaintext, opened.ok ? "decrypted" : String(opened.error));
 
       psql(`update devices set status = 'revoked' where id = '${device}'`);
       try {
@@ -208,6 +263,28 @@ try {
         psql(`update devices set status = 'active' where id = '${device}'`);
       }
       check("P9-31 no page errors", errors.length === 0, errors.join(" | "));
+    } finally {
+      await browser.close().catch(() => {});
+      child.kill();
+    }
+  }
+
+  // A pushed revoke: the page blanks and the agent drops the keys.
+  {
+    const { child, browser, page } = await openProtected(eOnly, 9335);
+    try {
+      await settle(page);
+      const segment = psql(`select id from segments where content_id = '${eOnly}' order by segment_index limit 1`);
+      const held = await bridge(page, { type: "decrypt", segmentId: segment, blob: "" });
+      const license = psql(`select id from licenses where content_id = '${eOnly}' and revoked_at is null order by issued_at desc limit 1`);
+      const r = await http("alice", "POST", `/api/license/${license}/revoke`, {});
+      await page.getByRole("heading", { name: "This item is closed" }).waitFor({ timeout: 10_000 });
+      await sleep(1000);
+      const after = await bridge(page, { type: "decrypt", segmentId: segment, blob: "" });
+      const s = await viewerState(page);
+      check("P9-88 a pushed revoke blanks the page and the agent has no key left", r.status === 200 && !s.shown && held.error !== "no key for segment" && after.error === "no key for segment", `before: "${held.error}", after: "${after.error}"`);
+    } catch (e) {
+      check("P9-88 a pushed revoke blanks the page and the agent has no key left", false, e.message.split("\n")[0]);
     } finally {
       await browser.close().catch(() => {});
       child.kill();
@@ -230,8 +307,7 @@ try {
   results.push(`ERROR ${e.message.split(/\r?\n/)[0]}`);
 } finally {
   backdrop.kill();
-  killViewers(eOnly);
-  killViewers(both);
+  killViewers();
 }
 console.log(results.join("\n"));
 console.log(`screenshots: ${out}`);

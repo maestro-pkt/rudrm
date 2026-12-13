@@ -728,6 +728,9 @@ Tier E lease proofs, added 2026-12-13 (`p9-tier-e-lease.test.ts`):
 | P9-83 | A renewal whose proof leaves out `previousLeaseId`: 401; with it: 200 |
 | P9-84 | The same proof twice: 401, nonce reused |
 | P9-85 | A device other than the one the license was issued to: 403 |
+| P9-86 | `viewer-tier-e.mjs`: in the protected viewer a Tier E item renders with the lease keys held by rudrm-agent (`data-key-holder="agent"`); the page constructs no Worker |
+| P9-87 | `viewer-tier-e.mjs`: after the lease renews at 80 %, the agent decrypts a segment under the new lease |
+| P9-88 | `viewer-tier-e.mjs`: a pushed revoke blanks the page, and a later `decrypt` gets "no key for segment" |
 
 Viewer process lock-down, added 2026-12-13 (`cargo test harden` covers the rest):
 

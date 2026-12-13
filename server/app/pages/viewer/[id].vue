@@ -3,6 +3,7 @@
 definePageMeta({ layout: false });
 import { attestDevice, extensionPresent, hostInfo, inProtectedViewer, openProtectedViewer } from "~/utils/drm-extension";
 import { sideText, watermarkStyle } from "~/utils/text-watermark";
+import { agentKeyHolder, workerKeyHolder, type KeyHolder } from "~/utils/key-holder";
 // Viewer for both tiers (plan.md §4/§5). Tier E (threat model T-19, T-20)
 // runs only inside rudrm-agent's protected viewer: the agent's own window,
 // excluded from screen capture, hosting this page in WebView2. There the
@@ -82,7 +83,9 @@ const textHost = ref<HTMLDivElement | null>(null);
 const canvas = ref<HTMLCanvasElement | null>(null);
 
 let shadow: ShadowRoot | null = null;
-let worker: Worker | null = null;
+// Who holds the lease keys: a Worker here (Tier D) or rudrm-agent (Tier E).
+let keys: KeyHolder | null = null;
+const keyHolderKind = ref<"" | KeyHolder["kind"]>("");
 let leaseId = "";
 let licenseId = "";
 let leaseExpiresAt = 0;
@@ -91,50 +94,6 @@ let expiryTimer: ReturnType<typeof setTimeout> | undefined;
 let events: EventSource | null = null;
 let charMap: Record<string, number> = {};
 const segmentById = new Map<string, SegmentMeta>();
-
-function waitForMessage(w: Worker, type: string): Promise<any> {
-  return new Promise((resolve) => {
-    const handler = (e: MessageEvent) => {
-      if (e.data?.type === type) {
-        w.removeEventListener("message", handler);
-        resolve(e.data);
-      }
-    };
-    w.addEventListener("message", handler);
-  });
-}
-
-function askWorkerDecrypt(
-  segmentId: string,
-  kind: string,
-  ciphertext: ArrayBuffer,
-): Promise<ArrayBuffer> {
-  return new Promise((resolve) => {
-    const handler = (e: MessageEvent) => {
-      if (e.data?.type === "segment-plaintext" && e.data.segmentId === segmentId) {
-        worker!.removeEventListener("message", handler);
-        resolve(e.data.plaintext);
-      }
-    };
-    worker!.addEventListener("message", handler);
-    worker!.postMessage({ type: "decrypt-segment", segmentId, kind, ciphertext }, [ciphertext]);
-  });
-}
-
-function askWorkerCached(segmentId: string): Promise<{ kind: string; plaintext: ArrayBuffer } | null> {
-  return new Promise((resolve) => {
-    const timeout = setTimeout(() => resolve(null), 500);
-    const handler = (e: MessageEvent) => {
-      if (e.data?.type === "segment-plaintext" && e.data.segmentId === segmentId) {
-        clearTimeout(timeout);
-        worker!.removeEventListener("message", handler);
-        resolve({ kind: e.data.kind, plaintext: e.data.plaintext });
-      }
-    };
-    worker!.addEventListener("message", handler);
-    worker!.postMessage({ type: "get-cached", segmentId });
-  });
-}
 
 function scrambleText(text: string): string {
   return Array.from(text)
@@ -145,7 +104,7 @@ function scrambleText(text: string): string {
     .join("");
 }
 
-async function renderSegment(seg: SegmentMeta, plaintext: ArrayBuffer) {
+async function renderSegment(seg: SegmentMeta, plaintext: Uint8Array) {
   if (seg.kind === "text_paragraph") {
     if (!textBody) return;
     const p = document.createElement("p");
@@ -247,7 +206,7 @@ function buildTextFrame() {
   textBody = body;
 }
 
-function renderRichText(b: DocBlock, plaintext: ArrayBuffer) {
+function renderRichText(b: DocBlock, plaintext: Uint8Array) {
   const rt = JSON.parse(new TextDecoder().decode(plaintext)) as { b: string; t: string; m: [number, number, string][] };
   const tag = { h1: "h1", h2: "h2", h3: "h3", quote: "blockquote", code: "pre" }[rt.b] ?? (rt.b === "bullet" || rt.b === "ordered" ? "div" : "p");
   const el = document.createElement(tag);
@@ -269,7 +228,7 @@ function renderRichText(b: DocBlock, plaintext: ArrayBuffer) {
   b.el = el;
 }
 
-async function renderDocSegment(seg: SegmentMeta, plaintext: ArrayBuffer) {
+async function renderDocSegment(seg: SegmentMeta, plaintext: Uint8Array) {
   const b = docBlocks.find((x) => x.segs.includes(seg));
   if (!b) return;
   if (seg.kind === "rich_text") return renderRichText(b, plaintext);
@@ -294,16 +253,17 @@ async function renderAll(fromCache: boolean) {
 
   const ordered = [...contentMeta.value.segments].sort((a, b) => a.segmentIndex - b.segmentIndex);
   for (const seg of ordered) {
-    // From the Worker's cache when it has the segment; otherwise fetch and
-    // decrypt it again under the current lease.
-    const cached = fromCache ? await askWorkerCached(seg.id) : null;
-    let plaintext = cached?.plaintext;
+    // From the key holder's cache when it has the segment; otherwise fetch
+    // and decrypt it again under the current lease.
+    const holder = keys;
+    if (!holder) return;
+    let plaintext = fromCache ? await holder.cached(seg.id) : null;
     if (!plaintext) {
       const res = await fetch(`/api/segment/${seg.id}?leaseId=${leaseId}`);
       if (!res.ok) throw new Error(`segment fetch failed: ${res.status}`);
       const ciphertext = await res.arrayBuffer();
       if (gen !== renderGen) return;
-      plaintext = await askWorkerDecrypt(seg.id, seg.kind, ciphertext);
+      plaintext = await holder.decrypt(seg.id, new Uint8Array(ciphertext));
     }
     if (gen !== renderGen) return;
     await render(seg, plaintext);
@@ -318,7 +278,7 @@ function clearRendering() {
 }
 
 // Blur (another window) and a hidden tab both blank the page; focus or the
-// tab showing again brings it back, from the Worker's cache.
+// tab showing again brings it back, from the key holder's cache.
 function pause() {
   if (hidden.value) return;
   hidden.value = true;
@@ -417,37 +377,25 @@ async function copyTo(targetApp: "word" | "ppt") {
 // server says no (revoked, window closed, access removed), when a revoke is
 // pushed over /api/events, or when the lease simply runs out, wipe it.
 
-/** A lease for every segment, keys handed to the Worker under a fresh ML-KEM key. */
+/** A lease for every segment, keys handed to the key holder under a fresh ML-KEM key. */
 async function requestLease(previousLeaseId?: string) {
-  const pubkeyPromise = waitForMessage(worker!, "pubkey");
-  worker!.postMessage({ type: "init" });
-  const { jwk } = await pubkeyPromise;
+  const holder = keys!;
+  // Every Tier E lease needs a fresh token from the licensed device, and the
+  // device's proof over the key the lease is wrapped to.
+  const attestation = viewTier.value === "E" ? await attestDevice() : undefined;
   const segmentIds = [...segmentById.keys()];
+  const request = await holder.leaseRequest(licenseId, segmentIds, previousLeaseId);
   const res = await fetch("/api/lease", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      licenseId,
-      clientKemPub: jwk,
-      segmentIds,
-      previousLeaseId,
-      // Every Tier E lease needs a fresh token from the licensed device.
-      ...(viewTier.value === "E" ? { attestation: await attestDevice() } : {}),
-    }),
+    body: JSON.stringify({ licenseId, segmentIds, previousLeaseId, attestation, ...request }),
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw Object.assign(new Error(body.statusMessage ?? `lease request failed: ${res.status}`), { status: res.status });
   }
   const lease = await res.json();
-  const ackPromise = waitForMessage(worker!, "lease-ready-ack");
-  worker!.postMessage({
-    type: "lease-ready",
-    leaseId: lease.leaseId,
-    kemCiphertextB64: lease.kemCiphertext,
-    segments: lease.segments.map((s: any) => ({ segmentId: s.segmentId, wrappedKeyB64: s.wrappedKey })),
-  });
-  await ackPromise;
+  await holder.acceptLease(lease);
   leaseId = lease.leaseId;
   leaseExpiresAt = new Date(lease.expiresAt).getTime();
   scheduleLeaseTimers();
@@ -497,15 +445,9 @@ function endView(reason: string) {
   events?.close();
   events = null;
   removeListeners();
-  const w = worker;
-  worker = null;
-  if (w) {
-    w.postMessage({ type: "wipe" });
-    // Terminate after the ack, or regardless after a moment.
-    const done = () => w.terminate();
-    waitForMessage(w, "wipe-ack").then(done);
-    setTimeout(done, 500);
-  }
+  const holder = keys;
+  keys = null;
+  holder?.wipe();
 }
 
 function removeListeners() {
@@ -584,9 +526,12 @@ onMounted(async () => {
     // Subscribed before the lease, so a revoke can't slip in between.
     subscribeToRevocations();
 
-    worker = new Worker(new URL("../../workers/decrypt-worker.ts", import.meta.url), {
-      type: "module",
-    });
+    // Tier E keys never enter the page: rudrm-agent holds them.
+    keys =
+      viewTier.value === "E"
+        ? agentKeyHolder()
+        : workerKeyHolder(new Worker(new URL("../../workers/decrypt-worker.ts", import.meta.url), { type: "module" }));
+    keyHolderKind.value = keys.kind;
     await requestLease();
 
     const fontRes = await fetch(`/api/lease/${leaseId}/font`);
@@ -622,7 +567,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
-  worker?.terminate();
+  keys?.wipe();
   events?.close();
   clearTimeout(renewTimer);
   clearTimeout(expiryTimer);
@@ -631,7 +576,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="viewer-root" :data-tier="viewTier" :data-capture="captureState">
+  <div class="viewer-root" :data-tier="viewTier" :data-capture="captureState" :data-key-holder="keyHolderKind">
     <p v-if="status === 'loading'">Loading…</p>
     <p v-else-if="status === 'error'">Error: {{ errorMessage }}</p>
     <div v-else-if="status === 'ended'" class="managed-only" role="alert">

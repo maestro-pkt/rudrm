@@ -26,7 +26,7 @@ export function inProtectedViewer(): boolean {
 }
 
 let nextId = 1;
-function hostCall(type: string, timeoutMs = 20000): Promise<Reply> {
+function hostCall(type: string, payload: Record<string, unknown> = {}, timeoutMs = 20000): Promise<Reply> {
   const bridge = hostBridge();
   if (!bridge) return Promise.resolve({ ok: false, error: "not in the protected viewer" });
   const id = nextId++;
@@ -42,13 +42,13 @@ function hostCall(type: string, timeoutMs = 20000): Promise<Reply> {
       resolve({ ok: false, error: "rudrm-agent didn't answer" });
     }, timeoutMs);
     bridge.addEventListener("message", onMessage);
-    bridge.postMessage({ type, id });
+    bridge.postMessage({ ...payload, type, id });
   });
 }
 
 /** The agent's view of its window: capture is "protected", or why not. */
 export async function hostInfo(): Promise<{ capture: string }> {
-  const r = await hostCall("host-info", 5000);
+  const r = await hostCall("host-info", {}, 5000);
   return { capture: r.ok ? String(r.capture ?? "") : `unknown: ${r.error}` };
 }
 
@@ -56,18 +56,36 @@ export async function hostInfo(): Promise<{ capture: string }> {
 export async function attestDevice(): Promise<string> {
   if (!inProtectedViewer()) throw new Error("Tier E opens only in the RUDRM protected viewer");
   const reply = await hostCall("attest");
-  if (!reply.ok || typeof reply.attestationToken !== "string") {
-    const error = String(reply.error ?? "no token");
-    // The server refused the device (revoked, owner disabled): reqwest's
-    // error_for_status reads "HTTP status client error (401 Unauthorized)".
-    // Carried as .status so the viewer ends the view, as for a refused lease;
-    // anything else (network) stays retryable.
-    const refused = /client error \((4\d\d)/.exec(error);
-    throw Object.assign(new Error(`this device couldn't prove it's managed (${error})`), {
-      status: refused ? Number(refused[1]) : undefined,
-    });
-  }
+  if (!reply.ok || typeof reply.attestationToken !== "string") throw deviceError(reply);
   return reply.attestationToken;
+}
+
+/** What rudrm-agent signed to show a lease request comes from this device. */
+export interface DeviceProof {
+  deviceId: string;
+  nonce: string;
+  signature: string;
+  tpmSignature?: string;
+}
+
+// The server refused the device (revoked, owner disabled): reqwest's
+// error_for_status reads "HTTP status client error (401 Unauthorized)".
+// Carried as .status so the viewer ends the view, as for a refused lease;
+// anything else (network) stays retryable.
+function deviceError(reply: Reply): Error {
+  const error = String(reply.error ?? "no token");
+  const refused = /client error \((4\d\d)/.exec(error);
+  return Object.assign(new Error(`this device couldn't prove it's managed (${error})`), {
+    status: refused ? Number(refused[1]) : undefined,
+  });
+}
+
+/** A key operation in rudrm-agent (Tier E): "tier-e-lease-key", "tier-e-unwrap", "decrypt", "wipe". */
+export async function agentBridge(type: string, payload: Record<string, unknown> = {}): Promise<Reply> {
+  const reply = await hostCall(type, payload);
+  if (reply.ok) return reply;
+  if (type === "tier-e-lease-key") throw deviceError(reply);
+  throw new Error(`rudrm-agent: ${reply.error ?? "no answer"}`);
 }
 
 // ------------------------------------------------------- in Chrome or Edge
