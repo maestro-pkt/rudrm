@@ -4,7 +4,8 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-ml-dsa = { version = "0.1.2", features = ["pkcs8"] }
+ml-dsa = { version = "0.1.2", features = ["pkcs8", "zeroize"] }
+zeroize = "1"
 signature = "3.0"
 pem = "3"
 reqwest = { version = "0.12", features = ["rustls-tls-no-provider", "json"], default-features = false }
@@ -41,4 +42,9 @@ windows = { version = "0.62", features = [
   "Win32_System_Com",
   "Win32_UI_Shell",
   "Wdk_System_Threading",
+  "Win32_Security_Cryptography",
+  "Win32_System_TpmBaseServices",
 ] }
+
+[dev-dependencies]
+p256 = { version = "0.14", features = ["ecdsa", "pkcs8"] }

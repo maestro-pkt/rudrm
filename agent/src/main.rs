@@ -13,6 +13,8 @@ mod service_signer;
 #[cfg(windows)]
 mod pipe;
 #[cfg(windows)]
+mod tpm;
+#[cfg(windows)]
 mod tray;
 #[cfg(windows)]
 mod user_cert;

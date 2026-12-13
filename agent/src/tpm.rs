@@ -1,0 +1,232 @@
+//! Keys held in the machine's TPM, through CNG's Platform Crypto Provider.
+//! The private halves can't be exported. The device key uses two: ECDSA P-256
+//! to sign beside ML-DSA-65, and RSA-2048 to seal the ML-DSA seed (a TPM can't
+//! hold an ML-DSA key itself).
+
+use sha2::{Digest, Sha256};
+use windows::core::{HSTRING, PCWSTR};
+use windows::Win32::Security::Cryptography::*;
+use windows::Win32::System::TpmBaseServices::{Tbsi_GetDeviceInfo, TPM_DEVICE_INFO, TPM_VERSION_20};
+use zeroize::Zeroizing;
+
+/// SubjectPublicKeyInfo header for an uncompressed P-256 point; X and Y follow.
+const P256_SPKI_PREFIX: [u8; 27] = [
+    0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03,
+    0x01, 0x07, 0x03, 0x42, 0x00, 0x04,
+];
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum TpmAlg {
+    EcdsaP256,
+    Rsa2048,
+}
+
+pub struct TpmKey {
+    key: NCRYPT_KEY_HANDLE,
+}
+
+// CNG key handles may be used from any thread.
+unsafe impl Send for TpmKey {}
+unsafe impl Sync for TpmKey {}
+
+impl Drop for TpmKey {
+    fn drop(&mut self) {
+        if !self.key.is_invalid() {
+            unsafe {
+                let _ = NCryptFreeObject(self.key.into());
+            }
+        }
+    }
+}
+
+/// Plain words for the errors a person can do something about.
+pub fn tpm_error_message(hr: i32) -> String {
+    let what = match hr as u32 {
+        0x8028_0921 => "the TPM is in dictionary-attack lockout; wait, or reset it in Windows Security",
+        0x8028_400F => "this machine has no TPM (or it's disabled in firmware)",
+        0x8009_0030 => "the TPM is not ready (check tpm.msc)",
+        _ => "the TPM operation failed",
+    };
+    format!("{what} (0x{:08X})", hr as u32)
+}
+
+fn failed(doing: &str) -> impl Fn(windows::core::Error) -> String + '_ {
+    move |e| format!("{doing}: {}", tpm_error_message(e.code().0))
+}
+
+/// A TPM 2.0 is there and enabled.
+pub fn tpm_present() -> bool {
+    let mut info = TPM_DEVICE_INFO::default();
+    let rc = unsafe { Tbsi_GetDeviceInfo(std::mem::size_of::<TPM_DEVICE_INFO>() as u32, std::ptr::addr_of_mut!(info).cast()) };
+    rc == 0 && info.tpmVersion == TPM_VERSION_20
+}
+
+impl TpmKey {
+    /// The key called `name`, created if it isn't there. `machine` keys belong
+    /// to the machine (SYSTEM and Administrators) and need elevation to make.
+    pub fn open_or_create(name: &str, alg: TpmAlg, machine: bool) -> Result<Self, String> {
+        let name_w = HSTRING::from(name);
+        let mut flags = NCRYPT_SILENT_FLAG;
+        if machine {
+            flags |= NCRYPT_MACHINE_KEY_FLAG;
+        }
+        let mut provider = NCRYPT_PROV_HANDLE::default();
+        unsafe { NCryptOpenStorageProvider(&mut provider, MS_PLATFORM_CRYPTO_PROVIDER, 0) }.map_err(failed("opening the TPM"))?;
+        let result = (|| {
+            let mut key = NCRYPT_KEY_HANDLE::default();
+            match unsafe { NCryptOpenKey(provider, &mut key, PCWSTR(name_w.as_ptr()), CERT_KEY_SPEC(0), flags) } {
+                Ok(()) => return Ok(Self { key }),
+                Err(e) if e.code() == windows::Win32::Foundation::NTE_BAD_KEYSET => {}
+                Err(e) => return Err(failed("opening a TPM key")(e)),
+            }
+            let algorithm = match alg {
+                TpmAlg::EcdsaP256 => NCRYPT_ECDSA_P256_ALGORITHM,
+                TpmAlg::Rsa2048 => NCRYPT_RSA_ALGORITHM,
+            };
+            let create_flags = if machine { NCRYPT_MACHINE_KEY_FLAG } else { NCRYPT_FLAGS(0) };
+            unsafe { NCryptCreatePersistedKey(provider, &mut key, algorithm, PCWSTR(name_w.as_ptr()), CERT_KEY_SPEC(0), create_flags) }
+                .map_err(failed("creating a TPM key"))?;
+            // Dropped (and so freed) if it can't be finished.
+            let created = Self { key };
+            if alg == TpmAlg::Rsa2048 {
+                let set = |property: PCWSTR, value: u32| {
+                    unsafe { NCryptSetProperty(created.key.into(), property, &value.to_le_bytes(), NCRYPT_SILENT_FLAG) }
+                        .map_err(failed("setting up a TPM key"))
+                };
+                set(NCRYPT_LENGTH_PROPERTY, 2048)?;
+                set(NCRYPT_KEY_USAGE_PROPERTY, NCRYPT_ALLOW_DECRYPT_FLAG)?;
+            }
+            unsafe { NCryptFinalizeKey(created.key, NCRYPT_SILENT_FLAG) }.map_err(failed("creating a TPM key"))?;
+            Ok(created)
+        })();
+        unsafe {
+            let _ = NCryptFreeObject(provider.into());
+        }
+        result
+    }
+
+    /// The P-256 public key.
+    pub fn public_spki_der(&self) -> Result<Vec<u8>, String> {
+        // BCRYPT_ECCKEY_BLOB: magic, key length (32), X, Y.
+        let mut blob = [0u8; 8 + 64];
+        let mut len = 0u32;
+        unsafe { NCryptExportKey(self.key, None, BCRYPT_ECCPUBLIC_BLOB, None, Some(&mut blob), &mut len, NCRYPT_SILENT_FLAG) }
+            .map_err(failed("reading the TPM public key"))?;
+        if len as usize != blob.len() || blob[4..8] != 32u32.to_le_bytes() {
+            return Err("the TPM key is not a P-256 key".into());
+        }
+        Ok([&P256_SPKI_PREFIX[..], &blob[8..]].concat())
+    }
+
+    /// ECDSA over SHA-256(data), r||s.
+    pub fn sign_sha256_p1363(&self, data: &[u8]) -> Result<[u8; 64], String> {
+        let digest = Sha256::digest(data);
+        let mut signature = [0u8; 64];
+        let mut len = 0u32;
+        unsafe { NCryptSignHash(self.key, None, digest.as_slice(), Some(&mut signature), &mut len, NCRYPT_SILENT_FLAG) }
+            .map_err(failed("signing with the TPM"))?;
+        if len != 64 {
+            return Err("the TPM signature is not a P-256 signature".into());
+        }
+        Ok(signature)
+    }
+
+    pub fn encrypt_oaep_sha256(&self, plain: &[u8]) -> Result<Vec<u8>, String> {
+        let padding = oaep_sha256();
+        let mut out = vec![0u8; 512];
+        let mut len = 0u32;
+        unsafe {
+            NCryptEncrypt(
+                self.key,
+                Some(plain),
+                Some(std::ptr::addr_of!(padding).cast()),
+                Some(&mut out),
+                &mut len,
+                NCRYPT_PAD_OAEP_FLAG | NCRYPT_SILENT_FLAG,
+            )
+        }
+        .map_err(failed("sealing with the TPM"))?;
+        out.truncate(len as usize);
+        Ok(out)
+    }
+
+    pub fn decrypt_oaep_sha256(&self, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, String> {
+        let padding = oaep_sha256();
+        let mut out = Zeroizing::new(vec![0u8; 512]);
+        let mut len = 0u32;
+        unsafe {
+            NCryptDecrypt(
+                self.key,
+                Some(sealed),
+                Some(std::ptr::addr_of!(padding).cast()),
+                Some(&mut out),
+                &mut len,
+                NCRYPT_PAD_OAEP_FLAG | NCRYPT_SILENT_FLAG,
+            )
+        }
+        .map_err(failed("unsealing with the TPM"))?;
+        out.truncate(len as usize);
+        Ok(out)
+    }
+
+    /// Removes the key from the TPM's store.
+    pub fn delete(mut self) -> Result<(), String> {
+        // NCryptDeleteKey frees the handle when it succeeds.
+        unsafe { NCryptDeleteKey(self.key, NCRYPT_SILENT_FLAG.0) }.map_err(failed("deleting a TPM key"))?;
+        self.key = NCRYPT_KEY_HANDLE::default();
+        Ok(())
+    }
+}
+
+fn oaep_sha256() -> BCRYPT_OAEP_PADDING_INFO {
+    BCRYPT_OAEP_PADDING_INFO { pszAlgId: BCRYPT_SHA256_ALGORITHM, pbLabel: std::ptr::null_mut(), cbLabel: 0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tpm_error_message_names_lockout() {
+        let m = tpm_error_message(0x8028_0921u32 as i32);
+        assert!(m.contains("lockout") && m.contains("0x80280921"), "{m}");
+        assert!(tpm_error_message(0x8028_400Fu32 as i32).contains("no TPM"));
+        assert!(tpm_error_message(0x8009_0030u32 as i32).contains("not ready"));
+        assert!(tpm_error_message(0x8009_000Fu32 as i32).contains("0x8009000F"));
+    }
+
+    // These need a TPM (the test VM): `cargo test -- --ignored tpm_`. They
+    // create user-scope keys named RUDRM-Test-* and delete them.
+    #[test]
+    #[ignore = "needs a TPM"]
+    fn tpm_sign_verifies() {
+        use p256::ecdsa::signature::Verifier;
+        use p256::pkcs8::DecodePublicKey;
+        assert!(tpm_present());
+        let key = TpmKey::open_or_create("RUDRM-Test-Sign", TpmAlg::EcdsaP256, false).unwrap();
+        let spki = key.public_spki_der().unwrap();
+        let sig = key.sign_sha256_p1363(b"nonce\npurpose").unwrap();
+        // The same key is found again by name.
+        let again = TpmKey::open_or_create("RUDRM-Test-Sign", TpmAlg::EcdsaP256, false).unwrap();
+        assert_eq!(again.public_spki_der().unwrap(), spki);
+        drop(again);
+        key.delete().unwrap();
+        let verifier = p256::ecdsa::VerifyingKey::from_public_key_der(&spki).unwrap();
+        verifier.verify(b"nonce\npurpose", &p256::ecdsa::Signature::from_slice(&sig).unwrap()).unwrap();
+    }
+
+    #[test]
+    #[ignore = "needs a TPM"]
+    fn tpm_seal_round_trip() {
+        let key = TpmKey::open_or_create("RUDRM-Test-Seal", TpmAlg::Rsa2048, false).unwrap();
+        let sealed = key.encrypt_oaep_sha256(&[7u8; 32]).unwrap();
+        assert_eq!(sealed.len(), 256);
+        let opened = key.decrypt_oaep_sha256(&sealed).unwrap();
+        let mut bad = sealed.clone();
+        bad[0] ^= 1;
+        let refused = key.decrypt_oaep_sha256(&bad).is_err();
+        key.delete().unwrap();
+        assert_eq!(opened.as_slice(), [7u8; 32]);
+        assert!(refused);
+    }
+}

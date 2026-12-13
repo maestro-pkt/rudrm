@@ -18,6 +18,7 @@ use ml_dsa::{Keypair, MlDsa65, SigningKey, VerifyingKey};
 use signature::Signer;
 use std::fs;
 use std::path::Path;
+use zeroize::Zeroizing;
 
 pub struct DeviceKey {
     signing_key: SigningKey<MlDsa65>,
@@ -44,10 +45,34 @@ fn read_tlv(buf: &[u8]) -> (u8, &[u8], usize) {
     (tag, &buf[i..i + len], i + len)
 }
 
+/// SubjectPublicKeyInfo header for an ML-DSA-65 key; the 1952-byte public key
+/// follows.
+const ML_DSA_65_SPKI_PREFIX: [u8; 22] = [
+    0x30, 0x82, 0x07, 0xb2, 0x30, 0x0b, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x12, 0x03, 0x82, 0x07, 0xa1, 0x00,
+];
+
 impl DeviceKey {
+    pub fn from_seed(seed: &[u8; 32]) -> Self {
+        // The key zeroizes itself on drop (ml-dsa's `zeroize` feature).
+        DeviceKey { signing_key: SigningKey::<MlDsa65>::from_seed(&ml_dsa::B32::from(*seed)) }
+    }
+
+    /// A new key and the seed to seal: the seed is all there is to it.
+    pub fn generate() -> Result<(Self, Zeroizing<[u8; 32]>), String> {
+        let mut seed = Zeroizing::new([0u8; 32]);
+        getrandom::fill(seed.as_mut_slice()).map_err(|e| format!("getrandom: {e}"))?;
+        Ok((Self::from_seed(&seed), seed))
+    }
+
+    pub fn public_spki_der(&self) -> Vec<u8> {
+        let mut der = ML_DSA_65_SPKI_PREFIX.to_vec();
+        der.extend_from_slice(self.verifying_key().encode().as_slice());
+        der
+    }
+
     pub fn load_from_pkcs8_pem(path: &Path) -> Result<Self, String> {
-        let pem_str = fs::read_to_string(path).map_err(|e| format!("reading {path:?}: {e}"))?;
-        let parsed = pem::parse(&pem_str).map_err(|e| format!("parsing PEM: {e}"))?;
+        let pem_str = Zeroizing::new(fs::read_to_string(path).map_err(|e| format!("reading {path:?}: {e}"))?);
+        let parsed = pem::parse(pem_str.as_str()).map_err(|e| format!("parsing PEM: {e}"))?;
         let der_bytes = parsed.contents();
 
         // PKCS8 PrivateKeyInfo ::= SEQUENCE { version INTEGER,
@@ -89,5 +114,28 @@ impl DeviceKey {
 
     pub fn verifying_key(&self) -> VerifyingKey<MlDsa65> {
         self.signing_key.verifying_key()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use x509_cert::der::{Decode, Encode};
+
+    #[test]
+    fn spki_matches_device_01_cert() {
+        let pki = Path::new(env!("CARGO_MANIFEST_DIR")).join("../pki/out/pq/devices");
+        let key = DeviceKey::load_from_pkcs8_pem(&pki.join("device-01.key")).unwrap();
+        let text = fs::read_to_string(pki.join("device-01.crt")).unwrap();
+        let der = pem::parse(&text[text.find("-----BEGIN").unwrap()..]).unwrap();
+        let cert = x509_cert::Certificate::from_der(der.contents()).unwrap();
+        assert_eq!(key.public_spki_der(), cert.tbs_certificate().subject_public_key_info().to_der().unwrap());
+    }
+
+    #[test]
+    fn generated_key_round_trips_through_its_seed() {
+        let (key, seed) = DeviceKey::generate().unwrap();
+        assert_eq!(DeviceKey::from_seed(&seed).public_spki_der(), key.public_spki_der());
+        assert_ne!(DeviceKey::generate().unwrap().0.public_spki_der(), key.public_spki_der());
     }
 }
