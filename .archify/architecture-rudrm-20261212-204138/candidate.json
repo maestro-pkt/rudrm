@@ -1,0 +1,552 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "RUDRM system architecture",
+    "locale": "en",
+    "output": ".archify/architecture-rudrm-20261212-204138/rudrm-architecture.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://git.thegoobs.com/pest/pq-drm.git",
+      "link_mode": "local-only",
+      "revision": "be7ff2b7556b14c7d19765dd5f959cc5d212e768"
+    }
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "creator",
+      "type": "external",
+      "label": "Creator / admin",
+      "sublabel": "console in Chrome/Edge",
+      "explanation": "OpenVue console pages: My content, the new-content stepper, policy editor, sharing, inbox and admin. Pages fetch from the browser only, because SSR has no client certificate.",
+      "sources": [
+        {
+          "path": "server/app/pages/content/new.vue"
+        },
+        {
+          "path": "server/app/pages/admin.vue"
+        }
+      ],
+      "pos": [
+        180,
+        600
+      ],
+      "size": [
+        156,
+        60
+      ]
+    },
+    {
+      "id": "viewer",
+      "type": "frontend",
+      "label": "Viewer page",
+      "sublabel": "Tier D · decrypt Worker",
+      "tag": "noble ML-KEM",
+      "explanation": "Requests a license, leases keys with the Worker's ML-KEM-768 public key, fetches segment ciphertext and the per-lease scrambled font, and renders into a closed shadow root and canvas. Subscribes to /api/events and wipes the Worker's keys on revoke or expiry.",
+      "sources": [
+        {
+          "path": "server/app/pages/viewer/[id].vue",
+          "line": 572,
+          "end_line": 592,
+          "label": "license, lease, font"
+        },
+        {
+          "path": "server/app/pages/viewer/[id].vue",
+          "line": 482,
+          "end_line": 482,
+          "label": "SSE subscription"
+        },
+        {
+          "path": "server/app/workers/decrypt-worker.ts",
+          "line": 13,
+          "end_line": 66
+        }
+      ],
+      "pos": [
+        688,
+        190
+      ],
+      "size": [
+        168,
+        72
+      ]
+    },
+    {
+      "id": "extension",
+      "type": "frontend",
+      "label": "MV3 extension",
+      "sublabel": "ping · open-viewer",
+      "explanation": "Answers only ping and open-viewer. It never relays attestation tokens to a page; it asks rudrm-agent to open the protected viewer.",
+      "sources": [
+        {
+          "path": "extension/background.js",
+          "line": 3,
+          "end_line": 66
+        },
+        {
+          "path": "extension/com.rudrm.agent.json",
+          "line": 2,
+          "end_line": 4
+        }
+      ],
+      "pos": [
+        700,
+        40
+      ],
+      "size": [
+        144,
+        60
+      ]
+    },
+    {
+      "id": "agent",
+      "type": "backend",
+      "label": "rudrm-agent (Rust)",
+      "sublabel": "protected viewer · pipe server",
+      "tag": "WDA_EXCLUDEFROMCAPTURE",
+      "explanation": "User-session helper. The protected viewer is the agent's own capture-excluded window hosting the viewer page in WebView2, and gets Tier E attestation tokens from the agent. The pipe server serves the Office add-ins and redeems clip grants with the person's CNG cert plus a device ML-DSA signature.",
+      "sources": [
+        {
+          "path": "agent/src/viewer.rs",
+          "line": 358,
+          "end_line": 389,
+          "label": "page bridge, attest"
+        },
+        {
+          "path": "agent/src/pipe.rs",
+          "line": 5,
+          "end_line": 44
+        },
+        {
+          "path": "agent/src/clip.rs",
+          "line": 137,
+          "end_line": 150
+        }
+      ],
+      "pos": [
+        368,
+        34
+      ],
+      "size": [
+        197,
+        72
+      ]
+    },
+    {
+      "id": "office",
+      "type": "frontend",
+      "label": "Word / PowerPoint add-in",
+      "sublabel": "VSTO · locked regions",
+      "explanation": "Talks newline-delimited JSON to rudrm-agent over a per-user named pipe and applies capture exclusion to its own Office windows in-process.",
+      "sources": [
+        {
+          "path": "office-addin/Rudrm.Office.Core/AgentClient.cs",
+          "line": 1,
+          "end_line": 40
+        },
+        {
+          "path": "office-addin/Rudrm.Office.Core/CaptureExclusion.cs",
+          "line": 20,
+          "end_line": 103
+        }
+      ],
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        221,
+        60
+      ]
+    },
+    {
+      "id": "mtls",
+      "type": "security",
+      "label": "mTLS gate",
+      "sublabel": "server.mjs + mtls.ts",
+      "tag": "X25519MLKEM768 only",
+      "explanation": "Custom HTTPS entry requests a client cert but does not reject at the TLS layer; mtls.ts checks socket.authorized, the CRL, and the cert fingerprint in the certs table, and returns 401 otherwise. /api/attest and /api/attest/nonce are exempt and authenticate the device themselves.",
+      "sources": [
+        {
+          "path": "server/server.mjs",
+          "line": 42,
+          "end_line": 52
+        },
+        {
+          "path": "server/server/middleware/mtls.ts",
+          "line": 70,
+          "end_line": 91
+        }
+      ],
+      "pos": [
+        400,
+        420
+      ],
+      "size": [
+        134,
+        72
+      ]
+    },
+    {
+      "id": "pki",
+      "type": "security",
+      "label": "Test PKI",
+      "sublabel": "classical + PQ CAs, CRLs",
+      "explanation": "Two hierarchies: ECDSA P-384 for browser user certs, ML-DSA-65 for devices and license signing. mtls.ts rereads each intermediate CRL when the file changes.",
+      "sources": [
+        {
+          "path": "pki/make-pki.sh"
+        },
+        {
+          "path": "server/server/middleware/mtls.ts",
+          "line": 18,
+          "end_line": 23,
+          "label": "CRL load"
+        }
+      ],
+      "pos": [
+        560,
+        600
+      ],
+      "size": [
+        176,
+        60
+      ]
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "Nuxt / Nitro API",
+      "sublabel": "license · lease · share · clip",
+      "tag": "ML-DSA-65 tokens",
+      "explanation": "Policy engine and the single lease path (lease-core.ts): unwraps each DEK and re-wraps it under an ML-KEM-768 + HKDF-SHA-384 derived key. Signs licenses, clip grants and attestation tokens with ML-DSA-65, watermarks image tiles, and pushes revocations over SSE.",
+      "sources": [
+        {
+          "path": "server/server/utils/lease-core.ts",
+          "line": 20,
+          "end_line": 54
+        },
+        {
+          "path": "server/server/utils/license-token.ts",
+          "line": 58,
+          "end_line": 78
+        },
+        {
+          "path": "server/server/api/events.get.ts",
+          "line": 16,
+          "end_line": 27
+        }
+      ],
+      "pos": [
+        668,
+        420
+      ],
+      "size": [
+        208,
+        72
+      ]
+    },
+    {
+      "id": "kms",
+      "type": "security",
+      "label": "KMS (file KEK)",
+      "sublabel": "wrapKey / unwrapKey",
+      "explanation": "At this commit the KEK is a 32-byte file at server/.kms/kek.bin (dev only).",
+      "sources": [
+        {
+          "path": "server/server/utils/kms.ts",
+          "line": 11,
+          "end_line": 52
+        }
+      ],
+      "pos": [
+        980,
+        300
+      ],
+      "size": [
+        168,
+        60
+      ]
+    },
+    {
+      "id": "postgres",
+      "type": "database",
+      "label": "Postgres",
+      "sublabel": "Drizzle · users, licenses, audit_log",
+      "explanation": "Users, certs, devices, content, segments with wrapped DEKs, licenses, leases, shares, clip grants and the hash-chained audit log (appends serialized by an advisory lock).",
+      "sources": [
+        {
+          "path": "server/server/db/index.ts",
+          "line": 1,
+          "end_line": 9
+        },
+        {
+          "path": "server/server/utils/audit.ts",
+          "line": 58,
+          "end_line": 70,
+          "label": "audit append"
+        },
+        {
+          "path": "deploy/docker-compose.yml",
+          "line": 25,
+          "end_line": 44
+        }
+      ],
+      "pos": [
+        980,
+        556
+      ],
+      "size": [
+        205,
+        60
+      ]
+    },
+    {
+      "id": "rustfs",
+      "type": "database",
+      "label": "RustFS (S3)",
+      "sublabel": "encrypted segment blobs",
+      "sources": [
+        {
+          "path": "server/server/utils/s3.ts",
+          "line": 9,
+          "end_line": 33
+        },
+        {
+          "path": "deploy/docker-compose.yml",
+          "line": 45,
+          "end_line": 68
+        }
+      ],
+      "pos": [
+        980,
+        426
+      ],
+      "size": [
+        168,
+        60
+      ]
+    },
+    {
+      "id": "shipper",
+      "type": "backend",
+      "label": "audit-shipper",
+      "sublabel": "psql poller",
+      "sources": [
+        {
+          "path": "deploy/logging/audit-shipper.sh",
+          "line": 2,
+          "end_line": 52
+        },
+        {
+          "path": "deploy/docker-compose.yml",
+          "line": 220,
+          "end_line": 238
+        }
+      ],
+      "pos": [
+        994.5,
+        700
+      ],
+      "size": [
+        176,
+        60
+      ]
+    },
+    {
+      "id": "vector",
+      "type": "messagebus",
+      "label": "Vector",
+      "sublabel": "audit + container logs",
+      "sources": [
+        {
+          "path": "deploy/logging/vector.yaml",
+          "line": 26,
+          "end_line": 105
+        }
+      ],
+      "pos": [
+        1009,
+        840
+      ],
+      "size": [
+        147,
+        60
+      ]
+    },
+    {
+      "id": "opensearch",
+      "type": "database",
+      "label": "OpenSearch",
+      "sublabel": "audit index, logs, alerts",
+      "sources": [
+        {
+          "path": "deploy/docker-compose.yml",
+          "line": 260,
+          "end_line": 298
+        }
+      ],
+      "pos": [
+        680,
+        840
+      ],
+      "size": [
+        208,
+        60
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Server (Docker Compose)",
+      "wraps": [
+        "mtls",
+        "pki",
+        "api",
+        "kms",
+        "postgres",
+        "rustfs",
+        "shipper",
+        "vector",
+        "opensearch"
+      ]
+    },
+    {
+      "kind": "region",
+      "label": "Managed Windows endpoint (Tier E)",
+      "wraps": [
+        "extension",
+        "agent",
+        "office"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "viewer-https",
+      "from": "viewer",
+      "to": "mtls",
+      "label": "license, lease, segments",
+      "variant": "emphasis"
+    },
+    {
+      "id": "creator-https",
+      "from": "creator",
+      "to": "mtls",
+      "label": "upload, policy"
+    },
+    {
+      "id": "crl",
+      "from": "pki",
+      "to": "mtls",
+      "label": "CRL",
+      "variant": "security"
+    },
+    {
+      "id": "gate-api",
+      "from": "mtls",
+      "to": "api",
+      "label": "cert → user"
+    },
+    {
+      "id": "api-kms",
+      "from": "api",
+      "to": "kms",
+      "label": "unwrap DEK",
+      "variant": "security"
+    },
+    {
+      "id": "api-pg",
+      "from": "api",
+      "to": "postgres",
+      "label": "SQL"
+    },
+    {
+      "id": "api-s3",
+      "from": "api",
+      "to": "rustfs",
+      "label": "ciphertext"
+    },
+    {
+      "id": "sse",
+      "from": "api",
+      "to": "viewer",
+      "label": "SSE revoke",
+      "variant": "dashed"
+    },
+    {
+      "id": "open-viewer",
+      "from": "viewer",
+      "to": "extension",
+      "label": "Tier E item"
+    },
+    {
+      "id": "native",
+      "from": "extension",
+      "to": "agent",
+      "label": "native messaging"
+    },
+    {
+      "id": "pipe",
+      "from": "office",
+      "to": "agent",
+      "label": "named pipe"
+    },
+    {
+      "id": "agent-api",
+      "from": "agent",
+      "to": "mtls",
+      "label": "attest, clip (ML-DSA)",
+      "variant": "security"
+    },
+    {
+      "id": "ship-poll",
+      "from": "shipper",
+      "to": "postgres",
+      "label": "read audit_log"
+    },
+    {
+      "id": "ship-post",
+      "from": "shipper",
+      "to": "vector",
+      "label": "HTTP POST"
+    },
+    {
+      "id": "vector-os",
+      "from": "vector",
+      "to": "opensearch",
+      "label": "index"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Tiers",
+      "items": [
+        "Tier D: any Chrome/Edge — watermark, scrambled font, copy blocking",
+        "Tier E: content shown only in rudrm-agent's capture-excluded WebView2 window"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Post-quantum layering",
+      "items": [
+        "TLS: X25519MLKEM768 hybrid key exchange",
+        "Browser certs ECDSA P-384; licenses and device signatures ML-DSA-65",
+        "Lease keys: ML-KEM-768 → HKDF-SHA-384 → AES-256-GCM"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Not built at this commit",
+      "items": [
+        "TPM sealing or quote, Windows service wrapper",
+        "Invisible forensic watermark, live OCSP queries"
+      ]
+    }
+  ]
+}
