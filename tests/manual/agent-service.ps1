@@ -14,6 +14,8 @@
 param(
   [Parameter(Mandatory)] [string]$ContentId,
   [string]$User,
+  # How long the viewer stays open for P9-68 (look, or screenshot the VM).
+  [int]$ViewSeconds = 30,
   [string]$Out = "$env:PUBLIC\agent-service-results.txt"
 )
 $ErrorActionPreference = "Stop"
@@ -52,13 +54,17 @@ Check "P9-66" ($read -match "denied") ("$read".Trim() -replace '\s+', ' ')
 $attest = Invoke-Limited "& '$agent' attest"
 Check "P9-67" ($attest -match "may not use the device key") ("$attest".Trim() -replace '\s+', ' ')
 
-$args68 = @("viewer", "--content", $ContentId)
-if ($User) { $args68 += @("--user", $User) }
-$viewer = Start-Process -FilePath $agent -ArgumentList $args68 -PassThru
-Start-Sleep -Seconds 20
-Check "P9-68" (-not $viewer.HasExited) "viewer running=$(-not $viewer.HasExited); look at the window: the item must be rendered, and device.attested must be in the audit log"
-Read-Host "P9-68: check the viewer window, then press Enter"
-if (-not $viewer.HasExited) { Stop-Process -Id $viewer.Id }
+# Starts the viewer without elevation and leaves it running.
+$userArg = if ($User) { "--user $User" } else { "" }
+$action = New-ScheduledTaskAction -Execute $agent -Argument "viewer --content $ContentId $userArg"
+$principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+Register-ScheduledTask -TaskName "rudrm-viewer" -Action $action -Principal $principal -Force | Out-Null
+Start-ScheduledTask -TaskName "rudrm-viewer"
+Start-Sleep -Seconds $ViewSeconds
+$viewer = Get-CimInstance Win32_Process | Where-Object { $_.Name -eq "rudrm-agent.exe" -and $_.CommandLine -match " viewer " }
+Check "P9-68" ([bool]$viewer) "viewer running=$([bool]$viewer); look at the window: the item must be rendered, and device.attested must be in the audit log"
+if ($viewer) { $viewer | ForEach-Object { Stop-Process -Id $_.ProcessId -Force } }
+Unregister-ScheduledTask -TaskName "rudrm-viewer" -Confirm:$false
 
 Stop-Service RudrmDevice
 try {
