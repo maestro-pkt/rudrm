@@ -8,11 +8,12 @@
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentConfig {
-    pub device_id: String,
-    pub device_key: PathBuf,
+    /// Both unset on a managed machine: the device service holds the key.
+    pub device_id: Option<String>,
+    pub device_key: Option<PathBuf>,
     pub server: String,
     pub ca_bundle: PathBuf,
 }
@@ -47,8 +48,8 @@ pub fn resolve(explicit: Option<PathBuf>) -> Result<AgentConfig, String> {
     };
     let missing = |what: &str| format!("rudrm-agent setting {what} is not set (policy, install defaults, or {:?})", default_config_path());
     Ok(AgentConfig {
-        device_id: pick("DeviceId", file.device_id).ok_or_else(|| missing("DeviceId"))?,
-        device_key: pick("DeviceKey", file.device_key).map(PathBuf::from).ok_or_else(|| missing("DeviceKey"))?,
+        device_id: pick("DeviceId", file.device_id),
+        device_key: pick("DeviceKey", file.device_key).map(PathBuf::from),
         server: pick("Server", file.server).ok_or_else(|| missing("Server"))?,
         ca_bundle: pick("CaBundle", file.ca_bundle).map(PathBuf::from).ok_or_else(|| missing("CaBundle"))?,
     })

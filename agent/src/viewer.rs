@@ -27,7 +27,7 @@
 
 use std::cell::RefCell;
 use std::path::PathBuf;
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc};
 
 use serde_json::{json, Value};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
@@ -41,14 +41,14 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::capture;
+use crate::signer::DeviceSigner;
 
 pub struct ViewerOptions {
     pub server: String,
     pub content_id: String,
     /// Preselect the client certificate whose subject is CN=<user>.
     pub user: Option<String>,
-    pub device_id: String,
-    pub device_key: PathBuf,
+    pub signer: Arc<dyn DeviceSigner>,
     pub ca_bundle: PathBuf,
     /// Test automation only (see the module comment).
     pub debug_port: Option<u16>,
@@ -358,7 +358,7 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
     // ---- the bridge: the page asks, the agent answers (attestation runs on tokio)
     let ui_thread = unsafe { GetCurrentThreadId() };
     let (reply_tx, reply_rx) = mpsc::channel::<String>();
-    let att = (opts.server.clone(), opts.ca_bundle.clone(), opts.device_id.clone(), opts.device_key.clone());
+    let att = (opts.server.clone(), opts.ca_bundle.clone(), opts.signer.clone());
     unsafe {
         let capture_state = capture_state.clone();
         webview
@@ -382,9 +382,9 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
                         }
                         Some("attest") => {
                             let tx = reply_tx.clone();
-                            let (server, ca, dev, key) = att.clone();
+                            let (server, ca, signer) = att.clone();
                             rt.spawn(async move {
-                                let r = match crate::attest::attest(&server, &ca, &dev, &key).await {
+                                let r = match crate::attest::attest(&server, &ca, signer).await {
                                     Ok(res) => json!({"id": id, "ok": true,
                                         "attestationToken": res.attestation_token,
                                         "attestationExpiresAt": res.attestation_expires_at}),

@@ -11,10 +11,11 @@
 //! attempt here without re-checking whether rustls has gained ML-DSA
 //! support.
 
-use crate::device_key::DeviceKey;
+use crate::signer::{self, DeviceSigner};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use std::sync::Arc;
 
 #[derive(Serialize)]
 struct NonceRequest<'a> {
@@ -33,6 +34,8 @@ struct AttestRequest<'a> {
     device_id: &'a str,
     nonce: &'a str,
     signature: String,
+    #[serde(rename = "tpmSignature", skip_serializing_if = "Option::is_none")]
+    tpm_signature: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, Debug)]
@@ -54,9 +57,10 @@ pub struct AttestResponse {
 pub async fn attest(
     server_base_url: &str,
     ca_cert_path: &Path,
-    device_id: &str,
-    device_key_path: &Path,
+    signer: Arc<dyn DeviceSigner>,
 ) -> Result<AttestResponse, String> {
+    let device_id = signer.device_id().to_string();
+    let device_id = device_id.as_str();
     let ca_pem = std::fs::read(ca_cert_path).map_err(|e| format!("reading CA bundle: {e}"))?;
     let ca_cert =
         reqwest::Certificate::from_pem(&ca_pem).map_err(|e| format!("parsing CA bundle: {e}"))?;
@@ -79,16 +83,16 @@ pub async fn attest(
         .await
         .map_err(|e| format!("parsing nonce response: {e}"))?;
 
-    let device_key = DeviceKey::load_from_pkcs8_pem(device_key_path)?;
-    let signature_bytes = device_key.sign(nonce_res.nonce.as_bytes());
-    let signature_b64 = base64::engine::general_purpose::STANDARD.encode(&signature_bytes);
+    let signed = signer::sign(signer.clone(), nonce_res.nonce.clone(), String::new()).await?;
+    let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
 
     let attest_res: AttestResponse = client
         .post(format!("{server_base_url}/api/attest"))
         .json(&AttestRequest {
             device_id,
             nonce: &nonce_res.nonce,
-            signature: signature_b64,
+            signature: b64(&signed.signature),
+            tpm_signature: signed.tpm_signature.as_deref().map(b64),
         })
         .send()
         .await

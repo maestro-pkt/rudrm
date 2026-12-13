@@ -30,6 +30,7 @@
 
 use crate::clip::{self, ClipPackage, ClipState};
 use crate::device_api::DeviceApi;
+use crate::signer::DeviceSigner;
 use crate::tray::{Tray, TrayStatus};
 use crate::{user_cert, user_setting};
 use serde_json::{json, Value};
@@ -50,8 +51,7 @@ const ALLOWED_CLIENTS: &[&str] = &["winword.exe", "powerpnt.exe"];
 pub struct Settings {
     pub server: String,
     pub ca_bundle: PathBuf,
-    pub device_id: String,
-    pub device_key: PathBuf,
+    pub signer: Arc<dyn DeviceSigner>,
     /// `--user` / `RUDRM_AGENT_USER`: fixed for this run.
     pub pinned: Option<String>,
 }
@@ -139,12 +139,12 @@ async fn follow_identity(ctx: Arc<Ctx>, status: Arc<Mutex<TrayStatus>>, tray: Op
             match choice {
                 Ok(email) if current.as_deref() != Some(email.as_str()) => {
                     let s = &ctx.settings;
-                    let (server, ca, dev, key) = (s.server.clone(), s.ca_bundle.clone(), s.device_id.clone(), s.device_key.clone());
+                    let (server, ca, signer) = (s.server.clone(), s.ca_bundle.clone(), s.signer.clone());
                     let wanted = email.clone();
                     let built = tokio::task::spawn_blocking(move || {
                         let person = user_cert::find(Some(&wanted))?;
                         let fp = person.fingerprint[..16].to_string();
-                        DeviceApi::new(&server, &ca, &dev, &key, Some(person)).map(|api| (api, fp))
+                        DeviceApi::new(&server, &ca, signer, Some(person)).map(|api| (api, fp))
                     })
                     .await
                     .unwrap_or_else(|e| Err(e.to_string()));
@@ -230,7 +230,7 @@ async fn dispatch(ctx: &Ctx, req: &Value) -> Result<Value, String> {
             let id = ctx.identity.read().unwrap();
             return Ok(json!({
                 "agent": concat!("rudrm-agent ", env!("CARGO_PKG_VERSION")),
-                "deviceId": ctx.settings.device_id,
+                "deviceId": ctx.settings.signer.device_id(),
                 "user": id.email,
                 "userError": id.error,
             }));

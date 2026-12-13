@@ -5,6 +5,7 @@ mod config;
 mod device_api;
 mod device_key;
 mod native_msg;
+mod signer;
 #[cfg(windows)]
 mod pipe;
 #[cfg(windows)]
@@ -34,15 +35,17 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Run the attestation handshake once against the server and print the result.
+    /// Without --device-id/--device-key, the settings (and the device
+    /// service) say which key, like the other subcommands.
     Attest {
         #[arg(long)]
-        device_id: String,
+        device_id: Option<String>,
         #[arg(long)]
-        device_key: PathBuf,
-        #[arg(long, default_value = "https://localhost:8443")]
-        server: String,
+        device_key: Option<PathBuf>,
         #[arg(long)]
-        ca_bundle: PathBuf,
+        server: Option<String>,
+        #[arg(long)]
+        ca_bundle: Option<PathBuf>,
     },
     /// Run as the native messaging host the browser extension launches.
     /// Reads/writes Chrome's stdio framing on stdin/stdout. Chrome and Edge
@@ -148,7 +151,14 @@ async fn main() {
     let cli = Cli::parse_from(chrome_launch_args(std::env::args_os().collect()));
     match cli.command {
         Command::Attest { device_id, device_key, server, ca_bundle } => {
-            match attest::attest(&server, &ca_bundle, &device_id, &device_key).await {
+            let server = server.or_else(|| {
+                (device_key.is_some() && ca_bundle.is_some()).then(|| "https://localhost:8443".to_string())
+            });
+            let attested = async {
+                let s = resolve_settings(device_id, device_key, server, ca_bundle, None)?;
+                attest::attest(&s.server, &s.ca_bundle, signer::signer_from_config(&s)?).await
+            };
+            match attested.await {
                 Ok(res) => {
                     println!("{}", serde_json::to_string_pretty(&res).unwrap());
                 }
@@ -165,10 +175,10 @@ async fn main() {
                 let _ = unsafe { windows::Win32::System::Console::FreeConsole() };
             }
             let result = async {
-                let (device_id, device_key, server, ca_bundle) =
-                    resolve_native_host_settings(None, None, None, None, config)?;
+                let s = resolve_settings(None, None, None, None, config)?;
+                let signer = signer::signer_from_config(&s)?;
                 let pinned = user.or_else(|| std::env::var("RUDRM_AGENT_USER").ok().filter(|u| !u.trim().is_empty()));
-                let settings = pipe::Settings { server, ca_bundle, device_id, device_key, pinned };
+                let settings = pipe::Settings { server: s.server, ca_bundle: s.ca_bundle, signer, pinned };
                 pipe::serve(settings, allow_any_client, tray).await
             }
             .await;
@@ -179,10 +189,12 @@ async fn main() {
         }
         #[cfg(windows)]
         Command::Viewer { content, user, config, debug_port, no_protect } => {
-            let result = match resolve_native_host_settings(None, None, None, None, config) {
-                Ok((device_id, device_key, server, ca_bundle)) => {
+            let settings = resolve_settings(None, None, None, None, config)
+                .and_then(|s| Ok((signer::signer_from_config(&s)?, s)));
+            let result = match settings {
+                Ok((signer, s)) => {
                     let opts = viewer::ViewerOptions {
-                        server, content_id: content, user, device_id, device_key, ca_bundle, debug_port, no_protect,
+                        server: s.server, content_id: content, user, signer, ca_bundle: s.ca_bundle, debug_port, no_protect,
                     };
                     let rt = tokio::runtime::Handle::current();
                     // Its own thread: the window's message loop and WebView2
@@ -237,11 +249,8 @@ async fn main() {
             }
         }
         Command::NativeHost { device_id, device_key, server, ca_bundle, config, .. } => {
-            let resolved = resolve_native_host_settings(device_id, device_key, server, ca_bundle, config);
-            match resolved {
-                Ok((device_id, device_key, server, ca_bundle)) => {
-                    run_native_host(&device_id, &device_key, &server, &ca_bundle).await;
-                }
+            match resolve_settings(device_id, device_key, server, ca_bundle, config) {
+                Ok(settings) => run_native_host(&settings).await,
                 Err(e) => {
                     eprintln!("rudrm-agent: {e}");
                     std::process::exit(1);
@@ -251,28 +260,30 @@ async fn main() {
     }
 }
 
-fn resolve_native_host_settings(
+/// Command-line values first, then the settings (config.rs). The config isn't
+/// read at all when everything was given.
+fn resolve_settings(
     device_id: Option<String>,
     device_key: Option<PathBuf>,
     server: Option<String>,
     ca_bundle: Option<PathBuf>,
     config_path: Option<PathBuf>,
-) -> Result<(String, PathBuf, String, PathBuf), String> {
+) -> Result<config::AgentConfig, String> {
     if let (Some(d), Some(k), Some(s), Some(c)) =
         (device_id.clone(), device_key.clone(), server.clone(), ca_bundle.clone())
     {
-        return Ok((d, k, s, c));
+        return Ok(config::AgentConfig { device_id: Some(d), device_key: Some(k), server: s, ca_bundle: c });
     }
     let cfg = config::resolve(config_path)?;
-    Ok((
-        device_id.unwrap_or(cfg.device_id),
-        device_key.unwrap_or(cfg.device_key),
-        server.unwrap_or(cfg.server),
-        ca_bundle.unwrap_or(cfg.ca_bundle),
-    ))
+    Ok(config::AgentConfig {
+        device_id: device_id.or(cfg.device_id),
+        device_key: device_key.or(cfg.device_key),
+        server: server.unwrap_or(cfg.server),
+        ca_bundle: ca_bundle.unwrap_or(cfg.ca_bundle),
+    })
 }
 
-async fn run_native_host(device_id: &str, device_key: &PathBuf, server: &str, ca_bundle: &PathBuf) {
+async fn run_native_host(settings: &config::AgentConfig) {
     loop {
         let msg = match native_msg::read_message(io::stdin()) {
             Ok(Some(m)) => m,
@@ -287,7 +298,7 @@ async fn run_native_host(device_id: &str, device_key: &PathBuf, server: &str, ca
         };
 
         let request_id = msg.get("requestId").cloned().unwrap_or(Value::Null);
-        let response = handle_message(&msg, device_id, device_key, server, ca_bundle).await;
+        let response = handle_message(&msg, settings).await;
         let mut response = response;
         if let Value::Object(ref mut map) = response {
             map.insert("requestId".to_string(), request_id);
@@ -298,18 +309,17 @@ async fn run_native_host(device_id: &str, device_key: &PathBuf, server: &str, ca
     }
 }
 
-async fn handle_message(
-    msg: &Value,
-    device_id: &str,
-    device_key: &PathBuf,
-    server: &str,
-    ca_bundle: &PathBuf,
-) -> Value {
+async fn handle_message(msg: &Value, settings: &config::AgentConfig) -> Value {
     let msg_type = msg.get("type").and_then(|v| v.as_str()).unwrap_or("");
     match msg_type {
         #[cfg(windows)]
         "open-viewer" => open_viewer(msg),
-        "attest" => match attest::attest(server, ca_bundle, device_id, device_key).await {
+        // The signer is built here, so `open-viewer` works without one.
+        "attest" => match async {
+            attest::attest(&settings.server, &settings.ca_bundle, signer::signer_from_config(settings)?).await
+        }
+        .await
+        {
             Ok(res) => json!({
                 "type": "attest-result",
                 "ok": true,

@@ -11,18 +11,18 @@
 //! (user_cert.rs). The device signature says which machine; the certificate
 //! says who.
 
-use crate::device_key::DeviceKey;
+use crate::signer::{self, DeviceSigner};
 use base64::Engine;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::path::Path;
+use std::sync::Arc;
 
 pub struct DeviceApi {
     client: reqwest::Client,
     server: String,
-    pub device_id: String,
-    key: DeviceKey,
+    signer: Arc<dyn DeviceSigner>,
 }
 
 impl DeviceApi {
@@ -31,8 +31,7 @@ impl DeviceApi {
     pub fn new(
         server: &str,
         ca_bundle: &Path,
-        device_id: &str,
-        device_key: &Path,
+        signer: Arc<dyn DeviceSigner>,
         user: Option<crate::user_cert::UserCert>,
     ) -> Result<Self, String> {
         let ca_pem = std::fs::read(ca_bundle).map_err(|e| format!("reading CA bundle: {e}"))?;
@@ -60,8 +59,7 @@ impl DeviceApi {
         Ok(Self {
             client,
             server: server.trim_end_matches('/').to_string(),
-            device_id: device_id.to_string(),
-            key: DeviceKey::load_from_pkcs8_pem(device_key)?,
+            signer,
         })
     }
 
@@ -99,15 +97,16 @@ impl DeviceApi {
             nonce: String,
         }
         let n: Nonce = self
-            .post_json("/api/attest/nonce", &serde_json::json!({ "deviceId": self.device_id }))
+            .post_json("/api/attest/nonce", &serde_json::json!({ "deviceId": self.signer.device_id() }))
             .await?;
-        let signature = self.key.sign(signing_input(&n.nonce, purpose).as_bytes());
-        fields.insert("deviceId".into(), Value::String(self.device_id.clone()));
+        let signed = signer::sign(self.signer.clone(), n.nonce.clone(), purpose.to_string()).await?;
+        let b64 = |b: &[u8]| Value::String(base64::engine::general_purpose::STANDARD.encode(b));
+        fields.insert("deviceId".into(), Value::String(self.signer.device_id().to_string()));
         fields.insert("nonce".into(), Value::String(n.nonce));
-        fields.insert(
-            "signature".into(),
-            Value::String(base64::engine::general_purpose::STANDARD.encode(signature)),
-        );
+        fields.insert("signature".into(), b64(&signed.signature));
+        if let Some(t) = &signed.tpm_signature {
+            fields.insert("tpmSignature".into(), b64(t));
+        }
         self.post_json(path, &Value::Object(fields)).await
     }
 }
