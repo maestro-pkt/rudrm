@@ -45,8 +45,6 @@ pub fn pipe_name() -> String {
     format!(r"\\.\pipe\rudrm-agent.{user}")
 }
 
-const ALLOWED_CLIENTS: &[&str] = &["winword.exe", "powerpnt.exe"];
-
 /// What the pipe server needs to build a client for any person.
 pub struct Settings {
     pub server: String,
@@ -188,18 +186,27 @@ async fn follow_identity(ctx: Arc<Ctx>, status: Arc<Mutex<TrayStatus>>, tray: Op
 }
 
 async fn handle(pipe: NamedPipeServer, ctx: Arc<Ctx>) -> Result<(), String> {
-    let image = security::client_image_path(&pipe)
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|e| format!("<unknown: {e}>"));
+    let path = security::client_image_path(&pipe);
+    let image = match &path {
+        Ok(p) => p.to_string_lossy().into_owned(),
+        Err(e) => format!("<unknown: {e}>"),
+    };
     let exe = image.rsplit('\\').next().unwrap_or(&image).to_ascii_lowercase();
-    let permitted = ctx.allow_any_client || ALLOWED_CLIENTS.contains(&exe.as_str());
+    let checked = match path {
+        _ if ctx.allow_any_client => Ok(()),
+        // Hashes the whole program, so off the async threads.
+        Ok(p) => tokio::task::spawn_blocking(move || crate::authenticode::office_client_ok(&p, crate::authenticode::signer_subject(&p)))
+            .await
+            .unwrap_or_else(|e| Err(e.to_string())),
+        Err(e) => Err(e.to_string()),
+    };
 
     let (r, mut w) = tokio::io::split(pipe);
     let mut lines = BufReader::new(r).lines();
-    if !permitted {
+    if let Err(why) = checked {
         let msg = json!({"id": null, "ok": false, "error": format!("client process {exe} is not allowed")});
         let _ = w.write_all(format!("{msg}\n").as_bytes()).await;
-        return Err(format!("rejected client {image}"));
+        return Err(format!("rejected client {image}: {why}"));
     }
 
     while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {

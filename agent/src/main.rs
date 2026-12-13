@@ -1,4 +1,6 @@
 mod attest;
+#[cfg(windows)]
+mod authenticode;
 mod capture;
 mod clip;
 mod config;
