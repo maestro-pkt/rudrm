@@ -238,12 +238,14 @@ async fn dispatch(ctx: &Ctx, req: &Value) -> Result<Value, String> {
     };
     match req.get("op").and_then(|v| v.as_str()).unwrap_or("") {
         "hello" => {
+            let device = crate::signer::ready(ctx.settings.signer.clone()).await;
             let id = ctx.identity.read().unwrap();
             return Ok(json!({
                 "agent": concat!("rudrm-agent ", env!("CARGO_PKG_VERSION")),
                 "deviceId": ctx.settings.signer.device_id(),
                 "user": id.email,
                 "userError": id.error,
+                "deviceError": device.err(),
             }));
         }
         _ => {}

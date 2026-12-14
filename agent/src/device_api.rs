@@ -91,6 +91,7 @@ impl DeviceApi {
         struct Nonce {
             nonce: String,
         }
+        signer::ready(self.signer.clone()).await?;
         let n: Nonce = self
             .post_json("/api/attest/nonce", &serde_json::json!({ "deviceId": self.signer.device_id() }))
             .await?;

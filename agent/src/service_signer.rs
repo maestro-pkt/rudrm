@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
-use std::sync::mpsc;
+use std::sync::{mpsc, OnceLock};
 use std::time::{Duration, Instant};
 
 const NOT_RUNNING: &str = "rudrm-agent device service isn't running";
@@ -75,6 +75,51 @@ impl DeviceSigner for ServiceSigner {
             signature: decode(res.get("signature").and_then(Value::as_str).ok_or("device service: no signature")?)?,
             tpm_signature: res.get("tpmSignature").and_then(Value::as_str).map(decode).transpose()?,
         })
+    }
+}
+
+/// A [`ServiceSigner`] that connects when first used, and keeps trying until
+/// there is a service with a key: for the pipe server, which the MSI starts at
+/// every sign-in, also on a machine that isn't enrolled yet.
+pub struct DeferredSigner {
+    pipe: String,
+    server: Server,
+    inner: OnceLock<ServiceSigner>,
+}
+
+impl DeferredSigner {
+    pub fn new() -> Self {
+        Self::to(DEVICE_PIPE, Server::Service)
+    }
+
+    pub fn to(pipe: &str, server: Server) -> Self {
+        Self { pipe: pipe.to_string(), server, inner: OnceLock::new() }
+    }
+
+    fn get(&self) -> Result<&ServiceSigner, String> {
+        if let Some(signer) = self.inner.get() {
+            return Ok(signer);
+        }
+        let signer = ServiceSigner::connect_to(&self.pipe, self.server)?;
+        Ok(self.inner.get_or_init(|| signer))
+    }
+}
+
+impl DeviceSigner for DeferredSigner {
+    fn device_id(&self) -> &str {
+        self.get().map(|s| s.device_id()).unwrap_or("")
+    }
+
+    fn has_tpm(&self) -> bool {
+        self.get().is_ok_and(|s| s.has_tpm())
+    }
+
+    fn ready(&self) -> Result<(), String> {
+        self.get().map(|_| ())
+    }
+
+    fn sign(&self, nonce: &str, purpose: &str) -> Result<DeviceSignature, String> {
+        self.get()?.sign(nonce, purpose)
     }
 }
 
@@ -190,6 +235,34 @@ mod tests {
             .verifying_key()
             .verify(b"0123456789abcdefghij\nclip-redeem\n7c405506-a7d0-4b58-9a2a-f454813bea46", &sig)
             .unwrap();
+        server.abort();
+    }
+
+    /// The pipe server starts at sign-in, maybe before the service is up or
+    /// the machine enrolled: it says why, and works once there is a service.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_deferred_signer_connects_once_the_service_is_there() {
+        let name = format!(r"\\.\pipe\rudrm-device-test5-{}", std::process::id());
+        let signer = std::sync::Arc::new(DeferredSigner::to(&name, Server::Any));
+        let s = signer.clone();
+        let (err, id) = tokio::task::spawn_blocking(move || (s.ready(), s.device_id().to_string())).await.unwrap();
+        assert_eq!(err, Err("rudrm-agent device service isn't running".to_string()));
+        assert_eq!(id, "");
+
+        let key = crate::signer::signer_from_config(&crate::config::AgentConfig {
+            device_id: Some("dev-1".into()),
+            device_key: Some(crate::signer::tests::device_01_key()),
+            server: String::new(),
+            ca_bundle: Default::default(),
+            user_supplied: false,
+        })
+        .unwrap();
+        let served = name.clone();
+        let server = tokio::spawn(async move { crate::device_service::serve(&served, Ok(key), true).await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let (ready, id) = tokio::task::spawn_blocking(move || (signer.ready(), signer.device_id().to_string())).await.unwrap();
+        assert_eq!(ready, Ok(()));
+        assert_eq!(id, "dev-1");
         server.abort();
     }
 

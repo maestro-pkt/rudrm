@@ -142,6 +142,10 @@ enum Command {
         user: Option<String>,
         #[arg(long)]
         config: Option<PathBuf>,
+        /// Show a startup failure in a message box: for a launch with no
+        /// console, which is how the extension's `open-viewer` starts it.
+        #[arg(long)]
+        show_errors: bool,
         /// Test automation only (debug build + EnableTestAutomation).
         #[arg(long)]
         debug_port: Option<u16>,
@@ -245,7 +249,9 @@ async fn main() {
             }
             let result = async {
                 let s = resolve_settings(None, None, None, None, config)?;
-                let signer = signer::signer_from_config(&s)?;
+                // Not required yet: started at sign-in, maybe before the
+                // service is up or the machine is enrolled.
+                let signer = signer::deferred_signer_from_config(&s)?;
                 let pinned = user.or_else(|| std::env::var("RUDRM_AGENT_USER").ok().filter(|u| !u.trim().is_empty()));
                 let settings = pipe::Settings { server: s.server, ca_bundle: s.ca_bundle, signer, pinned };
                 pipe::serve(settings, allow_any_client, tray).await
@@ -257,7 +263,7 @@ async fn main() {
             }
         }
         #[cfg(windows)]
-        Command::Viewer { content, user, config, debug_port, no_protect } => {
+        Command::Viewer { content, user, config, show_errors, debug_port, no_protect } => {
             let settings = resolve_settings(None, None, None, None, config)
                 .and_then(|s| Ok((signer::signer_from_config(&s)?, s)));
             let result = match settings {
@@ -276,6 +282,9 @@ async fn main() {
             };
             if let Err(e) = result {
                 eprintln!("rudrm-agent viewer: {e}");
+                if show_errors {
+                    error_box(&format!("The protected viewer couldn't open.\n\n{e}"));
+                }
                 std::process::exit(1);
             }
         }
@@ -409,6 +418,26 @@ async fn handle_message(msg: &Value, settings: &config::AgentConfig) -> Value {
     }
 }
 
+/// The command line `open-viewer` starts the viewer with.
+#[cfg(windows)]
+fn viewer_args(content: &str, user: Option<&str>) -> Vec<String> {
+    let mut args = vec!["viewer".to_string(), "--content".into(), content.into(), "--show-errors".into()];
+    if let Some(u) = user {
+        args.extend(["--user".to_string(), u.to_string()]);
+    }
+    args
+}
+
+#[cfg(windows)]
+fn error_box(message: &str) {
+    use windows::core::{w, HSTRING};
+    use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK, MB_SETFOREGROUND};
+    // SAFETY: both strings outlive the call, which needs no owner window.
+    unsafe {
+        MessageBoxW(None, &HSTRING::from(message), w!("RUDRM"), MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+    }
+}
+
 /// Start `rudrm-agent viewer` for an item, detached from the browser that
 /// launched this native host (T-20). Only a UUID and an email-shaped user
 /// name reach the command line.
@@ -434,10 +463,7 @@ fn open_viewer(msg: &Value) -> Value {
     };
     let spawn = |flags: u32| {
         let mut cmd = Command::new(&exe);
-        cmd.args(["viewer", "--content", content]);
-        if let Some(u) = user {
-            cmd.args(["--user", u]);
-        }
+        cmd.args(viewer_args(content, user));
         // Never inherit the native-messaging stdio pipes.
         cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(flags).spawn()
     };
@@ -524,5 +550,19 @@ mod launch_tests {
         // ordinary CLI use is untouched
         let cli = Cli::parse_from(chrome_launch_args(os(&["rudrm-agent.exe", "pipe-server"])));
         assert!(matches!(cli.command, Command::PipeServer { .. }));
+    }
+}
+
+#[cfg(all(test, windows))]
+mod viewer_args_tests {
+    use super::*;
+
+    /// Launched by the extension there is no console: a viewer that can't
+    /// start has to say so on screen.
+    #[test]
+    fn a_viewer_opened_from_the_browser_shows_its_errors() {
+        let args = viewer_args("7c405506-a7d0-4b58-9a2a-f454813bea46", Some("alice@rudrm.test"));
+        let cli = Cli::try_parse_from(std::iter::once("rudrm-agent".to_string()).chain(args)).unwrap();
+        assert!(matches!(cli.command, Command::Viewer { show_errors: true, .. }));
     }
 }

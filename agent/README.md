@@ -118,8 +118,10 @@ A TPM can't hold an ML-DSA key, so an enrolled machine has three things, all mad
 and serves `\\.\pipe\rudrm-device`: `hello`, and `sign {nonce, purpose}`. It signs only for
 the installed `rudrm-agent.exe` running as `viewer` or `pipe-server`, and only the purposes that
 role uses, one exact set of lines each. The helpers only talk to a pipe owned by SYSTEM or
-Administrators. If the service isn't running they say "rudrm-agent device service isn't running";
-`pipe-server` exits. An enrolled machine never falls back to a key file. To run it from a
+Administrators. If the service isn't running they say "rudrm-agent device service isn't running".
+`pipe-server` keeps running, reports it as `deviceError` in `hello` and uses the service once it
+is there (`DeferredSigner`); the others exit. The service sets its own Windows restart actions,
+and survives clients that hang up mid-connect. An enrolled machine never falls back to a key file. To run it from a
 terminal: `device-service --console --config <json>`, elevated.
 
 ## Native host
@@ -134,7 +136,7 @@ Rust's stdio does no CRLF translation on Windows, so the framing needs no binary
 
 | Message `type` | Reply `type` | Notes |
 |---|---|---|
-| `open-viewer` `{contentId, user}` | `open-viewer-result` | Starts `rudrm-agent viewer --content <id> --user <email>`, detached from the browser. `contentId` must be a UUID and `user` must look like an email. This is the only message the extension sends |
+| `open-viewer` `{contentId, user}` | `open-viewer-result` | Starts `rudrm-agent viewer --content <id> --show-errors --user <email>`, detached from the browser; `--show-errors` puts a startup failure in a message box. `contentId` must be a UUID and `user` must look like an email. This is the only message the extension sends |
 | `attest` | `attest-result` | Same as the `attest` subcommand, with `attestationToken`. Refused by the device service on an installed machine |
 | `protect-window`, `unprotect-window` `{bounds}` | `protect-window-result` | Finds a window by its screen bounds and sets capture exclusion. On a browser window this fails with `Access is denied` (T-20). Kept for P6-09 and P6-11. Nothing calls it in normal use |
 
@@ -167,8 +169,8 @@ server's origin:
 
 - `host-info` returns `{host: "rudrm-agent", capture}`, where `capture` says whether exclusion is
   on.
-- `attest` returns a fresh `attestationToken`. The page asks for one before its Tier E license
-  and before every lease.
+- `attest` returns a fresh `attestationToken`. The page needs it for its Tier E license; leases
+  are authorised by the device's signature instead.
 - `tier-e-lease-key {licenseId, segmentIds, previousLeaseId?}` returns `{clientKemPub,
   deviceProof}`: a new ML-KEM-768 public key, and the device's signature over the lease request
   with that key.
@@ -188,6 +190,10 @@ Two switches exist only for `tests/manual/viewer-tier-e.mjs`: `--debug-port <por
 drives the page over CDP) and `--no-protect` (skips capture exclusion, as a control). Both need a
 debug build **and** `HKCU\Software\RUDRM\EnableTestAutomation` = 1. The release build refuses
 them (P9-33).
+
+What it doesn't stop: the signed-in user's own root certificate and proxy. WebView2 trusts
+both, so they can tamper with the page and drive the bridge above (threat model T-20; by
+analysis, not tried).
 
 ## Office pipe
 

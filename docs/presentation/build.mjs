@@ -716,7 +716,7 @@ divider("2", "Endpoints and operations", "Managed devices, Office, the console, 
       text(ctx, label, { x: 1.95, y: y - 0.4, w: 3.7, h: 0.34, fontSize: 13, align: "center" }),
     ]);
   }
-  const use = text(ctx, "Every Tier E lease needs a fresh token and the device's signature; the agent keeps the lease keys.",
+  const use = text(ctx, "Every Tier E lease needs the device's signature; the agent keeps the lease keys.",
     { x: 0.6, y: 5.75, w: 6.4, h: 0.7, fontSize: 15, bold: true });
   anim(ctx, "after", "fade", use);
   // capture exclusion

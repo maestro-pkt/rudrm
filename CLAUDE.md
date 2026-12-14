@@ -276,7 +276,8 @@ requested tier. Effective tiers come from `content.allowedTiers` (creator) or th
 `content_recipients` row (recipient) - requesting a tier outside that set is a 403. **Tier E needs
 proof** (milestone 9, threat model T-01): the request must carry an attestation token from
 `/api/attest` for a device the caller owns (`utils/tier-e.ts`), and every browser Tier E lease
-needs a fresh one from the same device (`licenses.attested_device_id`). Tests get one with
+needs that same device's signature over the lease request (`licenses.attested_device_id`), not
+a token. Tests get one with
 `withDevice(who, fn)` in `tests/api/util.ts`, which lends device-01 to bob or carol.
 
 `POST /api/lease` re-validates everything from the DB on *every* call, including renewals -
@@ -542,8 +543,8 @@ ignores `--load-extension`, so scripts use Edge. The extension answers only `pin
 `open-viewer` (the native host then starts the protected viewer, detached); it **never relays
 attestation tokens to a page** - a token in a browser tab would be Tier E without capture
 protection. The viewer page (`app/pages/viewer/[id].vue` + `app/utils/drm-extension.ts`): inside
-the protected viewer it gets tokens from the agent and runs Tier E (fresh token before every
-lease); in a browser, an E-only item shows "opens in the protected viewer" and asks the extension
+the protected viewer it gets a token from the agent for the license and runs Tier E (the agent
+signs every lease request); in a browser, an E-only item shows "opens in the protected viewer" and asks the extension
 to open it, and an E-or-D item renders as Tier D with an "Open in protected viewer" button. An
 attestation the server refuses (reqwest's "client error (4xx)" in the agent's reply) ends the
 view like a refused lease; other errors are retried until the lease expires. The test checks
@@ -577,6 +578,11 @@ person's cert as well (see "Clip grants" below). The named-pipe API is built now
   Microsoft-signed Word/PowerPoint (`authenticode.rs`), and the add-ins accept only the agent at
   `HKLM\SOFTWARE\RUDRM\Agent\InstallDir` (Debug builds also `HKCU\Software\RUDRM\TestAgentPath`
   with test automation on).
+- **Service lifecycle**: `RudrmDevice` sets its own restart actions at start; `pipe-server` uses
+  a `DeferredSigner` (it starts without the service and `hello` reports `deviceError`); the
+  extension starts the viewer with `--show-errors`, so a startup failure shows a message box.
+- **Known limit**: the signed-in user's own root certificate and proxy can tamper with the page
+  inside the protected viewer (threat model T-20). Don't claim Tier E resists the recipient.
 
 Not implemented: TPM key attestation, a TPM quote, protection of WebView2's renderers,
 Authenticode-signing of the agent. See `agent/README.md`.

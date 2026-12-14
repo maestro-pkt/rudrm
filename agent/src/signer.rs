@@ -23,6 +23,15 @@ pub trait DeviceSigner: Send + Sync {
     fn has_tpm(&self) -> bool {
         false
     }
+    /// Why nothing can be signed yet; `device_id` means nothing until this is Ok.
+    fn ready(&self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// `signer.ready` off the async threads.
+pub async fn ready(signer: Arc<dyn DeviceSigner>) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || signer.ready()).await.map_err(|e| e.to_string())?
 }
 
 /// `signer.sign` off the async threads.
@@ -56,6 +65,16 @@ impl DeviceSigner for FileSigner {
 /// The key file named by the settings, or (the managed case) the device
 /// service.
 pub fn signer_from_config(cfg: &AgentConfig) -> Result<Arc<dyn DeviceSigner>, String> {
+    build(cfg, false)
+}
+
+/// The same, for a process that starts at sign-in and stays: it doesn't need
+/// the device service to be there yet, and uses it once it is.
+pub fn deferred_signer_from_config(cfg: &AgentConfig) -> Result<Arc<dyn DeviceSigner>, String> {
+    build(cfg, true)
+}
+
+fn build(cfg: &AgentConfig, deferred: bool) -> Result<Arc<dyn DeviceSigner>, String> {
     if let Some(key) = &cfg.device_key {
         let device_id = cfg.device_id.as_ref().ok_or("rudrm-agent setting DeviceId is not set")?;
         return Ok(Arc::new(FileSigner::load(device_id, key)?));
@@ -69,10 +88,12 @@ pub fn signer_from_config(cfg: &AgentConfig) -> Result<Arc<dyn DeviceSigner>, St
     }
     #[cfg(windows)]
     {
-        Ok(Arc::new(crate::service_signer::ServiceSigner::connect()?))
+        use crate::service_signer::{DeferredSigner, ServiceSigner};
+        Ok(if deferred { Arc::new(DeferredSigner::new()) } else { Arc::new(ServiceSigner::connect()?) })
     }
     #[cfg(not(windows))]
     {
+        let _ = deferred;
         Err("rudrm-agent setting DeviceKey is not set".into())
     }
 }

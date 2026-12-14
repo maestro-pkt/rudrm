@@ -363,6 +363,31 @@ pub fn data_dir() -> PathBuf {
     PathBuf::from(std::env::var_os("ProgramData").unwrap_or_else(|| r"C:\ProgramData".into())).join("RUDRM").join("device")
 }
 
+/// Has Windows start the service again if it dies: without it, Tier E stays
+/// off until someone notices. Set by the service itself (the MSI's own table
+/// for this is unreliable).
+fn restart_on_failure() -> Result<(), String> {
+    use std::time::Duration;
+    use windows_service::service::{ServiceAccess, ServiceAction, ServiceActionType, ServiceFailureActions, ServiceFailureResetPeriod};
+    use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
+    let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT).map_err(|e| e.to_string())?;
+    // Restart actions can only be set through a handle that may start it.
+    let service = manager
+        .open_service(SERVICE_NAME, ServiceAccess::CHANGE_CONFIG | ServiceAccess::START)
+        .map_err(|e| e.to_string())?;
+    let restart = |secs| ServiceAction { action_type: ServiceActionType::Restart, delay: Duration::from_secs(secs) };
+    service
+        .update_failure_actions(ServiceFailureActions {
+            reset_period: ServiceFailureResetPeriod::After(Duration::from_secs(24 * 60 * 60)),
+            reboot_msg: None,
+            command: None,
+            actions: Some(vec![restart(5), restart(5), restart(60)]),
+        })
+        .map_err(|e| e.to_string())?;
+    // Also when it stops itself with an error, not only when it crashes.
+    service.set_failure_actions_on_non_crash_failures(true).map_err(|e| e.to_string())
+}
+
 fn service_body() -> Result<(), String> {
     use std::time::Duration;
     use windows_service::service::{ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus, ServiceType};
@@ -396,6 +421,9 @@ fn service_body() -> Result<(), String> {
             .map_err(|e| format!("reporting service status: {e}"))
     };
 
+    if let Err(e) = restart_on_failure() {
+        log(&format!("setting the restart actions: {e}"));
+    }
     let signer = load_signer(crate::config::resolve(None).ok(), &data_dir());
     if let Err(e) = &signer {
         log(&format!("no device key: {e}"));
@@ -532,6 +560,48 @@ mod tests {
         assert_eq!(bad["ok"], false, "{bad}");
         let unknown = ask(json!({"op": "export-key"})).await;
         assert_eq!(unknown["ok"], false, "{unknown}");
+        server.abort();
+    }
+
+    fn open_as_a_user(name: &str) -> std::io::Result<std::fs::File> {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new().access_mode(0x0012_019b).open(name)
+    }
+
+    async fn test_service(tag: &str) -> (String, tokio::task::JoinHandle<Result<(), String>>) {
+        let signer = std::sync::Arc::new(crate::signer::FileSigner::load("dev-1", &crate::signer::tests::device_01_key()).unwrap());
+        let name = format!(r"\\.\pipe\rudrm-device-{tag}-{}", std::process::id());
+        let served = name.clone();
+        let task = tokio::spawn(async move { serve(&served, Ok(signer), true).await });
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        (name, task)
+    }
+
+    /// Any signed-in user may connect. One who hangs up at once must not end
+    /// the service for everybody else.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn clients_that_hang_up_do_not_stop_the_service() {
+        let (name, server) = test_service("hangup").await;
+        let hammer: Vec<_> = (0..4)
+            .map(|_| {
+                let name = name.clone();
+                std::thread::spawn(move || {
+                    for _ in 0..1000 {
+                        drop(open_as_a_user(&name));
+                    }
+                })
+            })
+            .collect();
+        tokio::task::spawn_blocking(move || hammer.into_iter().for_each(|t| t.join().unwrap())).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        if server.is_finished() {
+            panic!("the service stopped: {:?}", server.await);
+        }
+        let n = name.clone();
+        tokio::task::spawn_blocking(move || crate::service_signer::ServiceSigner::connect_to(&n, crate::service_signer::Server::Any))
+            .await
+            .unwrap()
+            .unwrap();
         server.abort();
     }
 

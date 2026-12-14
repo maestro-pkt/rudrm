@@ -745,6 +745,10 @@ The add-in checks the agent, added 2026-12-13 (`office-addin/Rudrm.Office.Smoke`
 |---|---|
 | P9-90 | With no agent running, `Rudrm.Office.Smoke --squat-test` takes the pipe name itself: the client throws "the process serving the RUDRM pipe is not rudrm-agent" and the squatter receives nothing |
 | P9-91 | With `HKCU\Software\RUDRM` `EnableTestAutomation` = 1 and `TestAgentPath` = the debug `rudrm-agent.exe`, and that agent's `pipe-server --allow-any-client` running, the smoke test's `hello` succeeds (Debug builds only; an installed add-in accepts only the MSI's `InstallDir`) |
+| P9-92 | (Test VM) `sc.exe qfailure RudrmDevice` shows three restart actions; after `Stop-Process -Id <service pid> -Force` the service is running again within 15 s |
+| P9-93 | `cargo test`: `clients_that_hang_up_do_not_stop_the_service` (4000 connect-and-hang-up clients, then `hello` still answers) |
+| P9-94 | On a machine with no device service, `rudrm-agent pipe-server` keeps running; `pipe-call '{"op":"hello"}'` reports `deviceError`, and other ops fail with it |
+| P9-95 | On such a machine, `rudrm-agent viewer --content <id> --show-errors` (how the extension starts it) shows a message box titled "RUDRM" with the reason |
 
 **Known flaky check: T-03.** About 1 run in 3, the 2 MB upload in T-03 gets no answer and the test
 times out after 30 s. Reproduced with a plain Node client, with and without a client

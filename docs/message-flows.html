@@ -996,9 +996,8 @@
         only the purposes its role uses (steps 6 and 19); a development machine can use a PEM key file
         instead, with one signature. There's no TLS client certificate on the attest routes: rustls
         can't present an ML-DSA one, so the device signs a single-use nonce. Every Tier E lease
-        (step 21) needs a fresh token <em>and</em> the licensed device's signature over the ML-KEM key
-        the lease is wrapped to, and only the agent has that key's private half: a token on its own
-        gets 403. The page gets plaintext, never a key (T-01). No TPM quote or key attestation yet (T-15).
+        (step 21) needs the licensed device's signature over the ML-KEM key the lease is wrapped to,
+        and only the agent has that key's private half: a token on its own gets 403. The page gets plaintext, never a key (T-01). No TPM quote or key attestation yet (T-15).
       </figcaption>
     </figure>
   </section>
