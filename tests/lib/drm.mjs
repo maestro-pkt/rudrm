@@ -325,6 +325,32 @@ export async function deviceSigned(deviceId, key, purpose, tpmKey, tpmPurpose = 
   return { deviceId, nonce, signature, tpmSignature };
 }
 
+/**
+ * A new machine asking to be enrolled, as rudrm-agent does (server/utils/enrolment.ts):
+ * nonce for the ML-DSA key, then both keys sign `${nonce}\nenrol\n<digest>`.
+ * mlDsa and tpm are generateKeyPairSync pairs; purpose overrides what is signed
+ * (tests only); machine is the optional machine certificate proof.
+ */
+export async function enrolRequest({ mlDsa, tpm, name, machine, purpose, omitTpmSignature = false }) {
+  const spki = (k) => k.publicKey.export({ type: "spki", format: "der" }).toString("base64");
+  const mlDsaSpki = spki(mlDsa);
+  const tpmSpki = spki(tpm);
+  const n = await http("none", "POST", "/api/enrol/nonce", { mlDsaSpki });
+  if (n.status >= 400) return n;
+  const { nonce } = n.data;
+  const leaf = machine ? createHash("sha256").update(Buffer.from(machine.chain[0], "base64")).digest("hex") : "";
+  const digest = sha256b64url(`${mlDsaSpki}\n${tpmSpki}\n${name}\n${leaf}`);
+  const signed = Buffer.from(`${nonce}\n${purpose ?? `enrol\n${digest}`}`, "utf8");
+  const body = {
+    mlDsaSpki, tpmSpki, name, nonce, machine,
+    signature: sign(null, signed, mlDsa.privateKey).toString("base64"),
+  };
+  if (!omitTpmSignature) {
+    body.tpmSignature = sign("sha256", signed, { key: tpm.privateKey, dsaEncoding: "ieee-p1363" }).toString("base64");
+  }
+  return http("none", "POST", "/api/enrol", body);
+}
+
 /** One real attestation (nonce, device signature, POST /api/attest); returns the token. */
 export async function attestDevice(deviceId, key = deviceKeyFor()) {
   const res = await http("none", "POST", "/api/attest", await deviceSigned(deviceId, key, ""));

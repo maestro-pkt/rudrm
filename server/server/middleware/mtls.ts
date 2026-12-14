@@ -46,6 +46,9 @@ function hierarchyFor(cert: PeerCertificate): "classical" | "pq" | undefined {
 const DEVICE_SIGNED_PATHS = new Set([
   "/api/attest",
   "/api/attest/nonce",
+  // A new machine has no identity yet; utils/enrolment.ts checks its key signatures.
+  "/api/enrol",
+  "/api/enrol/nonce",
 ]);
 
 function isDeviceSignedPath(url: string): boolean {

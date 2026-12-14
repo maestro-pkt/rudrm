@@ -26,6 +26,7 @@ export const certOwnerTypeEnum = pgEnum("cert_owner_type", ["user", "device"]);
 export const certHierarchyEnum = pgEnum("cert_hierarchy", ["classical", "pq"]);
 export const userStatusEnum = pgEnum("user_status", ["active", "disabled"]);
 export const deviceStatusEnum = pgEnum("device_status", ["active", "revoked"]);
+export const enrolmentStatusEnum = pgEnum("enrolment_status", ["pending", "approved", "rejected"]);
 export const deviceMethodEnum = pgEnum("device_method", ["machine_cert", "approval", "seed"]);
 export const targetAppEnum = pgEnum("target_app", ["word", "ppt"]);
 export const rangeKindEnum = pgEnum("range_kind", ["whole", "range"]);
@@ -86,6 +87,25 @@ export const devices = pgTable("devices", {
   lastAttestationAt: timestamp("last_attestation_at", { withTimezone: true }),
 }, (table) => [
   uniqueIndex("devices_key_fingerprint_idx").on(table.keyFingerprint),
+]);
+
+// A machine that asked to be enrolled and has not been admitted yet (POST
+// /api/enrol, utils/enrolment.ts). Approved requests keep their row and name the device.
+export const deviceEnrolments = pgTable("device_enrolments", {
+  id: uuid().defaultRandom().primaryKey(),
+  name: text().notNull(),
+  mldsaSpkiDer: text("mldsa_spki_der").notNull(),
+  tpmSpkiDer: text("tpm_spki_der").notNull(),
+  keyFingerprint: text("key_fingerprint").notNull(),
+  machineIdentity: text("machine_identity"),
+  reason: text(),
+  status: enrolmentStatusEnum().notNull().default("pending"),
+  deviceId: uuid("device_id").references(() => devices.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+  decidedBy: uuid("decided_by").references(() => users.id),
+}, (table) => [
+  uniqueIndex("device_enrolments_key_fingerprint_idx").on(table.keyFingerprint),
 ]);
 
 // Polymorphic: a cert belongs to either a user (browser client cert) or a

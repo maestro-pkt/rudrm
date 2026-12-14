@@ -99,6 +99,13 @@
       "when": 1797284471701,
       "tag": "0013_device_no_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797290867747,
+      "tag": "0014_device_enrolments",
+      "breakpoints": true
     }
   ]
 }

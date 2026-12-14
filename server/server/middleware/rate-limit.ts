@@ -21,6 +21,7 @@ function groupFor(method: string, path: string): string | undefined {
   if (path === "/api/share") return "share";
   if (path === "/api/clip" || path.startsWith("/api/clip/")) return "clip";
   if (path === "/api/attest" || path === "/api/attest/nonce") return "attest";
+  if (path === "/api/enrol" || path === "/api/enrol/nonce") return "enrol";
   if (/^\/api\/(license|share)\/[^/]+\/revoke$/.test(path)) return "revoke";
   if (path === "/api/extension-requests" || path.startsWith("/api/extension-requests/")) return "extension";
   return undefined;
