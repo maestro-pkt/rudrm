@@ -16,10 +16,10 @@
 // the post-quantum half, the TPM for a key that can't leave the machine.
 // DEVICE_REQUIRE_TPM=1 refuses devices without one.
 import { createHash, createPublicKey, verify } from "node:crypto";
-import { and, eq, isNull } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { createError } from "h3";
 import { db } from "../db/index.ts";
-import { certs, devices, users } from "../db/schema.ts";
+import { devices } from "../db/schema.ts";
 import { consumeNonce } from "./attestation-nonces.ts";
 import { assertUuid } from "./ids.ts";
 import { importMlDsa65PublicKeySpki, verifyMlDsa65 } from "./pqc.ts";
@@ -35,9 +35,9 @@ export type KeyStorage = "tpm" | "software";
 
 export interface AuthenticatedDevice {
   device: typeof devices.$inferSelect;
-  // The device cert's SHA-256 fingerprint - the channel-binding value
-  // (cnf.x5t#S256) for anything issued to this device, mirroring how
-  // browser licenses bind to the user cert's fingerprint.
+  // SHA-256 of the device's ML-DSA public key - the binding value (cnf) for
+  // anything issued to this device, as browser licenses bind to the user
+  // cert's fingerprint.
   fingerprint: string;
   keyStorage: KeyStorage;
 }
@@ -78,31 +78,14 @@ export async function authenticateDevice(
   }
   assertUuid(fields.deviceId, "deviceId");
 
-  const [certRow] = await db
-    .select()
-    .from(certs)
-    .where(
-      and(
-        eq(certs.ownerType, "device"),
-        eq(certs.ownerId, fields.deviceId),
-        eq(certs.hierarchy, "pq"),
-        isNull(certs.revokedAt),
-      ),
-    )
-    .limit(1);
-  if (!certRow || !certRow.publicKeySpkiDer) {
+  const [deviceRow] = await db.select().from(devices).where(eq(devices.id, fields.deviceId)).limit(1);
+  if (!deviceRow?.mldsaSpkiDer || !deviceRow.keyFingerprint) {
     throw createError({ statusCode: 404, statusMessage: "device not enrolled" });
   }
-
-  const [deviceRow] = await db.select().from(devices).where(eq(devices.id, fields.deviceId)).limit(1);
-  if (!deviceRow || deviceRow.status !== "active") {
+  // Who is using the device is not checked here: a device belongs to no one, and
+  // every route that acts for a person needs that person's own certificate.
+  if (deviceRow.status !== "active") {
     throw createError({ statusCode: 401, statusMessage: "device is not active" });
-  }
-  // A disabled person's device can't act for them (threat model T-05): before
-  // this it could still redeem a clip grant issued before they were disabled.
-  const [owner] = await db.select({ status: users.status }).from(users).where(eq(users.id, deviceRow.userId)).limit(1);
-  if (owner?.status !== "active") {
-    throw createError({ statusCode: 401, statusMessage: "device owner is not active" });
   }
 
   // Consumed before verifying, so a bad signature still burns the nonce.
@@ -111,7 +94,7 @@ export async function authenticateDevice(
   }
 
   const verified = verifyMlDsa65(
-    importMlDsa65PublicKeySpki(certRow.publicKeySpkiDer),
+    importMlDsa65PublicKeySpki(deviceRow.mldsaSpkiDer),
     deviceSigningInput(fields.nonce, purpose),
     Buffer.from(fields.signature, "base64"),
   );
@@ -130,5 +113,5 @@ export async function authenticateDevice(
     throw createError({ statusCode: 401, statusMessage: "device has no TPM key" });
   }
 
-  return { device: deviceRow, fingerprint: certRow.fingerprintSha256, keyStorage: tpmKey ? "tpm" : "software" };
+  return { device: deviceRow, fingerprint: deviceRow.keyFingerprint, keyStorage: tpmKey ? "tpm" : "software" };
 }

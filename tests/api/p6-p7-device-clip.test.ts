@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import {
   aesGcmDecrypt, certFingerprint, clipLease, decodeToken, deviceKeyFor, deviceSigned, fixture, http, lease, licenseSignerKey,
 } from "../lib/drm.mjs";
-import { createContent, deviceId, expectStatus, getJson, SLOW, sleep } from "./util";
+import { createContent, deviceId, expectStatus, getJson, psql, SLOW, sleep } from "./util";
 
 async function attest(devId: string, { wrongKey = false, delayMs = 0 } = {}) {
   const n = await http("none", "POST", "/api/attest/nonce", { deviceId: devId });
@@ -112,7 +112,7 @@ describe("P7 clip grants (API level)", () => {
       redeemed = res.data;
       const cnf = decodeToken(redeemed.license).payload.cnf;
       expect(cnf["x5t#S256"]).toBe(certFingerprint("alice"));
-      expect(cnf["dev#S256"]).toBe(certFingerprint("device-01"));
+      expect(cnf["dev#S256"]).toBe(psql(`select key_fingerprint from devices where id = '${await deviceId()}'`));
       expect(redeemed.segments.map((s: any) => s.index)).toEqual([0, 1]);
 
       const l = await clipLease(dev, deviceKeyFor(), redeemed.licenseId, redeemed.segments.map((s: any) => s.segmentId));
@@ -164,7 +164,7 @@ describe("P7 clip grants (API level)", () => {
     expectStatus(r, 200);
     const cnf = decodeToken(r.data.license).payload.cnf;
     expect(cnf["x5t#S256"]).toBe(certFingerprint("bob"));
-    expect(cnf["dev#S256"]).toBe(certFingerprint("device-01"));
+    expect(cnf["dev#S256"]).toBe(psql(`select key_fingerprint from devices where id = '${await deviceId()}'`));
     const l = await clipLease(dev, deviceKeyFor(), r.data.licenseId, r.data.segments.map((s: any) => s.segmentId), undefined, "bob");
     expect(l.error).toBeUndefined();
     expect(aesGcmDecrypt(l.deks.get(r.data.segments[0].segmentId), Buffer.from(r.data.segments[0].ciphertext, "base64")).toString("utf8"))

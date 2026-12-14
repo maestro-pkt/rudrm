@@ -62,7 +62,7 @@ export default defineEventHandler(async (event) => {
   }
 
   // Tier E must be proven with a device attestation (threat model T-01).
-  const attested = body.tier === "E" ? await requireDeviceAttestation(body.attestation, mtls.userId) : null;
+  const attested = body.tier === "E" ? await requireDeviceAttestation(body.attestation) : null;
   const [policyRow] = await db
     .select()
     .from(policies)

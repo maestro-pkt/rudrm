@@ -27,9 +27,6 @@ describe("P9 hardening", () => {
     const forged = [parts[0], Buffer.from(JSON.stringify({ ...t.payload, exp: "2099-01-01T00:00:00Z" })).toString("base64url"), parts[2]].join(".");
     expectStatus(await license("alice", item.id, "E", forged), 403, "not valid");
 
-    // alice's token is no use to bob, even though bob is addressed for E
-    expectStatus(await license("bob", item.id, "E", att), 403, "someone else's device");
-
     // with it: a license recorded against the device; each lease needs the device too
     const lic = await license("alice", item.id, "E", att);
     expectStatus(lic, 200);
@@ -45,12 +42,6 @@ describe("P9 hardening", () => {
     } finally {
       psql(`update devices set status = 'active' where id = '${dev}'`);
     }
-
-    // bob, once the device is his, gets his own E license; alice's token stops working meanwhile
-    await withDevice("bob", async (bobAtt) => {
-      expectStatus(await license("bob", item.id, "E", bobAtt), 200);
-      expectStatus(await license("alice", item.id, "E", att), 403, "attested device is not active");
-    });
   });
 
   it("T-01 a Tier E license's leases need the same device that got it", async () => {
@@ -59,8 +50,8 @@ describe("P9 hardening", () => {
     const dev = await deviceId();
     const lic = await withDevice("bob", (att) => license("bob", item.id, "E", att));
     expectStatus(lic, 200);
-    // pretend bob's license came from another device of his
-    const other = psql("insert into devices (user_id, name) select user_id, 'bob-other' from devices limit 1 returning id").split("\n")[0];
+    // pretend bob's license came from another device
+    const other = psql("insert into devices (name) values ('bob-other') returning id").split("\n")[0];
     psql(`update licenses set attested_device_id = '${other}' where id = '${lic.data.licenseId}'`);
     await withDevice("bob", async (_att, prove) => {
       expect((await lease("bob", lic.data.licenseId, segs, undefined, prove)).error).toMatch(/different device/);
@@ -112,19 +103,6 @@ describe("P9 hardening", () => {
     // a fresh one still works
     const fresh = await deviceSigned(dev, deviceKeyFor(), "");
     expectStatus(await http("none", "POST", "/api/attest", fresh), 200);
-  });
-
-  it("T-05 a disabled person's device can't act for them", async () => {
-    const dev = await deviceId();
-    const owner = psql(`select user_id from devices where id = '${dev}'`);
-    try {
-      psql(`update users set status = 'disabled' where id = '${owner}'`);
-      const body = await deviceSigned(dev, deviceKeyFor(), "");
-      expectStatus(await http("none", "POST", "/api/attest", body), 401, "device owner is not active");
-    } finally {
-      psql(`update users set status = 'active' where id = '${owner}'`);
-    }
-    expectStatus(await http("none", "POST", "/api/attest", await deviceSigned(dev, deviceKeyFor(), "")), 200);
   });
 
   it("T-06 people who can't sign in (mallory: cert on the CRL) aren't offered and can't be sent content", async () => {

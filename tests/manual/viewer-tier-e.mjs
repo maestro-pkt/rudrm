@@ -21,7 +21,7 @@
 //   - alice's client certificate in her Windows store (the protected viewer
 //     picks it from there; Playwright doesn't present it);
 //   - HKCU\Software\RUDRM\EnableTestAutomation = 1.
-// device-01 belongs to alice after a seed, so this runs as alice. Headed:
+// This runs as alice, with device-01. Headed:
 // windows open on the desktop. About 3 minutes.
 //
 //   node tests/manual/viewer-tier-e.mjs [--out dir]
@@ -150,8 +150,8 @@ async function openProtected(contentId, port, extra = []) {
   throw new Error(`protected viewer didn't come up: ${stderr.trim()}`);
 }
 
-const device = psql("select d.id from devices d join users u on u.id = d.user_id where u.email = 'alice@rudrm.test' and d.name like '%device-01%' limit 1");
-if (!device) throw new Error("no device owned by alice: re-seed the DB");
+const device = psql("select id from devices where name like '%device-01%' limit 1");
+if (!device) throw new Error("no device-01: re-seed the DB");
 const cert = [{
   origin: SERVER,
   certPath: join(PKI_OUT, "classical", "users", "alice.crt"),

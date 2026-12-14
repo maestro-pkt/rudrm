@@ -59,7 +59,7 @@ describe("P9 Tier E leases are proven by the device", () => {
   });
 
   it("P9-85 a device other than the license's is refused", async () => {
-    const other = psql(`insert into devices (user_id, name) select user_id, 'p9-85' from devices where id = '${dev}' returning id`).split("\n")[0];
+    const other = psql("insert into devices (name) values ('p9-85') returning id").split("\n")[0];
     psql(`update licenses set attested_device_id = '${other}' where id = '${licenseId}'`);
     try {
       const kem = kemKey();
