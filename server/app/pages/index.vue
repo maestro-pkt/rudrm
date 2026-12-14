@@ -23,6 +23,7 @@ function openContent() {
 
 <template>
   <main class="pq-page landing">
+    <BrandLogo class="hero-logo" />
     <h1>Protected text and images</h1>
     <p class="pq-lede">
       Content here is encrypted with post-quantum cryptography and opens only for the people it
@@ -71,10 +72,11 @@ function openContent() {
 
 <style scoped>
 .landing { max-width: 46rem; }
+.hero-logo { height: 4.5rem; margin-bottom: 1rem; }
 h2.first { margin-top: 0; }
 .open-row { display: flex; gap: 0.5rem; }
 .grow { flex: 1; min-width: 0; }
 .next { display: flex; gap: 1.25rem; flex-wrap: wrap; margin: 0.5rem 0 0; }
-.next a { color: var(--pq-seal); font-weight: 600; }
+.next a { color: var(--pq-ink); font-weight: 700; text-decoration: underline; text-decoration-color: var(--pq-brand); text-decoration-thickness: 3px; text-underline-offset: 3px; }
 .footnote { margin-top: 2rem; font-size: 0.9rem; max-width: 62ch; }
 </style>

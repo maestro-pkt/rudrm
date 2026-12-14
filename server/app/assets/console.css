@@ -1,17 +1,45 @@
-/* RUDRM console (milestone 8). Cool stone ground, slate ink, an oxblood
-   "seal" for primary and destructive actions. System faces only: the CSP
-   allows fonts from 'self' and data: alone, and no font files are vendored. */
+/* RUDRM: the brand yellow and black (docs/brand/logo), light and dark.
+   System faces only: the CSP allows fonts from 'self' and data: alone, and no
+   font files are vendored. --pq-bar* is the header: yellow with a black logo
+   in light mode, black with a yellow logo in dark. */
 :root {
-  --pq-ground: #edefeb;
+  color-scheme: light;
+  --pq-brand: #ffd400;
+  --pq-ground: #f7f7f4;
   --pq-paper: #ffffff;
-  --pq-ink: #1c2a2f;
-  --pq-steel: #56686f;
-  --pq-line: #c8cec9;
-  --pq-seal: #7b2d3a;
-  --pq-live: #2e6a4e;
+  --pq-ink: #111111;
+  --pq-ink-rgb: 17, 17, 17;
+  --pq-steel: #5f5f5a;
+  --pq-line: #deded8;
+  --pq-wash: #f0f0ec;
+  --pq-danger: #b3261e;
+  --pq-live: #24643f;
   --pq-amber: #8a5a12;
-  --pq-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --pq-bar: var(--pq-brand);
+  --pq-bar-ink: #111111;
+  --pq-bar-muted: #3d3400;
+  --pq-bar-accent: #111111;
+  --pq-bar-accent-ink: #ffd400;
+  --pq-display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
   --pq-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+:root.rudrm-dark {
+  color-scheme: dark;
+  --pq-ground: #111111;
+  --pq-paper: #1b1b1a;
+  --pq-ink: #f2f2ee;
+  --pq-ink-rgb: 242, 242, 238;
+  --pq-steel: #a3a39c;
+  --pq-line: #343431;
+  --pq-wash: #262624;
+  --pq-danger: #ff8f85;
+  --pq-live: #6fcb98;
+  --pq-amber: #e0a94a;
+  --pq-bar: #0b0b0b;
+  --pq-bar-ink: #ffd400;
+  --pq-bar-muted: #cfcfc8;
+  --pq-bar-accent: #ffd400;
+  --pq-bar-accent-ink: #111111;
 }
 
 html { background: var(--pq-ground); }
@@ -25,9 +53,9 @@ body {
 
 .pq-page { max-width: 1120px; margin: 0 auto; padding: 2rem 1.5rem 4rem; }
 .pq-page h1, .pq-page h2, .pq-page h3 {
-  font-family: var(--pq-serif);
-  font-weight: 600;
-  letter-spacing: 0;
+  font-family: var(--pq-display);
+  font-weight: 800;
+  letter-spacing: -0.01em;
   line-height: 1.2;
 }
 .pq-page h1 { font-size: 2rem; margin: 0 0 0.25rem; }
@@ -35,7 +63,7 @@ body {
 .pq-page h3 { font-size: 1.05rem; margin: 1.25rem 0 0.5rem; }
 .pq-lede { color: var(--pq-steel); max-width: 62ch; margin: 0 0 1.5rem; }
 .pq-muted { color: var(--pq-steel); }
-.pq-error { color: var(--pq-seal); }
+.pq-error { color: var(--pq-danger); }
 .pq-ok { color: var(--pq-live); }
 
 /* A section is a band of paper; no stacks of cards. */
@@ -62,7 +90,7 @@ body {
   height: 4.5rem;
   border-radius: 50%;
   border: 3px double currentColor;
-  font-family: var(--pq-serif);
+  font-family: var(--pq-display);
   font-weight: 700;
   font-size: 0.85rem;
   text-align: center;
@@ -70,13 +98,13 @@ body {
   flex: none;
 }
 .pq-seal[data-state="active"], .pq-seal[data-state="live"] { color: var(--pq-live); }
-.pq-seal[data-state="revoked"] { color: var(--pq-seal); }
+.pq-seal[data-state="revoked"] { color: var(--pq-danger); }
 .pq-seal[data-state="draft"], .pq-seal[data-state="expired"] { color: var(--pq-steel); }
 
 /* Small inline state word in tables. */
 .pq-state { font-weight: 600; }
 .pq-state[data-state="live"], .pq-state[data-state="active"], .pq-state[data-state="valid"] { color: var(--pq-live); }
-.pq-state[data-state="revoked"], .pq-state[data-state="disabled"] { color: var(--pq-seal); }
+.pq-state[data-state="revoked"], .pq-state[data-state="disabled"] { color: var(--pq-danger); }
 .pq-state[data-state="expired"] { color: var(--pq-steel); }
 
 .pq-empty { padding: 2.5rem 1rem; text-align: center; color: var(--pq-steel); }
@@ -84,7 +112,7 @@ body {
 
 code, .pq-id { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.85em; }
 
-:focus-visible { outline: 2px solid var(--pq-seal); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--pq-ink); outline-offset: 2px; }
 
 @media (max-width: 640px) {
   .pq-page { padding: 1.25rem 1rem 3rem; }

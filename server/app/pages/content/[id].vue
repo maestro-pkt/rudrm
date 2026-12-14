@@ -274,7 +274,7 @@ const rangeText = (s: any) =>
 .top { margin-top: 0.75rem; }
 .title-field { max-width: 32rem; margin-bottom: 1.25rem; }
 h3.first { margin-top: 0; }
-.revoked-note { color: var(--pq-seal); font-weight: 600; }
+.revoked-note { color: var(--pq-danger); font-weight: 600; }
 .save-bar {
   position: sticky;
   bottom: 0;
@@ -290,7 +290,7 @@ h3.first { margin-top: 0; }
   flex-wrap: wrap;
   z-index: 2;
 }
-.save-bar.dirty { border-color: var(--pq-seal); box-shadow: 0 -2px 0 var(--pq-seal) inset; }
+.save-bar.dirty { border-color: var(--pq-brand); box-shadow: 0 -3px 0 var(--pq-brand) inset; }
 .save-bar p, .problems { margin: 0; }
 .problems { padding-left: 1.25rem; }
 .flat { margin: 0; }

@@ -137,11 +137,11 @@ const DOC_STYLE = `
 .doc .ordered { counter-increment: pqol; }
 .doc :not(.ordered) + .ordered, .doc .ordered:first-child { counter-reset: pqol; }
 .doc .ordered::before { content: counter(pqol) "."; position: absolute; left: 0; }
-.doc blockquote { border-left: 3px solid #bbb; padding-left: 1em; color: #444; }
-.doc pre { background: #f3f3f3; padding: 0.6em 0.8em; }
+.doc blockquote { border-left: 3px solid var(--pq-line); padding-left: 1em; color: var(--pq-steel); }
+.doc pre { background: var(--pq-wash); padding: 0.6em 0.8em; }
 .doc .m-b { font-weight: 700; } .doc .m-i { font-style: italic; } .doc .m-u { text-decoration: underline; }
 .doc .m-s { text-decoration: line-through; } .doc .m-u.m-s { text-decoration: underline line-through; }
-.doc .m-c { background: #f0f0f0; }
+.doc .m-c { background: var(--pq-wash); }
 .doc canvas { display: block; max-width: 100%; height: auto; }
 `;
 
@@ -618,6 +618,7 @@ onUnmounted(() => {
         Open in protected viewer
       </button>
       <span v-if="protectedMessage && status === 'ready'" class="clip-message">{{ protectedMessage }}</span>
+      <ThemeToggle class="viewer-theme" />
       <span v-if="viewTier === 'E'" class="tier-badge" :title="captureState">
         Protected viewer{{ captureState === "protected" ? ", capture blocked" : `, ${captureState}` }}
       </span>
@@ -639,7 +640,8 @@ onUnmounted(() => {
 }
 .viewer-root {
   padding: 1rem 1.5rem 3rem;
-  background: #fff;
+  background: var(--pq-paper);
+  color: var(--pq-ink);
   min-height: 100vh;
   box-sizing: border-box;
 }
@@ -654,7 +656,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: rgba(0, 0, 0, 0.15);
+  color: rgba(var(--pq-ink-rgb), 0.15);
   font-size: 1.2rem;
   transform: rotate(-20deg);
 }
@@ -664,14 +666,22 @@ onUnmounted(() => {
   align-items: center;
   margin-bottom: 1rem;
 }
+.viewer-theme {
+  order: 1;
+  margin-left: auto;
+}
+.tier-badge + .viewer-theme,
+.viewer-theme + .tier-badge {
+  margin-left: 0.5rem;
+}
 .tier-badge {
   margin-left: auto;
   font-size: 0.85rem;
-  color: #333;
+  color: var(--pq-steel);
 }
 .clip-message {
   font-size: 0.9rem;
-  color: #444;
+  color: var(--pq-steel);
 }
 .hidden-notice {
   padding: 1rem;

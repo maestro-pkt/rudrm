@@ -1,45 +1,71 @@
-// OpenVue theme for the creator/admin pages (milestone 8): Aura, recoloured.
-// Primary is the oxblood "seal" used for create/save and for revoking;
-// surfaces are a cool stone grey. Tokens match app/assets/console.css.
+// OpenVue theme (milestone 8): Aura in the RUDRM brand colours, yellow
+// #FFD400 and black #111111 (docs/brand/logo). Yellow is unreadable as text on
+// white, so light mode's primary is black with yellow lettering, and dark
+// mode's is yellow with black. Tokens match app/assets/console.css.
 import { definePreset } from "@openuxkit/themes";
 import Aura from "@openvue/themes/aura";
 
-const Seal = definePreset(Aura, {
+const Roo = definePreset(Aura, {
   semantic: {
     primary: {
-      50: "#f8eef0",
-      100: "#efd6db",
-      200: "#deadb6",
-      300: "#c67e8c",
-      400: "#a8566a",
-      500: "#7b2d3a",
-      600: "#6b2733",
-      700: "#5a202b",
-      800: "#481a22",
-      900: "#36131a",
-      950: "#230c11",
+      50: "#fffbe0",
+      100: "#fff4b3",
+      200: "#ffec80",
+      300: "#ffe34d",
+      400: "#ffdb26",
+      500: "#ffd400",
+      600: "#d6b200",
+      700: "#a88c00",
+      800: "#7a6600",
+      900: "#524400",
+      950: "#2e2600",
     },
     colorScheme: {
       light: {
+        primary: { color: "#111111", contrastColor: "#ffd400", hoverColor: "#2e2e2e", activeColor: "#444444" },
+        highlight: { background: "{primary.100}", focusBackground: "{primary.200}", color: "#111111", focusColor: "#111111" },
         surface: {
           0: "#ffffff",
-          50: "#f6f7f5",
-          100: "#edefeb",
-          200: "#dde1dc",
-          300: "#c8cec9",
-          400: "#9ba5a2",
-          500: "#56686f",
-          600: "#435258",
-          700: "#334046",
-          800: "#26323a",
-          900: "#1c2a2f",
-          950: "#111a1e",
+          50: "#f7f7f4",
+          100: "#efefea",
+          200: "#e2e2dc",
+          300: "#cfcfc8",
+          400: "#9d9d96",
+          500: "#63635e",
+          600: "#4d4d49",
+          700: "#383835",
+          800: "#262624",
+          900: "#191918",
+          950: "#111111",
+        },
+      },
+      dark: {
+        primary: { color: "#ffd400", contrastColor: "#111111", hoverColor: "#ffdb26", activeColor: "#ffe34d" },
+        highlight: {
+          background: "color-mix(in srgb, #ffd400, transparent 84%)",
+          focusBackground: "color-mix(in srgb, #ffd400, transparent 76%)",
+          color: "#f2f2ee",
+          focusColor: "#f2f2ee",
+        },
+        surface: {
+          0: "#ffffff",
+          50: "#f2f2ee",
+          100: "#e2e2dc",
+          200: "#cfcfc8",
+          300: "#b4b4ad",
+          400: "#a3a39c",
+          500: "#73736d",
+          600: "#4a4a46",
+          700: "#343431",
+          800: "#232321",
+          900: "#1b1b1a",
+          950: "#111111",
         },
       },
     },
-    focusRing: { width: "2px", style: "solid", color: "{primary.500}", offset: "2px" },
+    focusRing: { width: "2px", style: "solid", color: "{primary.color}", offset: "2px" },
   },
 });
 
-// No dark mode: the console is a light, paper-like surface by design.
-export default { preset: Seal, options: { darkModeSelector: ".pq-dark-never" } };
+// The class is set on <html> by the head script in nuxt.config.ts.
+export default { preset: Roo, options: { darkModeSelector: ".rudrm-dark" } };

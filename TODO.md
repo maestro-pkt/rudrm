@@ -220,6 +220,27 @@ The server change: behind a passthrough proxy every connection appears to come f
 Running KMS_PROVIDER=kmip docker compose --profile pki --… · 11s
 ⎿ $ KMS_PROVIDER=kmip docker compose --profile pki --profile kms up -d nuxt-mtls 2>&1 | tail -3; for i in $(seq 1 60); do docker compose logs --since 3m nuxt-mtls 2>&1 | grep -q "RUDRM listening" && break; sleep 5; done; docker compose logs --since 3m nuxt-mtls 2>&1 | grep -i -E "error|listening|warn… (11s · 3 lines)
 
+Since Eviden KMS uses BSL 1.1 and only allows 2 vCPUs, would Openstack Barbican, Infiscal KMS or https://github.com/jeltjongsma/KMS be a better example of integrating with a KMS?
+
+Tier E needs more than the MSI. It also needs an enrolled device key, -- why is a device key required? What does the device key do?
+
+certificate request instead.
+
+- Left out on purpose: TPM key attestation and PCR quotes, a device enrolment page in the console, Authenticode-signing the agent, and protecting the WebView2 renderer processes.
+
+Does the plan cover what you want? And how should it be carried out?
+
+- Subagent-driven: a fresh agent implements each task and another reviews it before the next one starts. I recommend this one. The tasks depend heavily on each other's interfaces across Rust, TypeScript and C#, and a mistake in the service or the signed request strings would quietly weaken the security work.
+- Native: I implement every task in this session, with one review of the whole branch at the end.
+
+- **TPM key attestation and PCR quote** (`NCryptCreateClaim`, AIK, EK certificate chain to the TPM vendor). Phase A proves the key is non-exportable on _some_ TPM only by trusting enrolment. This needs its own plan.
+- **A device enrolment page in the admin console.** Enrolment is by script plus `POST /api/admin/devices`.
+- **Authenticode-signing rudrm-agent and the MSI.** The add-in checks the install path instead.
+- **Protecting WebView2's renderer processes**, where plaintext lives, and anything against admin or kernel readers.
+
 LOAD TESTING of different size notezs
 postgres encryption? Can the KMS manage it?
 does rustfs have encryption? Can the KMS manage it?
+request print privilege
+request print privilege without watermark
+use new logo and apply that style to the ui. allow switching between a light mode/dark mode

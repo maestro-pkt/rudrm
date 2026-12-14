@@ -42,13 +42,16 @@ export function morseStrip(userNumber: string, colour: string): { url: string; w
   return { url: `data:image/svg+xml,${encodeURIComponent(svg)}`, width };
 }
 
-// Text colour #1c2a2f (--pq-ink); the marks use it at lower opacity.
-const INK = "28, 42, 47";
+// The marks use the text colour (--pq-ink in assets/console.css) at lower
+// opacity. An SVG data: URL can't read a custom property, so the Morse strip
+// is built once per theme.
+const INK = { light: "17, 17, 17", dark: "242, 242, 238" };
 const LINE = 1.9; // unitless line-height of watermarked text; the Morse tile is one line box tall
 
 /** CSS for the frame and the Morse lines, for a <style> inside the shadow root. */
 export function watermarkStyle(userNumber: string): string {
-  const morse = morseStrip(userNumber, `rgba(${INK}, 0.38)`);
+  const light = morseStrip(userNumber, `rgba(${INK.light}, 0.38)`);
+  const dark = morseStrip(userNumber, `rgba(${INK.dark}, 0.38)`);
   return `
 .wm { position: relative; padding: 0 2.4rem; }
 /* Spaces stay real spaces (glyphfont.ts), so lines wrap between words.
@@ -56,15 +59,16 @@ export function watermarkStyle(userNumber: string): string {
 .wm-body { overflow-wrap: break-word; }
 .wm-side { position: absolute; top: 0; bottom: 0; width: 1.4rem; overflow: hidden; writing-mode: vertical-rl;
   font: 600 0.72rem/1.4rem ui-monospace, Consolas, monospace; letter-spacing: 0.35em; white-space: nowrap;
-  color: rgba(${INK}, 0.32); user-select: none; pointer-events: none; }
+  color: rgba(var(--pq-ink-rgb, ${INK.light}), 0.32); user-select: none; pointer-events: none; }
 .wm-left { left: 0; transform: rotate(180deg); }
 .wm-right { right: 0; }
 .wm-body p, .wm-body .li, .wm-body blockquote {
   line-height: ${LINE};
-  background-image: url("${morse.url}");
+  background-image: url("${light.url}");
   background-repeat: repeat;
-  background-size: ${morse.width}px ${LINE}em;
+  background-size: ${light.width}px ${LINE}em;
 }
+:host-context(html.rudrm-dark) .wm-body :is(p, .li, blockquote) { background-image: url("${dark.url}"); }
 `;
 }
 
