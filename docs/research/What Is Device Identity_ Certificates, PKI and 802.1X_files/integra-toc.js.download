@@ -1,0 +1,434 @@
+/**
+ * Integra Table of Contents JavaScript
+ * 
+ * HOW TO USE (Quick Reference)
+ * ------------------------------------------------------------
+ * 1. This script auto-generates a Table of Contents (TOC) for headings (h2, h3) inside the `.content` container if a `.toc` element is present.
+ * 2. Headings are automatically assigned slug-based IDs for anchor navigation.
+ * 3. Numeric anchor elements (with IDs like `toc-0-1`) are inserted before each heading for scroll offset support. These are cleaned up and not duplicated.
+ * 4. To EXCLUDE a heading from the TOC, add the attribute: `data-toc-exclude` to your heading element. Example:
+ *      <h2 data-toc-exclude>Hidden from TOC</h2>
+ * 5. Smooth scrolling and scrollspy are supported for TOC navigation. The scroll offset is 128px for fixed headers.
+ * 6. In Elementor Editor, the TOC auto-updates on content changes using MutationObserver. Initialization is debounced and protected against infinite loops.
+ * 7. jQuery is required but will fallback and retry if not immediately available.
+ * 8. Headings h2, h3, h4, and h5 are included by default. To change, update the selector in the code.
+ * 9. Numeric anchors are invisible and do not affect layout.
+ * 10. If no headings are found, or no `.content` container exists, TOC will not render and a warning is logged.
+ *
+ * Quirks & Notes:
+ * - If you use Elementor, adding `data-toc-exclude` may require custom HTML or an attributes panel.
+ * - Numeric anchors are cleaned up on each initialization to prevent DOM bloat.
+ * - The script is robust against caching plugins and async loading scenarios.
+ * - For best results, ensure your headings are inside `.content` and your TOC container uses `.toc`.
+ * ------------------------------------------------------------
+ * @package Integra_Elements
+ * @version 1.0.0
+ * @no-minify
+ */
+
+// Defensive wrapper to handle caching plugin issues
+(function () {
+  'use strict';
+
+  // Check if jQuery is available, with fallback loading
+  function ensureJQuery(callback) {
+    if (typeof jQuery !== 'undefined' && jQuery) {
+      callback(jQuery);
+    } else if (typeof $ !== 'undefined' && $) {
+      callback($);
+    } else {
+      // Fallback: wait a bit and try again (for async loading scenarios)
+      var attempts = 0;
+      var maxAttempts = 10;
+      var interval = setInterval(function () {
+        attempts++;
+        if (typeof jQuery !== 'undefined' && jQuery) {
+          clearInterval(interval);
+          callback(jQuery);
+        } else if (attempts >= maxAttempts) {
+          clearInterval(interval);
+          console.warn('Integra TOC: jQuery not available after multiple attempts');
+        }
+      }, 100);
+    }
+  }
+
+  // Main initialization function
+  function initIntegraTOC($) {
+    // Ensure DOM is ready with multiple fallbacks
+    function domReady(fn) {
+      if (document.readyState === 'loading') {
+        if ($ && $.fn) {
+          $(document).ready(fn);
+        } else {
+          document.addEventListener('DOMContentLoaded', fn);
+        }
+      } else {
+        fn();
+      }
+    }
+
+    // Centralized scroll function for consistent behavior
+    function scrollTo(targetElementOrId, offset = 128) {
+      let targetElement;
+
+      // Handle both element objects and ID strings
+      if (typeof targetElementOrId === 'string') {
+        targetElement = document.getElementById(targetElementOrId);
+      } else {
+        targetElement = targetElementOrId;
+      }
+
+      if (!targetElement) {
+        console.warn('Integra TOC: Target element not found for scrolling');
+        return false;
+      }
+
+      // Calculate target position with offset
+      const targetPosition = targetElement.getBoundingClientRect().top + window.scrollY - offset;
+
+      // Smooth scroll to target
+      window.scrollTo({
+        top: targetPosition,
+        behavior: 'smooth'
+      });
+
+      // Handle Elementor editor iframe scrolling if needed
+      const isElementorEditor = document.body.classList.contains('elementor-editor-active') ||
+        window.location.href.includes('elementor-preview');
+
+      if (isElementorEditor) {
+        const elementorPreview = document.querySelector('#elementor-preview-iframe');
+        if (elementorPreview && elementorPreview.contentWindow) {
+          const iframeTarget = elementorPreview.contentDocument.getElementById(
+            typeof targetElementOrId === 'string' ? targetElementOrId : targetElement.id
+          );
+          if (iframeTarget) {
+            const iframeTargetPosition = iframeTarget.getBoundingClientRect().top +
+              elementorPreview.contentWindow.scrollY - offset;
+            elementorPreview.contentWindow.scrollTo({
+              top: iframeTargetPosition,
+              behavior: 'smooth'
+            });
+          }
+        }
+      }
+
+      return true;
+    }
+
+    domReady(function () {
+      try {
+
+        // Flag to prevent recursive initialization
+        let isInitializing = false;
+
+        // Function to initialize TOC
+        function initializeTOC() {
+          // Set flag to prevent observer from triggering during initialization
+          isInitializing = true;
+
+          try {
+            // If we've found a .toc element, proceed with ToC generation
+            if (document.querySelector(".toc")) {
+
+              // Find all headings inside .entry-content
+              const entryContent = document.querySelector(".content");
+
+              if (!entryContent) {
+                return false;
+              }
+
+              // Select all h2-h6 for ToC and scrollspy, excluding those with data-toc-exclude
+              const allHeadings = entryContent.querySelectorAll("h2, h3, h4, h5");
+
+              // Array of container classes whose headings should be excluded from TOC
+              // Add any class names here to automatically exclude all headings inside those containers
+              const excludedContainerClasses = [
+                'spec-cards-widget',
+                'content-widget--center',
+                'faq-details-list'
+                // Add more classes here as needed, e.g., 'another-widget', 'exclude-from-toc'
+              ];
+
+              // Filter headings: exclude those with data-toc-exclude attribute or inside excluded containers
+              const headings = Array.from(allHeadings).filter(heading => {
+                // Check for data-toc-exclude attribute
+                if (heading.hasAttribute('data-toc-exclude')) {
+                  return false;
+                }
+
+                // Check if heading is inside any excluded container
+                for (const containerClass of excludedContainerClasses) {
+                  if (heading.closest(`.${containerClass}`)) {
+                    return false;
+                  }
+                }
+
+                return true;
+              });
+
+              if (headings.length === 0) {
+                return false;
+              }
+
+              // Clean up existing numeric anchors to prevent duplicates
+              entryContent.querySelectorAll('a[id^="toc-"]').forEach(anchor => {
+                // Only remove if it's a numeric anchor (not a slug)
+                if (/^toc-[0-9-]+$/.test(anchor.id)) {
+                  anchor.remove();
+                }
+              });
+
+              // Function to create slug from heading text
+              function createSlug(text) {
+                return text
+                  .toLowerCase()
+                  .trim()
+                  .replace(/[^\w\s-]/g, '') // Remove special characters
+                  .replace(/\s+/g, '-') // Replace spaces with hyphens
+                  .replace(/-+/g, '-') // Replace multiple hyphens with single hyphen
+                  .replace(/^-|-$/g, ''); // Remove leading/trailing hyphens
+              }
+
+              // Assign IDs based on hierarchy and content
+              let tocCounters = [0]; // For h2-h6
+              const usedSlugs = new Set(); // Track used slugs to avoid duplicates
+
+              headings.forEach((heading) => {
+                const level = parseInt(heading.tagName[1]) - 2; // h2=0, h3=1, etc.
+
+                // Reset lower levels
+                for (let i = level + 1; i < tocCounters.length; i++)
+                  tocCounters[i] = 0;
+                tocCounters[level] = (tocCounters[level] || 0) + 1;
+
+                // Build numeric id string as fallback
+                let idParts = [];
+                for (let i = 0; i <= level; i++) idParts.push(tocCounters[i] - 1);
+                const numericId = "toc-" + idParts.join("-");
+
+                // Create slug-based ID from heading content
+                let slug = createSlug(heading.textContent);
+
+                // Handle duplicate slugs by appending a number
+                if (usedSlugs.has(slug)) {
+                  let counter = 2;
+                  while (usedSlugs.has(slug + '-' + counter)) {
+                    counter++;
+                  }
+                  slug = slug + '-' + counter;
+                }
+                usedSlugs.add(slug);
+
+                // Set the slug as the primary ID
+                heading.id = slug;
+
+                // Add an invisible anchor element before the heading for the numeric ID
+                // Only create if it doesn't already exist
+                if (!document.getElementById(numericId)) {
+                  const numericAnchor = document.createElement('a');
+                  numericAnchor.id = numericId;
+                  numericAnchor.style.position = 'relative';
+                  numericAnchor.style.top = '-128px';
+                  numericAnchor.style.visibility = 'hidden';
+                  numericAnchor.className = 'toc-numeric-anchor'; // Add class for easier identification
+                  heading.parentNode.insertBefore(numericAnchor, heading);
+                }
+              });
+
+              // Generate ToC HTML with Bootstrap toc-nav-list classes
+              function buildToc(headings) {
+                let tocHtml = '<ul class="toc-nav-list flex-column">';
+
+                headings.forEach((heading) => {
+                  const level = parseInt(heading.tagName[1]); // h2=2, h3=3, h4=4, h5=5
+                  const levelClass = `toc-nav-item-h${level}`;
+
+                  tocHtml += `<li class="toc-nav-item ${levelClass}"><a class="toc-nav-link" href="#${heading.id}">${heading.textContent}</a></li>`;
+                });
+
+                tocHtml += '</ul>';
+                return tocHtml;
+              }
+
+              // Insert the heading and toc-nav-list into .toc
+              const tocContainer = document.querySelector(".toc");
+              if (tocContainer && headings.length) {
+                const tocList = buildToc(Array.from(headings));
+                // Find existing toc-nav-list and toc-sub-nav-list elements and replace them
+                const existingLists = tocContainer.querySelectorAll(".toc-nav-list, .toc-sub-nav-list");
+                if (existingLists.length > 0) {
+                  // Remove all existing lists
+                  existingLists.forEach(list => list.remove());
+                }
+                // Insert new TOC HTML
+                tocContainer.insertAdjacentHTML('beforeend', tocList);
+
+                // Add click handlers for smooth scrolling
+                tocContainer.querySelectorAll('.toc-nav-link').forEach(function (link) {
+                  link.addEventListener('click', function (e) {
+                    e.preventDefault();
+                    const targetId = this.getAttribute('href').substring(1);
+                    scrollTo(targetId);
+                  });
+                });
+              }
+
+              // --- Custom Scrollspy logic for hierarchical active states ---
+              function getHeadingOffsets(headings) {
+                return Array.from(headings).map((h) => ({
+                  id: h.id,
+                  offset: h.getBoundingClientRect().top + window.scrollY,
+                }));
+              }
+
+              function findActiveHeading(headings, offsets) {
+                const scrollPos = window.scrollY + 128; // Offset for toc-nav
+                let activeIdx = -1;
+                for (let i = 0; i < offsets.length; i++) {
+                  if (scrollPos >= offsets[i].offset) activeIdx = i;
+                  else break;
+                }
+                return activeIdx;
+              }
+
+              function updateTocActiveStates() {
+                const allHeadings =
+                  entryContent.querySelectorAll("h2, h3, h4, h5");
+                const offsets = getHeadingOffsets(allHeadings);
+                const activeIdx = findActiveHeading(allHeadings, offsets);
+                // Remove all active classes
+                tocContainer
+                  .querySelectorAll(".toc-nav-item")
+                  .forEach((item) => item.classList.remove("active"));
+                if (activeIdx === -1) {
+                  // Always set the first toc-nav-item to active if nothing else is active
+                  const firstItem = tocContainer.querySelector(".toc-nav-item");
+                  if (firstItem) firstItem.classList.add("active");
+                  return;
+                }
+                // Activate only the current heading (not parents)
+                const current = allHeadings[activeIdx];
+                const link = tocContainer.querySelector(
+                  `.toc-nav-link[href="#${current.id}"]`
+                );
+                if (link && link.parentElement) {
+                  link.parentElement.classList.add("active");
+                }
+              }
+
+              // Listen to scroll and update ToC active states
+              window.addEventListener("scroll", updateTocActiveStates, {
+                passive: true,
+              });
+              window.addEventListener("resize", updateTocActiveStates);
+              document.addEventListener("DOMContentLoaded", updateTocActiveStates);
+              // Initial call
+              updateTocActiveStates();
+
+              return true;
+            }
+
+            return false;
+          } finally {
+            // Reset flag after initialization completes
+            isInitializing = false;
+          }
+        }
+
+        // Try to initialize immediately
+        if (!initializeTOC()) {
+          // If failed, retry with delays (useful for Elementor editor where content loads dynamically)
+          let attempts = 0;
+          const maxAttempts = 10;
+          const retryInterval = setInterval(function () {
+            attempts++;
+            if (initializeTOC()) {
+              clearInterval(retryInterval);
+              console.log('Integra TOC: Successfully initialized on attempt', attempts);
+              // After successful TOC initialization, handle URL fragments
+              handleURLFragment();
+            } else if (attempts >= maxAttempts) {
+              clearInterval(retryInterval);
+              console.warn('Integra TOC: Failed to initialize after', maxAttempts, 'attempts');
+            }
+          }, 500);
+        } else {
+          // TOC initialized immediately, handle URL fragments
+          handleURLFragment();
+        }
+
+        // Function to handle URL fragments for deep linking
+        function handleURLFragment() {
+          // Check if there's a fragment in the URL
+          const fragment = window.location.hash;
+
+          if (fragment && fragment.length > 1) {
+            // Remove the # from the fragment to get the element ID
+            const targetId = fragment.substring(1);
+
+            // Use a short delay to ensure the page has finished loading and rendering
+            setTimeout(function () {
+              if (scrollTo(targetId, 116)) {
+                console.log('Integra TOC: Scrolled to fragment:', fragment);
+              } else {
+                console.warn('Integra TOC: Element not found for fragment:', fragment);
+              }
+            }, 700);
+          }
+        }
+
+        // Watch for content changes in Elementor editor
+        const isElementorEditor = document.body.classList.contains('elementor-editor-active') ||
+          window.location.href.includes('elementor-preview');
+
+        // Declare observer in outer scope so initializeTOC can access it
+        let contentObserver = null;
+
+        if (isElementorEditor) {
+          // Use MutationObserver to detect content changes
+          const contentContainer = document.querySelector(".content") || document.body;
+          let debounceTimer;
+
+          contentObserver = new MutationObserver(function (mutations) {
+            // Ignore mutations if we're currently initializing
+            if (isInitializing) return;
+
+            // Debounce to avoid excessive re-initialization
+            clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(function () {
+              console.log('Integra TOC: Content changed, reinitializing...');
+              initializeTOC();
+            }, 300);
+          });
+
+          contentObserver.observe(contentContainer, {
+            childList: true,
+            subtree: true,
+            characterData: true
+          });
+
+          // Also listen for Elementor-specific events if available
+          if (window.elementor) {
+            elementor.hooks.addAction('panel/open_editor/widget', function () {
+              setTimeout(initializeTOC, 500);
+            });
+          }
+
+          // Listen for Elementor frontend init event
+          $(window).on('elementor/frontend/init', function () {
+            setTimeout(initializeTOC, 500);
+          });
+        }
+
+      } catch (error) {
+        console.error('Integra TOC: Initialization error', error);
+      }
+    });
+  }
+
+  // Initialize with jQuery when available
+  ensureJQuery(initIntegraTOC);
+
+})();

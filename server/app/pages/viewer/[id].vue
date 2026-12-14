@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // The viewer is a bare page: no console bar over protected content.
-definePageMeta({ layout: false });
+// definePageMeta({ layout: false });
+
+
 import { attestDevice, extensionPresent, hostInfo, inProtectedViewer, openProtectedViewer } from "~/utils/drm-extension";
 import { sideText, watermarkStyle } from "~/utils/text-watermark";
 import { agentKeyHolder, workerKeyHolder, type KeyHolder } from "~/utils/key-holder";
@@ -606,15 +608,16 @@ onUnmounted(() => {
          was null then and text never rendered. -->
     <div v-show="status === 'ready'" class="viewer-toolbar">
       <button :disabled="!canClip.word || clipBusy" @click="copyTo('word')"
-              :title="canClip.word ? 'Clip the selection (or the whole item) into Word' : 'Not allowed by this item’s policy'">
+        :title="canClip.word ? 'Clip the selection (or the whole item) into Word' : 'Not allowed by this item’s policy'">
         Copy to Word…
       </button>
       <button :disabled="!canClip.ppt || clipBusy" @click="copyTo('ppt')"
-              :title="canClip.ppt ? 'Clip the selection (or the whole item) into PowerPoint' : 'Not allowed by this item’s policy'">
+        :title="canClip.ppt ? 'Clip the selection (or the whole item) into PowerPoint' : 'Not allowed by this item’s policy'">
         Copy to PowerPoint…
       </button>
       <span class="clip-message">{{ clipMessage }}</span>
-      <button v-if="canOpenProtected" @click="openProtected" title="Tier E: the agent's own window, hidden from screen capture">
+      <button v-if="canOpenProtected" @click="openProtected"
+        title="Tier E: the agent's own window, hidden from screen capture">
         Open in protected viewer
       </button>
       <span v-if="protectedMessage && status === 'ready'" class="clip-message">{{ protectedMessage }}</span>
@@ -626,7 +629,8 @@ onUnmounted(() => {
     <div v-show="status === 'ready'" class="viewer-surface">
       <div ref="textHost"></div>
       <canvas ref="canvas"></canvas>
-      <div v-if="hidden" class="hidden-notice">Paused while this window isn't in front. Click it to show the content again.</div>
+      <div v-if="hidden" class="hidden-notice">Paused while this window isn't in front. Click it to show the content
+        again.</div>
       <div class="watermark-overlay">{{ watermarkLabel }}</div>
     </div>
   </div>
@@ -638,6 +642,7 @@ onUnmounted(() => {
   margin: 4rem auto;
   font-family: system-ui, sans-serif;
 }
+
 .viewer-root {
   padding: 1rem 1.5rem 3rem;
   background: var(--pq-paper);
@@ -645,10 +650,12 @@ onUnmounted(() => {
   min-height: 100vh;
   box-sizing: border-box;
 }
+
 .viewer-surface {
   position: relative;
   user-select: text;
 }
+
 .watermark-overlay {
   position: fixed;
   inset: 0;
@@ -660,34 +667,41 @@ onUnmounted(() => {
   font-size: 1.2rem;
   transform: rotate(-20deg);
 }
+
 .viewer-toolbar {
   display: flex;
   gap: 0.5rem;
   align-items: center;
   margin-bottom: 1rem;
 }
+
 .viewer-theme {
   order: 1;
   margin-left: auto;
 }
-.tier-badge + .viewer-theme,
-.viewer-theme + .tier-badge {
+
+.tier-badge+.viewer-theme,
+.viewer-theme+.tier-badge {
   margin-left: 0.5rem;
 }
+
 .tier-badge {
   margin-left: auto;
   font-size: 0.85rem;
   color: var(--pq-steel);
 }
+
 .clip-message {
   font-size: 0.9rem;
   color: var(--pq-steel);
 }
+
 .hidden-notice {
   padding: 1rem;
   background: #222;
   color: #fff;
 }
+
 @media print {
   .viewer-root {
     display: none;
