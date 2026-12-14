@@ -14,22 +14,31 @@
 //! certificate byte-for-byte, and a signature produced this way verifies
 //! correctly against that certificate using Node's `node:crypto`.
 
+// ML-DSA is the post-quantum signature algorithm. A "TLV" (tag, length, value)
+// is the building block of DER, the binary format inside a PEM file.
+// `Zeroizing<T>` is a wrapper that overwrites its contents when destroyed.
 use ml_dsa::{Keypair, MlDsa65, SigningKey, VerifyingKey};
 use signature::Signer;
 use std::fs;
 use std::path::Path;
 use zeroize::Zeroizing;
 
+// `SigningKey<MlDsa65>` is a template instance: the parameter set ML-DSA-65.
 pub struct DeviceKey {
     signing_key: SigningKey<MlDsa65>,
 }
 
 /// Minimal DER TLV reader (definite-length form only, which is all
 /// OpenSSL emits for these structures). Returns (tag, value, bytes_consumed).
+// Returns a tuple. The middle item is a slice pointing INTO `buf` (no copy); the
+// compiler makes sure it can't outlive `buf`. Out-of-range indexing panics
+// rather than reading stray memory.
 fn read_tlv(buf: &[u8]) -> (u8, &[u8], usize) {
     let tag = buf[0];
     let mut i = 1usize;
     let len: usize;
+    // Short form: the byte is the length. Long form: its low 7 bits say how many
+    // big-endian length bytes follow.
     if buf[1] < 0x80 {
         len = buf[1] as usize;
         i += 1;
@@ -52,6 +61,7 @@ const ML_DSA_65_SPKI_PREFIX: [u8; 22] = [
 ];
 
 impl DeviceKey {
+    // The whole private key is derived from 32 random bytes (the "seed").
     pub fn from_seed(seed: &[u8; 32]) -> Self {
         // The key zeroizes itself on drop (ml-dsa's `zeroize` feature).
         DeviceKey { signing_key: SigningKey::<MlDsa65>::from_seed(&ml_dsa::B32::from(*seed)) }
@@ -64,12 +74,15 @@ impl DeviceKey {
         Ok((Self::from_seed(&seed), seed))
     }
 
+    // The public key in the standard certificate encoding: fixed header + key bytes.
     pub fn public_spki_der(&self) -> Vec<u8> {
         let mut der = ML_DSA_65_SPKI_PREFIX.to_vec();
         der.extend_from_slice(self.verifying_key().encode().as_slice());
         der
     }
 
+    // Parse the PEM file by hand down to the 32-byte seed (why: top of file).
+    // `pem_str` is Zeroizing, so the text of the private key is wiped on return.
     pub fn load_from_pkcs8_pem(path: &Path) -> Result<Self, String> {
         let pem_str = Zeroizing::new(fs::read_to_string(path).map_err(|e| format!("reading {path:?}: {e}"))?);
         let parsed = pem::parse(pem_str.as_str()).map_err(|e| format!("parsing PEM: {e}"))?;
@@ -77,6 +90,7 @@ impl DeviceKey {
 
         // PKCS8 PrivateKeyInfo ::= SEQUENCE { version INTEGER,
         //   algorithm AlgorithmIdentifier, privateKey OCTET STRING }
+        // 0x30 = SEQUENCE, 0x04 = OCTET STRING. `_` discards a tuple element.
         let (tag0, pki_body, _) = read_tlv(der_bytes);
         if tag0 != 0x30 {
             return Err("expected outer SEQUENCE".into());
@@ -100,6 +114,8 @@ impl DeviceKey {
             return Err("expected seed OCTET STRING".into());
         }
 
+        // `try_into` converts a slice to a fixed 32-byte array, failing if the length is
+        // wrong.
         let seed: ml_dsa::B32 = seed_bytes
             .try_into()
             .map_err(|_| "seed is not 32 bytes".to_string())?;
@@ -108,6 +124,7 @@ impl DeviceKey {
         })
     }
 
+    // Sign a message; returns the signature bytes (about 3.3 KB for ML-DSA-65).
     pub fn sign(&self, message: &[u8]) -> Vec<u8> {
         self.signing_key.sign(message).encode().to_vec()
     }
@@ -117,6 +134,7 @@ impl DeviceKey {
     }
 }
 
+// Checks against the test PKI's device certificate.
 #[cfg(test)]
 mod tests {
     use super::*;

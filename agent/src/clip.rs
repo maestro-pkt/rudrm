@@ -2,7 +2,7 @@
 //! PowerPoint" + §7). The add-in never talks to the server and never sees
 //! a key: it asks this agent (over the named pipe, `pipe.rs`) to
 //!
-//! - `pending`: list the device owner's unredeemed grants for an app;
+//! - `pending`: list the signed-in person's unredeemed grants for an app;
 //! - `redeem`: claim one, getting back a *package* - the clip license plus
 //!   the segment ciphertext, no keys - which the add-in stores in the
 //!   document (Word: a CustomXMLPart);
@@ -16,6 +16,9 @@
 //! The only state kept between calls is the lease chain (licenseId ->
 //! last leaseId), so renewals bump `renewalCount` server-side.
 
+// A "clip" is a piece of protected content pasted into Office. The structs below
+// mirror the server's JSON; rename_all = "camelCase" maps `grant_id` to
+// "grantId".
 use crate::device_api::DeviceApi;
 use crate::lease_crypto::{decrypt_segment, lease_purpose, new_kem, unwrap_lease};
 use base64::engine::general_purpose::STANDARD as B64;
@@ -27,7 +30,7 @@ use std::sync::Mutex;
 
 /// What `redeem` returns and the add-in persists in the document. Holds
 /// no key material - the ciphertext is useless without a lease, and a
-/// lease can only be obtained by the device the license is bound to.
+/// lease can only be obtained by the person and device the license is bound to.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipPackage {
@@ -54,6 +57,7 @@ pub struct PackageSegment {
 
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
+// What goes back to the add-in: plain text, plus when to ask again.
 pub struct OpenedClip {
     pub license_id: String,
     pub lease_id: String,
@@ -70,6 +74,7 @@ pub struct Paragraph {
     pub text: String,
 }
 
+// The server's reply to a lease request. `default`: a missing field is None.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct LeaseResponse {
@@ -95,9 +100,14 @@ struct Trim {
 /// Cuts the first and last paragraph down to the selected text. Offsets are
 /// UTF-16 code units (what the browser counted), clamped to the text and
 /// moved off a surrogate pair's middle; end exclusive.
+// `&mut Vec<..>` = modify the caller's list in place. The browser counts
+// characters in UTF-16 (as JS strings do) while Rust strings are UTF-8, hence
+// the conversion.
 fn apply_trim(paragraphs: &mut Vec<Paragraph>, trim: Trim) {
     let cut = |text: &str, from: usize, to: Option<usize>| -> String {
         let units: Vec<u16> = text.encode_utf16().collect();
+        // Clamp an offset, and step back if it lands between the two halves of a
+        // surrogate pair (0xDC00-0xDFFF is the second half).
         let fix = |mut i: usize| {
             i = i.min(units.len());
             if i > 0 && i < units.len() && (0xDC00..0xE000).contains(&units[i]) {
@@ -108,6 +118,8 @@ fn apply_trim(paragraphs: &mut Vec<Paragraph>, trim: Trim) {
         let (a, b) = (fix(from), fix(to.unwrap_or(units.len())));
         String::from_utf16_lossy(&units[a..b.max(a)])
     };
+    // Trim the first and last paragraphs, then drop those outside the range
+    // (`retain` = keep where true).
     for p in paragraphs.iter_mut() {
         let from = if p.index == trim.start_index { trim.start_offset } else { 0 };
         let to = (p.index == trim.end_index).then_some(trim.end_offset);
@@ -125,11 +137,15 @@ struct WrappedKey {
     wrapped_key: String,
 }
 
+// The only memory kept between requests: licenseId -> last leaseId. A Mutex
+// because several pipe connections may use it at once.
 #[derive(Default)]
 pub struct ClipState {
     last_lease: Mutex<HashMap<String, String>>,
 }
 
+// Ask the server which grants are waiting for Word or PowerPoint. The second
+// argument of signed_post is the "purpose" that gets signed.
 pub async fn pending(api: &DeviceApi, target_app: &str) -> Result<Value, String> {
     check_target_app(target_app)?;
     let mut fields = Map::new();
@@ -143,8 +159,12 @@ pub async fn redeem(api: &DeviceApi, grant_id: &str) -> Result<ClipPackage, Stri
     api.signed_post("/api/clip/redeem", &format!("clip-redeem\n{grant_id}"), fields).await
 }
 
+// Lease keys, decrypt, return text. Every secret here is a local variable, so it
+// is destroyed (and wiped) when the function returns.
 pub async fn open(api: &DeviceApi, state: &ClipState, pkg: &ClipPackage) -> Result<OpenedClip, String> {
     let segment_ids: Vec<String> = pkg.segments.iter().map(|s| s.segment_id.clone()).collect();
+    // Lock, look up, copy the value out; the lock is released at the end of this
+    // statement. `unwrap` here only fails if another thread crashed while holding it.
     let previous = state.last_lease.lock().unwrap().get(&pkg.license_id).cloned();
 
     let (dk, pub_b64url) = new_kem();
@@ -162,6 +182,7 @@ pub async fn open(api: &DeviceApi, state: &ClipState, pkg: &ClipPackage) -> Resu
     let wrapped: Vec<(String, String)> = lease.segments.iter().map(|w| (w.segment_id.clone(), w.wrapped_key.clone())).collect();
     let deks = unwrap_lease(&dk, &lease.kem_ciphertext, &lease.lease_id, &wrapped)?;
 
+    // Decrypt each segment of the package with its leased key.
     let mut paragraphs = Vec::with_capacity(pkg.segments.len());
     for seg in &pkg.segments {
         let dek = deks.get(&seg.segment_id).ok_or_else(|| format!("lease has no key for segment {}", seg.segment_id))?;
@@ -188,6 +209,7 @@ pub async fn open(api: &DeviceApi, state: &ClipState, pkg: &ClipPackage) -> Resu
 /// JSON `{b, t, m}` (block type, text, formatting marks - server/utils/
 /// document.ts), of which only the text goes into Office. Headings, list
 /// items and quotes arrive as plain paragraphs, without bold or italic.
+/// Any other kind (an image tile) is refused.
 fn segment_text(kind: &str, plain: Vec<u8>) -> Result<String, String> {
     let text = String::from_utf8(plain).map_err(|_| "not UTF-8 text".to_string())?;
     match kind {
@@ -213,6 +235,7 @@ fn check_target_app(app: &str) -> Result<(), String> {
 }
 
 fn renew_after_ms(expires_at: &str) -> u64 {
+    // let-else: if the date can't be parsed, renew in a minute.
     let Some(expiry) = parse_rfc3339_ms(expires_at) else { return 60_000 };
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -223,6 +246,9 @@ fn renew_after_ms(expires_at: &str) -> u64 {
 
 /// Parses the `YYYY-MM-DDTHH:MM:SS(.fff)Z` form JSON.stringify(Date)
 /// produces. Not a general RFC 3339 parser - the server only emits UTC.
+// Hand-written date parsing to avoid a date library. Returns milliseconds since
+// 1970, or None. In `d.next()??` the first `?` handles "no more parts" and the
+// second "not a number".
 fn parse_rfc3339_ms(s: &str) -> Option<i64> {
     let s = s.strip_suffix('Z')?;
     let (date, time) = s.split_once('T')?;

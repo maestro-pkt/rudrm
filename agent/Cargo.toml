@@ -1,8 +1,16 @@
+# The project file: what package.json is to Node. `cargo build` compiles,
+# `cargo test` runs the tests; Cargo.lock pins exact versions.
 [package]
 name = "rudrm-agent"
 version = "0.1.0"
 edition = "2021"
 
+# "features" switch optional parts of a library on, like compile-time options.
+# ml-dsa / ml-kem: the post-quantum signature and key-exchange algorithms.
+# zeroize: wipes secrets from memory. reqwest: HTTP client. rustls: TLS.
+# tokio: async runtime. serde: converts structs to and from JSON. clap: command
+# line. aes-gcm / hkdf / sha2: symmetric crypto. getrandom: secure random bytes.
+# x509-cert: certificate parsing.
 [dependencies]
 ml-dsa = { version = "0.1.2", features = ["pkcs8", "zeroize"] }
 zeroize = "1"
@@ -24,6 +32,9 @@ sha2 = "0.11"
 getrandom = "0.4"
 x509-cert = { version = "0.3", default-features = false, features = ["std"] }
 
+# Windows only. windows: Microsoft's bindings to the Win32 API (each feature is
+# a group of headers). rustls-cng: TLS with a key held by Windows.
+# webview2-com: the Edge-based web view. windows-service: being a service.
 [target.'cfg(windows)'.dependencies]
 rustls-cng = { version = "0.8", default-features = false, features = ["aws-lc-rs", "logging", "tls12"] }
 webview2-com = "0.39"
@@ -51,5 +62,6 @@ windows = { version = "0.62", features = [
   "Win32_System_Diagnostics_ToolHelp",
 ] }
 
+# Used by the tests only.
 [dev-dependencies]
 p256 = { version = "0.14", features = ["ecdsa", "pkcs8"] }

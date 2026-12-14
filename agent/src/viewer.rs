@@ -31,6 +31,14 @@
 //! What it doesn't stop: a camera, kernel-level capture, or someone who can
 //! read this process's (or WebView2's) memory - the same limits as Office.
 
+// Layout of this file:
+//   TierESession    the keys, and the requests the web page can make about them
+//   helpers         input validation and small string functions
+//   window_proc     Win32 window callback
+//   run()           create window -> exclude from capture -> start WebView2 ->
+//                   lock it down -> message bridge -> message loop -> clean up
+// WebView2 is a COM API (the Edge browser engine as a control). Its handlers are
+// registered with `add_Xxx(handler, &token)`, like addEventListener.
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -56,6 +64,7 @@ use base64::Engine;
 use ml_kem::{DecapsulationKey, MlKem768};
 use zeroize::Zeroizing;
 
+// Everything `run` needs, built by main.rs.
 pub struct ViewerOptions {
     pub server: String,
     pub content_id: String,
@@ -69,6 +78,8 @@ pub struct ViewerOptions {
 }
 
 /// The viewer's Tier E keys. Both zeroize when dropped or replaced.
+// `pending`: the ML-KEM private key while the page is asking the server for a
+// lease. `deks`: the segment keys from the latest lease.
 #[derive(Default)]
 struct TierESession {
     /// The licence asked about and the key its lease is wrapped to.
@@ -77,6 +88,9 @@ struct TierESession {
     deks: HashMap<String, Zeroizing<Vec<u8>>>,
 }
 
+// Fetch a required string from the page's message. `std::result::Result` is
+// written in full because a COM `Result` type is also in scope here. `'a`: the
+// returned text points into `msg`.
 fn field<'a>(msg: &'a Value, name: &str) -> std::result::Result<&'a str, String> {
     msg.get(name).and_then(Value::as_str).ok_or_else(|| format!("{name} is required"))
 }
@@ -92,6 +106,8 @@ fn uuid(value: Option<&Value>, name: &str) -> std::result::Result<String, String
 
 impl TierESession {
     /// A new key for a lease: what the device must sign, and the public JWK.
+    // Step 1 of a Tier E lease. Every id from the page is checked to be a UUID before
+    // it goes into the text the device key will sign.
     fn lease_key(&mut self, msg: &Value) -> std::result::Result<(String, Value), String> {
         let license_id = uuid(msg.get("licenseId"), "licenseId")?;
         let segments = msg
@@ -100,6 +116,8 @@ impl TierESession {
             .filter(|a| !a.is_empty())
             .ok_or("segmentIds is required")?
             .iter()
+            // `::<Vec<_>, _>` (the "turbofish") names the type to collect into; `_` lets the
+            // compiler infer the rest.
             .map(|s| uuid(Some(s), "segmentIds"))
             .collect::<std::result::Result<Vec<_>, _>>()?;
         let previous = match msg.get("previousLeaseId") {
@@ -116,6 +134,7 @@ impl TierESession {
     fn handle(&mut self, kind: &str, msg: &Value) -> std::result::Result<Value, String> {
         match kind {
             "tier-e-unwrap" => {
+                // `take()` moves the value out and leaves None, so each lease key is used once.
                 let (_, dk) = self.pending.take().ok_or("no lease was asked for")?;
                 let wrapped = msg
                     .get("segments")
@@ -133,6 +152,8 @@ impl TierESession {
                 Ok(json!({ "plaintext": B64.encode(decrypt_segment(dek, &blob)?) }))
             }
             "wipe" => {
+                // Replace the whole session with an empty one; the old keys are destroyed and
+                // wiped.
                 *self = Self::default();
                 Ok(json!({}))
             }
@@ -154,6 +175,9 @@ fn reply(id: Value, result: std::result::Result<Value, String>) -> String {
     out.to_string()
 }
 
+// A per-thread global holding the WebView2 controller, so that window_proc (which
+// can't take extra arguments) can resize it. `RefCell` allows mutation through a
+// shared reference, checked at run time.
 thread_local! {
     static CONTROLLER: RefCell<Option<ICoreWebView2Controller>> = const { RefCell::new(None) };
 }
@@ -197,6 +221,8 @@ pub fn test_automation_enabled() -> bool {
     rc.is_ok() && value == 1
 }
 
+// COM returns strings the caller must free: copy into a Rust String, then
+// CoTaskMemFree.
 fn take_pwstr(p: PWSTR) -> String {
     if p.is_null() {
         return String::new();
@@ -206,6 +232,7 @@ fn take_pwstr(p: PWSTR) -> String {
     s
 }
 
+// "https://host:port/path" -> "https://host:port".
 fn origin_of(url: &str) -> String {
     // scheme://host[:port], no trailing slash
     let after = url.find("://").map(|i| i + 3).unwrap_or(0);
@@ -215,6 +242,7 @@ fn origin_of(url: &str) -> String {
     }
 }
 
+// Keep the web view the size of the window; quit the loop when it closes.
 unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
         WM_SIZE => {
@@ -247,6 +275,7 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
         return Err("--debug-port and --no-protect need a debug build and HKCU\\Software\\RUDRM\\EnableTestAutomation = 1".into());
     }
     // Before anything sensitive is in memory.
+    // (see harden.rs)
     crate::harden::restrict_self()?;
     // No outside overrides of the WebView2 runtime, profile or arguments:
     // not by policy (the registry), which would silently apply, ...
@@ -271,6 +300,8 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
     let url = format!("{server}/viewer/{}", opts.content_id);
     let allowed_prefix = format!("{server}/viewer/");
 
+    // COM setup for this thread ("single-threaded apartment"): all COM calls and
+    // callbacks happen on it.
     unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok() }.map_err(|e| format!("COM: {e}"))?;
 
     // ---- the window, excluded from capture before it's ever shown
@@ -301,6 +332,7 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
         )
         .map_err(|e| format!("CreateWindowEx: {e}"))?
     };
+    // Set the flag, then read it back. Without protection, nothing is loaded.
     let capture_state = if opts.no_protect {
         "not protected: --no-protect (test automation)".to_string()
     } else {
@@ -327,6 +359,9 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
     let _ = std::fs::create_dir_all(&data_path);
     let data_dir = HSTRING::from(data_path.as_os_str());
 
+    // WebView2 creation is asynchronous and callback-based. Each block here starts the
+    // operation, pumps messages until the callback fires, and takes the result from a
+    // channel, which makes it look synchronous.
     let environment: ICoreWebView2Environment = {
         let (tx, rx) = mpsc::channel();
         CreateCoreWebView2EnvironmentCompletedHandler::wait_for_async_operation(
@@ -345,6 +380,7 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
     };
 
     let controller: ICoreWebView2Controller = {
+        // `cast` is COM QueryInterface: ask for a newer interface of the same object.
         let env10: ICoreWebView2Environment10 = environment.cast().map_err(|e| e.to_string())?;
         let copts = unsafe { env10.CreateCoreWebView2ControllerOptions() }.map_err(|e| e.to_string())?;
         unsafe { copts.SetIsInPrivateModeEnabled(true) }.map_err(|e| e.to_string())?;
@@ -374,6 +410,7 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
     };
     CONTROLLER.with(|c| *c.borrow_mut() = Some(controller.clone()));
 
+    // Switch browser features off.
     unsafe {
         let s = webview.Settings().map_err(|e| e.to_string())?;
         s.SetAreDevToolsEnabled(automation).map_err(|e| e.to_string())?;
@@ -384,9 +421,13 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
         s3.SetAreBrowserAcceleratorKeysEnabled(false).map_err(|e| e.to_string())?;
     }
 
+    // COM writes an event registration id here; we never unregister.
     let mut token = 0i64;
     unsafe {
         // Only this item's viewer page.
+        // Three event handlers that refuse things: other URLs, new windows, downloads.
+        // `Box::new(move |_, args| ..)` is a heap-allocated lambda; `_` is the unused
+        // sender argument.
         let prefix = allowed_prefix.clone();
         webview
             .add_NavigationStarting(
@@ -429,6 +470,7 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
         // The user's client certificate, from their Windows store.
         let want = opts.user.as_ref().map(|u| u.to_ascii_lowercase());
         let wv5: ICoreWebView2_5 = webview.cast().map_err(|e| e.to_string())?;
+        // When the server asks for a client certificate, pick the wanted user's.
         wv5.add_ClientCertificateRequested(
             &ClientCertificateRequestedEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
@@ -465,8 +507,13 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
     }
 
     // ---- the bridge: the page asks, the agent answers (attestation runs on tokio)
+    // THE BRIDGE. The page does window.chrome.webview.postMessage({...}); the handler
+    // below runs on this (UI) thread. Slow work runs on tokio, which can't touch the
+    // web view, so it puts the reply on a channel and posts WM_APP to wake this
+    // thread; the message loop at the bottom then delivers it.
     let ui_thread = unsafe { GetCurrentThreadId() };
     let (reply_tx, reply_rx) = mpsc::channel::<String>();
+    // Copies for the lambda, which must own everything it uses.
     let att = (opts.server.clone(), opts.ca_bundle.clone(), opts.signer.clone());
     let api = Arc::new(DeviceApi::new(&opts.server, &opts.ca_bundle, opts.signer.clone(), None)?);
     let session = RefCell::new(TierESession::default());
@@ -486,10 +533,13 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
                     let msg: Value = serde_json::from_str(&take_pwstr(raw)).unwrap_or(Value::Null);
                     let id = msg.get("id").cloned().unwrap_or(Value::Null);
                     let tx = reply_tx.clone();
+                    // "Deliver this reply", callable from any thread.
                     let send = move |r: String| {
                         tx.send(r).ok();
                         PostThreadMessageW(ui_thread, WM_APP, WPARAM(0), LPARAM(0)).ok();
                     };
+                    // The requests the page can make. `tier-e-lease-key` needs a server round trip;
+                    // the last arm handles the ones that are purely local (unwrap, decrypt, wipe).
                     match msg.get("type").and_then(Value::as_str) {
                         Some("host-info") => send(reply(id, Ok(json!({"host": "rudrm-agent", "capture": capture_state})))),
                         Some("attest") => {
@@ -526,6 +576,8 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
     }
 
     // ---- message loop
+    // The standard Win32 message loop, with one addition: WM_APP posted to the thread
+    // (no window) means "replies are waiting".
     let mut msg = MSG::default();
     loop {
         let got: BOOL = unsafe { GetMessageW(&mut msg, None, 0, 0) };
@@ -564,6 +616,7 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
     Ok(())
 }
 
+// Test helpers below stand in for the server and the page.
 #[cfg(test)]
 mod tests {
     use super::*;

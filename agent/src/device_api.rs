@@ -11,6 +11,7 @@
 //! (user_cert.rs). The device signature says which machine; the certificate
 //! says who.
 
+// An HTTPS client whose requests carry proof of which device is calling.
 use crate::signer::{self, DeviceSigner};
 use base64::Engine;
 use serde::de::DeserializeOwned;
@@ -19,6 +20,8 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::sync::Arc;
 
+// The HTTP client (which pools connections), the server's base URL, and the
+// signer.
 pub struct DeviceApi {
     client: reqwest::Client,
     server: String,
@@ -28,6 +31,9 @@ pub struct DeviceApi {
 impl DeviceApi {
     /// `user`: the person's certificate to present over mTLS. The clip
     /// routes refuse requests without one.
+    // Two ways to build the client: without a user certificate (the viewer, which
+    // only needs signatures), or presenting the person's certificate (Office clips).
+    // `Option<UserCert>` is the "optional argument".
     pub fn new(
         server: &str,
         ca_bundle: &Path,
@@ -41,6 +47,8 @@ impl DeviceApi {
                 let ca = reqwest::Certificate::from_pem(&ca_pem).map_err(|e| format!("parsing CA bundle: {e}"))?;
                 reqwest::Client::builder().add_root_certificate(ca).build()
             }
+            // reqwest can't use a Windows-held key itself, so build the TLS configuration
+            // with rustls and hand it over ready-made.
             Some(u) => {
                 use rustls::pki_types::{pem::PemObject, CertificateDer};
                 use rustls_cng::config::WithClientCngCredentials;
@@ -63,6 +71,8 @@ impl DeviceApi {
         })
     }
 
+    // Generic POST: `T` is the expected response type (a template parameter).
+    // `DeserializeOwned` = "T can be parsed from JSON and doesn't borrow from it".
     async fn post_json<T: DeserializeOwned>(&self, path: &str, body: &Value) -> Result<T, String> {
         let res = self
             .client
@@ -87,6 +97,7 @@ impl DeviceApi {
     /// `deviceId`, `nonce`, `signature` (and `tpmSignature`): a fresh nonce,
     /// signed over `purpose` (`DeviceSignedFields` on the server).
     pub async fn proof(&self, purpose: &str) -> Result<Map<String, Value>, String> {
+        // A struct may be declared inside a function when only it needs it.
         #[derive(serde::Deserialize)]
         struct Nonce {
             nonce: String,
@@ -112,6 +123,8 @@ impl DeviceApi {
         &self,
         path: &str,
         purpose: &str,
+        // Taken by value (moved in), so it can be modified and reused as the body.
+        // `extend` is dict.update() / Object.assign().
         mut fields: Map<String, Value>,
     ) -> Result<T, String> {
         fields.extend(self.proof(purpose).await?);
@@ -119,6 +132,7 @@ impl DeviceApi {
     }
 }
 
+// The exact bytes that get signed: "nonce" or "nonce\npurpose".
 pub fn signing_input(nonce: &str, purpose: &str) -> String {
     if purpose.is_empty() {
         nonce.to_string()

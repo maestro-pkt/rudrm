@@ -2,6 +2,13 @@
 //! AES-256-GCM, matching server/utils/pqc.ts. Used for Office clips (clip.rs)
 //! and for the protected viewer's Tier E keys (viewer.rs).
 
+// How a content key reaches this process without ever being sent in the clear:
+//   1. we make a temporary ML-KEM key pair and send the server the public half;
+//   2. the server "encapsulates" to it: a shared secret only we can recover, plus
+//      the ciphertext that carries it (kemCiphertext);
+//   3. both sides stretch the secret with HKDF into a "wrap key";
+//   4. the server sends each segment's AES key encrypted under the wrap key.
+// A "DEK" (data encryption key) is one segment's AES key.
 use crate::device_api::purpose_digest;
 use aes_gcm::aead::{Aead, KeyInit};
 use aes_gcm::{Aes256Gcm, Nonce};
@@ -15,6 +22,8 @@ use zeroize::Zeroizing;
 
 /// A fresh ephemeral ML-KEM-768 key, one per lease, and its public half as
 /// the JWK `pub` value (server/utils/pqc.ts MlKemJwk). The key zeroizes on drop.
+// Returns a pair: (private key, public key as base64url text).
+// `expect` = crash with this message if the OS random generator fails.
 pub fn new_kem() -> (DecapsulationKey<MlKem768>, String) {
     let mut seed = Zeroizing::new([0u8; 64]);
     getrandom::fill(seed.as_mut_slice()).expect("the system random source");
@@ -31,6 +40,9 @@ pub fn lease_purpose(prefix: &str, license_id: &str, pub_b64url: &str, segment_i
 }
 
 /// The segment keys of a lease, from (segmentId, wrappedKey) pairs.
+// Steps 2-4 above. Input: (segmentId, wrappedKey) string pairs. Output: a map
+// (std::unordered_map / dict) segmentId -> DEK; each DEK is wiped when the map is
+// destroyed.
 pub fn unwrap_lease(
     dk: &DecapsulationKey<MlKem768>,
     kem_ct_b64: &str,
@@ -46,6 +58,8 @@ pub fn unwrap_lease(
     let expanded = Hkdf::<Sha384>::new(None, shared.as_slice()).expand(lease_id.as_bytes(), wrap_key.as_mut_slice());
     shared.as_mut_slice().fill(0);
     expanded.map_err(|_| "HKDF failed".to_string())?;
+    // `.map(..)` yields a Result per item; collecting them into a
+    // Result<HashMap, _> stops at the first error.
     wrapped
         .iter()
         .map(|(segment_id, key)| {
@@ -57,12 +71,15 @@ pub fn unwrap_lease(
 
 /// AES-256-GCM over this repo's wire layout, iv(12) || tag(16) || ciphertext
 /// (the `aead` API wants ciphertext || tag).
+// AES-GCM both decrypts and verifies: any modified byte makes it fail.
 pub fn decrypt_segment(key: &[u8], blob: &[u8]) -> Result<Vec<u8>, String> {
     if blob.len() < 28 {
         return Err("AES-GCM blob too short".into());
     }
     let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| "AES-256 key must be 32 bytes".to_string())?;
     let nonce = Nonce::try_from(&blob[..12]).map_err(|_| "bad IV".to_string())?;
+    // Reorder the bytes: the server writes iv|tag|ciphertext, the library expects
+    // ciphertext|tag. `&blob[12..28]` is a slice (Python blob[12:28]).
     let mut ct_tag = Vec::with_capacity(blob.len() - 12);
     ct_tag.extend_from_slice(&blob[28..]);
     ct_tag.extend_from_slice(&blob[12..28]);
@@ -71,6 +88,7 @@ pub fn decrypt_segment(key: &[u8], blob: &[u8]) -> Result<Vec<u8>, String> {
         .map_err(|_| "AES-GCM authentication failed".to_string())
 }
 
+// The two helpers below play the server's part, so tests can run without one.
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;

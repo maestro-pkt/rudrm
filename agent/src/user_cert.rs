@@ -19,6 +19,8 @@
 //! Several usable certificates and no choice is an error that lists them,
 //! rather than a guess.
 
+// "CNG" is Windows' crypto API. We never see the private key: we hold a handle
+// and ask Windows to sign with it. "DER" is a certificate's binary form.
 use rustls::pki_types::CertificateDer;
 use rustls_cng::config::CngCredentials;
 use rustls_cng::store::{CertStore, CertStoreType};
@@ -30,6 +32,7 @@ use x509_cert::Certificate;
 /// Issuer CN of every RUDRM user certificate (pki/user-pki.sh).
 pub const USER_CA_CN: &str = "RUDRM Classical Intermediate CA";
 
+// What the TLS client needs, plus who it is.
 pub struct UserCert {
     pub email: String,
     /// SHA-256 of the certificate, uppercase hex - what the server enrols.
@@ -45,6 +48,8 @@ struct Candidate {
     not_after: u64,
 }
 
+// Returns None for anything that isn't a RUDRM user certificate; `?` works on
+// Option too ("if None, return None").
 fn candidate_from_der(der: &[u8]) -> Option<Candidate> {
     let cert = Certificate::from_der(der).ok()?;
     let tbs = cert.tbs_certificate();
@@ -69,6 +74,8 @@ fn common_name(name: &x509_cert::name::Name) -> Option<String> {
 
 /// Picks one certificate from the usable ones (already filtered for issuer,
 /// dates and a private key).
+// `'a`: the returned reference points into `usable`, not into `wanted`. The
+// `match` on a slice has cases for empty, exactly one, and several.
 fn choose<'a>(usable: &'a [String], wanted: Option<&str>) -> Result<&'a String, String> {
     match wanted {
         Some(w) => usable
@@ -104,7 +111,8 @@ pub fn resolve_choice(pinned: Option<&str>, registered: Option<&str>, usable: &[
     choose(usable, None).cloned()
 }
 
-/// Emails of the usable RUDRM certificates in CurrentUser\My, sorted.
+/// Emails of the usable RUDRM certificates in CurrentUser\My, sorted and
+/// without duplicates.
 pub fn list() -> Result<Vec<String>, String> {
     let mut v: Vec<String> = usable_contexts()?.into_iter().map(|(e, _, _)| e).collect();
     v.sort();
@@ -112,6 +120,7 @@ pub fn list() -> Result<Vec<String>, String> {
     Ok(v)
 }
 
+// `type` is a typedef / using alias: (email, certificate, private key handle).
 type Usable = (String, rustls_cng::cert::CertContext, rustls_cng::key::NCryptKey);
 
 fn usable_contexts() -> Result<Vec<Usable>, String> {
@@ -120,6 +129,8 @@ fn usable_contexts() -> Result<Vec<Usable>, String> {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
 
     let mut usable = Vec::new();
+    // Keep certificates that parse, are within their validity dates, and whose key
+    // can actually be opened.
     for ctx in contexts {
         let Some(c) = candidate_from_der(ctx.as_der()) else { continue };
         if now < c.not_before || now > c.not_after {
@@ -137,9 +148,11 @@ pub fn find(wanted: Option<&str>) -> Result<UserCert, String> {
     let usable = usable_contexts()?;
     let emails: Vec<String> = usable.iter().map(|(e, _, _)| e.clone()).collect();
     let chosen = choose(&emails, wanted)?.clone();
+    // `into_iter` moves the items out of the list (the key handle can't be copied).
     let (email, ctx, key) = usable.into_iter().find(|(e, _, _)| *e == chosen).expect("chosen from this list");
 
     let leaf = ctx.as_der().to_vec();
+    // Each hash byte as two hex digits, joined.
     let fingerprint = Sha256::digest(&leaf).iter().map(|b| format!("{b:02X}")).collect();
     // The server only needs the leaf: it trusts the intermediate itself.
     let chain = vec![CertificateDer::from(leaf)];

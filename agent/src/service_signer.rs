@@ -1,5 +1,7 @@
 //! Signing through the device service (`device_service.rs`).
 
+// The client side of device_service.rs: a DeviceSigner whose `sign` sends a JSON
+// line down a pipe and reads the answer. The helpers never hold the key.
 use crate::device_service::DEVICE_PIPE;
 use crate::signer::{DeviceSignature, DeviceSigner};
 use base64::Engine;
@@ -24,6 +26,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const SIGN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Who must be on the other end of the pipe.
+// Which pipe owner we accept. The `Any` case exists only in test builds.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Server {
     /// The installed service: the pipe's owner is SYSTEM or Administrators.
@@ -35,6 +38,7 @@ pub enum Server {
     Any,
 }
 
+// Holds what `hello` told us; it opens a new connection for each request.
 pub struct ServiceSigner {
     server: Server,
     pipe: String,
@@ -43,6 +47,7 @@ pub struct ServiceSigner {
 }
 
 impl ServiceSigner {
+    // `connect_to` takes the pipe name so tests can use their own.
     pub fn connect() -> Result<Self, String> {
         Self::connect_to(DEVICE_PIPE, Server::Service)
     }
@@ -73,6 +78,8 @@ impl DeviceSigner for ServiceSigner {
         let decode = |v: &str| base64::engine::general_purpose::STANDARD.decode(v).map_err(|e| format!("device service: {e}"));
         Ok(DeviceSignature {
             signature: decode(res.get("signature").and_then(Value::as_str).ok_or("device service: no signature")?)?,
+            // `.map(decode).transpose()?`: decode only if present, turning
+            // Option<Result<..>> inside out so that `?` can report a decoding error.
             tpm_signature: res.get("tpmSignature").and_then(Value::as_str).map(decode).transpose()?,
         })
     }
@@ -81,6 +88,8 @@ impl DeviceSigner for ServiceSigner {
 /// A [`ServiceSigner`] that connects when first used, and keeps trying until
 /// there is a service with a key: for the pipe server, which the MSI starts at
 /// every sign-in, also on a machine that isn't enrolled yet.
+// A lazy wrapper: `inner` is filled by the first successful connection and reused
+// from then on.
 pub struct DeferredSigner {
     pipe: String,
     server: Server,
@@ -96,6 +105,7 @@ impl DeferredSigner {
         Self { pipe: pipe.to_string(), server, inner: OnceLock::new() }
     }
 
+    // Returns a reference to the connected signer, connecting if necessary.
     fn get(&self) -> Result<&ServiceSigner, String> {
         if let Some(signer) = self.inner.get() {
             return Ok(signer);
@@ -125,6 +135,9 @@ impl DeviceSigner for DeferredSigner {
 
 /// One connection per request, on its own thread so a service that hangs
 /// can't hang the caller.
+// The timeout pattern: do the blocking I/O on a throwaway thread, send the result
+// over a channel, and wait at most `timeout` for it. The `??` below peels two
+// layers: "timed out", then "the exchange failed".
 fn request(pipe: &str, server: Server, body: Value, timeout: Duration) -> Result<Value, String> {
     let (tx, rx) = mpsc::channel();
     let pipe = pipe.to_string();
@@ -141,6 +154,8 @@ fn request(pipe: &str, server: Server, body: Value, timeout: Duration) -> Result
 
 /// SYSTEM's default owner is the Administrators group, and a user who isn't
 /// elevated can give a pipe neither owner.
+// Is this object's owner SYSTEM or Administrators? A program run by an ordinary
+// user can't create such an object, so it proves the pipe is the real service's.
 pub fn owned_by_the_system(object: &std::fs::File) -> bool {
     use windows::Win32::Foundation::{LocalFree, HANDLE, HLOCAL};
     use windows::Win32::Security::Authorization::{GetSecurityInfo, SE_KERNEL_OBJECT};
@@ -169,8 +184,11 @@ pub fn owned_by_the_system(object: &std::fs::File) -> bool {
     }
 }
 
+// Open the pipe (a pipe can be opened like a file), check its owner, write one
+// line, read one line.
 fn exchange(pipe: &str, server: Server, body: &Value) -> Result<Value, String> {
     let started = Instant::now();
+    // `loop` can produce a value: `break f` makes `f` the value of the whole loop.
     let mut file = loop {
         let opened = std::fs::OpenOptions::new()
             .access_mode(PIPE_ACCESS)
@@ -202,6 +220,7 @@ mod tests {
     use signature::Verifier;
     use std::time::{Duration, Instant};
 
+    // Tests run a real pipe server and client inside the test process.
     #[test]
     fn connect_without_service_fails_fast() {
         let started = Instant::now();

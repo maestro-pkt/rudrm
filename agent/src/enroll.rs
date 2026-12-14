@@ -10,6 +10,9 @@
 //! (pki/device-pki.sh, POST /api/admin/devices); `enroll --set-device-id`
 //! records the id, and the device service uses the key from its next start.
 
+// Setup that runs as administrator. Much of this file is about not being tricked:
+// the key folder lives under ProgramData, where ordinary users can create things
+// (folders, links) before we get there.
 use crate::device_key::DeviceKey;
 use crate::device_service::{ID_FILE, SEAL_KEY, SEED_FILE, SIGN_KEY};
 use crate::tpm::{tpm_error_message, tpm_present, TpmAlg, TpmKey};
@@ -18,6 +21,8 @@ use serde_json::json;
 use std::path::Path;
 
 /// The key folder: SYSTEM and Administrators only, owned by Administrators.
+// SDDL: O: = owner, D:P = a protected (non-inherited) permission list,
+// BA = Administrators, SY = SYSTEM, BU = Users, FA = full access.
 pub const KEY_DIR_SDDL: &str = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
 /// `ProgramData\RUDRM` above it (the MSI sets the same): whoever controls it
 /// could swap the key folder or the CA bundle. Users may read.
@@ -30,6 +35,8 @@ const WRITE_OWNER: u32 = 0x0008_0000;
 /// Opens a file or folder itself, never what a link points to.
 fn open_no_follow(path: &Path, access: u32) -> Result<std::fs::File, String> {
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    // A "reparse point" is a symlink or junction. These flags open the link itself,
+    // so we can see it is one and refuse.
     const BACKUP_SEMANTICS_OPEN_REPARSE_POINT: u32 = 0x0200_0000 | 0x0020_0000;
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
     let file = std::fs::OpenOptions::new()
@@ -72,6 +79,8 @@ fn write_new(file: &Path, contents: &[u8]) -> Result<(), String> {
         .map_err(|e| format!("writing {}: {e}", file.display()))
 }
 
+// Top level: refuse if already enrolled or there's no TPM, make the keys, and
+// undo everything if that fails.
 pub fn enroll(data_dir: &Path, out_dir: &Path) -> Result<(), String> {
     let seed_file = data_dir.join(SEED_FILE);
     // A second enrolment would orphan the certificate the first one got.
@@ -89,6 +98,7 @@ pub fn enroll(data_dir: &Path, out_dir: &Path) -> Result<(), String> {
     if result.is_err() {
         // Nothing half-enrolled stays behind.
         let _ = std::fs::remove_file(&seed_file);
+        // Delete any TPM key that got created.
         for (name, alg) in [(SIGN_KEY, TpmAlg::EcdsaP256), (SEAL_KEY, TpmAlg::Rsa2048)] {
             if TpmKey::open(name, true).is_ok() {
                 let _ = TpmKey::open_or_create(name, alg, true).and_then(TpmKey::delete);
@@ -101,7 +111,10 @@ pub fn enroll(data_dir: &Path, out_dir: &Path) -> Result<(), String> {
     result
 }
 
+// Folders, then the two TPM keys, then the ML-DSA seed sealed to the TPM, then
+// enroll.json with the two public keys.
 fn make_keys(data_dir: &Path, out_dir: &Path, seed_file: &Path) -> Result<(), String> {
+    // A lambda that adds a hint to permission errors.
     let elevated = |e: String| format!("{e}. enroll must run in an elevated (administrator) prompt");
     // Parent first: once it's protected, the folder under it can't be swapped.
     if let Some(parent) = data_dir.parent() {
@@ -129,6 +142,8 @@ fn make_keys(data_dir: &Path, out_dir: &Path, seed_file: &Path) -> Result<(), St
     std::fs::write(&out, serde_json::to_string_pretty(&request).unwrap()).map_err(|e| format!("writing {}: {e}", out.display()))
 }
 
+// Second step, after the administrator has registered the device: record the id
+// the server assigned.
 pub fn set_device_id(data_dir: &Path, id: &str) -> Result<(), String> {
     if !crate::viewer::valid_content_id(id) {
         return Err("the device id is the UUID the server gave at enrolment".into());
@@ -148,6 +163,8 @@ pub fn set_device_id(data_dir: &Path, id: &str) -> Result<(), String> {
 }
 
 /// Takes the folder over: owner and DACL, on a handle to the folder itself.
+// Set owner and permissions through an open handle (not the path), so the folder
+// can't be swapped between the check and the change.
 pub fn protect_dir(dir: &Path, sddl: &str) -> Result<(), String> {
     use std::os::windows::io::AsRawHandle;
     use windows::core::{HSTRING, PCWSTR};
@@ -171,6 +188,8 @@ pub fn protect_dir(dir: &Path, sddl: &str) -> Result<(), String> {
         let mut owner = PSID::default();
         let mut dacl: *mut ACL = std::ptr::null_mut();
         let (mut present, mut defaulted) = Default::default();
+        // Three calls chained with `and_then`: each runs only if the previous one
+        // succeeded, and `set` holds the first error.
         let set = GetSecurityDescriptorOwner(sd, &mut owner, &mut defaulted)
             .and_then(|()| GetSecurityDescriptorDacl(sd, &mut present, &mut dacl, &mut defaulted))
             .and_then(|()| {

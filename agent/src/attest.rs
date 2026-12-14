@@ -11,12 +11,18 @@
 //! attempt here without re-checking whether rustls has gained ML-DSA
 //! support.
 
+// "Attestation" = a challenge/response login for the machine: ask the server for
+// a one-time random number (nonce), sign it, send the signature back.
 use crate::signer::{self, DeviceSigner};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::Arc;
 
+// The request and response bodies as structs. `Serialize` = struct -> JSON,
+// `Deserialize` = JSON -> struct. `<'a>` and `&'a str` mean the struct only
+// borrows its strings instead of copying them. `skip_serializing_if` omits the
+// field when it is None.
 #[derive(Serialize)]
 struct NonceRequest<'a> {
     #[serde(rename = "deviceId")]
@@ -38,6 +44,7 @@ struct AttestRequest<'a> {
     tpm_signature: Option<String>,
 }
 
+// `Debug` makes the struct printable with {:?}.
 #[derive(Deserialize, Serialize, Debug)]
 pub struct AttestResponse {
     pub attested: bool,
@@ -45,15 +52,17 @@ pub struct AttestResponse {
     pub device_id: String,
     #[serde(rename = "verifiedAt")]
     pub verified_at: String,
-    /// Signed by the server; makes a browser session Tier E (threat model
-    /// T-01). The extension hands it to the viewer, which sends it with Tier
-    /// E license and lease requests. Short-lived: attest again to renew.
+    /// Signed by the server; makes a session Tier E (threat model T-01). The
+    /// protected viewer (viewer.rs) passes it to its page, which sends it with
+    /// Tier E license requests. Short-lived: attest again to renew.
     #[serde(rename = "attestationToken")]
     pub attestation_token: String,
     #[serde(rename = "attestationExpiresAt")]
     pub attestation_expires_at: String,
 }
 
+// Run the whole exchange. `.await` is JS `await`, written after the expression so
+// it chains; `?` after it returns early on failure.
 pub async fn attest(
     server_base_url: &str,
     ca_cert_path: &Path,
@@ -66,11 +75,15 @@ pub async fn attest(
         reqwest::Certificate::from_pem(&ca_pem).map_err(|e| format!("parsing CA bundle: {e}"))?;
 
     install_tls_provider();
+    // Builder pattern: set options, then `build()`. The CA certificate added here is
+    // what lets the client trust the server.
     let client = reqwest::Client::builder()
         .add_root_certificate(ca_cert)
         .build()
         .map_err(|e| format!("building HTTP client: {e}"))?;
 
+    // Step 1: get the nonce. The declared type on the left tells `.json()` what to
+    // parse into. `error_for_status` turns a 4xx/5xx into an Err.
     let nonce_res: NonceResponse = client
         .post(format!("{server_base_url}/api/attest/nonce"))
         .json(&NonceRequest { device_id })
@@ -83,9 +96,11 @@ pub async fn attest(
         .await
         .map_err(|e| format!("parsing nonce response: {e}"))?;
 
+    // Step 2: sign it (empty "purpose"; see device_api.rs).
     let signed = signer::sign(signer.clone(), nonce_res.nonce.clone(), String::new()).await?;
     let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
 
+    // Step 3: send the signature(s), base64-encoded.
     let attest_res: AttestResponse = client
         .post(format!("{server_base_url}/api/attest"))
         .json(&AttestRequest {

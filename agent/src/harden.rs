@@ -7,6 +7,9 @@
 //! viewer page and so hold its plaintext, are not restricted: they are
 //! another product's sandbox, and they start and stop as it likes.
 
+// Windows lets programs of the same user open each other. This replaces the
+// permissions (DACL) on our own process and threads to take most of that away.
+// The hex numbers are access-right bit masks.
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicPtr, Ordering};
 use windows::core::{HSTRING, PCWSTR, PWSTR};
@@ -26,6 +29,7 @@ use windows::Win32::System::Registry::{
 };
 
 /// This process and its threads. Call it before anything sensitive is in memory.
+// The process first, then its threads.
 pub fn restrict_self() -> Result<(), String> {
     restrict_process(unsafe { GetCurrentProcess() })?;
     restrict_threads()
@@ -54,10 +58,12 @@ pub fn restrict_threads() -> Result<(), String> {
     }
     // 0x100800: SYNCHRONIZE | THREAD_QUERY_LIMITED_INFORMATION. Kept for good:
     // every new thread reads it. Set before the list is taken, so none is missed.
+    // AtomicPtr = std::atomic<void*>. SeqCst is the strictest memory order.
     THREAD_SD.store(descriptor("0x100800")?.0, Ordering::SeqCst);
     let sd = PSECURITY_DESCRIPTOR(THREAD_SD.load(Ordering::SeqCst));
     let failed = |e: windows::core::Error| format!("restricting the threads: {}", e.message());
     unsafe {
+        // The Toolhelp API lists every thread on the system; keep the ones that are ours.
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0).map_err(failed)?;
         let mut entry = THREADENTRY32 { dwSize: std::mem::size_of::<THREADENTRY32>() as u32, ..Default::default() };
         let mut more = Thread32First(snapshot, &mut entry);
@@ -71,6 +77,7 @@ pub fn restrict_threads() -> Result<(), String> {
                         let _ = CloseHandle(thread);
                     }
                     // It ended meanwhile.
+                    // Two errors are expected and ignored; anything else stops the loop.
                     Err(e) if e.code() == ERROR_INVALID_PARAMETER.to_hresult() => {}
                     // Already restricted by the callback below.
                     Err(e) if e.code() == windows::Win32::Foundation::ERROR_ACCESS_DENIED.to_hresult() => {}
@@ -84,6 +91,7 @@ pub fn restrict_threads() -> Result<(), String> {
     }
 }
 
+// A global, initially null.
 static THREAD_SD: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 
 /// Windows calls this on every new thread before the thread's own code (a PE
@@ -96,11 +104,16 @@ unsafe extern "system" fn on_thread_start(_module: *mut c_void, reason: u32, _re
     }
 }
 
+// The Rust spelling of a PE TLS callback: put a function pointer in the
+// .CRT$XLB section (like MSVC `#pragma section`), and tell the compiler not to
+// discard it as unused.
 #[used]
 #[link_section = ".CRT$XLB"]
 static THREAD_CALLBACK: unsafe extern "system" fn(*mut c_void, u32, *mut c_void) = on_thread_start;
 
 /// SYSTEM everything, the current user `user_mask`, no implicit owner rights.
+// Build a security descriptor from SDDL text (see pipe.rs `security`).
+// RC = read permissions only, which is all the OWNER RIGHTS entry allows.
 fn descriptor(user_mask: &str) -> Result<PSECURITY_DESCRIPTOR, String> {
     let user = crate::pipe::security::current_user_sid().map_err(|e| format!("reading the current user: {e}"))?;
     let sddl = HSTRING::from(format!("D:P(A;;0x1fffff;;;SY)(A;;RC;;;OW)(A;;{user_mask};;;{user})"));
@@ -115,6 +128,8 @@ fn apply(object: HANDLE, sd: PSECURITY_DESCRIPTOR) -> windows::core::Result<()> 
 }
 
 /// Of (policy, value name) pairs, the policies that apply to `exe`.
+// Pure list filtering (kept separate so it can be tested): filter by exe name or
+// "*", keep the policy names, sort, remove duplicates.
 pub fn webview2_policy_conflicts_in(entries: &[(String, String)], exe: &str) -> Vec<String> {
     let mut found: Vec<String> = entries
         .iter()
@@ -130,6 +145,7 @@ pub fn webview2_policy_conflicts_in(entries: &[(String, String)], exe: &str) -> 
 /// profile or arguments of `exe`'s web view.
 pub fn webview2_policy_conflicts(exe: &str) -> Vec<String> {
     let mut entries = Vec::new();
+    // Enumerate each policy subkey and its value names.
     for hive in [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER] {
         let Some(root) = Key::open(hive, r"Software\Policies\Microsoft\Edge\WebView2") else { continue };
         for policy in root.names(false) {
@@ -141,6 +157,8 @@ pub fn webview2_policy_conflicts(exe: &str) -> Vec<String> {
     webview2_policy_conflicts_in(&entries, exe)
 }
 
+// A one-field wrapper around a registry handle, so that `Drop` closes it
+// automatically (RAII). `.0` accesses that field.
 struct Key(HKEY);
 
 impl Key {
@@ -155,6 +173,7 @@ impl Key {
         let mut out = Vec::new();
         // The longest a value name can be.
         let mut buf = vec![0u16; 16384];
+        // An endless counting loop, left by `break` when Windows says there are no more.
         for index in 0.. {
             let mut len = buf.len() as u32;
             let name = Some(PWSTR(buf.as_mut_ptr()));
@@ -211,6 +230,7 @@ mod tests {
         assert!(webview2_policy_conflicts_in(&others, "rudrm-agent.exe").is_empty());
     }
 
+    // These two tests really try to open the restricted process and threads.
     #[test]
     fn restricted_process_refuses_vm_read() {
         use std::os::windows::io::AsRawHandle;

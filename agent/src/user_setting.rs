@@ -5,6 +5,8 @@
 //! restarting (pipe.rs). HKCU, not HKLM: it's a per-person choice, and the
 //! agent runs in the user's session.
 
+// One registry string under HKEY_CURRENT_USER. Same two-call size-then-read
+// pattern as config.rs.
 use windows::core::{HSTRING, PCWSTR};
 use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
 use windows::Win32::System::Registry::{
@@ -46,6 +48,8 @@ pub fn write(email: Option<&str>) -> Result<(), String> {
     unsafe {
         match email {
             Some(e) => {
+                // Rust string -> NUL-terminated UTF-16, as RegSetKeyValueW expects. The byte
+                // count passed below includes the NUL.
                 let data: Vec<u16> = e.encode_utf16().chain(std::iter::once(0)).collect();
                 RegSetKeyValueW(
                     HKEY_CURRENT_USER,
@@ -58,6 +62,7 @@ pub fn write(email: Option<&str>) -> Result<(), String> {
                 .ok()
                 .map_err(|e| format!("writing HKCU\\{KEY}\\{VALUE}: {e}"))
             }
+            // Deleting a value that isn't there counts as success.
             None => {
                 let r = RegDeleteKeyValueW(HKEY_CURRENT_USER, PCWSTR(k.as_ptr()), PCWSTR(n.as_ptr()));
                 if r.is_ok() || r == ERROR_FILE_NOT_FOUND {

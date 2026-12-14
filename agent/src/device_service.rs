@@ -17,6 +17,13 @@
 //! and inject into it. This keeps the key from being copied, not from being
 //! used by the signed-in user's own malware.
 
+// Sections of this file:
+//   who is calling, and what may they sign   (caller_role, purpose_allowed)
+//   the key itself                           (TpmSigner, load_signer)
+//   the pipe server                          (serve, handle, answer)
+//   Windows service boilerplate              (bottom)
+// The design: even a helper of ours may only get signatures for the few message
+// shapes its job needs.
 use crate::config::AgentConfig;
 use crate::device_api::signing_input;
 use crate::device_key::DeviceKey;
@@ -36,6 +43,7 @@ pub const DEVICE_PIPE: &str = r"\\.\pipe\rudrm-device";
 /// Longest request line (a sign request is about 300 bytes).
 const MAX_LINE: u64 = 4096;
 
+// Which kind of helper is calling.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum CallerRole {
     Viewer,
@@ -46,11 +54,13 @@ pub enum CallerRole {
 /// The client must be this same executable; its first argument says which
 /// helper it is.
 pub fn caller_role(image: &Path, own_exe: &Path, command_line: &str) -> CallerRole {
+    // Normalise both paths (resolve links, lower-case) before comparing.
     let canonical = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()).to_string_lossy().to_lowercase();
     if canonical(image) != canonical(own_exe) {
         return CallerRole::Other;
     }
     let args = split_command_line(command_line);
+    // argv[1] is the subcommand.
     match args.get(1).map(String::as_str) {
         Some("viewer") => CallerRole::Viewer,
         // With --allow-any-client, any process could drive this pipe server.
@@ -60,6 +70,7 @@ pub fn caller_role(image: &Path, own_exe: &Path, command_line: &str) -> CallerRo
 }
 
 /// The server's nonces are base64url.
+// 16-128 characters from the base64url alphabet, so no newline can sneak in.
 pub fn valid_nonce(n: &str) -> bool {
     (16..=128).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
@@ -67,8 +78,12 @@ pub fn valid_nonce(n: &str) -> bool {
 /// What each helper may have signed. Every line is checked and the number of
 /// lines is exact, so a purpose can't carry a second action.
 pub fn purpose_allowed(role: CallerRole, purpose: &str) -> bool {
+    // A SHA-256 in base64url is 43 characters.
     let digest = |d: &str| d.len() == 43 && valid_nonce(d);
     let lines: Vec<&str> = purpose.split('\n').collect();
+    // Match on the PAIR (role, list of lines). `["tier-e-lease", id, d]` matches only
+    // a list of exactly three whose first item is that string, naming the other two.
+    // Anything not listed is refused.
     match (role, lines.as_slice()) {
         (CallerRole::Viewer, [""]) => true,
         (CallerRole::Viewer, ["tier-e-lease", id, d]) => valid_uuid(id) && digest(d),
@@ -96,6 +111,7 @@ pub const ID_FILE: &str = "device.json";
 
 /// The enrolled key: ML-DSA-65 from a seed the TPM sealed, unsealed once and
 /// kept in memory, and an ECDSA P-256 key that never leaves the TPM.
+// The production implementation of DeviceSigner: both halves of the key.
 pub struct TpmSigner {
     device_id: String,
     key: DeviceKey,
@@ -103,6 +119,8 @@ pub struct TpmSigner {
 }
 
 impl TpmSigner {
+    // Check nobody could have planted the files, read the sealed seed, have the TPM
+    // decrypt it.
     pub fn load(dir: &Path) -> Result<Self, String> {
         // Nothing a user could have planted or could change.
         crate::enroll::system_owned(dir)?;
@@ -138,6 +156,7 @@ impl DeviceSigner for TpmSigner {
     }
 }
 
+// The id recorded by `enroll --set-device-id`.
 fn read_device_id(dir: &Path) -> Result<String, String> {
     let text = std::fs::read_to_string(dir.join(ID_FILE))
         .map_err(|_| "no device id yet: run `rudrm-agent enroll --set-device-id <id>`".to_string())?;
@@ -147,6 +166,7 @@ fn read_device_id(dir: &Path) -> Result<String, String> {
         .ok_or_else(|| format!("{ID_FILE} has no deviceId"))
 }
 
+// Where the key should come from.
 #[derive(Debug, PartialEq)]
 pub enum SignerSource {
     Tpm,
@@ -178,6 +198,8 @@ pub fn load_signer(cfg: Option<AgentConfig>, dir: &Path) -> Result<Arc<dyn Devic
 
 /// The key, or why there isn't one: the service runs either way (so an
 /// installed, not yet enrolled machine says so) and reads it once, at start.
+// An alias: "a signer, or the reason there is none". The service keeps running
+// either way.
 pub type Signer = Result<Arc<dyn DeviceSigner>, String>;
 
 /// Serves `pipe_name` until it fails. `test_callers` treats this executable as
@@ -195,6 +217,8 @@ pub async fn serve(pipe_name: &str, signer: Signer, test_callers: bool) -> Resul
     let mut server = sd
         .create(&mut first, pipe_name)
         .map_err(|e| format!("creating {pipe_name} (already running, or squatted?): {e}"))?;
+    // Same accept loop as pipe.rs. The caller is identified while the connection is
+    // fresh, then served in its own task.
     loop {
         server.connect().await.map_err(|e| format!("accepting a client: {e}"))?;
         let connected = server;
@@ -210,6 +234,7 @@ pub async fn serve(pipe_name: &str, signer: Signer, test_callers: bool) -> Resul
 }
 
 fn client_role(pipe: &NamedPipeServer, own_exe: &Path, test_callers: bool) -> CallerRole {
+    // If we can't tell who it is, it gets no rights.
     let Ok((image, command_line)) = client_process(pipe) else { return CallerRole::Other };
     match caller_role(&image, own_exe, &command_line) {
         CallerRole::Other if test_callers && image == own_exe => CallerRole::PipeServer,
@@ -217,6 +242,8 @@ fn client_role(pipe: &NamedPipeServer, own_exe: &Path, test_callers: bool) -> Ca
     }
 }
 
+// Read request lines. `take(MAX_LINE)` caps a line's length so a client can't make
+// the service allocate without limit.
 async fn handle(pipe: NamedPipeServer, signer: Signer, role: CallerRole) -> Result<(), String> {
     let (r, mut w) = tokio::io::split(pipe);
     let mut reader = BufReader::new(r);
@@ -238,6 +265,7 @@ async fn handle(pipe: NamedPipeServer, signer: Signer, role: CallerRole) -> Resu
     }
 }
 
+// Validate, check the role may sign that purpose, sign.
 async fn answer(line: &str, signer: Signer, role: CallerRole) -> Result<Value, String> {
     let req: Value = serde_json::from_str(line).map_err(|e| format!("bad JSON: {e}"))?;
     let field = |name: &str| req.get(name).and_then(Value::as_str).map(str::to_string).ok_or_else(|| format!("{name} is required"));
@@ -267,6 +295,8 @@ fn client_process(pipe: &NamedPipeServer) -> Result<(PathBuf, String), String> {
     use windows::Win32::Foundation::{CloseHandle, HANDLE, UNICODE_STRING};
     use windows::Win32::System::Pipes::GetNamedPipeClientProcessId;
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    // NtQueryInformationProcess is a low-level (ntdll) call; class 60 returns the
+    // command line of another process.
     const PROCESS_COMMAND_LINE_INFORMATION: PROCESSINFOCLASS = PROCESSINFOCLASS(60);
 
     unsafe {
@@ -281,6 +311,7 @@ fn client_process(pipe: &NamedPipeServer) -> Result<(PathBuf, String), String> {
             NtQueryInformationProcess(proc, PROCESS_COMMAND_LINE_INFORMATION, buf.as_mut_ptr().cast(), (buf.len() * 8) as u32, &mut len)
                 .ok()
                 .map_err(|e| e.to_string())?;
+            // reinterpret_cast the buffer, then view the characters as a slice.
             let s = &*(buf.as_ptr() as *const UNICODE_STRING);
             let chars = std::slice::from_raw_parts(s.Buffer.0, s.Length as usize / 2);
             Ok::<_, String>((image, String::from_utf16_lossy(chars)))
@@ -290,6 +321,7 @@ fn client_process(pipe: &NamedPipeServer) -> Result<(PathBuf, String), String> {
     }
 }
 
+// Let Windows do the argv quoting rules.
 fn split_command_line(command_line: &str) -> Vec<String> {
     use windows::core::HSTRING;
     use windows::Win32::Foundation::{LocalFree, HLOCAL};
@@ -316,6 +348,8 @@ use crate::pipe::security;
 
 pub const SERVICE_NAME: &str = "RudrmDevice";
 
+// Macro that writes the ServiceMain C entry point (`ffi_service_main`), which
+// calls our `service_main`.
 windows_service::define_windows_service!(ffi_service_main, service_main);
 
 /// Hands this process to the service control manager; returns when the
@@ -388,6 +422,8 @@ fn restart_on_failure() -> Result<(), String> {
     service.set_failure_actions_on_non_crash_failures(true).map_err(|e| e.to_string())
 }
 
+// The usual service lifecycle: register a control handler (Stop sends a message
+// on a channel), report Running, serve until stopped or failed, report Stopped.
 fn service_body() -> Result<(), String> {
     use std::time::Duration;
     use windows_service::service::{ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus, ServiceType};
@@ -431,6 +467,8 @@ fn service_body() -> Result<(), String> {
     let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
     report(ServiceState::Running, 0)?;
     let mut stop_rx = stop_rx;
+    // `block_on` runs async code from this ordinary (non-async) function. `select!`
+    // returns when EITHER the server ends or a stop arrives.
     let ended = runtime.block_on(async {
         tokio::select! {
             r = serve(DEVICE_PIPE, signer, false) => r,
@@ -441,6 +479,7 @@ fn service_body() -> Result<(), String> {
     ended
 }
 
+// The tests double as a specification of who may sign what.
 #[cfg(test)]
 mod tests {
     use super::*;

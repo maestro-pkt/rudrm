@@ -6,6 +6,9 @@
 use serde_json::Value;
 use std::io::{self, Read, Write};
 
+// `<R: Read>` is a template constrained to "anything readable" (stdin in real
+// use, an in-memory buffer in the tests). Return type: Err = I/O failure,
+// Ok(None) = the other side closed, Ok(Some(json)) = a message.
 pub fn read_message<R: Read>(mut r: R) -> io::Result<Option<Value>> {
     let mut len_buf = [0u8; 4];
     match r.read_exact(&mut len_buf) {
@@ -13,6 +16,7 @@ pub fn read_message<R: Read>(mut r: R) -> io::Result<Option<Value>> {
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
         Err(e) => return Err(e),
     }
+    // The 4-byte length is little-endian.
     let len = u32::from_le_bytes(len_buf) as usize;
     let mut buf = vec![0u8; len];
     r.read_exact(&mut buf)?;
@@ -21,6 +25,7 @@ pub fn read_message<R: Read>(mut r: R) -> io::Result<Option<Value>> {
     Ok(Some(value))
 }
 
+// The mirror image: length, then the JSON bytes, then flush.
 pub fn write_message<W: Write>(mut w: W, value: &Value) -> io::Result<()> {
     let bytes = serde_json::to_vec(value)?;
     let len = bytes.len() as u32;

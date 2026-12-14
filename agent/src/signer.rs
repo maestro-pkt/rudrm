@@ -2,12 +2,17 @@
 //! through [`DeviceSigner`], so the key can live in this process (a PEM file,
 //! `FileSigner`) or in the device service (`service_signer.rs`).
 
+// `crate::` is the root namespace of this program.
+// The key idea of this file: code that needs a signature asks for "a
+// DeviceSigner" and doesn't care whether the key is in a file, in the TPM, or in
+// another process.
 use crate::config::AgentConfig;
 use crate::device_api::signing_input;
 use crate::device_key::DeviceKey;
 use std::path::Path;
 use std::sync::Arc;
 
+// The result of signing: two signatures over the same bytes.
 pub struct DeviceSignature {
     /// ML-DSA-65 over `signing_input(nonce, purpose)`.
     pub signature: Vec<u8>,
@@ -16,6 +21,9 @@ pub struct DeviceSignature {
 }
 
 /// Synchronous (the TPM and the pipe are); async callers use [`sign`].
+// The interface (abstract class). `Send + Sync` are compile-time promises that
+// an implementation may be passed to, and shared between, threads. Methods with
+// a body here are defaults that an implementation may override.
 pub trait DeviceSigner: Send + Sync {
     fn device_id(&self) -> &str;
     fn sign(&self, nonce: &str, purpose: &str) -> Result<DeviceSignature, String>;
@@ -30,6 +38,9 @@ pub trait DeviceSigner: Send + Sync {
 }
 
 /// `signer.ready` off the async threads.
+// `Arc<dyn DeviceSigner>` = shared_ptr<DeviceSigner>. Signing can take seconds
+// (TPM, pipe), so it runs on a worker thread to keep the event loop responsive.
+// `??`-like `?` here unwraps the "did the thread survive" layer.
 pub async fn ready(signer: Arc<dyn DeviceSigner>) -> Result<(), String> {
     tokio::task::spawn_blocking(move || signer.ready()).await.map_err(|e| e.to_string())?
 }
@@ -42,6 +53,8 @@ pub async fn sign(signer: Arc<dyn DeviceSigner>, nonce: String, purpose: String)
 }
 
 /// A device key this process reads from a PEM file.
+// Implementation 1: the key was read from a file into this process (developer
+// machines and tests).
 pub struct FileSigner {
     device_id: String,
     key: DeviceKey,
@@ -53,6 +66,7 @@ impl FileSigner {
     }
 }
 
+// "FileSigner implements DeviceSigner".
 impl DeviceSigner for FileSigner {
     fn device_id(&self) -> &str {
         &self.device_id
@@ -64,6 +78,7 @@ impl DeviceSigner for FileSigner {
 
 /// The key file named by the settings, or (the managed case) the device
 /// service.
+// Factory: picks the implementation from the settings.
 pub fn signer_from_config(cfg: &AgentConfig) -> Result<Arc<dyn DeviceSigner>, String> {
     build(cfg, false)
 }
@@ -75,6 +90,8 @@ pub fn deferred_signer_from_config(cfg: &AgentConfig) -> Result<Arc<dyn DeviceSi
 }
 
 fn build(cfg: &AgentConfig, deferred: bool) -> Result<Arc<dyn DeviceSigner>, String> {
+    // `ok_or` turns an Option into a Result so `?` can report it. `Arc::new` boxes
+    // the object; the compiler converts it to the interface type.
     if let Some(key) = &cfg.device_key {
         let device_id = cfg.device_id.as_ref().ok_or("rudrm-agent setting DeviceId is not set")?;
         return Ok(Arc::new(FileSigner::load(device_id, key)?));
@@ -86,6 +103,8 @@ fn build(cfg: &AgentConfig, deferred: bool) -> Result<Arc<dyn DeviceSigner>, Str
                     not --config, RUDRM_AGENT_CONFIG or command-line values"
             .into());
     }
+    // Implementation 2 (the normal case): ask the device service. "deferred" means
+    // connect on first use instead of now.
     #[cfg(windows)]
     {
         use crate::service_signer::{DeferredSigner, ServiceSigner};
@@ -98,12 +117,14 @@ fn build(cfg: &AgentConfig, deferred: bool) -> Result<Arc<dyn DeviceSigner>, Str
     }
 }
 
+// `pub(crate)`: other files' tests reuse `device_01_key()`.
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
     use signature::Verifier;
 
     pub(crate) fn device_01_key() -> std::path::PathBuf {
+        // `env!` reads an environment variable at COMPILE time (here: the project dir).
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../pki/out/pq/devices/device-01.key")
     }
 

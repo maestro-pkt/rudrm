@@ -3,6 +3,10 @@
 //! to sign beside ML-DSA-65, and RSA-2048 to seal the ML-DSA seed (a TPM can't
 //! hold an ML-DSA key itself).
 
+// The TPM is a security chip that can use a private key without ever revealing
+// it. CNG's "Platform Crypto Provider" is the Windows API to it; keys are found
+// by name. (BCRYPT_*/NCRYPT_* names are CNG's, unrelated to the bcrypt password
+// hash.)
 use sha2::{Digest, Sha256};
 use windows::core::{HSTRING, PCWSTR};
 use windows::Win32::Security::Cryptography::*;
@@ -15,12 +19,14 @@ const P256_SPKI_PREFIX: [u8; 27] = [
     0x01, 0x07, 0x03, 0x42, 0x00, 0x04,
 ];
 
+// A plain C-style enum: copyable and comparable.
 #[derive(Clone, Copy, PartialEq)]
 pub enum TpmAlg {
     EcdsaP256,
     Rsa2048,
 }
 
+// Owns a CNG key handle; `Drop` frees it.
 pub struct TpmKey {
     key: NCRYPT_KEY_HANDLE,
 }
@@ -40,6 +46,8 @@ impl Drop for TpmKey {
 }
 
 /// Plain words for the errors a person can do something about.
+// Translate common error codes. `match` works on numbers like `switch`, and here
+// produces a value.
 pub fn tpm_error_message(hr: i32) -> String {
     let what = match hr as u32 {
         0x8028_0921 => "the TPM is in dictionary-attack lockout; wait, or reset it in Windows Security",
@@ -50,6 +58,8 @@ pub fn tpm_error_message(hr: i32) -> String {
     format!("{what} (0x{:08X})", hr as u32)
 }
 
+// Returns a LAMBDA that formats an error, for use as `.map_err(failed("..."))`.
+// `'_`: the lambda borrows `doing`.
 fn failed(doing: &str) -> impl Fn(windows::core::Error) -> String + '_ {
     move |e| format!("{doing}: {}", tpm_error_message(e.code().0))
 }
@@ -62,6 +72,7 @@ pub fn tpm_present() -> bool {
 }
 
 impl TpmKey {
+    // Open provider, open key, free provider.
     /// The key called `name`, which must exist.
     pub fn open(name: &str, machine: bool) -> Result<Self, String> {
         let name_w = HSTRING::from(name);
@@ -90,10 +101,13 @@ impl TpmKey {
         }
         let mut provider = NCRYPT_PROV_HANDLE::default();
         unsafe { NCryptOpenStorageProvider(&mut provider, MS_PLATFORM_CRYPTO_PROVIDER, 0) }.map_err(failed("opening the TPM"))?;
+        // A lambda that is called immediately (note the `()` at the end). It lets `?` and
+        // `return` leave just the lambda, so the provider below is always freed.
         let result = (|| {
             let mut key = NCRYPT_KEY_HANDLE::default();
             match unsafe { NCryptOpenKey(provider, &mut key, PCWSTR(name_w.as_ptr()), CERT_KEY_SPEC(0), flags) } {
                 Ok(()) => return Ok(Self { key }),
+                // "No such key" is the one error that means "go on and create it".
                 Err(e) if e.code() == windows::Win32::Foundation::NTE_BAD_KEYSET => {}
                 Err(e) => return Err(failed("opening a TPM key")(e)),
             }
@@ -106,6 +120,7 @@ impl TpmKey {
                 .map_err(failed("creating a TPM key"))?;
             // Dropped (and so freed) if it can't be finished.
             let created = Self { key };
+            // The RSA key is for decryption only (sealing), 2048 bits.
             if alg == TpmAlg::Rsa2048 {
                 let set = |property: PCWSTR, value: u32| {
                     unsafe { NCryptSetProperty(created.key.into(), property, &value.to_le_bytes(), NCRYPT_SILENT_FLAG) }
@@ -137,6 +152,7 @@ impl TpmKey {
     }
 
     /// ECDSA over SHA-256(data), r||s.
+    // "p1363" is the fixed 64-byte r||s signature layout (not DER).
     pub fn sign_sha256_p1363(&self, data: &[u8]) -> Result<[u8; 64], String> {
         let digest = Sha256::digest(data);
         let mut signature = [0u8; 64];
@@ -149,6 +165,7 @@ impl TpmKey {
         Ok(signature)
     }
 
+    // "Seal": encrypt so that only this TPM can decrypt. OAEP is the RSA padding.
     pub fn encrypt_oaep_sha256(&self, plain: &[u8]) -> Result<Vec<u8>, String> {
         let padding = oaep_sha256();
         let mut out = vec![0u8; 512];
@@ -168,6 +185,7 @@ impl TpmKey {
         Ok(out)
     }
 
+    // "Unseal". The output buffer is wiped when destroyed.
     pub fn decrypt_oaep_sha256(&self, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, String> {
         let padding = oaep_sha256();
         let mut out = Zeroizing::new(vec![0u8; 512]);
@@ -188,6 +206,8 @@ impl TpmKey {
     }
 
     /// Removes the key from the TPM's store.
+    // `self` by value: this consumes the object, so the compiler forbids using the
+    // key afterwards.
     pub fn delete(mut self) -> Result<(), String> {
         // NCryptDeleteKey frees the handle when it succeeds. The TPM provider
         // refuses the silent flag here (NTE_BAD_FLAGS).
@@ -197,6 +217,7 @@ impl TpmKey {
     }
 }
 
+// The C padding-parameters struct.
 fn oaep_sha256() -> BCRYPT_OAEP_PADDING_INFO {
     BCRYPT_OAEP_PADDING_INFO { pszAlgId: BCRYPT_SHA256_ALGORITHM, pbLabel: std::ptr::null_mut(), cbLabel: 0 }
 }

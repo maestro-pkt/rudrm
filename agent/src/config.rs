@@ -5,9 +5,13 @@
 //! being supplied the way `attest` mode's manual CLI testing uses them -
 //! it reads the same settings from a JSON config file instead, which is
 //! what the installed native-messaging-host manifest actually points at.
+// The settings: which server to talk to, which CA to trust, and (on developer
+// machines only) a device key file.
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
+// `Deserialize` generates the JSON -> struct code; rename_all maps JSON
+// "deviceId" to the field `device_id`.
 #[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentConfig {
@@ -18,10 +22,14 @@ pub struct AgentConfig {
     pub ca_bundle: PathBuf,
     /// The server or CA bundle came from the user (a file they named, or the
     /// command line) rather than the machine's settings.
+    // `skip`: never read from JSON, so a settings file can't claim it for itself.
     #[serde(skip)]
     pub user_supplied: bool,
 }
 
+// Read and parse one settings file. `map_err` rewrites the library's error into
+// a message string, and `?` returns early with it. `{path:?}` in a format string
+// prints the debug form (quoted), like Python's {path!r}.
 pub fn load(path: &Path) -> Result<AgentConfig, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("reading {path:?}: {e}"))?;
     serde_json::from_str(&text).map_err(|e| format!("parsing {path:?}: {e}"))
@@ -38,13 +46,17 @@ pub fn load(path: &Path) -> Result<AgentConfig, String> {
 ///
 /// Registry values (REG_SZ): `DeviceId`, `DeviceKey`, `Server`, `CaBundle`.
 pub fn resolve(explicit: Option<PathBuf>) -> Result<AgentConfig, String> {
+    // A --config argument or the environment variable wins outright.
+    // `..c` copies the remaining fields, like `{...c, userSupplied: true}` in JS.
     if let Some(p) = explicit.or_else(|| std::env::var("RUDRM_AGENT_CONFIG").ok().map(PathBuf::from)) {
         return load(&p).map(|c| AgentConfig { user_supplied: true, ..c });
     }
+    // The fallback file: missing or malformed both become None, then all-empty.
     let file: Option<PartialConfig> = std::fs::read_to_string(default_config_path())
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok());
     let file = file.unwrap_or_default();
+    // For one setting: policy registry key, else installer registry key, else file.
     let pick = |name: &str, from_file: Option<String>| -> Option<String> {
         registry::read(registry::POLICY_KEY, name)
             .or_else(|| registry::read(registry::SETTINGS_KEY, name))
@@ -60,6 +72,8 @@ pub fn resolve(explicit: Option<PathBuf>) -> Result<AgentConfig, String> {
     })
 }
 
+// The same settings with every field optional, for merging sources.
+// `Default` gives an all-None value.
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct PartialConfig {
@@ -69,6 +83,8 @@ struct PartialConfig {
     ca_bundle: Option<String>,
 }
 
+// An inline module (a namespace). There are two, and the #[cfg] picks one at
+// compile time: real registry access on Windows, a stub elsewhere.
 #[cfg(windows)]
 mod registry {
     use windows::core::{HSTRING, PCWSTR};
@@ -80,11 +96,15 @@ mod registry {
     /// A REG_SZ under HKLM, or None if the key or value is absent or empty.
     pub fn read(key: &str, name: &str) -> Option<String> {
         let (k, n) = (HSTRING::from(key), HSTRING::from(name));
+        // The usual Win32 two-step: call once with no buffer to get the size in bytes,
+        // allocate, call again. `.ok().ok()?` = status code -> Result -> Option, then
+        // "return None if it failed".
         let mut len: u32 = 0;
         unsafe {
             RegGetValueW(HKEY_LOCAL_MACHINE, PCWSTR(k.as_ptr()), PCWSTR(n.as_ptr()), RRF_RT_REG_SZ, None, None, Some(&mut len))
                 .ok()
                 .ok()?;
+            // `vec![value; count]`. The size is in bytes, the buffer in UTF-16 units.
             let mut buf = vec![0u16; (len as usize).div_ceil(2)];
             RegGetValueW(
                 HKEY_LOCAL_MACHINE,
@@ -99,6 +119,7 @@ mod registry {
             .ok()?;
             let s = String::from_utf16_lossy(&buf[..(len as usize / 2)]);
             let s = s.trim_end_matches('\0').trim().to_string();
+            // Some(s) if non-empty, else None. This last expression is the return value.
             (!s.is_empty()).then_some(s)
         }
     }
@@ -127,6 +148,7 @@ pub fn default_config_path() -> PathBuf {
 }
 
 #[cfg(all(test, windows))]
+// Tests for the registry reader.
 mod tests {
     use super::registry;
 

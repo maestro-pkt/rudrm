@@ -4,6 +4,9 @@
 //! What it doesn't stop: code running inside a genuine Word (a macro, an
 //! injected DLL) is Word as far as this can tell.
 
+// Authenticode is Windows' code signing. WinVerifyTrust checks a file's signature
+// chain; we then read the signer's name from the result. The C API is used in two
+// calls: VERIFY, then CLOSE to free its state.
 use std::path::Path;
 use windows::core::{GUID, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HANDLE, HWND};
@@ -14,6 +17,7 @@ use windows::Win32::Security::WinTrust::{
     WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY, WTD_UI_NONE,
 };
 
+// `&[&str]` = a constant array of strings.
 const OFFICE_CLIENTS: &[&str] = &["winword.exe", "powerpnt.exe"];
 const OFFICE_SIGNER: &str = "Microsoft Corporation";
 
@@ -22,6 +26,8 @@ const OFFICE_SIGNER: &str = "Microsoft Corporation";
 /// revocation isn't looked up, so a pipe client is never held up by it.
 pub fn signer_subject(path: &Path) -> Result<String, String> {
     let file_path = HSTRING::from(path.as_os_str());
+    // The C structs, filled in as usual with cbStruct = sizeof. Unlisted fields are
+    // zeroed.
     let mut file = WINTRUST_FILE_INFO {
         cbStruct: std::mem::size_of::<WINTRUST_FILE_INFO>() as u32,
         pcwszFilePath: PCWSTR(file_path.as_ptr()),
@@ -39,6 +45,7 @@ pub fn signer_subject(path: &Path) -> Result<String, String> {
     };
     let mut action: GUID = WINTRUST_ACTION_GENERIC_VERIFY_V2;
     let window = HWND(std::ptr::null_mut());
+    // A lambda to avoid writing the call twice.
     let trust = |action: &mut GUID, data: &mut WINTRUST_DATA| unsafe {
         WinVerifyTrust(window, action, data as *mut WINTRUST_DATA as *mut _)
     };
@@ -49,6 +56,8 @@ pub fn signer_subject(path: &Path) -> Result<String, String> {
     name.ok_or_else(|| format!("{} has no trusted signature (0x{status:08x})", path.display()))
 }
 
+// Walk the pointers Windows hands back; `(*p).field` is p->field. Every pointer
+// is checked for null first.
 fn signer_name(state: HANDLE) -> Option<String> {
     unsafe {
         let provider = WTHelperProvDataFromStateData(state);
@@ -69,11 +78,14 @@ fn signer_name(state: HANDLE) -> Option<String> {
 }
 
 /// `signer` is `signer_subject(path)`.
+// Ok(()) means allowed; Err carries the reason. The signature check result is
+// passed in, so tests can fake it.
 pub fn office_client_ok(path: &Path, signer: Result<String, String>) -> Result<(), String> {
     let name = path.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     if !OFFICE_CLIENTS.contains(&name.as_str()) {
         return Err(format!("{name} is not Word or PowerPoint"));
     }
+    // `s if s == X` = "any s, provided that...".
     match signer? {
         s if s == OFFICE_SIGNER => Ok(()),
         s => Err(format!("{name} is signed by {s}, not {OFFICE_SIGNER}")),

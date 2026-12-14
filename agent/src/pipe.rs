@@ -2,9 +2,10 @@
 //! talks to rudrm-agent over a named pipe. All crypto and leases stay in the
 //! agent.").
 //!
-//! Pipe: `\\.\pipe\rudrm-agent.<USERNAME>` - one per logged-on user, run
-//! by the user-session helper (no Windows-service half exists yet, see
-//! README.md). Protocol: newline-delimited JSON, one request per line, one
+//! Pipe: `\\.\pipe\rudrm-agent.<USERNAME>` - one per logged-on user, run by
+//! that user's own `pipe-server` process (the device key is elsewhere, in the
+//! device service). Protocol: newline-delimited JSON, one request per line, one
+//! response per line, any number of requests per connection:
 //! response per line, any number of requests per connection:
 //!
 //!   -> {"id":1,"op":"hello"}
@@ -26,8 +27,15 @@
 //! same user can inject into Word, or (since the pipe name is predictable)
 //! try to squat it before the agent starts - `first_pipe_instance` makes
 //! the agent fail loudly in that case rather than run alongside an
-//! impostor, but the add-in doesn't yet verify the server process either.
+//! impostor. The add-ins also check that the pipe is served by the installed
+//! rudrm-agent.
 
+// A named pipe is a local socket. Shape of this file:
+//   serve()           accept connections forever, one task per connection
+//   follow_identity() a background task: which person are we acting for?
+//   handle()          check who connected, then read lines and reply
+//   dispatch()        one request -> one result
+//   mod security      the Win32 plumbing (permissions, who is calling)
 use crate::clip::{self, ClipPackage, ClipState};
 use crate::device_api::DeviceApi;
 use crate::signer::DeviceSigner;
@@ -46,6 +54,7 @@ pub fn pipe_name() -> String {
 }
 
 /// What the pipe server needs to build a client for any person.
+// Fixed for the life of the server.
 pub struct Settings {
     pub server: String,
     pub ca_bundle: PathBuf,
@@ -56,6 +65,8 @@ pub struct Settings {
 
 /// The person the agent currently acts for. Swapped whole when the
 /// registered user changes; a new person starts with an empty lease chain.
+// The part that changes: the HTTPS client for the current person (or why there
+// is none).
 #[derive(Default)]
 struct Identity {
     api: Option<Arc<DeviceApi>>,
@@ -64,6 +75,8 @@ struct Identity {
     error: Option<String>,
 }
 
+// Shared by all tasks (via Arc). `RwLock`: many readers or one writer.
+// `Notify` is a "wake up now" signal, like a condition variable.
 struct Ctx {
     settings: Settings,
     identity: RwLock<Identity>,
@@ -77,6 +90,7 @@ const IDENTITY_POLL: Duration = Duration::from_secs(2);
 
 pub async fn serve(settings: Settings, allow_any_client: bool, tray: bool) -> Result<(), String> {
     // The person's lease keys pass through this process.
+    // (see harden.rs)
     crate::harden::restrict_self()?;
     let name = pipe_name();
     let sa = security::PipeSd::owner_only().map_err(|e| format!("building pipe security descriptor: {e}"))?;
@@ -87,6 +101,8 @@ pub async fn serve(settings: Settings, allow_any_client: bool, tray: bool) -> Re
         wake: tokio::sync::Notify::new(),
     });
 
+    // Two sets of options: the FIRST instance insists on being first (so someone
+    // else already owning the name is an error); later ones don't.
     let mut opts = ServerOptions::new();
     opts.reject_remote_clients(true);
     let mut first = opts.clone();
@@ -97,6 +113,9 @@ pub async fn serve(settings: Settings, allow_any_client: bool, tray: bool) -> Re
     eprintln!("rudrm-agent: listening on {name}{}", if allow_any_client { " (any client process allowed)" } else { "" });
 
     let status = Arc::new(Mutex::new(TrayStatus::default()));
+    // If --tray was given, start the icon; `tray` becomes Option<Tray>. The last
+    // argument is a lambda called when the person picks a certificate. `move` makes
+    // it own its copies, since it outlives this function call.
     let tray = tray.then(|| {
         let wake_ctx = ctx.clone();
         crate::tray::start(status.clone(), ctx.settings.server.clone(), ctx.settings.pinned.is_some(), move |email| {
@@ -107,8 +126,12 @@ pub async fn serve(settings: Settings, allow_any_client: bool, tray: bool) -> Re
             wake_ctx.wake.notify_one();
         })
     });
+    // Start the background task; `ctx.clone()` copies the shared_ptr, not the data.
     tokio::spawn(follow_identity(ctx.clone(), status, tray));
 
+    // The accept loop. A pipe "instance" serves one client, so as soon as one
+    // connects, create the next instance to listen on, then serve the connected one
+    // in its own task.
     loop {
         server.connect().await.map_err(|e| format!("accepting pipe client: {e}"))?;
         let connected = server;
@@ -128,6 +151,8 @@ pub async fn serve(settings: Settings, allow_any_client: bool, tray: bool) -> Re
 async fn follow_identity(ctx: Arc<Ctx>, status: Arc<Mutex<TrayStatus>>, tray: Option<Tray>) {
     loop {
         let pinned = ctx.settings.pinned.clone();
+        // The certificate store calls block, so they run on a worker thread. The result
+        // is (all usable emails, the chosen one or why not).
         let looked = tokio::task::spawn_blocking(move || {
             let usable = user_cert::list();
             let choice = usable.clone().and_then(|u| user_cert::resolve_choice(pinned.as_deref(), user_setting::read().as_deref(), &u));
@@ -137,6 +162,7 @@ async fn follow_identity(ctx: Arc<Ctx>, status: Arc<Mutex<TrayStatus>>, tray: Op
         if let Ok((usable, choice)) = looked {
             let current = ctx.identity.read().unwrap().email.clone();
             match choice {
+                // A match arm with an extra `if` condition: a DIFFERENT person was chosen.
                 Ok(email) if current.as_deref() != Some(email.as_str()) => {
                     let s = &ctx.settings;
                     let (server, ca, signer) = (s.server.clone(), s.ca_bundle.clone(), s.signer.clone());
@@ -148,6 +174,8 @@ async fn follow_identity(ctx: Arc<Ctx>, status: Arc<Mutex<TrayStatus>>, tray: Op
                     })
                     .await
                     .unwrap_or_else(|e| Err(e.to_string()));
+                    // `*id = ...` replaces the whole locked value; the old HTTP client and lease
+                    // chain are destroyed once no request is still using them.
                     let mut id = ctx.identity.write().unwrap();
                     match built {
                         Ok((api, fp)) => {
@@ -160,6 +188,7 @@ async fn follow_identity(ctx: Arc<Ctx>, status: Arc<Mutex<TrayStatus>>, tray: Op
                         }
                     }
                 }
+                // Same person as before: nothing to do.
                 Ok(_) => {}
                 Err(e) => {
                     let mut id = ctx.identity.write().unwrap();
@@ -169,6 +198,7 @@ async fn follow_identity(ctx: Arc<Ctx>, status: Arc<Mutex<TrayStatus>>, tray: Op
                     }
                 }
             }
+            // A bare block, so that both locks are released at its closing brace.
             {
                 let id = ctx.identity.read().unwrap();
                 let mut st = status.lock().unwrap();
@@ -178,6 +208,7 @@ async fn follow_identity(ctx: Arc<Ctx>, status: Arc<Mutex<TrayStatus>>, tray: Op
                 t.refresh();
             }
         }
+        // Sleep until the next poll OR until the tray wakes us, whichever is first.
         tokio::select! {
             _ = tokio::time::sleep(IDENTITY_POLL) => {}
             _ = ctx.wake.notified() => {}
@@ -185,6 +216,8 @@ async fn follow_identity(ctx: Arc<Ctx>, status: Arc<Mutex<TrayStatus>>, tray: Op
     }
 }
 
+// `pipe: NamedPipeServer` is taken by value: this task now owns the connection,
+// and it is closed when the function returns.
 async fn handle(pipe: NamedPipeServer, ctx: Arc<Ctx>) -> Result<(), String> {
     let path = security::client_image_path(&pipe);
     let image = match &path {
@@ -192,6 +225,8 @@ async fn handle(pipe: NamedPipeServer, ctx: Arc<Ctx>) -> Result<(), String> {
         Err(e) => format!("<unknown: {e}>"),
     };
     let exe = image.rsplit('\\').next().unwrap_or(&image).to_ascii_lowercase();
+    // Arms are tried in order: with --allow-any-client everything passes; otherwise
+    // the program must be Microsoft's Word or PowerPoint (authenticode.rs).
     let checked = match path {
         _ if ctx.allow_any_client => Ok(()),
         // Hashes the whole program, so off the async threads.
@@ -209,6 +244,7 @@ async fn handle(pipe: NamedPipeServer, ctx: Arc<Ctx>) -> Result<(), String> {
         return Err(format!("rejected client {image}: {why}"));
     }
 
+    // One iteration per request line, until the client disconnects.
     while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
         if line.trim().is_empty() {
             continue;
@@ -229,7 +265,9 @@ async fn handle(pipe: NamedPipeServer, ctx: Arc<Ctx>) -> Result<(), String> {
     Ok(())
 }
 
+// `req` is parsed JSON of unknown shape, a lot like a JS object.
 async fn dispatch(ctx: &Ctx, req: &Value) -> Result<Value, String> {
+    // A helper lambda: the named string field, or an error message.
     let str_field = |name: &str| {
         req.get(name)
             .and_then(|v| v.as_str())
@@ -237,6 +275,7 @@ async fn dispatch(ctx: &Ctx, req: &Value) -> Result<Value, String> {
             .ok_or_else(|| format!("{name} is required"))
     };
     match req.get("op").and_then(|v| v.as_str()).unwrap_or("") {
+        // `hello` works even when no person is chosen; it reports why.
         "hello" => {
             let device = crate::signer::ready(ctx.settings.signer.clone()).await;
             let id = ctx.identity.read().unwrap();
@@ -251,6 +290,8 @@ async fn dispatch(ctx: &Ctx, req: &Value) -> Result<Value, String> {
         _ => {}
     }
     // Every other op acts for the current person.
+    // Copy the two shared pointers out and release the lock BEFORE the slow network
+    // call.
     let (api, state) = {
         let id = ctx.identity.read().unwrap();
         match &id.api {
@@ -283,6 +324,9 @@ async fn dispatch(ctx: &Ctx, req: &Value) -> Result<Value, String> {
     }
 }
 
+// Also used by device_service.rs and harden.rs.
+// Terms: a SID is a user's id; a DACL is an access-control list; SDDL is the
+// compact text form of one, e.g. "(A;;GA;;;SY)" = Allow Generic All to SYSTEM.
 pub(crate) mod security {
     use std::ffi::c_void;
     use std::os::windows::io::AsRawHandle;
@@ -303,10 +347,13 @@ pub(crate) mod security {
     };
 
     /// A security descriptor to create pipes with.
+    // Owns a Windows-allocated security descriptor; `Drop` below frees it (RAII).
     pub struct PipeSd {
         sd: PSECURITY_DESCRIPTOR,
     }
 
+    // Raw pointers are not thread-safe by default; these two lines are the author's
+    // promise that this one is (it is never modified).
     unsafe impl Send for PipeSd {}
     unsafe impl Sync for PipeSd {}
 
@@ -319,6 +366,7 @@ pub(crate) mod security {
         }
 
         pub fn from_sddl(sddl: &str) -> windows::core::Result<Self> {
+            // To NUL-terminated UTF-16.
             let sddl: Vec<u16> = sddl.encode_utf16().chain([0]).collect();
             let mut sd = PSECURITY_DESCRIPTOR::default();
             unsafe {
@@ -350,6 +398,8 @@ pub(crate) mod security {
         }
     }
 
+    // From the process token: ask the size, fetch, convert to "S-1-5-..." text,
+    // free. `&*(ptr as *const TOKEN_USER)` is a reinterpret_cast of the buffer.
     pub fn current_user_sid() -> windows::core::Result<String> {
         unsafe {
             let mut token = HANDLE::default();
@@ -369,6 +419,7 @@ pub(crate) mod security {
         }
     }
 
+    // Ask Windows which process is on the other end, then that process's .exe path.
     pub fn client_image_path(pipe: &NamedPipeServer) -> Result<PathBuf, String> {
         unsafe {
             let mut pid = 0u32;

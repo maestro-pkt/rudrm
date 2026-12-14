@@ -1,3 +1,101 @@
+// =============================================================================
+// READING THIS CODE IF YOU KNOW C++ / PYTHON / JAVASCRIPT BUT NOT RUST
+// =============================================================================
+// The comments in this crate assume you have read this once.
+//
+// Values, references, ownership
+//   let x = ..;        a const variable. `let mut x` makes it assignable.
+//   &T / &mut T        a reference (never null). Many `&` OR one `&mut` at a
+//                      time; the compiler enforces it.
+//   moving             passing a value (not `&value`) MOVES it, like an implicit
+//                      std::move, and the compiler refuses any later use.
+//   x.clone()          an explicit copy.
+//   Drop               a destructor. Cleanup is RAII, as in C++. No GC.
+//
+// Types you will see everywhere
+//   String / &str      std::string / std::string_view (both UTF-8).
+//   Vec<u8> / &[u8]    std::vector<uint8_t> / std::span (pointer + length).
+//   [u8; 32]           uint8_t[32], but it knows its length.
+//   u8 i32 u64 usize   fixed-width integers; usize is size_t.
+//   ()                 "void", as a real value.
+//   Option<T>          std::optional<T>: `Some(v)` or `None`. There is no null.
+//   Result<T, E>       `Ok(value)` or `Err(error)`: errors are return values,
+//                      there are no exceptions.
+//
+// Control flow
+//   expr?              if it is Err (or None), return it from this function
+//                      now; otherwise unwrap the value. It is how errors
+//                      propagate, where Python/JS would let an exception fly.
+//   .unwrap() .expect  "crash if Err/None" (a panic). Mostly in tests.
+//   match v { .. }     a switch that can also take values apart, and must cover
+//                      every case. `_` is `default`.
+//   if let / let-else  `if let Some(x) = y {..}` runs only if y has a value;
+//                      `let Some(x) = y else { return };` is the early exit.
+//   last expression    a block's final expression WITHOUT `;` is its value, so
+//                      there is often no `return`. `if` and `match` have values.
+//
+// Functions and objects
+//   struct + impl      data, and its methods. `&self` is `this`. `Self` is the
+//                      type's own name. `::new` is only a naming convention.
+//   trait              an interface (abstract base class). `impl Trait for Type`
+//                      implements it; `dyn Trait` means virtual dispatch.
+//   enum               a tagged union (std::variant); each case may hold data.
+//   |a, b| expr        a lambda. `move |..|` captures by value.
+//   .iter().map(..)    like JS array methods, but lazy until `.collect()`.
+//   name!(..)          a macro (println!, format!, json!), not a function.
+//   #[..]              an attribute. `#[derive(..)]` generates code (copying,
+//                      printing, JSON conversion). `#[cfg(windows)]` is #ifdef.
+//   <'a>               a lifetime: tells the compiler which input a returned
+//                      reference points into. No effect at run time.
+//   unsafe { .. }      the compiler can't check this; the author vouches for it.
+//                      Every raw Windows API call needs it.
+//
+// Sharing and concurrency
+//   Arc<T>             std::shared_ptr<T> (atomically reference counted).
+//   Mutex<T>, RwLock   the lock OWNS the data: you only reach it by locking, and
+//                      the guard unlocks when it goes out of scope.
+//   async / .await     as in JS, except nothing runs until awaited or spawned.
+//   tokio              the event loop (think libuv), on several threads.
+//                      tokio::spawn = start a task and don't wait;
+//                      spawn_blocking = run blocking code on a worker thread;
+//                      tokio::select! = Promise.race.
+//
+// Windows API (the `windows` crate)
+//   PCWSTR / PWSTR     LPCWSTR / LPWSTR.   HSTRING: an owned wide string.
+//   w!("x")            L"x".               r"a\b": raw string, as in Python.
+//   Calls that return HRESULT/BOOL in C return a Result here.
+//
+// =============================================================================
+// WHAT IS IN EACH FILE
+// =============================================================================
+//   main.rs            command line; dispatches to one of the modes below
+//   -- the modes (each is its own process) --
+//   viewer.rs          protected viewer window (WebView2, no screen capture)
+//   pipe.rs            named-pipe server the Word/PowerPoint add-ins talk to
+//   device_service.rs  SYSTEM service that holds the device's private key
+//   enroll.rs          one-time setup of that key on a machine
+//   native_msg.rs      wire format for talking to the browser extension
+//   tray.rs            tray icon of the pipe server
+//   -- talking to the server --
+//   attest.rs          "prove this is an enrolled device"
+//   device_api.rs      HTTPS calls signed by the device
+//   clip.rs            Office clips: list, redeem, decrypt
+//   lease_crypto.rs    ML-KEM + HKDF + AES-GCM for leased content keys
+//   -- keys, identity, settings --
+//   signer.rs          "something that can sign as this device" interface
+//   device_key.rs      the ML-DSA key itself (post-quantum signature)
+//   tpm.rs             keys inside the TPM chip
+//   service_signer.rs  signs by asking device_service.rs over its pipe
+//   user_cert.rs       the person's certificate in the Windows store
+//   user_setting.rs    which person was chosen (registry)
+//   config.rs          where the settings come from
+//   -- protecting ourselves --
+//   harden.rs          stops other programs reading this process's memory
+//   authenticode.rs    "is this really Microsoft's Word?"
+//   capture.rs         excluding a window from screen capture
+//
+// `mod name;` pulls in name.rs as a module (roughly #include + a namespace).
+// `#[cfg(windows)]` on a `mod` compiles that file on Windows only.
 mod attest;
 #[cfg(windows)]
 mod authenticode;
@@ -30,14 +128,19 @@ mod user_setting;
 #[cfg(windows)]
 mod viewer;
 
+// `use` is C++ `using` / Python `from x import y`. `::` separates namespaces.
+// clap is the command-line parser (like Python's argparse, but the parser is
+// generated from the struct and enum below). serde_json is the JSON library.
 use clap::{Parser, Subcommand};
 use serde_json::{json, Value};
 use std::io;
 use std::path::PathBuf;
 
-/// rudrm-agent - the Tier E "user helper" half only (plan.md §5/§6). There
-/// is no Windows-service wrapper here; see README.md for exactly what's
-/// implemented vs. still just plan.md.
+/// rudrm-agent: the Windows side of RUDRM (plan.md §5/§6). See README.md for
+/// exactly what's implemented vs. still just plan.md.
+// `#[derive(Parser)]` writes the parsing code for this struct at compile time.
+// NOTE: in this file, `///` comments on the clap types are also the text that
+// `--help` prints; plain `//` comments are not.
 #[derive(Parser)]
 #[command(name = "rudrm-agent")]
 struct Cli {
@@ -45,6 +148,9 @@ struct Cli {
     command: Command,
 }
 
+// One enum case per subcommand (`attest` -> Attest, `pipe-server` ->
+// PipeServer). The fields of a case are that subcommand's --options; an
+// `Option<..>` field is an optional one, a `bool` is a switch.
 #[derive(Subcommand)]
 enum Command {
     /// Run the attestation handshake once against the server and print the result.
@@ -170,6 +276,7 @@ enum Command {
     },
 }
 
+// The nested subcommands of `rudrm-agent user ...`.
 #[cfg(windows)]
 #[derive(clap::Subcommand)]
 enum UserAction {
@@ -185,14 +292,24 @@ enum UserAction {
     Clear,
 }
 
+// `#[tokio::main]` creates the event loop and runs `async fn main` on it (what
+// Node does for you implicitly).
 #[tokio::main]
 async fn main() {
+    // Parse argv, after rewriting the browser's special launch form (bottom of file).
     let cli = Cli::parse_from(chrome_launch_args(std::env::args_os().collect()));
+    // One arm per subcommand. `Command::Attest { a, b }` takes that case's fields
+    // out into local variables.
     match cli.command {
         Command::Attest { device_id, device_key, server, ca_bundle } => {
+            // `or_else`: keep `server` if set, else compute a fallback (JS `??`).
+            // `cond.then(|| v)` is `cond ? Some(v) : None`.
             let server = server.or_else(|| {
                 (device_key.is_some() && ca_bundle.is_some()).then(|| "https://localhost:8443".to_string())
             });
+            // An `async` block is an inline promise. It exists so that both `?`s inside can
+            // fail into one Result, which the `match` below handles. Nothing runs until
+            // `.await`.
             let attested = async {
                 let s = resolve_settings(device_id, device_key, server, ca_bundle, None)?;
                 attest::attest(&s.server, &s.ca_bundle, signer::signer_from_config(&s)?).await
@@ -212,8 +329,10 @@ async fn main() {
             let dir = device_service::data_dir();
             let result = match (out, set_device_id) {
                 (_, Some(id)) => enroll::set_device_id(&dir, &id)
+                    // `.map` on a Result runs only on success. `|()|` is a lambda taking "void".
                     .map(|()| println!("recorded. Restart the service: Restart-Service {}", device_service::SERVICE_NAME)),
                 (Some(out), None) => enroll::enroll(&dir, &out).map(|()| println!("wrote {}", out.join("enroll.json").display())),
+                // `.into()` converts to whatever type is expected (here &str -> String).
                 (None, None) => Err("--out or --set-device-id is required".into()),
             };
             if let Err(e) = result {
@@ -222,6 +341,8 @@ async fn main() {
             }
         }
         #[cfg(windows)]
+        // Run the signing service: normally under the Windows service manager, or with
+        // --console in a terminal for debugging.
         Command::DeviceService { console, config } => {
             let result = async {
                 if !console {
@@ -229,6 +350,8 @@ async fn main() {
                 }
                 let cfg = match config {
                     Some(path) => Some(config::resolve(Some(path))?),
+                    // `.ok()` turns a Result into an Option, discarding the error: an enrolled
+                    // machine needs no settings here.
                     None => config::resolve(None).ok(),
                 };
                 let signer = device_service::load_signer(cfg, &device_service::data_dir());
@@ -245,6 +368,7 @@ async fn main() {
         Command::PipeServer { config, allow_any_client, user, tray, hide_console } => {
             if hide_console {
                 // SAFETY: no console handles are held across this call.
+                // `let _ =` means "ignore the result on purpose" (otherwise the compiler warns).
                 let _ = unsafe { windows::Win32::System::Console::FreeConsole() };
             }
             let result = async {
@@ -264,6 +388,8 @@ async fn main() {
         }
         #[cfg(windows)]
         Command::Viewer { content, user, config, show_errors, debug_port, no_protect } => {
+            // `and_then` chains a second step that can also fail. The result is a tuple
+            // (signer, settings).
             let settings = resolve_settings(None, None, None, None, config)
                 .and_then(|s| Ok((signer::signer_from_config(&s)?, s)));
             let result = match settings {
@@ -271,9 +397,12 @@ async fn main() {
                     let opts = viewer::ViewerOptions {
                         server: s.server, content_id: content, user, signer, ca_bundle: s.ca_bundle, debug_port, no_protect,
                     };
+                    // A handle to the event loop, so the window thread can start async work on it.
                     let rt = tokio::runtime::Handle::current();
                     // Its own thread: the window's message loop and WebView2
                     // need a COM single-threaded apartment.
+                    // Outer Result: did the thread crash? Inner: did viewer::run fail?
+                    // `unwrap_or_else` folds the first into the second.
                     tokio::task::spawn_blocking(move || viewer::run(opts, rt))
                         .await
                         .unwrap_or_else(|e| Err(e.to_string()))
@@ -292,6 +421,7 @@ async fn main() {
         Command::User { action } => {
             let result = match action {
                 UserAction::List => user_cert::list().map(|usable| {
+                    // `as_deref` views an Option<String> as an Option<&str> without copying.
                     let chosen = user_cert::resolve_choice(None, user_setting::read().as_deref(), &usable).ok();
                     for e in &usable {
                         println!("{} {e}", if chosen.as_deref() == Some(e.as_str()) { "*" } else { " " });
@@ -305,6 +435,7 @@ async fn main() {
                     Ok(())
                 }
                 UserAction::Set { email } => user_cert::list().and_then(|usable| {
+                    // Find the entry ignoring case, copy it out, or fail with a message.
                     let found = usable.iter().find(|u| u.eq_ignore_ascii_case(&email)).cloned().ok_or_else(|| {
                         format!("no usable RUDRM certificate for {email} in your Windows store (found: {})", usable.join(", "))
                     })?;
@@ -340,6 +471,9 @@ async fn main() {
 
 /// Command-line values first, then the settings (config.rs). The config isn't
 /// read at all when everything was given.
+///
+/// Returns Ok(settings) or Err(human-readable message); this crate uses plain
+/// strings as its error type almost everywhere.
 fn resolve_settings(
     device_id: Option<String>,
     device_key: Option<PathBuf>,
@@ -347,11 +481,15 @@ fn resolve_settings(
     ca_bundle: Option<PathBuf>,
     config_path: Option<PathBuf>,
 ) -> Result<config::AgentConfig, String> {
+    // Runs only if all four were given. `.clone()` because matching would otherwise
+    // move the values out, and they are still needed below.
     if let (Some(d), Some(k), Some(s), Some(c)) =
         (device_id.clone(), device_key.clone(), server.clone(), ca_bundle.clone())
     {
         return Ok(config::AgentConfig { device_id: Some(d), device_key: Some(k), server: s, ca_bundle: c, user_supplied: true });
     }
+    // Remember whether the user chose the server or CA: signer.rs refuses to use the
+    // machine's key for a server the user picked.
     let overridden = server.is_some() || ca_bundle.is_some();
     let cfg = config::resolve(config_path)?;
     Ok(config::AgentConfig {
@@ -363,6 +501,8 @@ fn resolve_settings(
     })
 }
 
+// The request/response loop with the browser extension: one JSON message in on
+// stdin, one out on stdout, until the browser closes the pipe.
 async fn run_native_host(settings: &config::AgentConfig) {
     loop {
         let msg = match native_msg::read_message(io::stdin()) {
@@ -377,9 +517,13 @@ async fn run_native_host(settings: &config::AgentConfig) {
             }
         };
 
+        // Echo the caller's requestId back, so it can match replies to requests.
+        // `cloned()` copies out of the borrowed message.
         let request_id = msg.get("requestId").cloned().unwrap_or(Value::Null);
         let response = handle_message(&msg, settings).await;
         let mut response = response;
+        // `Value` is an enum of JSON types; this arm gets a mutable reference to the map
+        // only if the reply is a JSON object.
         if let Value::Object(ref mut map) = response {
             map.insert("requestId".to_string(), request_id);
         }
@@ -389,7 +533,11 @@ async fn run_native_host(settings: &config::AgentConfig) {
     }
 }
 
+// Dispatch on the message's "type". Today the extension sends only `ping` (not
+// handled here, so it gets the "unknown" error) and `open-viewer`; the other
+// types are left from an earlier design.
 async fn handle_message(msg: &Value, settings: &config::AgentConfig) -> Value {
+    // msg?.type ?? "" in JavaScript.
     let msg_type = msg.get("type").and_then(|v| v.as_str()).unwrap_or("");
     match msg_type {
         #[cfg(windows)]
@@ -409,6 +557,9 @@ async fn handle_message(msg: &Value, settings: &config::AgentConfig) -> Value {
                 "attestationExpiresAt": res.attestation_expires_at,
             }),
             Err(e) => json!({"type": "attest-result", "ok": false, "error": e}),
+        // Left over from before the protected viewer: these fail on a real browser
+        // window, because Windows lets a process protect only its OWN windows (see
+        // capture.rs and threat model T-20).
         },
         #[cfg(windows)]
         "protect-window" => handle_protect_window(msg, true),
@@ -443,6 +594,7 @@ fn error_box(message: &str) {
 /// name reach the command line.
 #[cfg(windows)]
 fn open_viewer(msg: &Value) -> Value {
+    // Importing a trait adds its methods (here `creation_flags`) to Command.
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
     const DETACHED_PROCESS: u32 = 0x0000_0008;
@@ -461,6 +613,7 @@ fn open_viewer(msg: &Value) -> Value {
         Ok(p) => p,
         Err(e) => return json!({"type": "open-viewer-result", "ok": false, "error": e.to_string()}),
     };
+    // A local helper, so the launch can be retried with different flags.
     let spawn = |flags: u32| {
         let mut cmd = Command::new(&exe);
         cmd.args(viewer_args(content, user));
@@ -476,6 +629,8 @@ fn open_viewer(msg: &Value) -> Value {
 }
 
 #[cfg(windows)]
+// Find the top-level window at the given screen rectangle and set or clear its
+// "excluded from capture" flag (capture.rs).
 fn handle_protect_window(msg: &Value, protect: bool) -> Value {
     let Some(bounds) = msg.get("bounds") else {
         return json!({"type": "protect-window-result", "ok": false, "error": "missing bounds"});
@@ -501,13 +656,17 @@ fn handle_protect_window(msg: &Value, protect: bool) -> Value {
 }
 
 #[cfg(windows)]
+// A tiny test client for pipe.rs: send one line, print one line.
 async fn pipe_call(json: &str) -> Result<(), String> {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let name = pipe::pipe_name();
     let client = tokio::net::windows::named_pipe::ClientOptions::new()
         .open(&name)
         .map_err(|e| format!("opening {name}: {e} (is `rudrm-agent pipe-server` running?)"))?;
+    // Split the duplex pipe into a read half and a write half.
     let (r, mut w) = tokio::io::split(client);
+    // The format string really does contain a line break: that is the "\n" that ends
+    // the request.
     w.write_all(format!("{}
 ", json.trim()).as_bytes()).await.map_err(|e| e.to_string())?;
     let line = BufReader::new(r)
@@ -528,6 +687,8 @@ async fn pipe_call(json: &str) -> Result<(), String> {
 /// Found in milestone 9: the old code expected `native-host <origin>` and
 /// would have refused every real browser launch. Rewrite that form into
 /// `native-host <origin>`; anything else passes through unchanged.
+// `OsString` is a string in the OS's own encoding, which need not be valid
+// UTF-8; that is why argv uses it.
 fn chrome_launch_args(args: Vec<std::ffi::OsString>) -> Vec<std::ffi::OsString> {
     let origin = args.get(1).and_then(|a| a.to_str()).filter(|a| a.starts_with("chrome-extension://"));
     match origin {
@@ -536,6 +697,8 @@ fn chrome_launch_args(args: Vec<std::ffi::OsString>) -> Vec<std::ffi::OsString> 
     }
 }
 
+// Unit tests live beside the code. This block is compiled only by `cargo test`;
+// `#[test]` marks each test function.
 #[cfg(test)]
 mod launch_tests {
     use super::*;

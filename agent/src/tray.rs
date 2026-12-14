@@ -17,6 +17,9 @@
 //!
 //! Its own thread with a hidden window and message loop, like viewer.rs.
 
+// Classic Win32: a hidden window, a GetMessage loop and a window procedure, on
+// their own thread. Win32 callbacks can't carry a C++ `this`, so the state is in
+// globals. `OnceLock` is a global that can be set once, safely across threads.
 use std::sync::{Arc, Mutex, OnceLock};
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -33,6 +36,7 @@ pub struct TrayStatus {
     pub error: Option<String>,
 }
 
+// `Box<dyn Fn(String)>` is std::function<void(std::string)>.
 struct Shared {
     status: Arc<Mutex<TrayStatus>>,
     server: String,
@@ -41,9 +45,11 @@ struct Shared {
     taskbar_created: u32,
 }
 
+// The HWND is stored as an integer because raw handles can't go in a global.
 static SHARED: OnceLock<Shared> = OnceLock::new();
 static HWND_VALUE: OnceLock<isize> = OnceLock::new();
 
+// Private window messages, and menu item ids.
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_REFRESH: u32 = WM_APP + 2;
 const ID_QUIT: usize = 1;
@@ -51,9 +57,11 @@ const ID_FIRST_USER: usize = 100;
 
 /// Handle to the tray thread: tell it the status changed.
 #[derive(Clone)]
+// A struct with no fields: just something to hang `refresh()` on.
 pub struct Tray;
 
 impl Tray {
+    // Cross-thread: post a message to the tray thread instead of touching its window.
     pub fn refresh(&self) {
         if let Some(h) = HWND_VALUE.get() {
             unsafe {
@@ -71,6 +79,8 @@ pub fn start(
     pinned: bool,
     on_choose: impl Fn(String) + Send + Sync + 'static,
 ) -> Tray {
+    // A channel is a thread-safe queue. Here it only signals "the window is ready",
+    // and `rx.recv()` waits for that.
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
@@ -98,6 +108,8 @@ pub fn start(
     Tray
 }
 
+// RegisterClassW + CreateWindowExW, as in any Win32 program.
+// `..Default::default()` zero-fills the remaining struct fields.
 fn create_window() -> Result<HWND, String> {
     unsafe {
         let instance = GetModuleHandleW(None).map_err(|e| e.to_string())?;
@@ -129,6 +141,7 @@ fn create_window() -> Result<HWND, String> {
     }
 }
 
+// The text shown when hovering over the icon.
 fn tooltip() -> String {
     let Some(sh) = SHARED.get() else { return "RUDRM agent".into() };
     let st = sh.status.lock().unwrap().clone();
@@ -139,6 +152,8 @@ fn tooltip() -> String {
     }
 }
 
+// The struct that Shell_NotifyIconW takes. The tooltip is copied, truncated,
+// into its fixed-size wchar array (leaving room for the NUL).
 fn icon_data(hwnd: HWND) -> NOTIFYICONDATAW {
     let mut nid = NOTIFYICONDATAW {
         cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
@@ -160,6 +175,9 @@ fn add_icon(hwnd: HWND) {
     }
 }
 
+// Build the menu from the current status, show it, act on the choice.
+// TPM_RETURNCMD makes TrackPopupMenu return the chosen id (here TPM means
+// "track popup menu", not the security chip).
 fn show_menu(hwnd: HWND) {
     let Some(sh) = SHARED.get() else { return };
     let st = sh.status.lock().unwrap().clone();
@@ -210,12 +228,14 @@ fn show_menu(hwnd: HWND) {
         }
         if cmd >= ID_FIRST_USER {
             if let Some(email) = st.usable.get(cmd - ID_FIRST_USER) {
+                // Parentheses call a function stored in a field.
                 (sh.on_choose)(email.clone());
             }
         }
     }
 }
 
+// The window procedure.
 unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
         WM_TRAY => {

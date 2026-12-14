@@ -15,11 +15,15 @@
 //! plan.md's repo layout describes `rudrm-agent` as "Windows service + user
 //! helper" rather than one process - the service alone cannot touch the
 //! user's browser window; a companion process running *in the user's
-//! session* (the "helper") has to be the one calling this. Only that
-//! helper half is implemented here; the SYSTEM-level service (install,
-//! SCM lifecycle, launching the per-session helper) is not - see the
-//! agent's README for the full list of what's real vs. not.
+//! session* (the "helper") has to be the one calling this.
+//!
+//! Later finding (T-20): the same session is not enough either. Windows applies
+//! display affinity only to the CALLING PROCESS'S OWN windows, so this can't
+//! protect a browser window at all. viewer.rs uses `protect` on its own window.
+//! `find_window_by_bounds` is left from the earlier design.
 
+// "Display affinity" is a per-window Windows flag; WDA_EXCLUDEFROMCAPTURE makes
+// screenshots and recorders see nothing where the window is.
 #[cfg(windows)]
 mod windows_impl {
     use windows::core::BOOL;
@@ -36,12 +40,16 @@ mod windows_impl {
         pub height: i32,
     }
 
+    // What the enumeration callback needs, and where it puts the answer.
     struct SearchState {
         target: RECT,
         tolerance: i32,
         found: Option<HWND>,
     }
 
+    // A C callback (`extern "system"` = WINAPI calling convention), called once per
+    // window. LPARAM is the usual "void* user data": cast back to our struct.
+    // Returning false stops the enumeration.
     unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
         let state = unsafe { &mut *(lparam.0 as *mut SearchState) };
         if unsafe { !IsWindowVisible(hwnd).as_bool() } {
@@ -66,6 +74,7 @@ mod windows_impl {
     /// Finds a visible top-level window whose screen rect matches the
     /// given bounds within `tolerance` pixels (browser chrome/DPI
     /// rounding means an exact match is unreliable).
+    // `Option<HWND>` instead of a NULL handle.
     pub fn find_window_by_bounds(bounds: &Bounds, tolerance: i32) -> Option<HWND> {
         let target = RECT {
             left: bounds.x,
@@ -75,6 +84,8 @@ mod windows_impl {
         };
         let mut state = SearchState { target, tolerance, found: None };
         unsafe {
+            // `&mut state as *mut _ as isize`: reference -> raw pointer -> integer, to
+            // squeeze it through LPARAM.
             let _ = EnumWindows(Some(enum_proc), LPARAM(&mut state as *mut _ as isize));
         }
         state.found
@@ -101,6 +112,7 @@ mod windows_impl {
     }
 }
 
+// Re-export the module's items, so callers write capture::protect.
 #[cfg(windows)]
 pub use windows_impl::*;
 
@@ -120,6 +132,7 @@ mod tests {
         s.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
+    // The smallest possible window procedure, for the test's own window.
     unsafe extern "system" fn wndproc(
         hwnd: HWND,
         msg: u32,
