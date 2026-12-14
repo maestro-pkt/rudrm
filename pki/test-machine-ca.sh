@@ -1,0 +1,133 @@
+#!/bin/sh
+# A throwaway "company CA" for testing machine-certificate enrolment (docs/
+# superpowers/specs/2026-12-14-fleet-enrolment-design.md). Real deployments use
+# their own CA (Intune, AD CS); the server is only told which CA certificates
+# and CRLs to trust, in DEVICE_ENROL_CA_DIR.
+#
+#   docker run --rm -v "$(pwd):/pki" -e HOME=/tmp --entrypoint sh \
+#     alpine/openssl:latest /pki/test-machine-ca.sh init
+#
+#   init                       the CA (and a second, unrelated one) and an empty CRL
+#   issue <name> [flags]       key + certificate for DNS name <name>, in out/enrol-test/
+#       --no-san               no DNS name
+#       --server-auth          serverAuth only (not clientAuth)
+#       --expired              validity ended in 2020
+#       --other-ca             signed by the unrelated CA
+#       --rsa                  RSA-2048 instead of ECDSA P-256
+#   revoke <name>              revoke it and reissue the CRL
+#   crl [--expired]            reissue the CRL (--expired: it ran out in 2020)
+#
+# out/enrol-ca/ holds only what the server reads (the CA certificate and CRL).
+# The CA keys stay in out/enrol-test/, which is never mounted into the server.
+set -eu
+# The config below reads it for every command, so it must always have a value.
+export MACHINE_NAME="${MACHINE_NAME:-unused}"
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+OUT="$HERE/out"
+CA_PUBLIC="$OUT/enrol-ca"
+WORK="$OUT/enrol-test"
+
+die() { echo "test-machine-ca: $*" >&2; exit 1; }
+
+# One CA's openssl config. $1 = directory holding its key, index and serial.
+write_cnf() {
+  cat > "$1/ca.cnf" <<EOF
+[ ca ]
+default_ca = CA_default
+[ CA_default ]
+dir = $1
+database = \$dir/index.txt
+new_certs_dir = \$dir/certs
+serial = \$dir/serial
+crlnumber = \$dir/crlnumber
+private_key = \$dir/ca.key
+certificate = \$dir/ca.crt
+default_md = sha256
+default_days = 365
+default_crl_days = 30
+policy = policy_any
+unique_subject = no
+copy_extensions = none
+[ policy_any ]
+commonName = supplied
+[ v3_ca ]
+basicConstraints = critical,CA:TRUE
+keyUsage = critical,keyCertSign,cRLSign
+subjectKeyIdentifier = hash
+[ v3_client_san ]
+basicConstraints = CA:FALSE
+keyUsage = critical,digitalSignature
+extendedKeyUsage = clientAuth
+subjectAltName = DNS:\${ENV::MACHINE_NAME}
+[ v3_client_nosan ]
+basicConstraints = CA:FALSE
+keyUsage = critical,digitalSignature
+extendedKeyUsage = clientAuth
+[ v3_server_san ]
+basicConstraints = CA:FALSE
+keyUsage = critical,digitalSignature
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:\${ENV::MACHINE_NAME}
+EOF
+}
+
+make_ca() { # <dir> <common name>
+  mkdir -p "$1/certs"
+  : > "$1/index.txt"; echo "unique_subject = no" > "$1/index.txt.attr"
+  echo 1000 > "$1/serial"; echo 01 > "$1/crlnumber"
+  write_cnf "$1"
+  openssl ecparam -name prime256v1 -genkey -noout -out "$1/ca.key"
+  openssl req -new -x509 -key "$1/ca.key" -days 3650 -subj "/CN=$2" -config "$1/ca.cnf" \
+    -extensions v3_ca -out "$1/ca.crt"
+}
+
+gencrl() { # [--expired]
+  if [ "${1:-}" = "--expired" ]; then
+    openssl ca -config "$WORK/company/ca.cnf" -gencrl -crl_lastupdate 20200101000000Z \
+      -crl_nextupdate 20200102000000Z -out "$CA_PUBLIC/company-ca.crl" 2>/dev/null
+  else
+    openssl ca -config "$WORK/company/ca.cnf" -gencrl -out "$CA_PUBLIC/company-ca.crl" 2>/dev/null
+  fi
+}
+
+cmd="${1:-}"
+case "$cmd" in
+  init)
+    rm -rf "$CA_PUBLIC" "$WORK"
+    mkdir -p "$CA_PUBLIC" "$WORK"
+    make_ca "$WORK/company" "Test Company Machine CA"
+    make_ca "$WORK/other" "Unrelated CA"
+    cp "$WORK/company/ca.crt" "$CA_PUBLIC/company-ca.crt"
+    gencrl
+    ;;
+  issue)
+    name="${2:-}"; [ -n "$name" ] || die "usage: issue <name> [flags]"; shift 2
+    ext=v3_client_san; ca=company; key=ec; dates=""
+    for f in "$@"; do
+      case "$f" in
+        --no-san) ext=v3_client_nosan ;;
+        --server-auth) ext=v3_server_san ;;
+        --expired) dates="-startdate 20200101000000Z -enddate 20200102000000Z" ;;
+        --other-ca) ca=other ;;
+        --rsa) key=rsa ;;
+        *) die "unknown flag $f" ;;
+      esac
+    done
+    [ -f "$WORK/$ca/ca.key" ] || die "run init first"
+    if [ "$key" = rsa ]; then openssl genrsa -out "$WORK/$name.key" 2048 2>/dev/null
+    else openssl ecparam -name prime256v1 -genkey -noout -out "$WORK/$name.key"; fi
+    openssl req -new -key "$WORK/$name.key" -subj "/CN=$name" -out "$WORK/$name.csr"
+    export MACHINE_NAME="$name"
+    # shellcheck disable=SC2086
+    openssl ca -config "$WORK/$ca/ca.cnf" -batch -notext -extensions "$ext" $dates \
+      -in "$WORK/$name.csr" -out "$WORK/$name.crt" 2>/dev/null
+    ;;
+  revoke)
+    name="${2:-}"; [ -f "$WORK/$name.crt" ] || die "no certificate for $name"
+    openssl ca -config "$WORK/company/ca.cnf" -revoke "$WORK/$name.crt" 2>/dev/null
+    gencrl
+    ;;
+  crl) gencrl "${2:-}" ;;
+  *) die "usage: init | issue <name> [flags] | revoke <name> | crl [--expired]" ;;
+esac

@@ -88,6 +88,15 @@ export async function authenticateDevice(
     throw createError({ statusCode: 401, statusMessage: "device is not active" });
   }
 
+  // A machine admitted by a company certificate shows it again now and then
+  // (POST /api/enrol); a device the company has since dropped stops working.
+  if (deviceRow.method === "machine_cert") {
+    const limitDays = Number(process.env.DEVICE_REVERIFY_DAYS) || 90;
+    if (!deviceRow.verifiedAt || Date.now() - deviceRow.verifiedAt.getTime() > limitDays * 86_400_000) {
+      throw createError({ statusCode: 401, statusMessage: "this device has to prove its machine certificate again" });
+    }
+  }
+
   // Consumed before verifying, so a bad signature still burns the nonce.
   if (!consumeNonce(fields.nonce, fields.deviceId)) {
     throw createError({ statusCode: 401, statusMessage: "invalid, expired, or reused nonce" });

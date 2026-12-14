@@ -7,6 +7,9 @@ const TTL_MS = 60_000;
 
 interface NonceEntry {
   deviceId: string;
+  // "enrol" nonces (unauthenticated callers, utils/enrolment.ts) have their own
+  // cap, so flooding them can't use up the attestation nonces' room.
+  pool: "attest" | "enrol";
   expiresAt: number;
 }
 
@@ -25,19 +28,21 @@ function sweep() {
 // milliseconds); past the global cap, new requests are refused.
 export const MAX_PER_DEVICE = 8;
 export const MAX_TOTAL = 10_000;
+export const MAX_ENROL_TOTAL = 2_000;
 
 export class NonceCapacityError extends Error {}
 
-export function issueNonce(deviceId: string): string {
+export function issueNonce(deviceId: string, pool: "attest" | "enrol" = "attest"): string {
   sweep();
   const mine = [...nonces].filter(([, e]) => e.deviceId === deviceId);
   if (mine.length >= MAX_PER_DEVICE) {
     mine.sort((x, y) => x[1].expiresAt - y[1].expiresAt);
     for (const [n] of mine.slice(0, mine.length - MAX_PER_DEVICE + 1)) nonces.delete(n);
   }
-  if (nonces.size >= MAX_TOTAL) throw new NonceCapacityError("too many outstanding nonces");
+  const limit = pool === "enrol" ? MAX_ENROL_TOTAL : MAX_TOTAL;
+  if ([...nonces.values()].filter((e) => e.pool === pool).length >= limit) throw new NonceCapacityError("too many outstanding nonces");
   const nonce = randomBytes(32).toString("base64url");
-  nonces.set(nonce, { deviceId, expiresAt: Date.now() + TTL_MS });
+  nonces.set(nonce, { deviceId, pool, expiresAt: Date.now() + TTL_MS });
   return nonce;
 }
 

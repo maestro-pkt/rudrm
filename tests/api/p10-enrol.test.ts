@@ -24,7 +24,7 @@ describe("P10 enrolment queue", () => {
     expectStatus(res, 200);
     const data = res.data as any;
     expect(data.status).toBe("pending");
-    expect(data.code).toMatch(/^[0-9A-F]{4}-[0-9A-F]{4}$/);
+    expect(data.code).toMatch(/^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
     expect(data.reason).toBe("no machine certificate");
     expect(psql(`select count(*) from device_enrolments where key_fingerprint = '${fingerprint(k)}'`)).toBe("1");
     expect(psql(`select count(*) from devices where key_fingerprint = '${fingerprint(k)}'`)).toBe("0");

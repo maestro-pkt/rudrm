@@ -1,0 +1,105 @@
+// Company machine certificates (design: docs/superpowers/specs/2026-12-14-fleet-enrolment-design.md).
+// A machine that can show a certificate from the company's own CA (Intune, AD CS)
+// is enrolled without anyone approving it. The server is told which CA
+// certificates (*.crt, *.pem) and CRLs (*.crl) to trust in DEVICE_ENROL_CA_DIR,
+// read on every call so a new CRL takes effect at once. Only the leaf's CRL is
+// checked (openssl -crl_check), so intermediates need an out-of-band revocation.
+import { execFile } from "node:child_process";
+import { constants, verify, X509Certificate } from "node:crypto";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
+
+export type MachineCertResult =
+  | { ok: true; identity: string }
+  | { ok: false; reason: string; badSignature?: true };
+
+const fail = (reason: string): MachineCertResult => ({ ok: false, reason: `machine certificate: ${reason}` });
+
+const toPem = (der: Buffer) => `-----BEGIN CERTIFICATE-----\n${der.toString("base64").match(/.{1,64}/g)!.join("\n")}\n-----END CERTIFICATE-----\n`;
+
+/** The leaf's first DNS name, lowercased; undefined if it has none we can use. */
+function identityOf(leaf: X509Certificate): string | undefined {
+  const dns = leaf.subjectAltName?.split(/,\s*/).find((s) => s.startsWith("DNS:"))?.slice(4).toLowerCase();
+  return dns && dns.length <= 253 && /^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$/.test(dns) ? dns : undefined;
+}
+
+/** TLS signature encodings: DER ECDSA (P-256/SHA-256, P-384/SHA-384) or RSA-PSS/SHA-256 with a 32-byte salt. */
+function signatureVerifies(leaf: X509Certificate, signed: Buffer, signature: Buffer): boolean | undefined {
+  const key = leaf.publicKey;
+  try {
+    if (key.asymmetricKeyType === "ec") {
+      const curve = key.asymmetricKeyDetails?.namedCurve;
+      const hash = curve === "prime256v1" ? "sha256" : curve === "secp384r1" ? "sha384" : undefined;
+      return hash ? verify(hash, signed, { key, dsaEncoding: "der" }, signature) : undefined;
+    }
+    if (key.asymmetricKeyType === "rsa") {
+      return verify("sha256", signed, { key, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: 32 }, signature);
+    }
+  } catch {
+    return false;
+  }
+  return undefined;
+}
+
+async function readAll(dir: string, exts: string[]): Promise<string> {
+  const names = (await readdir(dir)).filter((n) => exts.some((e) => n.toLowerCase().endsWith(e))).sort();
+  return (await Promise.all(names.map((n) => readFile(join(dir, n), "utf8")))).join("\n");
+}
+
+export async function checkMachineCert(chainDer: Buffer[], signed: Buffer, signature: Buffer): Promise<MachineCertResult> {
+  const dir = process.env.DEVICE_ENROL_CA_DIR;
+  let cas = "";
+  let crls = "";
+  if (dir) {
+    try {
+      [cas, crls] = await Promise.all([readAll(dir, [".crt", ".pem"]), readAll(dir, [".crl"])]);
+    } catch { /* an unreadable folder is the same as an empty one */ }
+  }
+  if (!cas.trim()) return fail("no company CA is configured on the server");
+  if (!crls.trim()) return fail("no CRL for the company CA is configured on the server");
+
+  let leaf: X509Certificate;
+  try {
+    leaf = new X509Certificate(chainDer[0]);
+    for (const c of chainDer.slice(1)) new X509Certificate(c);
+  } catch {
+    return fail("could not be read");
+  }
+
+  // The device proves it holds the certificate's key before anything is spawned.
+  const sigOk = signatureVerifies(leaf, signed, signature);
+  if (sigOk === undefined) return fail("key type is not supported (use ECDSA P-256/P-384 or RSA)");
+  if (!sigOk) return { ok: false, reason: "machine certificate signature does not verify", badSignature: true };
+
+  const work = await mkdtemp(join(tmpdir(), "rudrm-mc-"));
+  try {
+    await Promise.all([
+      writeFile(join(work, "leaf.pem"), toPem(chainDer[0])),
+      writeFile(join(work, "untrusted.pem"), chainDer.slice(1).map(toPem).join("") || toPem(chainDer[0])),
+      writeFile(join(work, "cas.pem"), cas),
+      writeFile(join(work, "crls.pem"), crls),
+    ]);
+    try {
+      await run("openssl", [
+        "verify", "-crl_check", "-purpose", "sslclient", "-no-CApath", "-no-CAstore",
+        "-CAfile", join(work, "cas.pem"), "-untrusted", join(work, "untrusted.pem"),
+        "-CRLfile", join(work, "crls.pem"), join(work, "leaf.pem"),
+      ], { timeout: 10_000 });
+    } catch (e) {
+      const text = `${(e as { stderr?: string }).stderr ?? ""}${(e as { stdout?: string }).stdout ?? ""}`;
+      const msg = /error \d+ at \d+ depth lookup: (.+)/.exec(text)?.[1]?.trim();
+      return fail(
+        msg === "unable to get local issuer certificate" ? "was not issued by a trusted company CA (unknown issuer)" : (msg ?? "could not be verified"),
+      );
+    }
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+
+  const identity = identityOf(leaf);
+  return identity ? { ok: true, identity } : fail("has no usable DNS name");
+}

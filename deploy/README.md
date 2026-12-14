@@ -153,6 +153,18 @@ it, made in the TPM by `rudrm-agent enroll` and enrolled by an administrator
 environment to refuse devices that have no TPM key; leave it unset while development machines
 still sign with a PEM file.
 
+**Company machine certificates.** A new machine that shows a valid certificate from your own CA
+(Intune SCEP/PKCS, AD CS) is enrolled with no one approving it; any other machine waits in the
+console queue. Put the company CA certificate(s) as `*.crt` and its CRL(s) as `*.crl` in one folder
+and point `DEVICE_ENROL_CA_DIR` at it (compose mounts `pki/out` at `/pki`; the default is
+`/pki/enrol-ca`). The folder is read on every request, so a refreshed CRL applies at once - keep it
+current, because an expired CRL sends every machine to the queue. The certificate needs the
+client-authentication purpose and a DNS name; the first DNS name is the machine's identity, and
+enrolling a new key under the same identity (a re-image) retires the old device. A machine admitted
+this way must show its certificate again within `DEVICE_REVERIFY_DAYS` (default 90) or it stops
+being accepted. Only the leaf's CRL is checked, so revoking an intermediate CA needs the folder
+changed too. For testing, `pki/test-machine-ca.sh` builds a throwaway company CA.
+
 ### Day to day
 
 | Task | Command (from `deploy/`) |

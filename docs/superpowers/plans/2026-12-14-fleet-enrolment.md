@@ -69,11 +69,11 @@
 - Produces: `POST /api/enrol/nonce {mlDsaSpki}` → `{nonce}`.
 - Produces: `POST /api/enrol {mlDsaSpki, tpmSpki, name, nonce, signature, tpmSignature, machine?: {chain: string[], signature: string}}` → `{status:"enrolled", deviceId}` | `{status:"pending", code, reason}` | `{status:"rejected"}`. SPKI, DER certificates and signatures are base64.
 - Produces: signed purpose `` `enrol\n${purposeDigest(`${mlDsaSpki}\n${tpmSpki}\n${name}\n${leafSha256Hex}`)}` `` where `leafSha256Hex` is `""` without `machine`.
-- Produces: `shortCode(fingerprint): string` = first 8 hex digits as `XXXX-XXXX`.
+- Produces: `shortCode(fingerprint): string` = first 12 hex digits as `XXXX-XXXX-XXXX`.
 - Produces: `drm.mjs` `enrolRequest({mlDsa, tpm, name, machine?, purpose?}): Promise<{status, data}>` doing nonce + signing + post.
 
 - [ ] **Step 1: Write the failing tests:**
-  - `P10-10 an unknown machine is queued with a code`: status `pending`, `code` matches `/^[0-9A-F]{4}-[0-9A-F]{4}$/`, `reason` `no machine certificate`; one `device_enrolments` row, no `devices` row.
+  - `P10-10 an unknown machine is queued with a code`: status `pending`, `code` matches `/^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/`, `reason` `no machine certificate`; one `device_enrolments` row, no `devices` row.
   - `P10-11 asking again keeps one request`.
   - `P10-12 both signatures and the digest are required`: missing TPM signature 401; signature over another name 401; non-P-256 `tpmSpki` 400; bad `name` 400; reused nonce 401.
   - `P10-13 a rejected key stays rejected` (set status with `psql`).

@@ -112,6 +112,12 @@ services:
       LICENSE_SIGNER: ${LICENSE_SIGNER:-}
       # 1 refuses attestation and clip requests from devices without a TPM key.
       DEVICE_REQUIRE_TPM: ${DEVICE_REQUIRE_TPM:-}
+      # Company machine certificates (docs/superpowers/specs/2026-12-14-fleet-enrolment-design.md):
+      # the folder with the company CA certificate(s) (*.crt) and CRL(s) (*.crl).
+      # Empty or missing: every new machine waits for approval. In dev, pki/test-machine-ca.sh makes one.
+      DEVICE_ENROL_CA_DIR: ${DEVICE_ENROL_CA_DIR:-/pki/enrol-ca}
+      # Days before a machine-certificate device must show its certificate again (default 90).
+      DEVICE_REVERIFY_DAYS: ${DEVICE_REVERIFY_DAYS:-}
       KMIP_URL: https://kms:9998
       KMIP_CLIENT_CERT: /kms-certs/rudrm-server.crt
       KMIP_CLIENT_KEY: /kms-certs/rudrm-server.key

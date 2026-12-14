@@ -76,3 +76,12 @@ export function userPki(...args: string[]): string {
     { encoding: "utf8", stdio: "pipe" },
   );
 }
+
+/** Run pki/test-machine-ca.sh (a throwaway company CA) in the alpine/openssl container. */
+export function machinePki(...args: string[]): string {
+  return execFileSync(
+    "docker",
+    ["run", "--rm", "-v", `${join(REPO, "pki")}:/pki`, "-e", "HOME=/tmp", "--entrypoint", "sh", "alpine/openssl:latest", "/pki/test-machine-ca.sh", ...args],
+    { encoding: "utf8", stdio: "pipe", env: { ...process.env, MSYS_NO_PATHCONV: "1" } },
+  );
+}
