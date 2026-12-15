@@ -66,16 +66,16 @@ function disable(u: any) {
 function remove(u: any) {
   confirm.require({
     header: `Remove ${u.displayName}?`,
-    message: "They're signed out for good: account disabled with every role off, their certificates and devices revoked, every license they hold revoked now. Their content and the audit history stay. Afterwards, revoke the certificate at the CA too (the command is shown next).",
+    message: "They're signed out for good: account disabled with every role off, their certificates revoked, every license they hold revoked now. Their content and the audit history stay. Afterwards, revoke the certificate at the CA too (the command is shown next).",
     acceptProps: { label: "Remove", severity: "danger" },
     rejectProps: { label: "Cancel", severity: "secondary", text: true },
     accept: async () => {
       busyUser.value = u.id;
       try {
-        const r = await api<{ revokedCerts: number; revokedDevices: number; revokedLicenses: string[]; pkiCommand: string }>(
+        const r = await api<{ revokedCerts: number; revokedLicenses: string[]; pkiCommand: string }>(
           `/api/admin/users/${u.id}`, { method: "DELETE" });
         removed.value = { name: u.displayName, command: r.pkiCommand,
-          detail: `${r.revokedCerts} certificate(s), ${r.revokedDevices} device(s) and ${r.revokedLicenses.length} license(s) revoked.` };
+          detail: `${r.revokedCerts} certificate(s), and ${r.revokedLicenses.length} license(s) revoked.` };
         await Promise.all([loadUsers(), loadRevs()]);
       } catch (e) {
         toast.add({ severity: "error", summary: "Not removed", detail: (e as Error).message, life: 6000 });
@@ -173,6 +173,7 @@ const detailText = (d: unknown) => JSON.stringify(d);
     <Tabs v-model:value="tab">
       <TabList>
         <Tab value="people">People</Tab>
+        <Tab value="devices">Devices</Tab>
         <Tab value="revocations">Revocations</Tab>
         <Tab value="audit">Audit log</Tab>
       </TabList>
@@ -206,15 +207,6 @@ const detailText = (d: unknown) => JSON.stringify(d);
                   <Button label="Enrol certificate…" text size="small" :disabled="busyUser === data.id"
                           :data-testid="`enrol-${data.email}`" @click="openEnrol(data)" />
                 </div>
-              </template>
-            </Column>
-            <Column header="Devices">
-              <template #body="{ data }">
-                <div v-for="d in data.devices" :key="d.id" class="small">
-                  {{ d.name }}: <span class="pq-state" :data-state="d.status === 'active' ? 'live' : 'revoked'">{{ d.status }}</span>,
-                  last attested {{ fmtDate(d.lastAttestationAt) }}
-                </div>
-                <span v-if="!data.devices.length" class="pq-muted small">none</span>
               </template>
             </Column>
             <Column header="Can create">
@@ -260,6 +252,9 @@ const detailText = (d: unknown) => JSON.stringify(d);
           </p>
         </TabPanel>
 
+        <TabPanel value="devices">
+          <DeviceAdmin />
+        </TabPanel>
         <TabPanel value="revocations">
           <p v-if="!revs" class="pq-muted">Loading…</p>
           <DataTable v-else :value="revs" data-key="id" size="small" paginator :rows="20" :always-show-paginator="false">

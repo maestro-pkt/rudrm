@@ -8,6 +8,7 @@ import { eq } from "drizzle-orm";
 import { db } from "./index.ts";
 import { certs, devices, users } from "./schema.ts";
 import { insertUserWithNumber } from "../utils/user-number.ts";
+import { keyFingerprint } from "../utils/device-keys.ts";
 
 const PKI_OUT = process.env.PKI_OUT ?? join(process.cwd(), "..", "pki", "out");
 
@@ -46,8 +47,6 @@ async function main() {
     { key: "mallory", email: "mallory@rudrm.test", displayName: "Mallory (revoked)", isAdmin: false },
   ];
 
-  let aliceId: string | undefined;
-
   for (const u of classicalUsers) {
     // The sample identities' roles are reset on every seed; status and
     // canReceive changes made in the admin pages are kept, and so is the
@@ -57,19 +56,13 @@ async function main() {
       ? (await db.update(users).set({ displayName: u.displayName, isAdmin: u.isAdmin }).where(eq(users.id, found.id)).returning())[0]
       : await insertUserWithNumber({ email: u.email, displayName: u.displayName, isAdmin: u.isAdmin });
 
-    if (u.key === "alice") aliceId = userRow.id;
-
     const info = certInfo(join(PKI_OUT, "classical", "users", `${u.key}.crt`));
     await upsertCert("user", userRow.id, "classical", info);
     console.log(`seeded user ${u.email} (cert ${info.fingerprintSha256.slice(0, 16)}...)`);
   }
 
-  if (!aliceId) {
-    const [alice] = await db.select().from(users).where(eq(users.email, "alice@rudrm.test")).limit(1);
-    aliceId = alice.id;
-  }
-
-  // device-01 stands in for alice's enrolled Tier E machine (rudrm-agent).
+  // device-01 stands in for an enrolled Tier E machine (rudrm-agent). The name is
+  // how an earlier seed is found again.
   const [existingDevice] = await db
     .select()
     .from(devices)
@@ -78,15 +71,20 @@ async function main() {
 
   const deviceRow =
     existingDevice ??
-    (
-      await db
-        .insert(devices)
-        .values({ userId: aliceId, name: "alice-laptop (Tier E, device-01)" })
-        .returning()
-    )[0];
+    (await db.insert(devices).values({ name: "alice-laptop (Tier E, device-01)" }).returning())[0];
 
   const deviceInfo = certInfo(join(PKI_OUT, "pq", "devices", "device-01.crt"));
+  // The certs row is only for mTLS (/api/whoami); the keys on the device row are
+  // what attestation checks.
   await upsertCert("device", deviceRow.id, "pq", deviceInfo);
+  await db
+    .update(devices)
+    .set({
+      mldsaSpkiDer: deviceInfo.publicKeySpkiDer,
+      keyFingerprint: keyFingerprint(deviceInfo.publicKeySpkiDer),
+      status: "active",
+    })
+    .where(eq(devices.id, deviceRow.id));
   console.log(`seeded device ${deviceRow.name} (cert ${deviceInfo.fingerprintSha256.slice(0, 16)}...)`);
 }
 

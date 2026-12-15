@@ -273,12 +273,12 @@ describe("P8 admin", () => {
     expect((await getJson("bob", "/api/session")).isAdmin).toBe(false);
   });
 
-  it("P8-15 the user list carries certs and devices", async () => {
+  it("P8-15 the user list carries certs", async () => {
     const users = await getJson("alice", "/api/admin/users");
     const alice = users.find((u: any) => u.email === "alice@rudrm.test");
     expect(alice).toMatchObject({ isAdmin: true, status: "active" });
     expect(alice.certs[0]).toMatchObject({ hierarchy: "classical", state: "valid" });
-    expect(alice.devices[0].certs[0]).toMatchObject({ hierarchy: "pq" });
+    expect(alice).not.toHaveProperty("devices");
   });
 
   it("P8-16 disabling a user locks their cert out and revokes their licenses; re-enabling restores access", async () => {

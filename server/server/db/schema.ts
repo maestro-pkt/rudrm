@@ -26,6 +26,8 @@ export const certOwnerTypeEnum = pgEnum("cert_owner_type", ["user", "device"]);
 export const certHierarchyEnum = pgEnum("cert_hierarchy", ["classical", "pq"]);
 export const userStatusEnum = pgEnum("user_status", ["active", "disabled"]);
 export const deviceStatusEnum = pgEnum("device_status", ["active", "revoked"]);
+export const enrolmentStatusEnum = pgEnum("enrolment_status", ["pending", "approved", "rejected"]);
+export const deviceMethodEnum = pgEnum("device_method", ["machine_cert", "approval", "seed"]);
 export const targetAppEnum = pgEnum("target_app", ["word", "ppt"]);
 export const rangeKindEnum = pgEnum("range_kind", ["whole", "range"]);
 export const revocationTargetEnum = pgEnum("revocation_target", [
@@ -62,18 +64,49 @@ export const users = pgTable("users", {
   check("users_user_number_check", sql`${table.userNumber} ~ '^[1-9][0-9]{6}$'`),
 ]);
 
+// A machine running rudrm-agent. It belongs to no one: any enrolled person can
+// use it, and is proven separately by their own certificate. This row is the
+// authority on the device's keys - there is no device certificate.
 export const devices = pgTable("devices", {
   id: uuid().defaultRandom().primaryKey(),
-  userId: uuid("user_id").notNull().references(() => users.id),
   name: text().notNull(),
-  // rudrm-agent enrollment: Tier E gate. Attestation key material lives in `certs`.
+  // ML-DSA-65 public key, base64 SPKI DER, and the SHA-256 of that DER
+  // (utils/device-keys.ts). Null: not enrolled.
+  mldsaSpkiDer: text("mldsa_spki_der"),
+  keyFingerprint: text("key_fingerprint"),
   // The TPM half of the device key (ECDSA P-256, base64 SPKI); null for a
   // software device (utils/device-auth.ts).
   tpmPublicKeySpkiDer: text("tpm_public_key_spki_der"),
+  method: deviceMethodEnum().notNull().default("seed"),
+  // DNS name from the company machine certificate, when it enrolled with one.
+  machineIdentity: text("machine_identity"),
+  verifiedAt: timestamp("verified_at", { withTimezone: true }),
+  approvedBy: uuid("approved_by").references(() => users.id),
   status: deviceStatusEnum().notNull().default("active"),
   enrolledAt: timestamp("enrolled_at", { withTimezone: true }).defaultNow().notNull(),
   lastAttestationAt: timestamp("last_attestation_at", { withTimezone: true }),
-});
+}, (table) => [
+  uniqueIndex("devices_key_fingerprint_idx").on(table.keyFingerprint),
+]);
+
+// A machine that asked to be enrolled and has not been admitted yet (POST
+// /api/enrol, utils/enrolment.ts). Approved requests keep their row and name the device.
+export const deviceEnrolments = pgTable("device_enrolments", {
+  id: uuid().defaultRandom().primaryKey(),
+  name: text().notNull(),
+  mldsaSpkiDer: text("mldsa_spki_der").notNull(),
+  tpmSpkiDer: text("tpm_spki_der").notNull(),
+  keyFingerprint: text("key_fingerprint").notNull(),
+  machineIdentity: text("machine_identity"),
+  reason: text(),
+  status: enrolmentStatusEnum().notNull().default("pending"),
+  deviceId: uuid("device_id").references(() => devices.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+  decidedBy: uuid("decided_by").references(() => users.id),
+}, (table) => [
+  uniqueIndex("device_enrolments_key_fingerprint_idx").on(table.keyFingerprint),
+]);
 
 // Polymorphic: a cert belongs to either a user (browser client cert) or a
 // device (agent/service cert). ownerId is not FK-constrained across both

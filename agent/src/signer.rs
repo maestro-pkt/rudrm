@@ -148,6 +148,7 @@ pub(crate) mod tests {
             server: "https://evil.test".into(),
             ca_bundle: "evil.pem".into(),
             user_supplied: true,
+            machine_cert_issuer: None,
         };
         let err = signer_from_config(&cfg).err().unwrap();
         assert!(err.contains("machine's settings"), "{err}");

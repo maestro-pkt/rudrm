@@ -1,14 +1,13 @@
-//! `rudrm-agent enroll`: makes this machine's device key. Run elevated, once
-//! per machine (docs/user-management.md):
+//! The device key of this machine, made by the device service the first time it
+//! runs (and found again on every later start):
 //!
 //! 1. two machine keys in the TPM, neither exportable: `RUDRM-Device-Sign`
 //!    (ECDSA P-256) and `RUDRM-Device-Seal` (RSA-2048);
-//! 2. an ML-DSA-65 seed, sealed to the second, in `seed.sealed`;
-//! 3. `<out>\enroll.json`, the two public keys, for the administrator.
+//! 2. an ML-DSA-65 seed, sealed to the second, in `seed.sealed`.
 //!
-//! The administrator issues the certificate and enrols the device
-//! (pki/device-pki.sh, POST /api/admin/devices); `enroll --set-device-id`
-//! records the id, and the device service uses the key from its next start.
+//! The service then asks the server to enrol the public halves
+//! (enrol_client.rs). This file only makes and loads the keys, and protects
+//! the folders they live in.
 
 // Setup that runs as administrator. Much of this file is about not being tricked:
 // the key folder lives under ProgramData, where ordinary users can create things
@@ -16,7 +15,6 @@
 use crate::device_key::DeviceKey;
 use crate::device_service::{ID_FILE, SEAL_KEY, SEED_FILE, SIGN_KEY};
 use crate::tpm::{tpm_error_message, tpm_present, TpmAlg, TpmKey};
-use base64::Engine;
 use serde_json::json;
 use std::path::Path;
 
@@ -79,24 +77,20 @@ fn write_new(file: &Path, contents: &[u8]) -> Result<(), String> {
         .map_err(|e| format!("writing {}: {e}", file.display()))
 }
 
-// Top level: refuse if already enrolled or there's no TPM, make the keys, and
-// undo everything if that fails.
-pub fn enroll(data_dir: &Path, out_dir: &Path) -> Result<(), String> {
+// The keys of this machine: loaded if they exist (after checking nobody could have
+// planted them), otherwise made. A failed creation leaves nothing behind.
+pub fn load_or_create_keys(data_dir: &Path) -> Result<(DeviceKey, TpmKey), String> {
     let seed_file = data_dir.join(SEED_FILE);
-    // A second enrolment would orphan the certificate the first one got.
     if seed_file.exists() {
-        return Err(format!(
-            "this machine is already enrolled ({}). To enrol it again, delete that file and {ID_FILE} beside it",
-            seed_file.display()
-        ));
+        return load_keys(data_dir, &seed_file);
     }
     if !tpm_present() {
         return Err(tpm_error_message(windows::Win32::Foundation::TBS_E_TPM_NOT_FOUND.0));
     }
     let created_dir = !data_dir.exists();
-    let result = make_keys(data_dir, out_dir, &seed_file);
+    let result = make_keys(data_dir, &seed_file);
     if result.is_err() {
-        // Nothing half-enrolled stays behind.
+        // Nothing half-made stays behind.
         let _ = std::fs::remove_file(&seed_file);
         // Delete any TPM key that got created.
         for (name, alg) in [(SIGN_KEY, TpmAlg::EcdsaP256), (SEAL_KEY, TpmAlg::Rsa2048)] {
@@ -111,11 +105,24 @@ pub fn enroll(data_dir: &Path, out_dir: &Path) -> Result<(), String> {
     result
 }
 
-// Folders, then the two TPM keys, then the ML-DSA seed sealed to the TPM, then
-// enroll.json with the two public keys.
-fn make_keys(data_dir: &Path, out_dir: &Path, seed_file: &Path) -> Result<(), String> {
+fn load_keys(data_dir: &Path, seed_file: &Path) -> Result<(DeviceKey, TpmKey), String> {
+    // Nothing a user could have planted or could change.
+    system_owned(data_dir)?;
+    if let Some(parent) = data_dir.parent() {
+        system_owned(parent)?;
+    }
+    system_owned(seed_file)?;
+    let sealed = std::fs::read(seed_file).map_err(|e| format!("reading {}: {e}", seed_file.display()))?;
+    let seed = TpmKey::open(SEAL_KEY, true)?.decrypt_oaep_sha256(&sealed)?;
+    let seed: zeroize::Zeroizing<[u8; 32]> =
+        zeroize::Zeroizing::new(seed.as_slice().try_into().map_err(|_| "the sealed seed is not 32 bytes")?);
+    Ok((DeviceKey::from_seed(&seed), TpmKey::open(SIGN_KEY, true)?))
+}
+
+// Folders, then the two TPM keys, then the ML-DSA seed sealed to the TPM.
+fn make_keys(data_dir: &Path, seed_file: &Path) -> Result<(DeviceKey, TpmKey), String> {
     // A lambda that adds a hint to permission errors.
-    let elevated = |e: String| format!("{e}. enroll must run in an elevated (administrator) prompt");
+    let elevated = |e: String| format!("{e}. The device service has to run as SYSTEM");
     // Parent first: once it's protected, the folder under it can't be swapped.
     if let Some(parent) = data_dir.parent() {
         protect_dir(parent, PARENT_DIR_SDDL).map_err(elevated)?;
@@ -130,20 +137,10 @@ fn make_keys(data_dir: &Path, out_dir: &Path, seed_file: &Path) -> Result<(), St
         return Err("the TPM could not unseal what it sealed".into());
     }
     write_new(seed_file, &sealed)?;
-
-    let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
-    let request = json!({
-        "mlDsaSpki": b64(&key.public_spki_der()),
-        "tpmSpki": b64(&sign.public_spki_der()?),
-        "machine": std::env::var("COMPUTERNAME").unwrap_or_default(),
-    });
-    std::fs::create_dir_all(out_dir).map_err(|e| format!("creating {}: {e}", out_dir.display()))?;
-    let out = out_dir.join("enroll.json");
-    std::fs::write(&out, serde_json::to_string_pretty(&request).unwrap()).map_err(|e| format!("writing {}: {e}", out.display()))
+    Ok((key, sign))
 }
 
-// Second step, after the administrator has registered the device: record the id
-// the server assigned.
+// Once the server has enrolled this machine: record the id it assigned.
 pub fn set_device_id(data_dir: &Path, id: &str) -> Result<(), String> {
     if !crate::viewer::valid_content_id(id) {
         return Err("the device id is the UUID the server gave at enrolment".into());

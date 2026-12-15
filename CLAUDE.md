@@ -104,8 +104,7 @@ you need to set this up fresh):
 - `cargo build` / `cargo build --release` — compiles `rudrm-agent`.
 - `cargo test` — unit tests, including a real (not mocked) `SetWindowDisplayAffinity` round-trip
   against a window the test creates and owns.
-- `cargo run -- enroll --out <dir>` (elevated, on an installed machine, never the dev one) and
-  `device-service [--console --config <json>]` - see "Tier E device attestation".
+- `cargo run -- device-service [--console --config <json>]` (the service enrols itself) - see "Tier E device attestation".
 - `cargo run -- attest --device-id <uuid> --device-key <path to device-01.key> --server
   https://localhost:8443 --ca-bundle <path to classical/ca-bundle.pem>` — runs one real
   attestation against a live server (needs `nuxt-mtls` up and the DB seeded, from the commands
@@ -565,10 +564,20 @@ person's cert as well (see "Clip grants" below). The named-pipe API is built now
   device key and signs, over `\\.\pipe\rudrm-device`, only for the installed exe as `viewer` or
   `pipe-server` and only that role's purposes. Everything signs through `signer::DeviceSigner`;
   the dev machine still uses a PEM `DeviceKey` file (`FileSigner`).
-- **TPM**: `rudrm-agent enroll` makes an ECDSA P-256 signing key and an RSA sealing key in the TPM
-  and seals the ML-DSA seed; `pki/device-pki.sh` issues the cert, `POST /api/admin/devices` (admin)
-  enrols it with `tpm_public_key_spki_der`. `device-auth.ts` then requires both signatures;
-  `DEVICE_REQUIRE_TPM=1` refuses devices without a TPM key. No EK chain or PCR quote.
+- **TPM**: the device service makes an ECDSA P-256 signing key and an RSA sealing key in the TPM
+  and seals the ML-DSA seed, then enrols itself (below). `device-auth.ts` requires both
+  signatures; `DEVICE_REQUIRE_TPM=1` refuses devices without a TPM key. No EK chain or PCR quote.
+- **Fleet enrolment (2026-12-14, `docs/superpowers/specs/2026-12-14-fleet-enrolment-design.md`)**:
+  a device belongs to no one and has **no certificate**; `devices` holds its ML-DSA key, key
+  fingerprint and TPM key (migrations 0012-0014). `POST /api/enrol/nonce` and `/api/enrol` are
+  unauthenticated (exact-path exemption in `mtls.ts`, rate group `enrol`): a request signed by
+  both keys is admitted at once with a valid company machine certificate (`utils/machine-cert.ts`,
+  CA and CRL files in `DEVICE_ENROL_CA_DIR`, `pki/test-machine-ca.sh` for tests) or queued in
+  `device_enrolments` with a code, for **Admin → Devices** (`DeviceAdmin.vue`). Machine-cert
+  devices must show it again within `DEVICE_REVERIFY_DAYS` (90). Retiring a device revokes its
+  licenses (`revokeDeviceLicenses`). The agent side is `enrol_client.rs` and `machine_cert.rs`;
+  there is no `enroll` command, `device-pki` script or `POST /api/admin/devices` any more.
+  Tests: `p10-*.test.ts`, `tests/manual/device-admin-browser.mjs`. Threat model T-23, T-24.
 - **Tier E leases** (`lease-core.ts`) need the licensed device's signature over the lease's ML-KEM
   key (`tier-e-lease\n<licenseId>\n<digest>`), and only the agent has that key: the viewer page's
   `utils/key-holder.ts` uses the agent's bridge messages (`tier-e-lease-key`, `tier-e-unwrap`,
@@ -872,7 +881,7 @@ Chrome/Edge (Nuxt viewer UI, Vue)              Word/PowerPoint (VSTO add-in, C#/
   as native host (see "Tier E device attestation" above). It only opens the agent's protected
   viewer (T-20).
 - `agent/` — Rust `rudrm-agent`: the per-user helpers (`viewer`, `pipe-server`, `native-host`,
-  `attest`), the SYSTEM service `device-service` that holds the device key, and `enroll` (TPM).
+  `attest`), the SYSTEM service `device-service` that holds the device key and enrols itself (TPM keys, `enrol_client.rs`).
   Capture exclusion, TPM signing and the DACLs have real tests (`cargo test`; TPM tests are
   ignored by default). **Not started**: TPM key attestation or quote, Authenticode-signing.
 - `office-addin/` — `Rudrm.Office.Core` (pipe client, models, capture exclusion; verified live via

@@ -93,7 +93,6 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
   if (caller.channel === "browser" && licenseRow.tier === "E") {
     if (!body.deviceProof) throw createError({ statusCode: 403, statusMessage: "tier E lease needs a device proof" });
     const { device } = await authenticateDevice(body.deviceProof, tierELeasePurpose(body));
-    if (device.userId !== caller.userId) throw createError({ statusCode: 403, statusMessage: "that device belongs to someone else" });
     if (device.id !== licenseRow.attestedDeviceId) {
       throw createError({ statusCode: 403, statusMessage: "this license was issued to a different device" });
     }

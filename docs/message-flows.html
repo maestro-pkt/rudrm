@@ -1524,57 +1524,58 @@
     <h2>Enrolling a machine</h2>
     <figure>
       <div class="diagram-frame">
-        <svg viewBox="0 0 1000 520" role="img" aria-label="Sequence diagram: rudrm-agent enroll makes two keys in the TPM and an ML-DSA seed sealed to one of them; the administrator issues a certificate for the public key and enrols the device on the server, then records the returned device id on the machine.">
+        <svg viewBox="0 0 1000 560" role="img" aria-label="Sequence diagram: the device service makes two keys in the TPM and an ML-DSA seed sealed to one of them, then asks the server to enrol it. With a valid company machine certificate the server enrols it at once; otherwise the request waits in a queue with a code, an administrator approves it in the console, and the service picks that up on its next try.">
           <defs>
             <marker id="arrow-16" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
             </marker>
           </defs>
-          <rect x="22" y="16" width="156" height="40" class="lane-box" /><text x="100" y="30" class="lane-label">rudrm-agent</text><text x="100" y="46" class="lane-label" fill="var(--ink-soft)">enroll, elevated</text>
+          <rect x="22" y="16" width="156" height="40" class="lane-box" /><text x="100" y="30" class="lane-label">Device service</text><text x="100" y="46" class="lane-label" fill="var(--ink-soft)">SYSTEM, on the PC</text>
           <rect x="232" y="16" width="156" height="40" class="lane-box" /><text x="310" y="36" class="lane-label">TPM</text>
-          <rect x="432" y="16" width="156" height="40" class="lane-box" /><text x="510" y="30" class="lane-label">Administrator</text><text x="510" y="46" class="lane-label" fill="var(--ink-soft)">device-pki.sh</text>
-          <rect x="642" y="16" width="156" height="40" class="lane-box" /><text x="720" y="30" class="lane-label">Server</text><text x="720" y="46" class="lane-label" fill="var(--ink-soft)">admin only</text>
+          <rect x="432" y="16" width="156" height="40" class="lane-box" /><text x="510" y="30" class="lane-label">Administrator</text><text x="510" y="46" class="lane-label" fill="var(--ink-soft)">Admin → Devices</text>
+          <rect x="642" y="16" width="156" height="40" class="lane-box" /><text x="720" y="30" class="lane-label">Server</text><text x="720" y="46" class="lane-label" fill="var(--ink-soft)">no login needed</text>
           <rect x="832" y="16" width="156" height="40" class="lane-box" /><text x="910" y="36" class="lane-label">Postgres</text>
-          <line x1="100" y1="56" x2="100" y2="500" class="lifeline" />
-          <line x1="310" y1="56" x2="310" y2="500" class="lifeline" />
-          <line x1="510" y1="56" x2="510" y2="500" class="lifeline" />
-          <line x1="720" y1="56" x2="720" y2="500" class="lifeline" />
-          <line x1="910" y1="56" x2="910" y2="500" class="lifeline" />
+          <line x1="100" y1="56" x2="100" y2="540" class="lifeline" />
+          <line x1="310" y1="56" x2="310" y2="540" class="lifeline" />
+          <line x1="510" y1="56" x2="510" y2="540" class="lifeline" />
+          <line x1="720" y1="56" x2="720" y2="540" class="lifeline" />
+          <line x1="910" y1="56" x2="910" y2="540" class="lifeline" />
           <text x="4" y="92" class="step-num">1</text>
-          <line x1="100" y1="96" x2="305" y2="96" class="msg" marker-end="url(#arrow-16)" />
-          <text x="202" y="87" class="msg-label">create Sign (ECDSA P-256), Seal (RSA-2048)</text>
-          <text x="4" y="132" class="step-num">2</text>
-          <line x1="310" y1="136" x2="105" y2="136" class="msg" marker-end="url(#arrow-16)" />
-          <text x="207" y="127" class="msg-label">public halves (private never leave)</text>
-          <text x="4" y="172" class="step-num">3</text>
-          <rect x="30" y="158" width="324" height="28" class="pill pill-crypto" /><text x="192" y="173" class="pill-text">ML-DSA-65 seed, sealed to the TPM → seed.sealed</text>
-          <text x="4" y="212" class="step-num">4</text>
-          <line x1="100" y1="216" x2="505" y2="216" class="msg" marker-end="url(#arrow-16)" />
-          <text x="302" y="207" class="msg-label">enroll.json: the two public keys</text>
-          <text x="4" y="252" class="step-num">5</text>
-          <rect x="374" y="238" width="273" height="28" class="pill pill-accent" /><text x="510" y="253" class="pill-text">certificate from the PQ intermediate CA</text>
-          <text x="4" y="292" class="step-num">6</text>
-          <line x1="510" y1="296" x2="715" y2="296" class="msg" marker-end="url(#arrow-16)" />
-          <text x="612" y="287" class="msg-label">POST /api/admin/devices {userId, certPem, tpmPublicKeySpki}</text>
-          <text x="4" y="332" class="step-num">7</text>
-          <line x1="720" y1="336" x2="905" y2="336" class="msg" marker-end="url(#arrow-16)" />
-          <text x="812" y="327" class="msg-label">device, cert, audit</text>
-          <text x="4" y="372" class="step-num">8</text>
-          <line x1="720" y1="376" x2="515" y2="376" class="msg" marker-end="url(#arrow-16)" />
-          <text x="617" y="367" class="msg-label">{ deviceId }</text>
-          <text x="4" y="412" class="step-num">9</text>
-          <line x1="510" y1="416" x2="105" y2="416" class="msg" marker-end="url(#arrow-16)" />
-          <text x="307" y="407" class="msg-label">enroll --set-device-id</text>
-          <text x="4" y="452" class="step-num">10</text>
-          <rect x="30" y="438" width="286" height="28" class="pill" /><text x="173" y="453" class="pill-text">restart RudrmDevice: it loads the TPM key</text>
+          <line x1="100" y1="96" x2="310" y2="96" class="msg" marker-end="url(#arrow-16)" />
+          <text x="205" y="87" class="msg-label">create Sign (ECDSA P-256) and Seal (RSA-2048)</text>
+          <text x="4" y="142" class="step-num">2</text>
+          <rect x="30" y="128" width="312" height="28" class="pill pill-accent" /><text x="186" y="143" class="pill-text">ML-DSA-65 seed, sealed to the TPM → seed.sealed</text>
+          <text x="4" y="192" class="step-num">3</text>
+          <line x1="100" y1="196" x2="720" y2="196" class="msg" marker-end="url(#arrow-16)" />
+          <text x="410" y="187" class="msg-label">POST /api/enrol/nonce, then /api/enrol: both keys sign (+ machine cert)</text>
+          <text x="4" y="242" class="step-num">4</text>
+          <rect x="150" y="228" width="700" height="28" class="pill pill-accent" /><text x="500" y="243" class="pill-text">company machine certificate valid? enrol at once. Otherwise queue, code AB12-CD34-EF56</text>
+          <text x="4" y="292" class="step-num">5</text>
+          <line x1="720" y1="296" x2="910" y2="296" class="msg" marker-end="url(#arrow-16)" />
+          <text x="815" y="287" class="msg-label">device row (or device_enrolments row), audit</text>
+          <text x="4" y="342" class="step-num">6</text>
+          <line x1="720" y1="346" x2="100" y2="346" class="msg" marker-end="url(#arrow-16)" />
+          <text x="410" y="337" class="msg-label">enrolled {deviceId} | pending {code}</text>
+          <text x="4" y="392" class="step-num">7</text>
+          <line x1="100" y1="396" x2="505" y2="396" class="msg" marker-end="url(#arrow-16)" />
+          <text x="300" y="387" class="msg-label">pending: the machine shows its code</text>
+          <text x="4" y="442" class="step-num">8</text>
+          <line x1="510" y1="446" x2="715" y2="446" class="msg" marker-end="url(#arrow-16)" />
+          <text x="612" y="437" class="msg-label">Admin → Devices: approve (code matches)</text>
+          <text x="4" y="492" class="step-num">9</text>
+          <line x1="100" y1="496" x2="720" y2="496" class="msg" marker-end="url(#arrow-16)" />
+          <text x="410" y="487" class="msg-label">service asks again every 5 min: enrolled → device.json, signs</text>
         </svg>
       </div>
       <figcaption>
-        Once per machine, after the MSI (<code>docs/user-management.md</code>, "Enrol a device"). No TPM
-        holds an ML-DSA key, so the seed is sealed by a TPM key and unsealed by the service at start;
-        the TPM's own ECDSA key signs beside it, and the server then requires both signatures from this
-        device. Only public keys leave the machine. The server holds no CA key. Enrolment trusts the
-        administrator that these keys really are in a TPM (T-15). Run on the test VM, 2026-12-13.
+        Once per machine, after the MSI; nobody runs a command. No TPM holds an ML-DSA key, so the
+        seed is sealed by a TPM key and unsealed by the service at start; the TPM's ECDSA key signs
+        beside it, and the server then requires both signatures from this device. A valid certificate
+        from your company CA (<code>DEVICE_ENROL_CA_DIR</code>) enrols the PC with no one approving it;
+        any other PC waits in the console queue, and the code on the machine is how the administrator
+        knows it is the right one. A PC admitted by certificate shows it again every 30 days (the server
+        wants it within 90). The server holds no CA key and the device has no certificate: its public
+        key is on its database row. Enrolment trusts that these keys really are in a TPM (T-15).
       </figcaption>
     </figure>
   </section>

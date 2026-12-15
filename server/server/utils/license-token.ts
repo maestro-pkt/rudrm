@@ -20,7 +20,7 @@ export interface LicensePayload {
   // Channel binding (plan.md §2): SHA-256 of the client cert this license
   // is bound to. A lease request presenting any other cert is rejected.
   // Clip licenses also name the device that redeemed them ("dev#S256", the
-  // device cert's SHA-256); only that machine can lease for them.
+  // SHA-256 of the device's public key); only that machine can lease for them.
   cnf: { "x5t#S256": string; "dev#S256"?: string };
   notBefore: string;
   notAfter: string;
@@ -64,12 +64,11 @@ export function signClipGrant(payload: ClipGrantPayload): Promise<string> {
 }
 
 /** Device attestation (threat model T-01): a short-lived, signed statement
- * that `deviceId`, owned by `userId`, proved possession of its key. */
+ * that `deviceId` proved possession of its key. */
 export interface AttestationPayload {
   jti: string;
   deviceId: string;
-  userId: string;
-  // the device cert's fingerprint
+  // SHA-256 of the device's public key
   cnf: { "x5t#S256": string };
   // Whether the device also signed with a TPM-held key (utils/device-auth.ts).
   keyStorage: "tpm" | "software";

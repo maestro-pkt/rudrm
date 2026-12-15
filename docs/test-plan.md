@@ -23,6 +23,7 @@ happens, but don't file it as a new bug.
 - [Phase 8 - Creator & admin console (browser)](#phase-8---creator--admin-console-browser)
 - [Phase 9 - Hardening (in progress)](#phase-9---hardening-in-progress)
 - [Known issues found while writing this plan](#known-issues-found-while-writing-this-plan)
+- [Phase 10 - Fleet enrolment](#phase-10---fleet-enrolment)
 - [Reset and cleanup](#reset-and-cleanup)
 - [Results sheet](#results-sheet)
 
@@ -775,6 +776,34 @@ These were found during the 2026-12-08 dry run. None were fixed as part of writi
 | 6 | `pki/README.md` said Git Bash's curl is OpenSSL-based; on the test machine it's Schannel | `pki/README.md` | Corrected in the README; this plan uses the Node helper instead of curl |
 
 ---
+
+## Phase 10 - Fleet enrolment
+
+Design: `docs/superpowers/specs/2026-12-14-fleet-enrolment-design.md`. A device belongs to no one
+and has no certificate; it is admitted by a company machine certificate or by an administrator.
+Automated rows run with `npm test` (`tests/api/p10-*.test.ts`); the machine-certificate test CA is
+`pki/test-machine-ca.sh` (`init` runs inside the tests).
+
+| ID | Check | How |
+|---|---|---|
+| P10-01 | Bob and carol use the same device for Tier E; the license names the device, not a person | `p10-device-owners` |
+| P10-02 | A retired device is refused at attestation (401 "device is not active") | `p10-device-owners` |
+| P10-03 | Removing a person leaves devices alone | `p8-users` |
+| P10-04 | A disabled person gets nothing from an enrolled device | `p10-device-owners` |
+| P10-05 | The binding is the device key: the attestation token's `cnf` is the key fingerprint on the device row | `p10-device-owners` |
+| P10-10 to P10-15 | A new machine is queued with a code; asking again keeps one request; both signatures required; a rejected key stays rejected; requests expire after 30 days; the queue is capped | `p10-enrol` |
+| P10-20 to P10-26 | A good company certificate enrols at once (ECDSA and RSA); a certificate with no DNS name, the wrong purpose, expired, from another CA, revoked, or against an expired CRL, or no CA configured, queues with a reason (P10-22); a bad signature is a 401 and changes nothing; re-imaging retires the old device; a device must show its certificate again after 90 days; a queued machine that later shows one enrols | `p10-machine-cert` |
+| P10-30 to P10-34 | Only an admin; approve admits; deciding twice is 409; reject keeps out; retire revokes licenses | `p10-device-admin` |
+| P10-35 | Admin → Devices in a real browser: a queued machine shows its code, is approved with the tick box, moves to Enrolled devices | `tests/manual/device-admin-browser.mjs` (Chrome, 2026-12-14: PASS) |
+| P10-40 | **On the test VM, with the MSI:** with `MachineCertIssuer` set and a test certificate in `LocalMachine\My`, the service enrols within a minute with nothing run by hand; a Tier E item opens | **Not run** (see results below) |
+| P10-41 | **On the test VM:** with no issuer, a code appears in the tray, matches the console, and approving it enrols within 5 minutes | **Not run** |
+| P10-42 | **On the test VM:** the machine-certificate signature (ECDSA via CNG, RSA-PSS) verifies on the server | **Not run**. The unit tests cover certificate selection and status text only |
+
+**Results, 2026-12-14.** P10-01 to P10-35 pass (full API suite at the end of task 4: 188 passed, 11
+skipped, no failures; the three failures present before this work also pass now). The VM rows P10-40 to P10-42
+were **not run**: they need the MSI rebuilt, a stopped test VM started and a certificate imported
+into `LocalMachine\My`, which couldn't be scripted here (`VBoxManage guestcontrol` hangs on that
+VM). Until they are run, the agent's side of the machine-certificate path is unverified end to end.
 
 ## Reset and cleanup
 

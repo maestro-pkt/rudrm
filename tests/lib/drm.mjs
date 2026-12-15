@@ -13,6 +13,7 @@ import { request } from "node:https";
 import {
   createDecipheriv,
   createHash,
+  constants,
   createPrivateKey,
   decapsulate,
   generateKeyPairSync,
@@ -323,6 +324,43 @@ export async function deviceSigned(deviceId, key, purpose, tpmKey, tpmPurpose = 
   if (!tpmKey) return { deviceId, nonce, signature };
   const tpmSignature = sign("sha256", input(tpmPurpose), { key: tpmKey, dsaEncoding: "ieee-p1363" }).toString("base64");
   return { deviceId, nonce, signature, tpmSignature };
+}
+
+/**
+ * A new machine asking to be enrolled, as rudrm-agent does (server/utils/enrolment.ts):
+ * nonce for the ML-DSA key, then both keys (and the machine certificate's key,
+ * if any) sign `${nonce}\nenrol\n<digest>`. mlDsa and tpm are generateKeyPairSync
+ * pairs; machine is { chainPem: [leaf, ...CAs], key } for a company certificate.
+ * badMachineSignature corrupts that signature (tests only).
+ */
+export async function enrolRequest({ mlDsa, tpm, name, machine, purpose, omitTpmSignature = false, badMachineSignature = false }) {
+  const spki = (k) => k.publicKey.export({ type: "spki", format: "der" }).toString("base64");
+  const mlDsaSpki = spki(mlDsa);
+  const tpmSpki = spki(tpm);
+  const n = await http("none", "POST", "/api/enrol/nonce", { mlDsaSpki });
+  if (n.status >= 400) return n;
+  const { nonce } = n.data;
+  const chain = machine ? machine.chainPem.map((pem) => new X509Certificate(pem).raw) : [];
+  const leaf = chain.length ? createHash("sha256").update(chain[0]).digest("hex") : "";
+  const digest = sha256b64url(`${mlDsaSpki}\n${tpmSpki}\n${name}\n${leaf}`);
+  const signed = Buffer.from(`${nonce}\n${purpose ?? `enrol\n${digest}`}`, "utf8");
+  const body = {
+    mlDsaSpki, tpmSpki, name, nonce,
+    signature: sign(null, signed, mlDsa.privateKey).toString("base64"),
+  };
+  if (!omitTpmSignature) {
+    body.tpmSignature = sign("sha256", signed, { key: tpm.privateKey, dsaEncoding: "ieee-p1363" }).toString("base64");
+  }
+  if (machine) {
+    const key = machine.key;
+    // The same encodings a TLS client would use: DER ECDSA, or RSA-PSS with a 32-byte salt.
+    const sig = key.asymmetricKeyType === "rsa"
+      ? sign("sha256", signed, { key, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: 32 })
+      : sign("sha256", signed, { key, dsaEncoding: "der" });
+    if (badMachineSignature) sig[sig.length - 1] ^= 1;
+    body.machine = { chain: chain.map((c) => c.toString("base64")), signature: sig.toString("base64") };
+  }
+  return http("none", "POST", "/api/enrol", body);
 }
 
 /** One real attestation (nonce, device signature, POST /api/attest); returns the token. */

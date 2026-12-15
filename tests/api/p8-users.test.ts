@@ -142,15 +142,14 @@ describe("P8 adding and removing people", () => {
     expectStatus(await http("alice", "POST", `/api/admin/users/${daveId}/certs`, { certificate: crt(dave) }), 409, "disabled");
   });
 
-  it("P8-58 removing a person revokes their devices too", async () => {
-    // A throwaway person who owns a device row (no real device key needed).
+  it("P10-03 removing a person leaves devices alone", async () => {
     const res = await http("alice", "POST", "/api/admin/users", { email: `fay.${stamp}@rudrm.test`, displayName: "Fay" });
     expectStatus(res, 200);
     const fayId = (res.data as any).id;
-    const devId = psql(`insert into devices (user_id, name) values ('${fayId}', 'fay-laptop') returning id`).split("\n")[0];
+    const before = psql("select count(*) from devices where status = 'active'");
     const del = await http("alice", "DELETE", `/api/admin/users/${fayId}`);
     expectStatus(del, 200);
-    expect((del.data as any).revokedDevices).toBe(1);
-    expect(psql(`select status from devices where id = '${devId}'`)).toBe("revoked");
+    expect(del.data).not.toHaveProperty("revokedDevices");
+    expect(psql("select count(*) from devices where status = 'active'")).toBe(before);
   });
 });

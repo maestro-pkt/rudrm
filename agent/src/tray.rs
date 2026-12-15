@@ -193,6 +193,7 @@ fn show_menu(hwnd: HWND) {
         };
         add(MF_STRING | MF_GRAYED, 0, &header);
         add(MF_STRING | MF_GRAYED, 0, &format!("Server {}", sh.server));
+        add(MF_STRING | MF_GRAYED, 0, &format!("Device: {}", crate::enrol_client::read_state_text()));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         if st.usable.is_empty() {
             add(MF_STRING | MF_GRAYED, 0, "No RUDRM certificate in your Windows store");

@@ -3,10 +3,10 @@
 // a nonce reveals nothing sensitive, so handing one out to any caller
 // who names a real deviceId is fine; the actual proof-of-possession
 // check happens in POST /api/attest.
-import { and, eq, isNull } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { createError, defineEventHandler, readBody } from "h3";
 import { db } from "../../db";
-import { certs } from "../../db/schema";
+import { devices } from "../../db/schema";
 import { issueNonce, NonceCapacityError } from "../../utils/attestation-nonces";
 import { assertUuid } from "../../utils/ids";
 
@@ -21,19 +21,8 @@ export default defineEventHandler(async (event) => {
   }
   assertUuid(body.deviceId, "deviceId");
 
-  const [certRow] = await db
-    .select()
-    .from(certs)
-    .where(
-      and(
-        eq(certs.ownerType, "device"),
-        eq(certs.ownerId, body.deviceId),
-        eq(certs.hierarchy, "pq"),
-        isNull(certs.revokedAt),
-      ),
-    )
-    .limit(1);
-  if (!certRow) {
+  const [device] = await db.select().from(devices).where(eq(devices.id, body.deviceId)).limit(1);
+  if (!device?.mldsaSpkiDer) {
     throw createError({ statusCode: 404, statusMessage: "device not enrolled" });
   }
 
