@@ -106,8 +106,9 @@ another server.
 
 ## Device key and service
 
-A TPM can't hold an ML-DSA key, so an enrolled machine has three things, all made by
-`rudrm-agent enroll --out <dir>` (elevated, once; `docs/user-management.md` "Enrol a device"):
+A TPM can't hold an ML-DSA key, so an enrolled machine has three things, all made by the device
+service itself the first time it starts (`enroll.rs`), after which it asks the server to enrol
+them (`enrol_client.rs`, `docs/user-management.md` "Enrol a device"):
 
 - `RUDRM-Device-Sign`, an ECDSA P-256 key in the TPM. It signs beside ML-DSA.
 - `RUDRM-Device-Seal`, an RSA-2048 key in the TPM. It only seals the next item.
@@ -287,3 +288,14 @@ Tier E content in its own window instead of protecting the browser's.
 - **rudrm-agent and the MSI aren't Authenticode-signed.** The add-in checks the install path
   instead.
 - **Software device keys still work** unless the server sets `DEVICE_REQUIRE_TPM=1`.
+
+## Enrolling itself
+
+`device-service` runs `enrol_client::run_loop` on a machine with settings from policy or the
+registry (and no `DeviceKey`): it asks for enrolment at once, then every 5 minutes while
+waiting, hourly if rejected, and daily to see whether a re-verification is due (every 30 days).
+With `MachineCertIssuer` set it also shows the newest valid certificate from that CA in
+`LocalMachine\My` (`machine_cert.rs`), so the server can admit the machine with no approval. The
+state is `C:\ProgramData\RUDRM\enrolment.json` and the tray's "Device:" line. The pipe answers
+"not enrolled yet" until the server's reply arrives, then signs without a restart. There is no
+`enroll` command any more.
