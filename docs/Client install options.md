@@ -278,3 +278,32 @@ Deferred minors:
 - TPM load lock: the TPM key loads while the signer lock is held.
 - Migrations: the old device-certificate revocations are no longer consulted, and no snapshot of old device ownership is kept.
 - Weak tests: P10-01's carol branch never runs, P10-12 doesn't check which 401 fired, and P10-22 "revoked" has no 200 assertion.
+
+Part 2 is merged-on-top-of-part-1 ground (main at 79fa29c, not pushed). Here is what I understand and what I found.
+
+What you want: one Windows installer with three choices: A is Tier D only, B adds Office, C adds Tier E. IT can push it, and admins can also run it themselves. A and B should also set up the person's certificate and the extension.
+
+What exists today: deploy/msi already installs everything for C with no feature choice. It installs the agent, the RudrmDevice service, native-messaging registration, both add-ins and the registry settings (SERVER=, CABUNDLE=, etc.). It doesn't install the extension, import the root CA or the person's .p12, handle rudrm:// links or offer a feature choice. Enrolment now happens by itself, which removes the old device-setup step.
+
+Two findings that shape the design:
+
+1. The extension can't be one store build for every customer as it stands. externally_connectable hardcodes drm.local:8443 and localhost:8443, and Chrome forbids wildcard domains there. To publish once and work against any server, the extension would take the server address from a browser policy (managed storage) and bridge the page through a content script on that address. Then the MSI only has to write the address.
+2. Silent extension install has limits. Force-install of a store extension works from the MSI-written machine policy, but only for store-hosted extensions. It also puts a "managed by your organisation" label on the browser.
+
+The choice that changes the most is how the server address and CA get in:
+
+- (a) One generic MSI, configured at install (my pick). IT passes SERVER= and CABUNDLE= (or a transform). A person running it by hand gets a page asking for the address and CA file. One build, one signature, and it matches the extension fix above.
+- (b) A pre-baked MSI per customer. Nothing to type, but you build and sign one per server.
+
+Which do you want, and when an admin installs by hand, should setup also import the person's .p12? That is where I expect the most friction.
+
+Brewed for 2m 34s · done 9:52 PM
+
+Background command "cat extension/manifest.json; ls deploy/policy; grep -n "ExtensionInstallForcelist" -r deploy/policy | head -3; grep -n "rudrm://" -r agent server/app extension docs --include=\* -l 2>/dev/null | head" completed (exit code 0)
+
+That background command was only my earlier look at the extension manifest and policy files. It found nothing new, so it changes nothing in what I told you.
+
+I'm waiting on your answer to the two questions above:
+
+1. Should the installer be one generic MSI configured at install (my pick), or a pre-baked MSI per customer?
+2. When an admin installs by hand, should setup also import the person's .p12 certificate?

@@ -25,11 +25,6 @@ bundle pki/out/classical/users/goober@pq-drm.test.p12 (give this to the person)
 password qIm1VXpm9xsb9dGYsZkk
 Send the password separately from the .p12. Nothing has been imported anywhere.
 
-HSM
-TPM
-
-None of the SAST tools (semgrep, gitleaks, cargo-audit and the rest) are installed. So instead of a scan, I read all of server/server/\*\* by hand, plus the compose file, the extension and the agent's pipe and viewer code.
-
 ---
 
 Findings:
@@ -437,3 +432,5 @@ DONE with sample.env how to switch to using the KMS and Openbao?
 - create a sample "authoring" app that creates protected content remotely
 - what does an admin need to do for the device to create a device key and be trusted for Tier E?
 - LOAD TESTING of different size notezs
+
+- Limit with the install approach: The main limit: a local administrator, which includes anyone installing it themselves, could use their machine certificate to enrol a software key and copy it to another PC. Only TPM attestation would stop that, and it's left for later. Hardware Root Of Trust and Device Identity: TPM 2.0 supports a few options for proving a TPM identity to a third party. There are tradeoffs of privacy and security here. There are ways to prove to a remote system that a key is held by a TPM, without identifying a TPM device ID—this is known as anonymous attestation. You can also do the opposite—attesting a unique device ID—which is useful for, say, an enterprise VPN that requires signing in from a company-controlled device.
