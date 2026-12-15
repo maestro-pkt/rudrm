@@ -909,7 +909,7 @@
           <line x1="910" y1="56" x2="910" y2="1180" class="lifeline" />
           <text x="4" y="92" class="step-num">1</text>
           <line x1="100" y1="96" x2="305" y2="96" class="msg" marker-end="url(#arrow-9)" />
-          <text x="202" y="87" class="msg-label">browser: extension → open-viewer {item}</text>
+          <text x="202" y="87" class="msg-label">extension / rudrm:// link: open {item}</text>
           <text x="4" y="132" class="step-num">2</text>
           <rect x="161" y="118" width="299" height="28" class="pill pill-crypto" /><text x="310" y="133" class="pill-text">own window: exclude from capture, then load</text>
           <text x="4" y="172" class="step-num">3</text>
@@ -990,7 +990,7 @@
         and, with a TPM key, on the test VM (2026-12-13). Tier E content is shown only in rudrm-agent's
         protected viewer (T-20): Windows lets a process exclude only its <em>own</em> windows from
         capture, so the agent opens its own window, excludes it (step 2) and hosts the viewer page there
-        in WebView2. In Chrome or Edge the extension can only ask for that window (step 1); it never
+        in WebView2. In Chrome or Edge the extension (or, without it, a <code>rudrm://</code> link that names only the item) can only ask for that window (step 1); it never
         hands a token to a browser tab. The device key belongs to the SYSTEM service
         <code>RudrmDevice</code>, which signs only for the installed <code>rudrm-agent.exe</code> and
         only the purposes its role uses (steps 6 and 19); a development machine can use a PEM key file

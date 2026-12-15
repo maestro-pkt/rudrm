@@ -88,6 +88,9 @@ $actions = ($actionRows | ForEach-Object { $_[0] }) -join ","
 Check "configure and unconfigure actions exist" ($actions -match "RudrmConfigure" -and $actions -match "RudrmUnconfigure") $actions
 $fileRows = Rows 'SELECT `FileName` FROM `File`' 1
 $files = ($fileRows | ForEach-Object { $_[0] }) -join ","
+$seq = Rows 'SELECT `Action`, `Condition` FROM `InstallExecuteSequence`' 2
+$configure = @($seq | Where-Object { $_[0] -eq "RudrmConfigure" } | ForEach-Object { $_[1] })
+Check "RudrmConfigure runs on install and upgrade, not on repair or modify" ($configure.Count -eq 1 -and $configure[0] -match 'NOT Installed') ($configure -join "")
 Check "setup script is installed" ($files -match "rudrm-setup\.ps1")
 
 if ($failures) { Write-Host "$failures check(s) failed"; exit 1 }

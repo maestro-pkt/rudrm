@@ -17,6 +17,8 @@ targeting or the MSI, not for a whole group.
 | Policy (Edge name if different) | Value | Why |
 |---|---|---|
 | ExtensionInstallForcelist | the helper's ID; your update URL | Install the Tier E helper and keep it installed |
+| 3rdparty extension policy `server` | the server origin | Tells the one-build extension which server's pages it may serve (`extension/managed_schema.json`) |
+| AutoLaunchProtocolsFromOrigins | `{"allowed_origins":["<server origin>"],"protocol":"rudrm"}` | Opens the protected viewer from a `rudrm://` link without a prompt |
 | ExtensionSettings | block `*`, force-install the helper | Other extensions could read the viewer page. Add an allowlist for ones you need |
 | DeveloperToolsAvailability | 2 | No DevTools |
 | PrintingEnabled | 0 | No printing |
@@ -40,3 +42,7 @@ native-messaging manifest.
 and the generated `.reg` was checked by hand. **Not yet verified:** loading the ADMX in the Group
 Policy editor, importing it into Intune, and applying the browser policy to a real browser.
 These are persistent machine changes, so each one needs an explicit go-ahead.
+
+The MSI can write the three RUDRM-specific browser policies itself (`WRITEBROWSERPOLICY=1`,
+`docs/installing.md`). On fleets where Group Policy or Intune manages the same lists, install with
+`WRITEBROWSERPOLICY=0` and set them here: a managing policy removes values it did not write.

@@ -79,7 +79,9 @@
     <CustomAction Id="RudrmUnconfigure" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="no" Return="ignore"
       ExeCommand="&quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]rudrm-setup.ps1&quot; -Action Unconfigure" />
     <InstallExecuteSequence>
-      <Custom Action="RudrmConfigure" After="InstallFiles" Condition="NOT REMOVE=&quot;ALL&quot;" />
+      <!-- Only on a first install or an upgrade (which is a new install): never on repair or modify, where
+           a caller could pass new property values to a SYSTEM script. -->
+      <Custom Action="RudrmConfigure" After="InstallFiles" Condition="NOT Installed AND NOT REMOVE=&quot;ALL&quot;" />
       <Custom Action="RudrmUnconfigure" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>
 

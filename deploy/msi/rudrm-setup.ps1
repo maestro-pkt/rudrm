@@ -14,6 +14,12 @@ param(
   [string]$EdgeId = ""
 )
 $ErrorActionPreference = "Stop"
+# Values come from MSI properties through a command line: refuse anything that could break out of it.
+foreach ($v in $Server, $CaBundle, $TrustCa, $WritePolicy, $TierE, $ChromeId, $EdgeId) {
+  if ($v -match '["`\r\n]') { throw "a setup value contains a quote or control character" }
+}
+if ($Server -and $Server -notmatch '^https://[A-Za-z0-9.\-]+(:[0-9]{1,5})?(/\S*)?$') { throw "the server address must be https://host[:port]" }
+foreach ($id in $ChromeId, $EdgeId) { if ($id -and $id -notmatch '^[a-p]{32}$') { throw "not an extension ID: $id" } }
 $agentKey = "HKLM:\SOFTWARE\RUDRM\Agent"
 $dataDir = Join-Path $env:ProgramData "RUDRM"
 $bundleCopy = Join-Path $dataDir "ca-bundle.pem"
@@ -95,8 +101,16 @@ if ($CaBundle) {
   if (-not (Test-Path -LiteralPath $CaBundle)) { throw "CA bundle not found: $CaBundle" }
   $certs = @(Get-BundleCerts $CaBundle)
   if (-not $certs.Count) { throw "no certificate in $CaBundle" }
-  # The agent reads its own copy, so the file the admin pointed at can go.
-  if ((Resolve-Path -LiteralPath $CaBundle).Path -ne $bundleCopy) { Copy-Item -LiteralPath $CaBundle $bundleCopy -Force }
+  # The agent reads its own copy (the folder is SYSTEM/Administrators-write only, set by the MSI).
+  # Replace it through a temp file, never following a link someone put there.
+  if ((Resolve-Path -LiteralPath $CaBundle).Path -ne $bundleCopy) {
+    if (Test-Path -LiteralPath $bundleCopy) {
+      if ((Get-Item -LiteralPath $bundleCopy -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$bundleCopy is a link" }
+    }
+    $tmp = Join-Path $dataDir ("ca-bundle." + [guid]::NewGuid().ToString("N") + ".tmp")
+    Copy-Item -LiteralPath $CaBundle $tmp
+    Move-Item -LiteralPath $tmp $bundleCopy -Force
+  }
   New-ItemProperty $agentKey -Name "CaBundle" -PropertyType String -Value $bundleCopy -Force | Out-Null
 
   if ($TrustCa -eq "1") {

@@ -24,6 +24,7 @@ happens, but don't file it as a new bug.
 - [Phase 9 - Hardening (in progress)](#phase-9---hardening-in-progress)
 - [Known issues found while writing this plan](#known-issues-found-while-writing-this-plan)
 - [Phase 10 - Fleet enrolment](#phase-10---fleet-enrolment)
+- [Phase 11 - Single installer](#phase-11---single-installer)
 - [Reset and cleanup](#reset-and-cleanup)
 - [Results sheet](#results-sheet)
 
@@ -804,6 +805,37 @@ skipped, no failures; the three failures present before this work also pass now)
 were **not run**: they need the MSI rebuilt, a stopped test VM started and a certificate imported
 into `LocalMachine\My`, which couldn't be scripted here (`VBoxManage guestcontrol` hangs on that
 VM). Until they are run, the agent's side of the machine-certificate path is unverified end to end.
+
+## Phase 11 - Single installer
+
+Design: `docs/superpowers/specs/2026-12-14-single-installer-design.md`; how to install:
+`docs/installing.md`. Rows marked **VM** need the Windows test VM (`tests/vm/README.md`); never
+install the MSI on the dev machine.
+
+| ID | Check | How |
+|---|---|---|
+| P11-01 | The extension answers `ping` on the configured server's page | `tests/manual/viewer-tier-e.mjs` (Edge, **PASS 2026-12-14**) |
+| P11-02 | `open-viewer` with a non-UUID is refused | same (PASS) |
+| P11-03 | A page on another origin gets no answer | same (PASS) |
+| P11-04 | No extension, E-or-D item: Tier D shows; the button is a `rudrm://open?content=<id>` link and nothing else | same (PASS) |
+| P11-05 | No extension, E-only item: nothing shown; the link is offered | same (PASS) |
+| P11-06 | `rudrm://` argument parser: only `rudrm://open?content=<uuid>`; no server, user, extra parameter, userinfo, port, fragment, encoding | `cargo test` in `agent/` (`link.rs`, PASS) |
+| P11-07 | The store package has no `key`, no `externally_connectable`, no `test-server.js` | `extension/build-package.ps1` |
+| P11-10 | The built MSI has features TierD > Office > TierE, the protocol, the launch condition, the CA/WebView2 errors, the setup page | `deploy/msi/check-msi.ps1` (PASS) |
+| P11-11 | `build-msi.ps1 -ChromeExtensionId/-EdgeExtensionId` rejects a bad ID and writes the IDs into the host manifest and policy properties | build with test IDs (PASS) |
+| P11-20 | **VM:** `ADDLOCAL=TierD SERVER=... CABUNDLE=...` installs settings and the CA copy only (no service, no add-ins, no protocol) | not run |
+| P11-21 | **VM:** `ADDLOCAL=TierD,Office` adds the service, add-ins and Run key; no protocol or browser policy | not run |
+| P11-22 | **VM:** all three: protocol, host registration, browser policy values (`WRITEBROWSERPOLICY=1`); with `=0` none | not run |
+| P11-23 | **VM:** silent install without `SERVER=` fails with the message; B or C without `CABUNDLE=` fails | not run |
+| P11-24 | **VM:** by hand, the setup page rejects `http://...` and a missing CA file for B/C, and the install completes | not run |
+| P11-25 | **VM:** `TRUSTCA=1` adds the roots; uninstall removes only those; a root that was already trusted stays | not run |
+| P11-26 | **VM:** upgrade over the previous MSI with no properties keeps features, server and CA; uninstall removes the protocol, policy values and files, and keeps `ProgramData\RUDRM\device` | not run |
+| P11-27 | **VM:** clicking a `rudrm://open?content=<id>` link opens the protected viewer; a malformed link shows a message box | not run |
+
+**Results, 2026-12-14.** P11-01 to P11-11 pass. **P11-20 to P11-27 were not run**: the installer
+(including `rudrm-setup.ps1`, the setup page as rendered, the upgrade feature carry-over and the
+protocol handler) has never been installed. Until they are run, none of the installer's behaviour
+on a real PC is verified, only its tables and the agent, extension and page parts above.
 
 ## Reset and cleanup
 
