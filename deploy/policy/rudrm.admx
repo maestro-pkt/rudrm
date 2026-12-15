@@ -49,5 +49,11 @@
       <supportedOn ref="SUPPORTED_RUDRM_0_9" />
       <elements><text id="DeviceKeyText" valueName="DeviceKey" required="true" maxLength="1024" /></elements>
     </policy>
+    <policy name="MachineCertIssuer" class="Machine" displayName="$(string.MachineCertIssuer)" explainText="$(string.MachineCertIssuer_Help)"
+            presentation="$(presentation.MachineCertIssuer)" key="Software\Policies\RUDRM\Agent">
+      <parentCategory ref="RUDRM_Agent" />
+      <supportedOn ref="SUPPORTED_RUDRM_0_9" />
+      <elements><text id="MachineCertIssuerText" valueName="MachineCertIssuer" required="true" maxLength="256" /></elements>
+    </policy>
   </policies>
 </policyDefinitions>

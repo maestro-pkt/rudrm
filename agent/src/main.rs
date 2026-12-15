@@ -106,6 +106,7 @@ mod config;
 mod device_api;
 mod device_key;
 mod lease_crypto;
+mod machine_cert;
 #[cfg(windows)]
 mod device_service;
 #[cfg(windows)]
@@ -462,7 +463,7 @@ fn resolve_settings(
     if let (Some(d), Some(k), Some(s), Some(c)) =
         (device_id.clone(), device_key.clone(), server.clone(), ca_bundle.clone())
     {
-        return Ok(config::AgentConfig { device_id: Some(d), device_key: Some(k), server: s, ca_bundle: c, user_supplied: true });
+        return Ok(config::AgentConfig { device_id: Some(d), device_key: Some(k), server: s, ca_bundle: c, user_supplied: true, machine_cert_issuer: None });
     }
     // Remember whether the user chose the server or CA: signer.rs refuses to use the
     // machine's key for a server the user picked.
@@ -474,6 +475,7 @@ fn resolve_settings(
         device_key: device_key.or(cfg.device_key),
         server: server.unwrap_or(cfg.server),
         ca_bundle: ca_bundle.unwrap_or(cfg.ca_bundle),
+        machine_cert_issuer: cfg.machine_cert_issuer,
     })
 }
 

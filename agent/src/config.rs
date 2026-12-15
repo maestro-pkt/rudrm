@@ -25,6 +25,9 @@ pub struct AgentConfig {
     // `skip`: never read from JSON, so a settings file can't claim it for itself.
     #[serde(skip)]
     pub user_supplied: bool,
+    /// Common name of the company CA whose machine certificate (in
+    /// LocalMachine\My) the service shows when enrolling. Unset: machines wait for approval.
+    pub machine_cert_issuer: Option<String>,
 }
 
 // Read and parse one settings file. `map_err` rewrites the library's error into
@@ -44,7 +47,7 @@ pub fn load(path: &Path) -> Result<AgentConfig, String> {
 /// 3. `HKLM\Software\RUDRM\Agent` (defaults the MSI writes).
 /// 4. `rudrm-agent-config.json` next to the executable.
 ///
-/// Registry values (REG_SZ): `DeviceId`, `DeviceKey`, `Server`, `CaBundle`.
+/// Registry values (REG_SZ): `DeviceId`, `DeviceKey`, `Server`, `CaBundle`, `MachineCertIssuer`.
 pub fn resolve(explicit: Option<PathBuf>) -> Result<AgentConfig, String> {
     // A --config argument or the environment variable wins outright.
     // `..c` copies the remaining fields, like `{...c, userSupplied: true}` in JS.
@@ -69,6 +72,7 @@ pub fn resolve(explicit: Option<PathBuf>) -> Result<AgentConfig, String> {
         server: pick("Server", file.server).ok_or_else(|| missing("Server"))?,
         ca_bundle: pick("CaBundle", file.ca_bundle).map(PathBuf::from).ok_or_else(|| missing("CaBundle"))?,
         user_supplied: false,
+        machine_cert_issuer: pick("MachineCertIssuer", file.machine_cert_issuer),
     })
 }
 
@@ -81,6 +85,7 @@ struct PartialConfig {
     device_key: Option<String>,
     server: Option<String>,
     ca_bundle: Option<String>,
+    machine_cert_issuer: Option<String>,
 }
 
 // An inline module (a namespace). There are two, and the #[cfg] picks one at

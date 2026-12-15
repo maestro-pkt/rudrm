@@ -274,6 +274,7 @@ mod tests {
             server: String::new(),
             ca_bundle: Default::default(),
             user_supplied: false,
+            machine_cert_issuer: None,
         })
         .unwrap();
         let served = name.clone();

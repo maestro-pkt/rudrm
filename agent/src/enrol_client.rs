@@ -103,6 +103,23 @@ pub fn write_state(file: &Path, state: &State) -> Result<(), String> {
         .map_err(|e| format!("writing {}: {e}", file.display()))
 }
 
+/// The one line the tray shows about enrolment.
+pub fn status_text(state: Option<&State>) -> String {
+    let Some(s) = state else { return "Not enrolled".into() };
+    match s.status.as_str() {
+        "enrolled" => "Enrolled".into(),
+        "pending" => format!("Waiting for approval. Code: {}", s.code.as_deref().unwrap_or("?")),
+        "rejected" => "Rejected by an administrator".into(),
+        _ => format!("Not enrolled yet: {}", s.reason.as_deref().unwrap_or("unknown error")),
+    }
+}
+
+/// The state file the service wrote, for the tray (a user process: the file is world-readable).
+pub fn read_state_text() -> String {
+    let dir = crate::device_service::data_dir();
+    status_text(dir.parent().and_then(|p| read_state(&p.join(STATE_FILE))).as_ref())
+}
+
 fn read_state(file: &Path) -> Option<State> {
     serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()
 }
@@ -136,15 +153,32 @@ pub async fn run_once(cfg: &AgentConfig, keys: &(DeviceKey, TpmKey), name: &str)
         .map_err(|e| format!("parsing nonce response: {e}"))?;
     let nonce = nonce["nonce"].as_str().ok_or("the server's nonce reply had no nonce")?.to_string();
 
-    let input = signing_input(&nonce, &request_purpose(&mldsa, &tpm, name, ""));
+    // The company machine certificate, if one is configured and usable. Without it the
+    // request simply waits for approval; the reason is logged, never fatal.
+    let machine = cfg.machine_cert_issuer.as_deref().and_then(|issuer| match crate::machine_cert::find(issuer) {
+        Ok(m) => Some(m),
+        Err(e) => {
+            log_to(&crate::device_service::data_dir(), &format!("enrolment without a machine certificate: {e}"));
+            None
+        }
+    });
+    let leaf = machine.as_ref().map(|m| m.leaf_sha256_hex.as_str()).unwrap_or("");
+    let input = signing_input(&nonce, &request_purpose(&mldsa, &tpm, name, leaf));
     let signature = keys.0.sign(input.as_bytes());
     let tpm_signature = keys.1.sign_sha256_p1363(input.as_bytes())?;
+    let mut body = json!({
+        "mlDsaSpki": mldsa, "tpmSpki": tpm, "name": name, "nonce": nonce,
+        "signature": b64(&signature), "tpmSignature": b64(&tpm_signature),
+    });
+    if let Some(m) = &machine {
+        body["machine"] = json!({
+            "chain": m.chain.iter().map(|c| b64(c)).collect::<Vec<_>>(),
+            "signature": b64(&m.sign(input.as_bytes())?),
+        });
+    }
     client
         .post(format!("{base}/api/enrol"))
-        .json(&json!({
-            "mlDsaSpki": mldsa, "tpmSpki": tpm, "name": name, "nonce": nonce,
-            "signature": b64(&signature), "tpmSignature": b64(&tpm_signature),
-        }))
+        .json(&body)
         .send()
         .await
         .map_err(|e| format!("enrol request failed: {e}"))?
@@ -288,6 +322,17 @@ mod tests {
         assert_eq!(sanitize_name("__x"), "x");
         assert_eq!(sanitize_name(""), "windows-pc");
         assert_eq!(sanitize_name(&"a".repeat(100)).len(), 64);
+    }
+
+    #[test]
+    fn status_text_says_what_is_happening() {
+        let pending = State::from(&Ok(Outcome::Pending { code: "AB12-CD34-EF56".into(), reason: "no machine certificate".into() }), None);
+        assert_eq!(status_text(Some(&pending)), "Waiting for approval. Code: AB12-CD34-EF56");
+        let enrolled = State::from(&Ok(Outcome::Enrolled { device_id: "d".into() }), Some(1));
+        assert_eq!(status_text(Some(&enrolled)), "Enrolled");
+        assert_eq!(status_text(Some(&State::from(&Ok(Outcome::Rejected), None))), "Rejected by an administrator");
+        assert_eq!(status_text(Some(&State::from(&Err("offline".into()), None))), "Not enrolled yet: offline");
+        assert_eq!(status_text(None), "Not enrolled");
     }
 
     #[test]
