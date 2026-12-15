@@ -231,6 +231,30 @@ try {
     rmSync(join(EXTENSION, "test-server.js"), { force: true });
   }
 
+  // ================================================ Edge without the extension (P11-04..05)
+  {
+    const plain = await chromium.launchPersistentContext(join(out, "profile-plain"), {
+      channel: "msedge", headless: false, ignoreHTTPSErrors: true, clientCertificates: cert,
+    });
+    try {
+      const link = (id) => `rudrm://open?content=${id}`;
+      const a = await plain.newPage();
+      await a.goto(`${SERVER}/viewer/${both}`);
+      await settle(a);
+      const hrefB = await a.getByRole("link", { name: "Open in protected viewer" }).getAttribute("href").catch(() => null);
+      const sB = await viewerState(a);
+      check("P11-04 no extension, E-or-D: Tier D shown, link is rudrm://open?content=<id> and nothing else", sB.shown && hrefB === link(both), `${hrefB} shown ${sB.shown}`);
+      const b = await plain.newPage();
+      await b.goto(`${SERVER}/viewer/${eOnly}`);
+      await settle(b);
+      const hrefE = await b.getByRole("link", { name: "Open protected viewer" }).getAttribute("href").catch(() => null);
+      const sE = await viewerState(b);
+      check("P11-05 no extension, E-only: nothing shown, link offered", !sE.shown && hrefE === link(eOnly), `${hrefE} shown ${sE.shown}`);
+    } finally {
+      await plain.close();
+    }
+  }
+
   // ================================================ the protected viewer
   let refused = "";
   try { execFileSync(AGENT_RELEASE, ["viewer", "--content", eOnly, "--debug-port", "9339"], { encoding: "utf8", stdio: "pipe" }); } catch (e) { refused = String(e.stderr); }

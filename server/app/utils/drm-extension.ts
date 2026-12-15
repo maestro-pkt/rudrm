@@ -123,3 +123,14 @@ export async function extensionPresent(): Promise<boolean> {
 export async function openProtectedViewer(contentId: string): Promise<Reply> {
   return extensionCall({ type: "open-viewer", contentId });
 }
+
+/**
+ * The link Windows hands to rudrm-agent when no extension is there (the MSI's Tier E
+ * feature registers `rudrm://`). It names the item and nothing else: the agent uses its
+ * own server and the registered user. The content id is checked here too, so the link
+ * can't carry anything else.
+ */
+export function protectedViewerLink(contentId: string): string {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(contentId)) throw new Error("not a content id");
+  return `rudrm://open?content=${contentId.toLowerCase()}`;
+}
