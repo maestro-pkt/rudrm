@@ -1,0 +1,59 @@
+// Drives Admin -> Devices in a real Chrome/Edge as alice (docs/test-plan.md P10-35):
+// a queued machine shows its code, is approved with the tick box, and moves to the
+// enrolled devices. Needs the `playwright` package (see creator-browser.mjs).
+//   node tests/manual/device-admin-browser.mjs [--channel chrome|msedge] [--out dir] [--headed]
+import { generateKeyPairSync } from "node:crypto";
+import { createRequire } from "node:module";
+import { mkdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { enrolRequest } from "../lib/drm.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const requireFrom = createRequire(
+  process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
+);
+const { chromium } = requireFrom("playwright");
+const PKI_OUT = resolve(process.env.PKI_OUT ?? join(HERE, "..", "..", "pki", "out"));
+const SERVER = process.env.DRM_SERVER ?? "https://localhost:8443";
+const args = process.argv.slice(2);
+const flag = (n, d) => { const i = args.indexOf(`--${n}`); return i >= 0 ? args[i + 1] : d; };
+const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `rudrm-devadmin-${Date.now()}`)));
+mkdirSync(out, { recursive: true });
+
+const name = `p10-ui-${Date.now()}`;
+const queued = await enrolRequest({
+  mlDsa: generateKeyPairSync("ml-dsa-65"), tpm: generateKeyPairSync("ec", { namedCurve: "P-256" }), name,
+});
+if (queued.data?.status !== "pending") throw new Error(`not queued: ${JSON.stringify(queued.data)}`);
+
+const browser = await chromium.launch({ channel: flag("channel", "chrome"), headless: !args.includes("--headed") });
+const context = await browser.newContext({
+  ignoreHTTPSErrors: true, viewport: { width: 1280, height: 900 },
+  clientCertificates: [{
+    origin: SERVER,
+    certPath: join(PKI_OUT, "classical", "users", "alice.crt"),
+    keyPath: join(PKI_OUT, "classical", "users", "alice.key"),
+  }],
+});
+const page = await context.newPage();
+const problems = [];
+page.on("console", (m) => { if (m.type() === "error") problems.push(m.text()); });
+page.on("pageerror", (e) => problems.push(String(e)));
+try {
+  await page.goto(`${SERVER}/admin`);
+  await page.getByRole("tab", { name: "Devices" }).click();
+  const row = page.getByRole("row").filter({ hasText: name });
+  await row.waitFor();
+  const code = queued.data.code;
+  if (!(await row.innerText()).includes(code)) throw new Error(`row doesn't show code ${code}`);
+  await page.screenshot({ path: join(out, "1-waiting.png"), fullPage: true });
+  await row.getByRole("checkbox").check();
+  await page.getByTestId("approve-selected").click();
+  await page.getByRole("row").filter({ hasText: name }).filter({ hasText: "Approved" }).waitFor();
+  await page.screenshot({ path: join(out, "2-approved.png"), fullPage: true });
+  if (problems.length) throw new Error(`console errors: ${problems.join(" | ")}`);
+  console.log(`PASS P10-35 ${name} (${code}) queued, approved in the console; screenshots in ${out}`);
+} finally {
+  await browser.close();
+}

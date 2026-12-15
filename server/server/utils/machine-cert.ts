@@ -23,6 +23,9 @@ const toPem = (der: Buffer) => `-----BEGIN CERTIFICATE-----\n${der.toString("bas
 
 /** The leaf's first DNS name, lowercased; undefined if it has none we can use. */
 function identityOf(leaf: X509Certificate): string | undefined {
+  // Node quotes SAN values that hold special characters; a quote means some entry
+  // (an email or URI, say) could have smuggled in text that looks like "DNS:...".
+  if (leaf.subjectAltName?.includes('"')) return undefined;
   const dns = leaf.subjectAltName?.split(/,\s*/).find((s) => s.startsWith("DNS:"))?.slice(4).toLowerCase();
   return dns && dns.length <= 253 && /^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$/.test(dns) ? dns : undefined;
 }

@@ -131,6 +131,8 @@ export async function handleEnrol(raw: Partial<EnrolBody> | undefined): Promise<
 /** Admits the machine, and retires any other active device that had the same company identity (a re-image). */
 async function enrolByMachineCert(body: EnrolBody, fingerprint: string, identity: string): Promise<EnrolReply> {
   return db.transaction(async (tx) => {
+    // One enrolment per identity at a time, so two re-images can't both retire the other's device.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"device-identity:" + identity}))`);
     const old = await tx.select({ id: devices.id }).from(devices)
       .where(and(eq(devices.machineIdentity, identity), eq(devices.status, "active")));
     for (const { id } of old) {

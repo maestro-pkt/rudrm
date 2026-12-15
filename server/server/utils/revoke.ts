@@ -4,9 +4,9 @@
 // its live SSE push the same way. Each revocation, its revocations row and
 // its audit entry commit in one transaction (threat model T-13); the SSE
 // push goes out only after that commit.
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull } from "drizzle-orm";
 import { db } from "../db";
-import { content, licenses, revocations, shares } from "../db/schema";
+import { clipGrants, content, licenses, revocations, shares } from "../db/schema";
 import { getEffectiveAccess } from "./access";
 import { appendAudit } from "./audit";
 import { publish } from "./events";
@@ -121,4 +121,30 @@ export async function revokeUserLicenses(userId: string, actorId: string, reason
   const out: string[] = [];
   for (const l of live) if (await revokeLicense(l, actorId, reason)) out.push(l.id);
   return out;
+}
+
+/** Retiring a device: its Tier E licenses and the clip licenses it redeemed. */
+export async function revokeDeviceLicenses(deviceId: string, actorId: string, reason: string): Promise<string[]> {
+  const clipLicenseIds = (
+    await db.select({ id: clipGrants.licenseId }).from(clipGrants).where(eq(clipGrants.redeemedByDeviceId, deviceId))
+  ).map((r) => r.id).filter((id): id is string => !!id);
+  const live = await db
+    .select()
+    .from(licenses)
+    .where(and(
+      isNull(licenses.revokedAt),
+      gt(licenses.expiresAt, new Date()),
+      clipLicenseIds.length
+        ? inArray(licenses.id, [...clipLicenseIds, ...(await attestedIds(deviceId))])
+        : inArray(licenses.id, await attestedIds(deviceId)),
+    ));
+  const out: string[] = [];
+  for (const l of live) if (await revokeLicense(l, actorId, reason)) out.push(l.id);
+  return out;
+}
+
+async function attestedIds(deviceId: string): Promise<string[]> {
+  const rows = await db.select({ id: licenses.id }).from(licenses).where(eq(licenses.attestedDeviceId, deviceId));
+  // inArray() needs a non-empty list.
+  return rows.length ? rows.map((r) => r.id) : ["00000000-0000-0000-0000-000000000000"];
 }

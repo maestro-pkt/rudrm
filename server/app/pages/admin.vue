@@ -173,6 +173,7 @@ const detailText = (d: unknown) => JSON.stringify(d);
     <Tabs v-model:value="tab">
       <TabList>
         <Tab value="people">People</Tab>
+        <Tab value="devices">Devices</Tab>
         <Tab value="revocations">Revocations</Tab>
         <Tab value="audit">Audit log</Tab>
       </TabList>
@@ -251,6 +252,9 @@ const detailText = (d: unknown) => JSON.stringify(d);
           </p>
         </TabPanel>
 
+        <TabPanel value="devices">
+          <DeviceAdmin />
+        </TabPanel>
         <TabPanel value="revocations">
           <p v-if="!revs" class="pq-muted">Loading…</p>
           <DataTable v-else :value="revs" data-key="id" size="small" paginator :rows="20" :always-show-paginator="false">
