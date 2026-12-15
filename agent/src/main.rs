@@ -614,6 +614,14 @@ fn spawn_viewer(content: &str, user: Option<&str>) -> Result<u32, String> {
     const DETACHED_PROCESS: u32 = 0x0000_0008;
     const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    // Whose certificate: the caller's choice, else RUDRM_AGENT_USER, else the registered user.
+    // None: the viewer lets Windows' own picker ask.
+    let chosen = user
+        .map(str::to_string)
+        .or_else(|| std::env::var("RUDRM_AGENT_USER").ok().filter(|u| !u.trim().is_empty()))
+        .or_else(user_setting::read)
+        .filter(|u| viewer::valid_user(u));
+    let user = chosen.as_deref();
     // A local helper, so the launch can be retried with different flags.
     let spawn = |flags: u32| {
         let mut cmd = Command::new(&exe);

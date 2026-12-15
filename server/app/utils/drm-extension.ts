@@ -11,7 +11,6 @@
 // capture, so a browser tab gets Tier D at most.
 
 // Fixed by the "key" in extension/manifest.json.
-export const DRM_EXTENSION_ID = "jhkemedbachcidmohmgpdjemkocgofnk";
 
 type Reply = { ok: boolean; error?: string; [k: string]: unknown };
 
@@ -89,31 +88,38 @@ export async function agentBridge(type: string, payload: Record<string, unknown>
 }
 
 // ------------------------------------------------------- in Chrome or Edge
+// The extension's content script (extension/content-bridge.js) answers these
+// postMessage requests on the configured RUDRM server's pages only.
 function extensionCall(message: { type: string; [k: string]: unknown }, timeoutMs = 15000): Promise<Reply> {
-  const runtime = (globalThis as any).chrome?.runtime;
-  if (!runtime?.sendMessage) return Promise.resolve({ ok: false, error: "the RUDRM extension isn't installed" });
+  if (typeof window === "undefined") return Promise.resolve({ ok: false, error: "the RUDRM extension isn't installed" });
+  const id = crypto.randomUUID();
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve({ ok: false, error: "the RUDRM extension didn't answer" }), timeoutMs);
-    try {
-      runtime.sendMessage(DRM_EXTENSION_ID, message, (reply: Reply | undefined) => {
-        clearTimeout(timer);
-        // lastError: no extension with that ID, or it's disabled.
-        const lastError = runtime.lastError?.message;
-        resolve(reply ?? { ok: false, error: lastError ?? "the RUDRM extension isn't installed" });
-      });
-    } catch (err) {
+    const done = (reply: Reply) => {
       clearTimeout(timer);
-      resolve({ ok: false, error: String((err as Error)?.message ?? err) });
-    }
+      window.removeEventListener("message", onMessage);
+      resolve(reply);
+    };
+    const onMessage = (event: MessageEvent) => {
+      const d = event.data;
+      if (event.source !== window || event.origin !== location.origin || d?.source !== "rudrm-extension" || d.id !== id) return;
+      done({ ok: d.ok === true, error: d.error, version: d.version });
+    };
+    const timer = setTimeout(() => done({ ok: false, error: "the RUDRM extension isn't installed" }), timeoutMs);
+    window.addEventListener("message", onMessage);
+    window.postMessage({ source: "rudrm-page", id, ...message }, location.origin);
   });
 }
 
 /** True if the extension is installed and enabled for this page. */
 export async function extensionPresent(): Promise<boolean> {
-  return (await extensionCall({ type: "ping" }, 2000)).ok;
+  // A few tries: right after the browser starts, the content script can arrive after the page's first look.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if ((await extensionCall({ type: "ping" }, 1000)).ok) return true;
+  }
+  return false;
 }
 
 /** Ask rudrm-agent, through the extension, to open this item in the protected viewer. */
-export async function openProtectedViewer(contentId: string, user?: string): Promise<Reply> {
-  return extensionCall({ type: "open-viewer", contentId, user });
+export async function openProtectedViewer(contentId: string): Promise<Reply> {
+  return extensionCall({ type: "open-viewer", contentId });
 }

@@ -68,7 +68,7 @@ let userNumber = "";
 
 async function openProtected() {
   protectedMessage.value = "Opening the protected viewer…";
-  const r = await openProtectedViewer(contentId, userEmail);
+  const r = await openProtectedViewer(contentId);
   protectedMessage.value = r.ok
     ? "Opened in the RUDRM protected viewer. Look for its window."
     : `The protected viewer didn't open: ${r.error}`;

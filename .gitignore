@@ -11,3 +11,5 @@ tests/skills-lock.json
 deploy/backups/
 # Local Compose settings (copied from deploy/sample.env); may hold passwords.
 deploy/.env
+extension/test-server.js
+extension/out/

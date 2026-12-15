@@ -27,7 +27,7 @@
 //   node tests/manual/viewer-tier-e.mjs [--out dir]
 import { createRequire } from "node:module";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fixture, http } from "../lib/drm.mjs";
@@ -163,6 +163,10 @@ const backdrop = spawn("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass"
 
 try {
   // ================================================ Edge with the extension
+  // Policy can't be set from here, so a development build reads the server from this
+  // file (gitignored, never packaged by extension/build-package.ps1).
+  process.env.RUDRM_AGENT_USER = "alice@rudrm.test"; // the extension no longer names a user; Edge passes this on to the host
+  writeFileSync(join(EXTENSION, "test-server.js"), `globalThis.rudrmTestServer = ${JSON.stringify(SERVER)};\n`);
   const ctx = await chromium.launchPersistentContext(join(out, "profile"), {
     channel: "msedge",
     headless: false,
@@ -193,8 +197,38 @@ try {
     const s2 = await viewerState(p2);
     const button = await p2.getByRole("button", { name: "Open in protected viewer" }).isVisible();
     check("P9-27 browser, E-or-D: Tier D, with 'Open in protected viewer'", s2.shown && s2.tier === "D" && s2.keys === "worker" && button && licenses(both) === "D", `tier ${s2.tier}, keys ${s2.keys}, button ${button}; licenses ${licenses(both)}`);
+
+    // P11-01..03: the bridge answers the configured server's origin only.
+    const ask = (page, msg) =>
+      page.evaluate(
+        (m) =>
+          new Promise((resolveReply) => {
+            const id = crypto.randomUUID();
+            const on = (e) => {
+              if (e.source === window && e.data?.source === "rudrm-extension" && e.data.id === id) {
+                window.removeEventListener("message", on);
+                resolveReply(e.data);
+              }
+            };
+            window.addEventListener("message", on);
+            window.postMessage({ source: "rudrm-page", id, ...m }, location.origin);
+            setTimeout(() => resolveReply(null), 3000);
+          }),
+        msg,
+      );
+    const ok1 = await ask(p2, { type: "ping" });
+    check("P11-01 the configured server's page gets an answer to ping", ok1?.ok === true, JSON.stringify(ok1));
+    const bad1 = await ask(p2, { type: "open-viewer", contentId: "not-a-uuid" });
+    check("P11-02 open-viewer with a non-UUID is refused", bad1?.ok === false && /UUID/.test(bad1.error ?? ""), JSON.stringify(bad1));
+    const other = await ctx.newPage();
+    await other.route("https://other.example/viewer/x", (r) => r.fulfill({ contentType: "text/html", body: "<html><body>x</body></html>" }));
+    await other.goto("https://other.example/viewer/x");
+    const none = await ask(other, { type: "ping" });
+    const noneOpen = await ask(other, { type: "open-viewer", contentId: eOnly });
+    check("P11-03 a page on another origin gets no answer", none === null && noneOpen === null, `${JSON.stringify(none)} ${JSON.stringify(noneOpen)}`);
   } finally {
     await ctx.close();
+    rmSync(join(EXTENSION, "test-server.js"), { force: true });
   }
 
   // ================================================ the protected viewer
