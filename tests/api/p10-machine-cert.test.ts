@@ -7,7 +7,7 @@ import { readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { decodeToken, deviceSigned, enrolRequest, http, PKI_OUT } from "../lib/drm.mjs";
-import { expectStatus, machinePki, psql } from "./util";
+import { createContent, expectStatus, license, machinePki, psql } from "./util";
 
 const stamp = Date.now();
 const caDir = join(PKI_OUT, "enrol-ca");
@@ -35,6 +35,8 @@ describe("P10 machine certificates", () => {
   afterAll(() => {
     psql(`delete from device_enrolments where name like 'p10m-%'`);
     psql(`delete from revocations where target_type = 'device' and target_id in (select id from devices where name like 'p10m-%')`);
+    psql(`delete from revocations where target_type = 'license' and target_id in (select id from licenses where attested_device_id in (select id from devices where name like 'p10m-%'))`);
+    psql(`delete from licenses where attested_device_id in (select id from devices where name like 'p10m-%')`);
     psql(`delete from devices where name like 'p10m-%'`);
     rmSync(caDir, { recursive: true, force: true });
     rmSync(testDir, { recursive: true, force: true });
@@ -149,6 +151,45 @@ describe("P10 machine certificates", () => {
     const att = await attest();
     expectStatus(att, 200);
     expect(decodeToken((att.data as any).attestationToken).payload.deviceId).toBe(deviceId);
+  });
+
+  it("P10-27 re-imaging revokes the old device's licenses", async () => {
+    const first = await enrolWith("reimage-lic");
+    const oldId = (first.res.data as any).deviceId as string;
+    const att = await http("none", "POST", "/api/attest", await deviceSigned(oldId, first.k.mlDsa.privateKey, "", first.k.tpm.privateKey));
+    const item = await createContent("alice", "text-e-only.json");
+    const lic = await license("alice", item.id, "E", (att.data as any).attestationToken);
+    expectStatus(lic, 200);
+    const licenseId = (lic.data as any).licenseId;
+    expect(psql(`select revoked_at is null from licenses where id = '${licenseId}'`)).toBe("t");
+    const second = await enrolRequest({ ...keys(), name: "p10m-reimage-lic-2", machine: machine(first.name) });
+    expect((second.data as any).status).toBe("enrolled");
+    expect(psql(`select revoked_at is not null from licenses where id = '${licenseId}'`)).toBe("t");
+  });
+
+  it("P10-28 a known device is told whether its certificate was accepted", async () => {
+    const { k, name } = await enrolWith("verified-flag");
+    const ok = await enrolRequest({ ...k, name: "p10m-verified-flag", machine: machine(name) });
+    expect(ok.data).toMatchObject({ status: "enrolled", verified: true });
+    const other = dns("verified-flag-renamed");
+    machinePki("issue", other);
+    const renamed = await enrolRequest({ ...k, name: "p10m-verified-flag", machine: machine(other) });
+    expect(renamed.data).toMatchObject({ status: "enrolled", verified: false });
+    const none = await enrolRequest({ ...k, name: "p10m-verified-flag" });
+    expect(none.data).toMatchObject({ status: "enrolled", verified: false });
+  });
+
+  it("P10-29 the same key enrolling twice at once keeps its device", async () => {
+    const name = dns("twice");
+    machinePki("issue", name);
+    const k = keys();
+    const [a, b] = await Promise.all([
+      enrolRequest({ ...k, name: "p10m-twice", machine: machine(name) }),
+      enrolRequest({ ...k, name: "p10m-twice", machine: machine(name) }),
+    ]);
+    expect([(a.data as any).status, (b.data as any).status]).toEqual(["enrolled", "enrolled"]);
+    expect((a.data as any).deviceId).toBe((b.data as any).deviceId);
+    expect(deviceRow(name, "status")).toBe("active");
   });
 
   it("P10-26 a queued machine that later presents a certificate enrols", async () => {

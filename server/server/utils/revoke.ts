@@ -16,7 +16,7 @@ type LicenseRow = typeof licenses.$inferSelect;
 type ShareRow = typeof shares.$inferSelect;
 
 /** Revoke one license: next lease 401s, open viewers/agents get the SSE push now. */
-export async function revokeLicense(row: LicenseRow, actorId: string, reason: string): Promise<boolean> {
+export async function revokeLicense(row: LicenseRow, actorId: string | null, reason: string): Promise<boolean> {
   if (row.revokedAt) return false;
   const done = await db.transaction(async (tx) => {
     const [updated] = await tx
@@ -124,7 +124,7 @@ export async function revokeUserLicenses(userId: string, actorId: string, reason
 }
 
 /** Retiring a device: its Tier E licenses and the clip licenses it redeemed. */
-export async function revokeDeviceLicenses(deviceId: string, actorId: string, reason: string): Promise<string[]> {
+export async function revokeDeviceLicenses(deviceId: string, actorId: string | null, reason: string): Promise<string[]> {
   const clipLicenseIds = (
     await db.select({ id: clipGrants.licenseId }).from(clipGrants).where(eq(clipGrants.redeemedByDeviceId, deviceId))
   ).map((r) => r.id).filter((id): id is string => !!id);

@@ -4,7 +4,8 @@
 // holds them. With a valid company machine certificate it is enrolled at
 // once; otherwise it waits in the approval queue.
 import { createHash, createPublicKey, verify } from "node:crypto";
-import { and, count, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, count, eq, inArray, lt, ne, sql } from "drizzle-orm";
+import { revokeDeviceLicenses } from "./revoke";
 import { createError } from "h3";
 import { db } from "../db/index.ts";
 import { deviceEnrolments, devices, revocations } from "../db/schema.ts";
@@ -31,7 +32,7 @@ export interface EnrolBody {
 }
 
 export type EnrolReply =
-  | { status: "enrolled"; deviceId: string }
+  | { status: "enrolled"; deviceId: string; verified?: boolean }
   | { status: "pending"; code: string; reason: string }
   | { status: "rejected" };
 
@@ -100,10 +101,10 @@ export async function handleEnrol(raw: Partial<EnrolBody> | undefined): Promise<
   if (known) {
     if (known.status !== "active") return { status: "rejected" };
     // Showing its own identity's certificate again starts a new verification period.
-    if (identity && known.method === "machine_cert" && known.machineIdentity === identity) {
-      await db.update(devices).set({ verifiedAt: new Date() }).where(eq(devices.id, known.id));
-    }
-    return { status: "enrolled", deviceId: known.id };
+    // `verified` says whether that happened, so the agent only starts its own 30-day clock when it did.
+    const verified = !!identity && known.method === "machine_cert" && known.machineIdentity === identity;
+    if (verified) await db.update(devices).set({ verifiedAt: new Date() }).where(eq(devices.id, known.id));
+    return { status: "enrolled", deviceId: known.id, ...(known.method === "machine_cert" ? { verified } : {}) };
   }
 
   if (identity) return enrolByMachineCert(body, fingerprint, identity);
@@ -130,12 +131,15 @@ export async function handleEnrol(raw: Partial<EnrolBody> | undefined): Promise<
 
 /** Admits the machine, and retires any other active device that had the same company identity (a re-image). */
 async function enrolByMachineCert(body: EnrolBody, fingerprint: string, identity: string): Promise<EnrolReply> {
-  return db.transaction(async (tx) => {
+  const retired: string[] = [];
+  const reply = await db.transaction(async (tx) => {
     // One enrolment per identity at a time, so two re-images can't both retire the other's device.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"device-identity:" + identity}))`);
     const old = await tx.select({ id: devices.id }).from(devices)
-      .where(and(eq(devices.machineIdentity, identity), eq(devices.status, "active")));
+      // Not this key's own device: a retry that lost the race must not retire what the other attempt made.
+      .where(and(eq(devices.machineIdentity, identity), eq(devices.status, "active"), ne(devices.keyFingerprint, fingerprint)));
     for (const { id } of old) {
+      retired.push(id);
       await tx.update(devices).set({ status: "revoked" }).where(eq(devices.id, id));
       await tx.insert(revocations).values({ targetType: "device", targetId: id, reason: "re-enrolled with a new key" });
       await appendAudit("device.retired", null, null, { deviceId: id, identity }, tx);
@@ -153,4 +157,7 @@ async function enrolByMachineCert(body: EnrolBody, fingerprint: string, identity
     await appendAudit("device.enrolled", null, null, { deviceId: row.id, name: body.name, method: "machine_cert", identity }, tx);
     return { status: "enrolled", deviceId: row.id } as const;
   });
+  // What the retired devices held stops now, with a push to any open viewer, like the console's Retire.
+  for (const id of retired) await revokeDeviceLicenses(id, null, "device re-enrolled with a new key");
+  return reply;
 }

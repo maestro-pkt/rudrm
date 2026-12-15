@@ -30,7 +30,12 @@ const STATE_FILE: &str = "enrolment.json";
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "status", rename_all = "lowercase", rename_all_fields = "camelCase")]
 pub enum Outcome {
-    Enrolled { device_id: String },
+    Enrolled {
+        device_id: String,
+        /// Whether the server accepted the machine certificate this time. Absent: not a machine-certificate device.
+        #[serde(default)]
+        verified: Option<bool>,
+    },
     Pending { code: String, reason: String },
     Rejected,
 }
@@ -49,6 +54,16 @@ pub fn next_delay(last: &Result<Outcome, String>) -> Duration {
         Ok(Outcome::Pending { .. }) | Err(_) => 5,
     };
     Duration::from_secs(minutes * 60)
+}
+
+/// When the machine certificate was last accepted. A server that says it was not
+/// (lapsed certificate, renamed PC) leaves the old time, so the check comes
+/// round again instead of waiting another 30 days.
+pub fn verified_stamp(outcome: &Result<Outcome, String>, prior: Option<u64>, now: Option<u64>) -> Option<u64> {
+    match outcome {
+        Ok(Outcome::Enrolled { verified: Some(false), .. }) => prior,
+        _ => now,
+    }
 }
 
 /// Whether the last good verification is old enough to repeat. A clock that
@@ -214,7 +229,7 @@ async fn step(
         let verified = state_file.and_then(read_state).and_then(|s| s.verified_at);
         if let Some(v) = verified {
             if !due(UNIX_EPOCH + Duration::from_secs(v), SystemTime::now()) {
-                return next_delay(&Ok(Outcome::Enrolled { device_id: String::new() }));
+                return next_delay(&Ok(Outcome::Enrolled { device_id: String::new(), verified: None }));
             }
         }
     }
@@ -248,11 +263,12 @@ async fn step(
     let Some(k) = keys.clone() else { return next_delay(&Err(String::new())) };
 
     let outcome = run_once(cfg, &k, name).await;
-    let verified = SystemTime::now().duration_since(UNIX_EPOCH).ok().map(|d| d.as_secs());
-    say(&State::from(&outcome, verified));
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok().map(|d| d.as_secs());
+    let prior = state_file.and_then(read_state).and_then(|s| s.verified_at);
+    say(&State::from(&outcome, verified_stamp(&outcome, prior, now)));
     match &outcome {
         Err(e) => log_to(dir, &format!("enrolment: {e}")),
-        Ok(Outcome::Enrolled { device_id }) => {
+        Ok(Outcome::Enrolled { device_id, .. }) => {
             if let Err(e) = adopt(dir, signer, device_id).await {
                 log_to(dir, &format!("enrolment: {e}"));
             }
@@ -287,6 +303,17 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     #[test]
+    fn refused_certificate_keeps_the_old_verification_time() {
+        let said = |v| Ok(Outcome::Enrolled { device_id: "d".into(), verified: v });
+        assert_eq!(verified_stamp(&said(Some(true)), Some(5), Some(100)), Some(100));
+        assert_eq!(verified_stamp(&said(None), Some(5), Some(100)), Some(100));
+        assert_eq!(verified_stamp(&said(Some(false)), Some(5), Some(100)), Some(5));
+        assert_eq!(verified_stamp(&said(Some(false)), None, Some(100)), None);
+        let parsed: Outcome = serde_json::from_str(r#"{"status":"enrolled","deviceId":"d","verified":false}"#).unwrap();
+        assert_eq!(parsed, Outcome::Enrolled { device_id: "d".into(), verified: Some(false) });
+    }
+
+    #[test]
     fn request_purpose_matches_server() {
         // server/utils/enrolment.ts enrolPurpose(): "enrol\n" + purposeDigest(spki\ntpm\nname\nleaf)
         assert_eq!(
@@ -301,7 +328,7 @@ mod tests {
         assert_eq!(next_delay(&Ok(Outcome::Pending { code: "c".into(), reason: "r".into() })), min(5));
         assert_eq!(next_delay(&Err("offline".into())), min(5));
         assert_eq!(next_delay(&Ok(Outcome::Rejected)), min(60));
-        assert_eq!(next_delay(&Ok(Outcome::Enrolled { device_id: "d".into() })), min(24 * 60));
+        assert_eq!(next_delay(&Ok(Outcome::Enrolled { device_id: "d".into(), verified: None })), min(24 * 60));
     }
 
     #[test]
@@ -328,7 +355,7 @@ mod tests {
     fn status_text_says_what_is_happening() {
         let pending = State::from(&Ok(Outcome::Pending { code: "AB12-CD34-EF56".into(), reason: "no machine certificate".into() }), None);
         assert_eq!(status_text(Some(&pending)), "Waiting for approval. Code: AB12-CD34-EF56");
-        let enrolled = State::from(&Ok(Outcome::Enrolled { device_id: "d".into() }), Some(1));
+        let enrolled = State::from(&Ok(Outcome::Enrolled { device_id: "d".into(), verified: None }), Some(1));
         assert_eq!(status_text(Some(&enrolled)), "Enrolled");
         assert_eq!(status_text(Some(&State::from(&Ok(Outcome::Rejected), None))), "Rejected by an administrator");
         assert_eq!(status_text(Some(&State::from(&Err("offline".into()), None))), "Not enrolled yet: offline");
@@ -346,7 +373,7 @@ mod tests {
         assert_eq!(v["code"], "AAAA-BBBB-CCCC");
         assert_eq!(v["reason"], "no machine certificate");
         assert!(v["verifiedAt"].is_null());
-        write_state(&file, &State::from(&Ok(Outcome::Enrolled { device_id: "d".into() }), Some(1_700_000_000))).unwrap();
+        write_state(&file, &State::from(&Ok(Outcome::Enrolled { device_id: "d".into(), verified: None }), Some(1_700_000_000))).unwrap();
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
         assert_eq!(v["status"], "enrolled");
         assert_eq!(v["verifiedAt"], 1_700_000_000u64);

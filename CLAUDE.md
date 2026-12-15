@@ -104,8 +104,7 @@ you need to set this up fresh):
 - `cargo build` / `cargo build --release` — compiles `rudrm-agent`.
 - `cargo test` — unit tests, including a real (not mocked) `SetWindowDisplayAffinity` round-trip
   against a window the test creates and owns.
-- `cargo run -- enroll --out <dir>` (elevated, on an installed machine, never the dev one) and
-  `device-service [--console --config <json>]` - see "Tier E device attestation".
+- `cargo run -- device-service [--console --config <json>]` (the service enrols itself) - see "Tier E device attestation".
 - `cargo run -- attest --device-id <uuid> --device-key <path to device-01.key> --server
   https://localhost:8443 --ca-bundle <path to classical/ca-bundle.pem>` — runs one real
   attestation against a live server (needs `nuxt-mtls` up and the DB seeded, from the commands
@@ -882,7 +881,7 @@ Chrome/Edge (Nuxt viewer UI, Vue)              Word/PowerPoint (VSTO add-in, C#/
   as native host (see "Tier E device attestation" above). It only opens the agent's protected
   viewer (T-20).
 - `agent/` — Rust `rudrm-agent`: the per-user helpers (`viewer`, `pipe-server`, `native-host`,
-  `attest`), the SYSTEM service `device-service` that holds the device key, and `enroll` (TPM).
+  `attest`), the SYSTEM service `device-service` that holds the device key and enrols itself (TPM keys, `enrol_client.rs`).
   Capture exclusion, TPM signing and the DACLs have real tests (`cargo test`; TPM tests are
   ignored by default). **Not started**: TPM key attestation or quote, Authenticode-signing.
 - `office-addin/` — `Rudrm.Office.Core` (pipe client, models, capture exclusion; verified live via
