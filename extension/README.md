@@ -93,6 +93,6 @@ equals that address, and only `ping` and `open-viewer {contentId}`; the page tal
 `window.postMessage` (`server/app/utils/drm-extension.ts`). There is no `externally_connectable`
 any more, and no user in the request: the agent opens the viewer as the registered user.
 
-Development: Playwright can't set policy, so a gitignored `extension/test-server.js`
-(`globalThis.rudrmTestServer = "https://localhost:8443"`) stands in; `tests/manual/viewer-tier-e.mjs`
+Development: Playwright can't set policy, so a gitignored `extension/test-server.json`
+(`{"server": "https://localhost:8443"}`) stands in; `tests/manual/viewer-tier-e.mjs`
 writes it. `build-package.ps1` makes the store zip and leaves it out, together with the `key`.

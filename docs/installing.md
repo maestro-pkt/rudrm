@@ -89,6 +89,35 @@ Tier E opens in the agent's own protected window. There are two ways to start it
 
 If a PC has the agent but no extension, Tier E still works through the link.
 
+### Installing the extension by hand (until a store listing exists)
+
+The installer can't install the extension yet (no store IDs). Without it the viewer shows a notice
+and the **Open in protected viewer** link still works. To get the one-click behaviour:
+
+**For IT** (every PC, no user steps):
+
+1. Build the installer with the store IDs once the extension is listed
+   (`build-msi.ps1 -ChromeExtensionId ... -EdgeExtensionId ...`), or until then force-install the
+   packed `.crx` with the browser's `ExtensionInstallForcelist` policy from a location you host.
+2. The extension ID is always `jhkemedbachcidmohmgpdjemkocgofnk`. Install RUDRM with
+   `EDGEEXTID=` and `CHROMEEXTID=` set to that ID, so the installer writes the server address
+   under that ID (`edge://policy` should show `server` for it).
+
+**For a user on one PC** (needs a manual-install build of the MSI, built with `-IncludeDevExtensionId`: it puts the folder in `C:\Program Files\RUDRM\extension`, and doesn't force-install from a store):
+
+1. Open `edge://extensions` (or `chrome://extensions`) and turn on **Developer mode**.
+2. Choose **Load unpacked** and pick `C:\Program Files\RUDRM\extension`.
+3. Check that the ID shown is `jhkemedbachcidmohmgpdjemkocgofnk`, then reload the RUDRM page.
+
+If Edge says "your organization blocks" the extension, an `ExtensionSettings` or
+`ExtensionInstallBlocklist` policy applies to that ID (or a force-install entry for it exists): allow
+the ID there. If it says native messaging is forbidden, the extension's ID isn't the one in
+`com.rudrm.agent.json`, or a `NativeMessagingBlocklist` policy applies: add `com.rudrm.agent` to
+`NativeMessagingAllowlist`.
+
+Chrome 137 and later branded builds ignore command-line loading, but **Load unpacked** still
+works. Unpacked extensions show a warning at browser start; a force-installed one does not.
+
 ## Chrome/Edge policy on managed fleets
 
 With `WRITEBROWSERPOLICY=1` the installer adds, per browser (`HKLM\SOFTWARE\Policies\...`): an

@@ -673,7 +673,7 @@ only what it added. `check-msi.ps1` inspects the built tables (no install); **th
 not been installed yet** (test plan P11-20 to P11-27 need the VM). The extension is one store build
 for any server: the server comes from `storage.managed` (`extension/managed_schema.json`), a
 content script on `https://*/viewer/*` answers only that origin; dev builds read a gitignored
-`extension/test-server.js`. Without the extension the viewer page offers a `rudrm://open?
+`extension/test-server.json`. Without the extension the viewer page offers a `rudrm://open?
 content=<uuid>` link (`agent/src/link.rs`, `open-link` subcommand); the agent ignores any server or
 user in it. Not submitted to the stores (`docs/extension-publishing.md`). Threat model T-27, T-28.
 

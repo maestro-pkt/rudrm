@@ -75,6 +75,7 @@ $uiNeeds = @($uiRows | Where-Object { $_[0] -like 'Need*' } | ForEach-Object { $
 Check "no Need* error runs in the UI sequence (the setup page enforces them)" ($uiNeeds.Count -eq 0) ($uiNeeds -join ",")
 $seqRows = Rows 'SELECT `Action`, `Condition` FROM `InstallExecuteSequence`' 2
 $errors = @($seqRows | Where-Object { $_[0] -like 'Need*' })
+Check "a reinstall with no recorded CA bundle is refused" (@($errors | Where-Object { $_[0] -eq "NeedCaBundleOnReinstall" }).Count -eq 1)
 Check "CA bundle is required for Office and TierE" (@($errors | Where-Object { $_[0] -eq "NeedCaBundle" -and $_[1] -match 'CABUNDLE' } | ForEach-Object { $_[0] }).Count -eq 1)
 Check "WebView2 is required for TierE" (@($errors | Where-Object { $_[0] -eq "NeedWebView2" } | ForEach-Object { $_[0] }).Count -eq 1)
 

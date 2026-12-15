@@ -11,11 +11,12 @@ param(
   [string]$WritePolicy = "1",
   [string]$TierE = "",
   [string]$ChromeId = "",
-  [string]$EdgeId = ""
+  [string]$EdgeId = "",
+  [string]$Unpacked = "0"
 )
 $ErrorActionPreference = "Stop"
 # Values come from MSI properties through a command line: refuse anything that could break out of it.
-foreach ($v in $Server, $CaBundle, $TrustCa, $WritePolicy, $TierE, $ChromeId, $EdgeId) {
+foreach ($v in $Server, $CaBundle, $TrustCa, $WritePolicy, $TierE, $ChromeId, $EdgeId, $Unpacked) {
   if ($v -match '["`\r\n]') { throw "a setup value contains a quote or control character" }
 }
 if ($Server -and $Server -notmatch '^https://[A-Za-z0-9.\-]+(:[0-9]{1,5})?/?$') { throw "the server address must be https://host[:port]" }
@@ -122,9 +123,7 @@ if (-not (Test-Path $agentKey)) { New-Item $agentKey -Force | Out-Null }
 
 if ($CaBundle) {
   if (-not (Test-Path -LiteralPath $CaBundle)) {
-    # An upgrade carries the old registry value; if that original file is gone, the copy we made earlier still stands.
-    $current = (Get-ItemProperty $agentKey -Name "CaBundle" -ErrorAction SilentlyContinue).CaBundle
-    if ($current -and (Test-Path -LiteralPath $current)) { $CaBundle = $current } else { throw "CA bundle not found: $CaBundle" }
+    throw "CA bundle not found: $CaBundle"
   }
   $certs = @(Get-BundleCerts $CaBundle)
   if (-not $certs.Count) { throw "no certificate in $CaBundle" }
@@ -169,10 +168,14 @@ if ($TierE -eq "1" -and $WritePolicy -eq "1" -and $Server) {
   $written = @(); $autos = @()
   foreach ($b in $browsers) {
     if ($b.Id) {
-      $list = Join-Path $b.Policy "ExtensionInstallForcelist"
-      $value = "$($b.Id);$($b.Update)"
-      $n = Find-Slot $list $value
-      Write-Policy $list $n $value; $written += "$list|$n"
+      # An unpacked (development) extension is loaded by hand: a force-install entry for its ID
+      # would make the browser refuse that copy ("your organization blocks...").
+      if ($Unpacked -ne "1") {
+        $list = Join-Path $b.Policy "ExtensionInstallForcelist"
+        $value = "$($b.Id);$($b.Update)"
+        $n = Find-Slot $list $value
+        Write-Policy $list $n $value; $written += "$list|$n"
+      }
       $ext = Join-Path $b.Policy "3rdparty\extensions\$($b.Id)\policy"
       # A server value IT already set is theirs: leave it, and never record it as ours.
       $mine = if (Test-Path $ext) { (Get-ItemProperty $ext -Name "server" -ErrorAction SilentlyContinue).server } else { $null }

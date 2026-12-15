@@ -48,6 +48,7 @@ $msi = Join-Path $out "rudrm-$Version.msi"
   -d "ChromeExtensionId=$ChromeExtensionId" `
   -d "EdgeExtensionId=$EdgeExtensionId" `
   -d "HostManifest=$hostManifest" `
+  -d "ExtensionDir=$(if ($IncludeDevExtensionId) { Join-Path $repo 'extension' })" `
   -d "SetupScript=$PSScriptRoot\rudrm-setup.ps1" `
   -d "WordDir=$repo\office-addin\Rudrm.Word\bin\Release" `
   -d "PowerPointDir=$repo\office-addin\Rudrm.PowerPoint\bin\Release"

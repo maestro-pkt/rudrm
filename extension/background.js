@@ -56,17 +56,19 @@ async function handleOpenViewer(message) {
 // The RUDRM server's origin comes from browser policy (managed storage, set by
 // the installer or IT; managed_schema.json) and from nowhere else: not from the
 // page, not from storage.local. Without it the extension answers nobody.
-// A development build may also read test-server.js (never packaged:
-// build-package.ps1 leaves it out), which defines globalThis.rudrmTestServer.
-try {
-  importScripts("test-server.js");
-} catch {
-  // not a development build
-}
+// A development build may also carry test-server.json ({"server": "https://..."},
+// never packaged: build-package.ps1 leaves it out). It is fetched, not
+// importScripts()ed: a missing imported script fails the worker's install.
+let devServer;
+const devServerLoaded = fetch(chrome.runtime.getURL("test-server.json"))
+  .then((r) => (r.ok ? r.json() : null))
+  .then((j) => { devServer = j?.server; })
+  .catch(() => {});
 
 async function configuredOrigin() {
   const managed = await chrome.storage.managed.get("server").catch(() => ({}));
-  const value = managed.server ?? globalThis.rudrmTestServer;
+  await devServerLoaded;
+  const value = managed.server ?? devServer;
   try {
     const url = new URL(String(value));
     return url.protocol === "https:" ? url.origin : null;
@@ -85,6 +87,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         from = new URL(sender.url ?? "").origin;
       } catch {}
       if (sender.id !== chrome.runtime.id || !configured || from !== configured) {
+        // Silent to the page, but say why here (edge://extensions > this extension > service worker).
+        console.warn("[rudrm] ignored a request from", from,
+          configured ? `(configured server is ${configured})` : "(no server is configured: browser policy for this extension has no \"server\" value)");
         sendResponse({ ignored: true });
         return;
       }

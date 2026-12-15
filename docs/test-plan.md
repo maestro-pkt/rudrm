@@ -820,7 +820,7 @@ install the MSI on the dev machine.
 | P11-04 | No extension, E-or-D item: Tier D shows; the button is a `rudrm://open?content=<id>` link and nothing else | same (PASS) |
 | P11-05 | No extension, E-only item: nothing shown; the link is offered | same (PASS) |
 | P11-06 | `rudrm://` argument parser: only `rudrm://open?content=<uuid>`; no server, user, extra parameter, userinfo, port, fragment, encoding | `cargo test` in `agent/` (`link.rs`, PASS) |
-| P11-07 | The store package has no `key`, no `externally_connectable`, no `test-server.js` | `extension/build-package.ps1` |
+| P11-07 | The store package has no `key`, no `externally_connectable`, no `test-server.json` | `extension/build-package.ps1` |
 | P11-10 | The built MSI has features TierD > Office > TierE, the protocol, the launch condition, the CA/WebView2 errors, the setup page | `deploy/msi/check-msi.ps1` (PASS) |
 | P11-11 | `build-msi.ps1 -ChromeExtensionId/-EdgeExtensionId` rejects a bad ID and writes the IDs into the host manifest and policy properties | build with test IDs (PASS) |
 | P11-20 | **VM:** `ADDLOCAL=TierD SERVER=... CABUNDLE=...` installs settings and the CA copy only (no service, no add-ins, no protocol) | not run |

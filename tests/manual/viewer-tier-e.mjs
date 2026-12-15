@@ -166,7 +166,7 @@ try {
   // Policy can't be set from here, so a development build reads the server from this
   // file (gitignored, never packaged by extension/build-package.ps1).
   process.env.RUDRM_AGENT_USER = "alice@rudrm.test"; // the extension no longer names a user; Edge passes this on to the host
-  writeFileSync(join(EXTENSION, "test-server.js"), `globalThis.rudrmTestServer = ${JSON.stringify(SERVER)};\n`);
+  writeFileSync(join(EXTENSION, "test-server.json"), JSON.stringify({ server: SERVER }));
   const ctx = await chromium.launchPersistentContext(join(out, "profile"), {
     channel: "msedge",
     headless: false,
@@ -228,7 +228,7 @@ try {
     check("P11-03 a page on another origin gets no answer", none === null && noneOpen === null, `${JSON.stringify(none)} ${JSON.stringify(noneOpen)}`);
   } finally {
     await ctx.close();
-    rmSync(join(EXTENSION, "test-server.js"), { force: true });
+    rmSync(join(EXTENSION, "test-server.json"), { force: true });
   }
 
   // ================================================ Edge without the extension (P11-04..05)

@@ -14,7 +14,7 @@ powershell -File extension\build-package.ps1
 ```
 
 Writes `extension\out\rudrm-extension-<version>.zip`: the manifest **without** the development
-`key`, and without `test-server.js`. It refuses a tree that carries either problem.
+`key`, and without `test-server.json`. It refuses a tree that carries either problem.
 
 ## 2. Accounts and review
 

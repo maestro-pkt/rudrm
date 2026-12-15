@@ -69,6 +69,7 @@
 
     <CustomAction Id="NeedServer" Error="RUDRM needs the address of your RUDRM server, starting with https:// (SERVER=https://drm.example.com)." />
     <CustomAction Id="NeedCaBundle" Error="The RUDRM CA bundle is required for the Office add-ins and Tier E (CABUNDLE=C:\path\ca-bundle.pem)." />
+    <CustomAction Id="NeedCaBundleOnReinstall" Error="This install has no CA bundle recorded, and a reinstall of the same version doesn't run setup, so passing CABUNDLE now does nothing. Uninstall RUDRM, then install again with CABUNDLE=C:\path\ca-bundle.pem." />
     <CustomAction Id="NeedWebView2" Error="The Microsoft Edge WebView2 Runtime is required for Tier E. Install it first (it is built into current Windows 11 and Microsoft 365)." />
     <SetProperty Id="RUDRM_TIERE" Value="1" After="CostFinalize" Sequence="execute" Condition="&amp;TierE=3" />
     <!-- Execute sequence only: a hand install is stopped by the setup page, a silent one here. A launch
@@ -76,20 +77,23 @@
     <InstallExecuteSequence>
       <Custom Action="NeedServer" After="CostFinalize" Condition="NOT Installed AND NOT (SERVER &lt;&lt; &quot;https://&quot;)" />
       <Custom Action="NeedCaBundle" After="NeedServer" Condition="NOT Installed AND NOT CABUNDLE AND (&amp;Office=3 OR &amp;TierE=3)" />
-      <Custom Action="NeedWebView2" After="NeedCaBundle" Condition="NOT Installed AND NOT WEBVIEW2 AND &amp;TierE=3" />
+      <Custom Action="NeedCaBundleOnReinstall" After="NeedCaBundle" Condition="Installed AND NOT REMOVE AND NOT EXISTING_CABUNDLE AND (HAS_OFFICE OR HAS_TIERE)" />
+      <Custom Action="NeedWebView2" After="NeedCaBundleOnReinstall" Condition="NOT Installed AND NOT WEBVIEW2 AND &amp;TierE=3" />
     </InstallExecuteSequence>
 
     <!-- rudrm-setup.ps1: copies and (optionally) trusts the CA, writes browser policy; removes only what it wrote. -->
+    <!-- A build that ships the unpacked extension (-IncludeDevExtensionId) is not force-installed from a store. -->
+    <?if $(var.ExtensionDir) != ""?><?define Unpacked = "1"?><?else?><?define Unpacked = "0"?><?endif?>
     <CustomAction Id="RudrmConfigure" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="no" Return="check"
-      ExeCommand="&quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]rudrm-setup.ps1&quot; -Action Configure -Server &quot;[SERVER]&quot; -CaBundle &quot;[CABUNDLE]&quot; -TrustCa &quot;[TRUSTCA]&quot; -WritePolicy &quot;[WRITEBROWSERPOLICY]&quot; -TierE &quot;[RUDRM_TIERE]&quot; -ChromeId &quot;[CHROMEEXTID]&quot; -EdgeId &quot;[EDGEEXTID]&quot;" />
+      ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]rudrm-setup.ps1&quot; -Action Configure -Server &quot;[SERVER]&quot; -CaBundle &quot;[CABUNDLE]&quot; -TrustCa &quot;[TRUSTCA]&quot; -WritePolicy &quot;[WRITEBROWSERPOLICY]&quot; -TierE &quot;[RUDRM_TIERE]&quot; -ChromeId &quot;[CHROMEEXTID]&quot; -EdgeId &quot;[EDGEEXTID]&quot; -Unpacked &quot;$(var.Unpacked)&quot;" />
     <CustomAction Id="RudrmUnconfigure" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="no" Return="ignore"
-      ExeCommand="&quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]rudrm-setup.ps1&quot; -Action Unconfigure" />
+      ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]rudrm-setup.ps1&quot; -Action Unconfigure" />
     <!-- Undo what Configure did if the install fails afterwards (not for an upgrade: the old product's setup must stay). -->
     <CustomAction Id="RudrmRollback" Directory="INSTALLFOLDER" Execute="rollback" Impersonate="no" Return="ignore"
-      ExeCommand="&quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]rudrm-setup.ps1&quot; -Action Unconfigure" />
+      ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]rudrm-setup.ps1&quot; -Action Unconfigure" />
     <!-- Tier E taken off through Modify: its browser policy goes with it. -->
     <CustomAction Id="RudrmDropPolicy" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="no" Return="ignore"
-      ExeCommand="&quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]rudrm-setup.ps1&quot; -Action DropPolicy" />
+      ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]rudrm-setup.ps1&quot; -Action DropPolicy" />
     <InstallExecuteSequence>
       <!-- Only on a first install or an upgrade (which is a new install): never on repair or modify, where
            a caller could pass new property values to a SYSTEM script. -->
@@ -101,6 +105,7 @@
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="RUDRM">
+        <Directory Id="ExtensionFolder" Name="extension" />
         <Directory Id="WordFolder" Name="Word" />
         <Directory Id="PowerPointFolder" Name="PowerPoint" />
       </Directory>
@@ -129,6 +134,7 @@
         <ComponentGroupRef Id="PowerPointAddIn" />
         <Feature Id="TierE" Title="Protected viewer (Tier E)" Description="Opens Tier E content in the agent's capture-protected window, from the browser extension or a rudrm:// link." Level="1" AllowAbsent="yes">
           <ComponentRef Id="NativeHost" />
+          <?if $(var.ExtensionDir) != ""?><ComponentGroupRef Id="ExtensionFiles" /><?endif?>
           <ComponentRef Id="UrlProtocol" />
           <ComponentRef Id="MarkerTierE" />
         </Feature>
@@ -172,6 +178,19 @@
     </ComponentGroup>
   </Fragment>
 
+  <Fragment>
+    <?if $(var.ExtensionDir) != ""?>
+    <!-- The unpacked extension, for "Load unpacked" until a store listing exists. Only in builds that
+         allow the development ID to call the agent (build-msi.ps1 -IncludeDevExtensionId): an unpacked
+         copy always has that ID. -->
+    <ComponentGroup Id="ExtensionFiles" Directory="ExtensionFolder">
+      <Component Id="ExtManifest" Bitness="always64"><File Id="ExtManifestF" Source="$(var.ExtensionDir)\manifest.json" KeyPath="yes" /></Component>
+      <Component Id="ExtBackground" Bitness="always64"><File Id="ExtBackgroundF" Source="$(var.ExtensionDir)\background.js" KeyPath="yes" /></Component>
+      <Component Id="ExtBridge" Bitness="always64"><File Id="ExtBridgeF" Source="$(var.ExtensionDir)\content-bridge.js" KeyPath="yes" /></Component>
+      <Component Id="ExtSchema" Bitness="always64"><File Id="ExtSchemaF" Source="$(var.ExtensionDir)\managed_schema.json" KeyPath="yes" /></Component>
+    </ComponentGroup>
+    <?endif?>
+  </Fragment>
   <Fragment>
     <!-- VSTO add-ins for all users: HKLM ...\Office\<app>\Addins\<id>, Manifest = "<path>.vsto|vstolocal". -->
     <ComponentGroup Id="WordAddIn" Directory="WordFolder">

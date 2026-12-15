@@ -7,6 +7,8 @@
 use crate::viewer::valid_content_id;
 
 const PREFIX: &str = "rudrm://open?content=";
+/// Chromium-based browsers canonicalise the empty path of a custom-scheme link to `/`.
+const PREFIX_SLASH: &str = "rudrm://open/?content=";
 const MAX_LEN: usize = 200;
 
 /// The content id in a valid link, or why it was refused.
@@ -14,7 +16,10 @@ pub fn parse_link(arg: &str) -> Result<String, String> {
     if arg.len() > MAX_LEN {
         return Err("link too long".into());
     }
-    let rest = arg.strip_prefix(PREFIX).ok_or("not a rudrm://open link")?;
+    let rest = arg
+        .strip_prefix(PREFIX)
+        .or_else(|| arg.strip_prefix(PREFIX_SLASH))
+        .ok_or_else(|| format!("not a rudrm://open link (got {arg:?})"))?;
     // One trailing slash is how some browsers write it; nothing else may follow the id.
     let id = rest.strip_suffix('/').unwrap_or(rest);
     if !valid_content_id(id) {
@@ -32,6 +37,8 @@ mod tests {
     fn accepts_the_one_valid_shape() {
         assert_eq!(parse_link(&format!("rudrm://open?content={ID}")).unwrap(), ID);
         assert_eq!(parse_link(&format!("rudrm://open?content={ID}/")).unwrap(), ID);
+        assert_eq!(parse_link(&format!("rudrm://open/?content={ID}")).unwrap(), ID);
+        assert_eq!(parse_link(&format!("rudrm://open/?content={ID}/")).unwrap(), ID);
         assert_eq!(parse_link(&format!("rudrm://open?content={}", ID.to_uppercase())).unwrap(), ID);
     }
 

@@ -63,17 +63,22 @@ const captureState = ref("");
 const canOpenProtected = ref(false);
 // No extension: a rudrm:// link the agent handles (set when the item allows Tier E).
 const protectedLink = ref("");
+// Tier D shown for an item that also allows Tier E, because the extension didn't answer.
+const noExtensionNotice = ref(false);
 const protectedMessage = ref("");
 let userEmail: string | undefined;
 // The viewer's 7-digit user number, for the text watermark (utils/text-watermark.ts).
 let userNumber = "";
 
-async function openProtected() {
+async function openProtected(): Promise<boolean> {
   protectedMessage.value = "Opening the protected viewer…";
+  console.info("[rudrm] asking the extension to open the protected viewer");
   const r = await openProtectedViewer(contentId);
+  console.info("[rudrm] protected viewer:", r.ok ? "opened" : `failed: ${r.error}`);
   protectedMessage.value = r.ok
     ? "Opened in the RUDRM protected viewer. Look for its window."
     : `The protected viewer didn't open: ${r.error}`;
+  return r.ok;
 }
 const clipMessage = ref("");
 const clipBusy = ref(false);
@@ -495,15 +500,18 @@ onMounted(async () => {
     } else if (tiers.includes("E")) {
       if (await extensionPresent()) {
         canOpenProtected.value = true;
-        if (!tiers.includes("D")) {
+        // Tier E is preferred: open the protected viewer straight away, without showing Tier D
+        // first. Only if it can't open does an E-or-D item fall back to Tier D (the message says why).
+        if ((await openProtected()) || !tiers.includes("D")) {
           status.value = "elsewhere";
-          await openProtected();
           return;
         }
       } else {
+        console.info("[rudrm] the RUDRM extension didn't answer; offering the rudrm:// link");
         // No extension: the page can't tell whether the agent's rudrm:// handler is installed, so it
         // offers the link; the person clicks it (the browser asks before launching anything).
         protectedLink.value = protectedViewerLink(contentId);
+        noExtensionNotice.value = tiers.includes("D");
         if (!tiers.includes("D")) {
           status.value = "elsewhere";
           protectedMessage.value = "If nothing opens, the RUDRM agent isn't installed on this PC (the Tier E option of the RUDRM installer).";
@@ -616,6 +624,13 @@ onUnmounted(() => {
     <!-- v-show, not v-else: the shadow root is attached to textHost in
          onMounted, while status is still "loading" - with v-else the ref
          was null then and text never rendered. -->
+    <div v-if="status === 'ready' && noExtensionNotice" class="extension-notice" role="status">
+      The RUDRM browser extension isn't installed, so this is shown in the browser as Tier D (watermarked,
+      copy blocked, but screenshots are not blocked). Tier E opens in a separate protected viewer window
+      that hides it from screen capture: use "Open in protected viewer". With the extension installed, that
+      window opens straight from this page.
+      Ask your IT administrator to install it.
+    </div>
     <div v-show="status === 'ready'" class="viewer-toolbar">
       <button :disabled="!canClip.word || clipBusy" @click="copyTo('word')"
         :title="canClip.word ? 'Clip the selection (or the whole item) into Word' : 'Not allowed by this item’s policy'">
@@ -701,6 +716,13 @@ onUnmounted(() => {
   margin-left: auto;
   font-size: 0.85rem;
   color: var(--pq-steel);
+}
+
+.extension-notice {
+  padding: 0.5rem 1rem;
+  font-size: 0.9rem;
+  color: var(--pq-steel);
+  border-bottom: 1px solid currentColor;
 }
 
 .clip-message {
