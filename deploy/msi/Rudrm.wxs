@@ -28,6 +28,7 @@
            Compressed="yes">
     <MajorUpgrade DowngradeErrorMessage="A newer version of RUDRM is already installed." />
     <MediaTemplate EmbedCab="yes" />
+    <UIRef Id="RudrmUI" />
 
     <!-- Inputs. SERVER is required (https://). CABUNDLE is required for Office and Tier E.
          msiexec /i rudrm.msi ADDLOCAL=TierD,Office,TierE SERVER=https://drm.example.com CABUNDLE=C:\ca.pem -->

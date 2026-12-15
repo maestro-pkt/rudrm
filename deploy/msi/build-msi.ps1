@@ -39,7 +39,7 @@ $hostManifest = Join-Path $out "com.rudrm.agent.json"
 $template = Get-Content -Raw (Join-Path $PSScriptRoot "com.rudrm.agent.json.template")
 [IO.File]::WriteAllText($hostManifest, $template.Replace("@ORIGINS@", $origins), (New-Object Text.UTF8Encoding $false))
 $msi = Join-Path $out "rudrm-$Version.msi"
-& $wix build (Join-Path $PSScriptRoot "Rudrm.wxs") -arch x64 -o $msi `
+& $wix build (Join-Path $PSScriptRoot "Rudrm.wxs") (Join-Path $PSScriptRoot "Dialogs.wxs") -ext WixToolset.UI.wixext -arch x64 -o $msi `
   -d "Version=$Version" `
   -d "AgentDir=$repo\agent\target\release" `
   -d "ChromeExtensionId=$ChromeExtensionId" `

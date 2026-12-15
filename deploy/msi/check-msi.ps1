@@ -67,6 +67,21 @@ $errors = @($seqRows | Where-Object { $_[0] -like 'Need*' })
 Check "CA bundle is required for Office and TierE" (@($errors | Where-Object { $_[0] -eq "NeedCaBundle" -and $_[1] -match 'CABUNDLE' } | ForEach-Object { $_[0] }).Count -eq 1)
 Check "WebView2 is required for TierE" (@($errors | Where-Object { $_[0] -eq "NeedWebView2" } | ForEach-Object { $_[0] }).Count -eq 1)
 
+# The setup page: server address, CA file, trust box, between the feature tree and Install
+$dialogRows = Rows 'SELECT `Dialog` FROM `Dialog`' 1
+$dialogs = ($dialogRows | ForEach-Object { $_[0] })
+Check "ServerDlg exists" ($dialogs -contains "ServerDlg") ($dialogs -join ",")
+$controlRows = Rows 'SELECT `Dialog_`, `Control`, `Type`, `Property` FROM `Control`' 4
+$serverControls = @($controlRows | Where-Object { $_[0] -eq "ServerDlg" })
+Check "an edit box on ServerDlg is bound to SERVER" (@($serverControls | Where-Object { $_[3] -eq "SERVER" -and $_[2] -eq "Edit" } | ForEach-Object { $_[1] }).Count -eq 1)
+Check "an edit box on ServerDlg is bound to CABUNDLE" (@($serverControls | Where-Object { $_[3] -eq "CABUNDLE" } | ForEach-Object { $_[1] }).Count -eq 1)
+Check "a check box on ServerDlg is bound to TRUSTCA" (@($serverControls | Where-Object { $_[3] -eq "TRUSTCA" -and $_[2] -eq "CheckBox" } | ForEach-Object { $_[1] }).Count -eq 1)
+Check "DEVICEID and DEVICEKEY are not on any dialog" (@($controlRows | Where-Object { $_[3] -eq "DEVICEID" -or $_[3] -eq "DEVICEKEY" } | ForEach-Object { $_[1] }).Count -eq 0)
+$events = Rows 'SELECT `Dialog_`, `Control_`, `Event`, `Argument`, `Condition` FROM `ControlEvent`' 5
+$serverEvents = @($events | Where-Object { $_[0] -eq "ServerDlg" -and $_[1] -eq "Next" })
+Check "Next on ServerDlg is blocked unless SERVER starts with https://" (@($serverEvents | Where-Object { $_[2] -eq "NewDialog" -and $_[4] -match 'SERVER' -and $_[4] -match 'https://' } | ForEach-Object { $_[1] }).Count -eq 1 -and @($serverEvents | Where-Object { $_[2] -eq "SpawnDialog" } | ForEach-Object { $_[1] }).Count -ge 1)
+Check "the feature tree leads to ServerDlg, which leads to VerifyReadyDlg" (@($events | Where-Object { $_[0] -eq "CustomizeDlg" -and $_[1] -eq "Next" -and $_[3] -eq "ServerDlg" } | ForEach-Object { $_[1] }).Count -ge 1 -and @($serverEvents | Where-Object { $_[3] -eq "VerifyReadyDlg" } | ForEach-Object { $_[1] }).Count -ge 1)
+
 # The setup script and its actions
 $actionRows = Rows 'SELECT `Action` FROM `CustomAction`' 1
 $actions = ($actionRows | ForEach-Object { $_[0] }) -join ","
