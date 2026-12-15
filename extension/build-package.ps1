@@ -11,9 +11,6 @@ New-Item -ItemType Directory -Force $stage | Out-Null
 
 $files = "background.js", "content-bridge.js", "managed_schema.json", "manifest.json"
 foreach ($f in $files) { Copy-Item (Join-Path $src $f) $stage }
-foreach ($d in Get-ChildItem $src -Directory | Where-Object { $_.Name -in "offscreen", "icons" }) {
-  Copy-Item $d.FullName $stage -Recurse
-}
 
 # test-server.js (the dev-only server override) is simply not copied; a stray
 # copy of it anywhere in the stage, or a manifest that mentions one, fails the build.

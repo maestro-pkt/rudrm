@@ -52,6 +52,11 @@ Check "protocol command opens a link with the agent" ($protocol.Count -eq 1 -and
 # Properties
 $props = @{}
 foreach ($r in (Rows 'SELECT `Property`, `Value` FROM `Property`' 2)) { $props[$r[0]] = $r[1] }
+$searchRows = Rows 'SELECT `Property` FROM `AppSearch`' 1
+$searched = @($searchRows | ForEach-Object { $_[0] })
+foreach ($p in "EXISTING_MACHINECERTISSUER", "EXISTING_DEVICEID", "EXISTING_DEVICEKEY", "EXISTING_TRUSTED") {
+  Check "upgrade carries over via $p" ($searched -contains $p) ($searched -join ",")
+}
 Check "WRITEBROWSERPOLICY defaults to 1" ($props["WRITEBROWSERPOLICY"] -eq "1")
 $secure = ($props["SecureCustomProperties"] -split ";")
 foreach ($p in "SERVER", "CABUNDLE", "TRUSTCA", "MACHINECERTISSUER", "DEVICEID", "DEVICEKEY") {
@@ -61,7 +66,13 @@ foreach ($p in "SERVER", "CABUNDLE", "TRUSTCA", "MACHINECERTISSUER", "DEVICEID",
 # Conditions that stop a wrong install
 $launchRows = Rows 'SELECT `Condition`, `Description` FROM `LaunchCondition`' 2
 $launch = ($launchRows | ForEach-Object { $_[0] }) -join " | "
-Check "a server address starting with https:// is required" ($launch -match 'SERVER' -and $launch -match 'https://') $launch
+Check "no launch condition stops the setup UI before the setup page" ($launch -notmatch 'SERVER') $launch
+$seqAll = Rows 'SELECT `Action`, `Condition` FROM `InstallExecuteSequence`' 2
+$needServer = @($seqAll | Where-Object { $_[0] -eq "NeedServer" } | ForEach-Object { $_[1] })
+Check "a silent install needs an https:// SERVER (execute sequence only)" ($needServer.Count -eq 1 -and $needServer[0] -match 'https://' -and $needServer[0] -match 'NOT Installed') ($needServer -join "")
+$uiRows = Rows 'SELECT `Action`, `Condition` FROM `InstallUISequence`' 2
+$uiNeeds = @($uiRows | Where-Object { $_[0] -like 'Need*' } | ForEach-Object { $_[0] })
+Check "no Need* error runs in the UI sequence (the setup page enforces them)" ($uiNeeds.Count -eq 0) ($uiNeeds -join ",")
 $seqRows = Rows 'SELECT `Action`, `Condition` FROM `InstallExecuteSequence`' 2
 $errors = @($seqRows | Where-Object { $_[0] -like 'Need*' })
 Check "CA bundle is required for Office and TierE" (@($errors | Where-Object { $_[0] -eq "NeedCaBundle" -and $_[1] -match 'CABUNDLE' } | ForEach-Object { $_[0] }).Count -eq 1)
@@ -80,11 +91,14 @@ Check "DEVICEID and DEVICEKEY are not on any dialog" (@($controlRows | Where-Obj
 $events = Rows 'SELECT `Dialog_`, `Control_`, `Event`, `Argument`, `Condition` FROM `ControlEvent`' 5
 $serverEvents = @($events | Where-Object { $_[0] -eq "ServerDlg" -and $_[1] -eq "Next" })
 Check "Next on ServerDlg is blocked unless SERVER starts with https://" (@($serverEvents | Where-Object { $_[2] -eq "NewDialog" -and $_[4] -match 'SERVER' -and $_[4] -match 'https://' } | ForEach-Object { $_[1] }).Count -eq 1 -and @($serverEvents | Where-Object { $_[2] -eq "SpawnDialog" } | ForEach-Object { $_[1] }).Count -ge 1)
+$custEvents = @($events | Where-Object { $_[0] -eq "CustomizeDlg" -and $_[1] -eq "Next" -and $_[3] -eq "ServerDlg" } | ForEach-Object { $_[4] })
+Check "ServerDlg is shown on install, not on Modify" ($custEvents.Count -ge 1 -and $custEvents[0] -match 'NOT Installed') ($custEvents -join "")
 Check "the feature tree leads to ServerDlg, which leads to VerifyReadyDlg" (@($events | Where-Object { $_[0] -eq "CustomizeDlg" -and $_[1] -eq "Next" -and $_[3] -eq "ServerDlg" } | ForEach-Object { $_[1] }).Count -ge 1 -and @($serverEvents | Where-Object { $_[3] -eq "VerifyReadyDlg" } | ForEach-Object { $_[1] }).Count -ge 1)
 
 # The setup script and its actions
 $actionRows = Rows 'SELECT `Action` FROM `CustomAction`' 1
 $actions = ($actionRows | ForEach-Object { $_[0] }) -join ","
+Check "a rollback action undoes configure, and a policy-only cleanup exists" ($actions -match "RudrmRollback" -and $actions -match "RudrmDropPolicy") $actions
 Check "configure and unconfigure actions exist" ($actions -match "RudrmConfigure" -and $actions -match "RudrmUnconfigure") $actions
 $fileRows = Rows 'SELECT `FileName` FROM `File`' 1
 $files = ($fileRows | ForEach-Object { $_[0] }) -join ","

@@ -22,6 +22,7 @@ $values = foreach ($b in $browsers) {
   foreach ($p in $spec.policies) {
     $name = if ($b.Edge -and $p.edgeName) { $p.edgeName } else { $p.name }
     switch ($p.type) {
+      "string" { [pscustomobject]@{ Key = $b.Key; Name = $name; Kind = "String"; Data = (& $fill $p.value) } }
       "dword" { [pscustomobject]@{ Key = $b.Key; Name = $name; Kind = "DWord"; Data = [int]$p.value } }
       "json"  { [pscustomobject]@{ Key = $b.Key; Name = $name; Kind = "String"; Data = (& $fill ($p.value | ConvertTo-Json -Depth 10 -Compress)) } }
       "list"  {

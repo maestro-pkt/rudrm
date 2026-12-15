@@ -825,7 +825,8 @@ install the MSI on the dev machine.
 | P11-11 | `build-msi.ps1 -ChromeExtensionId/-EdgeExtensionId` rejects a bad ID and writes the IDs into the host manifest and policy properties | build with test IDs (PASS) |
 | P11-20 | **VM:** `ADDLOCAL=TierD SERVER=... CABUNDLE=...` installs settings and the CA copy only (no service, no add-ins, no protocol) | not run |
 | P11-21 | **VM:** `ADDLOCAL=TierD,Office` adds the service, add-ins and Run key; no protocol or browser policy | not run |
-| P11-22 | **VM:** all three: protocol, host registration, browser policy values (`WRITEBROWSERPOLICY=1`); with `=0` none | not run |
+| P11-22 | **VM:** all three: protocol, host registration, browser policy values (`WRITEBROWSERPOLICY=1`); with `=0` none; an existing `AutoLaunchProtocolsFromOrigins` entry and an existing forcelist entry survive install and uninstall; the link opens with no prompt | not run |
+| P11-28 | **VM:** double-clicking the MSI shows the setup page (no launch condition stops it); Modify removing Tier E removes its policy; a failed install leaves no trusted root or policy | not run |
 | P11-23 | **VM:** silent install without `SERVER=` fails with the message; B or C without `CABUNDLE=` fails | not run |
 | P11-24 | **VM:** by hand, the setup page rejects `http://...` and a missing CA file for B/C, and the install completes | not run |
 | P11-25 | **VM:** `TRUSTCA=1` adds the roots; uninstall removes only those; a root that was already trusted stays | not run |

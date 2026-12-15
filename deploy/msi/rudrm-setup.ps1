@@ -4,7 +4,7 @@
 # It records exactly what it added under HKLM\SOFTWARE\RUDRM\Agent, so removing
 # or upgrading touches only that, never a root or policy somebody else set.
 param(
-  [Parameter(Mandatory)][ValidateSet("Configure", "Unconfigure")][string]$Action,
+  [Parameter(Mandatory)][ValidateSet("Configure", "Unconfigure", "DropPolicy")][string]$Action,
   [string]$Server = "",
   [string]$CaBundle = "",
   [string]$TrustCa = "",
@@ -18,7 +18,7 @@ $ErrorActionPreference = "Stop"
 foreach ($v in $Server, $CaBundle, $TrustCa, $WritePolicy, $TierE, $ChromeId, $EdgeId) {
   if ($v -match '["`\r\n]') { throw "a setup value contains a quote or control character" }
 }
-if ($Server -and $Server -notmatch '^https://[A-Za-z0-9.\-]+(:[0-9]{1,5})?(/\S*)?$') { throw "the server address must be https://host[:port]" }
+if ($Server -and $Server -notmatch '^https://[A-Za-z0-9.\-]+(:[0-9]{1,5})?/?$') { throw "the server address must be https://host[:port]" }
 foreach ($id in $ChromeId, $EdgeId) { if ($id -and $id -notmatch '^[a-p]{32}$') { throw "not an extension ID: $id" } }
 $agentKey = "HKLM:\SOFTWARE\RUDRM\Agent"
 $dataDir = Join-Path $env:ProgramData "RUDRM"
@@ -64,12 +64,34 @@ function Find-Slot($listKey, $value) {
   throw "no free slot in $listKey"
 }
 
+# AutoLaunchProtocolsFromOrigins is ONE string value holding a JSON array (a dictionary-list policy).
+# We add our entry to whatever array is there and later take out exactly that entry.
+function Add-AutoLaunch($policyKey, $origin) {
+  $entry = [ordered]@{ allowed_origins = @($origin); protocol = "rudrm" }
+  $existing = if (Test-Path $policyKey) { (Get-ItemProperty $policyKey -Name "AutoLaunchProtocolsFromOrigins" -ErrorAction SilentlyContinue).AutoLaunchProtocolsFromOrigins } else { $null }
+  $list = @(); if ($existing) { $list = @(ConvertFrom-Json -InputObject $existing | ForEach-Object { $_ }) }  # ForEach unrolls the array Windows PowerShell 5.1 wraps
+  foreach ($e in $list) { if ($e.protocol -eq "rudrm" -and ($e.allowed_origins -contains $origin)) { return $null } }  # already there: not ours
+  $list += [pscustomobject]$entry
+  Write-Policy $policyKey "AutoLaunchProtocolsFromOrigins" (ConvertTo-Json -InputObject @($list) -Compress -Depth 5)
+  return "$policyKey|$origin"
+}
+function Remove-AutoLaunch($record) {
+  $policyKey, $origin = $record -split "\|", 2
+  $existing = if (Test-Path $policyKey) { (Get-ItemProperty $policyKey -Name "AutoLaunchProtocolsFromOrigins" -ErrorAction SilentlyContinue).AutoLaunchProtocolsFromOrigins } else { $null }
+  if (-not $existing) { return }
+  $keep = @(@(ConvertFrom-Json -InputObject $existing | ForEach-Object { $_ }) | Where-Object { -not ($_.protocol -eq "rudrm" -and ($_.allowed_origins -contains $origin)) })
+  if ($keep.Count) { Write-Policy $policyKey "AutoLaunchProtocolsFromOrigins" (ConvertTo-Json -InputObject @($keep) -Compress -Depth 5) }
+  else { Remove-ItemProperty -LiteralPath $policyKey -Name "AutoLaunchProtocolsFromOrigins" -ErrorAction SilentlyContinue }
+}
+
 function Remove-RecordedPolicy {
   foreach ($entry in (Get-Recorded "PolicyValues")) {
     $key, $name = $entry -split "\|", 2
     Remove-ItemProperty -LiteralPath $key -Name $name -ErrorAction SilentlyContinue
   }
+  foreach ($record in (Get-Recorded "AutoLaunchEntries")) { Remove-AutoLaunch $record }
   Set-Recorded "PolicyValues" @()
+  Set-Recorded "AutoLaunchEntries" @()
 }
 
 function Remove-RecordedRoots($keep = @()) {
@@ -85,6 +107,7 @@ function Remove-RecordedRoots($keep = @()) {
   } finally { $store.Close() }
 }
 
+if ($Action -eq "DropPolicy") { Remove-RecordedPolicy; return }
 if ($Action -eq "Unconfigure") {
   Remove-RecordedPolicy
   Remove-RecordedRoots
@@ -98,7 +121,11 @@ if (-not (Test-Path $dataDir)) { New-Item -ItemType Directory $dataDir | Out-Nul
 if (-not (Test-Path $agentKey)) { New-Item $agentKey -Force | Out-Null }
 
 if ($CaBundle) {
-  if (-not (Test-Path -LiteralPath $CaBundle)) { throw "CA bundle not found: $CaBundle" }
+  if (-not (Test-Path -LiteralPath $CaBundle)) {
+    # An upgrade carries the old registry value; if that original file is gone, the copy we made earlier still stands.
+    $current = (Get-ItemProperty $agentKey -Name "CaBundle" -ErrorAction SilentlyContinue).CaBundle
+    if ($current -and (Test-Path -LiteralPath $current)) { $CaBundle = $current } else { throw "CA bundle not found: $CaBundle" }
+  }
   $certs = @(Get-BundleCerts $CaBundle)
   if (-not $certs.Count) { throw "no certificate in $CaBundle" }
   # The agent reads its own copy (the folder is SYSTEM/Administrators-write only, set by the MSI).
@@ -133,23 +160,28 @@ if ($CaBundle) {
   }
 }
 
+# What we wrote before goes first, so turning Tier E or policy writing off really removes it.
+Remove-RecordedPolicy
 if ($TierE -eq "1" -and $WritePolicy -eq "1" -and $Server) {
   $uri = [Uri]$Server
   if ($uri.Scheme -ne "https") { throw "the server address must start with https://" }
   $origin = $uri.GetLeftPart([UriPartial]::Authority)
-  Remove-RecordedPolicy
-  $written = @()
+  $written = @(); $autos = @()
   foreach ($b in $browsers) {
-    if (-not $b.Id) { continue }
-    $list = Join-Path $b.Policy "ExtensionInstallForcelist"
-    $value = "$($b.Id);$($b.Update)"
-    $n = Find-Slot $list $value
-    Write-Policy $list $n $value; $written += "$list|$n"
-    $ext = Join-Path $b.Policy "3rdparty\extensions\$($b.Id)\policy"
-    Write-Policy $ext "server" $origin; $written += "$ext|server"
-    $auto = Join-Path $b.Policy "AutoLaunchProtocolsFromOrigins"
-    $m = Find-Slot $auto (@{ allowed_origins = @($origin); protocol = "rudrm" } | ConvertTo-Json -Compress)
-    Write-Policy $auto $m (@{ allowed_origins = @($origin); protocol = "rudrm" } | ConvertTo-Json -Compress); $written += "$auto|$m"
+    if ($b.Id) {
+      $list = Join-Path $b.Policy "ExtensionInstallForcelist"
+      $value = "$($b.Id);$($b.Update)"
+      $n = Find-Slot $list $value
+      Write-Policy $list $n $value; $written += "$list|$n"
+      $ext = Join-Path $b.Policy "3rdparty\extensions\$($b.Id)\policy"
+      # A server value IT already set is theirs: leave it, and never record it as ours.
+      $mine = if (Test-Path $ext) { (Get-ItemProperty $ext -Name "server" -ErrorAction SilentlyContinue).server } else { $null }
+      if (-not $mine) { Write-Policy $ext "server" $origin; $written += "$ext|server" }
+    }
+    # The rudrm:// allow-list is for the link path, which works without the extension.
+    $r = Add-AutoLaunch $b.Policy $origin
+    if ($r) { $autos += $r }
   }
   Set-Recorded "PolicyValues" $written
+  Set-Recorded "AutoLaunchEntries" $autos
 }

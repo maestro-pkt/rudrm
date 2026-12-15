@@ -47,6 +47,11 @@
     <!-- An upgrade keeps what is installed and what was configured, so a silent upgrade needs no properties. -->
     <Property Id="EXISTING_SERVER"><RegistrySearch Id="ExistingServer" Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="Server" Type="raw" Bitness="always64" /></Property>
     <Property Id="EXISTING_CABUNDLE"><RegistrySearch Id="ExistingCaBundle" Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="CaBundle" Type="raw" Bitness="always64" /></Property>
+    <Property Id="EXISTING_MACHINECERTISSUER"><RegistrySearch Id="ExistingIssuer" Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="MachineCertIssuer" Type="raw" Bitness="always64" /></Property>
+    <Property Id="EXISTING_DEVICEID"><RegistrySearch Id="ExistingDeviceId" Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="DeviceId" Type="raw" Bitness="always64" /></Property>
+    <Property Id="EXISTING_DEVICEKEY"><RegistrySearch Id="ExistingDeviceKey" Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="DeviceKey" Type="raw" Bitness="always64" /></Property>
+    <!-- The setup script records the roots it trusted here; their presence means TRUSTCA was on. -->
+    <Property Id="EXISTING_TRUSTED"><RegistrySearch Id="ExistingTrusted" Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="TrustedRoots" Type="raw" Bitness="always64" /></Property>
     <Property Id="HAS_TIERD"><RegistrySearch Id="HasTierD" Root="HKLM" Key="SOFTWARE\RUDRM\Agent\Features" Name="TierD" Type="raw" Bitness="always64" /></Property>
     <Property Id="HAS_OFFICE"><RegistrySearch Id="HasOffice" Root="HKLM" Key="SOFTWARE\RUDRM\Agent\Features" Name="Office" Type="raw" Bitness="always64" /></Property>
     <Property Id="HAS_TIERE"><RegistrySearch Id="HasTierE" Root="HKLM" Key="SOFTWARE\RUDRM\Agent\Features" Name="TierE" Type="raw" Bitness="always64" /></Property>
@@ -54,33 +59,42 @@
 
     <SetProperty Id="SERVER" Value="[EXISTING_SERVER]" Before="LaunchConditions" Sequence="both" Condition="NOT SERVER AND EXISTING_SERVER" />
     <SetProperty Id="CABUNDLE" Value="[EXISTING_CABUNDLE]" Before="LaunchConditions" Sequence="both" Condition="NOT CABUNDLE AND EXISTING_CABUNDLE" />
+    <SetProperty Id="MACHINECERTISSUER" Value="[EXISTING_MACHINECERTISSUER]" Before="LaunchConditions" Sequence="both" Condition="NOT MACHINECERTISSUER AND EXISTING_MACHINECERTISSUER" />
+    <SetProperty Id="DEVICEID" Value="[EXISTING_DEVICEID]" Before="LaunchConditions" Sequence="both" Condition="NOT DEVICEID AND EXISTING_DEVICEID" />
+    <SetProperty Id="DEVICEKEY" Value="[EXISTING_DEVICEKEY]" Before="LaunchConditions" Sequence="both" Condition="NOT DEVICEKEY AND EXISTING_DEVICEKEY" />
+    <SetProperty Id="TRUSTCA" Value="1" Before="LaunchConditions" Sequence="both" Condition="NOT TRUSTCA AND EXISTING_TRUSTED" />
     <!-- 0.9.x had no feature markers and installed everything, which is also the default here. -->
     <SetProperty Id="ADDLOCAL" Action="SetAddLocalTierD" Value="TierD" Before="CostInitialize" Sequence="both" Condition="NOT Installed AND NOT ADDLOCAL AND HAS_TIERD AND NOT HAS_OFFICE" />
     <SetProperty Id="ADDLOCAL" Action="SetAddLocalOffice" Value="TierD,Office" Before="CostInitialize" Sequence="both" Condition="NOT Installed AND NOT ADDLOCAL AND HAS_OFFICE AND NOT HAS_TIERE" />
 
-    <Launch Condition="Installed OR (SERVER &lt;&lt; &quot;https://&quot;)"
-            Message="RUDRM needs the address of your RUDRM server, starting with https:// (SERVER=https://drm.example.com)." />
-
+    <CustomAction Id="NeedServer" Error="RUDRM needs the address of your RUDRM server, starting with https:// (SERVER=https://drm.example.com)." />
     <CustomAction Id="NeedCaBundle" Error="The RUDRM CA bundle is required for the Office add-ins and Tier E (CABUNDLE=C:\path\ca-bundle.pem)." />
     <CustomAction Id="NeedWebView2" Error="The Microsoft Edge WebView2 Runtime is required for Tier E. Install it first (it is built into current Windows 11 and Microsoft 365)." />
     <SetProperty Id="RUDRM_TIERE" Value="1" After="CostFinalize" Sequence="execute" Condition="&amp;TierE=3" />
+    <!-- Execute sequence only: a hand install is stopped by the setup page, a silent one here. A launch
+         condition would end a double-click before the setup page could ask. -->
     <InstallExecuteSequence>
-      <Custom Action="NeedCaBundle" After="CostFinalize" Condition="NOT Installed AND NOT CABUNDLE AND (&amp;Office=3 OR &amp;TierE=3)" />
-      <Custom Action="NeedWebView2" After="CostFinalize" Condition="NOT Installed AND NOT WEBVIEW2 AND &amp;TierE=3" />
+      <Custom Action="NeedServer" After="CostFinalize" Condition="NOT Installed AND NOT (SERVER &lt;&lt; &quot;https://&quot;)" />
+      <Custom Action="NeedCaBundle" After="NeedServer" Condition="NOT Installed AND NOT CABUNDLE AND (&amp;Office=3 OR &amp;TierE=3)" />
+      <Custom Action="NeedWebView2" After="NeedCaBundle" Condition="NOT Installed AND NOT WEBVIEW2 AND &amp;TierE=3" />
     </InstallExecuteSequence>
-    <InstallUISequence>
-      <Custom Action="NeedCaBundle" After="CostFinalize" Condition="NOT Installed AND NOT CABUNDLE AND (&amp;Office=3 OR &amp;TierE=3)" />
-      <Custom Action="NeedWebView2" After="CostFinalize" Condition="NOT Installed AND NOT WEBVIEW2 AND &amp;TierE=3" />
-    </InstallUISequence>
 
     <!-- rudrm-setup.ps1: copies and (optionally) trusts the CA, writes browser policy; removes only what it wrote. -->
     <CustomAction Id="RudrmConfigure" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="no" Return="check"
       ExeCommand="&quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]rudrm-setup.ps1&quot; -Action Configure -Server &quot;[SERVER]&quot; -CaBundle &quot;[CABUNDLE]&quot; -TrustCa &quot;[TRUSTCA]&quot; -WritePolicy &quot;[WRITEBROWSERPOLICY]&quot; -TierE &quot;[RUDRM_TIERE]&quot; -ChromeId &quot;[CHROMEEXTID]&quot; -EdgeId &quot;[EDGEEXTID]&quot;" />
     <CustomAction Id="RudrmUnconfigure" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="no" Return="ignore"
       ExeCommand="&quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]rudrm-setup.ps1&quot; -Action Unconfigure" />
+    <!-- Undo what Configure did if the install fails afterwards (not for an upgrade: the old product's setup must stay). -->
+    <CustomAction Id="RudrmRollback" Directory="INSTALLFOLDER" Execute="rollback" Impersonate="no" Return="ignore"
+      ExeCommand="&quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]rudrm-setup.ps1&quot; -Action Unconfigure" />
+    <!-- Tier E taken off through Modify: its browser policy goes with it. -->
+    <CustomAction Id="RudrmDropPolicy" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="no" Return="ignore"
+      ExeCommand="&quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]rudrm-setup.ps1&quot; -Action DropPolicy" />
     <InstallExecuteSequence>
       <!-- Only on a first install or an upgrade (which is a new install): never on repair or modify, where
            a caller could pass new property values to a SYSTEM script. -->
+      <Custom Action="RudrmRollback" Before="RudrmConfigure" Condition="NOT Installed AND NOT REMOVE=&quot;ALL&quot; AND NOT WIX_UPGRADE_DETECTED" />
+      <Custom Action="RudrmDropPolicy" Before="RemoveFiles" Condition="Installed AND &amp;TierE=2 AND NOT REMOVE=&quot;ALL&quot;" />
       <Custom Action="RudrmConfigure" After="InstallFiles" Condition="NOT Installed AND NOT REMOVE=&quot;ALL&quot;" />
       <Custom Action="RudrmUnconfigure" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>

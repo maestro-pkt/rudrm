@@ -18,7 +18,7 @@ targeting or the MSI, not for a whole group.
 |---|---|---|
 | ExtensionInstallForcelist | the helper's ID; your update URL | Install the Tier E helper and keep it installed |
 | 3rdparty extension policy `server` | the server origin | Tells the one-build extension which server's pages it may serve (`extension/managed_schema.json`) |
-| AutoLaunchProtocolsFromOrigins | `{"allowed_origins":["<server origin>"],"protocol":"rudrm"}` | Opens the protected viewer from a `rudrm://` link without a prompt |
+| AutoLaunchProtocolsFromOrigins | `{"allowed_origins":["<server origin>"],"protocol":"rudrm"}` | Opens the protected viewer from a `rudrm://` link without a prompt. One JSON value holding a list: merge with entries you have (not yet verified in a browser) |
 | ExtensionSettings | block `*`, force-install the helper | Other extensions could read the viewer page. Add an allowlist for ones you need |
 | DeveloperToolsAvailability | 2 | No DevTools |
 | PrintingEnabled | 0 | No printing |

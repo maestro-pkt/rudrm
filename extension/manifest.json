@@ -5,7 +5,6 @@
   "description": "Opens RUDRM Tier E items in the protected viewer (rudrm-agent). Works only on the RUDRM server your organisation configures.",
   "permissions": [
     "nativeMessaging",
-    "offscreen",
     "storage"
   ],
   "background": {

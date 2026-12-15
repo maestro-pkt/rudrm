@@ -30,6 +30,13 @@ server** enter the address, the full path of the CA file, and tick **Trust this 
 browsers should accept the server's certificate through it. Setup refuses an address that does not
 start with `https://`, and asks for the CA file when Office or Tier E is chosen.
 
+Setup runs the CA and browser-policy steps as SYSTEM, so the CA file must be readable by the
+machine account (a local path or a share the computer can read, not a mapped drive letter). On
+fleets whose PowerShell execution policy is set by Group Policy to `AllSigned` or `RemoteSigned`,
+that policy overrides the installer's `-ExecutionPolicy Bypass` and refuses the unsigned
+`rudrm-setup.ps1`; sign the script or allow it by policy first. The server address must be
+`https://host[:port]` with no path (the extension serves `https://host/viewer/...`).
+
 ## Install by script (IT)
 
 ```
@@ -51,7 +58,10 @@ get everything. A silent install without `SERVER=` fails with a message; so does
 | `DEVICEID`, `DEVICEKEY` | none | **Test machines without a TPM only.** Never shown in setup |
 
 **Upgrades** keep what is installed and what was configured: run the new MSI over the old one with
-no properties and it keeps the same features, server and CA. A 0.9.x install (which had everything)
+no properties and it keeps the same features, server, CA, whether the CA is trusted, the machine
+certificate issuer and the test-machine device settings. (If the old CA file is gone, the copy
+in `C:\ProgramData\RUDRM` is kept.) Changing features through Modify does not write browser
+policy; removing Tier E that way removes its policy. A 0.9.x install (which had everything)
 becomes A+B+C.
 
 **Uninstall** removes what the installer wrote: files, registry, the browser policy values and the
@@ -74,7 +84,8 @@ Tier E opens in the agent's own protected window. There are two ways to start it
    when this installer was built with our store IDs; `docs/extension-publishing.md`).
 2. **A `rudrm://` link**: always available with feature `TierE`. The viewer page offers an
    **Open in protected viewer** link; the browser asks to open the RUDRM agent (the installer
-   pre-allows it for the server's origin when it writes browser policy).
+   adds the server's origin to the browsers' `AutoLaunchProtocolsFromOrigins`, merged with any
+   entries already there, so the prompt goes away; **not yet verified in a browser**).
 
 If a PC has the agent but no extension, Tier E still works through the link.
 
@@ -82,7 +93,7 @@ If a PC has the agent but no extension, Tier E still works through the link.
 
 With `WRITEBROWSERPOLICY=1` the installer adds, per browser (`HKLM\SOFTWARE\Policies\...`): an
 `ExtensionInstallForcelist` entry (slot 9001 or the next free one), the extension's `server` value
-and `AutoLaunchProtocolsFromOrigins` for `rudrm`. It never edits another entry. A Group Policy or
+and `AutoLaunchProtocolsFromOrigins` for `rudrm` (the last one even without store IDs, so the link path works). It never edits another entry, and a `server` value IT already set is left alone. Builds for customers do not allow the development extension ID to call the agent (`build-msi.ps1 -IncludeDevExtensionId` for a test PC). A Group Policy or
 Intune policy that manages the same lists **removes values it did not write**, so such fleets
 should install with `WRITEBROWSERPOLICY=0` and set the same three policies centrally
 (`deploy/policy/browser-policies.json`).

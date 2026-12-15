@@ -41,7 +41,6 @@ ID). Reviews can take days; an extension that asks to run on every site (below) 
   protected viewer.
 - `storage`: reads the server address the administrator sets through browser policy
   (`storage.managed`); nothing is written.
-- `offscreen`: used by the extension's own helper page.
 - Content script on `https://*/viewer/*`: the RUDRM server's address differs per customer, so the
   script cannot name it in the manifest. It does nothing unless the page's origin equals the
   policy-configured server, and then relays two messages (`ping`, `open-viewer` with a content
@@ -73,7 +72,7 @@ What an administrator who controls extensions needs:
 | Extension ID | Chrome: `<your Chrome ID>`; Edge: `<your Edge ID>` |
 | Update URL | Chrome `https://clients2.google.com/service/update2/crx`; Edge `https://edge.microsoft.com/extensionwebstorebase/v1/crx` |
 | Install | `ExtensionInstallForcelist` (or `ExtensionSettings` `force_installed`) |
-| Permissions | `nativeMessaging`, `storage`, `offscreen`; content script on `https://*/viewer/*` |
+| Permissions | `nativeMessaging`, `storage`; content script on `https://*/viewer/*` |
 | Managed setting | `3rdparty\extensions\<id>\policy` value `server` = `https://<your RUDRM server>` |
 | Native host | `com.rudrm.agent`, installed by the RUDRM MSI (feature `TierE`) |
 | Protocol | `rudrm://`, allowed from the server's origin by `AutoLaunchProtocolsFromOrigins` |

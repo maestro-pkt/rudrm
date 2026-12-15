@@ -10,6 +10,9 @@ param(
   # Tier E opens through rudrm:// links.
   [string]$ChromeExtensionId = "",
   [string]$EdgeExtensionId = "",
+  # The development extension ID (its public key is in the repo) is NOT allowed to call the agent in a build
+  # for customers; add it only for a test machine that loads the unpacked extension.
+  [switch]$IncludeDevExtensionId,
   [switch]$NoBuild
 )
 $ErrorActionPreference = "Stop"
@@ -33,7 +36,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 
 # The native-messaging host manifest: the development ID (unpacked testing) and our store IDs.
 $devId = ((Get-Content -Raw (Join-Path $repo "extension\com.rudrm.agent.json") | ConvertFrom-Json).allowed_origins[0] -replace '^chrome-extension://([a-p]{32})/$', '$1')
-$ids = @($devId) + @($ChromeExtensionId, $EdgeExtensionId | Where-Object { $_ }) | Select-Object -Unique
+$ids = @(if ($IncludeDevExtensionId) { $devId }) + @($ChromeExtensionId, $EdgeExtensionId | Where-Object { $_ }) | Select-Object -Unique
 $origins = ($ids | ForEach-Object { '    "chrome-extension://' + $_ + '/"' }) -join ",`n"
 $hostManifest = Join-Path $out "com.rudrm.agent.json"
 $template = Get-Content -Raw (Join-Path $PSScriptRoot "com.rudrm.agent.json.template")
