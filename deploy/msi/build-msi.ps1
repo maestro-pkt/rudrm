@@ -5,6 +5,11 @@
 # script deliberately doesn't do for you.
 param(
   [string]$Version = "0.9.0",
+  # The IDs of OUR Chrome Web Store and Edge Add-ons listings (docs/extension-publishing.md).
+  # Empty until a listing exists: the MSI then force-installs nothing for that browser, and
+  # Tier E opens through rudrm:// links.
+  [string]$ChromeExtensionId = "",
+  [string]$EdgeExtensionId = "",
   [switch]$NoBuild
 )
 $ErrorActionPreference = "Stop"
@@ -20,13 +25,27 @@ if (-not $NoBuild) {
   }
 }
 
+foreach ($id in $ChromeExtensionId, $EdgeExtensionId) {
+  if ($id -and $id -notmatch '^[a-p]{32}$') { throw "not an extension ID (32 letters a-p): $id" }
+}
 $out = Join-Path $PSScriptRoot "out"
 New-Item -ItemType Directory -Force $out | Out-Null
+
+# The native-messaging host manifest: the development ID (unpacked testing) and our store IDs.
+$devId = ((Get-Content -Raw (Join-Path $repo "extension\com.rudrm.agent.json") | ConvertFrom-Json).allowed_origins[0] -replace '^chrome-extension://([a-p]{32})/$', '$1')
+$ids = @($devId) + @($ChromeExtensionId, $EdgeExtensionId | Where-Object { $_ }) | Select-Object -Unique
+$origins = ($ids | ForEach-Object { '    "chrome-extension://' + $_ + '/"' }) -join ",`n"
+$hostManifest = Join-Path $out "com.rudrm.agent.json"
+$template = Get-Content -Raw (Join-Path $PSScriptRoot "com.rudrm.agent.json.template")
+[IO.File]::WriteAllText($hostManifest, $template.Replace("@ORIGINS@", $origins), (New-Object Text.UTF8Encoding $false))
 $msi = Join-Path $out "rudrm-$Version.msi"
 & $wix build (Join-Path $PSScriptRoot "Rudrm.wxs") -arch x64 -o $msi `
   -d "Version=$Version" `
   -d "AgentDir=$repo\agent\target\release" `
-  -d "ExtensionDir=$repo\extension" `
+  -d "ChromeExtensionId=$ChromeExtensionId" `
+  -d "EdgeExtensionId=$EdgeExtensionId" `
+  -d "HostManifest=$hostManifest" `
+  -d "SetupScript=$PSScriptRoot\rudrm-setup.ps1" `
   -d "WordDir=$repo\office-addin\Rudrm.Word\bin\Release" `
   -d "PowerPointDir=$repo\office-addin\Rudrm.PowerPoint\bin\Release"
 if ($LASTEXITCODE) { throw "wix build failed" }
