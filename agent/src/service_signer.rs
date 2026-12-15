@@ -236,7 +236,7 @@ mod tests {
         let name = format!(r"\\.\pipe\rudrm-device-test2-{}", std::process::id());
         let server = {
             let name = name.clone();
-            tokio::spawn(async move { crate::device_service::serve(&name, Ok(signer), true).await })
+            tokio::spawn(async move { crate::device_service::serve(&name, crate::device_service::shared(Ok(signer)), true).await })
         };
         tokio::time::sleep(Duration::from_millis(100)).await;
         let (signed, id, tpm) = tokio::task::spawn_blocking(move || {
@@ -277,7 +277,7 @@ mod tests {
         })
         .unwrap();
         let served = name.clone();
-        let server = tokio::spawn(async move { crate::device_service::serve(&served, Ok(key), true).await });
+        let server = tokio::spawn(async move { crate::device_service::serve(&served, crate::device_service::shared(Ok(key)), true).await });
         tokio::time::sleep(Duration::from_millis(100)).await;
         let (ready, id) = tokio::task::spawn_blocking(move || (signer.ready(), signer.device_id().to_string())).await.unwrap();
         assert_eq!(ready, Ok(()));

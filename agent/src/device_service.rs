@@ -156,10 +156,10 @@ impl DeviceSigner for TpmSigner {
     }
 }
 
-// The id recorded by `enroll --set-device-id`.
-fn read_device_id(dir: &Path) -> Result<String, String> {
+// The id recorded when the server enrolled this machine (enrol_client.rs).
+pub(crate) fn read_device_id(dir: &Path) -> Result<String, String> {
     let text = std::fs::read_to_string(dir.join(ID_FILE))
-        .map_err(|_| "no device id yet: run `rudrm-agent enroll --set-device-id <id>`".to_string())?;
+        .map_err(|_| "no device id yet: the server has not enrolled this machine".to_string())?;
     serde_json::from_str::<Value>(&text)
         .ok()
         .and_then(|v| v.get("deviceId").and_then(Value::as_str).map(str::to_string))
@@ -192,7 +192,7 @@ pub fn load_signer(cfg: Option<AgentConfig>, dir: &Path) -> Result<Arc<dyn Devic
     match (signer_source(dir, cfg.as_ref().and_then(|c| c.device_key.as_deref())), cfg) {
         (SignerSource::Tpm, _) => Ok(Arc::new(TpmSigner::load(dir)?)),
         (SignerSource::File, Some(cfg)) => crate::signer::signer_from_config(&cfg),
-        _ => Err("run `rudrm-agent enroll` (or set DeviceKey)".into()),
+        _ => Err("not enrolled yet: the service is asking the server to enrol this machine (or set DeviceKey)".into()),
     }
 }
 
@@ -202,9 +202,18 @@ pub fn load_signer(cfg: Option<AgentConfig>, dir: &Path) -> Result<Arc<dyn Devic
 // either way.
 pub type Signer = Result<Arc<dyn DeviceSigner>, String>;
 
+/// The signer the pipe answers with. The enrolment loop (enrol_client.rs) fills it
+/// in once the server has enrolled this machine; each new connection sees the
+/// current value.
+pub type SharedSigner = Arc<std::sync::RwLock<Signer>>;
+
+pub fn shared(signer: Signer) -> SharedSigner {
+    Arc::new(std::sync::RwLock::new(signer))
+}
+
 /// Serves `pipe_name` until it fails. `test_callers` treats this executable as
 /// a pipe server whatever its command line (tests only).
-pub async fn serve(pipe_name: &str, signer: Signer, test_callers: bool) -> Result<(), String> {
+pub async fn serve(pipe_name: &str, signer: SharedSigner, test_callers: bool) -> Result<(), String> {
     if test_callers && !(cfg!(test) || crate::viewer::test_automation_enabled()) {
         return Err("test callers need a debug build and HKCU\\Software\\RUDRM\\EnableTestAutomation = 1".into());
     }
@@ -224,7 +233,8 @@ pub async fn serve(pipe_name: &str, signer: Signer, test_callers: bool) -> Resul
         let connected = server;
         server = sd.create(&mut opts, pipe_name).map_err(|e| format!("creating the next pipe instance: {e}"))?;
         let role = client_role(&connected, &own_exe, test_callers);
-        let signer = signer.clone();
+        // A poisoned lock only means a writer panicked; the value inside is still a whole Signer.
+        let signer = signer.read().unwrap_or_else(|e| e.into_inner()).clone();
         tokio::spawn(async move {
             if let Err(e) = handle(connected, signer, role).await {
                 eprintln!("rudrm-agent device-service: client: {e}");
@@ -373,7 +383,7 @@ fn log(message: &str) {
 /// Writes nothing unless a user can't redirect it: the folder and its parent
 /// trusted (this is LocalSystem), the file a plain one with a single name. The
 /// reason a key didn't load still reaches the callers of the pipe.
-fn log_to(dir: &Path, message: &str) {
+pub(crate) fn log_to(dir: &Path, message: &str) {
     use std::io::Write;
     use std::os::windows::fs::OpenOptionsExt;
     let trusted = |p: &Path| crate::enroll::system_owned(p).is_ok();
@@ -460,16 +470,23 @@ fn service_body() -> Result<(), String> {
     if let Err(e) = restart_on_failure() {
         log(&format!("setting the restart actions: {e}"));
     }
-    let signer = load_signer(crate::config::resolve(None).ok(), &data_dir());
+    let cfg = crate::config::resolve(None).ok();
+    let signer = load_signer(cfg.clone(), &data_dir());
     if let Err(e) = &signer {
-        log(&format!("no device key: {e}"));
+        log(&format!("no device key yet: {e}"));
     }
+    let signer = shared(signer);
     let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
     report(ServiceState::Running, 0)?;
     let mut stop_rx = stop_rx;
     // `block_on` runs async code from this ordinary (non-async) function. `select!`
     // returns when EITHER the server ends or a stop arrives.
     let ended = runtime.block_on(async {
+        // Settings from the machine and no key file: this is a managed machine, which
+        // enrols itself (and shows its company certificate again now and then).
+        if let Some(cfg) = cfg.filter(|c| !c.user_supplied && c.device_key.is_none()) {
+            tokio::spawn(crate::enrol_client::run_loop(cfg, data_dir(), signer.clone()));
+        }
         tokio::select! {
             r = serve(DEVICE_PIPE, signer, false) => r,
             _ = stop_rx.recv() => Ok(()),
@@ -556,7 +573,7 @@ mod tests {
         let name = format!(r"\\.\pipe\rudrm-device-test-{}", std::process::id());
         let server = {
             let name = name.clone();
-            tokio::spawn(async move { serve(&name, Ok(signer), true).await })
+            tokio::spawn(async move { serve(&name, shared(Ok(signer)), true).await })
         };
         let mut client = None;
         for _ in 0..100 {
@@ -611,7 +628,7 @@ mod tests {
         let signer = std::sync::Arc::new(crate::signer::FileSigner::load("dev-1", &crate::signer::tests::device_01_key()).unwrap());
         let name = format!(r"\\.\pipe\rudrm-device-{tag}-{}", std::process::id());
         let served = name.clone();
-        let task = tokio::spawn(async move { serve(&served, Ok(signer), true).await });
+        let task = tokio::spawn(async move { serve(&served, shared(Ok(signer)), true).await });
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         (name, task)
     }
@@ -669,11 +686,44 @@ mod tests {
     fn enrolment_never_overwrites_a_key() {
         let dir = temp_dir("enrolled");
         std::fs::write(dir.join("seed.sealed"), b"x").unwrap();
-        let err = crate::enroll::enroll(&dir, &dir.join("out")).err().unwrap();
-        assert!(err.contains("already enrolled"), "{err}");
+        // The folder isn't SYSTEM's, so nothing in it is trusted: an error, and the seed untouched.
+        assert!(crate::enroll::load_or_create_keys(&dir).is_err());
         assert_eq!(std::fs::read(dir.join("seed.sealed")).unwrap(), b"x");
-        assert!(!dir.join("out").exists());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The enrolment loop fills the signer in later; callers that connect afterwards see it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn signer_can_be_swapped_while_serving() {
+        let name = format!(r"\\.\pipe\rudrm-device-swap-{}", std::process::id());
+        let lock = shared(Err("waiting for approval".into()));
+        let served = (name.clone(), lock.clone());
+        let server = tokio::spawn(async move { serve(&served.0, served.1, true).await });
+        let hello = |name: String| async move {
+            let mut client = None;
+            for _ in 0..100 {
+                match ClientOptions::new().open(&name) {
+                    Ok(c) => {
+                        client = Some(c);
+                        break;
+                    }
+                    Err(_) => tokio::time::sleep(std::time::Duration::from_millis(20)).await,
+                }
+            }
+            let (r, mut w) = tokio::io::split(client.expect("service pipe"));
+            w.write_all(b"{\"op\":\"hello\"}\n").await.unwrap();
+            let line = BufReader::new(r).lines().next_line().await.unwrap().unwrap();
+            serde_json::from_str::<Value>(&line).unwrap()
+        };
+        let before = hello(name.clone()).await;
+        assert_eq!(before["ok"], false, "{before}");
+        assert!(before["error"].as_str().unwrap().contains("waiting for approval"), "{before}");
+
+        let key = crate::signer::FileSigner::load("dev-1", &crate::signer::tests::device_01_key()).unwrap();
+        *lock.write().unwrap() = Ok(std::sync::Arc::new(key));
+        let after = hello(name.clone()).await;
+        assert_eq!(after["deviceId"], "dev-1", "{after}");
+        server.abort();
     }
 
     fn give_to_current_user(path: &Path) {

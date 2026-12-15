@@ -73,7 +73,8 @@
 //   viewer.rs          protected viewer window (WebView2, no screen capture)
 //   pipe.rs            named-pipe server the Word/PowerPoint add-ins talk to
 //   device_service.rs  SYSTEM service that holds the device's private key
-//   enroll.rs          one-time setup of that key on a machine
+//   enroll.rs          making and loading that key on a machine
+//   enrol_client.rs    the service asks the server to enrol this machine
 //   native_msg.rs      wire format for talking to the browser extension
 //   tray.rs            tray icon of the pipe server
 //   -- talking to the server --
@@ -108,6 +109,7 @@ mod lease_crypto;
 #[cfg(windows)]
 mod device_service;
 #[cfg(windows)]
+mod enrol_client;
 mod enroll;
 #[cfg(windows)]
 mod harden;
@@ -187,16 +189,6 @@ enum Command {
         /// Swallows the extension-origin argument Chrome appends; unused.
         #[arg(value_name = "EXTENSION_ORIGIN")]
         _origin: Option<String>,
-    },
-    /// Make this machine's device key in its TPM (elevated), or record the
-    /// id the server gave it. See docs/user-management.md.
-    #[cfg(windows)]
-    Enroll {
-        /// Folder to write enroll.json (the public keys) into.
-        #[arg(long, required_unless_present = "set_device_id", conflicts_with = "set_device_id")]
-        out: Option<PathBuf>,
-        #[arg(long)]
-        set_device_id: Option<String>,
     },
     /// The device signing service (`\\.\pipe\rudrm-device`): holds the
     /// device key for the viewer and the pipe server.
@@ -325,22 +317,6 @@ async fn main() {
             }
         }
         #[cfg(windows)]
-        Command::Enroll { out, set_device_id } => {
-            let dir = device_service::data_dir();
-            let result = match (out, set_device_id) {
-                (_, Some(id)) => enroll::set_device_id(&dir, &id)
-                    // `.map` on a Result runs only on success. `|()|` is a lambda taking "void".
-                    .map(|()| println!("recorded. Restart the service: Restart-Service {}", device_service::SERVICE_NAME)),
-                (Some(out), None) => enroll::enroll(&dir, &out).map(|()| println!("wrote {}", out.join("enroll.json").display())),
-                // `.into()` converts to whatever type is expected (here &str -> String).
-                (None, None) => Err("--out or --set-device-id is required".into()),
-            };
-            if let Err(e) = result {
-                eprintln!("rudrm-agent enroll: {e}");
-                std::process::exit(1);
-            }
-        }
-        #[cfg(windows)]
         // Run the signing service: normally under the Windows service manager, or with
         // --console in a terminal for debugging.
         Command::DeviceService { console, config } => {
@@ -356,7 +332,7 @@ async fn main() {
                 };
                 let signer = device_service::load_signer(cfg, &device_service::data_dir());
                 eprintln!("rudrm-agent: device service on {}", device_service::DEVICE_PIPE);
-                device_service::serve(device_service::DEVICE_PIPE, signer, false).await
+                device_service::serve(device_service::DEVICE_PIPE, device_service::shared(signer), false).await
             }
             .await;
             if let Err(e) = result {
