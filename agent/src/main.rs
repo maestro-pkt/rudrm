@@ -106,6 +106,7 @@ mod config;
 mod device_api;
 mod device_key;
 mod lease_crypto;
+mod link;
 mod machine_cert;
 #[cfg(windows)]
 mod device_service;
@@ -190,6 +191,12 @@ enum Command {
         /// Swallows the extension-origin argument Chrome appends; unused.
         #[arg(value_name = "EXTENSION_ORIGIN")]
         _origin: Option<String>,
+    },
+    /// Open an item in the protected viewer from a `rudrm://open?content=<uuid>`
+    /// link (the handler Windows runs; link.rs). Opens as the registered user.
+    #[cfg(windows)]
+    OpenLink {
+        link: String,
     },
     /// The device signing service (`\\.\pipe\rudrm-device`): holds the
     /// device key for the viewer and the pipe server.
@@ -339,6 +346,17 @@ async fn main() {
             if let Err(e) = result {
                 eprintln!("rudrm-agent device-service: {e}");
                 std::process::exit(1);
+            }
+        }
+        #[cfg(windows)]
+        Command::OpenLink { link } => {
+            // No console to print to: a refusal or a failed start is shown in a box.
+            match link::parse_link(&link).and_then(|id| spawn_viewer(&id, None)) {
+                Ok(_) => {}
+                Err(e) => {
+                    error_box(&format!("RUDRM could not open this link: {e}"));
+                    std::process::exit(1);
+                }
             }
         }
         #[cfg(windows)]
@@ -572,11 +590,6 @@ fn error_box(message: &str) {
 /// name reach the command line.
 #[cfg(windows)]
 fn open_viewer(msg: &Value) -> Value {
-    // Importing a trait adds its methods (here `creation_flags`) to Command.
-    use std::os::windows::process::CommandExt;
-    use std::process::{Command, Stdio};
-    const DETACHED_PROCESS: u32 = 0x0000_0008;
-    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
     let content = msg.get("contentId").and_then(Value::as_str).unwrap_or("");
     if !viewer::valid_content_id(content) {
         return json!({"type": "open-viewer-result", "ok": false, "error": "contentId must be a UUID"});
@@ -587,10 +600,28 @@ fn open_viewer(msg: &Value) -> Value {
             return json!({"type": "open-viewer-result", "ok": false, "error": "bad user"});
         }
     }
-    let exe = match std::env::current_exe() {
-        Ok(p) => p,
-        Err(e) => return json!({"type": "open-viewer-result", "ok": false, "error": e.to_string()}),
-    };
+    match spawn_viewer(content, user) {
+        Ok(pid) => json!({"type": "open-viewer-result", "ok": true, "pid": pid}),
+        Err(e) => json!({"type": "open-viewer-result", "ok": false, "error": e}),
+    }
+}
+
+/// Start the viewer process, detached; shared by `open-viewer` and `rudrm://`.
+#[cfg(windows)]
+fn spawn_viewer(content: &str, user: Option<&str>) -> Result<u32, String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    // Whose certificate: the caller's choice, else RUDRM_AGENT_USER, else the registered user.
+    // None: the viewer lets Windows' own picker ask.
+    let chosen = user
+        .map(str::to_string)
+        .or_else(|| std::env::var("RUDRM_AGENT_USER").ok().filter(|u| !u.trim().is_empty()))
+        .or_else(user_setting::read)
+        .filter(|u| viewer::valid_user(u));
+    let user = chosen.as_deref();
     // A local helper, so the launch can be retried with different flags.
     let spawn = |flags: u32| {
         let mut cmd = Command::new(&exe);
@@ -600,10 +631,10 @@ fn open_viewer(msg: &Value) -> Value {
     };
     // Out of the browser's job object if it allows that, so closing the
     // browser doesn't take the viewer with it.
-    match spawn(DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB).or_else(|_| spawn(DETACHED_PROCESS)) {
-        Ok(child) => json!({"type": "open-viewer-result", "ok": true, "pid": child.id()}),
-        Err(e) => json!({"type": "open-viewer-result", "ok": false, "error": e.to_string()}),
-    }
+    spawn(DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB)
+        .or_else(|_| spawn(DETACHED_PROCESS))
+        .map(|c| c.id())
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(windows)]
@@ -668,6 +699,10 @@ async fn pipe_call(json: &str) -> Result<(), String> {
 // `OsString` is a string in the OS's own encoding, which need not be valid
 // UTF-8; that is why argv uses it.
 fn chrome_launch_args(args: Vec<std::ffi::OsString>) -> Vec<std::ffi::OsString> {
+    // Windows runs `rudrm-agent.exe "rudrm://..."` for a rudrm:// link.
+    if let Some(link) = args.get(1).and_then(|a| a.to_str()).filter(|a| a.starts_with("rudrm://")) {
+        return vec![args[0].clone(), "open-link".into(), link.into()];
+    }
     let origin = args.get(1).and_then(|a| a.to_str()).filter(|a| a.starts_with("chrome-extension://"));
     match origin {
         Some(origin) => vec![args[0].clone(), "native-host".into(), origin.into()],
@@ -680,6 +715,16 @@ fn chrome_launch_args(args: Vec<std::ffi::OsString>) -> Vec<std::ffi::OsString> 
 #[cfg(test)]
 mod launch_tests {
     use super::*;
+
+    #[test]
+    fn rudrm_link_becomes_open_link() {
+        let os = |v: &[&str]| v.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
+        let cli = Cli::parse_from(chrome_launch_args(os(&["rudrm-agent.exe", "rudrm://open?content=x"])));
+        #[cfg(windows)]
+        assert!(matches!(cli.command, Command::OpenLink { ref link } if link == "rudrm://open?content=x"));
+        #[cfg(not(windows))]
+        let _ = cli;
+    }
 
     #[test]
     fn chrome_style_launch_becomes_native_host() {

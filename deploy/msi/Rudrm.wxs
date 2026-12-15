@@ -28,12 +28,76 @@
            Compressed="yes">
     <MajorUpgrade DowngradeErrorMessage="A newer version of RUDRM is already installed." />
     <MediaTemplate EmbedCab="yes" />
+    <UIRef Id="RudrmUI" />
 
-    <!-- Agent settings, all optional: msiexec /i rudrm.msi SERVER=https://drm.example DEVICEID=... -->
+    <!-- Inputs. SERVER is required (https://). CABUNDLE is required for Office and Tier E.
+         msiexec /i rudrm.msi ADDLOCAL=TierD,Office,TierE SERVER=https://drm.example.com CABUNDLE=C:\ca.pem -->
     <Property Id="SERVER" Secure="yes" />
     <Property Id="CABUNDLE" Secure="yes" />
+    <Property Id="TRUSTCA" Secure="yes" />
+    <Property Id="WRITEBROWSERPOLICY" Value="1" Secure="yes" />
+    <Property Id="MACHINECERTISSUER" Secure="yes" />
+    <!-- Test machines without a TPM only; never offered on a setup page. -->
     <Property Id="DEVICEID" Secure="yes" />
     <Property Id="DEVICEKEY" Secure="yes" />
+    <!-- Extension IDs are properties of our store listings: fixed when the MSI is built. -->
+    <?if $(var.ChromeExtensionId) != ""?><Property Id="CHROMEEXTID" Value="$(var.ChromeExtensionId)" /><?endif?>
+    <?if $(var.EdgeExtensionId) != ""?><Property Id="EDGEEXTID" Value="$(var.EdgeExtensionId)" /><?endif?>
+
+    <!-- An upgrade keeps what is installed and what was configured, so a silent upgrade needs no properties. -->
+    <Property Id="EXISTING_SERVER"><RegistrySearch Id="ExistingServer" Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="Server" Type="raw" Bitness="always64" /></Property>
+    <Property Id="EXISTING_CABUNDLE"><RegistrySearch Id="ExistingCaBundle" Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="CaBundle" Type="raw" Bitness="always64" /></Property>
+    <Property Id="EXISTING_MACHINECERTISSUER"><RegistrySearch Id="ExistingIssuer" Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="MachineCertIssuer" Type="raw" Bitness="always64" /></Property>
+    <Property Id="EXISTING_DEVICEID"><RegistrySearch Id="ExistingDeviceId" Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="DeviceId" Type="raw" Bitness="always64" /></Property>
+    <Property Id="EXISTING_DEVICEKEY"><RegistrySearch Id="ExistingDeviceKey" Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="DeviceKey" Type="raw" Bitness="always64" /></Property>
+    <!-- The setup script records the roots it trusted here; their presence means TRUSTCA was on. -->
+    <Property Id="EXISTING_TRUSTED"><RegistrySearch Id="ExistingTrusted" Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="TrustedRoots" Type="raw" Bitness="always64" /></Property>
+    <Property Id="HAS_TIERD"><RegistrySearch Id="HasTierD" Root="HKLM" Key="SOFTWARE\RUDRM\Agent\Features" Name="TierD" Type="raw" Bitness="always64" /></Property>
+    <Property Id="HAS_OFFICE"><RegistrySearch Id="HasOffice" Root="HKLM" Key="SOFTWARE\RUDRM\Agent\Features" Name="Office" Type="raw" Bitness="always64" /></Property>
+    <Property Id="HAS_TIERE"><RegistrySearch Id="HasTierE" Root="HKLM" Key="SOFTWARE\RUDRM\Agent\Features" Name="TierE" Type="raw" Bitness="always64" /></Property>
+    <Property Id="WEBVIEW2"><RegistrySearch Id="WebView2" Root="HKLM" Key="SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" Name="pv" Type="raw" /></Property>
+
+    <SetProperty Id="SERVER" Value="[EXISTING_SERVER]" Before="LaunchConditions" Sequence="both" Condition="NOT SERVER AND EXISTING_SERVER" />
+    <SetProperty Id="CABUNDLE" Value="[EXISTING_CABUNDLE]" Before="LaunchConditions" Sequence="both" Condition="NOT CABUNDLE AND EXISTING_CABUNDLE" />
+    <SetProperty Id="MACHINECERTISSUER" Value="[EXISTING_MACHINECERTISSUER]" Before="LaunchConditions" Sequence="both" Condition="NOT MACHINECERTISSUER AND EXISTING_MACHINECERTISSUER" />
+    <SetProperty Id="DEVICEID" Value="[EXISTING_DEVICEID]" Before="LaunchConditions" Sequence="both" Condition="NOT DEVICEID AND EXISTING_DEVICEID" />
+    <SetProperty Id="DEVICEKEY" Value="[EXISTING_DEVICEKEY]" Before="LaunchConditions" Sequence="both" Condition="NOT DEVICEKEY AND EXISTING_DEVICEKEY" />
+    <SetProperty Id="TRUSTCA" Value="1" Before="LaunchConditions" Sequence="both" Condition="NOT TRUSTCA AND EXISTING_TRUSTED" />
+    <!-- 0.9.x had no feature markers and installed everything, which is also the default here. -->
+    <SetProperty Id="ADDLOCAL" Action="SetAddLocalTierD" Value="TierD" Before="CostInitialize" Sequence="both" Condition="NOT Installed AND NOT ADDLOCAL AND HAS_TIERD AND NOT HAS_OFFICE" />
+    <SetProperty Id="ADDLOCAL" Action="SetAddLocalOffice" Value="TierD,Office" Before="CostInitialize" Sequence="both" Condition="NOT Installed AND NOT ADDLOCAL AND HAS_OFFICE AND NOT HAS_TIERE" />
+
+    <CustomAction Id="NeedServer" Error="RUDRM needs the address of your RUDRM server, starting with https:// (SERVER=https://drm.example.com)." />
+    <CustomAction Id="NeedCaBundle" Error="The RUDRM CA bundle is required for the Office add-ins and Tier E (CABUNDLE=C:\path\ca-bundle.pem)." />
+    <CustomAction Id="NeedWebView2" Error="The Microsoft Edge WebView2 Runtime is required for Tier E. Install it first (it is built into current Windows 11 and Microsoft 365)." />
+    <SetProperty Id="RUDRM_TIERE" Value="1" After="CostFinalize" Sequence="execute" Condition="&amp;TierE=3" />
+    <!-- Execute sequence only: a hand install is stopped by the setup page, a silent one here. A launch
+         condition would end a double-click before the setup page could ask. -->
+    <InstallExecuteSequence>
+      <Custom Action="NeedServer" After="CostFinalize" Condition="NOT Installed AND NOT (SERVER &lt;&lt; &quot;https://&quot;)" />
+      <Custom Action="NeedCaBundle" After="NeedServer" Condition="NOT Installed AND NOT CABUNDLE AND (&amp;Office=3 OR &amp;TierE=3)" />
+      <Custom Action="NeedWebView2" After="NeedCaBundle" Condition="NOT Installed AND NOT WEBVIEW2 AND &amp;TierE=3" />
+    </InstallExecuteSequence>
+
+    <!-- rudrm-setup.ps1: copies and (optionally) trusts the CA, writes browser policy; removes only what it wrote. -->
+    <CustomAction Id="RudrmConfigure" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="no" Return="check"
+      ExeCommand="&quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]rudrm-setup.ps1&quot; -Action Configure -Server &quot;[SERVER]&quot; -CaBundle &quot;[CABUNDLE]&quot; -TrustCa &quot;[TRUSTCA]&quot; -WritePolicy &quot;[WRITEBROWSERPOLICY]&quot; -TierE &quot;[RUDRM_TIERE]&quot; -ChromeId &quot;[CHROMEEXTID]&quot; -EdgeId &quot;[EDGEEXTID]&quot;" />
+    <CustomAction Id="RudrmUnconfigure" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="no" Return="ignore"
+      ExeCommand="&quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]rudrm-setup.ps1&quot; -Action Unconfigure" />
+    <!-- Undo what Configure did if the install fails afterwards (not for an upgrade: the old product's setup must stay). -->
+    <CustomAction Id="RudrmRollback" Directory="INSTALLFOLDER" Execute="rollback" Impersonate="no" Return="ignore"
+      ExeCommand="&quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]rudrm-setup.ps1&quot; -Action Unconfigure" />
+    <!-- Tier E taken off through Modify: its browser policy goes with it. -->
+    <CustomAction Id="RudrmDropPolicy" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="no" Return="ignore"
+      ExeCommand="&quot;[SystemFolder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]rudrm-setup.ps1&quot; -Action DropPolicy" />
+    <InstallExecuteSequence>
+      <!-- Only on a first install or an upgrade (which is a new install): never on repair or modify, where
+           a caller could pass new property values to a SYSTEM script. -->
+      <Custom Action="RudrmRollback" Before="RudrmConfigure" Condition="NOT Installed AND NOT REMOVE=&quot;ALL&quot; AND NOT WIX_UPGRADE_DETECTED" />
+      <Custom Action="RudrmDropPolicy" Before="RemoveFiles" Condition="Installed AND &amp;TierE=2 AND NOT REMOVE=&quot;ALL&quot;" />
+      <Custom Action="RudrmConfigure" After="InstallFiles" Condition="NOT Installed AND NOT REMOVE=&quot;ALL&quot;" />
+      <Custom Action="RudrmUnconfigure" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="RUDRM">
@@ -49,14 +113,26 @@
       </Directory>
     </StandardDirectory>
 
-    <Feature Id="Agent" Title="Agent, device service and browser host" Level="1">
+    <Feature Id="TierD" Title="View in Chrome or Edge (Tier D)" Description="Settings and the RUDRM CA. Nothing else to install: people only need their own certificate." Level="1" Display="expand" AllowAbsent="no">
       <ComponentRef Id="DataFolder" />
-      <ComponentRef Id="DeviceDataFolder" />
-      <ComponentGroupRef Id="AgentFiles" />
-    </Feature>
-    <Feature Id="OfficeAddIns" Title="Word and PowerPoint add-ins" Level="1">
-      <ComponentGroupRef Id="WordAddIn" />
-      <ComponentGroupRef Id="PowerPointAddIn" />
+      <ComponentRef Id="SettingServer" />
+      <ComponentRef Id="SetupScript" />
+      <ComponentRef Id="MarkerTierD" />
+      <Feature Id="Office" Title="Word and PowerPoint (adds the agent and device service)" Description="Clips into Office. Needs the CA bundle." Level="1" AllowAbsent="yes">
+        <ComponentRef Id="DeviceDataFolder" />
+        <ComponentGroupRef Id="AgentFiles" />
+        <ComponentRef Id="SettingDeviceId" />
+        <ComponentRef Id="SettingDeviceKey" />
+        <ComponentRef Id="SettingMachineCertIssuer" />
+        <ComponentRef Id="MarkerOffice" />
+        <ComponentGroupRef Id="WordAddIn" />
+        <ComponentGroupRef Id="PowerPointAddIn" />
+        <Feature Id="TierE" Title="Protected viewer (Tier E)" Description="Opens Tier E content in the agent's capture-protected window, from the browser extension or a rudrm:// link." Level="1" AllowAbsent="yes">
+          <ComponentRef Id="NativeHost" />
+          <ComponentRef Id="UrlProtocol" />
+          <ComponentRef Id="MarkerTierE" />
+        </Feature>
+      </Feature>
     </Feature>
   </Package>
 
@@ -92,27 +168,7 @@
         <!-- The add-ins refuse a pipe served by any other program (office-addin AgentServer.cs). -->
         <RegistryValue Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" />
       </Component>
-      <Component Id="NativeHost" Bitness="always64">
-        <!-- "path" in it is relative (rudrm-agent.exe), which Chrome allows on Windows. -->
-        <File Id="NativeHostManifest" Source="$(var.ExtensionDir)\com.rudrm.agent.json" KeyPath="yes" />
-        <RegistryValue Root="HKLM" Key="SOFTWARE\Google\Chrome\NativeMessagingHosts\com.rudrm.agent"
-                       Type="string" Value="[INSTALLFOLDER]com.rudrm.agent.json" />
-        <RegistryValue Root="HKLM" Key="SOFTWARE\Microsoft\Edge\NativeMessagingHosts\com.rudrm.agent"
-                       Type="string" Value="[INSTALLFOLDER]com.rudrm.agent.json" />
-      </Component>
       <!-- Each setting is written only when given on the command line. -->
-      <Component Id="SettingServer" Bitness="always64" Condition="SERVER">
-        <RegistryValue Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="Server" Type="string" Value="[SERVER]" KeyPath="yes" />
-      </Component>
-      <Component Id="SettingCaBundle" Bitness="always64" Condition="CABUNDLE">
-        <RegistryValue Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="CaBundle" Type="string" Value="[CABUNDLE]" KeyPath="yes" />
-      </Component>
-      <Component Id="SettingDeviceId" Bitness="always64" Condition="DEVICEID">
-        <RegistryValue Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="DeviceId" Type="string" Value="[DEVICEID]" KeyPath="yes" />
-      </Component>
-      <Component Id="SettingDeviceKey" Bitness="always64" Condition="DEVICEKEY">
-        <RegistryValue Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="DeviceKey" Type="string" Value="[DEVICEKEY]" KeyPath="yes" />
-      </Component>
     </ComponentGroup>
   </Fragment>
 
@@ -162,6 +218,45 @@
       </Component>
       <Component Id="PptVstoUtilC" Bitness="always64">
         <File Id="PptVstoUtil" Source="$(var.PowerPointDir)\Microsoft.Office.Tools.Common.v4.0.Utilities.dll" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+  <Fragment>
+    <ComponentGroup Id="SettingsAndMarkers" Directory="INSTALLFOLDER">
+      <Component Id="SettingServer" Bitness="always64" Condition="SERVER">
+        <RegistryValue Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="Server" Type="string" Value="[SERVER]" KeyPath="yes" />
+      </Component>
+      <Component Id="SettingDeviceId" Bitness="always64" Condition="DEVICEID">
+        <RegistryValue Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="DeviceId" Type="string" Value="[DEVICEID]" KeyPath="yes" />
+      </Component>
+      <Component Id="SettingDeviceKey" Bitness="always64" Condition="DEVICEKEY">
+        <RegistryValue Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="DeviceKey" Type="string" Value="[DEVICEKEY]" KeyPath="yes" />
+      </Component>
+      <Component Id="SettingMachineCertIssuer" Bitness="always64" Condition="MACHINECERTISSUER">
+        <RegistryValue Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="MachineCertIssuer" Type="string" Value="[MACHINECERTISSUER]" KeyPath="yes" />
+      </Component>
+      <!-- The setup script and the marker values that an upgrade reads to keep the same features. -->
+      <Component Id="SetupScript" Bitness="always64">
+        <File Id="RudrmSetupScript" Source="$(var.SetupScript)" KeyPath="yes" />
+      </Component>
+      <Component Id="MarkerTierD" Bitness="always64"><RegistryValue Root="HKLM" Key="SOFTWARE\RUDRM\Agent\Features" Name="TierD" Type="integer" Value="1" KeyPath="yes" /></Component>
+      <Component Id="MarkerOffice" Bitness="always64"><RegistryValue Root="HKLM" Key="SOFTWARE\RUDRM\Agent\Features" Name="Office" Type="integer" Value="1" KeyPath="yes" /></Component>
+      <Component Id="MarkerTierE" Bitness="always64"><RegistryValue Root="HKLM" Key="SOFTWARE\RUDRM\Agent\Features" Name="TierE" Type="integer" Value="1" KeyPath="yes" /></Component>
+      <Component Id="NativeHost" Bitness="always64">
+        <!-- "path" in it is relative (rudrm-agent.exe), which Chrome allows on Windows. -->
+        <File Id="NativeHostManifest" Source="$(var.HostManifest)" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="SOFTWARE\Google\Chrome\NativeMessagingHosts\com.rudrm.agent"
+                       Type="string" Value="[INSTALLFOLDER]com.rudrm.agent.json" />
+        <RegistryValue Root="HKLM" Key="SOFTWARE\Microsoft\Edge\NativeMessagingHosts\com.rudrm.agent"
+                       Type="string" Value="[INSTALLFOLDER]com.rudrm.agent.json" />
+      </Component>
+      <!-- rudrm://open?content=<uuid>: the browser starts the agent, which opens the protected viewer (agent/src/link.rs). -->
+      <Component Id="UrlProtocol" Bitness="always64">
+        <RegistryKey Root="HKLM" Key="SOFTWARE\Classes\rudrm">
+          <RegistryValue Type="string" Value="URL:RUDRM Protocol" KeyPath="yes" />
+          <RegistryValue Name="URL Protocol" Type="string" Value="" />
+        </RegistryKey>
+        <RegistryValue Root="HKLM" Key="SOFTWARE\Classes\rudrm\shell\open\command" Type="string" Value="&quot;[INSTALLFOLDER]rudrm-agent.exe&quot; open-link &quot;%1&quot;" />
       </Component>
     </ComponentGroup>
   </Fragment>

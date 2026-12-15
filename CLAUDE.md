@@ -662,6 +662,21 @@ selected paragraph range (`ShadowRoot.getSelection()`, Chromium-only) or the who
 disabled when the viewer tier's policy says no. Verified in Chrome/Edge (grants stored with the
 right range).
 
+### Single installer (2026-12-14, `docs/superpowers/specs/2026-12-14-single-installer-design.md`)
+
+One per-machine MSI (`deploy/msi`, `docs/installing.md`): features `TierD` > `Office` > `TierE`
+(`ADDLOCAL=` or the setup tree), properties `SERVER` (https, required), `CABUNDLE` (required for
+Office/Tier E), `TRUSTCA`, `WRITEBROWSERPOLICY`, `MACHINECERTISSUER`, store extension IDs fixed at
+build time (`build-msi.ps1 -ChromeExtensionId/-EdgeExtensionId`). `rudrm-setup.ps1` (custom
+actions, first install/upgrade only) copies/trusts the CA and writes Chrome/Edge policy, recording
+only what it added. `check-msi.ps1` inspects the built tables (no install); **the MSI itself has
+not been installed yet** (test plan P11-20 to P11-27 need the VM). The extension is one store build
+for any server: the server comes from `storage.managed` (`extension/managed_schema.json`), a
+content script on `https://*/viewer/*` answers only that origin; dev builds read a gitignored
+`extension/test-server.js`. Without the extension the viewer page offers a `rudrm://open?
+content=<uuid>` link (`agent/src/link.rs`, `open-link` subcommand); the agent ignores any server or
+user in it. Not submitted to the stores (`docs/extension-publishing.md`). Threat model T-27, T-28.
+
 ### Creator & admin console - milestone 8
 
 Added 2026-12-08 as a new milestone (hardening moved to 9). **Verified**: Vitest P8-01 to

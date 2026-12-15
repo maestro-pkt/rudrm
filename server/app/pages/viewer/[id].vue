@@ -3,7 +3,7 @@
 // definePageMeta({ layout: false });
 
 
-import { attestDevice, extensionPresent, hostInfo, inProtectedViewer, openProtectedViewer } from "~/utils/drm-extension";
+import { attestDevice, extensionPresent, hostInfo, inProtectedViewer, openProtectedViewer, protectedViewerLink } from "~/utils/drm-extension";
 import { sideText, watermarkStyle } from "~/utils/text-watermark";
 import { agentKeyHolder, workerKeyHolder, type KeyHolder } from "~/utils/key-holder";
 // Viewer for both tiers (plan.md §4/§5). Tier E (threat model T-19, T-20)
@@ -61,6 +61,8 @@ const tierEReason = ref("");
 const captureState = ref("");
 // In a browser, for an item allowing E: the extension can open the protected viewer.
 const canOpenProtected = ref(false);
+// No extension: a rudrm:// link the agent handles (set when the item allows Tier E).
+const protectedLink = ref("");
 const protectedMessage = ref("");
 let userEmail: string | undefined;
 // The viewer's 7-digit user number, for the text watermark (utils/text-watermark.ts).
@@ -68,7 +70,7 @@ let userNumber = "";
 
 async function openProtected() {
   protectedMessage.value = "Opening the protected viewer…";
-  const r = await openProtectedViewer(contentId, userEmail);
+  const r = await openProtectedViewer(contentId);
   protectedMessage.value = r.ok
     ? "Opened in the RUDRM protected viewer. Look for its window."
     : `The protected viewer didn't open: ${r.error}`;
@@ -499,7 +501,14 @@ onMounted(async () => {
           return;
         }
       } else {
-        tierEReason.value = "The RUDRM extension isn't installed in this browser.";
+        // No extension: the page can't tell whether the agent's rudrm:// handler is installed, so it
+        // offers the link; the person clicks it (the browser asks before launching anything).
+        protectedLink.value = protectedViewerLink(contentId);
+        if (!tiers.includes("D")) {
+          status.value = "elsewhere";
+          protectedMessage.value = "If nothing opens, the RUDRM agent isn't installed on this PC (the Tier E option of the RUDRM installer).";
+          return;
+        }
       }
     }
     if (viewTier.value === "D" && !tiers.includes("D")) {
@@ -593,7 +602,8 @@ onUnmounted(() => {
         and recording are blocked. It isn't shown in the browser.
       </p>
       <p>{{ protectedMessage }}</p>
-      <button @click="openProtected">Open protected viewer</button>
+      <a v-if="protectedLink" :href="protectedLink" class="protected-link">Open protected viewer</a>
+      <button v-else @click="openProtected">Open protected viewer</button>
     </div>
     <div v-else-if="status === 'managed-only'" class="managed-only" role="alert">
       <h1>This item needs a managed device</h1>
@@ -616,7 +626,9 @@ onUnmounted(() => {
         Copy to PowerPoint…
       </button>
       <span class="clip-message">{{ clipMessage }}</span>
-      <button v-if="canOpenProtected" @click="openProtected"
+      <a v-if="protectedLink" :href="protectedLink" class="protected-link"
+        title="Tier E: the agent's own window, hidden from screen capture">Open in protected viewer</a>
+      <button v-else-if="canOpenProtected" @click="openProtected"
         title="Tier E: the agent's own window, hidden from screen capture">
         Open in protected viewer
       </button>

@@ -151,6 +151,8 @@ subject, from the CA's own database (`pki/out/classical/intermediate/index.txt`)
 
 ## Enrol a device (Tier E and Office clips)
 
+Installing the agent on a PC (the MSI, `docs/installing.md`) comes first.
+
 A device belongs to no one. Any enrolled person can use any enrolled device, and is proven by
 their own certificate; the device is proven by its key. The machine needs a TPM 2.0 and the RUDRM
 MSI. **Nobody runs a command on the machine.** The device service makes the key in the TPM the

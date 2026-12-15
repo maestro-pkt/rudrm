@@ -8,6 +8,10 @@
   "policies": [
     { "name": "ExtensionInstallForcelist", "type": "list", "value": ["{EXTENSION_ID};{UPDATE_URL}"],
       "why": "Install the RUDRM Tier E helper and keep it installed." },
+    { "name": "3rdparty\\extensions\\{EXTENSION_ID}\\policy: server", "type": "string", "value": "{SERVER_ORIGIN}",
+      "why": "The extension has no server address of its own; it serves pages on this origin only (extension/managed_schema.json). Per browser: Software\\Policies\\Google\\Chrome or Microsoft\\Edge." },
+    { "name": "AutoLaunchProtocolsFromOrigins", "type": "json", "value": [{ "allowed_origins": ["{SERVER_ORIGIN}"], "protocol": "rudrm" }],
+      "why": "Lets the server's pages start rudrm-agent through a rudrm:// link without a prompt (Tier E without the extension). One JSON value holding a list; merge with any entries you already have." },
     { "name": "ExtensionSettings", "type": "json",
       "value": { "*": { "installation_mode": "blocked" },
                  "{EXTENSION_ID}": { "installation_mode": "force_installed", "update_url": "{UPDATE_URL}" } },

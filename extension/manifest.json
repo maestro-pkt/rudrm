@@ -2,19 +2,27 @@
   "manifest_version": 3,
   "name": "RUDRM Tier E Helper",
   "version": "0.1.0",
-  "description": "Bridges the RUDRM viewer page to rudrm-agent for device attestation and capture exclusion (plan.md §6).",
+  "description": "Opens RUDRM Tier E items in the protected viewer (rudrm-agent). Works only on the RUDRM server your organisation configures.",
   "permissions": [
     "nativeMessaging",
-    "offscreen"
+    "storage"
   ],
   "background": {
     "service_worker": "background.js"
   },
-  "externally_connectable": {
-    "matches": [
-      "https://drm.local:8443/*",
-      "https://localhost:8443/*"
-    ]
+  "storage": {
+    "managed_schema": "managed_schema.json"
   },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*/viewer/*"
+      ],
+      "js": [
+        "content-bridge.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0xiF2zmJZK1mMWWSlTXD0G79E30fqbujJ/O5hzWIgByTdWh535nzpcoj/U5ExUK73SrrBuK0USAqiUrPQTyOZ42/yZQNOc3fJWqHWwT6vsGZYPCoMfAAslWNaEvo+GLeGXzMUffLYd5itcScOetJ7ShQnU6EV8F2B9/oWpEWaTk1cnsVTn31jgI9DxJgwy1fRmC4I8yOfcewrUprH+N0M7o9QDNGPQ4ObiPKI+f+5jWI5wX3LbITC8wJPSUIKXYTQq5ayAVVwq/e9/anzvQyn4g8+cKDtycypVGdxVrDrCOLBu61kzpUKE7rCOmUH1B3nc3JiZvXroRIXP6Ixr2Y2QIDAQAB"
 }

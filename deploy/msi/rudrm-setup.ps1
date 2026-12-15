@@ -1,0 +1,187 @@
+# Run by the MSI (custom actions RudrmConfigure and RudrmUnconfigure) as SYSTEM.
+# It does what a Windows Installer table can't: read a CA bundle, trust its roots,
+# and write browser policy for an address it must first reduce to an origin.
+# It records exactly what it added under HKLM\SOFTWARE\RUDRM\Agent, so removing
+# or upgrading touches only that, never a root or policy somebody else set.
+param(
+  [Parameter(Mandatory)][ValidateSet("Configure", "Unconfigure", "DropPolicy")][string]$Action,
+  [string]$Server = "",
+  [string]$CaBundle = "",
+  [string]$TrustCa = "",
+  [string]$WritePolicy = "1",
+  [string]$TierE = "",
+  [string]$ChromeId = "",
+  [string]$EdgeId = ""
+)
+$ErrorActionPreference = "Stop"
+# Values come from MSI properties through a command line: refuse anything that could break out of it.
+foreach ($v in $Server, $CaBundle, $TrustCa, $WritePolicy, $TierE, $ChromeId, $EdgeId) {
+  if ($v -match '["`\r\n]') { throw "a setup value contains a quote or control character" }
+}
+if ($Server -and $Server -notmatch '^https://[A-Za-z0-9.\-]+(:[0-9]{1,5})?/?$') { throw "the server address must be https://host[:port]" }
+foreach ($id in $ChromeId, $EdgeId) { if ($id -and $id -notmatch '^[a-p]{32}$') { throw "not an extension ID: $id" } }
+$agentKey = "HKLM:\SOFTWARE\RUDRM\Agent"
+$dataDir = Join-Path $env:ProgramData "RUDRM"
+$bundleCopy = Join-Path $dataDir "ca-bundle.pem"
+$slot = "9001"
+
+function Get-Recorded($name) {
+  if (-not (Test-Path $agentKey)) { return @() }
+  @((Get-ItemProperty $agentKey -Name $name -ErrorAction SilentlyContinue).$name | Where-Object { $_ })
+}
+function Set-Recorded($name, $values) {
+  if (-not (Test-Path $agentKey)) { New-Item $agentKey -Force | Out-Null }
+  if ($values.Count) { New-ItemProperty $agentKey -Name $name -PropertyType MultiString -Value ([string[]]$values) -Force | Out-Null }
+  else { Remove-ItemProperty $agentKey -Name $name -ErrorAction SilentlyContinue }
+}
+function Get-BundleCerts($path) {
+  $text = Get-Content -Raw -LiteralPath $path
+  [regex]::Matches($text, "-----BEGIN CERTIFICATE-----(.+?)-----END CERTIFICATE-----", "Singleline") | ForEach-Object {
+    $der = [Convert]::FromBase64String(($_.Groups[1].Value -replace "\s", ""))
+    New-Object Security.Cryptography.X509Certificates.X509Certificate2 (,$der)
+  }
+}
+function Open-Root {
+  $s = New-Object Security.Cryptography.X509Certificates.X509Store "Root", "LocalMachine"
+  $s.Open("ReadWrite"); $s
+}
+
+# ---- browser policy -------------------------------------------------------
+$browsers = @(
+  @{ Name = "Chrome"; Id = $ChromeId; Policy = "HKLM:\SOFTWARE\Policies\Google\Chrome"; Update = "https://clients2.google.com/service/update2/crx" },
+  @{ Name = "Edge"; Id = $EdgeId; Policy = "HKLM:\SOFTWARE\Policies\Microsoft\Edge"; Update = "https://edge.microsoft.com/extensionwebstorebase/v1/crx" }
+)
+function Write-Policy($key, $name, $value) {
+  if (-not (Test-Path $key)) { New-Item $key -Force | Out-Null }
+  New-ItemProperty $key -Name $name -PropertyType String -Value $value -Force | Out-Null
+}
+# The first list slot from 9001 that is free or already ours, so another entry is never overwritten.
+function Find-Slot($listKey, $value) {
+  for ($n = [int]$slot; $n -lt [int]$slot + 100; $n++) {
+    $existing = if (Test-Path $listKey) { (Get-ItemProperty $listKey -Name "$n" -ErrorAction SilentlyContinue)."$n" } else { $null }
+    if ($null -eq $existing -or $existing -eq $value) { return "$n" }
+  }
+  throw "no free slot in $listKey"
+}
+
+# AutoLaunchProtocolsFromOrigins is ONE string value holding a JSON array (a dictionary-list policy).
+# We add our entry to whatever array is there and later take out exactly that entry.
+function Add-AutoLaunch($policyKey, $origin) {
+  $entry = [ordered]@{ allowed_origins = @($origin); protocol = "rudrm" }
+  $existing = if (Test-Path $policyKey) { (Get-ItemProperty $policyKey -Name "AutoLaunchProtocolsFromOrigins" -ErrorAction SilentlyContinue).AutoLaunchProtocolsFromOrigins } else { $null }
+  $list = @(); if ($existing) { $list = @(ConvertFrom-Json -InputObject $existing | ForEach-Object { $_ }) }  # ForEach unrolls the array Windows PowerShell 5.1 wraps
+  foreach ($e in $list) { if ($e.protocol -eq "rudrm" -and ($e.allowed_origins -contains $origin)) { return $null } }  # already there: not ours
+  $list += [pscustomobject]$entry
+  Write-Policy $policyKey "AutoLaunchProtocolsFromOrigins" (ConvertTo-Json -InputObject @($list) -Compress -Depth 5)
+  return "$policyKey|$origin"
+}
+function Remove-AutoLaunch($record) {
+  $policyKey, $origin = $record -split "\|", 2
+  $existing = if (Test-Path $policyKey) { (Get-ItemProperty $policyKey -Name "AutoLaunchProtocolsFromOrigins" -ErrorAction SilentlyContinue).AutoLaunchProtocolsFromOrigins } else { $null }
+  if (-not $existing) { return }
+  $keep = @(@(ConvertFrom-Json -InputObject $existing | ForEach-Object { $_ }) | Where-Object { -not ($_.protocol -eq "rudrm" -and ($_.allowed_origins -contains $origin)) })
+  if ($keep.Count) { Write-Policy $policyKey "AutoLaunchProtocolsFromOrigins" (ConvertTo-Json -InputObject @($keep) -Compress -Depth 5) }
+  else { Remove-ItemProperty -LiteralPath $policyKey -Name "AutoLaunchProtocolsFromOrigins" -ErrorAction SilentlyContinue }
+}
+
+function Remove-RecordedPolicy {
+  foreach ($entry in (Get-Recorded "PolicyValues")) {
+    $key, $name = $entry -split "\|", 2
+    Remove-ItemProperty -LiteralPath $key -Name $name -ErrorAction SilentlyContinue
+  }
+  foreach ($record in (Get-Recorded "AutoLaunchEntries")) { Remove-AutoLaunch $record }
+  Set-Recorded "PolicyValues" @()
+  Set-Recorded "AutoLaunchEntries" @()
+}
+
+function Remove-RecordedRoots($keep = @()) {
+  $store = Open-Root
+  try {
+    $left = @()
+    foreach ($thumb in (Get-Recorded "TrustedRoots")) {
+      if ($keep -contains $thumb) { $left += $thumb; continue }
+      $found = $store.Certificates.Find("FindByThumbprint", $thumb, $false)
+      if ($found.Count) { $store.Remove($found[0]) }
+    }
+    Set-Recorded "TrustedRoots" $left
+  } finally { $store.Close() }
+}
+
+if ($Action -eq "DropPolicy") { Remove-RecordedPolicy; return }
+if ($Action -eq "Unconfigure") {
+  Remove-RecordedPolicy
+  Remove-RecordedRoots
+  Remove-Item -LiteralPath $bundleCopy -Force -ErrorAction SilentlyContinue
+  Remove-ItemProperty $agentKey -Name "CaBundle" -ErrorAction SilentlyContinue
+  return
+}
+
+# ---- Configure ------------------------------------------------------------
+if (-not (Test-Path $dataDir)) { New-Item -ItemType Directory $dataDir | Out-Null }
+if (-not (Test-Path $agentKey)) { New-Item $agentKey -Force | Out-Null }
+
+if ($CaBundle) {
+  if (-not (Test-Path -LiteralPath $CaBundle)) {
+    # An upgrade carries the old registry value; if that original file is gone, the copy we made earlier still stands.
+    $current = (Get-ItemProperty $agentKey -Name "CaBundle" -ErrorAction SilentlyContinue).CaBundle
+    if ($current -and (Test-Path -LiteralPath $current)) { $CaBundle = $current } else { throw "CA bundle not found: $CaBundle" }
+  }
+  $certs = @(Get-BundleCerts $CaBundle)
+  if (-not $certs.Count) { throw "no certificate in $CaBundle" }
+  # The agent reads its own copy (the folder is SYSTEM/Administrators-write only, set by the MSI).
+  # Replace it through a temp file, never following a link someone put there.
+  if ((Resolve-Path -LiteralPath $CaBundle).Path -ne $bundleCopy) {
+    if (Test-Path -LiteralPath $bundleCopy) {
+      if ((Get-Item -LiteralPath $bundleCopy -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$bundleCopy is a link" }
+    }
+    $tmp = Join-Path $dataDir ("ca-bundle." + [guid]::NewGuid().ToString("N") + ".tmp")
+    Copy-Item -LiteralPath $CaBundle $tmp
+    Move-Item -LiteralPath $tmp $bundleCopy -Force
+  }
+  New-ItemProperty $agentKey -Name "CaBundle" -PropertyType String -Value $bundleCopy -Force | Out-Null
+
+  if ($TrustCa -eq "1") {
+    $store = Open-Root
+    try {
+      $recorded = @(Get-Recorded "TrustedRoots")
+      $now = @()
+      foreach ($c in ($certs | Where-Object { $_.Subject -eq $_.Issuer })) {
+        $already = $store.Certificates.Find("FindByThumbprint", $c.Thumbprint, $false).Count
+        if (-not $already) { $store.Add($c); $now += $c.Thumbprint }
+        elseif ($recorded -contains $c.Thumbprint) { $now += $c.Thumbprint }  # ours from before
+      }
+    } finally { $store.Close() }
+    # Roots we added earlier that this bundle no longer has go (one that was already trusted
+    # was never recorded, so it is never removed); then the record is what we hold now.
+    Remove-RecordedRoots $now
+    Set-Recorded "TrustedRoots" $now
+  } elseif ($TrustCa -eq "0") {
+    Remove-RecordedRoots
+  }
+}
+
+# What we wrote before goes first, so turning Tier E or policy writing off really removes it.
+Remove-RecordedPolicy
+if ($TierE -eq "1" -and $WritePolicy -eq "1" -and $Server) {
+  $uri = [Uri]$Server
+  if ($uri.Scheme -ne "https") { throw "the server address must start with https://" }
+  $origin = $uri.GetLeftPart([UriPartial]::Authority)
+  $written = @(); $autos = @()
+  foreach ($b in $browsers) {
+    if ($b.Id) {
+      $list = Join-Path $b.Policy "ExtensionInstallForcelist"
+      $value = "$($b.Id);$($b.Update)"
+      $n = Find-Slot $list $value
+      Write-Policy $list $n $value; $written += "$list|$n"
+      $ext = Join-Path $b.Policy "3rdparty\extensions\$($b.Id)\policy"
+      # A server value IT already set is theirs: leave it, and never record it as ours.
+      $mine = if (Test-Path $ext) { (Get-ItemProperty $ext -Name "server" -ErrorAction SilentlyContinue).server } else { $null }
+      if (-not $mine) { Write-Policy $ext "server" $origin; $written += "$ext|server" }
+    }
+    # The rudrm:// allow-list is for the link path, which works without the extension.
+    $r = Add-AutoLaunch $b.Policy $origin
+    if ($r) { $autos += $r }
+  }
+  Set-Recorded "PolicyValues" $written
+  Set-Recorded "AutoLaunchEntries" $autos
+}

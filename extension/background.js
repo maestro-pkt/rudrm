@@ -1,7 +1,7 @@
 // RUDRM Tier E helper - background service worker (plan.md §6).
 // The viewer page in Chrome or Edge can ask two things:
 //   1. "ping" - is the extension installed?
-//   2. "open-viewer" {contentId, user} - ask rudrm-agent, over native
+//   2. "open-viewer" {contentId} - ask rudrm-agent, over native
 //      messaging (agent/src/native_msg.rs), to open the item in its
 //      protected viewer: the agent's own window, excluded from screen
 //      capture, hosting the viewer page in WebView2 (threat model T-20).
@@ -47,18 +47,47 @@ async function handleOpenViewer(message) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(contentId)) {
     throw new Error("contentId must be a UUID");
   }
-  const user = typeof message.user === "string" ? message.user : undefined;
-  const result = await relayToAgent({ type: "open-viewer", contentId, user });
+  // No user: the agent opens the viewer as the person registered on this PC.
+  const result = await relayToAgent({ type: "open-viewer", contentId });
   if (!result.ok) throw new Error(result.error ?? "the protected viewer didn't open");
   return {};
 }
 
-// The viewer page calls chrome.runtime.sendMessage(EXTENSION_ID, ...)
-// (plan.md §6) - externally_connectable in manifest.json is what allows
-// this origin to reach us at all.
-chrome.runtime.onMessageExternal.addListener((message, _sender, sendResponse) => {
+// The RUDRM server's origin comes from browser policy (managed storage, set by
+// the installer or IT; managed_schema.json) and from nowhere else: not from the
+// page, not from storage.local. Without it the extension answers nobody.
+// A development build may also read test-server.js (never packaged:
+// build-package.ps1 leaves it out), which defines globalThis.rudrmTestServer.
+try {
+  importScripts("test-server.js");
+} catch {
+  // not a development build
+}
+
+async function configuredOrigin() {
+  const managed = await chrome.storage.managed.get("server").catch(() => ({}));
+  const value = managed.server ?? globalThis.rudrmTestServer;
+  try {
+    const url = new URL(String(value));
+    return url.protocol === "https:" ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+// The content script (content-bridge.js) forwards the page's requests here.
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {
     try {
+      const configured = await configuredOrigin();
+      let from = null;
+      try {
+        from = new URL(sender.url ?? "").origin;
+      } catch {}
+      if (sender.id !== chrome.runtime.id || !configured || from !== configured) {
+        sendResponse({ ignored: true });
+        return;
+      }
       switch (message?.type) {
         case "ping":
           sendResponse({ ok: true, version: chrome.runtime.getManifest().version });

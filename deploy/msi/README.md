@@ -56,3 +56,14 @@ do it on a test machine or VM. Then check:
 - `chrome://extensions` shows the helper talking to the agent;
 - the Run entry starts the pipe server at sign-in;
 - uninstall removes it all.
+
+## One installer, three features (2026-12-14)
+
+Features `TierD` > `Office` > `TierE`, setup page for the server address and CA, properties
+`SERVER`, `CABUNDLE`, `TRUSTCA`, `WRITEBROWSERPOLICY`, `MACHINECERTISSUER`, and the store extension
+IDs fixed at build time (`build-msi.ps1 -ChromeExtensionId ... -EdgeExtensionId ...`): see
+`docs/installing.md` for people and IT, `docs/extension-publishing.md` for the stores.
+`rudrm-setup.ps1` (custom actions) copies and trusts the CA and writes browser policy, recording
+exactly what it added. `check-msi.ps1 [-Msi path]` inspects a built MSI's tables (features,
+conditions, protocol, setup page). Building needs the WiX UI extension:
+`wix extension add -g WixToolset.UI.wixext/7.0.1`.

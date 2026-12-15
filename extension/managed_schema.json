@@ -1,0 +1,10 @@
+{
+  "type": "object",
+  "properties": {
+    "server": {
+      "title": "RUDRM server",
+      "description": "The RUDRM server's address, for example https://drm.example.com. Only pages on this origin can use the extension.",
+      "type": "string"
+    }
+  }
+}

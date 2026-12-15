@@ -1,0 +1,61 @@
+<!--
+  The setup page for an administrator installing by hand: the RUDRM server's
+  address (required, https://), the CA bundle (required for Office and Tier E)
+  and whether to trust that CA on this PC. It sits between the feature tree
+  (CustomizeDlg) and the install summary (VerifyReadyDlg). Silent installs
+  skip all dialogs and pass SERVER=, CABUNDLE=, TRUSTCA= instead.
+  DEVICEID and DEVICEKEY are for test machines and are never shown here.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Fragment>
+    <UI Id="RudrmUI">
+      <ui:WixUI Id="WixUI_FeatureTree" />
+
+      <Dialog Id="ServerDlg" Width="370" Height="270" Title="RUDRM setup">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.InstallDirDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="340" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Your RUDRM server" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="340" Height="15" Transparent="yes" NoPrefix="yes" Text="Ask your administrator if you don't know these." />
+
+        <Control Id="ServerLabel" Type="Text" X="20" Y="56" Width="330" Height="12" NoPrefix="yes" Text="Server address, starting with https:// (for example https://drm.example.com):" />
+        <Control Id="ServerEdit" Type="Edit" X="20" Y="70" Width="330" Height="18" Property="SERVER" Sunken="yes" />
+
+        <Control Id="CaLabel" Type="Text" X="20" Y="104" Width="330" Height="24" NoPrefix="yes" Text="Full path of your RUDRM CA file (.pem). Needed for the Word and PowerPoint add-ins and Tier E; optional for viewing in the browser only:" />
+        <Control Id="CaEdit" Type="Edit" X="20" Y="130" Width="330" Height="18" Property="CABUNDLE" Sunken="yes" />
+
+        <Control Id="TrustCheck" Type="CheckBox" X="20" Y="162" Width="330" Height="18" Property="TRUSTCA" CheckBoxValue="1" Text="Trust this CA on this PC (so browsers accept the server's certificate)" />
+        <Control Id="Note" Type="Text" X="20" Y="190" Width="330" Height="30" NoPrefix="yes" Text="Each person imports their own certificate (.p12) by double-clicking it. Setup never handles personal certificates." />
+
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)">
+          <Publish Event="NewDialog" Value="CustomizeDlg" />
+        </Control>
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
+          <Publish Event="SpawnDialog" Value="InvalidServerDlg" Order="1" Condition="NOT (SERVER &lt;&lt; &quot;https://&quot;)" />
+          <Publish Event="SpawnDialog" Value="NeedCaDlg" Order="2" Condition="(SERVER &lt;&lt; &quot;https://&quot;) AND NOT CABUNDLE AND (&amp;Office=3 OR &amp;TierE=3)" />
+          <Publish Event="NewDialog" Value="VerifyReadyDlg" Order="3" Condition="(SERVER &lt;&lt; &quot;https://&quot;) AND (CABUNDLE OR NOT (&amp;Office=3 OR &amp;TierE=3))" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <Dialog Id="InvalidServerDlg" Width="260" Height="85" Title="RUDRM setup">
+        <Control Id="Text" Type="Text" X="48" Y="15" Width="194" Height="30" NoPrefix="yes" Text="The server address must start with https:// (for example https://drm.example.com)." />
+        <Control Id="Ok" Type="PushButton" X="102" Y="57" Width="56" Height="17" Default="yes" Cancel="yes" Text="!(loc.WixUIOK)">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+      </Dialog>
+      <Dialog Id="NeedCaDlg" Width="260" Height="85" Title="RUDRM setup">
+        <Control Id="Text" Type="Text" X="48" Y="15" Width="194" Height="30" NoPrefix="yes" Text="The Word and PowerPoint add-ins and Tier E need the RUDRM CA file. Enter its full path, or turn those features off." />
+        <Control Id="Ok" Type="PushButton" X="102" Y="57" Width="56" Height="17" Default="yes" Cancel="yes" Text="!(loc.WixUIOK)">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+      </Dialog>
+
+      <!-- The feature tree and the install summary now go through ServerDlg (Order 4 beats the stock events). -->
+      <Publish Dialog="CustomizeDlg" Control="Next" Event="NewDialog" Value="ServerDlg" Order="4" Condition="NOT Installed" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="ServerDlg" Order="4" Condition="NOT Installed" />
+    </UI>
+  </Fragment>
+</Wix>

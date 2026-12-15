@@ -82,3 +82,17 @@ see what it would remove; it also removes the test-automation switch), or by han
 Remove-Item HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.rudrm.agent
 Remove-Item HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\com.rudrm.agent
 ```
+
+## How it finds the server (2026-12-14)
+
+One build works for any RUDRM server. The server's address is **not** in the extension: it comes
+from browser policy (`storage.managed`, `managed_schema.json`, key `server`), which the installer
+writes (`HKLM\SOFTWARE\Policies\{Google\Chrome,Microsoft\Edge}\3rdparty\extensions\<id>\policy`)
+or IT sets. `content-bridge.js` runs on `https://*/viewer/*` but answers only when the page's origin
+equals that address, and only `ping` and `open-viewer {contentId}`; the page talks to it with
+`window.postMessage` (`server/app/utils/drm-extension.ts`). There is no `externally_connectable`
+any more, and no user in the request: the agent opens the viewer as the registered user.
+
+Development: Playwright can't set policy, so a gitignored `extension/test-server.js`
+(`globalThis.rudrmTestServer = "https://localhost:8443"`) stands in; `tests/manual/viewer-tier-e.mjs`
+writes it. `build-package.ps1` makes the store zip and leaves it out, together with the `key`.
