@@ -385,6 +385,14 @@ DONE with sample.env how to switch to using the KMS and Openbao?
 
 ---
 
+## names
+
+RUDRM
+Reasonable Use Digital Rights Management (RUDRM)
+Reasonable Use Rights Management (RURM)
+Fair Use Digital Rights Management (FUDRM)
+Fair Use Rights Management (FURM)
+
 ## infrastructure
 
 - postgres encryption? Can the KMS manage it?
@@ -396,6 +404,8 @@ DONE with sample.env how to switch to using the KMS and Openbao?
 - bob is trying to send alice a large "sun paper" and it hasn't arrive. How do i debug that?
 - how to delete content from my list?
 - rename "passed on to you" to "Shared with you"
+- add a refresh to the shared with me listboxes
+- the implementation of the share on is not what we need. The share on (partial/full) was supposed to be implemented in the viewer. The user is allowed highlight text and then request to share the highlighted snippet with one or more users. Also from the viewer, the user should be able to request to share the entire content with one or more users.
 
 ## viewer
 
@@ -434,3 +444,5 @@ DONE with sample.env how to switch to using the KMS and Openbao?
 - LOAD TESTING of different size notezs
 
 - Limit with the install approach: The main limit: a local administrator, which includes anyone installing it themselves, could use their machine certificate to enrol a software key and copy it to another PC. Only TPM attestation would stop that, and it's left for later. Hardware Root Of Trust and Device Identity: TPM 2.0 supports a few options for proving a TPM identity to a third party. There are tradeoffs of privacy and security here. There are ways to prove to a remote system that a key is held by a TPM, without identifying a TPM device ID—this is known as anonymous attestation. You can also do the opposite—attesting a unique device ID—which is useful for, say, an enterprise VPN that requires signing in from a company-controlled device.
+
+- Why does it sometimes use enrol instead of enroll?

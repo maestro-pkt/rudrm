@@ -25,6 +25,24 @@ It installs into `Program Files\RUDRM`, per machine:
 msiexec /i rudrm-0.9.0.msi SERVER=https://drm.example.com CABUNDLE="C:\ProgramData\RUDRM\ca-bundle.pem"
 ```
 
+msiexec /i rudrm-0.10.1.msi SERVER=https://drm.local CABUNDLE=C:\RUDRM\ca-bundle.pem
+
+msiexec /i rudrm-0.9.0.msi SERVER=https://drm.local CABUNDLE=C:\RUDRM\ca-bundle.pem EDGEEXTID=jhkemedbachcidmohmgpdjemkocgofnk
+
+msiexec /i rudrm-0.9.1.msi SERVER=https://drm.local CABUNDLE=C:\RUDRM\ca-bundle.pem EDGEEXTID=jhkemedbachcidmohmgpdjemkocgofnk CHROMEEXTID=jhkemedbachcidmohmgpdjemkocgofnk
+
+msiexec /i rudrm-0.9.1.msi SERVER=https://drm.local CABUNDLE=C:\RUDRM\ca-bundle.pem EDGEEXTID=jhkemedbachcidmohmgpdjemkocgofnk CHROMEEXTID=jhkemedbachcidmohmgpdjemkocgofnk /l\*v C:\RUDRM\install.log
+
+msiexec /i rudrm-0.9.5.msi SERVER=https://drm.local CABUNDLE=C:\RUDRM\ca-bundle.pem EDGEEXTID=jhkemedbachcidmohmgpdjemkocgofnk CHROMEEXTID=jhkemedbachcidmohmgpdjemkocgofnk /l\*v C:\RUDRM\install.log
+
+msiexec /i rudrm-0.9.6.msi SERVER=https://drm.local CABUNDLE=C:\RUDRM\ca-bundle.pem EDGEEXTID=jhkemedbachcidmohmgpdjemkocgofnk CHROMEEXTID=jhkemedbachcidmohmgpdjemkocgofnk /l\*v C:\RUDRM\install.log
+
+To build:
+
+```
+deploy/msi/build-msi.ps1 -Version 0.9.4 -IncludeDevExtensionId -ChromeExtensionId jhkemedbachcidmohmgpdjemkocgofnk -EdgeExtensionId jhkemedbachcidmohmgpdjemkocgofnk
+```
+
 Group Policy (`deploy/policy`) overrides any of them. The helpers use the service's key only with
 these machine settings, never with `--config` or `RUDRM_AGENT_CONFIG`.
 

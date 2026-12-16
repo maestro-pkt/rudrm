@@ -6,7 +6,7 @@ services:
       context: ../server
       dockerfile: Dockerfile
     ports:
-      - "3000:3000"
+      - '3000:3000'
     # DOTENV_PRIVATE_KEY comes from the host's server/.env.keys (gitignored,
     # never committed). The app decrypts server/.env itself via dotenvx -
     # no plaintext secrets are set here.
@@ -34,7 +34,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U drm -d drm"]
+      test: ['CMD-SHELL', 'pg_isready -U drm -d drm']
       interval: 5s
       timeout: 5s
       retries: 10
@@ -48,8 +48,8 @@ services:
       RUSTFS_VOLUMES: /data
       RUSTFS_ADDRESS: 0.0.0.0:9000
       RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
-      RUSTFS_CONSOLE_ENABLE: "true"
-      RUSTFS_CONSOLE_CORS_ALLOWED_ORIGINS: "*"
+      RUSTFS_CONSOLE_ENABLE: 'true'
+      RUSTFS_CONSOLE_CORS_ALLOWED_ORIGINS: '*'
       RUSTFS_ACCESS_KEY: drm-rustfs
       RUSTFS_SECRET_KEY: drm-rustfs-secret
     # Not published (S3 API :9000, console :9001); docker-compose.debug.yml
@@ -58,7 +58,7 @@ services:
       - rustfs_data:/data
       - rustfs_logs:/logs
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/health/ready"]
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:9000/health/ready']
       interval: 5s
       timeout: 5s
       retries: 10
@@ -90,19 +90,19 @@ services:
     build:
       context: ../server
       dockerfile: Dockerfile
-    command: ["sh", "-c", "npm run build && npm run start"]
+    command: ['sh', '-c', 'npm run build && npm run start']
     ports:
-      - "8443:8443"
+      - '8443:8443'
       # Prometheus metrics (server.mjs, plain HTTP :9464) are not published:
       # Vector (opensearch profile) scrapes them over the compose network.
     env_file:
       - ../server/.env.keys
     environment:
       PKI_OUT: /pki
-      PORT: "8443"
+      PORT: '8443'
       # For the passthrough proxy (profile `proxy`): a second TLS listener that expects a
       # PROXY protocol line from the proxy container and from nothing else. Not published.
-      PROXY_PROTOCOL_PORT: "8445"
+      PROXY_PROTOCOL_PORT: '8445'
       PROXY_PROTOCOL_TRUSTED: proxy
       # Key backend (deploy/README.md "Key backends"): `file` (default) keeps the KEK in
       # server/.kms/kek.bin and signs licenses with pki/out/pq/license; `kmip` uses the
@@ -141,7 +141,7 @@ services:
       # recreating it, which fails with EBUSY if that dir is itself a
       # mount point. They land in the bind-mounted host tree instead
       # (already gitignored), rebuilt fresh on every container start.
-    profiles: ["pki"]
+    profiles: ['pki']
     depends_on:
       postgres:
         condition: service_healthy
@@ -162,8 +162,8 @@ services:
   # fail just because nobody's built the test PKI yet.
   ocsp-classical:
     image: alpine/openssl:latest
-    profiles: ["pki"]
-    entrypoint: ["openssl"]
+    profiles: ['pki']
+    entrypoint: ['openssl']
     working_dir: /pki
     volumes:
       - ../pki/out:/pki:ro
@@ -171,7 +171,7 @@ services:
     command:
       - ocsp
       - -port
-      - "8888"
+      - '8888'
       - -text
       - -index
       - classical/intermediate/index.txt
@@ -184,8 +184,8 @@ services:
 
   ocsp-pq:
     image: alpine/openssl:latest
-    profiles: ["pki"]
-    entrypoint: ["openssl"]
+    profiles: ['pki']
+    entrypoint: ['openssl']
     working_dir: /pki
     volumes:
       - ../pki/out:/pki:ro
@@ -193,7 +193,7 @@ services:
     command:
       - ocsp
       - -port
-      - "8889"
+      - '8889'
       - -text
       - -index
       - pq/intermediate/index.txt
@@ -213,8 +213,8 @@ services:
   # http://127.0.0.1:5601 (admin / OPENSEARCH_ADMIN_PASSWORD). Chosen over Loki on 2026-12-12.
   audit-shipper:
     image: postgres:17-alpine
-    profiles: ["opensearch"]
-    entrypoint: ["sh", "/ship.sh"]
+    profiles: ['opensearch']
+    entrypoint: ['sh', '/ship.sh']
     environment:
       PGHOST: postgres
       PGUSER: drm
@@ -232,8 +232,8 @@ services:
 
   vector:
     image: timberio/vector:0.63.0-alpine
-    profiles: ["opensearch"]
-    entrypoint: ["sh", "/etc/vector/entrypoint.sh"]
+    profiles: ['opensearch']
+    entrypoint: ['sh', '/etc/vector/entrypoint.sh']
     environment:
       # Vector's own write-only OpenSearch user (created by opensearch-init), not admin.
       VECTOR_OPENSEARCH_PASSWORD: ${VECTOR_OPENSEARCH_PASSWORD:-Rudrm-Ship-2026}
@@ -253,20 +253,24 @@ services:
 
   opensearch:
     image: opensearchproject/opensearch:3.10.1
-    profiles: ["opensearch"]
+    profiles: ['opensearch']
     environment:
       discovery.type: single-node
-      bootstrap.memory_lock: "false"
+      bootstrap.memory_lock: 'false'
       OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
       # Security plugin with the demo certificates; the admin password must have upper and
       # lower case, a digit and a symbol. Dev default - set your own for anything shared.
       OPENSEARCH_INITIAL_ADMIN_PASSWORD: ${OPENSEARCH_ADMIN_PASSWORD:-Rudrm-Dev-2026}
-      DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI: "true"
+      DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI: 'true'
     volumes:
       - opensearch_data:/usr/share/opensearch/data
     mem_limit: 1200m
     healthcheck:
-      test: ["CMD-SHELL", "curl -sk -u admin:$$OPENSEARCH_INITIAL_ADMIN_PASSWORD https://localhost:9200/_cluster/health | grep -q '\"status\":\"\\(green\\|yellow\\)\"'"]
+      test:
+        [
+          'CMD-SHELL',
+          "curl -sk -u admin:$$OPENSEARCH_INITIAL_ADMIN_PASSWORD https://localhost:9200/_cluster/health | grep -q '\"status\":\"\\(green\\|yellow\\)\"'",
+        ]
       interval: 10s
       timeout: 5s
       retries: 30
@@ -274,7 +278,7 @@ services:
 
   opensearch-dashboards:
     image: opensearchproject/opensearch-dashboards:3.10.0
-    profiles: ["opensearch"]
+    profiles: ['opensearch']
     environment:
       NODE_OPTIONS: --max-old-space-size=512
     volumes:
@@ -282,15 +286,15 @@ services:
     mem_limit: 900m
     ports:
       # OPENSEARCH_DASHBOARDS_HOST_PORT if 5601 is taken.
-      - "127.0.0.1:${OPENSEARCH_DASHBOARDS_HOST_PORT:-5601}:5601"
+      - '127.0.0.1:${OPENSEARCH_DASHBOARDS_HOST_PORT:-5601}:5601'
     depends_on:
       opensearch:
         condition: service_healthy
 
   opensearch-init:
     image: curlimages/curl:latest
-    profiles: ["opensearch"]
-    entrypoint: ["sh", "/init/init.sh"]
+    profiles: ['opensearch']
+    entrypoint: ['sh', '/init/init.sh']
     environment:
       OPENSEARCH_ADMIN_PASSWORD: ${OPENSEARCH_ADMIN_PASSWORD:-Rudrm-Dev-2026}
       VECTOR_OPENSEARCH_PASSWORD: ${VECTOR_OPENSEARCH_PASSWORD:-Rudrm-Ship-2026}
@@ -299,7 +303,7 @@ services:
     depends_on:
       opensearch:
         condition: service_healthy
-    restart: "no"
+    restart: 'no'
 
   # Single front door (deploy/README.md "Single front door"):
   #   docker compose --profile pki --profile proxy up -d
@@ -308,22 +312,23 @@ services:
   # Bound to 127.0.0.1 by default; PROXY_BIND=0.0.0.0 to serve other machines (test VMs).
   proxy-cert:
     image: alpine/openssl:latest
-    profiles: ["proxy"]
-    entrypoint: ["sh", "/make-admin-cert.sh"]
+    profiles: ['proxy']
+    entrypoint: ['sh', '/make-admin-cert.sh']
     volumes:
       - ./proxy/make-admin-cert.sh:/make-admin-cert.sh:ro
       - ../pki/out:/pki:ro
       - proxy_certs:/certs
-    restart: "no"
+    restart: 'no'
 
   proxy:
     image: nginx:1.29.8-alpine
-    profiles: ["proxy"]
+    profiles: ['proxy']
     volumes:
       - ./proxy/nginx.conf:/etc/nginx/nginx.conf:ro
       - proxy_certs:/certs:ro
     ports:
-      - "${PROXY_BIND:-127.0.0.1}:${PROXY_HOST_PORT:-443}:443"
+      #- "${PROXY_BIND:-127.0.0.1}:${PROXY_HOST_PORT:-443}:443"
+      - '0.0.0.0:443:443'
     depends_on:
       proxy-cert:
         condition: service_completed_successfully
@@ -337,17 +342,17 @@ services:
   # up to 2 vCPUs). Nothing is published; the server reaches it over mTLS as rudrm-server.
   kms-certs:
     image: alpine/openssl:latest
-    profiles: ["kms"]
-    entrypoint: ["sh", "/make-kms-certs.sh", "tls"]
+    profiles: ['kms']
+    entrypoint: ['sh', '/make-kms-certs.sh', 'tls']
     volumes:
       - ./kms/make-kms-certs.sh:/make-kms-certs.sh:ro
       - ../pki/out:/pki:ro
       - kms_certs:/kms-certs
-    restart: "no"
+    restart: 'no'
 
   kms:
     image: ghcr.io/cosmian/kms:5.30.0
-    profiles: ["kms"]
+    profiles: ['kms']
     environment:
       KMS_TLS_CERT_FILE: /kms-certs/kms.crt
       KMS_TLS_KEY_FILE: /kms-certs/kms.key
@@ -359,8 +364,21 @@ services:
       - kms_certs:/kms-certs:ro
       - kms_data:/data
     healthcheck:
-      test: ["CMD", "curl", "-sf", "--cacert", "/kms-certs/ca-bundle.pem", "--cert", "/kms-certs/rudrm-server.crt",
-             "--key", "/kms-certs/rudrm-server.key", "-o", "/dev/null", "https://kms:9998/version"]
+      test:
+        [
+          'CMD',
+          'curl',
+          '-sf',
+          '--cacert',
+          '/kms-certs/ca-bundle.pem',
+          '--cert',
+          '/kms-certs/rudrm-server.crt',
+          '--key',
+          '/kms-certs/rudrm-server.key',
+          '-o',
+          '/dev/null',
+          'https://kms:9998/version',
+        ]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -372,8 +390,8 @@ services:
 
   kms-init:
     image: ghcr.io/cosmian/kms:5.30.0
-    profiles: ["kms"]
-    entrypoint: ["bash", "/kms-init.sh"]
+    profiles: ['kms']
+    entrypoint: ['bash', '/kms-init.sh']
     volumes:
       - ./kms/kms-init.sh:/kms-init.sh:ro
       - kms_certs:/kms-certs:ro
@@ -381,12 +399,12 @@ services:
     depends_on:
       kms:
         condition: service_healthy
-    restart: "no"
+    restart: 'no'
 
   kms-license-cert:
     image: alpine/openssl:latest
-    profiles: ["kms"]
-    entrypoint: ["sh", "/make-kms-certs.sh", "license"]
+    profiles: ['kms']
+    entrypoint: ['sh', '/make-kms-certs.sh', 'license']
     volumes:
       - ./kms/make-kms-certs.sh:/make-kms-certs.sh:ro
       - ../pki/out:/pki:ro
@@ -394,7 +412,7 @@ services:
     depends_on:
       kms-init:
         condition: service_completed_successfully
-    restart: "no"
+    restart: 'no'
 
   # --- Key backend: OpenBao Transit, profile `openbao` -----------------------------------------
   # MPL-2.0, no usage limits. Transit holds the KEK (aes256-gcm96) and the license-signing key
@@ -402,27 +420,31 @@ services:
   # rudrm-server) and may only encrypt, decrypt and sign (KMS_PROVIDER=openbao). Not published.
   openbao-certs:
     image: alpine/openssl:latest
-    profiles: ["openbao"]
-    entrypoint: ["sh", "/make-kms-certs.sh", "tls"]
+    profiles: ['openbao']
+    entrypoint: ['sh', '/make-kms-certs.sh', 'tls']
     environment:
       SERVER_NAME: openbao
     volumes:
       - ./kms/make-kms-certs.sh:/make-kms-certs.sh:ro
       - ../pki/out:/pki:ro
       - openbao_certs:/kms-certs
-    restart: "no"
+    restart: 'no'
 
   openbao:
     image: ghcr.io/openbao/openbao:2.7.3
-    profiles: ["openbao"]
-    command: ["bao", "server", "-config=/openbao/config/openbao.hcl"]
+    profiles: ['openbao']
+    command: ['bao', 'server', '-config=/openbao/config/openbao.hcl']
     volumes:
       - ./openbao/openbao.hcl:/openbao/config/openbao.hcl:ro
       - openbao_certs:/certs:ro
       - openbao_data:/openbao/file
     healthcheck:
       # 0 unsealed, 2 sealed: both mean it's up (openbao-init unseals it).
-      test: ["CMD-SHELL", "BAO_ADDR=https://openbao:8200 BAO_CACERT=/certs/ca-bundle.pem BAO_CLIENT_CERT=/certs/rudrm-server.crt BAO_CLIENT_KEY=/certs/rudrm-server.key bao status >/dev/null 2>&1; [ $$? -ne 1 ]"]
+      test:
+        [
+          'CMD-SHELL',
+          'BAO_ADDR=https://openbao:8200 BAO_CACERT=/certs/ca-bundle.pem BAO_CLIENT_CERT=/certs/rudrm-server.crt BAO_CLIENT_KEY=/certs/rudrm-server.key bao status >/dev/null 2>&1; [ $$? -ne 1 ]',
+        ]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -434,9 +456,9 @@ services:
 
   openbao-init:
     image: ghcr.io/openbao/openbao:2.7.3
-    profiles: ["openbao"]
-    entrypoint: ["sh", "/openbao-init.sh"]
-    user: "0"   # writes to fresh named volumes, which are root-owned
+    profiles: ['openbao']
+    entrypoint: ['sh', '/openbao-init.sh']
+    user: '0' # writes to fresh named volumes, which are root-owned
     volumes:
       - ./openbao/openbao-init.sh:/openbao-init.sh:ro
       - openbao_certs:/certs:ro
@@ -445,12 +467,12 @@ services:
     depends_on:
       openbao:
         condition: service_healthy
-    restart: "no"
+    restart: 'no'
 
   openbao-license-cert:
     image: alpine/openssl:latest
-    profiles: ["openbao"]
-    entrypoint: ["sh", "/make-kms-certs.sh", "license"]
+    profiles: ['openbao']
+    entrypoint: ['sh', '/make-kms-certs.sh', 'license']
     environment:
       SIGNER_LABEL: OpenBao
     volumes:
@@ -460,7 +482,7 @@ services:
     depends_on:
       openbao-init:
         condition: service_completed_successfully
-    restart: "no"
+    restart: 'no'
 
 volumes:
   postgres_data:
