@@ -24,7 +24,20 @@ export interface ExtensionDecidedEvent {
   contentId: string;
   status: "approved" | "declined" | "ended";
 }
-export type DrmEvent = RevokeEvent | ExtensionRequestEvent | ExtensionDecidedEvent;
+// Print requests (utils/print-requests.ts): same pair, to the creator and then the requester.
+export interface PrintRequestEvent {
+  type: "print-request";
+  requestId: string;
+  contentId: string;
+}
+export interface PrintDecidedEvent {
+  type: "print-decided";
+  requestId: string;
+  contentId: string;
+  status: "approved" | "declined";
+  clean: boolean;
+}
+export type DrmEvent = RevokeEvent | ExtensionRequestEvent | ExtensionDecidedEvent | PrintRequestEvent | PrintDecidedEvent;
 
 type Listener = (event: DrmEvent) => void;
 

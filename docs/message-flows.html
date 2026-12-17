@@ -1580,6 +1580,84 @@
     </figure>
   </section>
 
+
+  <!-- ============================================================ -->
+  <!-- DIAGRAM 17 — print requests (2026-12-16) -->
+  <!-- ============================================================ -->
+  <section class="flow">
+    <p class="flow-eyebrow">17 / printing</p>
+    <h2>Print requests</h2>
+    <figure>
+      <div class="diagram-frame">
+        <svg viewBox="0 0 900 640" role="img" aria-label="Sequence diagram: a viewer asks the owner for one print with a justification; the server checks the tier allows it and pushes an event to the owner; the owner approves or declines (a print without watermark asks are-you-sure first); the viewer is notified; pressing Print spends the approval once, and a clean print may then fetch un-watermarked tiles for two minutes.">
+          <defs>
+            <marker id="arrow-17" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
+            </marker>
+          </defs>
+          <rect x="20" y="16" width="130" height="40" class="lane-box" /><text x="85" y="36" class="lane-label">Viewer</text>
+          <rect x="270" y="16" width="170" height="40" class="lane-box" /><text x="355" y="30" class="lane-label">Server</text><text x="355" y="46" class="lane-label" fill="var(--ink-soft)">print-requests/*</text>
+          <rect x="560" y="16" width="120" height="40" class="lane-box" /><text x="620" y="36" class="lane-label">Postgres</text>
+          <rect x="790" y="16" width="110" height="40" class="lane-box" /><text x="845" y="30" class="lane-label">Owner</text><text x="845" y="46" class="lane-label" fill="var(--ink-soft)">(creator)</text>
+
+          <line x1="85" y1="56" x2="85" y2="610" class="lifeline" />
+          <line x1="355" y1="56" x2="355" y2="610" class="lifeline" />
+          <line x1="620" y1="56" x2="620" y2="610" class="lifeline" />
+          <line x1="845" y1="56" x2="845" y2="610" class="lifeline" />
+
+          <text x="34" y="100" class="step-num">1</text>
+          <line x1="85" y1="104" x2="350" y2="104" class="msg" marker-end="url(#arrow-17)" />
+          <text x="220" y="94" class="msg-label">POST /api/print-requests {justification, clean}</text>
+          <text x="34" y="188" class="step-num">3</text>
+          <line x1="355" y1="192" x2="615" y2="192" class="msg" marker-end="url(#arrow-17)" />
+          <text x="487" y="182" class="msg-label">INSERT print_requests (pending); audit</text>
+          <text x="34" y="232" class="step-num">4</text>
+          <line x1="355" y1="236" x2="840" y2="236" class="msg" marker-end="url(#arrow-17)" />
+          <text x="600" y="226" class="msg-label">SSE print-request → Requests badge</text>
+          <text x="34" y="276" class="step-num">5</text>
+          <line x1="845" y1="280" x2="360" y2="280" class="msg" marker-end="url(#arrow-17)" />
+          <text x="600" y="270" class="msg-label">POST …/:id/decide {approve | decline}</text>
+          <text x="34" y="364" class="step-num">7</text>
+          <line x1="355" y1="368" x2="615" y2="368" class="msg" marker-end="url(#arrow-17)" />
+          <text x="487" y="358" class="msg-label">status = approved | declined; audit</text>
+          <text x="34" y="408" class="step-num">8</text>
+          <line x1="355" y1="412" x2="90" y2="412" class="msg" marker-end="url(#arrow-17)" />
+          <text x="220" y="402" class="msg-label">SSE print-decided → toast + Print button</text>
+          <text x="34" y="452" class="step-num">9</text>
+          <line x1="85" y1="456" x2="350" y2="456" class="msg" marker-end="url(#arrow-17)" />
+          <text x="220" y="446" class="msg-label">POST …/:id/use (Print pressed)</text>
+          <text x="34" y="540" class="step-num">11</text>
+          <line x1="355" y1="544" x2="615" y2="544" class="msg" marker-end="url(#arrow-17)" />
+          <text x="487" y="534" class="msg-label">approved → used (atomic); audit</text>
+          <text x="34" y="584" class="step-num">12</text>
+          <line x1="85" y1="588" x2="350" y2="588" class="msg" marker-end="url(#arrow-17)" />
+          <text x="220" y="578" class="msg-label">GET /api/segment/:id?clean=1 (tiles)</text>
+          <text x="34" y="148" class="step-num">2</text>
+          <rect x="195" y="130" width="360" height="28" class="pill" /><text x="355" y="145" class="pill-text">canRequestPrint? one open per kind?</text>
+          <text x="34" y="324" class="step-num">6</text>
+          <rect x="195" y="306" width="360" height="28" class="pill" /><text x="355" y="321" class="pill-text">caller = content.createdBy?  clean: "Are you sure?"</text>
+          <text x="34" y="504" class="step-num">10</text>
+          <rect x="195" y="486" width="360" height="28" class="pill" /><text x="355" y="501" class="pill-text">only the requester, only once</text>
+        </svg>
+      </div>
+      <figcaption>
+        Added 2026-12-16. The creator turns <strong>Ask to print</strong> on per tier; without it
+        the viewer shows no print buttons and the page prints nothing. The viewer's
+        <strong>Request print…</strong> and <strong>Request print without watermark…</strong>
+        each open a justification dialog (required, 500 characters). The owner reads the
+        justification on the Requests page; approving a request <em>without watermark</em> first
+        asks "Are you sure?". The requester is told over <code>/api/events</code>
+        (<code>print-decided</code>, a toast and the Print button). One approval is one print:
+        step 11 is an atomic <code>approved → used</code>. A clean print refetches the image
+        tiles with <code>?clean=1</code>, which the server serves only to the person who used an
+        approved clean request, for 2 minutes (<code>utils/print-requests.ts</code>); the screen
+        stays watermarked, and printed text drops the text watermark. Request, approve, decline
+        and use each append an audit row. Verified by <code>p12-print.test.ts</code> (P12-01 to
+        P12-07) and <code>tests/manual/print-browser.mjs</code> (P12-20 to P12-24).
+      </figcaption>
+    </figure>
+  </section>
+
   <footer>
     Generated alongside the RUDRM build. Source: <code>docs/message-flows.html</code> in the repo
     — update both when the flows it describes change.

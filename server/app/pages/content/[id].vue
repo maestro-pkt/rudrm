@@ -48,11 +48,6 @@ const sealState = computed(() => {
   return "active";
 });
 const sealText = computed(() => ({ active: "Active", revoked: "Revoked", expired: "Closed", draft: "Draft" })[sealState.value] ?? sealState.value);
-const canShare = computed(() => {
-  const m = meta.value;
-  if (!m || m.status !== "active") return false;
-  return m.policies.some((p: any) => m.yourAllowedTiers.includes(p.tier) && (p.canShare || p.canShareWhole));
-});
 
 function summarize(r: { revokedLicenses: string[]; revokedShares: string[] }) {
   const parts = [];
@@ -162,7 +157,6 @@ const rangeText = (s: any) =>
           </p>
           <div class="pq-actions top">
             <NuxtLink v-if="meta.status === 'active'" :to="`/viewer/${id}`" target="_blank"><Button label="Open in viewer" severity="secondary" /></NuxtLink>
-            <NuxtLink v-if="canShare" :to="`/share/${id}`"><Button label="Share…" severity="secondary" /></NuxtLink>
             <Button label="Copy content ID" severity="secondary" text @click="copyId" />
             <span class="pq-id pq-muted">{{ id }}</span>
           </div>

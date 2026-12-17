@@ -107,7 +107,6 @@ const stateKey = (s: string) => (s === "active" ? "live" : s === "closed" || s =
             <template #body="{ data }">
               <div v-if="data.status === 'active'" class="acts">
                 <NuxtLink :to="`/viewer/${data.contentId}`" target="_blank"><Button label="Open" size="small" /></NuxtLink>
-                <NuxtLink :to="`/share/${data.contentId}`"><Button label="Share on…" size="small" severity="secondary" text /></NuxtLink>
               </div>
               <div v-else class="acts ext">
                 <span v-if="reqLabel(data.extensionRequest)" class="pq-muted small">{{ reqLabel(data.extensionRequest) }}</span>
@@ -141,7 +140,6 @@ const stateKey = (s: string) => (s === "active" ? "live" : s === "closed" || s =
             <template #body="{ data }">
               <div v-if="data.status === 'active'" class="acts">
                 <NuxtLink :to="`/viewer/${data.contentId}`" target="_blank"><Button label="Open" size="small" /></NuxtLink>
-                <NuxtLink :to="`/share/${data.contentId}`"><Button label="Share on…" size="small" severity="secondary" text /></NuxtLink>
               </div>
               <div v-else class="acts ext">
                 <span v-if="reqLabel(data.extensionRequest)" class="pq-muted small">{{ reqLabel(data.extensionRequest) }}</span>

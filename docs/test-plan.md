@@ -509,7 +509,7 @@ Grants: `$c clip alice $CLIP ppt`. Scripted rows: `pwsh tests/manual/ppt-phase7.
 
 ## Phase 8 - Creator & admin console (browser)
 
-The console is the Nuxt pages at `/content`, `/content/new`, `/content/<id>`, `/share/<id>`,
+The console is the Nuxt pages at `/content`, `/content/new`, `/content/<id>`,
 `/inbox` and `/admin`, built with OpenVue. Sign in as **alice** (creator and the only admin)
 unless a row says otherwise. Admin rights come from `users.is_admin`, set by `npm run db:seed`.
 
@@ -574,7 +574,7 @@ PLAYWRIGHT_HOME=<playwright browsers dir> node tests/manual/creator-browser.mjs 
 | P8-22 | Change the key lifetime and tick **Share a part** for Tier D, **Save changes** | Saved; the page reloads with the new values |
 | P8-23 | bob opens the item in the viewer | He gets a license; it shows under **Who has access now** |
 | P8-24 | alice clicks **Revoke** on bob's license | It shows as revoked |
-| P8-25 | bob shares part 2 with carol, with a note | The share is created |
+| P8-25 | bob opens the item in the viewer, highlights paragraph 2, **Share selection…**, picks carol, adds a note | **Share selection…** is shown (the item allows parts), **Share all…** is not (it doesn't allow the whole item); the dialog names paragraph 2; the share is created |
 | P8-26 | bob looks at the nav and opens `/admin` | No Admin link; the page refuses |
 | P8-27 | carol opens **Shared with me** | The share, "part 2", its note, state active |
 | P8-28 | alice opens **Admin**: People, Revocations, Audit log, **Check the chain** | Each tab loads; the chain check gives a verdict |
@@ -837,6 +837,30 @@ install the MSI on the dev machine.
 (including `rudrm-setup.ps1`, the setup page as rendered, the upgrade feature carry-over and the
 protocol handler) has never been installed. Until they are run, none of the installer's behaviour
 on a real PC is verified, only its tables and the agent, extension and page parts above.
+
+## Phase 12 - Print requests
+
+**What it proves:** printing is off unless the creator allows asking; each print is one approval
+by the creator, with the requester's justification; the requester is notified; a print without
+watermark needs a second "are you sure" and only then can un-watermarked tiles be fetched.
+API rows are `tests/api/p12-print.test.ts`; browser rows are `PLAYWRIGHT_HOME=<dir> node
+tests/manual/print-browser.mjs [--channel msedge]`. Diagram 17 in `message-flows.html`.
+
+| ID | Step | Expected |
+|---|---|---|
+| P12-01 | Create items with and without **Ask to print** for Tier D; bob asks on the one without | 403 `can't be requested`; `GET /api/content/:id` shows `canRequestPrint` true / false |
+| P12-02 | Ask with an empty or 501-character justification; ask as the creator; ask with no or an unenrolled certificate | 400 `justification`; 400 `you made this item`; 401 |
+| P12-03 | bob asks (alice listens on `/api/events`); ask again; ask for the clean kind | 200 and alice gets a `print-request` event, her pending count rises by one; second ask 409 `already asked`; the clean ask 200 (its own request); alice's list shows the justification, bob's shows both, carol's none |
+| P12-04 | bob tries to decide; alice decides with a bad value, then approves | 404; 400; 200 and bob gets `print-decided` `approved`; a second decision 409 |
+| P12-05 | carol, then bob, spends the approval; bob again; bob spends the still-pending clean request | 404; 200; 409 `already used`; 409 `isn't approved` |
+| P12-06 | alice declines bob's clean request | bob gets `print-decided` `declined`; using it 409; bob can ask again |
+| P12-07 | bob requests `?clean=1` image tiles before asking, after asking, after approval, then after spending the approval | 403 `no approved clean print` the first three times; 200 after, and the plaintext differs from the watermarked tile; after 2 minutes 403 again |
+| P12-20 | bob opens an item that allows asking; **Request print…**, types a reason, **Send request** | "Print request sent"; the button reads "Print request sent" and is disabled. Same for **Request print without watermark…** |
+| P12-21 | alice opens **Requests** | The print requests are in the same **Waiting for you** list as extension requests, with the justifications; the nav badge counts them |
+| P12-22 | alice approves the plain one | bob gets a toast "Print approved" and the button becomes **Print…** |
+| P12-23 | alice approves the one without watermark | A dialog asks "Are you sure?" naming the person and item; **Cancel** leaves it pending; **Yes, approve** approves |
+| P12-24 | bob is told of the clean approval | Toast "Print without watermark approved"; the button becomes **Print without watermark…** |
+| P12-25 | By hand: bob presses **Print…**, then **Print without watermark…** on an image item | The print preview shows the content without toolbar; the first keeps bob's watermark, the second has none; the button goes back to "Request print…"; Ctrl+P without an approval prints nothing |
 
 ## Reset and cleanup
 

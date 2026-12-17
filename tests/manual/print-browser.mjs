@@ -1,0 +1,64 @@
+// Print requests in a real Chrome/Edge (2026-12-16): bob asks from the viewer
+// (justification dialog), alice approves on Requests (a clean print asks
+// "are you sure?"), bob is notified and the Print button appears.
+//   PLAYWRIGHT_HOME=<dir with playwright> node tests/manual/print-browser.mjs [--channel msedge] [--headed]
+import { createRequire } from "node:module";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { http, fixture } from "../lib/drm.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const { chromium } = createRequire(
+  process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
+)("playwright");
+const SERVER = process.env.DRM_SERVER ?? "https://localhost:8443";
+const PKI_OUT = resolve(process.env.PKI_OUT ?? join(HERE, "..", "..", "pki", "out"));
+const args = process.argv.slice(2);
+const channel = args.includes("--channel") ? args[args.indexOf("--channel") + 1] : "chrome";
+const ok = (id, cond) => { console.log(`${id.padEnd(50)} ${cond ? "PASS" : "FAIL"}`); if (!cond) process.exitCode = 1; };
+
+const TITLE = `Print check ${Date.now()}`;
+const res = await http("alice", "POST", "/api/content", fixture("text-basic.json", {
+  title: TITLE,
+  policies: [{ tier: "D", canView: true, canRequestPrint: true }],
+}));
+const itemId = res.data.id;
+
+const browser = await chromium.launch({ channel, headless: !args.includes("--headed") });
+const as = async (who) => (await browser.newContext({
+  ignoreHTTPSErrors: true, viewport: { width: 1280, height: 900 },
+  clientCertificates: [{ origin: SERVER, certPath: join(PKI_OUT, "classical", "users", `${who}.crt`), keyPath: join(PKI_OUT, "classical", "users", `${who}.key`) }],
+})).newPage();
+try {
+  const bob = await as("bob");
+  await bob.goto(`${SERVER}/viewer/${itemId}`);
+  await bob.getByRole("button", { name: "Request print…" }).click();
+  await bob.getByLabel("Why do you need to print it?").fill("Taking it to the Monday review.");
+  await bob.getByRole("button", { name: "Send request" }).click();
+  await bob.getByText("Print request sent.").waitFor();
+  ok("P12-20 bob asks from the viewer", true);
+  await bob.getByRole("button", { name: "Request print without watermark…" }).click();
+  await bob.getByLabel("Why do you need to print it?").fill("Needs a clean copy for the board pack.");
+  await bob.getByRole("button", { name: "Send request" }).click();
+  await bob.getByRole("dialog").waitFor({ state: "hidden" });
+
+  const alice = await as("alice");
+  await alice.goto(`${SERVER}/requests`);
+  const rows = alice.locator('[data-testid="waiting"] tr', { hasText: TITLE });
+  await rows.first().waitFor();
+  ok("P12-21 alice sees the justifications", (await rows.allInnerTexts()).join().includes("Monday review"));
+  await rows.filter({ hasText: "Taking it to the Monday" }).getByRole("button", { name: "Approve" }).click();
+  await bob.getByText("Print approved").first().waitFor();
+  await bob.getByRole("button", { name: "Print…", exact: true }).waitFor();
+  ok("P12-22 bob is notified and can print", true);
+
+  await rows.filter({ hasText: "clean copy" }).getByRole("button", { name: "Approve" }).click();
+  const sure = alice.getByRole("dialog", { name: /without watermark/ });
+  await sure.waitFor();
+  ok("P12-23 a clean approval asks 'are you sure'", (await sure.innerText()).includes("Are you sure?"));
+  await sure.getByRole("button", { name: "Yes, approve" }).click();
+  await bob.getByText("Print without watermark approved").first().waitFor();
+  ok("P12-24 bob is notified of the clean approval", true);
+} finally {
+  await browser.close();
+}

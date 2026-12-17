@@ -3,7 +3,7 @@
 import { and, count, eq } from "drizzle-orm";
 import { defineEventHandler } from "h3";
 import { db } from "../../db";
-import { content, extensionRequests } from "../../db/schema";
+import { content, extensionRequests, printRequests } from "../../db/schema";
 import { requireUser } from "../../utils/auth";
 
 export default defineEventHandler(async (event) => {
@@ -13,5 +13,10 @@ export default defineEventHandler(async (event) => {
     .from(extensionRequests)
     .innerJoin(content, eq(content.id, extensionRequests.contentId))
     .where(and(eq(content.createdBy, caller.userId), eq(extensionRequests.status, "pending")));
-  return { pending: Number(row?.n ?? 0) };
+  const [prints] = await db
+    .select({ n: count() })
+    .from(printRequests)
+    .innerJoin(content, eq(content.id, printRequests.contentId))
+    .where(and(eq(content.createdBy, caller.userId), eq(printRequests.status, "pending")));
+  return { pending: Number(row?.n ?? 0) + Number(prints?.n ?? 0) };
 });

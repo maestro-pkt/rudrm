@@ -146,16 +146,26 @@ try {
   const acc = await api(alice, `/api/content/${itemId}/access`);
   check("P8-24 revoke a license from the item page", acc.data.licenses[0].state === "revoked");
 
-  await bob.goto(`${SERVER}/share/${itemId}`);
-  await bob.getByRole("combobox", { name: "Share with" }).click();
+  // Sharing happens in the viewer: highlight text, "Share selection…". The text
+  // sits in a closed shadow root, so triple-click the second paragraph by position.
+  await bob.goto(`${SERVER}/viewer/${itemId}`);
+  const surface = bob.locator(".viewer-surface");
+  await surface.waitFor();
+  await bob.getByRole("button", { name: "Share selection…" }).waitFor();
+  check("P8-25a no 'Share all' where the item doesn't allow it", await bob.getByRole("button", { name: "Share all…" }).count() === 0);
+  const box = await surface.boundingBox();
+  await bob.mouse.click(box.x + 120, box.y + 68, { clickCount: 3 }); // second paragraph
+  await bob.getByRole("button", { name: "Share selection…" }).click();
+  const dialog = bob.getByRole("dialog", { name: "Share" });
+  await dialog.waitFor();
+  check("P8-25b the dialog names the highlighted block", (await dialog.innerText()).includes("block 2,"));
+  await dialog.locator(".p-multiselect").click();
   await bob.getByRole("option", { name: /Carol/ }).click();
-  await bob.locator("#from").fill("2");
-  await bob.locator("#until").fill("2");
-  await bob.locator("#until").blur();
-  await bob.getByLabel("Note").fill("Carol, the second paragraph is the one I meant.");
+  await bob.keyboard.press("Escape");
+  await dialog.getByLabel("Note").fill("Carol, the second paragraph is the one I meant.");
   await shot(bob, "05-share");
-  await bob.getByRole("button", { name: "Share", exact: true }).click();
-  await bob.waitForURL(/\/inbox$/);
+  await dialog.getByRole("button", { name: "Share", exact: true }).click();
+  await bob.getByText(/Shared your selection with 1 person/).waitFor();
   check("P8-25 a recipient shares part of it", true);
 
   await bob.goto(`${SERVER}/admin`);

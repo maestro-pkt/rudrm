@@ -197,6 +197,8 @@ export const policies = pgTable("policies", {
   canClipPpt: boolean("can_clip_ppt").notNull().default(false),
   canShare: boolean("can_share").notNull().default(false),
   canShareWhole: boolean("can_share_whole").notNull().default(false),
+  // Printing is off by default; with this on, a viewer may ask the creator for a one-time print.
+  canRequestPrint: boolean("can_request_print").notNull().default(false),
 }, (table) => [
   uniqueIndex("policies_content_tier_idx").on(table.contentId, table.tier),
 ]);
@@ -337,6 +339,30 @@ export const extensionRequests = pgTable("extension_requests", {
 ]);
 
 // --- revocation / audit -------------------------------------------------------
+
+// A viewer's request to print once (2026-12-16). "clean" asks for the print
+// without watermarks. The creator decides; an approval is spent by one print
+// (status "used", usedAt) - /api/print-requests/:id/use. Clean tiles are served
+// only for a short while after that (utils/print-requests.ts).
+export const printStatusEnum = pgEnum("print_status", ["pending", "approved", "declined", "used"]);
+
+export const printRequests = pgTable("print_requests", {
+  id: uuid().defaultRandom().primaryKey(),
+  contentId: uuid("content_id").notNull().references(() => content.id),
+  requestedBy: uuid("requested_by").notNull().references(() => users.id),
+  clean: boolean().notNull().default(false),
+  justification: text().notNull(),
+  status: printStatusEnum().notNull().default("pending"),
+  decidedBy: uuid("decided_by").references(() => users.id),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  // One open request per person, item and kind.
+  uniqueIndex("print_requests_pending_idx")
+    .on(table.contentId, table.requestedBy, table.clean)
+    .where(sql`status = 'pending'`),
+]);
 
 export const revocations = pgTable("revocations", {
   id: uuid().defaultRandom().primaryKey(),

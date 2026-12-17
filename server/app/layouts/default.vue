@@ -1,4 +1,5 @@
 <script setup lang="ts">
+const toast = useToast();
 const session = useSession();
 const route = useRoute();
 const links = computed(() => {
@@ -19,7 +20,7 @@ watch(
   (signedIn) => {
     if (!signedIn) return;
     refreshPendingRequests();
-    connectDrmEvents();
+    connectDrmEvents(toast);
   },
   { immediate: true },
 );

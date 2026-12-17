@@ -12,6 +12,7 @@ import { aesGcmDecrypt, aesGcmEncrypt } from "../../utils/aes-gcm";
 import { assertUuid } from "../../utils/ids";
 import { unwrapKey } from "../../utils/kms";
 import { getObject } from "../../utils/s3";
+import { cleanPrintOpen } from "../../utils/print-requests";
 import { applyVisibleWatermark } from "../../utils/watermark";
 
 export default defineEventHandler(async (event) => {
@@ -54,7 +55,14 @@ export default defineEventHandler(async (event) => {
 
   let blob = await getObject(segRow.objectKey);
 
-  if (segRow.kind === "image_tile") {
+  // ?clean=1 skips the burned-in mark, only inside the window after the
+  // person spent an approved clean-print request (utils/print-requests.ts).
+  const wantClean = getQuery(event).clean === "1";
+  if (wantClean && !(await cleanPrintOpen(licenseRow.contentId, mtls.userId))) {
+    throw createError({ statusCode: 403, statusMessage: "no approved clean print" });
+  }
+
+  if (segRow.kind === "image_tile" && !wantClean) {
     // Per-viewer visible watermark (plan.md §5), burned in at serve time
     // since the label depends on who's viewing and when. Re-encrypted
     // with the SAME DEK the client already has from /api/lease (fresh

@@ -93,6 +93,7 @@ export default defineEventHandler(async (event) => {
       canClipPpt: p.canClipPpt,
       canShare: p.canShare,
       canShareWhole: p.canShareWhole,
+      canRequestPrint: p.canRequestPrint,
     })),
     // Addressing is the creator's business; recipients don't see each other.
     recipients: isCreator ? recipientRows : undefined,

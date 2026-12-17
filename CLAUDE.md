@@ -750,6 +750,30 @@ extension is view-only. Ending revokes the requester's live licenses if their ac
 Tests: `tests/api/p5-extensions.test.ts` (P5-20 to P5-28, P5-32, P5-33), `tests/manual/extension-browser.mjs`
 (P5-29 to P5-31, verified in Edge).
 
+### Print requests and viewer sharing (2026-12-16)
+
+**Sharing is done in the viewer**, not on a page of its own (`pages/share/[id].vue` is gone):
+**Share selection…** (highlight text first; `selectedSegmentRange()` ends a triple-click at the
+paragraph, not the start of the next) and **Share all…**, each shown only if the viewing tier's
+`policies` row has `canShare` / `canShareWhole` (selection is hidden on image items); one
+`POST /api/share` per chosen person. `server/utils/access.ts` still decides.
+
+**Printing** is off unless the tier's rules have `canRequestPrint` (migration 0015, rules column
+**Ask to print**). The viewer's **Request print…** / **Request print without watermark…** open a
+justification dialog (required, 500 chars) -> `POST /api/print-requests` (table `print_requests`,
+`print_status` enum, one pending per person/item/kind). The creator answers on **Requests**
+(the same lists as extension requests, `pages/requests.vue`; approving a *clean* request asks "Are you sure?" first) via
+`POST /api/print-requests/:id/decide`; the requester gets SSE `print-decided` (toast + button).
+An approval is **one print**: `POST /api/print-requests/:id/use` is an atomic approved -> used.
+`@media print` hides the whole viewer unless `data-printing` is set (only while an approved print
+runs). For a clean print the viewer refetches tiles with `?clean=1`, which `api/segment/[id].get.ts`
+serves only to the person who used an approved clean request, for 2 minutes
+(`utils/print-requests.ts` `cleanPrintOpen`); the screen stays watermarked. The nav badge
+(`extension-requests/pending-count`) counts print requests too. Audit: `print.requested/approved/
+declined/used`. Tests: `tests/api/p12-print.test.ts` (P12-01 to P12-07),
+`tests/manual/print-browser.mjs` (P12-20 to P12-24); `creator-browser.mjs` covers the viewer share.
+Not covered: the actual print preview (P12-25 by hand). Diagram 17.
+
 ### Monitoring (2026-12-12)
 
 `server/utils/metrics.ts` (prom-client) keeps one registry on `globalThis`; `server.mjs` serves it

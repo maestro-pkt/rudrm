@@ -39,11 +39,13 @@ interface ContentMeta {
   contentType: "text" | "image" | "document";
   imageWidth: number | null;
   imageHeight: number | null;
-  policies: { tier: string; canView: boolean; canClipWord: boolean; canClipPpt: boolean }[];
+  policies: { tier: string; canView: boolean; canClipWord: boolean; canClipPpt: boolean; canShare: boolean; canShareWhole: boolean; canRequestPrint: boolean }[];
+  yourShareRange?: { kind: "whole" } | { kind: "range"; startIndex: number; endIndex: number };
   segments: SegmentMeta[];
 }
 
 const route = useRoute();
+const toast = useToast();
 const contentId = route.params.id as string;
 
 const status = ref<"loading" | "error" | "ready" | "managed-only" | "elsewhere" | "ended">("loading");
@@ -87,6 +89,167 @@ const canClip = computed(() => ({
   word: !!contentMeta.value && contentMeta.value.contentType !== "image" && !!viewPolicy.value?.canClipWord,
   ppt: !!contentMeta.value && contentMeta.value.contentType !== "image" && !!viewPolicy.value?.canClipPpt,
 }));
+// Sharing (plan.md §8) offered only where the viewing tier's rules allow it.
+// A selection needs text to select; someone who was themselves shared only a
+// snippet can't pass on the whole item (the server enforces both).
+const canShare = computed(() => ({
+  part: !!contentMeta.value && contentMeta.value.contentType !== "image" && !!viewPolicy.value?.canShare,
+  whole: !!viewPolicy.value?.canShareWhole && contentMeta.value?.yourShareRange?.kind !== "range",
+}));
+type DirUser = { email: string; displayName: string };
+const shareOpen = ref(false);
+const shareBusy = ref(false);
+const shareError = ref("");
+const shareMessage = ref("");
+const sharePeople = ref<DirUser[]>([]);
+const shareTo = ref<DirUser[]>([]);
+const shareNote = ref("");
+// What the open dialog will send: the paragraphs the selection touched, or everything.
+const shareRange = ref<{ kind: "whole" } | { kind: "range"; startIndex: number; endIndex: number }>({ kind: "whole" });
+const shareWhat = computed(() => {
+  const r = shareRange.value;
+  if (r.kind === "whole") return "the whole item";
+  const what = contentMeta.value?.contentType === "text" ? "paragraph" : "block";
+  return r.startIndex === r.endIndex
+    ? `${what} ${r.startIndex + 1}, which contains your selection`
+    : `${what}s ${r.startIndex + 1} to ${r.endIndex + 1}, which contain your selection`;
+});
+
+async function openShare(whole: boolean) {
+  shareMessage.value = "";
+  shareError.value = "";
+  if (whole) {
+    shareRange.value = { kind: "whole" };
+  } else {
+    const sel = selectedSegmentRange();
+    if (!sel) {
+      shareMessage.value = "Select the text to share first.";
+      return;
+    }
+    shareRange.value = { kind: "range", startIndex: sel.startIndex, endIndex: sel.endIndex };
+  }
+  try {
+    if (!sharePeople.value.length) {
+      const res = await fetch("/api/users/directory");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      sharePeople.value = await res.json();
+    }
+    shareTo.value = [];
+    shareNote.value = "";
+    shareOpen.value = true;
+  } catch (err) {
+    shareMessage.value = `Couldn't load people: ${(err as Error).message}`;
+  }
+}
+
+async function sendShare() {
+  shareBusy.value = true;
+  shareError.value = "";
+  const failed: string[] = [];
+  let sent = 0;
+  for (const person of shareTo.value) {
+    const res = await fetch("/api/share", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contentId,
+        sharedToEmail: person.email,
+        tier: viewTier.value,
+        contextNote: shareNote.value.trim() || undefined,
+        range: shareRange.value,
+      }),
+    });
+    if (res.ok) sent++;
+    else failed.push(`${person.displayName}: ${(await res.json().catch(() => ({}))).statusMessage ?? `HTTP ${res.status}`}`);
+  }
+  shareBusy.value = false;
+  if (failed.length) {
+    shareTo.value = shareTo.value.filter((p) => failed.some((f) => f.startsWith(`${p.displayName}:`)));
+    shareError.value = `Not shared with ${failed.join("; ")}`;
+    if (sent) shareMessage.value = `Shared with ${sent} ${sent === 1 ? "person" : "people"}.`;
+    return;
+  }
+  shareOpen.value = false;
+  shareMessage.value = `Shared ${shareRange.value.kind === "whole" ? "the whole item" : "your selection"} with ${sent} ${sent === 1 ? "person" : "people"}.`;
+}
+
+// Printing (2026-12-16): off unless the creator's rules for this tier say people may
+// ask. Each print is one approval by the creator, with a justification; "without
+// watermark" is a separate ask. Pressing Print spends the approval.
+type PrintReq = { id: string; clean: boolean; status: "pending" | "approved" | "declined" | "used" };
+const canAskPrint = computed(() => !!viewPolicy.value?.canRequestPrint);
+const printReqs = ref<PrintReq[]>([]);
+const printAskOpen = ref(false);
+const printAskClean = ref(false);
+const printJustification = ref("");
+const printBusy = ref(false);
+const printError = ref("");
+const printMessage = ref("");
+// The newest open (pending or approved) request of a kind.
+const openPrint = (clean: boolean) =>
+  printReqs.value.find((r) => r.clean === clean && (r.status === "pending" || r.status === "approved"));
+// While set, the page shows un-watermarked content (clean print only).
+const cleanPrint = ref(false);
+const printing = ref(false);
+
+async function loadPrintReqs() {
+  if (!canAskPrint.value) return;
+  try {
+    const res = await fetch(`/api/print-requests?contentId=${contentId}`);
+    if (res.ok) printReqs.value = (await res.json()).outgoing;
+  } catch {
+    // Offline or signed out: the buttons just stay as they were.
+  }
+}
+
+function openPrintAsk(clean: boolean) {
+  printAskClean.value = clean;
+  printJustification.value = "";
+  printError.value = "";
+  printAskOpen.value = true;
+}
+
+async function sendPrintAsk() {
+  printBusy.value = true;
+  printError.value = "";
+  const res = await fetch("/api/print-requests", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ contentId, justification: printJustification.value, clean: printAskClean.value }),
+  });
+  printBusy.value = false;
+  if (!res.ok) {
+    printError.value = (await res.json().catch(() => ({}))).statusMessage ?? `HTTP ${res.status}`;
+    return;
+  }
+  printAskOpen.value = false;
+  printMessage.value = "Print request sent. You'll be told when the owner answers.";
+  await loadPrintReqs();
+}
+
+// Spend the approval, show the print version (clean: fetched un-watermarked
+// just now), print, then put the normal view back.
+async function printNow(clean: boolean) {
+  const req = printReqs.value.find((r) => r.clean === clean && r.status === "approved");
+  if (!req || printing.value) return;
+  printing.value = true;
+  printMessage.value = "";
+  try {
+    const res = await fetch(`/api/print-requests/${req.id}/use`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).statusMessage ?? `HTTP ${res.status}`);
+    cleanPrint.value = clean;
+    await renderAll(false);
+    await nextTick();
+    window.print();
+  } catch (err) {
+    printMessage.value = `Couldn't print: ${(err as Error).message}`;
+  } finally {
+    cleanPrint.value = false;
+    printing.value = false;
+    if (status.value === "ready") renderAll(false).catch((e) => console.error("re-render failed", e));
+    await loadPrintReqs();
+  }
+}
 
 const textHost = ref<HTMLDivElement | null>(null);
 const canvas = ref<HTMLCanvasElement | null>(null);
@@ -196,7 +359,7 @@ function buildTextFrame() {
   if (!shadow) return;
   const frame = document.createElement("div");
   frame.className = "wm";
-  if (userNumber) {
+  if (userNumber && !cleanPrint.value) {
     const style = document.createElement("style");
     style.textContent = watermarkStyle(userNumber);
     shadow.append(style);
@@ -268,7 +431,7 @@ async function renderAll(fromCache: boolean) {
     if (!holder) return;
     let plaintext = fromCache ? await holder.cached(seg.id) : null;
     if (!plaintext) {
-      const res = await fetch(`/api/segment/${seg.id}?leaseId=${leaseId}`);
+      const res = await fetch(`/api/segment/${seg.id}?leaseId=${leaseId}${cleanPrint.value ? "&clean=1" : ""}`);
       if (!res.ok) throw new Error(`segment fetch failed: ${res.status}`);
       const ciphertext = await res.arrayBuffer();
       if (gen !== renderGen) return;
@@ -289,7 +452,7 @@ function clearRendering() {
 // Blur (another window) and a hidden tab both blank the page; focus or the
 // tab showing again brings it back, from the key holder's cache.
 function pause() {
-  if (hidden.value) return;
+  if (hidden.value || printing.value) return;
   hidden.value = true;
   clearRendering();
 }
@@ -347,6 +510,16 @@ function selectedSegmentRange(): { startIndex: number; endIndex: number; startOf
   if (!a || !b) return null;
   const [first, last] = a.index < b.index || (a.index === b.index && a.offset <= b.offset) ? [a, b] : [b, a];
   if (first.index === last.index && first.offset === last.offset) return null;
+  // A triple-click ends at offset 0 of the next block; that block isn't selected.
+  if (last.offset === 0 && last.index > first.index) {
+    const prev = [...(shadow as any).querySelectorAll("[data-segment-index]")]
+      .filter((el: HTMLElement) => Number(el.dataset.segmentIndex) < last.index && Number(el.dataset.segmentIndex) >= first.index)
+      .pop() as HTMLElement | undefined;
+    if (prev) {
+      last.index = Number(prev.dataset.segmentIndex);
+      last.offset = prev.textContent?.length ?? 0;
+    }
+  }
   return { startIndex: first.index, endIndex: last.index, startOffset: first.offset, endOffset: last.offset };
 }
 
@@ -440,6 +613,20 @@ function subscribeToRevocations() {
   events.addEventListener("revoke", (e) => {
     const data = JSON.parse((e as MessageEvent).data);
     if (data.licenseId === licenseId) endView("The sender revoked your access to this item.");
+  });
+  events.addEventListener("print-decided", (e) => {
+    const data = JSON.parse((e as MessageEvent).data);
+    if (data.contentId !== contentId) return;
+    const what = data.clean ? "Print without watermark" : "Print";
+    printMessage.value = data.status === "approved"
+      ? `${what} approved. Press the button to print once.`
+      : `${what} was declined by the owner.`;
+    toast.add({
+      severity: data.status === "approved" ? "success" : "warn",
+      summary: data.status === "approved" ? `${what} approved` : `${what} declined`,
+      life: 8000,
+    });
+    loadPrintReqs();
   });
 }
 
@@ -544,6 +731,7 @@ onMounted(async () => {
 
     // Subscribed before the lease, so a revoke can't slip in between.
     subscribeToRevocations();
+    loadPrintReqs();
 
     // Tier E keys never enter the page: rudrm-agent holds them.
     keys =
@@ -595,7 +783,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="viewer-root" :data-tier="viewTier" :data-capture="captureState" :data-key-holder="keyHolderKind">
+  <div class="viewer-root" :data-tier="viewTier" :data-capture="captureState" :data-key-holder="keyHolderKind" :data-printing="printing || undefined">
     <p v-if="status === 'loading'">Loading…</p>
     <p v-else-if="status === 'error'">Error: {{ errorMessage }}</p>
     <div v-else-if="status === 'ended'" class="managed-only" role="alert">
@@ -621,45 +809,103 @@ onUnmounted(() => {
       </p>
       <p v-if="tierEReason">{{ tierEReason }}</p>
     </div>
+    <header v-show="status === 'ready'" class="viewer-toolbar">
+          <button :disabled="!canClip.word || clipBusy" @click="copyTo('word')"
+            :title="canClip.word ? 'Clip the selection (or the whole item) into Word' : 'Not allowed by this item’s policy'">
+            Copy to Word…
+          </button>
+          <button :disabled="!canClip.ppt || clipBusy" @click="copyTo('ppt')"
+            :title="canClip.ppt ? 'Clip the selection (or the whole item) into PowerPoint' : 'Not allowed by this item’s policy'">
+            Copy to PowerPoint…
+          </button>
+          <span class="clip-message">{{ clipMessage }}</span>
+          <button v-if="canShare.part" @click="openShare(false)"
+            title="Share the text you have highlighted with other people">Share selection…</button>
+          <button v-if="canShare.whole" @click="openShare(true)"
+            title="Share the whole item with other people">Share all…</button>
+          <span class="clip-message">{{ shareMessage }}</span>
+          <template v-if="canAskPrint">
+            <button v-if="openPrint(false)?.status === 'approved'" :disabled="printing" @click="printNow(false)"
+              title="Uses your approval: one print">Print…</button>
+            <button v-else :disabled="openPrint(false)?.status === 'pending'" @click="openPrintAsk(false)"
+              title="Ask the owner for permission to print once">
+              {{ openPrint(false) ? "Print request sent" : "Request print…" }}
+            </button>
+            <button v-if="openPrint(true)?.status === 'approved'" :disabled="printing" @click="printNow(true)"
+              title="Uses your approval: one print, no watermarks">Print without watermark…</button>
+            <button v-else :disabled="openPrint(true)?.status === 'pending'" @click="openPrintAsk(true)"
+              title="Ask the owner for permission to print once, without watermarks">
+              {{ openPrint(true) ? "Print request sent" : "Request print without watermark…" }}
+            </button>
+            <span class="clip-message">{{ printMessage }}</span>
+          </template>
+          <a v-if="protectedLink" :href="protectedLink" class="protected-link"
+            title="Tier E: the agent's own window, hidden from screen capture">Open in protected viewer</a>
+          <button v-else-if="canOpenProtected" @click="openProtected"
+            title="Tier E: the agent's own window, hidden from screen capture">
+            Open in protected viewer
+          </button>
+          <span v-if="protectedMessage && status === 'ready'" class="clip-message">{{ protectedMessage }}</span>
+
+          <span v-if="viewTier === 'E'" class="tier-badge" :title="captureState">
+            Protected viewer{{ captureState === "protected" ? ", capture blocked" : `, ${captureState}` }}
+          </span>
+
+    </header>
     <!-- v-show, not v-else: the shadow root is attached to textHost in
          onMounted, while status is still "loading" - with v-else the ref
          was null then and text never rendered. -->
     <div v-if="status === 'ready' && noExtensionNotice" class="extension-notice" role="status">
-      The RUDRM browser extension isn't installed, so this is shown in the browser as Tier D (watermarked,
-      copy blocked, but screenshots are not blocked). Tier E opens in a separate protected viewer window
-      that hides it from screen capture: use "Open in protected viewer". With the extension installed, that
-      window opens straight from this page.
-      Ask your IT administrator to install it.
+      <Message severity="info">The RUDRM browser extension isn't installed, so this is shown in the browser as Tier D
+        (watermarked,
+        copy blocked, but screenshots are not blocked). Tier E opens in a separate protected viewer window
+        that hides it from screen capture: use "Open in protected viewer". With the extension installed, that
+        window opens straight from this page.
+        Ask your IT administrator to install it.</Message>
     </div>
-    <div v-show="status === 'ready'" class="viewer-toolbar">
-      <button :disabled="!canClip.word || clipBusy" @click="copyTo('word')"
-        :title="canClip.word ? 'Clip the selection (or the whole item) into Word' : 'Not allowed by this item’s policy'">
-        Copy to Word…
-      </button>
-      <button :disabled="!canClip.ppt || clipBusy" @click="copyTo('ppt')"
-        :title="canClip.ppt ? 'Clip the selection (or the whole item) into PowerPoint' : 'Not allowed by this item’s policy'">
-        Copy to PowerPoint…
-      </button>
-      <span class="clip-message">{{ clipMessage }}</span>
-      <a v-if="protectedLink" :href="protectedLink" class="protected-link"
-        title="Tier E: the agent's own window, hidden from screen capture">Open in protected viewer</a>
-      <button v-else-if="canOpenProtected" @click="openProtected"
-        title="Tier E: the agent's own window, hidden from screen capture">
-        Open in protected viewer
-      </button>
-      <span v-if="protectedMessage && status === 'ready'" class="clip-message">{{ protectedMessage }}</span>
-      <ThemeToggle class="viewer-theme" />
-      <span v-if="viewTier === 'E'" class="tier-badge" :title="captureState">
-        Protected viewer{{ captureState === "protected" ? ", capture blocked" : `, ${captureState}` }}
-      </span>
-    </div>
+
     <div v-show="status === 'ready'" class="viewer-surface">
       <div ref="textHost"></div>
       <canvas ref="canvas"></canvas>
       <div v-if="hidden" class="hidden-notice">Paused while this window isn't in front. Click it to show the content
         again.</div>
-      <div class="watermark-overlay">{{ watermarkLabel }}</div>
+      <div v-if="!cleanPrint" class="watermark-overlay">{{ watermarkLabel }}</div>
     </div>
+    <Dialog v-model:visible="printAskOpen" modal :header="printAskClean ? 'Request print without watermark' : 'Request print'"
+            :style="{ width: '32rem' }">
+      <p>The owner decides. {{ printAskClean
+        ? "If approved you can print once, and the printout carries no watermark: it can't be traced to you."
+        : "If approved you can print once; the printout keeps your watermark." }}</p>
+      <div class="share-field">
+        <label for="print-why">Why do you need to print it?</label>
+        <Textarea id="print-why" v-model="printJustification" rows="4" auto-resize maxlength="500" class="share-input" />
+      </div>
+      <p v-if="printError" role="alert">{{ printError }}</p>
+      <template #footer>
+        <Button label="Cancel" severity="secondary" text @click="printAskOpen = false" />
+        <Button label="Send request" :disabled="!printJustification.trim()" :loading="printBusy" @click="sendPrintAsk" />
+      </template>
+    </Dialog>
+    <Dialog v-model:visible="shareOpen" modal header="Share" :style="{ width: '32rem' }">
+      <p>You are sharing {{ shareWhat }}. They find it under "Shared with me", on the same kind of device as you
+        are using now ({{ viewTier === "E" ? "protected viewer" : "browser" }}).</p>
+      <div class="share-field">
+        <label id="share-to-label">Share with</label>
+        <MultiSelect v-model="shareTo" aria-labelledby="share-to-label" :options="sharePeople" option-label="displayName"
+          filter :filter-fields="['displayName', 'email']" placeholder="Choose one or more people" display="chip"
+          class="share-input" />
+      </div>
+      <div class="share-field">
+        <label for="share-note">Note</label>
+        <Textarea id="share-note" v-model="shareNote" rows="3" auto-resize maxlength="500" class="share-input"
+          placeholder="Why you're sharing it, shown next to it in their list" />
+      </div>
+      <p v-if="shareError" role="alert">{{ shareError }}</p>
+      <template #footer>
+        <Button label="Cancel" severity="secondary" text @click="shareOpen = false" />
+        <Button label="Share" :disabled="!shareTo.length" :loading="shareBusy" @click="sendShare" />
+      </template>
+    </Dialog>
   </div>
 </template>
 
@@ -671,7 +917,7 @@ onUnmounted(() => {
 }
 
 .viewer-root {
-  padding: 1rem 1.5rem 3rem;
+  padding: 0 0 3rem;
   background: var(--pq-paper);
   color: var(--pq-ink);
   min-height: 100vh;
@@ -680,6 +926,7 @@ onUnmounted(() => {
 
 .viewer-surface {
   position: relative;
+  padding: 1rem 1.5rem 0;
   user-select: text;
 }
 
@@ -695,31 +942,71 @@ onUnmounted(() => {
   transform: rotate(-20deg);
 }
 
+/* Full-width bar in the RUDRM brand (console.css --pq-bar*): yellow with black
+   buttons in light mode, black with yellow buttons in dark. */
 .viewer-toolbar {
   display: flex;
-  gap: 0.5rem;
+  flex-wrap: wrap;
   align-items: center;
-  margin-bottom: 1rem;
+  gap: 0.5rem 0.75rem;
+  padding: 0.6rem 1.5rem;
+  background: var(--pq-bar);
+  color: var(--pq-bar-ink);
+  font-family: var(--pq-sans);
 }
 
-.viewer-theme {
-  order: 1;
-  margin-left: auto;
+.viewer-toolbar button,
+.viewer-toolbar .protected-link {
+  padding: 0.4rem 0.9rem;
+  border: 2px solid var(--pq-bar-accent);
+  border-radius: 6px;
+  background: var(--pq-bar-accent);
+  color: var(--pq-bar-accent-ink);
+  font: 700 0.9rem/1.2 var(--pq-sans);
+  text-decoration: none;
+  cursor: pointer;
 }
 
-.tier-badge+.viewer-theme,
-.viewer-theme+.tier-badge {
-  margin-left: 0.5rem;
+.viewer-toolbar button:hover:not(:disabled),
+.viewer-toolbar .protected-link:hover {
+  background: transparent;
+  color: var(--pq-bar-ink);
+}
+
+.viewer-toolbar button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.viewer-toolbar :focus-visible {
+  outline: 2px solid var(--pq-bar-ink);
+  outline-offset: 2px;
+}
+
+.share-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-top: 1rem;
+}
+
+.share-input {
+  width: 100%;
+}
+
+.viewer-toolbar .clip-message {
+  color: var(--pq-bar-muted);
 }
 
 .tier-badge {
   margin-left: auto;
   font-size: 0.85rem;
-  color: var(--pq-steel);
+  font-weight: 600;
+  color: var(--pq-bar-muted);
 }
 
 .extension-notice {
-  padding: 0.5rem 1rem;
+  padding: 0.5rem 1.5rem;
   font-size: 0.9rem;
   color: var(--pq-steel);
   border-bottom: 1px solid currentColor;
@@ -737,8 +1024,15 @@ onUnmounted(() => {
 }
 
 @media print {
-  .viewer-root {
+  /* Nothing prints unless the creator approved it and the person pressed Print. */
+  .viewer-root:not([data-printing]) {
+    display: none;
+  }
+
+  .viewer-root[data-printing] .viewer-toolbar,
+  .viewer-root[data-printing] .extension-notice {
     display: none;
   }
 }
+
 </style>

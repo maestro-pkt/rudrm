@@ -29,6 +29,7 @@ interface PolicyRightsInput {
   canClipPpt?: boolean;
   canShare?: boolean;
   canShareWhole?: boolean;
+  canRequestPrint?: boolean;
 }
 
 interface RecipientInput {
@@ -229,6 +230,7 @@ export default defineEventHandler(async (event) => {
           canClipPpt: p.canClipPpt ?? false,
           canShare: p.canShare ?? false,
           canShareWhole: p.canShareWhole ?? false,
+          canRequestPrint: p.canRequestPrint ?? false,
         })),
       );
     }
