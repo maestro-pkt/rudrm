@@ -397,27 +397,31 @@ Fair Use Rights Management (FURM)
 
 - postgres encryption? Can the KMS manage it?
 - does rustfs have encryption? Can the KMS manage it?
-- reinsert grafana and prometheus metrics
+- reinsert grafana and prometheus metrics for more robust metrics collection/visualization
 
 ## App
 
-- bob is trying to send alice a large "sun paper" and it hasn't arrive. How do i debug that?
+- ~~bob is trying to send alice a large "sun paper" and it hasn't arrive. How do i debug that?~~
 - how to delete content from my list?
 - rename "passed on to you" to "Shared with you"
 - add a refresh to the shared with me listboxes
-- the implementation of the share on is not what we need. The share on (partial/full) was supposed to be implemented in the viewer. The user is allowed highlight text and then request to share the highlighted snippet with one or more users. Also from the viewer, the user should be able to request to share the entire content with one or more users.
+- ~~the implementation of the share on is not what we need. The share on (partial/full) was supposed to be implemented in the viewer. The user is allowed highlight text and then request to share the highlighted snippet with one or more users. Also from the viewer, the user should be able to request to share the entire content with one or more users. Both of these options should only be present if the features are enabled on the content~~
 
 ## viewer
 
-- copy snippet isn't present in the viewer
-- request print privilege
-- request print privilege without watermark - this should open a modal dialog that asks the approver if they are sure.
+- ~~copy snippet isn't present in the viewer~~
+- ~~just like the share/copy to word/powerpoint is able to be toggled by the creator, add a new option to request to print~~
+- ~~in the viewer add a request print privilege - opens a justification dialog where the requestor types their text. The justification is passed back to the creator to either approve/reject. Once the creator decides the requestor must receive a notification~~
+
+- ~~request print privilege without watermark - opens a justification dialog where the requestor types their text. The justification is passed back to the creator to either approve/reject. if the creator clicks approve, this should open a modal dialog that asks the approver if they are sure. Once the creator decides the requestor must receive a notification~~
+
 - wrap the viewing area in the browser with some kind of border
 - in viewer, a citation function (tier D and E) always available by snippet or entire document
 
-- in the viewer, replace the toolbar's menu with copy to word, copy to powerpoint, copy snippet, request print, etc.
+- ~~in the viewer, replace the toolbar's menu with copy to word, copy to powerpoint, copy snippet, request print, etc.~~
 - in the content creation window, an additional expandable set of tag:value metadata should exist below the content and above the next:rules button. this metadata should go along with the content. In the viewer the metadata should be hidden behind an accordian expander above the content and below the toolbar.
 - formatting, images and rich content should be able to be shared to word and pptx
+- when protected mode isn't available, either do not show the button or if it isn't possible to detect, then when clicking open in protected viewer and in the console the message "Failed to launch 'rudrm:' because the scheme does not have a registered handler." is found, the error should be propigated back to the UI and either displays as a dialog error box or something similar.
 
 ## agent
 
@@ -427,8 +431,8 @@ Fair Use Rights Management (FURM)
 
 ## documentation
 
-- generate an example on how to configure and run against a separate PKI infrastructure (@example.com instead of rudrm.test)
-- generate an example on how to configure and run with someone's enterprise classicial PKI and still run our PQ pki
+- generate an example on how to configure and run against a separate PKI infrastructure that supports both classical and pq (@example.com instead of rudrm.test)
+- generate an example on how to configure and run with someone's enterprise classicial PKI (use stepca) and still run our PQ pki. For this example, run the enterprise pki in a separate docker compose to force the integration points to be demonstrated.
 
 ## Office addins
 
@@ -446,3 +450,26 @@ Fair Use Rights Management (FURM)
 - Limit with the install approach: The main limit: a local administrator, which includes anyone installing it themselves, could use their machine certificate to enrol a software key and copy it to another PC. Only TPM attestation would stop that, and it's left for later. Hardware Root Of Trust and Device Identity: TPM 2.0 supports a few options for proving a TPM identity to a third party. There are tradeoffs of privacy and security here. There are ways to prove to a remote system that a key is held by a TPM, without identifying a TPM device ID—this is known as anonymous attestation. You can also do the opposite—attesting a unique device ID—which is useful for, say, an enterprise VPN that requires signing in from a company-controlled device.
 
 - Why does it sometimes use enrol instead of enroll?
+
+## installer
+
+- it is ok to add the options to command-line; but the installer should also offer the option to the user to enter the parameters
+
+---
+
+### Extension enrollment info
+
+Microsoft assigned the extension ID haladcckmbghcakifkgfmkkldpfpjbei. I built a customer installer that uses it as the Edge extension ID: deploy/msi/out/rudrm-1.0.0.msi. I haven't installed it, and I haven't committed anything since the last commit. It passed check-msi.ps1.
+
+What the 1.0.0 installer does:
+
+- Native host: com.rudrm.agent.json allows only chrome-extension://haladcckmbghcakifkgfmkkldpfpjbei/.
+- Policy: with Tier E and browser-policy writing on, it writes the Edge server policy under that ID and adds it to ExtensionInstallForcelist.
+- Dev extension: it doesn't include the unpacked extension or the dev ID. Your dev copy, with jhkem…, won't work with this installer.
+- Chrome: there's no Chrome ID yet, so it writes no Chrome extension policy.
+
+The force-install only works once the listing is published. Until then Edge can't fetch the extension from the store URL. The installer's -EdgeExtensionId option writes that entry, so installs made before publication will pick the extension up automatically once the listing goes live. Policy refreshes about every 90 minutes, or you can use Reload policies on edge://policy.
+
+To test the store copy before it's public: you can't load it unpacked. The ID's public key is for the store build, and a force-install entry also blocks loading an unpacked copy. Use the dev installer (0.9.7) for testing until publication.
+
+Run the 1.0.0 installer with SERVER=https://drm.local:8443. The server policy value has to match the page's origin exactly, port included.

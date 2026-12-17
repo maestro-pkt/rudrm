@@ -35,7 +35,12 @@ msiexec /i rudrm-0.9.1.msi SERVER=https://drm.local CABUNDLE=C:\RUDRM\ca-bundle.
 
 msiexec /i rudrm-0.9.5.msi SERVER=https://drm.local CABUNDLE=C:\RUDRM\ca-bundle.pem EDGEEXTID=jhkemedbachcidmohmgpdjemkocgofnk CHROMEEXTID=jhkemedbachcidmohmgpdjemkocgofnk /l\*v C:\RUDRM\install.log
 
-msiexec /i rudrm-0.9.6.msi SERVER=https://drm.local CABUNDLE=C:\RUDRM\ca-bundle.pem EDGEEXTID=jhkemedbachcidmohmgpdjemkocgofnk CHROMEEXTID=jhkemedbachcidmohmgpdjemkocgofnk /l\*v C:\RUDRM\install.log
+msiexec /i rudrm-0.9.6.msi SERVER=https://drm.local
+CABUNDLE=C:\RUDRM\ca-bundle.pem EDGEEXTID=jhkemedbachcidmohmgpdjemkocgofnk CHROMEEXTID=jhkemedbachcidmohmgpdjemkocgofnk /l\*v C:\RUDRM\install.log
+
+msiexec /i rudrm-0.9.7.msi SERVER=https://drm.local CABUNDLE=C:\RUDRM\ca-bundle.pem EDGEEXTID=jhkemedbachcidmohmgpdjemkocgofnk CHROMEEXTID=jhkemedbachcidmohmgpdjemkocgofnk /l\*v C:\RUDRM\install.log
+
+msiexec /i rudrm-1.0.0.msi SERVER=https://drm.local:8443 CABUNDLE=C:\RUDRM\ca-bundle.pem
 
 To build:
 
