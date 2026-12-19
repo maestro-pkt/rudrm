@@ -139,7 +139,7 @@ const compare = {
 
     <section aria-labelledby="compare">
       <h2 id="compare">How it compares</h2>
-      <div class="table-wrap">
+      <div class="table-wrap" role="region" aria-label="Comparison table" tabindex="0">
         <table>
           <caption class="sr">RUDRM compared with commercial rights management and open-source building blocks</caption>
           <thead>

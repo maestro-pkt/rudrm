@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { and, eq } from "drizzle-orm";
 import { db } from "../db/index.ts";
 import { certs } from "../db/schema.ts";
-import { isRevoked, loadRevokedSerials } from "./crl.ts";
+import { currentRevokedSerials, isRevoked } from "./crl.ts";
 
 // Enrolling a user certificate that pki/user-pki.sh issued (docs/user-
 // management.md). The server holds no CA key: it only checks that what an
@@ -65,7 +65,7 @@ export async function checkUserCertificate(pem: string, email: string): Promise<
   if (!cn || cn.toLowerCase() !== email.toLowerCase()) {
     return bad(`the certificate is for ${cn ?? "no one"}, not ${email}`);
   }
-  if (isRevoked(cert.serialNumber, loadRevokedSerials(join(dir, "intermediate.crl"), join(dir, "intermediate.crt")))) {
+  if (isRevoked(cert.serialNumber, currentRevokedSerials(join(dir, "intermediate.crl"), join(dir, "intermediate.crt")))) {
     return bad("the certificate is on the CA's revocation list");
   }
 

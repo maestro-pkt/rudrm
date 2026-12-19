@@ -17,6 +17,7 @@ export default defineNuxtConfig({
   },
   app: {
     head: {
+      htmlAttrs: { lang: "en" },
       title: "RUDRM",
       link: [{ rel: "icon", type: "image/svg+xml", href: favicon }],
       script: [{ innerHTML: themeScript, tagPosition: "head" }],

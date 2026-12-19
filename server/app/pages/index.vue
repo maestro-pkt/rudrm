@@ -52,10 +52,12 @@ function openContent() {
       <p class="pq-muted">Paste the content ID you were sent.</p>
       <div class="open-row">
         <InputText v-model="contentId" placeholder="9605cd8a-b6b3-4b72-be7d-8ad90a8974d7"
-                   aria-label="Content ID" class="grow" @keydown.enter="openContent" />
+                   aria-label="Content ID" :aria-invalid="idError ? 'true' : undefined"
+                   :aria-describedby="idError ? 'content-id-error' : undefined"
+                   class="grow" @keydown.enter="openContent" />
         <Button label="Open" @click="openContent" />
       </div>
-      <p v-if="idError" class="pq-error">{{ idError }}</p>
+      <p v-if="idError" id="content-id-error" class="pq-error" role="alert">{{ idError }}</p>
     </section>
 
     <p class="pq-muted footnote">

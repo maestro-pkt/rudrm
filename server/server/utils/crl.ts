@@ -39,23 +39,20 @@ function readCrl(crlPath: string, issuerCert?: string): ParsedCrl {
   let match: RegExpExecArray | null;
   // eslint-disable-next-line no-cond-assign
   while ((match = re.exec(text))) {
-    serials.add(match[1].toUpperCase());
+    serials.add(match[1]!.toUpperCase());
   }
   const number = /CRL Number:\s*([0-9]+)/.exec(text);
   const next = /Next Update:\s*(.+)/.exec(text);
-  const nextUpdate = next ? Date.parse(next[1].trim().replace(/\s+/g, " ")) : NaN;
+  const nextUpdate = next ? Date.parse(next[1]!.trim().replace(/\s+/g, " ")) : NaN;
   if (issuerCert && (Number.isNaN(nextUpdate) || nextUpdate < Date.now())) {
     throw new Error(`${crlPath} is past its nextUpdate (or has none); issue a new CRL`);
   }
+  if (issuerCert && !number) throw new Error(`${crlPath} has no CRL number, so an old one can't be told from a new one`);
   return {
     serials,
-    crlNumber: number ? BigInt(number[1]) : undefined,
+    crlNumber: number ? BigInt(number[1]!) : undefined,
     nextUpdate: Number.isNaN(nextUpdate) ? undefined : nextUpdate,
   };
-}
-
-export function loadRevokedSerials(crlPath: string, issuerCert?: string): RevokedSet {
-  return readCrl(crlPath, issuerCert).serials;
 }
 
 export function isRevoked(serialNumber: string, revoked: RevokedSet): boolean {
