@@ -844,21 +844,21 @@ onUnmounted(() => {
             Copy to…
           </button>
           <Menu ref="copyMenu" popup :model="copyItems" />
-          <span class="clip-message">{{ clipMessage }}</span>
+          <span v-if="clipMessage" class="clip-message">{{ clipMessage }}</span>
           <template v-if="canShare.part || canShare.whole">
             <button aria-haspopup="menu" title="Share this item with other people" @click="shareMenu.toggle($event)">
               Share with…
             </button>
             <Menu ref="shareMenu" popup :model="shareItems" />
           </template>
-          <span class="clip-message">{{ shareMessage }}</span>
+          <span v-if="shareMessage" class="clip-message">{{ shareMessage }}</span>
           <template v-if="canAskPrint">
             <button aria-haspopup="menu" :disabled="printing" title="Ask the owner for permission to print once"
               @click="printMenu.toggle($event)">
               Print…
             </button>
             <Menu ref="printMenu" popup :model="printItems" />
-            <span class="clip-message">{{ printMessage }}</span>
+            <span v-if="printMessage" class="clip-message">{{ printMessage }}</span>
           </template>
           <a v-if="protectedLink" :href="protectedLink" class="protected-link" @click.prevent="openProtected()"
             title="Tier E: the agent's own window, hidden from screen capture">Open in protected viewer</a>
