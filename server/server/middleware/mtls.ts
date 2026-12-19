@@ -67,7 +67,7 @@ const DEVICE_SIGNED_PATHS = new Set([
 ]);
 
 function isDeviceSignedPath(url: string): boolean {
-  return DEVICE_SIGNED_PATHS.has(url.split("?")[0].replace(/\/+$/, ""));
+  return DEVICE_SIGNED_PATHS.has((url.split("?")[0] ?? "").replace(/\/+$/, ""));
 }
 
 // Public paths: the landing page and the build assets it loads. Everything
@@ -118,7 +118,7 @@ export async function checkClientCert(socket: TLSSocket): Promise<CertCheck> {
 }
 
 export default defineEventHandler(async (event) => {
-  const path = (event.node.req.url ?? "").split("?")[0];
+  const path = (event.node.req.url ?? "").split("?")[0] ?? "";
   if (isDeviceSignedPath(path)) {
     return;
   }
