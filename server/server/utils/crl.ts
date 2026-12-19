@@ -1,5 +1,5 @@
-import { execFileSync } from "node:child_process";
-import { statSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { readFileSync, statSync } from "node:fs";
 
 // node:crypto has no CRL parser, so this shells out to the openssl CLI
 // (installed via apt in the Dockerfile) rather than hand-rolling ASN.1.
@@ -8,20 +8,32 @@ import { statSync } from "node:fs";
 // - takes effect within CRL_RECHECK_MS without a restart.
 export type RevokedSet = Set<string>;
 
+type ParsedCrl = { serials: RevokedSet; crlNumber?: bigint; nextUpdate?: number };
+
 /**
- * With `caFile`, the CRL must be signed by a CA in it, or this throws: a CRL
- * arrives as a file that a company CA's sync job may have fetched over plain
- * HTTP, and an unsigned swap for an empty one would un-revoke everyone.
- * (Not used for the PQ hierarchy: the container's openssl can't read ML-DSA
- * keys, and that CRL is only ever written by make-pki.sh on this host.)
+ * Reads the file once and gives the same bytes to every openssl run, so what
+ * was verified is what gets parsed.
+ *
+ * With `issuerCert` (the CA that issues the leaf certificates), the CRL must be
+ * signed by it and not be past its nextUpdate, or this throws. A CRL arrives
+ * as a file that a company CA's sync job may have fetched over plain HTTP, and
+ * an unsigned swap for an empty one would un-revoke everyone. Not used for the
+ * PQ hierarchy: the container's openssl can't read ML-DSA keys, and that CRL
+ * is only ever written by make-pki.sh on this host.
  */
-export function loadRevokedSerials(crlPath: string, caFile?: string): RevokedSet {
-  if (caFile) {
-    execFileSync("openssl", ["crl", "-in", crlPath, "-CAfile", caFile, "-verify", "-noout"], { stdio: "pipe" });
+function readCrl(crlPath: string, issuerCert?: string): ParsedCrl {
+  const input = readFileSync(crlPath);
+  const openssl = (args: string[]) =>
+    execFileSync("openssl", ["crl", ...args], { input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
+  if (issuerCert) {
+    // `openssl crl -verify` exits 0 even when the signature is wrong; only its text says.
+    const v = spawnSync("openssl", ["crl", "-CAfile", issuerCert, "-verify", "-noout"], { input, encoding: "utf8" });
+    if (v.status !== 0 || !/^verify OK$/m.test(`${v.stdout}\n${v.stderr}`)) {
+      throw new Error(`${crlPath} is not signed by ${issuerCert}: ${`${v.stdout}${v.stderr}`.trim().split("\n")[0]}`);
+    }
   }
-  const text = execFileSync("openssl", ["crl", "-in", crlPath, "-noout", "-text"], {
-    encoding: "utf8",
-  });
+  const text = openssl(["-noout", "-text"]);
+
   const serials: RevokedSet = new Set();
   const re = /Serial Number:\s*([0-9A-Fa-f]+)/g;
   let match: RegExpExecArray | null;
@@ -29,7 +41,21 @@ export function loadRevokedSerials(crlPath: string, caFile?: string): RevokedSet
   while ((match = re.exec(text))) {
     serials.add(match[1].toUpperCase());
   }
-  return serials;
+  const number = /CRL Number:\s*([0-9]+)/.exec(text);
+  const next = /Next Update:\s*(.+)/.exec(text);
+  const nextUpdate = next ? Date.parse(next[1].trim().replace(/\s+/g, " ")) : NaN;
+  if (issuerCert && (Number.isNaN(nextUpdate) || nextUpdate < Date.now())) {
+    throw new Error(`${crlPath} is past its nextUpdate (or has none); issue a new CRL`);
+  }
+  return {
+    serials,
+    crlNumber: number ? BigInt(number[1]) : undefined,
+    nextUpdate: Number.isNaN(nextUpdate) ? undefined : nextUpdate,
+  };
+}
+
+export function loadRevokedSerials(crlPath: string, issuerCert?: string): RevokedSet {
+  return readCrl(crlPath, issuerCert).serials;
 }
 
 export function isRevoked(serialNumber: string, revoked: RevokedSet): boolean {
@@ -37,29 +63,39 @@ export function isRevoked(serialNumber: string, revoked: RevokedSet): boolean {
 }
 
 const CRL_RECHECK_MS = Number(process.env.CRL_RECHECK_MS ?? 2000);
-const cache = new Map<string, { checkedAt: number; mtimeMs: number; size: number; serials: RevokedSet }>();
+const cache = new Map<
+  string,
+  { checkedAt: number; mtimeMs: number; size: number; serials: RevokedSet; crlNumber?: bigint; nextUpdate?: number }
+>();
 
 /**
  * The revoked serials in `crlPath`, reloaded when the file's mtime or size
  * changes; the file is stat()ed at most once per CRL_RECHECK_MS. If a reload
- * fails (e.g. the file is mid-write), the last good set is kept and the
- * reload is retried on the next check.
+ * fails (e.g. the file is mid-write, the signature doesn't verify, or its CRL
+ * number is lower than the one in use - an old CRL put back), the last good set
+ * is kept and the reload is retried on the next check. With `issuerCert`, once
+ * that set is past its nextUpdate it is no longer served and this throws.
  */
-export function currentRevokedSerials(crlPath: string, caFile?: string, now = Date.now()): RevokedSet {
+export function currentRevokedSerials(crlPath: string, issuerCert?: string, now = Date.now()): RevokedSet {
   const hit = cache.get(crlPath);
   if (hit && now - hit.checkedAt < CRL_RECHECK_MS) return hit.serials;
+  const expired = Boolean(issuerCert && hit?.nextUpdate !== undefined && now > hit.nextUpdate);
   try {
     const st = statSync(crlPath);
     if (hit && st.mtimeMs === hit.mtimeMs && st.size === hit.size) {
+      if (expired) throw new Error(`${crlPath} is past its nextUpdate; issue a new CRL`);
       hit.checkedAt = now;
       return hit.serials;
     }
-    const serials = loadRevokedSerials(crlPath, caFile);
-    cache.set(crlPath, { checkedAt: now, mtimeMs: st.mtimeMs, size: st.size, serials });
-    if (hit) console.log(`[crl] reloaded ${crlPath}: ${serials.size} revoked`);
-    return serials;
+    const crl = readCrl(crlPath, issuerCert);
+    if (hit?.crlNumber !== undefined && crl.crlNumber !== undefined && crl.crlNumber < hit.crlNumber) {
+      throw new Error(`CRL number ${crl.crlNumber} is older than ${hit.crlNumber} already in use`);
+    }
+    cache.set(crlPath, { checkedAt: now, mtimeMs: st.mtimeMs, size: st.size, ...crl });
+    if (hit) console.log(`[crl] reloaded ${crlPath}: ${crl.serials.size} revoked`);
+    return crl.serials;
   } catch (err) {
-    if (!hit) throw err; // no good copy yet: fail closed, as at boot
+    if (!hit || expired) throw err; // no good copy (or it ran out): fail closed
     console.warn(`[crl] reload of ${crlPath} failed, keeping the previous list: ${(err as Error).message}`);
     hit.checkedAt = now;
     return hit.serials;

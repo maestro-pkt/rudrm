@@ -131,11 +131,13 @@ is only for the sample set.
 (`CRL_SYNC_SECONDS`) and replaces the file in one rename. If a fetch fails it logs and the
 server keeps using the last CRL it read.
 
-The fetch is plain HTTP, so `crl-sync` checks nothing itself. The server does: it only
-accepts a CRL signed by a CA in `classical/ca-bundle.pem`, and keeps the last good list
-(or refuses to start, on first load) when the signature doesn't verify. Over a network you
-don't control, serve the CRL over HTTPS or fetch it from inside the same host. A validly
-signed but **old** CRL is still accepted: the server doesn't check `nextUpdate`.
+The fetch is plain HTTP, so `crl-sync` checks nothing itself. The server does. It accepts a
+CRL only if `classical/intermediate/intermediate.crt` signed it, its CRL number isn't lower
+than the one in use (an old CRL put back), and `nextUpdate` hasn't passed. A CRL that fails
+is ignored and the last good list kept; at first load the server refuses to start. When the
+list in use passes its `nextUpdate`, classical sign-ins stop until a fresh CRL arrives, so
+the CA must keep reissuing it (step-ca does, every `cacheDuration`). The dev PKI's CRLs last
+30 days. Over a network you don't control, still serve the CRL over HTTPS.
 
 ## 6. Check it
 

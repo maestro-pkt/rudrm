@@ -21,7 +21,7 @@ export type MtlsContext =
 /** The CRL-revoked serials per hierarchy (utils/recipients.ts uses them too). */
 export function revokedSerials(): { classical: RevokedSet; pq: RevokedSet } {
   return {
-    classical: currentRevokedSerials(join(PKI_OUT, "classical", "intermediate", "intermediate.crl"), join(PKI_OUT, "classical", "ca-bundle.pem")),
+    classical: currentRevokedSerials(join(PKI_OUT, "classical", "intermediate", "intermediate.crl"), join(PKI_OUT, "classical", "intermediate", "intermediate.crt")),
     pq: currentRevokedSerials(join(PKI_OUT, "pq", "intermediate", "intermediate.crl")),
   };
 }

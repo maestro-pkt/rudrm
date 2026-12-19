@@ -65,7 +65,7 @@ export async function checkUserCertificate(pem: string, email: string): Promise<
   if (!cn || cn.toLowerCase() !== email.toLowerCase()) {
     return bad(`the certificate is for ${cn ?? "no one"}, not ${email}`);
   }
-  if (isRevoked(cert.serialNumber, loadRevokedSerials(join(dir, "intermediate.crl"), join(dir, "..", "ca-bundle.pem")))) {
+  if (isRevoked(cert.serialNumber, loadRevokedSerials(join(dir, "intermediate.crl"), join(dir, "intermediate.crt")))) {
     return bad("the certificate is on the CA's revocation list");
   }
 
