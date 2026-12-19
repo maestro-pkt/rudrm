@@ -1,4 +1,4 @@
-// docs/test-plan.md phase 4 - the server side of the Tier D viewer's page
+// site/verify/test-plan.md phase 4 - the server side of the Tier D viewer's page
 // protection (P4-10). The viewer's rendering itself is a browser check:
 // tests/manual/viewer-browser.mjs.
 import { createHash, randomUUID } from "node:crypto";

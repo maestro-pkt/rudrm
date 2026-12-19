@@ -1,4 +1,4 @@
-//! The device service enrols itself (docs/superpowers/specs/2026-12-14-fleet-enrolment-design.md).
+//! The device service enrols itself (site/history/fleet-enrolment-design.md).
 //!
 //! On a managed machine the service makes the device key (enroll.rs), asks the
 //! server to enrol its public halves (POST /api/enrol, server/utils/enrolment.ts),

@@ -80,7 +80,7 @@
   - `P10-14 requests expire after 30 days` (backdate `created_at`; the next request creates a fresh row).
   - `P10-15 the queue is capped`: fill to the cap with `psql` → 429; clean up.
 - [ ] **Step 2:** Run the file. Expected: FAIL with 401 `client certificate required`.
-- [ ] **Step 3: Implement** `enrolment.ts` `handleEnrol(body): Promise<EnrolReply>`. Order: validate shapes and sizes (name `DEVICE_NAME_RE`, chain at most 5 certificates of 8 KB); consume nonce; verify ML-DSA and TPM; if a `devices` row has this fingerprint return `enrolled` or, when revoked, `rejected`; delete pending/rejected rows older than 30 days; then upsert the request. Audit `device.enrol_requested` (only when a row is created) in the same transaction.
+- [ ] **Step 3: Implement** `enrolment.ts` `handleEnrol(body): Promise&lt;EnrolReply&gt;`. Order: validate shapes and sizes (name `DEVICE_NAME_RE`, chain at most 5 certificates of 8 KB); consume nonce; verify ML-DSA and TPM; if a `devices` row has this fingerprint return `enrolled` or, when revoked, `rejected`; delete pending/rejected rows older than 30 days; then upsert the request. Audit `device.enrol_requested` (only when a row is created) in the same transaction.
 - [ ] **Step 4:** Generate, migrate, restart, run the file. Expected: PASS.
 - [ ] **Step 5: Commit** `enrolment: endpoint and approval queue`
 
@@ -88,11 +88,11 @@
 
 **Files:**
 - Create: `server/server/utils/machine-cert.ts`, `pki/test-machine-ca.sh`, `tests/api/p10-machine-cert.test.ts`
-- Modify: `server/server/utils/{enrolment,device-auth}.ts`, `deploy/docker-compose.yml` (`DEVICE_ENROL_CA_DIR: /pki/enrol-ca`, `DEVICE_REVERIFY_DAYS`), `deploy/README.md`
+- Modify: `server/server/utils/{enrolment,device-auth}.ts`, `deploy/docker-compose.yml` (`DEVICE_ENROL_CA_DIR: /pki/enrol-ca`, `DEVICE_REVERIFY_DAYS`), [deployment guide](/install/quick-start)
 
 **Interfaces:**
 - Produces: `checkMachineCert(chainDer: Buffer[], signed: Buffer, signature: Buffer): Promise<{ok:true, identity:string} | {ok:false, reason:string, badSignature?:true}>`.
-- Produces: `pki/test-machine-ca.sh init | issue <name> [--no-san|--server-auth|--expired] | revoke <name> | crl [--expired]`, writing CA and CRL to `pki/out/enrol-ca/`, keys and certs to `pki/out/enrol-test/` (ECDSA P-256 and one RSA-2048 case).
+- Produces: `pki/test-machine-ca.sh init | issue &lt;name&gt; [--no-san|--server-auth|--expired] | revoke &lt;name&gt; | crl [--expired]`, writing CA and CRL to `pki/out/enrol-ca/`, keys and certs to `pki/out/enrol-test/` (ECDSA P-256 and one RSA-2048 case).
 - Machine signature, over the same bytes as the device signature, in TLS encoding: ECDSA P-256/SHA-256 or P-384/SHA-384 as DER; RSA-PSS SHA-256 with a 32-byte salt.
 
 - [ ] **Step 1: Write the failing tests** (`beforeAll` runs `test-machine-ca.sh`; `afterAll` removes rows and both folders):
@@ -104,7 +104,7 @@
   - `P10-25 re-verify`: backdate `verified_at` 91 days → attest 401 `machine certificate`; post `/api/enrol` with the certificate → `enrolled`, then attest 200.
   - `P10-26 a queued machine that later presents a certificate enrols`.
 - [ ] **Step 2:** Run. Expected: FAIL, all `pending`.
-- [ ] **Step 3: Implement.** Chain, purpose, dates and revocation in one call: `openssl verify -crl_check -purpose sslclient -no-CApath -no-CAstore -CAfile <cas> -untrusted <chain> -CRLfile <crls> <leaf>`, temp files, stderr's first error as the reason. Identity is the leaf's first DNS SAN, lowercased. Verify the signature with `node:crypto` against the leaf's public key. In `enrolment.ts`, an enrolled key that presents a valid certificate with its own identity updates `verifiedAt`; a new one retires other active devices with that identity (status `revoked`, a `revocations` row, audit `device.retired`). `device-auth.ts` refuses `method='machine_cert'` with `verifiedAt` older than the limit: 401 `this device has to prove its machine certificate again`.
+- [ ] **Step 3: Implement.** Chain, purpose, dates and revocation in one call: `openssl verify -crl_check -purpose sslclient -no-CApath -no-CAstore -CAfile &lt;cas&gt; -untrusted &lt;chain&gt; -CRLfile &lt;crls&gt; &lt;leaf&gt;`, temp files, stderr's first error as the reason. Identity is the leaf's first DNS SAN, lowercased. Verify the signature with `node:crypto` against the leaf's public key. In `enrolment.ts`, an enrolled key that presents a valid certificate with its own identity updates `verifiedAt`; a new one retires other active devices with that identity (status `revoked`, a `revocations` row, audit `device.retired`). `device-auth.ts` refuses `method='machine_cert'` with `verifiedAt` older than the limit: 401 `this device has to prove its machine certificate again`.
 - [ ] **Step 4:** `docker compose --profile pki up -d nuxt-mtls`, run `npm test`. Expected: PASS.
 - [ ] **Step 5: Commit** `enrolment: company machine certificates and re-verification`
 
@@ -125,7 +125,7 @@
   - `P10-33 reject`: the machine then gets `rejected`.
   - `P10-34 retire`: attest 404 on the nonce; the Tier E license from that device and its clip license are revoked; `/api/enrol` with its keys answers `rejected`.
 - [ ] **Step 2:** Run. Expected: FAIL with 404.
-- [ ] **Step 3: Implement** the routes (`requireAdmin`, `assertUuid`, audit `device.enrolled` / `device.rejected` / `device.retired` in the change's transaction). `DeviceAdmin.vue`: a pending table (tick boxes, Approve selected, Reject) showing the code, and a devices table with Retire behind the same confirm dialog `admin.vue` uses; fetch on mount with `api()`, dates inside `<ClientOnly>`.
+- [ ] **Step 3: Implement** the routes (`requireAdmin`, `assertUuid`, audit `device.enrolled` / `device.rejected` / `device.retired` in the change's transaction). `DeviceAdmin.vue`: a pending table (tick boxes, Approve selected, Reject) showing the code, and a devices table with Retire behind the same confirm dialog `admin.vue` uses; fetch on mount with `api()`, dates inside `&lt;ClientOnly&gt;`.
 - [ ] **Step 4:** Restart, `npm test`; then open Admin in a browser as alice and approve one queued request. Expected: PASS and the row moves to devices.
 - [ ] **Step 5: Commit** `console: approve, reject and retire devices`
 
@@ -141,7 +141,7 @@
 - Produces: `enrol_client::request_purpose(mldsa_spki_b64, tpm_spki_b64, name, leaf_sha256_hex) -> String`.
 - Produces: `enrol_client::Outcome { Enrolled { device_id }, Pending { code, reason }, Rejected }` and `async fn run_once(cfg: &AgentConfig, keys: &(DeviceKey, TpmKey), name: &str) -> Result<Outcome, String>`.
 - Produces: `enrol_client::next_delay(last: &Result<Outcome, String>) -> Duration`: pending or error 5 min, rejected 1 h, enrolled 24 h.
-- Produces: `pub type SharedSigner = Arc<RwLock<Signer>>`; `serve(pipe_name, signer: SharedSigner, test_callers)`.
+- Produces: `pub type SharedSigner = Arc<RwLock&lt;Signer&gt;>`; `serve(pipe_name, signer: SharedSigner, test_callers)`.
 - Produces: `ProgramData\RUDRM\enrolment.json` `{"status","code","reason","verifiedAt"}`, readable by users.
 
 - [ ] **Step 1: Write the failing tests** (`cargo test`):
@@ -162,8 +162,8 @@
 
 **Interfaces:**
 - Consumes: `request_purpose`, the signature encoding of Task 3.
-- Produces: `AgentConfig.machine_cert_issuer: Option<String>` (registry `MachineCertIssuer`, JSON `machineCertIssuer`).
-- Produces: `machine_cert::find(issuer_cn: &str) -> Result<MachineCert, String>` from `LocalMachine\My` (in date, usable private key, latest expiry wins); `MachineCert { chain: Vec<Vec<u8>>, leaf_sha256_hex: String }` with `fn sign(&self, data: &[u8]) -> Result<Vec<u8>, String>`.
+- Produces: `AgentConfig.machine_cert_issuer: Option&lt;String&gt;` (registry `MachineCertIssuer`, JSON `machineCertIssuer`).
+- Produces: `machine_cert::find(issuer_cn: &str) -> Result<MachineCert, String>` from `LocalMachine\My` (in date, usable private key, latest expiry wins); `MachineCert { chain: Vec<Vec&lt;u8&gt;>, leaf_sha256_hex: String }` with `fn sign(&self, data: &[u8]) -> Result<Vec&lt;u8&gt;, String>`.
 - Produces: `rudrm-agent enroll status` (alias `enrol status`), no elevation.
 
 - [ ] **Step 1: Write the failing tests:** `latest_unexpired_candidate_wins` (pure selection over `(not_before, not_after)` pairs: expired and future skipped, later `not_after` chosen) and `status_text` (`Pending` → `Waiting for approval. Code: AB12-CD34`; `Enrolled` → `Enrolled`; no file → `Not enrolled`).
@@ -175,10 +175,10 @@
 ### Task 7: Documents and the VM check
 
 **Files:**
-- Modify: `docs/user-management.md` (replace "Enrol a device"), `docs/threat-model.md` (both limits from the spec, new unauthenticated endpoint, T-05 change), `docs/message-flows.html` (enrolment and attestation diagrams), `docs/test-plan.md` (phase 10), `CLAUDE.md`, `agent/README.md`, `deploy/msi/README.md`
+- Modify: [people and devices guide](/configure/people) (replace "Enrol a device"), [threat model](/security/threat-model) (both limits from the spec, new unauthenticated endpoint, T-05 change), `docs/message-flows.html` (enrolment and attestation diagrams), [manual test plan](/verify/test-plan) (phase 10), `CLAUDE.md`, `agent/README.md`, `deploy/msi/README.md`
 
-- [ ] **Step 1:** Write the documents. `docs/user-management.md` must say how to export a company CA and CRL (AD CS) into `DEVICE_ENROL_CA_DIR` and keep the CRL current.
+- [ ] **Step 1:** Write the documents. [people and devices guide](/configure/people) must say how to export a company CA and CRL (AD CS) into `DEVICE_ENROL_CA_DIR` and keep the CRL current.
 - [ ] **Step 2:** On the test VM: install the MSI with `SERVER` and `CABUNDLE`, issue a machine certificate from `test-machine-ca.sh` into `LocalMachine\My`, set `MachineCertIssuer`, restart `RudrmDevice`. Expected: `enroll status` says `Enrolled` within a minute, and a Tier E item opens.
 - [ ] **Step 3:** Retire it, delete `seed.sealed` and `device.json`, unset the issuer, restart. Expected: a code that matches the console; approving it enrols within 5 minutes.
-- [ ] **Step 4:** Record results in `docs/test-plan.md`, including anything that did not work.
+- [ ] **Step 4:** Record results in [manual test plan](/verify/test-plan), including anything that did not work.
 - [ ] **Step 5: Commit** `docs: fleet enrolment`

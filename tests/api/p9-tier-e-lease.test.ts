@@ -1,4 +1,4 @@
-// docs/test-plan.md phase 9 - a browser Tier E lease needs the licensed device
+// site/verify/test-plan.md phase 9 - a browser Tier E lease needs the licensed device
 // to sign for the key the lease is wrapped to, on every request.
 import { generateKeyPairSync } from "node:crypto";
 import { beforeAll, describe, it } from "vitest";

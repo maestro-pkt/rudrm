@@ -1,0 +1,43 @@
+# Rebuild or remove the PKI
+
+`make-pki.sh` creates entirely new CAs, so everything that pinned the old ones goes stale:
+
+1. **Remove the old certs** from the browser store. They have identical names, so the old and
+   new ones are easy to confuse:
+
+   ```powershell
+   # Windows
+   foreach ($store in "Root", "CA", "My") {
+     Get-ChildItem "Cert:\CurrentUser\$store" |
+       Where-Object Subject -like "*O=RUDRM Test*" |
+       Remove-Item
+   }
+   ```
+
+   (Add the same loop over `Cert:\LocalMachine\...` from an elevated shell if you trusted the
+   root machine-wide.)
+
+   ```sh
+   # Linux - delete every RUDRM cert by nickname (the root, chain certs, and user certs)
+   nss="sql:$HOME/.pki/nssdb"
+   certutil -d "$nss" -L |
+     awk '/RUDRM|rudrm\.test/ { sub(/[[:space:]]+[[:alpha:]]*,[[:alpha:]]*,[[:alpha:]]*[[:space:]]*$/, ""); print }' |
+     while IFS= read -r nick; do certutil -d "$nss" -D -n "$nick"; done
+   ```
+
+   This leaves the old private keys behind in NSS. They're harmless without their certs, and
+   `certutil -d "$nss" -K` lists them if you want to remove them with `certutil -F -k <id>`.
+   If you added the root to the Linux *system* store, remove that file from
+   `/usr/local/share/ca-certificates/` (or `/etc/pki/ca-trust/source/anchors/`) and re-run
+   `update-ca-certificates --fresh` / `update-ca-trust`.
+2. **Re-import** the root and the `.p12` files (steps 2-3 above), then fully restart the browser.
+3. **Re-seed** (`docker compose exec nuxt-mtls npm run db:seed`). Fingerprints changed.
+4. **Restart the server and OCSP responders**:
+   `docker compose --profile pki restart nuxt-mtls ocsp-classical ocsp-pq`. The CRLs and the
+   license-signing key are only read at boot.
+
+# Removing everything
+
+Run the removal commands from step 1 above, and delete the `drm.local` line from the hosts
+file (`C:\Windows\System32\drivers\etc\hosts` or `/etc/hosts`). `pki/out/` can simply be
+deleted. On Linux, if it was built without `--user`, it's root-owned: `sudo rm -rf pki/out`.

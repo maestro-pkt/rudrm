@@ -1,4 +1,4 @@
-// Test-only automation surface, for scripting docs/test-plan.md phase 7 from
+// Test-only automation surface, for scripting site/verify/test-plan.md phase 7 from
 // PowerShell (Word.Application -> COMAddIns("Rudrm.WordAddIn").Object).
 //
 // Doubly gated, because it lets any same-user process insert (redeem) the

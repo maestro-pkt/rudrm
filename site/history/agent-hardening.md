@@ -1,4 +1,4 @@
-# rudrm-agent Hardening Implementation Plan
+# Plan: agent hardening
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -8,11 +8,11 @@
 
 **Tech Stack:** Rust (`windows` 0.62 + NCrypt/Platform Crypto Provider, `windows-service`, `ml-dsa`, `ml-kem`, `zeroize`), Nuxt 4/Nitro on Node ≥ 24.7, Drizzle/Postgres, Vitest, C#/.NET 4.8 (Office core), WiX 7.
 
-**Spec:** the proposal in this conversation (2026-12-13), summarised in "What's not here" in `agent/README.md`, plus `docs/threat-model.md` T-01, T-15 and T-20 and plan.md §1, §2 and §6 ("TPM-sealed ML-DSA device key, plus a TPM ECDSA quote"; "Windows service + user helper").
+**Spec:** the proposal in this conversation (2026-12-13), summarised in "What's not here" in `agent/README.md`, plus [threat model](/security/threat-model) T-01, T-15 and T-20 and plan.md §1, §2 and §6 ("TPM-sealed ML-DSA device key, plus a TPM ECDSA quote"; "Windows service + user helper").
 
 ## Global Constraints
 
-- Every server change ships with Vitest tests in `tests/api/` named by row ID. New rows start at **P9-65** (P9-64 is the highest in use today). Add each row to `docs/test-plan.md` phase 9.
+- Every server change ships with Vitest tests in `tests/api/` named by row ID. New rows start at **P9-65** (P9-64 is the highest in use today). Add each row to [manual test plan](/verify/test-plan) phase 9.
 - Node key type strings are lowercase-hyphenated (`"ml-dsa-65"`, `"ml-kem-768"`). ECDSA verification uses `dsaEncoding: "ieee-p1363"`.
 - Migrations: `npm run db:generate` on the host, then `docker compose exec -T nuxt-mtls npm run db:migrate` from `deploy/`. The next number is `0011`.
 - Every audited change passes `tx` to `appendAudit`.
@@ -128,7 +128,7 @@
   - (P9-67) `rudrm-agent attest` run from a user shell is refused, because the caller is `Other`.
   - (P9-68) The protected viewer still opens a Tier E item.
   - (P9-69) After `Stop-Service RudrmDevice`, the viewer reports the service-not-running message within 2 s.
-  Add P9-65 to P9-69 to `docs/test-plan.md`.
+  Add P9-65 to P9-69 to [manual test plan](/verify/test-plan).
 - [ ] **Step 6:** Commit with the message `agent: RudrmDevice service holds the device key; MSI installs it`.
 
 ## Phase 2: TPM
@@ -165,7 +165,7 @@
 - [ ] **Step 2:** Run `npm test -- p9-device-tpm` in `tests/`. Expected: fail.
 - [ ] **Step 3:** Implement the change. Run `npm run db:generate`, then the migration in the container.
 - [ ] **Step 4:** Run `npm test`. Expected: all pass.
-- [ ] **Step 5:** Add P9-70 to P9-73 to `docs/test-plan.md`, plus P9-74 (manual: set `DEVICE_REQUIRE_TPM=1`, restart, and device-01 gets 401 "device has no TPM key").
+- [ ] **Step 5:** Add P9-70 to P9-73 to [manual test plan](/verify/test-plan), plus P9-74 (manual: set `DEVICE_REQUIRE_TPM=1`, restart, and device-01 gets 401 "device has no TPM key").
 - [ ] **Step 6:** Commit with the message `server: verify the device's TPM signature`.
 
 ### Task 5: Agent TPM module
@@ -212,8 +212,8 @@
   - `agent/src/main.rs`: subcommand `enroll --out <dir>` and `enroll --set-device-id <uuid>`.
   - `agent/src/device_service.rs`: `TpmSigner`.
   - `agent/src/signer.rs`
-  - `pki/README.md`
-  - `docs/user-management.md`
+  - [PKI guide](/install/pki)
+  - [people and devices guide](/configure/people)
   - `tests/lib/drm.mjs`
 - Test: `tests/api/p9-device-enrol.test.ts`, `agent/src/device_service.rs` (unit)
 
@@ -244,7 +244,7 @@
 - [ ] **Step 3:** Run `npm test -- p9-device-enrol` and `cargo test service_prefers`. Expected: fail.
 - [ ] **Step 4:** Implement the scripts, the route, `enroll` and `TpmSigner`.
 - [ ] **Step 5:** Run `npm test` and `cargo test`. Expected: all pass.
-- [ ] **Step 6:** In the VM, run `rudrm-agent enroll` → `device-pki.ps1` → `POST /api/admin/devices` (with `drm-client.mjs`) → `enroll --set-device-id` → restart the service. A Tier E view works, and the `device.attested` audit row says `keyStorage: tpm`. Add this to `docs/test-plan.md` as P9-79 (manual).
+- [ ] **Step 6:** In the VM, run `rudrm-agent enroll` → `device-pki.ps1` → `POST /api/admin/devices` (with `drm-client.mjs`) → `enroll --set-device-id` → restart the service. A Tier E view works, and the `device.attested` audit row says `keyStorage: tpm`. Add this to [manual test plan](/verify/test-plan) as P9-79 (manual).
 - [ ] **Step 7:** Commit with the message `Device enrolment with TPM-held keys`.
 
 ## Phase 3: Tier E keys in the agent; bound leases
@@ -318,7 +318,7 @@ Deploy Tasks 7, 8 and 9 together: Task 7 changes what the viewer must send.
 
 **Files:**
 - Create: `server/app/utils/key-holder.ts`
-- Modify: `server/app/utils/drm-extension.ts`, `server/app/pages/viewer/[id].vue`, `tests/manual/viewer-tier-e.mjs`, `docs/test-plan.md`
+- Modify: `server/app/utils/drm-extension.ts`, `server/app/pages/viewer/[id].vue`, `tests/manual/viewer-tier-e.mjs`, [manual test plan](/verify/test-plan)
 - Test: `tests/manual/viewer-tier-e.mjs` (Edge, headed)
 
 **Interfaces:**
@@ -337,7 +337,7 @@ Deploy Tasks 7, 8 and 9 together: Task 7 changes what the viewer must send.
 - [ ] **Step 2:** Run it. Expected: P9-86 to P9-88 fail.
 - [ ] **Step 3:** Implement `key-holder.ts` and switch `[id].vue` to it. Tier D paths stay unchanged.
 - [ ] **Step 4:** Run `viewer-tier-e.mjs` and `viewer-browser.mjs` (Tier D regression). Expected: all pass. Then run `npm test`.
-- [ ] **Step 5:** Add P9-80 to P9-88 to `docs/test-plan.md`.
+- [ ] **Step 5:** Add P9-80 to P9-88 to [manual test plan](/verify/test-plan).
 - [ ] **Step 6:** Commit with the message `viewer: Tier E keys stay in rudrm-agent`.
 
 ## Phase 4: Viewer process hardening
@@ -366,7 +366,7 @@ Deploy Tasks 7, 8 and 9 together: Task 7 changes what the viewer must send.
 - [ ] **Step 2:** Run `cargo test harden`. Expected: fail.
 - [ ] **Step 3:** Implement `harden.rs` and the calls.
 - [ ] **Step 4:** Run `cargo test`, then `viewer-tier-e.mjs`. Expected: all pass. The viewer still opens, because WebView2 starts its own child processes and doesn't need to open ours.
-- [ ] **Step 5:** Add P9-89 (manual) to `docs/test-plan.md`: set `HKCU\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments` value `rudrm-agent.exe`, and the viewer refuses with the message. Then remove the value.
+- [ ] **Step 5:** Add P9-89 (manual) to [manual test plan](/verify/test-plan): set `HKCU\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments` value `rudrm-agent.exe`, and the viewer refuses with the message. Then remove the value.
 - [ ] **Step 6:** Commit with the message `agent: lock down the viewer process and refuse WebView2 policies aimed at it`.
 
 ## Phase 5: Office pipe
@@ -413,7 +413,7 @@ Deploy Tasks 7, 8 and 9 together: Task 7 changes what the viewer must send.
 - [ ] **Step 2:** Run `dotnet build Rudrm.Office.Smoke`, then `--squat-test`. Expected: P9-90 fails.
 - [ ] **Step 3:** Implement the check and the MSI value. Rebuild the Word and PowerPoint add-ins with MSBuild.
 - [ ] **Step 4:** Run the smoke test, `word-phase7.ps1` and `ppt-phase7.ps1`. Expected: all pass.
-- [ ] **Step 5:** Add P9-90 and P9-91 to `docs/test-plan.md`.
+- [ ] **Step 5:** Add P9-90 and P9-91 to [manual test plan](/verify/test-plan).
 - [ ] **Step 6:** Commit with the message `office: refuse a pipe not served by the installed rudrm-agent`.
 
 ## Phase 6: Docs
@@ -421,9 +421,9 @@ Deploy Tasks 7, 8 and 9 together: Task 7 changes what the viewer must send.
 ### Task 13: Record what changed and what's still open
 
 **Files:**
-- Modify: `agent/README.md` ("What's not here", "Office pipe", "Protected viewer", "Subcommands" diagram), `docs/threat-model.md`, `docs/message-flows.html`, `CLAUDE.md` (milestone 6, the Tier E section, Commands), `deploy/README.md`
+- Modify: `agent/README.md` ("What's not here", "Office pipe", "Protected viewer", "Subcommands" diagram), [threat model](/security/threat-model), `docs/message-flows.html`, `CLAUDE.md` (milestone 6, the Tier E section, Commands), [deployment guide](/install/quick-start)
 
-- [ ] **Step 1:** Update `docs/threat-model.md`:
+- [ ] **Step 1:** Update [threat model](/security/threat-model):
   - T-15: partly fixed. The key is TPM-bound and held by a SYSTEM service; still open are key attestation/EK chain and the PCR quote.
   - T-01: the lease is bound to the agent's KEM key.
   - T-20: limits are now admin/kernel access plus plaintext in the WebView2 renderer.
@@ -435,7 +435,7 @@ Deploy Tasks 7, 8 and 9 together: Task 7 changes what the viewer must send.
   - Same-user code can inject into Word.
   - rudrm-agent itself isn't Authenticode-signed.
 - [ ] **Step 3:** Update the sequence diagrams in `docs/message-flows.html`: attestation (service + TPM), Tier E lease (agent key holder + device proof), clip redeem and lease (the service signs), and a new device enrolment flow.
-- [ ] **Step 4:** Update `CLAUDE.md` and `deploy/README.md` (service, enrolment, `DEVICE_REQUIRE_TPM`).
+- [ ] **Step 4:** Update `CLAUDE.md` and [deployment guide](/install/quick-start) (service, enrolment, `DEVICE_REQUIRE_TPM`).
 - [ ] **Step 5:** Rebuild `docs/presentation` (`npm run build`), since its facts come from these files.
 - [ ] **Step 6:** Commit with the message `docs: agent hardening`.
 

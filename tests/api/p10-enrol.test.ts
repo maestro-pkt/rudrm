@@ -1,4 +1,4 @@
-// docs/test-plan.md P10-10 to P10-15: a new machine asks to be enrolled
+// site/verify/test-plan.md P10-10 to P10-15: a new machine asks to be enrolled
 // (POST /api/enrol). With no machine certificate it waits in the approval queue.
 import { generateKeyPairSync } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";

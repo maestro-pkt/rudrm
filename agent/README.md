@@ -108,7 +108,7 @@ another server.
 
 A TPM can't hold an ML-DSA key, so an enrolled machine has three things, all made by the device
 service itself the first time it starts (`enroll.rs`), after which it asks the server to enrol
-them (`enrol_client.rs`, `docs/user-management.md` "Enrol a device"):
+them (`enrol_client.rs`, `site/configure/people.md` "Enrol a device"):
 
 - `RUDRM-Device-Sign`, an ECDSA P-256 key in the TPM. It signs beside ML-DSA.
 - `RUDRM-Device-Seal`, an RSA-2048 key in the TPM. It only seals the next item.

@@ -1,4 +1,4 @@
-// docs/test-plan.md P10-20 to P10-26: a machine with a valid company machine
+// site/verify/test-plan.md P10-20 to P10-26: a machine with a valid company machine
 // certificate is enrolled at once, and has to show one again every
 // DEVICE_REVERIFY_DAYS (90). pki/test-machine-ca.sh makes a throwaway company CA
 // whose certificate and CRL the server reads from DEVICE_ENROL_CA_DIR.

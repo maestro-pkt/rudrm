@@ -62,7 +62,7 @@ unset on real machines.
 
 **What it doesn't do:**
 
-- **Enrol the device.** Nothing to run: the service enrols itself. A company certificate admits it at once (set `MachineCertIssuer`, `DEVICE_ENROL_CA_DIR` on the server); otherwise approve it in **Admin → Devices**. See `docs/user-management.md`.
+- **Enrol the device.** Nothing to run: the service enrols itself. A company certificate admits it at once (set `MachineCertIssuer`, `DEVICE_ENROL_CA_DIR` on the server); otherwise approve it in **Admin → Devices**. See `site/configure/people.md`.
 - **Make Office trust the add-ins.** They're signed with whatever certificate the build used. On
   the dev machine that's a self-signed certificate, so each user gets Office's trust prompt. For
   production, sign with a real code-signing certificate and push it to Trusted Publishers by
@@ -90,7 +90,7 @@ do it on a test machine or VM. Then check:
 Features `TierD` > `Office` > `TierE`, setup page for the server address and CA, properties
 `SERVER`, `CABUNDLE`, `TRUSTCA`, `WRITEBROWSERPOLICY`, `MACHINECERTISSUER`, and the store extension
 IDs fixed at build time (`build-msi.ps1 -ChromeExtensionId ... -EdgeExtensionId ...`): see
-`docs/installing.md` for people and IT, `docs/extension-publishing.md` for the stores.
+`site/install/windows-msi.md` for people and IT, `site/install/extension-publishing.md` for the stores.
 `rudrm-setup.ps1` (custom actions) copies and trusts the CA and writes browser policy, recording
 exactly what it added. `check-msi.ps1 [-Msi path]` inspects a built MSI's tables (features,
 conditions, protocol, setup page). Building needs the WiX UI extension:

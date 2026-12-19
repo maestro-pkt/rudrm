@@ -1,4 +1,4 @@
-// docs/test-plan.md P10-30 to P10-34: the console queue. An administrator
+// site/verify/test-plan.md P10-30 to P10-34: the console queue. An administrator
 // approves or rejects waiting machines and retires enrolled ones.
 import { generateKeyPairSync } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";

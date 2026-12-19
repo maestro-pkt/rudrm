@@ -30,7 +30,7 @@ targeting or the MSI, not for a whole group.
 **Limits.** plan.md asks for DevTools and printing to be off "for the viewer origin"; neither
 browser can scope these policies to one site, so they apply to all of them. Decide whether that
 fits the machines you target. None of these stops a screenshot: on Tier E that's the agent's job
-(capture exclusion), and on Tier D nothing can (see `docs/threat-model.md`).
+(capture exclusion), and on Tier D nothing can (see `site/security/threat-model.md`).
 
 The extension ID is fixed by the public `key` in `extension/manifest.json`
 (`jhkemedbachcidmohmgpdjemkocgofnk`). The matching private key, used to pack the `.crx` you host
@@ -44,5 +44,5 @@ Policy editor, importing it into Intune, and applying the browser policy to a re
 These are persistent machine changes, so each one needs an explicit go-ahead.
 
 The MSI can write the three RUDRM-specific browser policies itself (`WRITEBROWSERPOLICY=1`,
-`docs/installing.md`). On fleets where Group Policy or Intune manages the same lists, install with
+`site/install/windows-msi.md`). On fleets where Group Policy or Intune manages the same lists, install with
 `WRITEBROWSERPOLICY=0` and set them here: a managing policy removes values it did not write.

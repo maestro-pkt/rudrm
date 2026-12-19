@@ -1,4 +1,4 @@
-// docs/test-plan.md phase 6 (API-level attestation) and phase 7 (clip grants,
+// site/verify/test-plan.md phase 6 (API-level attestation) and phase 7 (clip grants,
 // API level): device-signed requests built exactly as rudrm-agent builds them.
 // The agent binary, its pipe and the Office add-ins have their own checks
 // (cargo test, tests/manual/{word,ppt}-phase7.ps1).

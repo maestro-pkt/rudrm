@@ -25,6 +25,10 @@ it for full detail (crypto algorithm table, lease flow, verification checklist, 
 before implementing any part of the system; this file only summarizes the parts needed to orient
 quickly.
 
+## Documentation site
+
+Operator and contributor documentation is a VitePress site in `site/` (`cd site && npm install`, then `npm run docs:dev` or `npm run docs:build`; the build fails on dead links). It replaced the old `docs/*.md`, `deploy/README.md` and `pki/README.md`: `site/install`, `configure`, `run`, `monitor`, `maintain`, `security/threat-model.md`, `verify/test-plan.md` and `public/message-flows.html` (the flow diagrams) are the sources now. Update the matching page whenever behaviour changes. Pages must not contain a bare `<word>` outside code (Vue reads it as an element); mermaid diagrams need no escaping. `docs/brand` and `docs/presentation` stay in `docs/`.
+
 ## Commands
 
 Build the test PKI first (needed before anything mTLS-related will work) — see `pki/README.md`:
@@ -127,7 +131,7 @@ add-in's named pipe) and `cargo run -- pipe-call '<json>'` (one-shot client for 
 Run from the repo root (needs Docker): `.\pki\user-pki.ps1 add|remove|list <email>` issues or
 revokes a user certificate against the classical intermediate (`pki/user-pki.sh` in the
 `alpine/openssl` container). The server holds no CA key; an admin enrols the `.crt` in the
-console. See `docs/user-management.md`.
+console. See `site/configure/people.md`.
 
 Test machines (`tests/vm/README.md`): `.\tests\vm\linux-browser.ps1 -User bob` starts a Debian +
 Chromium container (noVNC on 127.0.0.1:6080) with that person's keys imported;
@@ -135,7 +139,7 @@ Chromium container (noVNC on 127.0.0.1:6080) with that person's keys imported;
 VirtualBox VM that installs unattended and imports them. `-Action Destroy` removes either. The
 Windows one was run end to end on 2026-12-10 (Edge 158 signed in as the test user, no cert prompt; `VBoxManage guestcontrol` hung there, so it was checked by typing into the guest and screenshotting). Windows sometimes reserves host ports (`netsh int ipv4 show excludedportrange protocol=tcp`); `POSTGRES_HOST_PORT` (debug override only) moves Postgres.
 
-Manual end-to-end testing: `docs/test-plan.md` (step-by-step, per phase, Windows + Linux) driven
+Manual end-to-end testing: `site/verify/test-plan.md` (step-by-step, per phase, Windows + Linux) driven
 by `tests/manual/drm-client.mjs` (real mTLS + ML-KEM/ML-DSA client; `node
 tests/manual/drm-client.mjs help`) and fixtures in `tests/manual/fixtures/`. It's a manual
 helper, not an automated suite. Its "Known issues" section lists gaps found on 2026-12-08
@@ -144,7 +148,7 @@ helper, not an automated suite. Its "Known issues" section lists gaps found on 2
 **Tests**: run from `tests/` (its own package; needs the stack up and seeded):
 
 - `npm test` — Vitest API integration suite (plan.md §13), `tests/api/*.test.ts`, about 10 s.
-  It covers every scriptable row of `docs/test-plan.md` phases 1 to 8 (phase 4: the CSP header, P4-10, and the session font map, P4-17); each test
+  It covers every scriptable row of `site/verify/test-plan.md` phases 1 to 8 (phase 4: the CSP header, P4-10, and the session font map, P4-17); each test
   is named after its row ID.
 - `npm run test:slow` — adds the timed checks (P3-13, P3-14, P6-04), about 4 minutes.
 - Both the suite and `tests/manual/drm-client.mjs` use `tests/lib/drm.mjs` (mTLS transport, and
@@ -405,7 +409,7 @@ The first run found three client bugs, all fixed:
 - The text host sat in a `v-else` block, so it wasn't in the DOM when `onMounted` attached the
   shadow root. It's `v-show` now.
 
-Not covered by the script, so still by hand (`docs/test-plan.md` phase 4): drag-out,
+Not covered by the script, so still by hand (`site/verify/test-plan.md` phase 4): drag-out,
 blur/refocus re-render from the Worker cache, keyboard shortcuts in a headed browser, and print
 preview. Since milestone 9 (threat model T-07) the viewer subscribes to `/api/events`, renews its
 lease at 80%, and on a pushed revoke, a refused renewal or expiry blanks the page and has the
@@ -557,7 +561,7 @@ Milestone 7 changed two things in this area: `attest.post.ts` now goes through
 an `/api/attest` prefix. The clip routes were exempt too until 2026-12-10; they now need the
 person's cert as well (see "Clip grants" below). The named-pipe API is built now (see below).
 
-**Agent hardening (2026-12-13, `docs/plan-agent-hardening.md`)** changed this section's picture:
+**Agent hardening (2026-12-13, `site/history/agent-hardening.md`)** changed this section's picture:
 
 - **Device service**: the SYSTEM service `RudrmDevice` (`device_service.rs`, installed by the MSI -
   never install it or the MSI on the dev machine; use the test VM) is the only holder of the
@@ -567,7 +571,7 @@ person's cert as well (see "Clip grants" below). The named-pipe API is built now
 - **TPM**: the device service makes an ECDSA P-256 signing key and an RSA sealing key in the TPM
   and seals the ML-DSA seed, then enrols itself (below). `device-auth.ts` requires both
   signatures; `DEVICE_REQUIRE_TPM=1` refuses devices without a TPM key. No EK chain or PCR quote.
-- **Fleet enrolment (2026-12-14, `docs/superpowers/specs/2026-12-14-fleet-enrolment-design.md`)**:
+- **Fleet enrolment (2026-12-14, `site/history/fleet-enrolment-design.md`)**:
   a device belongs to no one and has **no certificate**; `devices` holds its ML-DSA key, key
   fingerprint and TPM key (migrations 0012-0014). `POST /api/enrol/nonce` and `/api/enrol` are
   unauthenticated (exact-path exemption in `mtls.ts`, rate group `enrol`): a request signed by
@@ -598,7 +602,7 @@ Authenticode-signing of the agent. See `agent/README.md`.
 
 ### Clip grants + Office add-in - milestone 7
 
-**Server, agent, C# core and the Word add-in are verified live.** The Word checks ran in real Word through `tests/manual/word-phase7.ps1`: insert, no plaintext in the saved .docx, reopen, revocation. Copy/print blocking and capture exclusion haven't been checked by hand yet. **PowerPoint** (`office-addin/Rudrm.PowerPoint`) is verified in real PowerPoint by `tests/manual/ppt-phase7.ps1` (insert, capture exclusion in editing and slide show, no plaintext in the saved .pptx, reopen, revocation); its differences from Word are in `office-addin/README.md`. `docs/test-plan.md` phase 7 is the step-by-step.
+**Server, agent, C# core and the Word add-in are verified live.** The Word checks ran in real Word through `tests/manual/word-phase7.ps1`: insert, no plaintext in the saved .docx, reopen, revocation. Copy/print blocking and capture exclusion haven't been checked by hand yet. **PowerPoint** (`office-addin/Rudrm.PowerPoint`) is verified in real PowerPoint by `tests/manual/ppt-phase7.ps1` (insert, capture exclusion in editing and slide show, no plaintext in the saved .pptx, reopen, revocation); its differences from Word are in `office-addin/README.md`. `site/verify/test-plan.md` phase 7 is the step-by-step.
 
 Flow: `POST /api/clip` (user cert; checks the tier's `canClipWord`/`canClipPpt`, the caller's
 share range, no image items) issues an ML-DSA-signed, single-use ClipGrant (`license-token.ts`
@@ -662,9 +666,9 @@ selected paragraph range (`ShadowRoot.getSelection()`, Chromium-only) or the who
 disabled when the viewer tier's policy says no. Verified in Chrome/Edge (grants stored with the
 right range).
 
-### Single installer (2026-12-14, `docs/superpowers/specs/2026-12-14-single-installer-design.md`)
+### Single installer (2026-12-14, `site/history/single-installer-design.md`)
 
-One per-machine MSI (`deploy/msi`, `docs/installing.md`): features `TierD` > `Office` > `TierE`
+One per-machine MSI (`deploy/msi`, `site/install/windows-msi.md`): features `TierD` > `Office` > `TierE`
 (`ADDLOCAL=` or the setup tree), properties `SERVER` (https, required), `CABUNDLE` (required for
 Office/Tier E), `TRUSTCA`, `WRITEBROWSERPOLICY`, `MACHINECERTISSUER`, store extension IDs fixed at
 build time (`build-msi.ps1 -ChromeExtensionId/-EdgeExtensionId`). `rudrm-setup.ps1` (custom
@@ -675,7 +679,7 @@ for any server: the server comes from `storage.managed` (`extension/managed_sche
 content script on `https://*/viewer/*` answers only that origin; dev builds read a gitignored
 `extension/test-server.json`. Without the extension the viewer page offers a `rudrm://open?
 content=<uuid>` link (`agent/src/link.rs`, `open-link` subcommand); the agent ignores any server or
-user in it. Not submitted to the stores (`docs/extension-publishing.md`). Threat model T-27, T-28.
+user in it. Not submitted to the stores (`site/install/extension-publishing.md`). Threat model T-27, T-28.
 
 ### Creator & admin console - milestone 8
 
@@ -711,7 +715,7 @@ Chrome; `viewer-browser.mjs` renders documents too.
   segments, `issueLease` refuses image tiles on clip leases (`textOnly`), and rudrm-agent
   (`clip.rs` `segment_text`) turns each `rich_text` block into a plain paragraph (no formatting;
   headings and list items become paragraphs). Image items still can't be clipped.
-- **People** (2026-12-09, `docs/user-management.md`): every user has a unique random 7-digit
+- **People** (2026-12-09, `site/configure/people.md`): every user has a unique random 7-digit
   `users.user_number` (migration 0008 backfilled; new rows via `utils/user-number.ts`
   `insertUserWithNumber()`, which the seed uses too - don't insert users without it). **Admin →
   People → Add person…** (`POST /api/admin/users`) creates the account; the certificate comes from
@@ -1021,7 +1025,7 @@ content-pipeline + license/lease/share + attestation path.
    verified live (scripted), viewer Copy to Word/PowerPoint buttons verified in Chrome/Edge;
    PowerPoint verified live (scripted); Office UI blocking checks by hand not done.
 8. ~~Creator & admin console (OpenVue pages, admin role, documents).~~ **Done** - see that section.
-9. Hardening - **in progress**: `docs/threat-model.md` (findings T-01 to T-19, open ones listed
+9. Hardening - **in progress**: `site/security/threat-model.md` (findings T-01 to T-19, open ones listed
    there - read it before security work); fixes tested in `tests/api/p9-hardening.test.ts`.
    Since milestone 9: the server accepts **only** the hybrid `X25519MLKEM768` key exchange
    (`TLS_ALLOW_CLASSICAL_KEX=1` re-allows X25519 for debugging), so rudrm-agent uses rustls's

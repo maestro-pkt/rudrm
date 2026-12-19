@@ -1,0 +1,134 @@
+import { defineConfig } from "vitepress";
+import { withMermaid } from "vitepress-plugin-mermaid";
+
+export default withMermaid(defineConfig({
+  // fastdom (a mermaid dependency) is UMD; the dev server must pre-bundle it
+  // or the browser fails with "does not provide an export named 'default'".
+  vite: { optimizeDeps: { include: ["mermaid", "fastdom"] } },
+  mermaid: { htmlLabels: false, flowchart: { htmlLabels: false }, fontFamily: "Arial, Helvetica, sans-serif", themeVariables: { fontFamily: "Arial, Helvetica, sans-serif" } },
+  title: "RUDRM",
+  description: "Install, configure, run, monitor and maintain RUDRM, post-quantum rights management for text and images.",
+  lang: "en",
+  cleanUrls: true,
+  lastUpdated: false,
+  head: [["link", { rel: "icon", href: "/favicon.svg" }]],
+  // Some pages are copied from READMEs and plans that link to repo files
+  // (source, scripts, other READMEs). Those links are not site pages.
+  ignoreDeadLinks: [/^https?:\/\/localhost/],
+  themeConfig: {
+    logo: { light: "/symbol-black.svg", dark: "/symbol-on-black.svg" },
+    siteTitle: "RUDRM",
+    search: { provider: "local" },
+    nav: [
+      { text: "Install", link: "/install/quick-start" },
+      { text: "Configure", link: "/configure/settings" },
+      { text: "Run", link: "/run/" },
+      { text: "Monitor", link: "/monitor/metrics" },
+      { text: "Maintain", link: "/maintain/" },
+      { text: "Security", link: "/security/threat-model" },
+    ],
+    sidebar: [
+      {
+        text: "Understand",
+        items: [
+          { text: "What RUDRM is", link: "/guide/" },
+          { text: "Architecture", link: "/guide/architecture" },
+          { text: "Authentication and cryptography", link: "/guide/crypto" },
+          { text: "How a deployment fits together", link: "/guide/deployment-overview" },
+          { text: "Message flows", link: "/guide/message-flows" },
+          { text: "Honest limits", link: "/guide/limits" },
+        ],
+      },
+      {
+        text: "Install the server",
+        items: [
+          { text: "Quick start", link: "/install/quick-start" },
+          { text: "Certificates and the test PKI", link: "/install/pki" },
+          { text: "Key backends", link: "/install/key-backends" },
+          { text: "Single front door", link: "/install/front-door" },
+          { text: "Production: HSM, TPM, enterprise PKI", link: "/install/production-hardware" },
+          { text: "Production: SoftHSM, file keys, local PKI", link: "/install/production-simulated" },
+          { text: "PKI for production", link: "/install/production-pki" },
+          { text: "What each setup still needs", link: "/install/production-gaps" },
+        ],
+      },
+      {
+        text: "Install on Windows PCs",
+        items: [
+          { text: "Install with the MSI", link: "/install/windows-msi" },
+          { text: "rudrm-agent", link: "/install/agent" },
+          { text: "Browser extension", link: "/install/extension" },
+          { text: "Word and PowerPoint add-ins", link: "/install/office-addins" },
+          { text: "Browser policy templates", link: "/install/browser-policy" },
+          { text: "Build the MSI", link: "/install/msi-build" },
+          { text: "Publish the extension", link: "/install/extension-publishing" },
+        ],
+      },
+      {
+        text: "Configure",
+        items: [
+          { text: "Server settings", link: "/configure/settings" },
+          { text: "Add and remove people", link: "/configure/people" },
+          { text: "Enrol a device", link: "/configure/devices" },
+        ],
+      },
+      {
+        text: "Run",
+        items: [
+          { text: "Run RUDRM", link: "/run/" },
+          { text: "Day to day", link: "/run/day-to-day" },
+          { text: "How people reach it", link: "/run/clients" },
+        ],
+      },
+      {
+        text: "Monitor",
+        items: [
+          { text: "Metrics and alerts", link: "/monitor/metrics" },
+          { text: "Logs and audit events", link: "/monitor/logs-and-audit" },
+        ],
+      },
+      {
+        text: "Maintain",
+        items: [
+          { text: "Overview", link: "/maintain/" },
+          { text: "Backup and restore", link: "/maintain/backup" },
+          { text: "Upgrade", link: "/maintain/upgrade" },
+          { text: "OCSP and CRL", link: "/maintain/revocation-crl" },
+          { text: "Rebuild or remove the PKI", link: "/maintain/rebuild-pki" },
+          { text: "PKI troubleshooting", link: "/maintain/pki-troubleshooting" },
+          { text: "Troubleshooting", link: "/maintain/troubleshooting" },
+        ],
+      },
+      {
+        text: "Security",
+        items: [{ text: "Threat model", link: "/security/threat-model" }],
+      },
+      {
+        text: "Verify",
+        items: [
+          { text: "Automated tests", link: "/verify/automated-tests" },
+          { text: "Manual test plan", link: "/verify/test-plan" },
+          { text: "Test machines", link: "/verify/test-vms" },
+        ],
+      },
+      {
+        text: "Reference",
+        items: [{ text: "HTTP API routes", link: "/reference/api" }],
+      },
+      {
+        text: "History",
+        collapsed: true,
+        items: [
+          { text: "Client install options (early notes)", link: "/history/client-install-options" },
+          { text: "Agent hardening plan", link: "/history/agent-hardening" },
+          { text: "Fleet enrolment: design", link: "/history/fleet-enrolment-design" },
+          { text: "Fleet enrolment: plan", link: "/history/fleet-enrolment-plan" },
+          { text: "Single installer: design", link: "/history/single-installer-design" },
+          { text: "Single installer: plan", link: "/history/single-installer-plan" },
+        ],
+      },
+    ],
+    outline: { level: [2, 3] },
+    footer: { message: "Apache-2.0", copyright: "RUDRM" },
+  },
+}));

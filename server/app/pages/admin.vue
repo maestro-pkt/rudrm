@@ -87,7 +87,7 @@ function remove(u: any) {
 }
 const removed = ref<{ name: string; command: string; detail: string } | null>(null);
 
-// Adding a person (docs/user-management.md): the console creates the account
+// Adding a person (site/configure/people.md): the console creates the account
 // and its user number; the certificate is issued outside the server by
 // pki/user-pki.ps1 and enrolled here. The server never sees a private key.
 const adding = ref(false);

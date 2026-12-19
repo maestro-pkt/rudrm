@@ -1,4 +1,4 @@
-# RUDRM test plan
+# Manual test plan
 
 Step-by-step instructions to set up the project and test each phase (plan.md §12 milestones),
 on **Windows** and **Linux**. Every check has an ID (`P3-08`), exact commands, and the result to
@@ -70,7 +70,7 @@ haven't been run end to end.
   `alice`, `bob`, `carol`, `mallory`, `device-01`, or `none` (no client certificate).
 - **IDs.** Commands that create things print UUIDs. Copy them into the shell variables the
   steps name (`CONTENT=...`). Variables only last for the current terminal.
-- **Identities** (from `pki/README.md`): **alice** creates content; **bob** is addressed on it;
+- **Identities** (from [PKI guide](/install/pki)): **alice** creates content; **bob** is addressed on it;
   **carol** has a valid cert but no rights; **mallory**'s cert is revoked; **device-01** is a
   `rudrm-agent` device.
 
@@ -100,7 +100,7 @@ Check: `node -v` prints `v24.7.0` or later. `docker compose version` prints a ve
 
 ### 0.3 Build the PKI and start the stack
 
-1. **Build the test PKI.** Follow `pki/README.md` → "Build it" (Windows and Linux commands are
+1. **Build the test PKI.** Follow [PKI guide](/install/pki) → "Build it" (Windows and Linux commands are
    both there). Expect `== done: /pki/out ==` at the end.
 2. **Start the stack:**
 
@@ -141,7 +141,7 @@ c="docker run --rm -i --network host -v $PWD:/repo -w /repo node:24 node tests/m
 
 ### 0.5 Browser setup (phases 1 and 4 only)
 
-Follow `pki/README.md` → "Using the certs in Chrome / Edge" sections 1-3, on Windows or Linux:
+Follow [PKI guide](/install/pki) → "Using the certs in Chrome / Edge" sections 1-3, on Windows or Linux:
 the hosts entry, trusting the classical root, and importing **bob.p12** (plus **alice.p12** and
 **carol.p12** for the negative tests). Restart the browser fully afterwards.
 
@@ -167,8 +167,8 @@ post-quantum, and the server maps each certificate to the right user, or rejects
 | P1-06 | `$c call mallory GET api/whoami` | HTTP 401 `client certificate revoked` |
 | P1-07 | `$c call none GET api/whoami` | HTTP 401 `client certificate required` (a proper 401, not a dropped connection) |
 | P1-08 | `$c call device-01 GET api/whoami` | HTTP 200, `"hierarchy": "pq"`, `"ownerType": "device"`. **Note the `deviceId`** for phase 6 |
-| P1-09 | Handshake with only the hybrid group allowed: the `openssl s_client` command in `pki/README.md` → "Using the certs from the command line" (Windows and Linux variants) | `X25519MLKEM768` negotiated; `Verification: OK` |
-| P1-10 | OCSP: `pki/README.md` → "OCSP / CRL" manual check, for `mallory.crt`, then again for `alice.crt` | mallory `revoked`, alice `good` |
+| P1-09 | Handshake with only the hybrid group allowed: the `openssl s_client` command in [PKI guide](/install/pki) → "Using the certs from the command line" (Windows and Linux variants) | `X25519MLKEM768` negotiated; `Verification: OK` |
+| P1-10 | OCSP: [PKI guide](/install/pki) → "OCSP / CRL" manual check, for `mallory.crt`, then again for `alice.crt` | mallory `revoked`, alice `good` |
 | P1-11 | Browser (Chrome, then Edge): open <https://drm.local:8443/api/whoami> and pick **bob** in the certificate prompt | bob's JSON. No certificate warning |
 | P1-12 | Same tab: DevTools → Security | Key exchange shows `X25519MLKEM768` |
 | P1-13 | New Incognito/InPrivate window, open the same URL, **cancel** the certificate prompt | 401 `client certificate required` |
@@ -458,7 +458,7 @@ With several and no choice, `hello` reports `user: null` and a `userError` listi
 | P7-16 | Restart `pipe-server` **without** `--allow-any-client`, then `pipe-call '{"op":"hello"}'` | `client process rudrm-agent.exe is not allowed` |
 | P7-17 | Start a second `pipe-server` while one is running | Exits: `... already running, or squatted?` |
 | P7-18 | `rudrm-agent user list`, `user set bob@rudrm.test`, then `pipe-call '{"op":"hello"}'` within 3 s; `user set alice@rudrm.test` | `list` marks the current one with `*`; the running server's `hello` says bob, then alice, without restarting |
-| P7-19 | Start `pipe-server --tray`; click the shield icon by the clock | Menu: "acting for <email>", the server, one entry per RUDRM certificate (current one checked), Quit. Picking another switches within a second (tooltip and P7-18's `hello` follow); with `--user` the entries are greyed |
+| P7-19 | Start `pipe-server --tray`; click the shield icon by the clock | Menu: "acting for &lt;email&gt;", the server, one entry per RUDRM certificate (current one checked), Quit. Picking another switches within a second (tooltip and P7-18's `hello` follow); with `--user` the entries are greyed |
 | P7-35 | In the viewer select part of a paragraph (or from mid-paragraph into the next), **Copy to Word…**, insert it from **Authorized clips** | The message says "the selected text"; the pane lists it as "selected text"; Word shows only the highlighted characters, not whole paragraphs |
 | P7-36 | Open **Authorized clips** in Word and PowerPoint, then switch user in the tray and click **Refresh** | A read-only "Signed in as" box shows the agent's person; after the switch it shows the new one and lists their grants |
 
@@ -547,7 +547,7 @@ unless a row says otherwise. Admin rights come from `users.is_admin`, set by `np
 | P8-47 | Anyone can create by default; an admin turning **Can create** off stops it (403), and `/api/session` says so |
 
 People (`tests/api/p8-users.test.ts`; certificates issued for real by `pki/user-pki.sh` in Docker,
-see `docs/user-management.md`):
+see [people and devices guide](/configure/people)):
 
 | ID | Check |
 |---|---|
@@ -593,7 +593,7 @@ By hand: in **Admin → People**, turn bob's **Can create** off, sign in as bob,
 
 ## Phase 9 - Hardening (in progress)
 
-The threat-model review is `docs/threat-model.md`. Fixed findings have a test named after their ID
+The threat-model review is [threat model](/security/threat-model). Fixed findings have a test named after their ID
 in `tests/api/p9-hardening.test.ts` (automated):
 
 | ID | Check |
@@ -719,7 +719,7 @@ Device enrolment, added 2026-12-13 (`p9-device-enrol.test.ts`):
 | P9-76 | Someone who isn't an admin gets 403 |
 | P9-77 | A certificate from the user CA, for another device name, or with a private key, is refused; so is a TPM key that isn't ECDSA P-256 |
 | P9-78 | The same certificate again: 409 |
-| P9-79 | (By hand, test VM with the MSI) `rudrm-agent enroll`, `device-pki.ps1`, `POST /api/admin/devices`, `enroll --set-device-id`, restart the service (`docs/user-management.md`): a Tier E view works and `device.attested` says `keyStorage: tpm` |
+| P9-79 | (By hand, test VM with the MSI) `rudrm-agent enroll`, `device-pki.ps1`, `POST /api/admin/devices`, `enroll --set-device-id`, restart the service ([people and devices guide](/configure/people)): a Tier E view works and `device.attested` says `keyStorage: tpm` |
 
 Tier E lease proofs, added 2026-12-13 (`p9-tier-e-lease.test.ts`):
 
@@ -774,7 +774,7 @@ These were found during the 2026-12-08 dry run. None were fixed as part of writi
 | 3 | Audit verify returns HTTP 200 when the chain is broken | same | Monitoring that checks only the status code won't notice tampering |
 | 4 | mallory (revoked cert) is listed in `/api/users/directory` and can be sent shares | `users/directory.get.ts`, `share.post.ts` | Revocation is cert-level only; the user stays `active` and `canReceive`. Harmless while she has no other cert, but worth deciding on |
 | 5 | ~~The viewer never renews its lease, doesn't subscribe to `/api/events`, and doesn't clear content on lease expiry~~ **Fixed** in milestone 9 (threat model T-07) | `server/app/pages/viewer/[id].vue` | Checked by `tests/manual/viewer-lifecycle.mjs` |
-| 6 | `pki/README.md` said Git Bash's curl is OpenSSL-based; on the test machine it's Schannel | `pki/README.md` | Corrected in the README; this plan uses the Node helper instead of curl |
+| 6 | [PKI guide](/install/pki) said Git Bash's curl is OpenSSL-based; on the test machine it's Schannel | [PKI guide](/install/pki) | Corrected in the README; this plan uses the Node helper instead of curl |
 
 ---
 
@@ -809,7 +809,7 @@ VM). Until they are run, the agent's side of the machine-certificate path is unv
 ## Phase 11 - Single installer
 
 Design: `docs/superpowers/specs/2026-12-14-single-installer-design.md`; how to install:
-`docs/installing.md`. Rows marked **VM** need the Windows test VM (`tests/vm/README.md`); never
+[Windows install guide](/install/windows-msi). Rows marked **VM** need the Windows test VM (`tests/vm/README.md`); never
 install the MSI on the dev machine.
 
 | ID | Check | How |
@@ -867,7 +867,7 @@ tests/manual/print-browser.mjs [--channel msedge]`. Diagram 17 in `message-flows
 - **Fresh data, same PKI:** from `deploy/`, run `docker compose --profile pki down -v` (deletes
   the Postgres and RustFS volumes), then repeat [0.3](#03-build-the-pki-and-start-the-stack)
   steps 2-3.
-- **New PKI:** rebuild it, then follow `pki/README.md` → "After rebuilding the PKI" (remove old
+- **New PKI:** rebuild it, then follow [PKI guide](/install/pki) → "After rebuilding the PKI" (remove old
   browser certs, re-import, re-seed, restart).
 - **Stop everything:** `cd deploy && docker compose --profile pki down`.
 - Delete the helper's output folders (`tiles-*`) and `tests/manual/fixtures/test-image.png`

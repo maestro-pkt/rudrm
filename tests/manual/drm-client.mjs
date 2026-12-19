@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Manual test client for RUDRM - used by docs/test-plan.md.
+// Manual test client for RUDRM - used by site/verify/test-plan.md.
 //
 // Makes real mTLS requests with the test PKI identities and does the same
 // client-side crypto a real viewer does (ML-KEM-768 decapsulation,
@@ -44,7 +44,7 @@ import {
 
 const [major, minor] = process.versions.node.split(".").map(Number);
 if (major < 24 || (major === 24 && minor < 7)) {
-  console.error(`Node ${process.versions.node} is too old - need >= 24.7 for ML-KEM/ML-DSA (see docs/test-plan.md)`);
+  console.error(`Node ${process.versions.node} is too old - need >= 24.7 for ML-KEM/ML-DSA (see site/verify/test-plan.md)`);
   process.exit(2);
 }
 
@@ -366,7 +366,7 @@ function cmdMakeImage(out, width = 1200, height = 800) {
   console.log(`wrote ${width}x${height} PNG to ${resolve(out)}`);
 }
 
-const HELP = `RUDRM manual test client (docs/test-plan.md)
+const HELP = `RUDRM manual test client (site/verify/test-plan.md)
 
   call    <who> <METHOD> <path> [json | @file.json]   raw API request, prints status + body
   license <who> <contentId> [E|D]                     issue a license, verify its ML-DSA signature + a tampered copy
@@ -433,6 +433,6 @@ try {
   }
 } catch (e) {
   console.error(`error: ${e.message}`);
-  if (e.code === "ECONNREFUSED") console.error(`is the mTLS server up at ${SERVER.origin}? (docs/test-plan.md, phase 1)`);
+  if (e.code === "ECONNREFUSED") console.error(`is the mTLS server up at ${SERVER.origin}? (site/verify/test-plan.md, phase 1)`);
   process.exit(1);
 }

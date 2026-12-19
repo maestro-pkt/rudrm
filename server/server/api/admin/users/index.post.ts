@@ -2,7 +2,7 @@
 // Adds a person and gives them a unique random 7-digit user number. They
 // can't sign in until an admin issues a certificate with pki/user-pki.sh and
 // enrols it (POST /api/admin/users/:id/certs): the server holds no CA key.
-// See docs/user-management.md.
+// See site/configure/people.md.
 import { eq } from "drizzle-orm";
 import { createError, defineEventHandler, readBody } from "h3";
 import { db } from "../../../db";

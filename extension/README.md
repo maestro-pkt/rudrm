@@ -10,7 +10,7 @@ The extension also never passes an attestation token to a page, because a token 
 give that tab Tier E without capture protection.
 
 It has run in real Edge since 2026-12-09: `tests/manual/viewer-tier-e.mjs` loads it unpacked
-with the agent registered as its native host (P9-25 to P9-27 in `docs/test-plan.md`). Branded
+with the agent registered as its native host (P9-25 to P9-27 in `site/verify/test-plan.md`). Branded
 Chrome 137+ ignores `--load-extension`, so Chrome isn't scripted. Loading it by hand in
 `chrome://extensions` works the same way.
 

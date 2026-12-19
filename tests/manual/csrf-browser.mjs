@@ -1,4 +1,4 @@
-// Cross-site request forgery check (threat model T-21, docs/test-plan.md
+// Cross-site request forgery check (threat model T-21, site/verify/test-plan.md
 // P9-50/P9-51), in real Chrome/Edge through Playwright's clientCertificates.
 // The browser presents the client certificate to the RUDRM origin on its
 // own, like a cookie (with AutoSelectCertificateForUrls, silently), so a page

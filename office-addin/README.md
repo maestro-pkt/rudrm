@@ -71,7 +71,7 @@ The add-in never talks to the server and never holds a key. Every server call go
 
 | Piece | State |
 |---|---|
-| Server: `POST /api/clip`, `/api/clip/{pending,redeem,lease}` | **Verified live** (see `docs/test-plan.md` phase 7) |
+| Server: `POST /api/clip`, `/api/clip/{pending,redeem,lease}` | **Verified live** (see `site/verify/test-plan.md` phase 7) |
 | Agent: `pipe-server` redeem/open/renew/close | **Verified live**, including Rust↔Node ML-KEM interop |
 | `Rudrm.Office.Core` + Smoke | **Verified live** against the agent |
 | `Rudrm.Word` | **Runs in Word.** Scripted checks passed (`tests/manual/word-phase7.ps1`): insert and render, no plaintext in the saved `.docx`, reopen renders again, revocation reverts. Copy/print blocking and capture exclusion are not yet checked by hand |

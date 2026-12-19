@@ -1,4 +1,4 @@
-// docs/test-plan.md phase 5, P5-20 to P5-28: extension requests (2026-12-12).
+// site/verify/test-plan.md phase 5, P5-20 to P5-28: extension requests (2026-12-12).
 // Someone whose access timed out asks the item's creator for more time; an
 // approval gives only that person a later end (server/utils/extensions.ts).
 // The window is closed by moving content/share dates into the past in

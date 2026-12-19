@@ -1,4 +1,4 @@
-// docs/test-plan.md P9-50 (threat model T-21, 2026-12-12): state-changing
+// site/verify/test-plan.md P9-50 (threat model T-21, 2026-12-12): state-changing
 // requests from another site are refused. The browser presents the client
 // certificate to this origin by itself, so before this a plain HTML form on
 // any site could make a signed-in person share, clip or revoke.

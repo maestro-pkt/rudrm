@@ -7,7 +7,7 @@
   .\pki\user-pki.ps1 remove dave@rudrm.test
   .\pki\user-pki.ps1 list
 .NOTES
-  See docs/user-management.md. Set $env:P12_PASSWORD first to choose the .p12 password.
+  See site/configure/people.md. Set $env:P12_PASSWORD first to choose the .p12 password.
 #>
 param(
   [Parameter(Mandatory, Position = 0)][ValidateSet('add', 'remove', 'list')][string]$Command,

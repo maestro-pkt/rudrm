@@ -1,4 +1,4 @@
-# Publishing the RUDRM browser extension
+# Publishing the extension to the stores
 
 The extension (`extension/`) is **one build for every customer**: it has no server address inside.
 The address comes from browser policy (`storage.managed`, key `server`), which the installer or

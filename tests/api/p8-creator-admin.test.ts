@@ -1,4 +1,4 @@
-// docs/test-plan.md phase 8 - the creator and admin APIs behind the
+// site/verify/test-plan.md phase 8 - the creator and admin APIs behind the
 // milestone 8 pages: My content, the policy editor (PATCH), per-item access,
 // share revocation, and the admin role. The pages themselves are checked in
 // a browser by tests/manual/creator-browser.mjs.

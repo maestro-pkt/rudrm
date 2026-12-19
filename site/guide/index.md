@@ -1,0 +1,26 @@
+# What RUDRM is
+
+**RUDRM** (*roo-drum*): **R**easonable **U**se **D**igital **R**ights **M**anagement.
+
+A digital-rights-management system for text and images, with post-quantum cryptography and mutual-TLS
+authentication against a self-run test PKI. A creator restricts who may view, copy, and share an item.
+Readers view it in Chrome or Edge, and can clip it into Word or PowerPoint where an add-in keeps
+protecting it. There is no audio or video support.
+
+This repository is the working implementation. `plan.md` is the design source of truth, and
+`CLAUDE.md` records how each milestone was actually built and verified, including the
+deviations from the plan and the known gaps. Read those two before changing a subsystem.
+
+## Two endpoint tiers
+
+A creator picks the allowed tier or tiers per content item.
+
+- Tier E (Enforced) runs on a managed Windows machine with the browser extension and the `rudrm-agent`
+  helper installed. It adds OS-level screen-capture blocking and device attestation. Tier E content is
+  shown only inside the agent's own protected viewer window, never in a browser tab.
+- Tier D (Deterrence) runs in any Chrome or Edge with nothing installed. It adds watermarking, copy
+  blocking, and a scrambled-font canvas rendering pipeline. It cannot block an OS screenshot.
+
+Addressing and sharing are distinct. At creation the creator addresses an item to specific recipients
+and picks each recipient's tiers and lease lifetime. A recipient can later share access with someone
+new, bounded by the recipient's own tier, window, and rights.

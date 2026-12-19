@@ -1,4 +1,4 @@
-// docs/test-plan.md phase 9 - F-1 from the 2026-12-09 web pentest
+// site/verify/test-plan.md phase 9 - F-1 from the 2026-12-09 web pentest
 // (engagement-*/reports/pentest-report.md). A malformed (non-UUID) id in a
 // path param or body field used to reach a Drizzle eq(<uuid column>, value)
 // and surface as a generic HTTP 500 (Postgres 22P02, uuid.c/string_to_uuid);

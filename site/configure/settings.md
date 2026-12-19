@@ -1,0 +1,73 @@
+# Server settings
+
+The server reads its settings from the environment. In Compose they come from `deploy/.env` (copy `deploy/sample.env`, which explains each one). The database and object-store settings for the dev stack are in the encrypted `server/.env`.
+
+::: warning
+A variable already set in your shell beats `deploy/.env`. In PowerShell, clear one with `Remove-Item Env:KMS_PROVIDER`.
+:::
+
+## Database and object store
+
+| Variable | Meaning |
+|---|---|
+| `DATABASE_URL` | Postgres connection string. Use a dedicated user and `?sslmode=require` in production. |
+| `S3_ENDPOINT`, `S3_BUCKET` | The S3-compatible store for the encrypted segment blobs (RustFS in the dev stack). |
+| `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Its credentials. Keep the bucket private, versioned and encrypted at rest. |
+
+## Listening and TLS
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `HOST`, `PORT` | `0.0.0.0`, `8443` | Where `server.mjs` listens for mTLS. |
+| `PKI_OUT` | `pki/out` | Directory holding the server certificate and key, the CA bundles and the current CRLs. No CA keys belong here. |
+| `CRL_RECHECK_MS` | `2000` | How often the server checks whether a CRL file changed. |
+| `TLS_ALLOW_CLASSICAL_KEX` | unset | `1` also allows plain X25519. For debugging only: the server otherwise accepts only the hybrid `X25519MLKEM768` exchange. |
+| `PROXY_PROTOCOL_PORT`, `PROXY_PROTOCOL_TRUSTED` | `8445`, `proxy` | Second listener for the passthrough proxy, and the only address allowed to speak to it. See [Single front door](/install/front-door). |
+
+## Keys
+
+| Variable | Meaning |
+|---|---|
+| `KMS_PROVIDER` | `file` (default, dev only), `kmip` or `openbao`. Where the key-encryption key lives. |
+| `LICENSE_SIGNER` | Optional. Where the license-signing key lives, if different from `KMS_PROVIDER`. |
+| `LICENSE_SIGNING_CERT` | One certificate path for whichever key server signs. Overrides the `*_LICENSE_CERT` settings. |
+| `KMS_KEK_PATH` | The old file KEK. Keep it only while content wrapped with it still exists. |
+| `KMIP_URL`, `KMIP_CLIENT_CERT`, `KMIP_CLIENT_KEY`, `KMIP_CA`, `KMIP_KEK_ID`, `KMIP_LICENSE_KEY_ID`, `KMIP_LICENSE_CERT` | A KMIP 2.1 server. |
+| `OPENBAO_ADDR`, `OPENBAO_CLIENT_CERT`, `OPENBAO_CLIENT_KEY`, `OPENBAO_CA`, `OPENBAO_LICENSE_CERT` | OpenBao Transit, with certificate login. |
+| `OPENBAO_KEK_KEY`, `OPENBAO_LICENSE_KEY`, `OPENBAO_TRANSIT_MOUNT`, `OPENBAO_CERT_ROLE` | Names; set only if yours differ from `rudrm-kek`, `rudrm-license`, `transit`, `rudrm-server`. |
+
+Details, including how to move between backends, are in [Key backends](/install/key-backends).
+
+## Devices
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DEVICE_REQUIRE_TPM` | unset | `1` refuses devices that have no TPM key. Leave unset while dev devices sign with PEM files. |
+| `DEVICE_ENROL_CA_DIR` | unset | Directory with the company machine-certificate CA and its CRL. A device that shows a certificate from it is admitted at once; others queue for an admin. |
+| `DEVICE_REVERIFY_DAYS` | `90` | How often a machine-certificate device must show its certificate again. |
+
+See [Enrol a device](/configure/devices).
+
+## Limits and monitoring
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `RATE_LIMIT_BURST` | `60` | Requests one caller can make at once, per route group. |
+| `RATE_LIMIT_PER_MIN` | `120` | Refill rate. Over the limit the server answers 429. |
+| `METRICS_PORT` | `9464` | Plain-HTTP Prometheus-format metrics. `0` turns them off. Keep this off public networks. |
+| `METRICS_HOST` | `0.0.0.0` | Interface for the metrics port. |
+| `BASE_FONT_PATH` | DejaVu Sans | Font whose glyph shapes the per-session scrambled font is built from. |
+
+## Compose-only settings
+
+These are read by `docker compose`, not by the server: `OPENSEARCH_ADMIN_PASSWORD`, `VECTOR_OPENSEARCH_PASSWORD`, `AUDIT_SHIP_TOKEN`, `OPENSEARCH_DASHBOARDS_HOST_PORT`, `POSTGRES_HOST_PORT` (debug override only). See [Metrics and alerts](/monitor/metrics) and [Logs and audit events](/monitor/logs-and-audit).
+
+## Encrypted `.env`
+
+`server/.env` is encrypted with [dotenvx](https://dotenvx.com) and safe to commit. Its private key lives in `server/.env.keys`, which is gitignored and must never be committed. To change a value:
+
+```sh
+dotenvx set KEY value -f server/.env
+```
+
+Do not write plaintext `KEY=value` lines into `.env`.

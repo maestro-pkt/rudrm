@@ -1,4 +1,4 @@
-# docs/test-plan.md phase 7, the in-Word checks that can be scripted
+# site/verify/test-plan.md phase 7, the in-Word checks that can be scripted
 # (P7-20 insert, P7-23 no plaintext in the saved .docx, P7-25 reopen,
 # P7-27 revocation). Copy/print blocking (P7-21/22) and capture (P7-28)
 # go through Word's UI and still need a human - COM automation calls

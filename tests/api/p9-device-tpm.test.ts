@@ -1,4 +1,4 @@
-// docs/test-plan.md P9-70 to P9-73: a device enrolled with a TPM key signs
+// site/verify/test-plan.md P9-70 to P9-73: a device enrolled with a TPM key signs
 // everything twice (ML-DSA-65, and ECDSA P-256 as the TPM would), and the
 // server requires both. device-01 is a software device; the test gives it a
 // TPM key for its own duration.

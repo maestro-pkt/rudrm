@@ -126,7 +126,7 @@ Audit events: `device.enrol_requested`, `device.enrolled` (with method), `device
   queue, retirement, re-image, re-verify expiry, shared-device Tier E and clips, disabled person.
 - `cargo test`: request signing and machine-certificate selection.
 - Test VM: silent enrolment with a certificate, and the queue without one.
-- Update `docs/message-flows.html`, `docs/threat-model.md`, `docs/user-management.md`.
+- Update `docs/message-flows.html`, [threat model](/security/threat-model), [people and devices guide](/configure/people).
 
 ## Left to the builder
 

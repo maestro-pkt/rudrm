@@ -1,4 +1,4 @@
-# docs/test-plan.md phase 7, PowerPoint: the scriptable checks P7-40 insert,
+# site/verify/test-plan.md phase 7, PowerPoint: the scriptable checks P7-40 insert,
 # P7-43 no plaintext in the saved .pptx, P7-44 capture exclusion on every
 # PowerPoint window (incl. the slide show), P7-45 reopen, P7-47 revocation.
 # Copy/print blocking goes through PowerPoint's UI and still needs a human.

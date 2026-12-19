@@ -24,7 +24,7 @@ The script repacks them into a new `.p12` with a random password, copies that an
 root and intermediate certificates into the machine, and deletes its own temporary copy. The
 machine imports them on first start and then deletes the `.p12` too. Only the person's
 certificate is installed. The server still has to know the person: enrol the certificate in
-**Admin → People** first (see `docs/user-management.md`).
+**Admin → People** first (see `site/configure/people.md`).
 
 ## Linux: `linux-browser.ps1`
 
@@ -89,7 +89,7 @@ a random password, which is also kept in `%LOCALAPPDATA%\RUDRM-test-vms\rudrm-wi
 - **Edge must be 131 or later** for the X25519MLKEM768 key exchange, which is the only one the
   server accepts. An older ISO's Edge updates itself once the VM is online.
 - **Tier E needs more than the MSI.** It also needs an enrolled device key
-  (`docs/user-management.md`), and the browser extension pushed by policy
+  (`site/configure/people.md`), and the browser extension pushed by policy
   (`deploy/msi/README.md`). The script doesn't do either. The device service's checks are
   `tests/manual/agent-service.ps1` (test plan P9-65 to P9-69).
 

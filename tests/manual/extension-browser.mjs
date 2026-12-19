@@ -1,4 +1,4 @@
-// Browser check for extension requests (docs/test-plan.md P5-29 to P5-31),
+// Browser check for extension requests (site/verify/test-plan.md P5-29 to P5-31),
 // in real Chrome/Edge through Playwright's clientCertificates, like
 // creator-browser.mjs. Needs the stack up and seeded, and docker on PATH (the
 // window is closed by moving the item's dates in Postgres).

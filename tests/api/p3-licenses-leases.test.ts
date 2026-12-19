@@ -1,4 +1,4 @@
-// docs/test-plan.md phase 3 - licenses + leases. P3-13/P3-14 wait out real
+// site/verify/test-plan.md phase 3 - licenses + leases. P3-13/P3-14 wait out real
 // timers (70 s / 95 s) and only run with `npm run test:slow`.
 import { verify } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

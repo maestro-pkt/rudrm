@@ -1,4 +1,4 @@
-// docs/test-plan.md P9-54: the audit log reaches the log store (OpenSearch, deploy/README.md
+// site/verify/test-plan.md P9-54: the audit log reaches the log store (OpenSearch, deploy/README.md
 // "Logs and audit events"). audit-shipper posts new audit_log rows to Vector, which writes them
 // to the rudrm-audit index with the audit id as the document id.
 // P9-63/P9-64: Vector scrapes the server's metrics into rudrm-metrics-*, and the alerting

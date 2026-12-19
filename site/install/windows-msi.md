@@ -1,4 +1,4 @@
-# Installing RUDRM on a Windows PC
+# Install on a Windows PC (MSI)
 
 One installer, `rudrm-<version>.msi`, for every kind of user. It installs **per machine**, so it
 needs an administrator, either IT pushing it (Intune, Group Policy, SCCM) or an administrator
@@ -11,7 +11,7 @@ running it by hand. Pick what the person needs:
 | **C** | `TierD` + `Office` + `TierE` | B, plus open Tier E content in the protected viewer | The browser host registration, the `rudrm://` link handler, and (when set up) the browser extension |
 
 `Office` needs `TierD`, and `TierE` needs `Office`: the protected viewer is the agent, and Tier E
-needs the enrolled device. The device enrols itself after install (`docs/user-management.md`,
+needs the enrolled device. The device enrols itself after install ([people and devices guide](/configure/people),
 "Enrol a device").
 
 ## What you need first
@@ -54,7 +54,7 @@ get everything. A silent install without `SERVER=` fails with a message; so does
 | `CABUNDLE` | none (required for B, C) | Path of the PEM CA file. Copied to `C:\ProgramData\RUDRM\ca-bundle.pem`; the agent reads the copy |
 | `TRUSTCA` | off | `1` trusts the bundle's root certificates machine-wide (browsers then accept the server). Only roots it added are ever removed again |
 | `WRITEBROWSERPOLICY` | `1` | `0` writes no browser policy: for fleets that manage Chrome/Edge policy centrally (below) |
-| `MACHINECERTISSUER` | none | Common name of your company CA, so PCs enrol with their machine certificate and nobody approves them (`docs/user-management.md`) |
+| `MACHINECERTISSUER` | none | Common name of your company CA, so PCs enrol with their machine certificate and nobody approves them ([people and devices guide](/configure/people)) |
 | `DEVICEID`, `DEVICEKEY` | none | **Test machines without a TPM only.** Never shown in setup |
 
 **Upgrades** keep what is installed and what was configured: run the new MSI over the old one with
@@ -81,7 +81,7 @@ Tier E opens in the agent's own protected window. There are two ways to start it
 
 1. **The extension** (preferred): installed by browser policy from the Chrome Web Store / Edge
    Add-ons, and told the server's address by policy. The installer writes both (feature `TierE`,
-   when this installer was built with our store IDs; `docs/extension-publishing.md`).
+   when this installer was built with our store IDs; [extension publishing guide](/install/extension-publishing)).
 2. **A `rudrm://` link**: always available with feature `TierE`. The viewer page offers an
    **Open in protected viewer** link; the browser asks to open the RUDRM agent (the installer
    adds the server's origin to the browsers' `AutoLaunchProtocolsFromOrigins`, merged with any

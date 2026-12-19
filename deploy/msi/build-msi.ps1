@@ -5,7 +5,7 @@
 # script deliberately doesn't do for you.
 param(
   [string]$Version = "0.9.0",
-  # The IDs of OUR Chrome Web Store and Edge Add-ons listings (docs/extension-publishing.md).
+  # The IDs of OUR Chrome Web Store and Edge Add-ons listings (site/install/extension-publishing.md).
   # Empty until a listing exists: the MSI then force-installs nothing for that browser, and
   # Tier E opens through rudrm:// links.
   [string]$ChromeExtensionId = "",

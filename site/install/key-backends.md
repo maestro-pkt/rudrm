@@ -1,0 +1,113 @@
+# Key backends (KEK and license signing)
+
+The two most valuable keys in RUDRM are the **KEK**, which wraps every segment's DEK, and the
+**license-signing key**, which signs licenses, clip grants and attestation tokens. One setting
+picks where both live:
+
+| `KMS_PROVIDER` | KEK | License-signing key | Use it for |
+|---|---|---|---|
+| `file` (default) | `server/.kms/kek.bin` (`KMS_KEK_PATH`), made on first use | `pki/out/pq/license/license-signing.key`, in the server's memory | Development |
+| `kmip` | A non-exportable AES-256 key in a KMIP 2.1 server (`KMIP_KEK_ID`, default `rudrm-kek`) | A non-exportable ML-DSA-65 key in the same server (`KMIP_LICENSE_KEY_ID`, default `rudrm-license`), certified by the PQ intermediate (`KMIP_LICENSE_CERT`) | Testing the move to an enterprise KMS or HSM; KMIP is what Thales, Entrust and Fortanix speak |
+| `openbao` | A non-exportable `aes256-gcm96` key in OpenBao's Transit engine (`OPENBAO_KEK_KEY`, default `rudrm-kek`) | A non-exportable `mldsa-65` Transit key (`OPENBAO_LICENSE_KEY`, default `rudrm-license`), certified the same way (`OPENBAO_LICENSE_CERT`) | An open-source key server with no usage limits (MPL-2.0); Vault-style API |
+
+`LICENSE_SIGNING_CERT` overrides the certificate path for either key server.
+`LICENSE_SIGNER=file|kmip|openbao` overrides the provider for the signing key alone, for example a KMS
+for the KEK while the signing key waits for an HSM with ML-DSA.
+
+With `kmip` or `openbao`, the keys never reach the RUDRM server: it sends a DEK and gets it back
+wrapped, and sends the bytes to sign and gets the signature back (`server/server/utils/kmip.ts`,
+KMIP JSON over HTTPS; `openbao.ts`, OpenBao's Transit REST API; both over mTLS). Verification stays in the server, against the certificate, and every
+signature the KMS returns is checked before it's used, so a key that doesn't match its
+certificate fails the first request rather than a client later.
+
+## Try it: Eviden KMS (profile `kms`)
+
+[Eviden KMS](https://docs.cosmian.com/key_management_system/) (formerly Cosmian KMS) 5.30.0
+stands in for an enterprise KMS. It speaks KMIP, does ML-DSA-65 signing, and can itself keep
+keys in a PKCS#11 HSM.
+
+```powershell
+# from deploy/
+$env:KMS_PROVIDER = "kmip"
+docker compose --profile pki --profile kms up -d
+# then, from tests/: npm test   (P9-58 to P9-62 cover the backend)
+```
+
+The profile adds four services, none published to the host:
+
+| Service | What it does |
+|---|---|
+| `kms-certs` (one-shot) | Issues the KMS's TLS certificate (`DNS:kms`) and the server's client certificate (`CN=rudrm-server`) from the dev classical intermediate (`deploy/kms/make-kms-certs.sh tls`) |
+| `kms` | `ghcr.io/cosmian/kms:5.30.0`, SQLite in volume `kms_data`. Accepts only client certificates from our classical CA; the certificate's CN is the KMS user, so the keys belong to `rudrm-server` |
+| `kms-init` (one-shot) | Creates `rudrm-kek` and the `rudrm-license` key pair, both marked Sensitive (not exportable), and exports the public half (`deploy/kms/kms-init.sh`). Safe to rerun |
+| `kms-license-cert` (one-shot) | Certifies that public key with the PQ intermediate (`make-kms-certs.sh license`). There's no CSR, because the private key can't leave the KMS to sign one |
+
+## Try it: OpenBao (profile `openbao`)
+
+[OpenBao](https://openbao.org) is the Linux Foundation's MPL-2.0 fork of HashiCorp Vault. Its
+Transit engine has ML-DSA-65 keys (`type=mldsa-65`), which sign plain ML-DSA-65 with an empty
+context, so `node:crypto` verifies them unchanged (checked against 2.7.3).
+
+```powershell
+# from deploy/
+$env:KMS_PROVIDER = "openbao"
+docker compose --profile pki --profile openbao up -d
+```
+
+| Service | What it does |
+|---|---|
+| `openbao-certs` (one-shot) | Same script as `kms-certs`, for `DNS:openbao`, into volume `openbao_certs` |
+| `openbao` | `ghcr.io/openbao/openbao:2.7.3`, one-node raft storage in `openbao_data` (2.x has no `file` storage). TLS 1.3 only, and every client must present a certificate from our classical CA (`deploy/openbao/openbao.hcl`) |
+| `openbao-init` (one-shot) | Initialises OpenBao on first start and unseals it on every start; creates `rudrm-kek` and `rudrm-license` (not exportable); enables certificate login with role `rudrm-server` (only that CN); writes a policy that allows encrypt and decrypt on the KEK and sign on the license key, nothing else (`deploy/openbao/openbao-init.sh`). Safe to rerun |
+| `openbao-license-cert` (one-shot) | Certifies the license key's public half with the PQ intermediate |
+
+The server logs in with its certificate and gets a one-hour token, renewed by logging in again.
+P9-60 checks that the token can't export, read or reconfigure the keys, and that alice's
+certificate, from the same CA, can't log in.
+
+**Dev only in this profile:** the unseal key and root token sit in volume `openbao_init`
+(mounted only into `openbao-init`), and OpenBao stays sealed after a restart until `docker
+compose up` reruns `openbao-init`. Production uses auto-unseal (an HSM or cloud KMS seal),
+revokes the root token after setup, and runs three raft nodes.
+
+## Either key server
+
+Clients get the signing certificate from `GET /api/license/signer`; with a key server it isn't
+`pki/out/pq/license/license-signing.crt` any more.
+
+**Switching providers.** `segments.wrapped_dek` records which backend wrapped each DEK
+(`kmip:<key id>:...`, `openbao:<key name>:vault:v<n>:...`, or no prefix for the file KEK), and unwrapping follows that, not the
+current setting. Content made before a switch keeps opening as long as the old backend is still
+there. To move it, run `docker compose exec -T nuxt-mtls npm run kms:rewrap` (add `--content <id>` for one item, `--all` to redo every row after a KEK rotation). The ciphertext in the object
+store doesn't change. Going back to `file` works the same way: run the rewrap with
+`KMS_PROVIDER=file` **before** stopping the key server, or every item made under it stops
+opening. The rewrap also moves content directly between `kmip` and `openbao`, as long as both
+are up.
+Licenses already issued were signed by the old key and stop verifying; viewers just ask for a new
+one.
+
+**Dev only in the `kms` profile:**
+
+- The TLS and client certificates aren't in the CA's index, so the CRL can't revoke them, and
+  any certificate from the classical CA can log in to the KMS as its own user. It can't use
+  RUDRM's keys (P9-60 checks that), but production should issue service identities from their
+  own intermediate and give the KMS only that CA.
+- The KMS stores its objects in SQLite without its own KEK, and its audit log is off.
+- Its licence is BSL 1.1: production use is free up to 2 vCPUs. Check the terms before
+  bundling it.
+
+## Moving to an enterprise KMS or HSM
+
+| Target | What changes |
+|---|---|
+| Another KMIP server with the JSON binding | `KMIP_URL`, the client certificate and CA, and the key ids. Create the two keys there (see `kms-init.sh` for the attributes), certify the public key with your PQ CA, set `LICENSE_SIGNING_CERT` |
+| A KMIP server with the binary binding only (port 5696, TTLV) | `kmip.ts` needs a TTLV encoder. Its four calls (Encrypt, Decrypt, Sign, and the error format) are the whole surface |
+| A PKCS#11 HSM | Put Eviden KMS in front of it (`--hsm-model`, `--hsm-slot`, `--hsm-password`; keys are addressed as `hsm::<slot>::<label>`), so RUDRM still speaks KMIP. Eviden's docs list AES-GCM on HSM keys but not ML-DSA signing, so check the HSM's ML-DSA support and keep `LICENSE_SIGNER=kmip` on a KMS-held key until it has it. The official image doesn't include the SoftHSM2 library, so a SoftHSM2 test needs an image that adds it. Not tried yet |
+| HashiCorp Vault | The Transit API is the same as OpenBao's (`OPENBAO_ADDR` and friends), but check that your Vault edition has ML-DSA keys; if not, use it for the KEK only and keep `LICENSE_SIGNER` elsewhere |
+| An HSM behind OpenBao | An HSM can hold OpenBao's unseal key (check which auto-unseal types your version has); the Transit keys themselves still live in OpenBao's storage, encrypted under it. For keys inside the HSM, put a KMIP server in front of it (row above). Not tried |
+| A cloud KMS (AWS, Azure, GCP) | No KMIP: a new backend in `kms.ts`/`license-signer.ts` with the same two functions each. Check ML-DSA support per provider |
+
+A direct PKCS#11 backend in the server isn't built: it needs a native Node addon, and the KMS
+already speaks PKCS#11 to HSMs.
+
+---

@@ -1,4 +1,4 @@
-// docs/test-plan.md phase 2 - content pipeline. P2-10 (RustFS web console)
+// site/verify/test-plan.md phase 2 - content pipeline. P2-10 (RustFS web console)
 // stays manual; P2-09 checks the same thing through the S3 API.
 import { execFileSync } from "node:child_process";
 import { writeFileSync, existsSync } from "node:fs";

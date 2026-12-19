@@ -1,4 +1,4 @@
-// Company machine certificates (design: docs/superpowers/specs/2026-12-14-fleet-enrolment-design.md).
+// Company machine certificates (design: site/history/fleet-enrolment-design.md).
 // A machine that can show a certificate from the company's own CA (Intune, AD CS)
 // is enrolled without anyone approving it. The server is told which CA
 // certificates (*.crt, *.pem) and CRLs (*.crl) to trust in DEVICE_ENROL_CA_DIR,

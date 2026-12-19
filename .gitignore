@@ -13,3 +13,7 @@ deploy/backups/
 deploy/.env
 extension/test-server.json
 extension/out/
+
+site/node_modules/
+site/.vitepress/dist/
+site/.vitepress/cache/

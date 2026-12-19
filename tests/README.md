@@ -2,18 +2,18 @@
 
 | Folder | What | How it runs |
 |---|---|---|
-| `api/` | **Vitest** API integration tests (plan.md §13): every scriptable row of `docs/test-plan.md` phases 1 to 8 (in phase 4 only the CSP check, P4-10, and the session font map, P4-17; the rest is browser-only), against a running stack | `npm test` here |
+| `api/` | **Vitest** API integration tests (plan.md §13): every scriptable row of `site/verify/test-plan.md` phases 1 to 8 (in phase 4 only the CSP check, P4-10, and the session font map, P4-17; the rest is browser-only), against a running stack | `npm test` here |
 | `lib/drm.mjs` | Shared client: real mTLS requests with the test PKI identities, plus the same client-side crypto the viewer and rudrm-agent do (ML-KEM-768, HKDF-SHA-384, AES-256-GCM, ML-DSA device signatures) | imported by `api/` and `manual/drm-client.mjs` |
 | `manual/drm-client.mjs` | CLI for exploring the API by hand, and for the rows still done by hand | `node tests/manual/drm-client.mjs help` |
-| `manual/viewer-browser.mjs` | Tier D viewer in a real Chrome/Edge (Playwright, client cert); text, image or document items | see `docs/test-plan.md` P4-00 |
-| `manual/viewer-lifecycle.mjs` | The viewer's lease life in Chrome/Edge: SSE revoke, renewal, expiry, refused renewal (about 2.5 minutes) | see `docs/test-plan.md` P9-20 |
-| `manual/viewer-tier-e.mjs` | Tier E end to end: Edge with the real extension opening rudrm-agent's protected viewer, then the protected viewer itself over CDP (Tier E license, capture exclusion checked by screen capture against a magenta backdrop, renewal, device revoked, navigation pinned). Headed, about 3 minutes; needs the native host registered, debug and release agent builds, and `EnableTestAutomation` | see `docs/test-plan.md` P9-25 |
+| `manual/viewer-browser.mjs` | Tier D viewer in a real Chrome/Edge (Playwright, client cert); text, image or document items | see `site/verify/test-plan.md` P4-00 |
+| `manual/viewer-lifecycle.mjs` | The viewer's lease life in Chrome/Edge: SSE revoke, renewal, expiry, refused renewal (about 2.5 minutes) | see `site/verify/test-plan.md` P9-20 |
+| `manual/viewer-tier-e.mjs` | Tier E end to end: Edge with the real extension opening rudrm-agent's protected viewer, then the protected viewer itself over CDP (Tier E license, capture exclusion checked by screen capture against a magenta backdrop, renewal, device revoked, navigation pinned). Headed, about 3 minutes; needs the native host registered, debug and release agent builds, and `EnableTestAutomation` | see `site/verify/test-plan.md` P9-25 |
 | `manual/capture-window.ps1` | Helper for the above: the backdrop window and a BitBlt capture of a window's rectangle | |
 | `manual/remove-dev-registry.ps1` | Removes the dev machine's HKCU test registrations when testing is done: both native-messaging hosts and `EnableTestAutomation`. `-WhatIf` shows what it would remove | |
-| `manual/creator-browser.mjs` | The creator & admin console end to end as alice, bob and carol (Playwright) | see `docs/test-plan.md` phase 8 |
-| `manual/extension-browser.mjs` | Extension requests: bob asks, alice's badge appears live, alice approves, bob's inbox reopens (Playwright) | see `docs/test-plan.md` phase 5, P5-29 to P5-31 |
-| `manual/csrf-browser.mjs` | A hostile page on another origin auto-submits a form to `POST /api/share` as bob; expects 403 and no share (threat model T-21) | see `docs/test-plan.md` phase 9, P9-51 |
-| `manual/word-phase7.ps1`, `manual/ppt-phase7.ps1` | Office add-ins driven over COM | see `docs/test-plan.md` phase 7 |
+| `manual/creator-browser.mjs` | The creator & admin console end to end as alice, bob and carol (Playwright) | see `site/verify/test-plan.md` phase 8 |
+| `manual/extension-browser.mjs` | Extension requests: bob asks, alice's badge appears live, alice approves, bob's inbox reopens (Playwright) | see `site/verify/test-plan.md` phase 5, P5-29 to P5-31 |
+| `manual/csrf-browser.mjs` | A hostile page on another origin auto-submits a form to `POST /api/share` as bob; expects 403 and no share (threat model T-21) | see `site/verify/test-plan.md` phase 9, P9-51 |
+| `manual/word-phase7.ps1`, `manual/ppt-phase7.ps1` | Office add-ins driven over COM | see `site/verify/test-plan.md` phase 7 |
 | `vm/linux-browser.ps1` | Disposable Debian + Chromium container (noVNC) with one person's keys installed (`-User bob`, a PEM pair, or a `.p12`) | see `tests/vm/README.md` |
 | `vm/windows-vm.ps1` | Disposable Windows 11 VirtualBox VM from your ISO, keys installed at setup, optional `-Msi`. Run end to end 2026-12-10 (MSI not yet) | see `tests/vm/README.md` |
 

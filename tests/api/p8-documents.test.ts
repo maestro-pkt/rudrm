@@ -1,4 +1,4 @@
-// docs/test-plan.md phase 8 - documents: text and images together, from the
+// site/verify/test-plan.md phase 8 - documents: text and images together, from the
 // console editor's HTML (server/utils/document.ts). Checks what the server
 // stores (only encrypted blocks, no HTML), what a client decrypts back, and
 // the parser's guards.

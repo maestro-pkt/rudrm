@@ -54,7 +54,7 @@ flowchart TB
   engine --> s3
 ```
 
-The sequence diagrams for every flow are in [`docs/message-flows.html`](docs/message-flows.html).
+The sequence diagrams for every flow are in [`site/public/message-flows.html`](site/public/message-flows.html).
 
 ## Repository layout
 
@@ -67,7 +67,7 @@ The sequence diagrams for every flow are in [`docs/message-flows.html`](docs/mes
 | [`extension/`](extension/README.md) | The MV3 browser extension and its native-messaging host manifest. It opens the agent's protected viewer and never relays an attestation token to a page. |
 | [`office-addin/`](office-addin/README.md) | The VSTO add-ins for Word and PowerPoint, and the Office-independent core they share. |
 | [`tests/`](tests/README.md) | The Vitest API suite, the shared mTLS and PQ-crypto client, and the manual browser and Office scripts. |
-| `docs/` | [`test-plan.md`](docs/test-plan.md), [`threat-model.md`](docs/threat-model.md), [`user-management.md`](docs/user-management.md), the flow diagrams, and the presentation build. |
+| `docs/` | [`test-plan.md`](site/verify/test-plan.md), [`threat-model.md`](site/security/threat-model.md), [`user-management.md`](site/configure/people.md), the flow diagrams, and the presentation build. |
 
 ## Running the stack
 
@@ -142,7 +142,7 @@ npm run test:slow   # adds the timed checks (lease expiry and renewal windows)
 ```
 
 The suite drives real mTLS requests with the ML-KEM and ML-DSA client in `tests/lib/drm.mjs`.
-[`docs/test-plan.md`](docs/test-plan.md) is the manual, per-phase checklist for the parts a headless
+[`site/verify/test-plan.md`](site/verify/test-plan.md) is the manual, per-phase checklist for the parts a headless
 suite cannot cover, including the browser viewer, the Office add-ins, and the Windows capture matrix.
 `tests/manual/drm-client.mjs` is a command-line client for the same API (`node tests/manual/drm-client.mjs help`).
 
@@ -161,7 +161,7 @@ These are properties of the design, not bugs to fix.
   attestation or quote, so enrolment trusts the administrator. Programs running as the signed-in user
   can still use the key, not copy it.
 
-[`docs/threat-model.md`](docs/threat-model.md) records the full review and the open items.
+[`site/security/threat-model.md`](site/security/threat-model.md) records the full review and the open items.
 
 ## License
 

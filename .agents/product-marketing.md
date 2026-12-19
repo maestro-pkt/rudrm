@@ -3,7 +3,7 @@
 **Document version:** v3
 **Last updated:** 2026-12-12
 
-> Auto-drafted from the repository (README.md, CLAUDE.md, docs/threat-model.md, docs/test-plan.md,
+> Auto-drafted from the repository (README.md, CLAUDE.md, site/security/threat-model.md, site/verify/test-plan.md,
 > docs/presentation). Lines marked **TO CONFIRM** are proposals or gaps only the maintainer can fill;
 > nothing there is a quote from a real user.
 
@@ -115,7 +115,7 @@
 *Costs us:* Features that would be convenient (re-sharing extended access, clipping past the window) are refused.
 
 **Where each one is enforced:**
-1. `docs/threat-model.md` "Honest limits" and open findings; README Tier D wording.
+1. `site/security/threat-model.md` "Honest limits" and open findings; README Tier D wording.
 2. CLAUDE.md "No Microsoft Purview"; self-run PKI (`pki/`); `deploy/README.md`.
 3. `server/server/utils/lease-core.ts` (the only lease path), `app/workers/decrypt-worker.ts` (keys in a Worker); CLAUDE.md "Keys live in memory only".
 4. `server/server/utils/access.ts`, `utils/revoke.ts` (cascading revocation), `utils/extensions.ts` (view-only, per-path extensions, T-22).

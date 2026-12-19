@@ -122,7 +122,7 @@ at install time; the development ID stays listed for unpacked testing. Until a s
 exists the build uses only the development ID.
 
 `extension/build-package.ps1` produces the store zip (without the `key` field). A document
-`docs/extension-publishing.md` covers: accounts (Chrome Web Store one-time $5 developer fee, Edge
+[extension publishing guide](/install/extension-publishing) covers: accounts (Chrome Web Store one-time $5 developer fee, Edge
 Add-ons free), listing text and the permission justification above, the privacy statement,
 reviewing, and the **allow-list sheet for an enterprise** (extension ID per browser, update URL,
 permissions incl. native messaging and the content-script host pattern, the native host name and
@@ -193,8 +193,8 @@ policies (verify against Chrome and Edge in the VM); the managed-storage schema;
 postMessage protocol details and the `rudrm://` argument parser (with unit tests); updating
 `tests/manual/viewer-tier-e.mjs` to the new bridge (Playwright can't set HKLM policy, so tests
 need a test-only way to supply the server that production builds don't contain); the docs
-(`deploy/msi/README.md`, `deploy/policy`, `docs/user-management.md`, a `docs/installing.md` for
-each of A/B/C, the Vitest-adjacent checks in `docs/test-plan.md`, the flow diagram, CLAUDE.md, the
+(`deploy/msi/README.md`, `deploy/policy`, [people and devices guide](/configure/people), a [Windows install guide](/install/windows-msi) for
+each of A/B/C, the Vitest-adjacent checks in [manual test plan](/verify/test-plan), the flow diagram, CLAUDE.md, the
 threat model entry for the content-script permission and `rudrm://`).
 
 ## Verification

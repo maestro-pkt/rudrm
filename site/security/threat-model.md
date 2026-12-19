@@ -1,8 +1,8 @@
-# RUDRM threat model
+# Threat model
 
 Milestone 9 review, started 2026-12-08. It covers the system as built (milestones 1 to 8), not
 as planned: where plan.md promises something the code doesn't do yet, that's a finding.
-The endpoint agent was hardened on 2026-12-13 (`docs/plan-agent-hardening.md`); T-01, T-15, T-20
+The endpoint agent was hardened on 2026-12-13 ([agent hardening plan](/history/agent-hardening)); T-01, T-15, T-20
 and T-23 say what that closed and what it didn't.
 Findings are fixed in code with a regression test (`tests/api/p9-hardening.test.ts`, named after
 the finding ID), or stay open here with the reason.
@@ -86,7 +86,7 @@ compromised server.
 | T-25 | Low | **Retiring a machine-certificate device doesn't block the machine.** A retired PC whose local administrator deletes the sealed seed enrols again automatically while its company certificate is still valid. A queue request an admin rejected is likewise bypassed by a later valid certificate. | **Open**: revoke the certificate at the company CA as well as retiring. A blocklist of retired identities would close it. |
 | T-26 | Low | **The approval queue can be filled** by one host within minutes (1000 pending, 30 days), after which queue-path machines get 429 until an admin bulk-rejects. Machine-certificate enrolment is not affected. | **Open**: per-address cap on pending requests and a shorter expiry are the next step; see T-23. |
 | T-27 | Medium | **The extension's content script runs on every `https://*/viewer/*` page**, because one store build can't name each customer's server. It answers only when the page's origin equals the policy-configured server, and only to `ping` and `open-viewer {contentId}` (a UUID). `rudrm://open?content=<uuid>` can be launched by any web page; the agent ignores any server or user in it and opens the viewer as the registered user on its own server. | **Mitigated**: origin pinned by the worker (`configuredOrigin`), content id validated in page, worker and agent (`link.rs` tests), no user or server accepted. **Open**: a page on the configured server can open any content id the person can already see; Chrome shows the broad host permission; a malicious page on any site can pop the viewer window for an id it guesses (needs the person's access to open). |
-| T-28 | Low | **The installer writes browser policy and trusts a CA machine-wide.** `rudrm-setup.ps1` runs as SYSTEM with values from the MSI properties: it adds a force-install entry, a managed `server`, a protocol allow-list entry and (with `TRUSTCA=1`) root certificates. | **Mitigated**: only an administrator can run an MSI; it adds entries only, picks free slots, records what it added and removes only that; roots already trusted are never recorded or removed; `WRITEBROWSERPOLICY=0` turns the policy off. **Not run on the test VM yet**: see `docs/test-plan.md` P11-20 to P11-26. |
+| T-28 | Low | **The installer writes browser policy and trusts a CA machine-wide.** `rudrm-setup.ps1` runs as SYSTEM with values from the MSI properties: it adds a force-install entry, a managed `server`, a protocol allow-list entry and (with `TRUSTCA=1`) root certificates. | **Mitigated**: only an administrator can run an MSI; it adds entries only, picks free slots, records what it added and removes only that; roots already trusted are never recorded or removed; `WRITEBROWSERPOLICY=0` turns the policy off. **Not run on the test VM yet**: see [manual test plan](/verify/test-plan) P11-20 to P11-26. |
 | T-22 | Medium | **Extension requests could grant more than was approved.** Found by an automated security review of the 2026-12-12 extension-request code. (1) **End now** on a share extension set the share's end to the item's end when the item's window was still open; a share can only be extended after it expired, so ending the extension gave the share more time than it ever had. (2) `accessWindowEnd()` counted every approved extension, whatever it was for, so extending someone's snippet *share* also reopened their *addressed* whole-item access when they had both | **Fixed** (2026-12-12): ending sets the share's end to now (`extension-requests/[id]/decide.post.ts`). `accessWindowEnd(item, user, access)` takes the access path from `getEffectiveAccess`: a recipient extension counts only for addressed access, a share extension only for that share (`utils/extensions.ts`). An addressed person can't ask to extend a share (409), since their addressed access is the one used. Tested by P5-32 and P5-33 in `p5-extensions.test.ts` |
 | T-23 | Medium | **Another program could stand in for the agent, or for Office, or look inside the agent.** (1) Anyone running as the user could create the agent's pipe name first, and the add-in would talk to it. (2) The agent let in any process whose file was called WINWORD.EXE. (3) Any program of the same user could read the agent's memory, keys included, or point WebView2 at a debugging port by policy | **Partly fixed** (2026-12-13): the add-ins send nothing unless the pipe's server is the installed `rudrm-agent.exe` (the MSI's `InstallDir` in HKLM, P9-90/91); the agent requires a Microsoft Authenticode signature on the client; the viewer and pipe server restrict their own process and thread DACLs; the viewer refuses to start under such a WebView2 policy. **Still open**: code inside a genuine Word (a macro, an injected DLL) is Word; a program that starts the agent suspended, or uses a window hook, gets in; the client signature is checked without a revocation lookup; the client check verifies the file at the client's path, not the running image, so a renamed program or a copy of signed Word beside a planted DLL can pass; a root certificate in the user's own store, added by them or talked into it, lets someone on the path pose as the server to WebView2 (T-20) |
 
@@ -125,7 +125,7 @@ Checked and found sound (no change):
   The new risk is exposure: these indices name people and what they opened, shared and
   clipped, so access needs the same care as Admin → Audit log. In dev, OpenSearch runs with its
   demo certificates and demo internal users, and Vector reads container logs through the
-  Docker socket; `deploy/README.md` lists what to change for production.
+  Docker socket; [deployment guide](/install/quick-start) lists what to change for production.
 
 ## Honest limits
 
@@ -161,7 +161,7 @@ From plan.md, as built:
 
 ## Adding and removing people
 
-Added 2026-12-09 (`docs/user-management.md`). Certificates are issued and revoked by
+Added 2026-12-09 ([people and devices guide](/configure/people)). Certificates are issued and revoked by
 `pki/user-pki.sh` on the CA machine, never by the server, so a compromised server still can't
 mint a user certificate. The cost is a second manual step. What the server does check on
 enrolment (`server/utils/user-certs.ts`): the certificate chains to the classical intermediate,

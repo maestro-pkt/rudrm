@@ -1,4 +1,4 @@
-// docs/test-plan.md phase 1 - PKI + mTLS. Browser rows (P1-11 to P1-15) stay
+// site/verify/test-plan.md phase 1 - PKI + mTLS. Browser rows (P1-11 to P1-15) stay
 // manual; the landing page's server side is covered at the end.
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";

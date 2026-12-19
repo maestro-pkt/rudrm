@@ -1,4 +1,4 @@
-// Drives Admin -> Devices in a real Chrome/Edge as alice (docs/test-plan.md P10-35):
+// Drives Admin -> Devices in a real Chrome/Edge as alice (site/verify/test-plan.md P10-35):
 // a queued machine shows its code, is approved with the tick box, and moves to the
 // enrolled devices. Needs the `playwright` package (see creator-browser.mjs).
 //   node tests/manual/device-admin-browser.mjs [--channel chrome|msedge] [--out dir] [--headed]

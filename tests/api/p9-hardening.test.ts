@@ -1,5 +1,5 @@
-// docs/test-plan.md phase 9 - fixes from the milestone 9 threat-model review
-// (docs/threat-model.md). Each test is named after its finding ID.
+// site/verify/test-plan.md phase 9 - fixes from the milestone 9 threat-model review
+// (site/security/threat-model.md). Each test is named after its finding ID.
 import { sign } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { attestDevice, decodeToken, deviceKeyFor, deviceSigned, fixture, http, lease, tierEProver } from "../lib/drm.mjs";

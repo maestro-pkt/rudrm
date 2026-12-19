@@ -1,7 +1,7 @@
-// docs/test-plan.md phase 8, P8-50 to P8-58 - user numbers, adding a person,
+// site/verify/test-plan.md phase 8, P8-50 to P8-58 - user numbers, adding a person,
 // enrolling a certificate issued outside the server by pki/user-pki.sh, and
 // removing a person. Certificates are issued for real by the script, in the
-// alpine/openssl container, against the test PKI (docs/user-management.md).
+// alpine/openssl container, against the test PKI (site/configure/people.md).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

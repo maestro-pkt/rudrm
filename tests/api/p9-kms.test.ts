@@ -1,4 +1,4 @@
-// docs/test-plan.md P9-58 to P9-62: the key backend (server/utils/kms.ts, license-signer.ts,
+// site/verify/test-plan.md P9-58 to P9-62: the key backend (server/utils/kms.ts, license-signer.ts,
 // kmip.ts, openbao.ts; deploy/README.md "Key backends"). P9-58 runs with any backend. The rest
 // need nuxt-mtls on a key server, and are skipped otherwise; they test whichever one it uses:
 //   $env:KMS_PROVIDER="kmip";    docker compose --profile pki --profile kms up -d       (Eviden KMS)

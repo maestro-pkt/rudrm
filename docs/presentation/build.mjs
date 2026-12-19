@@ -6,7 +6,7 @@
 // pptxgenjs lays out the slides; a post-processing pass then writes what it
 // can't: theme colors, slide transitions, and the animations (entrance, exit
 // and motion paths) as PowerPoint <p:timing> XML. Facts come from CLAUDE.md,
-// docs/threat-model.md and docs/test-plan.md: update the slides when those
+// site/security/threat-model.md and site/verify/test-plan.md: update the slides when those
 // change, then rebuild.
 import fs from "node:fs";
 import { createRequire } from "node:module";

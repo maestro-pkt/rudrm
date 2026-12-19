@@ -1,4 +1,4 @@
-// docs/test-plan.md phase 5: what a recipient can find and open.
+// site/verify/test-plan.md phase 5: what a recipient can find and open.
 // P5-13: someone holding a snippet share is shown only the segments it
 // covers, so the viewer leases just those (before, it leased all of them and
 // got "segment is outside the shared range"). P5-14: items addressed to you

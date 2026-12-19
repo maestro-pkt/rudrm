@@ -19,7 +19,7 @@
 - `CABUNDLE` is required when `Office` or `TierE` is selected, optional for `TierD`. Silent install without `SERVER` fails with a message. `SERVER` must be `https://`.
 - Feature C checks for the WebView2 runtime and fails clearly if absent.
 - Upgrade from 0.9.x keeps all three features and reads missing properties from the existing registry.
-- Update `docs/message-flows.html` for changed flows, `docs/test-plan.md`, `docs/threat-model.md`, CLAUDE.md (project rules).
+- Update `docs/message-flows.html` for changed flows, [manual test plan](/verify/test-plan), [threat model](/security/threat-model), CLAUDE.md (project rules).
 
 ## Review Focus
 
@@ -113,17 +113,17 @@
 ### Task 6: Policy templates and docs
 
 **Files:**
-- Modify: `deploy/policy/*` (managed `server` and `AutoLaunchProtocolsFromOrigins` for Chrome and Edge in `browser-policy.json`/README, ADMX if the extension's schema is included), `deploy/msi/README.md`, `docs/user-management.md`, `docs/test-plan.md` (phase 11), `docs/threat-model.md` (T-27 the extension's all-sites content script and `rudrm://`; T-28 the installer's policy write), `docs/message-flows.html` (Tier E open from the browser: extension and link paths), `CLAUDE.md`, `TODO.md` only if it lists this
-- Create: `docs/installing.md` (A, B, C for a person and for IT, the `.p12` double-click steps, the manual-admin path), `docs/extension-publishing.md` (accounts, listing text, permission justification, privacy statement, review, allow-list sheet)
+- Modify: `deploy/policy/*` (managed `server` and `AutoLaunchProtocolsFromOrigins` for Chrome and Edge in `browser-policy.json`/README, ADMX if the extension's schema is included), `deploy/msi/README.md`, [people and devices guide](/configure/people), [manual test plan](/verify/test-plan) (phase 11), [threat model](/security/threat-model) (T-27 the extension's all-sites content script and `rudrm://`; T-28 the installer's policy write), `docs/message-flows.html` (Tier E open from the browser: extension and link paths), `CLAUDE.md`, `TODO.md` only if it lists this
+- Create: [Windows install guide](/install/windows-msi) (A, B, C for a person and for IT, the `.p12` double-click steps, the manual-admin path), [extension publishing guide](/install/extension-publishing) (accounts, listing text, permission justification, privacy statement, review, allow-list sheet)
 
-- [ ] **Step 1:** Write the docs from the spec; every installer property appears in `docs/installing.md` with its default.
+- [ ] **Step 1:** Write the docs from the spec; every installer property appears in [Windows install guide](/install/windows-msi) with its default.
 - [ ] **Step 2:** Render the changed diagram with the Playwright snippet used for diagram 16 and look at it.
 - [ ] **Step 3: Commit** `docs: single installer`
 
 ### Task 7: VM verification
 
 **Files:**
-- Modify: `docs/test-plan.md` (record results)
+- Modify: [manual test plan](/verify/test-plan) (record results)
 
 - [ ] **Step 1:** On `pqdrm-win11` (guest typing; `VBoxManage guestcontrol` hangs): install each of `ADDLOCAL=TierD`, `TierD,Office`, `TierD,Office,TierE`; confirm only the expected pieces exist; silent install with no `SERVER` and with `http://` fail; upgrade over the 0.9.x MSI; uninstall removes everything but `C:\ProgramData\RUDRM\device`; a pre-existing `ExtensionInstallForcelist` entry survives install and uninstall.
 - [ ] **Step 2:** In Edge: `rudrm://` with a valid id opens the protected viewer; malformed links start nothing; the extension (dev ID, test source) pings only for the configured server.

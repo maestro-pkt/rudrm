@@ -1,4 +1,4 @@
-// docs/test-plan.md phase 5 - sharing + audit. text-basic.json gives Tier D
+// site/verify/test-plan.md phase 5 - sharing + audit. text-basic.json gives Tier D
 // canShare (ranges) but not canShareWhole, and addresses bob for Tier D only.
 import { beforeAll, describe, expect, it } from "vitest";
 import { aesGcmDecrypt, fixture, http, lease } from "../lib/drm.mjs";

@@ -1,5 +1,5 @@
 // A new machine asks to be enrolled (POST /api/enrol; design:
-// docs/superpowers/specs/2026-12-14-fleet-enrolment-design.md). The request is
+// site/history/fleet-enrolment-design.md). The request is
 // signed by both halves of the new device key, so the server knows the machine
 // holds them. With a valid company machine certificate it is enrolled at
 // once; otherwise it waits in the approval queue.

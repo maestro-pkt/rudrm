@@ -1,0 +1,19 @@
+# What each setup still needs from the code
+
+| Need | Dev | Prod, hardware | Prod, simulated/local | Built? |
+|---|---|---|---|---|
+| File KEK (`kms.ts`) | Yes | No | Fallback only | Yes |
+| KEK in a key server (`KMS_PROVIDER=kmip` or `openbao`) | Optional (profiles `kms`, `openbao`) | Yes, KMS in front of the HSM | Yes (OpenBao, or Eviden KMS optionally with SoftHSM2 behind it) | Yes (tested with Eviden KMS 5.30.0 and OpenBao 2.7.3) |
+| License signing in a key server (ML-DSA-65) | Optional | Yes, if the HSM has ML-DSA | Yes | Yes (key-server-held key; not on an HSM-held key) |
+| Direct PKCS#11 from the server | No | Not needed with a KMS | No | **No** |
+| Issuers from config instead of test CNs (`mtls.ts`, `user-certs.ts`, `server.mjs`) | No | Yes | Only with a CA product | **No** |
+| CRL from CDP / live OCSP (`crl.ts`) | No | Yes | Optional (file copy works) | **No** (file reload is built) |
+| TPM device keys (`agent`, `DEVICE_REQUIRE_TPM`) | No | Yes | No (file + ACL + BitLocker) | Yes |
+| TPM key attestation and PCR quote | No | Yes | No | **No** |
+| Device key held by a Windows service (`RudrmDevice`) | No | Yes | Yes | Yes (MSI; run on a test VM) |
+| Prebuilt server image, no source mounts | No | Yes | Yes | **No** (compose builds at start) |
+| Shared pub/sub for more than one replica | No | Only to scale | No | **No** (one process) |
+| MSI, GPO/Intune templates | Optional | Yes | Yes | Yes (MSI built and validated, never installed on a clean PC) |
+| Metrics, dashboards and alerts in OpenSearch | Optional | Yes (+ notification channel, SSO) | Yes | Yes (server and log shipping; not Postgres internals, the agent or add-ins) |
+| Cross-site request refusal (T-21) | Yes | Yes | Yes | Yes |
+| Audit log and server logs in OpenSearch, with alerting monitors | Optional | Yes, with real certs, SSO and replicas | Yes | Yes, dev configuration |

@@ -1,4 +1,4 @@
-// docs/test-plan.md P9-56 and P9-57: the passthrough proxy (deploy/proxy, compose profile
+// site/verify/test-plan.md P9-56 and P9-57: the passthrough proxy (deploy/proxy, compose profile
 // `proxy`). The rest of the suite also passes through it with DRM_SERVER=https://localhost:443,
 // which covers mTLS, the hybrid key exchange and live events end to end; these tests cover what
 // only the proxy changes: who the server thinks the caller is.

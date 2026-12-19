@@ -1,4 +1,4 @@
-// docs/test-plan.md P10-01 to P10-05: a device belongs to no one. Any enrolled
+// site/verify/test-plan.md P10-01 to P10-05: a device belongs to no one. Any enrolled
 // person can use it; the person is proven by their certificate, the machine
 // by its key.
 import { createHash } from "node:crypto";

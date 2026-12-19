@@ -5,7 +5,7 @@
 // mtls.ts refuses them on the next request, no
 // CRL or restart needed), and their open licenses are revoked with the SSE
 // push. Revoking the certificate at the CA is the admin's other half:
-// pki/user-pki.sh remove <email> (docs/user-management.md).
+// pki/user-pki.sh remove <email> (site/configure/people.md).
 import { and, eq, isNull } from "drizzle-orm";
 import { createError, defineEventHandler, getRouterParam } from "h3";
 import { db } from "../../../db";
