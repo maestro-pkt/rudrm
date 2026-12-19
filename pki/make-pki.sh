@@ -10,13 +10,30 @@
 # POSIX /bin/sh only (busybox ash in the container has no bash). Everything
 # lands in out/ (gitignored) - delete it and re-run to start clean; this
 # script always wipes out/ first.
+#
+# Defaults build the RUDRM test PKI. To build a different one
+# (site/install/example-separate-pki.md) set these with `-e NAME=value`:
+#   PKI_OUT_DIR      directory name under pki/ to write (default out)
+#   PKI_ORG          O= of every certificate            (default "RUDRM Test")
+#   PKI_CA_NAME      first words of every CA's CN       (default RUDRM)
+#   PKI_USER_DOMAIN  the sample people are alice@<it>   (default rudrm.test)
+#   PKI_SERVER_NAME  TLS name of the web server         (default drm.local)
+#   PKI_ONLY         classical | pq: build only that hierarchy and leave the
+#                    other in PKI_OUT_DIR alone, for a classical CA you already
+#                    run (site/install/example-enterprise-pki.md)
 set -eu
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-OUT="$HERE/out"
+OUT="$HERE/${PKI_OUT_DIR:-out}"
 CNF="$HERE/openssl-ca.cnf"
+ORG="${PKI_ORG:-RUDRM Test}"
+CA="${PKI_CA_NAME:-RUDRM}"
+UDOM="${PKI_USER_DOMAIN:-rudrm.test}"
+SRV="${PKI_SERVER_NAME:-drm.local}"
+ONLY="${PKI_ONLY:-}"
+case "$ONLY" in ""|classical|pq) ;; *) echo "PKI_ONLY must be classical or pq" >&2; exit 1 ;; esac
 
-rm -rf "$OUT"
+if [ -z "$ONLY" ]; then rm -rf "$OUT"; else rm -rf "$OUT/$ONLY"; fi
 mkdir -p "$OUT"
 
 # ---------------------------------------------------------------------------
@@ -69,6 +86,7 @@ gencrl_with_ca() {
 # file at load time, even by `openssl req` calls that never touch [ca].
 export CA_DIR="$OUT" CA_KEY="$OUT" CA_CERT="$OUT" DEFAULT_MD="sha384"
 
+if [ "$ONLY" != pq ]; then
 echo "== classical hierarchy (ECDSA P-384) =="
 
 CLASSICAL="$OUT/classical"
@@ -79,7 +97,7 @@ init_ca_db "$CLASSICAL/intermediate"
 # root CA
 openssl ecparam -name secp384r1 -genkey -noout -out "$CLASSICAL/ca/root.key"
 openssl req -x509 -new -key "$CLASSICAL/ca/root.key" -sha384 -days 7300 \
-  -subj "/O=RUDRM Test/CN=RUDRM Classical Root CA" \
+  -subj "/O=$ORG/CN=$CA Classical Root CA" \
   -addext "basicConstraints=critical,CA:true" \
   -addext "keyUsage=critical,keyCertSign,cRLSign" \
   -out "$CLASSICAL/ca/root.crt"
@@ -87,7 +105,7 @@ openssl req -x509 -new -key "$CLASSICAL/ca/root.key" -sha384 -days 7300 \
 # intermediate CA, signed by root
 openssl ecparam -name secp384r1 -genkey -noout -out "$CLASSICAL/intermediate/intermediate.key"
 openssl req -new -key "$CLASSICAL/intermediate/intermediate.key" -sha384 \
-  -subj "/O=RUDRM Test/CN=RUDRM Classical Intermediate CA" \
+  -subj "/O=$ORG/CN=$CA Classical Intermediate CA" \
   -out "$CLASSICAL/intermediate/intermediate.csr"
 sign_with_ca "$CLASSICAL/ca" "$CLASSICAL/ca/root.key" "$CLASSICAL/ca/root.crt" sha384 \
   "$CLASSICAL/intermediate/intermediate.csr" "$CLASSICAL/intermediate/intermediate.crt" \
@@ -98,17 +116,17 @@ cat "$CLASSICAL/intermediate/intermediate.crt" "$CLASSICAL/ca/root.crt" > "$CLAS
 # server TLS leaf (drm.local, localhost) - the one Nuxt's https entry presents
 openssl ecparam -name secp384r1 -genkey -noout -out "$CLASSICAL/server/server.key"
 openssl req -new -key "$CLASSICAL/server/server.key" -sha384 \
-  -subj "/O=RUDRM Test/CN=drm.local" \
+  -subj "/O=$ORG/CN=$SRV" \
   -out "$CLASSICAL/server/server.csr"
-cat > "$CLASSICAL/server/server.ext" <<'EOF'
+cat > "$CLASSICAL/server/server.ext" <<EOF
 basicConstraints = CA:FALSE
 keyUsage = critical,digitalSignature,keyEncipherment
 extendedKeyUsage = serverAuth
 subjectKeyIdentifier = hash
 authorityKeyIdentifier = keyid,issuer
-crlDistributionPoints = URI:http://drm.local/crl/intermediate.crl
-authorityInfoAccess = OCSP;URI:http://drm.local:8888
-subjectAltName = DNS:drm.local,DNS:localhost,IP:127.0.0.1
+crlDistributionPoints = URI:http://$SRV/crl/intermediate.crl
+authorityInfoAccess = OCSP;URI:http://$SRV:8888
+subjectAltName = DNS:$SRV,DNS:localhost,IP:127.0.0.1
 EOF
 sign_with_ca "$CLASSICAL/intermediate" "$CLASSICAL/intermediate/intermediate.key" \
   "$CLASSICAL/intermediate/intermediate.crt" sha384 \
@@ -122,14 +140,14 @@ for user in alice bob carol mallory; do
   udir="$CLASSICAL/users"
   openssl ecparam -name secp384r1 -genkey -noout -out "$udir/$user.key"
   openssl req -new -key "$udir/$user.key" -sha384 \
-    -subj "/O=RUDRM Test/CN=$user@rudrm.test" \
+    -subj "/O=$ORG/CN=$user@$UDOM" \
     -out "$udir/$user.csr"
   sign_with_ca "$CLASSICAL/intermediate" "$CLASSICAL/intermediate/intermediate.key" \
     "$CLASSICAL/intermediate/intermediate.crt" sha384 \
     "$udir/$user.csr" "$udir/$user.crt" usr_cert 825 -
   openssl pkcs12 -export \
     -inkey "$udir/$user.key" -in "$udir/$user.crt" -certfile "$CLASSICAL/ca-bundle.pem" \
-    -name "$user@rudrm.test" -passout pass:drm-dev \
+    -name "$user@$UDOM" -passout pass:drm-dev \
     -out "$udir/$user.p12"
 done
 
@@ -142,7 +160,7 @@ gencrl_with_ca "$CLASSICAL/intermediate" "$CLASSICAL/intermediate/intermediate.k
 # OCSP responder cert for the classical intermediate
 openssl ecparam -name secp384r1 -genkey -noout -out "$CLASSICAL/intermediate/ocsp.key"
 openssl req -new -key "$CLASSICAL/intermediate/ocsp.key" -sha384 \
-  -subj "/O=RUDRM Test/CN=RUDRM Classical OCSP Responder" \
+  -subj "/O=$ORG/CN=$CA Classical OCSP Responder" \
   -out "$CLASSICAL/intermediate/ocsp.csr"
 cat > "$CLASSICAL/intermediate/ocsp.ext" <<'EOF'
 extendedKeyUsage = OCSPSigning
@@ -156,6 +174,9 @@ sign_with_ca "$CLASSICAL/intermediate" "$CLASSICAL/intermediate/intermediate.key
   "$CLASSICAL/intermediate/ocsp.csr" "$CLASSICAL/intermediate/ocsp.crt" \
   signing_cert 825 "$CLASSICAL/intermediate/ocsp.ext"
 
+fi
+
+if [ "$ONLY" != classical ]; then
 echo "== PQ hierarchy (ML-DSA) =="
 
 PQ="$OUT/pq"
@@ -166,7 +187,7 @@ init_ca_db "$PQ/intermediate"
 # root CA
 openssl genpkey -algorithm ML-DSA-87 -out "$PQ/ca/root.key"
 openssl req -x509 -new -key "$PQ/ca/root.key" -days 7300 \
-  -subj "/O=RUDRM Test/CN=RUDRM PQ Root CA" \
+  -subj "/O=$ORG/CN=$CA PQ Root CA" \
   -addext "basicConstraints=critical,CA:true" \
   -addext "keyUsage=critical,keyCertSign,cRLSign" \
   -out "$PQ/ca/root.crt"
@@ -174,7 +195,7 @@ openssl req -x509 -new -key "$PQ/ca/root.key" -days 7300 \
 # intermediate CA, signed by root
 openssl genpkey -algorithm ML-DSA-65 -out "$PQ/intermediate/intermediate.key"
 openssl req -new -key "$PQ/intermediate/intermediate.key" \
-  -subj "/O=RUDRM Test/CN=RUDRM PQ Intermediate CA" \
+  -subj "/O=$ORG/CN=$CA PQ Intermediate CA" \
   -out "$PQ/intermediate/intermediate.csr"
 sign_with_ca "$PQ/ca" "$PQ/ca/root.key" "$PQ/ca/root.crt" sha384 \
   "$PQ/intermediate/intermediate.csr" "$PQ/intermediate/intermediate.crt" \
@@ -188,16 +209,16 @@ cat "$PQ/intermediate/intermediate.crt" "$PQ/ca/root.crt" > "$PQ/ca-bundle.pem"
 # browsers validate TLS leaf signatures classically even over hybrid-PQ KEX.
 openssl genpkey -algorithm ML-DSA-65 -out "$PQ/server/server.key"
 openssl req -new -key "$PQ/server/server.key" \
-  -subj "/O=RUDRM Test/CN=rudrm-agent-svc.local" \
+  -subj "/O=$ORG/CN=rudrm-agent-svc.local" \
   -out "$PQ/server/server.csr"
-cat > "$PQ/server/server.ext" <<'EOF'
+cat > "$PQ/server/server.ext" <<EOF
 basicConstraints = CA:FALSE
 keyUsage = critical,digitalSignature,keyEncipherment
 extendedKeyUsage = serverAuth
 subjectKeyIdentifier = hash
 authorityKeyIdentifier = keyid,issuer
-crlDistributionPoints = URI:http://drm.local/crl/intermediate.crl
-authorityInfoAccess = OCSP;URI:http://drm.local:8889
+crlDistributionPoints = URI:http://$SRV/crl/intermediate.crl
+authorityInfoAccess = OCSP;URI:http://$SRV:8889
 subjectAltName = DNS:rudrm-agent-svc.local,DNS:localhost,IP:127.0.0.1
 EOF
 sign_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
@@ -208,7 +229,7 @@ sign_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
 # license-signing cert (server/utils/pqc.ts signs ML-DSA-65 licenses with this)
 openssl genpkey -algorithm ML-DSA-65 -out "$PQ/license/license-signing.key"
 openssl req -new -key "$PQ/license/license-signing.key" \
-  -subj "/O=RUDRM Test/CN=RUDRM License Signer" \
+  -subj "/O=$ORG/CN=$CA License Signer" \
   -out "$PQ/license/license-signing.csr"
 sign_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
   "$PQ/intermediate/intermediate.crt" sha384 \
@@ -218,7 +239,7 @@ sign_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
 # one sample enrolled device identity (stands in for a rudrm-agent install)
 openssl genpkey -algorithm ML-DSA-65 -out "$PQ/devices/device-01.key"
 openssl req -new -key "$PQ/devices/device-01.key" \
-  -subj "/O=RUDRM Test/CN=device-01.rudrm.test" \
+  -subj "/O=$ORG/CN=device-01.$UDOM" \
   -out "$PQ/devices/device-01.csr"
 sign_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
   "$PQ/intermediate/intermediate.crt" sha384 \
@@ -232,7 +253,7 @@ gencrl_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
 # OCSP responder cert for the PQ intermediate
 openssl genpkey -algorithm ML-DSA-65 -out "$PQ/intermediate/ocsp.key"
 openssl req -new -key "$PQ/intermediate/ocsp.key" \
-  -subj "/O=RUDRM Test/CN=RUDRM PQ OCSP Responder" \
+  -subj "/O=$ORG/CN=$CA PQ OCSP Responder" \
   -out "$PQ/intermediate/ocsp.csr"
 cat > "$PQ/intermediate/ocsp.ext" <<'EOF'
 extendedKeyUsage = OCSPSigning
@@ -245,6 +266,8 @@ sign_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
   "$PQ/intermediate/intermediate.crt" sha384 \
   "$PQ/intermediate/ocsp.csr" "$PQ/intermediate/ocsp.crt" \
   signing_cert 825 "$PQ/intermediate/ocsp.ext"
+
+fi
 
 chmod -R a+r "$OUT"
 echo "== done: $OUT =="

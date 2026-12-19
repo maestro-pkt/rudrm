@@ -91,11 +91,15 @@ browser never offers it.
 
 **Code that has to change** when you switch (it's written for the test PKI):
 
-- `server/server/middleware/mtls.ts` → `hierarchyFor()` matches the **issuer CN** against the
-  hard-coded test names (`"RUDRM Classical Intermediate CA"`, ...). Replace this with
-  configuration: a list of trusted issuers, ideally matched by issuer key ID or cert
-  fingerprint rather than CN. A mixed fleet may have several issuers (AD CS for Windows,
-  IdM for Linux), and all of them need to be listed.
+- `server/server/middleware/mtls.ts` → `hierarchyFor()` decides which hierarchy signed a
+  client cert by comparing it with **one** intermediate certificate per hierarchy
+  (`classical/intermediate/intermediate.crt`, matched by issuer name and key ID, not by CN).
+  So one company issuing CA works as is - see [the step-ca example](/install/example-enterprise-pki).
+  A mixed fleet with several issuers (AD CS for Windows, IdM for Linux) needs that
+  list widened.
+- `agent/src/user_cert.rs` → `USER_CA_CN` still names `"RUDRM Classical Intermediate CA"`:
+  rudrm-agent finds the person's certificate in the Windows store by that issuer. Needed
+  only for Office clips; a different CA name needs a rebuilt agent.
 - `server.mjs` → `ca:` must hold the enterprise issuing CA chain(s) instead of
   `classical/ca-bundle.pem`.
 - **Enrollment**: `server/server/db/seed.ts` only knows the four sample users. Production

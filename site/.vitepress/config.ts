@@ -49,6 +49,8 @@ export default withMermaid(defineConfig({
           { text: "Production: HSM, TPM, enterprise PKI", link: "/install/production-hardware" },
           { text: "Production: SoftHSM, file keys, local PKI", link: "/install/production-simulated" },
           { text: "PKI for production", link: "/install/production-pki" },
+          { text: "Example: separate PKI (example.com)", link: "/install/example-separate-pki" },
+          { text: "Example: enterprise step-ca PKI", link: "/install/example-enterprise-pki" },
           { text: "What each setup still needs", link: "/install/production-gaps" },
         ],
       },

@@ -1,3 +1,5 @@
+import { X509Certificate } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TLSSocket, PeerCertificate } from "node:tls";
 import { defineEventHandler, createError } from "h3";
@@ -24,10 +26,23 @@ export function revokedSerials(): { classical: RevokedSet; pq: RevokedSet } {
   };
 }
 
+// Which hierarchy issued a client cert: the one whose intermediate certificate
+// (PKI_OUT/<hierarchy>/intermediate/intermediate.crt) it names as issuer and
+// key identifier. By certificate, not by CN, so the CAs can carry any name -
+// another test PKI (site/install/example-separate-pki.md) or a company's own
+// CA (example-enterprise-pki.md). The TLS layer has already checked the
+// signature chain; this only says which of the two it was. Read at first use
+// (npm run dev has no PKI) and kept; a rebuilt PKI needs a restart anyway.
+let intermediates: { classical: X509Certificate; pq: X509Certificate } | undefined;
+
 function hierarchyFor(cert: PeerCertificate): "classical" | "pq" | undefined {
-  const issuerCn = cert.issuer?.CN ?? "";
-  if (issuerCn === "RUDRM Classical Intermediate CA") return "classical";
-  if (issuerCn === "RUDRM PQ Intermediate CA") return "pq";
+  intermediates ??= {
+    classical: new X509Certificate(readFileSync(join(PKI_OUT, "classical", "intermediate", "intermediate.crt"))),
+    pq: new X509Certificate(readFileSync(join(PKI_OUT, "pq", "intermediate", "intermediate.crt"))),
+  };
+  const leaf = new X509Certificate(cert.raw);
+  if (leaf.checkIssued(intermediates.classical)) return "classical";
+  if (leaf.checkIssued(intermediates.pq)) return "pq";
   return undefined;
 }
 

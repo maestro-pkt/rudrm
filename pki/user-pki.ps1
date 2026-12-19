@@ -20,5 +20,6 @@ if ($Email) { $args2 += $Email }
 if ($Days) { $args2 += @('--days', "$Days") }
 $envArgs = @('-e', 'HOME=/tmp')
 if ($env:P12_PASSWORD) { $envArgs += @('-e', 'P12_PASSWORD') }
+foreach ($v in 'PKI_OUT_DIR', 'PKI_ORG') { if ((Get-Item "env:$v" -ErrorAction SilentlyContinue).Value) { $envArgs += @('-e', $v) } }
 docker run --rm -v "${PSScriptRoot}:/pki" @envArgs --entrypoint sh alpine/openssl:latest /pki/user-pki.sh @args2
 exit $LASTEXITCODE

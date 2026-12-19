@@ -22,7 +22,7 @@
 set -eu
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-OUT="$HERE/out"
+OUT="$HERE/${PKI_OUT_DIR:-out}"
 CNF="$HERE/openssl-ca.cnf"
 INT="$OUT/classical/intermediate"
 USERS="$OUT/classical/users"
@@ -73,7 +73,7 @@ case "$cmd" in
     key="$USERS/$email.key"; csr="$USERS/$email.csr"; crt="$USERS/$email.crt"; p12="$USERS/$email.p12"
     umask 077
     openssl ecparam -name secp384r1 -genkey -noout -out "$key"
-    openssl req -new -key "$key" -sha384 -subj "/O=RUDRM Test/CN=$email" -out "$csr"
+    openssl req -new -key "$key" -sha384 -subj "/O=${PKI_ORG:-RUDRM Test}/CN=$email" -out "$csr"
     openssl ca -batch -config "$CNF" -extensions usr_cert -days "$days" -notext -in "$csr" -out "$crt" 2>/dev/null
     pass="${P12_PASSWORD:-$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-20)}"
     openssl pkcs12 -export -inkey "$key" -in "$crt" -certfile "$OUT/classical/ca-bundle.pem" \

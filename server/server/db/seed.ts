@@ -40,11 +40,13 @@ async function upsertCert(
 }
 
 async function main() {
+  // PKI_USER_DOMAIN is what make-pki.sh was given (default rudrm.test).
+  const domain = process.env.PKI_USER_DOMAIN ?? "rudrm.test";
   const classicalUsers = [
-    { key: "alice", email: "alice@rudrm.test", displayName: "Alice (creator, admin)", isAdmin: true },
-    { key: "bob", email: "bob@rudrm.test", displayName: "Bob (recipient)", isAdmin: false },
-    { key: "carol", email: "carol@rudrm.test", displayName: "Carol (unauthorized)", isAdmin: false },
-    { key: "mallory", email: "mallory@rudrm.test", displayName: "Mallory (revoked)", isAdmin: false },
+    { key: "alice", email: `alice@${domain}`, displayName: "Alice (creator, admin)", isAdmin: true },
+    { key: "bob", email: `bob@${domain}`, displayName: "Bob (recipient)", isAdmin: false },
+    { key: "carol", email: `carol@${domain}`, displayName: "Carol (unauthorized)", isAdmin: false },
+    { key: "mallory", email: `mallory@${domain}`, displayName: "Mallory (revoked)", isAdmin: false },
   ];
 
   for (const u of classicalUsers) {

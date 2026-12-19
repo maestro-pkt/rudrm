@@ -92,7 +92,7 @@ services:
       dockerfile: Dockerfile
     command: ['sh', '-c', 'npm run build && npm run start']
     ports:
-      - '8443:8443'
+      - '${NUXT_MTLS_PORT:-8443}:8443'
       # Prometheus metrics (server.mjs, plain HTTP :9464) are not published:
       # Vector (opensearch profile) scrapes them over the compose network.
     env_file:
@@ -130,7 +130,7 @@ services:
       OPENBAO_LICENSE_CERT: /openbao-state/license-signing.crt
     volumes:
       - ../server:/app
-      - ../pki/out:/pki:ro
+      - ${PKI_DIR:-../pki/out}:/pki:ro
       - nuxt_mtls_node_modules:/app/node_modules
       - kms_certs:/kms-certs:ro
       - kms_state:/kms-state:ro
@@ -166,7 +166,7 @@ services:
     entrypoint: ['openssl']
     working_dir: /pki
     volumes:
-      - ../pki/out:/pki:ro
+      - ${PKI_DIR:-../pki/out}:/pki:ro
     # :8888, not published (docker-compose.debug.yml does, on 127.0.0.1).
     command:
       - ocsp
@@ -188,7 +188,7 @@ services:
     entrypoint: ['openssl']
     working_dir: /pki
     volumes:
-      - ../pki/out:/pki:ro
+      - ${PKI_DIR:-../pki/out}:/pki:ro
     # :8889, not published (docker-compose.debug.yml does, on 127.0.0.1).
     command:
       - ocsp
@@ -316,7 +316,7 @@ services:
     entrypoint: ['sh', '/make-admin-cert.sh']
     volumes:
       - ./proxy/make-admin-cert.sh:/make-admin-cert.sh:ro
-      - ../pki/out:/pki:ro
+      - ${PKI_DIR:-../pki/out}:/pki:ro
       - proxy_certs:/certs
     restart: 'no'
 
@@ -346,7 +346,7 @@ services:
     entrypoint: ['sh', '/make-kms-certs.sh', 'tls']
     volumes:
       - ./kms/make-kms-certs.sh:/make-kms-certs.sh:ro
-      - ../pki/out:/pki:ro
+      - ${PKI_DIR:-../pki/out}:/pki:ro
       - kms_certs:/kms-certs
     restart: 'no'
 
@@ -407,7 +407,7 @@ services:
     entrypoint: ['sh', '/make-kms-certs.sh', 'license']
     volumes:
       - ./kms/make-kms-certs.sh:/make-kms-certs.sh:ro
-      - ../pki/out:/pki:ro
+      - ${PKI_DIR:-../pki/out}:/pki:ro
       - kms_state:/kms-state
     depends_on:
       kms-init:
@@ -426,7 +426,7 @@ services:
       SERVER_NAME: openbao
     volumes:
       - ./kms/make-kms-certs.sh:/make-kms-certs.sh:ro
-      - ../pki/out:/pki:ro
+      - ${PKI_DIR:-../pki/out}:/pki:ro
       - openbao_certs:/kms-certs
     restart: 'no'
 
@@ -477,7 +477,7 @@ services:
       SIGNER_LABEL: OpenBao
     volumes:
       - ./kms/make-kms-certs.sh:/make-kms-certs.sh:ro
-      - ../pki/out:/pki:ro
+      - ${PKI_DIR:-../pki/out}:/pki:ro
       - openbao_state:/kms-state
     depends_on:
       openbao-init:

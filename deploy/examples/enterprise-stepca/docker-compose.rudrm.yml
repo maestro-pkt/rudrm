@@ -1,0 +1,28 @@
+# Added on top of deploy/docker-compose.yml when RUDRM's classical side is a
+# company CA (site/install/example-enterprise-pki.md):
+#   docker compose -f docker-compose.yml -f examples/enterprise-stepca/docker-compose.rudrm.yml ...
+# Relative paths here are relative to deploy/, the first file.
+services:
+  # RUDRM reads revocations from a CRL file. A company CA publishes its CRL on
+  # a URL, so something has to fetch it. This does, every CRL_SYNC_SECONDS; the
+  # server rereads the file within 2 s of a change.
+  crl-sync:
+    image: alpine:3
+    profiles: ['pki']
+    restart: unless-stopped
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    environment:
+      CRL_URL: ${CRL_URL:-http://host.docker.internal:9001/1.0/crl?pem}
+      CRL_SYNC_SECONDS: ${CRL_SYNC_SECONDS:-15}
+    volumes:
+      - ${PKI_DIR:?set PKI_DIR to the directory with classical/ and pq/}/classical/intermediate:/crl
+      - ./examples/enterprise-stepca/fetch-crl.sh:/fetch-crl.sh:ro
+    command:
+      - sh
+      - -c
+      - |
+        while true; do
+          sh /fetch-crl.sh "$$CRL_URL" /crl/intermediate.crl || echo "CRL fetch failed, keeping the old one"
+          sleep "$$CRL_SYNC_SECONDS"
+        done

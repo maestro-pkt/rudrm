@@ -1,0 +1,64 @@
+# "Example Corp's" classical PKI, as a stand-in for the one a company already
+# runs. It is a separate compose project on purpose: RUDRM reaches it only
+# through the published ports 9000/9001 and through files, the same way it
+# would reach a real one (site/install/example-enterprise-pki.md).
+name: example-corp-pki
+
+x-step-env: &step-env
+  DOCKER_STEPCA_INIT_NAME: Example Corp
+  DOCKER_STEPCA_INIT_DNS_NAMES: localhost,ca
+  DOCKER_STEPCA_INIT_PROVISIONER_NAME: admin
+  # Dev only: this one password protects the CA keys and the "admin" provisioner.
+  DOCKER_STEPCA_INIT_PASSWORD: example-corp-dev-only
+
+services:
+  # Runs the image's own first-start `step ca init`, then enables the CRL.
+  ca-setup:
+    image: smallstep/step-ca:latest
+    environment: *step-env
+    volumes:
+      - step:/home/step
+      - ./ca-setup.sh:/ca-setup.sh:ro
+    command: ['sh', '/ca-setup.sh']
+
+  ca:
+    image: smallstep/step-ca:latest
+    environment: *step-env
+    depends_on:
+      ca-setup:
+        condition: service_completed_successfully
+    ports:
+      # Loopback only. 9000 is the CA's API (TLS), 9001 serves only its CRL (plain HTTP).
+      - '127.0.0.1:9000:9000'
+      - '127.0.0.1:9001:9001'
+    volumes:
+      - step:/home/step
+    healthcheck:
+      test: ['CMD', 'step', 'ca', 'health', '--ca-url', 'https://localhost:9000', '--root', '/home/step/certs/root_ca.crt']
+      interval: 3s
+      retries: 20
+
+  # What an administrator would do by hand with the `step` CLI: ask the CA for
+  # the certificates RUDRM needs and write them where RUDRM expects them.
+  # Run it on demand: `docker compose run --rm export` (nothing starts it).
+  export:
+    image: smallstep/step-ca:latest
+    profiles: ['tools']
+    depends_on:
+      ca:
+        condition: service_healthy
+    environment:
+      USER_DOMAIN: ${USER_DOMAIN:-example.com}
+      SERVER_NAME: ${SERVER_NAME:-drm.example.com}
+    volumes:
+      - step:/home/step:ro
+      - ./export-for-rudrm.sh:/export-for-rudrm.sh:ro
+      - ./fetch-crl.sh:/fetch-crl.sh:ro
+      # RUDRM's pki directory for this example; the script fills classical/.
+      - ${RUDRM_PKI_DIR:-../../../pki/out-enterprise}:/out
+    # The image runs as "step"; the bind mount belongs to the host user.
+    user: root
+    command: ['sh', '/export-for-rudrm.sh']
+
+volumes:
+  step:
