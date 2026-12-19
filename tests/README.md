@@ -3,6 +3,7 @@
 | Folder | What | How it runs |
 |---|---|---|
 | `api/` | **Vitest** API integration tests (plan.md §13): every scriptable row of `site/verify/test-plan.md` phases 1 to 8 (in phase 4 only the CSP check, P4-10, and the session font map, P4-17; the rest is browser-only), against a running stack | `npm test` here |
+| `e2e/` | **Playwright Test** browser specs (client certificate presented by the browser): `viewer`, `viewer-lifecycle` (`@slow`), `creator`, `csrf`, `print`, `device-admin`, `extension-requests`, `landing`. They replace the `manual/*-browser.mjs` scripts of the same names, which stay until the specs have been seen passing | `npm run test:e2e` (and `test:e2e:slow`) here |
 | `lib/drm.mjs` | Shared client: real mTLS requests with the test PKI identities, plus the same client-side crypto the viewer and rudrm-agent do (ML-KEM-768, HKDF-SHA-384, AES-256-GCM, ML-DSA device signatures) | imported by `api/` and `manual/drm-client.mjs` |
 | `manual/drm-client.mjs` | CLI for exploring the API by hand, and for the rows still done by hand | `node tests/manual/drm-client.mjs help` |
 | `manual/viewer-browser.mjs` | Tier D viewer in a real Chrome/Edge (Playwright, client cert); text, image or document items | see `site/verify/test-plan.md` P4-00 |
@@ -16,6 +17,22 @@
 | `manual/word-phase7.ps1`, `manual/ppt-phase7.ps1` | Office add-ins driven over COM | see `site/verify/test-plan.md` phase 7 |
 | `vm/linux-browser.ps1` | Disposable Debian + Chromium container (noVNC) with one person's keys installed (`-User bob`, a PEM pair, or a `.p12`) | see `tests/vm/README.md` |
 | `vm/windows-vm.ps1` | Disposable Windows 11 VirtualBox VM from your ISO, keys installed at setup, optional `-Msi`. Run end to end 2026-12-10 (MSI not yet) | see `tests/vm/README.md` |
+
+## Running the browser specs
+
+Same stack as below, plus Chrome or Edge. First time: `npm install` (it adds `@playwright/test`).
+
+```sh
+npm run test:e2e                      # everything but the lease-lifecycle waits
+npm run test:e2e:slow                 # viewer-lifecycle: about 4 minutes
+npx playwright test e2e/csrf.spec.ts  # one spec
+DRM_CHANNEL=msedge npm run test:e2e   # Edge instead of Chrome
+npx playwright show-report e2e-report # after a run: traces and screenshots of failures
+```
+
+`DRM_SERVER` and `PKI_OUT` work as for the Vitest suite. `viewer-tier-e.mjs` (Edge with the
+extension and the protected viewer) stays outside it: it needs a desktop session, the registered
+native host and the agent builds.
 
 ## Running the Vitest suite
 

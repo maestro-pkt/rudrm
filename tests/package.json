@@ -2,13 +2,19 @@
   "name": "rudrm-tests",
   "private": true,
   "type": "module",
-  "description": "API integration tests (plan.md \u00c2\u00a713) against a running RUDRM stack. See tests/README.md.",
+  "description": "API integration tests (plan.md Â§13) against a running RUDRM stack. See tests/README.md.",
   "scripts": {
     "test": "vitest run",
     "test:slow": "vitest run --config vitest.slow.config.ts",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:e2e": "playwright test --grep-invert @slow",
+    "test:e2e:slow": "playwright test --grep @slow"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "playwright": "^1.66.1"
   }
 }

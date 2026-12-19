@@ -1,0 +1,31 @@
+// Admin -> Devices as alice (site/verify/test-plan.md P10-35): a queued machine
+// shows its code, is approved with the tick box, and moves to the enrolled
+// devices. Ported from tests/manual/device-admin-browser.mjs.
+import { generateKeyPairSync } from "node:crypto";
+import { enrolRequest } from "../lib/drm.mjs";
+import { expect, shot, test } from "./fixtures";
+
+test("P10-35 a queued machine is approved in the console", async ({ as, problems }, testInfo) => {
+  const name = `p10-ui-${Date.now()}`;
+  const queued = await enrolRequest({
+    mlDsa: generateKeyPairSync("ml-dsa-65"),
+    tpm: generateKeyPairSync("ec", { namedCurve: "P-256" }),
+    name,
+  });
+  expect(queued.data?.status, `not queued: ${JSON.stringify(queued.data)}`).toBe("pending");
+
+  const page = await as("alice");
+  await page.goto("/admin");
+  await page.getByRole("tab", { name: "Devices" }).click();
+  const row = page.getByRole("row").filter({ hasText: name });
+  await expect(row).toBeVisible();
+  await expect(row, "the row shows the enrolment code").toContainText(queued.data.code);
+  await shot(page, testInfo, "1-waiting");
+
+  await row.getByRole("checkbox").check();
+  await page.getByTestId("approve-selected").click();
+  await expect(page.getByRole("row").filter({ hasText: name }).filter({ hasText: "Approved" })).toBeVisible();
+  await shot(page, testInfo, "2-approved");
+
+  expect(problems, "console errors").toEqual([]);
+});
