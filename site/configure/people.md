@@ -13,7 +13,7 @@ container, so nothing beyond Docker is needed on the host.
 
 The console creates the account. The CA issues the certificate. The server never holds a CA private
 key, so a compromised server can't mint a certificate for anyone. The server checks every
-certificate you enrol against the CA certificate and its CRL, but it can't create one. The cost is a
+certificate you enrollagainst the CA certificate and its CRL, but it can't create one. The cost is a
 second step: you run a script on the CA machine and upload its output in the console.
 
 Every person also gets a **user number**: seven random digits, unique, assigned when the account is
@@ -27,7 +27,7 @@ secret and nothing signs in with it.
    becomes the name on their certificate, so it may use only letters, digits and `. _ + -`.
 
    Select **Add person**. The console creates the account, shows its user number, and opens
-   **Enrol a certificate**. Keep that dialog open.
+   **Enrolla certificate**. Keep that dialog open.
 
 2. On the CA machine, from the repo root, issue the certificate with the command the dialog shows:
 
@@ -46,11 +46,11 @@ secret and nothing signs in with it.
    It prints the serial, the SHA-256 fingerprint, the expiry, and a one-time password. It writes
    three files to `pki/out/classical/users/`:
 
-   | File | What it is | Who gets it |
-   |---|---|---|
-   | `dave@rudrm.test.crt` | the certificate (public) | you enrol it in the console |
-   | `dave@rudrm.test.p12` | key + certificate + chain, encrypted with the printed password | the person |
-   | `dave@rudrm.test.key` | the private key, unencrypted | no one; delete it once the person has the `.p12` |
+   | File                  | What it is                                                     | Who gets it                                      |
+   | --------------------- | -------------------------------------------------------------- | ------------------------------------------------ |
+   | `dave@rudrm.test.crt` | the certificate (public)                                       | you enrollit in the console                      |
+   | `dave@rudrm.test.p12` | key + certificate + chain, encrypted with the printed password | the person                                       |
+   | `dave@rudrm.test.key` | the private key, unencrypted                                   | no one; delete it once the person has the `.p12` |
 
    The certificate is ECDSA P-384, client authentication only, valid for 825 days. Pass
    `-Days N` (or `--days N` to the `.sh`) for less. To choose the `.p12` password, set
@@ -59,14 +59,13 @@ secret and nothing signs in with it.
 
 3. Back in the dialog, choose the `.crt` file, or paste its contents, and select **Enrol
    certificate**. The console refuses:
-
    - a file with a private key in it;
    - a certificate from another CA;
    - a certificate for a different email;
    - an expired or revoked certificate;
    - a certificate that's already enrolled.
 
-   If you closed the dialog, the person's row has **Enrol certificate…**.
+   If you closed the dialog, the person's row has **Enrollcertificate…**.
 
 4. Give the person the `.p12`, and send the password by a different channel. They import it
    themselves. Nothing in this flow imports a certificate into any browser. On Windows:
@@ -86,7 +85,6 @@ step 3, **People**, of **New item**, and in **Share with**. The picker also find
 ## Remove a person
 
 1. In **Admin**, then **People**, select **Remove…** on their row and confirm. At once:
-
    - the account is disabled, with every role off;
    - their user certificates and their devices are revoked in the database, so their next request
      gets a 401 and their devices can't attest;
@@ -120,7 +118,7 @@ certificate, issued and enrolled as in [Add a person](#add-a-person) steps 2 and
 When a certificate is about to expire, or its `.p12` was lost:
 
 1. Run `.\pki\user-pki.ps1 remove <email>`, then `.\pki\user-pki.ps1 add <email>`.
-2. Enrol the new `.crt` from the person's row (**Enrol certificate…**). The account stays as it
+2. Enrollthe new `.crt` from the person's row (**Enrollcertificate…**). The account stays as it
    is. The old certificate stops working at the server only after the restart in
    [Remove a person](#remove-a-person) step 3, since the console has no per-certificate revoke yet.
 
@@ -136,10 +134,10 @@ subject, from the CA's own database (`pki/out/classical/intermediate/index.txt`)
 ## Limits
 
 - **Rebuilding the PKI** (`make-pki.sh`) wipes `pki/out`, which destroys every certificate issued
-  here, and starts serials again at 1000. Re-issue and re-enrol each person. If an old row in the
+  here, and starts serials again at 1000. Re-issue and re-enrolleach person. If an old row in the
   database has the same serial, enrolment refuses with "left from an earlier PKI build". Reset the
   database, or delete that `certs` row, first.
-- **The console trusts its admins.** An admin can enrol any certificate the CA issued for a
+- **The console trusts its admins.** An admin can enrollany certificate the CA issued for a
   person's email. The CA key is safe from the server, not from whoever runs the CA.
 - **The `.key` file is unencrypted** until you delete it. The `.p12` is encrypted only by its
   password.

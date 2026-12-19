@@ -27,24 +27,24 @@ Non-goals: TPM attestation (EK chain, `TPM2_Certify`, PCR quote); enrolling user
 non-Windows devices; the installer itself (part 2).
 
 Anti-goals: a shared enrolment secret; a CA private key on the web server; anything a person
-without admin rights can use to enrol a device.
+without admin rights can use to enrolla device.
 
 ## Approaches
 
 **Proving the machine is the company's**
 
-| Option | For | Against |
-|---|---|---|
+| Option                                    | For                  | Against                                                               |
+| ----------------------------------------- | -------------------- | --------------------------------------------------------------------- |
 | Machine certificate (**chosen**, primary) | No secret, no clicks | Needs AD CS or Intune certificates, and the server must trust that CA |
-| Enrolment token in the MSI command line | Works anywhere | A leaked token enrols any machine. Rejected |
-| Approval queue (**chosen**, fallback) | Simple, no secret | A person has to approve; names can be faked |
+| Enrolment token in the MSI command line   | Works anywhere       | A leaked token enrols any machine. Rejected                           |
+| Approval queue (**chosen**, fallback)     | Simple, no secret    | A person has to approve; names can be faked                           |
 
 **What the server keeps for a device**
 
-| Option | For | Against |
-|---|---|---|
+| Option                                                     | For                                                                       | Against                                                       |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------- |
 | The public keys only, no device certificate (**proposed**) | No issuer service, no CA key online, no certificate renewal or device CRL | Changes plan.md's "device certs are ML-DSA-65 from the PQ CA" |
-| A PQ CA certificate per device, from a new issuer service | Keeps plan.md as written | A new service holding a CA key, plus renewal |
+| A PQ CA certificate per device, from a new issuer service  | Keeps plan.md as written                                                  | A new service holding a CA key, plus renewal                  |
 
 Why the first: device authentication is application-layer (rustls can't present ML-DSA client
 certificates). The server verifies signatures with the public key in its own database, so a
@@ -76,7 +76,7 @@ device certificate adds nothing a database row doesn't. Signatures stay ML-DSA-6
 5. The service writes the device id. While queued, it checks again every few minutes, signing the
    check with its new keys.
 
-A queued machine shows a short code derived from its public key (`rudrm-agent enrol status`, and
+A queued machine shows a short code derived from its public key (`rudrm-agent enrollstatus`, and
 the tray). The console shows the same code, so the admin approves the right request.
 
 Server settings: a folder of company CA certificates and their CRLs. The server reads the files
@@ -115,7 +115,7 @@ Audit events: `device.enrol_requested`, `device.enrolled` (with method), `device
 ## Limits to document
 
 - **The server can't tell a key is in a TPM.** A local administrator can use their machine
-  certificate to enrol a software key and copy it elsewhere. Self-installers are local
+  certificate to enrolla software key and copy it elsewhere. Self-installers are local
   administrators. Tier E still doesn't resist the recipient who controls the PC (T-20).
 - **Any person on any device:** a copied user certificate works for Tier E on any enrolled PC, and
   one stolen device key serves everyone until it is retired.

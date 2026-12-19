@@ -204,7 +204,7 @@ const detailText = (d: unknown) => JSON.stringify(d);
               <template #body="{ data }">
                 <span class="small">{{ certSummary(data.certs) }}</span>
                 <div v-if="data.status === 'active'">
-                  <Button label="Enrol certificate…" text size="small" :disabled="busyUser === data.id"
+                  <Button label="Enrollcertificate…" text size="small" :disabled="busyUser === data.id"
                           :data-testid="`enrol-${data.email}`" @click="openEnrol(data)" />
                 </div>
               </template>
@@ -314,7 +314,7 @@ const detailText = (d: unknown) => JSON.stringify(d);
           </form>
         </Dialog>
 
-        <Dialog :visible="!!enrolFor" modal :header="`Enrol a certificate for ${enrolFor?.displayName ?? ''}`"
+        <Dialog :visible="!!enrolFor" modal :header="`Enrolla certificate for ${enrolFor?.displayName ?? ''}`"
                 :style="{ width: '38rem' }" @update:visible="(v: boolean) => { if (!v) enrolFor = null }">
           <div v-if="enrolFor" class="dlg">
             <p v-if="enrolFor.userNumber" class="small">User no. <span class="user-number">{{ enrolFor.userNumber }}</span>, {{ enrolFor.email }}</p>
@@ -335,7 +335,7 @@ const detailText = (d: unknown) => JSON.stringify(d);
             </ol>
             <p v-if="enrolError" class="pq-error" role="alert">{{ enrolError }}</p>
             <div class="pq-actions">
-              <Button label="Enrol certificate" :disabled="!enrolPem.trim()" :loading="enrolBusy" @click="submitEnrol" />
+              <Button label="Enrollcertificate" :disabled="!enrolPem.trim()" :loading="enrolBusy" @click="submitEnrol" />
               <Button label="Later" text severity="secondary" @click="enrolFor = null" />
             </div>
           </div>

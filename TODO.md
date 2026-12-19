@@ -20,43 +20,10 @@ issued goober@pq-drm.test
 serial 1013
 sha-256 DBAC8AC653EBF344D40E223AEFA1733835F8583131B77CCE8916BE11A87DD408
 expires Mar 13 22:06:54 2029 GMT
-certificate pki/out/classical/users/goober@pq-drm.test.crt (enrol this in the console)
+certificate pki/out/classical/users/goober@pq-drm.test.crt (enrollthis in the console)
 bundle pki/out/classical/users/goober@pq-drm.test.p12 (give this to the person)
 password qIm1VXpm9xsb9dGYsZkk
 Send the password separately from the .p12. Nothing has been imported anywhere.
-
----
-
-Findings:
-
-- High: the database and object store are open to the network. Postgres (drm/drm) and RustFS (drm-rustfs-secret) listen on every network interface, not just this machine; I confirmed this on the running stack. Anyone who can reach the host can write to the database. Together with any enrolled cert, that means reading any item's plaintext by giving themselves recipient rows. They can also make anyone an admin, swap a device's public key to fake attestation, and rewrite the audit chain. The fix is a few lines: bind those ports to 127.0.0.1 and move the credentials into the encrypted .env.
-- Medium: Word's COM interface exposes clip plaintext. A locked content control stops editing, not reading. Your own test, tests/manual/word-phase7.ps1:58, reads the clip's text through Word.Application with PowerShell. Any recipient allowed to clip can dump an unwatermarked copy that survives revocation. The threat model doesn't list this. The best fix is to render clips as pictures instead of text.
-- Low:
-  - The agent's pipe accepts any program named WINWORD.EXE, wherever it lives.
-  - The CSP adds a hash for every inline script on a page, including any an attacker manages to inject.
-  - The audit hash chain has no key, so someone with database access can rewrite it, and deleting the newest rows goes unnoticed.
-  - When a share is re-checked, only its tier is compared, not its segment range.
-  - share.post.ts doesn't validate the shape of the share range before checking rights.
-- Dependencies: npm audit flags drizzle-orm (High), tar (High) and quill (Low), plus image-size (High) in the presentation build. None can be reached at runtime here: drizzle's advisory needs dynamic SQL identifiers and this code has none, tar is build-time only, and the image-size issue is in the slide-deck tool.
-
----
-
-2. deploy/README.md
-
-It covers three setups:
-
-1. Development: install, first start, browser setup, day-to-day commands.
-2. Production with a hardware HSM, TPM and enterprise PKI: step-by-step runbook and operating tasks.
-3. Production with simulated or local equivalents: SoftHSM2, file-based device keys locked down with ACLs and BitLocker (or a TPM simulator for development only), and a properly run local PKI. It includes a sample compose override for this, which I haven't tested.
-
-It says plainly that setups 2 and 3 need code that isn't built yet, and a table at the end lists each piece:
-
-- the key store using PKCS#11 (for an HSM or SoftHSM);
-- license signing done inside the HSM;
-- trusted certificate issuers read from configuration instead of hard-coded test names;
-- revocation lists fetched from the CA, or live OCSP;
-- TPM-bound device keys and a Windows service for the agent;
-- a prebuilt server image (today's compose file builds at start-up and exposes the database).
 
 ---
 
@@ -101,46 +68,6 @@ Monitoring
 - Alerts: 9 rules, which Prometheus's own checker accepts. Only the cross-site alert is firing, from the attack test.
 - One quirk: on this Windows bind mount Grafana didn't pick up regenerated dashboards by itself. deploy/README.md now gives the reload command.
 
-Ports
-
-Only 3000, 8443 and Grafana (127.0.0.1:3300) are published now. Postgres, RustFS, the OCSP responders, the metrics port and Prometheus are reachable only inside Docker. -f docker-compose.debug.yml publishes them on 127.0.0.1 when you need them for a manual check. The security audit's High finding about exposed Postgres and RustFS is now partly fixed; the fixed passwords are still open.
-
-Tests
-
-- API suite: 143 passed, 3 skipped. That includes the new cross-site tests (3 of 3) and the extension-request tests (9 of 9).
-- Browser scripts in Edge all pass: the creator console, extension requests, the CSRF attack, and the viewer.
-
-Docs kept in sync
-
-- deploy/README.md: a new Monitoring section, port notes, and an updated production example.
-- Threat model: now 21 findings, 16 fixed.
-- Test plan: new rows P9-50 to P9-53.
-- CLAUDE.md, pki/README.md and SECURITY_FINDINGS.md: updated for the port and monitoring changes.
-- Flow diagrams: the request diagram has the cross-site step, and the system map shows Prometheus and Grafana. I also fixed some labels in diagram 14 that overlapped.
-- Presentation (rebuilt, 25 slides): I exported the changed slides to images and checked them.
-  - The identity slide lists the new "a change comes from this site, as JSON" check.
-  - The deployment slide has a Monitoring tile.
-  - The testing slide now reads 143 API tests, 6 browser scripts, 18 Rust tests and 16 of 21 findings fixed.
-  - The sharing and weaknesses notes mention extension requests and the forgery fix.
-
-tirreno: pros and cons
-
-Pros
-
-- It works out of the box: per-person risk scores, a review queue, and blocking rules.
-- It's fully self-hosted, so the data stays in-house.
-- Its stack is simple (PHP and Postgres), with an event API you send events to.
-- The AGPL licence is fine for running it as a separate service.
-
-Cons
-
-- It's built for fraud and account takeover in web apps. Our events (leases, clips, shares, attestations) would have to be squeezed into its event types.
-- Scores are recalculated by a cron job every 10 minutes, so it isn't real-time.
-- It adds a second stack (PHP and Apache) to run and keep patched.
-- Its external lookups would have to stay switched off.
-- It comes from a small vendor, under AGPL plus a contributor agreement.
-- It wouldn't know what "taking content out" looks like for DRM unless we write the rules ourselves.
-
 Mainstream free alternatives you can self-host
 
 - Grafana Loki plus Grafana alert rules: the smallest step, since Grafana is now running. Send the container logs and the audit log there and alert on queries.
@@ -168,23 +95,13 @@ The name of the project should probably be an acronym.
 
 LOAD TESTING of different size notezs
 
-## done: is nuxt the reverse proxy to all other services or is a bigger reverse proxy needed? nuxt or nginx? if nginx, then the cert username needs to be passed to nuxt.
+- ~~is nuxt the reverse proxy to all other services or is a bigger reverse proxy needed? nuxt or nginx? if nginx, then the cert username needs to be passed to nuxt.~~
 
-is admin mode required to install the word/pptx add-ins?
+~~is admin mode required to install the word/pptx add-ins?~~
 
+```
 No, not for one person on their own machine. The add-ins can be registered per user, without admin rights. But the MSI we ship installs for every user, and that needs admin.
-
-┌────────────────────────┬────────┬───────────────────────────────────────────────────────────────────────────────┐
-│ How │ Admin? │ Notes │
-├────────────────────────┼────────┼───────────────────────────────────────────────────────────────────────────────┤
-│ Per user (the dev │ No │ Registration under HKCU\Software\Microsoft\Office\{Word,PowerPoint}\Addins\… │
-│ setup) │ │ (office-addin/README.md). Applies to that user only. │
-├────────────────────────┼────────┼───────────────────────────────────────────────────────────────────────────────┤
-│ │ │ Scope="perMachine". Installs into Program Files and registers the add-ins in │
-│ The MSI │ Yes │ HKLM for every user, along with drm-agent, its start at sign-in, the │
-│ (deploy/msi/Rudrm.wxs) │ │ Chrome/Edge native-messaging host and HKLM\SOFTWARE\RUDRM\Agent, all of which │
-│ │ │ need admin. │
-└────────────────────────┴────────┴───────────────────────────────────────────────────────────────────────────────┘
+```
 
 Things that matter either way:
 
@@ -199,13 +116,9 @@ For Tier E as a whole, admin (or a deployment tool) is effectively required anyw
 
 Caveat: the MSI has been built and validated but never installed on a test machine. The HKLM registration and the no-prompt behaviour are untested here. Running it on the Windows test VM (tests/vm/windows-vm.ps1 -Msi …) would settle both.
 
-Back to the proxy profile now.
+- there is an extension directory in the repo, how is it used and how does the extension get installed?
 
-there is an extension directory in the repo, how is it used and how does the extension get installed?
-
-Would Eviden KMS (https://docs.cosmian.com/key_management_system/) be a good placeholder for an enterprise KMS? Would it also be a good drop-in for our PKI? Would using SoftHSM also indicate that some of the compoents in our project should be replaced with enterprise grade components? Would it make the transition to enterprise components easier from an API/interface perspective?
-
-Also in the installation instructions, do we explain how to use/configure different PKI, KMS and HSM components?
+- Would Eviden KMS (https://docs.cosmian.com/key_management_system/) be a good placeholder for an enterprise KMS? Would it also be a good drop-in for our PKI? Would using SoftHSM also indicate that some of the compoents in our project should be replaced with enterprise grade components? Would it make the transition to enterprise components easier from an API/interface perspective?
 
 docker compose --profile pki --profile proxy up -d
 
@@ -246,7 +159,7 @@ Left out on purpose: TPM key attestation and PCR quotes, a device enrolment page
 
 ---
 
-done: use new logo and apply that style to the ui. allow switching between a light mode/dark mode
+- ~~use new logo and apply that style to the ui. allow switching between a light mode/dark mode~~
 
 ---
 
@@ -404,6 +317,14 @@ Fair Use Rights Management (FURM)
 
 ## App
 
+- ~~create a landing page for RUDRM. The landing page should have screenshots and should provide reasons why RUDRM is unique and highlight how it compares to other commercial and open-source offerings.~~
+- ~~if the user doesnt have a key, they should see the landing page.~~
+
+- ~~things missing from the landing page:~~
+  -- ~~What is unique about RUDRM? The fact that end users can request additional usage of the content (sharing) and export to MS Word and MS PowerPoint.~~
+  -- ~~What are some use cases for this type of content and rights management?~~
+  -- ~~Morse code between the lines, so it has the user's id on every line and it is still easy to read.~~
+
 - ~~bob is trying to send alice a large "sun paper" and it hasn't arrive. How do i debug that?~~
 - how to delete content from my list?
 - ~~rename "passed on to you" to "Shared with you"~~
@@ -431,24 +352,24 @@ Opened in the RUDRM protected viewer. Look for its window." That message isn't t
 
 - ~~in the viewer, replace the toolbar's menu with copy to word, copy to powerpoint, copy snippet, request print, etc.~~
 - ~~in the content creation window, an additional expandable set of tag:value metadata should exist below the content and above the next:rules button. this metadata should go along with the content. In the viewer the metadata should be hidden behind an accordian expander above the content and below the toolbar.~~
-- formatting, images and rich content should be able to be shared to word and pptx
-- when protected mode isn't available, either do not show the button or if it isn't possible to detect, then when clicking open in protected viewer and in the console the message "Failed to launch 'rudrm:' because the scheme does not have a registered handler." is found, the error should be propigated back to the UI and either displays as a dialog error box or something similar.
-- The toolbar in the viewer is getting too many top level buttons. Let's create some top level menu called:
-  Copy to...
-  Share with...
-  Print...
+- ~~formatting, images and rich content should be able to be shared to word and pptx~~
+- ~~when protected mode isn't available, either do not show the button or if it isn't possible to detect, then when clicking open in protected viewer and in the console the message "Failed to launch 'rudrm:' because the scheme does not have a registered handler." is found, the error should be propigated back to the UI and either displays as a dialog error box or something similar.~~
+- ~~The toolbar in the viewer is getting too many top level buttons. Let's create some top level menu called:~~
+  ~~Copy to...~~
+  ~~Share with...~~
+  ~~Print...~~
 
-Under copy to... there should be two options:
-Word
-Powerpoint
+~~Under copy to... there should be two options:~~
+~~Word~~
+~~Powerpoint~~
 
-Under Share with... there is two options:
-selected text
-entire document
+~~Under Share with... there is two options:~~
+~~selected text~~
+~~entire document~~
 
-Under Print... there are two options:
-Protected Document
-Without watermark
+~~Under Print... there are two options:~~
+~~Protected Document~~
+~~Without watermark~~~~
 
 ## agent
 
@@ -457,14 +378,29 @@ Without watermark
 
 ## documentation
 
-- generate an example on how to configure and run against a separate PKI infrastructure that supports both classical and pq (@example.com instead of rudrm.test)
-- generate an example on how to configure and run with someone's enterprise classicial PKI (use stepca) and still run our PQ pki. For this example, run the enterprise pki in a separate docker compose to force the integration points to be demonstrated.
+- ~~create a vitepress site for RUDRM documentation. Use/convert the information in @docs and the various README.md files to create comprehensive documentation to install, configure, run, monitor, and maintain RUDRM~~
+
+- ~~generate an example on how to configure and run against a separate PKI infrastructure that supports both classical and pq (@example.com instead of rudrm.test)~~
+- ~~generate an example on how to configure and run with someone's enterprise classicial PKI (use stepca) and still run our PQ pki. For this example, run the enterprise pki in a separate docker compose to force the integration points to be demonstrated.~~
+
+use the information from @.agents/product-marketing.md and the landing page to better describe what RUDRM is.
+
+- where we say the RUDRM CA, we should caveat that it is only required if you're using your own trust chain. If you certificates are "decended" from a known trusted root CA, then you dont need to install the RUDRM CA.
+
+- Why does it say enrollinstead of enroll?
+
+on /install/windows-msi, this doesn't make sense: "Office needs TierD, and TierE needs Office: the protected viewer is the agent, and Tier E needs the enrolled device."
+
+## landing page
+
+- use the information from @.agents/product-marketing.md in landing and in the vitepress.
+- can vitepress use the landing page as well?
 
 ## Office addins
 
 - BUG: successfully copied "test" from Alice into word; but powerpoint is saying "unknown - rudrm-agent isn't answering" "the process serving the RUDRM pipe is not rudrm-agent"
 - how does office-addin work for word/ppt online?
-- Copying into Word or PowerPoint takes the text only, as plain paragraphs: images and formatting stay behind.
+- Copying into Word or PowerPoint takes text with its formatting and pictures (steps 1-5 of `site/history/rich-clip-design.md` done 2026-12-19; run in real Word and PowerPoint by script). Still by hand: picture right-click/copy/drag-out, AutoRecover, a crash mid-insert in PowerPoint.
 - Offline grace - Reserved for offline Office use; not enforced yet.
 - in the agent, there should be a third window that shows the lease information of whatever clip is highlighted in authorized and protected listboxes. this allows the user to know how long they can use the content
 - unknown - rudrm-agent isn't answering (from powerpoint) also says rudrm-agent is not running (no pipe rudrm-agent.peste), start rudrm-agent pipe-server
@@ -475,9 +411,7 @@ Without watermark
 - what does an admin need to do for the device to create a device key and be trusted for Tier E?
 - LOAD TESTING of different size notezs
 
-- Limit with the install approach: The main limit: a local administrator, which includes anyone installing it themselves, could use their machine certificate to enrol a software key and copy it to another PC. Only TPM attestation would stop that, and it's left for later. Hardware Root Of Trust and Device Identity: TPM 2.0 supports a few options for proving a TPM identity to a third party. There are tradeoffs of privacy and security here. There are ways to prove to a remote system that a key is held by a TPM, without identifying a TPM device ID—this is known as anonymous attestation. You can also do the opposite—attesting a unique device ID—which is useful for, say, an enterprise VPN that requires signing in from a company-controlled device.
-
-- Why does it sometimes use enrol instead of enroll?
+- Limit with the install approach: The main limit: a local administrator, which includes anyone installing it themselves, could use their machine certificate to enrolla software key and copy it to another PC. Only TPM attestation would stop that, and it's left for later. Hardware Root Of Trust and Device Identity: TPM 2.0 supports a few options for proving a TPM identity to a third party. There are tradeoffs of privacy and security here. There are ways to prove to a remote system that a key is held by a TPM, without identifying a TPM device ID—this is known as anonymous attestation. You can also do the opposite—attesting a unique device ID—which is useful for, say, an enterprise VPN that requires signing in from a company-controlled device.
 
 ## installer
 
@@ -486,6 +420,58 @@ Without watermark
 - in a previous conversation about creating the installer, claude said the following two topics were not covered by the existing installer. By covering the two topics, how does that improve RUDRM?
   - **TPM key attestation and PCR quote** (`NCryptCreateClaim`, AIK, EK certificate chain to the TPM vendor). Phase A proves the key is non-exportable on _some_ TPM only by trusting enrolment. This needs its own plan.
   - **Authenticode-signing rudrm-agent and the MSI.** The add-in checks the install path instead.
+
+```
+
+Both close the same gap. Tier E currently trusts the enrolled device and the installed agent on the strength of enrolment and an install path. These two features would let the server and the add-ins check those claims.
+
+TPM key attestation and PCR quote
+
+What changes today:
+
+- The device service makes a TPM key and the server checks its signatures. Nothing proves the key lives in a real TPM, so software that sends a self-made ECDSA key is accepted.
+- DEVICE_REQUIRE_TPM=1 therefore only proves that a key was presented.
+- Enrolment (admin approval, or a valid company machine certificate) is the only thing standing behind the claim that the key is non-exportable.
+
+Key attestation (EK chain to the vendor, AIK, NCryptCreateClaim):
+
+- The server can verify that the device key is non-exportable and held by a genuine TPM from a known vendor.
+- An emulated or software-only "device" can no longer enrol or auto-admit.
+- A leaked machine certificate alone would no longer be enough to enrol a fake device.
+- The check happens at enrolment and can be repeated at the 90-day re-verification.
+
+PCR quote:
+
+- It proves the machine's boot state at lease time, using a fresh nonce.
+- The server could refuse Tier E leases when Secure Boot is off, test-signing or kernel debugging is on, or the boot chain differs from policy.
+- That targets the kernel-level capture tools and tampered OS that the docs name as a limit of Tier E.
+
+What it doesn't change:
+
+- It is a boot-time measurement, not runtime protection. Malware that loads after boot isn't caught.
+- The recipient's own root certificate and proxy can still tamper with the page in the viewer (T-20).
+- A phone camera still works.
+
+Authenticode-signing the agent and the MSI
+
+What changes today: The add-ins and the device service identify the agent by its install location (HKLM\...\InstallDir). That depends on Program Files staying write-protected. It says where the file is, not who built it or whether it was altered.
+
+With signing:
+
+- The device service and the add-ins can check publisher and integrity before they trust a peer. The pipe server already does this in the other direction for Word and PowerPoint, so the two sides would match.
+- A replaced or patched rudrm-agent.exe is detected, and the device service can refuse to sign for it.
+- A signed binary can be allow-listed through WDAC or AppLocker, and unsigned lookalikes can be blocked.
+- The MSI installs without "unknown publisher" warnings, so Intune or GPO deployment is realistic.
+
+What it doesn't change: A local admin recipient can still tamper with the machine. Signing only holds up when paired with measured boot and WDAC, which is where the two features meet.
+
+Net effect
+
+Together they turn "the device and agent are probably genuine" into something the server can verify. That makes Tier E's claims narrower and more honest, and it matters most for an enterprise buyer comparing RUDRM with vendors that have hardware-backed attestation. Neither feature adds new content protection by itself.
+
+Signing is the cheaper one: it needs a certificate and a few verification calls. TPM attestation is a larger piece of work, because it needs vendor EK chain handling and a quote verifier on the server.
+
+```
 
 ---
 
@@ -530,3 +516,97 @@ Public key
 MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzBaTF+HrKorZsktbldSU JUbFQNbuFcfYlNcODwJtB4q5MY9bCMUh0OeIUSSb0FTa263IEeDjuBwD5JsBJNrA iVZ9PYty8x3EbslF3tKlRF68TgGK6vObGzv6NtS/EE2DMm28BXP7pF8WWZyV6hlU lrLjsVfnYvIEr5+LESWLeUiSxDkG2XcVRz6BSjID4f+xH31b2bL+rfizoW99sFs2 /qe7abV10Fjgn3OXNSZyjniwCfU1S7/Qakx7EkkdP+JlNqYh0he77vSxXvYQMzxa 1UilmqpITe+e0gq5eeNUwIUyAIpDS6UWR0h4gOyQo8drbERjswrshC6a1dyEmLDC OQIDAQAB
 Product ID
 73eda842-69a4-4657-9cd9-2a2a06841add
+
+---
+
+which skill generated the @docs\threat-model.md?
+Read docs\threat-model.md (180 lines)
+
+I can't tell from the file. docs/threat-model.md has no skill header, no generator note and no "generated by" line. It describes itself as the "Milestone 9 review, started 2026-12-08".
+
+CLAUDE.md calls it the milestone 9 review and doesn't mention a skill either. The findings are numbered T-01 to T-28, each with a fix and a regression test in tests/api/p9-hardening.test.ts. That looks like hand-written work, updated across many sessions, not the output of one skill run.
+
+The two security skills available here (security-auditor and security-review) don't fit. security-auditor persists its results to SECURITY_FINDINGS.md, which isn't this file.
+
+I can check git log for the file's first commit and its message if you want. That might show how it was created.
+
+brand-voice:brand-voice-enforcement locked by plugin · claude.ai sync · ~240 tokens
+✔ brand-voice:discover-brand locked by plugin · claude.ai sync · ~180 tokens
+✔ brand-voice:guideline-generation locked by plugin · claude.ai sync · ~200 tokens
+❯ ✔ built-in-browser claude.ai sync · ~280 tokens
+✔ design:accessibility-review locked by plugin · claude.ai sync · ~100 tokens
+✔ design:design-critique locked by plugin · claude.ai sync · ~100 tokens
+✔ design:design-handoff locked by plugin · claude.ai sync · ~90 tokens
+✔ design:design-system locked by plugin · claude.ai sync · ~100 tokens
+✔ design:research-synthesis locked by plugin · claude.ai sync · ~100 tokens
+✔ design:user-research locked by plugin · claude.ai sync · ~90 tokens
+✔ design:ux-copy locked by plugin · claude.ai sync · ~100 tokens
+
+     claude-md-management:claude-md-improver            locked by
+
+~~ competitor-profiling project · ~150 tokens~~
+✔ competitors project · ~110 tokens
+✔ content-strategy project · ~110 tokens
+
+     product-marketing
+
+~~ security-auditor user · ~100 tokens~~
+✔ system-analysis locked by author · user-only · user · ~40 tokens
+
+`/security-auditor`
+
+Not covered:
+
+- The rest of agent/src, the Office add-ins, deploy/policy and the PKI scripts were not reviewed.
+- trivy's vulnerability scanner crashed on site/.vitepress/cache, so only its secret and misconfiguration scanners ran, and site/ was skipped.
+- The previous audit's full read of server/server/\*\* was not repeated.
+
+I haven't changed any code. Do you want me to make the Dockerfile non-root and upgrade drizzle-orm?
+
+---
+
+❯ /security-audit
+
+I'll run the skill's read-only planner first, so you can see the cost and the questions before I start any agents.
+
+Ran 1 shell command
+
+A full audit of RUDRM is large, so I haven't started any agents. The planner is read-only and found 77 units across 514 files. It used the threat model at site/security/threat-model.md.
+
+Plan, in order
+
+1. Unit review plus second check: 84 agents, about 1.5 h.
+2. Cross-unit pass, round 1: 5 agents, plus 1 for checking its new findings.
+3. Dependency check: 10 agents, plus 1 for checking.
+4. Cross-unit pass, round 2 with context: 5 agents, plus 1 for checking.
+5. Lifecycle pass (sessions, tokens, grants, leases): 18 agents, plus 1 for checking.
+6. Dependency parsers (sharp, parse5): 2 agents, plus 1 for checking.
+7. Variant search: up to 10 agents, plus 1 for checking.
+8. Chain step: 1 agent if two or more primitives turn up.
+9. Final report.
+
+Total: about 141 agents, 4 at a time, for about 2.6 h at medium effort.
+
+Caveats
+
+- Source only: no code runs, so nothing is confirmed by reproduction.
+- No container detected: the skill recommends a disposable container or VM, because the agents read the repo and can run commands as you. You can continue on the host if you choose.
+- Skipped files: the planner skipped 14 generated files and 27 large data files, so those aren't reviewed.
+- No history lens: no commit is named as a security fix, so the history lens won't run.
+- Uncommitted changes: SECURITY_FINDINGS.md is already modified in your working tree. The audit writes to a separate output directory, so I won't touch it.
+
+Questions for you
+
+1. Scope: do you want the full audit (about 141 agents), or a cheaper subset?
+   - Unit review plus second check only: 84 agents.
+   - Plus the lifecycle pass: adds 19 agents. It fits RUDRM best, because it covers licenses, leases and attestation nonces.
+2. Network: may the dependency check send public package names and versions to OSV and the public registries?
+3. Dependency source: may round 2 fetch the source of up to 5 recommended dependencies, such as iron-webcrypto and dompurify, and the parser step up to 3 (sharp, parse5)? These are registry archives with no install scripts.
+4. Trusted systems: do any other repositories issue tokens or headers this code trusts? The proxy and OpenBao/KMS configs are already in this repo.
+5. Second pass: do you want a second unit pass (about 26 more agents)? I'd skip it unless you want maximum coverage.
+
+My recommendation is the unit review plus second check, round 1 of the cross-unit pass, and the lifecycle pass. Add the dependency steps if you approve the network access. Which option do you want?
+
+```
+
+```

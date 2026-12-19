@@ -45,7 +45,7 @@
 - Commercial IRM ties you to one vendor's cloud and identity system, and you can't inspect how it protects anything.
 - "Secure sharing" links stop forwarding of the link, not copying of the content.
 - Plain encryption (PGP, encrypted ZIP) protects the file in transit, not after the recipient opens it.
-- We found no document-DRM vendor that documents post-quantum key exchange (Seclore, Fasoo, Locklizard, Vitrium, Digify, FileOpen, Microsoft Purview; checked 2026-12-12, record in the marketing plan's research.md). Say it exactly that way, dated; never "the only" or "the first". Re-check before launch.
+- **Superseded 2026-12-18.** The 2026-12-12 line "no document-DRM vendor documents post-quantum key exchange" no longer holds. On 2026-12-18 we found public post-quantum statements, mostly roadmaps, from Seclore (names ML-KEM, ML-DSA, SLH-DSA; no dates), Fasoo (news report, phased rollout from early 2027), Virtru (blog 2026-12-10: ML-KEM, hybrid keys, hybrid TLS 1.3; part live, part "Q1 2027") and Tresorit (blog 2025-11-26: "gradually integrating" hybrid PQ). None observed for Locklizard, Vitrium, FileOpen, Digify, Adobe; Microsoft targets 2029 and names no Purview/RMS product. Ratings and some facts are search snippets (see `competitor-profiles/_summary.md`). Safe wording: "RUDRM ships ML-KEM-768 lease key delivery and ML-DSA-65 licenses today" (checked 2026-12-18). Never "the only" or "the first", and no claim about others' roadmaps. Re-check each vendor's current page before launch.
 **What it costs them:** Leaked drafts, lost deals, regulatory exposure, and records encrypted today that can be decrypted later.
 **Emotional tension:** "Did I just lose control of this?" and distrust of DRM that over-promises.
 

@@ -74,7 +74,7 @@
 //   pipe.rs            named-pipe server the Word/PowerPoint add-ins talk to
 //   device_service.rs  SYSTEM service that holds the device's private key
 //   enroll.rs          making and loading that key on a machine
-//   enrol_client.rs    the service asks the server to enrol this machine
+//   enrol_client.rs    the service asks the server to enrollthis machine
 //   native_msg.rs      wire format for talking to the browser extension
 //   tray.rs            tray icon of the pipe server
 //   -- talking to the server --

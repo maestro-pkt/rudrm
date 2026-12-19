@@ -23,7 +23,7 @@ Both scripts take the keys the same way (`common.ps1`); give exactly one:
 The script repacks them into a new `.p12` with a random password, copies that and the classical
 root and intermediate certificates into the machine, and deletes its own temporary copy. The
 machine imports them on first start and then deletes the `.p12` too. Only the person's
-certificate is installed. The server still has to know the person: enrol the certificate in
+certificate is installed. The server still has to know the person: enrollthe certificate in
 **Admin → People** first (see `site/configure/people.md`).
 
 ## Linux: `linux-browser.ps1`

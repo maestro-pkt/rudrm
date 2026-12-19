@@ -62,7 +62,7 @@ unset on real machines.
 
 **What it doesn't do:**
 
-- **Enrol the device.** Nothing to run: the service enrols itself. A company certificate admits it at once (set `MachineCertIssuer`, `DEVICE_ENROL_CA_DIR` on the server); otherwise approve it in **Admin → Devices**. See `site/configure/people.md`.
+- **Enrollthe device.** Nothing to run: the service enrols itself. A company certificate admits it at once (set `MachineCertIssuer`, `DEVICE_ENROL_CA_DIR` on the server); otherwise approve it in **Admin → Devices**. See `site/configure/people.md`.
 - **Make Office trust the add-ins.** They're signed with whatever certificate the build used. On
   the dev machine that's a self-signed certificate, so each user gets Office's trust prompt. For
   production, sign with a real code-signing certificate and push it to Trusted Publishers by

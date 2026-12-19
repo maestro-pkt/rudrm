@@ -1,0 +1,4 @@
+Source: https://tresorit.com/blog/post-quantum-cryptography.-the-future-of-encryption-has-begun | Fetched: 2026-12-18 | Method: WebFetch
+
+Dated Nov 26, 2025 (Brigitta Finta). Quote: "we are gradually integrating post-quantum cryptography into our proven security architecture." Follows hybrid model (classical + PQ) per NIST/ENISA. ECC-based E2EE "remains at the core of all Tresorit solutions", "now strengthened more than ever with PQC enhancements." No product-level detail or timeline; does not say which features are live.
+WebSearch snippet (separate Tresorit post, not read by us): "Tresorit uses ML-KEM-1024, a NIST-standardized post-quantum algorithm, to be deployed in a hybrid setup alongside mature, extensively scrutinized cryptographic primitives." Other URL: tresorit.com/blog/post-quantum-cryptography-standards.-what-decision-makers-need-to-know.

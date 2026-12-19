@@ -35,12 +35,14 @@
 ### Task 1: Devices have public keys and no owner
 
 **Files:**
+
 - Modify: `server/server/db/schema.ts`, `server/server/db/seed.ts`, `server/server/utils/{device-auth,tier-e,license-token,lease-core}.ts`, `server/server/api/license.post.ts`, `server/server/api/attest/nonce.post.ts`, `server/server/api/admin/users/index.get.ts`, `server/server/api/admin/users/[id].delete.ts`, `server/app/pages/admin.vue`, `tests/api/util.ts`, `tests/api/p9-device-tpm.test.ts`
 - Create: `server/drizzle/0012_*.sql` (generated, then hand-add the backfill)
 - Delete: `server/server/api/admin/devices.post.ts`, `server/server/utils/device-certs.ts` (move `DEVICE_NAME_RE`, `isP256Spki` to new `server/server/utils/device-keys.ts`), `pki/device-pki.sh`, `pki/device-pki.ps1`, `tests/api/p9-device-enrol.test.ts`, `devicePki` in `tests/api/util.ts`
 - Test: `tests/api/p10-device-owners.test.ts`
 
 **Interfaces:**
+
 - Produces: `devices` columns: `name`, `mldsaSpkiDer text`, `keyFingerprint text unique`, `tpmPublicKeySpkiDer`, `method device_method` (`machine_cert|approval|seed`), `machineIdentity text`, `verifiedAt timestamptz`, `approvedBy uuid -> users`, `status`; no `userId`. Both key columns are nullable; null means not enrolled.
 - Produces: `keyFingerprint(spkiBase64: string): string` (uppercase hex SHA-256 of the DER) in `device-keys.ts`.
 - Produces: `authenticateDevice(fields, purpose)` returns `{device, fingerprint: device.keyFingerprint, keyStorage}`.
@@ -60,14 +62,16 @@
 ### Task 2: `POST /api/enrol` and the queue
 
 **Files:**
+
 - Create: `server/server/api/enrol/nonce.post.ts`, `server/server/api/enrol/index.post.ts`, `server/server/utils/enrolment.ts`, `tests/api/p10-enrol.test.ts`
 - Modify: `server/server/db/schema.ts` (+ migration), `server/server/middleware/mtls.ts` (add both exact paths to `DEVICE_SIGNED_PATHS`), `server/server/middleware/rate-limit.ts` (group `enrol` for both), `tests/lib/drm.mjs`
 
 **Interfaces:**
+
 - Consumes: `keyFingerprint`, `issueNonce`/`consumeNonce` keyed by the key fingerprint, `deviceSigningInput`, `purposeDigest`.
 - Produces: table `device_enrolments`: `id`, `name`, `mldsaSpkiDer`, `tpmSpkiDer`, `keyFingerprint unique`, `machineIdentity`, `reason`, `status` (`pending|approved|rejected`), `deviceId`, `createdAt`, `decidedAt`, `decidedBy`.
 - Produces: `POST /api/enrol/nonce {mlDsaSpki}` → `{nonce}`.
-- Produces: `POST /api/enrol {mlDsaSpki, tpmSpki, name, nonce, signature, tpmSignature, machine?: {chain: string[], signature: string}}` → `{status:"enrolled", deviceId}` | `{status:"pending", code, reason}` | `{status:"rejected"}`. SPKI, DER certificates and signatures are base64.
+- Produces: `POST /api/enroll{mlDsaSpki, tpmSpki, name, nonce, signature, tpmSignature, machine?: {chain: string[], signature: string}}` → `{status:"enrolled", deviceId}` | `{status:"pending", code, reason}` | `{status:"rejected"}`. SPKI, DER certificates and signatures are base64.
 - Produces: signed purpose `` `enrol\n${purposeDigest(`${mlDsaSpki}\n${tpmSpki}\n${name}\n${leafSha256Hex}`)}` `` where `leafSha256Hex` is `""` without `machine`.
 - Produces: `shortCode(fingerprint): string` = first 12 hex digits as `XXXX-XXXX-XXXX`.
 - Produces: `drm.mjs` `enrolRequest({mlDsa, tpm, name, machine?, purpose?}): Promise<{status, data}>` doing nonce + signing + post.
@@ -87,10 +91,12 @@
 ### Task 3: Machine certificates and re-verification
 
 **Files:**
+
 - Create: `server/server/utils/machine-cert.ts`, `pki/test-machine-ca.sh`, `tests/api/p10-machine-cert.test.ts`
 - Modify: `server/server/utils/{enrolment,device-auth}.ts`, `deploy/docker-compose.yml` (`DEVICE_ENROL_CA_DIR: /pki/enrol-ca`, `DEVICE_REVERIFY_DAYS`), [deployment guide](/install/quick-start)
 
 **Interfaces:**
+
 - Produces: `checkMachineCert(chainDer: Buffer[], signed: Buffer, signature: Buffer): Promise<{ok:true, identity:string} | {ok:false, reason:string, badSignature?:true}>`.
 - Produces: `pki/test-machine-ca.sh init | issue &lt;name&gt; [--no-san|--server-auth|--expired] | revoke &lt;name&gt; | crl [--expired]`, writing CA and CRL to `pki/out/enrol-ca/`, keys and certs to `pki/out/enrol-test/` (ECDSA P-256 and one RSA-2048 case).
 - Machine signature, over the same bytes as the device signature, in TLS encoding: ECDSA P-256/SHA-256 or P-384/SHA-384 as DER; RSA-PSS SHA-256 with a 32-byte salt.
@@ -111,10 +117,12 @@
 ### Task 4: Approve, reject, retire
 
 **Files:**
+
 - Create: `server/server/api/admin/devices.get.ts`, `server/server/api/admin/device-enrolments/[id]/{approve,reject}.post.ts`, `server/server/api/admin/devices/[id]/retire.post.ts`, `server/app/components/DeviceAdmin.vue`, `tests/api/p10-device-admin.test.ts`
 - Modify: `server/server/utils/revoke.ts`, `server/app/pages/admin.vue`
 
 **Interfaces:**
+
 - Produces: `GET /api/admin/devices` → `{pending: [{id,name,code,reason,machineIdentity,createdAt}], devices: [{id,name,method,status,keyStorage,machineIdentity,enrolledAt,verifiedAt,lastAttestationAt}]}`.
 - Produces: `revokeDeviceLicenses(deviceId: string, actorId: string, reason: string): Promise<string[]>` covering `licenses.attestedDeviceId` and licenses of clip grants redeemed by the device.
 
@@ -132,10 +140,12 @@
 ### Task 5: The service enrols itself
 
 **Files:**
+
 - Create: `agent/src/enrol_client.rs`
 - Modify: `agent/src/{enroll,device_service,main}.rs`
 
 **Interfaces:**
+
 - Consumes: the wire format of Task 2.
 - Produces: `enroll::load_or_create_keys(data_dir: &Path) -> Result<(DeviceKey, TpmKey), String>` (the current `make_keys` without `enroll.json`).
 - Produces: `enrol_client::request_purpose(mldsa_spki_b64, tpm_spki_b64, name, leaf_sha256_hex) -> String`.
@@ -157,14 +167,16 @@
 ### Task 6: Machine certificate and status in the agent
 
 **Files:**
+
 - Create: `agent/src/machine_cert.rs`
 - Modify: `agent/src/{config,enrol_client,main,tray}.rs`, `agent/src/signer.rs` (test struct literal), `deploy/policy/rudrm.admx`, `deploy/policy/en-US/rudrm.adml`
 
 **Interfaces:**
+
 - Consumes: `request_purpose`, the signature encoding of Task 3.
 - Produces: `AgentConfig.machine_cert_issuer: Option&lt;String&gt;` (registry `MachineCertIssuer`, JSON `machineCertIssuer`).
 - Produces: `machine_cert::find(issuer_cn: &str) -> Result<MachineCert, String>` from `LocalMachine\My` (in date, usable private key, latest expiry wins); `MachineCert { chain: Vec<Vec&lt;u8&gt;>, leaf_sha256_hex: String }` with `fn sign(&self, data: &[u8]) -> Result<Vec&lt;u8&gt;, String>`.
-- Produces: `rudrm-agent enroll status` (alias `enrol status`), no elevation.
+- Produces: `rudrm-agent enroll status` (alias `enrollstatus`), no elevation.
 
 - [ ] **Step 1: Write the failing tests:** `latest_unexpired_candidate_wins` (pure selection over `(not_before, not_after)` pairs: expired and future skipped, later `not_after` chosen) and `status_text` (`Pending` → `Waiting for approval. Code: AB12-CD34`; `Enrolled` → `Enrolled`; no file → `Not enrolled`).
 - [ ] **Step 2:** `cargo test`. Expected: compile failure.
@@ -175,7 +187,8 @@
 ### Task 7: Documents and the VM check
 
 **Files:**
-- Modify: [people and devices guide](/configure/people) (replace "Enrol a device"), [threat model](/security/threat-model) (both limits from the spec, new unauthenticated endpoint, T-05 change), `docs/message-flows.html` (enrolment and attestation diagrams), [manual test plan](/verify/test-plan) (phase 10), `CLAUDE.md`, `agent/README.md`, `deploy/msi/README.md`
+
+- Modify: [people and devices guide](/configure/people) (replace "Enrolla device"), [threat model](/security/threat-model) (both limits from the spec, new unauthenticated endpoint, T-05 change), `docs/message-flows.html` (enrolment and attestation diagrams), [manual test plan](/verify/test-plan) (phase 10), `CLAUDE.md`, `agent/README.md`, `deploy/msi/README.md`
 
 - [ ] **Step 1:** Write the documents. [people and devices guide](/configure/people) must say how to export a company CA and CRL (AD CS) into `DEVICE_ENROL_CA_DIR` and keep the CRL current.
 - [ ] **Step 2:** On the test VM: install the MSI with `SERVER` and `CABUNDLE`, issue a machine certificate from `test-machine-ca.sh` into `LocalMachine\My`, set `MachineCertIssuer`, restart `RudrmDevice`. Expected: `enroll status` says `Enrolled` within a minute, and a Tier E item opens.

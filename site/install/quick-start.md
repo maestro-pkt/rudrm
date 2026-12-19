@@ -5,13 +5,13 @@ and Tier D. The [manual test plan](/verify/test-plan) phase 0 has more detail.
 
 ## Install
 
-| Tool | Why | Windows |
-|---|---|---|
-| Docker Desktop | Runs the server, Postgres, RustFS and OCSP | `winget install Docker.DockerDesktop` |
-| Node ≥ 24.7 (host, optional) | Tests and `tests/manual/*` scripts | `winget install OpenJS.NodeJS` |
-| dotenvx | Decrypts `server/.env` | `npm i -g @dotenvx/dotenvx` |
-| Rust + MSVC linker (Tier E only) | Builds `rudrm-agent` | `winget install Rustlang.Rustup`, plus VS Build Tools |
-| Visual Studio 2026 + Office workload (Office only) | Builds the VSTO add-ins | See `office-addin/README.md` |
+| Tool                                               | Why                                        | Windows                                               |
+| -------------------------------------------------- | ------------------------------------------ | ----------------------------------------------------- |
+| Docker Desktop                                     | Runs the server, Postgres, RustFS and OCSP | `winget install Docker.DockerDesktop`                 |
+| Node ≥ 24.7 (host, optional)                       | Tests and `tests/manual/*` scripts         | `winget install OpenJS.NodeJS`                        |
+| dotenvx                                            | Decrypts `server/.env`                     | `npm i -g @dotenvx/dotenvx`                           |
+| Rust + MSVC linker (Tier E only)                   | Builds `rudrm-agent`                       | `winget install Rustlang.Rustup`, plus VS Build Tools |
+| Visual Studio 2026 + Office workload (Office only) | Builds the VSTO add-ins                    | See `office-addin/README.md`                          |
 
 You also need **`server/.env.keys`**. It holds the private key that decrypts `server/.env`. It
 isn't in git: get it from whoever runs the project, and never commit it.
@@ -66,18 +66,18 @@ cd agent; cargo build --release
 
 Only these ports are published to the host:
 
-| Port | What |
-|---|---|
-| 3000 | Dev UI, plain HTTP |
-| 8443 | The mTLS app |
-| 127.0.0.1:5601 | OpenSearch Dashboards (logs, audit, metrics, alerts), with the `opensearch` profile |
-| 127.0.0.1:443 | The passthrough proxy, with the `proxy` profile ([Single front door](#single-front-door-passthrough-proxy)) |
+| Port           | What                                                                                                        |
+| -------------- | ----------------------------------------------------------------------------------------------------------- |
+| 3000           | Dev UI, plain HTTP                                                                                          |
+| 8443           | The mTLS app                                                                                                |
+| 127.0.0.1:5601 | OpenSearch Dashboards (logs, audit, metrics, alerts), with the `opensearch` profile                         |
+| 127.0.0.1:443  | The passthrough proxy, with the `proxy` profile ([Single front door](#single-front-door-passthrough-proxy)) |
 
 Everything else talks over the compose network.
 
 On an installed machine (the MSI) the device key is not a file: the `RudrmDevice` service holds
 it, made in the TPM by `rudrm-agent enroll` and enrolled by an administrator
-([people and devices guide](/configure/people), "Enrol a device"). Set `DEVICE_REQUIRE_TPM=1` in the server's
+([people and devices guide](/configure/people), "Enrolla device"). Set `DEVICE_REQUIRE_TPM=1` in the server's
 environment to refuse devices that have no TPM key; leave it unset while development machines
 still sign with a PEM file.
 

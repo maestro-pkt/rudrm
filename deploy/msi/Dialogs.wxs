@@ -26,7 +26,7 @@
 
         <Control Id="TrustCheck" Type="CheckBox" X="20" Y="156" Width="330" Height="18" Property="TRUSTCA" CheckBoxValue="1" Text="Trust this CA on this PC (so browsers accept the server's certificate)" />
         <Control Id="PolicyCheck" Type="CheckBox" X="20" Y="180" Width="330" Height="18" Property="WRITEBROWSERPOLICY" CheckBoxValue="1" Text="Set the browser policy for Tier E (untick if your company manages Chrome/Edge policy centrally)" />
-        <Control Id="IssuerLabel" Type="Text" X="20" Y="204" Width="330" Height="12" NoPrefix="yes" Text="Company CA name for machine certificates (optional; PCs then enrol without approval):" />
+        <Control Id="IssuerLabel" Type="Text" X="20" Y="204" Width="330" Height="12" NoPrefix="yes" Text="Company CA name for machine certificates (optional; PCs then enrollwithout approval):" />
         <Control Id="IssuerEdit" Type="Edit" X="20" Y="218" Width="330" Height="18" Property="MACHINECERTISSUER" Sunken="yes" />
         <Control Id="Note" Type="Text" X="20" Y="240" Width="330" Height="22" NoPrefix="yes" Text="Each person imports their own certificate (.p12) by double-clicking it. Setup never handles personal certificates." />
 

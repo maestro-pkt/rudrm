@@ -1,7 +1,7 @@
 //! The device service enrols itself (site/history/fleet-enrolment-design.md).
 //!
 //! On a managed machine the service makes the device key (enroll.rs), asks the
-//! server to enrol its public halves (POST /api/enrol, server/utils/enrolment.ts),
+//! server to enrollits public halves (POST /api/enrol, server/utils/enrolment.ts),
 //! and then keeps asking now and then: an approved machine appears when an
 //! administrator decides, and a machine admitted by a company certificate has
 //! to show it again within the server's limit. The state is written to
@@ -196,12 +196,12 @@ pub async fn run_once(cfg: &AgentConfig, keys: &(DeviceKey, TpmKey), name: &str)
         .json(&body)
         .send()
         .await
-        .map_err(|e| format!("enrol request failed: {e}"))?
+        .map_err(|e| format!("enrollrequest failed: {e}"))?
         .error_for_status()
-        .map_err(|e| format!("enrol request returned an error status: {e}"))?
+        .map_err(|e| format!("enrollrequest returned an error status: {e}"))?
         .json::<Outcome>()
         .await
-        .map_err(|e| format!("parsing the enrol reply: {e}"))
+        .map_err(|e| format!("parsing the enrollreply: {e}"))
 }
 
 /// Runs for as long as the service does.

@@ -2,7 +2,7 @@
 # Issues and revokes RUDRM user certificates against the classical
 # intermediate CA that make-pki.sh built. The server never holds a CA key:
 # an admin runs this, then enrols the certificate in the console
-# (Admin > People > Enrol certificate). See site/configure/people.md.
+# (Admin > People > Enrollcertificate). See site/configure/people.md.
 #
 #   docker run --rm -v "$(pwd):/pki" -e HOME=/tmp --entrypoint sh \
 #     alpine/openssl:latest /pki/user-pki.sh add dave@rudrm.test
@@ -85,7 +85,7 @@ case "$cmd" in
     echo "  serial       $serial"
     echo "  sha-256      $fp"
     echo "  expires      $(openssl x509 -in "$crt" -noout -enddate | cut -d= -f2)"
-    echo "  certificate  pki/out/classical/users/$email.crt   (enrol this in the console)"
+    echo "  certificate  pki/out/classical/users/$email.crt   (enrollthis in the console)"
     echo "  bundle       pki/out/classical/users/$email.p12   (give this to the person)"
     echo "  password     $pass"
     echo "Send the password separately from the .p12. Nothing has been imported anywhere."

@@ -34,7 +34,7 @@ The three gaps
 
 1. The agent only reads its settings from HKLM or a JSON file. agent/src/config.rs looks at the policy key, then HKLM\Software\RUDRM\Agent, then a JSON file next to the program, and never at HKCU. A per-user install would either write that JSON file or need the agent to also read HKCU. Reading HKCU is a small agent change.
 
-2. There's no way to enrol a device except the seed script. device-01 is created by db:seed, and the console has no "enrol a device" page or route. Before any new person's machine can do clips or Tier E, the server needs that, next to Enrol certificate…, plus a script like user-pki.ps1 to issue the device certificate. This is the biggest missing piece.
+2. There's no way to enrolla device except the seed script. device-01 is created by db:seed, and the console has no "enrolla device" page or route. Before any new person's machine can do clips or Tier E, the server needs that, next to Enrollcertificate…, plus a script like user-pki.ps1 to issue the device certificate. This is the biggest missing piece.
 
 3. The browser extension can't be installed silently without admin. Chrome and Edge only install extensions from their stores or by policy, and policy needs admin or device management. The options are to publish the extension to the Edge Add-ons store and Chrome Web Store (then a per-user install is one click), or for the person to load it in developer mode, which is fine for testing but not for real use.
 
@@ -97,7 +97,7 @@ Today each machine needs files copied off, a certificate issued and an API call,
 
 Two things to settle:
 
-- Fake TPMs: the server can't currently tell that a key really came from a TPM. Self-enrolment needs TPM attestation, or anyone with a token could enrol a software key.
+- Fake TPMs: the server can't currently tell that a key really came from a TPM. Self-enrolment needs TPM attestation, or anyone with a token could enrolla software key.
 - Shared PCs: each device belongs to one person, and Tier E requires that owner. Shared or reassigned machines need that rule changed.
 
 3. Browser extension
@@ -142,7 +142,7 @@ The open choice is how a new machine proves it's one of yours before the server 
 2. Enrolment token. IT puts a short-lived, limited-use token in the MSI command line.
 
 - For: works with any deployment tool and no company CA.
-- Against: anyone who reads the token can enrol their own machine until it expires or is used up.
+- Against: anyone who reads the token can enrolltheir own machine until it expires or is used up.
 
 3. Approval queue. Machines send requests, and an admin bulk-approves them against an inventory list.
 
@@ -186,7 +186,7 @@ Please check this change to your original plan: devices wouldn't get certificate
 
 How it works
 
-- A new PC creates its keys in the TPM and asks the server to enrol it.
+- A new PC creates its keys in the TPM and asks the server to enrollit.
 - With a valid company machine certificate, it's enrolled immediately. Otherwise it shows a short code and waits in the console for approval.
 - Certificate-enrolled PCs prove themselves again every 30 days, and lose access after 90 days without doing so.
 - Re-imaging a PC retires its old entry.
@@ -196,7 +196,7 @@ Other calls I made
 - The manual device-pki scripts and POST /api/admin/devices are removed, since the queue replaces them.
 - Removing a person no longer revokes any PC.
 
-The main limit: a local administrator, which includes anyone installing it themselves, could use their machine certificate to enrol a software key and copy it to another PC. Only TPM attestation would stop that, and it's left for later.
+The main limit: a local administrator, which includes anyone installing it themselves, could use their machine certificate to enrolla software key and copy it to another PC. Only TPM attestation would stop that, and it's left for later.
 
 Do you approve this design, including dropping device certificates? If so, I'll write the implementation plan next, and we can design the installer after that.
 

@@ -53,7 +53,7 @@ async function decide(action: "approve" | "reject") {
 function retire(d: Device) {
   confirm.require({
     header: `Retire ${d.name}?`,
-    message: "It can't attest or lease again, and every license it holds is revoked now. To use it again it has to enrol again.",
+    message: "It can't attest or lease again, and every license it holds is revoked now. To use it again it has to enrollagain.",
     acceptProps: { label: "Retire", severity: "danger" },
     rejectProps: { label: "Cancel", severity: "secondary", text: true },
     accept: async () => {

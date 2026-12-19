@@ -48,6 +48,7 @@ The agent keeps the device key in a TPM 2.0 (setup 2, step 2). For a machine wit
 
   Copying the file copies the device (T-15). Keep device certs short-lived and revoke them
   quickly, and leave `DEVICE_REQUIRE_TPM` unset.
+
 - **TPM simulator (for developing the TPM code):**
   - Microsoft's TPM 2.0 reference simulator, or `swtpm` on Linux, lets you build and test TPM
     sealing without hardware.
@@ -67,7 +68,7 @@ leaves every key unencrypted on disk. For a local PKI:
    dev.
 3. **Issue and revoke people** on the CA host with `pki/user-pki.sh` or `user-pki.ps1`. These
    work against the classical intermediate. Copy the new CRL to the server's `PKI_OUT`; the
-   server picks up changes in about 2 seconds. Enrol the `.crt` under Admin → People
+   server picks up changes in about 2 seconds. Enrollthe `.crt` under Admin → People
    ([people and devices guide](/configure/people)).
 4. **Use a CA product for the classical side**, if you want auto-enrolment and ACME. step-ca or
    EJBCA Community can be the classical hierarchy: point `mtls.ts` and `user-certs.ts` at it
@@ -98,13 +99,13 @@ Run the server as in [setup 2, steps 3-5](#step-3-run-the-server), with these di
     postgres:
       environment: { POSTGRES_PASSWORD_FILE: /run/secrets/pg_password }
     nuxt:
-      profiles: ["dev-only"]          # don't start the plain-HTTP dev server
+      profiles: ['dev-only'] # don't start the plain-HTTP dev server
     nuxt-mtls:
-      image: rudrm-server:1.0        # built once from server/Dockerfile + npm run build
-      command: ["node", "server.mjs"]
+      image: rudrm-server:1.0 # built once from server/Dockerfile + npm run build
+      command: ['node', 'server.mjs']
       volumes: !override
-        - /srv/rudrm/pki:/pki:ro     # server cert/key, CA bundles, current CRLs; no CA keys
-        - /srv/rudrm/kms:/kms        # KEK file or SoftHSM token, own backup
+        - /srv/rudrm/pki:/pki:ro # server cert/key, CA bundles, current CRLs; no CA keys
+        - /srv/rudrm/kms:/kms # KEK file or SoftHSM token, own backup
       environment:
         PKI_OUT: /pki
         KMS_KEK_PATH: /kms/kek.bin

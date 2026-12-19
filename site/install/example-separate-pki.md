@@ -6,14 +6,14 @@ RUDRM's test PKI (`pki/out`) names everything `RUDRM ...` and puts people under
 second RUDRM stack on it. Nothing is shared with the first one: not the CAs, not the database,
 not the object store.
 
-| | Default PKI | This example |
-|---|---|---|
-| Directory | `pki/out` | `pki/out-example` |
-| Organisation (`O=`) | `RUDRM Test` | `Example Corp` |
-| CA names | `RUDRM Classical Intermediate CA`, ... | `Example Corp Classical Intermediate CA`, ... |
-| People | `alice@rudrm.test` | `alice@example.com` |
-| Web server name | `drm.local` | `drm.example.com` |
-| Compose project | `drm` | `drm-example` |
+|                     | Default PKI                            | This example                                  |
+| ------------------- | -------------------------------------- | --------------------------------------------- |
+| Directory           | `pki/out`                              | `pki/out-example`                             |
+| Organisation (`O=`) | `RUDRM Test`                           | `Example Corp`                                |
+| CA names            | `RUDRM Classical Intermediate CA`, ... | `Example Corp Classical Intermediate CA`, ... |
+| People              | `alice@rudrm.test`                     | `alice@example.com`                           |
+| Web server name     | `drm.local`                            | `drm.example.com`                             |
+| Compose project     | `drm`                                  | `drm-example`                                 |
 
 Like the rest of the test PKI, it is for development. Keys sit unencrypted on disk. For a
 real deployment read [PKI for production](/install/production-pki).
@@ -23,13 +23,13 @@ real deployment read [PKI for production](/install/production-pki).
 `pki/make-pki.sh` takes these environment variables (set them with `-e` on `docker run`).
 Every default reproduces the standard test PKI.
 
-| Variable | Default | Sets |
-|---|---|---|
-| `PKI_OUT_DIR` | `out` | Directory under `pki/` to write. It is wiped first. |
-| `PKI_ORG` | `RUDRM Test` | `O=` of every certificate. |
-| `PKI_CA_NAME` | `RUDRM` | First words of every CA's name (`Example Corp Classical Root CA`). |
-| `PKI_USER_DOMAIN` | `rudrm.test` | Domain of the sample people (`alice@...`) and of `device-01`. |
-| `PKI_SERVER_NAME` | `drm.local` | Name in the web server certificate and in the CRL and OCSP addresses. |
+| Variable          | Default      | Sets                                                                  |
+| ----------------- | ------------ | --------------------------------------------------------------------- |
+| `PKI_OUT_DIR`     | `out`        | Directory under `pki/` to write. It is wiped first.                   |
+| `PKI_ORG`         | `RUDRM Test` | `O=` of every certificate.                                            |
+| `PKI_CA_NAME`     | `RUDRM`      | First words of every CA's name (`Example Corp Classical Root CA`).    |
+| `PKI_USER_DOMAIN` | `rudrm.test` | Domain of the sample people (`alice@...`) and of `device-01`.         |
+| `PKI_SERVER_NAME` | `drm.local`  | Name in the web server certificate and in the CRL and OCSP addresses. |
 
 The server needs nothing but the directory: it reads `classical/` and `pq/` from wherever
 `PKI_OUT` points (`PKI_DIR` in compose) and tells the two hierarchies apart by their
@@ -113,7 +113,7 @@ $env:PKI_OUT_DIR = "out-example"; $env:PKI_ORG = "Example Corp"
 .\pki\user-pki.ps1 add dave@example.com
 ```
 
-Enrol the `.crt` from `pki/out-example/classical/users/` in **Admin → People** as described in
+Enrollthe `.crt` from `pki/out-example/classical/users/` in **Admin → People** as described in
 [People and devices](/configure/people). Revoking works the same way (`... remove
 dave@example.com`); the server rereads the CRL within seconds.
 

@@ -192,7 +192,7 @@ pub fn load_signer(cfg: Option<AgentConfig>, dir: &Path) -> Result<Arc<dyn Devic
     match (signer_source(dir, cfg.as_ref().and_then(|c| c.device_key.as_deref())), cfg) {
         (SignerSource::Tpm, _) => Ok(Arc::new(TpmSigner::load(dir)?)),
         (SignerSource::File, Some(cfg)) => crate::signer::signer_from_config(&cfg),
-        _ => Err("not enrolled yet: the service is asking the server to enrol this machine (or set DeviceKey)".into()),
+        _ => Err("not enrolled yet: the service is asking the server to enrollthis machine (or set DeviceKey)".into()),
     }
 }
 

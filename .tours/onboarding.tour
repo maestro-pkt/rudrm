@@ -1,0 +1,109 @@
+{
+  "$schema": "https://aka.ms/codetour-schema",
+  "title": "RUDRM: new-joiner onboarding",
+  "description": "A walk from the front door of the server to the Windows agent. Follows one piece of content from upload to a revoked license.",
+  "steps": [
+    {
+      "file": "CLAUDE.md",
+      "line": 1,
+      "title": "Start here",
+      "description": "CLAUDE.md records how each milestone was built and verified, including deviations from plan.md and known gaps. Read it before changing a subsystem. plan.md is the design source of truth; the operator docs live in `site/`."
+    },
+    {
+      "file": "server/server.mjs",
+      "line": 42,
+      "title": "The mTLS entry point",
+      "description": "The server asks every client for a certificate (`requestCert: true`) but sets `rejectUnauthorized: false` on purpose. If Node dropped bad connections here, the app could never return a proper 401. The enforcement happens in the next step."
+    },
+    {
+      "file": "server/server/middleware/mtls.ts",
+      "line": 88,
+      "title": "Certificate checks on every request",
+      "description": "`checkClientCert` verifies the socket is authorized, checks the serial against the CRL, and looks up the SHA-256 fingerprint in the `certs` table. Anything that fails is a 401. A short list of public paths (the landing page, `/api/session`, `/_nuxt/*`) skips this, and device attestation has its own exact-path exemption."
+    },
+    {
+      "file": "server/server/api/content.post.ts",
+      "line": 64,
+      "title": "Upload: validate, segment, encrypt",
+      "description": "One call turns an upload into addressed content. All validation runs before any database or S3 write, so a bad request leaves nothing behind. Each segment gets its own AES-256-GCM key and ciphertext goes to RustFS."
+    },
+    {
+      "file": "server/server/utils/kms.ts",
+      "line": 129,
+      "title": "Key wrapping lives behind one interface",
+      "description": "`wrapKey` and `unwrapKey` are the only interface to the key store. Backends are `file` (dev only), `kmip` and `openbao`. Unwrapping follows the format stored with the key, not the current setting, so switching backends doesn't strand old content. Add a backend here, not at call sites."
+    },
+    {
+      "file": "server/server/utils/access.ts",
+      "line": 33,
+      "title": "The one access decision",
+      "description": "`getEffectiveAccess` decides whether someone may see an item, through the creator, an addressed recipient row, or a share. License, lease and content routes all call it. If you need a new access path, extend this function."
+    },
+    {
+      "file": "server/server/api/license.post.ts",
+      "line": 24,
+      "title": "Licenses: ML-DSA-signed and cert-bound",
+      "description": "A license is a compact signed token bound to the requester's client certificate fingerprint (`cnf[\"x5t#S256\"]`) and carries the rights snapshot for the tier. Tier E also needs a device attestation token."
+    },
+    {
+      "file": "server/server/utils/lease-core.ts",
+      "line": 69,
+      "title": "Leases: the only path that releases keys",
+      "description": "`issueLease` re-checks everything from the database on every call, so renewal is just calling it again. It unwraps each segment key, then re-wraps it under a key derived from an ML-KEM shared secret (line 181). Both the browser and the agent go through this function. Don't fork a second copy."
+    },
+    {
+      "file": "server/server/api/segment/[id].get.ts",
+      "line": 18,
+      "title": "Serving ciphertext",
+      "description": "Segment blobs are gated by the same lease checks. Image tiles get a visible per-viewer watermark at serve time, then are re-encrypted with the same key the client already holds."
+    },
+    {
+      "file": "server/app/workers/decrypt-worker.ts",
+      "line": 62,
+      "title": "Tier D: keys stay in a Worker",
+      "description": "The browser uses `@noble/post-quantum` because browsers have no native ML-KEM. The Worker decapsulates the lease key, unwraps segment keys and decrypts, so plaintext and keys never reach the page's main thread. `toSubtleGcmInput` (line 52) moves the GCM tag to the end for Web Crypto."
+    },
+    {
+      "file": "server/app/pages/viewer/[id].vue",
+      "line": 663,
+      "title": "Tier D: render into a closed shadow root",
+      "description": "Text goes through a per-lease scrambled font into a closed shadow root, so copied text is private-use-area gibberish. The page also clears the render on blur and visibility change (line 763), blocks copy and print, and wipes keys on a revoke event. Tier D only deters; it can't stop an OS screenshot."
+    },
+    {
+      "file": "server/server/utils/revoke.ts",
+      "line": 70,
+      "title": "Revocation in one place",
+      "description": "`reconcileContentAccess` runs after every policy edit, recipient change and share revoke. It revokes shares whose sharer lost access, then licenses whose holder no longer qualifies, each with a push event and an audit row. Don't revoke by hand elsewhere."
+    },
+    {
+      "file": "server/server/utils/audit.ts",
+      "line": 21,
+      "title": "The hash-chained audit log",
+      "description": "Postgres `jsonb` doesn't keep key order, so `canonicalJson` sorts keys before hashing. Without it, `verifyAuditChain` (line 96) would flag untouched rows as tampered. Appends are serialized with an advisory lock."
+    },
+    {
+      "file": "agent/src/main.rs",
+      "line": 159,
+      "title": "The Windows agent (Rust)",
+      "description": "`rudrm-agent` is one binary with several roles: `DeviceService` (SYSTEM service that holds the device key), `Viewer` (the protected viewer window excluded from screen capture), `PipeServer` (for the Office add-ins) and the native-messaging host for the extension. Tier E content is shown only in the protected viewer, never in a browser tab."
+    },
+    {
+      "file": "server/server/utils/device-auth.ts",
+      "line": 51,
+      "title": "Why device auth is not TLS",
+      "description": "rustls can't present an ML-DSA client certificate, so devices authenticate at the application layer: a signature over a nonce plus a purpose string naming the exact action. The agent builds the identical strings, so change both sides together."
+    },
+    {
+      "file": "agent/src/pipe.rs",
+      "line": 91,
+      "title": "Office add-ins talk to the agent here",
+      "description": "The named-pipe server accepts only Microsoft-signed Word and PowerPoint. The agent decrypts a clip's text and hands plaintext to the add-in (`office-addin/Rudrm.Word`, `Rudrm.PowerPoint`), which renders it in a locked region and strips it when the file is saved."
+    },
+    {
+      "file": "site/verify/test-plan.md",
+      "line": 1,
+      "title": "How things are verified",
+      "description": "Run the API suite from `tests/` with `npm test` (stack up and seeded). The test plan lists every check by row ID, and `site/security/threat-model.md` lists what is fixed and what is still open. Read the threat model before making any security claim."
+    }
+  ]
+}

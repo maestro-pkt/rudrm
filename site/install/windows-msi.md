@@ -4,15 +4,21 @@ One installer, `rudrm-<version>.msi`, for every kind of user. It installs **per 
 needs an administrator, either IT pushing it (Intune, Group Policy, SCCM) or an administrator
 running it by hand. Pick what the person needs:
 
-| Choice | Feature | What the person can do | What gets installed |
-|---|---|---|---|
-| **A** | `TierD` | View Tier D content in Chrome or Edge | Settings (server address) and the RUDRM CA. Nothing else |
-| **B** | `TierD` + `Office` | A, plus copy clips into Word and PowerPoint | The agent, the device service, both add-ins |
-| **C** | `TierD` + `Office` + `TierE` | B, plus open Tier E content in the protected viewer | The browser host registration, the `rudrm://` link handler, and (when set up) the browser extension |
+| Choice | Feature                      | What the person can do                              | What gets installed                                                                                 |
+| ------ | ---------------------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| **A**  | `TierD`                      | View Tier D content in Chrome or Edge               | Settings (server address) and the RUDRM CA. Nothing else                                            |
+| **B**  | `TierD` + `Office`           | A, plus copy clips into Word and PowerPoint         | The agent, the device service, both add-ins                                                         |
+| **C**  | `TierD` + `Office` + `TierE` | B, plus open Tier E content in the protected viewer | The browser host registration, the `rudrm://` link handler, and (when set up) the browser extension |
+
+**Pictures in PowerPoint.** PowerPoint can only insert a picture from a file, so the `Office`
+feature writes each clipped picture as a plaintext PNG in `%LOCALAPPDATA%\RUDRM\tmp` for a few
+milliseconds. The folder is private to the signed-in user, the file is zeroed and deleted straight
+away, and leftovers are removed when PowerPoint starts ([threat model](/security/threat-model), T-29).
+Word needs no file.
 
 `Office` needs `TierD`, and `TierE` needs `Office`: the protected viewer is the agent, and Tier E
 needs the enrolled device. The device enrols itself after install ([people and devices guide](/configure/people),
-"Enrol a device").
+"Enrolla device").
 
 ## What you need first
 
@@ -48,14 +54,14 @@ msiexec /i rudrm-0.10.0.msi /qn ADDLOCAL=TierD,Office,TierE ^
 get everything. A silent install without `SERVER=` fails with a message; so does B or C without
 `CABUNDLE=`.
 
-| Property | Default | Meaning |
-|---|---|---|
-| `SERVER` | none (required) | The server's address, `https://...`. Written to `HKLM\SOFTWARE\RUDRM\Agent\Server`, and to the extension's managed setting |
-| `CABUNDLE` | none (required for B, C) | Path of the PEM CA file. Copied to `C:\ProgramData\RUDRM\ca-bundle.pem`; the agent reads the copy |
-| `TRUSTCA` | off | `1` trusts the bundle's root certificates machine-wide (browsers then accept the server). Only roots it added are ever removed again |
-| `WRITEBROWSERPOLICY` | `1` | `0` writes no browser policy: for fleets that manage Chrome/Edge policy centrally (below) |
-| `MACHINECERTISSUER` | none | Common name of your company CA, so PCs enrol with their machine certificate and nobody approves them ([people and devices guide](/configure/people)) |
-| `DEVICEID`, `DEVICEKEY` | none | **Test machines without a TPM only.** Never shown in setup |
+| Property                | Default                  | Meaning                                                                                                                                              |
+| ----------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SERVER`                | none (required)          | The server's address, `https://...`. Written to `HKLM\SOFTWARE\RUDRM\Agent\Server`, and to the extension's managed setting                           |
+| `CABUNDLE`              | none (required for B, C) | Path of the PEM CA file. Copied to `C:\ProgramData\RUDRM\ca-bundle.pem`; the agent reads the copy                                                    |
+| `TRUSTCA`               | off                      | `1` trusts the bundle's root certificates machine-wide (browsers then accept the server). Only roots it added are ever removed again                 |
+| `WRITEBROWSERPOLICY`    | `1`                      | `0` writes no browser policy: for fleets that manage Chrome/Edge policy centrally (below)                                                            |
+| `MACHINECERTISSUER`     | none                     | Common name of your company CA, so PCs enrollwith their machine certificate and nobody approves them ([people and devices guide](/configure/people)) |
+| `DEVICEID`, `DEVICEKEY` | none                     | **Test machines without a TPM only.** Never shown in setup                                                                                           |
 
 **Upgrades** keep what is installed and what was configured: run the new MSI over the old one with
 no properties and it keeps the same features, server, CA, whether the CA is trusted, the machine

@@ -96,7 +96,12 @@ Every subcommand except `attest` reads its settings (`DeviceId`, `DeviceKey`, `S
 The JSON file uses camelCase keys:
 
 ```json
-{"deviceId":"<uuid>","deviceKey":"C:/.../device-01.key","server":"https://localhost:8443","caBundle":"C:/.../classical/ca-bundle.pem"}
+{
+  "deviceId": "<uuid>",
+  "deviceKey": "C:/.../device-01.key",
+  "server": "https://localhost:8443",
+  "caBundle": "C:/.../classical/ca-bundle.pem"
+}
 ```
 
 With no `DeviceKey` the helpers sign through the device service. They do that only with the
@@ -108,7 +113,7 @@ another server.
 
 A TPM can't hold an ML-DSA key, so an enrolled machine has three things, all made by the device
 service itself the first time it starts (`enroll.rs`), after which it asks the server to enrol
-them (`enrol_client.rs`, `site/configure/people.md` "Enrol a device"):
+them (`enrol_client.rs`, `site/configure/people.md` "Enrolla device"):
 
 - `RUDRM-Device-Sign`, an ECDSA P-256 key in the TPM. It signs beside ML-DSA.
 - `RUDRM-Device-Seal`, an RSA-2048 key in the TPM. It only seals the next item.
@@ -135,11 +140,11 @@ Chrome and Edge launch a native host as `rudrm-agent.exe chrome-extension://<id>
 Messages use Chrome's stdio framing: a 4-byte little-endian length, then JSON (`src/native_msg.rs`).
 Rust's stdio does no CRLF translation on Windows, so the framing needs no binary-mode setup.
 
-| Message `type` | Reply `type` | Notes |
-|---|---|---|
-| `open-viewer` `{contentId, user}` | `open-viewer-result` | Starts `rudrm-agent viewer --content <id> --show-errors --user <email>`, detached from the browser; `--show-errors` puts a startup failure in a message box. `contentId` must be a UUID and `user` must look like an email. This is the only message the extension sends |
-| `attest` | `attest-result` | Same as the `attest` subcommand, with `attestationToken`. Refused by the device service on an installed machine |
-| `protect-window`, `unprotect-window` `{bounds}` | `protect-window-result` | Finds a window by its screen bounds and sets capture exclusion. On a browser window this fails with `Access is denied` (T-20). Kept for P6-09 and P6-11. Nothing calls it in normal use |
+| Message `type`                                  | Reply `type`            | Notes                                                                                                                                                                                                                                                                    |
+| ----------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `open-viewer` `{contentId, user}`               | `open-viewer-result`    | Starts `rudrm-agent viewer --content <id> --show-errors --user <email>`, detached from the browser; `--show-errors` puts a startup failure in a message box. `contentId` must be a UUID and `user` must look like an email. This is the only message the extension sends |
+| `attest`                                        | `attest-result`         | Same as the `attest` subcommand, with `attestationToken`. Refused by the device service on an installed machine                                                                                                                                                          |
+| `protect-window`, `unprotect-window` `{bounds}` | `protect-window-result` | Finds a window by its screen bounds and sets capture exclusion. On a browser window this fails with `Access is denied` (T-20). Kept for P6-09 and P6-11. Nothing calls it in normal use                                                                                  |
 
 The extension never passes an attestation token to a browser page. A token in a tab would give
 that tab Tier E without capture protection.
@@ -173,7 +178,7 @@ server's origin:
 - `attest` returns a fresh `attestationToken`. The page needs it for its Tier E license; leases
   are authorised by the device's signature instead.
 - `tier-e-lease-key {licenseId, segmentIds, previousLeaseId?}` returns `{clientKemPub,
-  deviceProof}`: a new ML-KEM-768 public key, and the device's signature over the lease request
+deviceProof}`: a new ML-KEM-768 public key, and the device's signature over the lease request
   with that key.
 - `tier-e-unwrap {leaseId, kemCiphertext, segments}` unwraps the server's segment keys and keeps
   them.
