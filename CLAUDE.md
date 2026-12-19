@@ -605,7 +605,7 @@ Authenticode-signing of the agent. See `agent/README.md`.
 **Server, agent, C# core and the Word add-in are verified live.** The Word checks ran in real Word through `tests/manual/word-phase7.ps1`: insert, no plaintext in the saved .docx, reopen, revocation. Copy/print blocking and capture exclusion haven't been checked by hand yet. **PowerPoint** (`office-addin/Rudrm.PowerPoint`) is verified in real PowerPoint by `tests/manual/ppt-phase7.ps1` (insert, capture exclusion in editing and slide show, no plaintext in the saved .pptx, reopen, revocation); its differences from Word are in `office-addin/README.md`. `site/verify/test-plan.md` phase 7 is the step-by-step.
 
 Flow: `POST /api/clip` (user cert; checks the tier's `canClipWord`/`canClipPpt`, the caller's
-share range, no image items) issues an ML-DSA-signed, single-use ClipGrant (`license-token.ts`
+share range, at most 10 pictures and 25 MB of tiles) issues an ML-DSA-signed, single-use ClipGrant (`license-token.ts`
 `signClipGrant`, same compact form as licenses) redeemable for 10 minutes. rudrm-agent then calls
 three routes that each need **two identities** (2026-12-10, `utils/clip-caller.ts`): the
 *person's* ECDSA client cert over mTLS, which rudrm-agent takes from the Windows store
@@ -711,10 +711,25 @@ Chrome; `viewer-browser.mjs` renders documents too.
   as a `rich_text` segment (plaintext JSON `{b, t, m}`: block type, text, marks) and each image,
   re-encoded to PNG by sharp, as 512px tiles; `segments.block_index` is reading order. The
   viewer renders blocks inside the closed shadow root through the scrambled font. A document's
-  **text** can be clipped to Office (2026-12-10): `/api/clip/redeem` sends only its non-image
-  segments, `issueLease` refuses image tiles on clip leases (`textOnly`), and rudrm-agent
-  (`clip.rs` `segment_text`) turns each `rich_text` block into a plain paragraph (no formatting;
-  headings and list items become paragraphs). Image items still can't be clipped.
+  **text** can be clipped to Office (2026-12-10): `/api/clip/redeem` sends its text segments
+  (and, since step 2 below, picture tiles), and rudrm-agent
+  (`clip.rs` `segment_block`) returns each block with its type and marks, and the add-ins lay
+  them out with `Rudrm.Office.Core/RichLayout.cs` (2026-12-19, step 1 of
+  `site/history/rich-clip-design.md`): bold/italic/underline/strike/code by character, headings
+  bold and larger, list items with a "• " or "1. " prefix (Word refuses a paragraph mark inside the
+  inline control, so no paragraph styles). Step 2 (2026-12-19): `/api/clip` and `/api/clip/redeem` now
+  include picture tiles for documents and image items; redeem decrypts each tile, burns in the
+  clipper's visible watermark (`utils/clip-segments.ts` `watermarkClipTile`), re-encrypts under the
+  same DEK, and sends left/top/width/height; at most 10 pictures and 25 MB of tiles (413).
+  `textOnly` is gone from `lease-core.ts`. rudrm-agent returns `pictures` (tiles grouped per
+  image, PNG base64). **Word renders them since step 3 (2026-12-19)**: `Rudrm.Office.Core`
+  `PictureStitcher` joins the tiles, `FlatOpc` wraps the PNG as an embedded picture
+  (`Range.InsertXML`, never linked), and `RichLayout` puts a U+FFFC marker in the text where each
+  one goes; `tests/manual/word-pictures.ps1` passed in real Word. **PowerPoint shows them since step 4**:
+  one tagged picture shape per picture beside the text box, inserted from a plaintext temp file
+  (`PictureTempFile`, owner-only `%LOCALAPPDATA%\RUDRM\tmp`, zeroed and deleted at once, swept at
+  start - user-accepted, disclosed in the MSI page and threat model T-29);
+  `tests/manual/ppt-pictures.ps1` passed in real PowerPoint.
 - **People** (2026-12-09, `site/configure/people.md`): every user has a unique random 7-digit
   `users.user_number` (migration 0008 backfilled; new rows via `utils/user-number.ts`
   `insertUserWithNumber()`, which the seed uses too - don't insert users without it). **Admin →

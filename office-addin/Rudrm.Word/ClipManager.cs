@@ -42,7 +42,7 @@ namespace Rudrm.WordAddIn
         private sealed class LiveClip
         {
             public ClipPackage Package;
-            public List<string> Paragraphs; // null = showing the placeholder
+            public List<ClipBlock> Paragraphs; // null = showing the placeholder
             public Timer RenewTimer;
             public string LastError;
         }
@@ -196,9 +196,7 @@ namespace Rudrm.WordAddIn
             var cc = doc.ContentControls.Add(Word.WdContentControlType.wdContentControlRichText, anchor);
             cc.Tag = TagPrefix + licenseId;
             cc.Title = "RUDRM: " + clip.Package.Title;
-            WriteRegion(doc, cc, clip.Paragraphs != null
-                ? RegionText(clip.Paragraphs)
-                : Placeholder(clip.Package, clip.LastError));
+            WriteClip(doc, cc, clip);
             ClearUndo(doc);
             UpdateCapture(st);
             Changed();
@@ -235,22 +233,25 @@ namespace Rudrm.WordAddIn
         private void Render(DocState st, string licenseId, OpenedClip opened)
         {
             var clip = st.Clips[licenseId];
-            var changed = clip.Paragraphs == null || !clip.Paragraphs.SequenceEqual(opened.Paragraphs);
+            // Text, block types and formatting all count: a renewal that only changes a mark re-renders.
+            // Pictures count by their hash, so a renewal that returns the same ones doesn't re-insert them.
+            var changed = clip.Paragraphs == null || RichLayout.Signature(clip.Paragraphs) != RichLayout.Signature(opened.WithPictures);
             if (changed)
             {
                 try
                 {
-                    foreach (var cc in Controls(st.Doc, licenseId)) WriteRegion(st.Doc, cc, RegionText(opened.Paragraphs));
+                    var layout = RichLayout.Build(opened.WithPictures, "\v", "\v");
+                    foreach (var cc in Controls(st.Doc, licenseId)) WriteRegion(st.Doc, cc, layout.Text, layout.Runs, layout.Pictures);
                 }
-                catch (COMException e)
+                catch (Exception e) when (e is COMException || e is InvalidOperationException)
                 {
-                    // Only count a clip as shown once its text is really in the document.
+                    // Only count a clip as shown once its text and pictures are really in the document.
                     Revert(st, licenseId, "could not render: " + e.Message);
                     return;
                 }
                 ClearUndo(st.Doc);
             }
-            clip.Paragraphs = opened.Paragraphs;
+            clip.Paragraphs = opened.WithPictures;
             clip.LastError = null;
             UpdateCapture(st);
 
@@ -401,10 +402,7 @@ namespace Rudrm.WordAddIn
         {
             foreach (var kv in st.Clips)
             {
-                var text = kv.Value.Paragraphs != null
-                    ? RegionText(kv.Value.Paragraphs)
-                    : Placeholder(kv.Value.Package, kv.Value.LastError);
-                foreach (var cc in Controls(st.Doc, kv.Key)) WriteRegion(st.Doc, cc, text);
+                foreach (var cc in Controls(st.Doc, kv.Key)) WriteClip(st.Doc, cc, kv.Value);
             }
             ClearUndo(st.Doc);
         }
@@ -432,24 +430,67 @@ namespace Rudrm.WordAddIn
         }
 
         /// <summary>
-        /// Paragraphs joined with manual line breaks (\v), not paragraph marks:
-        /// the control is created inline at the cursor, and Word refuses a
-        /// paragraph mark inside an inline rich-text control ("One of the values
-        /// passed to this method or property is incorrect" - found in the first
-        /// real run in Word).
+        /// The clip's blocks, or its placeholder while it isn't shown. Blocks are joined
+        /// with manual line breaks (\v), not paragraph marks: the control is created inline
+        /// at the cursor, and Word refuses a paragraph mark inside an inline rich-text
+        /// control ("One of the values passed to this method or property is incorrect" -
+        /// found in the first real run in Word). So headings and lists are formatting and
+        /// a text prefix (RichLayout), not paragraph styles.
         /// </summary>
-        private static string RegionText(IEnumerable<string> paragraphs)
+        private static void WriteClip(Word.Document doc, Word.ContentControl cc, LiveClip clip)
         {
-            return string.Join("\v", paragraphs);
+            if (clip.Paragraphs == null)
+            {
+                WriteRegion(doc, cc, Placeholder(clip.Package, clip.LastError), null);
+                return;
+            }
+            var layout = RichLayout.Build(clip.Paragraphs, "\v", "\v");
+            WriteRegion(doc, cc, layout.Text, layout.Runs, layout.Pictures);
         }
 
-        private static void WriteRegion(Word.Document doc, Word.ContentControl cc, string text)
+        private static void WriteRegion(Word.Document doc, Word.ContentControl cc, string text, IList<FormatRun> runs = null, IList<PicturePlacement> pictures = null)
         {
             var wasSaved = doc.Saved;
             cc.LockContents = false;
             try
             {
                 cc.Range.Text = text;
+                // Start from the surrounding text's look, then format by character. Direct
+                // formatting only: nothing is pasted, nothing is linked.
+                cc.Range.Font.Reset();
+                if (runs != null && runs.Count > 0)
+                {
+                    var origin = cc.Range.Start;
+                    var baseSize = cc.Range.Font.Size;
+                    foreach (var r in runs)
+                    {
+                        var f = doc.Range(origin + r.Start, origin + r.Start + r.Length).Font;
+                        if (r.Bold) f.Bold = 1;
+                        if (r.Italic) f.Italic = 1;
+                        if (r.Underline) f.Underline = Word.WdUnderline.wdUnderlineSingle;
+                        if (r.Strike) f.StrikeThrough = 1;
+                        if (r.Mono) f.Name = "Consolas";
+                        if (r.SizeFactor > 0 && baseSize > 0) f.Size = baseSize * r.SizeFactor;
+                    }
+                }
+                // Pictures last, last offset first so earlier offsets stay valid (a picture
+                // replaces its one marker character with one inline shape). The PNG goes in
+                // as a Flat OPC package: embedded in the document, no file, no link.
+                if (pictures != null)
+                {
+                    var origin = cc.Range.Start;
+                    for (var i = pictures.Count - 1; i >= 0; i--)
+                    {
+                        var at = origin + pictures[i].Offset;
+                        doc.Range(at, at + 1).InsertXML(FlatOpc.InlinePicture(pictures[i].Picture, "RUDRM protected picture"));
+                    }
+                    foreach (Word.InlineShape shape in cc.Range.InlineShapes)
+                    {
+                        // A linked picture would load from outside the document.
+                        if (shape.Type != Word.WdInlineShapeType.wdInlineShapePicture)
+                            throw new InvalidOperationException("picture was not embedded");
+                    }
+                }
             }
             finally
             {

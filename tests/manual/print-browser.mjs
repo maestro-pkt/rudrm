@@ -32,12 +32,14 @@ const as = async (who) => (await browser.newContext({
 try {
   const bob = await as("bob");
   await bob.goto(`${SERVER}/viewer/${itemId}`);
-  await bob.getByRole("button", { name: "Request print…" }).click();
+  await bob.getByRole("button", { name: "Print…" }).click();
+  await bob.getByRole("menuitem", { name: "Protected document…" }).click();
   await bob.getByLabel("Why do you need to print it?").fill("Taking it to the Monday review.");
   await bob.getByRole("button", { name: "Send request" }).click();
   await bob.getByText("Print request sent.").waitFor();
   ok("P12-20 bob asks from the viewer", true);
-  await bob.getByRole("button", { name: "Request print without watermark…" }).click();
+  await bob.getByRole("button", { name: "Print…" }).click();
+  await bob.getByRole("menuitem", { name: "Without watermark…" }).click();
   await bob.getByLabel("Why do you need to print it?").fill("Needs a clean copy for the board pack.");
   await bob.getByRole("button", { name: "Send request" }).click();
   await bob.getByRole("dialog").waitFor({ state: "hidden" });
@@ -49,7 +51,9 @@ try {
   ok("P12-21 alice sees the justifications", (await rows.allInnerTexts()).join().includes("Monday review"));
   await rows.filter({ hasText: "Taking it to the Monday" }).getByRole("button", { name: "Approve" }).click();
   await bob.getByText("Print approved").first().waitFor();
-  await bob.getByRole("button", { name: "Print…", exact: true }).waitFor();
+  await bob.getByRole("button", { name: "Print…" }).click();
+  await bob.getByRole("menuitem", { name: "Protected document: print now" }).waitFor();
+  await bob.keyboard.press("Escape");
   ok("P12-22 bob is notified and can print", true);
 
   await rows.filter({ hasText: "clean copy" }).getByRole("button", { name: "Approve" }).click();

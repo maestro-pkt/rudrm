@@ -151,11 +151,14 @@ try {
   await bob.goto(`${SERVER}/viewer/${itemId}`);
   const surface = bob.locator(".viewer-surface");
   await surface.waitFor();
-  await bob.getByRole("button", { name: "Share selection…" }).waitFor();
-  check("P8-25a no 'Share all' where the item doesn't allow it", await bob.getByRole("button", { name: "Share all…" }).count() === 0);
+  await bob.getByRole("button", { name: "Share with…" }).click();
+  await bob.getByRole("menuitem", { name: "Selected text" }).waitFor();
+  check("P8-25a no 'Entire document' where the item doesn't allow it", await bob.getByRole("menuitem", { name: "Entire document" }).count() === 0);
+  await bob.keyboard.press("Escape");
   const box = await surface.boundingBox();
   await bob.mouse.click(box.x + 120, box.y + 68, { clickCount: 3 }); // second paragraph
-  await bob.getByRole("button", { name: "Share selection…" }).click();
+  await bob.getByRole("button", { name: "Share with…" }).click();
+  await bob.getByRole("menuitem", { name: "Selected text" }).click();
   const dialog = bob.getByRole("dialog", { name: "Share" });
   await dialog.waitFor();
   check("P8-25b the dialog names the highlighted block", (await dialog.innerText()).includes("block 2,"));
@@ -207,7 +210,7 @@ try {
   await alice.getByLabel("Email").fill(newEmail);
   await alice.getByLabel("Display name").fill("Gus (browser check)");
   await alice.getByRole("button", { name: "Add person", exact: true }).click();
-  const enrolDialog = alice.getByRole("dialog", { name: /Enrol a certificate for Gus/ });
+  const enrolDialog = alice.getByRole("dialog", { name: /Enrolla certificate for Gus/ });
   await enrolDialog.waitFor();
   const shownNumber = (await enrolDialog.locator(".user-number").innerText()).trim();
   const shownCommand = await enrolDialog.locator(".cmd code").innerText();
@@ -217,7 +220,7 @@ try {
 
   userPki("add", newEmail);
   await enrolDialog.locator('input[type="file"]').setInputFiles(join(PKI_OUT, "classical", "users", `${newEmail}.crt`));
-  await alice.getByRole("button", { name: "Enrol certificate", exact: true }).click();
+  await alice.getByRole("button", { name: "Enrollcertificate", exact: true }).click();
   await alice.getByText(`Certificate enrolled for Gus (browser check)`).waitFor();
   const gusRow = alice.getByRole("row").filter({ hasText: newEmail });
   await gusRow.getByText("Classical, valid").waitFor();
@@ -225,7 +228,7 @@ try {
   const gus = await as(newEmail);
   await gus.goto(`${SERVER}/content`);
   await gus.getByRole("heading", { name: "My content" }).waitFor();
-  check("P8-32 enrol the issued .crt; the person signs in with it", true);
+  check("P8-32 enrollthe issued .crt; the person signs in with it", true);
 
   await alice.goto(`${SERVER}/content/new`);
   await alice.getByLabel("Title").fill("Picker check (not created)");
@@ -264,7 +267,7 @@ try {
   check("P8-30 no console errors, CSP violations or HTTP errors", problems.length === 0, problems.join(" | "));
 } catch (e) {
   results.push(`error: ${e.message.split("\n")[0]}`);
-  for (const [i, p] of pages.entries()) await p.screenshot({ path: join(out, `fail-${i}.png`), fullPage: true }).catch(() => {});
+  for (const [i, p] of pages.entries()) await p.screenshot({ path: join(out, `fail-${i}.png`), fullPage: true }).catch(() => { });
   if (problems.length) results.push(...problems.map((p) => `  ${p}`));
   process.exitCode = 1;
 } finally {

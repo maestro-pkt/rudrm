@@ -48,8 +48,6 @@ export interface LeaseOptions {
   // Clip leases: the segment indexes the clip grant covered. A clip can
   // never be re-leased wider than what was clipped.
   segmentIndexRange?: { startIndex: number; endIndex: number };
-  // Clip leases: text segments only (a clip never carries images).
-  textOnly?: boolean;
 }
 
 export function validateLeaseFields(body: Partial<LeaseRequestFields> | undefined): asserts body is LeaseRequestFields {
@@ -156,9 +154,6 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
     if (segmentRows.some((seg) => seg.segmentIndex < startIndex || seg.segmentIndex > endIndex)) {
       throw createError({ statusCode: 403, statusMessage: "segment is outside the shared range" });
     }
-  }
-  if (opts.textOnly && segmentRows.some((seg) => seg.kind === "image_tile")) {
-    throw createError({ statusCode: 403, statusMessage: "images aren't part of a clip" });
   }
   if (opts.segmentIndexRange) {
     const { startIndex: start, endIndex: end } = opts.segmentIndexRange;

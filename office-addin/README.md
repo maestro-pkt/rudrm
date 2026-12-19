@@ -91,6 +91,10 @@ Known gaps to record rather than paper over:
 
 - Word's AutoRecover snapshots (`.asd`) can capture plaintext while it is on screen. Disable
   AutoRecover by policy (GPO, milestone 8).
+- PowerPoint pictures pass through a plaintext PNG in `%LOCALAPPDATA%\RUDRM\tmp` for milliseconds
+  (the object model can't take a picture from memory). The folder is owner-only; the file is
+  zeroed and deleted, and swept at start-up. A process that can read your profile in that window,
+  or after a crash before the next start, can read the picture.
 - Dragging text out of a region isn't blocked.
 - The undo stack is cleared after each render, so the user's own undo history goes too.
 - Capture exclusion stops OS capture APIs, not a phone camera.

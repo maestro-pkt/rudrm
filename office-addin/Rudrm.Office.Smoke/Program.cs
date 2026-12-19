@@ -50,9 +50,110 @@ internal static class Program
         }
     }
 
+    // Rich clips (step 1): the layout of blocks into text plus formatting runs. Offline.
+    private static int LayoutTest()
+    {
+        var failures = 0;
+        Action<string, bool> check = (name, ok) => { Console.WriteLine((ok ? "PASS " : "FAIL ") + name); if (!ok) failures++; };
+
+        var blocks = new System.Collections.Generic.List<ClipBlock>
+        {
+            new ClipBlock { Type = "h1", Text = "Title" },
+            new ClipBlock { Type = "p", Text = "plain bold end", Marks = { new ClipMark { Start = 6, End = 10, Flag = 'b' } } },
+            new ClipBlock { Type = "bullet", Text = "one" },
+            new ClipBlock { Type = "ordered", Text = "first" },
+            new ClipBlock { Type = "ordered", Text = "second" },
+            new ClipBlock { Type = "p", Text = "after" },
+            new ClipBlock { Type = "ordered", Text = "restart" },
+        };
+        var l = RichLayout.Build(blocks, "\v", "\v");
+        check("blocks join with the separator, lists get prefixes",
+            l.Text == "Title\vplain bold end\v\u2022 one\v1. first\v2. second\vafter\v1. restart");
+        var bold = l.Runs.Find(r => r.Bold && r.SizeFactor == 0);
+        check("a mark lands on its characters, after the block's start",
+            l.Text.Substring(bold.Start, bold.Length) == "bold");
+        var head = l.Runs.Find(r => r.SizeFactor > 1.5f);
+        check("a heading is bold and larger over the whole block", head.Bold && l.Text.Substring(head.Start, head.Length) == "Title");
+
+        var odd = RichLayout.Build(new[] { new ClipBlock { Text = "ab", Marks = { new ClipMark { Start = 1, End = 99, Flag = 'i' }, new ClipMark { Start = 5, End = 9, Flag = 'b' }, new ClipMark { Start = 0, End = 1, Flag = '?' } } } }, "\r", "\v");
+        check("out-of-range and unknown marks are clamped or dropped, never thrown",
+            odd.Runs.Count == 1 && odd.Runs[0].Start == 1 && odd.Runs[0].Length == 1 && odd.Runs[0].Italic);
+
+        var nl = RichLayout.Build(new[] { new ClipBlock { Text = "a\nb", Marks = { new ClipMark { Start = 2, End = 3, Flag = 'b' } } } }, "\r", "\v");
+        check("a newline inside a block becomes a line break and keeps the offsets",
+            nl.Text == "a\vb" && nl.Text.Substring(nl.Runs[0].Start, nl.Runs[0].Length) == "b");
+
+        var a = RichLayout.Signature(blocks);
+        blocks[1].Marks.Clear();
+        check("the signature changes when only a mark changes", a != RichLayout.Signature(blocks));
+
+        // Pictures (step 3): tiles stitched at their offsets, a marker in the text, a stable hash.
+        Func<System.Drawing.Color, int, int, byte[]> tilePng = (c, w, h) =>
+        {
+            using (var bmp = new System.Drawing.Bitmap(w, h))
+            {
+                using (var g = System.Drawing.Graphics.FromImage(bmp)) g.Clear(c);
+                using (var ms = new System.IO.MemoryStream()) { bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png); return ms.ToArray(); }
+            }
+        };
+        var tiles = new System.Collections.Generic.List<PictureTile>
+        {
+            new PictureTile { Left = 0, Top = 0, Width = 512, Height = 100, Png = tilePng(System.Drawing.Color.Red, 512, 100) },
+            new PictureTile { Left = 512, Top = 0, Width = 88, Height = 100, Png = tilePng(System.Drawing.Color.Blue, 88, 100) },
+        };
+        var pic = PictureStitcher.Stitch(tiles);
+        check("tiles stitch into one picture of the full size", pic.Width == 600 && pic.Height == 100);
+        using (var ms = new System.IO.MemoryStream(pic.Png))
+        using (var img = new System.Drawing.Bitmap(ms))
+        {
+            check("each tile sits at its offset",
+                img.GetPixel(10, 10).ToArgb() == System.Drawing.Color.Red.ToArgb() && img.GetPixel(550, 10).ToArgb() == System.Drawing.Color.Blue.ToArgb());
+        }
+        check("stitching the same tiles gives the same hash", PictureStitcher.Stitch(tiles).Hash == pic.Hash);
+        var threw = false;
+        try { PictureStitcher.Stitch(new[] { new PictureTile { Left = -1, Top = 0, Width = 1, Height = 1, Png = tiles[0].Png } }); }
+        catch (ArgumentException) { threw = true; }
+        check("a bad tile position is refused", threw);
+
+        var mixed = new System.Collections.Generic.List<ClipBlock>
+        {
+            new ClipBlock { Type = "p", Text = "before" },
+            new ClipBlock { Type = "picture", Picture = pic },
+            new ClipBlock { Type = "p", Text = "after" },
+        };
+        var ml = RichLayout.Build(mixed, "\v", "\v");
+        check("a picture takes one marker character and is placed there",
+            ml.Text == "before\v\uFFFC\vafter" && ml.Pictures.Count == 1 && ml.Pictures[0].Offset == 7 && ml.Text[ml.Pictures[0].Offset] == PictureMarker.Char);
+        var sigBefore = RichLayout.Signature(mixed);
+        var other = PictureStitcher.Stitch(new[] { new PictureTile { Left = 0, Top = 0, Width = 10, Height = 10, Png = tilePng(System.Drawing.Color.Green, 10, 10) } });
+        mixed[1] = new ClipBlock { Type = "picture", Picture = other };
+        check("the signature changes when only a picture changes", sigBefore != RichLayout.Signature(mixed));
+
+        var xml = FlatOpc.InlinePicture(pic, "x\"<y>");
+        var doc = new System.Xml.XmlDocument();
+        doc.LoadXml(xml);
+        check("the Flat OPC package is well-formed, embeds the PNG and never links it",
+            xml.Contains("r:embed=\"rId1\"") && !xml.Contains("r:link") && !xml.Contains("TargetMode") && xml.Contains(Convert.ToBase64String(pic.Png, 0, 15)));
+        {
+            var data = new byte[] { 1, 2, 3, 4, 5 };
+            string seen = null; byte[] read = null;
+            PictureTempFile.Use(data, p => { seen = p; read = System.IO.File.ReadAllBytes(p); return 0; });
+            check("the temp file holds the picture while it is used", read != null && read.Length == 5 && read[4] == 5);
+            check("the temp file is gone afterwards", seen != null && !System.IO.File.Exists(seen));
+            try { PictureTempFile.Use<int>(data, p => { seen = p; throw new InvalidOperationException("x"); }); } catch (InvalidOperationException) { }
+            check("the temp file is gone after a failure too", !System.IO.File.Exists(seen));
+            var left = System.IO.Path.Combine(PictureTempFile.Folder, "left-over.png");
+            System.IO.File.WriteAllBytes(left, data);
+            PictureTempFile.Sweep();
+            check("a sweep removes a leftover", !System.IO.File.Exists(left));
+        }
+        return failures == 0 ? 0 : 1;
+    }
+
     private static int Main(string[] args)
     {
         if (args.Length > 0 && args[0] == "--squat-test") return SquatTest();
+        if (args.Length > 0 && args[0] == "--layout-test") return LayoutTest();
         var app = args.Length > 0 ? args[0] : "word";
         using (var agent = new AgentClient())
         {

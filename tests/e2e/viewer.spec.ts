@@ -168,7 +168,8 @@ test.describe("Tier D viewer", () => {
     }, item.segments);
     expect(painted.every(Boolean), `P4-11 every tile drawn (${painted.filter(Boolean).length}/${painted.length} have pixels at their centre)`).toBe(true);
 
-    expect(await menuItemDisabled(page, "Copy to…", "Word"), "P7 clip buttons off for images").toBe(true);
+    const imgPolicy = (item.policies ?? []).find((p: any) => p.tier === "D") ?? {};
+    expect(await menuItemDisabled(page, "Copy to…", "Word"), "P7 clip buttons follow policy for images").toBe(!imgPolicy.canClipWord);
     expect(problems, "no console errors").toEqual([]);
   });
 

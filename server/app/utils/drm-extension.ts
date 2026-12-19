@@ -134,3 +134,31 @@ export function protectedViewerLink(contentId: string): string {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(contentId)) throw new Error("not a content id");
   return `rudrm://open?content=${contentId.toLowerCase()}`;
 }
+
+/**
+ * Follow a `rudrm://` link and say whether anything took it. A page gets no event for "no
+ * handler registered" (Chrome only logs "Failed to launch 'rudrm:' because the scheme does
+ * not have a registered handler"), but a working handler makes the browser show its
+ * "open this app?" prompt or switch to the app, and the page loses focus or visibility
+ * either way. No focus change within the wait means nothing opened.
+ */
+export function launchProtectedViewerLink(link: string, waitMs = 3000): Promise<Reply> {
+  return new Promise((resolve) => {
+    const finish = (reply: Reply) => {
+      clearTimeout(timer);
+      window.removeEventListener("blur", onAway);
+      window.removeEventListener("pagehide", onAway);
+      document.removeEventListener("visibilitychange", onAway);
+      resolve(reply);
+    };
+    const onAway = () => finish({ ok: true });
+    const timer = setTimeout(
+      () => finish({ ok: false, error: "nothing opened. The RUDRM agent isn't installed on this PC (the Tier E option of the RUDRM installer), or the browser blocked it" }),
+      waitMs,
+    );
+    window.addEventListener("blur", onAway);
+    window.addEventListener("pagehide", onAway);
+    document.addEventListener("visibilitychange", onAway);
+    location.href = link;
+  });
+}

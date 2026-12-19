@@ -53,6 +53,36 @@ pub struct PackageSegment {
     pub kind: String,
     /// base64 of iv(12) || tag(16) || ciphertext, as stored server-side.
     pub ciphertext: String,
+    /// Picture tiles only: which picture (a document's block, or none for an image
+    /// item) and where this tile sits in it, in pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
+}
+
+/// One picture of the clip: its tiles, in the order stored. `index` is the first tile's
+/// segment index, so the add-in can place it among the text blocks (reading order).
+#[derive(Serialize, Debug)]
+pub struct Picture {
+    pub index: u32,
+    pub tiles: Vec<PictureTile>,
+}
+
+/// A PNG tile (base64) and its place in the picture.
+#[derive(Serialize, Debug)]
+pub struct PictureTile {
+    pub left: u32,
+    pub top: u32,
+    pub width: u32,
+    pub height: u32,
+    pub png: String,
 }
 
 #[derive(Serialize, Debug)]
@@ -66,12 +96,19 @@ pub struct OpenedClip {
     /// (plan.md §3 step 3), measured from now.
     pub renew_after_ms: u64,
     pub paragraphs: Vec<Paragraph>,
+    pub pictures: Vec<Picture>,
 }
 
+/// One block of the clip. `kind` is the document block type (`p h1 h2 h3 bullet ordered
+/// quote code`; plain-text items are all `p`); `marks` are `(start, end, flag)` over UTF-16
+/// offsets of `text`, flag one of `b i u s c`.
 #[derive(Serialize, Debug)]
 pub struct Paragraph {
     pub index: u32,
     pub text: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub marks: Vec<(usize, usize, String)>,
 }
 
 // The server's reply to a lease request. `default`: a missing field is None.
@@ -104,8 +141,10 @@ struct Trim {
 // characters in UTF-16 (as JS strings do) while Rust strings are UTF-8, hence
 // the conversion.
 fn apply_trim(paragraphs: &mut Vec<Paragraph>, trim: Trim) {
-    let cut = |text: &str, from: usize, to: Option<usize>| -> String {
-        let units: Vec<u16> = text.encode_utf16().collect();
+    // Cut the text to `from..to` and move the marks with it: each mark is clipped to the
+    // kept range and shifted left by the cut-off head; marks left empty are dropped.
+    let cut = |p: &mut Paragraph, from: usize, to: Option<usize>| {
+        let units: Vec<u16> = p.text.encode_utf16().collect();
         // Clamp an offset, and step back if it lands between the two halves of a
         // surrogate pair (0xDC00-0xDFFF is the second half).
         let fix = |mut i: usize| {
@@ -116,7 +155,15 @@ fn apply_trim(paragraphs: &mut Vec<Paragraph>, trim: Trim) {
             i
         };
         let (a, b) = (fix(from), fix(to.unwrap_or(units.len())));
-        String::from_utf16_lossy(&units[a..b.max(a)])
+        let b = b.max(a);
+        p.text = String::from_utf16_lossy(&units[a..b]);
+        p.marks = std::mem::take(&mut p.marks)
+            .into_iter()
+            .filter_map(|(s, e, f)| {
+                let (s, e) = (s.clamp(a, b) - a, e.clamp(a, b) - a);
+                (e > s).then_some((s, e, f))
+            })
+            .collect();
     };
     // Trim the first and last paragraphs, then drop those outside the range
     // (`retain` = keep where true).
@@ -124,7 +171,7 @@ fn apply_trim(paragraphs: &mut Vec<Paragraph>, trim: Trim) {
         let from = if p.index == trim.start_index { trim.start_offset } else { 0 };
         let to = (p.index == trim.end_index).then_some(trim.end_offset);
         if from > 0 || to.is_some() {
-            p.text = cut(&p.text, from, to);
+            cut(p, from, to);
         }
     }
     paragraphs.retain(|p| p.index >= trim.start_index && p.index <= trim.end_index);
@@ -184,12 +231,17 @@ pub async fn open(api: &DeviceApi, state: &ClipState, pkg: &ClipPackage) -> Resu
 
     // Decrypt each segment of the package with its leased key.
     let mut paragraphs = Vec::with_capacity(pkg.segments.len());
+    let mut pictures: Vec<(Option<i64>, Picture)> = Vec::new();
     for seg in &pkg.segments {
         let dek = deks.get(&seg.segment_id).ok_or_else(|| format!("lease has no key for segment {}", seg.segment_id))?;
         let plain = decrypt_segment(dek, &B64.decode(&seg.ciphertext).map_err(|e| e.to_string())?)?;
-        let text = segment_text(&seg.kind, plain).map_err(|e| format!("segment {}: {e}", seg.index))?;
-        paragraphs.push(Paragraph { index: seg.index, text });
+        if seg.kind == "image_tile" {
+            add_tile(&mut pictures, seg, plain).map_err(|e| format!("segment {}: {e}", seg.index))?;
+        } else {
+            paragraphs.push(segment_block(seg.index, &seg.kind, plain).map_err(|e| format!("segment {}: {e}", seg.index))?);
+        }
     }
+    let pictures = pictures.into_iter().map(|(_, p)| p).collect();
 
     if let Some(t) = lease.trim {
         apply_trim(&mut paragraphs, t);
@@ -201,26 +253,60 @@ pub async fn open(api: &DeviceApi, state: &ClipState, pkg: &ClipPackage) -> Resu
         lease_id: lease.lease_id,
         expires_at: lease.expires_at,
         paragraphs,
+        pictures,
     })
 }
 
-/// A segment's plaintext as one paragraph for the add-ins. Plain-text items
-/// store the paragraph itself; a document's text blocks (`rich_text`) store
-/// JSON `{b, t, m}` (block type, text, formatting marks - server/utils/
-/// document.ts), of which only the text goes into Office. Headings, list
-/// items and quotes arrive as plain paragraphs, without bold or italic.
+/// Put a decrypted tile into its picture (tiles of one block share a picture; segments
+/// arrive in index order). Only a PNG with its position and size is accepted.
+fn add_tile(pictures: &mut Vec<(Option<i64>, Picture)>, seg: &PackageSegment, png: Vec<u8>) -> Result<(), String> {
+    if !png.starts_with(&[0x89, b'P', b'N', b'G']) {
+        return Err("a picture tile is not a PNG".into());
+    }
+    let (Some(left), Some(top), Some(width), Some(height)) = (seg.left, seg.top, seg.width, seg.height) else {
+        return Err("a picture tile has no position".into());
+    };
+    let tile = PictureTile { left, top, width, height, png: B64.encode(png) };
+    match pictures.iter_mut().find(|(block, _)| *block == seg.block) {
+        Some((_, p)) => p.tiles.push(tile),
+        None => pictures.push((seg.block, Picture { index: seg.index, tiles: vec![tile] })),
+    }
+    Ok(())
+}
+
+/// A segment's plaintext as one block for the add-ins. Plain-text items store the
+/// paragraph itself (type `p`, no marks); a document's text blocks (`rich_text`) store
+/// JSON `{b, t, m}` (block type, text, formatting marks - server/utils/document.ts),
+/// which the add-ins turn into formatting through the Office object model. An unknown
+/// block type becomes `p`; an unknown or malformed mark is dropped.
 /// Any other kind (an image tile) is refused.
-fn segment_text(kind: &str, plain: Vec<u8>) -> Result<String, String> {
+fn segment_block(index: u32, kind: &str, plain: Vec<u8>) -> Result<Paragraph, String> {
     let text = String::from_utf8(plain).map_err(|_| "not UTF-8 text".to_string())?;
     match kind {
-        "text_paragraph" => Ok(text),
+        "text_paragraph" => Ok(Paragraph { index, text, kind: "p".into(), marks: Vec::new() }),
         "rich_text" => {
             let v: Value = serde_json::from_str(&text).map_err(|_| "rich_text block is not JSON".to_string())?;
-            v.get("t").and_then(Value::as_str).map(str::to_owned).ok_or_else(|| "rich_text block has no text".to_string())
+            let t = v.get("t").and_then(Value::as_str).ok_or_else(|| "rich_text block has no text".to_string())?;
+            let block = v.get("b").and_then(Value::as_str).filter(|b| BLOCK_TYPES.contains(b)).unwrap_or("p");
+            let marks = v
+                .get("m")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|m| {
+                    let m = m.as_array()?;
+                    let flag = m.get(2)?.as_str().filter(|f| MARK_FLAGS.contains(f))?;
+                    Some((m.first()?.as_u64()? as usize, m.get(1)?.as_u64()? as usize, flag.to_owned()))
+                })
+                .collect();
+            Ok(Paragraph { index, text: t.to_owned(), kind: block.to_owned(), marks })
         }
         other => Err(format!("a {other} segment can't be clipped")),
     }
 }
+
+const BLOCK_TYPES: [&str; 8] = ["p", "h1", "h2", "h3", "bullet", "ordered", "quote", "code"];
+const MARK_FLAGS: [&str; 5] = ["b", "i", "u", "s", "c"];
 
 /// Forget the lease chain for a clip (document closed / region reverted).
 pub fn close(state: &ClipState, license_id: &str) {
@@ -273,14 +359,62 @@ mod tests {
     use super::*;
 
     #[test]
-    fn segment_text_handles_each_kind() {
-        assert_eq!(segment_text("text_paragraph", b"Plain para".to_vec()).unwrap(), "Plain para");
-        let rt = br#"{"b":"h1","t":"Quarterly outlook","m":[[10,17,"i"]]}"#.to_vec();
-        assert_eq!(segment_text("rich_text", rt).unwrap(), "Quarterly outlook");
-        assert!(segment_text("rich_text", b"not json".to_vec()).is_err());
-        assert!(segment_text("rich_text", br#"{"b":"p"}"#.to_vec()).is_err());
-        assert!(segment_text("image_tile", vec![0x89, b'P']).is_err());
-        assert!(segment_text("text_paragraph", vec![0xff, 0xfe]).is_err());
+    fn segment_block_handles_each_kind() {
+        let plain = segment_block(4, "text_paragraph", b"Plain para".to_vec()).unwrap();
+        assert_eq!((plain.index, plain.text.as_str(), plain.kind.as_str(), plain.marks.len()), (4, "Plain para", "p", 0));
+        let rt = br#"{"b":"h1","t":"Quarterly outlook","m":[[10,17,"i"],[0,9,"b"]]}"#.to_vec();
+        let rich = segment_block(0, "rich_text", rt).unwrap();
+        assert_eq!((rich.text.as_str(), rich.kind.as_str()), ("Quarterly outlook", "h1"));
+        assert_eq!(rich.marks, [(10, 17, "i".to_string()), (0, 9, "b".to_string())]);
+        assert!(segment_block(0, "rich_text", b"not json".to_vec()).is_err());
+        assert!(segment_block(0, "rich_text", br#"{"b":"p"}"#.to_vec()).is_err());
+        assert!(segment_block(0, "image_tile", vec![0x89, b'P']).is_err());
+        assert!(segment_block(0, "text_paragraph", vec![0xff, 0xfe]).is_err());
+    }
+
+    #[test]
+    fn segment_block_drops_what_it_does_not_know() {
+        // Unknown block type -> p; unknown flag, short, negative or non-numeric marks are dropped.
+        let rt = br#"{"b":"script","t":"abc","m":[[0,1,"b"],[0,1,"x"],[1],[-1,2,"i"],["a",2,"i"],[1,2,5]]}"#.to_vec();
+        let p = segment_block(0, "rich_text", rt).unwrap();
+        assert_eq!(p.kind, "p");
+        assert_eq!(p.marks, [(0, 1, "b".to_string())]);
+        // No marks key at all is fine.
+        assert!(segment_block(0, "rich_text", br#"{"t":"abc"}"#.to_vec()).unwrap().marks.is_empty());
+    }
+
+    fn tile(index: u32, block: Option<i64>, left: u32, top: u32) -> PackageSegment {
+        PackageSegment {
+            segment_id: format!("s{index}"), index, kind: "image_tile".into(), ciphertext: String::new(),
+            block, left: Some(left), top: Some(top), width: Some(512), height: Some(512),
+        }
+    }
+
+    #[test]
+    fn tiles_group_by_picture_in_order() {
+        let png = || vec![0x89, b'P', b'N', b'G', 1];
+        let mut pics = Vec::new();
+        add_tile(&mut pics, &tile(2, Some(1), 0, 0), png()).unwrap();
+        add_tile(&mut pics, &tile(3, Some(1), 512, 0), png()).unwrap();
+        add_tile(&mut pics, &tile(4, Some(3), 0, 0), png()).unwrap();
+        assert_eq!(pics.len(), 2);
+        assert_eq!((pics[0].1.index, pics[0].1.tiles.len()), (2, 2));
+        assert_eq!((pics[0].1.tiles[1].left, pics[1].1.index), (512, 4));
+        // A plain image item has no block: all its tiles are one picture.
+        let mut one = Vec::new();
+        add_tile(&mut one, &tile(0, None, 0, 0), png()).unwrap();
+        add_tile(&mut one, &tile(1, None, 0, 512), png()).unwrap();
+        assert_eq!(one.len(), 1);
+    }
+
+    #[test]
+    fn a_tile_must_be_a_png_with_a_position() {
+        let mut pics = Vec::new();
+        assert!(add_tile(&mut pics, &tile(0, None, 0, 0), b"<svg/>".to_vec()).is_err());
+        let mut t = tile(0, None, 0, 0);
+        t.width = None;
+        assert!(add_tile(&mut pics, &t, vec![0x89, b'P', b'N', b'G']).is_err());
+        assert!(pics.is_empty());
     }
 
     #[test]
@@ -292,7 +426,9 @@ mod tests {
 
     #[test]
     fn apply_trim_keeps_only_the_selection() {
-        let ps = |v: &[(u32, &str)]| v.iter().map(|(i, t)| Paragraph { index: *i, text: t.to_string() }).collect::<Vec<_>>();
+        let ps = |v: &[(u32, &str)]| {
+            v.iter().map(|(i, t)| Paragraph { index: *i, text: t.to_string(), kind: "p".into(), marks: Vec::new() }).collect::<Vec<_>>()
+        };
         let texts = |v: &Vec<Paragraph>| v.iter().map(|p| p.text.clone()).collect::<Vec<_>>();
         // Inside one paragraph.
         let mut one = ps(&[(2, "Revenue rose 12% this quarter.")]);
@@ -306,5 +442,29 @@ mod tests {
         let mut odd = ps(&[(0, "a😀b")]);
         apply_trim(&mut odd, Trim { start_index: 0, start_offset: 2, end_index: 0, end_offset: 99 });
         assert_eq!(texts(&odd), ["😀b"]);
+    }
+
+    #[test]
+    fn apply_trim_moves_the_marks_with_the_text() {
+        // "Revenue rose 12% this quarter." with bold on "rose 12%" (8..16) and italic on
+        // "quarter" (22..29), then cut to "rose 12% this" (8..21).
+        let mut v = vec![Paragraph {
+            index: 2,
+            text: "Revenue rose 12% this quarter.".into(),
+            kind: "h2".into(),
+            marks: vec![(8, 16, "b".into()), (22, 29, "i".into())],
+        }];
+        apply_trim(&mut v, Trim { start_index: 2, start_offset: 8, end_index: 2, end_offset: 21 });
+        assert_eq!(v[0].text, "rose 12% this");
+        assert_eq!(v[0].kind, "h2");
+        assert_eq!(v[0].marks, [(0, 8, "b".to_string())]); // italic fell outside the cut
+        // A mark crossing the cut is clipped; offsets past the end clamp.
+        let mut w = vec![Paragraph { index: 0, text: "abcdef".into(), kind: "p".into(), marks: vec![(1, 5, "u".into())] }];
+        apply_trim(&mut w, Trim { start_index: 0, start_offset: 3, end_index: 0, end_offset: 99 });
+        assert_eq!((w[0].text.as_str(), w[0].marks.clone()), ("def", vec![(0, 2, "u".to_string())]));
+        // Marks are UTF-16 offsets: after an emoji (2 units) the next mark starts at 2.
+        let mut e = vec![Paragraph { index: 0, text: "😀bc".into(), kind: "p".into(), marks: vec![(2, 4, "b".into())] }];
+        apply_trim(&mut e, Trim { start_index: 0, start_offset: 2, end_index: 0, end_offset: 99 });
+        assert_eq!((e[0].text.as_str(), e[0].marks.clone()), ("bc", vec![(0, 2, "b".to_string())]));
     }
 }

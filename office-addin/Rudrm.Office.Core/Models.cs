@@ -97,15 +97,69 @@ namespace Rudrm.Office
         public string ExpiresAt { get; private set; }
         /// <summary>When to call Open again: 80% of the lease TTL (plan.md §3).</summary>
         public long RenewAfterMs { get; private set; }
+        /// <summary>The blocks' text only, in reading order.</summary>
         public List<string> Paragraphs { get; private set; }
+        /// <summary>The same blocks with their type and formatting marks.</summary>
+        public List<ClipBlock> Blocks { get; private set; }
+        /// <summary>Text blocks and pictures in reading order (a picture is a block of
+        /// type "picture"). Word lays this out; PowerPoint still uses Blocks until step 4.</summary>
+        public List<ClipBlock> WithPictures { get; private set; }
 
         internal static OpenedClip From(Dictionary<string, object> d)
         {
-            var paragraphs = new SortedList<long, string>();
+            var blocks = new SortedList<long, ClipBlock>();
             foreach (var p in (System.Collections.IEnumerable)d["paragraphs"])
             {
                 var pd = (Dictionary<string, object>)p;
-                paragraphs.Add(Field.Long(pd, "index"), Field.Str(pd, "text"));
+                var block = new ClipBlock { Text = Field.Str(pd, "text") ?? "", Type = Field.Str(pd, "type") ?? "p" };
+                object marks;
+                if (pd.TryGetValue("marks", out marks) && marks is System.Collections.IEnumerable)
+                {
+                    // Each mark is [start, end, "flag"]; skip any that isn't.
+                    foreach (var m in (System.Collections.IEnumerable)marks)
+                    {
+                        var parts = m as System.Collections.IList;
+                        var flag = parts != null && parts.Count == 3 ? Convert.ToString(parts[2], CultureInfo.InvariantCulture) : null;
+                        if (flag == null || flag.Length != 1) continue;
+                        block.Marks.Add(new ClipMark
+                        {
+                            Start = Convert.ToInt32(parts[0], CultureInfo.InvariantCulture),
+                            End = Convert.ToInt32(parts[1], CultureInfo.InvariantCulture),
+                            Flag = flag[0],
+                        });
+                    }
+                }
+                block.Index = Field.Long(pd, "index");
+                blocks.Add(block.Index, block);
+            }
+            var list = new List<ClipBlock>(blocks.Values);
+
+            // Pictures: one entry per image, its tiles stitched here, in memory. An entry that
+            // doesn't stitch (bad bytes, bad geometry) fails the whole open: showing the text
+            // without a picture the creator put there would be a different document.
+            var all = new SortedList<long, ClipBlock>(blocks);
+            object pics;
+            if (d.TryGetValue("pictures", out pics) && pics is System.Collections.IEnumerable)
+            {
+                foreach (var p in (System.Collections.IEnumerable)pics)
+                {
+                    var pd = (Dictionary<string, object>)p;
+                    var tiles = new List<PictureTile>();
+                    foreach (var t in (System.Collections.IEnumerable)pd["tiles"])
+                    {
+                        var td = (Dictionary<string, object>)t;
+                        tiles.Add(new PictureTile
+                        {
+                            Left = (int)Field.Long(td, "left"),
+                            Top = (int)Field.Long(td, "top"),
+                            Width = (int)Field.Long(td, "width"),
+                            Height = (int)Field.Long(td, "height"),
+                            Png = Convert.FromBase64String(Field.Str(td, "png") ?? ""),
+                        });
+                    }
+                    var index = Field.Long(pd, "index");
+                    all.Add(index, new ClipBlock { Index = index, Type = "picture", Picture = PictureStitcher.Stitch(tiles) });
+                }
             }
             return new OpenedClip
             {
@@ -113,7 +167,9 @@ namespace Rudrm.Office
                 LeaseId = Field.Str(d, "leaseId"),
                 ExpiresAt = Field.Str(d, "expiresAt"),
                 RenewAfterMs = Field.Long(d, "renewAfterMs"),
-                Paragraphs = new List<string>(paragraphs.Values),
+                Blocks = list,
+                WithPictures = new List<ClipBlock>(all.Values),
+                Paragraphs = list.ConvertAll(b => b.Text),
             };
         }
     }

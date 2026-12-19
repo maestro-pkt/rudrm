@@ -46,13 +46,22 @@ namespace Rudrm.PowerPointAddIn
     {
         public const string TagName = "RUDRM";
         public const string PlaceholderText = "[Protected content: requires RUDRM add-in]";
+        // A clip's pictures are separate shapes ("slots"), one per picture, tagged with the license.
+        // A slot is a picture while the clip is shown and a grey placeholder box otherwise (saved
+        // files hold only the box), at the same place and size.
+        public const string PicTag = "RUDRM-PIC";
+        private const string PicIndexTag = "RUDRM-PICIDX";
+        private const string PicHashTag = "RUDRM-PICHASH";
+        private const string PicsPendingTag = "RUDRM-PICS"; // on a text region still waiting for its slots
+        public const string PicPlaceholderText = "[Protected picture: requires RUDRM add-in]";
         private const int MinRenewMs = 5000;
         private const int GuardMs = 1000;
 
         private sealed class LiveClip
         {
             public ClipPackage Package;
-            public List<string> Paragraphs; // null = showing the placeholder
+            public List<ClipBlock> Paragraphs; // null = showing the placeholder
+            public List<StitchedPicture> Pictures = new List<StitchedPicture>();
             public Timer RenewTimer;
             public string LastError;
         }
@@ -215,6 +224,7 @@ namespace Rudrm.PowerPointAddIn
                     w * 0.08f, pres.PageSetup.SlideHeight * 0.25f, w * 0.84f, 100f);
                 sh.Tags.Add(TagName, pkg.LicenseId);
                 sh.Name = "RUDRM: " + pkg.Title;
+                sh.Tags.Add(PicsPendingTag, "1");
                 FormatRegion(sh);
                 WriteRegion(pres, sh, Placeholder(pkg, "opening..."));
                 var st = GetOrAdd(pres);
@@ -256,14 +266,19 @@ namespace Rudrm.PowerPointAddIn
             var clip = st.Clips[licenseId];
             try
             {
-                foreach (var sh in Regions(st.Pres, licenseId)) WriteRegion(st.Pres, sh, RegionText(opened.Paragraphs));
+                // The text box holds the text blocks; each picture is its own slot shape below it.
+                var layout = RichLayout.Build(opened.Blocks, "\r", "\v");
+                foreach (var sh in Regions(st.Pres, licenseId)) WriteRegion(st.Pres, sh, layout.Text, layout.Runs);
+                clip.Pictures = opened.WithPictures.Where(b => b.Type == "picture" && b.Picture != null).Select(b => b.Picture).ToList();
+                AddPendingSlots(st.Pres, licenseId, clip.Pictures);
+                WritePictures(st.Pres, licenseId, clip.Pictures);
             }
-            catch (COMException e)
+            catch (Exception e) when (e is COMException || e is InvalidOperationException)
             {
                 Revert(st, licenseId, "could not render: " + e.Message);
                 return;
             }
-            clip.Paragraphs = opened.Paragraphs;
+            clip.Paragraphs = opened.Blocks;
             clip.LastError = null;
             UpdateCapture();
 
@@ -280,6 +295,8 @@ namespace Rudrm.PowerPointAddIn
             clip.Paragraphs = null;
             clip.LastError = reason;
             foreach (var sh in Regions(st.Pres, licenseId)) WriteRegion(st.Pres, sh, Placeholder(clip.Package, reason));
+            WritePictures(st.Pres, licenseId, null);
+            clip.Pictures = new List<StitchedPicture>();
             UpdateCapture();
             Changed();
         }
@@ -297,10 +314,12 @@ namespace Rudrm.PowerPointAddIn
                     var expected = Expected(kv.Value);
                     foreach (var sh in Regions(st.Pres, kv.Key))
                     {
-                        if (Normalize(sh.TextFrame.TextRange.Text) == Normalize(expected)) continue;
+                        if (Normalize(sh.TextFrame.TextRange.Text) == Normalize(expected.Text)) continue;
                         AddInLog.Write("region " + kv.Key + " changed outside the add-in (edit or undo); rewritten");
-                        WriteRegion(st.Pres, sh, expected);
+                        WriteRegion(st.Pres, sh, expected.Text, expected.Runs);
                     }
+                    // Undo can bring a deleted picture back, or a deleted slot; put each slot right.
+                    WritePictures(st.Pres, kv.Key, kv.Value.Paragraphs != null ? kv.Value.Pictures : null);
                 }
             }
             BlankStrays();
@@ -325,6 +344,14 @@ namespace Rudrm.PowerPointAddIn
                     if (sh.TextFrame.TextRange.Text.StartsWith(PlaceholderText)) continue;
                     AddInLog.Write("region " + tag + " found outside its presentation; blanked");
                     WriteRegion(pres, sh, PlaceholderText);
+                }
+                // A picture slot whose clip isn't in this presentation (dragged or pasted in).
+                foreach (var sh in PicSlots(pres, null))
+                {
+                    if (st != null && st.Clips.ContainsKey(SlotLicense(sh))) continue;
+                    if (SlotHash(sh) == "") continue;
+                    AddInLog.Write("picture " + SlotLicense(sh) + " found outside its presentation; blanked");
+                    PutPlaceholder(pres, sh, SlotLicense(sh), SlotIndex(sh));
                 }
             }
         }
@@ -360,8 +387,15 @@ namespace Rudrm.PowerPointAddIn
                 w * 0.08f, pres.PageSetup.SlideHeight * 0.25f, w * 0.84f, 100f);
             sh.Tags.Add(TagName, licenseId);
             sh.Name = "RUDRM: " + clip.Package.Title;
+            sh.Tags.Add(PicsPendingTag, "1");
             FormatRegion(sh);
-            WriteRegion(pres, sh, Expected(clip));
+            var expected = Expected(clip);
+            WriteRegion(pres, sh, expected.Text, expected.Runs);
+            if (clip.Paragraphs != null)
+            {
+                AddPendingSlots(pres, licenseId, clip.Pictures);
+                WritePictures(pres, licenseId, clip.Pictures);
+            } // else the next render adds the slots
             UpdateCapture();
             Changed();
         }
@@ -464,6 +498,7 @@ namespace Rudrm.PowerPointAddIn
             foreach (var kv in st.Clips)
             {
                 foreach (var sh in Regions(st.Pres, kv.Key)) WriteRegion(st.Pres, sh, Placeholder(kv.Value.Package, null));
+                WritePictures(st.Pres, kv.Key, null);
             }
         }
 
@@ -471,7 +506,11 @@ namespace Rudrm.PowerPointAddIn
         {
             foreach (var kv in st.Clips)
             {
-                foreach (var sh in Regions(st.Pres, kv.Key)) WriteRegion(st.Pres, sh, Expected(kv.Value));
+            {
+                var expected = Expected(kv.Value);
+                foreach (var sh in Regions(st.Pres, kv.Key)) WriteRegion(st.Pres, sh, expected.Text, expected.Runs);
+                WritePictures(st.Pres, kv.Key, kv.Value.Paragraphs != null ? kv.Value.Pictures : null);
+            }
             }
         }
 
@@ -492,9 +531,13 @@ namespace Rudrm.PowerPointAddIn
             if (_captureError != null) yield return new InDocClip(null, "capture exclusion: " + _captureError);
         }
 
-        private static string Expected(LiveClip clip)
+        /// <summary>What a region should hold now: the clip's blocks laid out, or its placeholder.
+        /// Blocks are separated by \r (a slide paragraph); a newline inside a block is \v.</summary>
+        private static LaidOut Expected(LiveClip clip)
         {
-            return clip.Paragraphs != null ? RegionText(clip.Paragraphs) : Placeholder(clip.Package, clip.LastError);
+            return clip.Paragraphs != null
+                ? RichLayout.Build(clip.Paragraphs, "\r", "\v")
+                : new LaidOut { Text = Placeholder(clip.Package, clip.LastError) };
         }
 
         private static string Placeholder(ClipPackage pkg, string reason)
@@ -503,20 +546,44 @@ namespace Rudrm.PowerPointAddIn
             return reason == null ? s : s + " - " + reason;
         }
 
-        private static string RegionText(IEnumerable<string> paragraphs)
-        {
-            return string.Join("\r", paragraphs);
-        }
-
         private static string Normalize(string s)
         {
             return (s ?? "").Replace("\r\n", "\r").Replace("\n", "\r").TrimEnd('\r');
         }
 
-        private static void WriteRegion(PowerPoint.Presentation pres, PowerPoint.Shape sh, string text)
+        // Regions start from this size and the theme's body font every write; the text then
+        // shrinks to fit (FormatRegion), so a heading's size is relative to this, not to
+        // whatever an earlier render left behind.
+        private const float BaseFontSize = 18f;
+
+        private static void WriteRegion(PowerPoint.Presentation pres, PowerPoint.Shape sh, string text, IList<FormatRun> runs = null)
         {
             var wasSaved = pres.Saved;
-            try { sh.TextFrame.TextRange.Text = text; }
+            try
+            {
+                var tr = sh.TextFrame.TextRange;
+                tr.Text = text;
+                // Reset, then format by character. Direct formatting only: no markup is pasted.
+                tr.Font.Bold = Mso.MsoTriState.msoFalse;
+                tr.Font.Italic = Mso.MsoTriState.msoFalse;
+                tr.Font.Underline = Mso.MsoTriState.msoFalse;
+                tr.Font.Name = "+mn-lt";
+                tr.Font.Size = BaseFontSize;
+                if (runs != null)
+                {
+                    foreach (var r in runs)
+                    {
+                        var f = tr.Characters(r.Start + 1, r.Length).Font; // 1-based
+                        if (r.Bold) f.Bold = Mso.MsoTriState.msoTrue;
+                        if (r.Italic) f.Italic = Mso.MsoTriState.msoTrue;
+                        if (r.Underline) f.Underline = Mso.MsoTriState.msoTrue;
+                        if (r.Mono) f.Name = "Consolas";
+                        if (r.SizeFactor > 0) f.Size = BaseFontSize * r.SizeFactor;
+                        // Strike-through isn't on the classic Font object; TextFrame2 has it.
+                        if (r.Strike) sh.TextFrame2.TextRange.Characters[r.Start + 1, r.Length].Font.Strike = Mso.MsoTextStrike.msoSingleStrike;
+                    }
+                }
+            }
             finally { pres.Saved = wasSaved; } // rendering/reverting isn't a user edit
         }
 
@@ -533,8 +600,148 @@ namespace Rudrm.PowerPointAddIn
 
         private static bool IsOurs(PowerPoint.Shape sh)
         {
-            try { return !string.IsNullOrEmpty(sh.Tags[TagName]); }
+            try { return !string.IsNullOrEmpty(sh.Tags[TagName]) || !string.IsNullOrEmpty(sh.Tags[PicTag]); }
             catch (COMException) { return false; }
+        }
+
+        // ------------------------------------------------------------ pictures
+
+        private static string Tag(PowerPoint.Shape sh, string name)
+        {
+            try { return sh.Tags[name] ?? ""; }
+            catch (COMException) { return ""; }
+        }
+
+        private static string SlotLicense(PowerPoint.Shape sh) { return Tag(sh, PicTag); }
+        private static string SlotHash(PowerPoint.Shape sh) { return Tag(sh, PicHashTag); }
+        private static int SlotIndex(PowerPoint.Shape sh)
+        {
+            int i;
+            return int.TryParse(Tag(sh, PicIndexTag), out i) ? i : 0;
+        }
+
+        /// <summary>Every picture slot (picture or placeholder) of this license, or of any when null.</summary>
+        private static List<PowerPoint.Shape> PicSlots(PowerPoint.Presentation pres, string licenseId)
+        {
+            var found = new List<PowerPoint.Shape>();
+            try
+            {
+                foreach (PowerPoint.Slide slide in pres.Slides)
+                    foreach (PowerPoint.Shape top in slide.Shapes)
+                        foreach (var sh in Flatten(top))
+                        {
+                            var lic = SlotLicense(sh);
+                            if (lic != "" && (licenseId == null || lic == licenseId)) found.Add(sh);
+                        }
+            }
+            catch (COMException) { }
+            return found;
+        }
+
+        private static PowerPoint.Slide SlideOf(PowerPoint.Shape sh)
+        {
+            object p = sh.Parent;
+            for (var i = 0; i < 3 && p != null; i++)
+            {
+                var slide = p as PowerPoint.Slide;
+                if (slide != null) return slide;
+                p = ((dynamic)p).Parent;
+            }
+            throw new InvalidOperationException("picture's slide not found");
+        }
+
+        /// <summary>Make every slot of the license show picture i (or its placeholder when
+        /// <paramref name="pics"/> is null or has no picture i). Only touches slots that are wrong.</summary>
+        private static void WritePictures(PowerPoint.Presentation pres, string licenseId, IList<StitchedPicture> pics)
+        {
+            var wasSaved = pres.Saved;
+            try
+            {
+                foreach (var sh in PicSlots(pres, licenseId))
+                {
+                    var idx = SlotIndex(sh);
+                    var pic = pics != null && idx < pics.Count ? pics[idx] : null;
+                    var hash = SlotHash(sh);
+                    if (pic == null)
+                    {
+                        if (hash != "") PutPlaceholder(pres, sh, licenseId, idx);
+                    }
+                    else if (hash != pic.Hash)
+                    {
+                        PutPicture(pres, SlideOf(sh), sh, licenseId, idx, pic, sh.Left, sh.Top, sh.Width, sh.Height);
+                    }
+                }
+            }
+            finally { pres.Saved = wasSaved; }
+        }
+
+        /// <summary>For each text region still marked as waiting, add its picture slots below it.</summary>
+        private static void AddPendingSlots(PowerPoint.Presentation pres, string licenseId, IList<StitchedPicture> pics)
+        {
+            var wasSaved = pres.Saved;
+            try
+            {
+                foreach (var sh in Regions(pres, licenseId))
+                {
+                    if (Tag(sh, PicsPendingTag) != "1") continue;
+                    sh.Tags.Delete(PicsPendingTag);
+                    var slide = SlideOf(sh);
+                    var maxW = sh.Width;
+                    var maxH = pres.PageSetup.SlideHeight * 0.5f;
+                    var top = sh.Top + sh.Height + 10f;
+                    for (var i = 0; i < pics.Count; i++)
+                    {
+                        // 96 dpi pixels to points, shrunk to fit; never enlarged.
+                        var scale = Math.Min(0.75f, Math.Min(maxW / pics[i].Width, maxH / pics[i].Height));
+                        var w = pics[i].Width * scale;
+                        var h = pics[i].Height * scale;
+                        PutPicture(pres, slide, null, licenseId, i, pics[i], sh.Left, top, w, h);
+                        top += h + 10f;
+                    }
+                }
+            }
+            finally { pres.Saved = wasSaved; }
+        }
+
+        /// <summary>Replace <paramref name="old"/> (or add, when null) with the picture, embedded.
+        /// The PNG touches the disk for an instant (PictureTempFile).</summary>
+        private static PowerPoint.Shape PutPicture(PowerPoint.Presentation pres, PowerPoint.Slide slide, PowerPoint.Shape old,
+            string licenseId, int index, StitchedPicture pic, float left, float top, float width, float height)
+        {
+            if (old != null) old.Delete();
+            var sh = PictureTempFile.Use(pic.Png, path => slide.Shapes.AddPicture(path,
+                Mso.MsoTriState.msoFalse, Mso.MsoTriState.msoTrue, left, top, width, height));
+            if (sh.Type != Mso.MsoShapeType.msoPicture)
+            {
+                sh.Delete(); // a linked picture would leave the image outside the file
+                throw new InvalidOperationException("the picture was not embedded");
+            }
+            TagSlot(sh, licenseId, index, pic.Hash);
+            sh.AlternativeText = "Protected picture";
+            return sh;
+        }
+
+        private static PowerPoint.Shape PutPlaceholder(PowerPoint.Presentation pres, PowerPoint.Shape old, string licenseId, int index)
+        {
+            var slide = SlideOf(old);
+            float l = old.Left, t = old.Top, w = old.Width, h = old.Height;
+            old.Delete();
+            var sh = slide.Shapes.AddShape(Mso.MsoAutoShapeType.msoShapeRectangle, l, t, w, h);
+            sh.Fill.ForeColor.RGB = 0xE0E0E0;
+            sh.Line.ForeColor.RGB = 0x808080;
+            sh.TextFrame.TextRange.Text = PicPlaceholderText;
+            sh.TextFrame.TextRange.Font.Size = 12;
+            sh.TextFrame.TextRange.Font.Color.RGB = 0x404040;
+            TagSlot(sh, licenseId, index, "");
+            return sh;
+        }
+
+        private static void TagSlot(PowerPoint.Shape sh, string licenseId, int index, string hash)
+        {
+            sh.Tags.Add(PicTag, licenseId);
+            sh.Tags.Add(PicIndexTag, index.ToString());
+            sh.Tags.Add(PicHashTag, hash);
+            sh.Name = "RUDRM picture " + (index + 1);
         }
 
         private static bool ContainsOurs(PowerPoint.Shape sh)

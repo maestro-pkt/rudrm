@@ -1028,7 +1028,7 @@
           <line x1="110" y1="96" x2="385" y2="96" class="msg" marker-end="url(#arrow-10)" />
           <text x="250" y="86" class="msg-label">POST /api/clip {contentId, range, targetApp} (mTLS)</text>
           <text x="24" y="132" class="step-num">2</text>
-          <rect x="226" y="118" width="329" height="28" class="pill" /><text x="390" y="133" class="pill-text">check canClipWord/Ppt, share range, text only</text>
+          <rect x="226" y="118" width="329" height="28" class="pill" /><text x="390" y="133" class="pill-text">check canClipWord/Ppt, share range, picture limits</text>
           <text x="24" y="172" class="step-num">3</text>
           <rect x="236" y="158" width="309" height="28" class="pill pill-accent" /><text x="390" y="173" class="pill-text">sign ML-DSA ClipGrant (single use, 10 min)</text>
           <text x="24" y="212" class="step-num">4</text>
@@ -1053,7 +1053,7 @@
           <rect x="216" y="438" width="349" height="28" class="pill pill-accent" /><text x="390" y="453" class="pill-text">claim once · re-check policy · sign clip license</text>
           <text x="24" y="492" class="step-num">11</text>
           <line x1="390" y1="496" x2="655" y2="496" class="msg msg-crypto" marker-end="url(#arrow-10)" />
-          <text x="525" y="486" class="msg-label">license (bound to user cert + device) + text ciphertext</text>
+          <text x="525" y="486" class="msg-label">license (user cert + device) + text and watermarked tiles</text>
           <text x="24" y="532" class="step-num">12</text>
           <line x1="660" y1="536" x2="875" y2="536" class="msg" marker-end="url(#arrow-10)" />
           <text x="770" y="526" class="msg-label">key-free package → CustomXMLPart</text>
@@ -1097,9 +1097,17 @@
         anything reaches Office. Who the agent acts for is the <em>registered user</em>, switchable
         from its tray icon without a restart. The add-in keeps only the key-free package in the document; it renews
         the lease at 80% of its TTL, strips plaintext out of every save, and falls back to a
-        placeholder on revocation or expiry. A clip is text only: for a document, step 11 sends
-        just its text blocks (never image tiles, which a clip license can't lease either), and the
-        agent turns each block's <code>{b, t, m}</code> JSON into a plain paragraph. Capture exclusion is set by the add-in itself, because
+        placeholder on revocation or expiry. A clip carries text and pictures: for a document or image
+        item, step 11 sends the text blocks and the picture tiles, at most 10 pictures and 25 MB per
+        clip (413 beyond that). At redeem the server decrypts each tile, burns in the clipper's
+        visible watermark (email, time, short license id), and re-encrypts it under the same key.
+        The agent returns each block with its type and formatting marks, and each picture as PNG
+        tiles with their positions. Word and PowerPoint lay the text out character by character
+        (bold, italic, headings, lists); the add-in stitches a picture's tiles into one PNG and
+        embeds it. Word inserts it as embedded Flat OPC (<code>Range.InsertXML</code>);
+        PowerPoint can't take a picture from memory, so each goes through a plaintext PNG in an
+        owner-only temp folder for a few milliseconds, zeroed and deleted at once. Saved files
+        keep placeholders only. Capture exclusion is set by the add-in itself, because
         <code>SetWindowDisplayAffinity</code> only works on the calling process's own windows.
       </figcaption>
     </figure>
@@ -1524,7 +1532,7 @@
     <h2>Enrolling a machine</h2>
     <figure>
       <div class="diagram-frame">
-        <svg viewBox="0 0 1000 560" role="img" aria-label="Sequence diagram: the device service makes two keys in the TPM and an ML-DSA seed sealed to one of them, then asks the server to enrol it. With a valid company machine certificate the server enrols it at once; otherwise the request waits in a queue with a code, an administrator approves it in the console, and the service picks that up on its next try.">
+        <svg viewBox="0 0 1000 560" role="img" aria-label="Sequence diagram: the device service makes two keys in the TPM and an ML-DSA seed sealed to one of them, then asks the server to enrollit. With a valid company machine certificate the server enrols it at once; otherwise the request waits in a queue with a code, an administrator approves it in the console, and the service picks that up on its next try.">
           <defs>
             <marker id="arrow-16" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
@@ -1549,7 +1557,7 @@
           <line x1="100" y1="196" x2="720" y2="196" class="msg" marker-end="url(#arrow-16)" />
           <text x="410" y="187" class="msg-label">POST /api/enrol/nonce, then /api/enrol: both keys sign (+ machine cert)</text>
           <text x="4" y="242" class="step-num">4</text>
-          <rect x="150" y="228" width="700" height="28" class="pill pill-accent" /><text x="500" y="243" class="pill-text">company machine certificate valid? enrol at once. Otherwise queue, code AB12-CD34-EF56</text>
+          <rect x="150" y="228" width="700" height="28" class="pill pill-accent" /><text x="500" y="243" class="pill-text">company machine certificate valid? enrollat once. Otherwise queue, code AB12-CD34-EF56</text>
           <text x="4" y="292" class="step-num">5</text>
           <line x1="720" y1="296" x2="910" y2="296" class="msg" marker-end="url(#arrow-16)" />
           <text x="815" y="287" class="msg-label">device row (or device_enrolments row), audit</text>

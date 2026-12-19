@@ -33,7 +33,6 @@ export default defineEventHandler(async (event) => {
     { userId: user.userId, fingerprint: user.fingerprint, channel: "agent" },
     body,
     {
-      textOnly: true,
       ...(grant.rangeKind === "range" ? { segmentIndexRange: { startIndex: grant.rangeStart!, endIndex: grant.rangeEnd! } } : {}),
     },
   );

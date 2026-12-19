@@ -33,6 +33,7 @@ namespace Rudrm.PowerPointAddIn
 
         private void ThisAddIn_Startup(object sender, EventArgs e)
         {
+            PictureTempFile.Sweep(); // a crash can leave a picture file behind
             Agent = new AgentClient();
             Clips = new ClipManager(Application, Agent);
             Clips.StateChanged += () => { if (_ribbon != null) _ribbon.Invalidate(); };

@@ -22,7 +22,7 @@ import {
   X509Certificate,
 } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { deflateSync } from "node:zlib";
+import { deflateSync, inflateSync } from "node:zlib";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -436,6 +436,36 @@ export function makePng(width = 1200, height = 800) {
 }
 
 /** Width and height from a PNG's IHDR. */
+/** Decode a non-interlaced 8-bit RGB/RGBA PNG (what sharp writes here) to {width, height, channels, data}. */
+export function decodePng(buf) {
+  const { width, height } = pngSize(buf);
+  const depth = buf[24], type = buf[25], interlace = buf[28];
+  const channels = type === 2 ? 3 : type === 6 ? 4 : 0;
+  if (depth !== 8 || !channels || interlace) throw new Error(`unsupported PNG (depth ${depth}, type ${type}, interlace ${interlace})`);
+  const idat = [];
+  for (let p = 8; p < buf.length;) {
+    const len = buf.readUInt32BE(p), name = buf.subarray(p + 4, p + 8).toString("ascii");
+    if (name === "IDAT") idat.push(buf.subarray(p + 8, p + 8 + len));
+    p += 12 + len;
+  }
+  const raw = inflateSync(Buffer.concat(idat));
+  const stride = width * channels;
+  const out = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y++) {
+    const f = raw[y * (stride + 1)];
+    for (let i = 0; i < stride; i++) {
+      const x = raw[y * (stride + 1) + 1 + i];
+      const a = i >= channels ? out[y * stride + i - channels] : 0;
+      const b = y ? out[(y - 1) * stride + i] : 0;
+      const c = y && i >= channels ? out[(y - 1) * stride + i - channels] : 0;
+      const pr = Math.abs(b - c) < Math.abs(a - c) && Math.abs(b - c) <= Math.abs(a + b - 2 * c) ? b
+        : Math.abs(a - c) <= Math.abs(a + b - 2 * c) ? a : c;
+      out[y * stride + i] = (x + (f === 0 ? 0 : f === 1 ? a : f === 2 ? b : f === 3 ? (a + b) >> 1 : pr)) & 255;
+    }
+  }
+  return { width, height, channels, data: out };
+}
+
 export function pngSize(buf) {
   if (buf.subarray(1, 4).toString("ascii") !== "PNG") throw new Error("not a PNG");
   return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };

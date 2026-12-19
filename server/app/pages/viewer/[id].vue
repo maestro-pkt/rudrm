@@ -3,7 +3,7 @@
 // definePageMeta({ layout: false });
 
 
-import { attestDevice, extensionPresent, hostInfo, inProtectedViewer, openProtectedViewer, protectedViewerLink } from "~/utils/drm-extension";
+import { attestDevice, extensionPresent, hostInfo, inProtectedViewer, launchProtectedViewerLink, openProtectedViewer, protectedViewerLink } from "~/utils/drm-extension";
 import { sideText, watermarkStyle } from "~/utils/text-watermark";
 import { agentKeyHolder, workerKeyHolder, type KeyHolder } from "~/utils/key-holder";
 // Viewer for both tiers (plan.md §4/§5). Tier E (threat model T-19, T-20)
@@ -73,22 +73,29 @@ let userEmail: string | undefined;
 // The viewer's 7-digit user number, for the text watermark (utils/text-watermark.ts).
 let userNumber = "";
 
-async function openProtected(): Promise<boolean> {
+// Why the protected viewer didn't open, shown in a dialog (set only by a click, not by the automatic try on load).
+const protectedError = ref("");
+
+// Through the extension, or, without it, the rudrm:// link (no handler registered = nothing opens).
+async function openProtected(fromClick = true): Promise<boolean> {
   protectedMessage.value = "Opening the protected viewer…";
-  console.info("[rudrm] asking the extension to open the protected viewer");
-  const r = await openProtectedViewer(contentId);
+  console.info("[rudrm] opening the protected viewer", protectedLink.value ? "(rudrm:// link)" : "(extension)");
+  const r = protectedLink.value
+    ? await launchProtectedViewerLink(protectedLink.value)
+    : await openProtectedViewer(contentId);
   console.info("[rudrm] protected viewer:", r.ok ? "opened" : `failed: ${r.error}`);
   protectedMessage.value = r.ok
     ? "Opened in the RUDRM protected viewer. Look for its window."
     : `The protected viewer didn't open: ${r.error}`;
+  if (!r.ok && fromClick) protectedError.value = `The protected viewer didn't open: ${r.error}.`;
   return r.ok;
 }
 const clipMessage = ref("");
 const clipBusy = ref(false);
 const viewPolicy = computed(() => contentMeta.value?.policies.find((p) => p.tier === viewTier.value));
 const canClip = computed(() => ({
-  word: !!contentMeta.value && contentMeta.value.contentType !== "image" && !!viewPolicy.value?.canClipWord,
-  ppt: !!contentMeta.value && contentMeta.value.contentType !== "image" && !!viewPolicy.value?.canClipPpt,
+  word: !!contentMeta.value && !!viewPolicy.value?.canClipWord,
+  ppt: !!contentMeta.value && !!viewPolicy.value?.canClipPpt,
 }));
 // Sharing (plan.md §8) offered only where the viewing tier's rules allow it.
 // A selection needs text to select; someone who was themselves shared only a
@@ -251,6 +258,27 @@ async function printNow(clean: boolean) {
     await loadPrintReqs();
   }
 }
+
+// Toolbar menus: Copy to…, Share with…, Print… (one popup each; the actions are the functions above).
+const copyMenu = ref();
+const shareMenu = ref();
+const printMenu = ref();
+const copyItems = computed(() => [
+  { label: "Word", disabled: !canClip.value.word, command: () => copyTo("word") },
+  { label: "PowerPoint", disabled: !canClip.value.ppt, command: () => copyTo("ppt") },
+]);
+const shareItems = computed(() => [
+  { label: "Selected text", visible: canShare.value.part, command: () => openShare(false) },
+  { label: "Entire document", visible: canShare.value.whole, command: () => openShare(true) },
+]);
+// One entry per kind of print: ask, wait for the owner, or print with the approval.
+function printItem(clean: boolean, label: string) {
+  const status = openPrint(clean)?.status;
+  if (status === "approved") return { label: `${label}: print now`, disabled: printing.value, command: () => printNow(clean) };
+  if (status === "pending") return { label: `${label} (request sent)`, disabled: true };
+  return { label: `${label}…`, command: () => openPrintAsk(clean) };
+}
+const printItems = computed(() => [printItem(false, "Protected document"), printItem(true, "Without watermark")]);
 
 const textHost = ref<HTMLDivElement | null>(null);
 const canvas = ref<HTMLCanvasElement | null>(null);
@@ -690,7 +718,7 @@ onMounted(async () => {
         canOpenProtected.value = true;
         // Tier E is preferred: open the protected viewer straight away, without showing Tier D
         // first. Only if it can't open does an E-or-D item fall back to Tier D (the message says why).
-        if ((await openProtected()) || !tiers.includes("D")) {
+        if ((await openProtected(false)) || !tiers.includes("D")) {
           status.value = "elsewhere";
           return;
         }
@@ -799,8 +827,8 @@ onUnmounted(() => {
         and recording are blocked. It isn't shown in the browser.
       </p>
       <p>{{ protectedMessage }}</p>
-      <a v-if="protectedLink" :href="protectedLink" class="protected-link">Open protected viewer</a>
-      <button v-else @click="openProtected">Open protected viewer</button>
+      <a v-if="protectedLink" :href="protectedLink" class="protected-link" @click.prevent="openProtected()">Open protected viewer</a>
+      <button v-else @click="openProtected()">Open protected viewer</button>
     </div>
     <div v-else-if="status === 'managed-only'" class="managed-only" role="alert">
       <h1>This item needs a managed device</h1>
@@ -811,38 +839,30 @@ onUnmounted(() => {
       <p v-if="tierEReason">{{ tierEReason }}</p>
     </div>
     <header v-show="status === 'ready'" class="viewer-toolbar">
-          <button :disabled="!canClip.word || clipBusy" @click="copyTo('word')"
-            :title="canClip.word ? 'Clip the selection (or the whole item) into Word' : 'Not allowed by this item’s policy'">
-            Copy to Word…
+          <button :disabled="(!canClip.word && !canClip.ppt) || clipBusy" aria-haspopup="menu"
+            title="Clip the selection (or the whole item) into Office" @click="copyMenu.toggle($event)">
+            Copy to…
           </button>
-          <button :disabled="!canClip.ppt || clipBusy" @click="copyTo('ppt')"
-            :title="canClip.ppt ? 'Clip the selection (or the whole item) into PowerPoint' : 'Not allowed by this item’s policy'">
-            Copy to PowerPoint…
-          </button>
+          <Menu ref="copyMenu" popup :model="copyItems" />
           <span class="clip-message">{{ clipMessage }}</span>
-          <button v-if="canShare.part" @click="openShare(false)"
-            title="Share the text you have highlighted with other people">Share selection…</button>
-          <button v-if="canShare.whole" @click="openShare(true)"
-            title="Share the whole item with other people">Share all…</button>
+          <template v-if="canShare.part || canShare.whole">
+            <button aria-haspopup="menu" title="Share this item with other people" @click="shareMenu.toggle($event)">
+              Share with…
+            </button>
+            <Menu ref="shareMenu" popup :model="shareItems" />
+          </template>
           <span class="clip-message">{{ shareMessage }}</span>
           <template v-if="canAskPrint">
-            <button v-if="openPrint(false)?.status === 'approved'" :disabled="printing" @click="printNow(false)"
-              title="Uses your approval: one print">Print…</button>
-            <button v-else :disabled="openPrint(false)?.status === 'pending'" @click="openPrintAsk(false)"
-              title="Ask the owner for permission to print once">
-              {{ openPrint(false) ? "Print request sent" : "Request print…" }}
+            <button aria-haspopup="menu" :disabled="printing" title="Ask the owner for permission to print once"
+              @click="printMenu.toggle($event)">
+              Print…
             </button>
-            <button v-if="openPrint(true)?.status === 'approved'" :disabled="printing" @click="printNow(true)"
-              title="Uses your approval: one print, no watermarks">Print without watermark…</button>
-            <button v-else :disabled="openPrint(true)?.status === 'pending'" @click="openPrintAsk(true)"
-              title="Ask the owner for permission to print once, without watermarks">
-              {{ openPrint(true) ? "Print request sent" : "Request print without watermark…" }}
-            </button>
+            <Menu ref="printMenu" popup :model="printItems" />
             <span class="clip-message">{{ printMessage }}</span>
           </template>
-          <a v-if="protectedLink" :href="protectedLink" class="protected-link"
+          <a v-if="protectedLink" :href="protectedLink" class="protected-link" @click.prevent="openProtected()"
             title="Tier E: the agent's own window, hidden from screen capture">Open in protected viewer</a>
-          <button v-else-if="canOpenProtected" @click="openProtected"
+          <button v-else-if="canOpenProtected" @click="openProtected()"
             title="Tier E: the agent's own window, hidden from screen capture">
             Open in protected viewer
           </button>
@@ -895,6 +915,13 @@ onUnmounted(() => {
       <template #footer>
         <Button label="Cancel" severity="secondary" text @click="printAskOpen = false" />
         <Button label="Send request" :disabled="!printJustification.trim()" :loading="printBusy" @click="sendPrintAsk" />
+      </template>
+    </Dialog>
+    <Dialog :visible="!!protectedError" modal header="Protected viewer" :style="{ width: '28rem' }"
+            @update:visible="protectedError = ''">
+      <p role="alert">{{ protectedError }}</p>
+      <template #footer>
+        <Button label="OK" @click="protectedError = ''" />
       </template>
     </Dialog>
     <Dialog v-model:visible="shareOpen" modal header="Share" :style="{ width: '32rem' }">

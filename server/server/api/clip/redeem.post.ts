@@ -10,13 +10,14 @@
 // records which device redeemed it, so only that person on that machine can
 // lease keys for the clip afterwards.
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, gt, gte, isNull, lte, ne } from "drizzle-orm";
+import { and, asc, eq, gt, gte, isNull, lte } from "drizzle-orm";
 import { createError, defineEventHandler, readBody } from "h3";
 import { db } from "../../db";
-import { clipGrants, content, licenses, policies, segments } from "../../db/schema";
+import { clipGrants, content, licenses, policies, segments, users } from "../../db/schema";
 import { getEffectiveAccess } from "../../utils/access";
 import { appendAudit } from "../../utils/audit";
 import { authenticateClipCaller } from "../../utils/clip-caller";
+import { assertClipFits, watermarkClipTile } from "../../utils/clip-segments";
 import type { DeviceSignedFields } from "../../utils/device-auth";
 import { assertUuid } from "../../utils/ids";
 import { signLicense } from "../../utils/license-token";
@@ -73,9 +74,10 @@ export default defineEventHandler(async (event) => {
   const segmentRows = await db
     .select()
     .from(segments)
-    // Text only: a document's image tiles stay out of Office clips.
-    .where(and(eq(segments.contentId, grant.contentId), ne(segments.kind, "image_tile"), rangeFilter))
+    .where(and(eq(segments.contentId, grant.contentId), rangeFilter))
     .orderBy(asc(segments.segmentIndex));
+  assertClipFits(segmentRows);
+  const [clipper] = await db.select({ email: users.email }).from(users).where(eq(users.id, grant.userId)).limit(1);
 
   const licenseId = randomUUID();
   const expiresAt =
@@ -118,18 +120,30 @@ export default defineEventHandler(async (event) => {
       deviceId: device.id,
       targetApp: grant.targetApp,
       segmentCount: segmentRows.length,
+      pictureTiles: segmentRows.filter((s) => s.kind === "image_tile").length,
     }, tx);
   });
 
-  // Ciphertext only (iv||tag||ct, as stored) - the DEKs come later, per
-  // lease, ML-KEM-wrapped to the agent (POST /api/clip/lease).
+  // Ciphertext only (iv||tag||ct) - the DEKs come later, per lease,
+  // ML-KEM-wrapped to the agent (POST /api/clip/lease). Picture tiles are
+  // opened here, watermarked with the clipper's name, and sealed again under
+  // the same DEK (utils/clip-segments.ts); their position and size go along so
+  // the add-in can put the tiles back together.
+  const label = `${clipper?.email ?? grant.userId} · ${now.toISOString()} · clip:${licenseId.slice(0, 8)}`;
   const segmentBlobs = await Promise.all(
-    segmentRows.map(async (seg) => ({
-      segmentId: seg.id,
-      index: seg.segmentIndex,
-      kind: seg.kind,
-      ciphertext: (await getObject(seg.objectKey)).toString("base64"),
-    })),
+    segmentRows.map(async (seg) => {
+      const stored = await getObject(seg.objectKey);
+      const tile = seg.kind === "image_tile";
+      return {
+        segmentId: seg.id,
+        index: seg.segmentIndex,
+        kind: seg.kind,
+        ciphertext: (tile ? await watermarkClipTile(seg, stored, label) : stored).toString("base64"),
+        ...(tile
+          ? { block: seg.blockIndex, left: seg.tileLeft, top: seg.tileTop, width: seg.tileWidth, height: seg.tileHeight }
+          : {}),
+      };
+    }),
   );
 
   return {

@@ -3,7 +3,7 @@
 // stores (only encrypted blocks, no HTML), what a client decrypts back, and
 // the parser's guards.
 import { beforeAll, describe, expect, it } from "vitest";
-import { aesGcmDecrypt, clipLease, deviceKeyFor, deviceSigned, fixture, http, lease, makePng, pngSize } from "../lib/drm.mjs";
+import { aesGcmDecrypt, clipLease, decodePng, deviceKeyFor, deviceSigned, fixture, http, lease, makePng, pngSize } from "../lib/drm.mjs";
 import { createContent, deviceId, expectStatus, getJson, license, psql } from "./util";
 
 const png = (w: number, h: number) => `data:image/png;base64,${makePng(w, h).toString("base64")}`;
@@ -110,7 +110,7 @@ describe("P8 documents", () => {
     expect(psql("select count(*) from content")).toBe(before);
   });
 
-  it("P8-46 a document's text can be clipped to Office; its images can't", async () => {
+  it("P8-46 a document clips to Office with its pictures: watermarked tiles, text blocks, in order", async () => {
     // alice creates it, so her device (device-01) can redeem the grant.
     const clipHtml = `<h1>Clip <em>title</em></h1><p>${'<img src="' + png(600, 100) + '">'}</p><p>After the image.</p>`;
     const r = await create(clipHtml, {
@@ -126,9 +126,9 @@ describe("P8 documents", () => {
 
     // Policy still decides: PowerPoint is off for D.
     expectStatus(await clipReq({ targetApp: "ppt" }), 403, "does not allow clipping to ppt");
-    // A range that covers only image tiles has nothing to clip.
+    // A range of only picture tiles is a valid clip now.
     const t0 = tiles[0].segmentIndex, t1 = tiles[tiles.length - 1].segmentIndex;
-    expectStatus(await clipReq({ range: { kind: "range", startIndex: t0, endIndex: t1 } }), 400, "no text to clip");
+    expectStatus(await clipReq({ range: { kind: "range", startIndex: t0, endIndex: t1 } }), 200);
 
     const g = await clipReq({ range: { kind: "whole" } });
     expectStatus(g, 200);
@@ -136,22 +136,60 @@ describe("P8 documents", () => {
     const fields = await deviceSigned(dev, deviceKeyFor(), `clip-redeem\n${g.data.grantId}`);
     const red = await http("alice", "POST", "/api/clip/redeem", { ...fields, grantId: g.data.grantId });
     expectStatus(red, 200);
-    // Text blocks only, in order; no image tile is handed out.
-    expect(red.data.segments.map((s: any) => s.kind)).toEqual(["rich_text", "rich_text"]);
+    // Every segment in reading order: text blocks and the picture's tiles, with positions.
+    const kinds = red.data.segments.map((s: any) => s.kind);
+    expect(kinds[0]).toBe("rich_text");
+    expect(kinds.filter((k: string) => k === "image_tile").length).toBe(tiles.length);
+    expect(kinds[kinds.length - 1]).toBe("rich_text");
     const l = await clipLease(dev, deviceKeyFor(), red.data.licenseId, red.data.segments.map((s: any) => s.segmentId));
     expect(l.error).toBeUndefined();
-    const blocks = red.data.segments.map((s: any) =>
-      JSON.parse(aesGcmDecrypt(l.deks.get(s.segmentId), Buffer.from(s.ciphertext, "base64")).toString("utf8")));
+    const plainOf = (s: any) => aesGcmDecrypt(l.deks.get(s.segmentId), Buffer.from(s.ciphertext, "base64"));
+    const blocks = red.data.segments.filter((s: any) => s.kind === "rich_text").map((s: any) => JSON.parse(plainOf(s).toString("utf8")));
     expect(blocks.map((b: any) => [b.b, b.t])).toEqual([["h1", "Clip title"], ["p", "After the image."]]);
-    // Nor can the clip license lease an image tile's key.
-    const img = await clipLease(dev, deviceKeyFor(), red.data.licenseId, [tiles[0].id]);
-    expect(img.error).toContain("images aren't part of a clip");
+
+    // Tiles are valid PNGs at their stored position and size, and carry the clipper's
+    // watermark: they differ from the stored original that a viewer lease decrypts.
+    const sent = red.data.segments.filter((s: any) => s.kind === "image_tile");
+    for (const s of sent) {
+      const meta0 = tiles.find((t: any) => t.id === s.segmentId);
+      expect([s.left, s.top, s.width, s.height]).toEqual([meta0.tileLeft, meta0.tileTop, meta0.tileWidth, meta0.tileHeight]);
+      const sz = pngSize(plainOf(s));
+      expect([sz.width, sz.height]).toEqual([s.width, s.height]);
+    }
+    // The source is known (makePng, 600x100), so compare each tile's pixels with its region:
+    // the watermark must have changed some of them.
+    const src = decodePng(makePng(600, 100));
+    let changed = 0;
+    for (const s of sent) {
+      const t = decodePng(plainOf(s));
+      for (let y = 0; y < t.height; y++) for (let x = 0; x < t.width; x++) for (let c = 0; c < 3; c++) {
+        const a = t.data[(y * t.width + x) * t.channels + c];
+        const b = src.data[((s.top + y) * src.width + s.left + x) * src.channels + c];
+        if (Math.abs(a - b) > 2) { changed++; break; }
+      }
+    }
+    expect(changed).toBeGreaterThan(50);
   });
 
-  it("P8-48 image items still can't be clipped", async () => {
+  it("P8-48 an image item clips to Office as watermarked tiles; the browser lease route still refuses its clip license", async () => {
     const item = await createContent("alice", "image-basic.json", { policies: [{ tier: "D", canView: true, canClipWord: true }] });
-    expectStatus(await http("alice", "POST", "/api/clip", { contentId: item.id, tier: "D", targetApp: "word" }),
-      400, "images can't be clipped");
+    const g = await http("alice", "POST", "/api/clip", { contentId: item.id, tier: "D", targetApp: "word" });
+    expectStatus(g, 200);
+    const dev = await deviceId();
+    const fields = await deviceSigned(dev, deviceKeyFor(), `clip-redeem\n${g.data.grantId}`);
+    const red = await http("alice", "POST", "/api/clip/redeem", { ...fields, grantId: g.data.grantId });
+    expectStatus(red, 200);
+    expect(red.data.segments.length).toBeGreaterThan(0);
+    expect(red.data.segments.every((s: any) => s.kind === "image_tile" && s.width > 0 && s.height > 0)).toBe(true);
+    const browser = await lease("alice", red.data.licenseId, red.data.segments.map((s: any) => s.segmentId));
+    expect(browser.error).toBeDefined();
+  });
+
+  it("P8-49 a clip over the picture limits is refused at the grant", async () => {
+    const many = Array.from({ length: 11 }, () => `<p><img src="${png(8, 8)}"></p>`).join("");
+    const r = await create(many, { policies: [{ tier: "D", canView: true, canClipWord: true }, { tier: "E", canView: true }] });
+    expectStatus(r, 200);
+    expectStatus(await http("alice", "POST", "/api/clip", { contentId: r.data.id, tier: "D", targetApp: "word" }), 413, "at most 10 pictures");
   });
 });
 

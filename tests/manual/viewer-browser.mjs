@@ -149,8 +149,9 @@ try {
     }, meta.segments);
     check("P4-11 canvas sized to the image", tiles.w === meta.imageWidth && tiles.h === meta.imageHeight, `${tiles.w}x${tiles.h}`);
     check("P4-11 every tile drawn", painted.every(Boolean), `${painted.filter(Boolean).length}/${painted.length} tiles have pixels at their centre`);
-    const disabled = await page.getByRole("button", { name: "Copy to Word…" }).isDisabled();
-    check("P7 clip buttons off for images", disabled, "clips are text-only");
+    const imgPol = (meta.policies ?? []).find((p) => p.tier === "D") ?? {};
+    const disabled = await menuItemDisabled(page, "Copy to…", "Word");
+    check("P7 clip buttons follow policy for images", disabled === !imgPol.canClipWord, `word ${disabled ? "off" : "on"}`);
     check("no console errors", consoleErrors.length === 0, consoleErrors.join(" | ").slice(0, 300));
     throw { done: true };
   }
@@ -171,11 +172,11 @@ try {
     // Documents (milestone 8): blocks render inside the closed shadow root, so
     // the page can't see them; the screenshot is the check that they drew.
     check("P8 document: no plaintext in page DOM text", !/Quarterly|Revenue|paragraph/i.test(domText), `${domText.length} chars`);
-    // A document's text can be clipped (images stay behind): the buttons
+    // A document's text and pictures can be clipped: the buttons
     // follow the viewing tier's policy, as for plain text.
     const pol = (meta.policies ?? []).find((p) => p.tier === "D") ?? {};
-    const wordOff = await page.getByRole("button", { name: "Copy to Word…" }).isDisabled();
-    const pptOff = await page.getByRole("button", { name: "Copy to PowerPoint…" }).isDisabled();
+    const wordOff = await menuItemDisabled(page, "Copy to…", "Word");
+    const pptOff = await menuItemDisabled(page, "Copy to…", "PowerPoint");
     check("P8 document: clip buttons follow policy", wordOff === !pol.canClipWord && pptOff === !pol.canClipPpt,
       `word ${wordOff ? "off" : "on"}, ppt ${pptOff ? "off" : "on"}`);
     if (!wordOff) {
@@ -186,12 +187,12 @@ try {
       await page.mouse.down();
       await page.mouse.move(b.x + 60, b.y + 20, { steps: 5 });
       await page.mouse.up();
-      await page.getByRole("button", { name: "Copy to Word…" }).click();
+      await clickMenuItem(page, "Copy to…", "Word");
       const msg = page.locator(".clip-message");
       await msg.filter({ hasText: /Ready|failed/ }).waitFor({ timeout: 10_000 });
       check("P8 document: Copy to Word (selection)", (await msg.innerText()).includes("the selected text"), await msg.innerText());
       await page.evaluate(() => document.getSelection()?.removeAllRanges());
-      await page.getByRole("button", { name: "Copy to Word…" }).click();
+      await clickMenuItem(page, "Copy to…", "Word");
       await page.waitForTimeout(1500);
       check("P8 document: Copy to Word (whole)", (await msg.innerText()).includes("the whole item"), await msg.innerText());
     }
@@ -206,7 +207,7 @@ try {
   await page.mouse.down();
   await page.mouse.move(box.x + 200, box.y + 12, { steps: 5 });
   await page.mouse.up();
-  await page.getByRole("button", { name: "Copy to Word…" }).click();
+  await clickMenuItem(page, "Copy to…", "Word");
   const msg = page.locator(".clip-message");
   await msg.filter({ hasText: /Ready|failed/ }).waitFor({ timeout: 10000 });
   const text = await msg.innerText();
@@ -215,11 +216,11 @@ try {
   // Without a selection: the whole item.
   await page.evaluate(() => document.getSelection()?.removeAllRanges());
   await page.mouse.click(5, 5);
-  await page.getByRole("button", { name: "Copy to Word…" }).click();
+  await clickMenuItem(page, "Copy to…", "Word");
   await msg.filter({ hasText: /whole item|failed/ }).waitFor({ timeout: 10000 });
   check("P7 viewer Copy to Word (whole)", (await msg.innerText()).includes("the whole item"), await msg.innerText());
 
-  const pptDisabled = await page.getByRole("button", { name: "Copy to PowerPoint…" }).isDisabled();
+  const pptDisabled = await menuItemDisabled(page, "Copy to…", "PowerPoint");
   check("P7 PowerPoint button follows policy", pptDisabled, "canClipPpt is false for tier D in the fixture");
 
   check("no console errors", consoleErrors.length === 0, consoleErrors.join(" | ").slice(0, 300));
@@ -239,3 +240,19 @@ try {
 }
 console.log(results.join("\n"));
 console.log(`artifacts: ${out}`);
+
+// Toolbar menus: the actions sit under "Copy to…", "Share with…" and "Print…".
+// True if the menu item is off (or the whole menu button is).
+async function menuItemDisabled(page, menu, item) {
+  const top = page.getByRole("button", { name: menu });
+  if (await top.isDisabled()) return true;
+  await top.click();
+  const off = await page.getByRole("menuitem", { name: item }).isDisabled();
+  await page.keyboard.press("Escape");
+  return off;
+}
+
+async function clickMenuItem(page, menu, item) {
+  await page.getByRole("button", { name: menu }).click();
+  await page.getByRole("menuitem", { name: item }).click();
+}

@@ -5,13 +5,14 @@
 // the grant is redeemed later by rudrm-agent (POST /api/clip/redeem), which
 // is what actually receives the encrypted segments.
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, count, eq, gte, lte, max, ne } from "drizzle-orm";
+import { and, eq, gte, lte, max } from "drizzle-orm";
 import { createError, defineEventHandler, readBody } from "h3";
 import { db } from "../db";
 import { clipGrants, content, policies, segments } from "../db/schema";
 import type { MtlsContext } from "../middleware/mtls";
 import { getEffectiveAccess } from "../utils/access";
 import { appendAudit } from "../utils/audit";
+import { assertClipFits } from "../utils/clip-segments";
 import { assertUuid } from "../utils/ids";
 import { signClipGrant, type ClipGrantPayload } from "../utils/license-token";
 import type { Tier } from "../utils/policy";
@@ -73,13 +74,6 @@ export default defineEventHandler(async (event) => {
   const [contentRow] = await db.select().from(content).where(eq(content.id, body.contentId)).limit(1);
   if (!contentRow) fail(404, "content not found");
   if (contentRow.status !== "active") fail(403, "content is not active");
-  // Images into Office are planned but not built - the add-ins only render
-  // text paragraphs so far. Refuse up front rather than hand out a grant
-  // the add-in can't use. A document's text blocks can be clipped (rudrm-agent
-  // turns each rich_text block into a plain paragraph); its images stay
-  // out of the clip (redeem only sends text segments).
-  if (contentRow.contentType === "image") fail(400, "images can't be clipped into Office yet");
-
   const now = new Date();
   if (now < contentRow.notBefore || now > contentRow.notAfter) {
     fail(403, "content is outside its access window");
@@ -107,18 +101,16 @@ export default defineEventHandler(async (event) => {
   if (range.kind === "range" && range.endIndex > maxIndex) {
     fail(400, `range is past the last segment (index ${maxIndex})`);
   }
-  // A document range can cover only images; then there's nothing to clip.
-  if (contentRow.contentType === "document") {
-    const [{ textCount }] = await db
-      .select({ textCount: count() })
+  // Pictures count against the clip's limits (utils/clip-segments.ts); redeem checks again.
+  assertClipFits(
+    await db
+      .select({ kind: segments.kind, blockIndex: segments.blockIndex, sizeBytes: segments.sizeBytes })
       .from(segments)
       .where(and(
         eq(segments.contentId, body.contentId),
-        ne(segments.kind, "image_tile"),
         range.kind === "range" ? and(gte(segments.segmentIndex, range.startIndex), lte(segments.segmentIndex, range.endIndex)) : undefined,
-      ));
-    if (textCount === 0) fail(400, "there is no text to clip in that range");
-  }
+      )),
+  );
 
   // A share recipient can only clip within what was shared to them.
   if (access.via === "share" && access.shareRange?.kind === "range") {

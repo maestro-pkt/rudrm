@@ -69,6 +69,16 @@ namespace Rudrm.WordAddIn
                     AddInLog.Error("DocumentBeforePrint", ex);
                 }
             };
+            // A picture's right-click menu has Save as Picture, Copy, Cut and Edit Alt Text; on
+            // protected content there is no menu at all (selecting a picture selects it first).
+            Application.WindowBeforeRightClick += (Word.Selection sel, ref bool cancel) =>
+            {
+                try { if (Clips.SelectionTouchesProtected(sel)) cancel = true; }
+                catch (Exception ex)
+                {
+                    AddInLog.Error("WindowBeforeRightClick", ex);
+                }
+            };
             Application.WindowActivate += (doc, wn) => { if (_ribbon != null) _ribbon.Invalidate(); };
 
             // Documents opened before the add-in finished loading (e.g. Word
