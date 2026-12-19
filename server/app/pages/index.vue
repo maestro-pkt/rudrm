@@ -22,7 +22,11 @@ function openContent() {
 </script>
 
 <template>
-  <main class="pq-page landing">
+  <!-- No usable certificate: the public sales page. Until /api/session answers
+       (the browser asks, SSR can't) neither version is drawn, so a signed-in
+       person never sees the other one flash by. -->
+  <LandingPage v-if="session && !session.signedIn" :reason="session.reason" />
+  <main v-else-if="session" class="pq-page landing">
     <BrandLogo class="hero-logo" />
     <h1>Protected text and images</h1>
     <p class="pq-lede">
@@ -32,21 +36,13 @@ function openContent() {
 
     <section class="pq-band" aria-live="polite">
       <h2 class="first">Your certificate</h2>
-      <p v-if="!session" class="pq-muted">Checking…</p>
-      <template v-else-if="session.signedIn">
+      <template v-if="session.signedIn">
         <p class="pq-ok">Signed in as <strong>{{ session.displayName }}</strong> ({{ session.email }}).</p>
         <p class="next">
           <NuxtLink to="/content">My content</NuxtLink>
           <NuxtLink to="/content/new">Protect something new</NuxtLink>
           <NuxtLink to="/inbox">Shared with me</NuxtLink>
-        </p>
-      </template>
-      <template v-else>
-        <p class="pq-error">Not signed in: {{ session.reason }}.</p>
-        <p class="pq-muted">
-          You need a client certificate from this deployment's PKI, installed in Windows or your
-          browser, and chosen when the browser asks. If you chose Cancel or the wrong one, close
-          every browser window and open this page again. Setup steps are in <code>pki/README.md</code>.
+          <NuxtLink to="/about">About RUDRM</NuxtLink>
         </p>
       </template>
     </section>
@@ -57,10 +53,9 @@ function openContent() {
       <div class="open-row">
         <InputText v-model="contentId" placeholder="9605cd8a-b6b3-4b72-be7d-8ad90a8974d7"
                    aria-label="Content ID" class="grow" @keydown.enter="openContent" />
-        <Button label="Open" :disabled="!session?.signedIn" @click="openContent" />
+        <Button label="Open" @click="openContent" />
       </div>
       <p v-if="idError" class="pq-error">{{ idError }}</p>
-      <p v-else-if="session && !session.signedIn" class="pq-muted">Sign in with a certificate first.</p>
     </section>
 
     <p class="pq-muted footnote">

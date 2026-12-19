@@ -32,7 +32,7 @@ const browser = await chromium.launch({ channel, headless: true });
 const as = async (who) => {
   const context = await browser.newContext({
     ignoreHTTPSErrors: true,
-    viewport: { width: 1280, height: 800 },
+    viewport: { width: 1280, height: who === "alice" ? 1180 : 800 },
     clientCertificates: [{
       origin: SERVER,
       certPath: join(PKI_OUT, "classical", "users", `${who}.crt`),
@@ -41,7 +41,7 @@ const as = async (who) => {
   });
   return context.newPage();
 };
-const shot = (page, name) => page.screenshot({ path: join(OUT, `${name}.jpg`), type: "jpeg", quality: 82 });
+const shot = async (page, name) => { await page.evaluate(() => scrollTo(0, 0)); return page.screenshot({ path: join(OUT, `${name}.jpg`), type: "jpeg", quality: 82 }); };
 
 try {
   const alice = await as("alice");
