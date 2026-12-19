@@ -9,6 +9,7 @@ const step = ref("1");
 const title = ref("");
 const html = ref("");
 const rules = ref<RulesForm>(defaultRules());
+const metadata = ref<{ tag: string; value: string }[]>([]);
 const recipients = ref<RecipientRow[]>([]);
 const busy = ref(false);
 const error = ref("");
@@ -54,6 +55,7 @@ async function create() {
       title: title.value.trim(),
       contentType: "document",
       html: html.value,
+      metadata: metadata.value.filter((m) => m.tag.trim()),
       ...rulesBody(rules.value, recipients.value),
     };
     const res = await api<{ id: string }>("/api/content", { method: "POST", body });
@@ -127,6 +129,7 @@ async function create() {
               </small>
             </div>
             <ul v-if="contentProblems.length" class="problems pq-muted"><li v-for="p in contentProblems" :key="p">{{ p }}</li></ul>
+            <MetadataEditor v-model="metadata" />
             <div class="pq-actions">
               <Button label="Next: rules" :disabled="contentProblems.length > 0" @click="step = '2'" />
             </div>

@@ -9,6 +9,7 @@ import { createError, defineEventHandler } from "h3";
 import { db } from "../../db";
 import { content, shares, users } from "../../db/schema";
 import type { MtlsContext } from "../../middleware/mtls";
+import { countRows, pageParams } from "../../utils/paging";
 import { latestRequestsBy } from "../../utils/extensions";
 
 export default defineEventHandler(async (event) => {
@@ -17,6 +18,8 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 401, statusMessage: "a user client certificate is required" });
   }
 
+  const { limit, offset } = pageParams(event);
+  const mine = eq(shares.sharedTo, mtls.userId);
   const owner = alias(users, "owner");
   const rows = await db
     .select({
@@ -40,13 +43,15 @@ export default defineEventHandler(async (event) => {
     .from(shares)
     .innerJoin(content, eq(shares.contentId, content.id))
     .innerJoin(owner, eq(owner.id, content.createdBy))
-    .where(eq(shares.sharedTo, mtls.userId))
-    .orderBy(desc(shares.createdAt));
+    .where(mine)
+    .orderBy(desc(shares.createdAt), desc(shares.id))
+    .limit(limit)
+    .offset(offset);
 
   // The latest extension request per share, so the inbox can say "asked".
   const { byShare } = await latestRequestsBy(mtls.userId);
   const now = new Date();
-  return rows.map(({ contentStatus, ...r }) => {
+  const page = rows.map(({ contentStatus, ...r }) => {
     const req = byShare.get(r.shareId);
     return {
       ...r,
@@ -56,4 +61,5 @@ export default defineEventHandler(async (event) => {
       status: r.revokedAt ? "revoked" : now > r.notAfter ? "expired" : "active",
     };
   });
+  return { rows: page, total: await countRows(shares, mine) };
 });

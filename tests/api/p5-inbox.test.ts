@@ -33,7 +33,7 @@ describe("P5 recipient view", () => {
   });
 
   it("P5-14 items addressed to you are listed under Sent to you, with who sent them; shares and other people's items aren't", async () => {
-    const bob = await getJson("bob", "/api/content/received");
+    const bob = (await getJson("bob", "/api/content/received")).rows;
     const row = bob.find((r: any) => r.contentId === item.id);
     expect(row).toMatchObject({
       title: expect.stringContaining("P5-13 snippet"),
@@ -43,10 +43,10 @@ describe("P5 recipient view", () => {
     });
     expect(row.fromName).toBeTruthy();
     // carol only holds a share: it's in her share inbox, not her received list.
-    expect((await getJson("carol", "/api/content/received")).some((r: any) => r.contentId === item.id)).toBe(false);
-    expect((await getJson("carol", "/api/shares/inbox")).some((r: any) => r.contentId === item.id)).toBe(true);
+    expect((await getJson("carol", "/api/content/received")).rows.some((r: any) => r.contentId === item.id)).toBe(false);
+    expect((await getJson("carol", "/api/shares/inbox")).rows.some((r: any) => r.contentId === item.id)).toBe(true);
     // alice made it; it isn't "sent to" her.
-    expect((await getJson("alice", "/api/content/received")).some((r: any) => r.contentId === item.id)).toBe(false);
+    expect((await getJson("alice", "/api/content/received")).rows.some((r: any) => r.contentId === item.id)).toBe(false);
     // No client cert, no list.
     expectStatus(await http("none", "GET", "/api/content/received"), 401);
   });

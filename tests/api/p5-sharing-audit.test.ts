@@ -42,7 +42,7 @@ describe("P5 sharing", () => {
   });
 
   it("P5-05 carol's inbox shows it, active, with range and note", async () => {
-    const entry = (await getJson("carol", "/api/shares/inbox")).find((s: any) => s.contentId === content.id);
+    const entry = (await getJson("carol", "/api/shares/inbox")).rows.find((s: any) => s.contentId === content.id);
     expect(entry).toMatchObject({
       status: "active", sourceRangeKind: "range", sourceRangeStart: 0, sourceRangeEnd: 1,
       contextNote: "Carol - see the first two paragraphs",

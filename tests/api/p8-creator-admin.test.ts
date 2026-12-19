@@ -31,12 +31,29 @@ describe("P8 my content + item detail", () => {
   });
 
   it("P8-01 GET /api/content lists the caller's own items with counts, and only theirs", async () => {
-    const mine = await getJson("alice", "/api/content");
+    const mine = (await getJson("alice", "/api/content")).rows;
     const row = mine.find((c: any) => c.id === item.id);
     expect(row).toMatchObject({ title: "P8 list check", status: "active", segmentCount: 4, recipientCount: 1 });
     expect(mine[0].createdAt >= mine[mine.length - 1].createdAt).toBe(true); // newest first
-    expect((await getJson("bob", "/api/content")).some((c: any) => c.id === item.id)).toBe(false);
+    expect((await getJson("bob", "/api/content")).rows.some((c: any) => c.id === item.id)).toBe(false);
     expectStatus(await http("none", "GET", "/api/content"), 401);
+  });
+
+  it("P8-60 list routes page with ?limit and ?offset and report the total", async () => {
+    for (const path of ["/api/content", "/api/content/received", "/api/shares/inbox"]) {
+      const all = (await getJson("alice", `${path}?limit=100`)) as { rows: any[]; total: number };
+      expect(all.total).toBeGreaterThanOrEqual(all.rows.length);
+      const one = (await getJson("alice", `${path}?limit=1&offset=0`)) as { rows: any[]; total: number };
+      expect(one.rows.length).toBe(Math.min(1, all.total));
+      expect(one.total).toBe(all.total);
+      if (all.rows.length > 1) {
+        const next = (await getJson("alice", `${path}?limit=1&offset=1`)) as { rows: any[] };
+        expect(JSON.stringify(next.rows[0])).toBe(JSON.stringify(all.rows[1]));
+      }
+      for (const bad of ["limit=0", "limit=101", "limit=x", "offset=-1"]) {
+        expectStatus(await http("alice", "GET", `${path}?${bad}`), 400);
+      }
+    }
   });
 
   it("P8-02 the creator sees recipients with email and TTL; a recipient doesn't see them", async () => {
@@ -164,7 +181,7 @@ describe("P8 removing access revokes at once", () => {
     expect(await revokeEvent(bobEvents, bobLic)).toBe(true);
     expect(await revokeEvent(carolEvents, carolLic)).toBe(true);
     expectStatus(await license("carol", item.id), 403);
-    const inbox = (await getJson("carol", "/api/shares/inbox")).filter((s: any) => s.contentId === item.id);
+    const inbox = (await getJson("carol", "/api/shares/inbox")).rows.filter((s: any) => s.contentId === item.id);
     expect(inbox.map((s: any) => s.status)).toEqual(["revoked"]);
   });
 
@@ -190,7 +207,7 @@ describe("P8 removing access revokes at once", () => {
     expect(await revokeEvent(bobEvents, bobLic)).toBe(true);
     expect([401, 403]).toContain((await license("bob", item.id)).status);
     expectStatus(await patch("alice", item.id, { status: "active" }), 409, "content is revoked");
-    expect((await getJson("alice", "/api/content")).find((c: any) => c.id === item.id).status).toBe("revoked");
+    expect((await getJson("alice", "/api/content")).rows.find((c: any) => c.id === item.id).status).toBe("revoked");
   });
 });
 

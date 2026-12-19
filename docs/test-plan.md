@@ -324,7 +324,7 @@ bob for Tier D only. Use the `$CONTENT` item from P2-01.
 | P5-11 | Tamper test (psql, from `deploy/`): `docker compose exec postgres psql -U drm -d drm -c "update audit_log set detail = detail \|\| '{\"tampered\": true}' where id = (select min(id) from audit_log where event_type='share.created')"`, then repeat P5-10 | `"ok": false`, `"brokenAtId"` = that row's id, `"reason": "hash mismatch"`. **Note:** still HTTP **200** - read the body, not the status |
 | P5-12 | Undo: same psql command with `set detail = detail - 'tampered'`, then repeat P5-10 | `"ok": true` again |
 | P5-13 | As carol, open an item bob shared with her as a snippet (paragraphs 2-3) | Only those paragraphs render; no "segment is outside the shared range". `GET /api/content/<id>` as carol lists only the shared segments. Scripted (Vitest). **Fixed 2026-12-09:** the viewer used to lease every segment and was refused |
-| P5-14 | As bob, open **Shared with me** | "Sent to you" lists the items alice addressed to him (from whom, which tiers, viewable dates, state) with **Open**; "Passed on to you" lists shares. Scripted (Vitest). **Fixed 2026-12-09:** before, addressed items opened only from their ID |
+| P5-14 | As bob, open **Shared with me** | "Sent to you" lists the items alice addressed to him (from whom, which tiers, viewable dates, state) with **Open**; "Shared with you" lists shares (each list has a **Refresh** button). Scripted (Vitest). **Fixed 2026-12-09:** before, addressed items opened only from their ID |
 
 ### Extension requests (added 2026-12-12)
 

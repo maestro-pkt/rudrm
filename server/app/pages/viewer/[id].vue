@@ -39,6 +39,7 @@ interface ContentMeta {
   contentType: "text" | "image" | "document";
   imageWidth: number | null;
   imageHeight: number | null;
+  metadata?: { tag: string; value: string }[];
   policies: { tier: string; canView: boolean; canClipWord: boolean; canClipPpt: boolean; canShare: boolean; canShareWhole: boolean; canRequestPrint: boolean }[];
   yourShareRange?: { kind: "whole" } | { kind: "range"; startIndex: number; endIndex: number };
   segments: SegmentMeta[];
@@ -852,6 +853,16 @@ onUnmounted(() => {
           </span>
 
     </header>
+    <Accordion v-if="status === 'ready' && contentMeta?.metadata?.length" class="viewer-meta">
+      <AccordionPanel value="metadata">
+        <AccordionHeader>Metadata</AccordionHeader>
+        <AccordionContent>
+          <dl class="meta-list">
+            <template v-for="(m, i) in contentMeta.metadata" :key="i"><dt>{{ m.tag }}</dt><dd>{{ m.value }}</dd></template>
+          </dl>
+        </AccordionContent>
+      </AccordionPanel>
+    </Accordion>
     <!-- v-show, not v-else: the shadow root is attached to textHost in
          onMounted, while status is still "loading" - with v-else the ref
          was null then and text never rendered. -->
@@ -944,6 +955,10 @@ onUnmounted(() => {
 
 /* Full-width bar in the RUDRM brand (console.css --pq-bar*): yellow with black
    buttons in light mode, black with yellow buttons in dark. */
+.viewer-meta { font-family: var(--pq-sans); }
+.meta-list { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 0; }
+.meta-list dt { font-weight: 600; }
+.meta-list dd { margin: 0; }
 .viewer-toolbar {
   display: flex;
   flex-wrap: wrap;

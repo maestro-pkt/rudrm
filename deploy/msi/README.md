@@ -48,6 +48,11 @@ To build:
 deploy/msi/build-msi.ps1 -Version 0.9.4 -IncludeDevExtensionId -ChromeExtensionId jhkemedbachcidmohmgpdjemkocgofnk -EdgeExtensionId jhkemedbachcidmohmgpdjemkocgofnk
 ```
 
+```
+deploy/msi/build-msi.ps1 -Version 1.0.1
+-EdgeExtensionId haladcckmbghcakifkgfmkkldpfpjbei
+```
+
 Group Policy (`deploy/policy`) overrides any of them. The helpers use the service's key only with
 these machine settings, never with `--config` or `RUDRM_AGENT_CONFIG`.
 

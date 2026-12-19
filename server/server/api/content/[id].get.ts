@@ -82,6 +82,7 @@ export default defineEventHandler(async (event) => {
     allowedTiers: contentRow.allowedTiers,
     imageWidth: contentRow.imageWidth,
     imageHeight: contentRow.imageHeight,
+    metadata: contentRow.metadata,
     isCreator,
     accessVia: access.via,
     yourAllowedTiers: access.allowedTiers,

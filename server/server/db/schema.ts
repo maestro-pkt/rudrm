@@ -157,6 +157,8 @@ export const content = pgTable("content", {
   // to size the <canvas> and place tiles (milestone 4).
   imageWidth: integer("image_width"),
   imageHeight: integer("image_height"),
+  // Creator's tag:value notes, shown to everyone who can open the item.
+  metadata: jsonb().$type<{ tag: string; value: string }[]>().notNull().default([]),
   status: contentStatusEnum().notNull().default("draft"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),

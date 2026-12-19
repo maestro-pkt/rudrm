@@ -722,6 +722,7 @@ Chrome; `viewer-browser.mjs` renders documents too.
   people behind a toggle, and cert state counts the CRL. Tests: `p8-users.test.ts` (P8-50 to
   P8-58), `creator-browser.mjs` (P8-31 to P8-34). Pages that show dates must render them
   client-only (`<ClientOnly>`): SSR runs in UTC in the container and hydration mismatched.
+- **Paged lists** (2026-12-17): `GET /api/content`, `/api/content/received` and `/api/shares/inbox` take `?limit` (1-100, default 25) and `?offset` and answer `{ rows, total }` (`utils/paging.ts`); pages use `composables/usePagedList.ts` with a lazy DataTable (no client-side column sort). Admin people/revocations lists are not paged yet. P8-60.
 - **Inbox** (2026-12-09): "Shared with me" lists items addressed to you (`GET /api/content/received`)
   as well as shares (`GET /api/shares/inbox`). A snippet-share holder's `GET /api/content/:id` lists
   only the shared segments, so the viewer leases just those (before, it got "segment is outside

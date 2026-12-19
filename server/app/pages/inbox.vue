@@ -18,19 +18,12 @@ type Share = {
   contextNote: string | null; notAfter: string; createdAt: string; status: "active" | "expired" | "revoked";
   ownerName: string; ownerEmail: string; extensionRequest: ExtReq; canRequestExtension: boolean;
 };
-const rows = ref<Share[] | null>(null);
-const received = ref<Received[] | null>(null);
-const error = ref("");
-async function load() {
-  try {
-    [received.value, rows.value] = await Promise.all([
-      api<Received[]>("/api/content/received"),
-      api<Share[]>("/api/shares/inbox"),
-    ]);
-  } catch (e) {
-    error.value = (e as Error).message;
-  }
-}
+const sentList = usePagedList<Received>("/api/content/received");
+const sharedList = usePagedList<Share>("/api/shares/inbox");
+const received = sentList.rows;
+const rows = sharedList.rows;
+const error = computed(() => sentList.error.value || sharedList.error.value);
+const load = () => Promise.all([sentList.reload(), sharedList.reload()]);
 onMounted(load);
 // The owner answered one of my requests (pushed over /api/events by the layout).
 const events = useDrmEvents();
@@ -79,15 +72,17 @@ const stateKey = (s: string) => (s === "active" ? "live" : s === "closed" || s =
 <template>
   <main class="pq-page">
     <h1>Shared with me</h1>
-    <p class="pq-lede">Everything you can open: items sent to you by the people who made them, and parts other people passed on to you.</p>
+    <p class="pq-lede">Everything you can open: items sent to you by the people who made them, and parts other people shared with you.</p>
     <p v-if="notice" class="pq-ok" role="status" data-testid="ext-notice">{{ notice }}</p>
     <p v-if="error" class="pq-error">Couldn't load your items: {{ error }}</p>
     <p v-else-if="!rows || !received" class="pq-muted">Loading…</p>
     <template v-else>
-      <h2>Sent to you</h2>
-      <div v-if="received.length === 0" class="pq-band pq-empty"><p>Nobody has sent you anything yet.</p></div>
+      <div class="hd"><h2>Sent to you</h2>
+        <Button label="Refresh" icon="pi pi-refresh" size="small" severity="secondary" text data-testid="refresh-sent" @click="sentList.reload()" /></div>
+      <div v-if="sentList.total.value === 0" class="pq-band pq-empty"><p>Nobody has sent you anything yet.</p></div>
       <div v-else class="pq-band flush" data-testid="received">
-        <DataTable :value="received" data-key="contentId" :paginator="received.length > 15" :rows="15">
+        <DataTable :value="received" data-key="contentId" lazy paginator :rows="sentList.size" :first="sentList.first.value"
+                   :total-records="sentList.total.value" @page="sentList.onPage">
           <Column header="Item">
             <template #body="{ data }">
               <strong>{{ data.title }}</strong>
@@ -119,10 +114,12 @@ const stateKey = (s: string) => (s === "active" ? "live" : s === "closed" || s =
         </DataTable>
       </div>
 
-      <h2>Passed on to you</h2>
-      <div v-if="rows.length === 0" class="pq-band pq-empty"><p>Nobody has passed anything on to you yet.</p></div>
+      <div class="hd"><h2>Shared with you</h2>
+        <Button label="Refresh" icon="pi pi-refresh" size="small" severity="secondary" text data-testid="refresh-shared" @click="sharedList.reload()" /></div>
+      <div v-if="sharedList.total.value === 0" class="pq-band pq-empty"><p>Nobody has passed anything on to you yet.</p></div>
       <div v-else class="pq-band flush" data-testid="shares">
-        <DataTable :value="rows" data-key="shareId" :paginator="rows.length > 15" :rows="15">
+        <DataTable :value="rows" data-key="shareId" lazy paginator :rows="sharedList.size" :first="sharedList.first.value"
+                   :total-records="sharedList.total.value" @page="sharedList.onPage">
           <Column header="Item">
             <template #body="{ data }">
               <strong>{{ data.title }}</strong>
@@ -177,6 +174,7 @@ const stateKey = (s: string) => (s === "active" ? "live" : s === "closed" || s =
 
 <style scoped>
 .flush { padding: 0; overflow: hidden; }
+.hd { display: flex; align-items: center; justify-content: space-between; }
 h2 { margin: 1.6rem 0 0.6rem; }
 .small { font-size: 0.85rem; }
 .note { white-space: pre-line; }

@@ -9,10 +9,13 @@ import { defineEventHandler } from "h3";
 import { db } from "../../db";
 import { content, contentRecipients, users } from "../../db/schema";
 import { requireUser } from "../../utils/auth";
+import { countRows, pageParams } from "../../utils/paging";
 import { approvedExtensionsFor, latestRequestsBy } from "../../utils/extensions";
 
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
+  const { limit, offset } = pageParams(event);
+  const mine = eq(contentRecipients.userId, caller.userId);
   const creator = alias(users, "creator");
   const rows = await db
     .select({
@@ -30,15 +33,17 @@ export default defineEventHandler(async (event) => {
     .from(contentRecipients)
     .innerJoin(content, eq(content.id, contentRecipients.contentId))
     .innerJoin(creator, eq(creator.id, content.createdBy))
-    .where(eq(contentRecipients.userId, caller.userId))
-    .orderBy(desc(contentRecipients.createdAt));
+    .where(mine)
+    .orderBy(desc(contentRecipients.createdAt), desc(content.id))
+    .limit(limit)
+    .offset(offset);
 
   // An approved extension request moves this person's end past the item's
   // (utils/extensions.ts); the latest request lets the inbox show "asked".
   const ext = await approvedExtensionsFor(caller.userId, rows.map((r) => r.contentId));
   const { byContent } = await latestRequestsBy(caller.userId);
   const now = new Date();
-  return rows.map(({ contentStatus, ...r }) => {
+  const page = rows.map(({ contentStatus, ...r }) => {
     const extendedUntil = ext.get(r.contentId);
     const end = extendedUntil && extendedUntil > r.notAfter ? extendedUntil : r.notAfter;
     const req = byContent.get(r.contentId);
@@ -56,4 +61,5 @@ export default defineEventHandler(async (event) => {
         : "active",
     };
   });
+  return { rows: page, total: await countRows(contentRecipients, mine) };
 });

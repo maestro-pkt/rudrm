@@ -88,6 +88,8 @@ $serverControls = @($controlRows | Where-Object { $_[0] -eq "ServerDlg" })
 Check "an edit box on ServerDlg is bound to SERVER" (@($serverControls | Where-Object { $_[3] -eq "SERVER" -and $_[2] -eq "Edit" } | ForEach-Object { $_[1] }).Count -eq 1)
 Check "an edit box on ServerDlg is bound to CABUNDLE" (@($serverControls | Where-Object { $_[3] -eq "CABUNDLE" } | ForEach-Object { $_[1] }).Count -eq 1)
 Check "a check box on ServerDlg is bound to TRUSTCA" (@($serverControls | Where-Object { $_[3] -eq "TRUSTCA" -and $_[2] -eq "CheckBox" } | ForEach-Object { $_[1] }).Count -eq 1)
+Check "a check box on ServerDlg is bound to WRITEBROWSERPOLICY" (@($serverControls | Where-Object { $_[3] -eq "WRITEBROWSERPOLICY" -and $_[2] -eq "CheckBox" }).Count -eq 1)
+Check "an edit box on ServerDlg is bound to MACHINECERTISSUER" (@($serverControls | Where-Object { $_[3] -eq "MACHINECERTISSUER" -and $_[2] -eq "Edit" }).Count -eq 1)
 Check "DEVICEID and DEVICEKEY are not on any dialog" (@($controlRows | Where-Object { $_[3] -eq "DEVICEID" -or $_[3] -eq "DEVICEKEY" } | ForEach-Object { $_[1] }).Count -eq 0)
 $events = Rows 'SELECT `Dialog_`, `Control_`, `Event`, `Argument`, `Condition` FROM `ControlEvent`' 5
 $serverEvents = @($events | Where-Object { $_[0] -eq "ServerDlg" -and $_[1] -eq "Next" })

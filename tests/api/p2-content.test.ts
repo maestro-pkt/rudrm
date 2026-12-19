@@ -81,3 +81,24 @@ describe("P2 image content", () => {
     ]);
   });
 });
+
+describe("P2 metadata", () => {
+  const body = (metadata: unknown) => ({ ...fixture("text-basic.json"), metadata });
+
+  it("P2-20 tag:value metadata is trimmed, stored and returned to a recipient", async () => {
+    const r = await http("alice", "POST", "/api/content", body([{ tag: " Author ", value: "A. Lice " }]));
+    expectStatus(r, 200);
+    const meta = await getJson("bob", `/api/content/${r.data.id}`);
+    expect(meta.metadata).toEqual([{ tag: "Author", value: "A. Lice" }]);
+  });
+
+  it("P2-21 an item without metadata returns an empty list", async () => {
+    expect((await getJson("alice", `/api/content/${content.id}`)).metadata).toEqual([]);
+  });
+
+  it("P2-22 a blank tag, a non-list and an oversize value are refused", async () => {
+    expectStatus(await http("alice", "POST", "/api/content", body([{ tag: " ", value: "x" }])), 400);
+    expectStatus(await http("alice", "POST", "/api/content", body({ tag: "a" })), 400);
+    expectStatus(await http("alice", "POST", "/api/content", body([{ tag: "a", value: "x".repeat(1001) }])), 400);
+  });
+});

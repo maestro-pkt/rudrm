@@ -236,10 +236,13 @@ Does the plan cover what you want? And how should it be carried out?
 - Subagent-driven: a fresh agent implements each task and another reviews it before the next one starts. I recommend this one. The tasks depend heavily on each other's interfaces across Rust, TypeScript and C#, and a mistake in the service or the signed request strings would quietly weaken the security work.
 - Native: I implement every task in this session, with one review of the whole branch at the end.
 
+Left out on purpose: TPM key attestation and PCR quotes, a device enrolment page in the console, Authenticode-signing the agent, and protecting the WebView2 renderer processes.
+
 - **TPM key attestation and PCR quote** (`NCryptCreateClaim`, AIK, EK certificate chain to the TPM vendor). Phase A proves the key is non-exportable on _some_ TPM only by trusting enrolment. This needs its own plan.
-- **A device enrolment page in the admin console.** Enrolment is by script plus `POST /api/admin/devices`.
 - **Authenticode-signing rudrm-agent and the MSI.** The add-in checks the install path instead.
 - **Protecting WebView2's renderer processes**, where plaintext lives, and anything against admin or kernel readers.
+
+- **A device enrolment page in the admin console.** Enrolment is by script plus `POST /api/admin/devices`.
 
 ---
 
@@ -403,9 +406,17 @@ Fair Use Rights Management (FURM)
 
 - ~~bob is trying to send alice a large "sun paper" and it hasn't arrive. How do i debug that?~~
 - how to delete content from my list?
-- rename "passed on to you" to "Shared with you"
-- add a refresh to the shared with me listboxes
+- ~~rename "passed on to you" to "Shared with you"~~
+- ~~add a refresh to the shared with me listboxes~~
 - ~~the implementation of the share on is not what we need. The share on (partial/full) was supposed to be implemented in the viewer. The user is allowed highlight text and then request to share the highlighted snippet with one or more users. Also from the viewer, the user should be able to request to share the entire content with one or more users. Both of these options should only be present if the features are enabled on the content~~
+
+- ~~/content and other pages are pulling back everything that I have created. The list should be paginated for speed. Switch these types of lists to use pagination~~
+- why is there a lag after approving a machine before the viewer can be used to open protected content?
+- Here is the info from a protected document from /inbox: solar system
+  from Alice (creator, admin) (alice@rudrm.test), on Managed device (Tier E) or Any browser (Tier D). However, when I click open this message is displayed in the browser: "This item opens in the protected viewer
+  It's allowed only on a managed device, in the RUDRM protected viewer, where screenshots and recording are blocked. It isn't shown in the browser.
+
+Opened in the RUDRM protected viewer. Look for its window." That message isn't true because the document supports Tier D and Tier E. The message should be more up front and say something about this device supporting Tier E which is more secure and allows more functionality. However click here to view the document with Tier D.
 
 ## viewer
 
@@ -419,15 +430,30 @@ Fair Use Rights Management (FURM)
 - in viewer, a citation function (tier D and E) always available by snippet or entire document
 
 - ~~in the viewer, replace the toolbar's menu with copy to word, copy to powerpoint, copy snippet, request print, etc.~~
-- in the content creation window, an additional expandable set of tag:value metadata should exist below the content and above the next:rules button. this metadata should go along with the content. In the viewer the metadata should be hidden behind an accordian expander above the content and below the toolbar.
+- ~~in the content creation window, an additional expandable set of tag:value metadata should exist below the content and above the next:rules button. this metadata should go along with the content. In the viewer the metadata should be hidden behind an accordian expander above the content and below the toolbar.~~
 - formatting, images and rich content should be able to be shared to word and pptx
 - when protected mode isn't available, either do not show the button or if it isn't possible to detect, then when clicking open in protected viewer and in the console the message "Failed to launch 'rudrm:' because the scheme does not have a registered handler." is found, the error should be propigated back to the UI and either displays as a dialog error box or something similar.
+- The toolbar in the viewer is getting too many top level buttons. Let's create some top level menu called:
+  Copy to...
+  Share with...
+  Print...
+
+Under copy to... there should be two options:
+Word
+Powerpoint
+
+Under Share with... there is two options:
+selected text
+entire document
+
+Under Print... there are two options:
+Protected Document
+Without watermark
 
 ## agent
 
 - use RUDRM logo for agent in the taskbar
-- in the agent, there should be a third window that shows the lease information of whatever clip is highlighted in authorized and protected listboxes. this allows the user to know how long they can use the content
-- unknown - rudrm-agent isn't answering (from powerpoint) also says rudrm-agent is not running (no pipe rudrm-agent.peste), start rudrm-agent pipe-server
+- The dialog message that is displayed when the device hasn't been approved is not clear. It says "The protected viewer couldn't open. device service: this device isn't enrolled; not enrolled yet; the service is asking the server to enroll this machine (or set DeviceKey)"
 
 ## documentation
 
@@ -440,6 +466,8 @@ Fair Use Rights Management (FURM)
 - how does office-addin work for word/ppt online?
 - Copying into Word or PowerPoint takes the text only, as plain paragraphs: images and formatting stay behind.
 - Offline grace - Reserved for offline Office use; not enforced yet.
+- in the agent, there should be a third window that shows the lease information of whatever clip is highlighted in authorized and protected listboxes. this allows the user to know how long they can use the content
+- unknown - rudrm-agent isn't answering (from powerpoint) also says rudrm-agent is not running (no pipe rudrm-agent.peste), start rudrm-agent pipe-server
 
 ## Misc
 
@@ -453,7 +481,11 @@ Fair Use Rights Management (FURM)
 
 ## installer
 
-- it is ok to add the options to command-line; but the installer should also offer the option to the user to enter the parameters
+- ~~today the installer accepts command line parameters to override some settings. the installer should also offer the option to the user to enter those same parameters in the installation process. Also the extension (haladcckmbghcakifkgfmkkldpfpjbei) has been accepted by the Edge store, so we will now be able to test the full installation process~~
+
+- in a previous conversation about creating the installer, claude said the following two topics were not covered by the existing installer. By covering the two topics, how does that improve RUDRM?
+  - **TPM key attestation and PCR quote** (`NCryptCreateClaim`, AIK, EK certificate chain to the TPM vendor). Phase A proves the key is non-exportable on _some_ TPM only by trusting enrolment. This needs its own plan.
+  - **Authenticode-signing rudrm-agent and the MSI.** The add-in checks the install path instead.
 
 ---
 
@@ -473,3 +505,28 @@ The force-install only works once the listing is published. Until then Edge can'
 To test the store copy before it's public: you can't load it unpacked. The ID's public key is for the store build, and a force-install entry also blocks loading an unpacked copy. Use the dev installer (0.9.7) for testing until publication.
 
 Run the 1.0.0 installer with SERVER=https://drm.local:8443. The server policy value has to match the page's origin exactly, port included.
+
+Extension status
+RUDRM Tier E Helper Version 0.1.0
+Live
+
+Update
+
+Unpublish
+RUDRM Tier E Helper Extension logo
+Category Productivity
+Visibility Hidden
+Languages English (United States)
+Extension identity
+You can share the direct link and Store ID to help customers find your app in the Store:
+
+URL
+https://microsoftedge.microsoft.com/addons/detail/haladcckmbghcakifkgfmkkldpfpjbei
+Store ID
+0RDCKBQGJWH7
+CRX ID
+haladcckmbghcakifkgfmkkldpfpjbei
+Public key
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzBaTF+HrKorZsktbldSU JUbFQNbuFcfYlNcODwJtB4q5MY9bCMUh0OeIUSSb0FTa263IEeDjuBwD5JsBJNrA iVZ9PYty8x3EbslF3tKlRF68TgGK6vObGzv6NtS/EE2DMm28BXP7pF8WWZyV6hlU lrLjsVfnYvIEr5+LESWLeUiSxDkG2XcVRz6BSjID4f+xH31b2bL+rfizoW99sFs2 /qe7abV10Fjgn3OXNSZyjniwCfU1S7/Qakx7EkkdP+JlNqYh0he77vSxXvYQMzxa 1UilmqpITe+e0gq5eeNUwIUyAIpDS6UWR0h4gOyQo8drbERjswrshC6a1dyEmLDC OQIDAQAB
+Product ID
+73eda842-69a4-4657-9cd9-2a2a06841add

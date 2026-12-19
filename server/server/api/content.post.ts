@@ -21,6 +21,7 @@ import { segmentImage, segmentText } from "../utils/segmenting";
 import { DocumentError, segmentDocument } from "../utils/document";
 import { putObject } from "../utils/s3";
 import { canBeAddressed } from "../utils/recipients";
+import { validateMetadata } from "../utils/metadata";
 
 interface PolicyRightsInput {
   tier: Tier;
@@ -50,6 +51,8 @@ interface ContentCreateInput {
   leaseTtlDefaultSeconds?: number;
   maxOfflineGraceSeconds?: number;
   allowedTiers: Tier[];
+  /** Optional tag:value notes that travel with the item. */
+  metadata?: { tag: string; value: string }[];
   policies?: PolicyRightsInput[];
   recipients?: RecipientInput[];
 }
@@ -90,6 +93,13 @@ export default defineEventHandler(async (event) => {
   }
   if (body.contentType === "image" && !body.imageBase64) {
     badRequest("imageBase64 is required for contentType 'image'");
+  }
+
+  let metadata;
+  try {
+    metadata = validateMetadata(body.metadata);
+  } catch (err) {
+    badRequest((err as Error).message);
   }
 
   const notBefore = new Date(body.notBefore);
@@ -207,6 +217,7 @@ export default defineEventHandler(async (event) => {
       .values({
         id: contentId,
         title: body.title,
+        metadata,
         contentType: body.contentType,
         createdBy: mtls.userId,
         notBefore,

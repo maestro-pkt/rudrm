@@ -1,24 +1,29 @@
 // GET /api/content - the caller's own items ("My content"), newest first,
-// with counts for the list page. Metadata only, like GET /api/content/:id.
+// with counts for the list page, in pages (?limit, ?offset; see utils/paging.ts). Metadata only, like GET /api/content/:id.
 import { and, count, desc, eq, gt, isNull } from "drizzle-orm";
 import { defineEventHandler } from "h3";
 import { db } from "../../db";
 import { content, contentRecipients, licenses, segments, shares } from "../../db/schema";
 import { requireUser } from "../../utils/auth";
+import { countRows, pageParams } from "../../utils/paging";
 
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
+  const { limit, offset } = pageParams(event);
+  const mine = eq(content.createdBy, caller.userId);
   const items = await db
     .select()
     .from(content)
-    .where(eq(content.createdBy, caller.userId))
-    .orderBy(desc(content.createdAt));
+    .where(mine)
+    .orderBy(desc(content.createdAt), desc(content.id))
+    .limit(limit)
+    .offset(offset);
 
   const now = new Date();
   const countBy = async (table: any, where: (id: string) => any, id: string) =>
     (await db.select({ n: count() }).from(table).where(where(id)))[0].n;
 
-  return Promise.all(
+  const rows = await Promise.all(
     items.map(async (c) => ({
       id: c.id,
       title: c.title,
@@ -43,4 +48,5 @@ export default defineEventHandler(async (event) => {
       ),
     })),
   );
+  return { rows, total: await countRows(content, mine) };
 });

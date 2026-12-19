@@ -43,9 +43,9 @@ describe("P5 extension requests", () => {
     psql(`update shares set not_after = now() - interval '1 minute' where id = '${shareId}'`);
     expectStatus(await license("bob", item.id, "D"), 403, "outside its access window");
 
-    const received = (await getJson("bob", "/api/content/received")).find((r: any) => r.contentId === item.id);
+    const received = (await getJson("bob", "/api/content/received")).rows.find((r: any) => r.contentId === item.id);
     expect(received).toMatchObject({ status: "closed", canRequestExtension: true, extensionRequest: null });
-    const shared = (await getJson("carol", "/api/shares/inbox")).find((r: any) => r.shareId === shareId);
+    const shared = (await getJson("carol", "/api/shares/inbox")).rows.find((r: any) => r.shareId === shareId);
     expect(shared).toMatchObject({ status: "expired", canRequestExtension: true, ownerEmail: "alice@rudrm.test" });
 
     const events = openEvents("alice");
@@ -64,7 +64,7 @@ describe("P5 extension requests", () => {
     }
     // One open request per person and item.
     expectStatus(await http("bob", "POST", "/api/extension-requests", { contentId: item.id }), 409, "already asked");
-    expect((await getJson("bob", "/api/content/received")).find((r: any) => r.contentId === item.id))
+    expect((await getJson("bob", "/api/content/received")).rows.find((r: any) => r.contentId === item.id))
       .toMatchObject({ canRequestExtension: false, extensionRequest: { id: bobReq, status: "pending" } });
 
     const res = await http("carol", "POST", "/api/extension-requests", { contentId: item.id, shareId });
@@ -106,7 +106,7 @@ describe("P5 extension requests", () => {
       const meta = await getJson("bob", `/api/content/${item.id}`);
       const l: any = await lease("bob", (lic.data as any).licenseId, meta.segments.map((s: any) => s.id));
       expect(l.status).toBe(200);
-      expect((await getJson("bob", "/api/content/received")).find((r: any) => r.contentId === item.id))
+      expect((await getJson("bob", "/api/content/received")).rows.find((r: any) => r.contentId === item.id))
         .toMatchObject({ status: "active", extensionRequest: { status: "approved" } });
     } finally {
       events.close();
@@ -131,7 +131,7 @@ describe("P5 extension requests", () => {
     expect(((await lease("carol", (lic.data as any).licenseId, meta.segments.map((s: any) => s.id))) as any).status).toBe(200);
     const all = item.segments.map((s) => s.id);
     expect(((await lease("carol", (lic.data as any).licenseId, all)) as any).status).toBe(403);
-    expect((await getJson("carol", "/api/shares/inbox")).find((r: any) => r.shareId === shareId)).toMatchObject({ status: "active" });
+    expect((await getJson("carol", "/api/shares/inbox")).rows.find((r: any) => r.shareId === shareId)).toMatchObject({ status: "active" });
   });
 
   it("P5-26 ending an extension revokes the requester's live licenses", async () => {
@@ -149,7 +149,7 @@ describe("P5 extension requests", () => {
     const id = (res.data as any).requestId;
     expectStatus(await http("alice", "POST", `/api/extension-requests/${id}/decide`, { decision: "decline" }), 200);
     expectStatus(await license("bob", item.id, "D"), 403);
-    expect((await getJson("bob", "/api/content/received")).find((r: any) => r.contentId === item.id))
+    expect((await getJson("bob", "/api/content/received")).rows.find((r: any) => r.contentId === item.id))
       .toMatchObject({ status: "closed", canRequestExtension: true, extensionRequest: { status: "declined" } });
     const audit = psql(`select string_agg(event_type, ',' order by id) from audit_log where content_id = '${item.id}' and event_type like 'extension.%'`);
     expect(audit.split(",")).toEqual(expect.arrayContaining(["extension.requested", "extension.approved", "extension.ended", "extension.declined"]));
