@@ -131,6 +131,12 @@ is only for the sample set.
 (`CRL_SYNC_SECONDS`) and replaces the file in one rename. If a fetch fails it logs and the
 server keeps using the last CRL it read.
 
+The fetch is plain HTTP, so `crl-sync` checks nothing itself. The server does: it only
+accepts a CRL signed by a CA in `classical/ca-bundle.pem`, and keeps the last good list
+(or refuses to start, on first load) when the signature doesn't verify. Over a network you
+don't control, serve the CRL over HTTPS or fetch it from inside the same host. A validly
+signed but **old** CRL is still accepted: the server doesn't check `nextUpdate`.
+
 ## 6. Check it
 
 Open `https://drm.example.com:8443/api/session` and pick `alice@example.com`:

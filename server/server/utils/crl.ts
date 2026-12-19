@@ -8,7 +8,17 @@ import { statSync } from "node:fs";
 // - takes effect within CRL_RECHECK_MS without a restart.
 export type RevokedSet = Set<string>;
 
-export function loadRevokedSerials(crlPath: string): RevokedSet {
+/**
+ * With `caFile`, the CRL must be signed by a CA in it, or this throws: a CRL
+ * arrives as a file that a company CA's sync job may have fetched over plain
+ * HTTP, and an unsigned swap for an empty one would un-revoke everyone.
+ * (Not used for the PQ hierarchy: the container's openssl can't read ML-DSA
+ * keys, and that CRL is only ever written by make-pki.sh on this host.)
+ */
+export function loadRevokedSerials(crlPath: string, caFile?: string): RevokedSet {
+  if (caFile) {
+    execFileSync("openssl", ["crl", "-in", crlPath, "-CAfile", caFile, "-verify", "-noout"], { stdio: "pipe" });
+  }
   const text = execFileSync("openssl", ["crl", "-in", crlPath, "-noout", "-text"], {
     encoding: "utf8",
   });
@@ -35,7 +45,7 @@ const cache = new Map<string, { checkedAt: number; mtimeMs: number; size: number
  * fails (e.g. the file is mid-write), the last good set is kept and the
  * reload is retried on the next check.
  */
-export function currentRevokedSerials(crlPath: string, now = Date.now()): RevokedSet {
+export function currentRevokedSerials(crlPath: string, caFile?: string, now = Date.now()): RevokedSet {
   const hit = cache.get(crlPath);
   if (hit && now - hit.checkedAt < CRL_RECHECK_MS) return hit.serials;
   try {
@@ -44,7 +54,7 @@ export function currentRevokedSerials(crlPath: string, now = Date.now()): Revoke
       hit.checkedAt = now;
       return hit.serials;
     }
-    const serials = loadRevokedSerials(crlPath);
+    const serials = loadRevokedSerials(crlPath, caFile);
     cache.set(crlPath, { checkedAt: now, mtimeMs: st.mtimeMs, size: st.size, serials });
     if (hit) console.log(`[crl] reloaded ${crlPath}: ${serials.size} revoked`);
     return serials;
