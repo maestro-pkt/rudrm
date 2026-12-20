@@ -77,12 +77,12 @@ you can tell `Example Corp` from `RUDRM Test`.
 ## 3. Start RUDRM on it
 
 From `deploy/`. `PKI_DIR` points the server at the new directory (`local.env` sets the default `../pki/out`; the shell variable below beats it),
-`-p` gives the stack its own containers and volumes, and `NUXT_MTLS_PORT` moves it off 8443
-if the default stack is running.
+`-p` gives the stack its own containers and volumes, and `PROXY_HOST_PORT` moves its front door off 443
+if the default stack is running (then browse to `https://<name>:8444`).
 
 ```powershell
 $env:PKI_DIR = "../pki/out-example"
-$env:NUXT_MTLS_PORT = "8444"
+$env:PROXY_HOST_PORT = "8444"
 docker compose -p drm-example up -d --build nuxt-mtls
 docker compose -p drm-example exec -T nuxt-mtls npm run db:migrate
 docker compose -p drm-example exec -T -e PKI_USER_DOMAIN=example.com nuxt-mtls npm run db:seed

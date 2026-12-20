@@ -20,7 +20,7 @@ flowchart TB
   s3["3. Trust the classical root<br/>Windows: cert store · Linux: browser NSS database"]
   s4["4. Import a user .p12 (password drm-dev)<br/>Windows: cert store · Linux: browser NSS database"]
   s5["5. Start the mTLS stack, seed the DB<br/>same on both"]
-  s6["6. Open https://drm.local:8443/api/whoami<br/>and pick an identity"]
+  s6["6. Open https://drm.local/api/whoami<br/>and pick an identity"]
   s1 --> s2 --> s3 --> s4 --> s5 --> s6
 ```
 

@@ -85,8 +85,8 @@ case "$cmd" in
     echo "  serial       $serial"
     echo "  sha-256      $fp"
     echo "  expires      $(openssl x509 -in "$crt" -noout -enddate | cut -d= -f2)"
-    echo "  certificate  pki/out/classical/users/$email.crt   (enrollthis in the console)"
-    echo "  bundle       pki/out/classical/users/$email.p12   (give this to the person)"
+    echo "  certificate  pki/${PKI_OUT_DIR:-out}/classical/users/$email.crt   (enrol this in the console)"
+    echo "  bundle       pki/${PKI_OUT_DIR:-out}/classical/users/$email.p12   (give this to the person)"
     echo "  password     $pass"
     echo "Send the password separately from the .p12. Nothing has been imported anywhere."
     ;;

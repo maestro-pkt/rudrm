@@ -5,8 +5,6 @@ services:
     build:
       context: ../server
       dockerfile: Dockerfile
-    ports:
-      - '3000:3000'
     # DOTENV_PRIVATE_KEY comes from the host's server/.env.keys (gitignored,
     # never committed). The app decrypts server/.env itself via dotenvx -
     # no plaintext secrets are set here.
@@ -91,16 +89,12 @@ services:
       context: ../server
       dockerfile: Dockerfile
     command: ['sh', '-c', 'npm run build && npm run start']
-    ports:
-      - '${NUXT_MTLS_PORT:-8443}:8443'
-      # Prometheus metrics (server.mjs, plain HTTP :9464) are not published:
-      # Vector (opensearch profile) scrapes them over the compose network.
     env_file:
       - ../server/.env.keys
     environment:
       PKI_OUT: /pki
       PORT: '8443'
-      # For the passthrough proxy (profile `proxy`): a second TLS listener that expects a
+      # For the front-door proxy: a second TLS listener that expects a
       # PROXY protocol line from the proxy container and from nothing else. Not published.
       PROXY_PROTOCOL_PORT: '8445'
       PROXY_PROTOCOL_TRUSTED: proxy
@@ -255,14 +249,14 @@ services:
         condition: service_healthy
     restart: 'no'
 
-  # Single front door (deploy/README.md "Single front door"):
-  #   docker compose --profile proxy up -d
-  # https://localhost (the app, TLS passed through to nuxt-mtls untouched),
+  # The single front door, and the only way in (site/install/front-door.md):
+  # https://<server name> (the app, TLS passed through to nuxt-mtls untouched),
   # https://logs.localhost (OpenSearch Dashboards, TLS ends at nginx).
-  # Bound to 127.0.0.1 by default; PROXY_BIND=0.0.0.0 to serve other machines (test VMs).
+  # Bound to 127.0.0.1 by default. Set PROXY_BIND=0.0.0.0 in deploy/.env (not server/.env)
+  # to serve other machines, and PROXY_HOST_PORT if 443 is taken.
+  # The app's own ports (8443 mTLS, 3000 dev) are not published; docker-compose.debug.yml does.
   proxy-cert:
     image: alpine/openssl:latest
-    profiles: ['proxy']
     entrypoint: ['sh', '/make-admin-cert.sh']
     volumes:
       - ./proxy/make-admin-cert.sh:/make-admin-cert.sh:ro
@@ -272,13 +266,11 @@ services:
 
   proxy:
     image: nginx:1.29.8-alpine
-    profiles: ['proxy']
     volumes:
       - ./proxy/nginx.conf:/etc/nginx/nginx.conf:ro
       - proxy_certs:/certs:ro
     ports:
-      #- "${PROXY_BIND:-127.0.0.1}:${PROXY_HOST_PORT:-443}:443"
-      - '0.0.0.0:443:443'
+      - '${PROXY_BIND:-127.0.0.1}:${PROXY_HOST_PORT:-443}:443'
     depends_on:
       proxy-cert:
         condition: service_completed_successfully

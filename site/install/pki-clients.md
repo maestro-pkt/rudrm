@@ -22,7 +22,7 @@ Run the commands below from the `pki/` directory.
 
 The server cert's SANs are `drm.local`, `localhost`, and `127.0.0.1`. To use the `drm.local`
 name (which plan.md uses), map it to `127.0.0.1`. You can skip this step and use
-`https://localhost:8443` instead.
+`https://localhost` instead.
 
 **Windows** (elevated PowerShell):
 
@@ -111,8 +111,9 @@ certutil -d sql:$HOME/.pki/nssdb -L
 
 ### 4. Start the mTLS server and seed
 
-Same on both OSes. Only the built server on `:8443` asks for client certs. `npm run dev` / the
-`nuxt` service on `:3000` is plain HTTP and never shows a cert prompt.
+Same on both OSes. Everything goes through the front door on port 443, which passes the TLS
+connection to the server untouched, so the server still asks for the client certificate. The
+`nuxt` dev service (plain HTTP, no cert prompt) is not published unless you add the debug file.
 
 ```sh
 cd deploy
@@ -129,7 +130,7 @@ default: add `-f docker-compose.debug.yml` to the compose command. See the root 
 
 ### 5. Check it works
 
-Open <https://drm.local:8443/api/whoami>. The browser shows a "Select a certificate" dialog
+Open <https://drm.local/api/whoami> (add `:<PROXY_HOST_PORT>` if you changed the port). The browser shows a "Select a certificate" dialog
 listing the installed RUDRM identities. Pick one, and the response should match the table
 under [Sample identities](/install/pki#sample-identities).
 

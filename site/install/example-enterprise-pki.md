@@ -114,7 +114,7 @@ From `deploy/`, with the extra compose file that adds `crl-sync`. `deploy/enterp
 
 ```powershell
 $env:PKI_DIR = "../pki/out-enterprise"
-$env:NUXT_MTLS_PORT = "8443"   # any free port
+$env:PROXY_HOST_PORT = "443"   # any free port
 $f = "-p", "drm-ent", "-f", "docker-compose.yml", "-f", "examples/enterprise-stepca/docker-compose.rudrm.yml"
 docker compose @f up -d --build nuxt-mtls crl-sync
 docker compose @f exec -T nuxt-mtls npm run db:migrate
@@ -139,7 +139,7 @@ the CA must keep reissuing it (step-ca does, every `cacheDuration`). The dev PKI
 
 ## 6. Check it
 
-Open `https://drm.example.com:8443/api/session` and pick `alice@example.com`:
+Open `https://drm.example.com/api/session` and pick `alice@example.com`:
 
 ```json
 {"signedIn":true,"email":"alice@example.com", ... "isAdmin":true}

@@ -59,8 +59,8 @@ Run from `server/`:
 
 Run from `deploy/`. **Choose a PKI first** (2026-12-19): `docker-compose.yml` has no default `PKI_DIR`, so copy a scenario file to `deploy/.env` (`local.env` test PKI + file keys, `local-openbao.env`, `local-kms.env`, `enterprise.env`; `production.env` is not read by Compose) or pass `--env-file`. They choose compose files with `COMPOSE_FILE`; the OCSP responders live in the optional `docker-compose.pki-local.yml`, so an enterprise stack has none. The `pki` profile no longer exists. `sample.env` is gone.
 
-- `docker compose up -d --build` — builds the Nuxt dev image and starts `nuxt` (`:3000`, plain
-  HTTP), `postgres`, and `rustfs`; `rustfs-init`
+- `docker compose up -d --build` — builds the Nuxt dev image and starts `proxy` (the front door), `nuxt` (plain
+  HTTP, not published), `postgres`, and `rustfs`; `rustfs-init`
   creates the `drm-content` bucket and exits. `nuxt`'s source is bind-mounted from `../server`, so
   edits take effect without a rebuild; rebuild only after changing `package.json` or the
   `Dockerfile`. This is the default group; it still needs a `deploy/.env` that sets `PKI_DIR` (above).
@@ -68,9 +68,8 @@ Run from `deploy/`. **Choose a PKI first** (2026-12-19): `docker-compose.yml` ha
   skeleton for real: `nuxt-mtls` (`:8443`, builds then runs `server.mjs`) plus both OCSP
   responders. Needs `pki/out` to exist first (above) and the DB seeded (`docker compose exec
   nuxt-mtls npm run db:seed`).
-- **Published ports (user's rule, 2026-12-12): only what the host needs** - `3000` (dev UI),
-  `8443` (mTLS app), OpenSearch Dashboards on `127.0.0.1:5601`, and the
-  passthrough proxy on `127.0.0.1:443` (profile `proxy`). Postgres, RustFS (`:9000`/`:9001`), the OCSP
+- **Published ports (user's rule, 2026-12-12, tightened 2026-12-20): only the front door** - the
+  proxy on `${PROXY_BIND:-127.0.0.1}:${PROXY_HOST_PORT:-443}` is the only way to the app, and OpenSearch Dashboards is on `127.0.0.1:5601`. The mTLS app (`8443`) and dev UI (`3000`) are NOT published; `docker-compose.debug.yml` publishes them on 127.0.0.1, and the Vitest suite and `tests/manual` default to `https://localhost:8443`, so run them with that overlay (or `DRM_SERVER=https://localhost:443`). Postgres, RustFS (`:9000`/`:9001`), the OCSP
   responders (`:8888`/`:8889`; `docker-compose.pki-local.debug.yml`), the server's metrics (`:9464`) and OpenSearch (`:9200`) stay on
   the compose network. Don't add `ports:` to the main file for convenience; for manual checks add
   `-f docker-compose.yml -f docker-compose.debug.yml`, which publishes them on 127.0.0.1.
@@ -84,7 +83,7 @@ Run from `deploy/`. **Choose a PKI first** (2026-12-19): `docker-compose.yml` ha
   key and root token in volume `openbao_init`), creates the Transit keys, the cert role and a
   policy allowing only encrypt/decrypt/sign. It stays sealed after a restart until `up` reruns
   `openbao-init`. Same rewrap rule before stopping it.
-- `docker compose --profile proxy up -d` — nginx on 127.0.0.1:443 as a single front
+- `docker compose up -d` (no profile; `proxy` is always on) — nginx on 127.0.0.1:443 as a single front
   door (`deploy/proxy/`, deploy/README.md "Single front door"): the app is **TCP passthrough** (TLS
   and mTLS still end in `server.mjs`; never terminate the app's TLS in a proxy, see "mTLS
   enforcement"), `logs.localhost` (OpenSearch Dashboards) ends TLS at nginx. nginx sends a PROXY

@@ -18,6 +18,10 @@
 #   PKI_CA_NAME      first words of every CA's CN       (default RUDRM)
 #   PKI_USER_DOMAIN  the sample people are alice@<it>   (default rudrm.test)
 #   PKI_SERVER_NAME  TLS name of the web server         (default drm.local)
+#   PKI_SAMPLES      1 (default) builds the sample people alice, bob, carol, mallory and the
+#                    sample device-01; 0 builds none of them. Then issue people with
+#                    user-pki.sh and make the first administrator with SEED_ADMIN_CERT
+#                    (site/install/quick-start.md)
 #   PKI_ONLY         classical | pq: build only that hierarchy and leave the
 #                    other in PKI_OUT_DIR alone, for a classical CA you already
 #                    run (site/install/example-enterprise-pki.md)
@@ -30,6 +34,7 @@ ORG="${PKI_ORG:-RUDRM Test}"
 CA="${PKI_CA_NAME:-RUDRM}"
 UDOM="${PKI_USER_DOMAIN:-rudrm.test}"
 SRV="${PKI_SERVER_NAME:-drm.local}"
+SAMPLES="${PKI_SAMPLES:-1}"
 ONLY="${PKI_ONLY:-}"
 case "$ONLY" in ""|classical|pq) ;; *) echo "PKI_ONLY must be classical or pq" >&2; exit 1 ;; esac
 
@@ -136,6 +141,7 @@ sign_with_ca "$CLASSICAL/intermediate" "$CLASSICAL/intermediate/intermediate.key
 # sample user identities (plan.md §9): alice (creator), bob (recipient),
 # carol (unauthorized - valid cert, just never granted anything by policy),
 # mallory (revoked below)
+if [ "$SAMPLES" = 1 ]; then
 for user in alice bob carol mallory; do
   udir="$CLASSICAL/users"
   openssl ecparam -name secp384r1 -genkey -noout -out "$udir/$user.key"
@@ -151,9 +157,12 @@ for user in alice bob carol mallory; do
     -out "$udir/$user.p12"
 done
 
-# revoke mallory, then issue the CRL
+# revoke mallory
 revoke_with_ca "$CLASSICAL/intermediate" "$CLASSICAL/intermediate/intermediate.key" \
   "$CLASSICAL/intermediate/intermediate.crt" sha384 "$CLASSICAL/users/mallory.crt"
+fi
+
+# issue the CRL (empty when there are no samples)
 gencrl_with_ca "$CLASSICAL/intermediate" "$CLASSICAL/intermediate/intermediate.key" \
   "$CLASSICAL/intermediate/intermediate.crt" sha384 "$CLASSICAL/intermediate/intermediate.crl"
 
@@ -237,6 +246,7 @@ sign_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
   signing_cert 1825 -
 
 # one sample enrolled device identity (stands in for a rudrm-agent install)
+if [ "$SAMPLES" = 1 ]; then
 openssl genpkey -algorithm ML-DSA-65 -out "$PQ/devices/device-01.key"
 openssl req -new -key "$PQ/devices/device-01.key" \
   -subj "/O=$ORG/CN=device-01.$UDOM" \
@@ -244,6 +254,7 @@ openssl req -new -key "$PQ/devices/device-01.key" \
 sign_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
   "$PQ/intermediate/intermediate.crt" sha384 \
   "$PQ/devices/device-01.csr" "$PQ/devices/device-01.crt" device_cert 825 -
+fi
 
 # CRL (empty - nothing revoked on this hierarchy yet, but the responder/
 # middleware code path should exercise both hierarchies identically)
@@ -271,3 +282,37 @@ fi
 
 chmod -R a+r "$OUT"
 echo "== done: $OUT =="
+
+# Paths as the person at the host sees them (this script runs in a container that mounts pki/).
+P="pki/${PKI_OUT_DIR:-out}"
+cat <<MSG
+
+NEXT STEPS
+
+1. Trust the CA on every machine whose browser or agent will connect.
+   Root certificate for browsers and the OS (people's machines):
+     $P/classical/ca/root.crt
+   Chain for rudrm-agent and scripts (MSI property CABUNDLE, "ca" in test clients):
+     $P/classical/ca-bundle.pem
+   Windows:  Import-Certificate -FilePath $P\classical\ca\root.crt -CertStoreLocation Cert:\CurrentUser\Root
+   Linux:    sudo cp $P/classical/ca/root.crt /usr/local/share/ca-certificates/rudrm-root.crt && sudo update-ca-certificates
+   Browsers on Linux keep their own store (certutil, or Settings > Certificates).
+   The server's certificate is for the name: $SRV (also localhost, 127.0.0.1).
+   Details: site/install/pki-clients.md. The PQ root ($P/pq/ca/root.crt) is not for browsers.
+
+2. Make a certificate for each person (the server keeps no CA key). From the repo root:
+     Windows:  .\pki\user-pki.ps1 add person@$UDOM
+     Linux:    docker run --rm -v "\$(pwd)/pki:/pki" -e HOME=/tmp --entrypoint sh alpine/openssl:latest /pki/user-pki.sh add person@$UDOM
+   It writes the key, .crt and a .p12 under $P/classical/users/ and prints the .p12 password once.
+   Give the .p12 to the person, then enrol the .crt in the console (Admin > People).
+   Details: site/configure/people.md.
+MSG
+if [ "$SAMPLES" = 1 ]; then
+  echo
+  echo "Sample people alice, bob, carol, mallory (revoked) and device-01 were built; .p12 password drm-dev."
+  echo "They are for testing. Build with PKI_SAMPLES=0 for a real deployment."
+else
+  echo
+  echo "No sample identities (PKI_SAMPLES=0). Make the first administrator's certificate as in step 2,"
+  echo "then run db:seed with SEED_ADMIN_CERT set to it (site/install/quick-start.md)."
+fi

@@ -1,5 +1,7 @@
 # tests
 
+The stack publishes only the front door (443). The suite and scripts default to `https://localhost:8443`, so start the stack with the debug overlay (`docker compose -f docker-compose.yml -f docker-compose.debug.yml up -d`, from `deploy/`) or set `DRM_SERVER=https://localhost:443`.
+
 | Folder | What | How it runs |
 |---|---|---|
 | `api/` | **Vitest** API integration tests (plan.md §13): every scriptable row of `site/verify/test-plan.md` phases 1 to 8 (in phase 4 only the CSP check, P4-10, and the session font map, P4-17; the rest is browser-only), against a running stack | `npm test` here |

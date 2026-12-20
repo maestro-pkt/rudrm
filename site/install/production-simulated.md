@@ -84,9 +84,9 @@ leaves every key unencrypted on disk. For a local PKI:
 Run the server as in [the hardware setup, steps 3 to 5](/install/production-hardware), with these differences:
 
 - **Docker Compose on one host is acceptable here.** The main compose file already publishes
-  only 3000, 8443 and OpenSearch Dashboards (loopback). Never use `docker-compose.debug.yml` in production. Use a
+  only the front door (`PROXY_BIND`/`PROXY_HOST_PORT`) and OpenSearch Dashboards (loopback). Never use `docker-compose.debug.yml` in production. Use a
   production override that:
-  - stops the plain-HTTP dev server on 3000;
+  - stops the plain-HTTP dev server (`nuxt`);
   - sets your own passwords;
   - drops the source bind mounts;
   - runs a prebuilt image.
@@ -111,7 +111,7 @@ Run the server as in [the hardware setup, steps 3 to 5](/install/production-hard
         KMS_KEK_PATH: /kms/kek.bin
   ```
 
-- **Firewall the host.** Only 8443 is open from outside, and 80 if you serve CRLs from it.
+- **Firewall the host.** Only the front door (443, or your `PROXY_HOST_PORT`) is open from outside, and 80 if you serve CRLs from it.
   OpenSearch Dashboards stays on loopback, or behind your SSO; the metrics port (9464) is never published.
 - **Back up three things together:** the Postgres volume, the RustFS volume, and the KEK: the
   file, or the KMS's own backup (and the HSM's, behind it). Test a restore: content opens only if all three match.

@@ -17,8 +17,8 @@ hosts-file entries.
 
 ```powershell
 cd deploy
-docker compose --profile proxy up -d       # add --profile opensearch for the admin route
-# https://localhost/            the app (same certificate prompt as :8443)
+docker compose up -d                       # the front door is part of the default stack; add --profile opensearch for the admin route
+# https://localhost/            the app (the certificate prompt appears here)
 # https://logs.localhost/       OpenSearch Dashboards
 ```
 
@@ -47,7 +47,7 @@ count per address: everyone would share one limit. So nginx starts each connecti
 one-line [PROXY protocol](https://www.haproxy.org/download/2.9/doc/proxy-protocol.txt) header
 naming the client, sent to a **second listener**, `PROXY_PROTOCOL_PORT` (8445 in compose).
 
-- The normal port (8443) never accepts the header.
+- The server's own port (8443, on the compose network only) never accepts the header.
 - The second port accepts connections only from `PROXY_PROTOCOL_TRUSTED` (here the host name
   `proxy`). Anyone else is cut off, and so is a missing or malformed header.
 - The header only sets the address used for rate limits on requests without a certificate.

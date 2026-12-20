@@ -65,6 +65,7 @@ trial your colleagues will use, set at least the first four.
 | `PKI_SERVER_NAME` | `drm.local` | The web server's name in its certificate, and in the CRL and OCSP addresses | The host name people will type in the browser, such as `drm.example.com` |
 | `PKI_USER_DOMAIN` | `rudrm.test` | The sample people are `alice@<domain>` and so on | Your email domain |
 | `PKI_OUT_DIR` | `out` | The folder under `pki/` to write. **Wiped first.** | Leave it, or use a new name to keep an earlier PKI |
+| `PKI_SAMPLES` | `1` | `1` builds the sample people (alice, bob, carol, mallory) and the sample device-01. `0` builds none of them | `0` for a real deployment; leave it for a trial |
 | `PKI_ONLY` | both | `classical` or `pq`: build one hierarchy and leave the other in the folder alone | Only for the company CA route |
 
 What this builds, with the fixed parts:
@@ -74,7 +75,7 @@ What this builds, with the fixed parts:
 | Classical root | `O=<org>, CN=<name> Classical Root CA` | ECDSA P-384 | 20 years |
 | Classical intermediate | `CN=<name> Classical Intermediate CA` | ECDSA P-384 | 15 years |
 | Server | `CN=<server name>`, alternative names: that name, `localhost`, `127.0.0.1` | ECDSA P-384 | 825 days |
-| Sample people | `CN=alice@<domain>`, also bob, carol, mallory | ECDSA P-384 | 825 days |
+| Sample people (unless `PKI_SAMPLES=0`) | `CN=alice@<domain>`, also bob, carol, mallory | ECDSA P-384 | 825 days |
 | PQ root and intermediate | `CN=<name> PQ Root CA`, `<name> PQ Intermediate CA` | ML-DSA-87 root, ML-DSA-65 intermediate | 20 and 15 years |
 | License signer | `CN=<name> License Signer` | ML-DSA-65 | |
 
@@ -126,6 +127,21 @@ docker run --rm -v "${PWD}/out-example:/p" alpine/openssl:latest x509 `
 :::
 
 It prints the organisation, the issuing intermediate, and the names the certificate covers.
+
+When the script finishes it prints **next steps**, which are also what the rest of this page expands on:
+
+1. **Which CA to trust on clients.** `pki/<folder>/classical/ca/root.crt` goes into the trust store of every machine whose browser connects. `classical/ca-bundle.pem` is the chain for `rudrm-agent` (`CABUNDLE`) and test scripts. The PQ root is not for browsers. Steps per system: [Use the test certificates](/install/pki-clients).
+2. **How to make a certificate for a person.** The server holds no CA key, so you do it, and then enrol the `.crt` in the console (Admin → People):
+
+   ```sh
+   # from the repo root; Windows: .\pki\user-pki.ps1 add person@example.com
+   docker run --rm -v "$(pwd)/pki:/pki" -e HOME=/tmp -e PKI_OUT_DIR=out-example \
+     --entrypoint sh alpine/openssl:latest /pki/user-pki.sh add person@example.com
+   ```
+
+   It writes `<folder>/classical/users/person@example.com.p12` and prints its password once. [People and certificates](/configure/people) has the rest.
+
+**With `PKI_SAMPLES=0` there is nobody to sign in as.** Make the first administrator's certificate with step 2, copy it where the server container can read it (it can read the PKI folder, which Compose mounts at `/pki`), and name it when you seed in step 4: `docker compose exec -T -e SEED_ADMIN_CERT=/pki/classical/users/admin@example.com.crt nuxt-mtls npm run db:seed`. That creates the person as administrator; everyone else is added in the console.
 
 The folder now holds `classical/` and `pq/`. [Certificates and the test PKI](/install/pki) lists
 every file and who uses it. `out*/` is gitignored; back it up, because the private keys are in it
@@ -207,8 +223,8 @@ Eviden KMS, a company CA) and every setting in them are in [Server settings](/co
 Still in `deploy/`:
 
 ```sh
-# Build the image and start the app (:3000 plain HTTP), the mTLS app (:8443), Postgres, RustFS and
-# the test PKI's OCSP responders
+# Build the image and start the front door (nginx, the only published port), the mTLS app,
+# the dev UI, Postgres, RustFS and the test PKI's OCSP responders
 docker compose up -d --build
 
 # Create the schema, then the sample people. Pass the domain you chose in step 2.
@@ -226,7 +242,7 @@ docker compose logs -f nuxt-mtls
 ```
 
 Run `db:migrate` and `db:seed` once that line has appeared. `db:seed` loads the sample people from
-the PKI folder and makes `alice` the administrator. Run it again after every PKI rebuild, because
+the PKI folder and makes `alice` the administrator (with `PKI_SAMPLES=0` it loads none, and `SEED_ADMIN_CERT` makes the first administrator instead). Run it again after every PKI rebuild, because
 the certificates' fingerprints change.
 
 `curl` on Windows can't use `X25519MLKEM768`, so a curl check can fail while the server is fine.
@@ -241,11 +257,11 @@ for Windows and Linux; in short:
 1. Map the server name to the server's IP in the browser machine's `hosts` file (not needed when DNS already does).
 2. Trust `classical/ca/root.crt`.
 3. Import `classical/users/alice.p12` (password `drm-dev`).
-4. Open `https://<server name>:8443`.
+4. Open `https://<server name>` (add `:<PROXY_HOST_PORT>` if you changed it).
 
 The landing page shows which person you're signed in as. That is the end of the quick start.
 
-On a remote Linux server, open port 8443 in its firewall.
+On a remote Linux server, set `PROXY_BIND=0.0.0.0` in `deploy/.env` (not `server/.env`; Compose reads it from there), recreate the stack with `docker compose up -d`, and open that port (443, or your `PROXY_HOST_PORT`) in its firewall.
 
 ## What is published
 
@@ -253,12 +269,10 @@ Only these ports are published to the host:
 
 | Port           | What                                                                                                        |
 | -------------- | ----------------------------------------------------------------------------------------------------------- |
-| 3000           | Dev UI, plain HTTP, no client-certificate check. Keep it on a trusted network. |
-| 8443           | The mTLS app                                                                                                |
+| 127.0.0.1:443  | The front door: an nginx that passes TLS straight through to the mTLS app ([Single front door](/install/front-door)). `PROXY_BIND` and `PROXY_HOST_PORT` change the address and port. |
 | 127.0.0.1:5601 | OpenSearch Dashboards (logs, audit, metrics, alerts), with the `opensearch` profile                         |
-| 127.0.0.1:443  | The passthrough proxy, with the `proxy` profile ([Single front door](/install/front-door)) |
 
-Everything else talks over the compose network.
+The mTLS app (8443) and the dev UI (3000) are not published: everything reaches the app through the front door. Everything else talks over the compose network. For a direct check from the host, `docker-compose.debug.yml` publishes 8443 and 3000 on 127.0.0.1.
 
 ## Next
 

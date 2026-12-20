@@ -1,7 +1,10 @@
 // Seeds the sample PKI identities (plan.md §9) into the DB so mtls.ts has
 // something to map certs to. Idempotent - re-run after rebuilding the PKI.
 // Run with: npm run db:seed (needs DATABASE_URL reachable and pki/out built).
-import { readFileSync } from "node:fs";
+// A PKI built with PKI_SAMPLES=0 has no sample identities; then this seeds nothing unless
+// SEED_ADMIN_CERT names a person's certificate (PEM, readable by the server) to make the first
+// administrator: their email is the certificate's CN.
+import { existsSync, readFileSync } from "node:fs";
 import { X509Certificate } from "node:crypto";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
@@ -39,7 +42,27 @@ async function upsertCert(
     });
 }
 
+async function seedAdmin(certPath: string) {
+  const pem = new X509Certificate(readFileSync(certPath));
+  const email = /CN=([^\n,]+)/.exec(pem.subject)?.[1]?.trim();
+  if (!email || !email.includes("@")) {
+    throw new Error(`SEED_ADMIN_CERT: the subject CN must be the person's email, got "${pem.subject}"`);
+  }
+  const [found] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+  const row = found
+    ? (await db.update(users).set({ isAdmin: true }).where(eq(users.id, found.id)).returning())[0]
+    : await insertUserWithNumber({ email, displayName: email, isAdmin: true });
+  const info = certInfo(certPath);
+  await upsertCert("user", row.id, "classical", info);
+  console.log(`seeded administrator ${email} (cert ${info.fingerprintSha256.slice(0, 16)}...)`);
+}
+
 async function main() {
+  if (process.env.SEED_ADMIN_CERT) await seedAdmin(process.env.SEED_ADMIN_CERT);
+  if (!existsSync(join(PKI_OUT, "classical", "users", "alice.crt"))) {
+    console.log(`no sample identities in ${PKI_OUT} (built with PKI_SAMPLES=0), so no samples seeded`);
+    return;
+  }
   // PKI_USER_DOMAIN is what make-pki.sh was given (default rudrm.test).
   const domain = process.env.PKI_USER_DOMAIN ?? "rudrm.test";
   const classicalUsers = [
