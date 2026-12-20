@@ -7,7 +7,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { X509Certificate } from "node:crypto";
 import { join } from "node:path";
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { db } from "./index.ts";
 import { certs, devices, users } from "./schema.ts";
 import { insertUserWithNumber } from "../utils/user-number.ts";
@@ -33,6 +33,19 @@ async function upsertCert(
   hierarchy: "classical" | "pq",
   info: ReturnType<typeof certInfo>,
 ) {
+  // make-pki.sh numbers every build's certificates from 1001, so after a rebuild (or a
+  // second PKI folder) the previous build's row holds this hierarchy and serial under a
+  // different fingerprint. That certificate's CA is gone, so it can never sign in again:
+  // drop it, or the insert below fails on certs_hierarchy_serial_idx.
+  const stale = await db
+    .delete(certs)
+    .where(and(
+      eq(certs.hierarchy, hierarchy),
+      eq(certs.serialNumber, info.serialNumber),
+      ne(certs.fingerprintSha256, info.fingerprintSha256),
+    ))
+    .returning({ subject: certs.subject });
+  for (const s of stale) console.log(`replaced earlier PKI build's certificate ${hierarchy} serial ${info.serialNumber} (${s.subject})`);
   await db
     .insert(certs)
     .values({ ownerType, ownerId, hierarchy, ...info })
