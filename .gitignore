@@ -9,7 +9,7 @@ tests/skills-lock.json
 .remember/
 # Local database dumps.
 deploy/backups/
-# Local Compose settings (copied from deploy/sample.env); may hold passwords.
+# Local Compose settings (copied from a deploy/*.env scenario file); may hold passwords.
 deploy/.env
 extension/test-server.json
 extension/out/

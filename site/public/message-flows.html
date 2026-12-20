@@ -187,7 +187,7 @@
   </p>
   <div class="scope-box">
     Every diagram describes code in this repo that has run against the live stack
-    (<code>docker compose --profile pki up</code>). The Tier D viewer (diagram 6) has run in real
+    (<code>docker compose up</code>). The Tier D viewer (diagram 6) has run in real
     Chrome and Edge; the Office flow (diagram 10) in real Word and PowerPoint. The Tier E flow
     (diagram 9) has run in Edge with the MV3 extension, and on a test VM with a TPM key. See
     <code>CLAUDE.md</code>'s per-milestone sections for exactly what was tested. Most rows are
@@ -1532,7 +1532,7 @@
     <h2>Enrolling a machine</h2>
     <figure>
       <div class="diagram-frame">
-        <svg viewBox="0 0 1000 560" role="img" aria-label="Sequence diagram: the device service makes two keys in the TPM and an ML-DSA seed sealed to one of them, then asks the server to enrollit. With a valid company machine certificate the server enrols it at once; otherwise the request waits in a queue with a code, an administrator approves it in the console, and the service picks that up on its next try.">
+        <svg viewBox="0 0 1000 560" role="img" aria-label="Sequence diagram: the device service makes two keys in the TPM and an ML-DSA seed sealed to one of them, then asks the server to enroll it. With a valid company machine certificate the server enrols it at once; otherwise the request waits in a queue with a code, an administrator approves it in the console, and the service picks that up on its next try.">
           <defs>
             <marker id="arrow-16" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
@@ -1557,7 +1557,7 @@
           <line x1="100" y1="196" x2="720" y2="196" class="msg" marker-end="url(#arrow-16)" />
           <text x="410" y="187" class="msg-label">POST /api/enrol/nonce, then /api/enrol: both keys sign (+ machine cert)</text>
           <text x="4" y="242" class="step-num">4</text>
-          <rect x="150" y="228" width="700" height="28" class="pill pill-accent" /><text x="500" y="243" class="pill-text">company machine certificate valid? enrollat once. Otherwise queue, code AB12-CD34-EF56</text>
+          <rect x="150" y="228" width="700" height="28" class="pill pill-accent" /><text x="500" y="243" class="pill-text">company machine certificate valid? enroll at once. Otherwise queue, code AB12-CD34-EF56</text>
           <text x="4" y="292" class="step-num">5</text>
           <line x1="720" y1="296" x2="910" y2="296" class="msg" marker-end="url(#arrow-16)" />
           <text x="815" y="287" class="msg-label">device row (or device_enrolments row), audit</text>

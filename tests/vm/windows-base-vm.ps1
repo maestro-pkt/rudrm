@@ -221,5 +221,5 @@ Write-Host "Started $Name. Windows now installs by itself (20 to 40 minutes, sev
 Write-Host "  accounts  $AdminUser (administrator) and $StandardUser (standard), both with password '$Password'"
 Write-Host "  done when C:\RUDRM\setup.log in the guest ends with 'base setup done'; then shut Windows down"
 Write-Host "  clone     VBoxManage clonevm $Name --name <new name> --register --mode machine"
-Write-Host "  server    must be up on this machine's port $(([uri]$ServerOrigin).Port) (deploy: docker compose --profile pki up -d)"
+Write-Host "  server    must be up on this machine's port $(([uri]$ServerOrigin).Port) (deploy: docker compose up -d)"
 Write-Host "  remove    .\tests\vm\windows-base-vm.ps1 -Action Destroy -Name $Name"

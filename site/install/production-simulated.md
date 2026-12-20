@@ -18,7 +18,7 @@ pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login --pin <user-pin> \
 ```
 
 - RUDRM doesn't talk PKCS#11 itself. Run Eviden KMS with `--hsm-model softhsm2` in front of the
-  token ([Key backends](#key-backends-kek-and-license-signing)); moving to a hardware HSM is then
+  token ([Key backends](/install/key-backends)); moving to a hardware HSM is then
   a KMS setting. The official KMS image lacks the SoftHSM2 library, and this hasn't been tried.
 - SoftHSM2's ML-DSA support depends on the version (check `softhsm2-util --version` and the
   mechanism list). If it doesn't have ML-DSA, keep the license-signing key as an encrypted PEM
@@ -46,7 +46,7 @@ The agent keeps the device key in a TPM 2.0 (setup 2, step 2). For a machine wit
   - Set its ACL to SYSTEM only: the `RudrmDevice` service is what reads it.
   - Turn on BitLocker, so a stolen disk doesn't hand over the key.
 
-  Copying the file copies the device (T-15). Keep device certs short-lived and revoke them
+  Copying the file copies the device (T-15). Retire a lost device under Admin → Devices
   quickly, and leave `DEVICE_REQUIRE_TPM` unset.
 
 - **TPM simulator (for developing the TPM code):**
@@ -68,7 +68,7 @@ leaves every key unencrypted on disk. For a local PKI:
    dev.
 3. **Issue and revoke people** on the CA host with `pki/user-pki.sh` or `user-pki.ps1`. These
    work against the classical intermediate. Copy the new CRL to the server's `PKI_OUT`; the
-   server picks up changes in about 2 seconds. Enrollthe `.crt` under Admin → People
+   server picks up changes in about 2 seconds. Enroll the `.crt` under Admin → People
    ([people and devices guide](/configure/people)).
 4. **Use a CA product for the classical side**, if you want auto-enrolment and ACME. step-ca or
    EJBCA Community can be the classical hierarchy: point `mtls.ts` and `user-certs.ts` at it
@@ -81,7 +81,7 @@ leaves every key unencrypted on disk. For a local PKI:
 
 ## Run it
 
-Run the server as in [setup 2, steps 3-5](#step-3-run-the-server), with these differences:
+Run the server as in [the hardware setup, steps 3 to 5](/install/production-hardware), with these differences:
 
 - **Docker Compose on one host is acceptable here.** The main compose file already publishes
   only 3000, 8443 and OpenSearch Dashboards (loopback). Never use `docker-compose.debug.yml` in production. Use a
@@ -94,7 +94,7 @@ Run the server as in [setup 2, steps 3-5](#step-3-run-the-server), with these di
   For example (not tested yet):
 
   ```yaml
-  # deploy/docker-compose.prod.yml  (docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile pki up -d)
+  # deploy/docker-compose.prod.yml  (docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d)
   services:
     postgres:
       environment: { POSTGRES_PASSWORD_FILE: /run/secrets/pg_password }

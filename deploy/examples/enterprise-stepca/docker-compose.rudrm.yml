@@ -8,7 +8,6 @@ services:
   # server rereads the file within 2 s of a change.
   crl-sync:
     image: alpine:3
-    profiles: ['pki']
     restart: unless-stopped
     extra_hosts:
       - 'host.docker.internal:host-gateway'

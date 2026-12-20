@@ -17,7 +17,7 @@ hosts-file entries.
 
 ```powershell
 cd deploy
-docker compose --profile pki --profile proxy up -d       # add --profile opensearch for the admin route
+docker compose --profile proxy up -d       # add --profile opensearch for the admin route
 # https://localhost/            the app (same certificate prompt as :8443)
 # https://logs.localhost/       OpenSearch Dashboards
 ```

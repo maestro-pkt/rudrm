@@ -1,11 +1,10 @@
 # Run RUDRM
 
-Everything here is run from `deploy/` unless it says otherwise. Compose profiles switch parts of the stack on:
+Everything here is run from `deploy/` unless it says otherwise. Compose profiles switch optional parts of the stack on (`--profile <name>`):
 
 | Profile | Adds |
 |---|---|
-| *(none)* | `nuxt` (dev server, plain HTTP on `:3000`), `postgres`, `rustfs` |
-| `pki` | `nuxt-mtls` (the real server on `:8443`) and both OCSP responders |
+| *(none)* | `nuxt` (dev server, plain HTTP on `:3000`), `nuxt-mtls` (the real server on `:8443`), `postgres`, `rustfs`. Needs a PKI chosen in `deploy/.env` ([Pick a scenario file](/configure/settings#pick-a-scenario-file)); the test PKI's `local.env` also adds both OCSP responders. |
 | `kms` | Eviden KMS for the KEK and the signing key |
 | `openbao` | OpenBao Transit |
 | `proxy` | nginx front door on `127.0.0.1:443` |

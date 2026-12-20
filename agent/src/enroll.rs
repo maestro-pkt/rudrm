@@ -5,7 +5,7 @@
 //!    (ECDSA P-256) and `RUDRM-Device-Seal` (RSA-2048);
 //! 2. an ML-DSA-65 seed, sealed to the second, in `seed.sealed`.
 //!
-//! The service then asks the server to enrollthe public halves
+//! The service then asks the server to enroll the public halves
 //! (enrol_client.rs). This file only makes and loads the keys, and protects
 //! the folders they live in.
 

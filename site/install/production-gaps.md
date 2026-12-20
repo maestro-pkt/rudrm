@@ -1,5 +1,9 @@
 # What each setup still needs from the code
 
+Use this table to see how far each setup is from production, before you start. Each row is a piece of
+the server or agent and whether it is built. **Built? = No** means a code change, not configuration.
+The setups are described in [How a deployment fits together](/guide/deployment-overview).
+
 | Need | Dev | Prod, hardware | Prod, simulated/local | Built? |
 |---|---|---|---|---|
 | File KEK (`kms.ts`) | Yes | No | Fallback only | Yes |

@@ -76,14 +76,14 @@ you can tell `Example Corp` from `RUDRM Test`.
 
 ## 3. Start RUDRM on it
 
-From `deploy/`. `PKI_DIR` points the server (and the OCSP responders) at the new directory,
+From `deploy/`. `PKI_DIR` points the server at the new directory (`local.env` sets the default `../pki/out`; the shell variable below beats it),
 `-p` gives the stack its own containers and volumes, and `NUXT_MTLS_PORT` moves it off 8443
 if the default stack is running.
 
 ```powershell
 $env:PKI_DIR = "../pki/out-example"
 $env:NUXT_MTLS_PORT = "8444"
-docker compose -p drm-example --profile pki up -d --build nuxt-mtls
+docker compose -p drm-example up -d --build nuxt-mtls
 docker compose -p drm-example exec -T nuxt-mtls npm run db:migrate
 docker compose -p drm-example exec -T -e PKI_USER_DOMAIN=example.com nuxt-mtls npm run db:seed
 ```
@@ -113,7 +113,7 @@ $env:PKI_OUT_DIR = "out-example"; $env:PKI_ORG = "Example Corp"
 .\pki\user-pki.ps1 add dave@example.com
 ```
 
-Enrollthe `.crt` from `pki/out-example/classical/users/` in **Admin → People** as described in
+Enroll the `.crt` from `pki/out-example/classical/users/` in **Admin → People** as described in
 [People and devices](/configure/people). Revoking works the same way (`... remove
 dave@example.com`); the server rereads the CRL within seconds.
 
@@ -133,6 +133,6 @@ dave@example.com`); the server rereads the CRL within seconds.
 ## Tear down
 
 ```powershell
-docker compose -p drm-example --profile pki down -v   # -v also deletes this stack's database and objects
+docker compose -p drm-example down -v   # -v also deletes this stack's database and objects
 Remove-Item -Recurse -Force .\pki\out-example
 ```

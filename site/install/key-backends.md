@@ -20,6 +20,18 @@ KMIP JSON over HTTPS; `openbao.ts`, OpenBao's Transit REST API; both over mTLS).
 signature the KMS returns is checked before it's used, so a key that doesn't match its
 certificate fails the first request rather than a client later.
 
+## Which one?
+
+- **Developing or testing RUDRM:** `file`. Nothing to set up.
+- **Trying a key server on your machine:** `openbao` (open source, MPL-2.0) or `kmip` (Eviden KMS). Both
+  run in Compose below. They use the local test PKI, so start from `deploy/local-openbao.env` or
+  `deploy/local-kms.env` ([Pick a scenario file](/configure/settings#pick-a-scenario-file)).
+- **Real use:** an enterprise KMS, HSM or your own OpenBao, reached with the `KMIP_*` or `OPENBAO_*`
+  settings in `deploy/production.env`. See [Moving to an enterprise KMS or HSM](#moving-to-an-enterprise-kms-or-hsm).
+
+Whatever you choose, run `npm run kms:rewrap` before you switch away from a backend, or content
+wrapped under it won't open. [Either key server](#either-key-server) has the details.
+
 ## Try it: Eviden KMS (profile `kms`)
 
 [Eviden KMS](https://docs.cosmian.com/key_management_system/) (formerly Cosmian KMS) 5.30.0
@@ -29,7 +41,7 @@ keys in a PKCS#11 HSM.
 ```powershell
 # from deploy/
 $env:KMS_PROVIDER = "kmip"
-docker compose --profile pki --profile kms up -d
+docker compose --profile kms up -d
 # then, from tests/: npm test   (P9-58 to P9-62 cover the backend)
 ```
 
@@ -51,7 +63,7 @@ context, so `node:crypto` verifies them unchanged (checked against 2.7.3).
 ```powershell
 # from deploy/
 $env:KMS_PROVIDER = "openbao"
-docker compose --profile pki --profile openbao up -d
+docker compose --profile openbao up -d
 ```
 
 | Service | What it does |

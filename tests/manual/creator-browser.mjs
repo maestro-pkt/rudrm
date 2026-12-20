@@ -210,7 +210,7 @@ try {
   await alice.getByLabel("Email").fill(newEmail);
   await alice.getByLabel("Display name").fill("Gus (browser check)");
   await alice.getByRole("button", { name: "Add person", exact: true }).click();
-  const enrolDialog = alice.getByRole("dialog", { name: /Enrolla certificate for Gus/ });
+  const enrolDialog = alice.getByRole("dialog", { name: /Enroll a certificate for Gus/ });
   await enrolDialog.waitFor();
   const shownNumber = (await enrolDialog.locator(".user-number").innerText()).trim();
   const shownCommand = await enrolDialog.locator(".cmd code").innerText();
@@ -220,7 +220,7 @@ try {
 
   userPki("add", newEmail);
   await enrolDialog.locator('input[type="file"]').setInputFiles(join(PKI_OUT, "classical", "users", `${newEmail}.crt`));
-  await alice.getByRole("button", { name: "Enrollcertificate", exact: true }).click();
+  await alice.getByRole("button", { name: "Enroll certificate", exact: true }).click();
   await alice.getByText(`Certificate enrolled for Gus (browser check)`).waitFor();
   const gusRow = alice.getByRole("row").filter({ hasText: newEmail });
   await gusRow.getByText("Classical, valid").waitFor();
@@ -228,7 +228,7 @@ try {
   const gus = await as(newEmail);
   await gus.goto(`${SERVER}/content`);
   await gus.getByRole("heading", { name: "My content" }).waitFor();
-  check("P8-32 enrollthe issued .crt; the person signs in with it", true);
+  check("P8-32 enroll the issued .crt; the person signs in with it", true);
 
   await alice.goto(`${SERVER}/content/new`);
   await alice.getByLabel("Title").fill("Picker check (not created)");

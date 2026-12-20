@@ -17,7 +17,7 @@ export default async function setup() {
     }
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ECONNREFUSED") {
-      throw new Error(`no server at ${SERVER.origin}: docker compose --profile pki up -d nuxt-mtls (deploy/)`);
+      throw new Error(`no server at ${SERVER.origin}: docker compose up -d nuxt-mtls (deploy/)`);
     }
     throw e;
   }

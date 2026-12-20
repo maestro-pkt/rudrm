@@ -1,7 +1,8 @@
 # Manual test plan
 
-Step-by-step instructions to set up the project and test each phase (plan.md §12 milestones),
-on **Windows** and **Linux**. Every check has an ID (`P3-08`), exact commands, and the result to
+Step-by-step instructions to set up RUDRM and test each phase of the build, on **Windows** and
+**Linux**. Do Phase 0 first; the later phases assume it. The automated `npm test` suite covers the
+scriptable rows; this plan is for the rest and for a full manual pass. Every check has an ID (`P3-08`), exact commands, and the result to
 expect. Record what you actually saw in the [results sheet](#results-sheet).
 
 This plan follows plan.md §13 ("Verification"). Where the code doesn't yet do what plan.md
@@ -70,7 +71,7 @@ haven't been run end to end.
   `alice`, `bob`, `carol`, `mallory`, `device-01`, or `none` (no client certificate).
 - **IDs.** Commands that create things print UUIDs. Copy them into the shell variables the
   steps name (`CONTENT=...`). Variables only last for the current terminal.
-- **Identities** (from [PKI guide](/install/pki)): **alice** creates content; **bob** is addressed on it;
+- **Identities** (from [Build the test PKI](/install/pki)): **alice** creates content; **bob** is addressed on it;
   **carol** has a valid cert but no rights; **mallory**'s cert is revoked; **device-01** is a
   `rudrm-agent` device.
 
@@ -100,13 +101,13 @@ Check: `node -v` prints `v24.7.0` or later. `docker compose version` prints a ve
 
 ### 0.3 Build the PKI and start the stack
 
-1. **Build the test PKI.** Follow [PKI guide](/install/pki) → "Build it" (Windows and Linux commands are
+1. **Build the test PKI.** Follow [Build the test PKI](/install/pki) → "Build it" (Windows and Linux commands are
    both there). Expect `== done: /pki/out ==` at the end.
 2. **Start the stack:**
 
    ```sh
    cd deploy
-   docker compose --profile pki up -d --build nuxt-mtls ocsp-classical ocsp-pq
+   docker compose up -d --build nuxt-mtls ocsp-classical ocsp-pq
    ```
 
    The first start runs `npm ci` and a Nuxt build inside the container, which takes a few
@@ -142,7 +143,7 @@ c="docker run --rm -i --network host -v $PWD:/repo -w /repo node:24 node tests/m
 
 ### 0.5 Browser setup (phases 1 and 4 only)
 
-Follow [PKI guide](/install/pki) → "Using the certs in Chrome / Edge" sections 1-3, on Windows or Linux:
+Follow [Use the test certificates](/install/pki-clients) sections 1-3, on Windows or Linux:
 the hosts entry, trusting the classical root, and importing **bob.p12** (plus **alice.p12** and
 **carol.p12** for the negative tests). Restart the browser fully afterwards.
 
@@ -168,8 +169,8 @@ post-quantum, and the server maps each certificate to the right user, or rejects
 | P1-06 | `$c call mallory GET api/whoami`                                                                                                                                                                                                                                                   | HTTP 401 `client certificate revoked`                                                                                                           |
 | P1-07 | `$c call none GET api/whoami`                                                                                                                                                                                                                                                      | HTTP 401 `client certificate required` (a proper 401, not a dropped connection)                                                                 |
 | P1-08 | `$c call device-01 GET api/whoami`                                                                                                                                                                                                                                                 | HTTP 200, `"hierarchy": "pq"`, `"ownerType": "device"`. **Note the `deviceId`** for phase 6                                                     |
-| P1-09 | Handshake with only the hybrid group allowed: the `openssl s_client` command in [PKI guide](/install/pki) → "Using the certs from the command line" (Windows and Linux variants)                                                                                                   | `X25519MLKEM768` negotiated; `Verification: OK`                                                                                                 |
-| P1-10 | OCSP: [PKI guide](/install/pki) → "OCSP / CRL" manual check, for `mallory.crt`, then again for `alice.crt`                                                                                                                                                                         | mallory `revoked`, alice `good`                                                                                                                 |
+| P1-09 | Handshake with only the hybrid group allowed: the `openssl s_client` command in [Use the test certificates](/install/pki-clients#using-the-certs-from-the-command-line) (Windows and Linux variants)                                                                                                   | `X25519MLKEM768` negotiated; `Verification: OK`                                                                                                 |
+| P1-10 | OCSP: [OCSP and CRL](/maintain/revocation-crl) manual check, for `mallory.crt`, then again for `alice.crt`                                                                                                                                                                         | mallory `revoked`, alice `good`                                                                                                                 |
 | P1-11 | Browser (Chrome, then Edge): open <https://drm.local:8443/api/whoami> and pick **bob** in the certificate prompt                                                                                                                                                                   | bob's JSON. No certificate warning                                                                                                              |
 | P1-12 | Same tab: DevTools → Security                                                                                                                                                                                                                                                      | Key exchange shows `X25519MLKEM768`                                                                                                             |
 | P1-13 | New Incognito/InPrivate window, open the same URL, **cancel** the certificate prompt                                                                                                                                                                                               | 401 `client certificate required`                                                                                                               |
@@ -601,8 +602,8 @@ PLAYWRIGHT_HOME=<playwright browsers dir> node tests/manual/creator-browser.mjs 
 | P8-27 | carol opens **Shared with me**                                                                                                       | The share, "part 2", its note, state active                                                                                                                        |
 | P8-28 | alice opens **Admin**: People, Revocations, Audit log, **Check the chain**                                                           | Each tab loads; the chain check gives a verdict                                                                                                                    |
 | P8-29 | alice **Revoke item…**                                                                                                               | The item and carol's share are revoked                                                                                                                             |
-| P8-31 | alice **Admin → People → Add person…**, fills in a new email                                                                         | The enrolldialog shows the user number and `.\pki\user-pki.ps1 add <email>`                                                                                        |
-| P8-32 | The script issues the cert (in Docker); alice chooses the `.crt` and **Enrollcertificate**; the new person opens the console with it | "Certificate enrolled"; the row says "Classical, valid"; the person gets **My content**                                                                            |
+| P8-31 | alice **Admin → People → Add person…**, fills in a new email                                                                         | The enroll dialog shows the user number and `.\pki\user-pki.ps1 add <email>`                                                                                        |
+| P8-32 | The script issues the cert (in Docker); alice chooses the `.crt` and **Enroll certificate**; the new person opens the console with it | "Certificate enrolled"; the row says "Classical, valid"; the person gets **My content**                                                                            |
 | P8-33 | alice **New item** → step 3 **People**, searches the picker by the new user number                                                   | The new person is offered                                                                                                                                          |
 | P8-34 | alice **Remove…** on the new person                                                                                                  | A banner shows the counts and `.\pki\user-pki.ps1 remove <email>`; the person leaves the directory                                                                 |
 | P8-30 | Whole run                                                                                                                            | No console errors, CSP violations or HTTP errors                                                                                                                   |
@@ -689,17 +690,17 @@ tests/manual/csrf-browser.mjs [--channel msedge]`):
 | P9-50 | State-changing requests from another site are refused: form-encoded with `Sec-Fetch-Site: cross-site` (403), a foreign or `null` `Origin` (403), `same-site` (403), a form or `text/plain` body without browser headers (415); no share is created. Same-origin fetches, JSON without browser headers (rudrm-agent, scripts), `Sec-Fetch-Site: none` and GETs still work                                                                                                                                                          |
 | P9-51 | Browser: a page on `http://127.0.0.1:<port>` auto-submits a form to `POST /api/share` while bob's certificate is available. Expect 403 and no share. **Before the fix this returned 200 and shared a whole Tier E item with carol**                                                                                                                                                                                                                                                                                               |
 | P9-52 | The server's metrics (`:9464/metrics` inside the container, not published) count requests by route and status, cross-site refusals, certificate refusals, operation timings and audit events; they contain no UUIDs, emails or titles; any other path is 404                                                                                                                                                                                                                                                                      |
-| P9-53 | Monitoring (by hand): `docker compose --profile pki --profile opensearch up -d`, sign in at http://127.0.0.1:5601 (admin / `OPENSEARCH_ADMIN_PASSWORD`, default `Rudrm-Dev-2026`). Dashboards → **RUDRM - Server metrics** has data in every panel after running the API suite; Alerting lists the 13 `RUDRM - ...` monitors, and after `p9-cross-site.test.ts` **cross-site attempts** goes to Triggered within 5 minutes. (Grafana and Prometheus were removed 2026-12-12.)                                                     |
+| P9-53 | Monitoring (by hand): `docker compose --profile opensearch up -d`, sign in at http://127.0.0.1:5601 (admin / `OPENSEARCH_ADMIN_PASSWORD`, default `Rudrm-Dev-2026`). Dashboards → **RUDRM - Server metrics** has data in every panel after running the API suite; Alerting lists the 13 `RUDRM - ...` monitors, and after `p9-cross-site.test.ts` **cross-site attempts** goes to Triggered within 5 minutes. (Grafana and Prometheus were removed 2026-12-12.)                                                     |
 | P9-54 | Audit rows reach OpenSearch (automated when the `opensearch` profile is running): a new item's `content.created` row appears in `rudrm-audit` within seconds. Its document id is the audit id, it carries the actor's email and user number and `chain_ok: true`, and the count up to it equals Postgres's                                                                                                                                                                                                                        |
-| P9-55 | OpenSearch (by hand): `docker compose --profile pki --profile opensearch up -d`, then sign in at http://127.0.0.1:5601 (admin / `OPENSEARCH_ADMIN_PASSWORD`). "RUDRM - Audit & logs (OpenSearch)" draws every panel, with "Audited events" equal to `select count(*) from audit_log`. Alerting lists "lease burst" and "audit chain link break". Clearing the `audit_shipper_state` volume and restarting `audit-shipper` leaves `rudrm-audit/_count` unchanged. A forced server error (P9-42) is one log entry, not one per line |
+| P9-55 | OpenSearch (by hand): `docker compose --profile opensearch up -d`, then sign in at http://127.0.0.1:5601 (admin / `OPENSEARCH_ADMIN_PASSWORD`). "RUDRM - Audit & logs (OpenSearch)" draws every panel, with "Audited events" equal to `select count(*) from audit_log`. Alerting lists "lease burst" and "audit chain link break". Clearing the `audit_shipper_state` volume and restarting `audit-shipper` leaves `rudrm-audit/_count` unchanged. A forced server error (P9-42) is one log entry, not one per line |
 | P9-56 | Passthrough proxy (automated when the `proxy` profile is running): requests without a client certificate are rate limited per real client behind the proxy. One client using up its allowance through the proxy is also limited when it connects directly, while another client through the same proxy is not. Also by hand: `DRM_SERVER=https://localhost:443 npm test` passes in full, and `drm-client.mjs` through it reports `TLS group: X25519MLKEM768`                                                                      |
 | P9-57 | The proxy-protocol port (8445) accepts only the proxy: a connection from anywhere else is closed before TLS, even with a well-formed `PROXY` line naming another address                                                                                                                                                                                                                                                                                                                                                          |
 | P9-63 | Server metrics reach OpenSearch (automated when the `opensearch` profile is running): the newest `rudrm_*` sample in `rudrm-metrics-*` is under 90 s old, and no `label` contains an email address or a UUID                                                                                                                                                                                                                                                                                                                      |
 | P9-64 | Every metrics monitor is loaded (11 over `rudrm-metrics-*`) and a dry run of each has no input or trigger error                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 Key backend, added 2026-12-12 (T-11; `p9-kms.test.ts`). P9-58 runs with any backend; P9-59 to
-P9-62 need a key server, `$env:KMS_PROVIDER="kmip"; docker compose --profile pki --profile kms up
--d` (Eviden KMS) or `$env:KMS_PROVIDER="openbao"; docker compose --profile pki --profile openbao
+P9-62 need a key server, `$env:KMS_PROVIDER="kmip"; docker compose --profile kms up
+-d` (Eviden KMS) or `$env:KMS_PROVIDER="openbao"; docker compose --profile openbao
 up -d` (OpenBao), from `deploy/`, and test whichever one the server uses; they're skipped
 otherwise. Run them once with each:
 
@@ -731,7 +732,7 @@ TPM-backed device keys, added 2026-12-13 (`p9-device-tpm.test.ts`):
 | P9-71 | The ML-DSA signature alone: 401 "TPM signature required"                                                                                                   |
 | P9-72 | A TPM signature over something else, or from another key: 401 "TPM signature does not verify"; the clip routes require it too                              |
 | P9-73 | A device without a TPM key still attests, with `keyStorage: software`                                                                                      |
-| P9-74 | (By hand) `$env:DEVICE_REQUIRE_TPM="1"; docker compose --profile pki up -d nuxt-mtls`: device-01 gets 401 "device has no TPM key". Unset it and `up` again |
+| P9-74 | (By hand) `$env:DEVICE_REQUIRE_TPM="1"; docker compose up -d nuxt-mtls`: device-01 gets 401 "device has no TPM key". Unset it and `up` again |
 
 Device enrolment, added 2026-12-13 (`p9-device-enrol.test.ts`):
 
@@ -796,7 +797,7 @@ These were found during the 2026-12-08 dry run. None were fixed as part of writi
 | 3   | Audit verify returns HTTP 200 when the chain is broken                                                                                                            | same                                          | Monitoring that checks only the status code won't notice tampering                                                                   |
 | 4   | mallory (revoked cert) is listed in `/api/users/directory` and can be sent shares                                                                                 | `users/directory.get.ts`, `share.post.ts`     | Revocation is cert-level only; the user stays `active` and `canReceive`. Harmless while she has no other cert, but worth deciding on |
 | 5   | ~~The viewer never renews its lease, doesn't subscribe to `/api/events`, and doesn't clear content on lease expiry~~ **Fixed** in milestone 9 (threat model T-07) | `server/app/pages/viewer/[id].vue`            | Checked by `tests/manual/viewer-lifecycle.mjs`                                                                                       |
-| 6   | [PKI guide](/install/pki) said Git Bash's curl is OpenSSL-based; on the test machine it's Schannel                                                                | [PKI guide](/install/pki)                     | Corrected in the README; this plan uses the Node helper instead of curl                                                              |
+| 6   | The PKI guide said Git Bash's curl is OpenSSL-based; on the test machine it's Schannel                                                                | [PKI guide](/install/pki)                     | Corrected in the README; this plan uses the Node helper instead of curl                                                              |
 
 ---
 
@@ -886,12 +887,12 @@ tests/manual/print-browser.mjs [--channel msedge]`. Diagram 17 in `message-flows
 
 ## Reset and cleanup
 
-- **Fresh data, same PKI:** from `deploy/`, run `docker compose --profile pki down -v` (deletes
+- **Fresh data, same PKI:** from `deploy/`, run `docker compose down -v` (deletes
   the Postgres and RustFS volumes), then repeat [0.3](#03-build-the-pki-and-start-the-stack)
   steps 2-3.
-- **New PKI:** rebuild it, then follow [PKI guide](/install/pki) → "After rebuilding the PKI" (remove old
+- **New PKI:** rebuild it, then follow [Rebuild or remove the PKI](/maintain/rebuild-pki) (remove old
   browser certs, re-import, re-seed, restart).
-- **Stop everything:** `cd deploy && docker compose --profile pki down`.
+- **Stop everything:** `cd deploy && docker compose down`.
 - Delete the helper's output folders (`tiles-*`) and `tests/manual/fixtures/test-image.png`
   when done. The image is regenerated by `make-image`.
 

@@ -1,22 +1,21 @@
 # How a RUDRM deployment fits together
 
-This explains how to install and run RUDRM in three setups:
+This page shows the pieces of a deployment and the rules that hold in every setup. Read it before
+choosing how to install. There are three setups:
 
-1. **[Development](#1-development)**: one machine, Docker Compose, the test PKI from `pki/make-pki.sh`.
-   This is the only setup that has been run end to end.
-2. **[Production with hardware and enterprise PKI](#2-production-hardware-hsm-tpm-enterprise-pki)**:
-   a physical HSM for keys, TPM-bound device keys, and the organization's own CA for people's
-   certificates.
-3. **[Production with simulated or local trust](#3-production-simulated-hsm-tpm-local-pki)**:
-   SoftHSM in place of the HSM, file-held device keys or a TPM simulator, and a PKI you run
-   yourself.
+| Setup | What it is | Read |
+| --- | --- | --- |
+| Development | One machine, Docker Compose, the test PKI. The only setup that has been run end to end. | [Quick start](/install/quick-start) |
+| Production, hardware | A physical HSM for keys, TPM-bound device keys, your organization's CA. | [HSM, TPM, enterprise PKI](/install/production-hardware) |
+| Production, simulated | SoftHSM instead of the HSM, a PKI you run yourself. | [SoftHSM, file keys, local PKI](/install/production-simulated) |
 
-> **Read this first.** The server code is written for setup 1. Setups 2 and 3 need code changes
-> that **haven't been made**, except the key backend: the KEK and the license-signing key can
-> live in a KMIP server ([Key backends](#key-backends-kek-and-license-signing)). Each section lists them, and so does [the summary
-> table](#what-each-setup-needs-from-the-code). The open items in [threat model](/security/threat-model)
-> (T-11 KEK file, T-12 single process, T-15 device key file) are the same gaps seen from the
-> security side. Don't call a deployment "production" until you've closed the ones that apply.
+> **Read this first.** The server code is written for the development setup. The production setups
+> need code changes that **haven't been made**, except the key backend: the KEK and the
+> license-signing key can live in a KMIP or OpenBao server ([Key backends](/install/key-backends)).
+> [What each setup still needs](/install/production-gaps) lists the gaps. The open items in the
+> [threat model](/security/threat-model) (T-11 KEK file, T-12 single process, T-15 device key file)
+> are the same gaps seen from the security side. Don't call a deployment "production" until you've
+> closed the ones that apply.
 
 ## The parts
 
@@ -59,7 +58,7 @@ Policy and Intune templates are in `deploy/policy`.
 - **mTLS has to reach the Node process.** A load balancer or reverse proxy that terminates TLS
   removes the client certificate, and then every request gets 401. Use TCP/TLS passthrough
   (layer 4), or put nothing in front of the server. The `proxy` profile is a working example
-  ([Single front door](#single-front-door-passthrough-proxy)).
+  ([Single front door](/install/front-door)).
 - **Run exactly one server process** (threat model T-12). Revocation push (`/api/events`) and
   attestation nonces are held in memory. If you run a second replica, revocations won't reach
   viewers connected to the other replica. A shared broker such as Redis would fix this, but it
@@ -68,4 +67,6 @@ Policy and Intune templates are in `deploy/policy`.
   lose the KEK, you lose all content. If someone gets the KEK and the database, they can read
   all content.
 
----
+## Next
+
+Pick the setup in the table above, then follow its page. For the order of steps inside each, see [Install for real](/install/production-gaps).

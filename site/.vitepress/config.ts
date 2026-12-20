@@ -50,18 +50,26 @@ export default withMermaid(
           ],
         },
         {
-          text: 'Install the server',
+          text: 'Try it on one machine',
           items: [
             { text: 'Quick start', link: '/install/quick-start' },
-            { text: 'Certificates and the test PKI', link: '/install/pki' },
-            { text: 'Key backends', link: '/install/key-backends' },
-            { text: 'Single front door', link: '/install/front-door' },
+            { text: 'Build the test PKI', link: '/install/pki' },
+            { text: 'Use the test certificates', link: '/install/pki-clients' },
+          ],
+        },
+        {
+          text: 'Install for real',
+          items: [
             {
-              text: 'Production: HSM, TPM, enterprise PKI',
+              text: 'What each setup still needs',
+              link: '/install/production-gaps',
+            },
+            {
+              text: 'HSM, TPM, enterprise PKI',
               link: '/install/production-hardware',
             },
             {
-              text: 'Production: SoftHSM, file keys, local PKI',
+              text: 'SoftHSM, file keys, local PKI',
               link: '/install/production-simulated',
             },
             { text: 'PKI for production', link: '/install/production-pki' },
@@ -73,10 +81,13 @@ export default withMermaid(
               text: 'Example: enterprise step-ca PKI',
               link: '/install/example-enterprise-pki',
             },
-            {
-              text: 'What each setup still needs',
-              link: '/install/production-gaps',
-            },
+          ],
+        },
+        {
+          text: 'Server add-ons',
+          items: [
+            { text: 'Key backends', link: '/install/key-backends' },
+            { text: 'Single front door', link: '/install/front-door' },
           ],
         },
         {
@@ -93,6 +104,11 @@ export default withMermaid(
               text: 'Browser policy templates',
               link: '/install/browser-policy',
             },
+          ],
+        },
+        {
+          text: 'Build and publish (maintainers)',
+          items: [
             { text: 'Build the MSI', link: '/install/msi-build' },
             {
               text: 'Publish the extension',
@@ -105,7 +121,7 @@ export default withMermaid(
           items: [
             { text: 'Server settings', link: '/configure/settings' },
             { text: 'Add and remove people', link: '/configure/people' },
-            { text: 'Enrolla device', link: '/configure/devices' },
+            { text: 'Enroll a device', link: '/configure/devices' },
           ],
         },
         {

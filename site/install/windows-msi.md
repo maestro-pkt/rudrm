@@ -1,5 +1,10 @@
 # Install on a Windows PC (MSI)
 
+This page is for the administrator or IT team putting RUDRM on PCs. When you finish, the PC has what
+its user needs and you have checked that it works. The order is: choose what to install, gather the
+three things setup needs, install, check, then hand each person their certificate. Building the
+installer is a different job: see [Build the MSI](/install/msi-build).
+
 One installer, `rudrm-<version>.msi`, for every kind of user. It installs **per machine**, so it
 needs an administrator, either IT pushing it (Intune, Group Policy, SCCM) or an administrator
 running it by hand. Pick what the person needs:
@@ -17,10 +22,9 @@ away, and leftovers are removed when PowerPoint starts ([threat model](/security
 Word needs no file.
 
 `Office` needs `TierD`, and `TierE` needs `Office`: the protected viewer is the agent, and Tier E
-needs the enrolled device. The device enrols itself after install ([people and devices guide](/configure/people),
-"Enrolla device").
+needs the enrolled device. The device enrols itself after install (see [Enroll a device](/configure/devices)).
 
-## What you need first
+## 1. What you need first
 
 - **Server address**: where your RUDRM server answers, for example `https://drm.example.com`.
   It must start with `https://`. It is never `localhost` in production.
@@ -29,7 +33,7 @@ needs the enrolled device. The device enrols itself after install ([people and d
 - For C: the **Microsoft Edge WebView2 Runtime** (built into current Windows 11 and Microsoft 365).
 - For B and C: a TPM 2.0 on the PC (the device key lives there).
 
-## Install by hand (an administrator)
+## 2. Install by hand (an administrator)
 
 Double-click the MSI. Pick the features in the tree (A is `TierD` only), then on **Your RUDRM
 server** enter the address, the full path of the CA file, and tick **Trust this CA on this PC** if
@@ -43,7 +47,7 @@ that policy overrides the installer's `-ExecutionPolicy Bypass` and refuses the 
 `rudrm-setup.ps1`; sign the script or allow it by policy first. The server address must be
 `https://host[:port]` with no path (the extension serves `https://host/viewer/...`).
 
-## Install by script (IT)
+## 2. Or install by script (IT)
 
 ```
 msiexec /i rudrm-0.10.0.msi /qn ADDLOCAL=TierD,Office,TierE ^
@@ -60,7 +64,7 @@ get everything. A silent install without `SERVER=` fails with a message; so does
 | `CABUNDLE`              | none (required for B, C) | Path of the PEM CA file. Copied to `C:\ProgramData\RUDRM\ca-bundle.pem`; the agent reads the copy                                                    |
 | `TRUSTCA`               | off                      | `1` trusts the bundle's root certificates machine-wide (browsers then accept the server). Only roots it added are ever removed again                 |
 | `WRITEBROWSERPOLICY`    | `1`                      | `0` writes no browser policy: for fleets that manage Chrome/Edge policy centrally (below)                                                            |
-| `MACHINECERTISSUER`     | none                     | Common name of your company CA, so PCs enrollwith their machine certificate and nobody approves them ([people and devices guide](/configure/people)) |
+| `MACHINECERTISSUER`     | none                     | Common name of your company CA, so PCs enroll with their machine certificate and nobody approves them ([people and devices guide](/configure/people)) |
 | `DEVICEID`, `DEVICEKEY` | none                     | **Test machines without a TPM only.** Never shown in setup                                                                                           |
 
 **Upgrades** keep what is installed and what was configured: run the new MSI over the old one with
@@ -74,14 +78,27 @@ becomes A+B+C.
 root certificates it added. It does not remove `C:\ProgramData\RUDRM\device` (the device key), so a
 reinstall needs no new enrolment, and it leaves any policy or root someone else set.
 
-## Each person's certificate
+## 3. Check the install
+
+On the PC, in an elevated PowerShell:
+
+```powershell
+Get-Service RudrmDevice            # Tier E and Office only: Status should be Running
+Get-ItemProperty HKLM:\SOFTWARE\RUDRM\Agent | Select Server, CaBundle
+```
+
+Then, as the person, open the server's address in Chrome or Edge. For Tier E and Office, the device
+enrols itself shortly after the service starts (it retries if the server is unreachable) and appears under Admin → Devices on the server
+([Enroll a device](/configure/devices)). If something is off, see [Troubleshooting](/maintain/troubleshooting).
+
+## 4. Each person's certificate
 
 Setup never touches personal certificates. Each person double-clicks their `.p12` file, chooses
 **Current User**, enters the file's password, and lets Windows place it in the **Personal** store.
 Mark the key **not exportable** if the option is offered. Chrome and Edge then offer it when the
 server asks.
 
-## The browser extension and Tier E
+## 5. The browser extension and Tier E
 
 Tier E opens in the agent's own protected window. There are two ways to start it from the browser:
 
@@ -124,7 +141,7 @@ the ID there. If it says native messaging is forbidden, the extension's ID isn't
 Chrome 137 and later branded builds ignore command-line loading, but **Load unpacked** still
 works. Unpacked extensions show a warning at browser start; a force-installed one does not.
 
-## Chrome/Edge policy on managed fleets
+## 6. Chrome/Edge policy on managed fleets
 
 With `WRITEBROWSERPOLICY=1` the installer adds, per browser (`HKLM\SOFTWARE\Policies\...`): an
 `ExtensionInstallForcelist` entry (slot 9001 or the next free one), the extension's `server` value

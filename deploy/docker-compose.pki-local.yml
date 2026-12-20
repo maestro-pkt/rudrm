@@ -1,0 +1,54 @@
+# OPTIONAL, for a RUDRM whose PKI is the local test PKI (pki/make-pki.sh, site/install/pki.md).
+# An enterprise PKI uses examples/enterprise-stepca/docker-compose.rudrm.yml, or nothing, instead.
+#
+# docker-compose.yml needs a PKI and has no default: copy local.env or enterprise.env to deploy/.env.
+# local.env sets PKI_DIR to the test PKI and adds this file through COMPOSE_FILE:
+#
+#   COMPOSE_FILE=docker-compose.yml,docker-compose.pki-local.yml
+#   COMPOSE_PATH_SEPARATOR=,
+#
+# OCSP responders for the test PKI (plan.md section 9/10), one per hierarchy since each has its own
+# intermediate/index. They need the CA's index.txt, which only exists in a test PKI. Nothing queries
+# them per request (the server reads the CRLs, site/maintain/revocation-crl.md).
+services:
+  ocsp-classical:
+    image: alpine/openssl:latest
+    entrypoint: ['openssl']
+    working_dir: /pki
+    volumes:
+      - ${PKI_DIR:?no PKI chosen - copy local.env or enterprise.env to deploy/.env}:/pki:ro
+    # :8888, not published (docker-compose.pki-local.debug.yml does, on 127.0.0.1).
+    command:
+      - ocsp
+      - -port
+      - '8888'
+      - -text
+      - -index
+      - classical/intermediate/index.txt
+      - -CA
+      - classical/intermediate/intermediate.crt
+      - -rkey
+      - classical/intermediate/ocsp.key
+      - -rsigner
+      - classical/intermediate/ocsp.crt
+
+  ocsp-pq:
+    image: alpine/openssl:latest
+    entrypoint: ['openssl']
+    working_dir: /pki
+    volumes:
+      - ${PKI_DIR:?no PKI chosen - copy local.env or enterprise.env to deploy/.env}:/pki:ro
+    # :8889, not published (docker-compose.pki-local.debug.yml does, on 127.0.0.1).
+    command:
+      - ocsp
+      - -port
+      - '8889'
+      - -text
+      - -index
+      - pq/intermediate/index.txt
+      - -CA
+      - pq/intermediate/intermediate.crt
+      - -rkey
+      - pq/intermediate/ocsp.key
+      - -rsigner
+      - pq/intermediate/ocsp.crt

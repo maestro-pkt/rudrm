@@ -39,7 +39,7 @@ native host and the agent builds.
 Needs Node >= 24.7 (ML-KEM/ML-DSA), the test PKI (`pki/make-pki.sh`), and the stack up and seeded:
 
 ```sh
-cd deploy && docker compose --profile pki up -d nuxt-mtls ocsp-classical ocsp-pq   # + npm run db:seed once
+cd deploy && docker compose up -d nuxt-mtls ocsp-classical ocsp-pq   # + npm run db:seed once
 cd tests && npm install
 npm test            # ~10 s: 62 tests
 npm run test:slow   # + the timed checks P3-13, P3-14, P6-04: ~4 min

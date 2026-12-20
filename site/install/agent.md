@@ -1,12 +1,27 @@
 # rudrm-agent
 
-`rudrm-agent` is the Rust endpoint agent for Tier E. It proves a device is enrolled (plan.md §6),
-opens Tier E content in a window that screen capture can't see (threat model T-20), and serves
-the Office add-ins over a named pipe (milestone 7).
+`rudrm-agent` is the Rust endpoint agent for Tier E. It proves a device is enrolled, opens Tier E
+content in a window that screen capture can't see ([threat model](/security/threat-model) T-20), and
+serves the Office add-ins over a named pipe. Install it with the [MSI](/install/windows-msi); this
+page describes what it does and how to run it by hand.
 
 The helpers run in the signed-in user's session. The device key belongs to a SYSTEM service,
 `RudrmDevice` (the same executable), and lives in the TPM once the machine is enrolled. A TPM
 quote and key attestation are not built. See [What's not here](#whats-not-here).
+
+## At a glance
+
+| Part | Runs as | Started by | Does |
+| --- | --- | --- | --- |
+| `device-service` (`RudrmDevice`) | SYSTEM service | The MSI, at boot | Holds the device key, signs, enrols the PC |
+| `viewer` | The signed-in person | The browser extension | Shows Tier E content in a capture-excluded window |
+| `pipe-server` | The signed-in person | Sign-in (MSI Run entry) | Serves Word and PowerPoint |
+| `native-host` | The signed-in person | Chrome or Edge | Relays the extension's `open-viewer` request |
+| `attest` | You | A shell | One attestation, for testing |
+
+An installed PC needs no commands: the MSI sets all of this up. The sections below are for
+checking a PC, running the agent by hand, or changing it. Skip to [Configuration](#configuration) or
+[Device key and service](#device-key-and-service) if you are an administrator; the rest is mostly for developers.
 
 ## Build and test
 
@@ -113,7 +128,7 @@ another server.
 
 A TPM can't hold an ML-DSA key, so an enrolled machine has three things, all made by the device
 service itself the first time it starts (`enroll.rs`), after which it asks the server to enrol
-them (`enrol_client.rs`, [people and devices guide](/configure/people) "Enrolla device"):
+them (`enrol_client.rs`, [Enroll a device](/configure/devices)):
 
 - `RUDRM-Device-Sign`, an ECDSA P-256 key in the TPM. It signs beside ML-DSA.
 - `RUDRM-Device-Seal`, an RSA-2048 key in the TPM. It only seals the next item.
@@ -129,6 +144,17 @@ Administrators. If the service isn't running they say "rudrm-agent device servic
 is there (`DeferredSigner`); the others exit. The service sets its own Windows restart actions,
 and survives clients that hang up mid-connect. An enrolled machine never falls back to a key file. To run it from a
 terminal: `device-service --console --config <json>`, elevated.
+
+## Enrolling itself
+
+`device-service` runs `enrol_client::run_loop` on a machine with settings from policy or the
+registry (and no `DeviceKey`): it asks for enrolment at once, then every 5 minutes while
+waiting, hourly if rejected, and daily to see whether a re-verification is due (every 30 days).
+With `MachineCertIssuer` set it also shows the newest valid certificate from that CA in
+`LocalMachine\My` (`machine_cert.rs`), so the server can admit the machine with no approval. The
+state is `C:\ProgramData\RUDRM\enrolment.json` and the tray's "Device:" line. The pipe answers
+"not enrolled yet" until the server's reply arrives, then signs without a restart. There is no
+`enroll` command any more.
 
 ## Native host
 
@@ -262,21 +288,6 @@ another process's console window returned `ERROR_ACCESS_DENIED`, and calling it 
 window returned `Access is denied. (0x80070005)` (2026-12-09, P6-11). That is why the agent shows
 Tier E content in its own window instead of protecting the browser's.
 
-## Findings to know before changing this code
-
-- **OpenSSL's ML-DSA PKCS8 encoding doesn't parse in the `ml-dsa` crate.** OpenSSL
-  (`pki/make-pki.sh`) writes the private key as the "both" CHOICE
-  (`SEQUENCE { seed OCTET STRING(32), expandedKey OCTET STRING }`), and this version of
-  `ml-dsa`'s `from_pkcs8_der` returns `KeyMalformed`. `src/device_key.rs` reads the two nested
-  DER TLVs by hand, takes the 32-byte seed and calls `SigningKey::from_seed`. The derived public
-  key matches the certificate byte for byte, and a signature made this way verifies in Node.
-- **rustls can't present an ML-DSA client certificate.** `reqwest::Identity::from_pem` on the
-  device key and certificate fails with "failed to parse private key as RSA, ECDSA, or EdDSA".
-  So device authentication signs a nonce at the application layer instead of using mTLS. On the
-  server that means the exact-path exemptions in `server/server/middleware/mtls.ts` (`/api/attest`,
-  `/api/attest/nonce`) and the `certs.publicKeySpkiDer` column. The clip routes need the
-  person's ECDSA cert over mTLS as well as the device signature (since 2026-12-10).
-
 ## What's not here
 
 - **No TPM key attestation, EK certificate chain or PCR quote.** Enrolment trusts the
@@ -294,13 +305,17 @@ Tier E content in its own window instead of protecting the browser's.
   instead.
 - **Software device keys still work** unless the server sets `DEVICE_REQUIRE_TPM=1`.
 
-## Enrolling itself
+## Notes for contributors: findings to know before changing this code
 
-`device-service` runs `enrol_client::run_loop` on a machine with settings from policy or the
-registry (and no `DeviceKey`): it asks for enrolment at once, then every 5 minutes while
-waiting, hourly if rejected, and daily to see whether a re-verification is due (every 30 days).
-With `MachineCertIssuer` set it also shows the newest valid certificate from that CA in
-`LocalMachine\My` (`machine_cert.rs`), so the server can admit the machine with no approval. The
-state is `C:\ProgramData\RUDRM\enrolment.json` and the tray's "Device:" line. The pipe answers
-"not enrolled yet" until the server's reply arrives, then signs without a restart. There is no
-`enroll` command any more.
+- **OpenSSL's ML-DSA PKCS8 encoding doesn't parse in the `ml-dsa` crate.** OpenSSL
+  (`pki/make-pki.sh`) writes the private key as the "both" CHOICE
+  (`SEQUENCE { seed OCTET STRING(32), expandedKey OCTET STRING }`), and this version of
+  `ml-dsa`'s `from_pkcs8_der` returns `KeyMalformed`. `src/device_key.rs` reads the two nested
+  DER TLVs by hand, takes the 32-byte seed and calls `SigningKey::from_seed`. The derived public
+  key matches the certificate byte for byte, and a signature made this way verifies in Node.
+- **rustls can't present an ML-DSA client certificate.** `reqwest::Identity::from_pem` on the
+  device key and certificate fails with "failed to parse private key as RSA, ECDSA, or EdDSA".
+  So device authentication signs a nonce at the application layer instead of using mTLS. On the
+  server that means the exact-path exemptions in `server/server/middleware/mtls.ts` (`/api/attest`,
+  `/api/attest/nonce`) and the `certs.publicKeySpkiDer` column. The clip routes need the
+  person's ECDSA cert over mTLS as well as the device signature (since 2026-12-10).

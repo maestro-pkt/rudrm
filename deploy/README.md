@@ -10,4 +10,4 @@ The deployment guide now lives in the documentation site (`site/`).
 
 Read it in a browser with `cd site && npm install && npm run docs:dev`.
 
-This folder holds the Compose files, `sample.env` (every setting, explained), the proxy, KMS, OpenBao and logging configs, the policy templates and the MSI build (`msi/`).
+This folder holds the Compose files, the scenario env files (`local.env`, `enterprise.env`, `production.env`, ...), `docker-compose.pki-local.yml` (the optional test-PKI add-on), the proxy, KMS, OpenBao and logging configs, the policy templates and the MSI build (`msi/`).

@@ -8,7 +8,7 @@ mapped to users by fingerprint, and CRL + OCSP per issuer.
 
 **Platform note:** Tier E (`rudrm-agent`, capture blocking, attestation) is Windows-only per
 plan.md, so Linux endpoints can only ever be **Tier D** users. Linux needs browser client
-certs and trust distribution, but never device certs.
+certs and trust distribution, but never a device.
 
 ## Summary
 
@@ -20,7 +20,7 @@ certs and trust distribution, but never device certs.
 | Classical root/intermediate | Self-run, keys on disk | **Replace**: the enterprise CA *is* the classical hierarchy |
 | PQ root/intermediate (ML-DSA) | Self-run, keys on disk | **Keep your own, run properly**: offline root, HSM-backed issuing CA |
 | License-signing key | `pq/license/license-signing.key` on disk | **Keep, move into an HSM/KMS** |
-| Device certs (`rudrm-agent`, Windows only) | `pq/devices/device-01` | **Keep your own hierarchy**, issued by an enrollment flow, TPM-bound keys |
+| Device keys (`rudrm-agent`, Windows only) | `pq/devices/device-01` (a file, dev only) | **Replace**: no certificate; the device service makes TPM-bound keys and enrolls them ([Enroll a device](/configure/devices)) |
 | CRL / OCSP | Generated files + `openssl ocsp` containers | **Replace**: served by the CA products themselves at real URLs |
 | `drm.local` hosts entry | Hosts file | **Replace**: real DNS |
 
@@ -132,9 +132,10 @@ shortcut. Harden it:
   key in the system. Move it into the same HSM/KMS and sign through its API. Swap the loader
   in `license-token.ts` for the KMS call, like `kms.ts`'s `wrapKey`/`unwrapKey` boundary for
   content keys. (Plan.md §2's file-backed dev KEK has the same production requirement.)
-- **Device certs** (Windows `rudrm-agent` only): issued per install through an enrollment API.
-  The private key should be generated in or sealed to the **TPM** and never exported
-  (plan.md §6). Bind issuance to device attestation, not just "someone asked".
+- **Devices** (Windows `rudrm-agent` only): no certificate. The device service makes its keys in
+  the **TPM**, never exported (plan.md §6), and the server enrolls them. An administrator approves,
+  or a company machine certificate admits the PC. TPM key attestation is not built, so enrolment
+  trusts that the keys are in a TPM.
 - **Revocation**: real CRL distribution points and an OCSP responder for the PQ issuer,
   matching the classical side.
 

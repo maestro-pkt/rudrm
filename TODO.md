@@ -411,7 +411,7 @@ on /install/windows-msi, this doesn't make sense: "Office needs TierD, and TierE
 - what does an admin need to do for the device to create a device key and be trusted for Tier E?
 - LOAD TESTING of different size notezs
 
-- Limit with the install approach: The main limit: a local administrator, which includes anyone installing it themselves, could use their machine certificate to enrolla software key and copy it to another PC. Only TPM attestation would stop that, and it's left for later. Hardware Root Of Trust and Device Identity: TPM 2.0 supports a few options for proving a TPM identity to a third party. There are tradeoffs of privacy and security here. There are ways to prove to a remote system that a key is held by a TPM, without identifying a TPM device ID—this is known as anonymous attestation. You can also do the opposite—attesting a unique device ID—which is useful for, say, an enterprise VPN that requires signing in from a company-controlled device.
+- Limit with the install approach: The main limit: a local administrator, which includes anyone installing it themselves, could use their machine certificate to enroll a software key and copy it to another PC. Only TPM attestation would stop that, and it's left for later. Hardware Root Of Trust and Device Identity: TPM 2.0 supports a few options for proving a TPM identity to a third party. There are tradeoffs of privacy and security here. There are ways to prove to a remote system that a key is held by a TPM, without identifying a TPM device ID—this is known as anonymous attestation. You can also do the opposite—attesting a unique device ID—which is useful for, say, an enterprise VPN that requires signing in from a company-controlled device.
 
 ## installer
 

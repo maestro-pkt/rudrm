@@ -1,7 +1,7 @@
 # Metrics and alerts
 
 Metrics, logs, the audit log and alerts all live in **OpenSearch** (the `opensearch` profile; see
-[Logs and audit events](#logs-and-audit-events) for the store itself). Vector scrapes the
+[Logs and audit events](/monitor/logs-and-audit) for the store itself). Vector scrapes the
 server's metrics endpoint every 30 s and writes each sample to `rudrm-metrics-YYYY.MM.DD`; the
 alerts are OpenSearch Alerting monitors over those samples. Prometheus, Grafana and
 postgres-exporter were removed on 2026-12-12 so there is one place to look.
@@ -10,7 +10,7 @@ postgres-exporter were removed on 2026-12-12 so there is one place to look.
 
 ```powershell
 cd deploy
-docker compose --profile pki --profile opensearch up -d
+docker compose --profile opensearch up -d
 # http://127.0.0.1:5601  admin / $env:OPENSEARCH_ADMIN_PASSWORD (default Rudrm-Dev-2026)
 # Dashboards -> "RUDRM - Server metrics"; Alerting -> the "RUDRM - ..." monitors
 ```
@@ -46,7 +46,7 @@ more; use `pg_stat_*` views directly if you need them.
 | audit appends failing | any failed audit append in 10 minutes (T-13) |
 | audit not shipped | more than 10 audited events not delivered to `rudrm-audit` in 15 minutes |
 | log shipping errors | any Vector error writing to OpenSearch or accepting audit events |
-| lease burst, audit chain link break | (audit-based, [Logs and audit events](#logs-and-audit-events)) |
+| lease burst, audit chain link break | (audit-based, [Logs and audit events](/monitor/logs-and-audit)) |
 
 Counters arrive cumulative, so a monitor takes last minus first per series over its window (just
 the last value if the server restarted in between). The monitors have **no actions** yet: add an
@@ -89,7 +89,7 @@ read by more people than the audit log.
 - **OpenSearch Dashboards** sits behind the organization's SSO (OpenID Connect or SAML in the
   security plugin), not the built-in admin password, and the monitors get a notification channel.
 - If you already run Prometheus, scrape `:9464` with it as well; the endpoint is standard.
-- **Logs and the audit log** go to OpenSearch ([Logs and audit events](#logs-and-audit-events)).
+- **Logs and the audit log** go to OpenSearch ([Logs and audit events](/monitor/logs-and-audit)).
   The audit log in Postgres stays the source of truth: check the hash chain
   (`/api/admin/audit/verify`) before trusting a copy.
 - **Not yet instrumented:**

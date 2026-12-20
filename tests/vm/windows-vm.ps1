@@ -221,5 +221,5 @@ Write-Host "Started $Name. Windows now installs by itself (20 to 40 minutes, sev
 Write-Host "  keys      $($keys.Subject) (expires $($keys.Expires))"
 Write-Host "  sign in   $GuestUser / $GuestPassword   (also in $Work\guest-password.txt)"
 Write-Host "  then      open the RUDRM shortcut on the desktop ($ServerOrigin/); the guest log is C:\RUDRM\setup.log"
-Write-Host "  server    must be up on this machine's port $(([uri]$ServerOrigin).Port) (deploy: docker compose --profile pki up -d)"
+Write-Host "  server    must be up on this machine's port $(([uri]$ServerOrigin).Port) (deploy: docker compose up -d)"
 Write-Host "  remove    .\tests\vm\windows-vm.ps1 -Action Destroy -Name $Name"

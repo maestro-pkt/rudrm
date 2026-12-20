@@ -1,6 +1,6 @@
 # Enterprise policy templates
 
-Milestone 9 (plan.md §6, "ships as a GPO/Intune template"). Two halves:
+Templates for pushing RUDRM's settings and a browser lockdown to managed PCs with Group Policy or Intune. There are two halves:
 
 | File | What it sets | How to deploy |
 |---|---|---|

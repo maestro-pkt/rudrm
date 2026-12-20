@@ -1,9 +1,10 @@
 # Production with an HSM, TPMs and an enterprise PKI
 
 Use this setup when keys must stay in hardware and people's certificates come from the
-organization's existing CA, such as AD CS, Intune Cloud PKI or FreeIPA. [PKI guide](/install/pki) →
-"Production: what to keep, what to replace" explains why each piece goes where it does. This
-section is the operator's runbook.
+organization's existing CA, such as AD CS, Intune Cloud PKI or FreeIPA. This page is the operator's
+runbook, step by step. [PKI for production](/install/production-pki) explains why each piece goes
+where it does; read it first if you haven't chosen your CA yet. Before you start, check
+[what each setup still needs](/install/production-gaps): some parts of this setup are not built.
 
 ## Architecture
 
@@ -24,7 +25,7 @@ flowchart LR
 | Server TLS cert       | Public CA (internet-facing) or enterprise web-server template                                                              | **Classical** ECDSA P-256/P-384. Browsers don't validate ML-DSA server certs. Automate renewal. |
 | People's certificates | Enterprise CA with auto-enrolment (AD CS + GPO, Intune PKCS/SCEP, FreeIPA + certmonger)                                    | ECDSA P-384, Client Authentication EKU, subject CN or email SAN = the person's email            |
 | PQ root               | **Offline**: air-gapped machine or HSM partition                                                                           | ML-DSA-65; used only to sign intermediates and its own CRL                                      |
-| PQ issuing CA         | CA product or HSM with ML-DSA (EJBCA/Keyfactor, Thales Luna, Entrust nShield, Utimaco; check the vendor's current support) | Issues device certs and the license-signing cert                                                |
+| PQ issuing CA         | CA product or HSM with ML-DSA (EJBCA/Keyfactor, Thales Luna, Entrust nShield, Utimaco; check the vendor's current support) | Certifies the license-signing key                                                            |
 | License-signing key   | **In the HSM**, non-exportable                                                                                             | Signs every license and clip grant; the most valuable key in the system                         |
 | CRL / OCSP            | Served by the CA products at real CDP/AIA URLs                                                                             | Must be reachable from the server                                                               |
 
@@ -32,12 +33,12 @@ flowchart LR
 
 | Change                                            | File                                                                        | What to do                                                                                                                                                                                                                                                                                                     |
 | ------------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ~~KEK in the HSM (T-11)~~ **Built for KMIP**      | `server/server/utils/kms.ts`, `kmip.ts`                                     | `KMS_PROVIDER=kmip`: a KMIP server wraps the DEKs; put it in front of the HSM. `npm run kms:rewrap` moves existing content. See [Key backends](#key-backends-kek-and-license-signing). A direct PKCS#11 backend isn't built.                                                                                   |
+| ~~KEK in the HSM (T-11)~~ **Built for KMIP**      | `server/server/utils/kms.ts`, `kmip.ts`                                     | `KMS_PROVIDER=kmip`: a KMIP server wraps the DEKs; put it in front of the HSM. `npm run kms:rewrap` moves existing content. See [Key backends](/install/key-backends). A direct PKCS#11 backend isn't built.                                                                                   |
 | ~~License signing in the HSM~~ **Built for KMIP** | `server/server/utils/license-signer.ts`                                     | The KMS signs (ML-DSA-65); the server verifies against `LICENSE_SIGNING_CERT`. Your HSM must do ML-DSA for the key to be in hardware.                                                                                                                                                                          |
 | Trusted issuers by config                         | `server/server/middleware/mtls.ts` (`hierarchyFor()`), `server.mjs` (`ca:`) | The issuer CNs of the test PKI are hard-coded. Read a list of trusted issuing CAs, matched by key ID or fingerprint, from configuration.                                                                                                                                                                       |
 | People's cert enrolment                           | `server/server/utils/user-certs.ts`                                         | Checks against `classical/intermediate/intermediate.crt`. Point it at the enterprise issuers, or map certs to people by email SAN on first use. Auto-renewal changes the fingerprint, so add remapping or people get locked out at renewal.                                                                    |
 | Revocation from the CA                            | `server/server/utils/crl.ts`                                                | Reads CRL files from `PKI_OUT`. Fetch from each issuer's CDP on a schedule, and/or query OCSP.                                                                                                                                                                                                                 |
-| TPM key attestation (T-15)                        | `agent/src/enroll.rs`, `server/api/admin/devices.post.ts`                   | Keys are made in the TPM (`rudrm-agent enroll`: ECDSA P-256 to sign, RSA to seal the ML-DSA seed, since **TPM 2.0 has no ML-DSA**), but enrolment trusts the administrator that they are. Verify the EK certificate chain and a key attestation claim at enrolment, and a PCR quote at attestation. Not built. |
+| TPM key attestation (T-15)                        | `agent/src/enroll.rs`, `server/api/enrol/index.post.ts`                     | Keys are made in the TPM by the device service (ECDSA P-256 to sign, RSA to seal the ML-DSA seed, since **TPM 2.0 has no ML-DSA**), but enrolment trusts the administrator that they are. Verify the EK certificate chain and a key attestation claim at enrolment, and a PCR quote at attestation. Not built. |
 | Signed agent binaries                             | `deploy/msi`                                                                | The MSI installs the `RudrmDevice` service and the per-user pipe server, but neither the exe nor the MSI is Authenticode-signed. Sign both with the organisation's certificate.                                                                                                                                |
 
 ## Step 3: Run the server
@@ -57,7 +58,7 @@ publishes Postgres and RustFS on every interface, and uses fixed passwords. Inst
    | `PKI_OUT`                                                    | Directory holding the server cert/key and CA bundles, in the layout `server.mjs` expects (until step 2's config change) |
    | `PORT` / `HOST`                                              | 8443 / 0.0.0.0                                                                                                          |
    | `RATE_LIMIT_BURST`, `RATE_LIMIT_PER_MIN`                     | Defaults 60 / 120 per cert and route group                                                                              |
-   | `KMS_PROVIDER`                                               | `kmip` ([Key backends](#key-backends-kek-and-license-signing))                                                          |
+   | `KMS_PROVIDER`                                               | `kmip` ([Key backends](/install/key-backends))                                                          |
    | `KMIP_URL`, `KMIP_CLIENT_CERT`, `KMIP_CLIENT_KEY`, `KMIP_CA` | The KMS, and the server's certificate for it                                                                            |
    | `KMIP_KEK_ID`, `KMIP_LICENSE_KEY_ID`, `LICENSE_SIGNING_CERT` | The two key ids, and the signing key's certificate from your PQ CA                                                      |
    | `KMS_KEK_PATH`                                               | Only while content wrapped by the old file KEK remains; remove it after `npm run kms:rewrap`                            |
@@ -74,9 +75,9 @@ publishes Postgres and RustFS on every interface, and uses fixed passwords. Inst
 ## Step 4: Install the endpoints
 
 1. Install the MSI with the server and CA bundle (`deploy/msi/README.md`).
-2. Enrolleach PC's device ([people and devices guide](/configure/people), "Enrolla device"): `rudrm-agent enroll`
-   makes the key in the TPM, the PQ issuing CA issues a device cert for it, and the admin
-   registers it (`POST /api/admin/devices`).
+2. Enroll each PC's device ([Enroll a device](/configure/devices)). Nobody runs a command: the
+   device service makes its keys in the TPM and asks the server to enroll them. A valid company
+   machine certificate admits the PC at once; any other PC waits for approval under Admin → Devices.
 3. Push `deploy/policy`:
    - the ADMX for agent settings;
    - `browser-policy.ps1` for the Chrome/Edge lockdown;
@@ -90,7 +91,7 @@ publishes Postgres and RustFS on every interface, and uses fixed passwords. Inst
 | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Add a person                   | The enterprise CA issues the cert (auto-enrolment). The admin adds the person and enrols the cert under Admin → People, or the mapping does it on first use (step 2).                                                                                      |
 | Remove a person                | Admin → People → Remove (disables them, revokes their certs, devices and licenses in the database). Also revoke the cert at the CA.                                                                                                                        |
-| Lost or stolen PC              | Revoke the device cert at the PQ CA and the device in the database. Their Tier E licenses stop at the next lease.                                                                                                                                          |
+| Lost or stolen PC              | Retire the device under Admin → Devices. It can no longer attest or lease, and its licenses are revoked at once. If it had a company machine certificate, revoke that at your CA too.                                                                                                                                          |
 | Rotate the license-signing key | Create a new key in the KMS, issue its cert from the PQ CA, set `KMIP_LICENSE_KEY_ID` and `LICENSE_SIGNING_CERT`, restart. The server verifies against the current cert only, so licenses signed by the old key stop verifying and clients fetch new ones. |
 | Rotate the KEK                 | Create a new key in the KMS and set `KMIP_KEK_ID`. Old DEKs keep opening (each records its key id); `npm run kms:rewrap -- --all` moves them, then retire the old key.                                                                                     |
 | Check the audit chain          | Admin → Audit log, or `GET /api/admin/audit/verify`                                                                                                                                                                                                        |

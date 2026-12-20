@@ -3,7 +3,7 @@
 **RUDRM** (*roo-drum*): **R**easonable **U**se **D**igital **R**ights **M**anagement.
 
 A digital-rights-management system for text and images, with post-quantum cryptography and mutual-TLS
-authentication against a self-run test PKI. A creator restricts who may view, copy, and share an item.
+authentication against your own PKI (a throwaway test PKI for development, your company CA for real use). A creator restricts who may view, copy, and share an item.
 Readers view it in Chrome or Edge, and can clip it into Word or PowerPoint where an add-in keeps
 protecting it. There is no audio or video support.
 
@@ -24,3 +24,14 @@ A creator picks the allowed tier or tiers per content item.
 Addressing and sharing are distinct. At creation the creator addresses an item to specific recipients
 and picks each recipient's tiers and lease lifetime. A recipient can later share access with someone
 new, bounded by the recipient's own tier, window, and rights.
+
+## Where to start
+
+| You are | Start with |
+| --- | --- |
+| Trying it on your own machine | [Quick start](/install/quick-start) |
+| Planning a company deployment | [How a deployment fits together](/guide/deployment-overview), then [What each setup still needs](/install/production-gaps) |
+| Rolling it out to Windows PCs | [Install with the MSI](/install/windows-msi) |
+| An administrator adding people or devices | [Add and remove people](/configure/people), [Enroll a device](/configure/devices) |
+| Running it day to day | [Run RUDRM](/run/), [Maintain RUDRM](/maintain/) |
+| Reviewing the security | [Authentication and cryptography](/guide/crypto), [Honest limits](/guide/limits), [Threat model](/security/threat-model) |

@@ -1,18 +1,35 @@
 # OCSP and CRL
 
-Each hierarchy's intermediate has its own OCSP responder identity and CRL. They're separate
-because they're separate issuers; one OCSP process can't answer for both.
-`deploy/docker-compose.yml` has `ocsp-classical` (`:8888`) and `ocsp-pq` (`:8889`) under the `pki`
-compose profile. Their ports aren't published to the host by default; for the host-side check
-below, add `-f docker-compose.yml -f docker-compose.debug.yml`, which publishes them on
-127.0.0.1:
+How the server learns that a certificate is revoked, and how to check it.
+
+## How the server decides
+
+The server reads each hierarchy's **CRL file** (`pki/out/{classical,pq}/intermediate/intermediate.crl`)
+and rereads it whenever the file changes, checked at most every 2 seconds. A revoked person is
+refused within seconds of the file changing, with no restart. The server does **not** query OCSP
+per request. To revoke a person's certificate, use `.\pki\user-pki.ps1 remove <email>` (see
+[Add and remove people](/configure/people)); that regenerates the CRL.
+
+## The test PKI's OCSP responders
+
+Each hierarchy's intermediate has its own OCSP responder and CRL, because they are separate issuers.
+One OCSP process can't answer for both. The responders exist so you can check a certificate by hand.
+
+- `ocsp-classical` (`:8888`) and `ocsp-pq` (`:8889`) are in `deploy/docker-compose.pki-local.yml`. That file is
+  optional and belongs to the local test PKI (`local.env` selects it). An enterprise PKI has no
+  responders here and uses `crl-sync` to fetch its CRL instead
+  ([Example: enterprise step-ca PKI](/install/example-enterprise-pki)).
+- Their ports are not published by default. To publish them on `127.0.0.1` for the check below, start with
+  `-f docker-compose.yml -f docker-compose.pki-local.yml -f docker-compose.pki-local.debug.yml`:
 
 ```sh
-docker compose --profile pki up -d ocsp-classical ocsp-pq
+docker compose up -d ocsp-classical ocsp-pq
 ```
 
-Manual check without compose. It needs `openssl` on the host; any version works for OCSP on the
-classical hierarchy. On Windows, use Git Bash's `openssl`:
+## Check by hand
+
+This needs `openssl` on the host; any version works for OCSP on the classical hierarchy. On Windows,
+use Git Bash's `openssl`. Run it from `pki/`:
 
 ```sh
 openssl ocsp -CAfile out/classical/intermediate/intermediate.crt \
@@ -20,6 +37,3 @@ openssl ocsp -CAfile out/classical/intermediate/intermediate.crt \
   -cert out/classical/users/mallory.crt -url http://127.0.0.1:8888 -noverify
 # -> out/classical/users/mallory.crt: revoked
 ```
-
-Note: the server itself does not query OCSP per request yet. `mtls.ts` only checks the CRL file
-loaded at boot (see the root `CLAUDE.md`, "mTLS enforcement").

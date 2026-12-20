@@ -1,6 +1,8 @@
 # Rebuild or remove the PKI
 
-`make-pki.sh` creates entirely new CAs, so everything that pinned the old ones goes stale:
+This applies to the **test PKI** only. Rebuilding it makes every certificate, fingerprint and license-signing key new, so everything that pinned the old ones goes stale. Do these four steps in order. To remove the PKI for good, go to [Removing everything](#removing-everything) instead.
+
+`make-pki.sh` creates entirely new CAs:
 
 1. **Remove the old certs** from the browser store. They have identical names, so the old and
    new ones are easy to confuse:
@@ -30,13 +32,14 @@
    If you added the root to the Linux *system* store, remove that file from
    `/usr/local/share/ca-certificates/` (or `/etc/pki/ca-trust/source/anchors/`) and re-run
    `update-ca-certificates --fresh` / `update-ca-trust`.
-2. **Re-import** the root and the `.p12` files (steps 2-3 above), then fully restart the browser.
+2. **Re-import** the root and the `.p12` files ([Use the test certificates](/install/pki-clients), steps 2 and 3), then fully restart the browser.
 3. **Re-seed** (`docker compose exec nuxt-mtls npm run db:seed`). Fingerprints changed.
 4. **Restart the server and OCSP responders**:
-   `docker compose --profile pki restart nuxt-mtls ocsp-classical ocsp-pq`. The CRLs and the
-   license-signing key are only read at boot.
+   `docker compose restart nuxt-mtls ocsp-classical ocsp-pq`. The license-signing key and the
+   trusted CA certificates are only read at boot. (The CRLs are reread on change, so they alone
+   don't need a restart.)
 
-# Removing everything
+## Removing everything
 
 Run the removal commands from step 1 above, and delete the `drm.local` line from the hosts
 file (`C:\Windows\System32\drivers\etc\hosts` or `/etc/hosts`). `pki/out/` can simply be

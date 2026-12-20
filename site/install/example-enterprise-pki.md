@@ -110,14 +110,12 @@ Import-PfxCertificate -FilePath .\pki\out-enterprise\classical\users\alice.p12 `
 
 ## 5. Start RUDRM against it
 
-From `deploy/`, with the extra compose file that adds `crl-sync`. `PKI_DIR` is required for
-that file, because it mounts the CRL's directory writable for the sync job only (the server's
-mount stays read-only).
+From `deploy/`, with the extra compose file that adds `crl-sync`. `deploy/enterprise.env` is this setup's scenario file: it sets `PKI_DIR` (required, because the sync job mounts the CRL's directory writable; the server's mount stays read-only) and picks that compose file. The `-f` flags below do the same by hand.
 
 ```powershell
 $env:PKI_DIR = "../pki/out-enterprise"
 $env:NUXT_MTLS_PORT = "8443"   # any free port
-$f = "-p", "drm-ent", "-f", "docker-compose.yml", "-f", "examples/enterprise-stepca/docker-compose.rudrm.yml", "--profile", "pki"
+$f = "-p", "drm-ent", "-f", "docker-compose.yml", "-f", "examples/enterprise-stepca/docker-compose.rudrm.yml"
 docker compose @f up -d --build nuxt-mtls crl-sync
 docker compose @f exec -T nuxt-mtls npm run db:migrate
 docker compose @f exec -T -e PKI_USER_DOMAIN=example.com nuxt-mtls npm run db:seed

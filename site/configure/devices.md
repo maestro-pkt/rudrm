@@ -1,11 +1,11 @@
-# Enrolla device
+# Enroll a device
 
 Installing the agent on a PC (the MSI, [Windows install guide](/install/windows-msi)) comes first.
 
 A device belongs to no one. Any enrolled person can use any enrolled device, and is proven by
 their own certificate; the device is proven by its key. The machine needs a TPM 2.0 and the RUDRM
 MSI. **Nobody runs a command on the machine.** The device service makes the key in the TPM the
-first time it starts, asks the server to enrollit, and keeps asking until it is admitted. The
+first time it starts, asks the server to enroll it, and keeps asking until it is admitted. The
 tray menu shows where it stands ("Device: Enrolled", "Waiting for approval. Code: AB12-CD34-EF56").
 
 There are two ways in:
@@ -33,11 +33,11 @@ There are two ways in:
    Requests that nobody decides expire after 30 days, and the queue holds 1000.
 
 **Retiring a device.** **Admin → Devices → Retire…** ends it: it can't attest or lease, and every
-license it holds is revoked. To enrollthe machine again, delete
+license it holds is revoked. To enroll the machine again, delete
 `C:\ProgramData\RUDRM\device\seed.sealed` and `device.json` and restart the `RudrmDevice` service.
 
 **What this does not prove.** The server cannot tell that the keys really are in a TPM. A local
-administrator with a valid company certificate could enrolla software key and copy it to another
+administrator with a valid company certificate could enroll a software key and copy it to another
 PC, and anyone who can read an approval code off a machine could be tricked into approving the
 wrong one. TPM attestation (an endorsement-key chain) would close the first and isn't built
 ([threat model](/security/threat-model) T-15, T-23). Because a device has no owner, a copied person certificate

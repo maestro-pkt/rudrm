@@ -14,7 +14,7 @@ server :9464 metrics ---- scrape, 30 s ----->  Vector --+      rudrm-metrics-*)
 
 ```powershell
 cd deploy
-docker compose --profile pki --profile opensearch up -d
+docker compose --profile opensearch up -d
 # http://127.0.0.1:5601  admin / $env:OPENSEARCH_ADMIN_PASSWORD (default Rudrm-Dev-2026)
 # Dashboards -> "RUDRM - Audit & logs (OpenSearch)" and "RUDRM - Server metrics"; Alerting -> the monitors
 ```
@@ -29,7 +29,7 @@ It needs about 1.1 GB of the Docker VM's memory: OpenSearch with a 512 MB heap, 
 | `audit-shipper.sh` | Reads new `audit_log` rows every 2 s and POSTs them to Vector as JSON lines. Records a batch as sent only after Vector answers 200, which it does once OpenSearch has stored it, and keeps its place in the `audit_shipper_state` volume. Adds the actor's and target's emails, the hour of day, and `chain_ok` (does `prev_hash` match the row before; `/api/admin/audit/verify` remains the real check). Reads the database, never writes it. |
 | `vector.yaml`, `vector-entrypoint.sh` | The collector. Inputs: the shipper's posts (basic auth, `AUDIT_SHIP_TOKEN`) and the RUDRM containers' logs (Docker API, with multi-line Node errors joined into one event). Also scrapes the server's metrics and its own counters. Writes `rudrm-audit` (the audit id is the document id, so a replay overwrites; end-to-end acknowledgements, so the shipper's 200 means stored), `rudrm-logs-YYYY.MM.DD` and `rudrm-metrics-YYYY.MM.DD`. Signs in to OpenSearch as its own `vector` user, which can only create `rudrm-*` indices and add documents to them: it can't read, delete or administer anything. |
 | `opensearch/template-*.json` | Index mappings. `detail` is a `flat_object`, so new keys can't explode the mapping; the fields worth aggregating are lifted to the top level by the shipper. |
-| `opensearch/monitors/*.json` | Alerting monitors: **lease burst** (one person, more than 20 leases in 10 minutes) and **audit chain link break** on the audit index, and the metric monitors (`metrics-*.json`, from `build-monitors.py`, [Monitoring](#monitoring)). They have no actions yet; add a channel under Notifications. |
+| `opensearch/monitors/*.json` | Alerting monitors: **lease burst** (one person, more than 20 leases in 10 minutes) and **audit chain link break** on the audit index, and the metric monitors (`metrics-*.json`, from `build-monitors.py`, [Monitoring](/monitor/metrics)). They have no actions yet; add a channel under Notifications. |
 | `opensearch/build-saved-objects.py` | Writes both dashboards (`saved-objects.ndjson`). |
 | `opensearch/init.sh` | The `opensearch-init` job: templates, indices, the 7-day metrics retention policy, Vector's write-only user and role (`rudrm_shipper`), monitors (replaced by name), saved objects. Safe to re-run; Vector starts only after it has finished. |
 
@@ -46,7 +46,7 @@ It needs about 1.1 GB of the Docker VM's memory: OpenSearch with a 512 MB heap, 
 `docker compose --profile opensearch up opensearch-init`. Search anything else in Discover
 (DQL, e.g. `event_type:share.created and target_email:carol*`).
 
-**Shipping alerts** are two of the metric monitors ([Monitoring](#monitoring)): **audit not
+**Shipping alerts** are two of the metric monitors ([Monitoring](/monitor/metrics)): **audit not
 shipped** and **log shipping errors**.
 
 **The audit and log indices name people**, unlike the metrics. Give access to them as you would to Admin →

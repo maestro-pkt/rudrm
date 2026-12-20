@@ -1,31 +1,15 @@
 # Word and PowerPoint add-ins
 
-plan.md §7 (milestone 7): the Word and PowerPoint add-ins, plus an Office-independent core
-they share. **Both are verified in their Office app by script; the UI blocking checks are still by hand.**
+The Word and PowerPoint add-ins, plus an Office-independent core they share. Install them with the [MSI](/install/windows-msi) (feature `Office`); this page is for people building or checking them. **Both are verified in their Office app by script; the UI blocking checks are still by hand.**
 
-```mermaid
-flowchart LR
-  subgraph dotnet["Builds with dotnet build"]
-    core["Rudrm.Office.Core<br/>SDK-style net48<br/>rudrm-agent pipe client, wire models,<br/>capture exclusion (P/Invoke)"]
-    smoke["Rudrm.Office.Smoke<br/>console smoke test of Core<br/>against a live agent"]
-  end
-  subgraph vs["Builds with Visual Studio 2026 MSBuild<br/>+ the Office/SharePoint workload"]
-    word["Rudrm.Word<br/>VSTO Word add-in<br/>(assembly/namespace Rudrm.WordAddIn)"]
-    ppt["Rudrm.PowerPoint<br/>VSTO PowerPoint add-in<br/>(Rudrm.PowerPointAddIn)"]
-  end
-  agent(["rudrm-agent pipe-server"])
+## What a person sees
 
-  smoke --> core
-  word --> core
-  ppt --> core
-  core -- "named pipe rudrm-agent.#lt;USERNAME#gt;" --> agent
-```
+1. In the viewer they choose **Copy to Word…** or **Copy to PowerPoint…** (only shown when the content's rules allow it).
+2. In Word or PowerPoint, the **RUDRM** tab lists that clip under **Authorized clips**. They insert it.
+3. The text and pictures appear in a protected region (in PowerPoint, shapes you can move and resize). It can't be copied, printed or emailed, it is hidden from screen capture, and it renews while the person's access lasts.
+4. If access ends, or the clip can't be renewed, the region reverts to a placeholder. A saved file never contains the content.
 
-`Rudrm.Word` was created from Visual Studio's own `VSTOWord15AddInV4` template (tokens
-substituted by hand). The namespace is `Rudrm.WordAddIn`, not `Rudrm.Word`: inside a namespace
-called `Rudrm.Word`, the template's `using Word = Microsoft.Office.Interop.Word` alias would be
-shadowed. The Core namespace `Rudrm.Office` shadows an `Office =` alias the same way, which is
-why the add-in uses `Mso =` for `Microsoft.Office.Core`.
+The sections below say how that works, what is verified, and where it differs between Word and PowerPoint.
 
 ## How it works
 
@@ -144,6 +128,32 @@ point below is documented in its `ClipManager.cs`:
   relies on the repurposed print commands and the hidden backstage tabs.
 
 Event errors go to `%TEMP%\rudrm-powerpoint.log`.
+
+## Project layout
+
+```mermaid
+flowchart LR
+  subgraph dotnet["Builds with dotnet build"]
+    core["Rudrm.Office.Core<br/>SDK-style net48<br/>rudrm-agent pipe client, wire models,<br/>capture exclusion (P/Invoke)"]
+    smoke["Rudrm.Office.Smoke<br/>console smoke test of Core<br/>against a live agent"]
+  end
+  subgraph vs["Builds with Visual Studio 2026 MSBuild<br/>+ the Office/SharePoint workload"]
+    word["Rudrm.Word<br/>VSTO Word add-in<br/>(assembly/namespace Rudrm.WordAddIn)"]
+    ppt["Rudrm.PowerPoint<br/>VSTO PowerPoint add-in<br/>(Rudrm.PowerPointAddIn)"]
+  end
+  agent(["rudrm-agent pipe-server"])
+
+  smoke --> core
+  word --> core
+  ppt --> core
+  core -- "named pipe rudrm-agent.#lt;USERNAME#gt;" --> agent
+```
+
+`Rudrm.Word` was created from Visual Studio's own `VSTOWord15AddInV4` template (tokens
+substituted by hand). The namespace is `Rudrm.WordAddIn`, not `Rudrm.Word`: inside a namespace
+called `Rudrm.Word`, the template's `using Word = Microsoft.Office.Interop.Word` alias would be
+shadowed. The Core namespace `Rudrm.Office` shadows an `Office =` alias the same way, which is
+why the add-in uses `Mso =` for `Microsoft.Office.Core`.
 
 ## Building
 

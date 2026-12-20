@@ -3,7 +3,7 @@
 // tests/manual/creator-browser.mjs. One test, because each step builds on the
 // last: create and address an item, edit its rules, revoke a license, share
 // from the viewer, inbox, admin (people, audit chain, revocations), add a
-// person and enrolla certificate that pki/user-pki.sh issued (run in Docker,
+// person and enroll a certificate that pki/user-pki.sh issued (run in Docker,
 // as an admin would), find them in the picker, remove them, revoke the item.
 // Fails on any console error, CSP violation or unexpected HTTP error.
 // Needs the stack up and seeded, and docker on PATH.
@@ -239,7 +239,7 @@ test('P8-20 to P8-34 the console, from creating an item to removing a person', a
   const newEmail = `gus.${Date.now().toString(36)}@rudrm.test`;
   let userNumber = '';
   const enrolDialog = alice.getByRole('dialog', {
-    name: /Enrolla certificate for Gus/,
+    name: /Enroll a certificate for Gus/,
   });
 
   await test.step('P8-31 add a person: user number and the CA command shown', async () => {
@@ -258,13 +258,13 @@ test('P8-20 to P8-34 the console, from creating an item to removing a person', a
     expect(command).toBe(String.raw`.\pki\user-pki.ps1 add ` + newEmail);
   });
 
-  await test.step('P8-32 enrollthe issued .crt; the person signs in with it', async () => {
+  await test.step('P8-32 enroll the issued .crt; the person signs in with it', async () => {
     userPki('add', newEmail);
     await enrolDialog
       .locator('input[type="file"]')
       .setInputFiles(join(PKI_OUT, 'classical', 'users', `${newEmail}.crt`));
     await alice
-      .getByRole('button', { name: 'Enrollcertificate', exact: true })
+      .getByRole('button', { name: 'Enroll certificate', exact: true })
       .click();
     await expect(
       alice.getByText('Certificate enrolled for Gus (browser check)'),

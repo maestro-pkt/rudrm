@@ -57,34 +57,34 @@ Run from `server/`:
   run it any time you rebuild the PKI or reset the DB.
 - `npm run db:studio` — Drizzle Studio.
 
-Run from `deploy/`:
+Run from `deploy/`. **Choose a PKI first** (2026-12-19): `docker-compose.yml` has no default `PKI_DIR`, so copy a scenario file to `deploy/.env` (`local.env` test PKI + file keys, `local-openbao.env`, `local-kms.env`, `enterprise.env`; `production.env` is not read by Compose) or pass `--env-file`. They choose compose files with `COMPOSE_FILE`; the OCSP responders live in the optional `docker-compose.pki-local.yml`, so an enterprise stack has none. The `pki` profile no longer exists. `sample.env` is gone.
 
 - `docker compose up -d --build` — builds the Nuxt dev image and starts `nuxt` (`:3000`, plain
   HTTP), `postgres`, and `rustfs`; `rustfs-init`
   creates the `drm-content` bucket and exits. `nuxt`'s source is bind-mounted from `../server`, so
   edits take effect without a rebuild; rebuild only after changing `package.json` or the
-  `Dockerfile`. This is the default group - no PKI needed.
-- `docker compose --profile pki up -d --build nuxt-mtls ocsp-classical ocsp-pq` — the mTLS
+  `Dockerfile`. This is the default group; it still needs a `deploy/.env` that sets `PKI_DIR` (above).
+- `docker compose up -d --build nuxt-mtls ocsp-classical ocsp-pq` — the mTLS
   skeleton for real: `nuxt-mtls` (`:8443`, builds then runs `server.mjs`) plus both OCSP
   responders. Needs `pki/out` to exist first (above) and the DB seeded (`docker compose exec
   nuxt-mtls npm run db:seed`).
 - **Published ports (user's rule, 2026-12-12): only what the host needs** - `3000` (dev UI),
   `8443` (mTLS app), OpenSearch Dashboards on `127.0.0.1:5601`, and the
   passthrough proxy on `127.0.0.1:443` (profile `proxy`). Postgres, RustFS (`:9000`/`:9001`), the OCSP
-  responders (`:8888`/`:8889`), the server's metrics (`:9464`) and OpenSearch (`:9200`) stay on
+  responders (`:8888`/`:8889`; `docker-compose.pki-local.debug.yml`), the server's metrics (`:9464`) and OpenSearch (`:9200`) stay on
   the compose network. Don't add `ports:` to the main file for convenience; for manual checks add
   `-f docker-compose.yml -f docker-compose.debug.yml`, which publishes them on 127.0.0.1.
-- `$env:KMS_PROVIDER="kmip"; docker compose --profile pki --profile kms up -d` — Eviden KMS
+- `$env:KMS_PROVIDER="kmip"; docker compose --profile kms up -d` — Eviden KMS
   (`deploy/kms/`, nothing published) holds the KEK and the license-signing key; one-shot jobs
   issue its mTLS certs, create the keys (`kms-init.sh`) and certify the signing key with the PQ
   intermediate. Without `KMS_PROVIDER=kmip` the server stays on the file KEK. Before stopping the
   KMS, `KMS_PROVIDER=file npm run kms:rewrap` in the container, or items made under kmip won't open.
-- `$env:KMS_PROVIDER="openbao"; docker compose --profile pki --profile openbao up -d` — the same with
+- `$env:KMS_PROVIDER="openbao"; docker compose --profile openbao up -d` — the same with
   OpenBao 2.7.3 (`deploy/openbao/`): raft storage, `openbao-init` initialises/unseals (dev: unseal
   key and root token in volume `openbao_init`), creates the Transit keys, the cert role and a
   policy allowing only encrypt/decrypt/sign. It stays sealed after a restart until `up` reruns
   `openbao-init`. Same rewrap rule before stopping it.
-- `docker compose --profile pki --profile proxy up -d` — nginx on 127.0.0.1:443 as a single front
+- `docker compose --profile proxy up -d` — nginx on 127.0.0.1:443 as a single front
   door (`deploy/proxy/`, deploy/README.md "Single front door"): the app is **TCP passthrough** (TLS
   and mTLS still end in `server.mjs`; never terminate the app's TLS in a proxy, see "mTLS
   enforcement"), `logs.localhost` (OpenSearch Dashboards) ends TLS at nginx. nginx sends a PROXY
@@ -93,11 +93,11 @@ Run from `deploy/`:
   `utils/client-address.ts` `clientAddress(event)` - use it, not `socket.remoteAddress`, for any
   new per-address logic. Tests: `p9-proxy.test.ts`; `DRM_SERVER=https://localhost:443 npm test`
   runs the whole suite through it.
-- `docker compose --profile pki --profile opensearch up -d` — logs, the audit log, metrics and
+- `docker compose --profile opensearch up -d` — logs, the audit log, metrics and
   alerts, all in OpenSearch (Dashboards on 127.0.0.1:5601). See "Monitoring" and "Logs and audit
   events" below. There is no Prometheus or Grafana any more (removed 2026-12-12, user's choice:
   one stack).
-- `docker compose down` / `docker compose --profile pki down` — stop and remove containers (named
+- `docker compose down` / `docker compose down` — stop and remove containers (named
   volumes, e.g. `postgres_data`, `rustfs_data`, persist across this).
 
 Run from `agent/` (needs a Rust toolchain + MSVC linker - installed this machine via `winget
@@ -186,7 +186,7 @@ public set without the same "no content, no keys, no other user's data" argument
 Revocation: `mtls.ts` checks the CRL, which `utils/crl.ts` rereads whenever the file changes
 (checked at most every 2 s; T-08, 2026-12-09), so `user-pki.ps1 remove` takes effect in seconds
 without a restart. OCSP responders exist and are reachable (`openssl ocsp -url
-http://127.0.0.1:8888 ...` with `docker-compose.debug.yml` - see `pki/README.md`) but nothing queries them per request.
+http://127.0.0.1:8888 ...` with `docker-compose.pki-local.debug.yml` - see `site/maintain/revocation-crl.md`) but nothing queries them per request.
 `make-pki.sh` rebuilds the whole PKI, so it still needs a re-seed and restart (new fingerprints).
 
 **Cross-site requests (T-21, 2026-12-12)**: the client cert is ambient like a cookie, so a form on
@@ -947,8 +947,7 @@ Chrome/Edge (Nuxt viewer UI, Vue)              Word/PowerPoint (VSTO add-in, C#/
   `Rudrm.Office.Smoke`) and `Rudrm.Word` / `Rudrm.PowerPoint` (VSTO add-ins, both verified in
   Office by script). See "Clip grants + Office add-in" above.
 - `deploy/` — **Exists**: `README.md` (install/operate for dev, production with HSM/TPM/enterprise PKI, and production with SoftHSM/file keys/local PKI, with what code each still needs), `docker-compose.yml` with `nuxt`/`postgres`/`rustfs`/`rustfs-init`
-  (default group, no PKI needed) plus `nuxt-mtls`/`ocsp-classical`/`ocsp-pq` (under the `pki`
-  compose profile — see Commands above). **Not started**: GPO/ADMX + Intune JSON templates, MSI
+  (default group) plus `nuxt-mtls`; `ocsp-classical`/`ocsp-pq` are in the optional `docker-compose.pki-local.yml`; `local*.env`/`enterprise.env`/`production.env` are the scenario files (see Commands above). **Not started**: GPO/ADMX + Intune JSON templates, MSI
   (WiX).
 - `tests/` — **Exists**: `api/` (the Vitest API integration suite), `lib/drm.mjs` (the shared
   mTLS + PQ crypto client), and `manual/` (`drm-client.mjs` CLI, `viewer-browser.mjs` / `creator-browser.mjs`

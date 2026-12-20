@@ -4,7 +4,7 @@
 |---|---|
 | `NET::ERR_CERT_AUTHORITY_INVALID` | Root not imported, imported from an older PKI build, or browser not fully restarted since importing. **Linux:** imported into the system store or the wrong NSS DB (Snap/Flatpak) instead of the browser's NSS DB |
 | `NET::ERR_CERT_COMMON_NAME_INVALID` | Using a hostname other than `drm.local` / `localhost` / `127.0.0.1` |
-| No certificate prompt at all | You're on `:3000` (plain HTTP, no mTLS), no `.p12` imported (into the right store/DB), or the browser is reusing an earlier choice (see [Switching identities](#switching-identities)) |
+| No certificate prompt at all | You're on `:3000` (plain HTTP, no mTLS), no `.p12` imported (into the right store/DB), or the browser is reusing an earlier choice (see [Switching identities](/install/pki-clients#switching-identities)) |
 | `pk12util: PKCS12 decode ... failed` (Linux) | Wrong password (it's `drm-dev`), or a very old NSS that can't read OpenSSL 3's AES/PBKDF2 PKCS#12. Update `libnss3-tools` / `nss-tools` |
 | `401 client certificate required` | No cert was sent: the prompt was cancelled, or the CLI command has no `--cert` |
 | `401 client certificate not trusted: ...` | Cert is from an older PKI build than the one the server loaded |

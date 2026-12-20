@@ -2,7 +2,7 @@
 
 Two scripts that stand up a disposable machine holding one person's RUDRM keys, already
 installed, and tear it down again. Both reach the server running on this machine as
-`https://drm.local:8443`, so start the stack first (`docker compose --profile pki up -d` in
+`https://drm.local:8443`, so start the stack first (`docker compose up -d` in
 `deploy/`).
 
 | Script              | Machine                                                                    | Use it for                                                             |
@@ -23,7 +23,7 @@ Both scripts take the keys the same way (`common.ps1`); give exactly one:
 The script repacks them into a new `.p12` with a random password, copies that and the classical
 root and intermediate certificates into the machine, and deletes its own temporary copy. The
 machine imports them on first start and then deletes the `.p12` too. Only the person's
-certificate is installed. The server still has to know the person: enrollthe certificate in
+certificate is installed. The server still has to know the person: enroll the certificate in
 **Admin → People** first (see [people and devices guide](/configure/people)).
 
 ## Linux: `linux-browser.ps1`
@@ -170,6 +170,6 @@ Started rudrm-win11-base. Windows now installs by itself (20 to 40 minutes, seve
   accounts  admUser (administrator) and user (standard), both with password 'test'
   done when C:\RUDRM\setup.log in the guest ends with 'base setup done'; then shut Windows down
   clone     VBoxManage clonevm rudrm-win11-base --name <new name> --register --mode machine
-  server    must be up on this machine's port 8443 (deploy: docker compose --profile pki up -d)
+  server    must be up on this machine's port 8443 (deploy: docker compose up -d)
   remove    .\tests\vm\windows-base-vm.ps1 -Action Destroy -Name rudrm-win11-base
 ```

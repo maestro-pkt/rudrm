@@ -1,6 +1,20 @@
 # Server settings
 
-The server reads its settings from the environment. In Compose they come from `deploy/.env` (copy `deploy/sample.env`, which explains each one). The database and object-store settings for the dev stack are in the encrypted `server/.env`.
+The server reads its settings from the environment. In Compose they come from `deploy/.env`: copy the scenario file that matches your setup (below). Each explains its own settings. The database and object-store settings for the dev stack are in the encrypted `server/.env`.
+
+## Pick a scenario file
+
+`deploy/docker-compose.yml` has no PKI of its own and no default for `PKI_DIR`: without a `deploy/.env` that sets it, `docker compose` stops with "no PKI chosen". That forces the choice between a company PKI and the local test PKI. Copy one file to `deploy/.env` (gitignored), or pass it with `docker compose --env-file <file> ...`.
+
+| File | PKI | Key backend | Adds |
+| --- | --- | --- | --- |
+| `local.env` | Test PKI from `pki/make-pki.sh` | File KEK | `docker-compose.pki-local.yml` (OCSP responders) |
+| `local-openbao.env` | Test PKI | OpenBao Transit | same; start with `--profile openbao` |
+| `local-kms.env` | Test PKI | Eviden KMS (KMIP) | same; start with `--profile kms` |
+| `enterprise.env` | Company CA, exported to `pki/out-enterprise` | File KEK (trial) | `examples/enterprise-stepca/docker-compose.rudrm.yml` (`crl-sync`) |
+| `production.env` | Yours | OpenBao or KMIP | Not read by Compose: server-process settings to copy into your orchestrator |
+
+The files choose their compose files with `COMPOSE_FILE` (comma-separated, `COMPOSE_PATH_SEPARATOR=,`). An explicit `-f` on the command line overrides it.
 
 ::: warning
 A variable already set in your shell beats `deploy/.env`. In PowerShell, clear one with `Remove-Item Env:KMS_PROVIDER`.
@@ -46,7 +60,7 @@ Details, including how to move between backends, are in [Key backends](/install/
 | `DEVICE_ENROL_CA_DIR`  | unset   | Directory with the company machine-certificate CA and its CRL. A device that shows a certificate from it is admitted at once; others queue for an admin. |
 | `DEVICE_REVERIFY_DAYS` | `90`    | How often a machine-certificate device must show its certificate again.                                                                                  |
 
-See [Enrolla device](/configure/devices).
+See [Enroll a device](/configure/devices).
 
 ## Limits and monitoring
 

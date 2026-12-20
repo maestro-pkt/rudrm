@@ -82,8 +82,8 @@ services:
 
   # The mTLS skeleton (plan.md §10): a built (not dev-mode) Nuxt served
   # through server.mjs's custom https.createServer, with requestCert +
-  # hybrid-PQ TLS against the test PKI. Opt-in via the "pki" profile - it
-  # needs pki/out (`pki/make-pki.sh`) and seeded certs (`npm run db:seed`).
+  # hybrid-PQ TLS against the test PKI. It needs a
+  # PKI (PKI_DIR: local.env or enterprise.env) and seeded certs (`npm run db:seed`).
   # The plain `nuxt` service above stays plain HTTP for everyday UI work;
   # this one is specifically for testing/using mTLS.
   nuxt-mtls:
@@ -130,7 +130,7 @@ services:
       OPENBAO_LICENSE_CERT: /openbao-state/license-signing.crt
     volumes:
       - ../server:/app
-      - ${PKI_DIR:-../pki/out}:/pki:ro
+      - ${PKI_DIR:?no PKI chosen - copy local.env or enterprise.env to deploy/.env}:/pki:ro
       - nuxt_mtls_node_modules:/app/node_modules
       - kms_certs:/kms-certs:ro
       - kms_state:/kms-state:ro
@@ -141,7 +141,6 @@ services:
       # recreating it, which fails with EBUSY if that dir is itself a
       # mount point. They land in the bind-mounted host tree instead
       # (already gitignored), rebuilt fresh on every container start.
-    profiles: ['pki']
     depends_on:
       postgres:
         condition: service_healthy
@@ -155,57 +154,8 @@ services:
         condition: service_completed_successfully
         required: false
 
-  # OCSP responders for the test PKI (plan.md §9/§10) - one per hierarchy,
-  # since each has its own intermediate/index. Opt-in via the "pki" profile
-  # (`docker compose --profile pki up -d`) because they need pki/out, which
-  # only exists after running `pki/make-pki.sh`; the default `up` shouldn't
-  # fail just because nobody's built the test PKI yet.
-  ocsp-classical:
-    image: alpine/openssl:latest
-    profiles: ['pki']
-    entrypoint: ['openssl']
-    working_dir: /pki
-    volumes:
-      - ${PKI_DIR:-../pki/out}:/pki:ro
-    # :8888, not published (docker-compose.debug.yml does, on 127.0.0.1).
-    command:
-      - ocsp
-      - -port
-      - '8888'
-      - -text
-      - -index
-      - classical/intermediate/index.txt
-      - -CA
-      - classical/intermediate/intermediate.crt
-      - -rkey
-      - classical/intermediate/ocsp.key
-      - -rsigner
-      - classical/intermediate/ocsp.crt
-
-  ocsp-pq:
-    image: alpine/openssl:latest
-    profiles: ['pki']
-    entrypoint: ['openssl']
-    working_dir: /pki
-    volumes:
-      - ${PKI_DIR:-../pki/out}:/pki:ro
-    # :8889, not published (docker-compose.debug.yml does, on 127.0.0.1).
-    command:
-      - ocsp
-      - -port
-      - '8889'
-      - -text
-      - -index
-      - pq/intermediate/index.txt
-      - -CA
-      - pq/intermediate/intermediate.crt
-      - -rkey
-      - pq/intermediate/ocsp.key
-      - -rsigner
-      - pq/intermediate/ocsp.crt
-
   # Logs and audit events (deploy/README.md "Logs and audit events"):
-  #   docker compose --profile pki --profile opensearch up -d
+  #   docker compose --profile opensearch up -d
   # audit-shipper reads new audit_log rows and posts them to Vector, which also reads the
   # RUDRM containers' logs and scrapes the server's metrics (nuxt-mtls:9464), and writes all
   # three to OpenSearch; the alerts are OpenSearch Alerting monitors. (Prometheus and Grafana
@@ -306,7 +256,7 @@ services:
     restart: 'no'
 
   # Single front door (deploy/README.md "Single front door"):
-  #   docker compose --profile pki --profile proxy up -d
+  #   docker compose --profile proxy up -d
   # https://localhost (the app, TLS passed through to nuxt-mtls untouched),
   # https://logs.localhost (OpenSearch Dashboards, TLS ends at nginx).
   # Bound to 127.0.0.1 by default; PROXY_BIND=0.0.0.0 to serve other machines (test VMs).
@@ -316,7 +266,7 @@ services:
     entrypoint: ['sh', '/make-admin-cert.sh']
     volumes:
       - ./proxy/make-admin-cert.sh:/make-admin-cert.sh:ro
-      - ${PKI_DIR:-../pki/out}:/pki:ro
+      - ${PKI_DIR:?no PKI chosen - copy local.env or enterprise.env to deploy/.env}:/pki:ro
       - proxy_certs:/certs
     restart: 'no'
 
@@ -346,7 +296,7 @@ services:
     entrypoint: ['sh', '/make-kms-certs.sh', 'tls']
     volumes:
       - ./kms/make-kms-certs.sh:/make-kms-certs.sh:ro
-      - ${PKI_DIR:-../pki/out}:/pki:ro
+      - ${PKI_DIR:?no PKI chosen - copy local.env or enterprise.env to deploy/.env}:/pki:ro
       - kms_certs:/kms-certs
     restart: 'no'
 
@@ -407,7 +357,7 @@ services:
     entrypoint: ['sh', '/make-kms-certs.sh', 'license']
     volumes:
       - ./kms/make-kms-certs.sh:/make-kms-certs.sh:ro
-      - ${PKI_DIR:-../pki/out}:/pki:ro
+      - ${PKI_DIR:?no PKI chosen - copy local.env or enterprise.env to deploy/.env}:/pki:ro
       - kms_state:/kms-state
     depends_on:
       kms-init:
@@ -426,7 +376,7 @@ services:
       SERVER_NAME: openbao
     volumes:
       - ./kms/make-kms-certs.sh:/make-kms-certs.sh:ro
-      - ${PKI_DIR:-../pki/out}:/pki:ro
+      - ${PKI_DIR:?no PKI chosen - copy local.env or enterprise.env to deploy/.env}:/pki:ro
       - openbao_certs:/kms-certs
     restart: 'no'
 
@@ -477,7 +427,7 @@ services:
       SIGNER_LABEL: OpenBao
     volumes:
       - ./kms/make-kms-certs.sh:/make-kms-certs.sh:ro
-      - ${PKI_DIR:-../pki/out}:/pki:ro
+      - ${PKI_DIR:?no PKI chosen - copy local.env or enterprise.env to deploy/.env}:/pki:ro
       - openbao_state:/kms-state
     depends_on:
       openbao-init:

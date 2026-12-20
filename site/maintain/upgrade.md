@@ -2,7 +2,8 @@
 
 Use a single server replica. The revocation push and the attestation nonces live in memory, so a second process would not see them (threat model T-12).
 
-1. Build the new image: `docker compose --profile pki up -d --build nuxt-mtls`.
+0. Back up first ([Backup and restore](/maintain/backup)). Migrations can't be undone, so the backup is your way back.
+1. Build the new image: `docker compose up -d --build nuxt-mtls`.
 2. Apply migrations: `docker compose exec -T nuxt-mtls npm run db:migrate`. Run it in the container, because Postgres's port is not published to the host.
 3. Wait for `RUDRM listening` in the container log. (`curl` on Windows cannot do `X25519MLKEM768`, so a curl check will fail even when the server is fine.)
 4. Open viewers reconnect to the event stream and renew their leases.
