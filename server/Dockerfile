@@ -1,6 +1,6 @@
 # Dev image: installs deps and runs the Nuxt dev server with hot reload.
 # Source is bind-mounted by docker-compose, so this stays minimal.
-FROM node:24-bookworm-slim
+FROM node:24-bookworm-slim AS base
 
 # node:crypto ML-KEM/ML-DSA support needs the bundled OpenSSL 3.5+ build that
 # ships with Node >=24.7 — do not downgrade this base image.
@@ -25,6 +25,17 @@ RUN npm ci
 
 COPY . .
 
-EXPOSE 3000
+# Release image (deploy/release.ps1 builds `--target prod`): the app built in, the mTLS
+# entry as the command. Same tree and node_modules as dev, so `npm run db:migrate` and
+# `db:seed` still work with `docker exec`. Secrets come in at run time (DOTENV_PRIVATE_KEY);
+# .env.keys is in .dockerignore, and .env is the encrypted file.
+FROM base AS prod
+ENV NODE_ENV=production
+RUN npm run build
+EXPOSE 8443
+CMD ["npm", "run", "start"]
 
+# Last stage = what compose builds without a target.
+FROM base AS dev
+EXPOSE 3000
 CMD ["npm", "run", "dev"]

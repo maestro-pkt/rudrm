@@ -95,3 +95,21 @@ IDs fixed at build time (`build-msi.ps1 -ChromeExtensionId ... -EdgeExtensionId 
 exactly what it added. `check-msi.ps1 [-Msi path]` inspects a built MSI's tables (features,
 conditions, protocol, setup page). Building needs the WiX UI extension:
 `wix extension add -g WixToolset.UI.wixext/7.0.1`.
+
+## Release everything to Forgejo
+
+`deploy/release.ps1 -Version 1.0.1` builds the server container (`server/Dockerfile`, target
+`prod`), the MSI above and the extension store package, then publishes them to the Forgejo project
+named by `git remote get-url origin`:
+
+- the image goes to the project's container registry as `<host>/<owner>/<repo>:1.0.1` and `:latest`;
+- release `v1.0.1` gets the MSI, the extension zip and `SHA256SUMS-1.0.1.txt` as attachments.
+
+Set `FORGEJO_TOKEN` first (an access token with `write:repository` and `write:package`; use
+`FORGEJO_USER` or `-User` if the registry login isn't the repo owner). Pass the same
+`-ChromeExtensionId` / `-EdgeExtensionId` as for `build-msi.ps1`. `-NoUpload` builds and touches
+nothing remote.
+
+Before it builds, the script checks the token, a clean working tree, that `HEAD` is pushed (the
+release tag points at it) and that the release doesn't exist yet. It never overwrites a release.
+The `prod` image carries the encrypted `.env` only; supply `DOTENV_PRIVATE_KEY` when you run it.
