@@ -78,7 +78,9 @@ These are read by `docker compose`, not by the server: `OPENSEARCH_ADMIN_PASSWOR
 
 ## Encrypted `.env`
 
-`server/.env` is encrypted with [dotenvx](https://dotenvx.com) and safe to commit. Its private key lives in `server/.env.keys`, which is gitignored and must never be committed. To change a value:
+`server/.env` in git is encrypted with [dotenvx](https://dotenvx.com) under the maintainers' key. That key (`server/.env.keys`) is gitignored and is never part of a clone, so on a new deployment you replace the file with your own: `cp .env.example .env` and an empty `.env.keys` for Compose, or `dotenvx encrypt` to get a key of your own. [Quick start, step 3](/install/quick-start#_3-configure-the-server) has the commands. Never commit `.env.keys`.
+
+If you keep `.env` encrypted, change a value with:
 
 ```sh
 dotenvx set KEY value -f server/.env

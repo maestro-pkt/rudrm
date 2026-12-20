@@ -1,77 +1,251 @@
-# Quick start: run it on one machine
+# Quick start: install the server from source
 
-By the end of this page you have the server running in Docker on your machine and you are signed
-in as a sample person in your browser. It takes about 15 minutes, most of it the first build.
+By the end of this page the RUDRM server is running in Docker on your machine, with a PKI you
+chose and built, and you are signed in as a sample person in a browser. It takes about 15 minutes,
+most of it the first build. The commands work on Linux and Windows; each step shows both.
 
-This is the development setup, with a throwaway test PKI and a key file on disk. It is not for real
-content. For a company deployment start at [How a deployment fits together](/guide/deployment-overview).
-Windows 11 is the main target; Linux works for the server and Tier D.
+There is no prebuilt RUDRM image. Compose builds the image from this repository and mounts
+`server/` into it, so you keep the checkout on the host and run every command below from it.
 
-## Install
+This page sets up the server and a test-grade PKI. It is enough to evaluate RUDRM or to run a
+trial for a team. For content that matters, finish here, then read
+[How a deployment fits together](/guide/deployment-overview) and [PKI for production](/install/production-pki).
 
-| Tool | Why | Windows |
+## What you need
+
+| Tool | Why |
+| --- | --- |
+| Git | To check out the repository |
+| Docker Engine with Compose v2 (Docker Desktop on Windows) | Builds and runs everything, including the one-off commands that need OpenSSL 3.5 |
+
+Nothing else goes on the server. Node, OpenSSL and `dotenvx` all run inside containers. Node on the
+host is optional: it is for `tests/`, and for encrypting `server/.env` (step 3).
+
+The agent, the Office add-ins and the Windows installer are separate and come later
+([Install on Windows PCs](/install/windows-msi)).
+
+## 1. Decide on the PKI
+
+RUDRM always uses **two** certificate hierarchies. The server will not start without both:
+
+| Hierarchy | Algorithm | Who it identifies |
 | --- | --- | --- |
-| Docker Desktop | Runs the server, Postgres, RustFS and the test PKI's OCSP responders | `winget install Docker.DockerDesktop` |
-| Node ≥ 24.7 (host, optional) | Tests and `tests/manual/*` scripts | `winget install OpenJS.NodeJS` |
-| dotenvx | Decrypts `server/.env` | `npm i -g @dotenvx/dotenvx` |
-| Rust + MSVC linker (Tier E only) | Builds `rudrm-agent` | `winget install Rustlang.Rustup`, plus VS Build Tools |
-| Visual Studio 2026 + Office workload (Office only) | Builds the VSTO add-ins | See `office-addin/README.md` |
+| **Classical** | ECDSA P-384 | People. Browsers can only present a classical client certificate. The server's own TLS certificate comes from here too. |
+| **Post-quantum (PQ)** | ML-DSA | The license-signing key and, in the test PKI, the sample device. Browsers never see this chain. |
 
-You also need **`server/.env.keys`**. It holds the private key that decrypts `server/.env`. It
-isn't in git: get it from whoever runs the project, and never commit it.
+Each hierarchy is a root CA, an intermediate CA signed by the root, and certificates signed by the
+intermediate. You choose who runs them:
 
-## Choose the PKI first
+| Choice | Use it when | Classical | PQ |
+| --- | --- | --- | --- |
+| **Self-hosted** (this page) | Evaluating, or a small trial. You have no company CA to use. | `make-pki.sh` builds it | `make-pki.sh` builds it |
+| **Company CA for people** | You already issue user certificates and want to keep doing so. | Exported from your CA | `make-pki.sh` builds it (`PKI_ONLY=pq`) |
 
-The server needs certificate authorities to know who is signing in, and the Compose stack has no
-default for them. You pick one by copying a scenario file to `deploy/.env`:
+The company CA route is [Example: an enterprise PKI](/install/example-enterprise-pki). If you take it,
+follow that page for the PKI and come back here for step 3. The rest of this page is the self-hosted
+route.
 
-| You want | PKI | Copy |
-| --- | --- | --- |
-| To try it on this machine (this page) | The test PKI you build in step 1 | `local.env` |
-| To try it with your company CA | Your CA, exported to `pki/out-enterprise` | `enterprise.env` ([example with step-ca](/install/example-enterprise-pki)) |
+Whichever you pick, the server later reads one directory, `PKI_DIR`, with `classical/` and `pq/`
+inside it.
 
-The rest of this page follows the first row. [Pick a scenario file](/configure/settings#pick-a-scenario-file)
-lists the other files (OpenBao, Eviden KMS, production).
+## 2. Build the self-hosted PKI
 
-## First start
+`pki/make-pki.sh` builds both hierarchies in one container run. It needs OpenSSL 3.5 for ML-DSA,
+which is why it runs in the `alpine/openssl` image instead of on your host.
 
-```powershell
-# 1. Build the test PKI (wipes and rebuilds pki/out every time)
+### The fields
+
+Set these before you run it. Every one has a default that gives the generic RUDRM test PKI; for a
+trial your colleagues will use, set at least the first four.
+
+| Variable | Default | What it sets | Choose |
+| --- | --- | --- | --- |
+| `PKI_ORG` | `RUDRM Test` | `O=` (organisation) in every certificate | Your organisation's name |
+| `PKI_CA_NAME` | `RUDRM` | First words of each CA's common name: `<name> Classical Root CA`, `<name> Classical Intermediate CA`, and the PQ pair | A short name for your PKI |
+| `PKI_SERVER_NAME` | `drm.local` | The web server's name in its certificate, and in the CRL and OCSP addresses | The host name people will type in the browser, such as `drm.example.com` |
+| `PKI_USER_DOMAIN` | `rudrm.test` | The sample people are `alice@<domain>` and so on | Your email domain |
+| `PKI_OUT_DIR` | `out` | The folder under `pki/` to write. **Wiped first.** | Leave it, or use a new name to keep an earlier PKI |
+| `PKI_ONLY` | both | `classical` or `pq`: build one hierarchy and leave the other in the folder alone | Only for the company CA route |
+
+What this builds, with the fixed parts:
+
+| Certificate | Subject | Key | Valid for |
+| --- | --- | --- | --- |
+| Classical root | `O=<org>, CN=<name> Classical Root CA` | ECDSA P-384 | 20 years |
+| Classical intermediate | `CN=<name> Classical Intermediate CA` | ECDSA P-384 | 15 years |
+| Server | `CN=<server name>`, alternative names: that name, `localhost`, `127.0.0.1` | ECDSA P-384 | 825 days |
+| Sample people | `CN=alice@<domain>`, also bob, carol, mallory | ECDSA P-384 | 825 days |
+| PQ root and intermediate | `CN=<name> PQ Root CA`, `<name> PQ Intermediate CA` | ML-DSA-87 root, ML-DSA-65 intermediate | 20 and 15 years |
+| License signer | `CN=<name> License Signer` | ML-DSA-65 | |
+
+**The server name matters.** Browsers check it against the certificate. A name that is not in the
+list above (for example the server's IP address) gets a certificate warning. Set `PKI_SERVER_NAME`
+to a name your users can resolve, then build.
+
+### Run it
+
+From the repository root. Quote any value with a space.
+
+::: code-group
+
+```sh [Linux / macOS]
 cd pki
-$env:MSYS_NO_PATHCONV=1
-docker run --rm -v "${PWD}:/pki" -e HOME=/tmp --entrypoint sh alpine/openssl:latest /pki/make-pki.sh
-
-# 2. Choose it
-cd ..\deploy
-Copy-Item local.env .env
-
-# 3. Start the stack: app (:3000 plain HTTP), mTLS app (:8443), Postgres, RustFS, OCSP
-docker compose up -d --build
-
-# 4. Create the schema and the sample people (alice, bob, carol, mallory, device-01)
-docker compose exec -T nuxt-mtls npm run db:migrate
-docker compose exec -T nuxt-mtls npm run db:seed
+docker run --rm -v "$(pwd):/pki" -e HOME=/tmp \
+  -e "PKI_ORG=Example Corp" -e "PKI_CA_NAME=Example Corp" \
+  -e PKI_USER_DOMAIN=example.com -e PKI_SERVER_NAME=drm.example.com \
+  -e PKI_OUT_DIR=out-example \
+  --entrypoint sh alpine/openssl:latest /pki/make-pki.sh
 ```
 
-`nuxt-mtls` builds the app every time it starts, which takes 1-3 minutes. It's ready when its
-log shows `RUDRM listening on https://0.0.0.0:8443`:
+```powershell [Windows PowerShell]
+cd pki
+docker run --rm -v "${PWD}:/pki" -e HOME=/tmp `
+  -e "PKI_ORG=Example Corp" -e "PKI_CA_NAME=Example Corp" `
+  -e PKI_USER_DOMAIN=example.com -e PKI_SERVER_NAME=drm.example.com `
+  -e PKI_OUT_DIR=out-example `
+  --entrypoint sh alpine/openssl:latest /pki/make-pki.sh
+```
 
-```powershell
+:::
+
+For the generic test PKI, run the same command with no `-e` options. It ends with
+`== done: /pki/out-example ==`. Check the names:
+
+::: code-group
+
+```sh [Linux / macOS]
+docker run --rm -v "$(pwd)/out-example:/p" alpine/openssl:latest x509 \
+  -in /p/classical/server/server.crt -noout -subject -issuer -ext subjectAltName
+```
+
+```powershell [Windows PowerShell]
+docker run --rm -v "${PWD}/out-example:/p" alpine/openssl:latest x509 `
+  -in /p/classical/server/server.crt -noout -subject -issuer -ext subjectAltName
+```
+
+:::
+
+It prints the organisation, the issuing intermediate, and the names the certificate covers.
+
+The folder now holds `classical/` and `pq/`. [Certificates and the test PKI](/install/pki) lists
+every file and who uses it. `out*/` is gitignored; back it up, because the private keys are in it
+and unencrypted.
+
+::: warning Test-grade
+The root keys sit on the same disk as the server, unencrypted, and the sample people are real
+certificates with a published password (`drm-dev`). Treat this PKI as a trial. For real content
+keep your CA offline and read [PKI for production](/install/production-pki).
+:::
+
+## 3. Configure the server
+
+Two files, both small.
+
+### The server's own settings: `server/.env`
+
+The server reads its database and object-store settings from `server/.env`. The copy in git is
+**encrypted** with the maintainers' key, and that key (`server/.env.keys`) is never in git. You do
+not have it and cannot read that file. For a new deployment you make your own:
+
+::: code-group
+
+```sh [Linux / macOS]
+cd server
+cp .env.example .env     # replaces the encrypted file from git with plain values
+touch .env.keys          # Compose requires the file to exist; empty is fine
+cd ..
+```
+
+```powershell [Windows PowerShell]
+cd server
+Copy-Item .env.example .env     # replaces the encrypted file from git with plain values
+New-Item .env.keys -ItemType File
+cd ..
+```
+
+:::
+
+The values in `.env.example` match the Compose services (Postgres `drm`/`drm`, RustFS), which are
+not published to the network, so they work unchanged. Two things to know:
+
+- Do not commit the result. `server/.env` is tracked, so Git shows it as modified. Run
+  `git update-index --skip-worktree server/.env` to hide that.
+- To keep the file encrypted, run `npx @dotenvx/dotenvx encrypt` in `server/` (Node on the host)
+  instead of `touch .env.keys`. It writes a new `.env.keys` of your own. Keep that file: without it
+  `.env` cannot be read. Never commit it.
+
+Skip this step and the stack will not start properly: with no `.env.keys` file Compose stops with an
+error, and with the maintainers' encrypted `.env` the server cannot read its database address.
+
+### Which PKI and which options: `deploy/.env`
+
+Compose has no default PKI, so you tell it which one. Copy the scenario file and point it at the
+folder from step 2:
+
+::: code-group
+
+```sh [Linux / macOS]
+cd deploy
+cp local.env .env
+sed -i 's#^PKI_DIR=.*#PKI_DIR=../pki/out-example#' .env     # the folder you built in step 2
+```
+
+```powershell [Windows PowerShell]
+cd deploy
+Copy-Item local.env .env
+(Get-Content .env) -replace '^PKI_DIR=.*', 'PKI_DIR=../pki/out-example' | Set-Content .env
+```
+
+:::
+
+If you kept the default `PKI_OUT_DIR=out`, skip the second line. `local.env` also selects the
+Compose files (`COMPOSE_FILE`) and the file-based key backend. The other scenario files (OpenBao,
+Eviden KMS, a company CA) and every setting in them are in [Server settings](/configure/settings).
+
+## 4. Build and start the containers
+
+Still in `deploy/`:
+
+```sh
+# Build the image and start the app (:3000 plain HTTP), the mTLS app (:8443), Postgres, RustFS and
+# the test PKI's OCSP responders
+docker compose up -d --build
+
+# Create the schema, then the sample people. Pass the domain you chose in step 2.
+docker compose exec -T nuxt-mtls npm run db:migrate
+docker compose exec -T -e PKI_USER_DOMAIN=example.com nuxt-mtls npm run db:seed
+```
+
+Leave out `-e PKI_USER_DOMAIN=...` if you used the default domain.
+
+`nuxt-mtls` builds the app each time it starts, which takes 1-3 minutes. It is ready when its log
+shows `RUDRM listening on https://0.0.0.0:8443`:
+
+```sh
 docker compose logs -f nuxt-mtls
 ```
 
-`curl` on Windows can't use `X25519MLKEM768`, so a curl check will fail even when the server is
-fine. Watch the log instead.
+Run `db:migrate` and `db:seed` once that line has appeared. `db:seed` loads the sample people from
+the PKI folder and makes `alice` the administrator. Run it again after every PKI rebuild, because
+the certificates' fingerprints change.
 
-## Sign in from a browser
+`curl` on Windows can't use `X25519MLKEM768`, so a curl check can fail while the server is fine.
+Watch the log instead.
 
-Follow [Use the test certificates](/install/pki-clients):
+## 5. Sign in from a browser
 
-1. Trust the classical root.
-2. Import a person's `.p12` (password `drm-dev`).
-3. Open https://localhost:8443.
+The browser machine needs to find the server by the name in its certificate, trust the PKI's root,
+and hold a person's certificate. [Use the test certificates](/install/pki-clients) has the steps
+for Windows and Linux; in short:
+
+1. Map the server name to the server's IP in the browser machine's `hosts` file (not needed when DNS already does).
+2. Trust `classical/ca/root.crt`.
+3. Import `classical/users/alice.p12` (password `drm-dev`).
+4. Open `https://<server name>:8443`.
 
 The landing page shows which person you're signed in as. That is the end of the quick start.
+
+On a remote Linux server, open port 8443 in its firewall.
 
 ## What is published
 
@@ -79,7 +253,7 @@ Only these ports are published to the host:
 
 | Port           | What                                                                                                        |
 | -------------- | ----------------------------------------------------------------------------------------------------------- |
-| 3000           | Dev UI, plain HTTP                                                                                          |
+| 3000           | Dev UI, plain HTTP, no client-certificate check. Keep it on a trusted network. |
 | 8443           | The mTLS app                                                                                                |
 | 127.0.0.1:5601 | OpenSearch Dashboards (logs, audit, metrics, alerts), with the `opensearch` profile                         |
 | 127.0.0.1:443  | The passthrough proxy, with the `proxy` profile ([Single front door](/install/front-door)) |
@@ -88,8 +262,8 @@ Everything else talks over the compose network.
 
 ## Next
 
+- **Add people.** [Add and remove people](/configure/people).
 - **Add the endpoint (Tier E and Office).** Build and register the agent: [Install on Windows](/install/windows-msi). For a development build, `cd agent; cargo build --release`, then `extension/README.md` and `office-addin/README.md`.
 - **Enroll the PC's device.** [Enroll a device](/configure/devices). Without it, Tier E content can't be opened on this machine.
-- **Add people.** [Add and remove people](/configure/people).
 - **Use a key server or the single front door.** [Key backends](/install/key-backends), [Single front door](/install/front-door).
 - **Check it all works.** [Manual test plan](/verify/test-plan).

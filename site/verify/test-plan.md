@@ -95,9 +95,10 @@ Check: `node -v` prints `v24.7.0` or later. `docker compose version` prints a ve
 ### 0.2 Get the repo and the env key
 
 1. Clone or copy the repo.
-2. Get `server/.env.keys` from the project maintainer and put it in `server/`. `server/.env` is
-   encrypted (dotenvx) and the containers can't start without this key. It's gitignored, so it
-   never comes with a clone. Never commit it.
+2. Prepare `server/.env` and `server/.env.keys`: either the maintainer's key, or your own as in
+   [Quick start, step 3](/install/quick-start#_3-configure-the-server). The `.env` in git is
+   encrypted (dotenvx) and the containers can't read it without its key. `.env.keys` is
+   gitignored, so it never comes with a clone. Never commit it.
 
 ### 0.3 Build the PKI and start the stack
 
