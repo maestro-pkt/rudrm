@@ -167,8 +167,8 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
   return out;
 }
 
-/** Join touching or overlapping runs of the same mark. */
-function mergeMarks(m: [number, number, Mark][]): [number, number, Mark][] {
+/** Join touching or overlapping runs of the same mark. Exported for unit tests. */
+export function mergeMarks(m: [number, number, Mark][]): [number, number, Mark][] {
   const out: [number, number, Mark][] = [];
   for (const f of ["b", "i", "u", "s", "c"] as Mark[]) {
     const runs = m.filter((x) => x[2] === f).sort((a, b) => a[0] - b[0]);

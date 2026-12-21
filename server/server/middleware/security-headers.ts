@@ -4,12 +4,20 @@ import { defineEventHandler, setResponseHeaders } from "h3";
 // (csp.ts, plus per-page script hashes). HSTS is safe here: the mTLS server
 // only ever speaks HTTPS.
 export default defineEventHandler((event) => {
-  setResponseHeaders(event, {
+  const headers: Record<string, string> = {
     "Strict-Transport-Security": "max-age=31536000",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=(), display-capture=(), clipboard-read=()",
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin",
-  });
+  };
+  // T-34: API responses carry key material (lease/font/license) scoped to a
+  // lease's lifetime - never let a shared machine's disk cache retain them
+  // past expiry. Scoped to /api so build assets/pages are unaffected.
+  const path = event.node.req.url?.split("?")[0] ?? "";
+  if (path === "/api" || path.startsWith("/api/")) {
+    headers["Cache-Control"] = "no-store";
+  }
+  setResponseHeaders(event, headers);
 });

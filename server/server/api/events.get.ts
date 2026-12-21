@@ -13,13 +13,18 @@ export default defineEventHandler((event) => {
     throw createError({ statusCode: 401, statusMessage: "a user client certificate is required" });
   }
 
-  const stream = createEventStream(event);
-
   const m = metrics();
+  // Subscribe before creating the stream, so an over-cap request (T-32) is
+  // refused with a clean 429 instead of a half-open SSE stream.
+  let stream: ReturnType<typeof createEventStream>;
   const unsubscribe = subscribe(mtls.userId, (payload) => {
     m.ssePushes.inc({ type: payload.type });
-    stream.push({ event: payload.type, data: JSON.stringify(payload) });
+    stream?.push({ event: payload.type, data: JSON.stringify(payload) });
   });
+  if (!unsubscribe) {
+    throw createError({ statusCode: 429, statusMessage: "too many event streams; close a tab and retry" });
+  }
+  stream = createEventStream(event);
   m.sseConnections.inc();
 
   stream.onClosed(async () => {

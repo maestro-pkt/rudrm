@@ -43,7 +43,16 @@ type Listener = (event: DrmEvent) => void;
 
 const subscribers = new Map<string, Set<Listener>>();
 
-export function subscribe(userId: string, listener: Listener): () => void {
+// Bounded SSE connections per user (T-32): one viewer + layout tabs need a
+// handful; an unbounded count is a memory/DoS vector. 0 = unlimited.
+export const SSE_MAX_PER_USER = Number(process.env.SSE_MAX_PER_USER ?? 5);
+
+export function connectionCount(userId: string): number {
+  return subscribers.get(userId)?.size ?? 0;
+}
+
+export function subscribe(userId: string, listener: Listener): (() => void) | null {
+  if (SSE_MAX_PER_USER > 0 && connectionCount(userId) >= SSE_MAX_PER_USER) return null;
   let set = subscribers.get(userId);
   if (!set) {
     set = new Set();

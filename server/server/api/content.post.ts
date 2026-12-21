@@ -3,7 +3,7 @@
 // (not a device cert) - see server/middleware/mtls.ts.
 import { randomUUID } from "node:crypto";
 import { createError, defineEventHandler, readBody } from "h3";
-import { eq } from "drizzle-orm";
+import { and, count, eq, ne } from "drizzle-orm";
 import { db } from "../db";
 import { content, contentRecipients, policies, segments, users } from "../db/schema";
 import type { MtlsContext } from "../middleware/mtls";
@@ -77,6 +77,20 @@ export default defineEventHandler(async (event) => {
     .limit(1);
   if (!creator?.canCreate) {
     throw createError({ statusCode: 403, statusMessage: "you don't have permission to create content" });
+  }
+
+  // Per-creator item quota (T-31): bounds DB/S3 growth from one compromised
+  // or runaway creator. Revoked items don't count (they're already dead);
+  // 0 disables. Checked before any segmentation work.
+  const quotaMax = Number(process.env.CONTENT_QUOTA_MAX_ITEMS ?? 1000);
+  if (quotaMax > 0) {
+    const [{ n }] = await db
+      .select({ n: count() })
+      .from(content)
+      .where(and(eq(content.createdBy, mtls.userId), ne(content.status, "revoked")));
+    if (Number(n) >= quotaMax) {
+      throw createError({ statusCode: 413, statusMessage: `you already have ${quotaMax} items; revoke one before creating more` });
+    }
   }
 
   const body = await readBody<ContentCreateInput>(event);
@@ -190,7 +204,13 @@ export default defineEventHandler(async (event) => {
     );
   } else {
     const image = Buffer.from(body.imageBase64!, "base64");
-    const tiles = await segmentImage(image);
+    let tiles;
+    try {
+      tiles = await segmentImage(image);
+    } catch (e) {
+      // Pixel/tile caps (T-31) refuse before any tiling work happens.
+      badRequest((e as Error).message);
+    }
     plainSegments = tiles.map((t) => ({
       kind: "image_tile" as const,
       buffer: t.buffer,

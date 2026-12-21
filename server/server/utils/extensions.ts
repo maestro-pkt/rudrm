@@ -55,6 +55,16 @@ async function shareIsExtended(shareId: string): Promise<boolean> {
 }
 
 /**
+ * Pure core of accessWindowEnd (unit-tested in tests/unit/): the item's end,
+ * moved later only by an extension for the *same* access path. `ext` is that
+ * path's approved extension end (recipient: approvedExtensionUntil; share:
+ * the share's own extended notAfter, when approved) or null.
+ */
+export function windowEndFromExtension(notAfter: Date, ext: Date | null): Date {
+  return ext && ext > notAfter ? ext : notAfter;
+}
+
+/**
  * When this person's access to the item ends, through the path `access`
  * describes (getEffectiveAccess): the item's notAfter, moved later only by an
  * extension approved for that same path - a recipient extension for addressed
@@ -68,7 +78,7 @@ export async function accessWindowEnd(contentRow: ContentRow, userId: string, ac
   } else if (access?.via === "share" && access.shareId && access.shareNotAfter && (await shareIsExtended(access.shareId))) {
     ext = access.shareNotAfter;
   }
-  return ext && ext > contentRow.notAfter ? ext : contentRow.notAfter;
+  return windowEndFromExtension(contentRow.notAfter, ext);
 }
 
 /** Approved recipient extensions for one person across several items: contentId -> until. */

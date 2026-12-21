@@ -18,7 +18,9 @@ import { metrics, timed } from "./metrics.ts";
 // recursively sorts object keys before stringifying, at both write and
 // verify time, so the hash is independent of whatever order Postgres
 // happens to return.
-function canonicalJson(value: unknown): string {
+// Exported for unit tests (tests/unit/): the hash must be independent of
+// Postgres jsonb key order - see the comment above.
+export function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== "object") {
     return JSON.stringify(value);
   }
@@ -30,9 +32,9 @@ function canonicalJson(value: unknown): string {
   return `{${entries.join(",")}}`;
 }
 
-const GENESIS_HASH = "0".repeat(64);
+export const GENESIS_HASH = "0".repeat(64);
 
-function rowHash(row: {
+export function rowHash(row: {
   eventType: string;
   actorUserId: string | null;
   contentId: string | null;

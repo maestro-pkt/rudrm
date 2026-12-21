@@ -51,7 +51,8 @@ function getBaseFont(): opentype.Font {
 // *same* seed (we use the leaseId) always regenerates the identical font +
 // map - no server-side cache/state needed, and a renewed lease derived
 // from the same leaseId keeps rendering consistently across requests.
-function seededPermutation(length: number, seed: string): number[] {
+// Exported for unit tests.
+export function seededPermutation(length: number, seed: string): number[] {
   const indices = Array.from({ length }, (_, i) => i);
   let state = createHash("sha256").update(seed).digest().readUInt32BE(0) || 1;
   const next = () => {
@@ -135,5 +136,27 @@ export function scrambleText(text: string, charMap: Record<string, number>): str
 }
 
 // Timed under rudrm_op_duration_seconds (utils/metrics.ts).
-export const generateSessionFont = (...args: Parameters<typeof generateSessionFontUntimed>): ReturnType<typeof generateSessionFontUntimed> =>
-  timed("font_generate", () => generateSessionFontUntimed(...args));
+// Cached by seed (leaseId): generation is a pure function of the seed, so
+// repeat calls (viewer reloads, renewals on the same lease) return the
+// identical font without recompressing WOFF2 every time (T-32). Bounded
+// LRU; fonts are ~tens of KB each.
+const FONT_CACHE_MAX = 500;
+const fontCache = new Map<string, Promise<SessionFont>>();
+
+export function generateSessionFont(seed: string): Promise<SessionFont> {
+  const hit = fontCache.get(seed);
+  if (hit) {
+    fontCache.delete(seed);
+    fontCache.set(seed, hit); // LRU touch
+    return hit;
+  }
+  const pending = timed("font_generate", () => generateSessionFontUntimed(seed));
+  fontCache.set(seed, pending);
+  if (fontCache.size > FONT_CACHE_MAX) {
+    const oldest = fontCache.keys().next().value;
+    if (oldest !== undefined) fontCache.delete(oldest);
+  }
+  // Never cache a failure.
+  pending.catch(() => fontCache.delete(seed));
+  return pending;
+}

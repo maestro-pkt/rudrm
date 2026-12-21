@@ -2,29 +2,60 @@ import { createError, defineEventHandler, setResponseHeader } from "h3";
 import type { MtlsContext } from "./mtls";
 import { clientAddress } from "../utils/client-address";
 
-// Rate limits on the routes that issue rights or keys (threat model T-16).
-// A token bucket per caller and route group: RATE_LIMIT_BURST requests at
-// once, refilled at RATE_LIMIT_PER_MIN. The caller is the client cert's
-// fingerprint (mtls.ts sets it; Nitro runs middleware in file-name order, so
-// "mtls" runs before "rate-limit"), or the remote address on the
-// device-signed routes, which have no TLS client cert. Over the limit: 429
-// with Retry-After. In memory, per process, like events.ts (T-12).
+// Rate limits on the routes that issue rights or keys (threat model T-16),
+// plus the expensive authenticated GETs and content creation (T-31/T-32).
+// A token bucket per caller and route group: burst requests at once,
+// refilled per minute. The caller is the client cert's fingerprint
+// (mtls.ts sets it; Nitro runs middleware in file-name order, so "mtls"
+// runs before "rate-limit"), or the remote address on the device-signed
+// routes, which have no TLS client cert. Over the limit: 429 with
+// Retry-After. In memory, per process, like events.ts (T-12).
+//
+// Groups and defaults (env-overridable, 0 disables a group):
+//   rights groups (license/lease/share/clip/attest/enrol/revoke/print/
+//     extension): RATE_LIMIT_BURST=60, RATE_LIMIT_PER_MIN=120 (unchanged).
+//   content (POST /api/content): CONTENT_RATE_BURST=10, _PER_MIN=20.
+//   segment (GET /api/segment/:id): SEGMENT_RATE_BURST=600, _PER_MIN=6000.
+//   font    (GET /api/lease/:id/font): FONT_RATE_BURST=10, _PER_MIN=60.
 const BURST = Number(process.env.RATE_LIMIT_BURST ?? 60);
 const PER_MIN = Number(process.env.RATE_LIMIT_PER_MIN ?? 120);
+const CONTENT_BURST = Number(process.env.CONTENT_RATE_BURST ?? 10);
+const CONTENT_PER_MIN = Number(process.env.CONTENT_RATE_PER_MIN ?? 20);
+const SEGMENT_BURST = Number(process.env.SEGMENT_RATE_BURST ?? 600);
+const SEGMENT_PER_MIN = Number(process.env.SEGMENT_RATE_PER_MIN ?? 6000);
+const FONT_BURST = Number(process.env.FONT_RATE_BURST ?? 10);
+const FONT_PER_MIN = Number(process.env.FONT_RATE_PER_MIN ?? 60);
 const MAX_BUCKETS = 50_000;
 
-/** Route group for a request, or undefined when the route isn't limited. */
-function groupFor(method: string, path: string): string | undefined {
-  if (method !== "POST") return undefined;
-  if (path === "/api/license") return "license";
-  if (path === "/api/lease") return "lease";
-  if (path === "/api/share") return "share";
-  if (path === "/api/clip" || path.startsWith("/api/clip/")) return "clip";
-  if (path === "/api/attest" || path === "/api/attest/nonce") return "attest";
-  if (path === "/api/enrol" || path === "/api/enrol/nonce") return "enrol";
-  if (/^\/api\/(license|share)\/[^/]+\/revoke$/.test(path)) return "revoke";
-  if (path === "/api/print-requests" || path.startsWith("/api/print-requests/")) return "print";
-  if (path === "/api/extension-requests" || path.startsWith("/api/extension-requests/")) return "extension";
+interface GroupLimits { burst: number; perMin: number }
+
+const RIGHTS: GroupLimits = { burst: BURST, perMin: PER_MIN };
+const CONTENT: GroupLimits = { burst: CONTENT_BURST, perMin: CONTENT_PER_MIN };
+const SEGMENT: GroupLimits = { burst: SEGMENT_BURST, perMin: SEGMENT_PER_MIN };
+const FONT: GroupLimits = { burst: FONT_BURST, perMin: FONT_PER_MIN };
+
+/** Route group + limits for a request, or undefined when not limited. */
+export function limitsFor(method: string, path: string): { group: string; limits: GroupLimits } | undefined {
+  const p = path.replace(/\/+$/, "");
+  if (method === "POST") {
+    if (p === "/api/license") return { group: "license", limits: RIGHTS };
+    if (p === "/api/lease") return { group: "lease", limits: RIGHTS };
+    if (p === "/api/share") return { group: "share", limits: RIGHTS };
+    if (p === "/api/content") return { group: "content", limits: CONTENT };
+    if (p === "/api/clip" || p.startsWith("/api/clip/")) return { group: "clip", limits: RIGHTS };
+    if (p === "/api/attest" || p === "/api/attest/nonce") return { group: "attest", limits: RIGHTS };
+    if (p === "/api/enrol" || p === "/api/enrol/nonce") return { group: "enrol", limits: RIGHTS };
+    if (/^\/api\/(license|share)\/[^/]+\/revoke$/.test(p)) return { group: "revoke", limits: RIGHTS };
+    if (p === "/api/print-requests" || p.startsWith("/api/print-requests/")) return { group: "print", limits: RIGHTS };
+    if (p === "/api/extension-requests" || p.startsWith("/api/extension-requests/")) return { group: "extension", limits: RIGHTS };
+    return undefined;
+  }
+  if (method === "GET") {
+    // Expensive per-request work (T-32): segment fetch unwraps + watermarks,
+    // font regenerates. Cert-keyed only (handled by caller identity below).
+    if (/^\/api\/segment\/[^/]+$/.test(p)) return { group: "segment", limits: SEGMENT };
+    if (/^\/api\/lease\/[^/]+\/font$/.test(p)) return { group: "font", limits: FONT };
+  }
   return undefined;
 }
 
@@ -32,19 +63,21 @@ type Bucket = { tokens: number; at: number };
 const buckets = new Map<string, Bucket>();
 
 /** Takes one token; returns 0 if allowed, else the seconds until one is free. */
-export function take(key: string, now = Date.now()): number {
-  const rate = PER_MIN / 60_000; // tokens per ms
+export function take(key: string, limits: GroupLimits = RIGHTS, now = Date.now()): number {
+  const { burst, perMin } = limits;
+  if (!(burst > 0 && perMin > 0)) return 0;
+  const rate = perMin / 60_000; // tokens per ms
   let b = buckets.get(key);
   if (!b) {
     if (buckets.size >= MAX_BUCKETS) {
       // Drop buckets that have refilled completely: they carry no state.
-      for (const [k, v] of buckets) if (v.tokens + (now - v.at) * rate >= BURST) buckets.delete(k);
+      for (const [k, v] of buckets) if (v.tokens + (now - v.at) * rate >= burst) buckets.delete(k);
       if (buckets.size >= MAX_BUCKETS) buckets.clear();
     }
-    b = { tokens: BURST, at: now };
+    b = { tokens: burst, at: now };
     buckets.set(key, b);
   }
-  b.tokens = Math.min(BURST, b.tokens + (now - b.at) * rate);
+  b.tokens = Math.min(burst, b.tokens + (now - b.at) * rate);
   b.at = now;
   if (b.tokens >= 1) {
     b.tokens -= 1;
@@ -54,17 +87,16 @@ export function take(key: string, now = Date.now()): number {
 }
 
 export default defineEventHandler((event) => {
-  if (!(BURST > 0 && PER_MIN > 0)) return; // RATE_LIMIT_BURST=0 turns it off
   const method = event.node.req.method ?? "GET";
-  const path = (event.node.req.url ?? "").split("?")[0].replace(/\/+$/, "");
-  const group = groupFor(method, path);
-  if (!group) return;
+  const path = (event.node.req.url ?? "").split("?")[0];
+  const hit = limitsFor(method, path);
+  if (!hit) return;
   const mtls = event.context.mtls as MtlsContext | undefined;
   const who = mtls ? `cert:${mtls.fingerprint}` : `addr:${clientAddress(event)}`;
-  const wait = take(`${group}|${who}`);
+  const wait = take(`${hit.group}|${who}`, hit.limits);
   if (wait > 0) {
-    event.context.rateLimitGroup = group; // counted by plugins/metrics.ts
+    event.context.rateLimitGroup = hit.group; // counted by plugins/metrics.ts
     setResponseHeader(event, "Retry-After", String(wait));
-    throw createError({ statusCode: 429, statusMessage: `too many ${group} requests; retry in ${wait} s` });
+    throw createError({ statusCode: 429, statusMessage: `too many ${hit.group} requests; retry in ${wait} s` });
   }
 });
