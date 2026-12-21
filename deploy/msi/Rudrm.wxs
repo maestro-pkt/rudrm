@@ -203,6 +203,16 @@
           <RegistryValue Name="Manifest" Type="string" Value="[WordFolder]Rudrm.WordAddIn.vsto|vstolocal" />
         </RegistryKey>
       </Component>
+      <!-- 32-bit Office reads the WOW6432Node view; the assemblies are MSIL and
+           run there unchanged. Same registration, no files. -->
+      <Component Id="WordVsto32C" Bitness="always32">
+        <RegistryKey Root="HKLM" Key="SOFTWARE\Microsoft\Office\Word\Addins\Rudrm.WordAddIn">
+          <RegistryValue Name="FriendlyName" Type="string" Value="RUDRM" />
+          <RegistryValue Name="Description" Type="string" Value="Inserts and protects RUDRM clips" />
+          <RegistryValue Name="LoadBehavior" Type="integer" Value="3" />
+          <RegistryValue Name="Manifest" Type="string" Value="[WordFolder]Rudrm.WordAddIn.vsto|vstolocal" />
+        </RegistryKey>
+      </Component>
       <Component Id="WordDllC" Bitness="always64">
         <File Id="WordDll" Source="$(var.WordDir)\Rudrm.WordAddIn.dll" KeyPath="yes" />
       </Component>
@@ -219,6 +229,15 @@
     <ComponentGroup Id="PowerPointAddIn" Directory="PowerPointFolder">
       <Component Id="PptVstoC" Bitness="always64">
         <File Id="PptVsto" Source="$(var.PowerPointDir)\Rudrm.PowerPointAddIn.vsto" KeyPath="yes" />
+        <RegistryKey Root="HKLM" Key="SOFTWARE\Microsoft\Office\PowerPoint\Addins\Rudrm.PowerPointAddIn">
+          <RegistryValue Name="FriendlyName" Type="string" Value="RUDRM" />
+          <RegistryValue Name="Description" Type="string" Value="Inserts and protects RUDRM clips" />
+          <RegistryValue Name="LoadBehavior" Type="integer" Value="3" />
+          <RegistryValue Name="Manifest" Type="string" Value="[PowerPointFolder]Rudrm.PowerPointAddIn.vsto|vstolocal" />
+        </RegistryKey>
+      </Component>
+      <!-- 32-bit Office reads the WOW6432Node view (see WordVsto32C). -->
+      <Component Id="PptVsto32C" Bitness="always32">
         <RegistryKey Root="HKLM" Key="SOFTWARE\Microsoft\Office\PowerPoint\Addins\Rudrm.PowerPointAddIn">
           <RegistryValue Name="FriendlyName" Type="string" Value="RUDRM" />
           <RegistryValue Name="Description" Type="string" Value="Inserts and protects RUDRM clips" />

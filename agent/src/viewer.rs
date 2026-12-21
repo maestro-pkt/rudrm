@@ -313,6 +313,7 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
             hInstance: HINSTANCE(instance.0),
             lpszClassName: class,
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+            hIcon: crate::tray::rudrm_icon(),
             ..Default::default()
         };
         RegisterClassW(&wc);

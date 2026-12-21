@@ -5,10 +5,12 @@
 //! is signed in to Windows, not as the device's owner.
 //!
 //! The certificate is the same one Edge and the protected viewer's WebView2
-//! sign in with: `CurrentUser\My`, issued by the RUDRM classical
-//! intermediate, ECDSA P-384. Its key is not exportable, so it never leaves
-//! Windows: rustls-cng has CNG sign the TLS handshake. (rustls can't present
-//! an ML-DSA certificate - the device's - but ECDSA is fine.)
+//! sign in with: `CurrentUser\My`, issued by this deployment's classical
+//! intermediate - whoever that is in the configured CA bundle, not one fixed
+//! name (a deployment may rename its CA) - ECDSA P-384. Its key is not
+//! exportable, so it never leaves Windows: rustls-cng has CNG sign the TLS
+//! handshake. (rustls can't present an ML-DSA certificate - the device's -
+//! but ECDSA is fine.)
 //!
 //! Which certificate, first match (`resolve_choice`):
 //! 1. `--user <email>` or the `RUDRM_AGENT_USER` environment variable: pinned
@@ -29,8 +31,36 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use x509_cert::der::Decode;
 use x509_cert::Certificate;
 
-/// Issuer CN of every RUDRM user certificate (pki/user-pki.sh).
+/// Issuer CN of the test PKI's user certificates (pki/user-pki.sh defaults).
+/// Kept as a fallback for machines with no readable CA bundle configured;
+/// a deployment's own CA (whatever it is named) comes from its bundle.
 pub const USER_CA_CN: &str = "RUDRM Classical Intermediate CA";
+
+/// The issuer CNs whose certificates count as RUDRM user certificates: the
+/// subjects of the configured CA bundle's certificates (its root and
+/// intermediate), plus the legacy test-PKI name above. Deriving them from
+/// the bundle is what makes a renamed deployment CA work at all: with a
+/// fixed name, such a machine's store searches come back empty and the
+/// agent reports that no certificate is imported.
+pub fn trusted_issuer_cns(ca_bundle: Option<&std::path::Path>) -> Vec<String> {
+    let mut cns = vec![USER_CA_CN.to_string()];
+    if let Some(path) = ca_bundle {
+        if let Ok(bytes) = std::fs::read(path) {
+            if let Ok(blocks) = pem::parse_many(&bytes) {
+                for block in blocks {
+                    if let Ok(cert) = Certificate::from_der(block.contents()) {
+                        if let Some(cn) = common_name(cert.tbs_certificate().subject()) {
+                            if !cns.contains(&cn) {
+                                cns.push(cn);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    cns
+}
 
 // What the TLS client needs, plus who it is.
 pub struct UserCert {
@@ -50,11 +80,11 @@ struct Candidate {
 
 // Returns None for anything that isn't a RUDRM user certificate; `?` works on
 // Option too ("if None, return None").
-fn candidate_from_der(der: &[u8]) -> Option<Candidate> {
+fn candidate_from_der(der: &[u8], issuers: &[String]) -> Option<Candidate> {
     let cert = Certificate::from_der(der).ok()?;
     let tbs = cert.tbs_certificate();
     let issuer_cn = common_name(tbs.issuer())?;
-    if issuer_cn != USER_CA_CN {
+    if !issuers.iter().any(|cn| cn == &issuer_cn) {
         return None;
     }
     let email = common_name(tbs.subject())?;
@@ -113,8 +143,8 @@ pub fn resolve_choice(pinned: Option<&str>, registered: Option<&str>, usable: &[
 
 /// Emails of the usable RUDRM certificates in CurrentUser\My, sorted and
 /// without duplicates.
-pub fn list() -> Result<Vec<String>, String> {
-    let mut v: Vec<String> = usable_contexts()?.into_iter().map(|(e, _, _)| e).collect();
+pub fn list(issuers: &[String]) -> Result<Vec<String>, String> {
+    let mut v: Vec<String> = usable_contexts(issuers)?.into_iter().map(|(e, _, _)| e).collect();
     v.sort();
     v.dedup();
     Ok(v)
@@ -123,16 +153,19 @@ pub fn list() -> Result<Vec<String>, String> {
 // `type` is a typedef / using alias: (email, certificate, private key handle).
 type Usable = (String, rustls_cng::cert::CertContext, rustls_cng::key::NCryptKey);
 
-fn usable_contexts() -> Result<Vec<Usable>, String> {
+fn usable_contexts(issuers: &[String]) -> Result<Vec<Usable>, String> {
     let store = CertStore::open(CertStoreType::CurrentUser, "my").map_err(|e| format!("opening CurrentUser\\My: {e}"))?;
-    let contexts = store.find_by_issuer_str(USER_CA_CN).map_err(|e| format!("searching CurrentUser\\My: {e}"))?;
+    // Every certificate, filtered in `candidate_from_der`: searching the store
+    // by issuer name would need one search per trusted CN and would miss
+    // issuers whose DN spelling differs from the search string.
+    let contexts = store.find_all().map_err(|e| format!("searching CurrentUser\\My: {e}"))?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
 
     let mut usable = Vec::new();
     // Keep certificates that parse, are within their validity dates, and whose key
     // can actually be opened.
     for ctx in contexts {
-        let Some(c) = candidate_from_der(ctx.as_der()) else { continue };
+        let Some(c) = candidate_from_der(ctx.as_der(), issuers) else { continue };
         if now < c.not_before || now > c.not_after {
             continue;
         }
@@ -144,8 +177,8 @@ fn usable_contexts() -> Result<Vec<Usable>, String> {
 }
 
 /// Finds the person's certificate and its CNG key.
-pub fn find(wanted: Option<&str>) -> Result<UserCert, String> {
-    let usable = usable_contexts()?;
+pub fn find(wanted: Option<&str>, issuers: &[String]) -> Result<UserCert, String> {
+    let usable = usable_contexts(issuers)?;
     let emails: Vec<String> = usable.iter().map(|(e, _, _)| e.clone()).collect();
     let chosen = choose(&emails, wanted)?.clone();
     // `into_iter` moves the items out of the list (the key handle can't be copied).
@@ -193,13 +226,19 @@ mod tests {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../pki/out/classical/users/alice.crt");
         let Ok(pem) = std::fs::read(path) else { return };
         let der = pem::parse(pem).unwrap().into_contents();
-        let c = candidate_from_der(&der).expect("a RUDRM user cert");
-        assert_eq!(c.email, "alice@rudrm.test");
+        // Issuers from this checkout's own CA bundle: a PKI built with a
+        // renamed CA ("Acme Corp …") must still be recognised.
+        let bundle = concat!(env!("CARGO_MANIFEST_DIR"), "/../pki/out/classical/ca-bundle.pem");
+        let issuers = trusted_issuer_cns(Some(std::path::Path::new(bundle)));
+        let c = candidate_from_der(&der, &issuers).expect("a RUDRM user cert");
+        assert!(c.email.contains('@'), "subject CN is a person's email: {}", c.email);
         assert!(c.not_after > c.not_before);
+        // An issuer that is not trusted rejects the same certificate.
+        assert_eq!(candidate_from_der(&der, &["No Such CA".to_string()]), None);
         // The device cert has a different issuer: not a user certificate.
         let dev = concat!(env!("CARGO_MANIFEST_DIR"), "/../pki/out/pq/devices/device-01.crt");
         if let Ok(pem) = std::fs::read(dev) {
-            assert_eq!(candidate_from_der(&pem::parse(pem).unwrap().into_contents()), None);
+            assert_eq!(candidate_from_der(&pem::parse(pem).unwrap().into_contents(), &issuers), None);
         }
     }
 }

@@ -149,12 +149,16 @@ pub async fn serve(settings: Settings, allow_any_client: bool, tray: bool) -> Re
 /// (pinned, else registered, else the only certificate). Switching builds a
 /// new HTTPS client with the new certificate; the pipe stays up throughout.
 async fn follow_identity(ctx: Arc<Ctx>, status: Arc<Mutex<TrayStatus>>, tray: Option<Tray>) {
+    // Whose certificates count: this deployment's CA, from the bundle this
+    // server was configured with (read once, not on every 2-second poll).
+    let issuers = user_cert::trusted_issuer_cns(Some(&ctx.settings.ca_bundle));
     loop {
         let pinned = ctx.settings.pinned.clone();
+        let issuers_look = issuers.clone();
         // The certificate store calls block, so they run on a worker thread. The result
         // is (all usable emails, the chosen one or why not).
         let looked = tokio::task::spawn_blocking(move || {
-            let usable = user_cert::list();
+            let usable = user_cert::list(&issuers_look);
             let choice = usable.clone().and_then(|u| user_cert::resolve_choice(pinned.as_deref(), user_setting::read().as_deref(), &u));
             (usable.unwrap_or_default(), choice)
         })
@@ -167,8 +171,9 @@ async fn follow_identity(ctx: Arc<Ctx>, status: Arc<Mutex<TrayStatus>>, tray: Op
                     let s = &ctx.settings;
                     let (server, ca, signer) = (s.server.clone(), s.ca_bundle.clone(), s.signer.clone());
                     let wanted = email.clone();
+                    let issuers = issuers.clone();
                     let built = tokio::task::spawn_blocking(move || {
-                        let person = user_cert::find(Some(&wanted))?;
+                        let person = user_cert::find(Some(&wanted), &issuers)?;
                         let fp = person.fingerprint[..16].to_string();
                         DeviceApi::new(&server, &ca, signer, Some(person)).map(|api| (api, fp))
                     })

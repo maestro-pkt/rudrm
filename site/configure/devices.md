@@ -29,7 +29,9 @@ There are two ways in:
 2. **The approval queue.** A PC with no usable certificate waits. **Admin → Devices** lists it with
    its name, a code and the key fingerprint. Check that the code matches the one on the machine
    (the tray menu, or `C:\ProgramData\RUDRM\enrolment.json`), tick it and choose **Approve
-   selected**. The machine picks the answer up within 5 minutes. Several can be ticked at once.
+   selected**. The machine picks the answer up within 5 minutes (it asks the server again every
+   5 minutes while waiting; restarting its `RudrmDevice` service makes it ask immediately).
+   Several can be ticked at once.
    Requests that nobody decides expire after 30 days, and the queue holds 1000.
 
 **Retiring a device.** **Admin → Devices → Retire…** ends it: it can't attest or lease, and every

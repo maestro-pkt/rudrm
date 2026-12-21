@@ -18,7 +18,8 @@ It installs into `Program Files\RUDRM`, per machine:
   under `HKLM\SOFTWARE\{Google\Chrome,Microsoft\Edge}\NativeMessagingHosts\com.rudrm.agent`. Its
   `path` is relative (`rudrm-agent.exe`). It allows only the helper extension's fixed ID.
 - The Word and PowerPoint add-ins (`Word\`, `PowerPoint\`), registered for all users under
-  `HKLM\SOFTWARE\Microsoft\Office\<app>\Addins`, with `LoadBehavior` 3.
+`HKLM\SOFTWARE\Microsoft\Office\<app>\Addins`, with `LoadBehavior` 3 — in both registry views
+(64-bit and `WOW6432Node`), since 32-bit Office reads the latter and the assemblies are MSIL.
 - Optional agent defaults in `HKLM\SOFTWARE\RUDRM\Agent`, from properties:
 
 ```
@@ -49,8 +50,7 @@ deploy/msi/build-msi.ps1 -Version 0.9.4 -IncludeDevExtensionId -ChromeExtensionI
 ```
 
 ```
-deploy/msi/build-msi.ps1 -Version 1.0.1
--EdgeExtensionId haladcckmbghcakifkgfmkkldpfpjbei
+deploy/msi/build-msi.ps1 -Version 1.0.3 -EdgeExtensionId haladcckmbghcakifkgfmkkldpfpjbei
 ```
 
 Group Policy (`deploy/policy`) overrides any of them. The helpers use the service's key only with

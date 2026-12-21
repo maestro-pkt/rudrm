@@ -74,7 +74,7 @@
 //   pipe.rs            named-pipe server the Word/PowerPoint add-ins talk to
 //   device_service.rs  SYSTEM service that holds the device's private key
 //   enroll.rs          making and loading that key on a machine
-//   enrol_client.rs    the service asks the server to enrollthis machine
+//   enrol_client.rs    the service asks the server to enrol this machine
 //   native_msg.rs      wire format for talking to the browser extension
 //   tray.rs            tray icon of the pipe server
 //   -- talking to the server --
@@ -414,8 +414,12 @@ async fn main() {
         }
         #[cfg(windows)]
         Command::User { action } => {
+            // Issuers from this machine's configured CA bundle (plus the legacy
+            // test-PKI name): a renamed deployment CA is recognised through
+            // its bundle, not a hardcoded name.
+            let issuers = user_cert::trusted_issuer_cns(crate::config::resolve(None).ok().as_ref().map(|c| c.ca_bundle.as_path()));
             let result = match action {
-                UserAction::List => user_cert::list().map(|usable| {
+                UserAction::List => user_cert::list(&issuers).map(|usable| {
                     // `as_deref` views an Option<String> as an Option<&str> without copying.
                     let chosen = user_cert::resolve_choice(None, user_setting::read().as_deref(), &usable).ok();
                     for e in &usable {
@@ -429,7 +433,7 @@ async fn main() {
                     println!("{}", user_setting::read().unwrap_or_else(|| "(none registered)".into()));
                     Ok(())
                 }
-                UserAction::Set { email } => user_cert::list().and_then(|usable| {
+                UserAction::Set { email } => user_cert::list(&issuers).and_then(|usable| {
                     // Find the entry ignoring case, copy it out, or fail with a message.
                     let found = usable.iter().find(|u| u.eq_ignore_ascii_case(&email)).cloned().ok_or_else(|| {
                         format!("no usable RUDRM certificate for {email} in your Windows store (found: {})", usable.join(", "))

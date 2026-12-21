@@ -45,15 +45,19 @@ pub fn request_purpose(mldsa_spki_b64: &str, tpm_spki_b64: &str, name: &str, lea
     format!("enrol\n{}", purpose_digest(&format!("{mldsa_spki_b64}\n{tpm_spki_b64}\n{name}\n{leaf_sha256_hex}")))
 }
 
+/// How often a not-yet-enrolled machine asks again. Approval is pull-based — the
+/// server cannot reach the machine — so this is also the longest wait between an
+/// administrator approving and this PC collecting its device ID and signing.
+pub const PENDING_RECHECK: Duration = Duration::from_secs(5 * 60);
+
 /// Pending or failed: soon. Rejected: an administrator has to change their mind, so hourly.
 /// Enrolled: the check for a due verification is cheap, so daily.
 pub fn next_delay(last: &Result<Outcome, String>) -> Duration {
-    let minutes = match last {
-        Ok(Outcome::Enrolled { .. }) => 24 * 60,
-        Ok(Outcome::Rejected) => 60,
-        Ok(Outcome::Pending { .. }) | Err(_) => 5,
-    };
-    Duration::from_secs(minutes * 60)
+    match last {
+        Ok(Outcome::Enrolled { .. }) => Duration::from_secs(24 * 60 * 60),
+        Ok(Outcome::Rejected) => Duration::from_secs(60 * 60),
+        Ok(Outcome::Pending { .. }) | Err(_) => PENDING_RECHECK,
+    }
 }
 
 /// When the machine certificate was last accepted. A server that says it was not
@@ -123,7 +127,13 @@ pub fn status_text(state: Option<&State>) -> String {
     let Some(s) = state else { return "Not enrolled".into() };
     match s.status.as_str() {
         "enrolled" => "Enrolled".into(),
-        "pending" => format!("Waiting for approval. Code: {}", s.code.as_deref().unwrap_or("?")),
+        "pending" => {
+            let mins = PENDING_RECHECK.as_secs() / 60;
+            format!(
+                "Waiting for approval. Code: {}. This PC checks with the server every {mins} minutes and starts signing once approved, up to {mins} minutes after approval.",
+                s.code.as_deref().unwrap_or("?")
+            )
+        }
         "rejected" => "Rejected by an administrator".into(),
         _ => format!("Not enrolled yet: {}", s.reason.as_deref().unwrap_or("unknown error")),
     }
@@ -354,7 +364,10 @@ mod tests {
     #[test]
     fn status_text_says_what_is_happening() {
         let pending = State::from(&Ok(Outcome::Pending { code: "AB12-CD34-EF56".into(), reason: "no machine certificate".into() }), None);
-        assert_eq!(status_text(Some(&pending)), "Waiting for approval. Code: AB12-CD34-EF56");
+        assert_eq!(
+            status_text(Some(&pending)),
+            "Waiting for approval. Code: AB12-CD34-EF56. This PC checks with the server every 5 minutes and starts signing once approved, up to 5 minutes after approval."
+        );
         let enrolled = State::from(&Ok(Outcome::Enrolled { device_id: "d".into(), verified: None }), Some(1));
         assert_eq!(status_text(Some(&enrolled)), "Enrolled");
         assert_eq!(status_text(Some(&State::from(&Ok(Outcome::Rejected), None))), "Rejected by an administrator");

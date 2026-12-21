@@ -152,6 +152,51 @@ fn tooltip() -> String {
     }
 }
 
+/// The RUDRM logo (yellow square, black symbol - `docs/brand/logo/
+/// favicon-small.png`, packed as multi-size PNG entries in
+/// `agent/assets/rudrm.ico`) as an `HICON`, made once and reused. Falls back
+/// to the generic shield if the embedded icon can't be made. The `usize`
+/// store is the tray window's own pattern for handles in statics.
+pub fn rudrm_icon() -> HICON {
+    static ICON: OnceLock<usize> = OnceLock::new();
+    let made = *ICON.get_or_init(|| icon_from_resource().map(|h| h.0 as usize).unwrap_or(0));
+    if made == 0 {
+        unsafe { LoadIconW(None, IDI_SHIELD).unwrap_or_default() }
+    } else {
+        HICON(made as *mut _)
+    }
+}
+
+/// Picks an entry out of the embedded `.ico` file (ICONDIR header, then
+/// 16-byte entries) and makes an icon from its PNG data.
+fn icon_from_resource() -> Option<HICON> {
+    let ico: &[u8] = include_bytes!("../assets/rudrm.ico");
+    let count = u16::from_le_bytes([*ico.get(4)?, *ico.get(5)?]) as usize;
+    let mut best: Option<(u32, usize, usize)> = None; // (width, offset, size)
+    for i in 0..count {
+        let e = 6 + i * 16;
+        let width = match *ico.get(e)? {
+            0 => 256,
+            w => w as u32,
+        };
+        let size = u32::from_le_bytes(ico.get(e + 8..e + 12)?.try_into().ok()?) as usize;
+        let offset = u32::from_le_bytes(ico.get(e + 12..e + 16)?.try_into().ok()?) as usize;
+        let better = match best {
+            None => true,
+            // Prefer the 32px entry (shell scales it for tray and taskbar);
+            // otherwise the largest available.
+            Some((bw, _, _)) => (width == 32 && bw != 32) || (bw != 32 && width > bw),
+        };
+        if better {
+            best = Some((width, offset, size));
+        }
+    }
+    let (width, offset, size) = best?;
+    let entry = ico.get(offset..offset + size)?;
+    // 0x00030000 is ICONVERSION in the winuser.h sense the API expects.
+    unsafe { CreateIconFromResourceEx(entry, true, 0x0003_0000, width as i32, width as i32, IMAGE_FLAGS(0)).ok() }
+}
+
 // The struct that Shell_NotifyIconW takes. The tooltip is copied, truncated,
 // into its fixed-size wchar array (leaving room for the NUL).
 fn icon_data(hwnd: HWND) -> NOTIFYICONDATAW {
@@ -161,7 +206,7 @@ fn icon_data(hwnd: HWND) -> NOTIFYICONDATAW {
         uID: 1,
         uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
         uCallbackMessage: WM_TRAY,
-        hIcon: unsafe { LoadIconW(None, IDI_SHIELD).unwrap_or_default() },
+        hIcon: rudrm_icon(),
         ..Default::default()
     };
     let tip: Vec<u16> = tooltip().encode_utf16().take(nid.szTip.len() - 1).collect();

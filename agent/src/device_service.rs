@@ -159,7 +159,7 @@ impl DeviceSigner for TpmSigner {
 // The id recorded when the server enrolled this machine (enrol_client.rs).
 pub(crate) fn read_device_id(dir: &Path) -> Result<String, String> {
     let text = std::fs::read_to_string(dir.join(ID_FILE))
-        .map_err(|_| "no device id yet: the server has not enrolled this machine".to_string())?;
+        .map_err(|_| "no device ID yet: the server has not given this machine one".to_string())?;
     serde_json::from_str::<Value>(&text)
         .ok()
         .and_then(|v| v.get("deviceId").and_then(Value::as_str).map(str::to_string))
@@ -192,7 +192,7 @@ pub fn load_signer(cfg: Option<AgentConfig>, dir: &Path) -> Result<Arc<dyn Devic
     match (signer_source(dir, cfg.as_ref().and_then(|c| c.device_key.as_deref())), cfg) {
         (SignerSource::Tpm, _) => Ok(Arc::new(TpmSigner::load(dir)?)),
         (SignerSource::File, Some(cfg)) => crate::signer::signer_from_config(&cfg),
-        _ => Err("not enrolled yet: the service is asking the server to enrollthis machine (or set DeviceKey)".into()),
+        _ => Err("no device key yet: the service is still enrolling this machine (it has no TPM-sealed device key and no DeviceKey file is set)".into()),
     }
 }
 
@@ -275,11 +275,24 @@ async fn handle(pipe: NamedPipeServer, signer: Signer, role: CallerRole) -> Resu
     }
 }
 
+/// What a caller is told while the service has no signer yet. The stored error
+/// alone ("no device ID yet") reads as a permanent refusal, but enrolment here
+/// is pull-based: this PC collects its device ID at its next scheduled check
+/// (`enrol_client::PENDING_RECHECK`), so approval takes effect within that
+/// interval with no restart — and restarting the service checks immediately.
+fn not_enrolled_message(error: &str) -> String {
+    let mins = crate::enrol_client::PENDING_RECHECK.as_secs() / 60;
+    format!(
+        "this PC hasn't finished enrolling yet ({error}). The RudrmDevice service asks the server again every {mins} minutes and signs as soon as the server enrols this machine, so an administrator's approval takes effect here at the next check — up to {mins} minutes later, with no restart needed. Restarting the RudrmDevice service checks immediately. If this machine has not been approved yet, an administrator can approve it in Admin → Devices using the code in the agent tray menu. Current state: {}",
+        crate::enrol_client::read_state_text()
+    )
+}
+
 // Validate, check the role may sign that purpose, sign.
 async fn answer(line: &str, signer: Signer, role: CallerRole) -> Result<Value, String> {
     let req: Value = serde_json::from_str(line).map_err(|e| format!("bad JSON: {e}"))?;
     let field = |name: &str| req.get(name).and_then(Value::as_str).map(str::to_string).ok_or_else(|| format!("{name} is required"));
-    let signer = signer.map_err(|e| format!("this device isn't enrolled: {e}"))?;
+    let signer = signer.map_err(|e| not_enrolled_message(&e))?;
     match req.get("op").and_then(Value::as_str) {
         Some("hello") => Ok(json!({"ok": true, "deviceId": signer.device_id(), "tpm": signer.has_tpm()})),
         Some("sign") => {
@@ -564,6 +577,16 @@ mod tests {
         assert!(!valid_nonce("0123456789abcdef\nclip-lease"));
         assert!(!valid_nonce("0123456789abcde")); // 15
         assert!(!valid_nonce(&"a".repeat(129)));
+    }
+
+    #[test]
+    fn not_enrolled_message_explains_the_wait() {
+        let m = not_enrolled_message("no device ID yet: the server has not given this machine one");
+        assert!(m.contains("no device ID yet"), "{m}");
+        assert!(m.contains("every 5 minutes"), "{m}");
+        assert!(m.contains("up to 5 minutes later"), "{m}");
+        assert!(m.contains("Restarting the RudrmDevice service checks immediately"), "{m}");
+        assert!(m.contains("Admin → Devices"), "{m}");
     }
 
     #[tokio::test]

@@ -301,6 +301,7 @@ registry (and no `DeviceKey`): it asks for enrolment at once, then every 5 minut
 waiting, hourly if rejected, and daily to see whether a re-verification is due (every 30 days).
 With `MachineCertIssuer` set it also shows the newest valid certificate from that CA in
 `LocalMachine\My` (`machine_cert.rs`), so the server can admit the machine with no approval. The
-state is `C:\ProgramData\RUDRM\enrolment.json` and the tray's "Device:" line. The pipe answers
-"not enrolled yet" until the server's reply arrives, then signs without a restart. There is no
-`enroll` command any more.
+state is `C:\ProgramData\RUDRM\enrolment.json` and the tray's "Device:" line. While there is no
+device ID yet the pipe explains the wait: the service re-asks every 5 minutes, so an approval
+takes effect at the next check (restarting the `RudrmDevice` service checks immediately); once
+the server's reply arrives it signs without a restart. There is no `enroll` command any more.

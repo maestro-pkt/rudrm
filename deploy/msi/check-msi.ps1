@@ -44,6 +44,11 @@ function RegOwner($keyLike, $name = $null) {
 Check "rudrm:// protocol is a TierE component" ((RegOwner "SOFTWARE\Classes\rudrm*") -eq "TierE") (RegOwner "SOFTWARE\Classes\rudrm*")
 Check "native-messaging host registration is TierE" ((RegOwner "SOFTWARE\Google\Chrome\NativeMessagingHosts\*") -eq "TierE")
 Check "Word add-in registration is Office" ((RegOwner "SOFTWARE\Microsoft\Office\Word\Addins\*") -eq "Office")
+# 32-bit Office reads WOW6432Node, 64-bit Office the 64-bit view: both components must write the key.
+$wordViews = @($regs | Where-Object { $_[1] -eq "SOFTWARE\Microsoft\Office\Word\Addins\Rudrm.WordAddIn" } | ForEach-Object { $_[4] } | Select-Object -Unique)
+Check "Word add-in registered in both registry views" ($wordViews.Count -eq 2) ($wordViews -join ",")
+$pptViews = @($regs | Where-Object { $_[1] -eq "SOFTWARE\Microsoft\Office\PowerPoint\Addins\Rudrm.PowerPointAddIn" } | ForEach-Object { $_[4] } | Select-Object -Unique)
+Check "PowerPoint add-in registered in both registry views" ($pptViews.Count -eq 2) ($pptViews -join ",")
 Check "Server setting is TierD" ((RegOwner "SOFTWARE\RUDRM\Agent" "Server") -eq "TierD")
 Check "device service files are Office" ((RegOwner "SOFTWARE\RUDRM\Agent" "InstallDir") -eq "Office")
 $protocol = @($regs | Where-Object { $_[1] -like "SOFTWARE\Classes\rudrm\shell\open\command" } | ForEach-Object { $_[3] })

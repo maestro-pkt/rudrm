@@ -13,3 +13,4 @@
 | OpenBao is sealed after a restart | Run `up` again so `openbao-init` unseals it. |
 | The audit check reports a break | A row was edited, or concurrent appends forked the chain. The report names the row. See [Logs and audit events](/monitor/logs-and-audit). |
 | Tier E item shows "opens in the protected viewer" | The extension or agent isn't installed or the device isn't enrolled. See [Install on a Windows PC](/install/windows-msi). |
+| Protected viewer: "this PC hasn't finished enrolling yet…" | Enrolment is pull-based: the device service re-asks the server every 5 minutes, so an approval takes effect on the PC up to 5 minutes later, with no restart needed. Restart the `RudrmDevice` service to check immediately. If it has not been approved yet, approve the tray code under **Admin → Devices**. See [Enroll a device](/configure/devices). |
