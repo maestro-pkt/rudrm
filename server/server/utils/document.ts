@@ -28,6 +28,12 @@ export type DocBlock =
   | { kind: "text"; text: RichText }
   | { kind: "image"; width: number; height: number; tiles: ImageTile[] };
 
+// Size guards on one create request: every image is decoded, re-encoded,
+// tiled, encrypted and stored by this one call, so the counts/sizes bound
+// the work and storage a single document can demand. The editor mirrors
+// maxImages (app/pages/content/new.vue) so creators are stopped before
+// submitting; 30 is a product choice, not a protocol limit - raise both
+// together if documents need more pictures.
 export const DOC_LIMITS = {
   maxHtmlBytes: 40 * 1024 * 1024,
   maxImages: 30,
@@ -132,7 +138,7 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
   flush();
 
   const images = blocks.filter((b) => b.kind === "pending-image").length;
-  if (images > DOC_LIMITS.maxImages) throw new DocumentError(`the document has over ${DOC_LIMITS.maxImages} images`);
+  if (images > DOC_LIMITS.maxImages) throw new DocumentError(`too many images: the document has ${images}, over ${DOC_LIMITS.maxImages} images per document is the most allowed - remove ${images - DOC_LIMITS.maxImages} and try again`);
   if (blocks.length === 0) throw new DocumentError("the document is empty");
 
   const out: DocBlock[] = [];

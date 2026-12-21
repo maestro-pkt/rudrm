@@ -67,6 +67,11 @@ export function watermarkStyle(userNumber: string): string {
   background-image: url("${light.url}");
   background-repeat: repeat;
   background-size: ${light.width}px ${LINE}em;
+  /* The Morse lines are a background image: without this, Chromium drops
+     them when printing ("Background graphics" off) while the side user
+     numbers and the overlay text still print. */
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
 }
 :host-context(html.rudrm-dark) .wm-body :is(p, .li, blockquote) { background-image: url("${dark.url}"); }
 `;

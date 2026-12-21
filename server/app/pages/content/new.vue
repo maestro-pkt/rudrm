@@ -34,7 +34,7 @@ const contentProblems = computed(() => {
   if (!title.value.trim()) out.push("Give it a title.");
   if (stats.value.blocks + stats.value.images === 0) out.push("Write something, or add an image.");
   if (stats.value.linked) out.push("Some images are links to other sites. Linked images can't be protected: download them and add them with the image button.");
-  if (stats.value.images > 30) out.push("Use at most 30 images.");
+  if (stats.value.images > 30) out.push(`Too many images: this document has ${stats.value.images}, but a document can hold at most 30 images. Remove ${stats.value.images - 30} and try again.`);
   if (stats.value.bytes > MAX_MB * 1024 * 1024) out.push(`The document is over ${MAX_MB} MB. Use smaller images.`);
   return out;
 });
@@ -63,6 +63,7 @@ async function create() {
     await navigateTo(`/content/${res.id}`);
   } catch (e) {
     error.value = (e as Error).message;
+    toast.add({ severity: "error", summary: "Not created", detail: error.value, life: 8000 });
   } finally {
     busy.value = false;
   }
@@ -128,7 +129,7 @@ async function create() {
                 image is encrypted on its own, so you can share single parts later. Now: {{ describe }}.
               </small>
             </div>
-            <ul v-if="contentProblems.length" class="problems pq-muted"><li v-for="p in contentProblems" :key="p">{{ p }}</li></ul>
+            <ul v-if="contentProblems.length" class="problems pq-error"><li v-for="p in contentProblems" :key="p">{{ p }}</li></ul>
             <MetadataEditor v-model="metadata" />
             <div class="pq-actions">
               <Button label="Next: rules" :disabled="contentProblems.length > 0" @click="step = '2'" />
@@ -169,7 +170,9 @@ async function create() {
               <dt>Sent to</dt>
               <dd>{{ recipients.length ? recipients.map((r) => r.displayName).join(", ") : "Nobody yet (only you)" }}</dd>
             </dl>
-            <p v-if="error" class="pq-error" role="alert">Not created: {{ error }}</p>
+            <Message v-if="error" severity="error" icon="pi pi-exclamation-circle" closable @close="error = ''">
+              Not created: {{ error }}
+            </Message>
             <div class="pq-actions">
               <Button label="Back" severity="secondary" text :disabled="busy" @click="step = '3'" />
               <Button label="Encrypt and create" :loading="busy" @click="create" />

@@ -844,21 +844,18 @@ onUnmounted(() => {
             Copy to…
           </button>
           <Menu ref="copyMenu" popup :model="copyItems" />
-          <span v-if="clipMessage" class="clip-message">{{ clipMessage }}</span>
           <template v-if="canShare.part || canShare.whole">
             <button aria-haspopup="menu" title="Share this item with other people" @click="shareMenu.toggle($event)">
               Share with…
             </button>
             <Menu ref="shareMenu" popup :model="shareItems" />
           </template>
-          <span v-if="shareMessage" class="clip-message">{{ shareMessage }}</span>
           <template v-if="canAskPrint">
             <button aria-haspopup="menu" :disabled="printing" title="Ask the owner for permission to print once"
               @click="printMenu.toggle($event)">
               Print…
             </button>
             <Menu ref="printMenu" popup :model="printItems" />
-            <span v-if="printMessage" class="clip-message">{{ printMessage }}</span>
           </template>
           <a v-if="protectedLink" :href="protectedLink" class="protected-link" @click.prevent="openProtected()"
             title="Tier E: the agent's own window, hidden from screen capture">Open in protected viewer</a>
@@ -866,13 +863,19 @@ onUnmounted(() => {
             title="Tier E: the agent's own window, hidden from screen capture">
             Open in protected viewer
           </button>
-          <span v-if="protectedMessage && status === 'ready'" class="clip-message">{{ protectedMessage }}</span>
-
-          <span v-if="viewTier === 'E'" class="tier-badge" :title="captureState">
-            Protected viewer{{ captureState === "protected" ? ", capture blocked" : `, ${captureState}` }}
-          </span>
-
     </header>
+    <!-- Action feedback on its own line below the toolbar, left-aligned, so a
+         message appearing never shifts the buttons. The Tier E capture badge
+         sits at the right of the same line. -->
+    <div v-show="status === 'ready'" class="viewer-statusline" role="status" aria-live="polite">
+      <span v-if="clipMessage" class="clip-message">{{ clipMessage }}</span>
+      <span v-if="shareMessage" class="clip-message">{{ shareMessage }}</span>
+      <span v-if="printMessage" class="clip-message">{{ printMessage }}</span>
+      <span v-if="protectedMessage" class="clip-message">{{ protectedMessage }}</span>
+      <span v-if="viewTier === 'E'" class="tier-badge" :title="captureState">
+        Protected viewer{{ captureState === "protected" ? ", capture blocked" : `, ${captureState}` }}
+      </span>
+    </div>
     <Accordion v-if="status === 'ready' && contentMeta?.metadata?.length" class="viewer-meta">
       <AccordionPanel value="metadata">
         <AccordionHeader>Metadata</AccordionHeader>
@@ -968,6 +971,17 @@ onUnmounted(() => {
   user-select: text;
 }
 
+/* In a browser (Tier D) a frame wraps the content, so the protected area is
+   obvious and shows in any screenshot: yellow in light mode, black in dark
+   (console.css --pq-viewer-frame). The margin keeps the strip separate from
+   the toolbar, which is yellow/black itself. The protected viewer (Tier E)
+   is a capture-excluded window and gets no frame. */
+.viewer-root[data-tier="D"] .viewer-surface {
+  margin: 0.75rem 1rem 1rem;
+  padding-bottom: 1rem;
+  border: 4px solid var(--pq-viewer-frame);
+}
+
 .watermark-overlay {
   position: fixed;
   inset: 0;
@@ -1036,15 +1050,32 @@ onUnmounted(() => {
   width: 100%;
 }
 
-.viewer-toolbar .clip-message {
-  color: var(--pq-bar-muted);
+/* The line below the toolbar: reserved height, so feedback appearing or
+   clearing never moves the buttons or the content. */
+.viewer-statusline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  /* One 0.9rem/1.5 line plus the 0.3rem padding: the same height with or
+     without a message, so nothing below moves when feedback appears. */
+  min-height: 1.95rem;
+  padding: 0.3rem 1.5rem;
+  font-family: var(--pq-sans);
+  font-size: 0.9rem;
+  color: var(--pq-ink);
+  border-bottom: 1px solid var(--pq-line);
+}
+
+.viewer-statusline .clip-message {
+  color: var(--pq-ink);
 }
 
 .tier-badge {
   margin-left: auto;
   font-size: 0.85rem;
   font-weight: 600;
-  color: var(--pq-bar-muted);
+  color: var(--pq-steel);
 }
 
 .extension-notice {
@@ -1072,8 +1103,16 @@ onUnmounted(() => {
   }
 
   .viewer-root[data-printing] .viewer-toolbar,
+  .viewer-root[data-printing] .viewer-statusline,
   .viewer-root[data-printing] .extension-notice {
     display: none;
+  }
+
+  /* The frame is screen chrome marking the viewing area, not part of the
+     item: it does not print. */
+  .viewer-root[data-tier="D"] .viewer-surface {
+    border: none;
+    margin: 0;
   }
 }
 

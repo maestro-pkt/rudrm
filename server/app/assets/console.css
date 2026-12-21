@@ -16,6 +16,7 @@
   --pq-live: #24643f;
   --pq-amber: #8a5a12;
   --pq-bar: var(--pq-brand);
+  --pq-viewer-frame: var(--pq-brand);
   --pq-bar-ink: #111111;
   --pq-bar-muted: #3d3400;
   --pq-bar-accent: #111111;
@@ -36,6 +37,7 @@
   --pq-live: #6fcb98;
   --pq-amber: #e0a94a;
   --pq-bar: #0b0b0b;
+  --pq-viewer-frame: #000000;
   --pq-bar-ink: #ffd400;
   --pq-bar-muted: #cfcfc8;
   --pq-bar-accent: #ffd400;
