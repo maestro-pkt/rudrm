@@ -21,3 +21,8 @@ site/.vitepress/cache/
 
 my-setup-notes.md
 throwaway/
+# Test coverage reports (npm run test:unit:cov) and Vitest caches.
+coverage/
+tests/coverage/
+.vitest-cache/
+.vite/

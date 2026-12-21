@@ -144,18 +144,19 @@ tests/manual/drm-client.mjs help`) and fixtures in `tests/manual/fixtures/`. It'
 helper, not an automated suite. Its "Known issues" section lists gaps found on 2026-12-08
 (e.g. the audit-verify route has no admin check). `nitro.serveStatic: true` in `nuxt.config.ts` is required: the `node-listener` preset serves no `/_nuxt/*` files otherwise, and the viewer's scripts 404.
 
-**Tests**: run from `tests/` (its own package; needs the stack up and seeded):
+**Tests**: run from `tests/` (its own package; the suites preconfigure their own `rudrm-test` stack):
 
-- `npm test` — Vitest API integration suite (plan.md §13), `tests/api/*.test.ts`, about 10 s.
+- `npm test` - Vitest API integration suite (plan.md §13), `tests/api/*.test.ts`.
   It covers every scriptable row of `site/verify/test-plan.md` phases 1 to 8 (phase 4: the CSP header, P4-10, and the session font map, P4-17); each test
   is named after its row ID.
-- `npm run test:slow` — adds the timed checks (P3-13, P3-14, P6-04), about 4 minutes.
+- `npm run test:slow` - adds the timed checks (P3-13, P3-14, P6-04), about 4 minutes.
+- `npm run test:unit` - Vitest unit tests (`tests/unit/*.test.ts`), no stack needed: pure cores of `server/server/utils/**` (audit hash, policy, document allowlist, device-auth purposes, license-token tamper, rate groups T-31/T-32, extension gate). `npm run test:unit:cov` reports utility coverage (~23% statements unit-only; the rest is integration-covered).
+- `npm run test:e2e` - Playwright browser specs (`tests/e2e/*.spec.ts`).
 - Both the suite and `tests/manual/drm-client.mjs` use `tests/lib/drm.mjs` (mTLS transport, and
   the ML-KEM/HKDF/AES-GCM/ML-DSA client crypto). Add helpers there, not in a second copy.
-- See `tests/README.md`.
+- See `tests/README.md`. CI: `.forgejo/workflows/ci.yml` + `deploy/ci/` (act_runner on your VMs; not yet registered).
 
-There's still no lint config, and no unit tests inside `server/`. Playwright browser tests are
-scripted by hand (`tests/manual/viewer-browser.mjs`, `tests/manual/viewer-lifecycle.mjs`, `tests/manual/viewer-tier-e.mjs` (Edge, headed, needs the native host registered), `tests/manual/creator-browser.mjs`, `tests/manual/extension-browser.mjs`, `tests/manual/csrf-browser.mjs`), not part of `npm test`.
+There's still no lint config. Playwright browser tests are scripted by hand (`tests/manual/viewer-browser.mjs`, `tests/manual/viewer-lifecycle.mjs`, `tests/manual/viewer-tier-e.mjs` (Edge, headed, needs the native host registered), `tests/manual/creator-browser.mjs`, `tests/manual/extension-browser.mjs`, `tests/manual/csrf-browser.mjs`), not part of `npm test`.
 
 ### mTLS enforcement — read this before touching `server.mjs` or `mtls.ts`
 
