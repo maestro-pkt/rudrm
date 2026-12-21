@@ -51,7 +51,8 @@ jobs:
         run: npm run test:e2e
       - name: Upload coverage + reports
         if: always()
-        uses: actions/upload-artifact@v4
+        # Forgejo's version: actions/upload-artifact@v4 refuses to run anywhere but GitHub.
+        uses: https://code.forgejo.org/forgejo/upload-artifact@v4
         with:
           name: ubuntu-reports
           path: |
