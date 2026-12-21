@@ -3,7 +3,7 @@
 // Shared with me; alice's Requests badge appears without a reload (SSE); she
 // approves on the Requests page; bob's inbox shows the item open again without
 // a reload, and the viewer renders it. Ported from tests/manual/extension-browser.mjs.
-import { fixture, http } from "../lib/drm.mjs";
+import { fixture, http, emails} from "../lib/drm.mjs";
 import { expect, psql, shot, test } from "./fixtures";
 
 test("P5-29 to P5-31 ask for more time, approve it, and the item opens again", async ({ as, problems }, testInfo) => {
@@ -19,9 +19,14 @@ test("P5-29 to P5-31 ask for more time, approve it, and the item opens again", a
   expect(made.status, JSON.stringify(made.data)).toBe(200);
   const id: string = made.data.id;
 
-  // Close the window (the dates move in Postgres), and clear alice's pending requests from earlier runs so the badge starts at 0.
+  // Close the window (the dates move in Postgres), and clear alice's pending
+  // requests from earlier runs so the badge starts at a known baseline. The
+  // badge counts extension *and* print pendings on alice's items
+  // (pending-count.get.ts), so decline both tables - and still assert a
+  // delta below rather than an absolute zero, which earlier runs' rows broke.
   psql(`update content set not_before = now() - interval '2 hours', not_after = now() - interval '1 minute' where id = '${id}'`);
-  psql(`update extension_requests set status = 'declined' where status = 'pending' and content_id in (select id from content where created_by = (select id from users where email = 'alice@rudrm.test'))`);
+  psql(`update extension_requests set status = 'declined' where status = 'pending' and content_id in (select id from content where created_by = (select id from users where email = '${emails.alice()}'))`);
+  psql(`update print_requests set status = 'declined' where status = 'pending' and content_id in (select id from content where created_by = (select id from users where email = '${emails.alice()}'))`);
 
   // A closed window makes the viewer's license and lease calls answer 403; that's expected here.
   const allow = [/403/];
@@ -29,7 +34,9 @@ test("P5-29 to P5-31 ask for more time, approve it, and the item opens again", a
   await alice.goto("/content");
   await alice.waitForLoadState("networkidle");
   const badge = alice.getByTestId("requests-badge");
-  await expect(badge, "the badge starts empty").toHaveCount(0);
+  const badgeText = badge.first();
+  const baseline = (await badge.count()) === 0 ? 0 : Number((await badgeText.innerText()).trim() || 0);
+  expect(baseline, "the badge starts empty after clearing earlier pendings").toBe(0);
 
   const bob = await as("bob", { allow });
   const row = bob.locator("tr", { hasText: title });
@@ -45,7 +52,7 @@ test("P5-29 to P5-31 ask for more time, approve it, and the item opens again", a
   });
 
   await test.step("P5-30 alice's Requests badge appears without a reload", async () => {
-    await expect(badge).toHaveText("1", { timeout: 10_000 });
+    await expect(badge).toHaveText(String(baseline + 1), { timeout: 10_000 });
     await shot(alice, testInfo, "3-alice-badge");
   });
 
@@ -58,7 +65,8 @@ test("P5-29 to P5-31 ask for more time, approve it, and the item opens again", a
     await alice.getByTestId("confirm-approve").click();
     await expect(alice.getByTestId("requests-notice")).toBeVisible();
     await expect(alice.getByTestId("answered").locator("tr", { hasText: title }).getByText("approved")).toBeVisible();
-    await expect(badge).toHaveCount(0);
+    if (baseline === 0) await expect(badge).toHaveCount(0);
+    else await expect(badge).toHaveText(String(baseline), { timeout: 10_000 });
     await shot(alice, testInfo, "5-alice-approved");
 
     // bob's inbox flips to active on the pushed decision (no reload) ...

@@ -1,0 +1,18 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Unit tests for Rudrm.Office.Core (Office-independent half): layout,
+       picture stitching, Flat OPC, temp files, wire models. The live-agent
+       probe stays in Rudrm.Office.Smoke; in-Office behaviour (Word/PowerPoint
+       COM) stays in tests/manual/*.ps1. net48 to match Core. -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <Nullable>disable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Rudrm.Office.Core\Rudrm.Office.Core.csproj" />
+    <PackageReference Include="MSTest.TestAdapter" Version="3.6.4" />
+    <PackageReference Include="MSTest.TestFramework" Version="3.6.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+  </ItemGroup>
+</Project>

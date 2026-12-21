@@ -9,7 +9,7 @@
 // Needs the stack up and seeded, and docker on PATH.
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
-import { FIXTURES, PKI_OUT } from '../lib/drm.mjs';
+import { FIXTURES, PKI_OUT, emails, PKI_USER_DOMAIN} from '../lib/drm.mjs';
 import { api, expect, shot, test } from './fixtures';
 
 const userPki = (...a: string[]) =>
@@ -22,13 +22,17 @@ const userPki = (...a: string[]) =>
       `${resolve(PKI_OUT, '..')}:/pki`,
       '-e',
       'HOME=/tmp',
+      // The managed test stack's PKI is pki/out-test (PKI_OUT), not pki/out:
+      // without this the issued cert lands where the spec never looks.
+      '-e',
+      `PKI_OUT_DIR=${PKI_OUT.endsWith('out-test') ? 'out-test' : 'out'}`,
       '--entrypoint',
       'sh',
       'alpine/openssl:latest',
       '/pki/user-pki.sh',
       ...a,
     ],
-    { encoding: 'utf8', stdio: 'pipe' },
+    { encoding: 'utf8', stdio: 'pipe', env: { ...process.env, MSYS_NO_PATHCONV: '1' } },
   );
 
 test('P8-20 to P8-34 the console, from creating an item to removing a person', async ({
@@ -52,11 +56,18 @@ test('P8-20 to P8-34 the console, from creating an item to removing a person', a
     await shot(alice, testInfo, '01-my-content');
   });
 
-  await test.step('P8-21 create + address through the UI (text + image document)', async () => {
+    await test.step('P8-21 create + address through the UI (text + image document)', async () => {
     await alice.getByRole('link', { name: 'New item' }).click();
     await alice.getByLabel('Title').fill(title);
     // The editor: two paragraphs, an image through Quill's image button, a third paragraph.
     const editor = alice.locator('.ql-editor');
+    // Wait for the editor to be the enabled, focused surface before typing:
+    // under load the click can land before Quill attaches, silently eating
+    // the keystrokes and leaving "Next: rules" disabled forever (seen
+    // 2026-12-21 in the full-suite timeout). The describe text below is the
+    // real synchronisation point - keep this wait.
+    await editor.waitFor({ state: 'visible' });
+    await expect(editor).toBeEditable();
     await editor.click();
     await alice.keyboard.type('First paragraph of the browser check.');
     await alice.keyboard.press('Enter');
@@ -76,6 +87,7 @@ test('P8-20 to P8-34 the console, from creating an item to removing a person', a
       alice.getByText('Now: 3 paragraphs and 1 image.'),
     ).toBeVisible();
     await shot(alice, testInfo, '02a-editor');
+    await expect(alice.getByRole('button', { name: 'Next: rules' })).toBeEnabled({ timeout: 15_000 });
     await alice.getByRole('button', { name: 'Next: rules' }).click();
     await expect(
       alice.getByRole('heading', { name: 'Devices it can be opened on' }),
@@ -86,7 +98,7 @@ test('P8-20 to P8-34 the console, from creating an item to removing a person', a
     await alice.getByRole('option', { name: /Bob/ }).click();
     await alice.getByRole('button', { name: 'Add', exact: true }).click();
     await expect(
-      alice.getByRole('cell', { name: /bob@rudrm.test/ }),
+      alice.getByRole('cell', { name: new RegExp(emails.bob().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }),
     ).toBeVisible();
     await shot(alice, testInfo, '03-new-people');
     await alice.getByRole('button', { name: 'Next: check' }).click();
@@ -108,7 +120,7 @@ test('P8-20 to P8-34 the console, from creating an item to removing a person', a
     expect(created.data.contentType).toBe('document');
     expect(kinds.filter((k) => k === 'rich_text')).toHaveLength(3);
     expect(kinds).toContain('image_tile');
-    expect(created.data.recipients[0]?.email).toBe('bob@rudrm.test');
+    expect(created.data.recipients[0]?.email).toBe(emails.bob());
   });
 
   await test.step('P8-22 the policy editor saves', async () => {
@@ -218,7 +230,7 @@ test('P8-20 to P8-34 the console, from creating an item to removing a person', a
   await test.step('P8-28 admin: people, audit chain check, revocations', async () => {
     await alice.goto('/admin');
     await expect(
-      alice.getByRole('cell', { name: /carol@rudrm.test/ }),
+      alice.getByRole('cell', { name: new RegExp(emails.carol().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }),
     ).toBeVisible();
     await shot(alice, testInfo, '07-admin-people');
     await alice.getByRole('tab', { name: 'Audit log' }).click();
@@ -236,7 +248,7 @@ test('P8-20 to P8-34 the console, from creating an item to removing a person', a
   });
 
   // ---------------------------------------------------------------- people
-  const newEmail = `gus.${Date.now().toString(36)}@rudrm.test`;
+  const newEmail = `gus.${Date.now().toString(36)}@${PKI_USER_DOMAIN}`;
   let userNumber = '';
   const enrolDialog = alice.getByRole('dialog', {
     name: /Enroll a certificate for Gus/,
@@ -286,8 +298,12 @@ test('P8-20 to P8-34 the console, from creating an item to removing a person', a
   await test.step("P8-33 the new person is in step 3's picker (found by user number)", async () => {
     await alice.goto('/content/new');
     await alice.getByLabel('Title').fill('Picker check (not created)');
-    await alice.locator('.ql-editor').click();
+    const pickerEditor = alice.locator('.ql-editor');
+    await pickerEditor.waitFor({ state: 'visible' });
+    await expect(pickerEditor).toBeEditable();
+    await pickerEditor.click();
     await alice.keyboard.type('Only to reach the people step.');
+    await expect(alice.getByRole('button', { name: 'Next: rules' })).toBeEnabled({ timeout: 15_000 });
     await alice.getByRole('button', { name: 'Next: rules' }).click();
     await alice.getByRole('button', { name: 'Next: people' }).click();
     await alice.getByRole('combobox', { name: 'Person to send to' }).click();

@@ -74,3 +74,61 @@ pub fn write(email: Option<&str>) -> Result<(), String> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Registry round-trip against the real HKCU value, restored afterwards.
+    // Serialised by a static lock because tests run in parallel and share
+    // the one value; each test saves and restores the previous setting.
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn with_saved<R>(f: impl FnOnce() -> R) -> R {
+        let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let saved = read();
+        let out = f();
+        match &saved {
+            Some(s) => {
+                let _ = write(Some(s));
+            }
+            None => {
+                let _ = write(None);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn write_then_read_round_trips() {
+        with_saved(|| {
+            write(Some("alice@rudrm.test")).unwrap();
+            assert_eq!(read().as_deref(), Some("alice@rudrm.test"));
+            write(Some("bob@rudrm.test")).unwrap();
+            assert_eq!(read().as_deref(), Some("bob@rudrm.test"));
+        });
+    }
+
+    #[test]
+    fn clear_removes_and_is_idempotent() {
+        with_saved(|| {
+            write(Some("carol@rudrm.test")).unwrap();
+            write(None).unwrap();
+            assert_eq!(read(), None);
+            write(None).unwrap(); // deleting an absent value is success
+            assert_eq!(read(), None);
+        });
+    }
+
+    #[test]
+    fn empty_and_whitespace_read_as_unset() {
+        with_saved(|| {
+            write(Some("")).unwrap();
+            assert_eq!(read(), None);
+            write(Some("  padded@rudrm.test  ")).unwrap();
+            // Stored verbatim, trimmed on read (pipe.rs trims again for the
+            // cert pick; the registry layer only strips the NUL padding).
+            assert_eq!(read().as_deref(), Some("padded@rudrm.test"));
+        });
+    }
+}

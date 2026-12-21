@@ -127,3 +127,61 @@ pub async fn attest(
 pub fn install_tls_provider() {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The wire contract with server/api/attest.post.ts + device-auth.ts:
+    // nonce request carries only deviceId; attest request carries deviceId,
+    // nonce, base64 ML-DSA signature, and the TPM half only when present.
+    // (Nodes' `deviceSigned` in tests/lib/drm.mjs builds the identical
+    // fields; P6-01/P9-70 cover the live round-trip.)
+
+    #[test]
+    fn nonce_request_serialises_device_id_only() {
+        let v: serde_json::Value = serde_json::to_value(NonceRequest { device_id: "dev-1" }).unwrap();
+        assert_eq!(v, serde_json::json!({"deviceId": "dev-1"}));
+    }
+
+    #[test]
+    fn attest_request_omits_tpm_signature_when_absent() {
+        let v = serde_json::to_value(AttestRequest {
+            device_id: "dev-1",
+            nonce: "n-1",
+            signature: "AAAA".into(),
+            tpm_signature: None,
+        })
+        .unwrap();
+        assert_eq!(v, serde_json::json!({"deviceId": "dev-1", "nonce": "n-1", "signature": "AAAA"}));
+        assert!(v.get("tpmSignature").is_none());
+    }
+
+    #[test]
+    fn attest_request_includes_tpm_signature_when_present() {
+        let v = serde_json::to_value(AttestRequest {
+            device_id: "dev-1",
+            nonce: "n-1",
+            signature: "AAAA".into(),
+            tpm_signature: Some("BBBB".into()),
+        })
+        .unwrap();
+        assert_eq!(v["tpmSignature"], "BBBB");
+    }
+
+    #[test]
+    fn attest_response_parses_server_shape() {
+        let body = r#"{
+            "attested": true,
+            "deviceId": "dev-1",
+            "verifiedAt": "2026-01-01T00:00:00Z",
+            "attestationToken": "tok",
+            "attestationExpiresAt": "2026-01-01T00:05:00Z"
+        }"#;
+        let r: AttestResponse = serde_json::from_str(body).unwrap();
+        assert!(r.attested);
+        assert_eq!(r.device_id, "dev-1");
+        assert_eq!(r.attestation_token, "tok");
+        assert_eq!(r.attestation_expires_at, "2026-01-01T00:05:00Z");
+    }
+}

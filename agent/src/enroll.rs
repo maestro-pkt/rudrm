@@ -205,3 +205,58 @@ pub fn protect_dir(dir: &Path, sddl: &str) -> Result<(), String> {
         set.map_err(failed)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("rudrm-enroll-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn set_device_id_refuses_non_uuid_before_touching_disk() {
+        let dir = temp_dir("badid");
+        for bad in ["", "not-a-uuid", "../evil", "123e4567-e89b-42d3-a456-42661417400", "123e4567-e89b-42d3-a456-4266141740000"] {
+            assert!(set_device_id(&dir, bad).is_err(), "{bad}");
+        }
+        assert!(!dir.join(crate::device_service::ID_FILE).exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn set_device_id_refuses_a_folder_nobody_protected() {
+        // A user-owned temp folder is not SYSTEM/Administrators-owned (we are
+        // not running elevated), so the write must be refused and no id file
+        // left behind - the whole point of system_owned().
+        let dir = temp_dir("unprotected");
+        let err = set_device_id(&dir, "123e4567-e89b-42d3-a456-426614174000").unwrap_err();
+        assert!(err.contains("not owned by SYSTEM"), "{err}");
+        assert!(!dir.join(crate::device_service::ID_FILE).exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn write_new_refuses_to_overwrite() {
+        let dir = temp_dir("writenew");
+        let file = dir.join("x.txt");
+        write_new(&file, b"one").unwrap();
+        assert!(write_new(&file, b"two").is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), b"one");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn single_link_distinguishes_plain_file() {
+        let dir = temp_dir("linkcheck");
+        let file = dir.join("plain.txt");
+        std::fs::write(&file, b"x").unwrap();
+        let f = std::fs::File::open(&file).unwrap();
+        assert!(single_link(&f));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

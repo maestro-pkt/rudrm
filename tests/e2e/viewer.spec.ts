@@ -142,6 +142,40 @@ test.describe("Tier D viewer", () => {
     expect(await msg.innerText(), "P7 viewer Copy to Word (whole)").toContain("the whole item");
 
     expect(await menuItemDisabled(page, "Copy to…", "PowerPoint"), "P7 PowerPoint button follows policy (canClipPpt is false for tier D in the fixture)").toBe(true);
+
+    // P4-05/P4-06: drag-out and the context menu are blocked in the viewer.
+    const dragCancelled = await page.evaluate(() => !document.dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true })));
+    expect(dragCancelled, "P4-05 dragstart cancelled").toBe(true);
+    const menuCancelled = await page.evaluate(() => !document.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })));
+    expect(menuCancelled, "P4-06 contextmenu cancelled").toBe(true);
+
+    // P4-07: Ctrl+S / Ctrl+P / Ctrl+X are blocked by the viewer's keydown handler.
+    // A real Ctrl+S would offer a save dialog (and download the page); a
+    // blocked one must not. Ctrl+P opens the print preview - headless Chrome
+    // would hang or auto-print, so assert via the handler's observable effect:
+    // dispatching the keydown is cancelled and no print-media layout appears.
+    for (const key of ["s", "p", "x"]) {
+      const cancelled = await page.evaluate((k) => {
+        const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ctrlKey: true });
+        return !document.dispatchEvent(e);
+      }, key);
+      expect(cancelled, `P4-07 Ctrl+${key.toUpperCase()} keydown cancelled`).toBe(true);
+    }
+
+    // P12-25 (automated slice): without an approved print, the print-media
+    // rendering is blank - @media print hides .viewer-root unless
+    // data-printing is set. Emulate print media and confirm the content
+    // surface is hidden (the actual print preview remains a manual check).
+    await page.emulateMedia({ media: "print" });
+    const printHidden = await page.evaluate(() => {
+      const root = document.querySelector(".viewer-root");
+      if (!root) return false;
+      const cs = getComputedStyle(root);
+      return cs.display === "none";
+    });
+    expect(printHidden, "P12-25 print media hides the viewer without approval").toBe(true);
+    await page.emulateMedia({ media: null });
+
     expect(problems, "no console errors").toEqual([]);
   });
 
@@ -227,7 +261,15 @@ test.describe("Tier D viewer", () => {
     const requested: string[] = [];
     page.on("request", (r) => /\/api\/(license|lease)/.test(r.url()) && requested.push(r.url()));
     await page.goto(`/viewer/${id}`);
-    await expect(page.getByRole("heading", { name: "This item needs a managed device" })).toBeVisible({ timeout: 30_000 });
+    // In an ordinary browser the viewer reaches one of two managed-device
+    // surfaces (pages/viewer/[id].vue): with the extension answering, an
+    // E-only item short-circuits to status "elsewhere" ("opens in the
+    // protected viewer"); without it, "managed-only" ("needs a managed
+    // device"). Both must show, and neither may request a license or lease.
+    // The heading is inside a role="status"/"alert" box, so match by text.
+    await expect(
+      page.getByText(/needs a managed device|opens in the protected viewer/),
+    ).toBeVisible({ timeout: 30_000 });
     await shot(page, testInfo, "viewer");
     // plan.md §6: an E-only item in a plain browser gets this page, no content.
     expect(requested, "no license or lease requested").toEqual([]);

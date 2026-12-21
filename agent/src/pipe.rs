@@ -63,6 +63,103 @@ pub struct Settings {
     pub pinned: Option<String>,
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::signer::{DeviceSignature, DeviceSigner, FileSigner};
+
+    struct StubSigner;
+    impl DeviceSigner for StubSigner {
+        fn device_id(&self) -> &str {
+            "dev-stub"
+        }
+        fn sign(&self, _nonce: &str, _purpose: &str) -> Result<DeviceSignature, String> {
+            Ok(DeviceSignature { signature: vec![1, 2, 3], tpm_signature: None })
+        }
+    }
+
+    fn ctx_with(identity: Identity) -> Ctx {
+        Ctx {
+            settings: Settings {
+                server: "https://localhost:8443".into(),
+                ca_bundle: PathBuf::from("ca.pem"),
+                signer: Arc::new(StubSigner),
+                pinned: None,
+            },
+            identity: RwLock::new(identity),
+            allow_any_client: true,
+            wake: tokio::sync::Notify::new(),
+        }
+    }
+
+    #[test]
+    fn pipe_name_uses_username_env() {
+        // Pinned behaviour: \\.\pipe\rudrm-agent.<USERNAME> (add-ins address it
+        // by this name; agent/src/../office-addin mirrors it).
+        let name = pipe_name();
+        let user = std::env::var("USERNAME").unwrap_or_else(|_| "unknown".into());
+        assert_eq!(name, format!(r"\\.\pipe\rudrm-agent.{user}"));
+        assert!(name.starts_with(r"\\.\pipe\rudrm-agent."));
+    }
+
+    #[tokio::test]
+    async fn hello_reports_device_and_identity_even_without_a_person() {
+        let ctx = ctx_with(Identity::default());
+        let v = dispatch(&ctx, &json!({"op": "hello"})).await.unwrap();
+        assert_eq!(v["deviceId"], "dev-stub");
+        assert!(v["agent"].as_str().unwrap().starts_with("rudrm-agent "));
+        assert_eq!(v["user"], Value::Null);
+        assert_eq!(v["userError"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn hello_surfaces_identity_error() {
+        let mut id = Identity::default();
+        id.error = Some("no certificate for anyone".into());
+        let ctx = ctx_with(id);
+        let v = dispatch(&ctx, &json!({"op": "hello"})).await.unwrap();
+        assert_eq!(v["userError"], "no certificate for anyone");
+    }
+
+    #[tokio::test]
+    async fn non_hello_ops_without_a_person_report_that_persons_error() {
+        let mut id = Identity::default();
+        id.error = Some("pick a certificate in the tray".into());
+        let ctx = ctx_with(id);
+        let err = dispatch(&ctx, &json!({"op": "pending", "targetApp": "word"})).await.unwrap_err();
+        assert_eq!(err, "pick a certificate in the tray");
+        // No stored error: the generic "still choosing" message.
+        let ctx2 = ctx_with(Identity::default());
+        let err2 = dispatch(&ctx2, &json!({"op": "pending", "targetApp": "word"})).await.unwrap_err();
+        assert!(err2.contains("still choosing"), "{err2}");
+    }
+
+    #[tokio::test]
+    async fn unknown_op_is_refused_once_a_person_exists() {
+        // With no person, every non-hello op stops at the identity gate; the
+        // unknown-op branch needs an api. Build one against the test PKI's CA
+        // (never called for unknown ops, so no server is contacted).
+        let signer: Arc<dyn DeviceSigner> =
+            Arc::new(FileSigner::load("dev-1", &crate::signer::tests::device_01_key()).unwrap());
+        let ca = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../pki/out/classical/ca-bundle.pem");
+        let api = Arc::new(DeviceApi::new("https://localhost:8443", &ca, signer, None).unwrap());
+        let mut id = Identity::default();
+        id.api = Some(api);
+        id.email = Some("alice@rudrm.test".into());
+        let ctx = ctx_with(id);
+        let err = dispatch(&ctx, &json!({"op": "bogus"})).await.unwrap_err();
+        assert_eq!(err, "unknown op 'bogus'");
+        let err2 = dispatch(&ctx, &json!({"op": "redeem"})).await.unwrap_err();
+        assert_eq!(err2, "grantId is required");
+        let err3 = dispatch(&ctx, &json!({"op": "open"})).await.unwrap_err();
+        assert_eq!(err3, "package is required");
+        let err4 = dispatch(&ctx, &json!({"op": "close"})).await.unwrap_err();
+        assert_eq!(err4, "licenseId is required");
+        let err5 = dispatch(&ctx, &json!({})).await.unwrap_err();
+        assert_eq!(err5, "unknown op ''");
+    }
+}
+
 /// The person the agent currently acts for. Swapped whole when the
 /// registered user changes; a new person starts with an empty lease chain.
 // The part that changes: the HTTPS client for the current person (or why there
