@@ -18,7 +18,7 @@
 //   2. `docker compose -p rudrm-test -f deploy/docker-compose.yml
 //        -f deploy/docker-compose.test.yml -f deploy/docker-compose.pki-local.yml
 //        --env-file deploy/test.env up -d --wait
-//        nuxt-mtls postgres rustfs rustfs-init proxy-cert proxy ocsp-classical ocsp-pq`;
+//        nuxt-mtls postgres rustfs proxy-cert proxy ocsp-classical ocsp-pq`;
 //   3. inside nuxt-mtls: `npm run db:migrate` then `npm run db:seed` (both idempotent).
 // The server it leaves running is the baked `prod` image (deploy/docker-compose.test.yml),
 // listening on 127.0.0.1:18443 (app) and 127.0.0.1:14443 (front door). lib/drm.mjs reads the
@@ -49,7 +49,7 @@ export const TEST_COMPOSE_FILES = [
 export const TEST_ENV_FILE = join(REPO, "deploy", "test.env");
 /** Guard mode (DRM_GUARDS=1): small T-31/T-32 limits for p9-rate-limit's live tests. */
 export const TEST_GUARDS_ENV_FILE = join(REPO, "deploy", "test-guards.env");
-export const TEST_SERVICES = ["nuxt-mtls", "postgres", "rustfs", "rustfs-init", "proxy-cert", "proxy", "ocsp-classical", "ocsp-pq"];
+export const TEST_SERVICES = ["nuxt-mtls", "postgres", "rustfs", "proxy-cert", "proxy", "ocsp-classical", "ocsp-pq"];
 export const TEST_PKI_OUT = join(REPO, "pki", "out-test");
 export const TEST_APP_PORT = process.env.TEST_APP_PORT ?? "18443";
 export const TEST_PROXY_PORT = process.env.TEST_PROXY_PORT ?? "14443";
@@ -120,11 +120,12 @@ export function ensureTestPki() {
 
 /**
  * 2. Bring the test stack up (idempotent) and wait until its services are healthy.
- *    `up -d --wait` on a cold start can race the one-shot jobs (rustfs-init,
- *    proxy-cert) exiting before nuxt-mtls reports healthy, so retry once - the
- *    second `up` is a no-op that simply waits again.
+ *    `up -d --wait` on a cold start can race the one-shot proxy-cert job exiting
+ *    before nuxt-mtls reports healthy, so retry once - the second `up` is a no-op that simply waits again.
  */
 export function upTestStack() {
+  // One-shot job that nothing depends on: `--wait` would count its normal exit as a failure.
+  compose(["up", "-d", "rustfs-init"]);
   try {
     compose(["up", "-d", "--wait", ...TEST_SERVICES]);
   } catch {

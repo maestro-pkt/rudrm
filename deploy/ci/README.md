@@ -10,7 +10,6 @@ so a runner needs only: git, Docker, Node ≥ 24.7, and (Windows) Rust + .NET.
 | Label | VM | Runs |
 |---|---|---|
 | `ubuntu-latest` | Ubuntu 24.04 VM (to create) | unit + coverage, API, e2e |
-| `fedora-latest` | Fedora 41 VM (to create) | unit + API smoke |
 | `windows-latest` | Windows 11 VM (`tests/vm/windows-base-vm.ps1` pattern) | `cargo test`, Office tests/smoke |
 
 Create the Linux guests the same way as the Windows base VM (NAT + shared
@@ -25,7 +24,7 @@ new runner** (or per-repo equivalent), copy the registration token, then on
 each VM:
 
 ```sh
-# Ubuntu / Fedora (as root or via sudo)
+# Ubuntu (as root or via sudo)
 deploy/ci/setup-runner.sh --instance https://git.thegoobs.com --token <TOKEN> --labels ubuntu-latest
 ```
 
@@ -38,6 +37,11 @@ Both scripts are idempotent, pin `act_runner`, and install it as a service.
 The only secret is the runner token; tests build their own test PKI
 (`pki/out-test`) per run. Re-running a script rotates nothing unless you
 pass a new token.
+
+## Secret
+
+Add an Actions secret `DOTENV_PRIVATE_KEY` to the repo (**Settings → Actions → Secrets**): the value
+from `server/.env.keys`. That file isn't in git, and the test stack can't read `server/.env` without it.
 
 ## Notes
 
