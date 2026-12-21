@@ -44,6 +44,7 @@ namespace Rudrm.PowerPointAddIn
             _refresh.Click += (s, e) => RefreshPending();
             _insert.Click += (s, e) => InsertSelected();
             _list.DoubleClick += (s, e) => InsertSelected();
+            _inDoc.SelectedIndexChanged += (s, e) => RevealSelected();
             _clips.StateChanged += () => { if (!IsDisposed) BeginInvoke(new Action(RefreshInDoc)); };
         }
 
@@ -104,6 +105,14 @@ namespace Rudrm.PowerPointAddIn
                 foreach (var line in _clips.Describe(Globals.ThisAddIn.Application.ActivePresentation)) _inDoc.Items.Add(line);
             }
             catch (System.Runtime.InteropServices.COMException) { }
+        }
+
+        private void RevealSelected()
+        {
+            var item = _inDoc.SelectedItem as InDocClip;
+            if (item == null || item.LicenseId == null) return;
+            try { _clips.Reveal(Globals.ThisAddIn.Application.ActivePresentation, item.LicenseId); }
+            catch (Exception e) { _status.Text = e.Message; }
         }
 
         private void InsertSelected()

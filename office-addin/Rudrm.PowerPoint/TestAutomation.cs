@@ -26,6 +26,9 @@ namespace Rudrm.PowerPointAddIn
 
         /// <summary>"protected/visible" counts for this process's top-level windows.</summary>
         string CaptureState();
+
+        /// <summary>Go to and select a clip's regions (what clicking it in the pane's list does).</summary>
+        string RevealClip(string licenseId);
     }
 
     [ComVisible(true)]
@@ -71,6 +74,16 @@ namespace Rudrm.PowerPointAddIn
         public string CaptureState()
         {
             return CaptureExclusion.DescribeProcessWindows();
+        }
+
+        public string RevealClip(string licenseId)
+        {
+            try
+            {
+                AddIn.Clips.Reveal(AddIn.Application.ActivePresentation, licenseId);
+                return "revealed";
+            }
+            catch (Exception e) { return "error: " + e.Message; }
         }
     }
 }

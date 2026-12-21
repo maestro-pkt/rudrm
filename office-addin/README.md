@@ -48,7 +48,9 @@ The add-in never talks to the server and never holds a key. Every server call go
    package: the clip license, bound to the person's cert and naming the device, plus the text
    segment ciphertext.
 3. The package goes into a CustomXMLPart (`urn:rudrm:clips:v1`). A locked rich-text content
-   control tagged `rudrm:<licenseId>` marks where the clip sits.
+   control tagged `rudrm:<licenseId>` marks where the clip sits. Clicking a clip in the pane's
+   **Protected regions in this document** list scrolls to it and selects it (Word), or goes to
+   its slide and selects its shapes (PowerPoint).
 4. The agent's `open` leases keys, decrypts, and returns plaintext. The add-in writes it into
    the control, re-locks it, and renews at 80% of the TTL. If a renewal fails (revoked,
    expired, window closed, agent gone), the region reverts to

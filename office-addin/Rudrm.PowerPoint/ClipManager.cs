@@ -531,6 +531,27 @@ namespace Rudrm.PowerPointAddIn
             if (_captureError != null) yield return new InDocClip(null, "capture exclusion: " + _captureError);
         }
 
+        /// <summary>Go to the slide holding a clip's regions and select them (the pane's list).</summary>
+        public void Reveal(PowerPoint.Presentation pres, string licenseId)
+        {
+            foreach (PowerPoint.Slide slide in pres.Slides)
+            {
+                var indices = new List<int>();
+                var i = 0;
+                foreach (PowerPoint.Shape top in slide.Shapes)
+                {
+                    i++;
+                    if (Flatten(top).Any(sh => Tag(sh, TagName) == licenseId || SlotLicense(sh) == licenseId))
+                        indices.Add(i);
+                }
+                if (indices.Count == 0) continue;
+                _app.ActiveWindow.View.GotoSlide(slide.SlideIndex);
+                slide.Shapes.Range(indices.ToArray()).Select();
+                return;
+            }
+            throw new InvalidOperationException("That clip isn't in this presentation.");
+        }
+
         /// <summary>What a region should hold now: the clip's blocks laid out, or its placeholder.
         /// Blocks are separated by \r (a slide paragraph); a newline inside a block is \v.</summary>
         private static LaidOut Expected(LiveClip clip)

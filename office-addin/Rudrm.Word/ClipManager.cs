@@ -423,6 +423,14 @@ namespace Rudrm.WordAddIn
             }
         }
 
+        /// <summary>Scroll to a clip's region and select it (the pane's list of protected regions).</summary>
+        public void Reveal(Word.Document doc, string licenseId)
+        {
+            var cc = Controls(doc, licenseId).FirstOrDefault();
+            if (cc == null) throw new InvalidOperationException("That clip isn't in this document.");
+            cc.Range.Select();
+        }
+
         private static string Placeholder(ClipPackage pkg, string reason)
         {
             var s = PlaceholderText + " " + pkg.Title;

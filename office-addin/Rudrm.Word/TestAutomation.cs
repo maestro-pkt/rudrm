@@ -33,6 +33,9 @@ namespace Rudrm.WordAddIn
 
         /// <summary>Save the active document to <paramref name="path"/> the stripped way.</summary>
         string SaveAs(string path);
+
+        /// <summary>Select a clip's region (what clicking it in the pane's list does).</summary>
+        string RevealClip(string licenseId);
     }
 
     [ComVisible(true)]
@@ -77,6 +80,16 @@ namespace Rudrm.WordAddIn
             var doc = AddIn.Application.ActiveDocument;
             AddIn.Clips.SaveStripped(doc, false, path);
             return doc.Saved ? "saved " + doc.FullName : "not saved";
+        }
+
+        public string RevealClip(string licenseId)
+        {
+            try
+            {
+                AddIn.Clips.Reveal(AddIn.Application.ActiveDocument, licenseId);
+                return "revealed";
+            }
+            catch (Exception e) { return "error: " + e.Message; }
         }
     }
 }
