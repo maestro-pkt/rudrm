@@ -33,13 +33,14 @@ type InMessage =
   | { type: "get-cached"; segmentId: string }
   | { type: "wipe" };
 
-function toBase64Url(bytes: Uint8Array): string {
+/** Exported for unit tests (tests/unit/): the cross-implementation wire conversions. */
+export function toBase64Url(bytes: Uint8Array): string {
   let bin = "";
   for (const b of bytes) bin += String.fromCharCode(b);
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-function fromBase64(b64: string): Uint8Array {
+export function fromBase64(b64: string): Uint8Array {
   const bin = atob(b64.replace(/-/g, "+").replace(/_/g, "/"));
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -49,7 +50,7 @@ function fromBase64(b64: string): Uint8Array {
 // Our wire/storage convention is iv(12) || authTag(16) || ciphertext.
 // SubtleCrypto's AES-GCM wants `iv` separately and `data` = ciphertext
 // with the tag appended at the end - this reorders one into the other.
-function toSubtleGcmInput(blob: Uint8Array): { iv: Uint8Array; data: Uint8Array } {
+export function toSubtleGcmInput(blob: Uint8Array): { iv: Uint8Array; data: Uint8Array } {
   const iv = blob.slice(0, 12);
   const tag = blob.slice(12, 28);
   const ciphertext = blob.slice(28);

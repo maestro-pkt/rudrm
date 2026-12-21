@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { expect } from "vitest";
 import { join } from "node:path";
-import { attestDevice, errorText, fixture, http, REPO, tierEProver } from "../lib/drm.mjs";
+import { attestDevice, CONTAINERS, errorText, fixture, http, PKI_OUT, REPO, tierEProver } from "../lib/drm.mjs";
 
 export type Who = "alice" | "bob" | "carol" | "mallory" | "device-01" | "none";
 
@@ -51,14 +51,23 @@ export async function deviceId(): Promise<string> {
 
 /** Run SQL in the compose Postgres container (docker must be on PATH). */
 export function psql(sql: string): string {
-  return execFileSync("docker", ["exec", "drm-postgres-1", "psql", "-U", "drm", "-d", "drm", "-tAc", sql], {
+  return execFileSync("docker", ["exec", CONTAINERS.postgres, "psql", "-U", "drm", "-d", "drm", "-tAc", sql], {
     encoding: "utf8",
   }).trim();
 }
 
+/** Best-effort SQL for cleanup paths: never throws (a failed drop must not mask the real failure). */
+export function psqlQuiet(sql: string): void {
+  try {
+    psql(sql);
+  } catch {
+    /* cleanup only */
+  }
+}
+
 export function dockerAvailable(): boolean {
   try {
-    execFileSync("docker", ["ps", "--filter", "name=drm-postgres-1", "-q"], { stdio: "pipe" });
+    execFileSync("docker", ["ps", "--filter", `name=${CONTAINERS.postgres}`, "-q"], { stdio: "pipe" });
     return true;
   } catch {
     return false;
@@ -70,18 +79,21 @@ export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Run pki/user-pki.sh in the alpine/openssl container (as an admin would); returns stdout. */
 export function userPki(...args: string[]): string {
   const pkiDir = join(REPO, "pki");
+  const outDir = PKI_OUT.startsWith(join(pkiDir)) ? PKI_OUT.slice(pkiDir.length + 1) : "out";
   return execFileSync(
     "docker",
-    ["run", "--rm", "-v", `${pkiDir}:/pki`, "-e", "HOME=/tmp", "--entrypoint", "sh", "alpine/openssl:latest", "/pki/user-pki.sh", ...args],
-    { encoding: "utf8", stdio: "pipe" },
+    ["run", "--rm", "-v", `${pkiDir}:/pki`, "-e", "HOME=/tmp", "-e", `PKI_OUT_DIR=${outDir}`, "--entrypoint", "sh", "alpine/openssl:latest", "/pki/user-pki.sh", ...args],
+    { encoding: "utf8", stdio: "pipe", env: { ...process.env, MSYS_NO_PATHCONV: "1" } },
   );
 }
 
 /** Run pki/test-machine-ca.sh (a throwaway company CA) in the alpine/openssl container. */
 export function machinePki(...args: string[]): string {
+  const pkiDir = join(REPO, "pki");
+  const outDir = PKI_OUT.startsWith(join(pkiDir)) ? PKI_OUT.slice(pkiDir.length + 1) : "out";
   return execFileSync(
     "docker",
-    ["run", "--rm", "-v", `${join(REPO, "pki")}:/pki`, "-e", "HOME=/tmp", "--entrypoint", "sh", "alpine/openssl:latest", "/pki/test-machine-ca.sh", ...args],
+    ["run", "--rm", "-v", `${pkiDir}:/pki`, "-e", "HOME=/tmp", "-e", `PKI_OUT_DIR=${outDir}`, "--entrypoint", "sh", "alpine/openssl:latest", "/pki/test-machine-ca.sh", ...args],
     { encoding: "utf8", stdio: "pipe", env: { ...process.env, MSYS_NO_PATHCONV: "1" } },
   );
 }
