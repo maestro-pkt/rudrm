@@ -17,3 +17,7 @@ extension/out/
 site/node_modules/
 site/.vitepress/dist/
 site/.vitepress/cache/
+
+
+my-setup-notes.md
+throwaway/

@@ -13,9 +13,9 @@ trial for a team. For content that matters, finish here, then read
 
 ## What you need
 
-| Tool | Why |
-| --- | --- |
-| Git | To check out the repository |
+| Tool                                                      | Why                                                                              |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Git                                                       | To check out the repository                                                      |
 | Docker Engine with Compose v2 (Docker Desktop on Windows) | Builds and runs everything, including the one-off commands that need OpenSSL 3.5 |
 
 Nothing else goes on the server. Node, OpenSSL and `dotenvx` all run inside containers. Node on the
@@ -28,56 +28,54 @@ The agent, the Office add-ins and the Windows installer are separate and come la
 
 RUDRM always uses **two** certificate hierarchies. The server will not start without both:
 
-| Hierarchy | Algorithm | Who it identifies |
-| --- | --- | --- |
-| **Classical** | ECDSA P-384 | People. Browsers can only present a classical client certificate. The server's own TLS certificate comes from here too. |
-| **Post-quantum (PQ)** | ML-DSA | The license-signing key and, in the test PKI, the sample device. Browsers never see this chain. |
+| Hierarchy             | Algorithm   | Who it identifies                                                                                                       |
+| --------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------- |
+| **Classical**         | ECDSA P-384 | People. Browsers can only present a classical client certificate. The server's own TLS certificate comes from here too. |
+| **Post-quantum (PQ)** | ML-DSA      | The license-signing key and, in the test PKI, the sample device. Browsers never see this chain.                         |
 
-Each hierarchy is a root CA, an intermediate CA signed by the root, and certificates signed by the
-intermediate. You choose who runs them:
+Each hierarchy is a root CA, an intermediate CA signed by the root, and certificates signed by the intermediate. You choose who runs them:
 
-| Choice | Use it when | Classical | PQ |
-| --- | --- | --- | --- |
-| **Self-hosted** (this page) | Evaluating, or a small trial. You have no company CA to use. | `make-pki.sh` builds it | `make-pki.sh` builds it |
-| **Company CA for people** | You already issue user certificates and want to keep doing so. | Exported from your CA | `make-pki.sh` builds it (`PKI_ONLY=pq`) |
+| Choice                      | Use it when                                                    | Classical               | PQ                                      |
+| --------------------------- | -------------------------------------------------------------- | ----------------------- | --------------------------------------- |
+| **Self-hosted** (this page) | Evaluating, or a small trial. You have no company CA to use.   | `make-pki.sh` builds it | `make-pki.sh` builds it                 |
+| **Company CA for people**   | You already issue user certificates and want to keep doing so. | Exported from your CA   | `make-pki.sh` builds it (`PKI_ONLY=pq`) |
 
 The company CA route is [Example: an enterprise PKI](/install/example-enterprise-pki). If you take it,
 follow that page for the PKI and come back here for step 3. The rest of this page is the self-hosted
 route.
 
-Whichever you pick, the server later reads one directory, `PKI_DIR`, with `classical/` and `pq/`
+Whichever you pick, the server expects both the `classical` and `pq` certificates to be in the same directory. The server looks in `PKI_DIR`, which should have both `classical/` and `pq/`
 inside it.
 
 ## 2. Build the self-hosted PKI
 
-`pki/make-pki.sh` builds both hierarchies in one container run. It needs OpenSSL 3.5 for ML-DSA,
+`pki/make-pki.sh` builds both hierarchies ( `classical`, `pq`) in one container run. It needs OpenSSL 3.5 for ML-DSA,
 which is why it runs in the `alpine/openssl` image instead of on your host.
 
 ### The fields
 
-Set these before you run it. Every one has a default that gives the generic RUDRM test PKI; for a
-trial your colleagues will use, set at least the first four.
+Set these before you run it. Every one has a default that gives the generic RUDRM test PKI; for a trial your colleagues will use, set at least the first four.
 
-| Variable | Default | What it sets | Choose |
-| --- | --- | --- | --- |
-| `PKI_ORG` | `RUDRM Test` | `O=` (organisation) in every certificate | Your organisation's name |
-| `PKI_CA_NAME` | `RUDRM` | First words of each CA's common name: `<name> Classical Root CA`, `<name> Classical Intermediate CA`, and the PQ pair | A short name for your PKI |
-| `PKI_SERVER_NAME` | `drm.local` | The web server's name in its certificate, and in the CRL and OCSP addresses | The host name people will type in the browser, such as `drm.example.com` |
-| `PKI_USER_DOMAIN` | `rudrm.test` | The sample people are `alice@<domain>` and so on | Your email domain |
-| `PKI_OUT_DIR` | `out` | The folder under `pki/` to write. **Wiped first.** | Leave it, or use a new name to keep an earlier PKI |
-| `PKI_SAMPLES` | `1` | `1` builds the sample people (alice, bob, carol, mallory) and the sample device-01. `0` builds none of them | `0` for a real deployment; leave it for a trial |
-| `PKI_ONLY` | both | `classical` or `pq`: build one hierarchy and leave the other in the folder alone | Only for the company CA route |
+| Variable          | Default      | What it sets                                                                                                          | Choose                                                                   |
+| ----------------- | ------------ | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `PKI_ORG`         | `RUDRM Test` | `O=` (organisation) in every certificate                                                                              | Your organisation's name                                                 |
+| `PKI_CA_NAME`     | `RUDRM`      | First words of each CA's common name: `<name> Classical Root CA`, `<name> Classical Intermediate CA`, and the PQ pair | A short name for your PKI                                                |
+| `PKI_SERVER_NAME` | `drm.local`  | The web server's name in its certificate, and in the CRL and OCSP addresses                                           | The host name people will type in the browser, such as `drm.example.com` |
+| `PKI_USER_DOMAIN` | `rudrm.test` | The sample people are `alice@<domain>` and so on                                                                      | Your email domain                                                        |
+| `PKI_OUT_DIR`     | `out`        | The folder under `pki/` to write. **Wiped first.**                                                                    | Leave it, or use a new name to keep an earlier PKI                       |
+| `PKI_SAMPLES`     | `1`          | `1` builds the sample people (alice, bob, carol, mallory) and the sample device-01. `0` builds none of them           | `0` for a real deployment; leave it for a trial                          |
+| `PKI_ONLY`        | both         | `classical` or `pq`: build one hierarchy and leave the other in the folder alone                                      | Only for the company CA route                                            |
 
 What this builds, with the fixed parts:
 
-| Certificate | Subject | Key | Valid for |
-| --- | --- | --- | --- |
-| Classical root | `O=<org>, CN=<name> Classical Root CA` | ECDSA P-384 | 20 years |
-| Classical intermediate | `CN=<name> Classical Intermediate CA` | ECDSA P-384 | 15 years |
-| Server | `CN=<server name>`, alternative names: that name, `localhost`, `127.0.0.1` | ECDSA P-384 | 825 days |
-| Sample people (unless `PKI_SAMPLES=0`) | `CN=alice@<domain>`, also bob, carol, mallory | ECDSA P-384 | 825 days |
-| PQ root and intermediate | `CN=<name> PQ Root CA`, `<name> PQ Intermediate CA` | ML-DSA-87 root, ML-DSA-65 intermediate | 20 and 15 years |
-| License signer | `CN=<name> License Signer` | ML-DSA-65 | |
+| Certificate                            | Subject                                                                    | Key                                    | Valid for       |
+| -------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------- | --------------- |
+| Classical root                         | `O=<org>, CN=<name> Classical Root CA`                                     | ECDSA P-384                            | 20 years        |
+| Classical intermediate                 | `CN=<name> Classical Intermediate CA`                                      | ECDSA P-384                            | 15 years        |
+| Server                                 | `CN=<server name>`, alternative names: that name, `localhost`, `127.0.0.1` | ECDSA P-384                            | 825 days        |
+| Sample people (unless `PKI_SAMPLES=0`) | `CN=alice@<domain>`, also bob, carol, mallory                              | ECDSA P-384                            | 825 days        |
+| PQ root and intermediate               | `CN=<name> PQ Root CA`, `<name> PQ Intermediate CA`                        | ML-DSA-87 root, ML-DSA-65 intermediate | 20 and 15 years |
+| License signer                         | `CN=<name> License Signer`                                                 | ML-DSA-65                              |                 |
 
 **The server name matters.** Browsers check it against the certificate. A name that is not in the
 list above (for example the server's IP address) gets a certificate warning. Set `PKI_SERVER_NAME`
@@ -267,10 +265,10 @@ On a remote Linux server, set `PROXY_BIND=0.0.0.0` in `deploy/.env` (not `server
 
 Only these ports are published to the host:
 
-| Port           | What                                                                                                        |
-| -------------- | ----------------------------------------------------------------------------------------------------------- |
+| Port           | What                                                                                                                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 127.0.0.1:443  | The front door: an nginx that passes TLS straight through to the mTLS app ([Single front door](/install/front-door)). `PROXY_BIND` and `PROXY_HOST_PORT` change the address and port. |
-| 127.0.0.1:5601 | OpenSearch Dashboards (logs, audit, metrics, alerts), with the `opensearch` profile                         |
+| 127.0.0.1:5601 | OpenSearch Dashboards (logs, audit, metrics, alerts), with the `opensearch` profile                                                                                                   |
 
 The mTLS app (8443) and the dev UI (3000) are not published: everything reaches the app through the front door. Everything else talks over the compose network. For a direct check from the host, `docker-compose.debug.yml` publishes 8443 and 3000 on 127.0.0.1.
 
