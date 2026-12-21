@@ -6,7 +6,8 @@ How the server learns that a certificate is revoked, and how to check it.
 
 The server reads each hierarchy's **CRL file** (`pki/out/{classical,pq}/intermediate/intermediate.crl`)
 and rereads it whenever the file changes, checked at most every 2 seconds. A revoked person is
-refused within seconds of the file changing, with no restart. The server does **not** query OCSP
+refused within seconds of the file changing, with no restart. Enrolling a certificate
+always checks the file, so a revoked one can't be enrolled in that gap. The server does **not** query OCSP
 per request. To revoke a person's certificate, use `.\pki\user-pki.ps1 remove <email>` (see
 [Add and remove people](/configure/people)); that regenerates the CRL.
 
