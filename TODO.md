@@ -1,6 +1,13 @@
 TODO:
 
 - [ ] make git.thegoobs.com auto-build and run tests
+  - [ ] can be done for the node backend pieces
+  - [ ] how would it work for the windows pieces?
+  - [ ] On linux and mac systems could an equivilent agent be created to safely manage Tier E access to content?
+    - [ ] What about on Android and iOs?
+  - [ ] how would test failures be visible?
+
+- [ ] store linux vms on D:
 
 ## names
 
@@ -17,6 +24,15 @@ Fair Use Rights Management (FURM)
 - [ ] reinsert grafana and prometheus metrics for more robust metrics collection/visualization
 - [x] move pki out of regular docker-compose.yml and put it in a "supporting" compose that is optional. This will force the RUDRM infrastructure to be configured to use either an enterprise or local.
 - [ ] revisit monitoring in @docs\monitoring.md
+- [ ] once testing is complete, we should have different scripts that spins up different configurations for evaluation:
+  - [ ] drm.local with all software
+  - [ ] drm.local with opentao
+  - [ ] drm.local with eviden kms
+  - [ ] drm.local with eviden kms and openhsm2
+  - [ ] the scenario could go through the entire starting from nothing; pki embededded in docker to fully safe, etc. that walks the user through everything. generating root certs, then what to do with it, then how to keep it safe, etc. Show best practices along the way.
+  - [x] Is there anywhere in here that zero-trust principles could be added/improved?
+        — [ ] audited 2026-12-21: edges are already mTLS + per-request re-verification; gaps are internal (flat compose network/ambient creds, agent config override, standing admin, unauthenticated object store, partial continuous verification, root containers/Docker socket). Recorded as T-37..T-42 in site/security/threat-model.md.
+  - [ ] with eventually the pki is all outside of the RUDRM configuration and the RUDRM configuration just interfaces with "existing" enterprise PKI.
 
 ## App
 
@@ -30,20 +46,25 @@ Opened in the RUDRM protected viewer. Look for its window." That message isn't t
 
 ## viewer
 
-- [ ] wrap the viewing area in the browser with some kind of border
+- [x] wrap the viewing area in the browser with some kind of border, in light mode a thin strip of yellow all the way around and on dark mode a thin strip of black
+
 - [ ] in viewer, a citation function (tier D and E) always available by snippet or entire document
 
-- [ ] The image watermark isn't legible.
+- [x] The image watermark isn't legible.
 
-- [ ] In Tier D, the "Open in protected viewer" button is shown AND sthe RUDRM extension isn't installed message is shown. If the extension isn't installed, then the protected viewer will not work, so the button shouldn't be shown.
+- [x] In Tier D, the "Open in protected viewer" button is shown AND sthe RUDRM extension isn't installed message is shown. If the extension isn't installed, then the protected viewer will not work, so the button shouldn't be shown.
 
-- [ ] Why is there a limit on 30 images? The error of too many images wasn't obvious.
+- [x] Why is there a limit on 30 images? The error of too many images wasn't obvious.
 
-- [ ] In the printout there is the watermark, the userid on the sides; but the morse code is missing
+- [x] In the printout there is the watermark, the userid on the sides; but the morse code is missing
+- [x] After selecting something from one of the menu buttons (like copy to word), the message is put right beside the button which shifts all of the other buttons to the right. The viewer should use the line below the menu (where it says "Protected viewer, capture blocked" in the protected viewer) and put the button action feedback on the left side of that line.
+- [x] the protected viewer shouldn't show all of the app's options (my content, new item, shared with me, requests, admin) because those belong in the browser. Move the other buttons up to the top row of the toolbar.
+
+- [ ] Copy failed: a clip can carry at most 10 pictures; this has X
 
 ## agent
 
-- [ ] use RUDRM logo for agent in the taskbar
+- [x] use RUDRM logo for agent in the taskbar
 - [ ] The dialog message that is displayed when the device hasn't been approved is not clear. It says "The protected viewer couldn't open. device service: this device isn't enrolled; not enrolled yet; the service is asking the server to enroll this machine (or set DeviceKey)"
 
 ```
@@ -76,8 +97,6 @@ But there isn't anything listening on 4443 after I run ~/dev/rudrm/deploy$ docke
 
 ## PKI
 
-- [ ] How to manually add a user later to the DRM database?
-
 ## landing page
 
 - [ ] use the information from @.agents/product-marketing.md in landing and in the vitepress.
@@ -91,13 +110,15 @@ But there isn't anything listening on 4443 after I run ~/dev/rudrm/deploy$ docke
 - [ ] Offline grace - Reserved for offline Office use; not enforced yet.
 - [ ] in the agent, there should be a third window that shows the lease information of whatever clip is highlighted in authorized and protected listboxes. this allows the user to know how long they can use the content
 - [ ] unknown - rudrm-agent isn't answering (from powerpoint) also says rudrm-agent is not running (no pipe rudrm-agent.peste), start rudrm-agent pipe-server
+- [ ] need better error messages in RUDRM office add-on when a user isn't logged in. Explain to them what to do. Do not limit the message to the existing user box in the add-in. Show a notice message
+- [x] In the office add-in, when clicking on a list item in "protected regions in this document", the document should scroll to that protected item and highlight it.
+- [ ] Would the RUDRM approach also work with MS Outlook? Could clips or documents be shared via outlook and still validated by the RUDRM backend before the recipient would be exposed to the content? Or if the recipient wasn't authorized, a message would be displayed in place of the content?
 
 ## Misc
 
 - [ ] create a sample "authoring" app that creates protected content remotely
-- [ ] what does an admin need to do for the device to create a device key and be trusted for Tier E?
 - [ ] LOAD TESTING of different size notezs
-
+- [x] The tests (.\tests npm run test) are hard coded to drm.local, localhost:8443 and rudrm.test. The tests need to preconfigure themselves. It is ok if the tests require their own nuxt-mtls container with a special test configuration that listens on special ports, etc in order to prove the application is working as intended.
 -
 
 ## installer
@@ -113,6 +134,9 @@ seeded user carol@thegoobs.com (cert 08EA2232C33C1ADD...)
 seeded user mallory@thegoobs.com (cert 6CDB98FC2E9E3EC7...)
 seeded device alice-laptop (Tier E, device-01) (cert D8E5EC780AD6D524...)
 ```
+
+- [ ] does the msi installer bundle the msedge approved version of the extension or does it insert a policy that forces edge to download it from the store?
+- [ ] How should this work in an isolated air-gapped network?
 
 ---
 
@@ -156,6 +180,13 @@ What it doesn't change:
 - A phone camera still works.
 
 Authenticode-signing the agent and the MSI
+
+# Free code signing for Open Source projects
+```
+
+https://signpath.org/
+
+```
 
 What changes today: The add-ins and the device service identify the agent by its install location (HKLM\...\InstallDir). That depends on Program Files staying write-protected. It says where the file is, not who built it or whether it was altered.
 

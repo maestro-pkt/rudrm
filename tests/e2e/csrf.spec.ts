@@ -7,7 +7,7 @@
 // POST /api/share as bob. Passing means the server refused it (403) and no
 // share was created. Needs the stack up and seeded, and docker on PATH.
 import { createServer, type Server } from "node:http";
-import { fixture, http } from "../lib/drm.mjs";
+import { fixture, http, emails} from "../lib/drm.mjs";
 import { expect, ORIGIN, psql, test } from "./fixtures";
 
 let site: Server | undefined;
@@ -17,7 +17,7 @@ test("P9-51 a cross-site form POST to /api/share is refused", async ({ as }) => 
   // An item addressed to bob on E and D; its E policy allows sharing the whole item.
   const made = await http("alice", "POST", "/api/content", fixture("text-basic.json", {
     title: `CSRF check ${Date.now()}`,
-    recipients: [{ email: "bob@rudrm.test", allowedTiers: ["E", "D"] }],
+    recipients: [{ email: emails.bob(), allowedTiers: ["E", "D"] }],
   }));
   expect(made.status, `create: ${JSON.stringify(made.data)}`).toBe(200);
   const contentId: string = made.data.id;
@@ -25,7 +25,7 @@ test("P9-51 a cross-site form POST to /api/share is refused", async ({ as }) => 
   // application/x-www-form-urlencoded is a "simple" request (no CORS preflight),
   // and h3's readBody turns it into an object. range is left out, so the share
   // is the whole item.
-  const fields = { contentId, sharedToEmail: "carol@rudrm.test", tier: "E", contextNote: "forged" };
+  const fields = { contentId, sharedToEmail: emails.carol(), tier: "E", contextNote: "forged" };
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
   const html = `<!doctype html><title>Nothing to see</title>
 <iframe name="sink" id="sink"></iframe>

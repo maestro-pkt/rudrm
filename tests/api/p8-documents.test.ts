@@ -3,7 +3,7 @@
 // stores (only encrypted blocks, no HTML), what a client decrypts back, and
 // the parser's guards.
 import { beforeAll, describe, expect, it } from "vitest";
-import { aesGcmDecrypt, clipLease, decodePng, deviceKeyFor, deviceSigned, fixture, http, lease, makePng, pngSize } from "../lib/drm.mjs";
+import { aesGcmDecrypt, clipLease, decodePng, deviceKeyFor, deviceSigned, fixture, http, lease, makePng, pngSize, emails} from "../lib/drm.mjs";
 import { createContent, deviceId, expectStatus, getJson, license, psql } from "./util";
 
 const png = (w: number, h: number) => `data:image/png;base64,${makePng(w, h).toString("base64")}`;
@@ -194,7 +194,7 @@ describe("P8 documents", () => {
 });
 
 describe("P8 creator role", () => {
-  const bobId = async () => (await getJson("alice", "/api/admin/users")).find((u: any) => u.email === "bob@rudrm.test").id;
+  const bobId = async () => (await getJson("alice", "/api/admin/users")).find((u: any) => u.email === emails.bob()).id;
 
   it("P8-47 anyone can create by default; turning canCreate off stops it, and the session says so", async () => {
     expect((await getJson("bob", "/api/session")).canCreate).toBe(true);

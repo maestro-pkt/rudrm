@@ -14,14 +14,15 @@ import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CONTAINERS, emails, PKI_OUT, SERVER } from "../lib/drm.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const requireFrom = createRequire(
   process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
 );
 const { chromium } = requireFrom("playwright");
-const PKI_OUT = resolve(process.env.PKI_OUT ?? join(HERE, "..", "..", "pki", "out"));
-const SERVER = process.env.DRM_SERVER ?? "https://localhost:8443";
+
+
 
 const args = process.argv.slice(2);
 const flag = (name, dflt) => {
@@ -40,7 +41,7 @@ const check = (id, ok, detail = "") => {
 const problems = [];
 const shot = (page, name) => page.screenshot({ path: join(out, `${name}.png`), fullPage: true });
 const psql = (sql) =>
-  execFileSync("docker", ["exec", "drm-postgres-1", "psql", "-U", "drm", "-d", "drm", "-tAc", sql], { encoding: "utf8" }).trim();
+  execFileSync("docker", ["exec", CONTAINERS.postgres, "psql", "-U", "drm", "-d", "drm", "-tAc", sql], { encoding: "utf8" }).trim();
 
 const browser = await chromium.launch({ channel, headless: !args.includes("--headed") });
 async function as(who) {
@@ -77,14 +78,14 @@ try {
       notBefore: new Date(now - 3600e3).toISOString(), notAfter: new Date(now + 7 * 864e5).toISOString(),
       leaseTtlDefaultSeconds: 600, allowedTiers: ["D"],
       policies: [{ tier: "D", canView: true }],
-      recipients: [{ email: "bob@rudrm.test", allowedTiers: ["D"] }],
+      recipients: [{ email: emails.bob(), allowedTiers: ["D"] }],
     },
   });
   if (made.status !== 200) throw new Error(`create failed: ${JSON.stringify(made)}`);
   const id = made.data.id;
   psql(`update content set not_before = now() - interval '2 hours', not_after = now() - interval '1 minute' where id = '${id}'`);
   // Nothing of alice's left pending from earlier runs, so the badge starts at 0.
-  psql(`update extension_requests set status = 'declined' where status = 'pending' and content_id in (select id from content where created_by = (select id from users where email = 'alice@rudrm.test'))`);
+  psql(`update extension_requests set status = 'declined' where status = 'pending' and content_id in (select id from content where created_by = (select id from users where email = '${emails.alice()}'))`);
   await alice.reload();
   await alice.waitForLoadState("networkidle");
   const badgeBefore = await alice.getByTestId("requests-badge").count();

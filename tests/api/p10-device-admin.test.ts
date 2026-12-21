@@ -2,7 +2,7 @@
 // approves or rejects waiting machines and retires enrolled ones.
 import { generateKeyPairSync } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
-import { deviceSigned, enrolRequest, http } from "../lib/drm.mjs";
+import { deviceSigned, enrolRequest, http, emails} from "../lib/drm.mjs";
 import { createContent, expectStatus, license, psql } from "./util";
 
 const stamp = Date.now();
@@ -64,7 +64,7 @@ describe("P10 approving and retiring devices", () => {
     const again = await enrolRequest({ ...q.k, name: q.name });
     expect((again.data as any).status).toBe("enrolled");
     const id = (again.data as any).deviceId;
-    expect(psql(`select method || '|' || status || '|' || (approved_by = (select id from users where email = 'alice@rudrm.test'))::text from devices where id = '${id}'`))
+    expect(psql(`select method || '|' || status || '|' || (approved_by = (select id from users where email = '${emails.alice()}'))::text from devices where id = '${id}'`))
       .toBe("approval|active|true");
     expect(psql(`select count(*) from audit_log where event_type = 'device.enrolled' and detail->>'deviceId' = '${id}' and detail->>'method' = 'approval'`)).toBe("1");
     expectStatus(await http("none", "POST", "/api/attest", await sign(q.k, id)), 200);

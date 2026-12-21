@@ -1,0 +1,70 @@
+# Self-configuring test stack (TODO #103): `cd tests && npm test` brings this up itself.
+#
+# Own Compose project (`rudrm-test`) with its own Postgres/RustFS/proxy volumes, so it never
+# touches a developer's `drm` stack (different users, different DB, different PKI). Everything
+# runs on loopback at test-only ports - 18443 (app direct), 14443 (front door) - so it coexists
+# with the dev stack on 443/8443 and with a machine where those are taken. The app image is the
+# baked `prod` target (no source bind-mount, no rebuild on every start); its .output travels
+# with the image, and only the generated test PKI and the file-KMS are mounted in.
+#
+# Used by tests/api/global-setup.ts (Vitest) and tests/e2e/global-setup.ts (Playwright): both
+# set DRM_MANAGED=1, DRM_SERVER, PKI_OUT ($HERE/pki/out-test - a test-runner-owned directory the
+# scripts must never pre-create empty), the Docker container names below and
+# PKI_USER_DOMAIN, then run `docker compose ... up -d --wait`, migrate and seed.
+# Manage it by hand with `npm run test:stack` / `test:down` in tests/.
+#
+#   docker compose -p rudrm-test -f docker-compose.yml -f docker-compose.test.yml \
+#     --env-file test.env up -d --wait [nuxt-mtls postgres rustfs proxy ocsp-classical ocsp-pq]
+#
+# test.env pins PKI_DIR here (not ../pki/out): the compose files in this folder read PKI_DIR to
+# mount the PKI, and a developer's deploy/.env must not leak its choice into the test stack.
+name: rudrm-test
+
+services:
+  # Baked production build: server.mjs serves .output from the image, so no `npm run build`
+  # at container start and no bind-mounted source. PKI_OUT inside is /pki (the test PKI).
+  nuxt-mtls:
+    build:
+      context: ../server
+      dockerfile: Dockerfile
+      target: prod
+    command: ['npm', 'run', 'start']
+    volumes: !override
+      - ${PKI_DIR:?test.env must set PKI_DIR}:/pki:ro
+      - test_kms:/app/.kms
+    ports:
+      - '127.0.0.1:${TEST_APP_PORT:-18443}:8443'
+    environment:
+      PKI_OUT: /pki
+      # The seeded certs' CN domain (seed.ts default stays rudrm.test for the dev stack).
+      PKI_USER_DOMAIN: ${PKI_USER_DOMAIN:-rudrm.test}
+      KMS_PROVIDER: file
+      LICENSE_SIGNER: ''
+      DEVICE_ENROL_CA_DIR: /pki/enrol-ca
+      # A test device key must be installable without a TPM (seeded device-01).
+      DEVICE_REQUIRE_TPM: ''
+      # T-31/T-32 guards raised for the suite (see test.env): the production
+      # content budget would throttle alice, who creates most fixtures.
+      # DRM_GUARDS=1 (deploy/test-guards.env) drops these to production-small
+      # values so p9-rate-limit's live guard tests can assert the 429/413s.
+      CONTENT_RATE_BURST: ${CONTENT_RATE_BURST:-100000}
+      CONTENT_RATE_PER_MIN: ${CONTENT_RATE_PER_MIN:-100000}
+      CONTENT_QUOTA_MAX_ITEMS: ${CONTENT_QUOTA_MAX_ITEMS:-0}
+      SSE_MAX_PER_USER: ${SSE_MAX_PER_USER:-0}
+
+  # Test-only front door, so P9-56/P9-57 run against the test stack instead of being skipped.
+  proxy:
+    ports: !override
+      - '127.0.0.1:${TEST_PROXY_PORT:-14443}:443'
+    environment:
+      PROXY_BIND: 127.0.0.1
+      PROXY_HOST_PORT: ${TEST_PROXY_PORT:-14443}
+
+  # Own database and object store: the suites' psql/tamper tests and content never touch dev data.
+  postgres:
+    ports: []
+  rustfs:
+    ports: []
+
+volumes:
+  test_kms:

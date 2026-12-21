@@ -7,15 +7,15 @@ import { createRequire } from "node:module";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { enrolRequest } from "../lib/drm.mjs";
+import { enrolRequest, SERVER, PKI_OUT} from "../lib/drm.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const requireFrom = createRequire(
   process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
 );
 const { chromium } = requireFrom("playwright");
-const PKI_OUT = resolve(process.env.PKI_OUT ?? join(HERE, "..", "..", "pki", "out"));
-const SERVER = process.env.DRM_SERVER ?? "https://localhost:8443";
+
+
 const args = process.argv.slice(2);
 const flag = (n, d) => { const i = args.indexOf(`--${n}`); return i >= 0 ? args[i + 1] : d; };
 const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `rudrm-devadmin-${Date.now()}`)));

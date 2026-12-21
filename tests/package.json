@@ -5,13 +5,19 @@
   "description": "API integration tests (plan.md Â§13) against a running RUDRM stack. See tests/README.md.",
   "scripts": {
     "test": "vitest run",
+    "test:unit": "vitest run --config vitest.unit.config.ts",
+    "test:unit:cov": "vitest run --config vitest.unit.config.ts --coverage",
     "test:slow": "vitest run --config vitest.slow.config.ts",
     "test:watch": "vitest",
     "test:e2e": "playwright test --grep-invert @slow",
-    "test:e2e:slow": "playwright test --grep @slow"
+    "test:e2e:slow": "playwright test --grep @slow",
+    "test:stack": "node lib/test-stack.mjs",
+    "test:down": "node lib/test-stack.mjs --down",
+    "test:stack:ps": "powershell -NoProfile -ExecutionPolicy Bypass -File test-stack.ps1"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "vitest": "^5.1.2"
   },
   "dependencies": {

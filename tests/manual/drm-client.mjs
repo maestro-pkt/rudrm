@@ -13,9 +13,12 @@
 //
 //   node tests/manual/drm-client.mjs help
 //
-// Environment:
-//   DRM_SERVER  default https://localhost:8443
-//   PKI_OUT     default <repo>/pki/out
+// Environment (see tests/lib/drm.mjs - TODO #103):
+//   DRM_MANAGED=1  suites provision a dedicated test stack (pki/out-test on :18443);
+//                  this CLI talks to whatever DRM_SERVER/PKI_OUT name, e.g.
+//                  DRM_MANAGED=1 DRM_SERVER=https://localhost:18443 PKI_OUT=../pki/out-test
+//   DRM_SERVER  default https://localhost:8443 (dev direct) or :18443 when DRM_MANAGED=1
+//   PKI_OUT     default <repo>/pki/out (or pki/out-test when DRM_MANAGED=1)
 import { request } from "node:https";
 import { sign, verify } from "node:crypto";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";

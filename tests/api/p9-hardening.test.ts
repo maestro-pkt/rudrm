@@ -2,7 +2,7 @@
 // (site/security/threat-model.md). Each test is named after its finding ID.
 import { sign } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { attestDevice, decodeToken, deviceKeyFor, deviceSigned, fixture, http, lease, tierEProver } from "../lib/drm.mjs";
+import { attestDevice, decodeToken, deviceKeyFor, deviceSigned, fixture, http, lease, tierEProver, emails} from "../lib/drm.mjs";
 import { createContent, deviceId, expectStatus, getJson, license, psql, withDevice } from "./util";
 
 describe("P9 hardening", () => {
@@ -107,35 +107,35 @@ describe("P9 hardening", () => {
 
   it("T-06 people who can't sign in (mallory: cert on the CRL) aren't offered and can't be sent content", async () => {
     const dir = await getJson("alice", "/api/users/directory");
-    const emails = dir.map((u: any) => u.email);
-    expect(emails).toContain("bob@rudrm.test");
-    expect(emails).not.toContain("mallory@rudrm.test");
+    const dirEmails = dir.map((u: any) => u.email);
+    expect(dirEmails).toContain(emails.bob());
+    expect(dirEmails).not.toContain(emails.mallory());
 
     const body = fixture("text-basic.json");
-    body.recipients = [{ email: "mallory@rudrm.test", allowedTiers: ["D"] }];
-    expectStatus(await http("alice", "POST", "/api/content", body), 400, "mallory@rudrm.test can't receive content");
+    body.recipients = [{ email: emails.mallory(), allowedTiers: ["D"] }];
+    expectStatus(await http("alice", "POST", "/api/content", body), 400, `${emails.mallory()} can't receive content`);
 
     const shareable = fixture("text-basic.json");
     shareable.policies = shareable.policies.map((p: any) => ({ ...p, canShare: true, canShareWhole: true }));
     const item = (await http("alice", "POST", "/api/content", shareable)).data;
     expectStatus(
       await http("alice", "PATCH", `/api/content/${item.id}`, {
-        recipients: [{ email: "bob@rudrm.test", allowedTiers: ["D"] }, { email: "mallory@rudrm.test", allowedTiers: ["D"] }],
+        recipients: [{ email: emails.bob(), allowedTiers: ["D"] }, { email: emails.mallory(), allowedTiers: ["D"] }],
       }),
       400,
       "can't receive content",
     );
     expectStatus(
-      await http("alice", "POST", "/api/share", { contentId: item.id, sharedToEmail: "mallory@rudrm.test", tier: "D" }),
+      await http("alice", "POST", "/api/share", { contentId: item.id, sharedToEmail: emails.mallory(), tier: "D" }),
       403,
       "not allowed to receive shares",
     );
     // canReceive off is refused at creation too (before, only edits checked it)
-    const carol = psql("select id from users where email = 'carol@rudrm.test'");
+    const carol = psql(`select id from users where email = '${emails.carol()}'`);
     try {
       psql(`update users set can_receive = false where id = '${carol}'`);
       const b2 = fixture("text-basic.json");
-      b2.recipients = [{ email: "carol@rudrm.test", allowedTiers: ["D"] }];
+      b2.recipients = [{ email: emails.carol(), allowedTiers: ["D"] }];
       expectStatus(await http("alice", "POST", "/api/content", b2), 400, "can't receive content");
     } finally {
       psql(`update users set can_receive = true where id = '${carol}'`);

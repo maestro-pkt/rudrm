@@ -5,10 +5,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { http, PKI_OUT } from "../lib/drm.mjs";
+import { http, PKI_OUT, PKI_USER_DOMAIN} from "../lib/drm.mjs";
 import { expectStatus, sleep, userPki } from "./util";
 
-const frank = `frank.${Date.now().toString(36)}@rudrm.test`;
+const frank = `frank.${Date.now().toString(36)}@${PKI_USER_DOMAIN}`;
 const file = (ext: string) => readFileSync(join(PKI_OUT, "classical", "users", `${frank}.${ext}`));
 let frankId = "";
 let id: { cert: Buffer; key: Buffer };

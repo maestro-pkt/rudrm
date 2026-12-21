@@ -7,6 +7,7 @@
 // host, so it's queried from inside its own container.
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
+import { CONTAINERS, emails } from "../lib/drm.mjs";
 import { createContent, psql, sleep } from "./util";
 
 function running(name: string): boolean {
@@ -17,10 +18,10 @@ function running(name: string): boolean {
     return false;
   }
 }
-const enabled = running("drm-opensearch-1") && running("drm-audit-shipper-1") && running("drm-vector-1");
+const enabled = running(CONTAINERS.opensearch) && running(CONTAINERS.auditShipper) && running(CONTAINERS.vector);
 
 function os(path: string, body?: unknown): any {
-  const args = ["exec", "drm-opensearch-1", "sh", "-c",
+  const args = ["exec", CONTAINERS.opensearch, "sh", "-c",
     'if [ -n "$1" ]; then set -- "$0" -d "$1"; else set -- "$0"; fi; ' +
       'curl -sk -u "admin:$OPENSEARCH_INITIAL_ADMIN_PASSWORD" -H "Content-Type: application/json" "$@"',
     `https://localhost:9200${path}`, body === undefined ? "" : JSON.stringify(body)];
@@ -49,7 +50,7 @@ describe.skipIf(!enabled)("P9 log shipping to OpenSearch", () => {
     expect(doc._id).toBe(String(id));
     expect(doc._source).toMatchObject({
       id, kind: "audit", event_type: "content.created",
-      actor_email: "alice@rudrm.test", content_id: item.id, chain_ok: true,
+      actor_email: emails.alice(), content_id: item.id, chain_ok: true,
     });
     expect(doc._source.actor_number).toMatch(/^\d{7}$/);
     expect(doc._source.detail).toMatchObject({ contentType: "text" });

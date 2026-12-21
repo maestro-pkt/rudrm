@@ -6,7 +6,7 @@
 // while a well-formed-but-nonexistent id still falls through to the route's
 // own 403/404 (the fail-closed path must not regress).
 import { describe, it } from "vitest";
-import { http } from "../lib/drm.mjs";
+import { http, emails} from "../lib/drm.mjs";
 import { createContent, expectStatus, getJson, license } from "./util";
 
 const BAD = "not-a-uuid";
@@ -25,7 +25,7 @@ describe("F-1 malformed-UUID input validation", () => {
 
   it("body-field routes: non-UUID id -> 400, not 500", async () => {
     expectStatus(await http("alice", "POST", "/api/license", { contentId: BAD, tier: "D" }), 400, "contentId must be a valid UUID");
-    expectStatus(await http("alice", "POST", "/api/share", { contentId: BAD, sharedToEmail: "bob@rudrm.test", tier: "D" }), 400, "contentId must be a valid UUID");
+    expectStatus(await http("alice", "POST", "/api/share", { contentId: BAD, sharedToEmail: emails.bob(), tier: "D" }), 400, "contentId must be a valid UUID");
     expectStatus(await http("alice", "POST", "/api/clip", { contentId: BAD, tier: "D", targetApp: "word" }), 400, "contentId must be a valid UUID");
     const kem = { kty: "AKP", alg: "ML-KEM-768", pub: "AA" };
     expectStatus(await http("alice", "POST", "/api/lease", { licenseId: BAD, clientKemPub: kem, segmentIds: [ABSENT] }), 400, "licenseId must be a valid UUID");

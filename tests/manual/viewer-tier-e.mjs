@@ -30,7 +30,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fixture, http } from "../lib/drm.mjs";
+import { emails, fixture, http, SERVER, CONTAINERS, PKI_OUT} from "../lib/drm.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
@@ -38,12 +38,12 @@ const requireFrom = createRequire(
   process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
 );
 const { chromium } = requireFrom("playwright");
-const PKI_OUT = resolve(process.env.PKI_OUT ?? join(ROOT, "pki", "out"));
+
 const EXTENSION = join(ROOT, "extension");
 const AGENT_DEBUG = join(ROOT, "agent", "target", "debug", "rudrm-agent.exe");
 const AGENT_RELEASE = join(ROOT, "agent", "target", "release", "rudrm-agent.exe");
 const CAPTURE = join(HERE, "capture-window.ps1");
-const SERVER = process.env.DRM_SERVER ?? "https://localhost:8443";
+
 const WINDOW_TITLE = "RUDRM protected viewer";
 const args = process.argv.slice(2);
 const flag = (name, dflt) => {
@@ -53,7 +53,7 @@ const flag = (name, dflt) => {
 const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `rudrm-tier-e-${Date.now()}`)));
 mkdirSync(out, { recursive: true });
 
-const psql = (sql) => execFileSync("docker", ["exec", "drm-postgres-1", "psql", "-U", "drm", "-d", "drm", "-tAc", sql], { encoding: "utf8" }).trim();
+const psql = (sql) => execFileSync("docker", ["exec", CONTAINERS.postgres, "psql", "-U", "drm", "-d", "drm", "-tAc", sql], { encoding: "utf8" }).trim();
 const ps = (script, ...a) => execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, ...a], { encoding: "utf8" }).trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
@@ -128,7 +128,7 @@ async function settle(page) {
 
 /** Start the debug agent's protected viewer and attach to it over CDP. */
 async function openProtected(contentId, port, extra = []) {
-  const child = spawn(AGENT_DEBUG, ["viewer", "--content", contentId, "--user", "alice@rudrm.test", "--debug-port", String(port), ...extra], { stdio: ["ignore", "ignore", "pipe"] });
+  const child = spawn(AGENT_DEBUG, ["viewer", "--content", contentId, "--user", emails.alice(), "--debug-port", String(port), ...extra], { stdio: ["ignore", "ignore", "pipe"] });
   let stderr = "";
   child.stderr.on("data", (d) => (stderr += d));
   for (let i = 0; i < 60; i++) {
@@ -165,7 +165,7 @@ try {
   // ================================================ Edge with the extension
   // Policy can't be set from here, so a development build reads the server from this
   // file (gitignored, never packaged by extension/build-package.ps1).
-  process.env.RUDRM_AGENT_USER = "alice@rudrm.test"; // the extension no longer names a user; Edge passes this on to the host
+  process.env.RUDRM_AGENT_USER = emails.alice(); // the extension no longer names a user; Edge passes this on to the host
   writeFileSync(join(EXTENSION, "test-server.json"), JSON.stringify({ server: SERVER }));
   const ctx = await chromium.launchPersistentContext(join(out, "profile"), {
     channel: "msedge",

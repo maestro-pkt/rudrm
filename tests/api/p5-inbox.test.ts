@@ -5,7 +5,7 @@
 // are listed in the inbox (before, only shares were; addressed items opened
 // only from their ID).
 import { beforeAll, describe, expect, it } from "vitest";
-import { http, lease } from "../lib/drm.mjs";
+import { http, lease, emails} from "../lib/drm.mjs";
 import { createContent, expectStatus, getJson, license } from "./util";
 
 let item: Awaited<ReturnType<typeof createContent>>;
@@ -14,7 +14,7 @@ describe("P5 recipient view", () => {
   beforeAll(async () => {
     item = await createContent("alice", "text-basic.json", { title: `P5-13 snippet ${Date.now()}` }); // bob, tier D, 4 paragraphs
     expectStatus(await http("bob", "POST", "/api/share", {
-      contentId: item.id, sharedToEmail: "carol@rudrm.test", tier: "D",
+      contentId: item.id, sharedToEmail: emails.carol(), tier: "D",
       range: { kind: "range", startIndex: 1, endIndex: 2 }, contextNote: "paragraphs 2 and 3",
     }), 200);
   });
@@ -37,7 +37,7 @@ describe("P5 recipient view", () => {
     const row = bob.find((r: any) => r.contentId === item.id);
     expect(row).toMatchObject({
       title: expect.stringContaining("P5-13 snippet"),
-      fromEmail: "alice@rudrm.test",
+      fromEmail: emails.alice(),
       allowedTiers: ["D"],
       status: "active",
     });

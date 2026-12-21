@@ -6,7 +6,7 @@
 // the nuxt-mtls container, whose address differs from the host's.
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { http } from "../lib/drm.mjs";
+import { CONTAINERS, http } from "../lib/drm.mjs";
 
 function running(name: string): boolean {
   try {
@@ -16,11 +16,11 @@ function running(name: string): boolean {
     return false;
   }
 }
-const enabled = running("drm-proxy-1") && running("drm-nuxt-mtls-1");
+const enabled = running(CONTAINERS.proxy) && running(CONTAINERS.nuxtMtls);
 
 // Runs a script with node inside nuxt-mtls and returns its stdout.
 function inServerContainer(script: string): string {
-  return execFileSync("docker", ["exec", "drm-nuxt-mtls-1", "node", "--input-type=module", "-e", script],
+  return execFileSync("docker", ["exec", CONTAINERS.nuxtMtls, "node", "--input-type=module", "-e", script],
     { encoding: "utf8", timeout: 60_000 });
 }
 
@@ -48,7 +48,7 @@ const statuses = (url: string, count: number): (number | string)[] => JSON.parse
 describe.skipIf(!enabled)("P9 passthrough proxy", () => {
   it("P9-56 rate limits behind the proxy count the real client, not the proxy", async () => {
     // Use up this container's allowance through the proxy (burst 60, refills 2 per second).
-    const viaProxy = statuses("https://proxy:443", 70);
+    const viaProxy = statuses("https://proxy:443", 70); // service name on either project network
     expect(viaProxy.filter((s) => s === 429).length, JSON.stringify(viaProxy)).toBeGreaterThan(0);
 
     // The same client without the proxy is the same caller, so it's still limited ...

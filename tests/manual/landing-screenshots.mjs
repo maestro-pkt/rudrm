@@ -7,14 +7,15 @@ import { createRequire } from "node:module";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CONTAINERS, emails, PKI_OUT, SERVER } from "../lib/drm.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const requireFrom = createRequire(
   process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
 );
 const { chromium } = requireFrom("playwright");
-const PKI_OUT = resolve(process.env.PKI_OUT ?? join(HERE, "..", "..", "pki", "out"));
-const SERVER = process.env.DRM_SERVER ?? "https://localhost:8443";
+
+
 const OUT = resolve(HERE, "..", "..", "server", "app", "assets", "landing");
 const channel = process.argv.includes("--channel") ? process.argv[process.argv.indexOf("--channel") + 1] : "chrome";
 mkdirSync(OUT, { recursive: true });
@@ -76,7 +77,7 @@ try {
           { tier: "D", canView: true, canShare: true, canShareWhole: false },
           { tier: "E", canView: true, canShare: true, canShareWhole: true, canClipWord: true, canClipPpt: true },
         ],
-        recipients: [{ email: "bob@rudrm.test", allowedTiers: ["D"] }],
+        recipients: [{ email: emails.bob(), allowedTiers: ["D"] }],
       }),
     });
     return { status: r.status, data: await r.json() };

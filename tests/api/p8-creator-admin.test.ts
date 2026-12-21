@@ -3,7 +3,7 @@
 // share revocation, and the admin role. The pages themselves are checked in
 // a browser by tests/manual/creator-browser.mjs.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { http, lease, openEvents } from "../lib/drm.mjs";
+import { http, lease, openEvents, emails, PKI_USER_DOMAIN} from "../lib/drm.mjs";
 import { createContent, expectStatus, getJson, license, psql, sleep, withDevice } from "./util";
 
 const patch = (who: "alice" | "bob" | "carol", id: string, body: unknown) =>
@@ -59,7 +59,7 @@ describe("P8 my content + item detail", () => {
   it("P8-02 the creator sees recipients with email and TTL; a recipient doesn't see them", async () => {
     const a = await getJson("alice", `/api/content/${item.id}`);
     expect(a.recipients).toEqual([
-      expect.objectContaining({ email: "bob@rudrm.test", allowedTiers: ["D"], leaseTtlOverrideSeconds: 600 }),
+      expect.objectContaining({ email: emails.bob(), allowedTiers: ["D"], leaseTtlOverrideSeconds: 600 }),
     ]);
     expect(a.maxOfflineGraceSeconds).toBe(0);
     expect((await getJson("bob", `/api/content/${item.id}`)).recipients).toBeUndefined();
@@ -86,10 +86,10 @@ describe("P8 policy editor (PATCH /api/content/:id)", () => {
     // bob is addressed for D; dropping D without changing bob's row is refused, with a hint
     expectStatus(await patch("alice", item.id, { allowedTiers: ["E"] }), 400, "change that recipient's tiers in the same request");
     expectStatus(await patch("alice", item.id, { policies: [{ tier: "X" }] }), 400, "not in allowedTiers");
-    expectStatus(await patch("alice", item.id, { recipients: [{ email: "alice@rudrm.test", allowedTiers: ["D"] }] }), 400, "yourself");
-    expectStatus(await patch("alice", item.id, { recipients: [{ email: "nobody@rudrm.test", allowedTiers: ["D"] }] }), 400, "no such recipient");
+    expectStatus(await patch("alice", item.id, { recipients: [{ email: emails.alice(), allowedTiers: ["D"] }] }), 400, "yourself");
+    expectStatus(await patch("alice", item.id, { recipients: [{ email: `nobody@${PKI_USER_DOMAIN}`, allowedTiers: ["D"] }] }), 400, "no such recipient");
     expectStatus(await patch("alice", item.id, {
-      recipients: [{ email: "carol@rudrm.test", allowedTiers: ["D"] }, { email: "carol@rudrm.test", allowedTiers: ["D"] }],
+      recipients: [{ email: emails.carol(), allowedTiers: ["D"] }, { email: emails.carol(), allowedTiers: ["D"] }],
     }), 400, "given twice");
   });
 
@@ -98,7 +98,7 @@ describe("P8 policy editor (PATCH /api/content/:id)", () => {
       title: "P8 policy edits (renamed)",
       leaseTtlDefaultSeconds: 120,
       policies: [{ tier: "D", canView: true, canShare: false }, { tier: "E", canView: true }],
-      recipients: [{ email: "bob@rudrm.test", allowedTiers: ["D"] }], // no override: item default
+      recipients: [{ email: emails.bob(), allowedTiers: ["D"] }], // no override: item default
     });
     expectStatus(r, 200);
     expect(r.data.changed).toEqual(["title", "leaseTtlDefaultSeconds", "policies", "recipients"]);
@@ -115,7 +115,7 @@ describe("P8 policy editor (PATCH /api/content/:id)", () => {
     expect(ttl).toBeLessThanOrEqual(121);
     // canShare is off for D now
     expectStatus(await http("bob", "POST", "/api/share", {
-      contentId: item.id, tier: "D", sharedToEmail: "carol@rudrm.test", range: { kind: "range", startIndex: 0, endIndex: 0 },
+      contentId: item.id, tier: "D", sharedToEmail: emails.carol(), range: { kind: "range", startIndex: 0, endIndex: 0 },
     }), 403);
   });
 });
@@ -130,8 +130,8 @@ describe("P8 removing access revokes at once", () => {
     item = await createContent("alice", "text-basic.json", {
       title: "P8 revocation",
       recipients: [
-        { email: "bob@rudrm.test", allowedTiers: ["D"] },
-        { email: "carol@rudrm.test", allowedTiers: ["E", "D"] },
+        { email: emails.bob(), allowedTiers: ["D"] },
+        { email: emails.carol(), allowedTiers: ["E", "D"] },
       ],
     });
     ids = await segIds("alice", item.id);
@@ -152,8 +152,8 @@ describe("P8 removing access revokes at once", () => {
     const d = (await license("carol", item.id, "D")).data.licenseId;
     const r = await patch("alice", item.id, {
       recipients: [
-        { email: "bob@rudrm.test", allowedTiers: ["D"] },
-        { email: "carol@rudrm.test", allowedTiers: ["D"] },
+        { email: emails.bob(), allowedTiers: ["D"] },
+        { email: emails.carol(), allowedTiers: ["D"] },
       ],
     });
     expectStatus(r, 200);
@@ -165,10 +165,10 @@ describe("P8 removing access revokes at once", () => {
 
   it("P8-07 removing a recipient revokes their licenses and the shares they made, and those holders' licenses", async () => {
     // carol must not be addressed herself, or her access wouldn't depend on bob's share.
-    expectStatus(await patch("alice", item.id, { recipients: [{ email: "bob@rudrm.test", allowedTiers: ["D"] }] }), 200);
+    expectStatus(await patch("alice", item.id, { recipients: [{ email: emails.bob(), allowedTiers: ["D"] }] }), 200);
     const bobLic = (await license("bob", item.id)).data.licenseId;
     const sh = await http("bob", "POST", "/api/share", {
-      contentId: item.id, tier: "D", sharedToEmail: "carol@rudrm.test", range: { kind: "range", startIndex: 0, endIndex: 1 },
+      contentId: item.id, tier: "D", sharedToEmail: emails.carol(), range: { kind: "range", startIndex: 0, endIndex: 1 },
     });
     expectStatus(sh, 200);
     const carolLic = (await license("carol", item.id)).data.licenseId;
@@ -186,11 +186,11 @@ describe("P8 removing access revokes at once", () => {
   });
 
   it("P8-08 dropping a tier from the item removes its rights row and its licenses", async () => {
-    expectStatus(await patch("alice", item.id, { recipients: [{ email: "bob@rudrm.test", allowedTiers: ["D", "E"] }] }), 200);
+    expectStatus(await patch("alice", item.id, { recipients: [{ email: emails.bob(), allowedTiers: ["D", "E"] }] }), 200);
     const bobE = (await withDevice("bob", (att) => license("bob", item.id, "E", att))).data.licenseId;
     const r = await patch("alice", item.id, {
       allowedTiers: ["D"],
-      recipients: [{ email: "bob@rudrm.test", allowedTiers: ["D"] }],
+      recipients: [{ email: emails.bob(), allowedTiers: ["D"] }],
     });
     expectStatus(r, 200);
     expect(r.data.revokedLicenses).toContain(bobE);
@@ -221,21 +221,21 @@ describe("P8 per-item access, share and license revocation", () => {
     // bob's own item, so alice can act as admin rather than creator
     bobsItem = await createContent("bob", "text-basic.json", {
       title: "P8 bob's item",
-      recipients: [{ email: "carol@rudrm.test", allowedTiers: ["D"] }],
+      recipients: [{ email: emails.carol(), allowedTiers: ["D"] }],
     });
   });
 
   it("P8-10 the access list shows licenses (viewer kind) and shares with their state", async () => {
     const lic = (await license("bob", item.id)).data.licenseId;
     const sh = await http("bob", "POST", "/api/share", {
-      contentId: item.id, tier: "D", sharedToEmail: "carol@rudrm.test", contextNote: "P8-10",
+      contentId: item.id, tier: "D", sharedToEmail: emails.carol(), contextNote: "P8-10",
       range: { kind: "range", startIndex: 0, endIndex: 1 },
     });
     expectStatus(sh, 200);
     shareId = sh.data.shareId;
     const acc = await getJson("alice", `/api/content/${item.id}/access`);
-    expect(acc.licenses.find((l: any) => l.id === lic)).toMatchObject({ email: "bob@rudrm.test", kind: "viewer", state: "live", tier: "D" });
-    expect(acc.shares[0]).toMatchObject({ sharedBy: "bob@rudrm.test", sharedTo: "carol@rudrm.test", contextNote: "P8-10", state: "live" });
+    expect(acc.licenses.find((l: any) => l.id === lic)).toMatchObject({ email: emails.bob(), kind: "viewer", state: "live", tier: "D" });
+    expect(acc.shares[0]).toMatchObject({ sharedBy: emails.bob(), sharedTo: emails.carol(), contextNote: "P8-10", state: "live" });
     expectStatus(await http("bob", "GET", `/api/content/${item.id}/access`), 403);
     // an admin who isn't the creator may look
     expectStatus(await http("alice", "GET", `/api/content/${bobsItem.id}/access`), 200);
@@ -256,7 +256,7 @@ describe("P8 per-item access, share and license revocation", () => {
   it("P8-12 a revoked share doesn't hide a newer live one to the same person", async () => {
     // P8-11 revoked bob -> carol; bob shares again (fixed in utils/access.ts, 2026-12-08)
     expectStatus(await http("bob", "POST", "/api/share", {
-      contentId: item.id, tier: "D", sharedToEmail: "carol@rudrm.test", range: { kind: "range", startIndex: 2, endIndex: 2 },
+      contentId: item.id, tier: "D", sharedToEmail: emails.carol(), range: { kind: "range", startIndex: 2, endIndex: 2 },
     }), 200);
     const meta = await getJson("carol", `/api/content/${item.id}`);
     expect(meta.accessVia).toBe("share");
@@ -270,16 +270,16 @@ describe("P8 per-item access, share and license revocation", () => {
     expectStatus(await http("alice", "POST", `/api/license/${lic}/revoke`), 200);
     const revs = await getJson("alice", "/api/admin/revocations");
     expect(revs.find((r: any) => r.targetId === lic)).toMatchObject({
-      targetType: "license", reason: "revoked by admin", revokedBy: "alice@rudrm.test",
+      targetType: "license", reason: "revoked by admin", revokedBy: emails.alice(),
     });
   });
 });
 
 describe("P8 admin", () => {
   const carolId = async () =>
-    (await getJson("alice", "/api/admin/users")).find((u: any) => u.email === "carol@rudrm.test").id;
+    (await getJson("alice", "/api/admin/users")).find((u: any) => u.email === emails.carol()).id;
   const aliceId = async () =>
-    (await getJson("alice", "/api/admin/users")).find((u: any) => u.email === "alice@rudrm.test").id;
+    (await getJson("alice", "/api/admin/users")).find((u: any) => u.email === emails.alice()).id;
 
   it("P8-14 admin routes need the admin role", async () => {
     for (const path of ["/api/admin/users", "/api/admin/revocations", "/api/admin/audit", "/api/admin/audit/verify"]) {
@@ -292,7 +292,7 @@ describe("P8 admin", () => {
 
   it("P8-15 the user list carries certs", async () => {
     const users = await getJson("alice", "/api/admin/users");
-    const alice = users.find((u: any) => u.email === "alice@rudrm.test");
+    const alice = users.find((u: any) => u.email === emails.alice());
     expect(alice).toMatchObject({ isAdmin: true, status: "active" });
     expect(alice.certs[0]).toMatchObject({ hierarchy: "classical", state: "valid" });
     expect(alice).not.toHaveProperty("devices");
@@ -301,7 +301,7 @@ describe("P8 admin", () => {
   it("P8-16 disabling a user locks their cert out and revokes their licenses; re-enabling restores access", async () => {
     const id = await carolId();
     const item = await createContent("alice", "text-basic.json", {
-      title: "P8 disable", recipients: [{ email: "carol@rudrm.test", allowedTiers: ["D"] }],
+      title: "P8 disable", recipients: [{ email: emails.carol(), allowedTiers: ["D"] }],
     });
     const lic = (await license("carol", item.id)).data.licenseId;
     try {
@@ -309,7 +309,7 @@ describe("P8 admin", () => {
       expectStatus(r, 200);
       expect(r.data.revokedLicenses).toContain(lic);
       expectStatus(await http("carol", "GET", "/api/whoami"), 401, "user not active");
-      expect((await getJson("alice", "/api/users/directory")).some((u: any) => u.email === "carol@rudrm.test")).toBe(false);
+      expect((await getJson("alice", "/api/users/directory")).some((u: any) => u.email === emails.carol())).toBe(false);
     } finally {
       expectStatus(await http("alice", "PATCH", `/api/admin/users/${id}`, { status: "active" }), 200);
     }

@@ -1,12 +1,39 @@
 # tests
 
-The stack publishes only the front door (443). The suite and scripts default to `https://localhost:8443`, so start the stack with the debug overlay (`docker compose -f docker-compose.yml -f docker-compose.debug.yml up -d`, from `deploy/`) or set `DRM_SERVER=https://localhost:443`.
+The suites **preconfigure themselves** (TODO #103): `cd tests && npm test` (or
+`npm run test:e2e`) needs nothing pre-started — no running stack, no built PKI, no seeded
+database and no edit to `deploy/.env`. `tests/lib/test-stack.mjs` brings up a dedicated
+`rudrm-test` Compose project (`deploy/docker-compose.test.yml` + `deploy/test.env`: own
+Postgres/RustFS/proxy volumes, baked `prod` nuxt-mtls, loopback ports `18443` app /
+`14443` front door) with its own PKI in `pki/out-test`, migrates and seeds it, then points
+the suite at it (`DRM_SERVER=https://localhost:18443`, `PKI_OUT=…/pki/out-test`,
+`PKI_USER_DOMAIN`, `rudrm-test-*` container names). Sample people's emails are derived from
+their certificate CNs (`emails.*()` in `lib/drm.mjs`), never hardcoded, so a test PKI on
+another domain needs no test edits.
+
+To reuse an external stack instead (a KMS/OpenBao/OpenSearch stack for the profile-gated
+rows, or the dev front door), set `DRM_MANAGED=1` with `DRM_SERVER`/`PKI_OUT` pointing at
+it — nothing is provisioned then:
+
+```sh
+DRM_MANAGED=1 DRM_SERVER=https://localhost:443 npm test   # through the dev front door
+```
+
+Manage the test stack by hand (same implementation the suites use):
+
+```sh
+npm run test:stack   # build PKI if needed, up, migrate, seed
+npm run test:down    # stop it (volumes kept; delete pki/out-test for a fresh PKI)
+.\test-stack.ps1 -Down -Volumes   # stop and drop the test volumes (PowerShell)
+```
 
 | Folder | What | How it runs |
 |---|---|---|
-| `api/` | **Vitest** API integration tests (plan.md §13): every scriptable row of `site/verify/test-plan.md` phases 1 to 8 (in phase 4 only the CSP check, P4-10, and the session font map, P4-17; the rest is browser-only), against a running stack | `npm test` here |
+| `api/` | **Vitest** API integration tests (plan.md §13): every scriptable row of `site/verify/test-plan.md` phases 1 to 8 (in phase 4 only the CSP check, P4-10, and the session font map, P4-17; the rest is browser-only), against the test stack | `npm test` here |
+| `unit/` | **Vitest unit tests** (no stack, no Docker): pure cores of `server/server/utils/**` with DB/KMS edges mocked - audit hash chain (T-13), policy/paging/ids/CSP, document allowlist, glyphfont scramble, extension window math (T-22), device-auth purpose binding, license-token tamper checks, rate-limit groups (T-31/T-32), extension origin gate + content-bridge (chrome stub). `npm run test:unit:cov` reports coverage of the utils | `npm run test:unit` here |
 | `e2e/` | **Playwright Test** browser specs (client certificate presented by the browser): `viewer`, `viewer-lifecycle` (`@slow`), `creator`, `csrf`, `print`, `device-admin`, `extension-requests`, `landing`. They replace the `manual/*-browser.mjs` scripts of the same names, which stay until the specs have been seen passing | `npm run test:e2e` (and `test:e2e:slow`) here |
 | `lib/drm.mjs` | Shared client: real mTLS requests with the test PKI identities, plus the same client-side crypto the viewer and rudrm-agent do (ML-KEM-768, HKDF-SHA-384, AES-256-GCM, ML-DSA device signatures) | imported by `api/` and `manual/drm-client.mjs` |
+| `lib/test-stack.mjs` | Self-configuring test stack (TODO #103): builds `pki/out-test`, brings up the `rudrm-test` Compose project, migrates + seeds, exports the env the suites read | called by `api/global-setup.ts`, `playwright.config.ts`; CLI: `npm run test:stack` / `test:down` |
 | `manual/drm-client.mjs` | CLI for exploring the API by hand, and for the rows still done by hand | `node tests/manual/drm-client.mjs help` |
 | `manual/viewer-browser.mjs` | Tier D viewer in a real Chrome/Edge (Playwright, client cert); text, image or document items | see `site/verify/test-plan.md` P4-00 |
 | `manual/viewer-lifecycle.mjs` | The viewer's lease life in Chrome/Edge: SSE revoke, renewal, expiry, refused renewal (about 2.5 minutes) | see `site/verify/test-plan.md` P9-20 |
@@ -22,7 +49,8 @@ The stack publishes only the front door (443). The suite and scripts default to 
 
 ## Running the browser specs
 
-Same stack as below, plus Chrome or Edge. First time: `npm install` (it adds `@playwright/test`).
+Same self-configuring stack as below, plus Chrome or Edge. First time: `npm install` (it
+adds `@playwright/test`).
 
 ```sh
 npm run test:e2e                      # everything but the lease-lifecycle waits
@@ -32,37 +60,41 @@ DRM_CHANNEL=msedge npm run test:e2e   # Edge instead of Chrome
 npx playwright show-report e2e-report # after a run: traces and screenshots of failures
 ```
 
-`DRM_SERVER` and `PKI_OUT` work as for the Vitest suite. `viewer-tier-e.mjs` (Edge with the
+`DRM_MANAGED=1` + `DRM_SERVER`/`PKI_OUT` work as for the Vitest suite. `viewer-tier-e.mjs` (Edge with the
 extension and the protected viewer) stays outside it: it needs a desktop session, the registered
 native host and the agent builds.
 
 ## Running the Vitest suite
 
-Needs Node >= 24.7 (ML-KEM/ML-DSA), the test PKI (`pki/make-pki.sh`), and the stack up and seeded:
+Needs Node >= 24.7 (ML-KEM/ML-DSA) and Docker:
 
 ```sh
-cd deploy && docker compose up -d nuxt-mtls ocsp-classical ocsp-pq   # + npm run db:seed once
 cd tests && npm install
-npm test            # ~10 s: 62 tests
+npm test            # ~2-3 min first run (PKI build + image build), ~90 s after: 203 tests
 npm run test:slow   # + the timed checks P3-13, P3-14, P6-04: ~4 min
 ```
 
-`api/global-setup.ts` stops early with a clear message if the server, the PKI or the seed is
-missing. A few tests call `docker` (openssl chain checks, the S3 at-rest check, psql for the
-renewal and audit-tamper checks) and are skipped when docker isn't available. Under heavy memory
-pressure `docker ps` itself can fail, and those tests then skip rather than fail: check that a run
-skipped only the 3 slow tests. P9-54, P9-63 and P9-64 (`p9-log-shipping.test.ts`) run only when the `opensearch`
-compose profile is up, P9-56/P9-57 (`p9-proxy.test.ts`) only when the `proxy` profile is, and P9-59 to P9-62
-(`p9-kms.test.ts`) only when nuxt-mtls runs with `KMS_PROVIDER=kmip` (profile `kms`) or
-`openbao` (profile `openbao`); they test whichever it is.
+`api/global-setup.ts` provisions the test stack (via `lib/test-stack.mjs`) and re-invokes
+Vitest with its env, then stops early with a clear message if the server, the PKI or the seed
+is missing. A few tests call `docker` fine-print (openssl chain checks, the S3 at-rest check,
+psql for the renewal and audit-tamper checks) and are skipped when docker isn't available.
+Under heavy memory pressure `docker ps` itself can fail, and those tests then skip rather
+than fail: check that a run skipped only the expected slow/profile-gated rows. P9-54, P9-63
+and P9-64 (`p9-log-shipping.test.ts`) run only when the `opensearch` compose profile is up,
+P9-56/P9-57 (`p9-proxy.test.ts`) only when the `proxy` profile is (the test stack includes a
+proxy, so they run there), and P9-59 to P9-62 (`p9-kms.test.ts`) only when nuxt-mtls runs with
+`KMS_PROVIDER=kmip` (profile `kms`) or `openbao` (profile `openbao`); they test whichever it
+is — use `DRM_MANAGED=1` against such a stack for those.
 `licenseSignerKey()` in `lib/drm.mjs` fetches the signing certificate from the server
 (`GET /api/license/signer`), because with the KMS it isn't the one in `pki/out`.
-`DRM_SERVER=https://localhost:443 npm test` runs the whole suite through the passthrough proxy. The tamper test
-always restores the row it changes.
+`DRM_MANAGED=1 DRM_SERVER=https://localhost:443 npm test` runs the whole suite through the
+dev passthrough proxy. The tamper test always restores the row it changes.
 
 Every test creates its own content from `manual/fixtures/`, so the suite can run repeatedly
 against the same database. It does leave that content behind (see the test plan's "Reset and
-cleanup").
+cleanup"). Rebuilding the test PKI while keeping the test database leaves stale serials
+enrolled — `test-stack.ps1 -Down -Volumes` (or `docker volume rm rudrm-test_*` plus deleting
+`pki/out-test`) resets both together.
 
 Test names start with the test-plan row ID (`P3-11 ...`), so a failure points at the row that
 explains the expected behaviour.

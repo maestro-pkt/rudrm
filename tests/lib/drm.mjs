@@ -7,8 +7,19 @@
 //
 // Needs Node >= 24.7 (bundled OpenSSL 3.5: ML-KEM, ML-DSA, X25519MLKEM768).
 //
-// Environment: DRM_SERVER (default https://localhost:8443), PKI_OUT (default
-// <repo>/pki/out).
+// Environment (TODO #103 - the tests preconfigure themselves):
+//   DRM_MANAGED=1  set by api/global-setup.ts / e2e/global-setup.ts when they provision the
+//                  dedicated `rudrm-test` stack (deploy/docker-compose.test.yml): the PKI is
+//                  <repo>/pki/out-test, the server is https://localhost:18443, containers are
+//                  rudrm-test-* and PKI_USER_DOMAIN names the sample people's domain.
+//   DRM_SERVER     server origin (default https://localhost:8443, the dev stack's debug port)
+//   PKI_OUT        test PKI directory (default <repo>/pki/out)
+//   PKI_USER_DOMAIN  sample people's email domain (default rudrm.test)
+//   DRM_POSTGRES_CONTAINER / DRM_NUXT_MTLS_CONTAINER / DRM_PROXY_CONTAINER /
+//   DRM_OPENBAO_CONTAINER / DRM_KMS_CONTAINER / DRM_OPENSEARCH_CONTAINER /
+//   DRM_VECTOR_CONTAINER / DRM_AUDIT_SHIPPER_CONTAINER
+//                  container names (defaults match the `drm` dev project; global setup points
+//                  them at `rudrm-test`, and a renamed project can set them too)
 import { request } from "node:https";
 import {
   createDecipheriv,
@@ -28,9 +39,45 @@ import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO = resolve(HERE, "..", "..");
-export const PKI_OUT = resolve(process.env.PKI_OUT ?? join(REPO, "pki", "out"));
-export const SERVER = new URL(process.env.DRM_SERVER ?? "https://localhost:8443");
+export const MANAGED = process.env.DRM_MANAGED === "1";
+export const PKI_OUT = resolve(process.env.PKI_OUT ?? (MANAGED ? join(REPO, "pki", "out-test") : join(REPO, "pki", "out")));
+export const SERVER = new URL(process.env.DRM_SERVER ?? (MANAGED ? "https://localhost:18443" : "https://localhost:8443"));
 export const FIXTURES = join(REPO, "tests", "manual", "fixtures");
+export const PKI_USER_DOMAIN = process.env.PKI_USER_DOMAIN ?? "rudrm.test";
+
+/**
+ * The `name@domain` emails of the sample people (alice/bob/carol/mallory for a test PKI built
+ * with PKI_SAMPLES=1). Derived from each certificate's CN, so a PKI built with a different
+ * PKI_USER_DOMAIN (or issued people) needs no test edits - the tests follow the PKI.
+ */
+export function sampleEmail(who) {
+  const cn = new X509Certificate(identity(who).cert).subject.split("\n").find((l) => l.startsWith("CN="))?.slice(3).trim();
+  if (!cn?.includes("@")) throw new Error(`sample identity ${who}: certificate CN "${cn}" is not an email - build the test PKI with make-pki.sh`);
+  return cn;
+}
+export const emails = {
+  alice: () => sampleEmail("alice"),
+  bob: () => sampleEmail("bob"),
+  carol: () => sampleEmail("carol"),
+  mallory: () => sampleEmail("mallory"),
+  for: (who) => sampleEmail(who),
+};
+
+/** Container names, overridable for a renamed Compose project; global setup sets them for `rudrm-test`. */
+export const CONTAINERS = {
+  postgres: process.env.DRM_POSTGRES_CONTAINER ?? "drm-postgres-1",
+  nuxtMtls: process.env.DRM_NUXT_MTLS_CONTAINER ?? "drm-nuxt-mtls-1",
+  proxy: process.env.DRM_PROXY_CONTAINER ?? "drm-proxy-1",
+  kms: process.env.DRM_KMS_CONTAINER ?? "drm-kms-1",
+  openbao: process.env.DRM_OPENBAO_CONTAINER ?? "drm-openbao-1",
+  opensearch: process.env.DRM_OPENSEARCH_CONTAINER ?? "drm-opensearch-1",
+  vector: process.env.DRM_VECTOR_CONTAINER ?? "drm-vector-1",
+  auditShipper: process.env.DRM_AUDIT_SHIPPER_CONTAINER ?? "drm-audit-shipper-1",
+  /** The project's default network (<project>_default), derived from a container name. */
+  get network() {
+    return `${this.nuxtMtls.replace(/-nuxt-mtls-\d+$/, "")}_default`;
+  },
+};
 
 export function nodeVersionOk() {
   const [major, minor] = process.versions.node.split(".").map(Number);
@@ -213,10 +260,16 @@ export function readBodyArg(arg) {
   return expandTemplate(readFileSync(file, "utf8"), dirname(file));
 }
 
-/** A tests/manual/fixtures JSON body, templates expanded, as an object. */
+/**
+ * A tests/manual/fixtures JSON body, templates expanded, as an object. Fixtures name the
+ * sample people by their PKI file names ("bob"); `email("<name>@...")` placeholders are
+ * rewritten to that person's certificate CN, so a test PKI on another domain needs no
+ * fixture edits (`expandTemplate`'s ${...} syntax is untouched - this runs after it).
+ */
 export function fixture(name, overrides = {}) {
   const file = join(FIXTURES, name);
-  return { ...JSON.parse(expandTemplate(readFileSync(file, "utf8"), FIXTURES)), ...overrides };
+  const text = expandTemplate(readFileSync(file, "utf8"), FIXTURES).replace(/"(alice|bob|carol|mallory)@[^"]+"/g, (_, who) => `"${sampleEmail(who)}"`);
+  return { ...JSON.parse(text), ...overrides };
 }
 
 // --------------------------------------------------------------------- crypto
@@ -314,11 +367,30 @@ export function deviceKeyFor({ device = "device-01", wrongKey = false } = {}) {
  * (server/utils/device-auth.ts): a fresh nonce, then sign `${nonce}\n${purpose}`.
  * tpmKey (a P-256 private key) adds tpmSignature, as a TPM-enrolled device
  * does; tpmPurpose makes that one sign something else (tests only).
+ *
+ * The nonce route is rate-limited per client address (middleware/rate-limit.ts,
+ * group "attest": burst 60, 120/min), and every test runs cert-less from the
+ * same loopback address - so a long serial suite legitimately earns 429s.
+ * Retry those (honouring Retry-After, capped) instead of failing the test;
+ * the limit itself is covered by p9-rate-limit.test.ts.
  */
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function nonceWithRetry(body, path = "/api/attest/nonce", attempts = 4) {
+  for (let i = 0; ; i++) {
+    const n = await http("none", "POST", path, body);
+    if (n.status === 429 && i < attempts - 1) {
+      const retryAfter = Number(n.headers?.["retry-after"]);
+      await sleepMs(Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 5000) : 1200);
+      continue;
+    }
+    if (n.status >= 400) throw new Error(`nonce: HTTP ${n.status} ${errorText(n)}`);
+    return n.data.nonce;
+  }
+}
+
 export async function deviceSigned(deviceId, key, purpose, tpmKey, tpmPurpose = purpose) {
-  const n = await http("none", "POST", "/api/attest/nonce", { deviceId });
-  if (n.status >= 400) throw new Error(`nonce: HTTP ${n.status} ${errorText(n)}`);
-  const { nonce } = n.data;
+  const nonce = await nonceWithRetry({ deviceId });
   const input = (p) => Buffer.from(p ? `${nonce}\n${p}` : nonce, "utf8");
   const signature = sign(null, input(purpose), key).toString("base64");
   if (!tpmKey) return { deviceId, nonce, signature };
@@ -337,9 +409,21 @@ export async function enrolRequest({ mlDsa, tpm, name, machine, purpose, omitTpm
   const spki = (k) => k.publicKey.export({ type: "spki", format: "der" }).toString("base64");
   const mlDsaSpki = spki(mlDsa);
   const tpmSpki = spki(tpm);
-  const n = await http("none", "POST", "/api/enrol/nonce", { mlDsaSpki });
-  if (n.status >= 400) return n;
-  const { nonce } = n.data;
+  // enrol/nonce is rate-limited too (group "enrol"); a 429 here used to fail
+  // the P10 tests outright. Retry, but return the response (not throw) on a
+  // real error, as before - callers assert on status.
+  let nonce;
+  for (let i = 0; ; i++) {
+    const n = await http("none", "POST", "/api/enrol/nonce", { mlDsaSpki });
+    if (n.status === 429 && i < 3) {
+      const retryAfter = Number(n.headers?.["retry-after"]);
+      await sleepMs(Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 5000) : 1200);
+      continue;
+    }
+    if (n.status >= 400) return n;
+    nonce = n.data.nonce;
+    break;
+  }
   const chain = machine ? machine.chainPem.map((pem) => new X509Certificate(pem).raw) : [];
   const leaf = chain.length ? createHash("sha256").update(chain[0]).digest("hex") : "";
   const digest = sha256b64url(`${mlDsaSpki}\n${tpmSpki}\n${name}\n${leaf}`);

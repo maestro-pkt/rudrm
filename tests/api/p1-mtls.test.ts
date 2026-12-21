@@ -2,7 +2,7 @@
 // manual; the landing page's server side is covered at the end.
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { certFingerprint, http, PKI_OUT } from "../lib/drm.mjs";
+import { certFingerprint, http, PKI_OUT, emails} from "../lib/drm.mjs";
 import { dockerAvailable, expectStatus } from "./util";
 
 /** openssl inside alpine/openssl with pki/out mounted at /p (the test plan's own commands). */
@@ -85,7 +85,7 @@ describe("P1 public landing page (no cert needed) vs everything else", () => {
   });
 
   it("P1-15 /api/session names the signed-in user, or the cert problem", async () => {
-    expect((await http("alice", "GET", "/api/session")).data).toMatchObject({ signedIn: true, email: "alice@rudrm.test" });
+    expect((await http("alice", "GET", "/api/session")).data).toMatchObject({ signedIn: true, email: emails.alice() });
     expect((await http("mallory", "GET", "/api/session")).data).toMatchObject({ signedIn: false, reason: "client certificate revoked" });
   });
 

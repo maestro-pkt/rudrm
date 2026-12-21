@@ -23,6 +23,15 @@ password qIm1VXpm9xsb9dGYsZkk
 Send the password separately from the .p12. Nothing has been imported anywhere.
 ```
 
+```
+db:seed is only for the sample identities (alice, bob, …) and leaves the certs table mapped by fingerprint. An ad-hoc person goes through the admin console instead:
+1. Admin → People → Add person… creates the account (POST /api/admin/users, server/server/api/admin/users/index.post.ts:27) and shows a pkiCommand.
+2. Run .\pki\user-pki.ps1 add <email> on the CA machine.
+3. In the Enroll a certificate dialog (or the row's Enroll certificate…) upload the resulting .crt . That calls POST /api/admin/users/:id/certs (server/server/api/admin/users/id/certs.post.ts:15), which validates it via checkUserCertificate() and inserts the certs row.
+Full steps are in site/configure/people.md.
+
+```
+
 ## To start the agent for alice (PowerShell, with the server running; its container was up when I checked):
 
 ```

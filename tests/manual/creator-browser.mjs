@@ -15,14 +15,15 @@ import { createRequire } from "node:module";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CONTAINERS, emails, PKI_OUT, SERVER, PKI_USER_DOMAIN} from "../lib/drm.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const requireFrom = createRequire(
   process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
 );
 const { chromium } = requireFrom("playwright");
-const PKI_OUT = resolve(process.env.PKI_OUT ?? join(HERE, "..", "..", "pki", "out"));
-const SERVER = process.env.DRM_SERVER ?? "https://localhost:8443";
+
+
 
 const args = process.argv.slice(2);
 const flag = (name, dflt) => {
@@ -107,7 +108,7 @@ try {
   await alice.getByRole("combobox", { name: "Person to send to" }).click();
   await alice.getByRole("option", { name: /Bob/ }).click();
   await alice.getByRole("button", { name: "Add", exact: true }).click();
-  await alice.getByRole("cell", { name: /bob@rudrm.test/ }).waitFor();
+  await alice.getByRole("cell", { name: new RegExp(emails.bob().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }).waitFor();
   await shot(alice, "03-new-people");
   await alice.getByRole("button", { name: "Next: check" }).click();
   await alice.getByText("3 paragraphs and 1 image", { exact: true }).waitFor();
@@ -120,7 +121,7 @@ try {
   const kinds = created.data.segments.map((x) => x.kind);
   check("P8-21 create + address through the UI (text + image document)", created.data.contentType === "document" &&
     kinds.filter((k) => k === "rich_text").length === 3 && kinds.includes("image_tile") &&
-    created.data.recipients[0]?.email === "bob@rudrm.test", `item ${itemId}`);
+    created.data.recipients[0]?.email === emails.bob(), `item ${itemId}`);
 
   // edit: key lifetime 15 min, and let Tier D share parts
   await alice.locator("#ttl").fill("15");
@@ -187,7 +188,7 @@ try {
 
   // ---------------------------------------------------------------- admin
   await alice.goto(`${SERVER}/admin`);
-  await alice.getByRole("cell", { name: /carol@rudrm.test/ }).waitFor();
+  await alice.getByRole("cell", { name: new RegExp(emails.carol().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }).waitFor();
   await shot(alice, "07-admin-people");
   await alice.getByRole("tab", { name: "Audit log" }).click();
   await alice.getByRole("button", { name: "Check the chain" }).click();
@@ -202,7 +203,7 @@ try {
   check("P8-28 admin: people, audit chain check, revocations", true, chainText);
 
   // ---------------------------------------------------------------- people
-  const newEmail = `gus.${Date.now().toString(36)}@rudrm.test`;
+  const newEmail = `gus.${Date.now().toString(36)}@${PKI_USER_DOMAIN}`;
   const userPki = (...a) => execFileSync("docker", ["run", "--rm", "-v", `${resolve(PKI_OUT, "..")}:/pki`, "-e", "HOME=/tmp",
     "--entrypoint", "sh", "alpine/openssl:latest", "/pki/user-pki.sh", ...a], { encoding: "utf8", stdio: "pipe" });
   await alice.getByRole("tab", { name: "People" }).click();

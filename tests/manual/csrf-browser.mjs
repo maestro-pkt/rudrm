@@ -15,23 +15,23 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fixture, http } from "../lib/drm.mjs";
+import { emails, fixture, http, SERVER, CONTAINERS, PKI_OUT} from "../lib/drm.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const requireFrom = createRequire(
   process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
 );
 const { chromium } = requireFrom("playwright");
-const PKI_OUT = resolve(process.env.PKI_OUT ?? join(HERE, "..", "..", "pki", "out"));
-const SERVER = process.env.DRM_SERVER ?? "https://localhost:8443";
+
+
 const args = process.argv.slice(2);
 const channel = args.includes("--channel") ? args[args.indexOf("--channel") + 1] : "chrome";
 const psql = (sql) =>
-  execFileSync("docker", ["exec", "drm-postgres-1", "psql", "-U", "drm", "-d", "drm", "-tAc", sql], { encoding: "utf8" }).trim();
+  execFileSync("docker", ["exec", CONTAINERS.postgres, "psql", "-U", "drm", "-d", "drm", "-tAc", sql], { encoding: "utf8" }).trim();
 
 // An item addressed to bob on E and D; its E policy allows sharing the whole item.
 const made = await http("alice", "POST", "/api/content", fixture("text-basic.json", {
-  title: `CSRF check ${Date.now()}`, recipients: [{ email: "bob@rudrm.test", allowedTiers: ["E", "D"] }],
+  title: `CSRF check ${Date.now()}`, recipients: [{ email: emails.bob(), allowedTiers: ["E", "D"] }],
 }));
 if (made.status !== 200) throw new Error(`create failed: HTTP ${made.status}`);
 const contentId = made.data.id;
@@ -39,7 +39,7 @@ const contentId = made.data.id;
 // A plain HTML form: application/x-www-form-urlencoded is a "simple" request
 // (no CORS preflight), and h3's readBody turns it into an object, so flat
 // fields are enough. range is left out, so the share is the whole item.
-const fields = { contentId, sharedToEmail: "carol@rudrm.test", tier: "E", contextNote: "forged" };
+const fields = { contentId, sharedToEmail: emails.carol(), tier: "E", contextNote: "forged" };
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 const page = `<!doctype html><title>Nothing to see</title>
 <iframe name="sink" id="sink"></iframe>

@@ -6,7 +6,7 @@
 // (P9-51, the same attack from a real browser page: tests/manual/csrf-browser.mjs.)
 import { execFileSync } from "node:child_process";
 import { beforeAll, describe, expect, it } from "vitest";
-import { http, SERVER } from "../lib/drm.mjs";
+import { CONTAINERS, http, SERVER, emails, PKI_USER_DOMAIN} from "../lib/drm.mjs";
 import { createContent, expectStatus, psql } from "./util";
 
 let item: Awaited<ReturnType<typeof createContent>>;
@@ -16,7 +16,7 @@ const ORIGIN = `https://${SERVER.host}`;
 // e.g. with docker-compose.debug.yml: http://127.0.0.1:9464/metrics.
 const METRICS = process.env.DRM_METRICS;
 function inContainer(path: string): { status: number; text: string } {
-  const out = execFileSync("docker", ["exec", "drm-nuxt-mtls-1", "node", "-e",
+  const out = execFileSync("docker", ["exec", CONTAINERS.nuxtMtls, "node", "-e",
     `fetch("http://127.0.0.1:9464${path}").then(async r => process.stdout.write(r.status + "\\n" + await r.text()))`,
   ], { encoding: "utf8" });
   const nl = out.indexOf("\n");
@@ -28,7 +28,7 @@ async function get(path: string) {
   return { status: res.status, text: await res.text() };
 }
 
-const shareBody = () => ({ contentId: item.id, sharedToEmail: "carol@rudrm.test", tier: "E", contextNote: "P9-50" });
+const shareBody = () => ({ contentId: item.id, sharedToEmail: emails.carol(), tier: "E", contextNote: "P9-50" });
 const shares = () => Number(psql(`select count(*) from shares where content_id = '${item.id}'`));
 
 async function scrape(): Promise<string> {
@@ -46,7 +46,7 @@ describe("P9 cross-site requests (T-21)", () => {
     // bob on E and D; E allows sharing the whole item - the case the attack used.
     item = await createContent("alice", "text-basic.json", {
       title: `P9-50 cross-site ${Date.now()}`,
-      recipients: [{ email: "bob@rudrm.test", allowedTiers: ["E", "D"] }],
+      recipients: [{ email: emails.bob(), allowedTiers: ["E", "D"] }],
     });
   });
 
@@ -71,7 +71,7 @@ describe("P9 cross-site requests (T-21)", () => {
     // Read-only requests aren't affected by a cross-site header.
     expectStatus(await http("bob", "GET", `/api/content/${item.id}`, undefined, { headers: { "sec-fetch-site": "cross-site" } }), 200);
     // The browser's same-origin fetch.
-    expectStatus(await http("bob", "POST", "/api/share", { ...shareBody(), sharedToEmail: "carol@rudrm.test" }, {
+    expectStatus(await http("bob", "POST", "/api/share", { ...shareBody(), sharedToEmail: emails.carol() }, {
       headers: { origin: ORIGIN, "sec-fetch-site": "same-origin" },
     }), 200);
     // rudrm-agent / scripts: JSON with no browser headers.
@@ -98,7 +98,7 @@ describe("P9 cross-site requests (T-21)", () => {
     // Ids become ":id" in route labels; no emails, fingerprints or titles anywhere.
     expect(after).toContain('route="/api/content/:id"');
     expect(after).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
-    expect(after).not.toContain("@rudrm.test");
+    expect(after).not.toContain(`@${PKI_USER_DOMAIN}`);
     expect(after).not.toContain("P9-50");
     // Only /metrics, only GET.
     expect((await get("/")).status).toBe(404);

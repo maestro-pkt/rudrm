@@ -3,7 +3,7 @@
 // by its key.
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { attestDevice, decodeToken, deviceKeyFor, deviceSigned, http, lease, tierEProver } from "../lib/drm.mjs";
+import { attestDevice, decodeToken, deviceKeyFor, deviceSigned, http, lease, tierEProver, emails} from "../lib/drm.mjs";
 import { createContent, deviceId, expectStatus, license, psql } from "./util";
 
 describe("P10 devices have no owner", () => {
@@ -40,13 +40,13 @@ describe("P10 devices have no owner", () => {
     const item = await createContent("alice", "text-e-only.json");
     const dev = await deviceId();
     const att = await attestDevice(dev);
-    psql(`update users set status = 'disabled' where email = 'bob@rudrm.test'`);
+    psql(`update users set status = 'disabled' where email = '${emails.bob()}'`);
     try {
       expectStatus(await license("bob", item.id, "E", att), 401);
       const proof = await deviceSigned(dev, deviceKeyFor(), "clip-pending\nword");
       expectStatus(await http("bob", "POST", "/api/clip/pending", { ...proof, targetApp: "word" }), 401);
     } finally {
-      psql(`update users set status = 'active' where email = 'bob@rudrm.test'`);
+      psql(`update users set status = 'active' where email = '${emails.bob()}'`);
     }
   });
 

@@ -1,7 +1,7 @@
 // site/verify/test-plan.md phase 5 - sharing + audit. text-basic.json gives Tier D
 // canShare (ranges) but not canShareWhole, and addresses bob for Tier D only.
 import { beforeAll, describe, expect, it } from "vitest";
-import { aesGcmDecrypt, fixture, http, lease } from "../lib/drm.mjs";
+import { aesGcmDecrypt, fixture, http, lease, emails} from "../lib/drm.mjs";
 import { createContent, dockerAvailable, expectStatus, getJson, license, psql } from "./util";
 
 const paragraphs = (fixture("text-basic.json").text as string).split("\n\n");
@@ -19,24 +19,24 @@ beforeAll(async () => {
 
 describe("P5 sharing", () => {
   it("P5-01 the directory lists other users, never the caller", async () => {
-    const emails = (await getJson("bob", "/api/users/directory")).map((u: any) => u.email);
-    expect(emails).toEqual(expect.arrayContaining(["alice@rudrm.test", "carol@rudrm.test"]));
-    expect(emails).not.toContain("bob@rudrm.test");
+    const directoryEmails = (await getJson("bob", "/api/users/directory")).map((u: any) => u.email);
+    expect(directoryEmails).toEqual(expect.arrayContaining([emails.alice(), emails.carol()]));
+    expect(directoryEmails).not.toContain(emails.bob());
   });
 
   it("P5-02 bob can't share the whole item (tier D has no canShareWhole)", async () => {
-    expectStatus(await share("bob", { sharedToEmail: "carol@rudrm.test", range: { kind: "whole" } }), 403,
+    expectStatus(await share("bob", { sharedToEmail: emails.carol(), range: { kind: "whole" } }), 403,
       "sharing the whole item is not permitted for this tier");
   });
 
   it("P5-03 bob can't share at a tier he doesn't have", async () => {
-    expectStatus(await share("bob", { sharedToEmail: "carol@rudrm.test", tier: "E", range: { kind: "range", startIndex: 0, endIndex: 1 } }),
+    expectStatus(await share("bob", { sharedToEmail: emails.carol(), tier: "E", range: { kind: "range", startIndex: 0, endIndex: 1 } }),
       403, "tier E is not available to you for this content");
   });
 
   it("P5-04 bob shares paragraphs 0-1 with a note", async () => {
     expectStatus(await share("bob", {
-      sharedToEmail: "carol@rudrm.test", contextNote: "Carol - see the first two paragraphs",
+      sharedToEmail: emails.carol(), contextNote: "Carol - see the first two paragraphs",
       range: { kind: "range", startIndex: 0, endIndex: 1 },
     }), 200);
   });
@@ -69,12 +69,12 @@ describe("P5 sharing", () => {
   });
 
   it("P5-08 carol can't re-share beyond her range", async () => {
-    expectStatus(await share("carol", { sharedToEmail: "alice@rudrm.test", range: { kind: "range", startIndex: 0, endIndex: 2 } }),
+    expectStatus(await share("carol", { sharedToEmail: emails.alice(), range: { kind: "range", startIndex: 0, endIndex: 2 } }),
       403, "you can't re-share outside the range you were given");
   });
 
   it("P5-09 carol can re-share inside her range", async () => {
-    expectStatus(await share("carol", { sharedToEmail: "alice@rudrm.test", range: { kind: "range", startIndex: 1, endIndex: 1 } }), 200);
+    expectStatus(await share("carol", { sharedToEmail: emails.alice(), range: { kind: "range", startIndex: 1, endIndex: 1 } }), 200);
   });
 });
 

@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { FIXTURES, fixture, http, makePng } from "../lib/drm.mjs";
+import { CONTAINERS, FIXTURES, fixture, http, makePng, emails } from "../lib/drm.mjs";
 import { createContent, dockerAvailable, expectStatus, getJson } from "./util";
 
 let content: Awaited<ReturnType<typeof createContent>>;
@@ -28,7 +28,7 @@ describe("P2 text content", () => {
 
   it("P2-03 recipient tiers must be a subset of the item's", async () => {
     expectStatus(await http("alice", "POST", "/api/content", fixture("bad-recipient-tier.json")), 400,
-      "recipient bob@rudrm.test: tier E is not in the item's allowedTiers");
+      `recipient ${emails.bob()}: tier E is not in the item's allowedTiers`);
   });
 
   it("P2-04 window must be ordered", async () => {
@@ -59,7 +59,7 @@ describe("P2 text content", () => {
 
   it.skipIf(!dockerAvailable())("P2-09 segments are ciphertext at rest in RustFS", () => {
     const blob = execFileSync("docker", [
-      "run", "--rm", "--network", "drm_default",
+      "run", "--rm", "--network", CONTAINERS.network,
       "-e", "AWS_ACCESS_KEY_ID=drm-rustfs", "-e", "AWS_SECRET_ACCESS_KEY=drm-rustfs-secret", "-e", "AWS_DEFAULT_REGION=us-east-1",
       "amazon/aws-cli", "--endpoint-url", "http://rustfs:9000", "s3", "cp", `s3://drm-content/content/${content.id}/segments/0`, "-",
     ], { env: { ...process.env, MSYS_NO_PATHCONV: "1" }, maxBuffer: 1 << 20 });

@@ -8,7 +8,7 @@ import { X509Certificate, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { aesGcmDecrypt, decodeToken, http, lease, licenseSignerCert, PKI_OUT } from "../lib/drm.mjs";
+import { aesGcmDecrypt, CONTAINERS, decodeToken, http, lease, licenseSignerCert, PKI_OUT } from "../lib/drm.mjs";
 import { createContent, expectStatus, license, psql } from "./util";
 
 function container(name: string): boolean {
@@ -21,14 +21,14 @@ function container(name: string): boolean {
 }
 function serverEnv(name: string): string {
   try {
-    return execFileSync("docker", ["exec", "drm-nuxt-mtls-1", "printenv", name], { encoding: "utf8" }).trim();
+    return execFileSync("docker", ["exec", CONTAINERS.nuxtMtls, "printenv", name], { encoding: "utf8" }).trim();
   } catch {
     return "";
   }
 }
-const provider = container("drm-nuxt-mtls-1") ? serverEnv("KMS_PROVIDER") : "";
-const backend = provider === "kmip" && container("drm-kms-1") ? "kmip"
-  : provider === "openbao" && container("drm-openbao-1") ? "openbao" : "";
+const provider = container(CONTAINERS.nuxtMtls) ? serverEnv("KMS_PROVIDER") : "";
+const backend = provider === "kmip" && container(CONTAINERS.kms) ? "kmip"
+  : provider === "openbao" && container(CONTAINERS.openbao) ? "openbao" : "";
 const kmip = backend === "kmip";
 const keyServer = backend !== "";
 // How a DEK wrapped by the current key server is stored.
@@ -38,7 +38,7 @@ const wrappedRe = backend === "kmip" ? /^kmip:rudrm-kek:[A-Za-z0-9+/=]+$/ : /^op
 // utils and their dependencies) and returns its stdout.
 function inServer(script: string, env: Record<string, string> = {}): string {
   const e = Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
-  return execFileSync("docker", ["exec", ...e, "drm-nuxt-mtls-1", "node", "--input-type=module", "-e", script],
+  return execFileSync("docker", ["exec", ...e, CONTAINERS.nuxtMtls, "node", "--input-type=module", "-e", script],
     { encoding: "utf8", timeout: 60_000 });
 }
 
@@ -183,7 +183,7 @@ describe("P9 key backend", () => {
     const item = await createContent("alice", "text-basic.json");
     const before = await viewAll("alice", item.id);
     const run = (provider: string) =>
-      execFileSync("docker", ["exec", "-e", `KMS_PROVIDER=${provider}`, "drm-nuxt-mtls-1", "npm", "run", "-s",
+      execFileSync("docker", ["exec", "-e", `KMS_PROVIDER=${provider}`, CONTAINERS.nuxtMtls, "npm", "run", "-s",
         "kms:rewrap", "--", "--content", item.id], { encoding: "utf8", timeout: 60_000 });
     const dekOf = () => psql(`select wrapped_dek from segments where content_id = '${item.id}'`).split("\n");
 

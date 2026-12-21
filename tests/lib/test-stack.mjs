@@ -1,0 +1,219 @@
+// Self-configuring test stack (TODO #103). Vitest globalSetup and Playwright's globalSetup
+// (`e2e/global-setup.ts`) both call `acquireStack()` before any test runs, so
+// `cd tests && npm test` needs nothing pre-started: no running stack, no built PKI, no seeded
+// database and no edit to deploy/.env - all of it is created here, in a dedicated
+// `rudrm-test` Compose project (own Postgres/RustFS/proxy volumes, own PKI in pki/out-test,
+// loopback ports 18443/14443) that never touches a developer's `drm` stack.
+//
+// Set DRM_MANAGED=1 (with DRM_SERVER/PKI_OUT already pointing at a running stack) to reuse an
+// external stack as-is - e.g. `DRM_SERVER=https://localhost:443 DRM_MANAGED=1 npm test` through
+// the dev front door, or a KMS/OpenBao/OpenSearch stack for the profile-gated rows. In that
+// mode nothing is provisioned here and the suites talk to whatever DRM_SERVER names, with
+// PKI_OUT (default pki/out) and the container names from the environment.
+//
+// Provisioning means - unless DRM_MANAGED=1:
+//   1. build the test PKI in pki/out-test (make-pki.sh) if <pki>/classical/users/alice.crt is
+//      missing (a fresh or emptied out-test counts as missing; an existing PKI is reused, so
+//      repeated runs stay fast, and `npm run test:down` + deleting out-test resets it);
+//   2. `docker compose -p rudrm-test -f deploy/docker-compose.yml
+//        -f deploy/docker-compose.test.yml -f deploy/docker-compose.pki-local.yml
+//        --env-file deploy/test.env up -d --wait
+//        nuxt-mtls postgres rustfs rustfs-init proxy-cert proxy ocsp-classical ocsp-pq`;
+//   3. inside nuxt-mtls: `npm run db:migrate` then `npm run db:seed` (both idempotent).
+// The server it leaves running is the baked `prod` image (deploy/docker-compose.test.yml),
+// listening on 127.0.0.1:18443 (app) and 127.0.0.1:14443 (front door). lib/drm.mjs reads the
+// environment at import time, so each runner hands off differently:
+//   - Vitest (api/global-setup.ts): the bootstrap process provisions via a child
+//     (`--provision`, prints the exports as JSON), applies them, then re-invokes Vitest's
+//     CLI - guarded by DRM_TEST_STACK_DONE so it does not loop.
+//   - Playwright (playwright.config.ts): provisions inline, then dynamic-imports
+//     lib/drm.mjs so baseURL, fixtures and workers all see the test stack.
+// acquireStack() is the shared primitive: with DRM_MANAGED=1 it is a no-op returning
+// {managed:true}; otherwise it provisions in a child and applies the exports to
+// process.env, returning {managed:false, exports}.
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+export const REPO = resolve(HERE, "..", "..");
+
+/** The test Compose project and its files (shared with `npm run test:stack` / `test:down`). */
+export const TEST_PROJECT = "rudrm-test";
+export const TEST_COMPOSE_FILES = [
+  join(REPO, "deploy", "docker-compose.yml"),
+  join(REPO, "deploy", "docker-compose.test.yml"),
+  join(REPO, "deploy", "docker-compose.pki-local.yml"),
+];
+export const TEST_ENV_FILE = join(REPO, "deploy", "test.env");
+/** Guard mode (DRM_GUARDS=1): small T-31/T-32 limits for p9-rate-limit's live tests. */
+export const TEST_GUARDS_ENV_FILE = join(REPO, "deploy", "test-guards.env");
+export const TEST_SERVICES = ["nuxt-mtls", "postgres", "rustfs", "rustfs-init", "proxy-cert", "proxy", "ocsp-classical", "ocsp-pq"];
+export const TEST_PKI_OUT = join(REPO, "pki", "out-test");
+export const TEST_APP_PORT = process.env.TEST_APP_PORT ?? "18443";
+export const TEST_PROXY_PORT = process.env.TEST_PROXY_PORT ?? "14443";
+
+/** Container names for the `rudrm-test` project (lib/drm.mjs's CONTAINERS defaults name `drm`). */
+export const TEST_CONTAINERS = {
+  postgres: `${TEST_PROJECT}-postgres-1`,
+  nuxtMtls: `${TEST_PROJECT}-nuxt-mtls-1`,
+  proxy: `${TEST_PROJECT}-proxy-1`,
+  kms: `${TEST_PROJECT}-kms-1`,
+  openbao: `${TEST_PROJECT}-openbao-1`,
+  opensearch: `${TEST_PROJECT}-opensearch-1`,
+  vector: `${TEST_PROJECT}-vector-1`,
+  auditShipper: `${TEST_PROJECT}-audit-shipper-1`,
+};
+
+/** Subprocess env for the test stack: pin PKI/env here so nothing leaks from deploy/.env. */
+const testStackEnv = (extra = {}) => ({
+  ...process.env,
+  PKI_DIR: join(REPO, "pki", "out-test"),
+  PKI_USER_DOMAIN: process.env.PKI_USER_DOMAIN ?? "rudrm.test",
+  PKI_OUT_DIR: "out-test",
+  COMPOSE_FILE: "docker-compose.yml,docker-compose.test.yml,docker-compose.pki-local.yml",
+  COMPOSE_PATH_SEPARATOR: ",",
+  KMS_PROVIDER: "file",
+  LICENSE_SIGNER: "",
+  TEST_APP_PORT,
+  TEST_PROXY_PORT,
+  ...extra,
+});
+
+function compose(args, opts = {}) {
+  const envFile = process.env.DRM_GUARDS === "1" ? TEST_GUARDS_ENV_FILE : TEST_ENV_FILE;
+  const cmd = ["compose", "-p", TEST_PROJECT, ...TEST_COMPOSE_FILES.flatMap((f) => ["-f", f]), "--env-file", TEST_ENV_FILE, "--env-file", envFile, ...args];
+  try {
+    return execFileSync("docker", cmd, { encoding: "utf8", stdio: "pipe", env: testStackEnv(), cwd: join(REPO, "deploy"), ...opts });
+  } catch (e) {
+    const detail = (e.stderr?.toString() || e.stdout?.toString() || e.message || "").trim();
+    throw new Error(`docker ${cmd.join(" ")} failed${detail ? `:\n${detail}` : ""}`);
+  }
+}
+
+function dockerRunPki(args) {
+  const env = testStackEnv({ HOME: "/tmp" });
+  const pass = Object.entries(env).filter(([k]) => ["PKI_OUT_DIR", "PKI_USER_DOMAIN"].includes(k)).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
+  try {
+    return execFileSync(
+      "docker",
+      ["run", "--rm", "-v", `${join(REPO, "pki")}:/pki`, "-e", "HOME=/tmp", ...pass,
+        "--entrypoint", "sh", "alpine/openssl:latest", "/pki/make-pki.sh", ...args],
+      { encoding: "utf8", stdio: "pipe", env: { ...process.env, MSYS_NO_PATHCONV: "1" } },
+    );
+  } catch (e) {
+    const detail = (e.stderr?.toString() || e.stdout?.toString() || e.message || "").trim();
+    throw new Error(`building the test PKI (make-pki.sh) failed${detail ? `:\n${detail}` : ""}`);
+  }
+}
+
+/** 1. Build the test PKI if missing (an emptied or absent out-test is treated as missing). */
+export function ensureTestPki() {
+  if (existsSync(join(TEST_PKI_OUT, "classical", "users", "alice.crt"))) return false;
+  dockerRunPki([]);
+  if (!existsSync(join(TEST_PKI_OUT, "classical", "users", "alice.crt"))) {
+    throw new Error(`test PKI build did not produce ${join(TEST_PKI_OUT, "classical", "users", "alice.crt")}`);
+  }
+  return true;
+}
+
+/**
+ * 2. Bring the test stack up (idempotent) and wait until its services are healthy.
+ *    `up -d --wait` on a cold start can race the one-shot jobs (rustfs-init,
+ *    proxy-cert) exiting before nuxt-mtls reports healthy, so retry once - the
+ *    second `up` is a no-op that simply waits again.
+ */
+export function upTestStack() {
+  try {
+    compose(["up", "-d", "--wait", ...TEST_SERVICES]);
+  } catch {
+    compose(["up", "-d", "--wait", ...TEST_SERVICES]);
+  }
+}
+
+/** 3. Migrate + seed inside nuxt-mtls (idempotent; seed maps the test PKI's certs to users). */
+export function migrateAndSeed() {
+  const run = (args) => execFileSync("docker", ["exec", TEST_CONTAINERS.nuxtMtls, "npm", "run", "-s", ...args],
+    { encoding: "utf8", stdio: "pipe" });
+  run(["db:migrate"]);
+  // seed.ts reads PKI_OUT (in-container /pki) and PKI_USER_DOMAIN from nuxt-mtls's env
+  // (docker-compose.test.yml sets both), so no extra flags are needed here.
+  run(["db:seed"]);
+}
+
+/**
+ * The env the suites must see once the test stack is up: DRM_SERVER at the test app port,
+ * PKI_OUT at the test PKI, PKI_USER_DOMAIN from the environment (default rudrm.test - the
+ * domain lib/drm.mjs assumes, and the one make-pki.sh was given), and the rudrm-test
+ * container names. Exported by the child process (below) as JSON and applied to
+ * process.env by acquireStack() before lib/drm.mjs is imported.
+ */
+export function testStackExports() {
+  return {
+    DRM_MANAGED: "1",
+    DRM_SERVER: `https://localhost:${TEST_APP_PORT}`,
+    PKI_OUT: TEST_PKI_OUT,
+    PKI_USER_DOMAIN: process.env.PKI_USER_DOMAIN ?? "rudrm.test",
+    DRM_POSTGRES_CONTAINER: TEST_CONTAINERS.postgres,
+    DRM_NUXT_MTLS_CONTAINER: TEST_CONTAINERS.nuxtMtls,
+    DRM_PROXY_CONTAINER: TEST_CONTAINERS.proxy,
+    DRM_KMS_CONTAINER: TEST_CONTAINERS.kms,
+    DRM_OPENBAO_CONTAINER: TEST_CONTAINERS.openbao,
+    DRM_OPENSEARCH_CONTAINER: TEST_CONTAINERS.opensearch,
+    DRM_VECTOR_CONTAINER: TEST_CONTAINERS.vector,
+    DRM_AUDIT_SHIPPER_CONTAINER: TEST_CONTAINERS.auditShipper,
+  };
+}
+
+/** Run provisioning in this process (child mode, `--provision`): print the exports as JSON. */
+export function provisionAndPrintExports() {
+  if (process.env.DRM_MANAGED !== "1") {
+    ensureTestPki();
+    upTestStack();
+    migrateAndSeed();
+  }
+  process.stdout.write(JSON.stringify(testStackExports()));
+}
+
+/**
+ * What every runner calls first. With DRM_MANAGED=1 the caller already points DRM_SERVER/
+ * PKI_OUT at a running stack, so this is a no-op (use it for a KMS/OpenBao/OpenSearch stack,
+ * or `DRM_SERVER=https://localhost:443` through the dev front door). Otherwise it provisions
+ * the dedicated test stack in a child process (so lib/drm.mjs, imported afterwards, sees the
+ * exports) and applies them to this process's env. Throws with the child's stderr on failure,
+ * so `npm test` fails fast with one clear message.
+ */
+export function acquireStack() {
+  if (process.env.DRM_MANAGED === "1") return { managed: true };
+  const childEnv = { ...process.env, PKI_OUT_DIR: "out-test" };
+  delete childEnv.DRM_MANAGED; // child must provision: anything-but-"1" means unmanaged
+  const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--provision"], {
+    encoding: "utf8",
+    env: childEnv,
+    stdio: "pipe",
+  });
+  if (child.status !== 0) {
+    throw new Error(`test stack provisioning failed:\n${child.stderr || child.stdout || "(no output)"}`);
+  }
+  const exportsJson = child.stdout.trim().split("\n").filter(Boolean).pop();
+  let parsed;
+  try {
+    parsed = JSON.parse(exportsJson);
+  } catch {
+    throw new Error(`test stack provisioning printed no exports:\n${child.stdout}\n${child.stderr}`);
+  }
+  Object.assign(process.env, parsed);
+  return { managed: false, exports: parsed };
+}
+
+/** `npm run test:down` (and the CLI below): stop the test stack. Volumes survive for reuse. */
+export function downTestStack() {
+  compose(["down"]);
+}
+
+if (process.argv.includes("--provision")) provisionAndPrintExports();
+if (process.argv.includes("--down")) {
+  downTestStack();
+  process.stdout.write("test stack stopped (volumes kept; delete pki/out-test for a fresh PKI)\n");
+}
