@@ -1,7 +1,16 @@
 <script setup lang="ts">
+import { inProtectedViewer } from "~/utils/drm-extension";
+
 const toast = useToast();
 const session = useSession();
 const route = useRoute();
+// Set after mount so server and client hydrate the same markup. Inside
+// rudrm-agent's protected viewer the console links are hidden; the viewer
+// page teleports its own action buttons into the slot below instead.
+const protectedViewer = ref(false);
+onMounted(() => {
+  protectedViewer.value = inProtectedViewer();
+});
 const links = computed(() => {
   const s = session.value;
   if (!s?.signedIn) return [];
@@ -32,13 +41,14 @@ const isCurrent = (to: string) =>
   <div class="shell">
     <header class="bar">
       <NuxtLink to="/" class="brand"><BrandLogo />RUDRM</NuxtLink>
-      <nav aria-label="Main">
+      <nav v-if="!protectedViewer" aria-label="Main">
         <NuxtLink v-for="l in links" :key="l.to" :to="l.to" :aria-current="isCurrent(l.to) ? 'page' : undefined">
           {{ l.label }}
           <span v-if="l.to === '/requests' && pending > 0" class="badge" data-testid="requests-badge"
                 :aria-label="`${pending} waiting`">{{ pending }}</span>
         </NuxtLink>
       </nav>
+      <div id="viewer-toolbar-slot" class="viewer-toolbar-slot" :class="{ active: protectedViewer }"></div>
       <p class="who" aria-live="polite">
         <template v-if="session?.signedIn">{{ session.displayName }}</template>
         <template v-else-if="session">Not signed in</template>
@@ -70,6 +80,10 @@ const isCurrent = (to: string) =>
   text-decoration: none;
 }
 nav { display: flex; gap: 1.25rem; flex-wrap: wrap; flex: 1; }
+/* Empty outside the protected viewer; holds the teleported viewer toolbar
+   there, taking the space the nav links would. */
+.viewer-toolbar-slot { display: none; }
+.viewer-toolbar-slot.active { display: flex; align-items: center; gap: 0.5rem 0.75rem; flex: 1; flex-wrap: wrap; min-width: 0; }
 nav a {
   color: var(--pq-bar-muted);
   font-weight: 600;

@@ -1,5 +1,7 @@
 <script setup lang="ts">
-// The viewer is a bare page: no console bar over protected content.
+// The viewer shares the console layout; inside the protected viewer that
+// layout hides the console links and the toolbar below is teleported into
+// its top bar. Left commented for reference: the bare-layout version.
 // definePageMeta({ layout: false });
 
 
@@ -58,6 +60,9 @@ const watermarkLabel = ref("");
 const hidden = ref(false);
 // "E" inside the protected viewer once rudrm-agent attests, else "D".
 const viewTier = ref<"E" | "D">("D");
+// True inside rudrm-agent's protected viewer (set on mount so server and
+// client render the same markup first).
+const protectedViewer = ref(false);
 // Why Tier E isn't available here (shown on the managed-only page).
 const tierEReason = ref("");
 // Capture exclusion for this window (protected viewer): "protected", or why not.
@@ -687,6 +692,7 @@ function removeListeners() {
 }
 
 onMounted(async () => {
+  protectedViewer.value = inProtectedViewer();
   try {
     if (textHost.value) shadow = textHost.value.attachShadow({ mode: "closed" });
     const me = await fetch("/api/session").then((r) => r.json()).catch(() => ({}));
@@ -703,7 +709,7 @@ onMounted(async () => {
     // managed device it gets a "requires managed device" page, not a bare 403.
     const tiers = meta.yourAllowedTiers ?? ["D"];
     let attestation: string | undefined;
-    if (inProtectedViewer()) {
+    if (protectedViewer.value) {
       captureState.value = (await hostInfo()).capture;
       if (tiers.includes("E")) {
         try {
@@ -838,32 +844,37 @@ onUnmounted(() => {
       </p>
       <p v-if="tierEReason">{{ tierEReason }}</p>
     </div>
-    <header v-show="status === 'ready'" class="viewer-toolbar">
-          <button :disabled="(!canClip.word && !canClip.ppt) || clipBusy" aria-haspopup="menu"
-            title="Clip the selection (or the whole item) into Office" @click="copyMenu.toggle($event)">
-            Copy to…
-          </button>
-          <Menu ref="copyMenu" popup :model="copyItems" />
-          <template v-if="canShare.part || canShare.whole">
-            <button aria-haspopup="menu" title="Share this item with other people" @click="shareMenu.toggle($event)">
-              Share with…
+    <!-- Inside the protected viewer this moves into the layout's top bar
+         (no console links there); in a browser it stays its own row. -->
+    <Teleport to="#viewer-toolbar-slot" :disabled="!protectedViewer">
+      <div v-show="status === 'ready'" class="viewer-toolbar" :class="{ 'in-appbar': protectedViewer }"
+        role="toolbar" aria-label="Viewer actions">
+            <button :disabled="(!canClip.word && !canClip.ppt) || clipBusy" aria-haspopup="menu"
+              title="Clip the selection (or the whole item) into Office" @click="copyMenu.toggle($event)">
+              Copy to…
             </button>
-            <Menu ref="shareMenu" popup :model="shareItems" />
-          </template>
-          <template v-if="canAskPrint">
-            <button aria-haspopup="menu" :disabled="printing" title="Ask the owner for permission to print once"
-              @click="printMenu.toggle($event)">
-              Print…
+            <Menu ref="copyMenu" popup :model="copyItems" />
+            <template v-if="canShare.part || canShare.whole">
+              <button aria-haspopup="menu" title="Share this item with other people" @click="shareMenu.toggle($event)">
+                Share with…
+              </button>
+              <Menu ref="shareMenu" popup :model="shareItems" />
+            </template>
+            <template v-if="canAskPrint">
+              <button aria-haspopup="menu" :disabled="printing" title="Ask the owner for permission to print once"
+                @click="printMenu.toggle($event)">
+                Print…
+              </button>
+              <Menu ref="printMenu" popup :model="printItems" />
+            </template>
+            <a v-if="protectedLink" :href="protectedLink" class="protected-link" @click.prevent="openProtected()"
+              title="Tier E: the agent's own window, hidden from screen capture">Open in protected viewer</a>
+            <button v-else-if="canOpenProtected" @click="openProtected()"
+              title="Tier E: the agent's own window, hidden from screen capture">
+              Open in protected viewer
             </button>
-            <Menu ref="printMenu" popup :model="printItems" />
-          </template>
-          <a v-if="protectedLink" :href="protectedLink" class="protected-link" @click.prevent="openProtected()"
-            title="Tier E: the agent's own window, hidden from screen capture">Open in protected viewer</a>
-          <button v-else-if="canOpenProtected" @click="openProtected()"
-            title="Tier E: the agent's own window, hidden from screen capture">
-            Open in protected viewer
-          </button>
-    </header>
+      </div>
+    </Teleport>
     <!-- Action feedback on its own line below the toolbar, left-aligned, so a
          message appearing never shifts the buttons. The Tier E capture badge
          sits at the right of the same line. -->
@@ -1011,6 +1022,15 @@ onUnmounted(() => {
   font-family: var(--pq-sans);
 }
 
+/* Teleported into the app bar inside the protected viewer: the bar already
+   supplies the background and padding. */
+.viewer-toolbar.in-appbar {
+  background: transparent;
+  padding: 0;
+  flex: 1;
+  min-width: 0;
+}
+
 .viewer-toolbar button,
 .viewer-toolbar .protected-link {
   padding: 0.4rem 0.9rem;
@@ -1102,7 +1122,8 @@ onUnmounted(() => {
     display: none;
   }
 
-  .viewer-root[data-printing] .viewer-toolbar,
+  /* The toolbar can be teleported outside .viewer-root (protected viewer). */
+  .viewer-toolbar,
   .viewer-root[data-printing] .viewer-statusline,
   .viewer-root[data-printing] .extension-notice {
     display: none;
