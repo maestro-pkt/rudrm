@@ -275,15 +275,18 @@ async fn handle(pipe: NamedPipeServer, signer: Signer, role: CallerRole) -> Resu
     }
 }
 
-/// What a caller is told while the service has no signer yet. The stored error
-/// alone ("no device ID yet") reads as a permanent refusal, but enrolment here
-/// is pull-based: this PC collects its device ID at its next scheduled check
-/// (`enrol_client::PENDING_RECHECK`), so approval takes effect within that
-/// interval with no restart — and restarting the service checks immediately.
-fn not_enrolled_message(error: &str) -> String {
+/// What a caller is told while the service has no signer yet: why, in plain
+/// terms, and what happens next. Approval is pull-based — the server cannot
+/// reach this PC, so the PC picks the answer up at its next check
+/// (`enrol_client::PENDING_RECHECK`) with no restart; restarting the service
+/// checks immediately. The lead sentence is the state the service itself
+/// recorded (`enrol_client::read_state_text`): pending approval with its code,
+/// rejected, or the last error — never the raw stored error alone, which
+/// reads as a permanent refusal and names internals (`DeviceKey`, device IDs).
+fn not_enrolled_message() -> String {
     let mins = crate::enrol_client::PENDING_RECHECK.as_secs() / 60;
     format!(
-        "this PC hasn't finished enrolling yet ({error}). The RudrmDevice service asks the server again every {mins} minutes and signs as soon as the server enrols this machine, so an administrator's approval takes effect here at the next check — up to {mins} minutes later, with no restart needed. Restarting the RudrmDevice service checks immediately. If this machine has not been approved yet, an administrator can approve it in Admin → Devices using the code in the agent tray menu. Current state: {}",
+        "This PC hasn't been approved to open protected items yet. its status is: {}. An administrator approves it in Admin → Devices (on the server) using the code shown for this PC — the tray menu shows it too. Once approved, this PC notices on its own within {mins} minutes and can open items (restarting the RudrmDevice service makes it check now).",
         crate::enrol_client::read_state_text()
     )
 }
@@ -292,7 +295,7 @@ fn not_enrolled_message(error: &str) -> String {
 async fn answer(line: &str, signer: Signer, role: CallerRole) -> Result<Value, String> {
     let req: Value = serde_json::from_str(line).map_err(|e| format!("bad JSON: {e}"))?;
     let field = |name: &str| req.get(name).and_then(Value::as_str).map(str::to_string).ok_or_else(|| format!("{name} is required"));
-    let signer = signer.map_err(|e| not_enrolled_message(&e))?;
+    let signer = signer.map_err(|_| not_enrolled_message())?;
     match req.get("op").and_then(Value::as_str) {
         Some("hello") => Ok(json!({"ok": true, "deviceId": signer.device_id(), "tpm": signer.has_tpm()})),
         Some("sign") => {
@@ -581,12 +584,14 @@ mod tests {
 
     #[test]
     fn not_enrolled_message_explains_the_wait() {
-        let m = not_enrolled_message("no device ID yet: the server has not given this machine one");
-        assert!(m.contains("no device ID yet"), "{m}");
-        assert!(m.contains("every 5 minutes"), "{m}");
-        assert!(m.contains("up to 5 minutes later"), "{m}");
-        assert!(m.contains("Restarting the RudrmDevice service checks immediately"), "{m}");
+        let m = not_enrolled_message();
+        assert!(m.contains("hasn't been approved"), "{m}");
+        assert!(m.contains("within 5 minutes"), "{m}");
+        assert!(m.contains("restarting the RudrmDevice service makes it check now"), "{m}");
         assert!(m.contains("Admin → Devices"), "{m}");
+        // No internal names leak into what the user reads.
+        assert!(!m.contains("DeviceKey"), "{m}");
+        assert!(!m.contains("device ID"), "{m}");
     }
 
     #[tokio::test]
@@ -740,7 +745,7 @@ mod tests {
         };
         let before = hello(name.clone()).await;
         assert_eq!(before["ok"], false, "{before}");
-        assert!(before["error"].as_str().unwrap().contains("waiting for approval"), "{before}");
+        assert!(before["error"].as_str().unwrap().contains("hasn't been approved"), "{before}");
 
         let key = crate::signer::FileSigner::load("dev-1", &crate::signer::tests::device_01_key()).unwrap();
         *lock.write().unwrap() = Ok(std::sync::Arc::new(key));

@@ -1,0 +1,191 @@
+{
+  "hero": {
+    "lede": "RUDRM protects text and images with post-quantum encryption. People read in the browser they already have, for the time you allow, and you can take it back while they are reading.",
+    "viewer": {
+      "img": "viewer.jpg",
+      "w": 1280,
+      "h": 800,
+      "alt": "A protected document open in the viewer, with a metadata panel, a per-reader watermark and a toolbar.",
+      "caption": "A reader's view. The text is drawn through a per-session font, watermarked with their identity, and will not copy out."
+    }
+  },
+  "reasons": [
+    {
+      "title": "Readers can ask for more, and the owner decides",
+      "body": "When access runs out, a reader asks the owner for more time. When they need to pass a part on, they share it from the viewer, never wider than what they hold. A reader can ask to print, and the owner approves each print. Every answer is the owner's, one person at a time."
+    },
+    {
+      "title": "Into Word and PowerPoint, still protected",
+      "body": "Where the owner allows it, a reader sends the text, or just the selected part, into Word or PowerPoint. The copy stays locked to the reader and expires with their access, and the saved .docx or .pptx holds no readable text."
+    },
+    {
+      "title": "Your ID on every line, and still easy to read",
+      "body": "Each line carries the reader's number twice: in small digits down both sides, and in Morse code in the gap between lines. It is quiet enough to read through and hard to crop out of a photo or a screenshot."
+    },
+    {
+      "title": "Keys last minutes, not forever",
+      "body": "The server never sends a file you can keep. It lends a short-lived key for each part, and every renewal checks the rules again. Revoke someone and the page they have open goes blank."
+    },
+    {
+      "title": "Post-quantum on every link",
+      "body": "Key exchange is hybrid ML-KEM, lease keys travel under ML-KEM-768, and licenses are signed with ML-DSA-65. What someone records today can't be opened by a quantum computer later."
+    },
+    {
+      "title": "You run it, you hold the keys",
+      "body": "Your server, your certificate authority, your key store. Nothing phones home and no outside rights service sits in the path. It is open source under Apache-2.0."
+    },
+    {
+      "title": "Rules per person, never wider than the source",
+      "body": "Choose who, on which devices, for how long, and whether they may share a part or clip it into Word. A share can only ever be narrower than what the sharer has."
+    },
+    {
+      "title": "Two honest tiers",
+      "body": "Tier D works in any Chrome or Edge with nothing installed: watermarks, scrambled fonts, copy blocking. Tier E, on a managed Windows PC, also blocks screen capture. You pick per item and per person."
+    },
+    {
+      "title": "A threat model that lists what is still open",
+      "body": "The weaknesses are published next to the strengths, with the tests that show what was fixed."
+    }
+  ],
+  "useCases": [
+    {
+      "title": "Board and deal papers",
+      "body": "Send a pack to named people for the week of the meeting. When the deal falls through, take it back."
+    },
+    {
+      "title": "Legal and advisers",
+      "body": "Share a draft with outside counsel, limited to the sections they need, and see who opened what."
+    },
+    {
+      "title": "Research and embargoed material",
+      "body": "Give reviewers or press a document that opens on the embargo date and closes after it."
+    },
+    {
+      "title": "HR, pay and investigations",
+      "body": "Let a manager read a case file for as long as the case runs, without a copy leaving with them."
+    },
+    {
+      "title": "Contracts and tenders",
+      "body": "Release the terms to each bidder with their own watermark, so a leak points to one reader."
+    },
+    {
+      "title": "Training and licensed content",
+      "body": "Let each learner read material for a term, with an approval step for printing and for quoting it into slides."
+    }
+  ],
+  "shots": [
+    {
+      "img": "rules.jpg",
+      "w": 1280,
+      "h": 800,
+      "title": "Decide the rules once",
+      "body": "Pick the devices it can be opened on, the dates it can be viewed, and what each kind of device may do: view, share, clip into Word or PowerPoint, ask to print.",
+      "alt": "The rules step of creating an item, with device kinds and dates."
+    },
+    {
+      "img": "create.jpg",
+      "w": 1280,
+      "h": 800,
+      "title": "Write it, tag it, protect it",
+      "body": "Write text and add images in one document. Add tag and value notes such as author or reference; they travel with it and sit behind a fold in the viewer. Each paragraph and image is encrypted on its own.",
+      "alt": "The editor with a document and three metadata rows."
+    },
+    {
+      "img": "inbox.jpg",
+      "w": 1280,
+      "h": 800,
+      "title": "Readers see what is theirs",
+      "body": "Items sent to you and parts others shared with you sit in one list. When access runs out you can ask the owner for more time instead of hitting a dead end.",
+      "alt": "The Shared with me page listing an item sent to a reader."
+    }
+  ],
+  "compare": {
+    "cols": [
+      "RUDRM",
+      "Commercial rights management",
+      "Open-source building blocks"
+    ],
+    "note": "Commercial: Microsoft Purview, Seclore, Fasoo, Locklizard, Vitrium, FileOpen. Open source: PGP, age, encrypted archives, Readium LCP (e-books). Compared by category, from public documentation, on 2026-12-12. Individual products vary.",
+    "rows": [
+      [
+        "Where it runs",
+        "Your own server",
+        "Usually the vendor's cloud or keys",
+        "Your own machines"
+      ],
+      [
+        "Source you can audit",
+        "Yes, Apache-2.0",
+        "No",
+        "Yes"
+      ],
+      [
+        "Post-quantum key exchange",
+        "Hybrid ML-KEM on every link",
+        "None documented",
+        "Not built in"
+      ],
+      [
+        "Protects after it is opened",
+        "Yes: short leases, watermarks, revocation",
+        "Yes, in most",
+        "No. Once decrypted, it is a plain file"
+      ],
+      [
+        "Takes back an open page",
+        "Yes, pushed within seconds",
+        "Varies by product",
+        "No"
+      ],
+      [
+        "Per-person rules",
+        "Devices, dates, share, clip, print",
+        "Yes",
+        "No"
+      ],
+      [
+        "Readers ask for more access",
+        "Built in: extra time, sharing a part, printing. The owner approves each one",
+        "Usually an email to the owner or an admin",
+        "No"
+      ],
+      [
+        "Reader identity on the page",
+        "Digits and Morse on every line",
+        "Watermarks in many products",
+        "No"
+      ],
+      [
+        "Blocks screen capture",
+        "On managed Windows only (Tier E)",
+        "Some products, on some platforms",
+        "No"
+      ],
+      [
+        "Needs software on the reader's PC",
+        "Not for Tier D",
+        "Often a viewer or plug-in",
+        "Depends on the tool"
+      ],
+      [
+        "Word and PowerPoint",
+        "Clips with no plaintext in the saved file",
+        "Native in Purview, varies elsewhere",
+        "No"
+      ],
+      [
+        "Published threat model with open findings",
+        "Yes",
+        "Rarely",
+        "Varies"
+      ],
+      [
+        "Maturity and support",
+        "Young. Open findings are published, no outside review yet",
+        "Established, supported, certified",
+        "Mature cryptography, no DRM"
+      ]
+    ]
+  },
+  "limits": "A web page cannot block a screenshot, so Tier D deters and traces; it does not prevent. Tier E blocks capture by the operating system, but not a phone pointed at the screen. RUDRM has no audio or video, no Firefox, and no Mac or web Office. It is a young project: the open findings are in the threat model. If you need a supported product with outside certification today, a commercial one is the safer pick."
+}

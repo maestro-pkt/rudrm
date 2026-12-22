@@ -34,3 +34,5 @@ features:
     details: The threat model lists what is fixed and what is still open. Read it before you promise anything to a customer.
     link: /security/threat-model
 ---
+
+<HomeLanding />

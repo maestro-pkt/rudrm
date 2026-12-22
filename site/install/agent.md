@@ -153,7 +153,8 @@ waiting, hourly if rejected, and daily to see whether a re-verification is due (
 With `MachineCertIssuer` set it also shows the newest valid certificate from that CA in
 `LocalMachine\My` (`machine_cert.rs`), so the server can admit the machine with no approval. The
 state is `C:\ProgramData\RUDRM\enrolment.json` and the tray's "Device:" line. The pipe answers
-"not enrolled yet" until the server's reply arrives, then signs without a restart. There is no
+"This PC hasn't been approved to open protected items yet…" (with the recorded
+status) until the server's reply arrives, then signs without a restart. There is no
 `enroll` command any more.
 
 ## Native host
