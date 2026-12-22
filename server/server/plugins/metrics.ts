@@ -1,3 +1,9 @@
+/**
+ * @module plugins/metrics
+ * Request metrics for every request (utils/metrics.ts). Recorded when the
+ * response finishes, so errors thrown by middleware (401, 403, 429, ...)
+ * are counted with their real status and a bounded route label.
+ */
 // Request metrics for every request (utils/metrics.ts). Recorded when the
 // response finishes, so errors thrown by middleware (401, 403, 429, ...)
 // are counted with their real status.

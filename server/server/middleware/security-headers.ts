@@ -1,8 +1,16 @@
+/**
+ * @module middleware/security-headers
+ * Response hardening headers (threat model T-09): HSTS, nosniff, frame and
+ * referrer policies; the CSP is set separately (middleware/csp.ts). API
+ * responses also get no-store (T-34): they carry lease-scoped key material
+ * that must not survive on a shared machine's disk cache.
+ */
 import { defineEventHandler, setResponseHeaders } from "h3";
 
 // Response hardening headers (threat model T-09). The CSP is set separately
 // (csp.ts, plus per-page script hashes). HSTS is safe here: the mTLS server
 // only ever speaks HTTPS.
+/** Middleware: sets HSTS/nosniff/frame/referrer headers on every response, plus no-store on /api (see module note). */
 export default defineEventHandler((event) => {
   const headers: Record<string, string> = {
     "Strict-Transport-Security": "max-age=31536000",

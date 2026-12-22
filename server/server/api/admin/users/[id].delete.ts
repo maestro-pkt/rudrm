@@ -15,6 +15,15 @@ import { requireAdmin } from "../../../utils/auth";
 import { assertUuid } from "../../../utils/ids";
 import { revokeUserLicenses } from "../../../utils/revoke";
 
+/**
+ * @module api/admin/users/[id].delete
+ * DELETE /api/admin/users/:id - remove a person (admin cert only). The row
+ * stays (content/licenses/audit point at it) but is disabled with roles off,
+ * certs revoked in the DB (mtls.ts refuses them next request - no CRL/restart
+ * needed), and live licenses revoked with SSE pushes (utils/revoke.ts).
+ * 400 removing yourself, 404 unknown. CA-side revocation (pki/user-pki.sh
+ * remove) is the admin's other half. Audited.
+ */
 export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");

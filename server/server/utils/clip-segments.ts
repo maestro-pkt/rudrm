@@ -1,3 +1,9 @@
+/**
+ * @module utils/clip-segments
+ * What a clip may carry and how its picture tiles are prepared (rich-clip
+ * design, step 2: site/history/rich-clip-design.md). Used by POST /api/clip
+ * (refuse early) and POST /api/clip/redeem (authoritative), so the two can't drift.
+ */
 // What a clip may carry and how its picture tiles are prepared (rich-clip
 // design, step 2: site/history/rich-clip-design.md). Used by POST /api/clip
 // (refuse early) and POST /api/clip/redeem (authoritative), so the two can't drift.
@@ -7,8 +13,10 @@ import { unwrapKey } from "./kms";
 import { applyVisibleWatermark } from "./watermark";
 
 // Per clip. A picture is one image (all its tiles); bytes are the stored tile ciphertext.
+/** Per-clip picture limits: at most 10 pictures, at most 25 MB of stored tile ciphertext. */
 export const CLIP_LIMITS = { maxPictures: 10, maxPictureBytes: 25 * 1024 * 1024 };
 
+/** The segment facts the clip limits need: kind, owning block (null for a plain image item), stored size. */
 interface ClipSegmentInfo {
   kind: string;
   blockIndex: number | null;
@@ -34,6 +42,10 @@ export function assertClipFits(rows: ClipSegmentInfo[]): void {
  * clip lease will deliver (fresh IV; same reasoning as api/segment/[id].get.ts).
  * The label names the person who clipped it. This is the only place a clip's
  * watermark is made: stamping the stitched picture instead would change it here.
+ * @param seg - the segment's wrapped DEK and tile dimensions.
+ * @param ciphertext - the stored tile ciphertext.
+ * @param label - the watermark label (names the person who clipped it).
+ * @returns the watermarked tile, re-encrypted under the same DEK.
  */
 export async function watermarkClipTile(
   seg: { wrappedDek: string; tileWidth: number | null; tileHeight: number | null },

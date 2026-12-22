@@ -1,10 +1,15 @@
-// TPM 2.0 structures behind key attestation and PCR quotes
-// (site/history/tpm-attestation-design.md): parse what a device sends, check the
-// attestation key's signature, and build the MakeCredential challenge that
-// proves the attestation key sits in the same TPM as the EK. Pure; everything
-// parsed here comes from the client. Every refusal is a thrown Error.
-//
-// Classical algorithms only (RSA-2048, P-256): that is what the hardware has.
+/**
+ * @module utils/tpm
+ * TPM 2.0 structures behind key attestation and PCR quotes
+ * (site/history/tpm-attestation-design.md): parse what a device sends, check the
+ * attestation key's signature, and build the MakeCredential challenge that
+ * proves the attestation key sits in the same TPM as the EK. Pure; everything
+ * parsed here comes from the client. Every refusal is a thrown Error.
+ *
+ * Classical algorithms only (RSA-2048, P-256): that is what the hardware has.
+ * Called by utils/attestation.ts (parseAk/makeCredential/verifyCertify) and
+ * utils/device-auth.ts's checkQuote (verifyQuote).
+ */
 import {
   constants, createCipheriv, createHash, createHmac, createPublicKey, publicEncrypt, randomBytes, verify,
   type KeyObject,
@@ -43,6 +48,7 @@ function reader(buf: Buffer) {
   };
 }
 
+/** A parsed TPMT_PUBLIC: attributes, name, the key object, and signing scheme/hash. */
 interface TpmPublic {
   attributes: number;
   /** nameAlg || SHA-256 of the public area: how the TPM refers to the key. */
@@ -53,7 +59,11 @@ interface TpmPublic {
   hash: number;
 }
 
-/** A TPMT_PUBLIC for an RSA-2048 or P-256 key with SHA-256 names. */
+/**
+ * A TPMT_PUBLIC for an RSA-2048 or P-256 key with SHA-256 names.
+ * @param area - the TPMT_PUBLIC bytes (client-supplied).
+ * @throws "malformed TPM structure" for anything else (wrong sizes/curves/algorithms).
+ */
 function parsePublic(area: Buffer): TpmPublic {
   const r = reader(area);
   const type = r.u16();
@@ -91,6 +101,8 @@ function parsePublic(area: Buffer): TpmPublic {
 /**
  * An attestation key: it signs only what the TPM itself made (restricted), with
  * SHA-256, and cannot exist outside that TPM.
+ * @param area - the claimed AK's TPMT_PUBLIC.
+ * @throws when it isn't a non-exportable, restricted RSASSA/SHA-256 RSA key.
  */
 export function parseAk(area: Buffer): TpmPublic {
   const ak = parsePublic(area);
@@ -104,6 +116,7 @@ export function parseAk(area: Buffer): TpmPublic {
   return ak;
 }
 
+/** An AK-signed statement to check: AK public area, TPMS_ATTEST, TPMT_SIGNATURE, and the bound extraData. */
 interface Statement {
   akPublic: Buffer;
   /** TPMS_ATTEST */
@@ -114,7 +127,12 @@ interface Statement {
   extraData: Buffer;
 }
 
-/** Checks an AK-signed TPMS_ATTEST and returns a reader at its type-specific body. */
+/**
+ * Checks an AK-signed TPMS_ATTEST and returns a reader at its type-specific body.
+ * @param statement - AK, attest body, signature, and the extraData it must have been made for.
+ * @param type - the expected statement type (ST_CERTIFY or ST_QUOTE).
+ * @throws when the AK/signature/extraData don't check out.
+ */
 function attested(statement: Statement, type: number) {
   const ak = parseAk(statement.akPublic);
   const s = reader(statement.signature);
@@ -139,6 +157,8 @@ function attested(statement: Statement, type: number) {
 /**
  * TPM2_Certify: the AK vouches that `keyPublic` is loaded in its TPM. Returns
  * that key once it is also a P-256 signing key that cannot leave the TPM.
+ * @param statement - the Certify plus the certified key's TPMT_PUBLIC.
+ * @throws when the signature/name/attributes don't check out.
  */
 export function verifyCertify(statement: Statement & { keyPublic: Buffer }): KeyObject {
   const r = attested(statement, ST_CERTIFY);
@@ -157,7 +177,12 @@ export function verifyCertify(statement: Statement & { keyPublic: Buffer }): Key
   return key.key;
 }
 
-/** TPM2_Quote over SHA-256 PCRs: which were quoted, and the digest of their values. */
+/**
+ * TPM2_Quote over SHA-256 PCRs: which were quoted, and the digest of their values.
+ * @param statement - the Quote statement.
+ * @returns the quoted PCR indices and their combined digest (for utils/boot-log.ts).
+ * @throws when the signature/magic/hash/digest size don't check out.
+ */
 export function verifyQuote(statement: Statement): { pcrs: number[]; pcrDigest: Buffer } {
   const r = attested(statement, ST_QUOTE);
   if (r.u32() !== 1 || r.u16() !== ALG.sha256) throw malformed();
@@ -170,7 +195,13 @@ export function verifyQuote(statement: Statement): { pcrs: number[]; pcrDigest: 
   return { pcrs, pcrDigest };
 }
 
-/** KDFa (TPM 2.0 Part 1, 11.4.10) with SHA-256, for one block or less. */
+/**
+ * KDFa (TPM 2.0 Part 1, 11.4.10) with SHA-256, for one block or less.
+ * @param key - the KDF key (the credential seed).
+ * @param label - the purpose label ("STORAGE" / "INTEGRITY").
+ * @param context - the AK name (empty for INTEGRITY).
+ * @param bits - output size in bits (one SHA-256 block max).
+ */
 function kdfa(key: Buffer, label: string, context: Buffer, bits: number): Buffer {
   const input = Buffer.concat([u32(1), Buffer.from(`${label}\0`), context, u32(bits)]);
   return createHmac("sha256", key).update(input).digest().subarray(0, bits / 8);
@@ -179,6 +210,11 @@ function kdfa(key: Buffer, label: string, context: Buffer, bits: number): Buffer
 /**
  * MakeCredential (TPM 2.0 Part 1, 24). Only a TPM that holds the EK's private
  * half and has the key called `akName` loaded gets `secret` back.
+ * @param ekPublicKey - the RSA-2048 endorsement public key.
+ * @param akName - the attestation key's TPM name.
+ * @param secret - the challenge secret to seal.
+ * @returns the TPM2B_ID_OBJECT credential and TPM2B_ENCRYPTED_SECRET.
+ * @throws when the EK key isn't RSA-2048.
  */
 export function makeCredential(ekPublicKey: KeyObject, akName: Buffer, secret: Buffer) {
   if (ekPublicKey.asymmetricKeyType !== "rsa" || ekPublicKey.asymmetricKeyDetails?.modulusLength !== 2048) {

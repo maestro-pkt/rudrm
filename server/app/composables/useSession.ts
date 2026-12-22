@@ -1,10 +1,20 @@
-// Who the browser's client certificate says we are (GET /api/session, a
-// public route). Fetched once per page load, in the browser only: during
-// SSR the server has no client cert of its own to call itself with.
+/**
+ * @module composables/useSession
+ * Who the browser's client certificate says we are (GET /api/session, a
+ * public route). Fetched once per page load, in the browser only: during
+ * SSR the server has no client cert of its own to call itself with.
+ * Also the pages' JSON fetch helper (api) and date formatter (fmtDate) -
+ * pages must fetch from the browser only, never SSR (no cert server-side).
+ */
+/** GET /api/session's answer: signed-in identity, or why not. */
 export type Session =
   | { signedIn: true; email: string; displayName: string; isAdmin: boolean; canCreate: boolean }
   | { signedIn: false; reason: string };
 
+/**
+ * The shared session state; kicks off the one-time browser fetch on first use.
+ * @returns the reactive Session (null until the fetch lands).
+ */
 export function useSession() {
   const session = useState<Session | null>("pq-session", () => null);
   if (import.meta.client && !session.value) {
@@ -16,7 +26,13 @@ export function useSession() {
   return session;
 }
 
-/** JSON fetch against our own API; throws an Error carrying the server's message. */
+/**
+ * JSON fetch against our own API; throws an Error carrying the server's message. (async)
+ * Body, when given, is always application/json (middleware/cross-site.ts requires it).
+ * @param path - API path.
+ * @param init - method (default GET) and JSON body, if any.
+ * @throws Error with the server's message and .status on a non-2xx answer.
+ */
 export async function api<T = any>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const res = await fetch(path, {
     method: init.method ?? "GET",
@@ -35,5 +51,6 @@ export async function api<T = any>(path: string, init: { method?: string; body?:
   return data as T;
 }
 
+/** Locale date-time for display ("-" for null/undefined). Render client-only (<ClientOnly> prefers the browser locale). */
 export const fmtDate = (d: string | Date | null | undefined) =>
   d ? new Date(d).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "-";

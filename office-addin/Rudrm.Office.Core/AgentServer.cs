@@ -9,6 +9,18 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Rudrm.Office
 {
+    /// <summary>
+    /// Checks which process serves the agent's pipe, so the add-in never sends
+    /// requests to a squatter that took the pipe name first.
+    /// </summary>
+    /// <remarks>
+    /// Acceptance rule: the serving process must be the installed
+    /// <c>rudrm-agent.exe</c> named by the MSI in
+    /// <c>HKLM\SOFTWARE\RUDRM\Agent\InstallDir</c> (administrator-writable only).
+    /// Debug builds alone also accept the source-tree agent named by
+    /// <c>HKCU\Software\RUDRM\TestAgentPath</c> when test automation is on -
+    /// never in Release, because any user can write HKCU.
+    /// </remarks>
     internal static class AgentServer
     {
         private const uint ProcessQueryLimitedInformation = 0x1000;
@@ -26,6 +38,8 @@ namespace Rudrm.Office
         /// True when the pipe is served by the installed rudrm-agent.exe (the MSI
         /// records where that is in HKLM, which only an administrator can write).
         /// </summary>
+        /// <param name="pipe">The connected client pipe whose server to check.</param>
+        /// <returns>True only for the installed agent (see class remarks).</returns>
         public static bool IsRudrmAgent(NamedPipeClientStream pipe)
         {
             var image = ServerImage(pipe);

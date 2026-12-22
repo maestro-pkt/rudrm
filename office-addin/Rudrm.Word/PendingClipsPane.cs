@@ -10,6 +10,16 @@ using Rudrm.Office;
 
 namespace Rudrm.WordAddIn
 {
+    /// <summary>
+    /// The "RUDRM clips" task pane: the signed-in person's authorized clips
+    /// (viewer grants plus clips already in this file) above, the protected
+    /// regions in this document below.
+    /// </summary>
+    /// <remarks>
+    /// Inserting a viewer grant redeems it (single-use, 10-minute window);
+    /// inserting an in-file clip adds another copy of the same license - no new
+    /// grant. Built in code, no designer file.
+    /// </remarks>
     internal sealed class PendingClipsPane : UserControl
     {
         private readonly ClipManager _clips;
@@ -23,6 +33,8 @@ namespace Rudrm.WordAddIn
         private readonly TextBox _user = new TextBox { Dock = DockStyle.Top, ReadOnly = true, TabStop = false, Text = "..." };
         private readonly Button _insert = new Button { Text = "Insert at cursor", Dock = DockStyle.Top };
 
+        /// <summary>Builds the pane around the shared clip manager.</summary>
+        /// <param name="clips">The add-in's clip manager (agent access + document state).</param>
         public PendingClipsPane(ClipManager clips)
         {
             _clips = clips;
@@ -48,12 +60,17 @@ namespace Rudrm.WordAddIn
             _clips.StateChanged += () => { if (!IsDisposed) BeginInvoke(new Action(RefreshInDoc)); };
         }
 
+        /// <inheritdoc />
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
             RefreshPending();
         }
 
+        /// <summary>
+        /// Ask rudrm-agent (off the UI thread) for the signed-in person's Word
+        /// grants and who that person is, then rebuild both lists.
+        /// </summary>
         public void RefreshPending()
         {
             _status.Text = "Asking rudrm-agent...";

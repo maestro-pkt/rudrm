@@ -10,6 +10,12 @@ import { isAdmin, requireUser } from "../../../utils/auth";
 import { assertUuid } from "../../../utils/ids";
 import { reconcileContentAccess, revokeShare } from "../../../utils/revoke";
 
+/**
+ * @module api/share/[id]/revoke.post
+ * POST /api/share/:id/revoke - ends a share (sharer, content creator, or
+ * admin; 403 otherwise, 404 unknown). Re-shares made from it and the
+ * recipient's live licenses go too, via utils/revoke.ts reconcile.
+ */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");

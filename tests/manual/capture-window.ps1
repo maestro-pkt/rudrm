@@ -1,3 +1,29 @@
+<#
+.SYNOPSIS
+  Screen-captures a window's rectangle the way screenshot tools do (BitBlt
+  from the screen) - the capture-exclusion proof for the protected viewer.
+.DESCRIPTION
+  -Backdrop opens a full-screen magenta window (a separate process; prints
+  its pid) so the area behind the target window is a known colour. -Title
+  finds the window by title, lifts it above the backdrop, captures its
+  rectangle and prints JSON with the magenta share (backdrop showing
+  through = window excluded from capture, T-20) and white share (page).
+  Driven by viewer-tier-e.mjs; raise the backdrop directly behind the
+  window first, or the capture contains whatever else is on the desktop.
+.PARAMETER Title
+  Window title to find (capture mode).
+.PARAMETER Out
+  Optional PNG path for the captured rectangle.
+.PARAMETER Backdrop
+  Open the magenta backdrop instead of capturing (blocks until closed).
+.EXAMPLE
+  pwsh tests/manual/capture-window.ps1 -Backdrop
+  pwsh tests/manual/capture-window.ps1 -Title "RUDRM protected viewer" -Out shot.png
+.NOTES
+  Interactive desktop session only (GUI/WinSta); DPI-aware so coordinates match
+  GetWindowRect on scaled displays. No comment lines may go inside the
+  Add-Type here-string below - it is C# code, not PowerShell comments.
+#>
 # Screen-captures a window's rectangle the way screenshot tools do
 # (BitBlt from the screen), for tests/manual/viewer-protected.mjs (T-20).
 #

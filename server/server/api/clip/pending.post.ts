@@ -14,6 +14,13 @@ interface PendingRequest extends DeviceSignedFields {
   targetApp: "word" | "ppt";
 }
 
+/**
+ * @module api/clip/pending.post
+ * POST /api/clip/pending {targetApp} - rudrm-agent lists the cert holder's
+ * unredeemed, unexpired clip grants for Word or PowerPoint (person cert +
+ * device signature, purpose clip-pending). Returns grant metadata only
+ * (never plaintext or keys). 400 for a bad targetApp.
+ */
 export default defineEventHandler(async (event) => {
   const body = await readBody<PendingRequest>(event);
   if (body?.targetApp !== "word" && body?.targetApp !== "ppt") {

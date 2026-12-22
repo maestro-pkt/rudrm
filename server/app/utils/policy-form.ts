@@ -1,3 +1,16 @@
+/**
+ * @module utils/policy-form
+ * Form-conversion layer for the creator console's rules + recipients editor,
+ * shared by "New item" (content/new) and the item policy page
+ * (content/[id]): the same component state (RulesForm/RecipientRow) is
+ * created from GET /api/content/:id (describeContent, rulesFromMeta,
+ * recipientsFromMeta), validated locally (rulesProblems), and sent back as
+ * POST /api/content / PATCH /api/content/:id bodies (rulesBody). Times are
+ * minutes in the form and seconds on the wire. Validation here is only a
+ * pre-send check for the editor's confirm dialog — server/utils/policy.ts
+ * re-validates everything against the DB, so nothing here is advisory-only
+ * in effect; keep the two in sync when adding rights fields.
+ */
 // The rules + recipients form shared by "New item" and the item page, and
 // its conversion to and from the API's shape (POST /api/content,
 // GET/PATCH /api/content/:id). Times are minutes in the form, seconds on

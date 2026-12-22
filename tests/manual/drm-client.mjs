@@ -55,6 +55,7 @@ if (major < 24 || (major === 24 && minor < 7)) {
 
 // ------------------------------------------------------------------ transport
 
+/** Return res.data, or print the HTTP error and exit 1 (manual-flow steps must not continue on a failed call). */
 async function must(res, what) {
   if (res.status >= 400) {
     console.log(`${what}: HTTP ${res.status} ${errorText(res)}`);
@@ -81,6 +82,7 @@ function normalizePath(p) {
   return p.startsWith("/") ? p : `/${p}`;
 }
 
+/** `call` command: any method/path/body as `who`; prints the response and sets the exit code from the status. */
 async function cmdCall(who, method, rawPath, bodyArg) {
   const path = normalizePath(rawPath);
   const res = await http(who, method.toUpperCase(), path, readBodyArg(bodyArg));
@@ -102,6 +104,7 @@ async function tierEDevice(tier) {
   return { attestation: token, prove: tierEProver(dev) };
 }
 
+/** `license` command: issue a license, verify its ML-DSA signature, and prove a tier-flipped forgery fails. */
 async function cmdLicense(who, contentId, tier = "D") {
   const { attestation, prove } = await tierEDevice(tier);
   const lic = await must(await http(who, "POST", "/api/license", { contentId, tier, attestation }), "license");
@@ -120,6 +123,7 @@ async function cmdLicense(who, contentId, tier = "D") {
   process.exitCode = ok && !forgedOk ? 0 : 1;
 }
 
+/** Split argv into `--flag value` / bare `--flag` (=true) flags and positionals. `--flag` followed by `--other` is bare. */
 function parseFlags(args) {
   const flags = {};
   const positional = [];
@@ -134,6 +138,7 @@ function parseFlags(args) {
   return { flags, positional };
 }
 
+/** Fetch + decrypt each chosen segment with the lease's DEKs; text is printed, image tiles saved under saveDir. */
 async function fetchSegments(who, meta, chosen, l, saveDir) {
   for (const seg of chosen) {
     const res = await http(who, "GET", `/api/segment/${seg.id}?leaseId=${l.leaseId}`, undefined, { raw: true });
@@ -153,6 +158,7 @@ async function fetchSegments(who, meta, chosen, l, saveDir) {
   }
 }
 
+/** `view` command: metadata -> license -> lease -> segments (flags: --tier, --segments idx,idx, --save dir, --renew, --wait s). */
 async function cmdView(who, contentId, rest) {
   const { flags } = parseFlags(rest);
   const tier = flags.tier ?? "D";
@@ -200,6 +206,7 @@ async function cmdView(who, contentId, rest) {
   }
 }
 
+/** `lease` command: lease the given segment ids on an existing license, print the outcome. */
 async function cmdLease(who, licenseId, segmentIdsCsv) {
   const l = await lease(who, licenseId, String(segmentIdsCsv ?? "").split(",").filter(Boolean));
   if (l.error) {
@@ -210,6 +217,7 @@ async function cmdLease(who, licenseId, segmentIdsCsv) {
   }
 }
 
+/** `events` command: stream /api/events to stdout until Ctrl+C (raw https, not http(), because it never ends). */
 async function cmdEvents(who) {
   console.error(`[${who}] listening on /api/events - Ctrl+C to stop`);
   const req = request(
@@ -232,6 +240,7 @@ async function cmdEvents(who) {
   req.end();
 }
 
+/** `attest` command: one cert-less attestation (flags: --device, --wrong-key, --delay s, --replay). */
 async function cmdAttest(deviceId, rest) {
   const { flags } = parseFlags(rest);
   const device = flags.device ?? "device-01";
@@ -257,10 +266,12 @@ async function cmdAttest(deviceId, rest) {
 
 // ---------------------------------------------------------- clip (milestone 7)
 
+/** Device signing key from --device/--wrong-key flags (default device-01). */
 function deviceKey(flags) {
   return deviceKeyFor({ device: flags.device, wrongKey: !!flags["wrong-key"] });
 }
 
+/** `clip` command: request a clip grant (flags: --tier, --range a-b), verify its ML-DSA signature. */
 async function cmdClip(who, contentId, targetApp = "word", rest = []) {
   const { flags } = parseFlags(rest);
   let range;
@@ -281,6 +292,7 @@ async function cmdClip(who, contentId, targetApp = "word", rest = []) {
   process.exitCode = ok ? 0 : 1;
 }
 
+/** `pending` command: list the cert holder's redeemable clip grants, device-signed. */
 async function cmdPending(deviceId, targetApp = "word", rest = []) {
   const { flags } = parseFlags(rest);
   const fields = await deviceSigned(deviceId, deviceKey(flags), `clip-pending\n${targetApp}`);
@@ -291,6 +303,7 @@ async function cmdPending(deviceId, targetApp = "word", rest = []) {
 // What rudrm-agent does for the Office add-in, without Rust: redeem the
 // grant (device-signed), lease the clip's keys, decrypt the ciphertext the
 // redeem returned.
+/** `redeem` command (see note above): --replay proves single-use, --lease-outside probes the range bound. */
 async function cmdRedeem(deviceId, grantId, rest = []) {
   const { flags } = parseFlags(rest);
   const key = deviceKey(flags);
@@ -335,12 +348,14 @@ async function cmdRedeem(deviceId, grantId, rest = []) {
   }
 }
 
+/** `clip-lease` command: lease segment ids on a clip license, device-signed. */
 async function cmdClipLease(deviceId, licenseId, segmentIdsCsv, rest = []) {
   const { flags } = parseFlags(rest);
   const l = await clipLease(deviceId, deviceKey(flags), licenseId, segmentIdsCsv.split(","), undefined, flags.who ?? "alice");
   console.log(`clip lease on license ${licenseId}: ${l.error ?? `granted ${l.leaseId}, expires ${l.expiresAt}`}`);
 }
 
+/** `native` command: one native-messaging round trip to rudrm-agent (see inline note). */
 async function cmdNative(exe, json) {
   // Speaks Chrome's native-messaging framing (4-byte little-endian length +
   // UTF-8 JSON) to rudrm-agent exactly as the browser would launch it.
@@ -364,6 +379,7 @@ async function cmdNative(exe, json) {
   child.on("exit", (code) => console.error(`rudrm-agent exited with ${code}`));
 }
 
+/** `make-image` command: write a synthetic gradient PNG (lib makePng) for upload fixtures. */
 function cmdMakeImage(out, width = 1200, height = 800) {
   writeFileSync(resolve(out), makePng(width, height));
   console.log(`wrote ${width}x${height} PNG to ${resolve(out)}`);

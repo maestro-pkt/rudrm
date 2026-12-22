@@ -9,6 +9,15 @@ monitoring profile used to hold. Run it after editing, then re-run opensearch-in
 Counters arrive cumulative, so "how many in the window" is last - first per series (or just
 last if the counter went down: the server restarted). Histograms carry only count and sum, so
 the latency monitors compare an average, where the Prometheus rules used a 95th percentile.
+
+Inputs: none at runtime - every monitor is defined in code below. Outputs:
+one monitors/metrics-<slug>.json per monitor (written by monitor()), which
+opensearch/init.sh creates in Alerting. Run with `python` (not python3) on
+Windows. Caveat: write_text() is used without newline="\\n", so a Windows
+run writes CRLF line endings into the JSON - OpenSearch parses that fine,
+but the diff will show every line changed; regenerate on Linux if a clean
+diff matters. (build-saved-objects.py pins newline="\\n" because its ndjson
+is imported line-by-line.)
 """
 import json
 from pathlib import Path
@@ -31,11 +40,18 @@ double inc(def buckets, String field) {
 
 
 def window(minutes):
+    """Time-range filter clause: the last `minutes` before {{period_end}} (Alerting's placeholder)."""
     return {"range": {"timestamp": {"gte": "{{period_end}}||-%dm" % minutes, "lte": "{{period_end}}",
                                     "format": "epoch_millis"}}}
 
 
 def by_series(fields):
+    """Per-series first/last top_hits aggregation over the `series` keyword.
+
+    The INC Painless script reads ctx...aggregations.s.buckets, whose first
+    and last hits give each series' earliest and latest sample in the window
+    - that pair is what makes an increase computable from cumulative counters.
+    """
     edge = lambda order: {"top_hits": {"size": 1, "sort": [{"timestamp": {"order": order}}],
                                        "_source": {"includes": fields}}}
     return {"terms": {"field": "series", "size": 1000},
@@ -43,10 +59,17 @@ def by_series(fields):
 
 
 def terms(**kv):
+    """One match clause per label filter (e.g. name="rudrm_http_requests"), as a filter list."""
     return [{"term": {k: v}} for k, v in kv.items()]
 
 
 def monitor(slug, name, every, filters, aggs, condition, trigger, severity):
+    """Write one query-level monitor JSON: schedule, search input, one trigger.
+
+    `condition` is Painless run against the search result; severity maps to
+    Alerting's "1".."3". Actions are empty - firing is recorded by Alerting,
+    notification wiring lives outside these generated files.
+    """
     doc = {
         "type": "monitor", "monitor_type": "query_level_monitor", "name": f"RUDRM - {name}",
         "enabled": True, "schedule": {"period": {"interval": every, "unit": "MINUTES"}},

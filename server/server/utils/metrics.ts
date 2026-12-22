@@ -1,16 +1,23 @@
-// Prometheus metrics (2026-12-12; deploy/README.md "Monitoring").
-//
-// One registry per process, kept on globalThis so server.mjs - which lives
-// outside the Nitro bundle - can serve it on its own plain-HTTP port
-// (METRICS_PORT, default 9464; never the mTLS port, and not published beyond
-// the compose network / 127.0.0.1). Labels are bounded and carry nothing
-// about people or content: no user ids, emails, fingerprints, content ids or
-// titles. Route labels have ids replaced by ":id".
+/**
+ * @module utils/metrics
+ * Prometheus metrics (2026-12-12; deploy/README.md "Monitoring").
+ *
+ * One registry per process, kept on globalThis so server.mjs - which lives
+ * outside the Nitro bundle - can serve it on its own plain-HTTP port
+ * (METRICS_PORT, default 9464; never the mTLS port, and not published beyond
+ * the compose network / 127.0.0.1). Labels are bounded and carry nothing
+ * about people or content: no user ids, emails, fingerprints, content ids or
+ * titles. Route labels have ids replaced by ":id". Scraped by Vector into
+ * OpenSearch (not Prometheus); recorded by server/plugins/metrics.ts and
+ * timed() here, served by server.mjs.
+ */
 import client from "prom-client";
 
+/** The metric set type (ReturnType of the factory below). */
 type Metrics = ReturnType<typeof create>;
 const KEY = "__rudrmMetrics";
 
+/** Creates the full registry: HTTP counters/histograms, op timings/errors, audit events, and security counters. */
 function create() {
   const registry = new client.Registry();
   client.collectDefaultMetrics({ register: registry, prefix: "rudrm_" });
@@ -81,12 +88,17 @@ function create() {
   };
 }
 
+/** The process-wide registry (created on first use; shared with server.mjs via globalThis). */
 export function metrics(): Metrics {
   const g = globalThis as unknown as Record<string, Metrics | undefined>;
   return (g[KEY] ??= create());
 }
 
-/** Time a synchronous or async operation under rudrm_op_duration_seconds{op}. */
+/**
+ * Time a synchronous or async operation under rudrm_op_duration_seconds{op}.
+ * @param op - bounded operation name (no ids/labels with personal data).
+ * @param fn - the operation; sync throws and async rejections also count as op errors.
+ */
 export function timed<T>(op: string, fn: () => T): T {
   const m = metrics();
   const end = m.opDuration.startTimer({ op });
@@ -114,7 +126,11 @@ export function timed<T>(op: string, fn: () => T): T {
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 
-/** A bounded route label: ids become ":id", pages and assets are grouped. */
+/**
+ * A bounded route label: ids become ":id", pages and assets are grouped.
+ * @param url - the request URL (query dropped).
+ * @param status - the response status (404s collapse to "unmatched" so probes can't mint labels).
+ */
 export function routeLabel(url: string, status: number): string {
   const path = url.split("?")[0].replace(/\/+$/, "") || "/";
   if (path.startsWith("/_nuxt/")) return "asset";
@@ -123,7 +139,10 @@ export function routeLabel(url: string, status: number): string {
   return path.replace(UUID, ":id").replace(/\/\d+(?=\/|$)/g, "/:n");
 }
 
-/** mtls.ts reasons, with the variable tail dropped. */
+/**
+ * mtls.ts reasons, with the variable tail dropped.
+ * @param reason - a rejection reason from middleware/mtls.ts.
+ */
 export function mtlsReasonLabel(reason: string): string {
   return reason.startsWith("client certificate not trusted") ? "client certificate not trusted" : reason;
 }

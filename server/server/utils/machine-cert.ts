@@ -1,9 +1,13 @@
-// Company machine certificates (design: site/history/fleet-enrolment-design.md).
-// A machine that can show a certificate from the company's own CA (Intune, AD CS)
-// is enrolled without anyone approving it. The server is told which CA
-// certificates (*.crt, *.pem) and CRLs (*.crl) to trust in DEVICE_ENROL_CA_DIR,
-// read on every call so a new CRL takes effect at once. Only the leaf's CRL is
-// checked (openssl -crl_check), so intermediates need an out-of-band revocation.
+/**
+ * @module utils/machine-cert
+ * Company machine certificates (design: site/history/fleet-enrolment-design.md).
+ * A machine that can show a certificate from the company's own CA (Intune, AD CS)
+ * is enrolled without anyone approving it. The server is told which CA
+ * certificates (*.crt, *.pem) and CRLs (*.crl) to trust in DEVICE_ENROL_CA_DIR,
+ * read on every call so a new CRL takes effect at once. Only the leaf's CRL is
+ * checked (openssl -crl_check), so intermediates need an out-of-band revocation.
+ * Called by utils/enrolment.ts; file reading is shared with utils/ek-cert.ts.
+ */
 import { execFile } from "node:child_process";
 import { constants, verify, X509Certificate } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -13,15 +17,20 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 
+/** Verifies a chain: on success, the machine's identity (its leaf's first DNS name). */
 export type MachineCertResult =
   | { ok: true; identity: string }
   | { ok: false; reason: string; badSignature?: true };
 
 const fail = (reason: string): MachineCertResult => ({ ok: false, reason: `machine certificate: ${reason}` });
 
+/** DER bytes -> PEM (64-column base64), for handing a parsed cert to openssl. */
 export const toPem =(der: Buffer) => `-----BEGIN CERTIFICATE-----\n${der.toString("base64").match(/.{1,64}/g)!.join("\n")}\n-----END CERTIFICATE-----\n`;
 
-/** The leaf's first DNS name, lowercased; undefined if it has none we can use. */
+/**
+ * The leaf's first DNS name, lowercased; undefined if it has none we can use.
+ * @param leaf - the parsed certificate.
+ */
 function identityOf(leaf: X509Certificate): string | undefined {
   // Node quotes SAN values that hold special characters; a quote means some entry
   // (an email or URI, say) could have smuggled in text that looks like "DNS:...".
@@ -30,7 +39,13 @@ function identityOf(leaf: X509Certificate): string | undefined {
   return dns && dns.length <= 253 && /^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$/.test(dns) ? dns : undefined;
 }
 
-/** TLS signature encodings: DER ECDSA (P-256/SHA-256, P-384/SHA-384) or RSA-PSS/SHA-256 with a 32-byte salt. */
+/**
+ * TLS signature encodings: DER ECDSA (P-256/SHA-256, P-384/SHA-384) or RSA-PSS/SHA-256 with a 32-byte salt.
+ * @param leaf - the certificate whose key claimed to sign.
+ * @param signed - the bytes that were signed.
+ * @param signature - the claimed signature.
+ * @returns true/false for a recognised key type; undefined for an unrecognised one (caller refuses).
+ */
 function signatureVerifies(leaf: X509Certificate, signed: Buffer, signature: Buffer): boolean | undefined {
   const key = leaf.publicKey;
   try {
@@ -48,11 +63,24 @@ function signatureVerifies(leaf: X509Certificate, signed: Buffer, signature: Buf
   return undefined;
 }
 
+/**
+ * Concatenates every file in `dir` with one of `exts` (sorted), read fresh each call (async).
+ * @param dir - directory to read.
+ * @param exts - filename suffixes to include (e.g. [".crt", ".pem"]).
+ */
 export async function readAll(dir: string, exts: string[]): Promise<string> {
   const names = (await readdir(dir)).filter((n) => exts.some((e) => n.toLowerCase().endsWith(e))).sort();
   return (await Promise.all(names.map((n) => readFile(join(dir, n), "utf8")))).join("\n");
 }
 
+/**
+ * Verifies a company machine certificate (async: proof-of-key first, then
+ * `openssl verify -crl_check` against the configured CAs/CRLs).
+ * @param chainDer - DER certificates, leaf first (client-supplied).
+ * @param signed - the bytes the leaf key must have signed (the enrolment request).
+ * @param signature - the leaf key's signature over `signed`.
+ * @returns the machine identity on success, or a refusal reason (never throws for a bad chain).
+ */
 export async function checkMachineCert(chainDer: Buffer[], signed: Buffer, signature: Buffer): Promise<MachineCertResult> {
   const dir = process.env.DEVICE_ENROL_CA_DIR;
   let cas = "";

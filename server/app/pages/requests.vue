@@ -1,4 +1,31 @@
 <script setup lang="ts">
+/**
+ * Requests (`/requests`): the owner's inbox for two kinds of asks on items
+ * they made — extensions (someone whose access timed out wants more time) and
+ * prints (one print, optionally without watermark, with a justification) —
+ * plus the requests the signed-in user themselves sent.
+ *
+ * Access: signed-in users (mTLS); the server scopes both lists to the caller
+ * (incoming = on items they own or shared onward; outgoing = sent by them).
+ * Only the item's creator can decide; the UI cannot approve what the server
+ * would refuse.
+ *
+ * Data flow: `GET /api/extension-requests` and `GET /api/print-requests` in
+ * parallel on mount (browser-only — SSR has no client certificate), merged
+ * newest-first with each row tagged by `type`. Decisions POST to
+ * `/api/extension-requests/:id/decide` (approve carries the picked `until`)
+ * or `/api/print-requests/:id/decide`. The lists reload whenever the layout's
+ * `/api/events` stream reports a new request or a decision.
+ *
+ * Lifecycle/invariants:
+ * - Approving an extension extends only that person (addressed window, or
+ *   that share's `notAfter`) — never the item's window for everyone else.
+ * - Approving a clean (watermarkless) print requires an extra confirmation,
+ *   because the printout cannot be traced back to the requester.
+ * - "End now" ends a still-live extension immediately (and revokes the
+ *   requester's live licenses if their access is over).
+ * - A print approval is spent by the viewer's one-shot `/use` call, not here.
+ */
 // Requests (2026-12-12): requests on items I made - an extension (someone whose
 // access timed out asking for more time) or, since 2026-12-16, a print (one
 // print, optionally without watermark, with their justification) - and the
@@ -19,6 +46,11 @@ const data = ref<{ incoming: Req[]; outgoing: Req[] } | null>(null);
 const error = ref("");
 const notice = ref("");
 
+/**
+ * Load both request kinds and merge them (newest first), tagging each row
+ * with its `type` and normalising the message field (prints call it
+ * `justification`). Also refreshes the nav badge count.
+ */
 async function load() {
   try {
     const [ext, prints] = await Promise.all([
@@ -47,6 +79,7 @@ const approving = ref<Req | null>(null);
 const until = ref<Date>(new Date());
 const busy = ref(false);
 const dlgError = ref("");
+/** Open the approve dialog for an extension request (defaults to +7 days). */
 function openApprove(r: Req) {
   approving.value = r;
   until.value = new Date(Date.now() + 7 * 24 * 3600e3);
@@ -54,11 +87,24 @@ function openApprove(r: Req) {
 }
 // A print without watermark can't be traced, so approving it asks "are you sure?" first.
 const confirmingClean = ref<Req | null>(null);
+/**
+ * Route an approval by kind: extensions open the date dialog, clean prints
+ * open the extra "are you sure?" confirmation (the printout is untraceable),
+ * and ordinary prints decide immediately.
+ * @param r request being approved
+ */
 function startApprove(r: Req) {
   if (r.type === "extension") openApprove(r);
   else if (r.clean) confirmingClean.value = r;
   else decide(r, "approve");
 }
+/**
+ * Send one decision to the matching endpoint and reload the lists.
+ * Extensions: approve carries the dialog's `until`. Prints: approve/decline
+ * only (no "end"). The requester is notified by the server over SSE.
+ * @param r request being decided
+ * @param decision "approve" | "decline" | "end" (end = cut a live extension now)
+ */
 async function decide(r: Req, decision: "approve" | "decline" | "end") {
   busy.value = true;
   dlgError.value = "";
@@ -89,14 +135,23 @@ async function decide(r: Req, decision: "approve" | "decline" | "end") {
     busy.value = false;
   }
 }
+/** Short kind label for a row, e.g. "Extension" or "Print without watermark". */
 const kind = (r: Req) =>
   r.type === "extension" ? "Extension" : r.clean ? "Print without watermark" : "Print";
+/** Display text for a request's status ("used" prints read "approved, printed"). */
 const answerText = (r: Req) => (r.status === "pending" ? "waiting" : r.status === "used" ? "approved, printed" : r.status);
+/**
+ * How the requester got access: directly addressed by me, or passed on via a
+ * share (naming the sharer and, for snippet shares, the part range).
+ * @param r extension request row
+ */
 const how = (r: Req) =>
   r.kind === "recipient"
     ? "you sent it to them"
     : `passed on by ${r.share?.sharedByEmail ?? "someone"}${r.share?.range ? `, part ${r.share.range.start + 1}-${r.share.range.end + 1}` : ""}`;
+/** Maps a request status to the `.pq-state` colour key used across the console. */
 const stateKey = (s: string) => (s === "approved" || s === "used" ? "live" : s === "declined" ? "revoked" : s === "pending" ? "" : "expired");
+/** True while an approved extension is still in the future (shows "End now"). */
 const stillExtended = (r: Req) => r.type === "extension" && r.status === "approved" && r.extendedUntil && new Date(r.extendedUntil) > new Date();
 </script>
 

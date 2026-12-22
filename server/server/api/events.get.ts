@@ -7,6 +7,13 @@ import type { MtlsContext } from "../middleware/mtls";
 import { subscribe } from "../utils/events";
 import { metrics } from "../utils/metrics";
 
+/**
+ * @module api/events.get
+ * GET /api/events - SSE push channel (utils/events.ts): revoke pushes (so
+ * viewers wipe keys at once), extension/print requests and decisions.
+ * User cert required (401); per-user connection cap answers 429 before the
+ * stream opens. Subscribes before creating the stream so no push is missed.
+ */
 export default defineEventHandler((event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
   if (!mtls || mtls.ownerType !== "user") {

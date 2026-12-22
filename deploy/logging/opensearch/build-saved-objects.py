@@ -8,6 +8,18 @@ re-run the init container (`docker compose --profile opensearch up opensearch-in
 Fields come from deploy/logging/audit-shipper.sh, vector.yaml and template-*.json. The metrics
 dashboard replaces the Grafana dashboards removed on 2026-12-12; Postgres internals are not
 collected any more (no postgres-exporter).
+
+Inputs: none at runtime - index names, field names and panels are defined
+in code below (fields must match audit-shipper.sh, vector.yaml and the
+template-*.json mappings). Output: saved-objects.ndjson beside this file,
+one JSON object per line, imported by init.sh with overwrite.
+Caveats: (1) the file is written with newline="\\n" - without it, Python on
+Windows writes CRLF and the ndjson import/diff both suffer (the same trap
+that breaks a CRLF shell script with "set: illegal option -"); (2) every
+index pattern MUST carry "fields": "[]" (see index_pattern) or TSVB and
+Timeline fail to parse it; (3) `visState`, `panelsJSON` etc. are JSON strings
+inside JSON - json.dumps handles the nesting, hand-editing the ndjson does not.
+Run with `python`:  python deploy/logging/opensearch/build-saved-objects.py
 """
 import json
 from pathlib import Path
@@ -18,6 +30,7 @@ objects = []
 
 
 def index_pattern(oid, title):
+    """Append an index-pattern object. "fields": "[]" is mandatory (see module docstring)."""
     objects.append({"type": "index-pattern", "id": oid,
                     # "fields" must be present (TSVB and Timeline JSON.parse it, and fail on a missing
                     # one); Dashboards fills the real list in when the pattern is first used.
@@ -30,32 +43,38 @@ index_pattern(METRICS, "rudrm-metrics-*")
 
 
 def search_source(index, query=""):
+    """kibanaSavedObjectMeta block pointing a visualization/search at an index pattern."""
     return {"searchSourceJSON": json.dumps({
         "query": {"query": query, "language": "kuery"}, "filter": [],
         "indexRefName": "kibanaSavedObjectMeta.searchSourceJSON.index"})}
 
 
 def ref(index):
+    """The single index-pattern reference every vis/search object carries."""
     return [{"name": "kibanaSavedObjectMeta.searchSourceJSON.index", "type": "index-pattern", "id": index}]
 
 
 def count(label=None):
+    """Aggregation id "1": a plain count metric, optionally labelled."""
     return {"id": "1", "enabled": True, "type": "count", "schema": "metric",
             "params": {"customLabel": label} if label else {}}
 
 
 def terms(aid, field, schema, size=10, label=None, order="desc"):
+    """Terms bucket aggregation (group/split schema); orderBy "1" sorts by the count metric."""
     return {"id": aid, "enabled": True, "type": "terms", "schema": schema,
             "params": {"field": field, "size": size, "order": order, "orderBy": "1",
                        "otherBucket": False, "missingBucket": False, "customLabel": label or field}}
 
 
 def date_hist(aid="2"):
+    """Date-histogram segment aggregation over timestamp with auto interval."""
     return {"id": aid, "enabled": True, "type": "date_histogram", "schema": "segment",
             "params": {"field": "timestamp", "interval": "auto", "min_doc_count": 1, "extended_bounds": {}}}
 
 
 def vis(oid, title, vtype, aggs, params=None, index=AUDIT, query="", description=""):
+    """Append a visualization object; visState is JSON-in-JSON (json.dumps). Returns its id."""
     objects.append({
         "type": "visualization", "id": oid,
         "attributes": {
@@ -70,6 +89,7 @@ def vis(oid, title, vtype, aggs, params=None, index=AUDIT, query="", description
 
 
 def metric(oid, title, query="", index=AUDIT, label="Count", agg=None):
+    """Big-number visualization over one aggregation (count by default)."""
     return vis(oid, title, "metric", [agg or count(label)], {
         "addTooltip": True, "addLegend": False,
         "metric": {"percentageMode": False, "useRanges": False, "colorSchema": "Green to Red",
@@ -80,6 +100,7 @@ def metric(oid, title, query="", index=AUDIT, label="Count", agg=None):
 
 
 def table(oid, title, buckets, query="", per_page=10, description=""):
+    """Table visualization: count metric plus the given bucket aggregations as columns."""
     return vis(oid, title, "table", [count("Count"), *buckets],
                {"perPage": per_page, "showPartialRows": False, "showMetricsAtAllLevels": False,
                 "sort": {"columnIndex": None, "direction": None}, "showTotal": False, "totalFunc": "sum",
@@ -87,6 +108,7 @@ def table(oid, title, buckets, query="", per_page=10, description=""):
 
 
 def bars(oid, title, aggs, index=AUDIT, query="", stacked=True, legend=True, description=""):
+    """Stacked (or grouped) histogram visualization over the given aggregations."""
     return vis(oid, title, "histogram", aggs, {
         "addTooltip": True, "addLegend": legend, "legendPosition": "right", "times": [], "addTimeMarker": False,
         "seriesParams": [{"show": True, "type": "histogram", "mode": "stacked" if stacked else "normal",
@@ -96,6 +118,7 @@ def bars(oid, title, aggs, index=AUDIT, query="", stacked=True, legend=True, des
 
 
 def saved_search(oid, title, index, columns, query=""):
+    """Append a Discover saved search over `index`, newest timestamp first."""
     objects.append({
         "type": "search", "id": oid,
         "attributes": {"title": title, "description": "", "hits": 0, "version": 1,
@@ -168,6 +191,11 @@ panels = [  # (object id, type, width, height) on a 48-column grid, laid out lef
 ]
 
 def dashboard(oid, title, description, panels, time_from="now-24h"):
+    """Append a dashboard laying panels left-to-right on a 48-column grid, wrapping rows.
+
+    panels entries are (object id, type, width, height); a panel wider than
+    the remaining columns starts a new row whose height is the row's tallest.
+    """
     panels_json, refs, x, y, row_h = [], [], 0, 0, 0
     for i, (pid, otype, w, h) in enumerate(panels):
         if x + w > 48:
@@ -205,6 +233,7 @@ COLORS = ["#54B399", "#6092C0", "#D36086", "#9170B8", "#CA8EAE", "#D6BF57", "#B9
 
 def series(sid, label, query, metrics, split=None, size=10, fmt="number", value_template="{{value}}", chart="line",
            stacked="none"):
+    """One TSVB series: a kuery filter + metrics, optionally split by a terms field."""
     return {"id": sid, "label": label, "color": COLORS[int(sid[1:]) % len(COLORS)],
             "split_mode": "terms" if split else "everything", "terms_field": split, "terms_size": str(size),
             "terms_order_by": "_count", "split_color_mode": "rainbow",
@@ -215,14 +244,17 @@ def series(sid, label, query, metrics, split=None, size=10, fmt="number", value_
 
 
 def rate(mid="m1", field="value"):
+    """Cumulative counter -> per-second rate; positive_rate ignores the drop at a server restart."""
     return [{"id": mid, "type": "positive_rate", "field": field, "unit": "1s"}]
 
 
 def gauge(mid="m1"):
+    """Current-value metric (max of the cumulative `value` in each bucket)."""
     return [{"id": mid, "type": "max", "field": "value"}]
 
 
 def mean():
+    """Histogram average: rate(sum) / rate(count) - the only duration Vector's flattening keeps."""
     return [{"id": "m1", "type": "positive_rate", "field": "sum", "unit": "1s"},
             {"id": "m2", "type": "positive_rate", "field": "count", "unit": "1s"},
             {"id": "m3", "type": "math", "script": "params.n > 0 ? params.s / params.n : 0",
@@ -230,6 +262,7 @@ def mean():
 
 
 def tsvb(oid, title, all_series, description="", interval=">=1m"):
+    """Append a TSVB timeseries visualization over rudrm-metrics-*; drop_last_bucket avoids partial buckets."""
     params = {"id": oid, "type": "timeseries", "index_pattern": "rudrm-metrics-*", "time_field": "timestamp",
               "interval": interval, "axis_position": "left", "axis_formatter": "number", "axis_scale": "normal",
               "show_legend": 1, "show_grid": 1, "tooltip_mode": "show_all", "legend_position": "bottom",

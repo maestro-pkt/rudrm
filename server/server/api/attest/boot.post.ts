@@ -14,11 +14,18 @@ const MAX_LOG_BASE64 = 1_500_000;
 
 /**
  * @module api/attest/boot.post
- * POST /api/attest/boot - the device service's boot report: TCG log (base64,
+ * POST /api/attest/boot — the device service's boot report: TCG log (base64,
  * <=1 MiB decoded) plus a PCR quote, both device-signed (purpose binds the
  * log hash; utils/device-auth.ts checkQuote). No user cert. Verifies the log
  * replays to the quoted PCRs (utils/boot-log.ts), stores verdict/digest,
- * audits only on a verdict change. 400 for a bad log/quote.
+ * audits only on a verdict change.
+ *
+ * Auth & errors: an exact-path mTLS exemption (middleware/mtls.ts) — the
+ * device proves itself via authenticateDevice's ML-DSA + TPM signatures
+ * (bootReport mode). 400 for a missing/oversized log, a bad quote, or an
+ * unreadable log; auth failures come from authenticateDevice. Side effects:
+ * devices.bootPcrDigest/bootProblems/bootReportedAt update in one tx, and
+ * a "device.boot_rejected" audit row only on a verdict change.
  */
 export default defineEventHandler(async (event) => {
   const body = await readBody<DeviceSignedFields & { log?: unknown }>(event);

@@ -9,11 +9,28 @@ using System.Text;
 
 namespace Rudrm.Office
 {
+    /// <summary>
+    /// Builds a Word "Flat OPC" package holding one inline picture, for
+    /// <c>Range.InsertXML</c>.
+    /// </summary>
+    /// <remarks>
+    /// The PNG travels as base64 binary data inside the package, so the picture
+    /// is embedded in the document: no file, no clipboard, no link. The blip
+    /// uses <c>r:embed</c>, never <c>r:link</c>, and there is no external
+    /// relationship. No Office types here, so the Smoke project can check it.
+    /// </remarks>
     public static class FlatOpc
     {
         private const long EmuPerPixel = 9525;          // 96 dpi
         private const long MaxWidthEmu = 6L * 914400;   // 6 inches, fits a normal page
 
+        /// <summary>
+        /// The Flat OPC package for one picture, sized to fit a normal page
+        /// (capped at 6 inches wide, aspect preserved).
+        /// </summary>
+        /// <param name="pic">The stitched picture bytes and pixel size.</param>
+        /// <param name="name">Display name for the picture object (XML-escaped).</param>
+        /// <returns>The package XML, ready for <c>Range.InsertXML</c>.</returns>
         public static string InlinePicture(StitchedPicture pic, string name)
         {
             var cx = pic.Width * EmuPerPixel;

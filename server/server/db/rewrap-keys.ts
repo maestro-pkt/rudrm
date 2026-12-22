@@ -1,12 +1,15 @@
-// npm run kms:rewrap - moves every segment's DEK to the current KMS_PROVIDER
-// (utils/kms.ts), for example from the file KEK to the KMIP server after
-// switching. Each DEK is unwrapped with whatever wrapped it and wrapped again
-// by the current provider; the ciphertext in the object store doesn't change.
-// Rows already on the current provider are skipped (pass --all to redo them,
-// e.g. after rotating KMIP_KEK_ID), --content <id> to move one item only.
-// Safe to rerun; each row commits on its own.
-// Run it where the server runs (`docker compose exec -T nuxt-mtls npm run
-// kms:rewrap`), with the same KMS_* and KMIP_* settings.
+/**
+ * @module db/rewrap-keys
+ * npm run kms:rewrap - moves every segment's DEK to the current KMS_PROVIDER
+ * (utils/kms.ts), for example from the file KEK to the KMIP server after
+ * switching. Each DEK is unwrapped with whatever wrapped it and wrapped again
+ * by the current provider; the ciphertext in the object store doesn't change.
+ * Rows already on the current provider are skipped (pass --all to redo them,
+ * e.g. after rotating KMIP_KEK_ID), --content <id> to move one item only.
+ * Safe to rerun; each row commits on its own. (Top-level script, no exports.)
+ * Run it where the server runs (`docker compose exec -T nuxt-mtls npm run
+ * kms:rewrap`), with the same KMS_* and KMIP_* settings.
+ */
 import { eq } from "drizzle-orm";
 import { db } from "./index.ts";
 import { segments } from "./schema.ts";

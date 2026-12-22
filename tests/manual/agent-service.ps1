@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-  Test plan P9-65 to P9-69: the RudrmDevice service on an installed, enrolled
-  machine (the test VM, never the dev machine - it needs the MSI).
+  Test plan P9-65 to P9-69: the RudrmDevice device service on an installed,
+  enrolled machine (the test VM, never the dev machine - it needs the MSI).
 
 .DESCRIPTION
   Run in an ELEVATED PowerShell in the guest, signed in as the test user (an
@@ -10,6 +10,21 @@
   one-shot scheduled task with the user's limited token.
 
   -ContentId: a Tier E item the signed-in person can view.
+
+  Side effects: registers and removes the one-shot scheduled tasks
+  "rudrm-limited", "rudrm-viewer" and runs the protected viewer briefly;
+  stops RudrmDevice, then restarts it (in a finally block, so a failure
+  does not leave it down). Writes the results file ($Out). It installs
+  nothing — the MSI and enrolment are prerequisites, not actions here.
+
+  Rollback: the script is self-cleaning (tasks unregistered, service
+  restarted); delete the results file. To remove the service itself,
+  uninstall the MSI on the VM (never run this on the dev machine).
+
+.EXAMPLE
+  .\tests\manual\agent-service.ps1 -ContentId <tier-e-uuid>
+  # runs P9-65..P9-69, results in %Public%\agent-service-results.txt
+
 #>
 param(
   [Parameter(Mandatory)] [string]$ContentId,

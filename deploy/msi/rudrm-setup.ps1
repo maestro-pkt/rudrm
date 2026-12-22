@@ -1,3 +1,41 @@
+<#
+.SYNOPSIS
+  MSI custom-action helper: Configure / Unconfigure / DropPolicy, run as SYSTEM.
+.DESCRIPTION
+  Does what MSI tables cannot: parse a PEM CA bundle, copy it to
+  %ProgramData%\RUDRM (the agent reads that copy), optionally trust its
+  roots in the machine store, and write Chrome/Edge policy for the server
+  origin. Everything it adds is recorded under HKLM\SOFTWARE\RUDRM\Agent,
+  and removal/upgrade removes exactly that record - never a root or policy
+  somebody else set. Configure first removes what a previous Configure
+  recorded, so re-running it (upgrade, feature change) converges instead of
+  stacking duplicate policy entries.
+.PARAMETER Action
+  Configure (apply), Unconfigure (remove recorded entries), DropPolicy
+  (remove browser policy only).
+.PARAMETER Server
+  https://host[:port] of the RUDRM server; reduced to an origin for policy.
+.PARAMETER CaBundle
+  PEM bundle file to copy/trust. Required for Configure with Office/Tier E.
+.PARAMETER TrustCa
+  "1" to add the bundle's roots to the machine store (recorded).
+.PARAMETER WritePolicy
+  "1" (default) to write browser policy; "0" writes none.
+.PARAMETER TierE
+  "1" when the TierE feature is selected (enables the extension's
+  native-messaging host entries and the rudrm:// protocol allow-list).
+.PARAMETER ChromeId
+.PARAMETER EdgeId
+  Store extension IDs to force-install; empty means that browser gets none.
+.PARAMETER Unpacked
+  "1" when the dev extension is included: force-install is then skipped for
+  its ID, which would make the browser refuse the unpacked copy.
+.EXAMPLE
+  (invoked by the MSI, not by hand) rudrm-setup.ps1 -Action Configure -Server https://drm.example.com -CaBundle C:\path\ca-bundle.pem -TrustCa 1
+.NOTES
+  Values arrive through an MSI command line, so quotes/backticks/control
+  characters are refused up front; a bad value fails the install loudly.
+#>
 # Run by the MSI (custom actions RudrmConfigure and RudrmUnconfigure) as SYSTEM.
 # It does what a Windows Installer table can't: read a CA bundle, trust its roots,
 # and write browser policy for an address it must first reduce to an origin.
@@ -26,6 +64,8 @@ $dataDir = Join-Path $env:ProgramData "RUDRM"
 $bundleCopy = Join-Path $dataDir "ca-bundle.pem"
 $slot = "9001"
 
+# The record is the contract with Unconfigure: only values written here are
+# ever removed later. Get-Recorded returns MultiString entries (or nothing).
 function Get-Recorded($name) {
   if (-not (Test-Path $agentKey)) { return @() }
   @((Get-ItemProperty $agentKey -Name $name -ErrorAction SilentlyContinue).$name | Where-Object { $_ })
@@ -35,6 +75,9 @@ function Set-Recorded($name, $values) {
   if ($values.Count) { New-ItemProperty $agentKey -Name $name -PropertyType MultiString -Value ([string[]]$values) -Force | Out-Null }
   else { Remove-ItemProperty $agentKey -Name $name -ErrorAction SilentlyContinue }
 }
+# Splits a PEM bundle by hand (no certutil dependency as SYSTEM): each armoured
+# block becomes an X509Certificate2, roots and intermediates alike - callers
+# filter self-signed (Subject -eq Issuer) when only roots should be trusted.
 function Get-BundleCerts($path) {
   $text = Get-Content -Raw -LiteralPath $path
   [regex]::Matches($text, "-----BEGIN CERTIFICATE-----(.+?)-----END CERTIFICATE-----", "Singleline") | ForEach-Object {

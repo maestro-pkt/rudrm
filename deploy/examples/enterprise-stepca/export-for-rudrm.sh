@@ -8,6 +8,15 @@
 #   server/server.{crt,key}     the web server's TLS certificate
 #   users/<name>.{crt,key,p12}  sample people (p12 password: drm-dev)
 # A real deployment does the same steps once, with the company's own tooling.
+#
+# Environment: SERVER_NAME / USER_DOMAIN come from the compose environment
+# (the script runs inside the step-ca example container, with /out and the
+# CA's own certs/secrets mounted at the fixed paths below; there are no
+# arguments). Side effects: writes the whole tree under /out/classical and
+# revokes mallory at the CA (a real revocation, mirrored in the CRL fetched
+# last). Failure modes: set -eu - a failed step/jq call stops the export
+# part-way; re-running rewrites the files and re-revoking is a no-op error
+# the CA reports, by design of the demo.
 set -eu
 
 CA=https://ca:9000
@@ -40,6 +49,8 @@ for u in alice bob carol mallory; do
     --ca "$OUT/ca-bundle.pem" --password-file "$W/pw" --force
 done
 
+# A token is needed to revoke: step ca token mints a one-purpose JWT for
+# this serial, then revoke presents it - the serial alone is not authority.
 echo "== mallory leaves the company: revoke at the CA"
 serial="$(step certificate inspect "$OUT/users/mallory.crt" --format json | jq -r .serial_number)"
 token="$(step ca token --revoke --provisioner admin --provisioner-password-file /home/step/secrets/password \

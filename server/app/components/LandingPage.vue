@@ -1,4 +1,17 @@
 <script setup lang="ts">
+/**
+ * LandingPage: the marketing About page, rendered at `/about` for signed-in
+ * users (see `pages/about.vue`). Purely presentational — no props, no state,
+ * no `/api` calls, and no client certificate is needed for the content itself
+ * (access control lives in mTLS middleware on the route).
+ *
+ * Data flow: all copy comes from `assets/landing.json`, which is shared with
+ * the VitePress docs home (`site/index.md`); edit claims there, not in this
+ * template. Screenshots are imported as bundled assets and matched to the
+ * JSON by filename below.
+ * Lifecycle: static render; identical server/client markup, no hydration
+ * caveats.
+ */
 // What RUDRM is, why it is different, and how it compares: the About page
 // (/about, signed-in only). The words live in assets/landing.json, shared
 // with the VitePress docs home (site/index.md); edit them there. Competitor

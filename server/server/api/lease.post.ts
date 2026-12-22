@@ -5,6 +5,12 @@ import { createError, defineEventHandler, readBody } from "h3";
 import type { MtlsContext } from "../middleware/mtls";
 import { issueLease, validateLeaseFields, type LeaseRequestFields } from "../utils/lease-core";
 
+/**
+ * @module api/lease.post
+ * POST /api/lease - browser lease: user cert required (401 otherwise), all
+ * checks in utils/lease-core.ts issueLease (shared with POST /api/clip/lease).
+ * Renewal is just calling again (optionally with previousLeaseId).
+ */
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
   if (!mtls || mtls.ownerType !== "user") {

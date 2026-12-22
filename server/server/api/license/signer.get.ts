@@ -6,4 +6,11 @@
 import { defineEventHandler } from "h3";
 import { licenseSigningCertPem } from "../../utils/license-signer";
 
+/**
+ * @module api/license/signer.get
+ * GET /api/license/signer - the public certificate PEM whose key signs
+ * licenses/clip grants/attestation tokens (utils/license-signer.ts), so
+ * clients can verify tokens. Still needs a client cert (every /api route);
+ * where the private key lives (file/KMS) is not reported.
+ */
 export default defineEventHandler(() => ({ certPem: licenseSigningCertPem() }));

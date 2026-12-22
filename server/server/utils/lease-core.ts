@@ -1,12 +1,15 @@
-// The one lease-issuing path (plan.md §3 step 2), shared by POST /api/lease
-// (browser, user mTLS cert) and POST /api/clip/lease (rudrm-agent, device-
-// signed request). Re-checks everything from scratch on every call -
-// renewals included, there's no separate renew path - and returns segment
-// DEKs ML-KEM-wrapped to the caller's ephemeral public key.
-//
-// Kept in one place for the same reason access.ts is: two copies of these
-// checks would drift, and a clip lease must never be easier to get than a
-// browser lease for the same content.
+/**
+ * @module utils/lease-core
+ * The one lease-issuing path (plan.md §3 step 2), shared by POST /api/lease
+ * (browser, user mTLS cert) and POST /api/clip/lease (rudrm-agent, device-
+ * signed request). Re-checks everything from scratch on every call -
+ * renewals included, there's no separate renew path - and returns segment
+ * DEKs ML-KEM-wrapped to the caller's ephemeral public key.
+ *
+ * Kept in one place for the same reason access.ts is: two copies of these
+ * checks would drift, and a clip lease must never be easier to get than a
+ * browser lease for the same content.
+ */
 import { and, eq, inArray } from "drizzle-orm";
 import { createError } from "h3";
 import { db } from "../db/index.ts";
@@ -25,6 +28,7 @@ import {
   type MlKemJwk,
 } from "./pqc.ts";
 
+/** Who is asking for a lease: the user, their cert fingerprint (the license's cnf binding), and which channel they came in on. */
 export interface LeaseCaller {
   userId: string;
   // cnf.x5t#S256 the license must be bound to: the user's mTLS cert, for
@@ -34,6 +38,7 @@ export interface LeaseCaller {
   channel: "browser" | "agent";
 }
 
+/** The lease request fields both channels send: license, ephemeral KEM key, segments, optional renewal link and Tier E device proof. */
 export interface LeaseRequestFields {
   licenseId: string;
   clientKemPub: MlKemJwk;
@@ -44,12 +49,19 @@ export interface LeaseRequestFields {
   deviceProof?: DeviceSignedFields;
 }
 
+/** Channel-specific lease constraints (clip leases only: the grant's segment range). */
 export interface LeaseOptions {
   // Clip leases: the segment indexes the clip grant covered. A clip can
   // never be re-leased wider than what was clipped.
   segmentIndexRange?: { startIndex: number; endIndex: number };
 }
 
+/**
+ * Shape-checks a lease body before any DB work; malformed ids fail as 400
+ * here instead of reaching a uuid column as a 500 (see utils/ids.ts).
+ * @param body - the untrusted request body.
+ * @throws 400 when required fields are missing or ids aren't UUIDs.
+ */
 export function validateLeaseFields(body: Partial<LeaseRequestFields> | undefined): asserts body is LeaseRequestFields {
   if (!body?.licenseId || !body?.clientKemPub?.pub || !body?.segmentIds?.length) {
     throw createError({
@@ -64,6 +76,19 @@ export function validateLeaseFields(body: Partial<LeaseRequestFields> | undefine
   if (body.previousLeaseId !== undefined) assertUuid(body.previousLeaseId, "previousLeaseId");
 }
 
+/**
+ * Issues one lease (async): re-validates the license, channel binding,
+ * current access/window/tier rights, segment range and Tier E device proof
+ * from the DB on every call (renewals included), unwraps the DEKs, then -
+ * in one transaction - supersedes the previous lease, writes the lease row
+ * and its audit entry. Returns the ML-KEM ciphertext and per-segment DEKs
+ * wrapped under an HKDF key bound to the new leaseId; never returns plaintext
+ * or segment ciphertext. Tier D TTLs are capped at 5 minutes.
+ * @param caller - user id + cert fingerprint + channel from the authenticated request.
+ * @param body - validated lease fields (see validateLeaseFields).
+ * @param opts - channel constraints (clip segment range).
+ * @throws 401/403/404 (h3) for a revoked/expired/misbound license, no current access, or out-of-range segments.
+ */
 export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, opts: LeaseOptions = {}) {
   const [licenseRow] = await db.select().from(licenses).where(eq(licenses.id, body.licenseId)).limit(1);
   if (!licenseRow) throw createError({ statusCode: 404, statusMessage: "license not found" });

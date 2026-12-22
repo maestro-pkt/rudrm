@@ -55,6 +55,15 @@ function bad(message: string): never {
   throw createError({ statusCode: 400, statusMessage: message });
 }
 
+/**
+ * @module api/content/[id].patch
+ * PATCH /api/content/:id - the creator's policy editor: window, TTLs, tier
+ * superset, per-tier rights, addressing table, status (all optional;
+ * policies/recipients replace wholesale). The merged state is validated
+ * with creation's rules, writes in one transaction (+audit), then whatever
+ * the new state no longer allows is revoked (utils/revoke.ts). 403 non-creator,
+ * 404 unknown, 409 revoked item.
+ */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");

@@ -12,9 +12,22 @@
 // to a browser page would give a tab Tier E without that protection.
 //
 // Run in a real browser by tests/manual/viewer-tier-e.mjs.
+//
+// MV3 constraints: this is a service worker - no DOM, no long-lived state
+// (it can be killed and restarted at any time), and every async reply must
+// return true from the message listener to keep the channel open.
 
 const NATIVE_HOST_NAME = "com.rudrm.agent";
 
+/**
+ * Send one request to rudrm-agent over native messaging and await its reply.
+ * A fresh port per request: native ports are long-lived, and the agent is
+ * only ever asked to do one thing at a time here.
+ *
+ * @param {object} message Agent request without requestId (added here).
+ * @returns {Promise<object>} The agent's reply, matched by requestId.
+ * @throws {Error} On timeout, disconnect, or a native-messaging failure.
+ */
 function relayToAgent(message) {
   return new Promise((resolve, reject) => {
     const port = chrome.runtime.connectNative(NATIVE_HOST_NAME);
@@ -42,6 +55,15 @@ function relayToAgent(message) {
   });
 }
 
+/**
+ * Handle an "open-viewer" request: validate the content id, then ask the
+ * agent to open the item in its protected viewer (T-20). No user is sent -
+ * the agent opens it as the person registered on this PC.
+ *
+ * @param {{contentId?: string}} message The page's request.
+ * @returns {Promise<object>} Empty object on success (reply carries ok:true).
+ * @throws {Error} If contentId is not a UUID, or the agent refuses.
+ */
 async function handleOpenViewer(message) {
   const contentId = String(message.contentId ?? "");
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(contentId)) {
@@ -65,6 +87,13 @@ const devServerLoaded = fetch(chrome.runtime.getURL("test-server.json"))
   .then((j) => { devServer = j?.server; })
   .catch(() => {});
 
+/**
+ * The one origin this extension will answer: the RUDRM server configured by
+ * browser policy (storage.managed "server"), or in dev builds test-server.json.
+ * Only https origins count; anything else means "answer nobody".
+ *
+ * @returns {Promise<string|null>} The configured origin, or null.
+ */
 async function configuredOrigin() {
   const managed = await chrome.storage.managed.get("server").catch(() => ({}));
   await devServerLoaded;
@@ -78,6 +107,13 @@ async function configuredOrigin() {
 }
 
 // The content script (content-bridge.js) forwards the page's requests here.
+/**
+ * Gate every forwarded request on the sender: it must come from this
+ * extension's own content script (sender.id) on the configured server origin.
+ * Anything else gets {ignored:true} - silent to the page, logged here. This
+ * answers only "ping" and "open-viewer"; it never relays attestation tokens
+ * to pages (Tier E content lives only in the agent's protected viewer, T-20).
+ */
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {
     try {

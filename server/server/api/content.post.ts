@@ -61,6 +61,15 @@ function badRequest(message: string): never {
   throw createError({ statusCode: 400, statusMessage: message });
 }
 
+/**
+ * @module api/content.post
+ * POST /api/content - upload, segment, envelope-encrypt, upload ciphertext
+ * to RustFS and address one item in a single call (milestone 2). User cert
+ * with canCreate only (401/403). All validation (window/TTL/tiers, recipient
+ * tier subsets, image caps, per-creator quota) happens before any DB/S3
+ * write; rows + audit then commit in one transaction (objects uploaded
+ * first, so a failure leaves at most unreferenced ciphertext). 413 over quota.
+ */
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
   if (!mtls || mtls.ownerType !== "user") {

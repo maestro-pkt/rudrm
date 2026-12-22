@@ -1,9 +1,13 @@
-// The one place licenses and shares are revoked. Every path goes through
-// here: the revoke routes, policy edits (PATCH /api/content/:id) and
-// disabling a user, so each revocation gets its row, its audit entry and
-// its live SSE push the same way. Each revocation, its revocations row and
-// its audit entry commit in one transaction (threat model T-13); the SSE
-// push goes out only after that commit.
+/**
+ * @module utils/revoke
+ * The one place licenses and shares are revoked. Every path goes through
+ * here: the revoke routes, policy edits (PATCH /api/content/:id) and
+ * disabling a user, so each revocation gets its row, its audit entry and
+ * its live SSE push the same way. Each revocation, its revocations row and
+ * its audit entry commit in one transaction (threat model T-13); the SSE
+ * push goes out only after that commit. lease-core re-checks access on the
+ * next lease anyway; revoking here is what makes it immediate.
+ */
 import { and, eq, gt, inArray, isNull } from "drizzle-orm";
 import { db } from "../db";
 import { clipGrants, content, licenses, revocations, shares } from "../db/schema";
@@ -12,10 +16,18 @@ import { appendAudit } from "./audit";
 import { publish } from "./events";
 import { extendedShareIds } from "./extensions.ts";
 
+/** One licenses-table row (inferred from the schema). */
 type LicenseRow = typeof licenses.$inferSelect;
+/** One shares-table row (inferred from the schema). */
 type ShareRow = typeof shares.$inferSelect;
 
-/** Revoke one license: next lease 401s, open viewers/agents get the SSE push now. */
+/**
+ * Revoke one license: next lease 401s, open viewers/agents get the SSE push now. (async)
+ * @param row - the license row to revoke.
+ * @param actorId - who revoked it (null for system actions), for the audit row.
+ * @param reason - recorded on the revocations row/audit entry.
+ * @returns whether this call revoked it (false if already revoked).
+ */
 export async function revokeLicense(row: LicenseRow, actorId: string | null, reason: string): Promise<boolean> {
   if (row.revokedAt) return false;
   const done = await db.transaction(async (tx) => {
@@ -37,6 +49,13 @@ export async function revokeLicense(row: LicenseRow, actorId: string | null, rea
   return done;
 }
 
+/**
+ * Revokes one share (async; same transaction/audit/SSE shape as revokeLicense).
+ * @param row - the share row to revoke.
+ * @param actorId - who revoked it, for the audit row.
+ * @param reason - recorded on the revocations row/audit entry.
+ * @returns whether this call revoked it (false if already revoked).
+ */
 export async function revokeShare(row: ShareRow, actorId: string, reason: string): Promise<boolean> {
   if (row.revokedAt) return false;
   return db.transaction(async (tx) => {
@@ -66,6 +85,9 @@ export async function revokeShare(row: ShareRow, actorId: string, reason: string
  * shares made from those. Then each live license is checked against its
  * holder's access now. lease-core re-checks all of this on the next lease
  * anyway; revoking here is what makes it immediate.
+ * @param contentId - the item whose access changed.
+ * @param actorId - who caused the change, for audit rows.
+ * @param reason - recorded on each revocation.
  */
 export async function reconcileContentAccess(
   contentId: string,
@@ -112,7 +134,13 @@ export async function reconcileContentAccess(
   return { revokedLicenses, revokedShares };
 }
 
-/** Disabling a user: every live license they hold, on any item. */
+/**
+ * Disabling a user: every live license they hold, on any item. (async)
+ * @param userId - the disabled user.
+ * @param actorId - who disabled them, for audit rows.
+ * @param reason - recorded on each revocation.
+ * @returns the license ids revoked by this call.
+ */
 export async function revokeUserLicenses(userId: string, actorId: string, reason: string): Promise<string[]> {
   const live = await db
     .select()
@@ -123,7 +151,13 @@ export async function revokeUserLicenses(userId: string, actorId: string, reason
   return out;
 }
 
-/** Retiring a device: its Tier E licenses and the clip licenses it redeemed. */
+/**
+ * Retiring a device: its Tier E licenses and the clip licenses it redeemed. (async)
+ * @param deviceId - the retired device.
+ * @param actorId - who retired it (null for system actions).
+ * @param reason - recorded on each revocation.
+ * @returns the license ids revoked by this call.
+ */
 export async function revokeDeviceLicenses(deviceId: string, actorId: string | null, reason: string): Promise<string[]> {
   const clipLicenseIds = (
     await db.select({ id: clipGrants.licenseId }).from(clipGrants).where(eq(clipGrants.redeemedByDeviceId, deviceId))
@@ -143,6 +177,7 @@ export async function revokeDeviceLicenses(deviceId: string, actorId: string | n
   return out;
 }
 
+/** License ids whose attested_device_id is `deviceId` (a sentinel when none, since inArray needs a non-empty list). */
 async function attestedIds(deviceId: string): Promise<string[]> {
   const rows = await db.select({ id: licenses.id }).from(licenses).where(eq(licenses.attestedDeviceId, deviceId));
   // inArray() needs a non-empty list.

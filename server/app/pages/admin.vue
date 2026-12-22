@@ -1,4 +1,24 @@
 <script setup lang="ts">
+/**
+ * Admin console (`/admin`, plan.md §10): tabs for People, Devices,
+ * Revocations, and the audit log. Every route behind it checks the admin role
+ * server-side (`requireAdmin()`); hiding the nav link is only a convenience.
+ *
+ * Access: admins only (mTLS + `users.is_admin`). Certificates are issued and
+ * revoked in the PKI (`pki/user-pki.ps1`), never by this server — the console
+ * creates accounts and enrols already-issued certificates; it never sees a
+ * private key.
+ *
+ * Data flow (all browser-only, in `onMounted` — SSR has no client cert):
+ * `GET /api/admin/users`, `GET /api/admin/revocations`, `GET /api/admin/audit`
+ * (paged by cursor via `loadAudit(more)`), `GET /api/admin/audit/verify`.
+ * Mutations: `POST /api/admin/users` (add), `PATCH /api/admin/users/:id`
+ * (role/status toggles), `DELETE /api/admin/users/:id` (remove),
+ * `POST /api/admin/users/:id/certs` (enrol certificate).
+ * Lifecycle: disabled/removed people stay in the DB (content and audit refer
+ * to them) and are hidden unless the toggle is on; the Devices tab is the
+ * separate `DeviceAdmin` component.
+ */
 // Admin (plan.md §10): people, revocations, the audit log. Every route
 // behind it checks the admin role itself; hiding the nav link is only
 // a convenience.
@@ -20,12 +40,19 @@ const showDisabled = ref(false);
 const shownUsers = computed(() => users.value?.filter((u) => showDisabled.value || u.status === "active") ?? null);
 const disabledCount = computed(() => users.value?.filter((u) => u.status !== "active").length ?? 0);
 
+/** Reload the people list (`GET /api/admin/users`). */
 async function loadUsers() {
   users.value = await api("/api/admin/users");
 }
+/** Reload the revocations list (`GET /api/admin/revocations`). */
 async function loadRevs() {
   revs.value = await api("/api/admin/revocations");
 }
+/**
+ * Load one audit page (`GET /api/admin/audit?limit=50[&before=<cursor>]`).
+ * @param more false = first page (replaces rows); true = append the next
+ *   older page using the `nextBefore` cursor from the previous response
+ */
 async function loadAudit(more = false) {
   const q = more && nextBefore.value ? `?limit=50&before=${nextBefore.value}` : "?limit=50";
   const r = await api<{ rows: any[]; nextBefore: number | null }>(`/api/admin/audit${q}`);
@@ -40,6 +67,14 @@ onMounted(async () => {
   }
 });
 
+/**
+ * Apply one people change (`PATCH /api/admin/users/:id`) — role toggles and
+ * disable/enable go through here. The response may report licenses the server
+ * revoked as a knock-on effect; people and revocations lists are reloaded.
+ * @param u user row being changed
+ * @param change partial user fields to set
+ * @param done success toast summary
+ */
 async function setUser(u: any, change: Record<string, unknown>, done: string) {
   busyUser.value = u.id;
   try {
@@ -54,6 +89,12 @@ async function setUser(u: any, change: Record<string, unknown>, done: string) {
     busyUser.value = null;
   }
 }
+/**
+ * Confirm, then disable a user (`setUser` with `status: "disabled"`): their
+ * certificate stops working on the next request and every license they hold
+ * is revoked now.
+ * @param u user row to disable
+ */
 function disable(u: any) {
   confirm.require({
     header: `Disable ${u.displayName}?`,
@@ -63,6 +104,14 @@ function disable(u: any) {
     accept: () => setUser(u, { status: "disabled" }, `${u.displayName} disabled`),
   });
 }
+/**
+ * Confirm, then remove a user (`DELETE /api/admin/users/:id`): account
+ * disabled with every role off, certificates revoked in the DB, licenses
+ * revoked now. The response's `pkiCommand` is shown afterwards so an operator
+ * also revokes the certificate at the CA (which reissues the CRL) — this
+ * server revoking alone doesn't refuse the cert at the TLS layer.
+ * @param u user row to remove
+ */
 function remove(u: any) {
   confirm.require({
     header: `Remove ${u.displayName}?`,
@@ -94,11 +143,17 @@ const adding = ref(false);
 const addForm = reactive({ email: "", displayName: "", canCreate: true, canReceive: true, isAdmin: false });
 const addError = ref("");
 const addBusy = ref(false);
+/** Open the "Add person" dialog with a fresh, empty form. */
 function openAdd() {
   Object.assign(addForm, { email: "", displayName: "", canCreate: true, canReceive: true, isAdmin: false });
   addError.value = "";
   adding.value = true;
 }
+/**
+ * Create the account (`POST /api/admin/users`), then immediately open the
+ * enrol-certificate dialog carrying the server-returned `pkiCommand` — the
+ * normal flow is add → issue cert on the CA machine → enrol it here.
+ */
 async function submitAdd() {
   addError.value = "";
   addBusy.value = true;
@@ -119,16 +174,28 @@ const enrolCommand = ref("");
 const enrolPem = ref("");
 const enrolError = ref("");
 const enrolBusy = ref(false);
+/**
+ * Open the enrol-certificate dialog for a user.
+ * @param u user row (email used to derive the default `user-pki.ps1` command)
+ * @param command pre-built PKI command, when the caller already has one
+ *   (e.g. straight after adding the person)
+ */
 function openEnrol(u: any, command?: string) {
   enrolFor.value = u;
   enrolCommand.value = command ?? `.\\pki\\user-pki.ps1 add ${u.email}`;
   enrolPem.value = "";
   enrolError.value = "";
 }
+/** Read a chosen certificate file into the PEM textarea (never a key — the server rejects key material). */
 async function pickCertFile(ev: Event) {
   const f = (ev.target as HTMLInputElement).files?.[0];
   if (f) enrolPem.value = await f.text();
 }
+/**
+ * Enrol the pasted/chosen certificate (`POST /api/admin/users/:id/certs`).
+ * The server validates it (our CA, CN = email, clientAuth, in date, not on
+ * the CRL) — only the public certificate crosses the wire, never a key.
+ */
 async function submitEnrol() {
   enrolError.value = "";
   enrolBusy.value = true;
@@ -145,12 +212,18 @@ async function submitEnrol() {
     enrolBusy.value = false;
   }
 }
+/** Copy text to the clipboard, swallowing denial (e.g. no focus permission). */
 async function copy(text: string) {
   await navigator.clipboard?.writeText(text).catch(() => {});
   toast.add({ severity: "info", summary: "Copied", life: 1500 });
 }
+/** True when user row `u` is the signed-in admin (self-disable/remove/admin-toggle are blocked). */
 const isSelf = (u: any) => session.value?.signedIn && session.value.email === u.email;
 
+/**
+ * Walk the audit hash chain server-side (`GET /api/admin/audit/verify`) and
+ * show whether it is intact or where it first broke.
+ */
 async function runVerify() {
   verify.value = null;
   try {
@@ -159,8 +232,10 @@ async function runVerify() {
     toast.add({ severity: "error", summary: "Check failed", detail: (e as Error).message, life: 6000 });
   }
 }
+/** Compact per-user certificate summary, e.g. "Classical, active; PQ, revoked". */
 const certSummary = (certs: any[]) =>
   certs.length ? certs.map((c) => `${c.hierarchy === "pq" ? "PQ" : "Classical"}, ${c.state}`).join("; ") : "none";
+/** Audit detail is a JSONB blob; shown verbatim (keys may be reordered by Postgres). */
 const detailText = (d: unknown) => JSON.stringify(d);
 </script>
 

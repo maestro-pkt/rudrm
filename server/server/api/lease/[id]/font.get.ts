@@ -11,6 +11,12 @@ import type { MtlsContext } from "../../../middleware/mtls";
 import { generateSessionFont } from "../../../utils/glyphfont";
 import { assertUuid } from "../../../utils/ids";
 
+/**
+ * @module api/lease/[id]/font.get
+ * GET /api/lease/:id/font - the per-lease glyph-scrambled WOFF2 font + char
+ * map (utils/glyphfont.ts, deterministic from leaseId). User cert; lease
+ * must be live and the caller's (401 revoked/expired, 403 not yours, 404 unknown).
+ */
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
   if (!mtls || mtls.ownerType !== "user") {

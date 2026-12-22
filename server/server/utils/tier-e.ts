@@ -1,18 +1,22 @@
-// Tier E is proven, not declared (threat model T-01; plan.md §6: "A Tier D
-// user cannot fake Tier E without an enrolled device key").
-//
-// POST /api/attest, after rudrm-agent signs a single-use nonce with its device
-// key, returns an attestation token: ML-DSA-signed with the license key,
-// naming the device, valid for ATTESTATION_TTL_SECONDS. In the
-// browser the extension gets it from the agent and hands it to the viewer.
-// A Tier E license needs one. Any enrolled person may use any enrolled device,
-// so the token says which machine, and the caller's certificate says who. The token
-// gets no keys: every Tier E lease to a browser needs that same device's
-// signature over the lease request, its KEM key included
-// (utils/device-auth.ts tierELeasePurpose, checked in utils/lease-core.ts).
-//
-// What this still doesn't prove: that a TPM-enrolled device's TPM is genuine
-// or its boot state good: no key attestation or PCR quote (threat model T-15).
+/**
+ * @module utils/tier-e
+ * Tier E is proven, not declared (threat model T-01; plan.md §6: "A Tier D
+ * user cannot fake Tier E without an enrolled device key").
+ *
+ * POST /api/attest, after rudrm-agent signs a single-use nonce with its device
+ * key, returns an attestation token: ML-DSA-signed with the license key,
+ * naming the device, valid for ATTESTATION_TTL_SECONDS. In the
+ * browser the extension gets it from the agent and hands it to the viewer.
+ * A Tier E license needs one. Any enrolled person may use any enrolled device,
+ * so the token says which machine, and the caller's certificate says who. The token
+ * gets no keys: every Tier E lease to a browser needs that same device's
+ * signature over the lease request, its KEM key included
+ * (utils/device-auth.ts tierELeasePurpose, checked in utils/lease-core.ts).
+ *
+ * What this still doesn't prove: that a TPM-enrolled device's TPM is genuine
+ * or its boot state good: no key attestation or PCR quote (threat model T-15).
+ * Tier E is proven, not declared (threat model T-01; plan.md §6: "A Tier D
+ */
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { createError } from "h3";
@@ -21,8 +25,15 @@ import { devices } from "../db/schema.ts";
 import type { AuthenticatedDevice } from "./device-auth.ts";
 import { signAttestation, verifyCompact, type AttestationPayload } from "./license-token.ts";
 
+/** Attestation token lifetime (5 minutes). */
 export const ATTESTATION_TTL_SECONDS = 300;
 
+/**
+ * Mints a signed attestation token for an authenticated device (async signing).
+ * @param auth - the authenticated device (+ fingerprint, key storage) from utils/device-auth.ts.
+ * @param now - issuance time (injectable for tests).
+ * @returns the token and its expiry.
+ */
 export async function issueAttestationToken(
   { device, fingerprint, keyStorage }: AuthenticatedDevice,
   now = new Date(),
@@ -39,11 +50,19 @@ export async function issueAttestationToken(
   return { token, expiresAt: exp };
 }
 
+/** Throws the standard 403 for a Tier E refusal. */
 function refuse(message: string): never {
   throw createError({ statusCode: 403, statusMessage: message });
 }
 
-/** The attested device, or a 403 saying why not. */
+/**
+ * The attested device, or a 403 saying why not.
+ * Verifies the token, its expiry, the expected device (if given), and that the
+ * device is still enrolled/active with the same key (async DB read).
+ * @param token - the attestation token from POST /api/attest.
+ * @param deviceId - when set, the token must name this device.
+ * @throws 403 (h3) for a missing/invalid/expired token or a device that no longer qualifies.
+ */
 export async function requireDeviceAttestation(token: unknown, deviceId?: string | null) {
   if (!token || typeof token !== "string") {
     refuse("tier E needs a managed device: attest with rudrm-agent and send its attestation token");

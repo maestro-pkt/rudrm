@@ -2,6 +2,8 @@
 // from the live mTLS stack: creates one demo item as alice for bob, then
 // photographs the console and the viewer. Needs the stack up and seeded, and
 // `playwright` (see viewer-browser.mjs for PLAYWRIGHT_HOME).
+// Side effect: writes/commits-ready JPEGs into server/app/assets/landing/ and
+// leaves one demo content item in the dev DB - re-running creates another.
 //   node tests/manual/landing-screenshots.mjs [--channel chrome|msedge]
 import { createRequire } from "node:module";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -30,6 +32,7 @@ const PARAS = [
 const png = `data:image/png;base64,${readFileSync(join(HERE, "fixtures", "test-image.png")).toString("base64")}`;
 
 const browser = await chromium.launch({ channel, headless: true });
+/** Fresh page as `who` (test-PKI cert via clientCertificates); alice gets a taller viewport for the full-height shot. */
 const as = async (who) => {
   const context = await browser.newContext({
     ignoreHTTPSErrors: true,
@@ -42,6 +45,7 @@ const as = async (who) => {
   });
   return context.newPage();
 };
+/** Scroll to top and save a JPEG (quality 82) as <name>.jpg in the landing assets. */
 const shot = async (page, name) => { await page.evaluate(() => scrollTo(0, 0)); return page.screenshot({ path: join(OUT, `${name}.jpg`), type: "jpeg", quality: 82 }); };
 
 try {

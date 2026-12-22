@@ -1,3 +1,26 @@
+<#
+.SYNOPSIS
+  Rich-clip step 3 (site/history/rich-clip-design.md): pictures clipped into
+  real Word - P7-80 insert, P7-81 saved .docx has no picture/plaintext,
+  P7-82 reopen renders, P7-83 revocation removes.
+.DESCRIPTION
+  Same COM setup as word-phase7.ps1, but the content is a document with a
+  picture (make it with make-picture-doc.mjs). The picture must arrive
+  embedded (word/media in the saved file stays empty) and render again on
+  reopen from the clip's CustomXMLPart, with no new grant.
+.PARAMETER ContentId
+  Id printed by tests/manual/make-picture-doc.mjs.
+.PARAMETER Repo
+  Repo root (default: two levels up from this script).
+.PARAMETER Secret
+  Sentinel sentence that must never appear in the saved file.
+.EXAMPLE
+  node tests/manual/make-picture-doc.mjs
+  pwsh tests/manual/word-pictures.ps1 -ContentId <that id>
+.NOTES
+  Prerequisites as word-phase7.ps1 (stack, pipe-server, trusted Debug add-in,
+  EnableTestAutomation=1).
+#>
 # Step 3 of site/history/rich-clip-design.md: pictures clipped into real Word.
 #   P7-80 insert renders the picture, embedded (never linked)
 #   P7-81 the saved .docx holds no picture (word/media is empty) and no plaintext
@@ -17,6 +40,7 @@ $out = Join-Path ([IO.Path]::GetTempPath()) "rudrm-p7pic-$(Get-Date -Format yyyy
 New-Item -ItemType Directory $out | Out-Null
 $results = [ordered]@{}
 
+# Poll an add-in API call until its status text matches $pattern (the pane renders asynchronously).
 function Wait-Status($api, [string] $pattern, [int] $seconds = 30) {
     $deadline = (Get-Date).AddSeconds($seconds)
     do {

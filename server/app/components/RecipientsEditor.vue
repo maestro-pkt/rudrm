@@ -1,4 +1,21 @@
 <script setup lang="ts">
+/**
+ * RecipientsEditor: the addressing table — who an item is sent to, on which
+ * tiers, with an optional per-person lease-TTL override. Bound two-way
+ * (`v-model`) to `RecipientRow[]` owned by the create page
+ * (`pages/content/new.vue`) or the item page (`pages/content/[id].vue`).
+ *
+ * Addressing vs sharing (CLAUDE.md): this is the creator's initial grant at
+ * creation time, distinct from recipient-to-recipient sharing, which happens
+ * in the viewer. A recipient's tiers must be a subset of the item's tiers
+ * (`itemTiers`); the server re-checks this on submit.
+ *
+ * Data flow: loads the people picker from `GET /api/users/directory` in
+ * `onMounted` (browser-only fetch — SSR has no client cert, so a server-side
+ * fetch would 401). All other edits are local until the parent submits.
+ * Lifecycle: `add` starts each new recipient with all of the item's tiers and
+ * no TTL override (null = item default).
+ */
 // The addressing table: who the item is sent to, on which devices, and
 // (optionally) a shorter or longer key lifetime for them.
 const rows = defineModel<RecipientRow[]>({ required: true });
@@ -9,6 +26,9 @@ const directory = ref<DirUser[]>([]);
 const loadError = ref("");
 const pick = ref<DirUser | null>(null);
 
+// Browser-only fetch: SSR runs without a client certificate, so loading the
+// directory during setup would fail mTLS. Same reason every page fetches in
+// onMounted rather than at setup time.
 onMounted(async () => {
   try {
     directory.value = await api<DirUser[]>("/api/users/directory");
@@ -17,8 +37,14 @@ onMounted(async () => {
   }
 });
 
+// People not already addressed: prevents the same person being added twice
+// (the table is keyed by email).
 const available = computed(() => directory.value.filter((u) => !rows.value.some((r) => r.email === u.email)));
 
+/**
+ * Address the picked person with all of the item's tiers and no TTL override
+ * (`ttlMinutes: null` = fall back to the item default on the server).
+ */
 function add() {
   if (!pick.value) return;
   rows.value = [
@@ -27,9 +53,17 @@ function add() {
   ];
   pick.value = null;
 }
+/** Remove the recipient row for `email` (identity is the email address). */
 function remove(email: string) {
   rows.value = rows.value.filter((r) => r.email !== email);
 }
+/**
+ * Add/remove tier `t` in one recipient's allowed tiers, kept in `TIER_ORDER`
+ * order for a stable stored list (same convention as `RulesEditor`).
+ * @param r recipient row to edit
+ * @param t tier being toggled
+ * @param on true to allow, false to remove
+ */
 function toggle(r: RecipientRow, t: Tier, on: boolean) {
   const set = new Set(r.allowedTiers);
   on ? set.add(t) : set.delete(t);

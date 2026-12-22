@@ -11,11 +11,16 @@ import { assertUuid } from "../../../../utils/ids";
 
 /**
  * @module api/admin/devices/[id]/exempt.post
- * POST /api/admin/devices/:id/exempt - mark an active device's hardware
+ * POST /api/admin/devices/:id/exempt — mark an active device's hardware
  * "exempt" so it works without a verified TPM (only matters under
- * DEVICE_ATTESTATION=require). Admin cert only. 409 unless the device is active
- * and either unverified or on a rejected boot. Audited
+ * DEVICE_ATTESTATION=require). Admin cert only.
+ *
+ * Side effects: one tx — the hardware column set to "exempt" (guarded so a
+ * racing approve/retire can't be overwritten) plus an audit row
  * ("device.hardware_exempted", with the boot problems overridden).
+ * Errors: 401/403 from requireAdmin; 400 from assertUuid for a malformed
+ * :id; 409 unless the device is active and either unverified or on a
+ * rejected boot (an empty update means the guard didn't match).
  */
 export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);

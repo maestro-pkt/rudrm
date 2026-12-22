@@ -1,10 +1,21 @@
 import { verifyMlDsa65 } from "./pqc";
 import { licenseVerifyKey, signWithLicenseKey } from "./license-signer";
 
+/**
+ * @module utils/license-token
+ * JWS-style compact tokens signed with ML-DSA-65 (plan.md §2): licenses,
+ * clip grants and attestation tokens. Format:
+ * base64url(header).base64url(payload).base64url(signature), signed over the
+ * ASCII bytes of the first two parts. Licenses are bound to the requesting
+ * cert (cnf.x5t#S256) and clip licenses also to the redeeming device
+ * (cnf["dev#S256"]); signing/verification keys live in utils/license-signer.ts.
+ * Called by api/license.post.ts, api/clip.post.ts and utils/tier-e.ts.
+ */
 // JWS-style compact license (plan.md §2: "ML-DSA-65 signatures (JWS-style
 // compact form with alg: ML-DSA-65)"). Format: base64url(header) +
 // "." + base64url(payload) + "." + base64url(signature), where the
 // signing input is the UTF-8 bytes of the first two parts joined by ".".
+/** A signed license's claims: who may do what, bound to one cert (and, for clips, one device), with its validity window. */
 export interface LicensePayload {
   licenseId: string;
   contentId: string;
@@ -30,6 +41,7 @@ export interface LicensePayload {
 
 // ClipGrant (plan.md §6 "Clip to Word / PowerPoint"): user, cert binding,
 // target app, range, expiry <= the content's notAfter, single-use nonce.
+/** A single-use clip grant's claims: user + cert binding, target app, segment/character range, nonce, expiry. */
 export interface ClipGrantPayload {
   grantId: string;
   contentId: string;
@@ -47,6 +59,12 @@ export interface ClipGrantPayload {
   expiresAt: string;
 }
 
+/**
+ * Signs a compact token of the given `typ` (async: the signer may be in a KMS).
+ * @param typ - the header typ distinguishing license / clip-grant / attestation.
+ * @param payload - the JSON claims.
+ * @returns header.payload.signature, base64url parts.
+ */
 async function signCompact(typ: string, payload: unknown): Promise<string> {
   const headerB64 = Buffer.from(JSON.stringify({ alg: "ML-DSA-65", typ })).toString("base64url");
   const payloadB64 = Buffer.from(JSON.stringify(payload)).toString("base64url");
@@ -55,10 +73,12 @@ async function signCompact(typ: string, payload: unknown): Promise<string> {
   return `${headerB64}.${payloadB64}.${signature}`;
 }
 
+/** Signs a license token (typ DRM-LICENSE). Async. */
 export function signLicense(payload: LicensePayload): Promise<string> {
   return signCompact("DRM-LICENSE", payload);
 }
 
+/** Signs a single-use clip grant (typ DRM-CLIP-GRANT). Async. */
 export function signClipGrant(payload: ClipGrantPayload): Promise<string> {
   return signCompact("DRM-CLIP-GRANT", payload);
 }
@@ -76,11 +96,17 @@ export interface AttestationPayload {
   exp: string;
 }
 
+/** Signs an attestation token (typ DRM-ATTESTATION). Async. */
 export function signAttestation(payload: AttestationPayload): Promise<string> {
   return signCompact("DRM-ATTESTATION", payload);
 }
 
-/** Verifies the signature and the header's typ; returns the payload. */
+/**
+ * Verifies the signature and the header's typ; returns the payload.
+ * @param token - the compact token string.
+ * @param typ - the expected header typ.
+ * @throws on a malformed token, wrong alg/typ, or a bad signature.
+ */
 export function verifyCompact<T>(token: string, typ: string): T {
   const parts = String(token).split(".");
   if (parts.length !== 3) throw new Error("malformed token");
@@ -94,6 +120,11 @@ export function verifyCompact<T>(token: string, typ: string): T {
   return JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8")) as T;
 }
 
+/**
+ * Verifies a license token's ML-DSA-65 signature (alg only; no typ check - see verifyCompact).
+ * @param token - the compact token string.
+ * @throws on a malformed token, unsupported alg, or a bad signature.
+ */
 export function verifyLicenseToken(token: string): LicensePayload {
   const parts = token.split(".");
   if (parts.length !== 3) throw new Error("malformed license token");

@@ -19,6 +19,15 @@ import { appendAudit } from "../utils/audit";
 import { authenticateDevice, type DeviceSignedFields } from "../utils/device-auth";
 import { ATTESTATION_TTL_SECONDS, issueAttestationToken } from "../utils/tier-e";
 
+/**
+ * @module api/attest.post
+ * POST /api/attest - step 2 of device attestation: verifies the device's
+ * signature over a single-use nonce (utils/device-auth.ts; ML-DSA plus TPM
+ * when enrolled) and returns a 5-minute attestation token
+ * (utils/tier-e.ts issueAttestationToken) bound to that device. No mTLS cert
+ * (middleware/mtls.ts exact-path exemption) - this route IS the device auth.
+ * Proves live key possession only; no TPM genuineness/boot claim. Audited.
+ */
 export default defineEventHandler(async (event) => {
   const body = await readBody<DeviceSignedFields>(event);
   // Empty purpose: the signed bytes are just the nonce (milestone 6 wire format).

@@ -26,6 +26,7 @@ const { chromium } = requireFrom("playwright");
 
 const args = process.argv.slice(2);
 const channel = args.includes("--channel") ? args[args.indexOf("--channel") + 1] : "chrome";
+/** Run one SQL statement in the dev Postgres container, returning trimmed tuples-only output. */
 const psql = (sql) =>
   execFileSync("docker", ["exec", CONTAINERS.postgres, "psql", "-U", "drm", "-d", "drm", "-tAc", sql], { encoding: "utf8" }).trim();
 
@@ -40,6 +41,7 @@ const contentId = made.data.id;
 // (no CORS preflight), and h3's readBody turns it into an object, so flat
 // fields are enough. range is left out, so the share is the whole item.
 const fields = { contentId, sharedToEmail: emails.carol(), tier: "E", contextNote: "forged" };
+/** Escape a value for a double-quoted HTML attribute in the hostile page. */
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 const page = `<!doctype html><title>Nothing to see</title>
 <iframe name="sink" id="sink"></iframe>

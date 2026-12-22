@@ -12,6 +12,13 @@ import type { MtlsContext } from "../../middleware/mtls";
 import { pageParams } from "../../utils/paging";
 import { latestRequestsBy } from "../../utils/extensions";
 
+/**
+ * @module api/shares/inbox.get
+ * GET /api/shares/inbox - shares made TO the caller (paged), with context
+ * notes and live/expired/revoked status reported rather than hidden.
+ * User cert only. Only a share that timed out on an active item can be
+ * asked to be extended (latest extension request shown).
+ */
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
   if (!mtls || mtls.ownerType !== "user") {

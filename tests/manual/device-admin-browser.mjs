@@ -1,6 +1,10 @@
 // Drives Admin -> Devices in a real Chrome/Edge as alice (site/verify/test-plan.md P10-35):
 // a queued machine shows its code, is approved with the tick box, and moves to the
 // enrolled devices. Needs the `playwright` package (see creator-browser.mjs).
+// Prerequisites: the mTLS stack up and seeded (alice must be an admin); the
+// enrolment queue is fed by enrolRequest() below with fresh ML-DSA-65 + P-256
+// TPM-like keys, so no real device/TPM is needed - the server only sees a
+// correctly signed enrolment that lands in `pending` (no machine cert).
 //   node tests/manual/device-admin-browser.mjs [--channel chrome|msedge] [--out dir] [--headed]
 import { generateKeyPairSync } from "node:crypto";
 import { createRequire } from "node:module";
@@ -17,6 +21,7 @@ const { chromium } = requireFrom("playwright");
 
 
 const args = process.argv.slice(2);
+/** --name value from argv, or the default. */
 const flag = (n, d) => { const i = args.indexOf(`--${n}`); return i >= 0 ? args[i + 1] : d; };
 const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `rudrm-devadmin-${Date.now()}`)));
 mkdirSync(out, { recursive: true });

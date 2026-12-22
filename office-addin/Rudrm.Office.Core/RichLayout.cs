@@ -19,16 +19,27 @@ namespace Rudrm.Office
     /// <summary>A formatting flag over [Start, End) UTF-16 offsets of a block's text.</summary>
     public struct ClipMark
     {
+        /// <summary>Start offset (inclusive) in the block's text.</summary>
         public int Start;
+        /// <summary>End offset (exclusive) in the block's text.</summary>
         public int End;
+        /// <summary>One flag char: b bold, i italic, u underline, s strike, c code (mono).</summary>
         public char Flag; // b i u s c
     }
 
+    /// <summary>
+    /// One block of a clip as the agent returns it: type, text and character
+    /// marks for text, or the stitched picture for a picture block.
+    /// </summary>
     public sealed class ClipBlock
     {
+        /// <summary>The segment index: reading order among text and pictures.</summary>
         public long Index;          // the segment index: reading order among text and pictures
+        /// <summary>Block type: p, h1-h3, bullet, ordered, quote, code, or "picture".</summary>
         public string Type = "p";   // p h1 h2 h3 bullet ordered quote code, or "picture"
+        /// <summary>The block's text (empty for a picture).</summary>
         public string Text = "";
+        /// <summary>Character formatting marks over <see cref="Text"/>.</summary>
         public List<ClipMark> Marks = new List<ClipMark>();
         /// <summary>Set when Type is "picture": the stitched image (see PictureStitcher).</summary>
         public StitchedPicture Picture;
@@ -37,37 +48,64 @@ namespace Rudrm.Office
     /// <summary>The marker a picture block takes up in the laid-out text (U+FFFC, object replacement).</summary>
     public static class PictureMarker
     {
+        /// <summary>U+FFFC: one placeholder character per picture in the laid-out text.</summary>
         public const char Char = '\uFFFC';
     }
 
     /// <summary>A picture placed at [Offset, Offset + 1) of the laid-out text.</summary>
     public struct PicturePlacement
     {
+        /// <summary>Offset of the picture's marker character in the laid-out text.</summary>
         public int Offset;
+        /// <summary>The stitched picture to put there.</summary>
         public StitchedPicture Picture;
     }
 
     /// <summary>Formatting for [Start, Start + Length) of the laid-out text.</summary>
     public struct FormatRun
     {
+        /// <summary>Offset in the laid-out text where the run starts.</summary>
         public int Start;
+        /// <summary>Run length in characters.</summary>
         public int Length;
+        /// <summary>Draw this range bold.</summary>
         public bool Bold;
+        /// <summary>Draw this range italic.</summary>
         public bool Italic;
+        /// <summary>Draw this range underlined.</summary>
         public bool Underline;
+        /// <summary>Draw this range struck through.</summary>
         public bool Strike;
+        /// <summary>Draw this range in a monospace font (code).</summary>
         public bool Mono;
         /// <summary>Multiply the region's base font size by this; 0 = leave the size alone.</summary>
         public float SizeFactor;
     }
 
+    /// <summary>The laid-out clip: one string, the formatting runs over it, and its pictures.</summary>
     public sealed class LaidOut
     {
+        /// <summary>The blocks joined into one string (separators and list prefixes included).</summary>
         public string Text = "";
+        /// <summary>Character formatting to apply over <see cref="Text"/>.</summary>
         public List<FormatRun> Runs = new List<FormatRun>();
+        /// <summary>Where each picture goes in <see cref="Text"/>.</summary>
         public List<PicturePlacement> Pictures = new List<PicturePlacement>();
     }
 
+    /// <summary>
+    /// Turns clip blocks into laid-out text: one string plus character
+    /// formatting runs. No Office types, so the Smoke/tests projects can
+    /// verify it and Word/PowerPoint apply runs through their own models.
+    /// </summary>
+    /// <remarks>
+    /// Formatting is character-by-character, never pasted markup. Word refuses
+    /// a paragraph mark inside the inline content control, so headings and
+    /// lists cannot use real paragraph styles there: a heading is bold and
+    /// larger, a list item gets a "• " or "1. " prefix, a quote is italic,
+    /// code is Consolas. PowerPoint uses the same, so both look alike and the
+    /// text a region should hold is the same function in both.
+    /// </remarks>
     public static class RichLayout
     {
         /// <summary>
@@ -75,6 +113,10 @@ namespace Rudrm.Office
         /// PowerPoint); a "\n" inside a block's text becomes <paramref name="lineBreak"/> ("\v"
         /// in both), which keeps its length and so the marks' offsets.
         /// </summary>
+        /// <param name="blocks">The clip's blocks in reading order.</param>
+        /// <param name="blockSeparator">Inserted between blocks.</param>
+        /// <param name="lineBreak">Replacement for newlines inside a block's text.</param>
+        /// <returns>The joined text, its formatting runs, and picture placements.</returns>
         public static LaidOut Build(IList<ClipBlock> blocks, string blockSeparator, string lineBreak)
         {
             var text = new StringBuilder();
@@ -154,6 +196,8 @@ namespace Rudrm.Office
         /// a lease renewal needs to re-render. (The text alone isn't enough: a clip's formatting
         /// is part of what is on the page.)
         /// </summary>
+        /// <param name="blocks">The clip's blocks to fingerprint.</param>
+        /// <returns>A string equal exactly when text, types, marks and pictures all match.</returns>
         public static string Signature(IList<ClipBlock> blocks)
         {
             var sb = new StringBuilder();

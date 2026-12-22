@@ -8,6 +8,13 @@ import { appendAudit } from "../../../../utils/audit";
 import { requireAdmin } from "../../../../utils/auth";
 import { assertUuid } from "../../../../utils/ids";
 
+/**
+ * @module api/admin/device-enrolments/[id]/approve.post
+ * POST /api/admin/device-enrolments/:id/approve - admit a queued machine
+ * (utils/enrolment.ts admitDevice logic; under TPM "require" this approval
+ * is the exemption). Admin cert only. 404 unknown id, 409 already decided
+ * or a device with that key exists. Writes the device + audit row in one tx.
+ */
 export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");

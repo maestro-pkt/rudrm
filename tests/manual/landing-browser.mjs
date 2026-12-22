@@ -1,5 +1,15 @@
 // Landing page check: no certificate -> a sign-in page; with one -> the
-// console home. node tests/manual/landing-browser.mjs [--channel msedge] [--out dir]
+// console home. Verifies the public-path behaviour of the mTLS middleware:
+// `/` and `/_nuxt/*` work cert-less and must say why sign-in failed, while a
+// presented cert (bob) goes straight to the console home / About page.
+//
+//   node tests/manual/landing-browser.mjs [--channel msedge] [--out dir]
+//
+// Prerequisites: stack up and seeded (bob's cert in PKI_OUT), `playwright`
+// resolvable (PLAYWRIGHT_HOME as in viewer-browser.mjs). Headless. Screenshots
+// (anon/mobile/signed-in) land in --out (default %TEMP%\rudrm-landing); exit
+// code is non-zero if any check fails. Note: the browser still shows its own
+// cert picker on `/` in interactive use - here Playwright presents/skips it.
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -13,7 +23,14 @@ const { chromium } = requireFrom("playwright");
 const a = process.argv, flag = (n, d) => (a.includes(`--${n}`) ? a[a.indexOf(`--${n}`) + 1] : d);
 const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", "rudrm-landing"))); mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ channel: flag("channel", "msedge"), headless: true });
+/** Print one check and count failures towards the exit code. */
 let bad = 0; const check = (n, ok) => { console.log(`${ok ? "PASS" : "FAIL"} ${n}`); if (!ok) bad++; };
+/**
+ * Open `/` as `who` (null = anonymous) at viewport width `w`, collecting
+ * console errors and failed /_nuxt/ asset loads. Anonymous uses a cert
+ * registered for a different origin so Playwright does TLS but presents
+ * nothing here - and crucially does not hang on the OS cert picker.
+ */
 async function open(who, w = 1280) {
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: w, height: 900 },
     clientCertificates: [{

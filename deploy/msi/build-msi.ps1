@@ -1,3 +1,32 @@
+<#
+.SYNOPSIS
+  Builds deploy/msi/out/rudrm-<version>.msi from Release builds of the agent
+  and both Office add-ins.
+.DESCRIPTION
+  Builds the Rust agent and the Word/PowerPoint VSTO add-ins first (unless
+  -NoBuild), generates the native-messaging host manifest for exactly the
+  extension IDs this build trusts, then runs WiX. Feature selection at
+  install time (ADDLOCAL=TierD,Office,TierE in the MSI) decides what a given
+  machine gets; this script always packages everything.
+.PARAMETER Version
+  MSI version and file name suffix. Default 0.9.0.
+.PARAMETER ChromeExtensionId
+.PARAMETER EdgeExtensionId
+  Our Chrome Web Store / Edge Add-ons listing IDs (32 letters a-p); empty
+  until a listing exists, meaning that browser gets no force-install entry.
+.PARAMETER IncludeDevExtensionId
+  Also trust the unpacked-development extension ID. Test machines only: a
+  customer build trusting it would let any unpacked copy call the agent.
+.PARAMETER NoBuild
+  Package the binaries already under agent\target\release and the add-ins'
+  bin\Release, skipping cargo/MSBuild. The packaging equivalent of a stale
+  build: only for re-running WiX after a packaging-only change.
+.EXAMPLE
+  .\deploy\msi\build-msi.ps1 -Version 1.0.1 -ChromeExtensionId <id> -EdgeExtensionId <id>
+.NOTES
+  Needs cargo, Visual Studio 2026 MSBuild (Office workload) and WiX 7; the
+  WiX EULA is accepted once by hand (wix eula accept wix7), not by this script.
+#>
 # Builds deploy/msi/out/rudrm-<version>.msi from Release builds of the agent and
 # both add-ins. Builds them first unless -NoBuild. Needs: cargo, Visual Studio
 # 2026 MSBuild (Office workload), and WiX 7 (`dotnet tool install --global wix`).
@@ -28,6 +57,9 @@ if (-not $NoBuild) {
   }
 }
 
+# IDs are validated before any build output is packaged: an extension ID is
+# exactly 32 letters a-p (Chrome's encoding), and a typo must fail here, not
+# as a browser policy that silently installs nothing.
 foreach ($id in $ChromeExtensionId, $EdgeExtensionId) {
   if ($id -and $id -notmatch '^[a-p]{32}$') { throw "not an extension ID (32 letters a-p): $id" }
 }

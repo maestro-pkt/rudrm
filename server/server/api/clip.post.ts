@@ -33,6 +33,15 @@ function fail(statusCode: number, statusMessage: string): never {
   throw createError({ statusCode, statusMessage });
 }
 
+/**
+ * @module api/clip.post
+ * POST /api/clip - the viewer (user cert) asks to clip a range or the whole
+ * item into Word/PowerPoint. Checks the tier's canClipWord/canClipPpt, the
+ * caller's share range and picture limits (utils/clip-segments.ts), then
+ * issues a single-use ML-DSA ClipGrant (10 min; utils/license-token.ts) and
+ * stores its row. No keys/plaintext move here - rudrm-agent redeems it via
+ * POST /api/clip/redeem. Audited ("clip.requested").
+ */
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
   if (!mtls || mtls.ownerType !== "user") fail(401, "a user client certificate is required");

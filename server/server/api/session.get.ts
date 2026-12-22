@@ -7,6 +7,12 @@ import { db } from "../db";
 import { users } from "../db/schema";
 import type { MtlsContext } from "../middleware/mtls";
 
+/**
+ * @module api/session.get
+ * GET /api/session (public, middleware/mtls.ts PUBLIC_PATHS) - who this
+ * connection's cert says we are, and why not if it failed; reports only the
+ * caller's own identity, never content. The landing page's sign-in state.
+ */
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
   if (!mtls) {

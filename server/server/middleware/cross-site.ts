@@ -1,3 +1,11 @@
+/**
+ * @module middleware/cross-site
+ * Cross-site request forgery defence (threat model T-21): the client cert is
+ * an ambient credential like a cookie, so every state-changing /api request
+ * must be same-origin (Sec-Fetch-Site/Origin) with a JSON body. Runs before
+ * mtls.ts (file-name order), so refused requests cost no cert lookup.
+ * rudrm-agent/scripts send neither browser header and always JSON, so they pass.
+ */
 import { createError, defineEventHandler, getRequestHeader } from "h3";
 
 // Cross-site request forgery (threat model T-21, 2026-12-12). The client
@@ -20,8 +28,16 @@ import { createError, defineEventHandler, getRequestHeader } from "h3";
 // Sec-Fetch-Site, and always JSON, so they pass; the protected viewer is
 // same-origin. Runs before mtls.ts (Nitro orders middleware by file name),
 // so a refused request costs no lookup.
+/** Methods that never change state and skip the cross-site checks. */
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 
+/**
+ * Why a request is refused as cross-site, or undefined if it passes (see module note).
+ * Pure and exported for unit tests.
+ * @param method - HTTP method.
+ * @param path - request path (query already stripped by the caller).
+ * @param headers - secFetchSite/origin/host/contentType/contentLength, as sent.
+ */
 export function crossSiteReason(
   method: string,
   path: string,
@@ -45,6 +61,7 @@ export function crossSiteReason(
   return undefined;
 }
 
+/** Middleware: 403s a state-changing /api request crossSiteReason refuses. Runs before mtls.ts. */
 export default defineEventHandler((event) => {
   const method = event.node.req.method ?? "GET";
   const path = (event.node.req.url ?? "").split("?")[0];

@@ -5,6 +5,12 @@ import { defineEventHandler } from "h3";
 import { verifyAuditChain } from "../../../utils/audit";
 import { requireAdmin } from "../../../utils/auth";
 
+/**
+ * @module api/admin/audit/verify.get
+ * GET /api/admin/audit/verify - recomputes every audit hash and link
+ * (utils/audit.ts verifyAuditChain) and reports ok/brokenAtId. Admin cert
+ * only (requireAdmin). Read-only; O(n) over the whole log by design.
+ */
 export default defineEventHandler(async (event) => {
   await requireAdmin(event);
   return verifyAuditChain();

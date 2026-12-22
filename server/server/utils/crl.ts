@@ -1,3 +1,13 @@
+/**
+ * @module utils/crl
+ * CRL parsing and reload for client-cert revocation (middleware/mtls.ts,
+ * utils/recipients.ts). node:crypto has no CRL parser, so this shells out to
+ * the openssl CLI. The file is rechecked at most every CRL_RECHECK_MS (2 s by
+ * default) and reloaded when it changes, so a newly issued CRL takes effect
+ * within seconds without a restart (T-08); older CRL numbers are rejected and
+ * a failed reload keeps the last good set, unless it has passed nextUpdate
+ * (then it fails closed). With an issuer cert the CRL must verify and be in date.
+ */
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 
@@ -6,8 +16,10 @@ import { readFileSync, statSync } from "node:fs";
 // `currentRevokedSerials()` rereads a CRL file whenever it changes on disk
 // (threat model T-08), so a re-issued CRL - e.g. after `user-pki.sh remove`
 // - takes effect within CRL_RECHECK_MS without a restart.
+/** The set of revoked certificate serials (uppercase hex) for one hierarchy. */
 export type RevokedSet = Set<string>;
 
+/** One parsed CRL: revoked serials plus bookkeeping for freshness/rollback checks. */
 type ParsedCrl = { serials: RevokedSet; crlNumber?: bigint; nextUpdate?: number };
 
 /**
@@ -20,6 +32,10 @@ type ParsedCrl = { serials: RevokedSet; crlNumber?: bigint; nextUpdate?: number 
  * an unsigned swap for an empty one would un-revoke everyone. Not used for the
  * PQ hierarchy: the container's openssl can't read ML-DSA keys, and that CRL
  * is only ever written by make-pki.sh on this host.
+ * @param crlPath - the CRL file to read.
+ * @param issuerCert - when set, the CA cert the CRL must be signed by; also requires a CRL number and an unpassed nextUpdate.
+ * @returns the parsed CRL (serials, optional number/nextUpdate).
+ * @throws when the file is unreadable/unparseable, unsigned/expired (with issuerCert), or lacks a CRL number (with issuerCert).
  */
 function readCrl(crlPath: string, issuerCert?: string): ParsedCrl {
   const input = readFileSync(crlPath);
@@ -55,6 +71,11 @@ function readCrl(crlPath: string, issuerCert?: string): ParsedCrl {
   };
 }
 
+/**
+ * Whether `serialNumber` is in `revoked` (comparison is case-insensitive).
+ * @param serialNumber - the certificate serial (hex).
+ * @param revoked - the current revoked set.
+ */
 export function isRevoked(serialNumber: string, revoked: RevokedSet): boolean {
   return revoked.has(serialNumber.toUpperCase());
 }
@@ -72,6 +93,11 @@ const cache = new Map<
  * number is lower than the one in use - an old CRL put back), the last good set
  * is kept and the reload is retried on the next check. With `issuerCert`, once
  * that set is past its nextUpdate it is no longer served and this throws.
+ * @param crlPath - the CRL file to read.
+ * @param issuerCert - when set, CRLs must verify against it and an expired cached set fails closed.
+ * @param now - current time in ms (injectable for tests).
+ * @returns the current revoked serial set.
+ * @throws when there is no good cached set (or it has expired under issuerCert) and a reload fails.
  */
 export function currentRevokedSerials(crlPath: string, issuerCert?: string, now = Date.now()): RevokedSet {
   const hit = cache.get(crlPath);

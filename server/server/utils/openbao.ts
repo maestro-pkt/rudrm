@@ -1,3 +1,17 @@
+/**
+ * @module utils/openbao
+ * A small client for OpenBao's Transit engine (https://openbao.org, MPL-2.0; the Linux
+ * Foundation's fork of HashiCorp Vault). The same three calls RUDRM makes of a KMIP server:
+ * encrypt and decrypt with a non-exportable aes256-gcm96 key, and sign with a non-exportable
+ * mldsa-65 key (pure ML-DSA-65, empty context: it verifies with node:crypto as-is; checked
+ * against OpenBao 2.7.3). Keys never leave OpenBao.
+ *
+ * Authentication is OpenBao's TLS certificate method: the server logs in with
+ * OPENBAO_CLIENT_CERT/KEY (CN rudrm-server, from our classical CA) to the cert role
+ * OPENBAO_CERT_ROLE, and gets a short-lived token whose policy allows exactly those three
+ * calls on those two keys (deploy/openbao/openbao-init.sh). The token is renewed by logging
+ * in again shortly before it expires, or once after a 403.
+ */
 import { Agent, request } from "node:https";
 import { readFileSync } from "node:fs";
 
@@ -13,6 +27,7 @@ import { readFileSync } from "node:fs";
 // calls on those two keys (deploy/openbao/openbao-init.sh). The token is renewed by logging
 // in again shortly before it expires, or once after a 403.
 
+/** OpenBao endpoint/mount/role + the keep-alive mTLS agent, loaded once from the environment. */
 interface Config {
   addr: string;
   mount: string;
@@ -24,10 +39,16 @@ let cfg: Config | undefined;
 let token: { value: string; expiresAt: number } | undefined;
 let loggingIn: Promise<string> | undefined;
 
+/** Whether OpenBao is configured at all (OPENBAO_ADDR set); deeper checks happen in config(). */
 export function openbaoConfigured(): boolean {
   return Boolean(process.env.OPENBAO_ADDR);
 }
 
+/**
+ * Loads and caches the OpenBao config + keep-alive mTLS agent.
+ * @returns the cached config.
+ * @throws when OPENBAO_ADDR/OPENBAO_CLIENT_CERT/OPENBAO_CLIENT_KEY/OPENBAO_CA is missing, the address is not https, or a file is unreadable.
+ */
 function config(): Config {
   if (cfg) return cfg;
   const addr = process.env.OPENBAO_ADDR;
@@ -55,18 +76,32 @@ function config(): Config {
   return cfg;
 }
 
-/** Key names go into URL paths and the stored DEK format, so keep them plain. */
+/**
+ * Key names go into URL paths and the stored DEK format, so keep them plain.
+ * @param name - the candidate key name.
+ * @param envName - which env var it came from (for the error message).
+ * @throws when the name holds characters outside [A-Za-z0-9._-].
+ */
 export function checkKeyName(name: string, envName: string): string {
   if (!/^[A-Za-z0-9._-]+$/.test(name)) throw new Error(`${envName} may hold only letters, digits, '.', '_' and '-'`);
   return name;
 }
 
+/** One OpenBao API reply: HTTP status plus the parsed JSON body (if any). */
 interface Reply {
   status: number;
   body: any;
   text: string;
 }
 
+/**
+ * One HTTPS call to OpenBao (async): JSON in/out, optional bearer token.
+ * @param method - HTTP method.
+ * @param path - path under /v1/.
+ * @param body - JSON body, or undefined for a body-less call.
+ * @param authToken - the Transit token, when the call needs one.
+ * @throws on transport error or a non-JSON response.
+ */
 function call(method: string, path: string, body: unknown, authToken?: string): Promise<Reply> {
   const c = config();
   const payload = body === undefined ? undefined : Buffer.from(JSON.stringify(body));
@@ -97,6 +132,7 @@ function call(method: string, path: string, body: unknown, authToken?: string): 
   });
 }
 
+/** Certificate-auth login (async): returns a cached token while it is comfortably valid, else logs in again. Concurrent logins share one flight. */
 function login(): Promise<string> {
   if (!loggingIn) {
     loggingIn = (async () => {
@@ -116,6 +152,14 @@ function login(): Promise<string> {
   return loggingIn;
 }
 
+/**
+ * One authenticated Transit call (async), re-logging in once after a 403.
+ * @param op - "encrypt" | "decrypt" | "sign".
+ * @param keyName - the Transit key name.
+ * @param body - the Transit request fields.
+ * @returns the response `data` object.
+ * @throws on a non-success OpenBao reply (its errors name paths/keys, never key material).
+ */
 async function transit(op: string, keyName: string, body: Record<string, unknown>): Promise<any> {
   const c = config();
   const path = `${c.mount}/${op}/${keyName}`;
@@ -133,20 +177,25 @@ async function transit(op: string, keyName: string, body: Record<string, unknown
   return r.body.data;
 }
 
-/** Returns OpenBao's ciphertext string ("vault:v<n>:<base64>"); the key version is inside it. */
+/**
+ * Returns OpenBao's ciphertext string ("vault:v<n>:<base64>"); the key version is inside it. (async)
+ * @param keyName - the Transit encryption key.
+ * @param data - plaintext to encrypt.
+ */
 export async function openbaoEncrypt(keyName: string, data: Buffer): Promise<string> {
   const d = await transit("encrypt", keyName, { plaintext: data.toString("base64") });
   if (typeof d.ciphertext !== "string") throw new Error("OpenBao encrypt: no ciphertext");
   return d.ciphertext;
 }
 
+/** Decrypts an OpenBao Transit ciphertext (async). The key version inside the string selects the key material. */
 export async function openbaoDecrypt(keyName: string, ciphertext: string): Promise<Buffer> {
   const d = await transit("decrypt", keyName, { ciphertext });
   if (typeof d.plaintext !== "string") throw new Error("OpenBao decrypt: no plaintext");
   return Buffer.from(d.plaintext, "base64");
 }
 
-/** Signs `data` with a Transit signing key; returns the raw signature bytes. */
+/** Signs `data` with a Transit signing key; returns the raw signature bytes. (async) */
 export async function openbaoSign(keyName: string, data: Buffer): Promise<Buffer> {
   const d = await transit("sign", keyName, { input: data.toString("base64") });
   const m = typeof d.signature === "string" ? /^vault:v\d+:([A-Za-z0-9+/=]+)$/.exec(d.signature) : null;

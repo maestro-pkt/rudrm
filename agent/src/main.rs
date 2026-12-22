@@ -1,3 +1,19 @@
+//! `rudrm-agent`: the Windows agent behind Tier E viewing and Office clips.
+//!
+//! One binary, several modes, and each mode is its own process (see the
+//! primer below for who talks to whom):
+//! - `viewer`: the protected window that hosts Tier E content (T-20),
+//! - `pipe-server`: the per-user named pipe the Word/PowerPoint add-ins use,
+//! - `device-service`: the SYSTEM service that alone holds the device key,
+//! - `native-host`: the browser extension's native-messaging host,
+//! - `attest` / `user`: one-shot commands (attestation, registered-user choice).
+//!
+//! Trust boundaries, in one place: the SYSTEM service holds the TPM-sealed
+//! device key and signs only for the installed exe as `viewer`/`pipe-server`;
+//! the pipe server accepts only genuine Microsoft-signed Word/PowerPoint;
+//! `SetWindowDisplayAffinity` only works on the calling process's own windows,
+//! which is why capture exclusion lives in the agent's own viewer window and
+//! in the add-ins, never in a service reaching into a user session.
 // =============================================================================
 // READING THIS CODE IF YOU KNOW C++ / PYTHON / JAVASCRIPT BUT NOT RUST
 // =============================================================================

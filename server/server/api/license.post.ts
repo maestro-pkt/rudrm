@@ -21,6 +21,14 @@ interface LicenseRequest {
   attestation?: string;
 }
 
+/**
+ * @module api/license.post
+ * POST /api/license {contentId, tier, deviceAttestation?} - issues a
+ * ML-DSA-signed, cert-bound license (never contains keys). User cert;
+ * effective tier from utils/access.ts, window via utils/extensions.ts,
+ * View right and Tier E device proof enforced (403s). License capped at
+ * the access window (share expiry included). Audited ("license.issued").
+ */
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
   if (!mtls || mtls.ownerType !== "user") {

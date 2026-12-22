@@ -1,3 +1,10 @@
+/**
+ * @module nuxt.config
+ * Nuxt 4 config: the node-listener Nitro preset (server.mjs owns the TLS
+ * listener), OpenVue (PrimeVue fork) for the creator/admin console, the
+ * pre-paint theme script, and static serving (required: server.mjs serves
+ * .output itself, so /_nuxt/* - including the decrypt worker - must not 404).
+ */
 import { fileURLToPath } from "node:url";
 
 // Runs before first paint, so a dark-mode user never sees a light flash: the

@@ -1,6 +1,18 @@
 <#
 .SYNOPSIS
   Removes the per-user registry entries set up for RUDRM testing on a dev machine.
+
+.PARAMETER None
+  This script takes no parameters; it honours -WhatIf (via CmdletBinding
+  SupportsShouldProcess) to preview the removals.
+
+  Side effects: deletes the HKCU keys/values listed below — per-user only,
+  no elevation, nothing under HKLM. The HKCU\Software\RUDRM key itself is
+  removed only if it is left empty, so other values are preserved.
+  Rollback: re-run the registration steps in extension/README.md (it
+  rewrites the NativeMessagingHosts keys and EnableTestAutomation=1) —
+  there is no undo in this script and nothing is backed up first.
+
 .DESCRIPTION
   Deletes, from HKCU only (no admin rights needed):
     HKCU\Software\RUDRM\EnableTestAutomation                         (value; the RUDRM key goes too if left empty)

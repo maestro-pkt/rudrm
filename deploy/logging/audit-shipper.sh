@@ -12,6 +12,14 @@
 # has stored it (end-to-end acknowledgements); until then it is retried. The last shipped id is
 # kept in /state so a restart doesn't resend everything. Resending is harmless anyway:
 # OpenSearch uses the audit id as the document id. To re-ship everything, write 0 to /state/last-id. Status messages go to stderr.
+#
+# Inputs/outputs/failure: reads audit_log + users (subject to the
+# AUDIT_SHIP_TOKEN secret for the Vector call), writes only /state/last-id
+# and /tmp/batch. The cursor is advanced ONLY after Vector's 200 and BEFORE
+# the next batch is fetched; a crash between the two resends one batch,
+# which the document id makes idempotent - a crash before the 200 loses
+# nothing, because the cursor never moved. Query failures retry after
+# SHIP_INTERVAL (default 2 s) without advancing anything.
 set -eu
 
 STATE=/state/last-id
@@ -26,6 +34,10 @@ echo "audit-shipper: starting after id $last" >&2
 
 until psql -XAtqc "select 1" >/dev/null 2>&1; do sleep 2; done
 
+# chain_ok's coalesce: the first row has no predecessor, so it must chain
+# to the all-zeroes genesis hash - without coalesce its comparison would be
+# NULL and row 1 would always look like a break. (Comment lives here, not
+# in the SQL below: psql would send '#' lines to Postgres as query text.)
 while :; do
   out=$(psql -XAtq -v ON_ERROR_STOP=1 -v last="$last" -v batch="$BATCH" <<'SQL'
 select json_build_object(

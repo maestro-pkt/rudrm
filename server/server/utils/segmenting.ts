@@ -1,8 +1,17 @@
+/**
+ * @module utils/segmenting
+ * Splits plaintext into the segments the pipeline encrypts: text by
+ * blank-line paragraphs, images into a 512px tile grid (edge tiles clipped).
+ * Called by api/content.post.ts and utils/document.ts. Pixel/tile caps bound
+ * the work one upload can demand (T-31).
+ * Bounds on one standalone image (threat model T-31): the same spirit as
+ */
 import sharp from "sharp";
 
 // Bounds on one standalone image (threat model T-31): the same spirit as
 // document.ts DOC_LIMITS. A small compressed file must not expand into an
 // unbounded tile grid that one request then encrypts/wraps/uploads.
+/** Standalone-image caps (env-overridable; 0 disables a cap). */
 export const IMAGE_LIMITS = {
   maxPixels: Number(process.env.CONTENT_IMAGE_MAX_PIXELS ?? 40_000_000),
   maxTiles: Number(process.env.CONTENT_IMAGE_MAX_TILES ?? 1000),
@@ -10,6 +19,11 @@ export const IMAGE_LIMITS = {
 
 // Text: one segment per paragraph (blank-line-separated), matching
 // plan.md's "segment (text paragraph / image tile)" unit.
+/**
+ * Splits text into trimmed, non-empty paragraphs on blank lines.
+ * @param text - the plaintext.
+ * @returns one entry per paragraph, in order.
+ */
 export function segmentText(text: string): string[] {
   return text
     .split(/\n{2,}/)
@@ -17,6 +31,7 @@ export function segmentText(text: string): string[] {
     .filter((p) => p.length > 0);
 }
 
+/** One image tile: grid index, position/size in the original image, and the tile bytes (re-encoded by sharp). */
 export interface ImageTile {
   index: number;
   left: number;
@@ -30,6 +45,15 @@ export interface ImageTile {
 // bounds). 512px keeps tile blobs small enough for per-tile lease/decrypt
 // later (milestone 4's canvas rendering) without being so small that tile
 // count explodes on large images.
+/**
+ * Tiles an image on a fixed grid (async: sharp extracts each tile; the last
+ * row/column is clipped to the image bounds).
+ * @param image - the encoded image bytes.
+ * @param tileSize - tile edge in pixels (default 512).
+ * @param limits - pixel/tile caps (the IMAGE_LIMITS shape); 0 disables a cap.
+ * @returns the tiles in row-major order.
+ * @throws when dimensions are unreadable or a cap is exceeded.
+ */
 export async function segmentImage(image: Buffer, tileSize = 512, limits = IMAGE_LIMITS): Promise<ImageTile[]> {
   const { width, height } = await sharp(image).metadata();
   if (!width || !height) {

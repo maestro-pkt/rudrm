@@ -18,11 +18,26 @@ using PowerPoint = Microsoft.Office.Interop.PowerPoint;
 
 namespace Rudrm.PowerPointAddIn
 {
+    /// <summary>
+    /// Stores each presentation's key-free clip packages in one CustomXMLPart
+    /// (<c>urn:rudrm:clips:v1</c>), one <c>&lt;clip&gt;</c> element per license.
+    /// </summary>
+    /// <remarks>
+    /// plan.md says presentation/shape Tags; a CustomXMLPart holds the same
+    /// data with no size worries and keeps one store format for Word and
+    /// PowerPoint. Nothing here is secret on its own: ciphertext without keys,
+    /// and a license bound to one device cert - keys only ever come from a
+    /// fresh lease that only that device's agent can get.
+    /// </remarks>
     internal static class ClipStore
     {
+        /// <summary>The CustomXMLPart namespace holding all clip packages.</summary>
         public const string Namespace = "urn:rudrm:clips:v1";
         private static readonly XNamespace Ns = Namespace;
 
+        /// <summary>All stored clip packages in the presentation, keyed by license id.</summary>
+        /// <param name="doc">The presentation to read.</param>
+        /// <returns>An empty dictionary when the presentation holds no clips.</returns>
         public static Dictionary<string, ClipPackage> Load(PowerPoint.Presentation doc)
         {
             var result = new Dictionary<string, ClipPackage>();
@@ -36,6 +51,9 @@ namespace Rudrm.PowerPointAddIn
             return result;
         }
 
+        /// <summary>Store (or replace) one clip package in the presentation.</summary>
+        /// <param name="doc">The presentation to write to.</param>
+        /// <param name="pkg">The key-free package to store.</param>
         public static void Add(PowerPoint.Presentation doc, ClipPackage pkg)
         {
             var part = FindPart(doc);

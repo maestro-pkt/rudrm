@@ -10,6 +10,12 @@ import { requireUser } from "../../utils/auth";
 
 const LIMIT = 200;
 
+/**
+ * @module api/extension-requests/index.get
+ * GET /api/extension-requests - the Requests page lists: incoming (on the
+ * caller's items, pending first) and outgoing (the caller's own). User cert.
+ * Metadata only; for share requests the creator sees sharer + range + end.
+ */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const requester = alias(users, "requester");

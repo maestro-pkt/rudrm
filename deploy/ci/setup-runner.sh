@@ -1,6 +1,20 @@
 #!/usr/bin/env bash
 # Provision an act_runner service on Ubuntu/Fedora (idempotent).
 # Usage: deploy/ci/setup-runner.sh --instance https://git.thegoobs.com --token <TOKEN> --label ubuntu-latest
+#
+# Arguments (all optional except --instance and --token):
+#   --instance <url>   Forgejo base URL; --token <t> runner registration token
+#                      (Site administration -> Actions -> Runners)
+#   --label <label>    runner label jobs schedule on (default ubuntu-latest)
+#   --name <name>      runner name (default "<hostname>-rudrm")
+# Environment:
+#   ACT_RUNNER_VERSION pinned download version (default 0.2.13) - pinned so a
+#                      runner VM cannot silently pick up a new release.
+# Side effects: downloads /usr/local/bin/act_runner (only if absent, so a
+# re-run keeps the installed binary), writes /etc/act_runner, installs and
+# starts the act_runner systemd unit as root (the test suites need Docker).
+# Failure modes: unknown arg / missing instance-or-token / unsupported arch
+# exit 2 before touching the system; missing docker or Node < 24.7 exit 1.
 set -euo pipefail
 
 INSTANCE="" TOKEN="" LABEL="ubuntu-latest" NAME="$(hostname)-rudrm"
@@ -35,12 +49,16 @@ command -v docker >/dev/null || { echo "docker is required on this runner (see d
 node -e "const [a,b]=process.versions.node.split('.').map(Number); if(!(a>24||(a===24&&b>=7))){console.error('Node >= 24.7 required');process.exit(1)}" \
   || { echo "install Node >= 24.7 (nvm/NodeSource) and re-run" >&2; exit 1; }
 
+# Register only once: .runner holds the credentials act_runner generated;
+# re-registering would mint a second runner under the same name.
 mkdir -p /etc/act_runner
 if [[ ! -f /etc/act_runner/.runner ]]; then
   act_runner register --no-interactive \
     --instance "$INSTANCE" --token "$TOKEN" --name "$NAME" --labels "$LABEL"
 fi
 
+# Written wholesale (not edited in place) so a re-run converges the unit to
+# this exact content; Restart=always + WantedBy make it survive reboots.
 cat > /etc/systemd/system/act_runner.service <<EOF
 [Unit]
 Description=Forgejo act_runner (RUDRM CI)

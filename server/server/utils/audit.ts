@@ -4,6 +4,17 @@ import { db } from "../db/index.ts";
 import { auditLog } from "../db/schema.ts";
 import { metrics, timed } from "./metrics.ts";
 
+/**
+ * @module utils/audit
+ * Append-only, hash-chained audit log. Every grant, lease and revocation
+ * appends through appendAudit (usually in the same transaction as the change,
+ * threat model T-13); api/admin/audit/verify.get.ts walks the chain with
+ * verifyAuditChain. Invariants: each row's hash covers its fields plus the
+ * previous row's hash (forging history means rewriting the chain forward);
+ * appends are serialized by a Postgres advisory lock so concurrent writers
+ * cannot fork the chain; hashing uses canonicalJson because Postgres jsonb
+ * does not preserve key order and would otherwise false-alarm on intact rows.
+ */
 // Append-only, hash-chained audit log (plan.md §8: "every grant, lease,
 // clip, share and revoke goes to an append-only, hash-chained audit
 // table"). Each row's hash covers its own fields plus the previous row's
@@ -20,6 +31,12 @@ import { metrics, timed } from "./metrics.ts";
 // happens to return.
 // Exported for unit tests (tests/unit/): the hash must be independent of
 // Postgres jsonb key order - see the comment above.
+/**
+ * JSON with object keys recursively sorted, so the hash is independent of
+ * Postgres jsonb key reordering (see module note). Exported for unit tests.
+ * @param value - any JSON-shaped value (objects, arrays, primitives, null).
+ * @returns the canonical JSON string.
+ */
 export function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== "object") {
     return JSON.stringify(value);
@@ -32,8 +49,15 @@ export function canonicalJson(value: unknown): string {
   return `{${entries.join(",")}}`;
 }
 
+/** The prevHash of the first audit row: there is no row before it. */
 export const GENESIS_HASH = "0".repeat(64);
 
+/**
+ * SHA-256 over canonicalJson of the row fields (eventType, actor, content,
+ * detail, prevHash) - the chain link computed at append and recomputed at verify.
+ * @param row - the fields to hash; `detail` may be any JSON value.
+ * @returns the hex digest.
+ */
 export function rowHash(row: {
   eventType: string;
   actorUserId: string | null;
@@ -85,6 +109,7 @@ export async function appendAudit(
   metrics().auditEvents.inc({ type: eventType });
 }
 
+/** The outcome of verifyAuditChain: which row broke the chain, if any. */
 export interface AuditVerifyResult {
   ok: boolean;
   rowsChecked: number;

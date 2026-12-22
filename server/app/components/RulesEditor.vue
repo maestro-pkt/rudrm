@@ -1,8 +1,29 @@
 <script setup lang="ts">
+/**
+ * RulesEditor: the policy form for one item — viewable window, lease TTL,
+ * offline grace, allowed tiers, and the per-tier rights matrix. Bound two-way
+ * (`v-model`) to a `RulesForm` owned by the create page (`pages/content/new.vue`)
+ * or the item page (`pages/content/[id].vue`); this component owns no
+ * persistence.
+ *
+ * Data flow: purely local edits; no `/api` calls and no certificate handling.
+ * The parent validates (`rulesProblems`) and submits (`rulesBody`).
+ * Lifecycle/hydration: the two `DatePicker`s are wrapped in `<ClientOnly>`
+ * because SSR renders in the container's UTC timezone while the browser uses
+ * the viewer's local timezone — rendering them server-side caused hydration
+ * mismatches (see the template comments). All other fields are timezone-free
+ * and render identically on both sides.
+ */
 // Window, key lifetime, device kinds and per-kind rights for one item.
 const rules = defineModel<RulesForm>({ required: true });
 defineProps<{ contentType?: "text" | "image" | "document" }>();
 
+/**
+ * Add or remove a tier in `rules.allowedTiers`, re-ordered to `TIER_ORDER` so
+ * the stored list (and everything derived from it) has a stable order.
+ * @param t tier being toggled
+ * @param on true to allow the tier, false to remove it
+ */
 function toggleTier(t: Tier, on: boolean) {
   const set = new Set(rules.value.allowedTiers);
   on ? set.add(t) : set.delete(t);

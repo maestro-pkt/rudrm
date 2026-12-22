@@ -1,8 +1,18 @@
-// Custom HTTPS entry (plan.md §10). Wraps the Nitro `node-listener` build
-// output with Node's https server so we control mTLS + the hybrid-PQ TLS
-// group, instead of taking whatever Nitro's own node-server preset would do.
-// Only works against a build (`npm run build`), not `nuxi dev` - the dev
-// server owns its own listener and has no hook for this.
+/**
+ * @module server.mjs (entry point)
+ * Custom HTTPS entry (plan.md §10). Wraps the Nitro `node-listener` build
+ * output with Node's https server so we control mTLS + the hybrid-PQ TLS
+ * group, instead of taking whatever Nitro's own node-server preset would do.
+ * Only works against a build (`npm run build`), not `nuxi dev` - the dev
+ * server owns its own listener and has no hook for this.
+ * Security invariants: requestCert=true but rejectUnauthorized=false, so
+ * middleware/mtls.ts answers a proper 401 (a TLS-layer reject would just drop
+ * the connection); TLS leaf is always the classical ECDSA cert (browsers
+ * don't validate ML-DSA leaves); only X25519MLKEM768 KEX by default
+ * (TLS_ALLOW_CLASSICAL_KEX=1 re-allows X25519 for debugging). Also serves the
+ * PROXY-protocol listener (real client address for rate limits) and the
+ * plain-HTTP Prometheus metrics port (METRICS_PORT, default 9464, 0 = off).
+ */
 import { createServer } from "node:https";
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -72,7 +82,9 @@ if (proxyPort > 0) {
   const net = await import("node:net");
   const { lookup } = await import("node:dns/promises");
   const trustedNames = (process.env.PROXY_PROTOCOL_TRUSTED ?? "").split(",").map((t) => t.trim()).filter(Boolean);
+  // Strips the IPv4-mapped IPv6 prefix so trusted/proxied addresses compare equal.
   const plain = (a) => (a ?? "").replace(/^::ffff:/, "");
+  // Whether `addr` matches a PROXY_PROTOCOL_TRUSTED entry (IP exact, or hostname resolving to it). (async DNS)
   async function isTrusted(addr) {
     for (const name of trustedNames) {
       if (net.isIP(name)) { if (plain(name) === plain(addr)) return true; continue; }

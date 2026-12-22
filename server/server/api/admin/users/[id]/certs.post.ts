@@ -12,6 +12,14 @@ import { requireAdmin } from "../../../../utils/auth";
 import { assertUuid } from "../../../../utils/ids";
 import { checkUserCertificate } from "../../../../utils/user-certs";
 
+/**
+ * @module api/admin/users/[id]/certs.post
+ * POST /api/admin/users/:id/certs {certificate: PEM} - enrol a user cert
+ * issued by pki/user-pki.sh (admin cert only; checked by utils/user-certs.ts:
+ * our CA, this email, clientAuth, in date, not on the CRL, not enrolled,
+ * never a private key). 400 unknown fields/shape, 404 unknown user, 409
+ * disabled user or duplicate. Audited.
+ */
 export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");

@@ -1,3 +1,34 @@
+<#
+.SYNOPSIS
+  Builds every release artifact, then publishes them to this repo's Forgejo.
+.DESCRIPTION
+  Builds the server container image, the Windows MSI and the browser
+  extension store package (plus SHA256SUMS.txt), then pushes the image to
+  the Forgejo container registry and uploads the files to release v<version>.
+  Everything is built before anything is uploaded, and the cheap checks
+  (token present, clean and pushed tree, release not already there) run
+  first. A release is never overwritten.
+.PARAMETER Version
+  Release version, exactly three numeric parts (e.g. 1.0.1). The image tag
+  is the bare version; the Forgejo release is v<version>.
+.PARAMETER ChromeExtensionId
+.PARAMETER EdgeExtensionId
+  Our store listing IDs, passed to build-msi.ps1; empty until a listing exists.
+.PARAMETER User
+  Registry login name when it is not the repo owner (default $env:FORGEJO_USER).
+.PARAMETER NoUpload
+  Build only; touch nothing remote.
+.PARAMETER AllowDirty
+  Allow a dirty working tree. Off by default because the MSI and image are
+  built from the tree - a release must be reproducible from a commit.
+.EXAMPLE
+  $env:FORGEJO_TOKEN = "<access token with write:repository, write:package>"
+  .\deploy\release.ps1 -Version 1.0.1
+  .\deploy\release.ps1 -Version 1.0.1 -NoUpload
+.NOTES
+  Needs docker, cargo, Visual Studio 2026 MSBuild (Office workload) and WiX 7.
+  Requires PowerShell 7 (the multipart upload uses -Form).
+#>
 # Builds every release artifact, then publishes them to this repo's Forgejo project:
 #   - the server container (server/Dockerfile, target `prod`) -> the Forgejo container registry
 #   - the Windows installer rudrm-<version>.msi (deploy/msi/build-msi.ps1)  -> release v<version>
@@ -31,6 +62,9 @@ $ErrorActionPreference = "Stop"
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $tag = "v$Version"
 
+# Run one external step and fail on its exit code: native commands do not
+# throw under $ErrorActionPreference, so skipping this would publish a
+# half-built release after a failed docker/cargo/wix step.
 function Run([string]$what, [scriptblock]$cmd) {
   & $cmd
   if ($LASTEXITCODE) { throw "$what failed (exit $LASTEXITCODE)" }

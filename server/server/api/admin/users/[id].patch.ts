@@ -23,6 +23,14 @@ function bad(message: string): never {
   throw createError({ statusCode: 400, statusMessage: message });
 }
 
+/**
+ * @module api/admin/users/[id].patch
+ * PATCH /api/admin/users/:id {status?, canCreate?, canReceive?, isAdmin?} -
+ * admin cert only. Disabling takes effect at once (mtls.ts refuses next
+ * request; live licenses revoked with SSE pushes). An admin cannot disable
+ * or demote themselves, so the last admin can't lock everyone out. 400 for
+ * an unknown/invalid field, 404 unknown id. Audited.
+ */
 export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");

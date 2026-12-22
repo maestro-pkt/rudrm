@@ -19,6 +19,10 @@
 #
 # POSIX /bin/sh (busybox ash in the container). make-pki.sh wipes out/, which
 # also destroys every certificate issued here.
+# Failure modes: dies without the classical intermediate (run make-pki.sh
+# first), on a malformed email or --days outside 1..825, and if the person
+# already holds a valid certificate (remove first, so a replacement is an
+# explicit revocation, never a silent duplicate).
 set -eu
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -71,10 +75,14 @@ case "$cmd" in
     fi
     mkdir -p "$USERS"
     key="$USERS/$email.key"; csr="$USERS/$email.csr"; crt="$USERS/$email.crt"; p12="$USERS/$email.p12"
+    # 077 so the new private key is 600 from birth; the .crt is relaxed to
+    # 644 below (it is public), the key and .p12 never are here.
     umask 077
     openssl ecparam -name secp384r1 -genkey -noout -out "$key"
     openssl req -new -key "$key" -sha384 -subj "/O=${PKI_ORG:-RUDRM Test}/CN=$email" -out "$csr"
     openssl ca -batch -config "$CNF" -extensions usr_cert -days "$days" -notext -in "$csr" -out "$crt" 2>/dev/null
+    # Random password (tr strips /, + and = so it survives being read aloud,
+    # pasted into a shell, or typed - no quoting traps). P12_PASSWORD wins.
     pass="${P12_PASSWORD:-$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-20)}"
     openssl pkcs12 -export -inkey "$key" -in "$crt" -certfile "$OUT/classical/ca-bundle.pem" \
       -name "$email" -passout "pass:$pass" -out "$p12"
@@ -102,6 +110,8 @@ case "$cmd" in
     done
     gencrl
     echo "CRL reissued: pki/out/classical/intermediate/intermediate.crl"
+    # Key/.csr/.p12 go (they must never be reused); the revoked .crt stays
+    # as the audit record of what was issued, and index.txt keeps the R row.
     rm -f "$USERS/$email.key" "$USERS/$email.csr" "$USERS/$email.p12"
     echo "deleted the key, request and .p12 for $email (the revoked .crt is kept for the record)"
     echo "Also remove the person in the console if you haven't, and restart the server to load the CRL."

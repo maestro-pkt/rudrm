@@ -29,6 +29,14 @@ function fail(statusCode: number, statusMessage: string): never {
   throw createError({ statusCode, statusMessage });
 }
 
+/**
+ * @module api/extension-requests/[id]/decide.post
+ * POST /api/extension-requests/:id/decide {decision: approve|decline|end,
+ * until?} - the item's creator answers (user cert; non-creator 404 so ids
+ * confirm nothing). Approve moves only that path's end (recipient extension
+ * or that share's notAfter); "end" closes it now and revokes live licenses
+ * if access is over. Requester told over SSE. Audited.
+ */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");

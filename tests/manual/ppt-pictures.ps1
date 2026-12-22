@@ -1,3 +1,26 @@
+<#
+.SYNOPSIS
+  Rich-clip step 4 (site/history/rich-clip-design.md): pictures clipped into
+  real PowerPoint - P7-70 insert, P7-71 saved .pptx holds no picture/plaintext,
+  P7-72 reopen renders, P7-73 revocation replaces with the placeholder box.
+.DESCRIPTION
+  Same COM setup as ppt-phase7.ps1 with a picture document from
+  make-picture-doc.mjs. The picture shape must be embedded, never linked
+  (Shape.Type 13, tagged RUDRM-PIC), and the plaintext temp file used to
+  insert it must be gone afterwards (temp folder empty).
+.PARAMETER ContentId
+  Id printed by tests/manual/make-picture-doc.mjs.
+.PARAMETER Repo
+  Repo root (default: two levels up from this script).
+.PARAMETER Secret
+  Sentinel sentence that must never appear in the saved file.
+.EXAMPLE
+  node tests/manual/make-picture-doc.mjs
+  pwsh tests/manual/ppt-pictures.ps1 -ContentId <that id>
+.NOTES
+  Prerequisites as ppt-phase7.ps1 (stack, pipe-server, trusted Debug add-in,
+  EnableTestAutomation=1).
+#>
 # Step 4 of site/history/rich-clip-design.md: pictures clipped into real PowerPoint.
 #   P7-70 insert shows the picture, embedded (never linked), and the temp folder is empty after
 #   P7-71 the saved .pptx holds no picture (ppt/media is empty) and no plaintext; still shown after save
@@ -18,6 +41,7 @@ New-Item -ItemType Directory $out | Out-Null
 $results = [ordered]@{}
 $tmpDir = Join-Path $env:LOCALAPPDATA "RUDRM\tmp"
 
+# Poll an add-in API call until its status text matches $pattern (the pane renders asynchronously).
 function Wait-Status($api, [string] $pattern, [int] $seconds = 30) {
     $deadline = (Get-Date).AddSeconds($seconds)
     do {
@@ -28,6 +52,7 @@ function Wait-Status($api, [string] $pattern, [int] $seconds = 30) {
     throw "timed out waiting for /$pattern/; last status: $s"
 }
 
+# All text in the presentation, shape by shape (for placeholder/secret assertions).
 function Get-AllText($pres) {
     $sb = [Text.StringBuilder]::new()
     foreach ($slide in $pres.Slides) { foreach ($sh in $slide.Shapes) { if ($sh.HasTextFrame) { [void]$sb.AppendLine($sh.TextFrame.TextRange.Text) } } }
@@ -35,10 +60,12 @@ function Get-AllText($pres) {
 }
 
 # Shape.Type: 13 = picture, 11 = linked picture. Picture slots carry the RUDRM-PIC tag.
+# The tagged picture slots in the presentation (see the Shape.Type note above Get-Slots in the body).
 function Get-Slots($pres) {
     foreach ($slide in $pres.Slides) { foreach ($sh in $slide.Shapes) { if ($sh.Tags.Item("RUDRM-PIC")) { $sh } } }
 }
 
+# Poll until $count picture slots show a rendered picture.
 function Wait-Pictures($pres, [int] $count, [int] $seconds = 30) {
     $deadline = (Get-Date).AddSeconds($seconds)
     do {

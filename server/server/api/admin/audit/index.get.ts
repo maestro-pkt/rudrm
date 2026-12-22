@@ -7,6 +7,13 @@ import { db } from "../../../db";
 import { auditLog, content, users } from "../../../db/schema";
 import { requireAdmin } from "../../../utils/auth";
 
+/**
+ * @module api/admin/audit/index.get
+ * GET /api/admin/audit?before=<id>&limit=<n> - audit rows newest-first in
+ * pages (default 50, max 200; keyset via before). Admin cert only
+ * (utils/auth.ts requireAdmin). No side effects. 400 for a bad limit/before.
+ * The chain check is GET /api/admin/audit/verify.
+ */
 export default defineEventHandler(async (event) => {
   await requireAdmin(event);
   const q = getQuery(event);

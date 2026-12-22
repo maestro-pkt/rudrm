@@ -20,6 +20,14 @@
  */
 // Admin -> Devices: machines waiting to be admitted (no company certificate),
 // and the enrolled ones, which can be retired. Fetches from the browser only.
+
+/**
+ * Per-request state: `busy` guards the batch buttons while a decide()
+ * request is in flight; `error` is replaced (not appended) by every load()
+ * attempt; `showRetired` hides retired devices until the admin asks.
+ * The three `computed`s below are pure derivations of `data` — see them
+ * for the counts the template displays (retiredCount, shownDevices).
+ */
 import { api } from "~/composables/useSession";
 
 type Hardware = "unverified" | "verified" | "exempt";

@@ -26,6 +26,14 @@
 #                    other in PKI_OUT_DIR alone, for a classical CA you already
 #                    run (site/install/example-enterprise-pki.md)
 set -eu
+# Inputs: openssl-ca.cnf beside this script (its $ENV::-parameterized sections
+# read the exports below), and a working openssl with ML-DSA support (Node/OpenSSL
+# 3.5+ in the container). Outputs: key/cert/CSR/.p12/.crl files under $OUT
+# (gitignored out/), plus the ca-bundle.pem chains a client or agent trusts.
+# Failure modes: set -eu aborts at the first failed openssl call, possibly
+# mid-hierarchy, leaving a partial $OUT - delete it and re-run. Rebuilding
+# the PKI invalidates every enrolled fingerprint, so the server must be
+# re-seeded (npm run db:seed) afterwards, or every request 401s.
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="$HERE/${PKI_OUT_DIR:-out}"
@@ -38,6 +46,9 @@ SAMPLES="${PKI_SAMPLES:-1}"
 ONLY="${PKI_ONLY:-}"
 case "$ONLY" in ""|classical|pq) ;; *) echo "PKI_ONLY must be classical or pq" >&2; exit 1 ;; esac
 
+# Destructive by design: a fresh PKI is only clean if the old one is gone
+# (stale serial/index state would misstate what is revoked). With PKI_ONLY
+# set, only that hierarchy is wiped so the other can be an existing CA.
 if [ -z "$ONLY" ]; then rm -rf "$OUT"; else rm -rf "$OUT/$ONLY"; fi
 mkdir -p "$OUT"
 
@@ -45,6 +56,8 @@ mkdir -p "$OUT"
 # helpers
 # ---------------------------------------------------------------------------
 
+# Seed a CA database: empty index, serial/CRL number starting at 1000 (so
+# real serials never collide with the low numbers openssl checks elsewhere).
 init_ca_db() {
   dir="$1"
   mkdir -p "$dir/newcerts"
@@ -123,6 +136,11 @@ openssl ecparam -name secp384r1 -genkey -noout -out "$CLASSICAL/server/server.ke
 openssl req -new -key "$CLASSICAL/server/server.key" -sha384 \
   -subj "/O=$ORG/CN=$SRV" \
   -out "$CLASSICAL/server/server.csr"
+# The .ext file is self-contained (see sign_with_ca) because -extfile
+# replaces the config's extensions. subjectAltName carries the names
+# browsers actually check (CN is ignored; localhost/127.0.0.1 are the dev
+# ways in), and the CRL/OCSP URLs are baked in now: renaming the server
+# (PKI_SERVER_NAME) after issuance needs a reissue, not a config edit.
 cat > "$CLASSICAL/server/server.ext" <<EOF
 basicConstraints = CA:FALSE
 keyUsage = critical,digitalSignature,keyEncipherment
@@ -280,6 +298,9 @@ sign_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
 
 fi
 
+# Dev-only convenience: making the whole tree readable lets the host-side
+# tools (curl, tests) read back what the container wrote. That includes the
+# private keys - never point this PKI at anything real.
 chmod -R a+r "$OUT"
 echo "== done: $OUT =="
 

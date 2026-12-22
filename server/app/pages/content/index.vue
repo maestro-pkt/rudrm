@@ -1,4 +1,20 @@
 <script setup lang="ts">
+/**
+ * "My content" (`/content`): the creator's paged list of protected items —
+ * title, state, viewable-until, recipient/license/share counts, and a delete
+ * action per row.
+ *
+ * Access: any signed-in user (mTLS); the list itself is scoped server-side to
+ * items the caller created. Creating requires `canCreate` (checked again by
+ * `POST /api/content`); this page only links to the create flow.
+ *
+ * Data flow: `GET /api/content?limit&offset` via the `usePagedList`
+ * composable (lazy DataTable paging, no client-side sort). Fetched in
+ * `onMounted` — SSR has no client certificate, so a setup-time fetch would
+ * 401. Deletes call `DELETE /api/content/:id` and reload the current page.
+ * Lifecycle: tombstoned (deleted) items never appear here; the server keeps
+ * the row for audit/license references.
+ */
 type Item = {
   id: string; title: string; contentType: "text" | "image"; status: string;
   notBefore: string; notAfter: string; allowedTiers: Tier[]; createdAt: string;
@@ -9,6 +25,12 @@ onMounted(reload);
 const toast = useToast();
 const confirm = useConfirm();
 
+/**
+ * Confirm, then delete one item (`DELETE /api/content/:id`, creator only).
+ * The server tombstones the row, revokes live licenses/shares, and deletes
+ * the encrypted blobs; open viewers go blank via the resulting revocations.
+ * @param i list row being deleted
+ */
 function deleteItem(i: Item) {
   confirm.require({
     header: "Delete this item?",
@@ -32,6 +54,13 @@ function deleteItem(i: Item) {
   });
 }
 
+/**
+ * Display state for one item: the stored status, refined by the clock —
+ * a still-"active" item before its window is "not yet open", after it is
+ * "closed". Computed in the browser (client clock), never during SSR.
+ * @param i list row to classify
+ * @returns state label shown in the table
+ */
 function windowState(i: Item) {
   if (i.status !== "active") return i.status;
   const now = Date.now();

@@ -1,3 +1,27 @@
+<#
+.SYNOPSIS
+  Test plan phase 7 (Word): scriptable in-Word checks P7-20 insert, P7-23 no
+  plaintext in the saved .docx, P7-25 reopen, P7-27 revocation.
+.DESCRIPTION
+  Drives real Word over COM automation with the Rudrm.Word add-in installed:
+  inserts a clip, saves, unzips the .docx and greps for the secret sentence,
+  reopens, then revokes as the creator and re-validates. Copy/print blocking
+  (P7-21/22) and capture exclusion (P7-28) go through Word's UI and need a
+  human - COM calls bypass the ribbon's repurposed commands.
+.PARAMETER ContentId
+  Id of a text item created by bob (fixture text-clip.json) that the signed-in
+  person may clip to Word.
+.PARAMETER Repo
+  Repo root (default: two levels up from this script).
+.PARAMETER Secret
+  Sentinel sentence that must never appear in the saved file.
+.EXAMPLE
+  pwsh tests/manual/word-phase7.ps1 -ContentId <id>
+.NOTES
+  Prerequisites: mTLS stack up; rudrm-agent pipe-server running (no
+  --allow-any-client); add-in built Debug and trusted once (start Word by hand,
+  click Install at the VSTO prompt); HKCU\Software\RUDRM\EnableTestAutomation=1.
+#>
 # site/verify/test-plan.md phase 7, the in-Word checks that can be scripted
 # (P7-20 insert, P7-23 no plaintext in the saved .docx, P7-25 reopen,
 # P7-27 revocation). Copy/print blocking (P7-21/22) and capture (P7-28)
@@ -23,6 +47,7 @@ $out = Join-Path ([IO.Path]::GetTempPath()) "rudrm-p7-$(Get-Date -Format yyyyMMd
 New-Item -ItemType Directory $out | Out-Null
 $results = [ordered]@{}
 
+# Poll an add-in API call until its status text matches $pattern (the pane renders asynchronously).
 function Wait-Status($api, [string] $pattern, [int] $seconds = 20) {
     $deadline = (Get-Date).AddSeconds($seconds)
     do {
@@ -33,6 +58,7 @@ function Wait-Status($api, [string] $pattern, [int] $seconds = 20) {
     throw "timed out waiting for /$pattern/; last status: $s"
 }
 
+# Ask the server for a fresh clip grant via drm-client.mjs (returns the grant id).
 function New-Grant {
     $json = node $helper clip alice $ContentId word | Out-String
     if ($json -notmatch '"grantId": "([0-9a-f-]{36})"') { throw "clip grant failed:`n$json" }

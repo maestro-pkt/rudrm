@@ -7,6 +7,12 @@ import { appendAudit } from "../../../../utils/audit";
 import { requireAdmin } from "../../../../utils/auth";
 import { assertUuid } from "../../../../utils/ids";
 
+/**
+ * @module api/admin/device-enrolments/[id]/reject.post
+ * POST /api/admin/device-enrolments/:id/reject - refuse a queued machine.
+ * Admin cert only. 404 unknown id, 409 already decided. Marks the row
+ * rejected and audits it; the machine gets no device row.
+ */
 export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");

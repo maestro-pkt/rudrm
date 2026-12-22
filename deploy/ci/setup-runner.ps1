@@ -13,6 +13,12 @@
   Runner label(s), comma-separated. Default windows-latest.
 .PARAMETER Name
   Runner name. Default: <computername>-rudrm.
+.NOTES
+  Side effects: downloads C:\act_runner\act_runner.exe (pinned by
+  $env:ACT_RUNNER_VERSION, default 0.2.13; skipped if already present),
+  registers the runner once (.runner file), and installs/starts the
+  act_runner Windows service. Failures (missing cargo/dotnet/Node >= 24.7,
+  failed register or install) throw before any later step runs. Run elevated.
 .EXAMPLE
   .\deploy\ci\setup-runner.ps1 -Instance https://git.thegoobs.com -Token <TOKEN>
 #>
@@ -30,7 +36,9 @@ $InstallDir = "C:\act_runner"
 $Exe = Join-Path $InstallDir "act_runner.exe"
 $Url = "https://codeberg.org/forgejo/runner/releases/download/v$ActRunnerVersion/act_runner-$ActRunnerVersion-windows-amd64.exe"
 
-# Toolchain the windows job needs.
+# Toolchain the windows job needs (cargo for the agent, dotnet for the add-ins).
+# Checked before downloading anything: a runner that can never run the
+# windows job should fail here, not after a service was installed.
 foreach ($tool in @("cargo", "dotnet")) {
   if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
     throw "$tool not found on PATH. Install it first (see deploy/ci/README.md), then re-run."
@@ -45,6 +53,8 @@ if (-not (Test-Path $Exe)) {
   Invoke-WebRequest -Uri $Url -OutFile $Exe
 }
 
+# Register/install only when absent: .runner and the service are the
+# runner's identity - recreating them on a re-run would orphan the old one.
 Push-Location $InstallDir
 try {
   if (-not (Test-Path ".runner")) {

@@ -6,6 +6,11 @@ import { db } from "../../db";
 import { content, extensionRequests, printRequests } from "../../db/schema";
 import { requireUser } from "../../utils/auth";
 
+/**
+ * @module api/extension-requests/pending-count.get
+ * GET /api/extension-requests/pending-count - open extension + print
+ * requests on items the caller made, for the Requests nav badge. User cert.
+ */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const [row] = await db

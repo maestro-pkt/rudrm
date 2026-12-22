@@ -1,8 +1,19 @@
-// A list the server pages (?limit&offset, answers { rows, total }). Drives a
-// lazy PrimeVue DataTable: bind `rows`, `total`, `first`, `size`, and call
-// `onPage` from its @page event. `reload()` refetches the current page.
+/**
+ * @module composables/usePagedList
+ * A list the server pages (?limit&offset, answers { rows, total }). Drives a
+ * lazy PrimeVue DataTable: bind `rows`, `total`, `first`, `size`, and call
+ * `onPage` from its @page event. `reload()` refetches the current page;
+ * if it emptied from under us it steps back to the new last page.
+ * A list the server pages (?limit&offset, answers { rows, total }). Drives a
+ */
+/** Rows per page (matches utils/paging.ts default). */
 export const PAGE_SIZE = 25;
 
+/**
+ * A server-paged list binding for a lazy DataTable.
+ * @param path - list endpoint returning { rows, total } (no query string).
+ * @returns reactive rows/total/first/error plus reload/onPage/size for the table.
+ */
 export function usePagedList<T>(path: string) {
   const rows = ref<T[] | null>(null);
   const total = ref(0);

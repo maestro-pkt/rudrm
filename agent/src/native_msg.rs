@@ -9,6 +9,13 @@ use std::io::{self, Read, Write};
 // `<R: Read>` is a template constrained to "anything readable" (stdin in real
 // use, an in-memory buffer in the tests). Return type: Err = I/O failure,
 // Ok(None) = the other side closed, Ok(Some(json)) = a message.
+/// Reads one native-messaging frame: 4-byte little-endian length, then JSON.
+///
+/// Returns `Ok(None)` when the other side closes the stream (clean EOF
+/// before a length), so the caller loops until `None`.
+///
+/// # Errors
+/// `Err` on I/O failure, a truncated frame, or invalid JSON.
 pub fn read_message<R: Read>(mut r: R) -> io::Result<Option<Value>> {
     let mut len_buf = [0u8; 4];
     match r.read_exact(&mut len_buf) {
@@ -26,6 +33,11 @@ pub fn read_message<R: Read>(mut r: R) -> io::Result<Option<Value>> {
 }
 
 // The mirror image: length, then the JSON bytes, then flush.
+/// Writes one native-messaging frame: 4-byte little-endian length, then JSON,
+/// then flush (the browser is waiting on the read).
+///
+/// # Errors
+/// `Err` on serialization or I/O failure.
 pub fn write_message<W: Write>(mut w: W, value: &Value) -> io::Result<()> {
     let bytes = serde_json::to_vec(value)?;
     let len = bytes.len() as u32;

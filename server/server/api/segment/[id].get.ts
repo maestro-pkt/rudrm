@@ -15,6 +15,14 @@ import { getObject } from "../../utils/s3";
 import { cleanPrintOpen } from "../../utils/print-requests";
 import { applyVisibleWatermark } from "../../utils/watermark";
 
+/**
+ * @module api/segment/[id].get
+ * GET /api/segment/:id?leaseId=...[&clean=1] - serves segment CIPHERTEXT
+ * (never plaintext; keys came via /api/lease). User cert; lease must be
+ * live, belong to the caller, and cover this segment. Image tiles get a
+ * visible per-viewer watermark burned in and are re-encrypted under the
+ * same DEK (fresh IV). ?clean=1 (approved clean print, 2-min window) skips it.
+ */
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
   if (!mtls || mtls.ownerType !== "user") {

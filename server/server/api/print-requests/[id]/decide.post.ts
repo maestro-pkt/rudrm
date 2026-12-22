@@ -15,6 +15,12 @@ function fail(statusCode: number, statusMessage: string): never {
   throw createError({ statusCode, statusMessage });
 }
 
+/**
+ * @module api/print-requests/[id]/decide.post
+ * POST /api/print-requests/:id/decide {decision: approve|decline} - the
+ * item's creator answers (user cert; non-creator 404). Requester told over
+ * SSE. An approval is spent by exactly one print (POST .../use). Audited.
+ */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");

@@ -1,3 +1,19 @@
+/**
+ * @module utils/kmip
+ * A small KMIP 2.1 client over the JSON TTLV HTTP binding (POST /kmip/2_1),
+ * as served by Eviden KMS (formerly Cosmian KMS). Only the four operations
+ * RUDRM needs: Encrypt/Decrypt (AES-GCM under the KEK) and Sign (ML-DSA-65
+ * license signing). Keys never leave the KMS; RUDRM sends data and gets
+ * ciphertext or a signature back.
+ *
+ * Authentication is mTLS: the server presents KMIP_CLIENT_CERT/KEY (a
+ * certificate from our classical intermediate; the KMS takes its CN as the
+ * username, and only that user owns the keys). KMIP_CA is the CA bundle that
+ * signed the KMS's TLS certificate.
+ *
+ * The JSON shapes were captured from `ckms --print-json` against Eviden KMS
+ * 5.30.0 and checked live; see deploy/README.md "Key backends".
+ */
 import { Agent, request } from "node:https";
 import { readFileSync } from "node:fs";
 
@@ -15,6 +31,7 @@ import { readFileSync } from "node:fs";
 // The JSON shapes were captured from `ckms --print-json` against Eviden KMS
 // 5.30.0 and checked live; see deploy/README.md "Key backends".
 
+/** KMIP endpoint + mTLS material, loaded once from the environment. */
 export interface KmipConfig {
   url: string;
   cert: Buffer;
@@ -25,10 +42,16 @@ export interface KmipConfig {
 let cfg: KmipConfig | undefined;
 let agent: Agent | undefined;
 
+/** Whether KMIP is configured at all (KMIP_URL set); deeper checks happen in config(). */
 export function kmipConfigured(): boolean {
   return Boolean(process.env.KMIP_URL);
 }
 
+/**
+ * Loads and caches the KMIP config + keep-alive mTLS agent.
+ * @returns the cached config.
+ * @throws when KMIP_URL/KMIP_CLIENT_CERT/KMIP_CLIENT_KEY/KMIP_CA is missing, the URL is not https, or a file is unreadable.
+ */
 function config(): KmipConfig {
   if (cfg) return cfg;
   const url = process.env.KMIP_URL;
@@ -44,6 +67,7 @@ function config(): KmipConfig {
   return cfg;
 }
 
+/** One KMIP JSON-TTLV node: a tag with an optional type and value. */
 type Ttlv = { tag: string; type?: string; value: unknown };
 
 const text = (tag: string, value: string): Ttlv => ({ tag, type: "TextString", value });
@@ -56,6 +80,11 @@ const aesGcm: Ttlv = {
   ],
 };
 
+/**
+ * POSTs one KMIP request (async HTTPS over mTLS) and resolves with the response TTLV.
+ * @param body - the request TTLV (tag = operation).
+ * @throws on transport error, a non-200 status, or a KMS-reported error ("Reason: message" text).
+ */
 function post(body: Ttlv): Promise<Ttlv> {
   const c = config();
   const payload = Buffer.from(JSON.stringify(body));
@@ -92,6 +121,12 @@ function post(body: Ttlv): Promise<Ttlv> {
   });
 }
 
+/**
+ * Finds the child TTLV with `tag` in a response and returns its value as bytes.
+ * @param resp - the KMIP response.
+ * @param tag - the field tag to extract (hex ByteString).
+ * @throws when the response has no such field.
+ */
 function field(resp: Ttlv, tag: string): Buffer {
   const items = Array.isArray(resp.value) ? (resp.value as Ttlv[]) : [];
   const hit = items.find((i) => i.tag === tag);
@@ -99,12 +134,23 @@ function field(resp: Ttlv, tag: string): Buffer {
   return Buffer.from(hit.value, "hex");
 }
 
-/** AES-GCM under a KMS key; the KMS picks the 96-bit IV (it must, in FIPS mode). */
+/**
+ * AES-GCM under a KMS key; the KMS picks the 96-bit IV (it must, in FIPS mode). (async)
+ * @param keyId - the KMS key identifier.
+ * @param data - plaintext to encrypt.
+ */
 export async function kmipEncrypt(keyId: string, data: Buffer): Promise<{ iv: Buffer; tag: Buffer; ciphertext: Buffer }> {
   const resp = await post({ tag: "Encrypt", value: [text("UniqueIdentifier", keyId), aesGcm, bytes("Data", data)] });
   return { iv: field(resp, "IVCounterNonce"), tag: field(resp, "AuthenticatedEncryptionTag"), ciphertext: field(resp, "Data") };
 }
 
+/**
+ * Decrypts AES-GCM data under a KMS key (async).
+ * @param keyId - the KMS key identifier.
+ * @param iv - the nonce the KMS chose at encryption.
+ * @param tag - the authentication tag.
+ * @param ciphertext - the ciphertext.
+ */
 export async function kmipDecrypt(keyId: string, iv: Buffer, tag: Buffer, ciphertext: Buffer): Promise<Buffer> {
   const resp = await post({
     tag: "Decrypt",
@@ -119,7 +165,11 @@ export async function kmipDecrypt(keyId: string, iv: Buffer, tag: Buffer, cipher
   return field(resp, "Data");
 }
 
-/** Sign raw data with a KMS private key (ML-DSA-65 for the license signer: pure, empty context). */
+/**
+ * Sign raw data with a KMS private key (ML-DSA-65 for the license signer: pure, empty context). (async)
+ * @param keyId - the KMS signing key identifier.
+ * @param data - bytes to sign.
+ */
 export async function kmipSign(keyId: string, data: Buffer): Promise<Buffer> {
   const resp = await post({ tag: "Sign", value: [text("UniqueIdentifier", keyId), bytes("Data", data)] });
   return field(resp, "SignatureData");

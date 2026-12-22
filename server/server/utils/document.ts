@@ -1,3 +1,21 @@
+/**
+ * @module utils/document
+ * Documents (milestone 8): the console editor's HTML, text and images
+ * together, turned into encrypted segments. Called by api/content.post.ts.
+ *
+ * The HTML is never stored or served. It's parsed here with an allowlist:
+ * block tags become text blocks, a handful of inline tags become marks,
+ * <img> with an embedded data: URL becomes an image block, and everything
+ * else contributes only its text (script/style/embeds are dropped with their
+ * contents). Images are decoded and re-encoded to PNG with sharp (which also
+ * drops their metadata), then tiled like a standalone image. A linked image
+ * (http: etc.) is refused: the server never fetches anything a creator names.
+ *
+ * A text block's plaintext is JSON {b, t, m}: block type, text, and marks
+ * as [start, end, flag] over UTF-16 offsets of t. Formatting is encrypted
+ * with the words; the clear metadata says only "block N is text" or "block N
+ * is an image of W x H".
+ */
 // Documents (milestone 8): the console editor's HTML, text and images
 // together, turned into encrypted segments.
 //
@@ -17,13 +35,17 @@ import { parseFragment } from "parse5";
 import sharp from "sharp";
 import { segmentImage, type ImageTile } from "./segmenting";
 
+/** A document block's kind: heading levels, list items, quote/code, or a plain paragraph. */
 export type BlockType = "p" | "h1" | "h2" | "h3" | "bullet" | "ordered" | "quote" | "code";
+/** Inline formatting over the text: bold, italic, underline, strikethrough, code. */
 export type Mark = "b" | "i" | "u" | "s" | "c";
+/** One text block's encrypted plaintext JSON: block type, text, and mark runs ([start, end, flag] over UTF-16 offsets). */
 export interface RichText {
   b: BlockType;
   t: string;
   m: [number, number, Mark][];
 }
+/** One document block in reading order: either a rich-text block or an image's tiles. */
 export type DocBlock =
   | { kind: "text"; text: RichText }
   | { kind: "image"; width: number; height: number; tiles: ImageTile[] };
@@ -48,11 +70,21 @@ const INLINE_MARK: Record<string, Mark> = { strong: "b", b: "b", em: "i", i: "i"
 const HEADINGS: Record<string, BlockType> = { h1: "h1", h2: "h2", h3: "h3", h4: "h3", h5: "h3", h6: "h3" };
 const DATA_URL = /^data:image\/(png|jpeg|jpg|webp|gif);base64,([a-z0-9+/=\s]+)$/i;
 
+/** Thrown for any document the allowlist rejects (linked image, oversize, bad image, ...); routes answer 400. */
 export class DocumentError extends Error {}
 
+/** A parse5 node, narrowed to the fields the allowlist walk reads. */
 type Node = { nodeName: string; tagName?: string; value?: string; attrs?: { name: string; value: string }[]; childNodes?: Node[] };
 const attr = (n: Node, name: string) => n.attrs?.find((a) => a.name === name)?.value;
 
+/**
+ * Turns editor HTML into blocks (async: images are decoded/re-encoded with
+ * sharp and tiled). The HTML is never stored; only allowlisted block/inline
+ * structure and data:-embedded images survive (see module note).
+ * @param html - the creator's editor HTML (at most DOC_LIMITS.maxHtmlBytes).
+ * @returns the blocks in reading order.
+ * @throws DocumentError for oversize HTML/blocks/images, a linked image, or an undecodable image.
+ */
 export async function segmentDocument(html: string): Promise<DocBlock[]> {
   if (Buffer.byteLength(html, "utf8") > DOC_LIMITS.maxHtmlBytes) {
     throw new DocumentError(`the document is over ${DOC_LIMITS.maxHtmlBytes / 1024 / 1024} MB`);

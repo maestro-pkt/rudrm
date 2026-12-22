@@ -11,30 +11,52 @@ using System.Security.Cryptography;
 
 namespace Rudrm.Office
 {
+    /// <summary>
+    /// One server tile of a picture (PNG bytes with its position in the whole
+    /// picture), as rudrm-agent hands it over after redeem watermarking.
+    /// </summary>
     public sealed class PictureTile
     {
+        /// <summary>Left edge in pixels, within the whole picture.</summary>
         public int Left;
+        /// <summary>Top edge in pixels, within the whole picture.</summary>
         public int Top;
+        /// <summary>Tile width in pixels.</summary>
         public int Width;
+        /// <summary>Tile height in pixels.</summary>
         public int Height;
+        /// <summary>The tile's PNG bytes (already watermarked per tile by the server).</summary>
         public byte[] Png;
     }
 
     /// <summary>One whole picture: PNG bytes plus size in pixels.</summary>
     public sealed class StitchedPicture
     {
+        /// <summary>The whole picture as one PNG.</summary>
         public byte[] Png;
+        /// <summary>Full width in pixels (rightmost tile edge).</summary>
         public int Width;
+        /// <summary>Full height in pixels (bottommost tile edge).</summary>
         public int Height;
         /// <summary>SHA-256 of the PNG, hex: lets a lease renewal tell "same picture" cheaply.</summary>
         public string Hash;
     }
 
+    /// <summary>
+    /// Joins a picture's server tiles into one in-memory PNG. Nothing touches
+    /// the disk; tiles land at whole-pixel offsets with no scaling.
+    /// </summary>
     public static class PictureStitcher
     {
         // A picture this big would be a bad reply, not a real image.
         private const int MaxSide = 20000;
 
+        /// <summary>
+        /// Stitch tiles at their offsets into one PNG of the full bounding size.
+        /// </summary>
+        /// <param name="tiles">The picture's tiles (PNG + position), any order.</param>
+        /// <returns>The whole picture plus its SHA-256 hash.</returns>
+        /// <exception cref="ArgumentException">No tiles, a bad position, or an implausibly large picture.</exception>
         public static StitchedPicture Stitch(IList<PictureTile> tiles)
         {
             if (tiles == null || tiles.Count == 0) throw new ArgumentException("picture has no tiles");

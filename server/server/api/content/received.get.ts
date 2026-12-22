@@ -13,6 +13,13 @@ import { requireUser } from "../../utils/auth";
 import { pageParams } from "../../utils/paging";
 import { approvedExtensionsFor, latestRequestsBy } from "../../utils/extensions";
 
+/**
+ * @module api/content/received.get
+ * GET /api/content/received?limit&offset - items addressed to the caller
+ * ("Sent to you"), newest first, paged. User cert only. Addressing is the
+ * creator's grant, distinct from shares (GET /api/shares/inbox). Ended items
+ * stay listed with state (and approved extensions move their end); deleted gone.
+ */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const { limit, offset } = pageParams(event);

@@ -10,8 +10,20 @@ using System.Security.Principal;
 
 namespace Rudrm.Office
 {
+    /// <summary>
+    /// The one place a clip's picture touches the disk: PowerPoint's object
+    /// model can only insert a picture from a file (<c>Shapes.AddPicture</c>).
+    /// </summary>
+    /// <remarks>
+    /// Threat model T-29 (user-accepted, disclosed in the MSI page): the
+    /// watermarked PNG sits for an instant in an owner-only folder under
+    /// <c>%LOCALAPPDATA%\RUDRM\tmp</c>, is overwritten with zeros and deleted as
+    /// soon as PowerPoint has taken it, and any crash leftover is swept at the
+    /// next add-in start. Word never needs this (FlatOpc embeds from memory).
+    /// </remarks>
     public static class PictureTempFile
     {
+        /// <summary>The per-user folder picture temp files live in.</summary>
         public static string Folder
         {
             get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RUDRM", "tmp"); }
@@ -19,6 +31,9 @@ namespace Rudrm.Office
 
         /// <summary>Write the PNG to a private file, run <paramref name="use"/> on its path,
         /// then overwrite and delete the file, whatever happens.</summary>
+        /// <param name="png">The watermarked picture bytes.</param>
+        /// <param name="use">Runs with the temp file's path (typically one AddPicture call).</param>
+        /// <returns>Whatever <paramref name="use"/> returns.</returns>
         public static T Use<T>(byte[] png, Func<string, T> use)
         {
             var dir = EnsureFolder();

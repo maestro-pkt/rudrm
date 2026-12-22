@@ -6,6 +6,11 @@ import { db } from "../../db";
 import { revocations, users } from "../../db/schema";
 import { requireAdmin } from "../../utils/auth";
 
+/**
+ * @module api/admin/revocations.get
+ * GET /api/admin/revocations - the newest 200 revocations rows with who did
+ * them and what they hit. Admin cert only. Read-only.
+ */
 export default defineEventHandler(async (event) => {
   await requireAdmin(event);
   return db

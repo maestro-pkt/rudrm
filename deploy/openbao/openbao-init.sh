@@ -12,6 +12,11 @@
 #    accepts only CN=rudrm-server, and maps to a policy allowing encrypt/decrypt on the KEK and
 #    sign on the license key. Nothing else: no export, no key reads, no rotation.
 # 4. Exports the license key's public half (raw ML-DSA-65, base64) for openbao-license-cert.
+#
+# Environment: OPENBAO_KEK_KEY / OPENBAO_LICENSE_KEY / OPENBAO_TRANSIT_MOUNT
+# (defaults rudrm-kek / rudrm-license / transit). Inputs: the certs volume
+# (/certs) and, after first start, /init/init.json. Sealed-after-restart is
+# normal: this job is the unseal step, and re-running `up` re-runs it.
 set -eu
 export BAO_ADDR=https://openbao:8200 BAO_CACERT=/certs/ca-bundle.pem \
        BAO_CLIENT_CERT=/certs/rudrm-server.crt BAO_CLIENT_KEY=/certs/rudrm-server.key
@@ -19,6 +24,9 @@ KEK=${OPENBAO_KEK_KEY:-rudrm-kek}
 LIC=${OPENBAO_LICENSE_KEY:-rudrm-license}
 MOUNT=${OPENBAO_TRANSIT_MOUNT:-transit}
 
+# bao status exit codes: 0 = unsealed, 2 = sealed, 1 = unreachable - the
+# loop waits for either state, not just success, or a sealed store would
+# look like a dead one. (Inline comment on the until line says the same.)
 i=0
 until bao status >/dev/null 2>&1 || [ $? -eq 2 ]; do   # 0 unsealed, 2 sealed, 1 unreachable
   i=$((i + 1)); [ $i -ge 30 ] && { echo "openbao-init: OpenBao not reachable"; exit 1; }; sleep 2

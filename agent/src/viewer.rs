@@ -65,15 +65,22 @@ use ml_kem::{DecapsulationKey, MlKem768};
 use zeroize::Zeroizing;
 
 // Everything `run` needs, built by main.rs.
+/// Everything `run` needs, built by `main.rs`: server, content id, optional
+/// preselected user, signer, CA bundle, and the test-only switches.
 pub struct ViewerOptions {
+    /// Server base URL (`https://...`).
     pub server: String,
+    /// Content UUID to open (`/viewer/<id>`).
     pub content_id: String,
     /// Preselect the client certificate whose subject is CN=<user>.
     pub user: Option<String>,
+    /// Device signer (usually via the device service).
     pub signer: Arc<dyn DeviceSigner>,
+    /// CA bundle the server's certificate is verified against.
     pub ca_bundle: PathBuf,
     /// Test automation only (see the module comment).
     pub debug_port: Option<u16>,
+    /// Skip capture exclusion. Test-only, gated by `test_automation_enabled`.
     pub no_protect: bool,
 }
 
@@ -192,6 +199,9 @@ pub fn valid_content_id(id: &str) -> bool {
         })
 }
 
+/// A user email the viewer will preselect a certificate by: 1 to 254
+/// characters of `[A-Za-z0-9@._+-]`. Anything else is refused before it
+/// reaches a certificate-store lookup or a command line.
 pub fn valid_user(user: &str) -> bool {
     !user.is_empty()
         && user.len() <= 254

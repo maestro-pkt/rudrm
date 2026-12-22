@@ -12,6 +12,12 @@ import { assertUuid } from "../../utils/ids";
 
 const LIMIT = 200;
 
+/**
+ * @module api/print-requests/index.get
+ * GET /api/print-requests[?contentId=...] - incoming (on the caller's items)
+ * and outgoing (the caller's own; one item when contentId given, for the
+ * viewer's status). User cert. Metadata + justification only, never content.
+ */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const q = getQuery(event).contentId;

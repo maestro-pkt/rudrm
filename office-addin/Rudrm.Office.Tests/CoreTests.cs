@@ -13,6 +13,7 @@ using Rudrm.Office;
 
 namespace Rudrm.Office.Tests
 {
+    /// <summary>RichLayout: blocks to text plus runs, signatures, picture markers.</summary>
     [TestClass]
     public class RichLayoutTests
     {
@@ -30,6 +31,7 @@ namespace Rudrm.Office.Tests
             };
         }
 
+        /// <summary>Blocks join with separators; bullets/ordered get text prefixes; numbering restarts.</summary>
         [TestMethod]
         public void BlocksJoinWithSeparatorAndListPrefixes()
         {
@@ -37,6 +39,7 @@ namespace Rudrm.Office.Tests
             Assert.AreEqual("Title\vplain bold end\v• one\v1. first\v2. second\vafter\v1. restart", l.Text);
         }
 
+        /// <summary>A character mark lands on after its block's prefix, at body offsets.</summary>
         [TestMethod]
         public void MarkLandsOnItsCharactersAfterBlockStart()
         {
@@ -46,6 +49,7 @@ namespace Rudrm.Office.Tests
             Assert.AreEqual("bold", l.Text.Substring(bold.Start, bold.Length));
         }
 
+        /// <summary>A heading block is bold and enlarged over the whole block incl. prefix.</summary>
         [TestMethod]
         public void HeadingIsBoldAndLargerOverWholeBlock()
         {
@@ -56,6 +60,7 @@ namespace Rudrm.Office.Tests
             Assert.AreEqual("Title", l.Text.Substring(head.Start, head.Length));
         }
 
+        /// <summary>Out-of-range marks clamp, unknown flags drop; nothing throws.</summary>
         [TestMethod]
         public void OutOfRangeAndUnknownMarksClampedOrDroppedNeverThrown()
         {
@@ -72,6 +77,7 @@ namespace Rudrm.Office.Tests
             Assert.IsTrue(odd.Runs[0].Italic);
         }
 
+        /// <summary>A newline inside a block becomes a line break of the same length.</summary>
         [TestMethod]
         public void NewlineInsideBlockBecomesLineBreakAndKeepsOffsets()
         {
@@ -83,6 +89,7 @@ namespace Rudrm.Office.Tests
             Assert.AreEqual("b", nl.Text.Substring(nl.Runs[0].Start, nl.Runs[0].Length));
         }
 
+        /// <summary>Changing only a mark changes the layout signature (renewal must re-render).</summary>
         [TestMethod]
         public void SignatureChangesWhenOnlyAMarkChanges()
         {
@@ -92,6 +99,7 @@ namespace Rudrm.Office.Tests
             Assert.AreNotEqual(a, RichLayout.Signature(blocks));
         }
 
+        /// <summary>A picture block occupies exactly one U+FFFC marker at its offset.</summary>
         [TestMethod]
         public void PictureTakesOneMarkerCharacterAndIsPlacedThere()
         {
@@ -112,6 +120,11 @@ namespace Rudrm.Office.Tests
             Assert.AreEqual(PictureMarker.Char, ml.Text[ml.Pictures[0].Offset]);
         }
 
+        /// <summary>A solid-colour PNG tile, for stitching/layout fixtures.</summary>
+        /// <param name="c">Tile fill colour.</param>
+        /// <param name="w">Tile width in pixels.</param>
+        /// <param name="h">Tile height in pixels.</param>
+        /// <returns>PNG bytes.</returns>
         internal static byte[] TilePng(Color c, int w, int h)
         {
             using (var bmp = new Bitmap(w, h))
@@ -125,9 +138,11 @@ namespace Rudrm.Office.Tests
         }
     }
 
+    /// <summary>PictureStitcher tiling, FlatOpc embedding, and PictureTempFile lifecycle.</summary>
     [TestClass]
     public class PictureAndFlatOpcTests
     {
+        /// <summary>Tiles land at their pixel offsets; the full size and hash are stable.</summary>
         [TestMethod]
         public void TilesStitchIntoOnePictureAtOffsets()
         {
@@ -148,6 +163,7 @@ namespace Rudrm.Office.Tests
             Assert.AreEqual(pic.Hash, PictureStitcher.Stitch(tiles).Hash);
         }
 
+        /// <summary>A negative tile offset is refused.</summary>
         [TestMethod]
         public void BadTilePositionIsRefused()
         {
@@ -156,6 +172,7 @@ namespace Rudrm.Office.Tests
                 PictureStitcher.Stitch(new[] { new PictureTile { Left = -1, Top = 0, Width = 1, Height = 1, Png = png } }));
         }
 
+        /// <summary>Flat OPC is well-formed XML, embeds the PNG (r:embed), never links it.</summary>
         [TestMethod]
         public void FlatOpcEmbedsNeverLinksAndIsWellFormed()
         {
@@ -172,6 +189,7 @@ namespace Rudrm.Office.Tests
             StringAssert.Contains(xml, Convert.ToBase64String(pic.Png, 0, 15));
         }
 
+        /// <summary>The temp file exists only during use, and Sweep removes crash leftovers.</summary>
         [TestMethod]
         public void TempFileHoldsPictureWhileUsedAndIsGoneAfterwards()
         {
@@ -193,6 +211,7 @@ namespace Rudrm.Office.Tests
         }
     }
 
+    /// <summary>Agent wire parsing: PendingGrant labels and the key-free ClipPackage.</summary>
     [TestClass]
     public class ModelParsingTests
     {
@@ -203,6 +222,7 @@ namespace Rudrm.Office.Tests
             return d;
         }
 
+        /// <summary>Range labels: whole item, 1-based paragraph range, selected text.</summary>
         [TestMethod]
         public void PendingGrantRangeLabels()
         {
@@ -218,6 +238,7 @@ namespace Rudrm.Office.Tests
             return PendingGrant.From(d);
         }
 
+        /// <summary>ToString carries title, range label and tier for the pane list.</summary>
         [TestMethod]
         public void PendingGrantToStringCarriesTitleRangeAndTier()
         {
@@ -225,6 +246,7 @@ namespace Rudrm.Office.Tests
             StringAssert.Contains(g.ToString(), "T (whole item, tier D)");
         }
 
+        /// <summary>A package needs a license id, carries no key material, round-trips JSON.</summary>
         [TestMethod]
         public void ClipPackageRequiresLicenseIdAndRoundTripsJson()
         {

@@ -1,4 +1,22 @@
 <script setup lang="ts">
+/**
+ * "Shared with me" (`/inbox`): everything the signed-in user can open —
+ * items addressed to them by their creators, and shares passed on by other
+ * recipients (with the sharer's context note).
+ *
+ * Access: signed-in users (mTLS); both lists are scoped server-side to the
+ * caller. Ended items stay listed and marked (never silently dropped), and
+ * an item/share whose access timed out offers "Request extension", which
+ * asks the item's creator for more time (see `openAsk`/`sendAsk`).
+ *
+ * Data flow: both lists load through the `usePagedList` composable from
+ * `GET /api/content/received` and `GET /api/shares/inbox`, in `onMounted`
+ * (browser-only — SSR has no client certificate). The lists are also reloaded
+ * when the layout's `/api/events` stream reports that one of the caller's
+ * requests was decided (`events.decided`).
+ * Lifecycle: each row's "Open" goes to `/viewer/:id` in a new tab; the
+ * extension dialog POSTs to `/api/extension-requests` and reloads both lists.
+ */
 // Shared with me: items their creators sent to you (addressing,
 // GET /api/content/received) and shares other recipients passed on to you
 // (plan.md §8, with their notes). Ended items stay listed, marked, so nothing
@@ -35,11 +53,23 @@ const askMessage = ref("");
 const askError = ref("");
 const askBusy = ref(false);
 const notice = ref("");
+/**
+ * Open the "Request extension" dialog for one ended item or share.
+ * @param target row being asked about; `shareId` present means the access
+ *   came via a share (the extension then extends only that share), absent
+ *   means addressed access (the extension extends only this person's window)
+ */
 function openAsk(target: { title: string; ownerName: string; contentId: string; shareId?: string }) {
   asking.value = target;
   askMessage.value = "";
   askError.value = "";
 }
+/**
+ * Send the extension request (`POST /api/extension-requests`). The creator
+ * picks any new end date on the Requests page; approval extends only this
+ * person's path (addressed window or that share), never the item globally.
+ * Reloads both lists afterwards so the row shows its "requested" state.
+ */
 async function sendAsk() {
   if (!asking.value) return;
   askBusy.value = true;
@@ -58,9 +88,20 @@ async function sendAsk() {
     askBusy.value = false;
   }
 }
+/**
+ * Short label for a row's extension-request state; empty when there is none
+ * (an approved extension shows via the row's `extendedUntil` instead).
+ * @param r the row's extension request, if any
+ */
 const reqLabel = (r: ExtReq) =>
   !r ? "" : r.status === "pending" ? "Extension requested" : r.status === "declined" ? "Extension declined" : r.status === "ended" ? "Extension ended" : "";
+/** Human tier list, e.g. "Tier D (deterrence) or Tier E (enforced)". */
 const tiers = (t: Tier[]) => t.map((x) => TIER_NAMES[x]).join(" or ");
+/**
+ * What portion of an item a share covers, in the item's own vocabulary:
+ * "All of it", or 1-based paragraph/tile numbers.
+ * @param s share row from `GET /api/shares/inbox`
+ */
 const what = (s: Share) => {
   const w = ({ image: "tile", text: "paragraph" } as Record<string, string>)[s.contentType] ?? "part";
   if (s.sourceRangeKind === "whole") return "All of it";

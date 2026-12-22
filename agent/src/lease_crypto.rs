@@ -24,6 +24,12 @@ use zeroize::Zeroizing;
 /// the JWK `pub` value (server/utils/pqc.ts MlKemJwk). The key zeroizes on drop.
 // Returns a pair: (private key, public key as base64url text).
 // `expect` = crash with this message if the OS random generator fails.
+/// A fresh ephemeral ML-KEM-768 key pair for one lease; returns the private
+/// half (zeroizing on drop) and the public half as base64url JWK `pub`.
+///
+/// # Panics
+/// Panics if the OS random source fails; there is no safe fallback for a
+/// lease key, so this does not paper over it.
 pub fn new_kem() -> (DecapsulationKey<MlKem768>, String) {
     let mut seed = Zeroizing::new([0u8; 64]);
     getrandom::fill(seed.as_mut_slice()).expect("the system random source");
@@ -43,6 +49,15 @@ pub fn lease_purpose(prefix: &str, license_id: &str, pub_b64url: &str, segment_i
 // Steps 2-4 above. Input: (segmentId, wrappedKey) string pairs. Output: a map
 // (std::unordered_map / dict) segmentId -> DEK; each DEK is wiped when the map is
 // destroyed.
+/// Recovers a lease's segment keys: decapsulate the shared secret, HKDF it
+/// (salt empty, info bound to `lease_id`), and unwrap each segment key.
+///
+/// The contract mirrors `server/utils/pqc.ts` exactly; changing one side
+/// without the other breaks every lease.
+///
+/// # Errors
+/// `Err` if the KEM ciphertext or a wrapped key is malformed, or a segment
+/// key does not unwrap (wrong lease, tampered bytes).
 pub fn unwrap_lease(
     dk: &DecapsulationKey<MlKem768>,
     kem_ct_b64: &str,
@@ -72,6 +87,12 @@ pub fn unwrap_lease(
 /// AES-256-GCM over this repo's wire layout, iv(12) || tag(16) || ciphertext
 /// (the `aead` API wants ciphertext || tag).
 // AES-GCM both decrypts and verifies: any modified byte makes it fail.
+/// Decrypts one segment: AES-256-GCM over this repo's `iv || tag || ciphertext`
+/// wire layout (the `aead` crate wants `ciphertext || tag`).
+///
+/// # Errors
+/// `Err` if the blob is too short, the key is not 32 bytes, or the GCM tag
+/// does not verify (any modified byte fails).
 pub fn decrypt_segment(key: &[u8], blob: &[u8]) -> Result<Vec<u8>, String> {
     if blob.len() < 28 {
         return Err("AES-GCM blob too short".into());

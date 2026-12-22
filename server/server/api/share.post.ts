@@ -33,6 +33,14 @@ function forbidden(message: string): never {
   throw createError({ statusCode: 403, statusMessage: message });
 }
 
+/**
+ * @module api/share.post
+ * POST /api/share - a recipient (or creator) extends access to someone new,
+ * bounded recursively by the sharer's own effective tier/range/expiry
+ * (utils/access.ts; never the item superset directly, extensions don't count).
+ * User cert. No plaintext/keys move - a shares row points the recipient at
+ * license/lease time. Audited ("share.created").
+ */
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
   if (!mtls || mtls.ownerType !== "user") {

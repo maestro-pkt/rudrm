@@ -13,6 +13,13 @@ function state(revokedAt: Date | null, until: Date, now: Date) {
   return revokedAt ? "revoked" : now > until ? "expired" : "live";
 }
 
+/**
+ * @module api/content/[id]/access.get
+ * GET /api/content/:id/access - who holds what: every license (viewer +
+ * clip) and share with live/expired/revoked status, for the creator's item
+ * page and admins. User cert; creator or admin only (403), 404 unknown or
+ * deleted. Read-only.
+ */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");

@@ -12,6 +12,12 @@ import { isAdmin, requireUser } from "../../../utils/auth";
 import { assertUuid } from "../../../utils/ids";
 import { revokeLicense } from "../../../utils/revoke";
 
+/**
+ * @module api/license/[id]/revoke.post
+ * POST /api/license/:id/revoke - immediate revocation: next lease 401s and
+ * open clients wipe via the SSE push (utils/revoke.ts revokeLicense).
+ * Allowed: the content's creator or an admin (403 otherwise, 404 unknown).
+ */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
 

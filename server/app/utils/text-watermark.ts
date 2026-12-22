@@ -1,3 +1,30 @@
+/**
+ * @module utils/text-watermark
+ * Visible text watermark for Tier D and the agent's protected viewer: the
+ * viewer's 7-digit user number down both sides of the text, and the same
+ * number in Morse under every line, at a lighter shade of the text colour.
+ * Both are injected into the closed shadow root with the text, so a
+ * screenshot or photo carries who it was shown to. Deterrence only — anyone
+ * who can edit the page (DevTools on a Tier D browser) can remove it. No
+ * forensic (invisible) mark here; image tiles keep their server-side
+ * burned-in watermark (server/utils/watermark.ts).
+ *
+ * Invariants that make this work:
+ *
+ * - PUA glyphs: the shadow-root text is rendered through the per-lease
+ *   scrambled font (utils/glyphfont.ts), which remaps printable ASCII onto
+ *   Private Use Area code points — so the DOM/copy holds PUA gibberish.
+ * - Line-height == tile height: the Morse is an SVG background-image
+ *   repeating once per line box, styled `background-size: <width>px ${LINE}em`
+ *   with `line-height: ${LINE}` on the same paragraphs. If one moves without
+ *   the other the Morse drifts off the line gaps. The 0-100 viewBox y=93
+ *   strip sits at the bottom of each line box, in the gap above the next.
+ * - Space stays U+0020: glyphfont.ts deliberately keeps the plain space,
+ *   because a PUA space is not a line-break opportunity and long paragraphs
+ *   would never wrap (user's choice 2026-12-09; see glyphfont.ts). Every
+ *   other printable ASCII character is still PUA, so word boundaries are
+ *   visible but a copy still yields gibberish.
+ */
 // Text watermark (Tier D and the protected viewer): the viewer's 7-digit user
 // number, written vertically down both sides of the text, and the same number
 // in Morse code in the gap under every line, a lighter shade of the text

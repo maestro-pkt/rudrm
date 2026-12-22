@@ -24,6 +24,14 @@ function bad(message: string): never {
   throw createError({ statusCode: 400, statusMessage: message });
 }
 
+/**
+ * @module api/admin/users/index.post
+ * POST /api/admin/users {email, displayName, canCreate?, canReceive?,
+ * isAdmin?} - add a person with a unique random 7-digit user number
+ * (utils/user-number.ts). Admin cert only. They cannot sign in until a cert
+ * is issued (pki/user-pki.sh; server holds no CA key) and enrolled via
+ * POST /api/admin/users/:id/certs. 400 invalid field, 409 duplicate email.
+ */
 export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);
   const body = (await readBody<Body>(event)) ?? {};

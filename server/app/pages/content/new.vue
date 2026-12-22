@@ -1,4 +1,21 @@
 <script setup lang="ts">
+/**
+ * "Protect something new" (`/content/new`): the create flow — a linear
+ * stepper (Content → Rules → People → Check) ending in one
+ * `POST /api/content` that encrypts, segments, stores, and addresses the item.
+ *
+ * Access: signed-in users with `canCreate`; the server re-checks that and all
+ * policy validation on submit. This page is client-side validation only
+ * (counts, limits, addressing rules) so obvious mistakes fail before upload.
+ *
+ * Data flow: the document is edited in the Quill `<Editor>`; images are
+ * embedded as data URLs and never linked (the server refuses linked images
+ * and never fetches a URL). `stats`/`contentProblems` count blocks/images the
+ * way the server will split them, so the client-side limits (30 images,
+ * 40 MB) match what the server enforces. No data is fetched on mount — the
+ * people picker is loaded by `RecipientsEditor` in its own `onMounted`.
+ * Lifecycle: on success the page navigates to the new item's page.
+ */
 // Create + address (plan.md §10): what it is, the rules, who it goes to,
 // then one POST /api/content that encrypts and stores it. The content is a
 // document: text and images together, written in the editor. Images are
@@ -47,6 +64,12 @@ const describe = computed(() => {
   return parts.join(" and ") || "empty";
 });
 
+/**
+ * Submit the new document: one `POST /api/content` with title, HTML,
+ * metadata (blank rows dropped), and the rules/addressing body from
+ * `rulesBody`. On success, toast and navigate to the item page; on failure,
+ * surface the server's error inline and in a toast.
+ */
 async function create() {
   busy.value = true;
   error.value = "";

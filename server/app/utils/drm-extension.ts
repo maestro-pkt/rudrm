@@ -1,3 +1,30 @@
+/**
+ * @module utils/drm-extension
+ * Tier E handoff from the viewer page's side (threat model T-19, T-20).
+ *
+ * Two channels, and only inside the agent's protected viewer does the page
+ * ever receive an attestation token or touch lease keys (via key-holder.ts,
+ * which routes them to `agentBridge`):
+ *
+ * 1. Inside the protected viewer — WebView2 bridge to rudrm-agent.
+ *    `chrome.webview.postMessage` out, `message` events back, correlated by
+ *    a monotonic `id`; a host that never answers resolves to "didn't answer"
+ *    (see hostCall below).
+ * 2. In Chrome/Edge — window.postMessage to the RUDRM extension's content
+ *    script (extension/content-bridge.js). The extension can only ask the
+ *    agent (over native messaging) to *open* the protected viewer; it never
+ *    relays tokens to a browser page, because the agent cannot hide a browser
+ *    window from capture (T-20), so a browser tab gets Tier D at most.
+ *
+ * Server origin gate: the browser-side content script answers only on the
+ * configured RUDRM server's pages (storage.managed origin in the store
+ * build, extension/test-server.json in dev). In-page, extensionCall below
+ * additionally only accepts replies from this window, this origin,
+ * source "rudrm-extension", and the id it sent. Timeouts resolve to a
+ * not-installed / no-answer error rather than hanging: extensionPresent()
+ * then reports false and the viewer falls back to Tier D (for E-only items
+ * it shows "opens in the protected viewer" instead, per viewer/[id].vue).
+ */
 // Tier E from the viewer page's side (threat model T-19, T-20).
 //
 // Tier E content is shown only in rudrm-agent's protected viewer: the agent's

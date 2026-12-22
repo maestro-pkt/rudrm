@@ -34,22 +34,35 @@ use std::sync::Mutex;
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipPackage {
+    /// The single-use grant this package redeemed.
     pub grant_id: String,
+    /// The clip license the grant became (bound to person + device).
     pub license_id: String,
+    /// The ML-DSA-signed license token the add-in persists with the package.
     pub license: String,
+    /// The content item this clip came from.
     pub content_id: String,
+    /// Item title, for the add-in's placeholder text.
     pub title: String,
+    /// Tier the license allows (`E` or `D`).
     pub tier: String,
+    /// `word` or `powerpoint`: the app this grant was issued for.
     pub target_app: String,
+    /// License expiry (ISO-8601); renewals cannot pass it.
     pub expires_at: String,
+    /// Encrypted segments (ciphertext only, no keys).
     pub segments: Vec<PackageSegment>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
+/// One encrypted segment inside a `ClipPackage`: ciphertext only, no keys.
 pub struct PackageSegment {
+    /// Segment id in the server's content.
     pub segment_id: String,
+    /// Reading-order index among the item's segments.
     pub index: u32,
+    /// `text`, `rich_text` or `image_tile`.
     pub kind: String,
     /// base64 of iv(12) || tag(16) || ciphertext, as stored server-side.
     pub ciphertext: String,
@@ -88,14 +101,24 @@ pub struct PictureTile {
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 // What goes back to the add-in: plain text, plus when to ask again.
+/// The result of `open`: decrypted paragraphs and pictures for the add-in to
+/// render, plus the lease facts (id, expiry, when to renew).
+///
+/// Carries plaintext by design: it goes only to the Office add-in over the
+/// named pipe, and every key that produced it dies inside `open`.
 pub struct OpenedClip {
+    /// The clip license this opening leased.
     pub license_id: String,
+    /// The lease this opening used.
     pub lease_id: String,
+    /// Lease expiry (ISO-8601).
     pub expires_at: String,
     /// When the add-in should call `open` again: 80% of the lease TTL
     /// (plan.md §3 step 3), measured from now.
     pub renew_after_ms: u64,
+    /// Decrypted text blocks, in reading order.
     pub paragraphs: Vec<Paragraph>,
+    /// Decrypted pictures (tiles grouped per picture).
     pub pictures: Vec<Picture>,
 }
 
@@ -104,10 +127,14 @@ pub struct OpenedClip {
 /// offsets of `text`, flag one of `b i u s c`.
 #[derive(Serialize, Debug)]
 pub struct Paragraph {
+    /// Reading-order index of this block.
     pub index: u32,
+    /// Decrypted text of this block (snippet-trimmed).
     pub text: String,
+    /// Block kind (`#[serde(rename = "type")]`): `p`, `h1`.., `bullet`, `code`.
     #[serde(rename = "type")]
     pub kind: String,
+    /// `(start, end, flag)` runs over UTF-16 offsets; flag in `b i u s c`.
     pub marks: Vec<(usize, usize, String)>,
 }
 
@@ -187,12 +214,22 @@ struct WrappedKey {
 // The only memory kept between requests: licenseId -> last leaseId. A Mutex
 // because several pipe connections may use it at once.
 #[derive(Default)]
+/// All the state kept between clip calls: the last lease id per license, so a
+/// renewal chains onto it and bumps the server-side renewal count. No keys,
+/// no plaintext: only ids.
 pub struct ClipState {
     last_lease: Mutex<HashMap<String, String>>,
 }
 
 // Ask the server which grants are waiting for Word or PowerPoint. The second
 // argument of signed_post is the "purpose" that gets signed.
+/// Lists the signed-in person's unredeemed clip grants for `target_app`.
+///
+/// Lists only: claiming a grant is `redeem`'s job, and the server re-checks
+/// who the certificate holder is on every call.
+///
+/// # Errors
+/// `Err` for an unknown `target_app`, or if the device-signed request fails.
 pub async fn pending(api: &DeviceApi, target_app: &str) -> Result<Value, String> {
     check_target_app(target_app)?;
     let mut fields = Map::new();
@@ -200,6 +237,15 @@ pub async fn pending(api: &DeviceApi, target_app: &str) -> Result<Value, String>
     api.signed_post("/api/clip/pending", &format!("clip-pending\n{target_app}"), fields).await
 }
 
+/// Claims one grant and returns its package: the clip license plus segment
+/// ciphertext, with no keys. The add-in stores the package in the document.
+///
+/// Single-use and atomic server-side; the purpose signed is exactly
+/// `clip-redeem` plus the grant id.
+///
+/// # Errors
+/// `Err` if the grant is unknown, already used, expired, or not the
+/// certificate holder's, or if the request fails.
 pub async fn redeem(api: &DeviceApi, grant_id: &str) -> Result<ClipPackage, String> {
     let mut fields = Map::new();
     fields.insert("grantId".into(), json!(grant_id));
@@ -208,6 +254,17 @@ pub async fn redeem(api: &DeviceApi, grant_id: &str) -> Result<ClipPackage, Stri
 
 // Lease keys, decrypt, return text. Every secret here is a local variable, so it
 // is destroyed (and wiped) when the function returns.
+/// Leases keys for a package, decrypts inside this process, and returns the
+/// plaintext for the add-in to render.
+///
+/// Every secret (ML-KEM private key, HKDF wrap key, segment DEKs) is a local
+/// dropped when this returns; only `state`'s lease chain survives. Calling it
+/// again at the renewal point re-checks everything server-side, exactly like
+/// a browser lease renewal.
+///
+/// # Errors
+/// `Err` if the lease is refused (revoked, expired, out of window), the
+/// device signature is rejected, or a key does not unwrap.
 pub async fn open(api: &DeviceApi, state: &ClipState, pkg: &ClipPackage) -> Result<OpenedClip, String> {
     let segment_ids: Vec<String> = pkg.segments.iter().map(|s| s.segment_id.clone()).collect();
     // Lock, look up, copy the value out; the lock is released at the end of this

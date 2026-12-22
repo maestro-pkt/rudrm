@@ -17,6 +17,13 @@ function fail(statusCode: number, statusMessage: string): never {
   throw createError({ statusCode, statusMessage });
 }
 
+/**
+ * @module api/print-requests/index.post
+ * POST /api/print-requests {contentId, justification, clean?} - ask the
+ * creator for one print (clean = without watermarks). User cert; needs item
+ * access and a tier with canRequestPrint; one open request per
+ * person/item/kind. Creator told over SSE. Audited.
+ */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const body = await readBody<{ contentId?: string; justification?: string; clean?: boolean }>(event);

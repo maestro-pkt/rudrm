@@ -7,6 +7,12 @@ import { content, contentRecipients, licenses, segments, shares } from "../../db
 import { requireUser } from "../../utils/auth";
 import { countRows, pageParams } from "../../utils/paging";
 
+/**
+ * @module api/content/index.get
+ * GET /api/content?limit&offset - the caller's own items ("My content"),
+ * newest first, paged {rows,total} (utils/paging.ts). User cert only
+ * (requireUser). Metadata only; revoked items included (badged), deleted gone.
+ */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const { limit, offset } = pageParams(event);

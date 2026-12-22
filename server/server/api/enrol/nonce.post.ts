@@ -5,6 +5,13 @@ import { createError, defineEventHandler, readBody } from "h3";
 import { issueNonce, NonceCapacityError } from "../../utils/attestation-nonces";
 import { isMlDsa65Spki, keyFingerprint } from "../../utils/device-keys";
 
+/**
+ * @module api/enrol/nonce.post
+ * POST /api/enrol/nonce {mlDsaSpki} - step 1 of enrolling a new machine: a
+ * single-use 60 s nonce bound to the SHA-256 of the key that will sign it
+ * (utils/attestation-nonces.ts enrol pool). No credentials yet (mtls.ts
+ * exemption); a nonce reveals nothing. 400 bad key, 429 at pool cap.
+ */
 export default defineEventHandler(async (event) => {
   const body = await readBody<{ mlDsaSpki?: string }>(event);
   if (!isMlDsa65Spki(body?.mlDsaSpki)) {

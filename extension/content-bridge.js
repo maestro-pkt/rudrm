@@ -5,7 +5,18 @@
 //
 // Page -> extension: window.postMessage({source: "rudrm-page", id, type, contentId?})
 // Extension -> page: window.postMessage({source: "rudrm-extension", id, ok, error?, version?})
+//
+// MV3 constraints: a content script has no direct access to chrome.storage
+// .managed or to native messaging - it can only relay between the page and
+// the background worker, which is exactly the split here. The origin check
+// itself lives in the worker (background.js): this script runs on any
+// https://*/viewer/* page, and the worker decides whose requests to answer.
 
+/**
+ * Forward one viewer-page request to the background worker and relay the
+ * reply back. Ignored replies (wrong origin per the worker) produce no
+ * postMessage at all, so other sites' viewer-shaped pages learn nothing.
+ */
 window.addEventListener("message", (event) => {
   if (event.source !== window || event.origin !== location.origin) return;
   const d = event.data;

@@ -12,9 +12,22 @@ using Word = Microsoft.Office.Interop.Word;
 
 namespace Rudrm.WordAddIn
 {
+    /// <summary>
+    /// Word add-in entry point. Wires Word's application events to
+    /// <see cref="ClipManager"/> and owns the shared agent client.
+    /// </summary>
+    /// <remarks>
+    /// All crypto and every server call stay in rudrm-agent; this add-in only
+    /// talks to it over the named pipe. Every event handler is guarded: an
+    /// exception escaping into Word becomes a modal dialog, so failures are
+    /// logged instead - and where Word would save plaintext, the save is
+    /// cancelled closed (fail shut).
+    /// </remarks>
     public partial class ThisAddIn
     {
+        /// <summary>The named-pipe client to rudrm-agent, shared by all documents.</summary>
         internal AgentClient Agent { get; private set; }
+        /// <summary>Owns every protected region in every open document.</summary>
         internal ClipManager Clips { get; private set; }
         private DrmRibbon _ribbon;
         private readonly List<CustomTaskPane> _panes = new List<CustomTaskPane>();
@@ -96,6 +109,7 @@ namespace Rudrm.WordAddIn
             Agent.Dispose();
         }
 
+        /// <summary>Show (or create) this window's "RUDRM clips" task pane.</summary>
         internal void ShowPendingPane()
         {
             Word.Window window;

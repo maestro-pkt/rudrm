@@ -1,9 +1,20 @@
 <script setup lang="ts">
+/**
+ * MetadataEditor: editable tag/value rows bound two-way (`v-model`) to the
+ * parent's metadata array, e.g. on the create page (`pages/content/new.vue`).
+ *
+ * Data flow: purely local — no `/api` calls and no certificate involved here
+ * (the parent owns persistence; the server drops blank rows on create).
+ * Lifecycle: rows are mutated in place on the model array; at most {@link MAX}
+ * rows are kept, mirroring the server-side cap.
+ */
 // Optional tag:value notes that travel with the item (shown to viewers in a
 // collapsed panel). Blank rows are dropped when the item is created.
 const rows = defineModel<{ tag: string; value: string }[]>({ required: true });
 const MAX = 50;
+/** Append a blank tag/value row, up to {@link MAX}. */
 function add() { if (rows.value.length < MAX) rows.value.push({ tag: "", value: "" }); }
+/** Remove the row at index `i` from the bound array. */
 function remove(i: number) { rows.value.splice(i, 1); }
 </script>
 

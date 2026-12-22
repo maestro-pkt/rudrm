@@ -14,11 +14,19 @@ use std::path::{Path, PathBuf};
 // "deviceId" to the field `device_id`.
 #[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
+/// The settings every mode needs: which server to trust, which CA to trust,
+/// and (developer machines only) a device key file.
+///
+/// Loaded by `load` from a JSON file, or by `resolve` from enterprise
+/// policy/registry settings with the file as fallback (milestone 9).
 pub struct AgentConfig {
     /// Both unset on a managed machine: the device service holds the key.
     pub device_id: Option<String>,
+    /// Developer-machine device key file. `None` on a managed machine.
     pub device_key: Option<PathBuf>,
+    /// Server base URL (`https://...`).
     pub server: String,
+    /// CA bundle the server's certificate is verified against.
     pub ca_bundle: PathBuf,
     /// The server or CA bundle came from the user (a file they named, or the
     /// command line) rather than the machine's settings.
@@ -33,6 +41,10 @@ pub struct AgentConfig {
 // Read and parse one settings file. `map_err` rewrites the library's error into
 // a message string, and `?` returns early with it. `{path:?}` in a format string
 // prints the debug form (quoted), like Python's {path!r}.
+/// Reads and parses one settings file.
+///
+/// # Errors
+/// `Err` if the file cannot be read or does not parse as an `AgentConfig`.
 pub fn load(path: &Path) -> Result<AgentConfig, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("reading {path:?}: {e}"))?;
     serde_json::from_str(&text).map_err(|e| format!("parsing {path:?}: {e}"))
@@ -95,7 +107,9 @@ mod registry {
     use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
 
+/// HKLM policy key (administrator-set; wins over the settings key below).
     pub const POLICY_KEY: &str = r"Software\Policies\RUDRM\Agent";
+/// HKLM settings key (the MSI writes `Server`, `CABundle`, `MachineCertIssuer`).
     pub const SETTINGS_KEY: &str = r"Software\RUDRM\Agent";
 
     /// A REG_SZ under HKLM, or None if the key or value is absent or empty.
@@ -132,8 +146,11 @@ mod registry {
 
 #[cfg(not(windows))]
 mod registry {
+/// Non-Windows stub: no registry, so the keys are empty.
     pub const POLICY_KEY: &str = "";
+/// Non-Windows stub: no registry, so the keys are empty.
     pub const SETTINGS_KEY: &str = "";
+/// Non-Windows stub: registry values do not exist, so always `None`.
     pub fn read(_key: &str, _name: &str) -> Option<String> {
         None
     }

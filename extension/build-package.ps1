@@ -1,3 +1,36 @@
+<#
+.SYNOPSIS
+  Builds the Chrome/Edge Web Store package for the RUDRM browser extension.
+
+.DESCRIPTION
+  Copies the four store files (background.js, content-bridge.js,
+  managed_schema.json, manifest.json) from this directory into out\stage,
+  strips the development `key` from the staged manifest.json (the stores
+  assign the extension ID), refuses to package if anything test-only —
+  a test-server* file, or an externally_connectable entry — survived, and
+  writes out\rudrm-extension-<version>.zip.
+
+  Prerequisites: none beyond PowerShell (this script writes only inside
+  out\). It reads manifest.json's version for the zip name.
+
+  Side effects: creates/empties out\stage, deletes the previous
+  rudrm-extension-<version>.zip. No registry, service, network or system
+  changes; nothing outside this directory is touched.
+
+  Rollback: delete out\stage and the zip; the source files are untouched.
+
+.PARAMETER None
+  This script takes no parameters.
+
+.EXAMPLE
+  .\extension\build-package.ps1
+  # writes extension\out\rudrm-extension-<version>.zip
+
+.NOTES
+  The dev `key` is dropped so the store-assigned ID is stable once
+  published; a dev build with the key keeps a fixed ID for testing
+  (extension/manifest.json, extension/README.md).
+#>
 # Builds the store package: out\rudrm-extension-<version>.zip, without the
 # development `key` (the stores assign the ID) and without anything test-only.
 # It refuses to package a tree that carries a test server.

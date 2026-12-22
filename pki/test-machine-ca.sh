@@ -19,6 +19,11 @@
 #
 # out/enrol-ca/ holds only what the server reads (the CA certificate and CRL).
 # The CA keys stay in out/enrol-test/, which is never mounted into the server.
+# Side effects/failure: init wipes enrol-ca/ and enrol-test/ under
+# PKI_OUT_DIR (the CA keys live only in enrol-test/, never mounted into the
+# server - the server gets just the certificate and CRL in enrol-ca/).
+# issue/revoke die until init has run; unknown flags are refused rather than
+# silently ignored, so a typo'd test case cannot pass with the wrong cert.
 set -eu
 # The config below reads it for every command, so it must always have a value.
 export MACHINE_NAME="${MACHINE_NAME:-unused}"
@@ -33,6 +38,12 @@ WORK="$OUT/enrol-test"
 die() { echo "test-machine-ca: $*" >&2; exit 1; }
 
 # One CA's openssl config. $1 = directory holding its key, index and serial.
+# unique_subject = no (not in the config template) lets the same name be
+# issued twice - the enrolment tests reissue one machine name on purpose.
+# copy_extensions = none means extensions come only from these sections,
+# never copied from the CSR: a requester cannot smuggle in its own SAN/EKU.
+# ${ENV::MACHINE_NAME} is expanded when openssl loads the config, hence the
+# placeholder export at the top and the real one before each issue below.
 write_cnf() {
   cat > "$1/ca.cnf" <<EOF
 [ ca ]
@@ -84,6 +95,9 @@ make_ca() { # <dir> <common name>
     -extensions v3_ca -out "$1/ca.crt"
 }
 
+# --expired backdates both CRL timestamps to 2020: staleness is a property
+# of the CRL itself, so tests can prove the server refuses it immediately,
+# without waiting for a real CRL to lapse.
 gencrl() { # [--expired]
   if [ "${1:-}" = "--expired" ]; then
     openssl ca -config "$WORK/company/ca.cnf" -gencrl -crl_lastupdate 20200101000000Z \
@@ -120,6 +134,9 @@ case "$cmd" in
     if [ "$key" = rsa ]; then openssl genrsa -out "$WORK/$name.key" 2048 2>/dev/null
     else openssl ecparam -name prime256v1 -genkey -noout -out "$WORK/$name.key"; fi
     openssl req -new -key "$WORK/$name.key" -subj "/CN=$name" -out "$WORK/$name.csr"
+    # The ca command below loads ca.cnf now, and its ${ENV::MACHINE_NAME}
+    # expands at load time - so this export must precede it (the CSR above
+    # does not read the config and carries only the CN).
     export MACHINE_NAME="$name"
     # shellcheck disable=SC2086
     openssl ca -config "$WORK/$ca/ca.cnf" -batch -notext -extensions "$ext" $dates \

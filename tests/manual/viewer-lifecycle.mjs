@@ -22,6 +22,7 @@ const { chromium } = requireFrom("playwright");
 
 
 const args = process.argv.slice(2);
+/** --name value from argv, or the default. */
 const flag = (name, dflt) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : dflt;
@@ -30,10 +31,13 @@ const channel = flag("channel", "chrome");
 const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `rudrm-lifecycle-${Date.now()}`)));
 mkdirSync(out, { recursive: true });
 
+/** Run one SQL statement in the dev Postgres container (used to force a refusal/expiry). */
 const psql = (sql) => execFileSync("docker", ["exec", CONTAINERS.postgres, "psql", "-U", "drm", "-d", "drm", "-tAc", sql], { encoding: "utf8" }).trim();
 const results = [];
+/** Append one formatted PASS/FAIL line for the final report. */
 const check = (id, ok, detail = "") => results.push(`${id.padEnd(52)} ${ok ? "PASS" : "FAIL"}  ${detail}`);
 
+/** Create a text item as alice from the text-basic fixture plus overrides; returns its id (throws on HTTP error). */
 async function create(overrides) {
   const r = await http("alice", "POST", "/api/content", fixture("text-basic.json", overrides));
   if (r.status !== 200) throw new Error(`create: HTTP ${r.status} ${JSON.stringify(r.data)}`);

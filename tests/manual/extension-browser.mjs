@@ -25,6 +25,7 @@ const { chromium } = requireFrom("playwright");
 
 
 const args = process.argv.slice(2);
+/** --name value from argv, or the default. */
 const flag = (name, dflt) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : dflt;
@@ -34,16 +35,19 @@ const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `rudrm-extensio
 mkdirSync(out, { recursive: true });
 
 const results = [];
+/** Record/print one check (does not throw - the flow's later steps are the evidence). */
 const check = (id, ok, detail = "") => {
   results.push({ id, ok, detail });
   console.log(`${ok ? "PASS" : "FAIL"} ${id}${detail ? ` - ${detail}` : ""}`);
 };
 const problems = [];
 const shot = (page, name) => page.screenshot({ path: join(out, `${name}.png`), fullPage: true });
+/** Run one SQL statement in the dev Postgres container (used to close the item's window). */
 const psql = (sql) =>
   execFileSync("docker", ["exec", CONTAINERS.postgres, "psql", "-U", "drm", "-d", "drm", "-tAc", sql], { encoding: "utf8" }).trim();
 
 const browser = await chromium.launch({ channel, headless: !args.includes("--headed") });
+/** Fresh context + page as `who` (test-PKI cert via clientCertificates); console/page errors collected in `problems`. */
 async function as(who) {
   const context = await browser.newContext({
     ignoreHTTPSErrors: true,
@@ -59,6 +63,7 @@ async function as(who) {
   page.on("pageerror", (e) => problems.push(`[${who}] page error: ${e}`));
   return page;
 }
+/** fetch() inside the page (same-origin, cert presented by the browser), as JSON. */
 const api = (page, path, init) =>
   page.evaluate(async ([p, i]) => {
     const r = await fetch(p, i && { method: i.method, headers: { "content-type": "application/json" }, body: JSON.stringify(i.body) });

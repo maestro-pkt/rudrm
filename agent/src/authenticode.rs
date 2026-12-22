@@ -80,6 +80,15 @@ fn signer_name(state: HANDLE) -> Option<String> {
 /// `signer` is `signer_subject(path)`.
 // Ok(()) means allowed; Err carries the reason. The signature check result is
 // passed in, so tests can fake it.
+/// Checks that `path` is a genuine Microsoft Word or PowerPoint executable.
+///
+/// The file name must be Word's or PowerPoint's *and* the Authenticode
+/// signer (from `signer_subject(path)`, passed in so tests can fake it)
+/// must be Microsoft. Either half alone can be faked by renaming a binary.
+///
+/// # Errors
+/// `Err` with the reason if the name is not Word/PowerPoint, the signer
+/// check failed, or the signer is not Microsoft. `Ok(())` means allowed.
 pub fn office_client_ok(path: &Path, signer: Result<String, String>) -> Result<(), String> {
     let name = path.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     if !OFFICE_CLIENTS.contains(&name.as_str()) {

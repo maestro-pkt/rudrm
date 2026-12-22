@@ -26,6 +26,7 @@ const { chromium } = requireFrom("playwright");
 
 
 const args = process.argv.slice(2);
+/** --name value from argv, or the default. (Shared shape across the manual browser scripts.) */
 const flag = (name, dflt) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : dflt;
@@ -35,6 +36,7 @@ const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `rudrm-creator-
 mkdirSync(out, { recursive: true });
 
 const results = [];
+/** Record one check; a failure throws at once so later steps never run on a broken premise. */
 const check = (id, ok, detail = "") => {
   results.push(`${id.padEnd(46)} ${ok ? "PASS" : "FAIL"}  ${detail}`);
   if (!ok) throw new Error(`${id} failed: ${detail}`);
@@ -44,6 +46,12 @@ const shot = (page, name) => page.screenshot({ path: join(out, `${name}.png`), f
 
 const pages = [];
 const browser = await chromium.launch({ channel, headless: !args.includes("--headed") });
+/**
+ * Fresh context + page as `who`, presenting their test-PKI cert via
+ * Playwright's clientCertificates (no native cert picker). Console errors,
+ * pageerrors and HTTP >= 400 are collected into `problems` (the script
+ * fails at the end if any remain), unless they match an `allow` pattern.
+ */
 async function as(who, { allow = [] } = {}) {
   const context = await browser.newContext({
     ignoreHTTPSErrors: true,
@@ -62,6 +70,7 @@ async function as(who, { allow = [] } = {}) {
   page.on("response", (r) => r.status() >= 400 && !ok(`${r.status()} ${r.url()}`) && problems.push(`[${who}] HTTP ${r.status()} ${r.url()}`));
   return page;
 }
+/** fetch() inside the page (same-origin, cert presented by the browser), as JSON. */
 const api = (page, path, init) =>
   page.evaluate(async ([p, i]) => {
     const r = await fetch(p, i && { method: i.method, headers: { "content-type": "application/json" }, body: JSON.stringify(i.body) });

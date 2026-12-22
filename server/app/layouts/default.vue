@@ -1,4 +1,23 @@
 <script setup lang="ts">
+/**
+ * Default console layout: the top bar (brand, nav, signed-in identity, theme
+ * toggle) wrapped around every console page. The viewer page uses this
+ * layout too, but inside rudrm-agent's protected viewer the layout hides the
+ * console links and hosts the viewer's teleported toolbar instead (see
+ * `protectedViewer` below and `pages/viewer/[id].vue`).
+ *
+ * Access: no certificate needed for the layout itself (it renders on the
+ * public landing page too); nav links appear only once `useSession()` reports
+ * a signed-in user, and the admin link only for admins. Every page/API behind
+ * the links still enforces mTLS server-side.
+ *
+ * Data flow: none directly — identity comes from the `useSession()` composable
+ * (`GET /api/session`), and the pending-requests badge is kept current over
+ * the `/api/events` SSE stream (`usePendingRequests` / `connectDrmEvents` in
+ * `composables/useDrmEvents.ts`, opened here once signed in).
+ * Lifecycle: `protectedViewer` is set after mount so server and client
+ * hydrate identical markup; nav/badge refresh on sign-in via the watcher.
+ */
 import { inProtectedViewer } from "~/utils/drm-extension";
 
 const toast = useToast();
@@ -33,6 +52,13 @@ watch(
   },
   { immediate: true },
 );
+/**
+ * Whether nav link `to` points at the current route, for `aria-current`.
+ * "/content" also matches item pages (`/content/<id>`) but not the create
+ * page (`/content/new`), which has its own link.
+ * @param to link target path
+ * @returns true when the link should be marked current
+ */
 const isCurrent = (to: string) =>
   to === "/content" ? route.path === "/content" || /^\/content\/(?!new)/.test(route.path) : route.path.startsWith(to);
 </script>

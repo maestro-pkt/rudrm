@@ -20,6 +20,12 @@
 //   DRM_VECTOR_CONTAINER / DRM_AUDIT_SHIPPER_CONTAINER
 //                  container names (defaults match the `drm` dev project; global setup points
 //                  them at `rudrm-test`, and a renamed project can set them too)
+//
+// Prerequisites: the mTLS stack up and seeded (`db:seed` enrols the sample
+// certs by fingerprint) - every helper here reads key files from PKI_OUT and
+// talks to SERVER, so a missing PKI/stack fails at identity()/http(), not
+// with a server error. No helper writes to the server except the calls it
+// names; http() is the only transport, identity() the only key loader.
 import { request } from "node:https";
 import {
   createDecipheriv,
@@ -38,6 +44,11 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+/**
+ * Resolved locations: repo root, whether a suite-managed stack is in use
+ * (DRM_MANAGED flips PKI_OUT/SERVER defaults to the test stack's), the PKI
+ * directory, the server origin URL, fixtures dir and the sample domain.
+ */
 export const REPO = resolve(HERE, "..", "..");
 export const MANAGED = process.env.DRM_MANAGED === "1";
 export const PKI_OUT = resolve(process.env.PKI_OUT ?? (MANAGED ? join(REPO, "pki", "out-test") : join(REPO, "pki", "out")));
@@ -55,6 +66,7 @@ export function sampleEmail(who) {
   if (!cn?.includes("@")) throw new Error(`sample identity ${who}: certificate CN "${cn}" is not an email - build the test PKI with make-pki.sh`);
   return cn;
 }
+/** Sample people's emails as thunks (sampleEmail reads the cert CN each call, so a rebuilt PKI just works). */
 export const emails = {
   alice: () => sampleEmail("alice"),
   bob: () => sampleEmail("bob"),
@@ -79,6 +91,7 @@ export const CONTAINERS = {
   },
 };
 
+/** Node >= 24.7? (OpenSSL 3.5 bundled: ML-KEM/ML-DSA + X25519MLKEM768.) Suites assert this in setup. */
 export function nodeVersionOk() {
   const [major, minor] = process.versions.node.split(".").map(Number);
   return major > 24 || (major === 24 && minor >= 7);
@@ -152,12 +165,14 @@ export function http(who, method, path, body, { raw = false, ecdhCurve = "X25519
   });
 }
 
+/** Human-readable error from an http() result: the server's statusMessage/message, else the raw body. */
 export function errorText(res) {
   const d = res.data;
   if (d && typeof d === "object" && !Buffer.isBuffer(d)) return d.statusMessage ?? d.message ?? JSON.stringify(d);
   return Buffer.isBuffer(d) ? tryJson(d)?.statusMessage ?? d.toString("utf8") : String(d);
 }
 
+/** Parse a Buffer as JSON if it is; otherwise return it as a utf8 string (never throws). */
 export function tryJson(buf) {
   try {
     return JSON.parse(Buffer.from(buf).toString("utf8"));
@@ -281,10 +296,12 @@ export function aesGcmDecrypt(key, blob) {
   return Buffer.concat([d.update(blob.subarray(28)), d.final()]);
 }
 
+/** Base64url without padding - a license token's part encoding. */
 export function b64url(buf) {
   return Buffer.from(buf).toString("base64url");
 }
 
+/** SHA-256 of a utf8 string, base64url - how lease request digests are bound into device purposes. */
 export function sha256b64url(text) {
   return createHash("sha256").update(text, "utf8").digest("base64url");
 }
@@ -316,6 +333,7 @@ export async function licenseSignerCert(who = "alice") {
   }
   return signerCert;
 }
+/** Public key of licenseSignerCert() - what tests verify license/clip signatures against. */
 export async function licenseSignerKey(who) {
   return new X509Certificate(await licenseSignerCert(who)).publicKey;
 }
@@ -325,6 +343,12 @@ export function certFingerprint(who) {
   return new X509Certificate(identity(who).cert).fingerprint256.replace(/:/g, "").toUpperCase();
 }
 
+/**
+ * Decapsulate a lease response into its segment DEKs (not exported).
+ * Mirrors the server exactly: HKDF-SHA-384(sharedSecret, salt="", info=leaseId)
+ * - the empty salt and leaseId-bound info are the wire contract; changing
+ * either unwraps garbage, which is how the tests prove the server bound it.
+ */
 function unwrapLease(l, privateKey) {
   const shared = Buffer.from(decapsulate(privateKey, Buffer.from(l.kemCiphertext, "base64")));
   const wrapKey = Buffer.from(hkdfSync("sha384", shared, Buffer.alloc(0), Buffer.from(l.leaseId, "utf8"), 32));
@@ -349,6 +373,7 @@ export async function lease(who, licenseId, segmentIds, previousLeaseId, prover)
 const leaseRequestDigest = (pub, segmentIds, previousLeaseId) =>
   sha256b64url(`${pub}\n${segmentIds.join(",")}\n${previousLeaseId ?? ""}`);
 
+/** The exact purpose string a Tier E device signs for a lease (lease-core.ts verifies it). */
 export const tierELeasePurpose = (licenseId, pub, segmentIds, previousLeaseId) =>
   `tier-e-lease\n${licenseId}\n${leaseRequestDigest(pub, segmentIds, previousLeaseId)}`;
 
@@ -376,6 +401,10 @@ export function deviceKeyFor({ device = "device-01", wrongKey = false } = {}) {
  */
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * POST a nonce request cert-less, retrying 429s (see the rate-limit note on
+ * deviceSigned above). Returns the nonce; any other HTTP error throws.
+ */
 async function nonceWithRetry(body, path = "/api/attest/nonce", attempts = 4) {
   for (let i = 0; ; i++) {
     const n = await http("none", "POST", path, body);
@@ -544,6 +573,8 @@ export function decodePng(buf) {
       const a = i >= channels ? out[y * stride + i - channels] : 0;
       const b = y ? out[(y - 1) * stride + i] : 0;
       const c = y && i >= channels ? out[(y - 1) * stride + i - channels] : 0;
+      // PNG filter reconstruction: f is the row's filter byte (0 None, 1 Sub,
+      // 2 Up, 3 Average, 4 Paeth) - pr picks the Paeth predictor a/b/c.
       const pr = Math.abs(b - c) < Math.abs(a - c) && Math.abs(b - c) <= Math.abs(a + b - 2 * c) ? b
         : Math.abs(a - c) <= Math.abs(a + b - 2 * c) ? a : c;
       out[y * stride + i] = (x + (f === 0 ? 0 : f === 1 ? a : f === 2 ? b : f === 3 ? (a + b) >> 1 : pr)) & 255;
@@ -552,6 +583,7 @@ export function decodePng(buf) {
   return { width, height, channels, data: out };
 }
 
+/** Width/height from the IHDR chunk (bytes 16-24); throws on a non-PNG. (The same-named note above decodePng belongs here.) */
 export function pngSize(buf) {
   if (buf.subarray(1, 4).toString("ascii") !== "PNG") throw new Error("not a PNG");
   return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };

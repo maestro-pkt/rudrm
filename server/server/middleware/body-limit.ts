@@ -1,3 +1,10 @@
+/**
+ * @module middleware/body-limit
+ * Request size limits (threat model T-03): refuses oversize or
+ * Content-Length-less (chunked) bodies before any route buffers them, since
+ * h3's readBody has no cap. Default 1 MB; POST /api/content allows 48 MB
+ * (documents with embedded images). Answers 413/411 with the size.
+ */
 import { createError, defineEventHandler, setResponseHeader } from "h3";
 
 // Request size limits (threat model T-03). h3's readBody buffers the whole
@@ -11,6 +18,7 @@ const DEFAULT_LIMIT = 1 * MB;
 // allows 40 MB of HTML; base64 JSON adds a little).
 const LIMITS: Record<string, number> = { "POST /api/content": 48 * MB };
 
+/** Middleware: refuses a body with no Content-Length (411) or over its route limit (413). No-op for GET/HEAD/OPTIONS. */
 export default defineEventHandler((event) => {
   const method = event.node.req.method ?? "GET";
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") return;

@@ -22,18 +22,32 @@ using System.Web.Script.Serialization;
 
 namespace Rudrm.Office
 {
+    /// <summary>Any failure talking to rudrm-agent (pipe error, agent-side error reply, timeout).</summary>
     public class AgentException : Exception
     {
+        /// <summary>Creates an agent error with an agent-supplied or transport message.</summary>
         public AgentException(string message) : base(message) { }
+        /// <summary>Creates an agent error wrapping the underlying transport failure.</summary>
         public AgentException(string message, Exception inner) : base(message, inner) { }
     }
 
     /// <summary>No rudrm-agent to talk to: nothing was sent.</summary>
     public sealed class AgentUnavailableException : AgentException
     {
+        /// <summary>Creates the "pipe is not served by the installed agent" error.</summary>
         public AgentUnavailableException(string message) : base(message) { }
     }
 
+    /// <summary>
+    /// Client for rudrm-agent's named-pipe API. The add-in sends only requests
+    /// here; keys and server calls never pass through Office.
+    /// </summary>
+    /// <remarks>
+    /// One pipe, one request at a time (serialized by a gate): replies are
+    /// matched by position, not by id. The connection is checked at connect
+    /// time to be served by the installed <c>rudrm-agent.exe</c> (AgentServer);
+    /// anything else is refused before a byte is sent.
+    /// </remarks>
     public sealed class AgentClient : IDisposable
     {
         private const int ConnectTimeoutMs = 2000;
@@ -45,6 +59,10 @@ namespace Rudrm.Office
         private StreamWriter _writer;
         private long _nextId;
 
+        /// <summary>
+        /// Pipe name under <c>\\.\pipe\</c>. Must match the agent's own name
+        /// for this Windows user.
+        /// </summary>
         public static string PipeName
         {
             // Must match pipe::pipe_name() in the agent. The "\\.\pipe\" prefix
@@ -52,11 +70,18 @@ namespace Rudrm.Office
             get { return "rudrm-agent." + Environment.UserName; }
         }
 
+        /// <summary>Ask the agent who it is: device, and the signed-in person it acts for.</summary>
+        /// <returns>The agent's raw <c>hello</c> result dictionary.</returns>
         public Dictionary<string, object> Hello()
         {
             return Call(new Dictionary<string, object> { { "op", "hello" } });
         }
 
+        /// <summary>
+        /// The signed-in person's unredeemed grants for one Office app
+        /// (<c>"word"</c> or <c>"ppt"</c>), newest first as the agent sends them.
+        /// </summary>
+        /// <param name="targetApp">Which add-in the grants were made for.</param>
         public List<PendingGrant> Pending(string targetApp)
         {
             var result = Call(new Dictionary<string, object> { { "op", "pending" }, { "targetApp", targetApp } });
@@ -68,23 +93,42 @@ namespace Rudrm.Office
             return grants;
         }
 
+        /// <summary>
+        /// Redeem a pending grant: the agent claims it, gets a clip license bound
+        /// to this device and the segment ciphertext, and returns a key-free
+        /// package safe to store in the document.
+        /// </summary>
+        /// <param name="grantId">The single-use grant from the viewer.</param>
         public ClipPackage Redeem(string grantId)
         {
             var result = Call(new Dictionary<string, object> { { "op", "redeem" }, { "grantId", grantId } });
             return ClipPackage.FromRaw(result);
         }
 
+        /// <summary>
+        /// Open (or renew) a clip: the agent takes a lease, decrypts inside its
+        /// own process, and returns the plaintext blocks. Keys never leave it.
+        /// </summary>
+        /// <param name="package">The stored key-free package from <see cref="Redeem"/>.</param>
         public OpenedClip Open(ClipPackage package)
         {
             var result = Call(new Dictionary<string, object> { { "op", "open" }, { "package", package.Raw } });
             return OpenedClip.From(result);
         }
 
+        /// <summary>Release the agent's lease chain for a clip license.</summary>
+        /// <param name="licenseId">The clip license to close in the agent.</param>
         public void Close(string licenseId)
         {
             Call(new Dictionary<string, object> { { "op", "close" }, { "licenseId", licenseId } });
         }
 
+        /// <summary>
+        /// Run a pipe call on a thread-pool thread so Word's UI thread never
+        /// blocks on the agent or the network behind it.
+        /// </summary>
+        /// <param name="call">The call to make with this client.</param>
+        /// <returns>A task for the call's result.</returns>
         public Task<T> RunAsync<T>(Func<AgentClient, T> call)
         {
             // Pipe + network round trips must not block Word's UI thread.
@@ -170,6 +214,7 @@ namespace Rudrm.Office
             _pipe = null;
         }
 
+        /// <summary>Disconnects the pipe. The client may reconnect on the next call.</summary>
         public void Dispose()
         {
             lock (_gate) DisconnectLocked();

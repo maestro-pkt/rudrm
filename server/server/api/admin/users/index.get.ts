@@ -7,6 +7,12 @@ import { requireAdmin } from "../../../utils/auth";
 import { isRevoked } from "../../../utils/crl";
 import { revokedSerials } from "../../../middleware/mtls";
 
+/**
+ * @module api/admin/users/index.get
+ * GET /api/admin/users - every person with their certs (state covers both
+ * DB revocation and the CRL, utils/crl.ts via revokedSerials). Admin cert
+ * only. Read-only; includes disabled people.
+ */
 export default defineEventHandler(async (event) => {
   await requireAdmin(event);
   const rows = await db.select().from(users).orderBy(asc(users.email));

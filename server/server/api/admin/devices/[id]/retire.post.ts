@@ -9,6 +9,13 @@ import { requireAdmin } from "../../../../utils/auth";
 import { assertUuid } from "../../../../utils/ids";
 import { revokeDeviceLicenses } from "../../../../utils/revoke";
 
+/**
+ * @module api/admin/devices/[id]/retire.post
+ * POST /api/admin/devices/:id/retire - end a device: status revoked (it can
+ * no longer attest or lease) and every license it holds is revoked now
+ * (utils/revoke.ts revokeDeviceLicenses, with SSE pushes). Admin cert only.
+ * 404 unknown id, 409 already retired. Audited ("device.retired").
+ */
 export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");

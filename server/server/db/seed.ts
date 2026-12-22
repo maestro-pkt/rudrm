@@ -1,9 +1,12 @@
-// Seeds the sample PKI identities (plan.md §9) into the DB so mtls.ts has
-// something to map certs to. Idempotent - re-run after rebuilding the PKI.
-// Run with: npm run db:seed (needs DATABASE_URL reachable and pki/out built).
-// A PKI built with PKI_SAMPLES=0 has no sample identities; then this seeds nothing unless
-// SEED_ADMIN_CERT names a person's certificate (PEM, readable by the server) to make the first
-// administrator: their email is the certificate's CN.
+/**
+ * @module db/seed
+ * Seeds the sample PKI identities (plan.md §9) into the DB so mtls.ts has
+ * something to map certs to. Idempotent - re-run after rebuilding the PKI.
+ * Run with: npm run db:seed (needs DATABASE_URL reachable and pki/out built).
+ * A PKI built with PKI_SAMPLES=0 has no sample identities; then this seeds nothing unless
+ * SEED_ADMIN_CERT names a person's certificate (PEM, readable by the server) to make the first
+ * administrator: their email is the certificate's CN.
+ */
 import { existsSync, readFileSync } from "node:fs";
 import { X509Certificate } from "node:crypto";
 import { join } from "node:path";
@@ -15,6 +18,10 @@ import { keyFingerprint } from "../utils/device-keys.ts";
 
 const PKI_OUT = process.env.PKI_OUT ?? join(process.cwd(), "..", "pki", "out");
 
+/**
+ * Reads a certificate file into the facts a certs row needs (fingerprint, serial, subject, validity, SPKI).
+ * @param path - the .crt file to read.
+ */
 function certInfo(path: string) {
   const cert = new X509Certificate(readFileSync(path));
   return {
@@ -27,6 +34,14 @@ function certInfo(path: string) {
   };
 }
 
+/**
+ * Inserts/updates one certs row by fingerprint (async), first dropping stale
+ * rows with the same hierarchy+serial from an earlier PKI build.
+ * @param ownerType - "user" or "device".
+ * @param ownerId - the users/devices row id.
+ * @param hierarchy - "classical" or "pq".
+ * @param info - certInfo() output for the certificate file.
+ */
 async function upsertCert(
   ownerType: "user" | "device",
   ownerId: string,
@@ -55,6 +70,12 @@ async function upsertCert(
     });
 }
 
+/**
+ * Makes the SEED_ADMIN_CERT person the first administrator (async): creates
+ * the user from the cert CN if absent, sets isAdmin, enrols the cert.
+ * @param certPath - PEM certificate readable by the server; CN must be an email.
+ * @throws when the CN isn't an email address.
+ */
 async function seedAdmin(certPath: string) {
   const pem = new X509Certificate(readFileSync(certPath));
   const email = /CN=([^\n,]+)/.exec(pem.subject)?.[1]?.trim();
@@ -70,6 +91,7 @@ async function seedAdmin(certPath: string) {
   console.log(`seeded administrator ${email} (cert ${info.fingerprintSha256.slice(0, 16)}...)`);
 }
 
+/** Seeds the sample identities (alice/bob/carol/mallory, device-01) or only SEED_ADMIN_CERT when PKI_SAMPLES=0. Async; run via npm run db:seed. */
 async function main() {
   if (process.env.SEED_ADMIN_CERT) await seedAdmin(process.env.SEED_ADMIN_CERT);
   if (!existsSync(join(PKI_OUT, "classical", "users", "alice.crt"))) {

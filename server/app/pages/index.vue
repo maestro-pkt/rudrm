@@ -1,4 +1,20 @@
 <script setup lang="ts">
+/**
+ * Landing page (`/`): the one public page. Shows a short sign-in explanation
+ * when the visitor has no usable certificate, and the signed-in home
+ * (identity, quick links, "open by content ID") otherwise.
+ *
+ * Access: reachable without a client certificate (see PUBLIC_PATHS in
+ * `server/middleware/mtls.ts`). The browser may still show its certificate
+ * picker because the server requests a cert during the TLS handshake, before
+ * it knows which page is wanted; cancelling is fine here.
+ * Data flow: identity comes from `useSession()` (`GET /api/session`, which
+ * reports the cert-or-reason on public paths). Neither variant renders until
+ * that answers — SSR cannot fetch it (no browser cert), so drawing either
+ * branch early would flash the wrong one at signed-in users.
+ * Lifecycle: "Open content" validates the pasted UUID client-side and
+ * navigates to the viewer; the viewer itself then enforces access.
+ */
 // Public landing page (no client cert needed - see PUBLIC_PATHS in
 // server/middleware/mtls.ts). Every other page and API still requires one.
 // The browser may still show its certificate picker here: the server asks
@@ -10,6 +26,11 @@ const idError = ref("");
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * Validate the pasted content ID and navigate to its viewer. A malformed ID
+ * is rejected here with an inline error; a well-formed but inaccessible ID
+ * is left for the viewer/server to refuse.
+ */
 function openContent() {
   const id = contentId.value.trim();
   if (!UUID.test(id)) {

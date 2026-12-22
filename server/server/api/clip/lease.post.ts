@@ -18,6 +18,15 @@ type ClipLeaseRequest = DeviceSignedFields & LeaseRequestFields;
 // rudrm-agent's device_api.rs builds the identical string - change both together.
 const clipLeasePurpose = (body: LeaseRequestFields) => `clip-lease\n${body.licenseId}\n${leaseRequestDigest(body)}`;
 
+/**
+ * @module api/clip/lease.post
+ * POST /api/clip/lease - leases DEKs for a redeemed clip to the rudrm-agent
+ * that redeemed it. Two identities (utils/clip-caller.ts: person cert +
+ * device signature binding license/KEM/segments/previous lease), the same
+ * checks as a browser lease (utils/lease-core.ts), plus the license must be
+ * device-bound by that device and segments stay inside the clipped range.
+ * Returns the grant's trim offsets on every lease (from the grant row).
+ */
 export default defineEventHandler(async (event) => {
   const body = await readBody<ClipLeaseRequest>(event);
   validateLeaseFields(body);

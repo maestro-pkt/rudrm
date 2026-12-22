@@ -46,6 +46,7 @@ const CAPTURE = join(HERE, "capture-window.ps1");
 
 const WINDOW_TITLE = "RUDRM protected viewer";
 const args = process.argv.slice(2);
+/** --name value from argv, or the default. */
 const flag = (name, dflt) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : dflt;
@@ -53,28 +54,36 @@ const flag = (name, dflt) => {
 const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `rudrm-tier-e-${Date.now()}`)));
 mkdirSync(out, { recursive: true });
 
+/** Run one SQL statement in the dev Postgres container. */
 const psql = (sql) => execFileSync("docker", ["exec", CONTAINERS.postgres, "psql", "-U", "drm", "-d", "drm", "-tAc", sql], { encoding: "utf8" }).trim();
+/** Run a .ps1 file with powershell.exe (capture-window.ps1) and return trimmed stdout. */
 const ps = (script, ...a) => execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, ...a], { encoding: "utf8" }).trim();
+/** Promise-based sleep for the lease-timing waits. */
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
+/** Append one formatted PASS/FAIL line for the final report. */
 const check = (id, ok, detail = "") => results.push(`${id.padEnd(60)} ${ok ? "PASS" : "FAIL"}  ${detail}`);
 
+/** Create a text item as alice from the text-basic fixture plus overrides; returns its id (throws on HTTP error). */
 async function create(overrides) {
   const r = await http("alice", "POST", "/api/content", fixture("text-basic.json", overrides));
   if (r.status !== 200) throw new Error(`create: HTTP ${r.status} ${JSON.stringify(r.data)}`);
   return r.data.id;
 }
 const E_ONLY = { allowedTiers: ["E"], policies: [{ tier: "E", canView: true }], recipients: [] };
+/** Tiers of every license issued for an item, oldest first, space-separated ("" if none) - proves browser vs viewer issuance. */
 const licenses = (id) => psql(`select coalesce(string_agg(tier::text, ' ' order by issued_at), '') from licenses where content_id = '${id}'`);
 // The agent restricts its own process, so its command line can't be read and
 // Stop-Process is refused. Viewers this run started are those with the viewer's
 // window title whose process id wasn't there before; they are ended through a
 // terminate-only handle.
 const powershell = (command) => execFileSync("powershell", ["-NoProfile", "-Command", command], { encoding: "utf8" }).trim();
+/** PIDs of rudrm-agent processes matching a PowerShell Where-Object filter (default: all). */
 const agentPids = (filter = "$true") =>
   powershell(`Get-Process rudrm-agent -ErrorAction SilentlyContinue | Where-Object { ${filter} } | ForEach-Object Id; exit 0`).split(/\s+/).filter(Boolean).map(Number);
 const before = new Set(agentPids());
 const newViewers = () => agentPids(`$_.MainWindowTitle -eq '${WINDOW_TITLE}'`).filter((pid) => !before.has(pid));
+/** Terminate the viewer processes this run started, via a terminate-only handle (see note above). */
 function killViewers() {
   const pids = newViewers();
   if (!pids.length) return;

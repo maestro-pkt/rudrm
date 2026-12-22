@@ -2,6 +2,14 @@
 # Turns on what a company CA usually has and the step-ca Docker image does not:
 # a CRL, and client-certificate lifetimes of a year. Runs after the image's own
 # first-start init (its entrypoint), so ca.json exists. Safe to run again.
+#
+# Inputs/outputs: reads and rewrites only ca.json (fixed path, no arguments
+# or environment). The jq edit runs into a temp file and is copied back, so
+# a failed jq leaves the running CA's config untouched; set -eu stops there.
+# generateOnRevoke/cacheDuration matter because RUDRM's server reads the
+# CRL file export-for-rudrm.sh fetches - a stale cache would keep a revoked
+# person valid for a day. :9001 is the insecure (plain HTTP) listener the
+# CRL is served from inside the example network; never expose it outside.
 set -eu
 CFG=/home/step/config/ca.json
 tmp="$(mktemp)"

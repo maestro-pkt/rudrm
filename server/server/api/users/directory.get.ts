@@ -10,6 +10,12 @@ import { users } from "../../db/schema";
 import type { MtlsContext } from "../../middleware/mtls";
 import { hasUsableCert } from "../../utils/recipients";
 
+/**
+ * @module api/users/directory.get
+ * GET /api/users/directory - recipient-picker backend: enrolled, active,
+ * canReceive people with a usable cert (utils/recipients.ts), excluding the
+ * caller. User cert only. Email/display only - no keys or content.
+ */
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
   if (!mtls || mtls.ownerType !== "user") {

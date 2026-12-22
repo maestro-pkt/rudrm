@@ -1,3 +1,19 @@
+/**
+ * @module utils/key-holder
+ * Who holds the lease keys for what the viewer page shows.
+ *
+ * Tier D: a Web Worker in this page (app/workers/decrypt-worker.ts) — keys
+ * and decrypted segments stay in the Worker so page scripts, DOM scrape or
+ * DevTools never see them; this module only posts segment ciphertext in and
+ * plaintext out. Tier E: rudrm-agent, outside the page
+ * (agent/src/viewer.rs TierESession) over the WebView2 bridge — the page
+ * asks it for a lease request this device signs, hands it the server's
+ * answer, and sends it ciphertext; no key ever reaches the page. Both are
+ * the KeyHolder interface below: leaseRequest() also returns the device
+ * proof for Tier E (Tier D returns none), and the page's plaintext cache
+ * for re-render-after-blur is held by each holder, agent-side state being
+ * keys-only (the agent keeps no plaintext).
+ */
 // Who holds the lease keys for what the viewer page shows.
 //
 // Tier D: a Worker in this page (app/workers/decrypt-worker.ts).

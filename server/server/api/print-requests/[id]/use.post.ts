@@ -15,6 +15,13 @@ function fail(statusCode: number, statusMessage: string): never {
   throw createError({ statusCode, statusMessage });
 }
 
+/**
+ * @module api/print-requests/[id]/use.post
+ * POST /api/print-requests/:id/use - the requester spends their approval by
+ * printing: atomic approved->used, item access re-checked. User cert; not
+ * theirs/unknown 404. A used clean approval opens ?clean=1 tiles for 2 min
+ * (utils/print-requests.ts). Audited.
+ */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");

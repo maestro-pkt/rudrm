@@ -18,6 +18,7 @@ const { chromium } = requireFrom("playwright");
 
 
 const args = process.argv.slice(2);
+/** --name value from argv, or the default. */
 const flag = (name, dflt) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : dflt;
@@ -28,6 +29,7 @@ const contentId = flag("content");
 mkdirSync(out, { recursive: true });
 
 let failed = false;
+/** Print one check; any failure flips the final exit code. */
 const check = (name, ok, detail = "") => {
   failed ||= !ok;
   console.log(`${name.padEnd(40)} ${ok ? "PASS" : "FAIL"}  ${detail}`);
@@ -51,8 +53,11 @@ try {
   const errors = [];
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   page.on("pageerror", (e) => errors.push(String(e)));
+  /** Is the `rudrm-dark` class on <html> right now? */
   const isDark = () => page.evaluate(() => document.documentElement.classList.contains("rudrm-dark"));
+  /** Locator for the theme toggle button. */
   const toggle = () => page.getByTestId("theme-toggle").first();
+  /** Navigate and wait for the app shell (theme applied) before asserting. */
   const open = async (path) => {
     await page.goto(`${SERVER}${path}`);
     await page.waitForLoadState("load");

@@ -25,6 +25,14 @@ import { assertUuid } from "../../utils/ids";
 import { reconcileContentAccess } from "../../utils/revoke";
 import { deleteObject } from "../../utils/s3";
 
+/**
+ * @module api/content/[id].delete
+ * DELETE /api/content/:id - creator-only delete. The row stays as a
+ * tombstone (deleted_at, status revoked; audit/licenses point at it), then
+ * live licenses/shares are revoked (utils/revoke.ts) and segment blobs are
+ * removed from RustFS. Order: tombstone+audit commit, revocations, then
+ * idempotent blob removal (502 if the store fails; just retry). 403/404.
+ */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");

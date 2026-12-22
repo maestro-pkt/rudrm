@@ -9,10 +9,18 @@ using System.IO.Pipes;
 using System.Text;
 using Rudrm.Office;
 
+/// <summary>
+/// Console smoke driver for the Office-independent core: talks to a live
+/// rudrm-agent over the pipe (hello → pending → redeem → open → renew →
+/// close), plus offline layout tests and the P9-90 pipe-squat test.
+/// </summary>
 internal static class Program
 {
-    // P9-90: this program takes the agent's pipe name before it can, and
-    // answers like an agent. AgentClient must send it nothing.
+    /// <summary>
+    /// P9-90: squat on the agent's pipe name and answer like an agent;
+    /// AgentClient must refuse to send anything to it.
+    /// </summary>
+    /// <returns>0 on PASS, 1 on FAIL.</returns>
     private static int SquatTest()
     {
         using (var server = new NamedPipeServerStream(AgentClient.PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous))
@@ -50,7 +58,8 @@ internal static class Program
         }
     }
 
-    // Rich clips (step 1): the layout of blocks into text plus formatting runs. Offline.
+    /// <summary>Offline checks for layout, stitching, Flat OPC and temp files.</summary>
+    /// <returns>0 when every check passes, 1 otherwise.</returns>
     private static int LayoutTest()
     {
         var failures = 0;
@@ -150,6 +159,12 @@ internal static class Program
         return failures == 0 ? 0 : 1;
     }
 
+    /// <summary>
+    /// Entry point: <c>--squat-test</c>, <c>--layout-test</c>, or a live-agent
+    /// round trip for <c>word</c> (default) / <c>ppt</c>.
+    /// </summary>
+    /// <param name="args">Mode flags as above.</param>
+    /// <returns>0 on success, 1 on failure.</returns>
     private static int Main(string[] args)
     {
         if (args.Length > 0 && args[0] == "--squat-test") return SquatTest();

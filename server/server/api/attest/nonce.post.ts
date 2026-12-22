@@ -14,6 +14,13 @@ interface NonceRequest {
   deviceId: string;
 }
 
+/**
+ * @module api/attest/nonce.post
+ * POST /api/attest/nonce {deviceId} - step 1 of device attestation: hands
+ * out a single-use 60 s nonce (utils/attestation-nonces.ts, capped). No
+ * credentials (mtls.ts exemption); a nonce reveals nothing - proof happens
+ * in POST /api/attest. 400 missing deviceId, 404 not enrolled, 429 at cap.
+ */
 export default defineEventHandler(async (event) => {
   const body = await readBody<NonceRequest>(event);
   if (!body?.deviceId) {

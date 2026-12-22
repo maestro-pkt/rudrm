@@ -9,9 +9,13 @@ import { shortCode } from "../../utils/enrolment";
 
 /**
  * @module api/admin/devices.get
- * GET /api/admin/devices - queued enrolment requests (with read-out codes)
+ * GET /api/admin/devices — queued enrolment requests (with read-out codes)
  * plus enrolled devices, newest first. Admin cert only. Read-only; shows
  * full key fingerprints beside the short code (the code is for reading aloud).
+ *
+ * Auth & errors: requireAdmin() (utils/auth.ts) 401/403s a non-admin, the
+ * mTLS middleware having already resolved an enrolled user cert. No body,
+ * no side effects — neither table is written.
  */
 export default defineEventHandler(async (event) => {
   await requireAdmin(event);

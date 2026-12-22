@@ -30,6 +30,12 @@ use windows::Win32::System::Registry::{
 
 /// This process and its threads. Call it before anything sensitive is in memory.
 // The process first, then its threads.
+/// Restricts this process and its threads before anything sensitive is in
+/// memory: replaces their DACLs so same-user programs cannot read the
+/// process, inject into it, or restore those rights (see module docs).
+///
+/// # Errors
+/// `Err` if either DACL cannot be replaced.
 pub fn restrict_self() -> Result<(), String> {
     restrict_process(unsafe { GetCurrentProcess() })?;
     restrict_threads()
@@ -130,6 +136,10 @@ fn apply(object: HANDLE, sd: PSECURITY_DESCRIPTOR) -> windows::core::Result<()> 
 /// Of (policy, value name) pairs, the policies that apply to `exe`.
 // Pure list filtering (kept separate so it can be tested): filter by exe name or
 // "*", keep the policy names, sort, remove duplicates.
+/// The subset of `(policy, exe-name)` pairs that applies to `exe`, sorted and
+/// deduplicated. Kept pure (no registry reads) so it can be unit tested.
+///
+/// A pair applies when its exe name is `"*"` or matches `exe` ignoring case.
 pub fn webview2_policy_conflicts_in(entries: &[(String, String)], exe: &str) -> Vec<String> {
     let mut found: Vec<String> = entries
         .iter()

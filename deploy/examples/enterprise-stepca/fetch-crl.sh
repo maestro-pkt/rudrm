@@ -7,4 +7,7 @@ set -eu
 url="$1"; out="$2"; tmp="$out.new"
 if command -v curl >/dev/null; then curl -fsS "$url" -o "$tmp"; else wget -qO "$tmp" "$url"; fi
 grep -q "BEGIN X509 CRL" "$tmp" || { echo "not a CRL: $url" >&2; rm -f "$tmp"; exit 1; }
+# .new is a sibling because rename(2) is atomic only within one filesystem;
+# the grep is a cheap shape check so an HTML error page can never replace a
+# good CRL (the server's own signature/expiry checks remain authoritative).
 mv "$tmp" "$out"

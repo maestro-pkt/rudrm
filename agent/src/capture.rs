@@ -33,10 +33,15 @@ mod windows_impl {
         SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
     };
 
+/// A window's on-screen rectangle (pixels): left, top, width, height.
     pub struct Bounds {
+        /// Left edge, screen pixels.
         pub x: i32,
+        /// Top edge, screen pixels.
         pub y: i32,
+        /// Width, pixels.
         pub width: i32,
+        /// Height, pixels.
         pub height: i32,
     }
 
@@ -75,6 +80,13 @@ mod windows_impl {
     /// given bounds within `tolerance` pixels (browser chrome/DPI
     /// rounding means an exact match is unreliable).
     // `Option<HWND>` instead of a NULL handle.
+/// Finds a visible top-level window whose screen rectangle matches
+/// `bounds` within `tolerance` pixels.
+///
+/// Matching by bounds is what a browser extension client can offer (it has
+/// no native window handle); DPI scaling and browser chrome mean an exact
+/// match is unreliable, hence the tolerance. Returns `None` if no visible
+/// top-level window matches.
     pub fn find_window_by_bounds(bounds: &Bounds, tolerance: i32) -> Option<HWND> {
         let target = RECT {
             left: bounds.x,
@@ -91,20 +103,41 @@ mod windows_impl {
         state.found
     }
 
+/// Excludes `hwnd` from screen capture and recording (`WDA_EXCLUDEFROMCAPTURE`).
+///
+/// Windows only applies this to the calling process's own windows (same
+/// session is not enough), so it works for the agent's own protected-viewer
+/// window, not for a browser launched by someone else.
+///
+/// # Errors
+/// `Err` if the window cannot be accessed or the affinity cannot be set.
     pub fn protect(hwnd: HWND) -> windows::core::Result<()> {
         unsafe { SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) }
     }
 
+/// Restores `hwnd` to normal capture (`WDA_NONE`).
+///
+/// # Errors
+/// `Err` if the window cannot be accessed or the affinity cannot be set.
     pub fn unprotect(hwnd: HWND) -> windows::core::Result<()> {
         unsafe { SetWindowDisplayAffinity(hwnd, WDA_NONE) }
     }
 
+/// Reads back the window's current display affinity, so a caller can verify
+/// that `protect` actually took effect before showing anything.
+///
+/// # Errors
+/// `Err` if the window cannot be accessed.
     pub fn current_affinity(hwnd: HWND) -> windows::core::Result<u32> {
         let mut affinity = 0u32;
         unsafe { GetWindowDisplayAffinity(hwnd, &mut affinity)? };
         Ok(affinity)
     }
 
+/// Returns the window's on-screen rectangle.
+///
+/// # Errors
+/// `Err` if the window cannot be accessed.
     pub fn window_rect(hwnd: HWND) -> windows::core::Result<RECT> {
         let mut rect = RECT::default();
         unsafe { GetWindowRect(hwnd, &mut rect)? };

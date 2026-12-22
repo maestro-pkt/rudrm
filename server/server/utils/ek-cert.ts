@@ -1,9 +1,12 @@
-// TPM endorsement key certificates (site/history/tpm-attestation-design.md):
-// the TPM maker's statement that a key lives in a real TPM. The operator puts
-// the makers' root and intermediate certificates (*.crt, *.pem) in
-// DEVICE_EK_CA_DIR; nothing the device sends is trusted as an issuer. No
-// revocation check: TPM makers mostly publish none. `openssl verify` does the
-// chain, as in machine-cert.ts.
+/**
+ * @module utils/ek-cert
+ * TPM endorsement key certificates (site/history/tpm-attestation-design.md):
+ * the TPM maker's statement that a key lives in a real TPM. The operator puts
+ * the makers' root and intermediate certificates (*.crt, *.pem) in
+ * DEVICE_EK_CA_DIR; nothing the device sends is trusted as an issuer. No
+ * revocation check: TPM makers mostly publish none. `openssl verify` does the
+ * chain, as in machine-cert.ts. Called by utils/attestation.ts (createChallenge).
+ */
 import { execFile } from "node:child_process";
 import { createHash, X509Certificate, type KeyObject } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -16,13 +19,20 @@ const run = promisify(execFile);
 /** tcg-kp-EKCertificate (TCG EK Credential Profile). Node's `keyUsage` lists extended usages. */
 const EK_PURPOSE = "2.23.133.8.1";
 
+/** Verifies an EK chain: on success, the EK public key plus identifiers for the TPM (ekHash) and its maker. */
 export type EkCertResult =
   | { ok: true; publicKey: KeyObject; ekHash: string; maker: string }
   | { ok: false; reason: string };
 
 const fail = (reason: string): EkCertResult => ({ ok: false, reason: `TPM certificate: ${reason}` });
 
-/** `chainDer[0]` is the EK certificate; the rest are intermediates the device offers. */
+/**
+ * `chainDer[0]` is the EK certificate; the rest are intermediates the device offers.
+ * Verifies (async) that the chain terminates at a configured maker CA, that the
+ * leaf carries the EK-certificate purpose, and reads out its public key.
+ * @param chainDer - DER certificates, leaf first (client-supplied).
+ * @returns `{ ok: true, publicKey, ekHash, maker }`, or a refusal reason (never throws for a bad chain).
+ */
 export async function checkEkChain(chainDer: Buffer[]): Promise<EkCertResult> {
   const dir = process.env.DEVICE_EK_CA_DIR;
   let cas = "";

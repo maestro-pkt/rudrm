@@ -1,3 +1,26 @@
+<#
+.SYNOPSIS
+  Test plan phase 7 (PowerPoint): P7-40 insert, P7-43 no plaintext in the
+  saved .pptx, P7-44 capture exclusion on every window (incl. slide show),
+  P7-45 reopen, P7-47 revocation.
+.DESCRIPTION
+  Drives real PowerPoint over COM with the Rudrm.PowerPoint add-in: inserts
+  a clip onto slide 1, checks capture exclusion in editing and slide-show
+  windows, saves/unzips/greps, reopens, then revokes and re-validates.
+  Copy/print blocking goes through PowerPoint's UI and needs a human.
+.PARAMETER ContentId
+  Id of a text item created by bob (fixture text-clip.json).
+.PARAMETER Repo
+  Repo root (default: two levels up from this script).
+.PARAMETER Secret
+  Sentinel sentence that must never appear in the saved file.
+.EXAMPLE
+  pwsh tests/manual/ppt-phase7.ps1 -ContentId <id>
+.NOTES
+  Prerequisites: mTLS stack up; rudrm-agent pipe-server running (no
+  --allow-any-client); add-in built Debug and trusted once;
+  HKCU\Software\RUDRM\EnableTestAutomation=1.
+#>
 # site/verify/test-plan.md phase 7, PowerPoint: the scriptable checks P7-40 insert,
 # P7-43 no plaintext in the saved .pptx, P7-44 capture exclusion on every
 # PowerPoint window (incl. the slide show), P7-45 reopen, P7-47 revocation.
@@ -22,6 +45,7 @@ $out = Join-Path ([IO.Path]::GetTempPath()) "rudrm-p7ppt-$(Get-Date -Format yyyy
 New-Item -ItemType Directory $out | Out-Null
 $results = [ordered]@{}
 
+# Poll an add-in API call until its status text matches $pattern (the pane renders asynchronously).
 function Wait-Status($api, [string] $pattern, [int] $seconds = 20) {
     $deadline = (Get-Date).AddSeconds($seconds)
     do {
@@ -32,12 +56,14 @@ function Wait-Status($api, [string] $pattern, [int] $seconds = 20) {
     throw "timed out waiting for /$pattern/; last status: $s"
 }
 
+# Ask the server for a fresh clip grant via drm-client.mjs (returns the grant id).
 function New-Grant {
     $json = node $helper clip alice $ContentId ppt | Out-String
     if ($json -notmatch '"grantId": "([0-9a-f-]{36})"') { throw "clip grant failed:`n$json" }
     return $Matches[1]
 }
 
+# All text in the presentation, shape by shape (for placeholder/secret assertions).
 function Get-AllText($pres) {
     $sb = [Text.StringBuilder]::new()
     foreach ($slide in $pres.Slides) { foreach ($sh in $slide.Shapes) { if ($sh.HasTextFrame) { [void]$sb.AppendLine($sh.TextFrame.TextRange.Text) } } }

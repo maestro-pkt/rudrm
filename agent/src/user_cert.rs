@@ -63,10 +63,14 @@ pub fn trusted_issuer_cns(ca_bundle: Option<&std::path::Path>) -> Vec<String> {
 }
 
 // What the TLS client needs, plus who it is.
+/// The person's certificate plus what TLS needs to sign with it: email,
+/// SHA-256 fingerprint (what the server enrols), and the CNG credentials.
 pub struct UserCert {
+    /// Certificate subject email (CN).
     pub email: String,
     /// SHA-256 of the certificate, uppercase hex - what the server enrols.
     pub fingerprint: String,
+    /// CNG credentials: Windows signs with the non-exportable key.
     pub credentials: CngCredentials,
 }
 

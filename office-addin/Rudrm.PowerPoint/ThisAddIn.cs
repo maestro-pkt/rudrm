@@ -11,9 +11,21 @@ using PowerPoint = Microsoft.Office.Interop.PowerPoint;
 
 namespace Rudrm.PowerPointAddIn
 {
+    /// <summary>
+    /// PowerPoint add-in entry point. Wires PowerPoint's application events to
+    /// <see cref="ClipManager"/> and owns the shared agent client.
+    /// </summary>
+    /// <remarks>
+    /// All crypto and every server call stay in rudrm-agent, reached over the
+    /// named pipe. Picture temp leftovers from a crash are swept at startup
+    /// (PictureTempFile); every handler is guarded so failures log instead of
+    /// becoming a modal dialog, and a failed save takeover cancels closed.
+    /// </remarks>
     public partial class ThisAddIn
     {
+        /// <summary>The named-pipe client to rudrm-agent, shared by all presentations.</summary>
         internal AgentClient Agent { get; private set; }
+        /// <summary>Owns every protected region in every open presentation.</summary>
         internal ClipManager Clips { get; private set; }
         private DrmRibbon _ribbon;
         private readonly List<CustomTaskPane> _panes = new List<CustomTaskPane>();
@@ -71,6 +83,7 @@ namespace Rudrm.PowerPointAddIn
             Agent.Dispose();
         }
 
+        /// <summary>Show (or create) this window's "RUDRM clips" task pane.</summary>
         internal void ShowPendingPane()
         {
             PowerPoint.DocumentWindow window;

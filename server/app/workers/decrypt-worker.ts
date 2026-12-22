@@ -1,17 +1,23 @@
-// Tier D decryption Worker (plan.md §5: "Tier D: Decryption runs in a
-// Worker"). Keys and plaintext live only here, never in the main thread -
-// the page asks this Worker to decrypt and hands back only what's needed
-// to render (text string / image bytes), never the DEK itself.
-//
-// ML-KEM-768 uses @noble/post-quantum, NOT a browser built-in - no browser
-// ships native ML-KEM yet. HKDF-SHA-384 and AES-256-GCM use the browser's
-// native SubtleCrypto - verified cross-implementation against this
-// server's Node:crypto-based wrapping (same derived keys, same wire
-// format once the AES-GCM tag is moved from "iv||tag||ciphertext" - our
-// storage/wire convention - to "iv" + "ciphertext||tag" - what
-// SubtleCrypto's AES-GCM expects).
+/**
+ * @module workers/decrypt-worker
+ * Tier D decryption Worker (plan.md §5: "Tier D: Decryption runs in a
+ * Worker"). Keys and plaintext live only here, never in the main thread -
+ * the page asks this Worker to decrypt and hands back only what's needed
+ * to render (text string / image bytes), never the DEK itself.
+ *
+ * ML-KEM-768 uses @noble/post-quantum, NOT a browser built-in - no browser
+ * ships native ML-KEM yet. HKDF-SHA-384 and AES-256-GCM use the browser's
+ * native SubtleCrypto - verified cross-implementation against this
+ * server's Node:crypto-based wrapping (same derived keys, same wire
+ * format once the AES-GCM tag is moved from "iv||tag||ciphertext" - our
+ * storage/wire convention - to "iv" + "ciphertext||tag" - what
+ * SubtleCrypto's AES-GCM expects). Plaintext copies are cached here so a
+ * blur/refocus re-render needs no re-fetch; "wipe" drops keys + plaintext.
+ * Tier D decryption Worker (plan.md §5: "Tier D: Decryption runs in a
+ */
 import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
 
+/** The ephemeral ML-KEM-768 keypair for the current lease (regenerated per lease). */
 interface ClientKeys {
   publicKey: Uint8Array;
   secretKey: Uint8Array;
@@ -21,6 +27,7 @@ let clientKeys: ClientKeys | null = null;
 const dekCache = new Map<string, ArrayBuffer>();
 const plaintextCache = new Map<string, { kind: string; data: ArrayBuffer }>();
 
+/** Page -> Worker messages: init / lease-ready / decrypt-segment / get-cached / wipe. */
 type InMessage =
   | { type: "init" }
   | {
@@ -33,13 +40,18 @@ type InMessage =
   | { type: "get-cached"; segmentId: string }
   | { type: "wipe" };
 
-/** Exported for unit tests (tests/unit/): the cross-implementation wire conversions. */
+/**
+ * Exported for unit tests (tests/unit/): the cross-implementation wire conversions.
+ * @param bytes - raw bytes.
+ * @returns base64url (no padding).
+ */
 export function toBase64Url(bytes: Uint8Array): string {
   let bin = "";
   for (const b of bytes) bin += String.fromCharCode(b);
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+/** Decodes standard or URL-safe base64 to bytes. (Used for server-sent ciphertexts/keys.) */
 export function fromBase64(b64: string): Uint8Array {
   const bin = atob(b64.replace(/-/g, "+").replace(/_/g, "/"));
   const bytes = new Uint8Array(bin.length);
@@ -50,6 +62,13 @@ export function fromBase64(b64: string): Uint8Array {
 // Our wire/storage convention is iv(12) || authTag(16) || ciphertext.
 // SubtleCrypto's AES-GCM wants `iv` separately and `data` = ciphertext
 // with the tag appended at the end - this reorders one into the other.
+/**
+ * Our wire/storage convention is iv(12) || authTag(16) || ciphertext.
+ * SubtleCrypto's AES-GCM wants `iv` separately and `data` = ciphertext
+ * with the tag appended at the end - this reorders one into the other.
+ * @param blob - iv || authTag || ciphertext.
+ * @returns { iv, data } in SubtleCrypto's shape.
+ */
 export function toSubtleGcmInput(blob: Uint8Array): { iv: Uint8Array; data: Uint8Array } {
   const iv = blob.slice(0, 12);
   const tag = blob.slice(12, 28);

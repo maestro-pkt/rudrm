@@ -1,3 +1,30 @@
+<#
+.SYNOPSIS
+  Turns browser-policies.json into Chrome + Edge machine policy.
+.DESCRIPTION
+  Default: writes a .reg file (import it, or use it in Group Policy
+  Preferences). -Apply: writes HKLM\SOFTWARE\Policies\{Google\Chrome,
+  Microsoft\Edge} directly (run elevated; this is the Intune "platform
+  script" path). The same names are in Google's and Microsoft's ADMX
+  templates if you would rather set them by hand in the Group Policy editor.
+.PARAMETER ServerOrigin
+  The RUDRM server origin, e.g. https://drm.example.com (fills {SERVER_ORIGIN}).
+.PARAMETER UpdateUrl
+  Where the packed extension's update manifest lives (fills {UPDATE_URL}).
+.PARAMETER ExtensionId
+  The extension ID this policy force-installs/pins (fills {EXTENSION_ID}).
+  Default is the development unpacked ID - pass your store ID in production.
+.PARAMETER IssuerCn
+  Client-certificate issuer CN the browser must auto-select (fills {ISSUER_CN}).
+.PARAMETER OutFile
+  Where the .reg file is written (default out\rudrm-browser-policy.reg beside
+  this script). Ignored with -Apply.
+.PARAMETER Apply
+  Write the registry directly instead of producing a .reg file. Elevated only.
+.EXAMPLE
+  .\deploy\policy\browser-policy.ps1 -ServerOrigin https://drm.example.com -UpdateUrl https://example.com/update.xml
+  .\deploy\policy\browser-policy.ps1 -ServerOrigin https://drm.example.com -UpdateUrl https://example.com/update.xml -Apply
+#>
 # Turns browser-policies.json into Chrome + Edge machine policy.
 #   default: writes a .reg file (import it, or use it in Group Policy Preferences)
 #   -Apply : writes HKLM\SOFTWARE\Policies\{Google\Chrome,Microsoft\Edge} directly
@@ -14,6 +41,8 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $spec = Get-Content -Raw (Join-Path $PSScriptRoot "browser-policies.json") | ConvertFrom-Json
+# Placeholders in browser-policies.json are filled per run, never edited in
+# the JSON: one checked-in spec serves every deployment's origin/ID.
 $fill = { param($s) $s.Replace("{EXTENSION_ID}", $ExtensionId).Replace("{UPDATE_URL}", $UpdateUrl).Replace("{SERVER_ORIGIN}", $ServerOrigin).Replace("{ISSUER_CN}", $IssuerCn) }
 $browsers = @(@{ Key = "SOFTWARE\Policies\Google\Chrome"; Edge = $false }, @{ Key = "SOFTWARE\Policies\Microsoft\Edge"; Edge = $true })
 
@@ -47,6 +76,8 @@ if ($Apply) {
   return
 }
 
+# .reg output must be UTF-16LE with the 5.00 header or regedit rejects it;
+# -Apply writes the typed values directly and skips this serialization.
 $esc = { param($s) $s.Replace('\', '\').Replace('"', '\"') }
 $lines = @("Windows Registry Editor Version 5.00", "")
 foreach ($group in $values | Group-Object Key) {

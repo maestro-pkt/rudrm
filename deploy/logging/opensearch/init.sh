@@ -4,6 +4,13 @@
 # (monitors/*.json) and the OpenSearch Dashboards saved objects (index patterns,
 # visualizations, dashboard).
 # Runs in curlimages/curl; safe to re-run (everything is put or imported with overwrite).
+#
+# Environment: OPENSEARCH_ADMIN_PASSWORD (admin basic auth) and
+# VECTOR_OPENSEARCH_PASSWORD (the write-only vector user created below); no
+# arguments. Inputs are the files under /init (templates, monitors/*.json,
+# saved-objects.ndjson - build that with build-saved-objects.py, never by
+# hand). Failure: c() fails the job with the response body visible; the
+# waits loop until OpenSearch/Dashboards report healthy (green/yellow).
 set -eu
 OS=https://opensearch:9200
 OSD=http://opensearch-dashboards:5601
@@ -43,6 +50,8 @@ c -X PUT "$OS/_plugins/_security/api/roles/rudrm_shipper" -H 'Content-Type: appl
   "index_permissions": [{ "index_patterns": ["rudrm-*"],
     "allowed_actions": ["indices:admin/create", "indices:admin/mapping/put",
                         "indices:data/write/index", "indices:data/write/bulk*"] }] }'
+# Password trap: OpenSearch rejects a password too similar to the username,
+# so the dev default is Rudrm-Ship-2026, not anything containing "vector".
 c -X PUT "$OS/_plugins/_security/api/internalusers/vector" -H 'Content-Type: application/json' \
   -d "{\"password\": \"${VECTOR_OPENSEARCH_PASSWORD}\", \"description\": \"Vector log shipper\"}"
 c -X PUT "$OS/_plugins/_security/api/rolesmapping/rudrm_shipper" -H 'Content-Type: application/json' \

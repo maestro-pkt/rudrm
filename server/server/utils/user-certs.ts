@@ -1,3 +1,13 @@
+/**
+ * @module utils/user-certs
+ * Enrolling a user certificate that pki/user-pki.sh issued (docs/user-
+ * management.md). The server holds no CA key: it only checks that what an
+ * admin uploads really is a client certificate from the RUDRM user CA, for
+ * this person, and still good. A private key in the upload is refused, never
+ * stored. Called by api/admin/users/[id]/certs.post.ts; the CA/CRL are
+ * re-read per enrolment so a fresh revocation/issuance is seen at once.
+ * Enrolling a user certificate that pki/user-pki.sh issued (docs/user-
+ */
 import { X509Certificate } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,8 +25,10 @@ import { currentRevokedSerials, isRevoked } from "./crl.ts";
 const PKI_OUT = process.env.PKI_OUT ?? join(process.cwd(), "..", "pki", "out");
 const CLIENT_AUTH = "1.3.6.1.5.5.7.3.2";
 
+/** The email shape a person record must match (also enforced in api/admin/users). */
 export const EMAIL_RE = /^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})+$/;
 
+/** The facts an accepted certificate enrols: fingerprint, serial, subject, validity window, public key. */
 export type CertInfo = {
   fingerprintSha256: string;
   serialNumber: string;
@@ -26,12 +38,22 @@ export type CertInfo = {
   publicKeySpkiDer: string;
 };
 
+/** Certificate check outcome: the enrolment facts, or the HTTP status + reason to answer with. */
 export type CertCheckResult = { ok: true; info: CertInfo } | { ok: false; status: 400 | 409; reason: string };
 
+/** The CN of a DN string (Node renders multi-line "CN=..."), if present. */
 function commonName(subject: string): string | undefined {
   return subject.split("\n").find((l) => l.startsWith("CN="))?.slice(3);
 }
 
+/**
+ * Checks an uploaded user certificate (async: reads the issuer cert + CRL,
+ * checks the certs table for duplicates): exactly one PEM cert, no private
+ * key, issued by our CA for this email, clientAuth, in date, not revoked.
+ * @param pem - the uploaded PEM text.
+ * @param email - the person it must be for (its CN).
+ * @returns the enrolment info, or { status, reason } (400 shape, 409 duplicate).
+ */
 export async function checkUserCertificate(pem: string, email: string): Promise<CertCheckResult> {
   const bad = (reason: string): CertCheckResult => ({ ok: false, status: 400, reason });
   if (typeof pem !== "string" || !pem.trim()) return bad("certificate is required");

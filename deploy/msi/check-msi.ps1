@@ -1,3 +1,24 @@
+<#
+.SYNOPSIS
+  Inspects a built RUDRM MSI's tables without installing anything.
+.DESCRIPTION
+  Opens the MSI database read-only (WindowsInstaller COM, mode 0) and checks
+  the invariants install-time behaviour depends on: the feature tree
+  TierD > Office > TierE, which feature owns each component/registry key,
+  both registry views for each Office bitness, the public properties, the
+  launch conditions, the setup dialog and the rudrm-setup.ps1 custom
+  actions. This catches a broken .wxs edit at build time instead of on a
+  customer's machine; it proves nothing about actually installing (the VM
+  test plan does that).
+.PARAMETER Msi
+  Path to the .msi. Default: the newest out\rudrm-*.msi beside this script.
+.EXAMPLE
+  .\deploy\msi\check-msi.ps1
+  .\deploy\msi\check-msi.ps1 -Msi out\rudrm-1.0.1.msi
+.NOTES
+  Fails (non-zero, after reporting every failure it reaches) on the first
+  wrong invariant family; read-only, no elevation needed.
+#>
 # Inspects a built RUDRM MSI's tables (no install). Fails on the first thing wrong.
 #   .\check-msi.ps1 [-Msi out\rudrm-<version>.msi]
 param([string]$Msi)
@@ -6,6 +27,9 @@ if (-not $Msi) { $Msi = (Get-ChildItem (Join-Path $PSScriptRoot "out\rudrm-*.msi
 $installer = New-Object -ComObject WindowsInstaller.Installer
 $db = $installer.GetType().InvokeMember("OpenDatabase", "InvokeMethod", $null, $installer, @($Msi, 0))
 
+# Rows runs one SQL query against the MSI tables and returns each record as
+# a string array. InvokeMember is used throughout: the WindowsInstaller COM
+# API has no typed PowerShell surface. Mode 0 opens the database read-only.
 function Rows($sql, [int]$cols) {
   # A table the MSI doesn't have (no launch conditions, say) reads as no rows.
   try { $view = $db.GetType().InvokeMember("OpenView", "InvokeMethod", $null, $db, @($sql)) } catch { return ,@() }

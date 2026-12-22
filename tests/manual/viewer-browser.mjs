@@ -9,6 +9,13 @@
 // (ESM ignores NODE_PATH, so the script resolves it from there itself).
 //
 //   node tests/manual/viewer-browser.mjs <contentId> [--who alice] [--channel chrome|msedge] [--out dir]
+//
+// Prerequisites: stack up and seeded, and a viewer item (text, image or
+// document) already created - pass its id as the positional argument; the
+// expected fixtures live in tests/manual/fixtures/. Headless; screenshots
+// go to --out. Verifies: font-scrambled DOM (no plaintext), copy blocked,
+// canvas tiles at their offsets, blur/refocus re-render, Tier E-in-browser
+// refusal, clip/share/print menu gating - the rows are annotated inline.
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -25,6 +32,7 @@ const { chromium } = requireFrom("playwright");
 
 const args = process.argv.slice(2);
 const contentId = args[0];
+/** --name value from argv (after the positional contentId), or the default. */
 const flag = (name, dflt) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : dflt;
@@ -39,6 +47,7 @@ if (!contentId) {
 mkdirSync(out, { recursive: true });
 
 const results = [];
+/** Append one formatted PASS/FAIL line; the report is printed at the end (checks do not abort the run). */
 const check = (id, ok, detail) => results.push(`${id.padEnd(34)} ${ok ? "PASS" : "FAIL"}  ${detail}`);
 
 const browser = await chromium.launch({ channel, headless: true });

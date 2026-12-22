@@ -15,6 +15,14 @@ import type { MtlsContext } from "../../middleware/mtls";
 import { getEffectiveAccess } from "../../utils/access";
 import { assertUuid } from "../../utils/ids";
 
+/**
+ * @module api/content/[id].get
+ * GET /api/content/:id - metadata only (title, window, policies, segment
+ * sizes/kinds, tile positions), never plaintext or keys. User cert;
+ * visible to creator/addressed recipient/share recipient (utils/access.ts,
+ * tombstones 404). A snippet-share holder sees only their segments.
+ * Recipients do not see each other (addressing is the creator's business).
+ */
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
   if (!mtls || mtls.ownerType !== "user") {

@@ -21,6 +21,7 @@ use std::path::Path;
 /// The key folder: SYSTEM and Administrators only, owned by Administrators.
 // SDDL: O: = owner, D:P = a protected (non-inherited) permission list,
 // BA = Administrators, SY = SYSTEM, BU = Users, FA = full access.
+/// The key-folder DACL: SYSTEM and Administrators, full access, inherited.
 pub const KEY_DIR_SDDL: &str = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
 /// `ProgramData\RUDRM` above it (the MSI sets the same): whoever controls it
 /// could swap the key folder or the CA bundle. Users may read.
@@ -79,6 +80,15 @@ fn write_new(file: &Path, contents: &[u8]) -> Result<(), String> {
 
 // The keys of this machine: loaded if they exist (after checking nobody could have
 // planted them), otherwise made. A failed creation leaves nothing behind.
+/// This machine's device keys: loaded if already made, made if not.
+///
+/// Creation makes the two TPM keys, seals a fresh ML-DSA seed under the RSA
+/// sealing key, proves it unseals, and only then writes anything; a failure
+/// leaves nothing behind.
+///
+/// # Errors
+/// `Err` if there is no TPM, the files fail ownership/link checks, or key
+/// creation/sealing fails.
 pub fn load_or_create_keys(data_dir: &Path) -> Result<(DeviceKey, TpmKey), String> {
     let seed_file = data_dir.join(SEED_FILE);
     if seed_file.exists() {
@@ -141,6 +151,11 @@ fn make_keys(data_dir: &Path, seed_file: &Path) -> Result<(DeviceKey, TpmKey), S
 }
 
 // Once the server has enrolled this machine: record the id it assigned.
+/// Records the device id the server assigned at enrolment in `device.json`.
+///
+/// # Errors
+/// `Err` if `id` is not a UUID, the directory is not SYSTEM-owned, or the
+/// file cannot be replaced.
 pub fn set_device_id(data_dir: &Path, id: &str) -> Result<(), String> {
     if !crate::viewer::valid_content_id(id) {
         return Err("the device id is the UUID the server gave at enrolment".into());
@@ -162,6 +177,11 @@ pub fn set_device_id(data_dir: &Path, id: &str) -> Result<(), String> {
 /// Takes the folder over: owner and DACL, on a handle to the folder itself.
 // Set owner and permissions through an open handle (not the path), so the folder
 // can't be swapped between the check and the change.
+/// Sets owner and DACL on `dir` through a handle opened on the folder itself,
+/// so the folder cannot be swapped between checking and changing it.
+///
+/// # Errors
+/// `Err` if the folder cannot be opened or its security cannot be set.
 pub fn protect_dir(dir: &Path, sddl: &str) -> Result<(), String> {
     use std::os::windows::io::AsRawHandle;
     use windows::core::{HSTRING, PCWSTR};

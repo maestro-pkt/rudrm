@@ -1,7 +1,26 @@
 <script setup lang="ts">
+/**
+ * ThemeToggle: light/dark switch shown in the console header (see
+ * `layouts/default.vue`).
+ *
+ * Access/data flow: none — no `/api` calls and no client certificate needed;
+ * usable on public pages too. The only state is the `rudrm-dark` class on
+ * `<html>` plus `localStorage["rudrm-theme"]`.
+ * Lifecycle/hydration: the head script in `nuxt.config.ts` applies the saved
+ * (or OS) choice before first paint; this component only flips that class, and
+ * the visible icon is chosen purely by CSS off the same class, so server and
+ * client render identical markup (no hydration mismatch, no flash).
+ */
 // Light/dark switch. The class on <html> is the only state: the head script in
 // nuxt.config.ts sets it before first paint (saved choice, else the OS), and
 // the icon follows it through CSS, so server and client render the same markup.
+/**
+ * Flip the theme class on `<html>` and persist the choice.
+ *
+ * Storage failure (blocked/private mode) is swallowed on purpose: the class
+ * flip already happened, so the choice simply lasts until the next page load,
+ * when the head script falls back to the OS preference again.
+ */
 function toggle() {
   const dark = document.documentElement.classList.toggle("rudrm-dark");
   try {

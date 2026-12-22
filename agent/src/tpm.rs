@@ -21,14 +21,19 @@ const P256_SPKI_PREFIX: [u8; 27] = [
 
 // A plain C-style enum: copyable and comparable.
 #[derive(Clone, Copy, PartialEq)]
+/// Which kind of TPM key a `TpmKey` holds.
 pub enum TpmAlg {
+    /// ECDSA P-256: signs beside ML-DSA-65 (the TPM half of device auth).
     EcdsaP256,
+    /// RSA-2048: seals (OAEP) the ML-DSA seed at rest.
     Rsa2048,
     /// A restricted RSA-2048 signing key: signs only what the TPM itself states (attestation.rs).
     Attestation,
 }
 
 // Owns a CNG key handle; `Drop` frees it.
+/// A non-exportable key inside the TPM, reached through CNG's platform
+/// crypto provider. Owns the CNG handle; `Drop` frees it.
 pub struct TpmKey {
     key: NCRYPT_KEY_HANDLE,
 }
@@ -50,6 +55,8 @@ impl Drop for TpmKey {
 /// Plain words for the errors a person can do something about.
 // Translate common error codes. `match` works on numbers like `switch`, and here
 // produces a value.
+/// Plain words for the TPM errors a person can act on (lockout, no TPM, not
+/// ready), with the raw code appended for support.
 pub fn tpm_error_message(hr: i32) -> String {
     let what = match hr as u32 {
         0x8028_0921 => "the TPM is in dictionary-attack lockout; wait, or reset it in Windows Security",
@@ -167,6 +174,11 @@ impl TpmKey {
 
     /// ECDSA over SHA-256(data), r||s.
     // "p1363" is the fixed 64-byte r||s signature layout (not DER).
+/// ECDSA P-256 signature over SHA-256(`data`), in P1363 `r || s` form
+/// (64 bytes, not DER) — the encoding the server verifies for the TPM half.
+///
+/// # Errors
+/// `Err` if the key is not P-256 or the TPM refuses to sign.
     pub fn sign_sha256_p1363(&self, data: &[u8]) -> Result<[u8; 64], String> {
         let digest = Sha256::digest(data);
         let mut signature = [0u8; 64];
@@ -180,6 +192,13 @@ impl TpmKey {
     }
 
     // "Seal": encrypt so that only this TPM can decrypt. OAEP is the RSA padding.
+/// Seals `plain` so only this TPM can open it (RSA-OAEP with SHA-256).
+///
+/// This is how the ML-DSA seed rests on disk: sealed here at enrolment,
+/// unsealed by the device service on each start.
+///
+/// # Errors
+/// `Err` if the key cannot encrypt or the plaintext is too long.
     pub fn encrypt_oaep_sha256(&self, plain: &[u8]) -> Result<Vec<u8>, String> {
         let padding = oaep_sha256();
         let mut out = vec![0u8; 512];
@@ -200,6 +219,10 @@ impl TpmKey {
     }
 
     // "Unseal". The output buffer is wiped when destroyed.
+/// Unseals `sealed` with this TPM; the plaintext is wiped on drop.
+///
+/// # Errors
+/// `Err` if the blob was not sealed for this TPM/key or decryption fails.
     pub fn decrypt_oaep_sha256(&self, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, String> {
         let padding = oaep_sha256();
         let mut out = Zeroizing::new(vec![0u8; 512]);
@@ -222,6 +245,10 @@ impl TpmKey {
     /// Removes the key from the TPM's store.
     // `self` by value: this consumes the object, so the compiler forbids using the
     // key afterwards.
+/// Removes the key from the TPM's store. Consumes `self`.
+///
+/// # Errors
+/// `Err` if the TPM refuses to delete the key.
     pub fn delete(mut self) -> Result<(), String> {
         // NCryptDeleteKey frees the handle when it succeeds. The TPM provider
         // refuses the silent flag here (NTE_BAD_FLAGS).

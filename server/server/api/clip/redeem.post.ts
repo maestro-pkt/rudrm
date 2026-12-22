@@ -31,6 +31,15 @@ function fail(statusCode: number, statusMessage: string): never {
   throw createError({ statusCode, statusMessage });
 }
 
+/**
+ * @module api/clip/redeem.post
+ * POST /api/clip/redeem - rudrm-agent (person cert + device signature,
+ * purpose clip-redeem) atomically claims a single-use ClipGrant (conditional
+ * UPDATE is the check), re-runs the policy check, issues a clip license
+ * bound to both identities, and returns segment ciphertext (picture tiles
+ * watermarked with the clipper's name, utils/clip-segments.ts). DEKs come
+ * later per lease (POST /api/clip/lease). Audited.
+ */
 export default defineEventHandler(async (event) => {
   const body = await readBody<RedeemRequest>(event);
   if (!body?.grantId) fail(400, "grantId is required");

@@ -15,6 +15,13 @@
 // Our wire/storage convention is iv(12) || authTag(16) || ciphertext.
 // SubtleCrypto's AES-GCM wants `iv` separately and `data` = ciphertext
 // with the tag appended at the end.
+/**
+ * Reorder one stored blob (iv || tag || ciphertext) into the shape
+ * SubtleCrypto expects: iv separate, ciphertext with the tag appended.
+ *
+ * @param {Uint8Array} blob The stored segment blob.
+ * @returns {{iv: Uint8Array, data: Uint8Array}} SubtleCrypto-ready parts.
+ */
 function toSubtleGcmInput(blob) {
   const iv = blob.slice(0, 12);
   const tag = blob.slice(12, 28);
@@ -25,12 +32,24 @@ function toSubtleGcmInput(blob) {
   return { iv, data };
 }
 
+/**
+ * Decrypt one segment with its DEK. Key material is imported in this
+ * offscreen document only and never returns to page JS.
+ *
+ * @param {BufferSource} dekRawBytes The segment's raw AES-256 key.
+ * @param {BufferSource} ciphertextBlob The stored iv||tag||ciphertext blob.
+ * @returns {Promise<ArrayBuffer>} The plaintext.
+ */
 async function decryptSegment(dekRawBytes, ciphertextBlob) {
   const key = await crypto.subtle.importKey("raw", dekRawBytes, "AES-GCM", false, ["decrypt"]);
   const { iv, data } = toSubtleGcmInput(new Uint8Array(ciphertextBlob));
   return crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, data);
 }
 
+/**
+ * Offscreen-document message entry: only "decrypt-segment" is handled.
+ * Returns true to keep the MV3 message channel open for the async reply.
+ */
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type !== "decrypt-segment") return false;
   decryptSegment(message.dek, message.ciphertext)

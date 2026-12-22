@@ -30,9 +30,14 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Default, Clone)]
+/// What the tray menu shows: usable certificates, the current one, and the
+/// reason there is none.
 pub struct TrayStatus {
+    /// Usable certificate emails, for the menu.
     pub usable: Vec<String>,
+    /// The registered/pinned user, if one is chosen.
     pub current: Option<String>,
+    /// Why there is no usable current user, if so.
     pub error: Option<String>,
 }
 
@@ -58,10 +63,13 @@ const ID_FIRST_USER: usize = 100;
 /// Handle to the tray thread: tell it the status changed.
 #[derive(Clone)]
 // A struct with no fields: just something to hang `refresh()` on.
+/// Handle to the tray thread: tell it the status changed.
 pub struct Tray;
 
 impl Tray {
     // Cross-thread: post a message to the tray thread instead of touching its window.
+/// Asks the tray thread to rebuild its menu from the latest status.
+/// Cross-thread: posts a message instead of touching the tray window.
     pub fn refresh(&self) {
         if let Some(h) = HWND_VALUE.get() {
             unsafe {

@@ -16,6 +16,11 @@
 # to the current CA (make-pki.sh rebuilds it), or (license) not matching the KMS key. None is
 # recorded in the CA's index, so none can be revoked through the CRL: production issues them
 # through the real CA (deploy/README.md "Key backends").
+#
+# Environment: SERVER_NAME (tls mode, server identity name; default kms),
+# SIGNER_LABEL (license mode, CN suffix; default KMS). Inputs are the dev
+# PKI under /pki plus, in license mode, the public key the init job left in
+# /kms-state; MODE is the only argument (${1:?...} dies on anything else).
 set -eu
 MODE=${1:?tls or license}
 umask 077
@@ -33,6 +38,8 @@ if [ "$MODE" = tls ]; then
     openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out "/tmp/$1.key"
     openssl req -new -key "/tmp/$1.key" -subj "$2" -out "/tmp/$1.csr"
     printf '%s\n' "$3" > "/tmp/$1.ext"
+    # Plain x509 -req, not openssl ca: these certs deliberately never enter
+    # the CA index (see header), and a random serial avoids index state.
     openssl x509 -req -in "/tmp/$1.csr" -CA "$CA/intermediate.crt" -CAkey "$CA/intermediate.key" \
       -set_serial "0x$(openssl rand -hex 16)" -days 90 -sha384 -extfile "/tmp/$1.ext" -out "/tmp/$1.crt"
     cat "/tmp/$1.crt" "$CA/intermediate.crt" > "$OUT/$1.crt"

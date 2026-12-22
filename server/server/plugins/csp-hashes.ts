@@ -1,3 +1,9 @@
+/**
+ * @module plugins/csp-hashes
+ * Per-page CSP (see server/utils/csp.ts): on render:response, replaces the
+ * default policy with one allowing exactly this page's inline-script hashes
+ * (Nuxt's bootstrap/import-map scripts) - never 'unsafe-inline'.
+ */
 import { contentSecurityPolicy, inlineScriptHashes } from "../utils/csp";
 
 // See server/utils/csp.ts. `render:response` runs after the page is rendered

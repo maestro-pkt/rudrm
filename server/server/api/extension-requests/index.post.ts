@@ -24,6 +24,14 @@ function fail(statusCode: number, statusMessage: string): never {
   throw createError({ statusCode, statusMessage });
 }
 
+/**
+ * @module api/extension-requests/index.post
+ * POST /api/extension-requests {contentId, shareId?} - ask the creator for
+ * more time after access timed out (addressed window closed, or a share
+ * expired). User cert. Only time-ended access qualifies; one open request
+ * per person/item (unique index catches races). Creator told over SSE;
+ * nothing granted until decided. Audited.
+ */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const body = await readBody<{ contentId?: string; shareId?: string; message?: string }>(event);
