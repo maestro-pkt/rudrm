@@ -141,6 +141,13 @@
       "when": 1797946581715,
       "tag": "0019_device_boot_state",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797980013449,
+      "tag": "0020_rename_enrolments",
+      "breakpoints": true
     }
   ]
 }
