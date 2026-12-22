@@ -29,10 +29,15 @@
     <MajorUpgrade DowngradeErrorMessage="A newer version of RUDRM is already installed." />
     <MediaTemplate EmbedCab="yes" />
     <UIRef Id="RudrmUI" />
+    <!-- The wizard's license page: build-msi.ps1 renders the repo LICENSE as RTF. Without this
+         the page shows WiXUI's lorem-ipsum placeholder. -->
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
 
     <!-- Inputs. SERVER is required (https://). CABUNDLE is required for Office and Tier E.
          msiexec /i rudrm.msi ADDLOCAL=TierD,Office,TierE SERVER=https://drm.example.com CABUNDLE=C:\ca.pem -->
-    <Property Id="SERVER" Secure="yes" />
+    <!-- A build made with build-msi.ps1 -Server/-CaBundle bakes both in as defaults (an install-time
+         SERVER=/CABUNDLE= still overrides); without them this stays the generic installer. -->
+    <?if $(var.DefaultServer) != ""?><Property Id="SERVER" Value="$(var.DefaultServer)" Secure="yes" /><?else?><Property Id="SERVER" Secure="yes" /><?endif?>
     <Property Id="CABUNDLE" Secure="yes" />
     <Property Id="TRUSTCA" Secure="yes" />
     <Property Id="WRITEBROWSERPOLICY" Value="1" Secure="yes" />
@@ -70,6 +75,9 @@
     <!-- 0.9.x had no feature markers and installed everything, which is also the default here. -->
     <SetProperty Id="ADDLOCAL" Action="SetAddLocalTierD" Value="TierD" Before="CostInitialize" Sequence="both" Condition="NOT Installed AND NOT ADDLOCAL AND HAS_TIERD AND NOT HAS_OFFICE" />
     <SetProperty Id="ADDLOCAL" Action="SetAddLocalOffice" Value="TierD,Office" Before="CostInitialize" Sequence="both" Condition="NOT Installed AND NOT ADDLOCAL AND HAS_OFFICE AND NOT HAS_TIERE" />
+    <!-- Bundled CABUNDLE defaults to the shipped PEM's installed path; after CostInitialize, when
+         CommonAppDataFolder exists. An install-time CABUNDLE= or a recorded one still wins. -->
+    <?if $(var.BundledCaFile) != ""?><SetProperty Id="CABUNDLE" Action="SetBundledCaBundle" Value="[CommonAppDataFolder]RUDRM\ca-bundle.pem" After="CostInitialize" Sequence="both" Condition="NOT CABUNDLE AND NOT EXISTING_CABUNDLE" /><?endif?>
 
     <CustomAction Id="NeedServer" Error="RUDRM needs the address of your RUDRM server, starting with https:// (SERVER=https://drm.example.com)." />
     <CustomAction Id="NeedCaBundle" Error="The RUDRM CA bundle is required for the Office add-ins and Tier E (CABUNDLE=C:\path\ca-bundle.pem)." />
@@ -128,8 +136,10 @@
 
     <Feature Id="TierD" Title="View in Chrome or Edge (Tier D)" Description="Settings and the RUDRM CA. Nothing else to install: people only need their own certificate." Level="1" Display="expand" AllowAbsent="no">
       <ComponentRef Id="DataFolder" />
+      <?if $(var.BundledCaFile) != ""?><ComponentRef Id="BundledCaFile" /><?endif?>
       <ComponentRef Id="SettingServer" />
       <ComponentRef Id="SetupScript" />
+      <ComponentRef Id="LicenseFiles" />
       <ComponentRef Id="MarkerTierD" />
       <Feature Id="Office" Title="Word and PowerPoint (adds the agent and device service)" Description="Clips into Office. Needs the CA bundle." Level="1" AllowAbsent="yes">
         <ComponentRef Id="DeviceDataFolder" />
@@ -163,6 +173,12 @@
         <PermissionEx Sddl="O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" />
       </CreateFolder>
     </Component>
+    <?if $(var.BundledCaFile) != ""?>
+    <!-- A build-time CABUNDLE: the PEM ships inside the MSI, landing on the copy the agent reads. -->
+    <Component Id="BundledCaFile" Directory="RudrmData" Bitness="always64">
+      <File Id="BundledCaPem" Name="ca-bundle.pem" Source="$(var.BundledCaFile)" KeyPath="yes" />
+    </Component>
+    <?endif?>
   </Fragment>
 
   <Fragment>
@@ -284,6 +300,11 @@
       <!-- The setup script and the marker values that an upgrade reads to keep the same features. -->
       <Component Id="SetupScript" Bitness="always64">
         <File Id="RudrmSetupScript" Source="$(var.SetupScript)" KeyPath="yes" />
+      </Component>
+      <!-- Apache-2.0: the license and third-party notices ship in the top-level install folder. -->
+      <Component Id="LicenseFiles" Bitness="always64" Guid="{397E92F8-83B0-4512-A304-C236EBF16652}">
+        <File Id="LicenseFile" Name="LICENSE" Source="$(var.LicenseFile)" KeyPath="yes" />
+        <File Id="NoticeFile" Name="NOTICE" Source="$(var.NoticeFile)" />
       </Component>
       <Component Id="MarkerTierD" Bitness="always64"><RegistryValue Root="HKLM" Key="SOFTWARE\RUDRM\Agent\Features" Name="TierD" Type="integer" Value="1" KeyPath="yes" /></Component>
       <Component Id="MarkerOffice" Bitness="always64"><RegistryValue Root="HKLM" Key="SOFTWARE\RUDRM\Agent\Features" Name="Office" Type="integer" Value="1" KeyPath="yes" /></Component>

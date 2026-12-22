@@ -53,6 +53,27 @@ deploy/msi/build-msi.ps1 -Version 1.0.1
 -EdgeExtensionId haladcckmbghcakifkgfmkkldpfpjbei
 ```
 
+**Baked-in server and CA (optional).** Pass `-Server https://drm.example.com` and/or
+`-CaBundle C:\ca\ca-bundle.pem` to build an installer that already carries them: installs then
+need no `SERVER=`/`CABUNDLE=` arguments (an install-time value still overrides the baked one for
+that install). The PEM ships inside the MSI and lands at `C:\ProgramData\RUDRM\ca-bundle.pem`.
+With `-CaBundle` the output is named for the bundle root's organization, for example
+`rudrm-acme-corp-1.0.8.msi` (spaces and special characters in the name become dashes). Without either option the regular generic
+`rudrm-<version>.msi` is built, exactly as before (the release flow in `deploy/release.ps1`
+uses that name and passes neither option).
+
+```
+deploy/msi/build-msi.ps1 -Version 1.0.8 -Server https://drm.example.com -CaBundle C:\ca\ca-bundle.pem
+```
+
+**Licensing.** RUDRM is released under the Apache License 2.0 (repo-root `LICENSE`). Every build
+also copies `LICENSE` and `NOTICE` into `out/` beside the MSI (`deploy/release.ps1` uploads them
+with the release), and the MSI installs both into the top of `C:\Program Files\RUDRM` on the
+user's machine. The setup wizard's license page shows the same Apache text (rendered as RTF at
+build time; without that wiring it would show placeholder text). `NOTICE` names the third-party software redistributed with the endpoint
+components; regenerate its crate list after changing `agent/` dependencies (the command is at
+the end of `NOTICE`).
+
 Group Policy (`deploy/policy`) overrides any of them. The helpers use the service's key only with
 these machine settings, never with `--config` or `RUDRM_AGENT_CONFIG`.
 
@@ -62,7 +83,7 @@ unset on real machines.
 
 **What it doesn't do:**
 
-- **Enroll the device.** Nothing to run: the service enrols itself. A company certificate admits it at once (set `MachineCertIssuer`, `DEVICE_ENROL_CA_DIR` on the server); otherwise approve it in **Admin → Devices**. See [people and devices guide](/configure/people).
+- **Enroll the device.** Nothing to run: the service enrolls itself. A company certificate admits it at once (set `MachineCertIssuer`, `DEVICE_ENROLL_CA_DIR` on the server); otherwise approve it in **Admin → Devices**. See [people and devices guide](/configure/people).
 - **Make Office trust the add-ins.** They're signed with whatever certificate the build used. On
   the dev machine that's a self-signed certificate, so each user gets Office's trust prompt. For
   production, sign with a real code-signing certificate and push it to Trusted Publishers by
@@ -106,9 +127,10 @@ named by `git remote get-url origin`:
 - release `v1.0.1` gets the MSI, the extension zip and `SHA256SUMS-1.0.1.txt` as attachments.
 
 Set `FORGEJO_TOKEN` first (an access token with `write:repository` and `write:package`; use
-`FORGEJO_USER` or `-User` if the registry login isn't the repo owner). Pass the same
-`-ChromeExtensionId` / `-EdgeExtensionId` as for `build-msi.ps1`. `-NoUpload` builds and touches
-nothing remote.
+`FORGEJO_USER` or `-User` if the registry login isn't the repo owner). `-EdgeExtensionId` defaults
+to the RUDRM Edge Add-ons listing (`haladcckmbghcakifkgfmkkldpfpjbei`); pass another for your own
+listing. Chrome has no default, so pass `-ChromeExtensionId` once there is a listing.
+`build-msi.ps1` alone has no defaults. `-NoUpload` builds and touches nothing remote.
 
 Before it builds, the script checks the token, a clean working tree, that `HEAD` is pushed (the
 release tag points at it) and that the release doesn't exist yet. It never overwrites a release.

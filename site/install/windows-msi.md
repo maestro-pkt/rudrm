@@ -22,7 +22,7 @@ away, and leftovers are removed when PowerPoint starts ([threat model](/security
 Word needs no file.
 
 `Office` needs `TierD`, and `TierE` needs `Office`: the protected viewer is the agent, and Tier E
-needs the enrolled device. The device enrols itself after install (see [Enroll a device](/configure/devices)).
+needs the enrolled device. The device enrolls itself after install (see [Enroll a device](/configure/devices)).
 
 ## 1. What you need first
 
@@ -66,12 +66,15 @@ path was entered. The file itself is validated during install by the setup scrip
 full path to a PEM certificate file that exists and can be read. If it is wrong, the install rolls
 back and the exact reason is the last line of `C:\ProgramData\RUDRM\msi-setup.log` (and in the MSI
 log). The setup script runs as the SYSTEM account, so use a local disk or a share the computer
-account can read. A drive letter mapped for your own sign-in is refused.
+account can read. A drive letter mapped for your own sign-in is refused. An installer built with
+`build-msi.ps1 -Server … -CaBundle …` already carries both values (see
+[build the MSI](/install/msi-build)); the usual properties still override them per install.
 
 ### If setup fails
 
 - `C:\ProgramData\RUDRM\msi-setup.log` — the setup script's reason (bad `CABUNDLE`, unreadable CA
-  file, browser policy refused, and so on). Written only when the script itself fails.
+  file, browser policy refused, and so on). Also holds a `WARNING` line, on an install that
+  otherwise succeeds, when the bundle's roots are not trusted on this PC and `TRUSTCA` was not set.
 - The newest `MSI*.LOG` in the installing user's `%TEMP%` folder — the verbose Windows Installer
   log of the whole install, written for every install (interactive or `/qn`). `/l*v <path>` names
   a fixed file instead.
@@ -83,7 +86,7 @@ account can read. A drive letter mapped for your own sign-in is refused.
 | ----------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `SERVER`                | none (required)          | The server's address, `https://...`. Written to `HKLM\SOFTWARE\RUDRM\Agent\Server`, and to the extension's managed setting                           |
 | `CABUNDLE`              | none (required for B, C) | Path of the PEM CA file. Copied to `C:\ProgramData\RUDRM\ca-bundle.pem`; the agent reads the copy                                                    |
-| `TRUSTCA`               | off                      | `1` trusts the bundle's root certificates machine-wide (browsers then accept the server). Only roots it added are ever removed again                 |
+| `TRUSTCA`               | off                      | `1` trusts the bundle's root certificates machine-wide (browsers then accept the server). Only roots it added are ever removed again. Off (or unset), setup checks whether the bundle's roots are already in the machine store and warns — in the MSI log and `msi-setup.log` — when they are not: browsers then show "Your connection isn't private" for the server until the CA is trusted |
 | `WRITEBROWSERPOLICY`    | `1`                      | `0` writes no browser policy: for fleets that manage Chrome/Edge policy centrally (below)                                                            |
 | `MACHINECERTISSUER`     | none                     | Common name of your company CA, so PCs enroll with their machine certificate and nobody approves them ([people and devices guide](/configure/people)) |
 | `DEVICEID`, `DEVICEKEY` | none                     | **Test machines without a TPM only.** Never shown in setup                                                                                           |
@@ -97,7 +100,7 @@ becomes A+B+C.
 
 **Uninstall** removes what the installer wrote: files, registry, the browser policy values and the
 root certificates it added. It does not remove `C:\ProgramData\RUDRM\device` (the device key), so a
-reinstall needs no new enrolment, and it leaves any policy or root someone else set.
+reinstall needs no new enrollment, and it leaves any policy or root someone else set.
 
 ## 3. Check the install
 
@@ -109,7 +112,7 @@ Get-ItemProperty HKLM:\SOFTWARE\RUDRM\Agent | Select Server, CaBundle
 ```
 
 Then, as the person, open the server's address in Chrome or Edge. For Tier E and Office, the device
-enrols itself shortly after the service starts (it retries if the server is unreachable) and appears under Admin → Devices on the server
+enrolls itself shortly after the service starts (it retries if the server is unreachable) and appears under Admin → Devices on the server
 ([Enroll a device](/configure/devices)). If something is off, see [Troubleshooting](/maintain/troubleshooting).
 
 ## 4. Each person's certificate
@@ -136,7 +139,7 @@ If a PC has the agent but no extension, Tier E still works through the link.
 ### Installing the extension by hand (until a store listing exists)
 
 The installer can't install the extension yet (no store IDs). Without it the viewer shows a notice
-and the **Open in protected viewer** link still works. To get the one-click behaviour:
+and the **Open in protected viewer** link still works. To get the one-click behavior:
 
 **For IT** (every PC, no user steps):
 
@@ -172,4 +175,4 @@ should install with `WRITEBROWSERPOLICY=0` and set the same three policies centr
 (`deploy/policy/browser-policies.json`).
 
 Force-installing a Web Store extension works on PCs that are not domain-joined, but the browser
-then shows "managed by your organisation".
+then shows "managed by your organization".

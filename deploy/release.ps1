@@ -13,7 +13,8 @@
   is the bare version; the Forgejo release is v<version>.
 .PARAMETER ChromeExtensionId
 .PARAMETER EdgeExtensionId
-  Our store listing IDs, passed to build-msi.ps1; empty until a listing exists.
+  Our store listing IDs, passed to build-msi.ps1. Edge defaults to our Edge
+  Add-ons listing; Chrome is empty until a listing exists.
 .PARAMETER User
   Registry login name when it is not the repo owner (default $env:FORGEJO_USER).
 .PARAMETER NoUpload
@@ -49,9 +50,9 @@
 #Requires -Version 7
 param(
   [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
-  # Our Chrome Web Store / Edge Add-ons IDs, passed to build-msi.ps1 (empty until a listing exists).
+  # Our Chrome Web Store / Edge Add-ons IDs, passed to build-msi.ps1 (Chrome: no listing yet).
   [string]$ChromeExtensionId = "",
-  [string]$EdgeExtensionId = "",
+  [string]$EdgeExtensionId = "haladcckmbghcakifkgfmkkldpfpjbei",
   # Registry login name when it isn't the repo owner.
   [string]$User = $env:FORGEJO_USER,
   [switch]$NoUpload,
@@ -113,6 +114,11 @@ $assets = @($msi, $ext)
 $lines = foreach ($f in $assets) { "{0}  {1}" -f (Get-FileHash $f -Algorithm SHA256).Hash.ToLowerInvariant(), (Split-Path $f -Leaf) }
 [IO.File]::WriteAllText($sums, (($lines -join "`n") + "`n"), (New-Object Text.UTF8Encoding $false))
 $assets += $sums
+# Apache-2.0 requires the LICENSE and NOTICE to travel with the distribution.
+foreach ($f in @((Join-Path $repo "deploy\msi\out\LICENSE"), (Join-Path $repo "deploy\msi\out\NOTICE"))) {
+  if (-not (Test-Path $f)) { throw "license file not found (build-msi.ps1 copies it to out/): $f" }
+  $assets += $f
+}
 
 if ($NoUpload) {
   Write-Output "built (nothing uploaded): ${image}:$Version"

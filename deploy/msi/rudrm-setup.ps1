@@ -85,7 +85,7 @@ function Set-Recorded($name, $values) {
   if ($values.Count) { New-ItemProperty $agentKey -Name $name -PropertyType MultiString -Value ([string[]]$values) -Force | Out-Null }
   else { Remove-ItemProperty $agentKey -Name $name -ErrorAction SilentlyContinue }
 }
-# Splits a PEM bundle by hand (no certutil dependency as SYSTEM): each armoured
+# Splits a PEM bundle by hand (no certutil dependency as SYSTEM): each armored
 # block becomes an X509Certificate2, roots and intermediates alike - callers
 # filter self-signed (Subject -eq Issuer) when only roots should be trusted.
 function Get-BundleCerts($path) {
@@ -222,6 +222,30 @@ if ($CaBundle) {
     Set-Recorded "TrustedRoots" $now
   } elseif ($TrustCa -eq "0") {
     Remove-RecordedRoots
+  }
+
+  # Say so plainly when the bundle's roots are not in this machine's store and setup was not asked
+  # to trust them: browsers then refuse the server certificate ("Your connection isn't private").
+  # The install still succeeds (a fleet may push the root separately), so this only warns - into
+  # the MSI log (console output) and msi-setup.log, which otherwise records only failures. A
+  # warning must never fail the install, hence the catch-all.
+  if ($TrustCa -ne "1") {
+    try {
+      $roots = @($certs | Where-Object { $_.Subject -eq $_.Issuer })
+      if ($roots.Count) {
+        $store = New-Object Security.Cryptography.X509Certificates.X509Store "Root", "LocalMachine"
+        try {
+          $store.Open("ReadOnly")
+          $missing = @($roots | Where-Object { -not $store.Certificates.Find("FindByThumbprint", $_.Thumbprint, $false).Count })
+        } finally { $store.Close() }
+        if ($missing.Count) {
+          $warn = "WARNING {0} Configure: {1} root certificate(s) in {2} are not trusted on this PC and TRUSTCA was not set ({3}). Browsers will show 'Your connection isn't private' errors for the RUDRM server until this CA is trusted - rerun setup with TRUSTCA=1 or push the root by policy." -f (Get-Date -Format s), $missing.Count, $CaBundle, ($missing.Thumbprint -join ",")
+          [Console]::WriteLine($warn)
+          try { New-Item -ItemType Directory -Force -Path $dataDir | Out-Null } catch { }
+          Add-Content -LiteralPath (Join-Path $dataDir "msi-setup.log") -Value $warn -ErrorAction SilentlyContinue
+        }
+      }
+    } catch { }
   }
 }
 

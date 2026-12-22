@@ -20,8 +20,42 @@ TODO:
 - [ ] Add AI guided caveat to README.md. 30+ years of dev guiding and evaluating what the AI produced.
 - [ ] add LICENSE to installer
 
+---
+
+## User flow diagrams
+
+We want to create a new section of the "site" page that shows what is happening behind the scenes with RUDRM. Each scenario will show what action a user takes, how they interact with the RUDRM server, how the server works with other RUDRM components and the response to the user. We want the diagrams to be styled like archify and contain architecture, sequence, activity diagrams.
+
+The scenarios are:
+
+- [ ] RUDRM is installed on Alice's computer that does not have TPM
+  - [ ] RUDRM admin reviews the risk and rejects alice's computer
+- [ ] Bob sends Alice a piece of content to view
+  - [ ] Show what Alice can do on a non-TPM computer
+
+- [ ] RUDRM is installed on Alice's computer with TPM
+  - [ ] RUDRM admin approves the computer
+- [ ] Alice logs in and creates content and sends to Bob
+- [ ] Bob logs in and views content on Tier-D
+- [ ] Bob logs in to a computer with TPM and views content on Tier-E
+- [ ] Bob copies a snippet to word
+- [ ] Bob copies a snippet to Powerpoint
+- [ ] Bob requests print
+  - [ ] Alice approves print
+    - [ ] Bob prints
+  - [ ] Alice denies print
+
+- [ ] Suggest other scenario workflows that would exercise portions of RUDRM that haven't been shown yet.
+
+---
+
+- [ ] explain that a Tier-E browser/OS inside of a VM didn't detect when a screenshot was done in the host OS. From Windows 11 i was able to screenshot a Tier-E windows 11 instance inside of Virtualbox with TPM 2.0 enabled.
+  - [ ] Can the protected viewer detect if it is inside of a VM?
+
+## Add license to repo and installs
+
 ```
-• Use Apache 2.0 for the installer scripts and wrapper. Most projects keep the build and installer scripts (e.g., WiX, NSIS, Inno Setup, or shell scripts) in the same repository under the same LICENSE file so contributors and users deal with a single legal framework.
+• Use Apache 2.0 for the installer and write the LICENSE file so contributors and users deal with a single legal framework.
 • Include required files in the output directory. Per the Apache License 2.0 application guidelines, the installer must drop a copy of the LICENSE file and any upstream NOTICE file into the top-level installation folder on the user's machine.
 ```
 
@@ -162,14 +196,14 @@ seeded device alice-laptop (Tier E, device-01) (cert D8E5EC780AD6D524...)
 Limit with the install approach: The main limit: a local administrator, which includes anyone installing it themselves, could use their machine certificate to enroll a software key and copy it to another PC. Only TPM attestation would stop that, and it's left for later. Hardware Root Of Trust and Device Identity: TPM 2.0 supports a few options for proving a TPM identity to a third party. There are tradeoffs of privacy and security here. There are ways to prove to a remote system that a key is held by a TPM, without identifying a TPM device ID—this is known as anonymous attestation. You can also do the opposite—attesting a unique device ID—which is useful for, say, an enterprise VPN that requires signing in from a company-controlled device.
 
 - [x] in a previous conversation about creating the installer, claude said the following two topics were not covered by the existing installer. By covering the two topics, how does that improve RUDRM?
-  - **TPM key attestation and PCR quote** (`NCryptCreateClaim`, AIK, EK certificate chain to the TPM vendor). Phase A proves the key is non-exportable on _some_ TPM only by trusting enrolment. This needs its own plan.
+  - **TPM key attestation and PCR quote** (`NCryptCreateClaim`, AIK, EK certificate chain to the TPM vendor). Phase A proves the key is non-exportable on _some_ TPM only by trusting enrollment. This needs its own plan.
   - **Authenticode-signing rudrm-agent and the MSI.** The add-in checks the install path instead.
 
 Your response:
 
 ```
 
-Both close the same gap. Tier E currently trusts the enrolled device and the installed agent on the strength of enrolment and an install path. These two features would let the server and the add-ins check those claims.
+Both close the same gap. Tier E currently trusts the enrolled device and the installed agent on the strength of enrollment and an install path. These two features would let the server and the add-ins check those claims.
 
 TPM key attestation and PCR quote
 
@@ -177,14 +211,14 @@ What changes today:
 
 - The device service makes a TPM key and the server checks its signatures. Nothing proves the key lives in a real TPM, so software that sends a self-made ECDSA key is accepted.
 - DEVICE_REQUIRE_TPM=1 therefore only proves that a key was presented.
-- Enrolment (admin approval, or a valid company machine certificate) is the only thing standing behind the claim that the key is non-exportable.
+- Enrollment (admin approval, or a valid company machine certificate) is the only thing standing behind the claim that the key is non-exportable.
 
 Key attestation (EK chain to the vendor, AIK, NCryptCreateClaim):
 
 - The server can verify that the device key is non-exportable and held by a genuine TPM from a known vendor.
-- An emulated or software-only "device" can no longer enrol or auto-admit.
-- A leaked machine certificate alone would no longer be enough to enrol a fake device.
-- The check happens at enrolment and can be repeated at the 90-day re-verification.
+- An emulated or software-only "device" can no longer enroll or auto-admit.
+- A leaked machine certificate alone would no longer be enough to enroll a fake device.
+- The check happens at enrollment and can be repeated at the 90-day re-verification.
 
 PCR quote:
 

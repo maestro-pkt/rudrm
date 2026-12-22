@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-  Builds deploy/msi/out/rudrm-<version>.msi from Release builds of the agent
-  and both Office add-ins.
+  Builds deploy/msi/out/rudrm-<version>.msi (or rudrm-<organization>-<version>.msi
+  when -CaBundle is given) from Release builds of the agent and both Office add-ins.
 .DESCRIPTION
   Builds the Rust agent and the Word/PowerPoint VSTO add-ins first (unless
   -NoBuild), generates the native-messaging host manifest for exactly the
@@ -21,15 +21,29 @@
   Package the binaries already under agent\target\release and the add-ins'
   bin\Release, skipping cargo/MSBuild. The packaging equivalent of a stale
   build: only for re-running WiX after a packaging-only change.
+.PARAMETER Server
+  Optional https:// server address baked into the MSI as the SERVER default, so
+  installs need no SERVER= argument. An install-time SERVER= still overrides it.
+.PARAMETER CaBundle
+  Optional PEM CA bundle baked into the MSI: it ships inside the installer and
+  becomes the CABUNDLE default, so installs need no CABUNDLE= argument. The
+  output file is then named rudrm-<organization>-<version>.msi, the organization
+  read from the bundle's root certificate with spaces and special characters
+  replaced by dashes (for example rudrm-acme-corp-1.0.9.msi). Without
+  -Server/-CaBundle the regular generic MSI is built, exactly as before.
 .EXAMPLE
   .\deploy\msi\build-msi.ps1 -Version 1.0.1 -ChromeExtensionId <id> -EdgeExtensionId <id>
+.EXAMPLE
+  .\deploy\msi\build-msi.ps1 -Version 1.0.8 -Server https://drm.example.com -CaBundle C:\ca\ca-bundle.pem
+  Builds out\rudrm-<organization from the bundle>-1.0.8.msi with both baked in.
 .NOTES
   Needs cargo, Visual Studio 2026 MSBuild (Office workload) and WiX 7; the
   WiX EULA is accepted once by hand (wix eula accept wix7), not by this script.
 #>
-# Builds deploy/msi/out/rudrm-<version>.msi from Release builds of the agent and
-# both add-ins. Builds them first unless -NoBuild. Needs: cargo, Visual Studio
-# 2026 MSBuild (Office workload), and WiX 7 (`dotnet tool install --global wix`).
+# Builds deploy/msi/out/rudrm-<version>.msi (rudrm-<organization>-<version>.msi with
+# -CaBundle) from Release builds of the agent and both add-ins. Builds them first unless
+# -NoBuild. Needs: cargo, Visual Studio 2026 MSBuild (Office workload), and WiX 7
+# (`dotnet tool install --global wix`).
 # WiX 7 asks you to accept its EULA once (`wix eula accept wix7`), which this
 # script deliberately doesn't do for you.
 param(
@@ -42,7 +56,10 @@ param(
   # The development extension ID (its public key is in the repo) is NOT allowed to call the agent in a build
   # for customers; add it only for a test machine that loads the unpacked extension.
   [switch]$IncludeDevExtensionId,
-  [switch]$NoBuild
+  [switch]$NoBuild,
+  # Baked-in SERVER/CABUNDLE defaults (empty: generic build, both stay install-time properties).
+  [string]$Server = "",
+  [string]$CaBundle = ""
 )
 $ErrorActionPreference = "Stop"
 $repo = Resolve-Path (Join-Path $PSScriptRoot "..\..")
@@ -63,8 +80,56 @@ if (-not $NoBuild) {
 foreach ($id in $ChromeExtensionId, $EdgeExtensionId) {
   if ($id -and $id -notmatch '^[a-p]{32}$') { throw "not an extension ID (32 letters a-p): $id" }
 }
+
+# The organization a bundled CA names the output file after: the root cert's O=, else any
+# cert's O=, else CN=. Split on commas (a value with an escaped comma would misparse; PKI
+# organization names in bundles do not contain one).
+function Get-BundleOrg($path) {
+  $text = Get-Content -Raw -LiteralPath $path
+  $certs = @([regex]::Matches($text, "-----BEGIN CERTIFICATE-----(.+?)-----END CERTIFICATE-----", "Singleline") | ForEach-Object {
+    $der = [Convert]::FromBase64String(($_.Groups[1].Value -replace "\s", ""))
+    New-Object Security.Cryptography.X509Certificates.X509Certificate2 (,$der)
+  })
+  if (-not $certs.Count) { throw "no certificate in CA bundle: $path" }
+  $ordered = @($certs | Where-Object { $_.Subject -eq $_.Issuer }) + @($certs | Where-Object { $_.Subject -ne $_.Issuer })
+  foreach ($key in "O=", "CN=") {
+    foreach ($c in $ordered) {
+      foreach ($part in ($c.Subject -split ",")) {
+        $part = $part.Trim()
+        if ($part.StartsWith($key)) { return $part.Substring(2).Trim() }
+      }
+    }
+  }
+  throw "CA bundle has no organization (O=) or common name (CN=) to name the installer after: $path"
+}
+
+# Baked-in server/CA: validated here so a typo fails the build, not the customer's install.
+# -CaBundle also names the output; without it the generic rudrm-<version>.msi is built.
+$bundledCa = ""
+$msiName = "rudrm-$Version.msi"
+if ($Server -and $Server -notmatch '^https://[A-Za-z0-9.\-]+(:[0-9]{1,5})?/?$') { throw "the server address must be https://host[:port]: $Server" }
+if ($CaBundle) {
+  if (-not (Test-Path -LiteralPath $CaBundle -PathType Leaf)) { throw "CA bundle not found: $CaBundle" }
+  $bundledCa = (Resolve-Path -LiteralPath $CaBundle).Path
+  $safeOrg = ((Get-BundleOrg $bundledCa).Trim().ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-')
+  if (-not $safeOrg) { throw "CA bundle organization is empty after sanitizing" }
+  $msiName = "rudrm-$safeOrg-$Version.msi"
+}
 $out = Join-Path $PSScriptRoot "out"
 New-Item -ItemType Directory -Force $out | Out-Null
+# Apache-2.0: LICENSE and NOTICE travel with the MSI (and inside it, to the top of
+# Program Files\RUDRM) so every distributor keeps the single legal framework intact.
+Copy-Item (Join-Path $repo "LICENSE") (Join-Path $out "LICENSE") -Force
+Copy-Item (Join-Path $repo "NOTICE") (Join-Path $out "NOTICE") -Force
+# The setup wizard's license page renders RTF: render LICENSE as RTF (paragraphs kept, source
+# line wraps joined) so the page shows the Apache text instead of WiXUI's lorem ipsum.
+$licenseText = Get-Content -Raw -LiteralPath (Join-Path $repo "LICENSE")
+$paras = foreach ($p in ($licenseText -split "`r?`n`r?`n")) {
+  (($p -replace '\s+', ' ').Trim() -replace '[^\x00-\x7F]', '?').Replace('\', '\\').Replace('{', '\{').Replace('}', '\}')
+}
+$licenseRtf = Join-Path $out "license.rtf"
+$rtf = '{\rtf1\ansi\ansicpg1252\deff0{\fonttbl{\f0\fswiss\fprq2\fcharse0 Arial;}}\f0\fs20 ' + ($paras -join '\par\par ') + '\par}'
+[IO.File]::WriteAllText($licenseRtf, $rtf, (New-Object Text.UTF8Encoding $false))
 
 # The native-messaging host manifest: the development ID (unpacked testing) and our store IDs.
 $devId = ((Get-Content -Raw (Join-Path $repo "extension\com.rudrm.agent.json") | ConvertFrom-Json).allowed_origins[0] -replace '^chrome-extension://([a-p]{32})/$', '$1')
@@ -73,16 +138,21 @@ $origins = ($ids | ForEach-Object { '    "chrome-extension://' + $_ + '/"' }) -j
 $hostManifest = Join-Path $out "com.rudrm.agent.json"
 $template = Get-Content -Raw (Join-Path $PSScriptRoot "com.rudrm.agent.json.template")
 [IO.File]::WriteAllText($hostManifest, $template.Replace("@ORIGINS@", $origins), (New-Object Text.UTF8Encoding $false))
-$msi = Join-Path $out "rudrm-$Version.msi"
+$msi = Join-Path $out $msiName
 # No managed custom action to build: CABUNDLE is validated by rudrm-setup.ps1 (deferred PowerShell).
 & $wix build (Join-Path $PSScriptRoot "Rudrm.wxs") (Join-Path $PSScriptRoot "Dialogs.wxs") -ext WixToolset.UI.wixext -arch x64 -o $msi `
   -d "Version=$Version" `
+  -d "DefaultServer=$Server" `
+  -d "BundledCaFile=$bundledCa" `
   -d "AgentDir=$repo\agent\target\release" `
   -d "ChromeExtensionId=$ChromeExtensionId" `
   -d "EdgeExtensionId=$EdgeExtensionId" `
   -d "HostManifest=$hostManifest" `
   -d "ExtensionDir=$(if ($IncludeDevExtensionId) { Join-Path $repo 'extension' })" `
   -d "SetupScript=$PSScriptRoot\rudrm-setup.ps1" `
+  -d "LicenseFile=$repo\LICENSE" `
+  -d "NoticeFile=$repo\NOTICE" `
+  -d "LicenseRtf=$licenseRtf" `
   -d "WordDir=$repo\office-addin\Rudrm.Word\bin\Release" `
   -d "PowerPointDir=$repo\office-addin\Rudrm.PowerPoint\bin\Release"
 if ($LASTEXITCODE) { throw "wix build failed" }

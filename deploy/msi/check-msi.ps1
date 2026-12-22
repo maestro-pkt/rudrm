@@ -3,7 +3,7 @@
   Inspects a built RUDRM MSI's tables without installing anything.
 .DESCRIPTION
   Opens the MSI database read-only (WindowsInstaller COM, mode 0) and checks
-  the invariants install-time behaviour depends on: the feature tree
+  the invariants install-time behavior depends on: the feature tree
   TierD > Office > TierE, which feature owns each component/registry key,
   both registry views for each Office bitness, the public properties, the
   launch conditions, the setup dialog and the rudrm-setup.ps1 custom
@@ -117,6 +117,10 @@ $serverControls = @($controlRows | Where-Object { $_[0] -eq "ServerDlg" })
 Check "an edit box on ServerDlg is bound to SERVER" (@($serverControls | Where-Object { $_[3] -eq "SERVER" -and $_[2] -eq "Edit" } | ForEach-Object { $_[1] }).Count -eq 1)
 Check "an edit box on ServerDlg is bound to CABUNDLE" (@($serverControls | Where-Object { $_[3] -eq "CABUNDLE" } | ForEach-Object { $_[1] }).Count -eq 1)
 Check "a check box on ServerDlg is bound to TRUSTCA" (@($serverControls | Where-Object { $_[3] -eq "TRUSTCA" -and $_[2] -eq "CheckBox" } | ForEach-Object { $_[1] }).Count -eq 1)
+$warnText = ((Rows "SELECT `Text` FROM `Control` WHERE `Dialog_`='ServerDlg' AND `Control`='TrustWarn'" 1) | ForEach-Object { $_[0] }) -join " "
+Check "the trust box warns that an untrusted CA means browser certificate errors" ($warnText -match "isn't private") $warnText
+$licText = ((Rows "SELECT `Text` FROM `Control` WHERE `Dialog_`='LicenseAgreementDlg' AND `Control`='LicenseText'" 1) | ForEach-Object { $_[0] }) -join " "
+Check "the license page shows the Apache license, not WiXUI placeholder text" ($licText -match 'Apache License' -and $licText -notmatch 'Lorem') $licText.Substring(0, [Math]::Min(60, $licText.Length))
 Check "a check box on ServerDlg is bound to WRITEBROWSERPOLICY" (@($serverControls | Where-Object { $_[3] -eq "WRITEBROWSERPOLICY" -and $_[2] -eq "CheckBox" }).Count -eq 1)
 Check "an edit box on ServerDlg is bound to MACHINECERTISSUER" (@($serverControls | Where-Object { $_[3] -eq "MACHINECERTISSUER" -and $_[2] -eq "Edit" }).Count -eq 1)
 Check "DEVICEID and DEVICEKEY are not on any dialog" (@($controlRows | Where-Object { $_[3] -eq "DEVICEID" -or $_[3] -eq "DEVICEKEY" } | ForEach-Object { $_[1] }).Count -eq 0)
@@ -142,6 +146,13 @@ $seq = Rows 'SELECT `Action`, `Condition` FROM `InstallExecuteSequence`' 2
 $configure = @($seq | Where-Object { $_[0] -eq "RudrmConfigure" } | ForEach-Object { $_[1] })
 Check "RudrmConfigure runs on install and upgrade, not on repair or modify" ($configure.Count -eq 1 -and $configure[0] -match 'NOT Installed') ($configure -join "")
 Check "setup script is installed" ($files -match "rudrm-setup\.ps1")
+Check "LICENSE and NOTICE ship in the MSI" ($files -match "LICENSE" -and $files -match "NOTICE") $files
+Check "the license files are TierD components" ($owner["LicenseFiles"] -eq "TierD") $owner["LicenseFiles"]
+if ($files -match "ca-bundle\.pem") {
+  $caSet = ((Rows "SELECT `Target` FROM `CustomAction` WHERE `Action`='SetBundledCaBundle'" 1) | ForEach-Object { $_[0] }) -join " "
+  Check "a bundled CA ships in the MSI and CABUNDLE defaults to it" ($caSet -match 'CommonAppDataFolder') $caSet
+  Check "the bundled CA file is a TierD component" ($owner["BundledCaFile"] -eq "TierD") $owner["BundledCaFile"]
+}
 
 if ($failures) { Write-Host "$failures check(s) failed"; exit 1 }
 Write-Host "all checks passed"
