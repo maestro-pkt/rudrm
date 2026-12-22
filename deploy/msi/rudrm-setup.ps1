@@ -249,6 +249,39 @@ if ($CaBundle) {
   }
 }
 
+# Say so plainly when this PC has no TPM 2.0: Tier E and Office clip signing need the
+# TPM-sealed device key, enrollment fails without one, and the most this machine can support
+# is Tier D. Detected the way the agent detects it (TBS device info, version 2.0) because the
+# registry and CIM views are not reliably readable at install time. Warning only (Tier D
+# installs and works either way), and never allowed to fail the install.
+try {
+  $tpm20 = $false
+  try {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class TpmCheck {
+  [StructLayout(LayoutKind.Sequential)]
+  public struct TPM_DEVICE_INFO { public uint structVersion; public uint tpmVersion; public uint tpmInterfaceType; public uint tpmImpRevision; }
+  [DllImport("tbs.dll")]
+  public static extern uint Tbsi_GetDeviceInfo(uint size, out TPM_DEVICE_INFO info);
+  public static bool Present20() {
+    TPM_DEVICE_INFO info;
+    uint rc = Tbsi_GetDeviceInfo((uint)Marshal.SizeOf(typeof(TPM_DEVICE_INFO)), out info);
+    return rc == 0 && info.tpmVersion == 2;
+  }
+}
+'@ -ErrorAction Stop
+    $tpm20 = [TpmCheck]::Present20()
+  } catch { }
+  if (-not $tpm20) {
+    $warn = "WARNING {0} Configure: no TPM 2.0 was detected on this PC. This machine can support at most Tier D (viewing in a browser): Tier E protected viewing and device enrollment need a TPM 2.0, and enrollment will fail until one is present." -f (Get-Date -Format s)
+    [Console]::WriteLine($warn)
+    try { New-Item -ItemType Directory -Force -Path $dataDir | Out-Null } catch { }
+    Add-Content -LiteralPath (Join-Path $dataDir "msi-setup.log") -Value $warn -ErrorAction SilentlyContinue
+  }
+} catch { }
+
 # What we wrote before goes first, so turning Tier E or policy writing off really removes it.
 Remove-RecordedPolicy
 if ($TierE -eq "1" -and $WritePolicy -eq "1" -and $Server) {
