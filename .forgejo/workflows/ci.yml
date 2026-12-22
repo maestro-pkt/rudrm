@@ -1,11 +1,9 @@
 # RUDRM CI on Forgejo (git.thegoobs.com). See deploy/ci/README.md for runner
-# provisioning (act_runner on Ubuntu/Fedora/Windows VMs).
+# provisioning (Ubuntu and Windows 11).
 #
-# Design: no Docker-in-Docker and no hosted runners. Each job runs on a VM
-# you own; the test suites provision their own `rudrm-test` stack
-# (tests/lib/test-stack.mjs) via Docker Compose on that VM. Labels:
-#   ubuntu-latest   - unit + API + e2e (fast) + rust (if toolchain present)
-#   fedora-latest   - API smoke (platform/OpenSSL drift catcher)
+# No hosted runners. The test suites start their own `rudrm-test` stack
+# (tests/lib/test-stack.mjs) with Docker Compose on the runner. Labels:
+#   ubuntu-latest   - unit + API + e2e (fast), and the test PKI for the agent
 #   windows-latest  - cargo test, Office Core tests + smoke layout checks
 # Push + manual dispatch. The `slow` suites (timed waits) stay manual:
 # `npm run test:slow` / `test:e2e:slow` on demand via workflow_dispatch.
@@ -27,12 +25,23 @@ jobs:
           node --version
           docker --version
           cargo --version || echo "cargo not installed (rust job is separate)"
+      - name: Server types (the tests load server/.nuxt/tsconfig.json)
+        working-directory: server
+        run: |
+          npm ci
+          npx nuxi prepare
       - name: Unit tests (no stack)
         working-directory: tests
         run: |
           npm ci --ignore-scripts=false
           npm run test:unit
           npm run test:unit:cov
+      - name: Key for the encrypted server/.env (not in git; the test stack needs it)
+        env:
+          DOTENV_PRIVATE_KEY: ${{ secrets.DOTENV_PRIVATE_KEY }}
+        run: |
+          [ -n "$DOTENV_PRIVATE_KEY" ] || { echo "add the DOTENV_PRIVATE_KEY Actions secret (deploy/ci/README.md)"; exit 1; }
+          (umask 077 && printf 'DOTENV_PRIVATE_KEY=%s\n' "$DOTENV_PRIVATE_KEY" > server/.env.keys)
       - name: API integration (self-provisioned rudrm-test stack)
         working-directory: tests
         run: npm test
@@ -41,7 +50,8 @@ jobs:
         run: npm run test:e2e
       - name: Upload coverage + reports
         if: always()
-        uses: actions/upload-artifact@v4
+        # Forgejo's version: actions/upload-artifact@v4 refuses to run anywhere but GitHub.
+        uses: https://code.forgejo.org/forgejo/upload-artifact@v4
         with:
           name: ubuntu-reports
           path: |
@@ -50,23 +60,31 @@ jobs:
             tests/e2e-results/
           if-no-files-found: ignore
 
-  fedora:
-    runs-on: fedora-latest
-    timeout-minutes: 45
+  # The agent's tests read a throwaway test PKI from pki/out. make-pki.sh needs a Linux container, so build it here.
+  test-pki:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: API smoke on Fedora (different OpenSSL/glibc)
-        working-directory: tests
-        run: |
-          npm ci --ignore-scripts=false
-          npm run test:unit
-          npm test
+      - name: Build the test PKI
+        run: docker run --rm -v "$PWD/pki:/pki" -e HOME=/tmp --entrypoint sh alpine/openssl:latest /pki/make-pki.sh
+      - uses: https://code.forgejo.org/forgejo/upload-artifact@v4
+        with:
+          name: test-pki
+          path: pki/out/
+          retention-days: 1
+          if-no-files-found: error
 
   windows:
+    needs: test-pki
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - uses: https://code.forgejo.org/forgejo/download-artifact@v4
+        with:
+          name: test-pki
+          path: pki/out
       - name: Agent unit tests (cargo)
         working-directory: agent
         run: cargo test
@@ -74,6 +92,9 @@ jobs:
         run: dotnet test office-addin/Rudrm.Office.Tests/Rudrm.Office.Tests.csproj --nologo
       - name: Office smoke layout checks (offline)
         run: |
+          # PowerShell only reports the last command's exit code, so check each one.
           dotnet build office-addin/Rudrm.Office.Smoke/Rudrm.Office.Smoke.csproj --nologo -v q
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & office-addin/Rudrm.Office.Smoke/bin/Debug/net48/Rudrm.Office.Smoke.exe --layout-test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & office-addin/Rudrm.Office.Smoke/bin/Debug/net48/Rudrm.Office.Smoke.exe --squat-test

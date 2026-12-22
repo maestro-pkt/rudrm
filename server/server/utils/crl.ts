@@ -88,7 +88,8 @@ const cache = new Map<
 
 /**
  * The revoked serials in `crlPath`, reloaded when the file's mtime or size
- * changes; the file is stat()ed at most once per CRL_RECHECK_MS. If a reload
+ * changes; the file is stat()ed at most once per CRL_RECHECK_MS, or on every
+ * call with `recheck` (enrolment, which must see a revocation at once). If a reload
  * fails (e.g. the file is mid-write, the signature doesn't verify, or its CRL
  * number is lower than the one in use - an old CRL put back), the last good set
  * is kept and the reload is retried on the next check. With `issuerCert`, once
@@ -99,9 +100,9 @@ const cache = new Map<
  * @returns the current revoked serial set.
  * @throws when there is no good cached set (or it has expired under issuerCert) and a reload fails.
  */
-export function currentRevokedSerials(crlPath: string, issuerCert?: string, now = Date.now()): RevokedSet {
+export function currentRevokedSerials(crlPath: string, issuerCert?: string, now = Date.now(), recheck = false): RevokedSet {
   const hit = cache.get(crlPath);
-  if (hit && now - hit.checkedAt < CRL_RECHECK_MS) return hit.serials;
+  if (hit && !recheck && now - hit.checkedAt < CRL_RECHECK_MS) return hit.serials;
   const expired = Boolean(issuerCert && hit?.nextUpdate !== undefined && now > hit.nextUpdate);
   try {
     const st = statSync(crlPath);

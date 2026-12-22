@@ -1,51 +1,42 @@
-# CI runner provisioning (Forgejo `act_runner`)
+# CI runners (Forgejo Actions)
 
-CI lives in `.forgejo/workflows/ci.yml`. Jobs run on **your VMs** — no hosted
-runners, no Docker-in-Docker. Each runner talks to its own `rudrm-test` stack
-(`tests/lib/test-stack.mjs` provisions PKI + Compose + migrate + seed itself),
-so a runner needs only: git, Docker, Node ≥ 24.7, and (Windows) Rust + .NET.
+CI is `.forgejo/workflows/ci.yml` and runs on every push, on two self-hosted runners:
 
-## Runner model
-
-| Label | VM | Runs |
+| Label | Runner | Runs |
 |---|---|---|
-| `ubuntu-latest` | Ubuntu 24.04 VM (to create) | unit + coverage, API, e2e |
-| `fedora-latest` | Fedora 41 VM (to create) | unit + API smoke |
-| `windows-latest` | Windows 11 VM (`tests/vm/windows-base-vm.ps1` pattern) | `cargo test`, Office tests/smoke |
+| `ubuntu-latest` | Container with its own Docker daemon | unit + coverage, API, browser tests; builds the test PKI for the Windows job |
+| `windows-latest` | Windows 11 VM | `cargo test`, Office tests and smoke checks |
 
-Create the Linux guests the same way as the Windows base VM (NAT + shared
-repo folder + Guest Additions); install Docker Engine, Node 24.7+ (nvm or
-NodeSource), and `act_runner`. The Windows guest additionally needs Rust
-(MSVC linker) and .NET Framework 4.8 targeting pack / VS Build Tools.
+Their configuration is in the home server's Compose repo (`docker2`), not here: `compose/apps/forgejo-runner.yml`,
+`compose/apps/windows-runner.yml`, `config/forgejo-runner/`, `config/windows-runner/` and `scripts/forgejo-runners.sh`.
+Its `docs/setup.md` has the install steps.
 
-## Register a runner
+## What a job needs from its runner
 
-On the Forgejo instance: **Site administration → Actions → Runners → Create
-new runner** (or per-repo equivalent), copy the registration token, then on
-each VM:
+**Ubuntu**
 
-```sh
-# Ubuntu / Fedora (as root or via sudo)
-deploy/ci/setup-runner.sh --instance https://git.thegoobs.com --token <TOKEN> --labels ubuntu-latest
-```
+- Node 24.7 or later, git, Docker with Compose, and Chrome.
+- Docker must see the checkout at the same path and publish ports on the job's `localhost`: the test stack bind-mounts
+  the checkout and the tests connect to `localhost:18443`.
+- One job at a time, with containers and volumes wiped between jobs. The stack has a fixed name and ports, and each
+  checkout makes a new test PKI that an old database wouldn't match.
+- Jobs run as root, because the PKI containers write root-owned files.
 
-```powershell
-# Windows (elevated)
-.\deploy\ci\setup-runner.ps1 -Instance https://git.thegoobs.com -Token <TOKEN> -Labels windows-latest
-```
+**Windows**
 
-Both scripts are idempotent, pin `act_runner`, and install it as a service.
-The only secret is the runner token; tests build their own test PKI
-(`pki/out-test`) per run. Re-running a script rotates nothing unless you
-pass a new token.
+- Rust (MSVC), Visual Studio Build Tools with the C++ workload and CMake, the .NET SDK, git and Node.
+- UAC on, and the runner **not** elevated: three agent tests check that a normal user is refused access.
+
+## Secret
+
+Add an Actions secret `DOTENV_PRIVATE_KEY` to the repo (**Settings → Actions → Secrets**): the value
+from `server/.env.keys`. That file isn't in git, and the test stack can't read `server/.env` without it.
 
 ## Notes
 
-- The Ubuntu job's `npm ci` must not use `--ignore-scripts` blindly: sharp
-  and rolldown ship platform binaries. Plain `npm ci` is correct.
-- `cargo llvm-cov` (approved 2026-12-21) runs in the Windows job once the
-  runner image has it: `cargo install cargo-llvm-cov` then
-  `cargo llvm-cov --workspace`. Left out of the workflow until the Windows
-  runner exists, so the workflow stays runnable on day one.
-- Slow suites (`test:slow`, `test:e2e:slow`, ~4 min of timed waits) are
-  manual via `workflow_dispatch` — add a job when you want them gated.
+- Plain `npm ci`, not `--ignore-scripts`: sharp and rolldown need their platform binaries.
+- Use `forgejo/upload-artifact` and `forgejo/download-artifact`. GitHub's v4 versions refuse to run on Forgejo.
+- In a multi-line PowerShell step only the last command's exit code counts, so check `$LASTEXITCODE` after each one.
+- The slow suites (`test:slow`, `test:e2e:slow`, about 4 minutes of timed waits) aren't in CI. Run them by hand.
+- `setup-runner.sh` and `setup-runner.ps1` set up a runner on a separate machine. The runners above don't use them, and
+  they haven't been tested.
