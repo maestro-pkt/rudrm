@@ -100,10 +100,11 @@ export default defineEventHandler(async (event) => {
 
   if (range.kind === "range") {
     if (range.startIndex > range.endIndex) badRequest("range.startIndex must be <= range.endIndex");
-    const [bounds] = await db
+    const [found] = await db
       .select({ min: min(segments.segmentIndex), max: max(segments.segmentIndex) })
       .from(segments)
       .where(eq(segments.contentId, body.contentId));
+    const bounds = found!; // an aggregate always returns one row
     if (
       bounds.min === null ||
       range.startIndex < bounds.min ||
@@ -122,12 +123,15 @@ export default defineEventHandler(async (event) => {
   if (!(await canBeAddressed(recipientUser))) forbidden(`${body.sharedToEmail} is not allowed to receive shares`);
   if (recipientUser.id === mtls.userId) badRequest("cannot share with yourself");
 
+  // Ends with the item's own window, or earlier if the sharer's access is a
+  // share that ends sooner. An extension the sharer was granted is view-only,
+  // so it doesn't count here (utils/extensions.ts).
   const shareNotAfter = new Date(
     Math.min(contentRow.notAfter.getTime(), access.shareNotAfter?.getTime() ?? Infinity),
   );
 
   const shareRow = await db.transaction(async (tx) => {
-    const [row] = await tx
+    const [inserted] = await tx
       .insert(shares)
       .values({
         contentId: body.contentId,
@@ -141,6 +145,7 @@ export default defineEventHandler(async (event) => {
         notAfter: shareNotAfter,
       })
       .returning();
+    const row = inserted!; // the insert returns the row it wrote
 
     await appendAudit("share.created", mtls.userId, body.contentId, {
       shareId: row.id,

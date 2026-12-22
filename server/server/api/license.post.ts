@@ -76,6 +76,9 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 403, statusMessage: `viewing isn't allowed on tier ${body.tier}` });
   }
 
+  // A license carries no keys. It records what this person may do, signed and
+  // bound to this certificate (cnf.x5t#S256); POST /api/lease delivers keys
+  // against it and rechecks everything each time.
   const licenseId = randomUUID();
   const issuedAt = now;
   // A share's own expiry caps the license below the content's notAfter

@@ -152,18 +152,18 @@ export default defineEventHandler(async (event) => {
     const [userRow] = await db.select().from(users).where(eq(users.email, r.email)).limit(1);
     if (!userRow) badRequest(`no such recipient: ${r.email}`);
     if (!(await canBeAddressed(userRow))) badRequest(`${r.email} can't receive content`);
+    // Both validators throw plain Errors; anything outside this try is a 500.
+    let leaseTtlOverrideSeconds: number;
     try {
       validateSubsetTiers(r.allowedTiers, allowedTiers, `recipient ${r.email}`);
+      leaseTtlOverrideSeconds = validateLeaseTtlOverride(r.leaseTtlOverrideSeconds, leaseTtlDefaultSeconds);
     } catch (err) {
       badRequest((err as Error).message);
     }
     recipientInputs.push({
       userId: userRow.id,
       allowedTiers: r.allowedTiers,
-      leaseTtlOverrideSeconds: validateLeaseTtlOverride(
-        r.leaseTtlOverrideSeconds,
-        leaseTtlDefaultSeconds,
-      ),
+      leaseTtlOverrideSeconds,
     });
   }
 

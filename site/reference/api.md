@@ -1,16 +1,315 @@
-# HTTP API routes
+# HTTP API reference
 
-Every route needs the caller's client certificate except `/`, `/api/session`, `/favicon.ico`, `/_nuxt/*` and the device routes `/api/attest`, `/api/attest/nonce`, `/api/enrol` and `/api/enrol/nonce` (those authenticate with a device signature instead). State-changing requests must be JSON and same-origin.
+Every endpoint the server exposes: who may call it, what to send, and what comes back.
+If you are new, read [Architecture](/guide/architecture) first. It shows the order these calls happen in.
 
-| Area | Routes |
+The handlers live in `server/server/api/`. The file name is the route: `lease/[id]/font.get.ts` is `GET /api/lease/:id/font`.
+
+## Before you call anything
+
+### Who you are: the client certificate
+
+There are no passwords, cookies or API keys. The TLS connection carries your **client certificate**, and the server maps it to a person.
+
+| Caller | How it proves identity | Used by |
+|---|---|---|
+| **User** | A client certificate enrolled for a person | Almost every route |
+| **Admin** | A user with the admin flag | `/api/admin/*` |
+| **Device** | A signature made with the device's ML-DSA key, sent in the JSON body | `/api/attest*`, `/api/enrol*` |
+| **User and device** | Both of the above | `/api/clip/pending`, `redeem`, `lease` |
+| **Anyone** | Nothing | `/`, `/api/session`, `/favicon.ico`, `/_nuxt/*` |
+
+The server accepts only the hybrid post-quantum key exchange `X25519MLKEM768`. Older tools, including the `curl` shipped with Windows, cannot connect. Use `tests/manual/drm-client.mjs`, a command-line client for this API:
+
+```sh
+node tests/manual/drm-client.mjs help
+```
+
+### Rules that apply to every request
+
+| Rule | Detail | Refused with |
+|---|---|---|
+| Same origin | A state-changing request from another website is refused. | 403 |
+| JSON bodies | A body must be `application/json`. | 415 |
+| `Content-Length` | Chunked bodies are refused. | 411 |
+| Size | 1 MB. `POST /api/content` allows 48 MB. | 413 |
+| Rate | See below. The reply carries `Retry-After`. | 429 |
+
+Rate limits are per certificate (per address on device-signed routes).
+
+| Routes | Burst | Per minute |
+|---|---|---|
+| license, lease, share, clip, attest, enrol, revoke, print and extension requests, content delete | 60 | 120 |
+| `POST /api/content` | 10 | 20 |
+| `GET /api/segment/:id` | 600 | 6000 |
+| `GET /api/lease/:id/font` | 10 | 60 |
+
+### Error replies
+
+Errors use the normal HTTP status with the reason in `statusMessage`.
+
+| Status | Meaning |
 |---|---|
-| Session | `GET /api/session`, `GET /api/whoami`, `GET /api/events` (SSE) |
-| Content | `POST /api/content`, `GET /api/content`, `GET /api/content/received`, `GET`/`PATCH /api/content/:id`, `GET /api/content/:id/access` |
-| Licenses and leases | `POST /api/license`, `GET /api/license/signer`, `POST /api/license/:id/revoke`, `POST /api/lease`, `GET /api/lease/:id/font`, `GET /api/segment/:id` |
-| Sharing | `POST /api/share`, `POST /api/share/:id/revoke`, `GET /api/shares/inbox`, `GET /api/users/directory` |
-| Requests | `/api/extension-requests` (create, list, `/:id/decide`, `/pending-count`), `/api/print-requests` (create, list, `/:id/decide`, `/:id/use`) |
-| Office clips | `POST /api/clip`, `/api/clip/pending`, `/api/clip/redeem`, `/api/clip/lease` |
-| Devices | `POST /api/attest/nonce`, `POST /api/attest`, `POST /api/enrol/nonce`, `POST /api/enrol` |
-| Admin | `/api/admin/users` (list, create, `/:id` patch and delete, `/:id/certs`), `/api/admin/devices` (list, `/:id/retire`), `/api/admin/device-enrolments/:id/approve` and `/reject`, `/api/admin/revocations`, `/api/admin/audit` and `/audit/verify` |
+| 400 | A field is missing or invalid, including a malformed id. |
+| 401 | No usable certificate or device signature; or the license or lease is revoked or expired. |
+| 403 | You are known, but not allowed to do this. |
+| 404 | No such thing. Some routes also answer 404 for things that are not yours. |
+| 409 | The action conflicts with the current state, for example answering a request twice. |
 
-The message sequences behind these are on [Message flows](/guide/message-flows). `tests/manual/drm-client.mjs` is a command-line client for the same API.
+### Words used below
+
+- **Item**: one piece of protected content (text, image or document).
+- **Segment**: one separately encrypted part of an item: a paragraph, a text block or a 512 px image tile.
+- **Tier**: `"E"` (enforced, needs the agent) or `"D"` (deterrence, any browser).
+- **License**: a signed statement that one person, with one certificate, may use one item on one tier.
+- **Lease**: a short-lived delivery of the segment keys under a license.
+
+## Session and events
+
+| Route | Who | Returns |
+|---|---|---|
+| `GET /api/session` | Anyone | `{ signedIn: true, email, userNumber, displayName, isAdmin, canCreate }`, or `signedIn: false` with the reason. |
+| `GET /api/whoami` | User or enrolled device certificate | The certificate context: `hierarchy`, `fingerprint`, `ownerType`, `userId` or `deviceId`. A diagnostic. |
+| `GET /api/users/directory` | User | `[{ id, email, displayName, userNumber }]`: people who can receive content, not including you. |
+| `GET /api/events` | User | A server-sent event stream. 429 if you have too many open. |
+
+`/api/events` sends `ready` first, then these events:
+
+| Event | Sent to | Data |
+|---|---|---|
+| `revoke` | The license holder | `licenseId`, `contentId` |
+| `extension-request` | The item's creator | `requestId`, `contentId` |
+| `extension-decided` | The requester | `requestId`, `contentId`, `status` (`approved`, `declined`, `ended`) |
+| `print-request` | The item's creator | `requestId`, `contentId` |
+| `print-decided` | The requester | `requestId`, `contentId`, `status`, `clean` |
+
+Events live in the memory of one server process. A restart drops the stream and the client must reconnect.
+
+## Content
+
+### `POST /api/content`
+
+Creates an item: validates it, splits it into segments, encrypts each one and stores it. Needs a user whose **create** permission is on.
+
+```json
+{
+  "title": "Board notes",
+  "contentType": "text",
+  "text": "First paragraph.\n\nSecond paragraph.",
+  "notBefore": "2030-01-01T00:00:00Z",
+  "notAfter": "2030-02-01T00:00:00Z",
+  "leaseTtlDefaultSeconds": 600,
+  "allowedTiers": ["D"],
+  "policies": [{ "tier": "D", "canView": true, "canShare": true }],
+  "recipients": [{ "email": "bob@rudrm.test", "allowedTiers": ["D"] }]
+}
+```
+
+| Field | Required | Notes |
+|---|---|---|
+| `title` | yes | |
+| `contentType` | yes | `text`, `image` or `document` |
+| `text` / `imageBase64` / `html` | one, matching `contentType` | Images inside `html` must be `data:` URLs. |
+| `notBefore`, `notAfter` | yes | The access window. |
+| `allowedTiers` | yes | Non-empty subset of `["E","D"]`. |
+| `leaseTtlDefaultSeconds` | no | 60 to 3600. Default 600. |
+| `maxOfflineGraceSeconds` | no | Default 0. |
+| `policies[]` | no | Per tier: `canView` (default true), `canClipWord`, `canClipPpt`, `canShare`, `canShareWhole`, `canRequestPrint` (default false). A tier with no policy row cannot be viewed. |
+| `recipients[]` | no | `email`, `allowedTiers` (subset of the item's), `leaseTtlOverrideSeconds`. |
+| `metadata[]` | no | `{ tag, value }` notes. |
+
+Returns `{ id, title, contentType, status, segments: [{ id, segmentIndex, kind, sizeBytes }], recipients }`.
+
+Errors: 400 for invalid input; 403 without create permission; 413 over your item quota (`CONTENT_QUOTA_MAX_ITEMS`, default 1000).
+
+::: warning Known defect
+A recipient `leaseTtlOverrideSeconds` outside 60–3600 answers 400.
+:::
+
+### Reading and changing items
+
+| Route | Who | Notes |
+|---|---|---|
+| `GET /api/content` | User | Items you created. Paged. Each row has segment, recipient, live license and live share counts. |
+| `GET /api/content/received` | User | Items addressed to you, with status (`active`, `not yet`, `closed`, `revoked`, `draft`) and whether you can ask for an extension. Paged. |
+| `GET /api/content/:id` | Anyone with access to the item | Metadata, policies, your tiers and the segment list. Never plaintext or keys. Snippet-share holders see only their segments. |
+| `PATCH /api/content/:id` | Creator | Edit `title`, window, lease TTL, tiers, `policies`, `recipients`, or `status` (`active`, `revoked`). Access that no longer fits is revoked. Returns `{ id, changed, status, revokedLicenses, revokedShares }`. 409 if already revoked. |
+| `DELETE /api/content/:id` | Creator | Removes the encrypted blobs and revokes everything; the row stays for the audit log. Returns `{ id, deleted, revokedLicenses, revokedShares, blobsRemoved }`. 502 if blob removal failed: repeat the call. |
+| `GET /api/content/:id/access` | Creator or admin | Who holds licenses and shares, and whether each is live, expired or revoked. |
+
+**Paging:** `?limit=1..100` (default 25) and `?offset=0..`. The reply is `{ rows, total }`.
+
+## Licenses and leases
+
+Viewing takes three steps: get a **license**, get a **lease** for its keys, fetch the **segments**.
+
+### `POST /api/license`
+
+```json
+{ "contentId": "…", "tier": "D", "attestation": "…only for tier E…" }
+```
+
+Returns `{ licenseId, license, expiresAt }`. `license` is an ML-DSA-65 signed token bound to your certificate. `attestation` is the token from `POST /api/attest`.
+
+Errors: 403 if the item is inactive, outside its window, not yours to view on that tier, or (tier E) the attestation is missing or wrong; 404 unknown item.
+
+### `GET /api/license/signer`
+
+Returns `{ certPem }`, the certificate that verifies license tokens.
+
+### `POST /api/license/:id/revoke`
+
+Creator or admin. Returns `{ licenseId, revoked: true }` and pushes a `revoke` event to the holder.
+
+### `POST /api/lease`
+
+```json
+{
+  "licenseId": "…",
+  "clientKemPub": { "kty": "AKP", "alg": "ML-KEM-768", "pub": "base64url…" },
+  "segmentIds": ["…"],
+  "previousLeaseId": "…optional, when renewing…",
+  "deviceProof": { "deviceId": "…", "nonce": "…", "signature": "…", "tpmSignature": "…" }
+}
+```
+
+`deviceProof` is required for tier E.
+
+Returns:
+
+```json
+{
+  "leaseId": "…",
+  "kemCiphertext": "base64",
+  "expiresAt": "…",
+  "segments": [{ "segmentId": "…", "wrappedKey": "base64" }]
+}
+```
+
+To open the keys: decapsulate `kemCiphertext` with your ML-KEM private key, derive an AES-256-GCM key with HKDF-SHA-384 (info: the lease id), then decrypt each `wrappedKey`. `tests/lib/drm.mjs` does this.
+
+There is no renew route: call `POST /api/lease` again before `expiresAt`. Every call rechecks the license, window, tier, View right and share range. Tier D leases last at most 300 seconds.
+
+Errors: 401 revoked, expired or bound to another certificate; 403 not yours, a segment outside your range, or a clip license used from a browser; 404 unknown license.
+
+### `GET /api/segment/:id?leaseId=…`
+
+Returns binary `application/octet-stream`: the segment encrypted with the key from your lease, laid out as `iv || tag || ciphertext`. The header `X-Segment-Kind` says what it is. Image tiles carry your visible watermark. Add `&clean=1` only after using an approved clean print.
+
+Errors: 401 lease or license revoked or expired; 403 segment not in the lease, or no approved clean print; 404 unknown.
+
+### `GET /api/lease/:id/font`
+
+Returns `{ fontWoff2Base64, charMap }`: the scrambled font for this lease. The page shows text in scrambled code points that only this font draws correctly.
+
+## Sharing
+
+A **share** is a recipient passing on access they already have. It can never be wider than theirs.
+
+| Route | Who | Body and reply |
+|---|---|---|
+| `POST /api/share` | User with access and a share right | `{ contentId, sharedToEmail, tier, range?, contextNote? }`. `range` is `{ "kind": "whole" }` (default) or `{ "kind": "range", "startIndex": 0, "endIndex": 1 }`. Returns `{ shareId, sharedTo, tier, range, notAfter }`. |
+| `POST /api/share/:id/revoke` | The sharer, the item's creator or an admin | Returns `{ shareId, revoked, revokedLicenses, revokedShares }`. Shares made from this one fall with it. |
+| `GET /api/shares/inbox` | User | Shares to you, with status `active`, `expired` or `revoked`. Paged. |
+
+## Requests to the creator
+
+Both kinds land on the creator's **Requests** page.
+
+### Extensions: more time after access ran out
+
+| Route | Who | Body and reply |
+|---|---|---|
+| `POST /api/extension-requests` | Recipient or share holder | `{ contentId, shareId?, message? }`. Returns `{ requestId, kind, status, createdAt }`. 409 if access has not run out or you already asked. |
+| `GET /api/extension-requests` | User | Requests to you and requests from you (newest 200 each). |
+| `POST /api/extension-requests/:id/decide` | Creator | `{ decision: "approve" \| "decline" \| "end", until? }`. `until` is required to approve, from one minute to one year ahead. `end` stops an approved extension now. |
+| `GET /api/extension-requests/pending-count` | User | `{ pending }`: extension and print requests waiting for you. |
+
+### Printing
+
+| Route | Who | Body and reply |
+|---|---|---|
+| `POST /api/print-requests` | Viewer, where the tier allows asking | `{ contentId, justification, clean? }`. `clean: true` asks for no watermark. Returns `{ requestId, clean, status, createdAt }`. |
+| `GET /api/print-requests` | User | `{ incoming, outgoing }`. Optional `?contentId=`. |
+| `POST /api/print-requests/:id/decide` | Creator | `{ decision: "approve" \| "decline" }`. |
+| `POST /api/print-requests/:id/use` | Requester | Spends the approval. Returns `{ requestId, clean }`. One approval is one print: a second call answers 409. |
+
+## Office clips
+
+A clip moves protected text and pictures into Word or PowerPoint. The browser asks for a **grant**; the agent redeems it.
+
+### `POST /api/clip` (user)
+
+```json
+{ "contentId": "…", "tier": "D", "targetApp": "word",
+  "range": { "kind": "range", "startIndex": 0, "endIndex": 2, "startOffset": 5, "endOffset": 40 } }
+```
+
+`range` defaults to the whole item. The offsets are optional, given together, and count UTF-16 units in the first and last segment. Returns `{ grantId, grant, expiresAt }`; the grant works once, within 10 minutes. A clip holds at most 10 pictures and 25 MB of tiles (413).
+
+### Agent routes (user certificate **and** device signature)
+
+Each body also carries `{ deviceId, nonce, signature, tpmSignature? }`. Get the nonce from `POST /api/attest/nonce`.
+
+| Route | Extra body | Signed purpose | Returns |
+|---|---|---|---|
+| `POST /api/clip/pending` | `targetApp` | `clip-pending\n<app>` | `{ grants }` waiting for this person. |
+| `POST /api/clip/redeem` | `grantId` | `clip-redeem\n<grantId>` | `{ grantId, licenseId, license, contentId, title, tier, targetApp, expiresAt, segments }` |
+| `POST /api/clip/lease` | the `/api/lease` fields | `clip-lease\n<licenseId>\n<digest>` | A lease plus `trim` (the snippet offsets, or `null`). |
+
+The digest covers the ML-KEM key, segment ids and previous lease id: see `leaseRequestDigest` in `server/server/utils/device-auth.ts`. Only the device that redeemed a grant can lease it.
+
+## Devices
+
+A device is a machine running the agent. It has no TLS certificate, so these routes take no client certificate and check signatures instead.
+
+### Attestation (proving an enrolled machine)
+
+| Route | Body | Returns |
+|---|---|---|
+| `POST /api/attest/nonce` | `{ deviceId }` | `{ nonce }`, single use, 60 seconds. |
+| `POST /api/attest` | `{ deviceId, nonce, signature, tpmSignature? }` | `{ attested, deviceId, verifiedAt, attestationToken, attestationExpiresAt, attestationTtlSeconds }` |
+
+Errors: 401 bad or reused nonce, bad signature, inactive device, unverified TPM, or an overdue machine certificate; 404 unknown device.
+
+### Enrolment (a new machine)
+
+| Route | Body | Returns |
+|---|---|---|
+| `POST /api/enrol/nonce` | `{ mlDsaSpki }` | `{ nonce }` |
+| `POST /api/enrol/challenge` | `{ ekChain, akPublic }` | `{ challengeId, credential, encryptedSecret }`, or `{ reason }` if the TPM cannot be verified or attestation is off. |
+| `POST /api/enrol` | `{ mlDsaSpki, tpmSpki, name, nonce, signature, tpmSignature, machine?, attestation? }` | `{ status: "enrolled", deviceId }`, `{ status: "pending", code, reason }` or `{ status: "rejected" }` |
+
+A valid company machine certificate enrols at once. Otherwise the request waits for an admin, identified by `code`. TPM attestation is set by `DEVICE_ATTESTATION` ([design](/history/tpm-attestation-design)); the agent does not send it yet.
+
+## Admin
+
+All need an admin's user certificate; anyone else gets 403.
+
+### People
+
+| Route | Body and reply |
+|---|---|
+| `GET /api/admin/users` | Everyone, with their certificates. |
+| `POST /api/admin/users` | `{ email, displayName, canCreate?, canReceive?, isAdmin? }`. Returns the person and `pkiCommand`, the command that issues their certificate. 409 if the email exists. |
+| `PATCH /api/admin/users/:id` | `{ status?, canCreate?, canReceive?, isAdmin? }`. You cannot disable or demote yourself. |
+| `DELETE /api/admin/users/:id` | Disables, removes roles, revokes certificates, devices and licenses. |
+| `POST /api/admin/users/:id/certs` | `{ certificate }` (PEM, no private key). It must be from our CA, name the person's email, be in date and not revoked. |
+
+### Devices
+
+| Route | Body and reply |
+|---|---|
+| `GET /api/admin/devices` | `{ attestation, pending, devices }`. |
+| `POST /api/admin/device-enrolments/:id/approve` | Admits a waiting machine. Returns `{ deviceId }`. |
+| `POST /api/admin/device-enrolments/:id/reject` | Returns `{ ok: true }`. |
+| `POST /api/admin/devices/:id/retire` | Revokes the machine and its licenses. 409 if already retired. |
+| `POST /api/admin/devices/:id/exempt` | Lets an active, unverified machine through when TPM verification is required. |
+
+### Audit and revocations
+
+| Route | Returns |
+|---|---|
+| `GET /api/admin/revocations` | What was revoked, by whom and why. |
+| `GET /api/admin/audit` | `{ rows, nextBefore }`. `?limit=` (default 50) and `?before=<id>` page backwards. |
+| `GET /api/admin/audit/verify` | Walks the hash chain: `ok`, `rowsChecked`, and on failure `brokenAtId` and `reason`. |

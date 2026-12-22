@@ -93,10 +93,11 @@ export default defineEventHandler(async (event) => {
   const allowed = body.targetApp === "word" ? policyRow?.canClipWord : policyRow?.canClipPpt;
   if (!allowed) fail(403, `tier ${body.tier} policy does not allow clipping to ${body.targetApp}`);
 
-  const [{ maxIndex }] = await db
+  const [found] = await db
     .select({ maxIndex: max(segments.segmentIndex) })
     .from(segments)
     .where(eq(segments.contentId, body.contentId));
+  const { maxIndex } = found!; // an aggregate always returns one row
   if (maxIndex === null) fail(409, "content has no segments");
   if (range.kind === "range" && range.endIndex > maxIndex) {
     fail(400, `range is past the last segment (index ${maxIndex})`);
@@ -120,6 +121,8 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  // The grant must be redeemed within REDEEM_WINDOW_MS, and never after the
+  // caller's own access ends.
   const cap = Math.min(contentRow.notAfter.getTime(), access.shareNotAfter?.getTime() ?? Infinity);
   const expiresAt = new Date(Math.min(now.getTime() + REDEEM_WINDOW_MS, cap));
   const grantId = randomUUID();

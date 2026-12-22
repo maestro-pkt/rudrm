@@ -2,167 +2,118 @@
 
 **RUDRM** (*roo-drum*): **R**easonable **U**se **D**igital **R**ights **M**anagement.
 
-A digital-rights-management system for text and images, with post-quantum cryptography and mutual-TLS
-authentication against a self-run test PKI. A creator restricts who may view, copy, and share an item.
-Readers view it in Chrome or Edge, and can clip it into Word or PowerPoint where an add-in keeps
-protecting it. There is no audio or video support.
+RUDRM lets the person who writes something decide who may read it, for how long, and whether they may
+share, copy or print it, even after it has been sent. It protects text, images and documents (no audio
+or video) with post-quantum cryptography. People sign in with certificates, not passwords.
 
-This repository is the working implementation. `plan.md` is the design source of truth, and
-[`CLAUDE.md`](CLAUDE.md) records how each milestone was actually built and verified, including the
-deviations from the plan and the known gaps. Read those two before changing a subsystem.
+Readers use Chrome or Edge, and can clip into Word or PowerPoint where an add-in keeps protecting
+the content.
 
-## Two endpoint tiers
+## Two levels of protection
 
-A creator picks the allowed tier or tiers per content item.
+| | Tier D (deterrence) | Tier E (enforced) |
+|---|---|---|
+| Reader needs | Chrome or Edge, nothing installed | A Windows machine with the RUDRM agent |
+| Protection | Watermarks, copy blocking, scrambled text | The same, plus a window that screen capture cannot see |
+| Limit | Cannot stop a screenshot | Cannot stop a camera |
 
-- Tier E (Enforced) runs on a managed Windows machine with the browser extension and the `rudrm-agent`
-  helper installed. It adds OS-level screen-capture blocking and device attestation. Tier E content is
-  shown only inside the agent's own protected viewer window, never in a browser tab.
-- Tier D (Deterrence) runs in any Chrome or Edge with nothing installed. It adds watermarking, copy
-  blocking, and a scrambled-font canvas rendering pipeline. It cannot block an OS screenshot.
+## Quick start
 
-Addressing and sharing are distinct. At creation the creator addresses an item to specific recipients
-and picks each recipient's tiers and lease lifetime. A recipient can later share access with someone
-new, bounded by the recipient's own tier, window, and rights.
+This starts the server on one machine with a test certificate authority. The full guide, with the
+choices explained, is [site/install/quick-start.md](site/install/quick-start.md).
 
-## Architecture
+You need Git and Docker with Compose. Running tests from the host also needs Node 24.7 or newer.
 
-```mermaid
-flowchart TB
-  subgraph endpoint["Reader's machine"]
-    browser["Chrome / Edge<br/>Nuxt viewer (Vue)<br/>Tier D: decrypts in a Web Worker"]
-    ext["MV3 extension<br/>(Tier E)"]
-    office["Word / PowerPoint<br/>VSTO add-in (C#, .NET 4.8)<br/>locked content controls, ribbon repurposing"]
-    agent["rudrm-agent (Rust, user-session helper)<br/>device keys, ML-KEM / ML-DSA,<br/>capture exclusion, attestation,<br/>protected viewer (WebView2)"]
-  end
+**1. Build the test certificates** (PowerShell shown; on Linux use `"$(pwd):/pki"`):
 
-  subgraph server["Nuxt 4 / Nitro on Node 24 (server.mjs, custom HTTPS entry)"]
-    api["/api/content /api/license /api/lease /api/clip<br/>/api/share /api/attest /api/admin"]
-    engine["policy engine · KMS envelope keys · watermarking<br/>glyph-font generator · audit log"]
-  end
-
-  pg[("Postgres<br/>(Drizzle)")]
-  s3[("Object store<br/>encrypted blobs, RustFS / S3")]
-
-  browser -- "mTLS, hybrid PQ TLS" --> api
-  browser --> ext
-  ext -- "native messaging" --> agent
-  office -- "named pipe" --> agent
-  agent -- "mTLS, hybrid key exchange" --> api
-  api --- engine
-  engine --> pg
-  engine --> s3
+```powershell
+cd pki
+docker run --rm -v "${PWD}:/pki" -e HOME=/tmp --entrypoint sh alpine/openssl:latest /pki/make-pki.sh
+cd ..
 ```
 
-The sequence diagrams for every flow are in [`site/public/message-flows.html`](site/public/message-flows.html).
+**2. Make your own settings files.** The `server/.env` in git is encrypted with the maintainers'
+key, so replace it with a plain one:
+
+```powershell
+cd server
+Copy-Item .env.example .env
+New-Item .env.keys -ItemType File   # Compose needs the file; empty is fine
+cd ../deploy
+Copy-Item local.env .env            # picks the test PKI
+```
+
+**3. Start it** (still in `deploy/`):
+
+```powershell
+docker compose up -d --build
+docker compose logs -f nuxt-mtls    # wait for "RUDRM listening" (1-3 minutes), then Ctrl+C
+docker compose exec -T nuxt-mtls npm run db:migrate
+docker compose exec -T nuxt-mtls npm run db:seed   # sample people: alice, bob, carol, mallory
+```
+
+**4. Sign in.** Add the server name to your `hosts` file, trust `pki/out/classical/ca/root.crt`,
+import `pki/out/classical/users/alice.p12` (password `drm-dev`), and open the server at its
+certificate name. [Use the test certificates](site/install/pki-clients.md) has the steps.
+
+> Rebuilding the PKI changes every certificate. Run `db:seed` again or every request answers 401.
+
+The test PKI's keys are unencrypted on disk. Do not use it for real data: see
+[what each setup still needs](site/install/production-gaps.md).
+
+## Documentation
+
+| I want to | Read |
+|---|---|
+| Understand how it fits together | [Architecture](site/guide/architecture.md) |
+| See each exchange step by step | [Message flows](site/guide/message-flows.md) |
+| Call the API | [HTTP API reference](site/reference/api.md) |
+| Install it | [Quick start](site/install/quick-start.md), [Windows installer](site/install/windows-msi.md) |
+| Change settings, add people | [Settings](site/configure/settings.md), [People](site/configure/people.md) |
+| Run and fix it | [Day to day](site/run/day-to-day.md), [Troubleshooting](site/maintain/troubleshooting.md) |
+| Judge its security | [Threat model](site/security/threat-model.md), [Honest limits](site/guide/limits.md) |
+| Test it | [Automated tests](site/verify/automated-tests.md), [Test plan](site/verify/test-plan.md) |
+
+To browse these as a website:
+
+```sh
+cd site
+npm install
+npm run docs:dev
+```
 
 ## Repository layout
 
-| Path | What it holds |
-|---|---|
-| [`pki/`](pki/README.md) | The test PKI build. Two hierarchies (classical ECDSA P-384 and PQ ML-DSA-65), sample identities, CRLs, OCSP responder identities. |
-| `server/` | The Nuxt 4 app. `app/` is the Vue UI, `server/` is the Nitro API, the Drizzle schema, mTLS middleware, content pipeline, licenses, leases, viewer, sharing, audit, attestation, and clip grants. Commands are in [`CLAUDE.md`](CLAUDE.md). |
-| `deploy/` | `docker-compose.yml` for the dev stack and the mTLS profile, plus policy templates and the WiX MSI. |
-| [`agent/`](agent/README.md) | The Rust `rudrm-agent`: device attestation, capture exclusion, the WebView2 protected viewer, and the named-pipe API for the Office add-ins. User-session helper only. |
-| [`extension/`](extension/README.md) | The MV3 browser extension and its native-messaging host manifest. It opens the agent's protected viewer and never relays an attestation token to a page. |
-| [`office-addin/`](office-addin/README.md) | The VSTO add-ins for Word and PowerPoint, and the Office-independent core they share. |
-| [`tests/`](tests/README.md) | The Vitest API suite, the shared mTLS and PQ-crypto client, and the manual browser and Office scripts. |
-| `docs/` | [`test-plan.md`](site/verify/test-plan.md), [`threat-model.md`](site/security/threat-model.md), [`user-management.md`](site/configure/people.md), the flow diagrams, and the presentation build. |
+```
+server/         Web app and API (Nuxt 4)
+  app/            pages, components, the decryption worker
+  server/         api/, middleware/, utils/, db/
+agent/          rudrm-agent and device service (Rust)
+extension/      Browser extension (Manifest V3)
+office-addin/   Word and PowerPoint add-ins (C#)
+pki/            Test certificate authorities
+deploy/         Docker Compose, logging, policy templates, Windows installer
+tests/          Unit, API and browser tests
+site/           Documentation site
+```
 
-## Running the stack
+Component guides: [agent](agent/README.md), [extension](extension/README.md),
+[Office add-ins](office-addin/README.md), [tests](tests/README.md), [PKI](pki/README.md).
 
-You need Docker with Compose. Host-side work (the tests, the manual client, the PKI helper) also needs
-Node 24.7 or newer, which bundles OpenSSL 3.5. The ambient Node 22 and OpenSSL 3.0 on a typical machine
-do not support the post-quantum primitives or the hybrid key exchange, so check versions first. The
-containers already run Node 24.
+## Contributing
 
-1. Build the test PKI. Nothing mTLS-related works without it. Run from `pki/` (see
-   [`pki/README.md`](pki/README.md) for the full command and the browser trust-store import):
-
-   ```sh
-   cd pki
-   MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd):/pki" -e HOME=/tmp --entrypoint sh \
-     alpine/openssl:latest /pki/make-pki.sh
-   ```
-
-2. Start the stack. From `deploy/`:
-
-   ```sh
-   # Default: Nuxt dev on :3000 (plain HTTP), Postgres on :5432, RustFS on :9000/:9001
-   docker compose up -d --build
-
-   # mTLS profile: the real cert-enforcing server on :8443, plus both OCSP responders.
-   # Needs pki/out (step 1) and the database seeded (step 3).
-   docker compose --profile pki up -d --build nuxt-mtls ocsp-classical ocsp-pq
-   ```
-
-3. Prepare the database. From `server/`:
-
-   ```sh
-   npm install
-   npm run db:migrate   # apply migrations (needs DATABASE_URL reachable)
-   npm run db:seed      # load the sample PKI identities (alice, bob, carol, mallory, device-01)
-   ```
-
-   Re-run `npm run db:seed` whenever you rebuild the PKI. Certificates map to users by fingerprint,
-   so a rebuilt PKI changes every fingerprint and every request returns 401 until you re-seed.
-
-Use `npm run dev` from `server/` for everyday UI and route work. It serves plain HTTP on `:3000` and
-never enforces client certificates. The `:8443` server (`server.mjs`) is the one that enforces mTLS.
-
-## Authentication and crypto
-
-Browsers cannot present an ML-DSA client certificate, so authentication is layered. The TLS key
-exchange is the hybrid `X25519MLKEM768` group. Browser client certificates stay classical ECDSA P-384.
-Post-quantum assurance at the application layer comes from ML-KEM-wrapped lease keys and
-ML-DSA-signed licenses bound to the caller's certificate.
-
-| Purpose | Algorithm |
-|---|---|
-| TLS key exchange (all links) | `X25519MLKEM768` hybrid |
-| Browser client certificates | ECDSA P-384 |
-| Agent and device certificates | ML-DSA-65 |
-| Content encryption | AES-256-GCM per segment |
-| Lease key delivery | ML-KEM-768 encapsulation, HKDF-SHA-384, AES-GCM wrap |
-| Licenses, clip grants, share tokens | ML-DSA-65 signatures (compact JWS form) |
-
-The server reads client certificates, checks each serial against the issuing CRL, and looks the
-fingerprint up in the database. See the mTLS enforcement notes in [`CLAUDE.md`](CLAUDE.md) for why
-`rejectUnauthorized` is off at the TLS layer and which paths are public.
-
-## Testing
-
-Run the Vitest API integration suite from `tests/`. It needs the mTLS stack up and the database seeded.
+`plan.md` is the design; [`CLAUDE.md`](CLAUDE.md) records what was actually built, where it differs
+and what is missing. Read both before changing a subsystem.
 
 ```sh
 cd tests
 npm install
-npm test            # API suite, test-plan phases 1 to 8
-npm run test:slow   # adds the timed checks (lease expiry and renewal windows)
+npm run test:unit   # no server needed
+npm test            # API tests against their own test stack
 ```
 
-The suite drives real mTLS requests with the ML-KEM and ML-DSA client in `tests/lib/drm.mjs`.
-[`site/verify/test-plan.md`](site/verify/test-plan.md) is the manual, per-phase checklist for the parts a headless
-suite cannot cover, including the browser viewer, the Office add-ins, and the Windows capture matrix.
-`tests/manual/drm-client.mjs` is a command-line client for the same API (`node tests/manual/drm-client.mjs help`).
-
-## Honest limits
-
-These are properties of the design, not bugs to fix.
-
-- Tier D only deters. A web page cannot block a screenshot, so Tier D relies on watermarking and copy
-  blocking.
-- Tier E blocks the OS screenshot and recording APIs, but not a phone camera or a kernel-level capture
-  tool. Forensic watermarking is the fallback for those.
-- Revocation reaches a browser through a server-sent event and the next lease check. The OCSP
-  responders are reachable but are not yet queried per request, so a revoked certificate is refused
-  only after the CRL is regenerated and the server restarts.
-- The device key is held by a Windows service and made in the machine's TPM, but there is no TPM key
-  attestation or quote, so enrolment trusts the administrator. Programs running as the signed-in user
-  can still use the key, not copy it.
-
-[`site/security/threat-model.md`](site/security/threat-model.md) records the full review and the open items.
+A server change needs a test, and a changed flow needs its diagram updated.
 
 ## License
 
-RUDRM is free and open source under the [Apache License 2.0](LICENSE).
+Free and open source under the [Apache License 2.0](LICENSE).
