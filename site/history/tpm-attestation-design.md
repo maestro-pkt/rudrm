@@ -133,3 +133,9 @@ Ship `off` by default; operators run `report` across the fleet, then switch to `
 - Real hardware: the spike tool on a physical TPM against a `require` server. The VirtualBox VM is
   expected to have no maker EK certificate, so it covers only the unverified and exempt paths.
 - Real EK certificates and boot logs identify a machine: keep captures gitignored, never committed.
+
+## Built (2026-12-22)
+
+Steps 1 to 5 are done. One change from the plan: an admin's exemption also covers a verified
+machine whose boot was rejected, because the authority rule can reject a legitimate PC (an add-in
+card signed under the third-party UEFI certificate).

@@ -6,7 +6,7 @@ the Office add-ins over a named pipe (milestone 7).
 
 The helpers run in the signed-in user's session. The device key belongs to a SYSTEM service,
 `RudrmDevice` (the same executable), and lives in the TPM once the machine is enrolled. A TPM
-quote and key attestation are not built. See [What's not here](#whats-not-here).
+quote and key attestation are optional server checks. See [What's not here](#whats-not-here).
 
 ## Build and test
 
@@ -279,9 +279,11 @@ Tier E content in its own window instead of protecting the browser's.
 
 ## What's not here
 
-- **No TPM key attestation, EK certificate chain or PCR quote.** Enrolment trusts the
-  administrator that the two keys are in a real TPM, and nothing reports the machine's boot
-  state.
+- **TPM attestation is a server setting, off by default** (`DEVICE_ATTESTATION`,
+  [Enroll a device](/configure/devices)). The service makes an attestation key, answers the
+  server's challenge at enrolment (`attestation.rs`), adds a quote of the boot PCRs to every
+  signature and posts the boot log when those PCRs change. It does not attest the ML-DSA key: no
+  TPM holds one.
 - **Plaintext lives in WebView2's renderer processes**, which aren't restricted: they are another
   product's sandbox. Keys are in the agent; the content on screen isn't.
 - **Administrators and the kernel can read anything.** The DACLs and the service keep out

@@ -38,10 +38,49 @@ There are two ways in:
 license it holds is revoked. To enroll the machine again, delete
 `C:\ProgramData\RUDRM\device\seed.sealed` and `device.json` and restart the `RudrmDevice` service.
 
-**What this does not prove.** The server cannot tell that the keys really are in a TPM. A local
-administrator with a valid company certificate could enroll a software key and copy it to another
-PC, and anyone who can read an approval code off a machine could be tricked into approving the
-wrong one. TPM attestation (an endorsement-key chain) would close the first and isn't built
-([threat model](/security/threat-model) T-15, T-23). Because a device has no owner, a copied person certificate
-can be used for Tier E on any enrolled PC: that person's own certificate is still needed, and
-the content must be addressed to them.
+## Hardware checks (TPM attestation)
+
+Off by default. When on, the server checks two things:
+
+1. **At enrolment:** the machine's signing key is inside a TPM from a maker you trust.
+2. **On every request:** the machine booted with Secure Boot on, code integrity on, and without
+   test signing, kernel debugging or boot debugging.
+
+| `DEVICE_ATTESTATION` | What happens |
+| -------------------- | ------------ |
+| `off` (default)      | Nothing is checked. |
+| `report`             | Results are recorded and shown under **Admin → Devices**. Nothing is refused. |
+| `require`            | A device works only if its TPM is verified and the boot it is on passed, or an administrator has allowed it. A company certificate alone no longer admits a PC. Any other value means `require`. |
+
+**Before turning it on**, put your TPM makers' certificates, roots **and intermediates**, as
+`*.crt` or `*.pem` files in the folder `DEVICE_EK_CA_DIR` names (Docker Compose uses `/pki/ek-ca`).
+The PC sends only its own certificate. Makers publish these files; the server does not check them
+for revocation.
+
+**Roll out in this order:** set `report`, wait for your fleet to show **Verified** and **Boot
+checked**, deal with the rest, then set `require`. A PC enrolled earlier asks again each day until
+its TPM is recorded; restarting its `RudrmDevice` service makes it ask at once. The service sends
+its boot log when it starts and whenever the boot measurements change (it looks every minute).
+
+**Machines that don't pass.** **Admin → Devices** offers **Allow without check…** under `require`,
+for a PC whose TPM was not verified or whose boot was rejected. It is audited, and that PC is not
+checked again. Reasons you may see:
+
+- a TPM with no maker certificate (common on virtual machines), or with only an ECC one;
+- a certificate without the TCG endorsement-key purpose;
+- *the boot manager was not authorised by Windows*: something other than Windows' boot manager was
+  allowed to run, including an add-in card whose firmware is signed under Microsoft's third-party
+  UEFI certificate;
+- a key in a PEM file (development setups) has no TPM to check.
+
+A PC whose boot is rejected keeps any lease it already holds until the lease expires.
+
+**What this does not prove.** The ML-DSA key is still software (no TPM holds one); the TPM only
+seals its seed. The boot check says how the machine started, not what has run since, and nothing
+about the signed-in user's own root certificates or proxy (threat model T-20). With
+`DEVICE_ATTESTATION` off, the server cannot tell that the keys are in a TPM at all, so a local
+administrator with a company certificate could enroll a software key and copy it elsewhere.
+
+Anyone who can read an approval code off a machine could be tricked into approving the wrong one.
+Because a device has no owner, a copied person certificate can be used for Tier E on any enrolled
+PC: the content must be addressed to them.

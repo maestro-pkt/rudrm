@@ -38,7 +38,7 @@ happens, but don't file it as a new bug.
 | 3     | Licenses + leases           | Yes                                                                                                                          | CLI helper                                                                                                                                 | All passed, including the timed P3-13 (lease expiry) and P3-14 (window close)                                                                                                                                                                                                          |
 | 4     | Tier D viewer               | Yes                                                                                                                          | Browser: scripted (`tests/manual/viewer-browser.mjs`) and by hand                                                                          | Scripted run in headless Chrome and Edge passed: text renders through the session font with no plaintext in the DOM, copy is cancelled, image tiles assemble (P4-11), an unaddressed user gets an error (P4-13). The by-hand rows (P4-03 to P4-07, P4-09, P4-12, P4-14, P4-15) not run |
 | 5     | Sharing + audit             | Yes (no UI)                                                                                                                  | CLI helper, psql                                                                                                                           | All passed. Two access-control issues noted                                                                                                                                                                                                                                            |
-| 6     | rudrm-agent + extension     | Yes, except TPM attestation and quote                                                                                        | Rust, CLI helper, browser and protected viewer (`viewer-tier-e.mjs`)                                                                       | Attestation + native host passed. Extension run in Edge 2026-12-09; capture blocking for Tier E works in the agent's protected viewer (P9-29), not for browser windows (P6-11, by design now)                                                                                          |
+| 6     | rudrm-agent + extension     | Yes (TPM attestation: phase 13)                                                                                              | Rust, CLI helper, browser and protected viewer (`viewer-tier-e.mjs`)                                                                       | Attestation + native host passed. Extension run in Edge 2026-12-09; capture blocking for Tier E works in the agent's protected viewer (P9-29), not for browser windows (P6-11, by design now)                                                                                          |
 | 7     | Clip grants + Office add-in | Word and PowerPoint: yes, including the viewer's Copy to Word/PowerPoint buttons                                             | CLI helper, agent `pipe-call`, C# smoke                                                                                                    | API + pipe checks passed (P7-01 to P7-17). In Word, scripted P7-20/23/25/27 passed; P7-21/22/24/26/28/29 (UI and capture) not run. In PowerPoint, scripted P7-40/43/44/45/47 passed; P7-41/42/46/48 (UI) not run                                                                       |
 | 8     | Creator & admin console     | Yes, including documents (text and images together), the Can create permission, user numbers, and adding and removing people | Vitest (P8-01 to P8-19, P8-40 to P8-58), `creator-browser.mjs` (P8-20 to P8-34)                                                            | All passed in headless Chrome (P8-31 to P8-34 and P8-50 to P8-58 on 2026-12-09). One audit-chain fork found (entry 694, two concurrent appends); fixed with an advisory lock (P8-19)                                                                                                   |
 | 9     | Hardening                   | In progress: threat model written, 15 of 20 findings fixed, policy templates and MSI written                                 | Vitest (T-01 to T-10, P9-40 to P9-43), `viewer-lifecycle.mjs` (P9-20 to P9-24), `viewer-tier-e.mjs` (P9-25 to P9-33), agent checks by hand | Passed. MSI built and ICE-validated, not installed                                                                                                                                                                                                                                     |
@@ -368,8 +368,8 @@ exclude its _own_ windows from screen capture. It can't exclude a browser window
 Tier E content opens in rudrm-agent's protected viewer instead of a browser tab (threat model
 T-20). The scripted end-to-end checks for that are in phase 9, P9-25 to P9-33.
 
-The device service and TPM keys are tested in phase 9 (P9-65 to P9-79, on the test VM). **Not
-built**, so it can't be tested: TPM key attestation and quotes.
+The device service and TPM keys are tested in phase 9 (P9-65 to P9-79, on the test VM). TPM key attestation and the boot
+quote are in phase 13.
 
 Set `DEVICE=<deviceId>` from P1-08.
 
@@ -953,3 +953,24 @@ which is gitignored). The audit chain restarted, so the fork at entry 694 is gon
 
 After a database reset, update the device id in `agent/target/{debug,release}/rudrm-agent-config.json`
 (`select id from devices where name like '%device-01%'`) and restart the agent's pipe server.
+
+## Phase 13 - TPM attestation
+
+Design: [TPM attestation](/history/tpm-attestation-design). Settings: [Enroll a device](/configure/devices).
+The API rows use a software TPM (`tests/lib/tpm.mjs`); the `require` rows restart the test stack's
+app and are skipped on any other stack.
+
+| ID               | Check | How |
+| ---------------- | ----- | --- |
+| P13-01 to P13-05 | `report`: a genuine TPM is recorded as verified; an untrusted maker, wrong secret, reused challenge or other key is not | `npm test` |
+| P13-06, P13-07   | A boot report records what is unsafe and blocks nothing; a forged log or stale quote is refused | `npm test` |
+| P13-09           | Other challenge requests don't push out a machine's own | `npm test` |
+| P13-10 to P13-12 | `require`: a company certificate alone queues; approving or allowing an unverified machine exempts it | `npm test` |
+| P13-13 to P13-15 | `require`: only a quote of a passing, reported boot works, over exactly the boot PCRs; an admin can override | `npm test` |
+| P13-30           | **Physical TPM:** `cargo test certifies_a_key_on_real_hardware -- --ignored` in `agent/` | By hand |
+| P13-31           | **Physical TPM, elevated:** `cargo test opens_the_servers_challenge -- --ignored` | By hand |
+| P13-32           | **Fleet PC with the MSI**, server on `report`: Admin → Devices shows **Verified** and **Boot checked**; then `require`, and Tier E still works | By hand |
+| P13-33           | The **Allow without check…** button and boot messages in a browser | By hand |
+
+**Results, 2026-12-22.** P13-01 to P13-15 pass. P13-30 and P13-31 pass on an Infineon TPM, and that
+machine's quote and boot log pass the server's checks. P13-32 and P13-33 have **not been run**.

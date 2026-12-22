@@ -1583,7 +1583,7 @@
         any other PC waits in the console queue, and the code on the machine is how the administrator
         knows it is the right one. A PC admitted by certificate shows it again every 30 days (the server
         wants it within 90). The server holds no CA key and the device has no certificate: its public
-        key is on its database row. Enrolment trusts that these keys really are in a TPM (T-15).
+        key is on its database row. With <code>DEVICE_ATTESTATION</code> on, the server also checks that these keys are in a real TPM (diagram 18).
       </figcaption>
     </figure>
   </section>
@@ -1662,6 +1662,72 @@
         stays watermarked, and printed text drops the text watermark. Request, approve, decline
         and use each append an audit row. Verified by <code>p12-print.test.ts</code> (P12-01 to
         P12-07) and <code>tests/manual/print-browser.mjs</code> (P12-20 to P12-24).
+      </figcaption>
+    </figure>
+  </section>
+
+  <!-- ============================================================ -->
+  <!-- DIAGRAM 18 — TPM attestation and boot check (2026-12-22) -->
+  <!-- ============================================================ -->
+  <section class="flow">
+    <p class="flow-eyebrow">18 / TPM attestation</p>
+    <h2>Proving the TPM and the boot</h2>
+    <figure>
+      <div class="diagram-frame">
+        <svg viewBox="0 0 1000 600" role="img" aria-label="Sequence diagram: the device service sends its TPM maker certificate and attestation key, opens the server's challenge with the TPM, and certifies its signing key, so the server marks the device verified. It then reports the boot log with a TPM quote, and every later request carries a quote that must match a boot the server passed.">
+          <defs>
+            <marker id="arrow-18" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
+            </marker>
+          </defs>
+          <rect x="22" y="16" width="156" height="40" class="lane-box" /><text x="100" y="30" class="lane-label">Device service</text><text x="100" y="46" class="lane-label" fill="var(--ink-soft)">SYSTEM, on the PC</text>
+          <line x1="100" y1="56" x2="100" y2="592" class="lifeline" />
+          <rect x="332" y="16" width="156" height="40" class="lane-box" /><text x="410" y="36" class="lane-label">TPM</text>
+          <line x1="410" y1="56" x2="410" y2="592" class="lifeline" />
+          <rect x="642" y="16" width="156" height="40" class="lane-box" /><text x="720" y="36" class="lane-label">Server</text>
+          <line x1="720" y1="56" x2="720" y2="592" class="lifeline" />
+          <rect x="832" y="16" width="156" height="40" class="lane-box" /><text x="910" y="36" class="lane-label">Postgres</text>
+          <line x1="910" y1="56" x2="910" y2="592" class="lifeline" />
+          <text x="4" y="96" class="step-num">1</text>
+          <line x1="100" y1="100" x2="405" y2="100" class="msg" marker-end="url(#arrow-18)" />
+          <text x="255" y="91" class="msg-label">read maker certificate; make attestation key</text>
+          <text x="4" y="144" class="step-num">2</text>
+          <line x1="100" y1="148" x2="715" y2="148" class="msg" marker-end="url(#arrow-18)" />
+          <text x="410" y="139" class="msg-label">POST /api/enrol/challenge {ekChain, akPublic}</text>
+          <text x="4" y="192" class="step-num">3</text>
+          <line x1="720" y1="196" x2="100" y2="196" class="msg" marker-end="url(#arrow-18)" />
+          <text x="410" y="187" class="msg-label">secret sealed to that TPM and attestation key</text>
+          <text x="4" y="240" class="step-num">4</text>
+          <line x1="100" y1="244" x2="405" y2="244" class="msg" marker-end="url(#arrow-18)" />
+          <text x="255" y="235" class="msg-label">open it; certify the signing key</text>
+          <text x="4" y="288" class="step-num">5</text>
+          <line x1="100" y1="292" x2="715" y2="292" class="msg" marker-end="url(#arrow-18)" />
+          <text x="410" y="283" class="msg-label">POST /api/enrol + attestation {secret, certifyInfo}</text>
+          <text x="4" y="336" class="step-num">6</text>
+          <line x1="720" y1="340" x2="905" y2="340" class="msg" marker-end="url(#arrow-18)" />
+          <text x="815" y="331" class="msg-label">hardware = verified</text>
+          <text x="4" y="384" class="step-num">7</text>
+          <line x1="100" y1="388" x2="405" y2="388" class="msg" marker-end="url(#arrow-18)" />
+          <text x="255" y="379" class="msg-label">boot PCRs differ from the last report?</text>
+          <text x="4" y="432" class="step-num">8</text>
+          <line x1="100" y1="436" x2="715" y2="436" class="msg" marker-end="url(#arrow-18)" />
+          <text x="410" y="427" class="msg-label">POST /api/attest/boot {TCG log, quote}</text>
+          <text x="4" y="476" class="step-num">9</text>
+          <rect x="420" y="462" width="460" height="28" class="pill pill-accent" /><text x="650" y="477" class="pill-text">replay log to the quoted PCRs; judge the settings</text>
+          <text x="4" y="526" class="step-num">10</text>
+          <line x1="100" y1="530" x2="715" y2="530" class="msg" marker-end="url(#arrow-18)" />
+          <text x="410" y="521" class="msg-label">later requests: signatures + quote over each one</text>
+          <text x="4" y="566" class="step-num">11</text>
+          <rect x="480" y="552" width="420" height="28" class="pill pill-accent" /><text x="690" y="567" class="pill-text">require: passing boot and same PCRs, else 401</text>
+        </svg>
+      </div>
+      <figcaption>
+        On only with <code>DEVICE_ATTESTATION=report</code> or <code>require</code>. The maker
+        certificate is checked against <code>DEVICE_EK_CA_DIR</code>; only the TPM holding its key can
+        open the challenge. The boot must show Secure Boot and code integrity on, test signing and
+        debugging off, and Windows' own boot manager. Under <code>require</code> an administrator can
+        allow a machine that fails (<strong>Allow without check…</strong>, audited). This says how the
+        machine started, not what has run since. Verified by <code>p13-attestation.test.ts</code>.
       </figcaption>
     </figure>
   </section>

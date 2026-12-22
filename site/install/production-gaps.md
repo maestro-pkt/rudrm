@@ -13,7 +13,7 @@ The setups are described in [How a deployment fits together](/guide/deployment-o
 | Issuers from config instead of test CNs (`mtls.ts`, `user-certs.ts`, `server.mjs`) | No | Yes | Only with a CA product | **No** |
 | CRL from CDP / live OCSP (`crl.ts`) | No | Yes | Optional (file copy works) | **No** (file reload is built) |
 | TPM device keys (`agent`, `DEVICE_REQUIRE_TPM`) | No | Yes | No (file + ACL + BitLocker) | Yes |
-| TPM key attestation and PCR quote | No | Yes | No | **No** |
+| TPM key attestation and PCR quote (`DEVICE_ATTESTATION`) | No | Yes | No | Yes, not yet run on a fleet PC |
 | Device key held by a Windows service (`RudrmDevice`) | No | Yes | Yes | Yes (MSI; run on a test VM) |
 | Prebuilt server image, no source mounts | No | Yes | Yes | **No** (compose builds at start) |
 | Shared pub/sub for more than one replica | No | Only to scale | No | **No** (one process) |

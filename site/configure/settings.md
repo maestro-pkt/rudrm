@@ -58,6 +58,8 @@ Details, including how to move between backends, are in [Key backends](/install/
 | ---------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `DEVICE_REQUIRE_TPM`   | unset   | `1` refuses devices that have no TPM key. Leave unset while dev devices sign with PEM files.                                                             |
 | `DEVICE_ENROL_CA_DIR`  | unset   | Directory with the company machine-certificate CA and its CRL. A device that shows a certificate from it is admitted at once; others queue for an admin. |
+| `DEVICE_ATTESTATION`   | `off`   | `off`, `report` or `require`: check that device keys are in a real TPM and that the machine booted safely. See [Enroll a device](/configure/devices). |
+| `DEVICE_EK_CA_DIR`     | unset   | Directory with TPM maker root and intermediate certificates (`*.crt`, `*.pem`). Compose sets `/pki/ek-ca`. |
 | `DEVICE_REVERIFY_DAYS` | `90`    | How often a machine-certificate device must show its certificate again.                                                                                  |
 
 See [Enroll a device](/configure/devices).
