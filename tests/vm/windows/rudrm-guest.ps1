@@ -45,6 +45,7 @@ try {
       $msiArgs = @("/i", "`"$($msi.FullName)`"", "/qn", "/l*v", "`"$log`"", "SERVER=$($cfg.serverOrigin)", "CABUNDLE=`"$Dest\ca-bundle.pem`"")
       $p = Start-Process msiexec.exe -ArgumentList $msiArgs -Wait -PassThru
       Write-Output "msiexec exit code $($p.ExitCode) (log: $log)"
+      if ($p.ExitCode -ne 0) { throw "MSI install failed with exit code $($p.ExitCode) (log: $log; setup reason, if any: C:\ProgramData\RUDRM\msi-setup.log)" }
     }
 
     $cmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$Dest\rudrm-guest.ps1`" -Stage user"

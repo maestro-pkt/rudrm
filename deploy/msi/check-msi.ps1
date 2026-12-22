@@ -126,6 +126,10 @@ Check "Next on ServerDlg is blocked unless SERVER starts with https://" (@($serv
 $custEvents = @($events | Where-Object { $_[0] -eq "CustomizeDlg" -and $_[1] -eq "Next" -and $_[3] -eq "ServerDlg" } | ForEach-Object { $_[4] })
 Check "ServerDlg is shown on install, not on Modify" ($custEvents.Count -ge 1 -and $custEvents[0] -match 'NOT Installed') ($custEvents -join "")
 Check "the feature tree leads to ServerDlg, which leads to VerifyReadyDlg" (@($events | Where-Object { $_[0] -eq "CustomizeDlg" -and $_[1] -eq "Next" -and $_[3] -eq "ServerDlg" } | ForEach-Object { $_[1] }).Count -ge 1 -and @($serverEvents | Where-Object { $_[3] -eq "VerifyReadyDlg" } | ForEach-Object { $_[1] }).Count -ge 1)
+Check "Next on ServerDlg blocks a bad server and a missing CA bundle, then goes to VerifyReadyDlg" (@($serverEvents | Where-Object { $_[2] -eq "NewDialog" -and $_[4] -match 'SERVER' -and $_[4] -match 'https://' } | ForEach-Object { $_[1] }).Count -eq 1 -and @($serverEvents | Where-Object { $_[2] -eq "SpawnDialog" } | ForEach-Object { $_[1] }).Count -ge 1 -and @($serverEvents | Where-Object { $_[3] -eq "VerifyReadyDlg" -and $_[4] -notmatch 'CABUNDLE_ERROR' }).Count -ge 1)
+Check "no managed custom action runs at install time (SFXCA/CLR hosting fails on clean Windows 11)" (@($seqRows | Where-Object { $_[0] -eq "CheckCaBundle" }).Count -eq 0 -and -not ($dialogs -contains "BadCaDlg")) ($seqRows | Where-Object { $_[0] -match 'CaBundle' } | ForEach-Object { $_[0] })
+$logProp = $props["MsiLogging"]
+Check "MsiLogging is on, so every install writes a verbose log even when nobody passes /l" ($logProp -match 'v') "MsiLogging=$logProp"
 
 # The setup script and its actions
 $actionRows = Rows 'SELECT `Action` FROM `CustomAction`' 1

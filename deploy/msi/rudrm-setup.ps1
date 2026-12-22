@@ -53,6 +53,16 @@ param(
   [string]$Unpacked = "0"
 )
 $ErrorActionPreference = "Stop"
+# The MSI runs this in a console that closes at once: keep the reason. The folder is
+# admin-write only (set by the MSI), and the log stays behind when a failed install rolls back.
+# Create the folder here too: a failure before the MSI's own folder exists must not lose the log.
+trap {
+  $why = "{0:s} {1} failed at line {2}: {3}" -f (Get-Date), $Action, $_.InvocationInfo.ScriptLineNumber, $_.Exception.Message
+  try { New-Item -ItemType Directory -Force -Path (Join-Path $env:ProgramData "RUDRM") | Out-Null } catch { }
+  Add-Content -LiteralPath (Join-Path $env:ProgramData "RUDRM\msi-setup.log") -Value $why -ErrorAction SilentlyContinue
+  [Console]::Error.WriteLine($why)
+  exit 1
+}
 # Values come from MSI properties through a command line: refuse anything that could break out of it.
 foreach ($v in $Server, $CaBundle, $TrustCa, $WritePolicy, $TierE, $ChromeId, $EdgeId, $Unpacked) {
   if ($v -match '["`\r\n]') { throw "a setup value contains a quote or control character" }
@@ -165,6 +175,19 @@ if (-not (Test-Path $dataDir)) { New-Item -ItemType Directory $dataDir | Out-Nul
 if (-not (Test-Path $agentKey)) { New-Item $agentKey -Force | Out-Null }
 
 if ($CaBundle) {
+  # The bundle path is validated here, deferred, rather than by an early managed custom action:
+  # SFXCA hosting failed with a bare 1603 on clean Windows 11 (no .NET 3.5 CLR 2). PowerShell 5.1
+  # (CLR 4) is in-box on every supported Windows, so this check loads everywhere.
+  if ($CaBundle -notmatch '^([A-Za-z]:\\|\\\\)' -or $CaBundle -match '[<>"|?*\x00-\x1f]') {
+    throw "Give the CA file as a full path, such as C:\folder\ca-bundle.pem (not $CaBundle)."
+  }
+  $onNetworkDrive = $false
+  try {
+    $onNetworkDrive = $CaBundle[1] -eq ':' -and [IO.DriveInfo]::new($CaBundle.Substring(0, 2)).DriveType -eq 'Network'
+  } catch { }
+  if ($onNetworkDrive) {
+    throw "$CaBundle is on a mapped network drive, which setup can't read. Copy the file to a local disk."
+  }
   if (-not (Test-Path -LiteralPath $CaBundle)) {
     throw "CA bundle not found: $CaBundle"
   }

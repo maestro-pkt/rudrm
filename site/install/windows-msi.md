@@ -51,12 +51,33 @@ that policy overrides the installer's `-ExecutionPolicy Bypass` and refuses the 
 
 ```
 msiexec /i rudrm-0.10.0.msi /qn ADDLOCAL=TierD,Office,TierE ^
-  SERVER=https://drm.example.com CABUNDLE=\\files\rudrm\ca.pem TRUSTCA=1
+  SERVER=https://drm.example.com CABUNDLE=\\files\rudrm\ca.pem TRUSTCA=1 /l*v C:\RUDRM\install.log
+if ($LASTEXITCODE -ne 0) { throw "RUDRM setup failed ($LASTEXITCODE); see C:\RUDRM\install.log and C:\ProgramData\RUDRM\msi-setup.log" }
 ```
 
 `ADDLOCAL=TierD` is A, `ADDLOCAL=TierD,Office` is B, the line above is C. Without `ADDLOCAL` you
-get everything. A silent install without `SERVER=` fails with a message; so does B or C without
-`CABUNDLE=`.
+get everything. A silent install without `SERVER=` fails; so does B or C without `CABUNDLE=`.
+`/qn` shows no dialogs by design, but a failure is never silent: every install writes a verbose
+Windows Installer log (the `/l*v` file above, or the newest `MSI*.LOG` in the installing user's
+`%TEMP%` folder when no `/l` is given) and returns a nonzero exit code — check it, as above.
+
+The setup page checks that the server address starts with `https://` and, for B and C, that a CA
+path was entered. The file itself is validated during install by the setup script: it must be a
+full path to a PEM certificate file that exists and can be read. If it is wrong, the install rolls
+back and the exact reason is the last line of `C:\ProgramData\RUDRM\msi-setup.log` (and in the MSI
+log). The setup script runs as the SYSTEM account, so use a local disk or a share the computer
+account can read. A drive letter mapped for your own sign-in is refused.
+
+### If setup fails
+
+- `C:\ProgramData\RUDRM\msi-setup.log` — the setup script's reason (bad `CABUNDLE`, unreadable CA
+  file, browser policy refused, and so on). Written only when the script itself fails.
+- The newest `MSI*.LOG` in the installing user's `%TEMP%` folder — the verbose Windows Installer
+  log of the whole install, written for every install (interactive or `/qn`). `/l*v <path>` names
+  a fixed file instead.
+- Event Viewer, Windows Logs, Application, source `MsiInstaller` — events 11708/1033 with the
+  final status (1603 and friends); a specific error (for example 11925, insufficient privileges)
+  also gets its own event naming it.
 
 | Property                | Default                  | Meaning                                                                                                                                              |
 | ----------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -36,6 +36,10 @@
     <Property Id="CABUNDLE" Secure="yes" />
     <Property Id="TRUSTCA" Secure="yes" />
     <Property Id="WRITEBROWSERPOLICY" Value="1" Secure="yes" />
+    <!-- Every install writes a verbose Windows Installer log without /l being passed, so a
+         failure is never silent: interactive installs show the reason, silent ones leave the
+         log (and the exit code) behind. Explicit /l*v still names its own file. -->
+    <Property Id="MsiLogging" Value="voicewarmupx" />
     <Property Id="MACHINECERTISSUER" Secure="yes" />
     <!-- Test machines without a TPM only; never offered on a setup page. -->
     <Property Id="DEVICEID" Secure="yes" />
@@ -71,6 +75,10 @@
     <CustomAction Id="NeedCaBundle" Error="The RUDRM CA bundle is required for the Office add-ins and Tier E (CABUNDLE=C:\path\ca-bundle.pem)." />
     <CustomAction Id="NeedCaBundleOnReinstall" Error="This install has no CA bundle recorded, and a reinstall of the same version doesn't run setup, so passing CABUNDLE now does nothing. Uninstall RUDRM, then install again with CABUNDLE=C:\path\ca-bundle.pem." />
     <CustomAction Id="NeedWebView2" Error="The Microsoft Edge WebView2 Runtime is required for Tier E. Install it first (it is built into current Windows 11 and Microsoft 365)." />
+    <!-- No managed custom action checks CABUNDLE early: the SFXCA host needs the .NET 3.5 (CLR 2)
+         runtime or an embedded config on clean Windows 11 and fails the whole install with a bare
+         1603 before any reason can be shown. rudrm-setup.ps1 re-validates it (deferred, in-box
+         PowerShell); its failure reason lands in C:\ProgramData\RUDRM\msi-setup.log and the MSI log. -->
     <SetProperty Id="RUDRM_TIERE" Value="1" After="CostFinalize" Sequence="execute" Condition="&amp;TierE=3" />
     <!-- Execute sequence only: a hand install is stopped by the setup page, a silent one here. A launch
          condition would end a double-click before the setup page could ask. -->

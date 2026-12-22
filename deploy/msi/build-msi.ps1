@@ -74,6 +74,7 @@ $hostManifest = Join-Path $out "com.rudrm.agent.json"
 $template = Get-Content -Raw (Join-Path $PSScriptRoot "com.rudrm.agent.json.template")
 [IO.File]::WriteAllText($hostManifest, $template.Replace("@ORIGINS@", $origins), (New-Object Text.UTF8Encoding $false))
 $msi = Join-Path $out "rudrm-$Version.msi"
+# No managed custom action to build: CABUNDLE is validated by rudrm-setup.ps1 (deferred PowerShell).
 & $wix build (Join-Path $PSScriptRoot "Rudrm.wxs") (Join-Path $PSScriptRoot "Dialogs.wxs") -ext WixToolset.UI.wixext -arch x64 -o $msi `
   -d "Version=$Version" `
   -d "AgentDir=$repo\agent\target\release" `
