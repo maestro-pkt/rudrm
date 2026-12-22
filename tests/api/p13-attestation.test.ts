@@ -103,6 +103,14 @@ describe("P13 TPM key attestation (report mode)", () => {
     expect(await deviceRow(id)).toMatchObject({ hardware: "verified", ekMaker: "Test TPM CA" });
   });
 
+  it("P13-09 one endorsement key cannot hold more than a few challenges", async () => {
+    const m = newMachine();
+    const first = ok(await challenge(m), 200);
+    for (let i = 0; i < 4; i++) ok(await challenge(m), 200);
+    ok(await enrolRequest({ ...m.keys, name: "p13-crowded", attestation: answer(m, first) }), 200);
+    expect(await pendingRow("crowded")).toMatchObject({ hardware: "unverified" });
+  });
+
   it("P13-02 a maker nobody trusts gets no challenge, and may still enrol unverified", async () => {
     issueCert(work, "rogue", undefined, "basicConstraints=critical,CA:TRUE");
     const m = newMachine("rogue");
@@ -133,6 +141,11 @@ describe("P13 TPM key attestation (report mode)", () => {
       expect(row.reason).toMatch(/TPM attestation/);
     }
     expect(psql(`select count(*) from audit_log where event_type = 'device.attestation_failed' and detail->>'name' = 'p13-wrong-secret'`)).not.toBe("0"); // earlier runs' rows stay
+    // Asking again while waiting adds nothing: this route is unauthenticated.
+    const rows = () => psql(`select count(*) from audit_log where event_type = 'device.attestation_failed' and detail->>'name' = 'p13-wrong-secret'`);
+    const before = rows();
+    ok(await enrolRequest({ ...wrong.keys, name: "p13-wrong-secret", attestation: answer(wrong, ok(await challenge(wrong), 200), { wrongSecret: true }) }), 200);
+    expect(rows()).toBe(before);
   });
 
   it("P13-04 an enrolled device attests on its next request, but only for its own TPM key", async () => {

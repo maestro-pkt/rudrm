@@ -13,6 +13,8 @@ import { promisify } from "node:util";
 import { readAll, toPem } from "./machine-cert.ts";
 
 const run = promisify(execFile);
+/** tcg-kp-EKCertificate (TCG EK Credential Profile). Node's `keyUsage` lists extended usages. */
+const EK_PURPOSE = "2.23.133.8.1";
 
 export type EkCertResult =
   | { ok: true; publicKey: KeyObject; ekHash: string; maker: string }
@@ -48,6 +50,8 @@ export async function checkEkChain(chainDer: Buffer[]): Promise<EkCertResult> {
     return fail("could not be read");
   }
   if (leaf.ca) return fail("is a CA certificate, not an endorsement key certificate");
+  // A maker's CAs sign other things too. One without the purpose stays unverified.
+  if (!leaf.keyUsage?.includes(EK_PURPOSE)) return fail("is not an endorsement key certificate (no TCG EK purpose)");
   const publicKey = leaf.publicKey;
   if (publicKey.asymmetricKeyType !== "rsa" || publicKey.asymmetricKeyDetails?.modulusLength !== 2048) {
     return fail("only an RSA-2048 endorsement key is supported");

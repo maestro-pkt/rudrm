@@ -37,6 +37,8 @@ export interface Evidence {
 const TTL_MS = 60_000;
 /** Unauthenticated callers fill this map, so it is capped; each entry costs them an EK chain. */
 const MAX_CHALLENGES = 2_000;
+/** And one endorsement key can't take the map over: it gets this many, oldest dropped first. */
+const MAX_PER_EK = 4;
 const MAX_CHAIN = 5;
 const MAX_FIELD = 8192;
 const challenges = new Map<string, { secret: Buffer; evidence: Evidence; expiresAt: number }>();
@@ -60,6 +62,8 @@ export async function createChallenge(body: { ekChain?: unknown; akPublic?: unkn
   }
 
   for (const [id, c] of challenges) if (c.expiresAt < Date.now()) challenges.delete(id);
+  const sameEk = [...challenges].filter(([, c]) => c.evidence.ekHash === ek.ekHash);
+  for (const [id] of sameEk.slice(0, Math.max(0, sameEk.length - MAX_PER_EK + 1))) challenges.delete(id);
   if (challenges.size >= MAX_CHALLENGES) {
     throw createError({ statusCode: 429, statusMessage: "too many outstanding attestation challenges" });
   }

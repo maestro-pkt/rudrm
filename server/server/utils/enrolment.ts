@@ -111,7 +111,6 @@ export async function handleEnrol(raw: Partial<EnrolBody> | undefined): Promise<
     if (checked.ok) evidence = checked.evidence;
     else {
       attestationFailure = checked.reason;
-      await appendAudit("device.attestation_failed", null, null, { name: body.name, reason: checked.reason });
     }
   }
   const attested = evidence ? { hardware: "verified" as const, ...evidence } : {};
@@ -119,6 +118,7 @@ export async function handleEnrol(raw: Partial<EnrolBody> | undefined): Promise<
   const [known] = await db.select().from(devices).where(eq(devices.keyFingerprint, fingerprint)).limit(1);
   if (known) {
     if (known.status !== "active") return { status: "rejected" };
+    if (attestationFailure) await appendAudit("device.attestation_failed", null, null, { name: body.name, reason: attestationFailure });
     // Showing its own identity's certificate again starts a new verification period.
     // `verified` says whether that happened, so the agent only starts its own 30-day clock when it did.
     const verified = !!identity && known.method === "machine_cert" && known.machineIdentity === identity;
@@ -133,7 +133,7 @@ export async function handleEnrol(raw: Partial<EnrolBody> | undefined): Promise<
   }
 
   // Under `require` a company certificate alone doesn't admit: the machine waits.
-  if (identity && (mode !== "require" || evidence)) return enrolByMachineCert(body, fingerprint, identity, attested);
+  if (identity && (mode !== "require" || evidence)) return enrolByMachineCert(body, fingerprint, identity, attested, attestationFailure);
   if (mode === "require" && !evidence) {
     reason = `no verified TPM${attestationFailure ? ` (${attestationFailure})` : ""}`;
   } else if (attestationFailure) {
@@ -158,7 +158,11 @@ export async function handleEnrol(raw: Partial<EnrolBody> | undefined): Promise<
     const [row] = await tx.insert(deviceEnrolments).values({
       name: body.name, mldsaSpkiDer: body.mlDsaSpki, tpmSpkiDer: body.tpmSpki, keyFingerprint: fingerprint, reason, ...attested,
     }).onConflictDoNothing().returning({ id: deviceEnrolments.id });
-    if (row) await appendAudit("device.enrol_requested", null, null, { enrolmentId: row.id, name: body.name, code: shortCode(fingerprint), reason }, tx);
+    if (row) {
+      await appendAudit("device.enrol_requested", null, null, { enrolmentId: row.id, name: body.name, code: shortCode(fingerprint), reason }, tx);
+      // Only with a new row, so this unauthenticated route can't grow the log past the queue cap.
+      if (attestationFailure) await appendAudit("device.attestation_failed", null, null, { name: body.name, reason: attestationFailure }, tx);
+    }
     return { status: "pending", code: shortCode(fingerprint), reason } as const;
   });
 }
@@ -166,6 +170,7 @@ export async function handleEnrol(raw: Partial<EnrolBody> | undefined): Promise<
 /** Admits the machine, and retires any other active device that had the same company identity (a re-image). */
 async function enrolByMachineCert(
   body: EnrolBody, fingerprint: string, identity: string, attested: Partial<Evidence> & { hardware?: "verified" },
+  attestationFailure: string | undefined,
 ): Promise<EnrolReply> {
   const retired: string[] = [];
   const reply = await db.transaction(async (tx) => {
@@ -192,6 +197,7 @@ async function enrolByMachineCert(
     await tx.update(deviceEnrolments).set({ status: "approved", deviceId: row.id, decidedAt: new Date() })
       .where(and(eq(deviceEnrolments.keyFingerprint, fingerprint), eq(deviceEnrolments.status, "pending")));
     await appendAudit("device.enrolled", null, null, { deviceId: row.id, name: body.name, method: "machine_cert", identity }, tx);
+    if (attestationFailure) await appendAudit("device.attestation_failed", null, null, { name: body.name, reason: attestationFailure }, tx);
     return { status: "enrolled", deviceId: row.id, ...(attested.hardware ? { attested: true } : {}) } as const;
   });
   // What the retired devices held stops now, with a push to any open viewer, like the console's Retire.

@@ -3,12 +3,14 @@
 // log is the client's; only what replays to the quoted PCRs may be believed.
 import { createHash, randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { EV, bootConfigEvent, bootLog, bootQuote, goodBoot, secureBootEvent } from "../lib/tpm.mjs";
+import { EV, bootAuthority, bootConfigEvent, bootLog, bootQuote, goodBoot, secureBootEvent } from "../lib/tpm.mjs";
 
 const { evaluateBootLog } = await import("../../server/server/utils/boot-log.ts");
 
 const judge = (events: any[]) => evaluateBootLog(bootLog(events), bootQuote(events));
-const [secureBoot, separator, config] = goodBoot();
+const [secureBoot, separator, authority, config, closed] = goodBoot();
+/** A normal boot, except that Windows measured `events` as its settings. */
+const windows = (...events: any[]) => [secureBoot, separator, authority, ...events, closed];
 
 describe("boot policy", () => {
   it("passes a normal boot", () => {
@@ -16,13 +18,13 @@ describe("boot policy", () => {
   });
 
   for (const [what, events] of [
-    ["Secure Boot is off", [secureBootEvent(false), config]],
-    ["boot debugging is on", [secureBoot, bootConfigEvent({ bootDebugging: true })]],
-    ["kernel debugging is on", [secureBoot, bootConfigEvent({ kernelDebug: true })]],
-    ["test signing is on", [secureBoot, bootConfigEvent({ testSigning: true })]],
-    ["code integrity is off", [secureBoot, bootConfigEvent({ codeIntegrity: false })]],
-    ["a later event claims Secure Boot is back on", [secureBootEvent(false), secureBootEvent(true), config]],
-    ["one of two measurements is unsafe", [secureBoot, config, bootConfigEvent({ testSigning: true })]],
+    ["Secure Boot is off", [secureBootEvent(false), ...goodBoot().slice(1)]],
+    ["boot debugging is on", windows(bootConfigEvent({ bootDebugging: true }))],
+    ["kernel debugging is on", windows(bootConfigEvent({ kernelDebug: true }))],
+    ["test signing is on", windows(bootConfigEvent({ testSigning: true }))],
+    ["code integrity is off", windows(bootConfigEvent({ codeIntegrity: false }))],
+    ["a later event claims Secure Boot is back on", [secureBootEvent(false), ...goodBoot()]],
+    ["one of two measurements is unsafe", windows(config, bootConfigEvent({ testSigning: true }))],
   ] as const) {
     it(`fails when ${what}`, () => {
       expect(judge([...events]).length).toBeGreaterThan(0);
@@ -30,9 +32,28 @@ describe("boot policy", () => {
   }
 
   it("fails closed when a setting was never measured", () => {
-    expect(judge([secureBoot, bootConfigEvent({ testSigning: undefined })])).toContain("test signing was not measured");
-    expect(judge([config])).toContain("Secure Boot was not measured");
-    expect(judge([secureBoot, separator])).toContain("code integrity was not measured");
+    expect(judge(windows(bootConfigEvent({ testSigning: undefined })))).toEqual(["test signing was not measured"]);
+    expect(judge(goodBoot().slice(1))).toContain("Secure Boot was not measured");
+    expect(judge(windows())).toContain("code integrity was not measured");
+  });
+
+  // Anything running after boot can extend PCR 12. Only what was there when Windows closed it counts.
+  it("takes no setting measured after PCR 12 was closed, or from a PCR never closed", () => {
+    for (const events of [[secureBoot, separator, authority, closed, config], [secureBoot, separator, authority, config]]) {
+      expect(judge(events)).toContain("test signing was not measured");
+    }
+  });
+
+  // Otherwise another system could boot with Secure Boot on and write PCR 12 itself.
+  it("wants the first thing started after the firmware to be authorised by Windows", () => {
+    const stranger = bootAuthority(Buffer.from("some other certificate authority"));
+    for (const events of [
+      [secureBoot, separator, config, closed],
+      [secureBoot, authority, separator, config, closed],
+      [secureBoot, separator, stranger, authority, config, closed],
+    ]) {
+      expect(judge(events)).toEqual(["the boot manager was not authorised by Windows"]);
+    }
   });
 
   it("fails when a quote leaves out the PCRs the policy reads", () => {
@@ -76,7 +97,7 @@ describe("forged boot logs", () => {
   });
 
   it("does not take Secure Boot from a value measured after the separator", () => {
-    expect(judge([separator, secureBoot, config])).toContain("Secure Boot was not measured");
+    expect(judge([separator, secureBoot, authority, config, closed])).toContain("Secure Boot was not measured");
   });
 
   it("refuses truncated and oversized logs", () => {

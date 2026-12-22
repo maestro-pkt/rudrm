@@ -122,10 +122,29 @@ export function bootConfigEvent(settings = {}) {
   return { pcr: 12, type: EV.eventTag, body: Buffer.concat([le32(0x40010001), le32(inner.length), inner]) };
 }
 
-export const goodBoot = () => [
+/** A public certificate: Microsoft's "Windows UEFI CA 2023", as found in a UEFI db. */
+export const WINDOWS_BOOT_CA = readFileSync(new URL("./windows-uefi-ca-2023.der", import.meta.url));
+
+/** PCR 7: which db certificate the firmware accepted an image under (EFI_VARIABLE_AUTHORITY). */
+export function bootAuthority(cert = WINDOWS_BOOT_CA) {
+  const le64 = (n) => Buffer.concat([le32(n), le32(0)]);
+  const data = Buffer.concat([Buffer.alloc(16), cert]);
+  return {
+    pcr: 7,
+    type: 0x800000e0,
+    body: Buffer.concat([Buffer.alloc(16), le64(2), le64(data.length), Buffer.from("db", "utf16le"), data]),
+  };
+}
+
+export const separator = (pcr, body = Buffer.alloc(4)) => ({ pcr, type: EV.separator, body });
+
+/** The order a Windows machine measures in: firmware, its boot manager's CA, then Windows' settings. */
+export const goodBoot = (config = bootConfigEvent()) => [
   secureBootEvent(true),
-  { pcr: 7, type: EV.separator, body: Buffer.alloc(4) },
-  bootConfigEvent(),
+  separator(7),
+  bootAuthority(),
+  config,
+  separator(12, Buffer.from("WBCL")),
 ];
 
 /** The log bytes. `digest` overrides what an event claims was measured. */

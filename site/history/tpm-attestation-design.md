@@ -22,6 +22,9 @@ driver, and the recipient's own root certificate or proxy (T-20) is unaffected.
 intermediates (same file-folder pattern as `DEVICE_ENROL_CA_DIR`). No EK revocation checking
 (assumption: makers mostly publish none); document it.
 
+The endorsement certificate must carry the TCG purpose `2.23.133.8.1`: a maker's CAs sign other
+things too. A TPM whose certificate lacks it stays unverified, and an admin can exempt it.
+
 `devices.hardware` = `unverified | verified | exempt`. Under `require` a device works only if
 `verified` with a passing boot state, or `exempt`. `exempt` is set only by an admin (approving, or
 "Allow without hardware check" on an existing device), and audited. A company machine certificate
@@ -51,6 +54,12 @@ first; an ECC-only EK shows as unverified with that reason.
 - Policy, failing closed: Secure Boot on (PCR 7); no boot debugging, kernel debugging or test
   signing; code integrity on (Windows events in PCR 12). Each event relied on must hash to its
   logged digest.
+- A setting counts only if measured before PCR 12's separator, since anything running later can
+  extend that PCR. The first image the firmware accepts after PCR 7's separator must be authorised by
+  a Windows boot CA ("Microsoft Windows Production PCA 2011" or "Windows UEFI CA 2023", pinned by
+  certificate hash); otherwise another system could boot with Secure Boot on and write PCR 12 itself.
+  A new Microsoft boot CA has to be added here. Not covered: a firmware that logs no new authority for
+  that image because an option ROM already used the same certificate.
 - Enforcement is in one place, `authenticateDevice` (`utils/device-auth.ts`), so attest, Tier E
   lease and all clip routes get it. The boot route skips only the hardware gate.
 - A failing machine keeps any lease it already holds until that lease expires.

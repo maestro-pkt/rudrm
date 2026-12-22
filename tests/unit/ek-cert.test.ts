@@ -25,6 +25,8 @@ beforeAll(() => {
   issue("stranger", "notrust-root", EK);
   issue("ec", "Test TPM CA", EK, ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256"]);
   issue("subca", "Test TPM CA", CA);
+  issue("tls", "Test TPM CA", "basicConstraints=critical,CA:FALSE\nextendedKeyUsage=serverAuth", undefined, "/");
+  issue("plain", "Test TPM CA", "basicConstraints=critical,CA:FALSE", undefined, "/");
 });
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
@@ -54,6 +56,8 @@ describe("endorsement key chain", () => {
     ["from a maker nobody configured", "stranger", /not issued by a trusted TPM maker/],
     ["for an elliptic-curve key", "ec", /RSA-2048/],
     ["that is itself a CA", "subca", /is a CA/],
+    ["the maker issued for something else", "tls", /not an endorsement key certificate/],
+    ["that does not say it is for an endorsement key", "plain", /not an endorsement key certificate/],
   ] as const) {
     it(`refuses one ${what}`, async () => {
       const result = await check([der(name)]);

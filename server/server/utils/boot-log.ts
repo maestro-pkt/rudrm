@@ -12,6 +12,11 @@ const SHA256 = 0x000b;
 const EV = { noAction: 3 };
 const PCR_SECURE_BOOT = 7;
 const PCR_WINDOWS = 12;
+/** SHA-256 of the db certificates Microsoft signs the Windows boot manager under. */
+const WINDOWS_BOOT_CAS = new Set([
+  "e8e95f0733a55e8bad7be0a1413ee23c51fcea64b3c8fa6a786935fddcc71961", // Microsoft Windows Production PCA 2011
+  "076f1fea90ac29155ebf77c17682f75f1fdd1be196da302dc8461e350a9ae330", // Windows UEFI CA 2023
+]);
 
 /** Windows' boot settings in PCR 12: tag id, and the value that is safe. */
 const SETTINGS = [
@@ -98,6 +103,17 @@ function secureBootValue(body: Buffer): number | undefined {
   return dataLength === 1 ? body[32 + nameLength] : 0;
 }
 
+/**
+ * For an event that measures a `db` entry (the variable itself, or the authority
+ * an image was accepted under): the SHA-256 of what follows the owner GUID.
+ */
+function dbEntry(body: Buffer): string | undefined {
+  if (body.length < 32) return undefined;
+  const nameLength = Number(body.readBigUInt64LE(16)) * 2;
+  if (body.subarray(32, 32 + nameLength).toString("utf16le") !== "db") return undefined;
+  return sha256(body.subarray(32 + nameLength + 16)).toString("hex");
+}
+
 /** The leaf tags of a PCR 12 event; containers hold more. None for a body that isn't tags. */
 function tags(body: Buffer): [number, Buffer][] {
   const found: [number, Buffer][] = [];
@@ -138,6 +154,12 @@ export function evaluateBootLog(log: Buffer, quote: { pcrs: number[]; pcrDigest:
   // Firmware closes its own PCR 7 measurements with a 4-byte separator; anything
   // the OS extends afterwards can't be what shows Secure Boot was on.
   let firmwareDone = false;
+  // The first image accepted after that is the boot manager. Unless Windows signed
+  // it, another system is running and can write PCR 12 as it likes.
+  let bootManagerCa: string | undefined;
+  // Windows closes PCR 12 with a separator before it runs anything else.
+  const openWindows = new Set<string>();
+  let windowsDone = false;
   for (const e of events) {
     if (e.pcr !== PCR_SECURE_BOOT && e.pcr !== PCR_WINDOWS) continue;
     if (e.type === EV.noAction) continue;
@@ -145,21 +167,25 @@ export function evaluateBootLog(log: Buffer, quote: { pcrs: number[]; pcrDigest:
     // Every occurrence must be safe: a later event can't take back an earlier one.
     if (e.pcr === PCR_SECURE_BOOT) {
       if (e.body.length === 4) firmwareDone = true;
+      else if (firmwareDone) bootManagerCa ??= dbEntry(e.body);
       const value = secureBootValue(e.body);
       if (value === undefined) continue;
       if (value !== 1) reasons.add("Secure Boot is off");
       if (!firmwareDone) measured.add("Secure Boot");
     } else {
+      if (e.body.length === 4) windowsDone = true;
       for (const [id, value] of tags(e.body)) {
         const setting = SETTINGS.find((s) => s.id === id);
         if (!setting) continue;
-        measured.add(setting.name);
+        if (!windowsDone) openWindows.add(setting.name);
         if (value.length !== 1 || value[0] !== setting.safe) {
           reasons.add(`${setting.name} is ${setting.safe ? "off" : "on"}`);
         }
       }
     }
   }
+  if (windowsDone) for (const name of openWindows) measured.add(name);
+  if (!bootManagerCa || !WINDOWS_BOOT_CAS.has(bootManagerCa)) reasons.add("the boot manager was not authorised by Windows");
   for (const name of ["Secure Boot", ...SETTINGS.map((s) => s.name)]) {
     if (!measured.has(name)) reasons.add(`${name} was not measured`);
   }
