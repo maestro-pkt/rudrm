@@ -345,7 +345,7 @@ namespace Rudrm.WordAddIn
         /// <summary>
         /// Strip, save, restore - synchronously. <paramref name="path"/> saves to that
         /// file (SaveAs2) instead of Save / the Save As dialog. Other code calling
-        /// Document.SaveAs2 directly gets cancelled by OnBeforeSave and its target path
+        /// Document.SaveAs2 directly gets canceled by OnBeforeSave and its target path
         /// is lost (the event doesn't carry it) - that fails safe, nothing is written,
         /// but such callers need to come through here instead.
         /// </summary>
@@ -385,7 +385,7 @@ namespace Rudrm.WordAddIn
             }
             catch (COMException)
             {
-                // User cancelled the dialog, or the save failed - restore below either way.
+                // User canceled the dialog, or the save failed - restore below either way.
             }
             finally
             {
@@ -423,7 +423,7 @@ namespace Rudrm.WordAddIn
                     SaveStripped(doc, string.IsNullOrEmpty(doc.Path));
                     if (!doc.Saved)
                     {
-                        cancel = true; // Save As was cancelled
+                        cancel = true; // Save As was canceled
                         return;
                     }
                 }

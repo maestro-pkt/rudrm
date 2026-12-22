@@ -25,7 +25,7 @@ mkdirSync(OUT, { recursive: true });
 const TITLE = "Board pack: Q3 outlook";
 const PARAS = [
   "Revenue for the quarter came in at 4.2 million, 12 percent above plan, driven by the two enterprise renewals signed in August.",
-  "Margins were flat. The cost of the new data centre lands in Q4, so we expect a one-off dip before the savings begin.",
+  "Margins were flat. The cost of the new data center lands in Q4, so we expect a one-off dip before the savings begin.",
   "Hiring is paused until the board agrees the budget. Three offers are open and will be held for two weeks.",
   "Please keep this pack to yourselves until the announcement. It names two customers who have not agreed to be public.",
 ];

@@ -47,7 +47,7 @@ function verifyMlDsa65Untimed(publicKey: KeyObject, data: Buffer, signature: Buf
 // present an ML-DSA client certificate - verified directly, not assumed.
 /**
  * Imports a stored device ML-DSA-65 public key (base64 SPKI DER, from
- * enrolment) - attestation is app-layer because rustls can't present a
+ * enrollment) - attestation is app-layer because rustls can't present a
  * ML-DSA client cert (see the note in the source comment below).
  * @param spkiDerBase64 - base64 SPKI DER.
  */

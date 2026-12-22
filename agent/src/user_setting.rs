@@ -80,7 +80,7 @@ mod tests {
     use super::*;
 
     // Registry round-trip against the real HKCU value, restored afterwards.
-    // Serialised by a static lock because tests run in parallel and share
+    // Serialized by a static lock because tests run in parallel and share
     // the one value; each test saves and restores the previous setting.
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 

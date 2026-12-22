@@ -2,7 +2,7 @@
 // approves or rejects waiting machines and retires enrolled ones.
 import { generateKeyPairSync } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
-import { deviceSigned, enrolRequest, http, emails} from "../lib/drm.mjs";
+import { deviceSigned, enrollRequest, http, emails} from "../lib/drm.mjs";
 import { createContent, expectStatus, license, psql } from "./util";
 
 const stamp = Date.now();
@@ -17,10 +17,10 @@ type Keys = ReturnType<typeof keys>;
 async function queue(label: string, k: Keys = keys()) {
   const name = `p10a-${label}-${stamp}`;
   made.push(name);
-  const res = await enrolRequest({ ...k, name });
+  const res = await enrollRequest({ ...k, name });
   expectStatus(res, 200);
   expect((res.data as any).status).toBe("pending");
-  const id = psql(`select id from device_enrolments where name = '${name}'`);
+  const id = psql(`select id from device_enrollments where name = '${name}'`);
   return { k, name, id };
 }
 const sign = (k: Keys, deviceId: string, purpose = "") => deviceSigned(deviceId, k.mlDsa.privateKey, purpose, k.tpm.privateKey);
@@ -29,10 +29,10 @@ describe("P10 approving and retiring devices", () => {
   afterAll(() => {
     for (const name of made) {
       psql(`delete from revocations where target_type = 'device' and target_id in (select id from devices where name = '${name}')`);
-      psql(`update device_enrolments set device_id = null where name = '${name}'`);
+      psql(`update device_enrollments set device_id = null where name = '${name}'`);
       psql(`update licenses set attested_device_id = null where attested_device_id in (select id from devices where name = '${name}')`);
       psql(`update clip_grants set redeemed_by_device_id = null where redeemed_by_device_id in (select id from devices where name = '${name}')`);
-      psql(`delete from device_enrolments where name = '${name}'`);
+      psql(`delete from device_enrollments where name = '${name}'`);
       psql(`delete from devices where name = '${name}'`);
     }
   });
@@ -42,13 +42,13 @@ describe("P10 approving and retiring devices", () => {
     const dev = "00000000-0000-0000-0000-000000000000";
     for (const [method, path] of [
       ["GET", "/api/admin/devices"],
-      ["POST", `/api/admin/device-enrolments/${q.id}/approve`],
-      ["POST", `/api/admin/device-enrolments/${q.id}/reject`],
+      ["POST", `/api/admin/device-enrollments/${q.id}/approve`],
+      ["POST", `/api/admin/device-enrollments/${q.id}/reject`],
       ["POST", `/api/admin/devices/${dev}/retire`],
     ] as const) {
       expectStatus(await http("bob", method, path, method === "POST" ? {} : undefined), 403);
     }
-    expect(psql(`select status from device_enrolments where id = '${q.id}'`)).toBe("pending");
+    expect(psql(`select status from device_enrollments where id = '${q.id}'`)).toBe("pending");
   });
 
   it("P10-31 approving admits the machine", async () => {
@@ -60,8 +60,8 @@ describe("P10 approving and retiring devices", () => {
     expect(row.code).toMatch(/^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
     expect(row.fingerprint).toMatch(/^[0-9A-F]{64}$/); // shown beside the code
 
-    expectStatus(await http("alice", "POST", `/api/admin/device-enrolments/${q.id}/approve`, {}), 200);
-    const again = await enrolRequest({ ...q.k, name: q.name });
+    expectStatus(await http("alice", "POST", `/api/admin/device-enrollments/${q.id}/approve`, {}), 200);
+    const again = await enrollRequest({ ...q.k, name: q.name });
     expect((again.data as any).status).toBe("enrolled");
     const id = (again.data as any).deviceId;
     expect(psql(`select method || '|' || status || '|' || (approved_by = (select id from users where email = '${emails.alice()}'))::text from devices where id = '${id}'`))
@@ -76,24 +76,24 @@ describe("P10 approving and retiring devices", () => {
 
   it("P10-32 deciding twice is a 409, an unknown request a 404", async () => {
     const q = await queue("twice");
-    expectStatus(await http("alice", "POST", `/api/admin/device-enrolments/${q.id}/approve`, {}), 200);
-    expectStatus(await http("alice", "POST", `/api/admin/device-enrolments/${q.id}/approve`, {}), 409);
-    expectStatus(await http("alice", "POST", `/api/admin/device-enrolments/${q.id}/reject`, {}), 409);
-    expectStatus(await http("alice", "POST", "/api/admin/device-enrolments/00000000-0000-0000-0000-000000000000/approve", {}), 404);
+    expectStatus(await http("alice", "POST", `/api/admin/device-enrollments/${q.id}/approve`, {}), 200);
+    expectStatus(await http("alice", "POST", `/api/admin/device-enrollments/${q.id}/approve`, {}), 409);
+    expectStatus(await http("alice", "POST", `/api/admin/device-enrollments/${q.id}/reject`, {}), 409);
+    expectStatus(await http("alice", "POST", "/api/admin/device-enrollments/00000000-0000-0000-0000-000000000000/approve", {}), 404);
   });
 
   it("P10-33 rejecting keeps the machine out", async () => {
     const q = await queue("reject");
-    expectStatus(await http("alice", "POST", `/api/admin/device-enrolments/${q.id}/reject`, {}), 200);
-    expect(((await enrolRequest({ ...q.k, name: q.name })).data as any).status).toBe("rejected");
+    expectStatus(await http("alice", "POST", `/api/admin/device-enrollments/${q.id}/reject`, {}), 200);
+    expect(((await enrollRequest({ ...q.k, name: q.name })).data as any).status).toBe("rejected");
     expect(psql(`select count(*) from devices where name = '${q.name}'`)).toBe("0");
-    expect(psql(`select count(*) from audit_log where event_type = 'device.rejected' and detail->>'enrolmentId' = '${q.id}'`)).toBe("1");
+    expect(psql(`select count(*) from audit_log where event_type = 'device.rejected' and detail->>'enrollmentId' = '${q.id}'`)).toBe("1");
   });
 
   it("P10-34 retiring ends the device and revokes what it holds", async () => {
     const q = await queue("retire");
-    expectStatus(await http("alice", "POST", `/api/admin/device-enrolments/${q.id}/approve`, {}), 200);
-    const id = ((await enrolRequest({ ...q.k, name: q.name })).data as any).deviceId as string;
+    expectStatus(await http("alice", "POST", `/api/admin/device-enrollments/${q.id}/approve`, {}), 200);
+    const id = ((await enrollRequest({ ...q.k, name: q.name })).data as any).deviceId as string;
 
     // a Tier E license from this device
     const item = await createContent("alice", "text-e-only.json");
@@ -117,7 +117,7 @@ describe("P10 approving and retiring devices", () => {
     for (const l of licenseIds) expect(psql(`select revoked_at is not null from licenses where id = '${l}'`)).toBe("t");
     expect(psql(`select status from devices where id = '${id}'`)).toBe("revoked");
     expectStatus(await http("none", "POST", "/api/attest", await sign(q.k, id)), 401, "device is not active");
-    expect(((await enrolRequest({ ...q.k, name: q.name })).data as any).status).toBe("rejected");
+    expect(((await enrollRequest({ ...q.k, name: q.name })).data as any).status).toBe("rejected");
     expect(psql(`select count(*) from audit_log where event_type = 'device.retired' and detail->>'deviceId' = '${id}'`)).toBe("1");
   });
 });

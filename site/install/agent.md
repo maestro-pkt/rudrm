@@ -13,7 +13,7 @@ quote and key attestation are optional server checks. See [What's not here](#wha
 
 | Part | Runs as | Started by | Does |
 | --- | --- | --- | --- |
-| `device-service` (`RudrmDevice`) | SYSTEM service | The MSI, at boot | Holds the device key, signs, enrols the PC |
+| `device-service` (`RudrmDevice`) | SYSTEM service | The MSI, at boot | Holds the device key, signs, enrolls the PC |
 | `viewer` | The signed-in person | The browser extension | Shows Tier E content in a capture-excluded window |
 | `pipe-server` | The signed-in person | Sign-in (MSI Run entry) | Serves Word and PowerPoint |
 | `native-host` | The signed-in person | Chrome or Edge | Relays the extension's `open-viewer` request |
@@ -127,8 +127,8 @@ another server.
 ## Device key and service
 
 A TPM can't hold an ML-DSA key, so an enrolled machine has three things, all made by the device
-service itself the first time it starts (`enroll.rs`), after which it asks the server to enrol
-them (`enrol_client.rs`, [Enroll a device](/configure/devices)):
+service itself the first time it starts (`enroll.rs`), after which it asks the server to enroll
+them (`enroll_client.rs`, [Enroll a device](/configure/devices)):
 
 - `RUDRM-Device-Sign`, an ECDSA P-256 key in the TPM. It signs beside ML-DSA.
 - `RUDRM-Device-Seal`, an RSA-2048 key in the TPM. It only seals the next item.
@@ -147,12 +147,12 @@ terminal: `device-service --console --config <json>`, elevated.
 
 ## Enrolling itself
 
-`device-service` runs `enrol_client::run_loop` on a machine with settings from policy or the
-registry (and no `DeviceKey`): it asks for enrolment at once, then every 5 minutes while
+`device-service` runs `enroll_client::run_loop` on a machine with settings from policy or the
+registry (and no `DeviceKey`): it asks for enrollment at once, then every 5 minutes while
 waiting, hourly if rejected, and daily to see whether a re-verification is due (every 30 days).
 With `MachineCertIssuer` set it also shows the newest valid certificate from that CA in
 `LocalMachine\My` (`machine_cert.rs`), so the server can admit the machine with no approval. The
-state is `C:\ProgramData\RUDRM\enrolment.json` and the tray's "Device:" line. The pipe answers
+state is `C:\ProgramData\RUDRM\enrollment.json` and the tray's "Device:" line. The pipe answers
 "This PC hasn't been approved to open protected items yet…" (with the recorded
 status) until the server's reply arrives, then signs without a restart. There is no
 `enroll` command any more.
@@ -203,7 +203,7 @@ server's origin:
 - `host-info` returns `{host: "rudrm-agent", capture}`, where `capture` says whether exclusion is
   on.
 - `attest` returns a fresh `attestationToken`. The page needs it for its Tier E license; leases
-  are authorised by the device's signature instead.
+  are authorized by the device's signature instead.
 - `tier-e-lease-key {licenseId, segmentIds, previousLeaseId?}` returns `{clientKemPub,
 deviceProof}`: a new ML-KEM-768 public key, and the device's signature over the lease request
   with that key.
@@ -293,7 +293,7 @@ Tier E content in its own window instead of protecting the browser's.
 
 - **TPM attestation is a server setting, off by default** (`DEVICE_ATTESTATION`,
   [Enroll a device](/configure/devices)). The service makes an attestation key, answers the
-  server's challenge at enrolment (`attestation.rs`), adds a quote of the boot PCRs to every
+  server's challenge at enrollment (`attestation.rs`), adds a quote of the boot PCRs to every
   signature and posts the boot log when those PCRs change. It does not attest the ML-DSA key: no
   TPM holds one.
 - **Plaintext lives in WebView2's renderer processes**, which aren't restricted: they are another

@@ -2,16 +2,16 @@
 // a queued machine shows its code, is approved with the tick box, and moves to the
 // enrolled devices. Needs the `playwright` package (see creator-browser.mjs).
 // Prerequisites: the mTLS stack up and seeded (alice must be an admin); the
-// enrolment queue is fed by enrolRequest() below with fresh ML-DSA-65 + P-256
+// enrollment queue is fed by enrollRequest() below with fresh ML-DSA-65 + P-256
 // TPM-like keys, so no real device/TPM is needed - the server only sees a
-// correctly signed enrolment that lands in `pending` (no machine cert).
+// correctly signed enrollment that lands in `pending` (no machine cert).
 //   node tests/manual/device-admin-browser.mjs [--channel chrome|msedge] [--out dir] [--headed]
 import { generateKeyPairSync } from "node:crypto";
 import { createRequire } from "node:module";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { enrolRequest, SERVER, PKI_OUT} from "../lib/drm.mjs";
+import { enrollRequest, SERVER, PKI_OUT} from "../lib/drm.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const requireFrom = createRequire(
@@ -27,7 +27,7 @@ const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `rudrm-devadmin
 mkdirSync(out, { recursive: true });
 
 const name = `p10-ui-${Date.now()}`;
-const queued = await enrolRequest({
+const queued = await enrollRequest({
   mlDsa: generateKeyPairSync("ml-dsa-65"), tpm: generateKeyPairSync("ec", { namedCurve: "P-256" }), name,
 });
 if (queued.data?.status !== "pending") throw new Error(`not queued: ${JSON.stringify(queued.data)}`);

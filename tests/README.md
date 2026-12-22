@@ -97,4 +97,4 @@ enrolled — `test-stack.ps1 -Down -Volumes` (or `docker volume rm rudrm-test_*`
 `pki/out-test`) resets both together.
 
 Test names start with the test-plan row ID (`P3-11 ...`), so a failure points at the row that
-explains the expected behaviour.
+explains the expected behavior.

@@ -6,7 +6,7 @@ Observed facts below come from the individual profiles. "Not observed" never mea
 
 ## Landscape
 
-The field splits in three. Enterprise IRM (Seclore, Fasoo, Microsoft Purview) is broad and sold through sales. Publisher and PDF DRM (Locklizard, Vitrium, FileOpen, Adobe) is narrower and mostly PDF-centred. Secure sharing and data rooms (Digify, Virtru, Tresorit) are SaaS-first. None is open source in what was checked. Post-quantum claims have started to appear, mostly as roadmap statements.
+The field splits in three. Enterprise IRM (Seclore, Fasoo, Microsoft Purview) is broad and sold through sales. Publisher and PDF DRM (Locklizard, Vitrium, FileOpen, Adobe) is narrower and mostly PDF-centered. Secure sharing and data rooms (Digify, Virtru, Tresorit) are SaaS-first. None is open source in what was checked. Post-quantum claims have started to appear, mostly as roadmap statements.
 
 ## Comparison
 
@@ -15,7 +15,7 @@ The field splits in three. Enterprise IRM (Seclore, Fasoo, Microsoft Purview) is
 | Seclore | Cloud, on-prem, air-gapped | BYOK/HSM not observed | Names ML-KEM, ML-DSA, SLH-DSA as a commitment; no dates or shipped component | Watermark, screenshot/print/copy limits, remote revoke | Not public |
 | Fasoo | On-prem listed (snippet) | Not observed | News report: Enterprise DRM v6 phased PQC from early 2027; no algorithms | 230+ formats (snippet) | Not public |
 | Microsoft Purview | Cloud service | BYOK, Double Key Encryption (breaks several Office features) | Microsoft targets PQC by 2029; none observed for RMS/Purview | Revoke-after-share and screenshot controls not verified | M365 E3 $39, E5 $60 per user/month (search summary) |
-| Locklizard | "Own server" licence | Keystore on user's machine; vendor hosts licensing unless self-hosted | None (AES remark only) | PDF only on pages checked | Quote-only |
+| Locklizard | "Own server" license | Keystore on user's machine; vendor hosts licensing unless self-hosted | None (AES remark only) | PDF only on pages checked | Quote-only |
 | Vitrium | Not observed | Not documented | None observed | Office, images, video/audio; browser viewer | Not captured |
 | FileOpen | On-premise | Under licensee control | None observed | Office and PDF; plugin or BrowserUX | Not captured |
 | Adobe DRM | ACS (ebooks) | n/a | None observed | LiveCycle RM end of support 2020 (search summary) | Acrobat from $14.99/month |

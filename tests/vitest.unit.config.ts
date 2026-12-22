@@ -10,7 +10,7 @@ const SERVER_UTILS = resolve(REPO, "server", "server", "utils").replaceAll("\\",
 // in server/server/utils/** with the DB, KMS and PKI edges mocked. No stack,
 // no Docker, no globalSetup - `npm run test:unit` here. The live-stack
 // contract stays in api/ (npm test); these pin the invariants that are
-// painful to reach over HTTP (hash-chain canonicalisation, window math,
+// painful to reach over HTTP (hash-chain canonicalization, window math,
 // document allowlist, token tamper).
 export default defineConfig({
   // Root = repo root so v8 coverage can instrument server/server/utils/**;

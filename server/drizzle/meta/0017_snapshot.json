@@ -675,8 +675,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.device_enrolments": {
-      "name": "device_enrolments",
+    "public.device_enrollments": {
+      "name": "device_enrollments",
       "schema": "",
       "columns": {
         "id": {
@@ -724,7 +724,7 @@
         },
         "status": {
           "name": "status",
-          "type": "enrolment_status",
+          "type": "enrollment_status",
           "typeSchema": "public",
           "primaryKey": false,
           "notNull": true,
@@ -757,8 +757,8 @@
         }
       },
       "indexes": {
-        "device_enrolments_key_fingerprint_idx": {
-          "name": "device_enrolments_key_fingerprint_idx",
+        "device_enrollments_key_fingerprint_idx": {
+          "name": "device_enrollments_key_fingerprint_idx",
           "columns": [
             {
               "expression": "key_fingerprint",
@@ -774,9 +774,9 @@
         }
       },
       "foreignKeys": {
-        "device_enrolments_device_id_devices_id_fk": {
-          "name": "device_enrolments_device_id_devices_id_fk",
-          "tableFrom": "device_enrolments",
+        "device_enrollments_device_id_devices_id_fk": {
+          "name": "device_enrollments_device_id_devices_id_fk",
+          "tableFrom": "device_enrollments",
           "tableTo": "devices",
           "columnsFrom": [
             "device_id"
@@ -787,9 +787,9 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
-        "device_enrolments_decided_by_users_id_fk": {
-          "name": "device_enrolments_decided_by_users_id_fk",
-          "tableFrom": "device_enrolments",
+        "device_enrollments_decided_by_users_id_fk": {
+          "name": "device_enrollments_decided_by_users_id_fk",
+          "tableFrom": "device_enrollments",
           "tableTo": "users",
           "columnsFrom": [
             "decided_by"
@@ -2034,8 +2034,8 @@
         "revoked"
       ]
     },
-    "public.enrolment_status": {
-      "name": "enrolment_status",
+    "public.enrollment_status": {
+      "name": "enrollment_status",
       "schema": "public",
       "values": [
         "pending",

@@ -46,4 +46,4 @@ against the same database. It does leave that content behind (see the test plan'
 cleanup").
 
 Test names start with the test-plan row ID (`P3-11 ...`), so a failure points at the row that
-explains the expected behaviour.
+explains the expected behavior.

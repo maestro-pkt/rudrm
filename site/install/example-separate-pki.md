@@ -2,14 +2,14 @@
 
 RUDRM's test PKI (`pki/out`) names everything `RUDRM ...` and puts people under
 `@rudrm.test`. This example builds a **second, independent PKI** with both hierarchies
-(classical ECDSA for people, ML-DSA for devices and licences) under another name, and runs a
+(classical ECDSA for people, ML-DSA for devices and licenses) under another name, and runs a
 second RUDRM stack on it. Nothing is shared with the first one: not the CAs, not the database,
 not the object store.
 
 |                     | Default PKI                            | This example                                  |
 | ------------------- | -------------------------------------- | --------------------------------------------- |
 | Directory           | `pki/out`                              | `pki/out-example`                             |
-| Organisation (`O=`) | `RUDRM Test`                           | `Example Corp`                                |
+| Organization (`O=`) | `RUDRM Test`                           | `Example Corp`                                |
 | CA names            | `RUDRM Classical Intermediate CA`, ... | `Example Corp Classical Intermediate CA`, ... |
 | People              | `alice@rudrm.test`                     | `alice@example.com`                           |
 | Web server name     | `drm.local`                            | `drm.example.com`                             |
@@ -127,7 +127,7 @@ dave@example.com`); the server rereads the CRL within seconds.
   (`deploy/policy/browser-policy.ps1 -IssuerCn "Example Corp Classical Intermediate CA"`).
 - `tests/` and the test VMs assume `@rudrm.test` and the default `pki/out`. Run them against
   the default stack.
-- A new PKI means new fingerprints: re-seed (or re-enrol) after every `make-pki.sh`, as with
+- A new PKI means new fingerprints: re-seed (or re-enroll) after every `make-pki.sh`, as with
   the default one.
 
 ## Tear down

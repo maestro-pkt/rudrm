@@ -15,7 +15,7 @@
   "rudrm-limited", "rudrm-viewer" and runs the protected viewer briefly;
   stops RudrmDevice, then restarts it (in a finally block, so a failure
   does not leave it down). Writes the results file ($Out). It installs
-  nothing — the MSI and enrolment are prerequisites, not actions here.
+  nothing — the MSI and enrollment are prerequisites, not actions here.
 
   Rollback: the script is self-cleaning (tasks unregistered, service
   restarted); delete the results file. To remove the service itself,

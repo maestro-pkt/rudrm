@@ -3,7 +3,7 @@
 //!
 //! Menu (right- or left-click the icon):
 //!   RUDRM agent - acting for alice@rudrm.test      (or the reason it isn't)
-//!   Server https://...                               (greyed)
+//!   Server https://...                               (grayed)
 //!   ---
 //!   alice@rudrm.test  (checked)    one entry per usable certificate
 //!   bob@rudrm.test
@@ -13,7 +13,7 @@
 //! Choosing a person writes the registered user (user_setting.rs) and wakes
 //! the pipe server, which switches to that certificate in-process within a
 //! moment - no restart, the pipe stays up. With `--user`/`RUDRM_AGENT_USER`
-//! the choice is pinned for the run, so the entries are greyed.
+//! the choice is pinned for the run, so the entries are grayed.
 //!
 //! Its own thread with a hidden window and message loop, like viewer.rs.
 
@@ -246,7 +246,7 @@ fn show_menu(hwnd: HWND) {
         };
         add(MF_STRING | MF_GRAYED, 0, &header);
         add(MF_STRING | MF_GRAYED, 0, &format!("Server {}", sh.server));
-        add(MF_STRING | MF_GRAYED, 0, &format!("Device: {}", crate::enrol_client::read_state_text()));
+        add(MF_STRING | MF_GRAYED, 0, &format!("Device: {}", crate::enroll_client::read_state_text()));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
         if st.usable.is_empty() {
             add(MF_STRING | MF_GRAYED, 0, "No RUDRM certificate in your Windows store");

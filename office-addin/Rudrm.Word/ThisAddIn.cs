@@ -21,7 +21,7 @@ namespace Rudrm.WordAddIn
     /// talks to it over the named pipe. Every event handler is guarded: an
     /// exception escaping into Word becomes a modal dialog, so failures are
     /// logged instead - and where Word would save plaintext, the save is
-    /// cancelled closed (fail shut).
+    /// canceled closed (fail shut).
     /// </remarks>
     public partial class ThisAddIn
     {

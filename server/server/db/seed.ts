@@ -72,7 +72,7 @@ async function upsertCert(
 
 /**
  * Makes the SEED_ADMIN_CERT person the first administrator (async): creates
- * the user from the cert CN if absent, sets isAdmin, enrols the cert.
+ * the user from the cert CN if absent, sets isAdmin, enrolls the cert.
  * @param certPath - PEM certificate readable by the server; CN must be an email.
  * @throws when the CN isn't an email address.
  */

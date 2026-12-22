@@ -86,7 +86,7 @@ impl DeviceKey {
     // The public key in the standard certificate encoding: fixed header + key bytes.
 /// The public key in certificate (SPKI DER) encoding: fixed header plus key bytes.
 ///
-/// This is the form the server enrols and verifies against.
+/// This is the form the server enrolls and verifies against.
     pub fn public_spki_der(&self) -> Vec<u8> {
         let mut der = ML_DSA_65_SPKI_PREFIX.to_vec();
         der.extend_from_slice(self.verifying_key().encode().as_slice());

@@ -2,7 +2,7 @@
  * @module utils/text-watermark
  * Visible text watermark for Tier D and the agent's protected viewer: the
  * viewer's 7-digit user number down both sides of the text, and the same
- * number in Morse under every line, at a lighter shade of the text colour.
+ * number in Morse under every line, at a lighter shade of the text color.
  * Both are injected into the closed shadow root with the text, so a
  * screenshot or photo carries who it was shown to. Deterrence only — anyone
  * who can edit the page (DevTools on a Tier D browser) can remove it. No
@@ -28,7 +28,7 @@
 // Text watermark (Tier D and the protected viewer): the viewer's 7-digit user
 // number, written vertically down both sides of the text, and the same number
 // in Morse code in the gap under every line, a lighter shade of the text
-// colour. Both are drawn inside the closed shadow root with the text, so a
+// color. Both are drawn inside the closed shadow root with the text, so a
 // screenshot or photo of the text carries who it was shown to.
 //
 // This is a visible deterrent, not a forensic mark: anyone who can edit the
@@ -50,7 +50,7 @@ export function toMorse(digits: string): string {
 const UNIT = 3;
 
 /** An SVG strip with the number in Morse, as a data: URL, plus its width in px. */
-export function morseStrip(userNumber: string, colour: string): { url: string; width: number } {
+export function morseStrip(userNumber: string, color: string): { url: string; width: number } {
   const rects: string[] = [];
   let x = 0;
   const digits = [...userNumber].filter((d) => MORSE_DIGITS[d]);
@@ -65,11 +65,11 @@ export function morseStrip(userNumber: string, colour: string): { url: string; w
     x += (i < digits.length - 1 ? 3 : 7) * UNIT;
   });
   const width = Math.max(x, UNIT);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="100" viewBox="0 0 ${width} 100" preserveAspectRatio="none"><g fill="${colour}">${rects.join("")}</g></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="100" viewBox="0 0 ${width} 100" preserveAspectRatio="none"><g fill="${color}">${rects.join("")}</g></svg>`;
   return { url: `data:image/svg+xml,${encodeURIComponent(svg)}`, width };
 }
 
-// The marks use the text colour (--pq-ink in assets/console.css) at lower
+// The marks use the text color (--pq-ink in assets/console.css) at lower
 // opacity. An SVG data: URL can't read a custom property, so the Morse strip
 // is built once per theme.
 const INK = { light: "17, 17, 17", dark: "242, 242, 238" };

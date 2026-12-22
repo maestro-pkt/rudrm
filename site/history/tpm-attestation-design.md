@@ -19,7 +19,7 @@ driver, and the recipient's own root certificate or proxy (T-20) is unaffected.
 
 ### Setting
 `DEVICE_ATTESTATION=off|report|require` (default `off`), and `DEVICE_EK_CA_DIR` for TPM maker roots and
-intermediates (same file-folder pattern as `DEVICE_ENROL_CA_DIR`). No EK revocation checking
+intermediates (same file-folder pattern as `DEVICE_ENROLL_CA_DIR`). No EK revocation checking
 (assumption: makers mostly publish none); document it.
 
 The endorsement certificate must carry the TCG purpose `2.23.133.8.1`: a maker's CAs sign other
@@ -30,18 +30,18 @@ things too. A TPM whose certificate lacks it stays unverified, and an admin can 
 "Allow without hardware check" on an existing device), and audited. A company machine certificate
 alone no longer auto-admits under `require`; the machine is queued with the reason.
 
-### Key attestation (at enrolment)
+### Key attestation (at enrollment)
 1. Agent makes an attestation key (AK) through the Platform Crypto Provider, reads the EK certificate.
-2. `POST /api/enrol/challenge {mlDsaSpki, ekChain, akPublic}`: server verifies the EK chain and AK
+2. `POST /api/enroll/challenge {mlDsaSpki, ekChain, akPublic}`: server verifies the EK chain and AK
    attributes (restricted signing, fixedTPM, fixedParent, sensitiveDataOrigin), returns a
    MakeCredential challenge bound to the AK name. In memory, single use, short TTL, capped like
    `utils/attestation-nonces.ts`.
-3. `POST /api/enrol` gains `attestation {challengeId, secret, certifyInfo, signature, keyPublic}`: the
+3. `POST /api/enroll` gains `attestation {challengeId, secret, certifyInfo, signature, keyPublic}`: the
    secret matches; `TPM2_Certify` is signed by the AK, its extraData is SHA-256 of this request's
    signing input, the certified name matches `keyPublic`, and `keyPublic` equals `tpmSpki`.
 
-Existing devices attest on their next `/api/enrol` (the agent treats "not yet attested" as due), so
-nothing re-enrols. A pending request keeps the result and approval copies it. RSA-2048 EK only at
+Existing devices attest on their next `/api/enroll` (the agent treats "not yet attested" as due), so
+nothing re-enrolls. A pending request keeps the result and approval copies it. RSA-2048 EK only at
 first; an ECC-only EK shows as unverified with that reason.
 
 ### Boot state (PCR quote)
@@ -55,7 +55,7 @@ first; an ECC-only EK shows as unverified with that reason.
   signing; code integrity on (Windows events in PCR 12). Each event relied on must hash to its
   logged digest.
 - A setting counts only if measured before PCR 12's separator, since anything running later can
-  extend that PCR. The first image the firmware accepts after PCR 7's separator must be authorised by
+  extend that PCR. The first image the firmware accepts after PCR 7's separator must be authorized by
   a Windows boot CA ("Microsoft Windows Production PCA 2011" or "Windows UEFI CA 2023", pinned by
   certificate hash); otherwise another system could boot with Secure Boot on and write PCR 12 itself.
   A new Microsoft boot CA has to be added here. Not covered: a firmware that logs no new authority for
@@ -99,17 +99,17 @@ back to the owner. Reference to check: google/go-attestation (`attest/pcp_window
 - `utils/boot-log.ts`: bounds-checked TCG log parse, replay, policy; size cap.
 - EK chain check beside `utils/machine-cert.ts`, reusing its `toPem`, `readAll` and `openssl verify`.
 
-**2. Enrolment, storage, admin.**
+**2. Enrollment, storage, admin.**
 - `db/schema.ts` and migration 0018: `hardware`, AK public, EK hash and maker, boot PCR digest,
-  verdict, reason and time on `devices`; attestation result on `device_enrolments`.
-- `utils/enrolment.ts`, new `api/enrol/challenge.post.ts`; exact-path exemption in
-  `middleware/mtls.ts`, rate group `enrol` in `middleware/rate-limit.ts`.
-- `api/admin/devices.get.ts`, `device-enrolments/[id]/approve.post.ts`, a new exempt route,
+  verdict, reason and time on `devices`; attestation result on `device_enrollments`.
+- `utils/enrollment.ts`, new `api/enroll/challenge.post.ts`; exact-path exemption in
+  `middleware/mtls.ts`, rate group `enroll` in `middleware/rate-limit.ts`.
+- `api/admin/devices.get.ts`, `device-enrollments/[id]/approve.post.ts`, a new exempt route,
   `DeviceAdmin.vue` (show hardware and boot state; approving an unverified machine says so).
 - Audit: attestation failed, boot rejected, hardware exempted.
 
 **3. Agent attestation.** New `agent/src/attestation.rs` (AK, activation, Certify, Quote over TBS);
-reuse `tpm.rs`; keys made in `enroll.rs`; flow in `enrol_client.rs`.
+reuse `tpm.rs`; keys made in `enroll.rs`; flow in `enroll_client.rs`.
 
 **4. Boot quote.** `device_service.rs` (quote in `sign`, log upload), `signer.rs` `DeviceSignature`
 gains `quote`, pass-through in `service_signer.rs`, `device_api.rs`, the viewer's bridge and
@@ -127,7 +127,7 @@ Ship `off` by default; operators run `report` across the fleet, then switch to `
 - Interop: `swtpm` + `tpm2-tools` in a container activates the server's MakeCredential output and
   produces the committed Certify and Quote fixtures, with a test EK root.
 - API (`tests/api/p13-attestation.test.ts`, software-TPM helper in `tests/lib/drm.mjs`): each mode,
-  auto-enrol, queue, exempt, replayed challenge, changed PCRs, Tier E and clip refusal. Existing
+  auto-enroll, queue, exempt, replayed challenge, changed PCRs, Tier E and clip refusal. Existing
   P10 and Tier E tests pass unchanged with the default `off`.
 - Agent: `cargo test`, plus ignored hardware tests.
 - Real hardware: the spike tool on a physical TPM against a `require` server. The VirtualBox VM is

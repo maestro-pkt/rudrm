@@ -120,7 +120,7 @@ try {
         if ($media.Count -eq 0 -and -not $leak -and $stillShown -eq 1) { "PASS (still shown after save)" } else { "FAIL: media=$($media.Count) leak=$([bool]$leak) shownAfterSave=$stillShown" }
 
     $pres.Close()
-    if ($ppt.Presentations.Count -ne 0) { throw "close was cancelled (a dialog?), presentation still open" }
+    if ($ppt.Presentations.Count -ne 0) { throw "close was canceled (a dialog?), presentation still open" }
     $pres = $ppt.Presentations.Open($path)
     Wait-Status $api "shown" | Out-Null
     Wait-Pictures $pres 1

@@ -6,7 +6,7 @@
 //! 2. an ML-DSA-65 seed, sealed to the second, in `seed.sealed`.
 //!
 //! The service then asks the server to enroll the public halves
-//! (enrol_client.rs). This file only makes and loads the keys, and protects
+//! (enroll_client.rs). This file only makes and loads the keys, and protects
 //! the folders they live in.
 
 // Setup that runs as administrator. Much of this file is about not being tricked:
@@ -151,14 +151,14 @@ fn make_keys(data_dir: &Path, seed_file: &Path) -> Result<(DeviceKey, TpmKey), S
 }
 
 // Once the server has enrolled this machine: record the id it assigned.
-/// Records the device id the server assigned at enrolment in `device.json`.
+/// Records the device id the server assigned at enrollment in `device.json`.
 ///
 /// # Errors
 /// `Err` if `id` is not a UUID, the directory is not SYSTEM-owned, or the
 /// file cannot be replaced.
 pub fn set_device_id(data_dir: &Path, id: &str) -> Result<(), String> {
     if !crate::viewer::valid_content_id(id) {
-        return Err("the device id is the UUID the server gave at enrolment".into());
+        return Err("the device id is the UUID the server gave at enrollment".into());
     }
     system_owned(data_dir)?;
     if let Some(parent) = data_dir.parent() {

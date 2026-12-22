@@ -89,7 +89,7 @@ const cache = new Map<
 /**
  * The revoked serials in `crlPath`, reloaded when the file's mtime or size
  * changes; the file is stat()ed at most once per CRL_RECHECK_MS, or on every
- * call with `recheck` (enrolment, which must see a revocation at once). If a reload
+ * call with `recheck` (enrollment, which must see a revocation at once). If a reload
  * fails (e.g. the file is mid-write, the signature doesn't verify, or its CRL
  * number is lower than the one in use - an old CRL put back), the last good set
  * is kept and the reload is retried on the next check. With `issuerCert`, once

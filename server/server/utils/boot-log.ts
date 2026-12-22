@@ -237,7 +237,7 @@ export function evaluateBootLog(log: Buffer, quote: { pcrs: number[]; pcrDigest:
     }
   }
   if (windowsDone) for (const name of openWindows) measured.add(name);
-  if (!bootManagerIsWindows || otherAuthority) reasons.add("the boot manager was not authorised by Windows");
+  if (!bootManagerIsWindows || otherAuthority) reasons.add("the boot manager was not authorized by Windows");
   for (const name of ["Secure Boot", ...SETTINGS.map((s) => s.name)]) {
     if (!measured.has(name)) reasons.add(`${name} was not measured`);
   }

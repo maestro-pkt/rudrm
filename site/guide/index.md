@@ -30,6 +30,7 @@ new, bounded by the recipient's own tier, window, and rights.
 | You are | Start with |
 | --- | --- |
 | Trying it on your own machine | [Quick start](/install/quick-start) |
+| Following what happens behind the scenes | [Scenarios](/scenarios/) — enrollment, Tier D/E, clips, print |
 | Planning a company deployment | [How a deployment fits together](/guide/deployment-overview), then [What each setup still needs](/install/production-gaps) |
 | Rolling it out to Windows PCs | [Install with the MSI](/install/windows-msi) |
 | An administrator adding people or devices | [Add and remove people](/configure/people), [Enroll a device](/configure/devices) |

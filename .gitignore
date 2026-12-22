@@ -26,3 +26,5 @@ coverage/
 tests/coverage/
 .vitest-cache/
 .vite/
+# Archify authoring work (exports ship as SVG under site/public/scenarios/).
+.archify/

@@ -3,9 +3,9 @@ import { randomBytes } from "node:crypto";
 /**
  * @module utils/attestation-nonces
  * In-memory, single-use, short-lived nonces proving a device holds its key
- * (api/attest.post.ts, utils/device-auth.ts, utils/enrolment.ts). Issued
+ * (api/attest.post.ts, utils/device-auth.ts, utils/enrollment.ts). Issued
  * unauthenticated, so per-device and global caps bound memory growth (T-04);
- * enrolment has its own pool/cap so flooding cannot evict attestation nonces.
+ * enrollment has its own pool/cap so flooding cannot evict attestation nonces.
  * Single-process only, like utils/events.ts - not multi-instance-safe.
  */
 // In-memory, single-use, short-lived nonces for device attestation
@@ -16,9 +16,9 @@ const TTL_MS = 60_000;
 /** One outstanding nonce: device it was issued to, which pool it belongs to, when it stops being valid. */
 interface NonceEntry {
   deviceId: string;
-  // "enrol" nonces (unauthenticated callers, utils/enrolment.ts) have their own
+  // "enroll" nonces (unauthenticated callers, utils/enrollment.ts) have their own
   // cap, so flooding them can't use up the attestation nonces' room.
-  pool: "attest" | "enrol";
+  pool: "attest" | "enroll";
   expiresAt: number;
 }
 
@@ -40,8 +40,8 @@ function sweep() {
 export const MAX_PER_DEVICE = 8;
 /** Maximum outstanding attestation nonces overall; new requests are refused past this. */
 export const MAX_TOTAL = 10_000;
-/** Maximum outstanding enrolment nonces overall (separate pool from attestation). */
-export const MAX_ENROL_TOTAL = 2_000;
+/** Maximum outstanding enrollment nonces overall (separate pool from attestation). */
+export const MAX_ENROLL_TOTAL = 2_000;
 
 /** Thrown when a pool is at its global cap; routes answer 429 for it. */
 export class NonceCapacityError extends Error {}
@@ -50,18 +50,18 @@ export class NonceCapacityError extends Error {}
  * Issues a fresh single-use nonce for `deviceId` (60 s TTL), evicting that
  * device's oldest nonce when it is already at MAX_PER_DEVICE.
  * @param deviceId - the device the nonce is bound to; consumption must present the same id.
- * @param pool - "attest" (default) or the separate "enrol" pool with its own cap.
+ * @param pool - "attest" (default) or the separate "enroll" pool with its own cap.
  * @returns the nonce (base64url, 32 random bytes).
  * @throws NonceCapacityError when the pool is at its global cap.
  */
-export function issueNonce(deviceId: string, pool: "attest" | "enrol" = "attest"): string {
+export function issueNonce(deviceId: string, pool: "attest" | "enroll" = "attest"): string {
   sweep();
   const mine = [...nonces].filter(([, e]) => e.deviceId === deviceId);
   if (mine.length >= MAX_PER_DEVICE) {
     mine.sort((x, y) => x[1].expiresAt - y[1].expiresAt);
     for (const [n] of mine.slice(0, mine.length - MAX_PER_DEVICE + 1)) nonces.delete(n);
   }
-  const limit = pool === "enrol" ? MAX_ENROL_TOTAL : MAX_TOTAL;
+  const limit = pool === "enroll" ? MAX_ENROLL_TOTAL : MAX_TOTAL;
   if ([...nonces.values()].filter((e) => e.pool === pool).length >= limit) throw new NonceCapacityError("too many outstanding nonces");
   const nonce = randomBytes(32).toString("base64url");
   nonces.set(nonce, { deviceId, pool, expiresAt: Date.now() + TTL_MS });

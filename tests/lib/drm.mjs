@@ -21,7 +21,7 @@
 //                  container names (defaults match the `drm` dev project; global setup points
 //                  them at `rudrm-test`, and a renamed project can set them too)
 //
-// Prerequisites: the mTLS stack up and seeded (`db:seed` enrols the sample
+// Prerequisites: the mTLS stack up and seeded (`db:seed` enrolls the sample
 // certs by fingerprint) - every helper here reads key files from PKI_OUT and
 // talks to SERVER, so a missing PKI/stack fails at identity()/http(), not
 // with a server error. No helper writes to the server except the calls it
@@ -396,7 +396,7 @@ export function deviceKeyFor({ device = "device-01", wrongKey = false } = {}) {
  * The nonce route is rate-limited per client address (middleware/rate-limit.ts,
  * group "attest": burst 60, 120/min), and every test runs cert-less from the
  * same loopback address - so a long serial suite legitimately earns 429s.
- * Retry those (honouring Retry-After, capped) instead of failing the test;
+ * Retry those (honoring Retry-After, capped) instead of failing the test;
  * the limit itself is covered by p9-rate-limit.test.ts.
  */
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -428,22 +428,22 @@ export async function deviceSigned(deviceId, key, purpose, tpmKey, tpmPurpose = 
 }
 
 /**
- * A new machine asking to be enrolled, as rudrm-agent does (server/utils/enrolment.ts):
+ * A new machine asking to be enrolled, as rudrm-agent does (server/utils/enrollment.ts):
  * nonce for the ML-DSA key, then both keys (and the machine certificate's key,
- * if any) sign `${nonce}\nenrol\n<digest>`. mlDsa and tpm are generateKeyPairSync
+ * if any) sign `${nonce}\nenroll\n<digest>`. mlDsa and tpm are generateKeyPairSync
  * pairs; machine is { chainPem: [leaf, ...CAs], key } for a company certificate.
  * badMachineSignature corrupts that signature (tests only).
  */
-export async function enrolRequest({ mlDsa, tpm, name, machine, purpose, attestation, omitTpmSignature = false, badMachineSignature = false }) {
+export async function enrollRequest({ mlDsa, tpm, name, machine, purpose, attestation, omitTpmSignature = false, badMachineSignature = false }) {
   const spki = (k) => k.publicKey.export({ type: "spki", format: "der" }).toString("base64");
   const mlDsaSpki = spki(mlDsa);
   const tpmSpki = spki(tpm);
-  // enrol/nonce is rate-limited too (group "enrol"); a 429 here used to fail
+  // enroll/nonce is rate-limited too (group "enroll"); a 429 here used to fail
   // the P10 tests outright. Retry, but return the response (not throw) on a
   // real error, as before - callers assert on status.
   let nonce;
   for (let i = 0; ; i++) {
-    const n = await http("none", "POST", "/api/enrol/nonce", { mlDsaSpki });
+    const n = await http("none", "POST", "/api/enroll/nonce", { mlDsaSpki });
     if (n.status === 429 && i < 3) {
       const retryAfter = Number(n.headers?.["retry-after"]);
       await sleepMs(Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 5000) : 1200);
@@ -456,7 +456,7 @@ export async function enrolRequest({ mlDsa, tpm, name, machine, purpose, attesta
   const chain = machine ? machine.chainPem.map((pem) => new X509Certificate(pem).raw) : [];
   const leaf = chain.length ? createHash("sha256").update(chain[0]).digest("hex") : "";
   const digest = sha256b64url(`${mlDsaSpki}\n${tpmSpki}\n${name}\n${leaf}`);
-  const signed = Buffer.from(`${nonce}\n${purpose ?? `enrol\n${digest}`}`, "utf8");
+  const signed = Buffer.from(`${nonce}\n${purpose ?? `enroll\n${digest}`}`, "utf8");
   const body = {
     mlDsaSpki, tpmSpki, name, nonce,
     signature: sign(null, signed, mlDsa.privateKey).toString("base64"),
@@ -475,7 +475,7 @@ export async function enrolRequest({ mlDsa, tpm, name, machine, purpose, attesta
   }
   // TPM key attestation: built over the same signing input the keys signed.
   if (attestation) body.attestation = attestation(signed);
-  return http("none", "POST", "/api/enrol", body);
+  return http("none", "POST", "/api/enroll", body);
 }
 
 /** One real attestation (nonce, device signature, POST /api/attest); returns the token. */
@@ -503,7 +503,7 @@ export async function clipLease(deviceId, key, licenseId, segmentIds, previousLe
 // --------------------------------------------------------------------- images
 
 /**
- * Minimal PNG encoder (RGB, no external deps): a colour gradient with a grid
+ * Minimal PNG encoder (RGB, no external deps): a color gradient with a grid
  * every 128px, so tile placement and watermarks are easy to judge.
  */
 export function makePng(width = 1200, height = 800) {

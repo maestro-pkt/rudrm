@@ -4,7 +4,7 @@
   from the screen) - the capture-exclusion proof for the protected viewer.
 .DESCRIPTION
   -Backdrop opens a full-screen magenta window (a separate process; prints
-  its pid) so the area behind the target window is a known colour. -Title
+  its pid) so the area behind the target window is a known color. -Title
   finds the window by title, lifts it above the backdrop, captures its
   rectangle and prints JSON with the magenta share (backdrop showing
   through = window excluded from capture, T-20) and white share (page).

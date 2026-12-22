@@ -1,5 +1,5 @@
 // Phase 1+ (T-31/T-32) unit tests: rate-limit groups/buckets, image caps,
-// font cache identity, SSE cap. Live behaviour (429s over HTTP, quota 413)
+// font cache identity, SSE cap. Live behavior (429s over HTTP, quota 413)
 // stays in tests/api/p9-rate-limit.test.ts; here we pin the pure cores.
 import { describe, expect, it, vi } from "vitest";
 
@@ -39,7 +39,7 @@ describe("rate-limit limitsFor (T-16/T-31/T-32)", () => {
     expect(limitsFor("DELETE", "/api/license/x/revoke")).toBeUndefined();
   });
 
-  it("trailing slashes normalise", () => {
+  it("trailing slashes normalize", () => {
     expect(limitsFor("POST", "/api/license/")?.group).toBe("license");
   });
 });

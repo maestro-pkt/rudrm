@@ -1,6 +1,6 @@
 /**
  * @module middleware/cross-site
- * Cross-site request forgery defence (threat model T-21): the client cert is
+ * Cross-site request forgery defense (threat model T-21): the client cert is
  * an ambient credential like a cookie, so every state-changing /api request
  * must be same-origin (Sec-Fetch-Site/Origin) with a JSON body. Runs before
  * mtls.ts (file-name order), so refused requests cost no cert lookup.

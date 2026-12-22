@@ -2,14 +2,14 @@
 import { asc, desc, eq } from "drizzle-orm";
 import { defineEventHandler } from "h3";
 import { db } from "../../db";
-import { deviceEnrolments, devices } from "../../db/schema";
+import { deviceEnrollments, devices } from "../../db/schema";
 import { attestationMode } from "../../utils/attestation";
 import { requireAdmin } from "../../utils/auth";
-import { shortCode } from "../../utils/enrolment";
+import { shortCode } from "../../utils/enrollment";
 
 /**
  * @module api/admin/devices.get
- * GET /api/admin/devices — queued enrolment requests (with read-out codes)
+ * GET /api/admin/devices — queued enrollment requests (with read-out codes)
  * plus enrolled devices, newest first. Admin cert only. Read-only; shows
  * full key fingerprints beside the short code (the code is for reading aloud).
  *
@@ -19,8 +19,8 @@ import { shortCode } from "../../utils/enrolment";
  */
 export default defineEventHandler(async (event) => {
   await requireAdmin(event);
-  const pending = await db.select().from(deviceEnrolments)
-    .where(eq(deviceEnrolments.status, "pending")).orderBy(asc(deviceEnrolments.createdAt));
+  const pending = await db.select().from(deviceEnrollments)
+    .where(eq(deviceEnrollments.status, "pending")).orderBy(asc(deviceEnrollments.createdAt));
   const all = await db.select().from(devices).orderBy(desc(devices.enrolledAt));
   return {
     attestation: attestationMode(),

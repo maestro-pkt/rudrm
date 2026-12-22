@@ -28,7 +28,7 @@
 - **Post-quantum:** not observed on security policy page or homepage.
 - **Key ownership:** not observed; content is converted and hosted by Vitrium (Azure) in SaaS.
 - **Self-hosting:** pricing page says Security can be installed on the customer's environment; details not observed.
-- **Post-open controls:** expiry, device limits, open limits, IP, country/state restrictions; per-group policies; print button hidden when print off; tracking of who/when/device/IP/location. Screenshot blocking and watermark behaviour: not on the web viewer page (a watermark blog post exists, Dec 2025); revocation after sharing: blog "What happens after you share" exists, not read.
+- **Post-open controls:** expiry, device limits, open limits, IP, country/state restrictions; per-group policies; print button hidden when print off; tracking of who/when/device/IP/location. Screenshot blocking and watermark behavior: not on the web viewer page (a watermark blog post exists, Dec 2025); revocation after sharing: blog "What happens after you share" exists, not read.
 - **Browser without install:** yes, web viewer needs no plug-in; Chrome, Firefox, Edge, Safari and mobile browsers.
 - Enterprise: REST APIs, SSO, CRM/AMS/CMS/eCommerce integrations; Bluebeam support (Jun 2026).
 

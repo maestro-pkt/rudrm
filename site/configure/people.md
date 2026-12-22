@@ -57,7 +57,7 @@ secret and nothing signs in with it.
    `$env:P12_PASSWORD` first. The script refuses to issue a second certificate while the person
    still has a valid one. To replace one, see [Replace a certificate](#replace-a-certificate).
 
-3. Back in the dialog, choose the `.crt` file, or paste its contents, and select **Enrol
+3. Back in the dialog, choose the `.crt` file, or paste its contents, and select **Enroll
    certificate**. The console refuses:
    - a file with a private key in it;
    - a certificate from another CA;
@@ -135,7 +135,7 @@ subject, from the CA's own database (`pki/out/classical/intermediate/index.txt`)
 
 - **Rebuilding the PKI** (`make-pki.sh`) wipes `pki/out`, which destroys every certificate issued
   here, and starts serials again at 1000. Re-issue and re-enroll each person. If an old row in the
-  database has the same serial, enrolment refuses with "left from an earlier PKI build". Reset the
+  database has the same serial, enrollment refuses with "left from an earlier PKI build". Reset the
   database, or delete that `certs` row, first.
 - **The console trusts its admins.** An admin can enroll any certificate the CA issued for a
   person's email. The CA key is safe from the server, not from whoever runs the CA.

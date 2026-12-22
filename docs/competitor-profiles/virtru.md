@@ -71,7 +71,7 @@ Reviews (search snippets; G2/Capterra pages not fetched directly after sister si
 - Public entry pricing.
 
 **Weaknesses**
-- PQ delivery partly future (Q1 2027) and not itemised.
+- PQ delivery partly future (Q1 2027) and not itemized.
 - Free-standing document viewing controls (copy, print, screenshot blocking) not observed; focus is email and file encryption.
 - Share and Collaborate run on Virtru Cloud; self-hosting is the platform/OpenTDF route and is "DIY" per its own page.
 - Hybrid pricing and product sprawl (many apps).
@@ -80,7 +80,7 @@ Reviews (search snippets; G2/Capterra pages not fetched directly after sister si
 
 - **Observed:** Virtru published a PQ statement on 2026-12-10. Virtru was not among the vendors in the 2026-12-12 check recorded in the context doc.
 - **Implication (high priority):** The line in `.agents/product-marketing.md` ("no document-DRM vendor documents post-quantum key exchange") needs re-dating and rewording. Virtru is a secondary competitor (data-centric encryption and sharing, not a document viewer with capture protection), so a safe wording is "among document-rights-management products we checked on 2026-12-18, none we found documents post-quantum key exchange in a shipped viewer", and name Virtru and Tresorit as exceptions on adjacent products. Do not say "first" or "only".
-- Differentiate on what Virtru does not show: capture-protected viewer, per-person tiers, revocation of open screens, auditable end-to-end source. Concede its stronger compliance and self-host/HSM story today. Opportunity: OpenTDF is open and Apache-licensed; RUDRM could be positioned as complementary rather than rival (not verified licence; check before claiming).
+- Differentiate on what Virtru does not show: capture-protected viewer, per-person tiers, revocation of open screens, auditable end-to-end source. Concede its stronger compliance and self-host/HSM story today. Opportunity: OpenTDF is open and Apache-licensed; RUDRM could be positioned as complementary rather than rival (not verified license; check before claiming).
 
 ## Raw Data Sources
 

@@ -158,7 +158,7 @@ try {
       });
     }, meta.segments);
     check("P4-11 canvas sized to the image", tiles.w === meta.imageWidth && tiles.h === meta.imageHeight, `${tiles.w}x${tiles.h}`);
-    check("P4-11 every tile drawn", painted.every(Boolean), `${painted.filter(Boolean).length}/${painted.length} tiles have pixels at their centre`);
+    check("P4-11 every tile drawn", painted.every(Boolean), `${painted.filter(Boolean).length}/${painted.length} tiles have pixels at their center`);
     const imgPol = (meta.policies ?? []).find((p) => p.tier === "D") ?? {};
     const disabled = await menuItemDisabled(page, "Copy to…", "Word");
     check("P7 clip buttons follow policy for images", disabled === !imgPol.canClipWord, `word ${disabled ? "off" : "on"}`);
@@ -171,12 +171,12 @@ try {
   const domText = await page.evaluate(() => document.documentElement.innerText);
   check("P4 no plaintext in page DOM text", !domText.includes("Viewer paragraph"), `${domText.length} chars of DOM text`);
 
-  // Copy is blocked: a copy event is cancelled before it reaches the clipboard.
+  // Copy is blocked: a copy event is canceled before it reaches the clipboard.
   const copyCancelled = await page.evaluate(() => {
     const e = new ClipboardEvent("copy", { bubbles: true, cancelable: true });
     return !document.dispatchEvent(e);
   });
-  check("P4 copy event cancelled", copyCancelled, "");
+  check("P4 copy event canceled", copyCancelled, "");
 
   if (meta.contentType === "document") {
     // Documents (milestone 8): blocks render inside the closed shadow root, so

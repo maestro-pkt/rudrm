@@ -10,7 +10,7 @@ import { createContent, expectStatus, getJson, license, psql, userPki } from "./
 
 const stamp = Date.now().toString(36);
 const dave = `dave.${stamp}@${PKI_USER_DOMAIN}`; // added, enrolled, then removed
-const erin = `erin.${stamp}@${PKI_USER_DOMAIN}`; // revoked at the CA before enrolment
+const erin = `erin.${stamp}@${PKI_USER_DOMAIN}`; // revoked at the CA before enrollment
 const as = (email: string) => email as any; // http() takes a who; an email loads users/<email>.crt
 const crt = (name: string) => readFileSync(join(PKI_OUT, "classical", "users", `${name}.crt`), "utf8");
 
@@ -77,7 +77,7 @@ describe("P8 adding and removing people", () => {
     expect(dir.some((d: any) => d.email === dave)).toBe(false);
   });
 
-  it("P8-54 enrolment refuses keys, other people's and foreign certificates", async () => {
+  it("P8-54 enrollment refuses keys, other people's and foreign certificates", async () => {
     const post = (certificate: unknown, who = "alice") =>
       http(who as any, "POST", `/api/admin/users/${daveId}/certs`, { certificate });
     expectStatus(await post(crt(dave), "bob"), 403);
@@ -94,7 +94,7 @@ describe("P8 adding and removing people", () => {
     expectStatus(await http("alice", "POST", `/api/admin/users/${erinId}/certs`, { certificate: crt(erin) }), 400, "revocation list");
   });
 
-  it("P8-56 the right certificate enrols once; the person signs in and can be addressed", async () => {
+  it("P8-56 the right certificate enrolls once; the person signs in and can be addressed", async () => {
     const res = await http("alice", "POST", `/api/admin/users/${daveId}/certs`, { certificate: crt(dave) });
     expectStatus(res, 200);
     expect((res.data as any).subject).toContain(`CN=${dave}`);

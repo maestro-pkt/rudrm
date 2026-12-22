@@ -2,7 +2,7 @@
 
 **URL:** https://www.fasoo.com (global) / https://en.fasoo.com
 **Generated:** 2026-12-18
-**Depth:** Deep in intent, but shallow in evidence: fasoo.com and en.fasoo.com returned HTTP 403 to every fetch, so Fasoo-owned content below comes from search snippets or third-party pages and is labelled.
+**Depth:** Deep in intent, but shallow in evidence: fasoo.com and en.fasoo.com returned HTTP 403 to every fetch, so Fasoo-owned content below comes from search snippets or third-party pages and is labeled.
 
 Convention: **Observed** = seen 2026-12-18. **Inferred** = my reading. **Implication** = for RUDRM.
 

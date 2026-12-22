@@ -65,7 +65,7 @@ test('P8-20 to P8-34 the console, from creating an item to removing a person', a
     // under load the click can land before Quill attaches, silently eating
     // the keystrokes and leaving "Next: rules" disabled forever (seen
     // 2026-12-21 in the full-suite timeout). The describe text below is the
-    // real synchronisation point - keep this wait.
+    // real synchronization point - keep this wait.
     await editor.waitFor({ state: 'visible' });
     await expect(editor).toBeEditable();
     await editor.click();
@@ -250,7 +250,7 @@ test('P8-20 to P8-34 the console, from creating an item to removing a person', a
   // ---------------------------------------------------------------- people
   const newEmail = `gus.${Date.now().toString(36)}@${PKI_USER_DOMAIN}`;
   let userNumber = '';
-  const enrolDialog = alice.getByRole('dialog', {
+  const enrollDialog = alice.getByRole('dialog', {
     name: /Enroll a certificate for Gus/,
   });
 
@@ -262,9 +262,9 @@ test('P8-20 to P8-34 the console, from creating an item to removing a person', a
     await alice
       .getByRole('button', { name: 'Add person', exact: true })
       .click();
-    await enrolDialog.waitFor();
-    userNumber = (await enrolDialog.locator('.user-number').innerText()).trim();
-    const command = await enrolDialog.locator('.cmd code').innerText();
+    await enrollDialog.waitFor();
+    userNumber = (await enrollDialog.locator('.user-number').innerText()).trim();
+    const command = await enrollDialog.locator('.cmd code').innerText();
     await shot(alice, testInfo, '10-add-person');
     expect(userNumber).toMatch(/^[1-9]\d{6}$/);
     expect(command).toBe(String.raw`.\pki\user-pki.ps1 add ` + newEmail);
@@ -272,7 +272,7 @@ test('P8-20 to P8-34 the console, from creating an item to removing a person', a
 
   await test.step('P8-32 enroll the issued .crt; the person signs in with it', async () => {
     userPki('add', newEmail);
-    await enrolDialog
+    await enrollDialog
       .locator('input[type="file"]')
       .setInputFiles(join(PKI_OUT, 'classical', 'users', `${newEmail}.crt`));
     await alice

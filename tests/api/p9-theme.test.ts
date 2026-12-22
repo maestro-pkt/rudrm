@@ -1,5 +1,5 @@
 // Brand and light/dark mode: what the server-rendered page carries. The toggle
-// itself and the colours are checked in a browser by
+// itself and the colors are checked in a browser by
 // tests/manual/theme-browser.mjs.
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";

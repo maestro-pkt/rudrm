@@ -80,7 +80,7 @@ transforms:
     source: |
       svc = string(.label."com.docker.compose.service") ?? "unknown"
       msg = string(.message) ?? ""
-      # Strip terminal colours that Nuxt and Node put in their output.
+      # Strip terminal colors that Nuxt and Node put in their output.
       msg = replace(msg, r'\x1b\[[0-9;]*[A-Za-z]', "")
       lower = downcase(msg)
       level = "info"

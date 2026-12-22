@@ -70,7 +70,7 @@ leaves every key unencrypted on disk. For a local PKI:
    work against the classical intermediate. Copy the new CRL to the server's `PKI_OUT`; the
    server picks up changes in about 2 seconds. Enroll the `.crt` under Admin → People
    ([people and devices guide](/configure/people)).
-4. **Use a CA product for the classical side**, if you want auto-enrolment and ACME. step-ca or
+4. **Use a CA product for the classical side**, if you want auto-enrollment and ACME. step-ca or
    EJBCA Community can be the classical hierarchy: point `mtls.ts` and `user-certs.ts` at it
    (setup 2, step 2). Keep the PQ hierarchy on OpenSSL 3.5 until your CA product signs ML-DSA.
 5. **Serve the CRLs** over HTTP. Run OCSP with `openssl ocsp`, as the compose `ocsp-*` services

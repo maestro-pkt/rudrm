@@ -68,7 +68,7 @@ Both ran side by side with the same 2,248 audit events and the same logs.
 | "Who did what" | metric queries re-reading every line | exact aggregations, native heatmaps and tables |
 | Access control | Grafana logins; Loki has none | security plugin: roles, field- and document-level security |
 | Detection | Grafana or Loki rules | Alerting monitors; Security Analytics (Sigma) and Anomaly Detection available |
-| Licence | AGPL-3.0 | Apache-2.0 |
+| License | AGPL-3.0 | Apache-2.0 |
 
 The audit log is structured records that have to be complete and queryable by person, not a
 log stream, so OpenSearch won despite the memory.

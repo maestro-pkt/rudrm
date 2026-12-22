@@ -45,8 +45,8 @@ export const certHierarchyEnum = pgEnum("cert_hierarchy", ["classical", "pq"]);
 export const userStatusEnum = pgEnum("user_status", ["active", "disabled"]);
 /** Whether a device may attest/lease: active or revoked (retired). */
 export const deviceStatusEnum = pgEnum("device_status", ["active", "revoked"]);
-/** Fleet-enrolment queue state: pending admin approval, approved, or rejected. */
-export const enrolmentStatusEnum = pgEnum("enrolment_status", ["pending", "approved", "rejected"]);
+/** Fleet-enrollment queue state: pending admin approval, approved, or rejected. */
+export const enrollmentStatusEnum = pgEnum("enrollment_status", ["pending", "approved", "rejected"]);
 /** How a device was admitted: company machine cert, admin approval, or the dev seed. */
 export const deviceMethodEnum = pgEnum("device_method", ["machine_cert", "approval", "seed"]);
 /** Office target apps a clip can be redeemed into. */
@@ -130,9 +130,9 @@ export const devices = pgTable("devices", {
 ]);
 
 // A machine that asked to be enrolled and has not been admitted yet (POST
-// /api/enrol, utils/enrolment.ts). Approved requests keep their row and name the device.
+// /api/enroll, utils/enrollment.ts). Approved requests keep their row and name the device.
 /** Machines awaiting admin admission (or decided): keys, reason, and the linking device once approved. */
-export const deviceEnrolments = pgTable("device_enrolments", {
+export const deviceEnrollments = pgTable("device_enrollments", {
   id: uuid().defaultRandom().primaryKey(),
   name: text().notNull(),
   mldsaSpkiDer: text("mldsa_spki_der").notNull(),
@@ -140,7 +140,7 @@ export const deviceEnrolments = pgTable("device_enrolments", {
   keyFingerprint: text("key_fingerprint").notNull(),
   machineIdentity: text("machine_identity"),
   reason: text(),
-  status: enrolmentStatusEnum().notNull().default("pending"),
+  status: enrollmentStatusEnum().notNull().default("pending"),
   deviceId: uuid("device_id").references(() => devices.id),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   decidedAt: timestamp("decided_at", { withTimezone: true }),
@@ -150,7 +150,7 @@ export const deviceEnrolments = pgTable("device_enrolments", {
   ekHash: text("ek_hash"),
   ekMaker: text("ek_maker"),
 }, (table) => [
-  uniqueIndex("device_enrolments_key_fingerprint_idx").on(table.keyFingerprint),
+  uniqueIndex("device_enrollments_key_fingerprint_idx").on(table.keyFingerprint),
 ]);
 
 // Polymorphic: a cert belongs to either a user (browser client cert) or a

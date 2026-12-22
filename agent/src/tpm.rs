@@ -194,7 +194,7 @@ impl TpmKey {
     // "Seal": encrypt so that only this TPM can decrypt. OAEP is the RSA padding.
 /// Seals `plain` so only this TPM can open it (RSA-OAEP with SHA-256).
 ///
-/// This is how the ML-DSA seed rests on disk: sealed here at enrolment,
+/// This is how the ML-DSA seed rests on disk: sealed here at enrollment,
 /// unsealed by the device service on each start.
 ///
 /// # Errors

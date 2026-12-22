@@ -119,9 +119,9 @@ test.describe("Tier D viewer", () => {
     const domText = await page.evaluate(() => document.documentElement.innerText);
     expect(domText, "P4 no plaintext in page DOM text").not.toContain("Viewer paragraph");
 
-    // Copy is blocked: a copy event is cancelled before it reaches the clipboard.
+    // Copy is blocked: a copy event is canceled before it reaches the clipboard.
     const copyCancelled = await page.evaluate(() => !document.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true })));
-    expect(copyCancelled, "P4 copy event cancelled").toBe(true);
+    expect(copyCancelled, "P4 copy event canceled").toBe(true);
 
     // Clip the first paragraph only: drag-select inside it, then Copy to Word.
     const box = (await page.locator(".viewer-surface > div").first().boundingBox())!;
@@ -145,21 +145,21 @@ test.describe("Tier D viewer", () => {
 
     // P4-05/P4-06: drag-out and the context menu are blocked in the viewer.
     const dragCancelled = await page.evaluate(() => !document.dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true })));
-    expect(dragCancelled, "P4-05 dragstart cancelled").toBe(true);
+    expect(dragCancelled, "P4-05 dragstart canceled").toBe(true);
     const menuCancelled = await page.evaluate(() => !document.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })));
-    expect(menuCancelled, "P4-06 contextmenu cancelled").toBe(true);
+    expect(menuCancelled, "P4-06 contextmenu canceled").toBe(true);
 
     // P4-07: Ctrl+S / Ctrl+P / Ctrl+X are blocked by the viewer's keydown handler.
     // A real Ctrl+S would offer a save dialog (and download the page); a
     // blocked one must not. Ctrl+P opens the print preview - headless Chrome
     // would hang or auto-print, so assert via the handler's observable effect:
-    // dispatching the keydown is cancelled and no print-media layout appears.
+    // dispatching the keydown is canceled and no print-media layout appears.
     for (const key of ["s", "p", "x"]) {
-      const cancelled = await page.evaluate((k) => {
+      const canceled = await page.evaluate((k) => {
         const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ctrlKey: true });
         return !document.dispatchEvent(e);
       }, key);
-      expect(cancelled, `P4-07 Ctrl+${key.toUpperCase()} keydown cancelled`).toBe(true);
+      expect(canceled, `P4-07 Ctrl+${key.toUpperCase()} keydown canceled`).toBe(true);
     }
 
     // P12-25 (automated slice): without an approved print, the print-media
@@ -200,7 +200,7 @@ test.describe("Tier D viewer", () => {
       const ctx = document.querySelector("canvas")!.getContext("2d")!;
       return segs.map((s: any) => ctx.getImageData(s.tileLeft + s.tileWidth / 2, s.tileTop + s.tileHeight / 2, 1, 1).data[3]! > 0);
     }, item.segments);
-    expect(painted.every(Boolean), `P4-11 every tile drawn (${painted.filter(Boolean).length}/${painted.length} have pixels at their centre)`).toBe(true);
+    expect(painted.every(Boolean), `P4-11 every tile drawn (${painted.filter(Boolean).length}/${painted.length} have pixels at their center)`).toBe(true);
 
     const imgPolicy = (item.policies ?? []).find((p: any) => p.tier === "D") ?? {};
     expect(await menuItemDisabled(page, "Copy to…", "Word"), "P7 clip buttons follow policy for images").toBe(!imgPolicy.canClipWord);

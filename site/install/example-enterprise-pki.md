@@ -151,7 +151,7 @@ Mallory's certificate is valid and in date, but revoked at the CA before RUDRM e
 {"signedIn":false,"reason":"client certificate revoked"}
 ```
 
-The licence signer is RUDRM's, not the company's. `GET /api/license/signer` returns a
+The license signer is RUDRM's, not the company's. `GET /api/license/signer` returns a
 certificate with `CN=Example Corp License Signer`, an ML-DSA-65 key, issued by
 `Example Corp PQ Intermediate CA`.
 

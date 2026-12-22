@@ -30,7 +30,7 @@ ID). Reviews can take days; an extension that asks to run on every site (below) 
 
 - **Name**: RUDRM Tier E Helper
 - **Summary**: Opens RUDRM protected content in the RUDRM agent's capture-protected window.
-- **Description**: Your organisation's RUDRM server decides which pages this extension serves.
+- **Description**: Your organization's RUDRM server decides which pages this extension serves.
   When a RUDRM page asks, the extension starts the RUDRM agent installed on this PC. It does not
   read other pages, browsing history or personal data, and does nothing on any server your
   administrator has not configured.

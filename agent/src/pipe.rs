@@ -104,7 +104,7 @@ mod tests {
 
     #[test]
     fn pipe_name_uses_username_env() {
-        // Pinned behaviour: \\.\pipe\rudrm-agent.<USERNAME> (add-ins address it
+        // Pinned behavior: \\.\pipe\rudrm-agent.<USERNAME> (add-ins address it
         // by this name; agent/src/../office-addin mirrors it).
         let name = pipe_name();
         let user = std::env::var("USERNAME").unwrap_or_else(|_| "unknown".into());
@@ -207,7 +207,7 @@ const IDENTITY_POLL: Duration = Duration::from_secs(2);
 /// PowerPoint (`authenticode.rs`); the DACL already limits the pipe to
 /// the current user. `hello` reports `deviceError`/`userError` instead of
 /// failing, because the pipe server starts at sign-in, possibly before the
-/// device service or enrolment exists.
+/// device service or enrollment exists.
 ///
 /// # Errors
 /// `Err` if hardening or pipe creation fails, or the pipe serve loop ends

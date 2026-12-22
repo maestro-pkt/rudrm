@@ -120,8 +120,8 @@ namespace Rudrm.Office.Tests
             Assert.AreEqual(PictureMarker.Char, ml.Text[ml.Pictures[0].Offset]);
         }
 
-        /// <summary>A solid-colour PNG tile, for stitching/layout fixtures.</summary>
-        /// <param name="c">Tile fill colour.</param>
+        /// <summary>A solid-color PNG tile, for stitching/layout fixtures.</summary>
+        /// <param name="c">Tile fill color.</param>
         /// <param name="w">Tile width in pixels.</param>
         /// <param name="h">Tile height in pixels.</param>
         /// <returns>PNG bytes.</returns>

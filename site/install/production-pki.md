@@ -134,7 +134,7 @@ shortcut. Harden it:
   content keys. (Plan.md §2's file-backed dev KEK has the same production requirement.)
 - **Devices** (Windows `rudrm-agent` only): no certificate. The device service makes its keys in
   the **TPM**, never exported (plan.md §6), and the server enrolls them. An administrator approves,
-  or a company machine certificate admits the PC. TPM key attestation is not built, so enrolment
+  or a company machine certificate admits the PC. TPM key attestation is not built, so enrollment
   trusts that the keys are in a TPM.
 - **Revocation**: real CRL distribution points and an OCSP responder for the PQ issuer,
   matching the classical side.

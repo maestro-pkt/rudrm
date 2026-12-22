@@ -1,5 +1,5 @@
 // Landing page check: no certificate -> a sign-in page; with one -> the
-// console home. Verifies the public-path behaviour of the mTLS middleware:
+// console home. Verifies the public-path behavior of the mTLS middleware:
 // `/` and `/_nuxt/*` work cert-less and must say why sign-in failed, while a
 // presented cert (bob) goes straight to the console home / About page.
 //

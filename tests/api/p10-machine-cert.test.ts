@@ -1,23 +1,23 @@
 // site/verify/test-plan.md P10-20 to P10-26: a machine with a valid company machine
 // certificate is enrolled at once, and has to show one again every
 // DEVICE_REVERIFY_DAYS (90). pki/test-machine-ca.sh makes a throwaway company CA
-// whose certificate and CRL the server reads from DEVICE_ENROL_CA_DIR.
+// whose certificate and CRL the server reads from DEVICE_ENROLL_CA_DIR.
 import { generateKeyPairSync, createPrivateKey } from "node:crypto";
 import { readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { decodeToken, deviceSigned, enrolRequest, http, PKI_OUT } from "../lib/drm.mjs";
+import { decodeToken, deviceSigned, enrollRequest, http, PKI_OUT } from "../lib/drm.mjs";
 import { createContent, expectStatus, license, machinePki, psql } from "./util";
 
 const stamp = Date.now();
-const caDir = join(PKI_OUT, "enrol-ca");
-const testDir = join(PKI_OUT, "enrol-test");
+const caDir = join(PKI_OUT, "enroll-ca");
+const testDir = join(PKI_OUT, "enroll-test");
 
 const keys = () => ({
   mlDsa: generateKeyPairSync("ml-dsa-65"),
   tpm: generateKeyPairSync("ec", { namedCurve: "P-256" }),
 });
-/** A certificate from the test CA, ready for enrolRequest. */
+/** A certificate from the test CA, ready for enrollRequest. */
 function machine(name: string) {
   return {
     chainPem: [readFileSync(join(testDir, `${name}.crt`), "utf8")],
@@ -33,7 +33,7 @@ describe("P10 machine certificates", () => {
     machinePki("init");
   }, 120_000);
   afterAll(() => {
-    psql(`delete from device_enrolments where name like 'p10m-%'`);
+    psql(`delete from device_enrollments where name like 'p10m-%'`);
     psql(`delete from revocations where target_type = 'device' and target_id in (select id from devices where name like 'p10m-%')`);
     psql(`delete from revocations where target_type = 'license' and target_id in (select id from licenses where attested_device_id in (select id from devices where name like 'p10m-%'))`);
     psql(`delete from licenses where attested_device_id in (select id from devices where name like 'p10m-%')`);
@@ -42,16 +42,16 @@ describe("P10 machine certificates", () => {
     rmSync(testDir, { recursive: true, force: true });
   });
 
-  async function enrolWith(label: string, flags: string[] = [], opts: Record<string, unknown> = {}) {
+  async function enrollWith(label: string, flags: string[] = [], opts: Record<string, unknown> = {}) {
     const name = dns(label);
     machinePki("issue", name, ...flags);
     const k = keys();
-    const res = await enrolRequest({ ...k, name: `p10m-${label}`, machine: machine(name), ...opts });
+    const res = await enrollRequest({ ...k, name: `p10m-${label}`, machine: machine(name), ...opts });
     return { res, k, name };
   }
 
-  it("P10-20 a good certificate enrols at once", async () => {
-    const { res, name } = await enrolWith("good");
+  it("P10-20 a good certificate enrolls at once", async () => {
+    const { res, name } = await enrollWith("good");
     expectStatus(res, 200);
     expect((res.data as any).status).toBe("enrolled");
     const [id, status, method, identity] = deviceRow(name).split("|");
@@ -61,7 +61,7 @@ describe("P10 machine certificates", () => {
   });
 
   it("P10-21 RSA works too", async () => {
-    const { res } = await enrolWith("rsa", ["--rsa"]);
+    const { res } = await enrollWith("rsa", ["--rsa"]);
     expectStatus(res, 200);
     expect((res.data as any).status).toBe("enrolled");
   });
@@ -75,7 +75,7 @@ describe("P10 machine certificates", () => {
     ];
     for (const [label, flags, reason] of cases) {
       it(label, async () => {
-        const { res } = await enrolWith(label, flags);
+        const { res } = await enrollWith(label, flags);
         expectStatus(res, 200);
         expect((res.data as any).status).toBe("pending");
         expect((res.data as any).reason).toMatch(/^machine certificate: /);
@@ -86,7 +86,7 @@ describe("P10 machine certificates", () => {
       const name = dns("revoked");
       machinePki("issue", name);
       machinePki("revoke", name);
-      const res = await enrolRequest({ ...keys(), name: "p10m-revoked", machine: machine(name) });
+      const res = await enrollRequest({ ...keys(), name: "p10m-revoked", machine: machine(name) });
       expect((res.data as any).status).toBe("pending");
       expect((res.data as any).reason).toMatch(/revoked/);
     });
@@ -95,7 +95,7 @@ describe("P10 machine certificates", () => {
       machinePki("issue", name);
       machinePki("crl", "--expired");
       try {
-        const res = await enrolRequest({ ...keys(), name: "p10m-crl-expired", machine: machine(name) });
+        const res = await enrollRequest({ ...keys(), name: "p10m-crl-expired", machine: machine(name) });
         expect((res.data as any).status).toBe("pending");
         expect((res.data as any).reason).toMatch(/CRL has expired/);
       } finally {
@@ -107,7 +107,7 @@ describe("P10 machine certificates", () => {
       machinePki("issue", name);
       renameSync(join(caDir, "company-ca.crt"), join(caDir, "company-ca.crt.off"));
       try {
-        const res = await enrolRequest({ ...keys(), name: "p10m-no-ca", machine: machine(name) });
+        const res = await enrollRequest({ ...keys(), name: "p10m-no-ca", machine: machine(name) });
         expect((res.data as any).status).toBe("pending");
         expect((res.data as any).reason).toMatch(/no company CA/);
       } finally {
@@ -117,9 +117,9 @@ describe("P10 machine certificates", () => {
   });
 
   it("P10-23 a signature that doesn't verify is 401 and changes nothing", async () => {
-    const first = await enrolWith("sig");
+    const first = await enrollWith("sig");
     expect((first.res.data as any).status).toBe("enrolled");
-    const res = await enrolRequest({
+    const res = await enrollRequest({
       ...keys(), name: "p10m-sig-2", machine: machine(first.name), badMachineSignature: true,
     });
     expectStatus(res, 401, "machine certificate signature");
@@ -127,9 +127,9 @@ describe("P10 machine certificates", () => {
   });
 
   it("P10-24 re-imaging retires the old device", async () => {
-    const first = await enrolWith("reimage");
+    const first = await enrollWith("reimage");
     expect((first.res.data as any).status).toBe("enrolled");
-    const second = await enrolRequest({ ...keys(), name: "p10m-reimage-2", machine: machine(first.name) });
+    const second = await enrollRequest({ ...keys(), name: "p10m-reimage-2", machine: machine(first.name) });
     expect((second.data as any).status).toBe("enrolled");
     expect(deviceRow(first.name, "status").split("\n")).toEqual(["revoked", "active"]);
     const oldId = (first.res.data as any).deviceId;
@@ -138,14 +138,14 @@ describe("P10 machine certificates", () => {
   });
 
   it("P10-25 a device has to prove its machine certificate again after 90 days", async () => {
-    const { res, k, name } = await enrolWith("reverify");
+    const { res, k, name } = await enrollWith("reverify");
     const deviceId = (res.data as any).deviceId as string;
     const attest = async () =>
       http("none", "POST", "/api/attest", await deviceSigned(deviceId, k.mlDsa.privateKey, "", k.tpm.privateKey));
     expectStatus(await attest(), 200);
     psql(`update devices set verified_at = now() - interval '91 days' where id = '${deviceId}'`);
     expectStatus(await attest(), 401, "machine certificate");
-    const again = await enrolRequest({ ...k, name: "p10m-reverify", machine: machine(name) });
+    const again = await enrollRequest({ ...k, name: "p10m-reverify", machine: machine(name) });
     expect((again.data as any).status).toBe("enrolled");
     expect((again.data as any).deviceId).toBe(deviceId);
     const att = await attest();
@@ -154,7 +154,7 @@ describe("P10 machine certificates", () => {
   });
 
   it("P10-27 re-imaging revokes the old device's licenses", async () => {
-    const first = await enrolWith("reimage-lic");
+    const first = await enrollWith("reimage-lic");
     const oldId = (first.res.data as any).deviceId as string;
     const att = await http("none", "POST", "/api/attest", await deviceSigned(oldId, first.k.mlDsa.privateKey, "", first.k.tpm.privateKey));
     const item = await createContent("alice", "text-e-only.json");
@@ -162,20 +162,20 @@ describe("P10 machine certificates", () => {
     expectStatus(lic, 200);
     const licenseId = (lic.data as any).licenseId;
     expect(psql(`select revoked_at is null from licenses where id = '${licenseId}'`)).toBe("t");
-    const second = await enrolRequest({ ...keys(), name: "p10m-reimage-lic-2", machine: machine(first.name) });
+    const second = await enrollRequest({ ...keys(), name: "p10m-reimage-lic-2", machine: machine(first.name) });
     expect((second.data as any).status).toBe("enrolled");
     expect(psql(`select revoked_at is not null from licenses where id = '${licenseId}'`)).toBe("t");
   });
 
   it("P10-28 a known device is told whether its certificate was accepted", async () => {
-    const { k, name } = await enrolWith("verified-flag");
-    const ok = await enrolRequest({ ...k, name: "p10m-verified-flag", machine: machine(name) });
+    const { k, name } = await enrollWith("verified-flag");
+    const ok = await enrollRequest({ ...k, name: "p10m-verified-flag", machine: machine(name) });
     expect(ok.data).toMatchObject({ status: "enrolled", verified: true });
     const other = dns("verified-flag-renamed");
     machinePki("issue", other);
-    const renamed = await enrolRequest({ ...k, name: "p10m-verified-flag", machine: machine(other) });
+    const renamed = await enrollRequest({ ...k, name: "p10m-verified-flag", machine: machine(other) });
     expect(renamed.data).toMatchObject({ status: "enrolled", verified: false });
-    const none = await enrolRequest({ ...k, name: "p10m-verified-flag" });
+    const none = await enrollRequest({ ...k, name: "p10m-verified-flag" });
     expect(none.data).toMatchObject({ status: "enrolled", verified: false });
   });
 
@@ -184,22 +184,22 @@ describe("P10 machine certificates", () => {
     machinePki("issue", name);
     const k = keys();
     const [a, b] = await Promise.all([
-      enrolRequest({ ...k, name: "p10m-twice", machine: machine(name) }),
-      enrolRequest({ ...k, name: "p10m-twice", machine: machine(name) }),
+      enrollRequest({ ...k, name: "p10m-twice", machine: machine(name) }),
+      enrollRequest({ ...k, name: "p10m-twice", machine: machine(name) }),
     ]);
     expect([(a.data as any).status, (b.data as any).status]).toEqual(["enrolled", "enrolled"]);
     expect((a.data as any).deviceId).toBe((b.data as any).deviceId);
     expect(deviceRow(name, "status")).toBe("active");
   });
 
-  it("P10-26 a queued machine that later presents a certificate enrols", async () => {
+  it("P10-26 a queued machine that later presents a certificate enrolls", async () => {
     const k = keys();
-    const queued = await enrolRequest({ ...k, name: "p10m-later" });
+    const queued = await enrollRequest({ ...k, name: "p10m-later" });
     expect((queued.data as any).status).toBe("pending");
     const name = dns("later");
     machinePki("issue", name);
-    const res = await enrolRequest({ ...k, name: "p10m-later", machine: machine(name) });
+    const res = await enrollRequest({ ...k, name: "p10m-later", machine: machine(name) });
     expect((res.data as any).status).toBe("enrolled");
-    expect(psql(`select status from device_enrolments where name = 'p10m-later'`)).toBe("approved");
+    expect(psql(`select status from device_enrollments where name = 'p10m-later'`)).toBe("approved");
   });
 });

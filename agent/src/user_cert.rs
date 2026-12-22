@@ -64,11 +64,11 @@ pub fn trusted_issuer_cns(ca_bundle: Option<&std::path::Path>) -> Vec<String> {
 
 // What the TLS client needs, plus who it is.
 /// The person's certificate plus what TLS needs to sign with it: email,
-/// SHA-256 fingerprint (what the server enrols), and the CNG credentials.
+/// SHA-256 fingerprint (what the server enrolls), and the CNG credentials.
 pub struct UserCert {
     /// Certificate subject email (CN).
     pub email: String,
-    /// SHA-256 of the certificate, uppercase hex - what the server enrols.
+    /// SHA-256 of the certificate, uppercase hex - what the server enrolls.
     pub fingerprint: String,
     /// CNG credentials: Windows signs with the non-exportable key.
     pub credentials: CngCredentials,
@@ -231,7 +231,7 @@ mod tests {
         let Ok(pem) = std::fs::read(path) else { return };
         let der = pem::parse(pem).unwrap().into_contents();
         // Issuers from this checkout's own CA bundle: a PKI built with a
-        // renamed CA ("Acme Corp …") must still be recognised.
+        // renamed CA ("Acme Corp …") must still be recognized.
         let bundle = concat!(env!("CARGO_MANIFEST_DIR"), "/../pki/out/classical/ca-bundle.pem");
         let issuers = trusted_issuer_cns(Some(std::path::Path::new(bundle)));
         let c = candidate_from_der(&der, &issuers).expect("a RUDRM user cert");

@@ -1,4 +1,4 @@
-//! The company machine certificate (site/history/fleet-enrolment-design.md).
+//! The company machine certificate (site/history/fleet-enrollment-design.md).
 //!
 //! Intune or AD CS puts a certificate for this PC in `LocalMachine\My`. Showing it
 //! when the service asks to be enrolled lets the server admit the machine with no

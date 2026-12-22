@@ -89,7 +89,7 @@ pub struct ViewerOptions {
 // lease. `deks`: the segment keys from the latest lease.
 #[derive(Default)]
 struct TierESession {
-    /// The licence asked about and the key its lease is wrapped to.
+    /// The license asked about and the key its lease is wrapped to.
     pending: Option<(String, DecapsulationKey<MlKem768>)>,
     /// segmentId -> key, of the latest lease only.
     deks: HashMap<String, Zeroizing<Vec<u8>>>,

@@ -48,7 +48,7 @@ const notice = ref("");
 
 /**
  * Load both request kinds and merge them (newest first), tagging each row
- * with its `type` and normalising the message field (prints call it
+ * with its `type` and normalizing the message field (prints call it
  * `justification`). Also refreshes the nav badge count.
  */
 async function load() {
@@ -149,7 +149,7 @@ const how = (r: Req) =>
   r.kind === "recipient"
     ? "you sent it to them"
     : `passed on by ${r.share?.sharedByEmail ?? "someone"}${r.share?.range ? `, part ${r.share.range.start + 1}-${r.share.range.end + 1}` : ""}`;
-/** Maps a request status to the `.pq-state` colour key used across the console. */
+/** Maps a request status to the `.pq-state` color key used across the console. */
 const stateKey = (s: string) => (s === "approved" || s === "used" ? "live" : s === "declined" ? "revoked" : s === "pending" ? "" : "expired");
 /** True while an approved extension is still in the future (shows "End now"). */
 const stillExtended = (r: Req) => r.type === "extension" && r.status === "approved" && r.extendedUntil && new Date(r.extendedUntil) > new Date();

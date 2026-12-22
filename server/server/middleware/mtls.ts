@@ -10,7 +10,7 @@ import type { TLSSocket, PeerCertificate } from "node:tls";
  * fingerprint to an enrolled user/device, checks hierarchy + CRL revocation
  * (utils/crl.ts, reread on change), and sets event.context.mtls for routes
  * (utils/auth.ts on top of it). Exemptions are exact: device-signed paths
- * (attestation/enrolment, authenticated in utils/device-auth.ts) and public
+ * (attestation/enrollment, authenticated in utils/device-auth.ts) and public
  * paths (/, /favicon.ico, /api/session, /_nuxt/*) carry no data or keys.
  */
 import { defineEventHandler, createError } from "h3";
@@ -81,10 +81,10 @@ function hierarchyFor(cert: PeerCertificate): "classical" | "pq" | undefined {
 const DEVICE_SIGNED_PATHS = new Set([
   "/api/attest",
   "/api/attest/nonce", "/api/attest/boot",
-  // A new machine has no identity yet; utils/enrolment.ts checks its key signatures.
-  "/api/enrol",
-  "/api/enrol/nonce",
-  "/api/enrol/challenge",
+  // A new machine has no identity yet; utils/enrollment.ts checks its key signatures.
+  "/api/enroll",
+  "/api/enroll/nonce",
+  "/api/enroll/challenge",
 ]);
 
 /** Whether `url` (query stripped, trailing slashes trimmed) is an exact device-signed path. */

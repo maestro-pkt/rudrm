@@ -139,7 +139,7 @@ certificates for people added in the admin console, against the same classical i
 .\pki\user-pki.ps1 list                      # every user certificate the CA has issued
 ```
 
-The server holds no CA key; the admin enrols the `.crt` in the console. The whole procedure is in
+The server holds no CA key; the admin enrolls the `.crt` in the console. The whole procedure is in
 [people and devices guide](/configure/people). `make-pki.sh` wipes `out/`, and with it
 every certificate issued this way.
 

@@ -6,7 +6,7 @@
 | `NET::ERR_CERT_COMMON_NAME_INVALID` | Using a hostname other than `drm.local` / `localhost` / `127.0.0.1` |
 | No certificate prompt at all | You're on `:3000` (plain HTTP, no mTLS), no `.p12` imported (into the right store/DB), or the browser is reusing an earlier choice (see [Switching identities](/install/pki-clients#switching-identities)) |
 | `pk12util: PKCS12 decode ... failed` (Linux) | Wrong password (it's `drm-dev`), or a very old NSS that can't read OpenSSL 3's AES/PBKDF2 PKCS#12. Update `libnss3-tools` / `nss-tools` |
-| `401 client certificate required` | No cert was sent: the prompt was cancelled, or the CLI command has no `--cert` |
+| `401 client certificate required` | No cert was sent: the prompt was canceled, or the CLI command has no `--cert` |
 | `401 client certificate not trusted: ...` | Cert is from an older PKI build than the one the server loaded |
 | `401 client certificate not enrolled` | DB not seeded since the last PKI rebuild |
 | `401 client certificate revoked` | Expected for mallory. For anyone else, the server is running with a stale CRL: restart it |

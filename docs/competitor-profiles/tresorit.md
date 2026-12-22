@@ -75,7 +75,7 @@ Traffic/rank/backlinks/keywords: unavailable (no SEO data source connected). Obs
 
 - **Observed:** Tresorit publicly claims PQC integration since Nov 2025. **Implication:** RUDRM cannot claim to be the only PQ-aware sharing product; its distinction is open source, PQ on every link of a viewer-based DRM, and specific post-open tiers.
 - Tresorit Send is the "free, simple" alternative: RUDRM should not compete on convenience of one-off transfer.
-- Concede: managed polish, compliance programme, support. Do not say Tresorit "lacks" PQ or self-hosting without the dated qualifier.
+- Concede: managed polish, compliance program, support. Do not say Tresorit "lacks" PQ or self-hosting without the dated qualifier.
 
 ## Raw Data Sources
 

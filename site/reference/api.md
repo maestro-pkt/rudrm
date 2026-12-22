@@ -15,7 +15,7 @@ There are no passwords, cookies or API keys. The TLS connection carries your **c
 |---|---|---|
 | **User** | A client certificate enrolled for a person | Almost every route |
 | **Admin** | A user with the admin flag | `/api/admin/*` |
-| **Device** | A signature made with the device's ML-DSA key, sent in the JSON body | `/api/attest*`, `/api/enrol*` |
+| **Device** | A signature made with the device's ML-DSA key, sent in the JSON body | `/api/attest*`, `/api/enroll*` |
 | **User and device** | Both of the above | `/api/clip/pending`, `redeem`, `lease` |
 | **Anyone** | Nothing | `/`, `/api/session`, `/favicon.ico`, `/_nuxt/*` |
 
@@ -39,7 +39,7 @@ Rate limits are per certificate (per address on device-signed routes).
 
 | Routes | Burst | Per minute |
 |---|---|---|
-| license, lease, share, clip, attest, enrol, revoke, print and extension requests, content delete | 60 | 120 |
+| license, lease, share, clip, attest, enroll, revoke, print and extension requests, content delete | 60 | 120 |
 | `POST /api/content` | 10 | 20 |
 | `GET /api/segment/:id` | 600 | 6000 |
 | `GET /api/lease/:id/font` | 10 | 60 |
@@ -272,15 +272,15 @@ A device is a machine running the agent. It has no TLS certificate, so these rou
 
 Errors: 401 bad or reused nonce, bad signature, inactive device, unverified TPM, or an overdue machine certificate; 404 unknown device.
 
-### Enrolment (a new machine)
+### Enrollment (a new machine)
 
 | Route | Body | Returns |
 |---|---|---|
-| `POST /api/enrol/nonce` | `{ mlDsaSpki }` | `{ nonce }` |
-| `POST /api/enrol/challenge` | `{ ekChain, akPublic }` | `{ challengeId, credential, encryptedSecret }`, or `{ reason }` if the TPM cannot be verified or attestation is off. |
-| `POST /api/enrol` | `{ mlDsaSpki, tpmSpki, name, nonce, signature, tpmSignature, machine?, attestation? }` | `{ status: "enrolled", deviceId }`, `{ status: "pending", code, reason }` or `{ status: "rejected" }` |
+| `POST /api/enroll/nonce` | `{ mlDsaSpki }` | `{ nonce }` |
+| `POST /api/enroll/challenge` | `{ ekChain, akPublic }` | `{ challengeId, credential, encryptedSecret }`, or `{ reason }` if the TPM cannot be verified or attestation is off. |
+| `POST /api/enroll` | `{ mlDsaSpki, tpmSpki, name, nonce, signature, tpmSignature, machine?, attestation? }` | `{ status: "enrolled", deviceId }`, `{ status: "pending", code, reason }` or `{ status: "rejected" }` |
 
-A valid company machine certificate enrols at once. Otherwise the request waits for an admin, identified by `code`. TPM attestation is set by `DEVICE_ATTESTATION` ([design](/history/tpm-attestation-design)); the agent does not send it yet.
+A valid company machine certificate enrolls at once. Otherwise the request waits for an admin, identified by `code`. TPM attestation is set by `DEVICE_ATTESTATION` ([design](/history/tpm-attestation-design)); the agent does not send it yet.
 
 ## Admin
 
@@ -301,8 +301,8 @@ All need an admin's user certificate; anyone else gets 403.
 | Route | Body and reply |
 |---|---|
 | `GET /api/admin/devices` | `{ attestation, pending, devices }`. |
-| `POST /api/admin/device-enrolments/:id/approve` | Admits a waiting machine. Returns `{ deviceId }`. |
-| `POST /api/admin/device-enrolments/:id/reject` | Returns `{ ok: true }`. |
+| `POST /api/admin/device-enrollments/:id/approve` | Admits a waiting machine. Returns `{ deviceId }`. |
+| `POST /api/admin/device-enrollments/:id/reject` | Returns `{ ok: true }`. |
 | `POST /api/admin/devices/:id/retire` | Revokes the machine and its licenses. 409 if already retired. |
 | `POST /api/admin/devices/:id/exempt` | Lets an active, unverified machine through when TPM verification is required. |
 

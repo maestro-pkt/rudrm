@@ -11,7 +11,7 @@ These are properties of the design, not bugs to fix.
   the CRL file, not the CA: someone must publish a fresh CRL to it (the test PKI's OCSP responders
   are not queried per request).  See [OCSP and CRL](/maintain/revocation-crl).
 - The device key is held by a Windows service and made in the machine's TPM, but there is no TPM key
-  attestation or quote, so enrolment trusts the administrator who approves the device, or the
+  attestation or quote, so enrollment trusts the administrator who approves the device, or the
   company machine certificate that admits it. Programs running as the signed-in user
   can still use the key, not copy it.
 

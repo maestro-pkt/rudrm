@@ -2,7 +2,7 @@
  * @module utils/device-keys
  * The public halves of a device key (rudrm-agent makes the key on the machine):
  * fingerprints used as the cnf binding for anything issued to a device, and
- * validators for externally supplied SPKI keys at enrolment.
+ * validators for externally supplied SPKI keys at enrollment.
  */
 // The public halves of a device key (rudrm-agent makes the key on the machine).
 import { createHash, createPublicKey } from "node:crypto";

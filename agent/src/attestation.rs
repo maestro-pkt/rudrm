@@ -215,7 +215,7 @@ impl Attestor {
     }
 
     /// The device key's public area, and the attestation key's signed statement
-    /// that it certifies it, bound to `signed` (the enrolment request's signing input).
+    /// that it certifies it, bound to `signed` (the enrollment request's signing input).
     pub fn certify(&self, signed: &[u8]) -> Result<Certified, String> {
         let qualifying: [u8; 32] = Sha256::digest(signed).into();
         let command = certify_command(self.handle(self.key)?, self.handle(self.ak)?, &qualifying);
@@ -232,7 +232,7 @@ impl Attestor {
         Ok(Quote { attest: engine.encode(attest), signature: engine.encode(signature) })
     }
 
-    /// The `attestation` object of POST /api/enrol (server/utils/attestation.ts).
+    /// The `attestation` object of POST /api/enroll (server/utils/attestation.ts).
     pub fn answer(&self, challenge: &Challenge, signed: &[u8]) -> Result<serde_json::Value, String> {
         let engine = base64::engine::general_purpose::STANDARD;
         let decode = |s: &str| engine.decode(s).map_err(|_| "the challenge is not base64".to_string());

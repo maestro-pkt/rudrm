@@ -49,7 +49,7 @@ DKE licensing: points to the service description; exact plan not extracted. Veri
 
 ## Customers & Social Proof
 
-Not observed on pages checked. Reviews: G2 and Capterra returned 403. Search snippets, labelled as such: G2 reviewers mention a steep learning curve and setup/admin difficulty, and praise automatic classification and Microsoft integration; Gartner Peer Insights 4.2 from 26 ratings; Capterra listing showed 0 reviews.
+Not observed on pages checked. Reviews: G2 and Capterra returned 403. Search snippets, labeled as such: G2 reviewers mention a steep learning curve and setup/admin difficulty, and praise automatic classification and Microsoft integration; Gartner Peer Insights 4.2 from 26 ratings; Capterra listing showed 0 reviews.
 
 ## SEO & Content Strategy
 

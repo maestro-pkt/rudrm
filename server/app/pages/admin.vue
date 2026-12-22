@@ -6,7 +6,7 @@
  *
  * Access: admins only (mTLS + `users.is_admin`). Certificates are issued and
  * revoked in the PKI (`pki/user-pki.ps1`), never by this server — the console
- * creates accounts and enrols already-issued certificates; it never sees a
+ * creates accounts and enrolls already-issued certificates; it never sees a
  * private key.
  *
  * Data flow (all browser-only, in `onMounted` — SSR has no client cert):
@@ -14,7 +14,7 @@
  * (paged by cursor via `loadAudit(more)`), `GET /api/admin/audit/verify`.
  * Mutations: `POST /api/admin/users` (add), `PATCH /api/admin/users/:id`
  * (role/status toggles), `DELETE /api/admin/users/:id` (remove),
- * `POST /api/admin/users/:id/certs` (enrol certificate).
+ * `POST /api/admin/users/:id/certs` (enroll certificate).
  * Lifecycle: disabled/removed people stay in the DB (content and audit refer
  * to them) and are hidden unless the toggle is on; the Devices tab is the
  * separate `DeviceAdmin` component.
@@ -151,8 +151,8 @@ function openAdd() {
 }
 /**
  * Create the account (`POST /api/admin/users`), then immediately open the
- * enrol-certificate dialog carrying the server-returned `pkiCommand` — the
- * normal flow is add → issue cert on the CA machine → enrol it here.
+ * enroll-certificate dialog carrying the server-returned `pkiCommand` — the
+ * normal flow is add → issue cert on the CA machine → enroll it here.
  */
 async function submitAdd() {
   addError.value = "";
@@ -161,7 +161,7 @@ async function submitAdd() {
     const u = await api<any>("/api/admin/users", { method: "POST", body: { ...addForm } });
     adding.value = false;
     await loadUsers();
-    openEnrol({ ...u, certs: [] }, u.pkiCommand);
+    openEnroll({ ...u, certs: [] }, u.pkiCommand);
   } catch (e) {
     addError.value = (e as Error).message;
   } finally {
@@ -169,47 +169,47 @@ async function submitAdd() {
   }
 }
 
-const enrolFor = ref<any | null>(null);
-const enrolCommand = ref("");
-const enrolPem = ref("");
-const enrolError = ref("");
-const enrolBusy = ref(false);
+const enrollFor = ref<any | null>(null);
+const enrollCommand = ref("");
+const enrollPem = ref("");
+const enrollError = ref("");
+const enrollBusy = ref(false);
 /**
- * Open the enrol-certificate dialog for a user.
+ * Open the enroll-certificate dialog for a user.
  * @param u user row (email used to derive the default `user-pki.ps1` command)
  * @param command pre-built PKI command, when the caller already has one
  *   (e.g. straight after adding the person)
  */
-function openEnrol(u: any, command?: string) {
-  enrolFor.value = u;
-  enrolCommand.value = command ?? `.\\pki\\user-pki.ps1 add ${u.email}`;
-  enrolPem.value = "";
-  enrolError.value = "";
+function openEnroll(u: any, command?: string) {
+  enrollFor.value = u;
+  enrollCommand.value = command ?? `.\\pki\\user-pki.ps1 add ${u.email}`;
+  enrollPem.value = "";
+  enrollError.value = "";
 }
 /** Read a chosen certificate file into the PEM textarea (never a key — the server rejects key material). */
 async function pickCertFile(ev: Event) {
   const f = (ev.target as HTMLInputElement).files?.[0];
-  if (f) enrolPem.value = await f.text();
+  if (f) enrollPem.value = await f.text();
 }
 /**
- * Enrol the pasted/chosen certificate (`POST /api/admin/users/:id/certs`).
+ * Enroll the pasted/chosen certificate (`POST /api/admin/users/:id/certs`).
  * The server validates it (our CA, CN = email, clientAuth, in date, not on
  * the CRL) — only the public certificate crosses the wire, never a key.
  */
-async function submitEnrol() {
-  enrolError.value = "";
-  enrolBusy.value = true;
+async function submitEnroll() {
+  enrollError.value = "";
+  enrollBusy.value = true;
   try {
-    const u = enrolFor.value;
-    await api(`/api/admin/users/${u.id}/certs`, { method: "POST", body: { certificate: enrolPem.value } });
-    enrolFor.value = null;
+    const u = enrollFor.value;
+    await api(`/api/admin/users/${u.id}/certs`, { method: "POST", body: { certificate: enrollPem.value } });
+    enrollFor.value = null;
     toast.add({ severity: "success", summary: `Certificate enrolled for ${u.displayName}`,
       detail: u.canReceive ? "They can sign in now, and appear in the recipient picker." : "They can sign in now.", life: 6000 });
     await loadUsers();
   } catch (e) {
-    enrolError.value = (e as Error).message;
+    enrollError.value = (e as Error).message;
   } finally {
-    enrolBusy.value = false;
+    enrollBusy.value = false;
   }
 }
 /** Copy text to the clipboard, swallowing denial (e.g. no focus permission). */
@@ -280,7 +280,7 @@ const detailText = (d: unknown) => JSON.stringify(d);
                 <span class="small">{{ certSummary(data.certs) }}</span>
                 <div v-if="data.status === 'active'">
                   <Button label="Enroll certificate…" text size="small" :disabled="busyUser === data.id"
-                          :data-testid="`enrol-${data.email}`" @click="openEnrol(data)" />
+                          :data-testid="`enroll-${data.email}`" @click="openEnroll(data)" />
                 </div>
               </template>
             </Column>
@@ -389,29 +389,29 @@ const detailText = (d: unknown) => JSON.stringify(d);
           </form>
         </Dialog>
 
-        <Dialog :visible="!!enrolFor" modal :header="`Enroll a certificate for ${enrolFor?.displayName ?? ''}`"
-                :style="{ width: '38rem' }" @update:visible="(v: boolean) => { if (!v) enrolFor = null }">
-          <div v-if="enrolFor" class="dlg">
-            <p v-if="enrolFor.userNumber" class="small">User no. <span class="user-number">{{ enrolFor.userNumber }}</span>, {{ enrolFor.email }}</p>
+        <Dialog :visible="!!enrollFor" modal :header="`Enroll a certificate for ${enrollFor?.displayName ?? ''}`"
+                :style="{ width: '38rem' }" @update:visible="(v: boolean) => { if (!v) enrollFor = null }">
+          <div v-if="enrollFor" class="dlg">
+            <p v-if="enrollFor.userNumber" class="small">User no. <span class="user-number">{{ enrollFor.userNumber }}</span>, {{ enrollFor.email }}</p>
             <ol class="steps">
               <li>
                 Issue the certificate on the CA machine (this server holds no CA key):
-                <div class="cmd"><code>{{ enrolCommand }}</code><Button label="Copy" text size="small" @click="copy(enrolCommand)" /></div>
+                <div class="cmd"><code>{{ enrollCommand }}</code><Button label="Copy" text size="small" @click="copy(enrollCommand)" /></div>
                 It prints a one-time password and writes a <code>.crt</code> and a <code>.p12</code> in
                 <code>pki/out/classical/users/</code>. Nothing is imported into any browser.
               </li>
               <li>
                 Choose the <code>.crt</code> (or paste it). Never the key or the <code>.p12</code>.
                 <input type="file" accept=".crt,.pem,.cer" class="file" aria-label="Certificate file" @change="pickCertFile" />
-                <Textarea v-model="enrolPem" rows="6" class="pem" aria-label="Certificate PEM"
+                <Textarea v-model="enrollPem" rows="6" class="pem" aria-label="Certificate PEM"
                           placeholder="-----BEGIN CERTIFICATE-----" />
               </li>
               <li>Give the person the <code>.p12</code>, and its password by another channel. They import it themselves.</li>
             </ol>
-            <p v-if="enrolError" class="pq-error" role="alert">{{ enrolError }}</p>
+            <p v-if="enrollError" class="pq-error" role="alert">{{ enrollError }}</p>
             <div class="pq-actions">
-              <Button label="Enroll certificate" :disabled="!enrolPem.trim()" :loading="enrolBusy" @click="submitEnrol" />
-              <Button label="Later" text severity="secondary" @click="enrolFor = null" />
+              <Button label="Enroll certificate" :disabled="!enrollPem.trim()" :loading="enrollBusy" @click="submitEnroll" />
+              <Button label="Later" text severity="secondary" @click="enrollFor = null" />
             </div>
           </div>
         </Dialog>

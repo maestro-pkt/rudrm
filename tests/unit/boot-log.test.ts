@@ -45,14 +45,14 @@ describe("boot policy", () => {
   });
 
   // Otherwise another system could boot with Secure Boot on and write PCR 12 itself.
-  it("wants the first thing started after the firmware to be authorised by Windows", () => {
+  it("wants the first thing started after the firmware to be authorized by Windows", () => {
     const stranger = bootAuthority(Buffer.from("some other certificate authority"));
     for (const events of [
       [secureBoot, separator, config, closed],
       [secureBoot, authority, separator, config, closed],
       [secureBoot, separator, stranger, authority, config, closed],
     ]) {
-      expect(judge(events)).toEqual(["the boot manager was not authorised by Windows"]);
+      expect(judge(events)).toEqual(["the boot manager was not authorized by Windows"]);
     }
   });
 
@@ -66,7 +66,7 @@ describe("boot policy", () => {
       [secureBoot, { ...stranger, type: EV.variableConfig }, separator, authority, config, closed],
       [secureBoot, separator, odd, authority, config, closed],
     ]) {
-      expect(judge(events)).toEqual(["the boot manager was not authorised by Windows"]);
+      expect(judge(events)).toEqual(["the boot manager was not authorized by Windows"]);
     }
   });
 
@@ -79,7 +79,7 @@ describe("boot policy", () => {
       [secureBoot, separator, authority, sneaky, config, closed],
       [secureBoot, sneaky, separator, authority, config, closed],
     ]) {
-      expect(judge(events)).toEqual(["the boot manager was not authorised by Windows"]);
+      expect(judge(events)).toEqual(["the boot manager was not authorized by Windows"]);
     }
   });
 

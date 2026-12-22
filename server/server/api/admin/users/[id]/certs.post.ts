@@ -1,5 +1,5 @@
 // POST /api/admin/users/:id/certs - {certificate: "<PEM>"}. Admin only.
-// Enrols a user certificate issued by pki/user-pki.sh, so the person can sign
+// Enrolls a user certificate issued by pki/user-pki.sh, so the person can sign
 // in and, if they can receive, appears in the recipient picker. The upload is
 // checked (utils/user-certs.ts): our user CA, this person's email, client
 // auth, in date, not on the CRL, not already enrolled. Never a private key.
@@ -14,7 +14,7 @@ import { checkUserCertificate } from "../../../../utils/user-certs";
 
 /**
  * @module api/admin/users/[id]/certs.post
- * POST /api/admin/users/:id/certs {certificate: PEM} - enrol a user cert
+ * POST /api/admin/users/:id/certs {certificate: PEM} - enroll a user cert
  * issued by pki/user-pki.sh (admin cert only; checked by utils/user-certs.ts:
  * our CA, this email, clientAuth, in date, not on the CRL, not enrolled,
  * never a private key). 400 unknown fields/shape, 404 unknown user, 409

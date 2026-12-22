@@ -1,31 +1,31 @@
 /**
  * @module utils/attestation
- * TPM key attestation at enrolment: is this device's signing key held in a TPM
+ * TPM key attestation at enrollment: is this device's signing key held in a TPM
  * from a maker the operator trusts? The machine asks for a challenge
  * (MakeCredential to its endorsement key, bound to its attestation key), then
  * puts the recovered secret and a TPM2_Certify of its device key into the
- * enrolment request. Called by api/enrol/challenge.post.ts (createChallenge)
- * and utils/enrolment.ts (checkAttestation); EK chains are checked in
+ * enrollment request. Called by api/enroll/challenge.post.ts (createChallenge)
+ * and utils/enrollment.ts (checkAttestation); EK chains are checked in
  * utils/ek-cert.ts and TPM structures parsed in utils/tpm.ts. DEVICE_ATTESTATION
- * selects off/report/require; an unrecognised value means require (fail closed).
+ * selects off/report/require; an unrecognized value means require (fail closed).
  * Challenges are in-memory, single-use, 60 s-lived and capped (2000).
  */
-// TPM key attestation at enrolment (site/history/tpm-attestation-design.md):
+// TPM key attestation at enrollment (site/history/tpm-attestation-design.md):
 // is this device's signing key held in a TPM from a maker the operator trusts?
 // The machine asks for a challenge (MakeCredential to its endorsement key, bound
 // to its attestation key), then puts the recovered secret and a TPM2_Certify of
-// its device key into the enrolment request.
+// its device key into the enrollment request.
 import { createHash, randomBytes, timingSafeEqual, createCipheriv, createDecipheriv } from "node:crypto";
 import { createError } from "h3";
 import { checkEkChain } from "./ek-cert.ts";
 import { makeCredential, parseAk, verifyCertify } from "./tpm.ts";
 
-/** How strictly enrolment requires TPM attestation: "off" ignores it, "report" records evidence, "require" refuses unverified devices. */
+/** How strictly enrollment requires TPM attestation: "off" ignores it, "report" records evidence, "require" refuses unverified devices. */
 export type AttestationMode = "off" | "report" | "require";
 /** What is known about a device's TPM: never checked, verified by attestation evidence, or exempted by an admin. */
 export type Hardware = "unverified" | "verified" | "exempt";
 
-/** DEVICE_ATTESTATION. A value nobody recognises means `require`, not "off". */
+/** DEVICE_ATTESTATION. A value nobody recognizes means `require`, not "off". */
 export function attestationMode(): AttestationMode {
   const value = (process.env.DEVICE_ATTESTATION ?? "").trim().toLowerCase();
   if (value === "" || value === "off") return "off";
@@ -39,7 +39,7 @@ export function attestationMode(): AttestationMode {
  */
 export const hardwareAllowed = (hardware: Hardware) => attestationMode() !== "require" || hardware !== "unverified";
 
-/** The attestation evidence a machine returns with its enrolment request (all base64, except challengeId). */
+/** The attestation evidence a machine returns with its enrollment request (all base64, except challengeId). */
 export interface Attestation {
   challengeId: string;
   secret: string;
@@ -109,7 +109,7 @@ export async function createChallenge(body: { ekChain?: unknown; akPublic?: unkn
   if (!Array.isArray(ekChain) || ekChain.length < 1 || ekChain.length > MAX_CHAIN || !ekChain.every(isBase64) || !isBase64(akPublic)) {
     throw createError({ statusCode: 400, statusMessage: "ekChain and akPublic are required" });
   }
-  // A refusal is an answer, not an error: the machine may still enrol unverified.
+  // A refusal is an answer, not an error: the machine may still enroll unverified.
   const ek = await checkEkChain(ekChain.map((c) => Buffer.from(c, "base64")));
   if (!ek.ok) return { reason: ek.reason };
   let name: Buffer;
@@ -128,10 +128,10 @@ export async function createChallenge(body: { ekChain?: unknown; akPublic?: unkn
 }
 
 /**
- * `signed` is the enrolment request's signing input: the TPM's certification
+ * `signed` is the enrollment request's signing input: the TPM's certification
  * carries its hash, so it can't be moved to another request.
- * @param attestation - the evidence submitted with the enrolment request.
- * @param signed - the enrolment request's signing input, bound into the Certify as extraData.
+ * @param attestation - the evidence submitted with the enrollment request.
+ * @param signed - the enrollment request's signing input, bound into the Certify as extraData.
  * @param tpmSpki - base64 SPKI of the device TPM key the Certify must name.
  * @returns the stored evidence on success, or a reason; never throws for bad evidence.
  */

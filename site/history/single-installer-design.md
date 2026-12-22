@@ -1,7 +1,7 @@
 # Single installer (part 2) - design
 
-Status: draft for approval, 2026-12-14. Part 1 (fleet enrolment) is merged; this builds on it
-(`2026-12-14-fleet-enrolment-design.md`).
+Status: draft for approval, 2026-12-14. Part 1 (fleet enrollment) is merged; this builds on it
+(`2026-12-14-fleet-enrollment-design.md`).
 
 ## Intent
 
@@ -17,7 +17,7 @@ The choices nest, matching what each use needs:
 | Feature | Choice | What it installs | Use it gives |
 |---|---|---|---|
 | `TierD` | A: view in Chrome/Edge | Settings (`Server`, `CaBundle`), the CA bundle copied to `C:\ProgramData\RUDRM`, optionally the RUDRM root CA trusted machine-wide | View Tier D content in a browser |
-| `Office` | B: + Word/PowerPoint | `rudrm-agent.exe`, the sign-in `pipe-server`, the `RudrmDevice` service (enrols itself), both VSTO add-ins | Clip into Office |
+| `Office` | B: + Word/PowerPoint | `rudrm-agent.exe`, the sign-in `pipe-server`, the `RudrmDevice` service (enrolls itself), both VSTO add-ins | Clip into Office |
 | `TierE` | C: + protected viewer | The native-messaging host registration, the browser extension (force-installed by policy), the `rudrm://` link handler | Open Tier E content from the browser in the protected viewer |
 
 `Office` requires `TierD`; `TierE` requires `Office` (the protected viewer is the agent, and
@@ -110,7 +110,7 @@ removed or would overwrite IT's. That is why `WRITEBROWSERPOLICY=0` exists: IT s
 three policies through the ADMX/JSON in `deploy/policy` (updated to include the managed
 `server`), and the installer writes none. The list entry uses a high slot number so it doesn't
 overwrite an existing entry 1. Force-install of a Web Store extension is accepted on PCs that are
-not domain-joined, but the browser then shows "managed by your organisation".
+not domain-joined, but the browser then shows "managed by your organization".
 
 ### Extension IDs and the store
 
@@ -138,12 +138,12 @@ and a checkbox **Trust this CA on this PC** (imports the bundle's certificates i
 `DEVICEID`/`DEVICEKEY` for the dev/no-TPM case. `MachineCertIssuer` (part 1) becomes an
 installer property `MACHINECERTISSUER` written to `HKLM\SOFTWARE\RUDRM\Agent`.
 
-### Behaviour kept
+### Behavior kept
 
 Upgrades replace an installed 0.9.x in place (the product keeps its upgrade code); uninstall
 removes what the MSI wrote, including the policy values, the root CA it trusted and the
 `rudrm://` registration, but **not** `C:\ProgramData\RUDRM\device` (the device key stays so a
-reinstall doesn't need a new enrolment) unless the admin removes it. Policy keys written by Group
+reinstall doesn't need a new enrollment) unless the admin removes it. Policy keys written by Group
 Policy (`deploy/policy`) still win over the installer's registry defaults.
 
 ## Calls made after a reviewer read this draft
@@ -205,4 +205,4 @@ leaves the device key and removes the rest; in Edge with the policy written, the
 installs from a (test) source, answers `ping` only for the configured server, and opens the
 protected viewer; the same with the extension absent through `rudrm://`; a page on another origin
 gets no answer; a malformed `rudrm://` link is refused. `cargo test` covers the link parser and
-`enrol`-style status text as before.
+`enroll`-style status text as before.

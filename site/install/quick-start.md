@@ -58,7 +58,7 @@ Set these before you run it. Every one has a default that gives the generic RUDR
 
 | Variable          | Default      | What it sets                                                                                                          | Choose                                                                   |
 | ----------------- | ------------ | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `PKI_ORG`         | `RUDRM Test` | `O=` (organisation) in every certificate                                                                              | Your organisation's name                                                 |
+| `PKI_ORG`         | `RUDRM Test` | `O=` (organization) in every certificate                                                                              | Your organization's name                                                 |
 | `PKI_CA_NAME`     | `RUDRM`      | First words of each CA's common name: `<name> Classical Root CA`, `<name> Classical Intermediate CA`, and the PQ pair | A short name for your PKI                                                |
 | `PKI_SERVER_NAME` | `drm.local`  | The web server's name in its certificate, and in the CRL and OCSP addresses                                           | The host name people will type in the browser, such as `drm.example.com` |
 | `PKI_USER_DOMAIN` | `rudrm.test` | The sample people are `alice@<domain>` and so on                                                                      | Your email domain                                                        |
@@ -124,12 +124,12 @@ docker run --rm -v "${PWD}/out-example:/p" alpine/openssl:latest x509 `
 
 :::
 
-It prints the organisation, the issuing intermediate, and the names the certificate covers.
+It prints the organization, the issuing intermediate, and the names the certificate covers.
 
 When the script finishes it prints **next steps**, which are also what the rest of this page expands on:
 
 1. **Which CA to trust on clients.** `pki/<folder>/classical/ca/root.crt` goes into the trust store of every machine whose browser connects. `classical/ca-bundle.pem` is the chain for `rudrm-agent` (`CABUNDLE`) and test scripts. The PQ root is not for browsers. Steps per system: [Use the test certificates](/install/pki-clients).
-2. **How to make a certificate for a person.** The server holds no CA key, so you do it, and then enrol the `.crt` in the console (Admin → People):
+2. **How to make a certificate for a person.** The server holds no CA key, so you do it, and then enroll the `.crt` in the console (Admin → People):
 
    ```sh
    # from the repo root; Windows: .\pki\user-pki.ps1 add person@example.com

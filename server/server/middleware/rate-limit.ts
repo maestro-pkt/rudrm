@@ -21,7 +21,7 @@ import { clientAddress } from "../utils/client-address";
 // Retry-After. In memory, per process, like events.ts (T-12).
 //
 // Groups and defaults (env-overridable, 0 disables a group):
-//   rights groups (license/lease/share/clip/attest/enrol/revoke/print/
+//   rights groups (license/lease/share/clip/attest/enroll/revoke/print/
 //     extension): RATE_LIMIT_BURST=60, RATE_LIMIT_PER_MIN=120 (unchanged).
 //   content (POST /api/content): CONTENT_RATE_BURST=10, _PER_MIN=20.
 //   segment (GET /api/segment/:id): SEGMENT_RATE_BURST=600, _PER_MIN=6000.
@@ -58,7 +58,7 @@ export function limitsFor(method: string, path: string): { group: string; limits
     if (p === "/api/content") return { group: "content", limits: CONTENT };
     if (p === "/api/clip" || p.startsWith("/api/clip/")) return { group: "clip", limits: RIGHTS };
     if (p === "/api/attest" || p === "/api/attest/nonce" || p === "/api/attest/boot") return { group: "attest", limits: RIGHTS };
-    if (p === "/api/enrol" || p === "/api/enrol/nonce" || p === "/api/enrol/challenge") return { group: "enrol", limits: RIGHTS };
+    if (p === "/api/enroll" || p === "/api/enroll/nonce" || p === "/api/enroll/challenge") return { group: "enroll", limits: RIGHTS };
     if (/^\/api\/(license|share)\/[^/]+\/revoke$/.test(p)) return { group: "revoke", limits: RIGHTS };
     if (p === "/api/print-requests" || p.startsWith("/api/print-requests/")) return { group: "print", limits: RIGHTS };
     if (p === "/api/extension-requests" || p.startsWith("/api/extension-requests/")) return { group: "extension", limits: RIGHTS };

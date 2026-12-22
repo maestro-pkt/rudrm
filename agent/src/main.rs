@@ -90,7 +90,7 @@
 //   pipe.rs            named-pipe server the Word/PowerPoint add-ins talk to
 //   device_service.rs  SYSTEM service that holds the device's private key
 //   enroll.rs          making and loading that key on a machine
-//   enrol_client.rs    the service asks the server to enrol this machine
+//   enroll_client.rs    the service asks the server to enroll this machine
 //   native_msg.rs      wire format for talking to the browser extension
 //   tray.rs            tray icon of the pipe server
 //   -- talking to the server --
@@ -129,7 +129,7 @@ mod machine_cert;
 #[cfg(windows)]
 mod device_service;
 #[cfg(windows)]
-mod enrol_client;
+mod enroll_client;
 mod enroll;
 #[cfg(windows)]
 mod harden;
@@ -433,7 +433,7 @@ async fn main() {
         #[cfg(windows)]
         Command::User { action } => {
             // Issuers from this machine's configured CA bundle (plus the legacy
-            // test-PKI name): a renamed deployment CA is recognised through
+            // test-PKI name): a renamed deployment CA is recognized through
             // its bundle, not a hardcoded name.
             let issuers = user_cert::trusted_issuer_cns(crate::config::resolve(None).ok().as_ref().map(|c| c.ca_bundle.as_path()));
             let result = match action {

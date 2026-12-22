@@ -258,9 +258,9 @@ Work out which one applies, then act.
 observable: its own JS event, a success callback, or a success element appearing. Use
 `generic-ajax-form`, or write a named detector following any shipped snippet.
 
-**Shape 2. Same domain, but the moment is not a form submit.** An enrolment, a membership
+**Shape 2. Same domain, but the moment is not a form submit.** An enrollment, a membership
 signup, a course completion. There is usually no submit event to hook. Use
-`thank-you-page` against the post-enrolment URL, or a platform hook if one exists.
+`thank-you-page` against the post-enrollment URL, or a platform hook if one exists.
 
 **Shape 3. Half the code has to go inside the vendor's own tool.** Classic Pardot forms
 are iframes served from a Salesforce domain, so nothing on the parent page can see inside

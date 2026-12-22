@@ -138,7 +138,7 @@ erDiagram
   licenses ||--o{ leases : "keys delivered by"
 ```
 
-Also: `devices` and `device_enrolments` (machines), `clip_grants`, `extension_requests`, `print_requests`, `revocations`, and `audit_log`. Each audit row carries the hash of the one before it, so an edit breaks the chain.
+Also: `devices` and `device_enrollments` (machines), `clip_grants`, `extension_requests`, `print_requests`, `revocations`, and `audit_log`. Each audit row carries the hash of the one before it, so an edit breaks the chain.
 
 ## Where the code is
 

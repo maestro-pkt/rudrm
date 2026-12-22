@@ -63,7 +63,7 @@ pub enum CallerRole {
 /// The client must be this same executable; its first argument says which
 /// helper it is.
 pub fn caller_role(image: &Path, own_exe: &Path, command_line: &str) -> CallerRole {
-    // Normalise both paths (resolve links, lower-case) before comparing.
+    // Normalize both paths (resolve links, lower-case) before comparing.
     let canonical = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()).to_string_lossy().to_lowercase();
     if canonical(image) != canonical(own_exe) {
         return CallerRole::Other;
@@ -181,7 +181,7 @@ impl DeviceSigner for TpmSigner {
     }
 }
 
-// The id recorded when the server enrolled this machine (enrol_client.rs).
+// The id recorded when the server enrolled this machine (enroll_client.rs).
 /// Reads the enrolled device id from `<dir>/device.json`.
 ///
 /// # Errors
@@ -237,12 +237,12 @@ pub fn load_signer(cfg: Option<AgentConfig>, dir: &Path) -> Result<Arc<dyn Devic
 /// unenrolled machine answers `hello` with why, instead of not answering.
 pub type Signer = Result<Arc<dyn DeviceSigner>, String>;
 
-/// The signer the pipe answers with. The enrolment loop (enrol_client.rs) fills it
+/// The signer the pipe answers with. The enrollment loop (enroll_client.rs) fills it
 /// in once the server has enrolled this machine; each new connection sees the
 /// current value.
 pub type SharedSigner = Arc<std::sync::RwLock<Signer>>;
 
-/// Puts a `Signer` behind the shared lock the pipe answers with; the enrolment
+/// Puts a `Signer` behind the shared lock the pipe answers with; the enrollment
 /// loop later stores the real key in the same cell.
 pub fn shared(signer: Signer) -> SharedSigner {
     Arc::new(std::sync::RwLock::new(signer))
@@ -315,16 +315,16 @@ async fn handle(pipe: NamedPipeServer, signer: Signer, role: CallerRole) -> Resu
 /// What a caller is told while the service has no signer yet: why, in plain
 /// terms, and what happens next. Approval is pull-based — the server cannot
 /// reach this PC, so the PC picks the answer up at its next check
-/// (`enrol_client::PENDING_RECHECK`) with no restart; restarting the service
+/// (`enroll_client::PENDING_RECHECK`) with no restart; restarting the service
 /// checks immediately. The lead sentence is the state the service itself
-/// recorded (`enrol_client::read_state_text`): pending approval with its code,
+/// recorded (`enroll_client::read_state_text`): pending approval with its code,
 /// rejected, or the last error — never the raw stored error alone, which
 /// reads as a permanent refusal and names internals (`DeviceKey`, device IDs).
 fn not_enrolled_message() -> String {
-    let mins = crate::enrol_client::PENDING_RECHECK.as_secs() / 60;
+    let mins = crate::enroll_client::PENDING_RECHECK.as_secs() / 60;
     format!(
-        "This PC hasn't been approved to open protected items yet. its status is: {}. An administrator approves it in Admin → Devices (on the server) using the code shown for this PC — the tray menu shows it too. Once approved, this PC notices on its own within {mins} minutes and can open items (restarting the RudrmDevice service makes it check now).",
-        crate::enrol_client::read_state_text()
+        "This PC hasn't been approved to open protected items yet. Its status is: {}.\n\nAn administrator approves it in Admin → Devices (on the server) using the code shown for this PC — the tray menu shows it too.\n\nOnce approved, this PC notices on its own within {mins} minutes and can open items (restarting the RudrmDevice service makes it check now).",
+        crate::enroll_client::read_state_text()
     )
 }
 
@@ -537,10 +537,10 @@ fn service_body() -> Result<(), String> {
     // returns when EITHER the server ends or a stop arrives.
     let ended = runtime.block_on(async {
         // Settings from the machine and no key file: this is a managed machine, which
-        // enrols itself (and shows its company certificate again now and then).
+        // enrolls itself (and shows its company certificate again now and then).
         if let Some(cfg) = cfg.filter(|c| !c.user_supplied && c.device_key.is_none()) {
-            tokio::spawn(crate::enrol_client::boot_loop(cfg.clone(), signer.clone()));
-            tokio::spawn(crate::enrol_client::run_loop(cfg, data_dir(), signer.clone()));
+            tokio::spawn(crate::enroll_client::boot_loop(cfg.clone(), signer.clone()));
+            tokio::spawn(crate::enroll_client::run_loop(cfg, data_dir(), signer.clone()));
         }
         tokio::select! {
             r = serve(DEVICE_PIPE, signer, false) => r,
@@ -750,7 +750,7 @@ mod tests {
     }
 
     #[test]
-    fn enrolment_never_overwrites_a_key() {
+    fn enrollment_never_overwrites_a_key() {
         let dir = temp_dir("enrolled");
         std::fs::write(dir.join("seed.sealed"), b"x").unwrap();
         // The folder isn't SYSTEM's, so nothing in it is trusted: an error, and the seed untouched.
@@ -759,7 +759,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// The enrolment loop fills the signer in later; callers that connect afterwards see it.
+    /// The enrollment loop fills the signer in later; callers that connect afterwards see it.
     #[tokio::test(flavor = "multi_thread")]
     async fn signer_can_be_swapped_while_serving() {
         let name = format!(r"\\.\pipe\rudrm-device-swap-{}", std::process::id());

@@ -19,7 +19,7 @@
  * DEVICE_REQUIRE_TPM=1 refuses devices without one.
  *
  * Called by api/attest.post.ts, api/attest/boot.post.ts,
- * utils/clip-caller.ts and utils/enrolment.ts's helpers. The nonce is
+ * utils/clip-caller.ts and utils/enrollment.ts's helpers. The nonce is
  * consumed before verifying, so a bad signature still burns it.
  */
 // Application-layer device authentication (CLAUDE.md "Tier E device
@@ -198,7 +198,7 @@ export async function authenticateDevice(
   }
 
   // A machine admitted by a company certificate shows it again now and then
-  // (POST /api/enrol); a device the company has since dropped stops working.
+  // (POST /api/enroll); a device the company has since dropped stops working.
   if (deviceRow.method === "machine_cert") {
     const limitDays = Number(process.env.DEVICE_REVERIFY_DAYS) || 90;
     if (!deviceRow.verifiedAt || Date.now() - deviceRow.verifiedAt.getTime() > limitDays * 86_400_000) {

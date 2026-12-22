@@ -7,7 +7,7 @@
 use crate::viewer::valid_content_id;
 
 const PREFIX: &str = "rudrm://open?content=";
-/// Chromium-based browsers canonicalise the empty path of a custom-scheme link to `/`.
+/// Chromium-based browsers canonicalize the empty path of a custom-scheme link to `/`.
 const PREFIX_SLASH: &str = "rudrm://open/?content=";
 const MAX_LEN: usize = 200;
 

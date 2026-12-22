@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust (`windows` 0.62 + NCrypt/Platform Crypto Provider, `windows-service`, `ml-dsa`, `ml-kem`, `zeroize`), Nuxt 4/Nitro on Node ≥ 24.7, Drizzle/Postgres, Vitest, C#/.NET 4.8 (Office core), WiX 7.
 
-**Spec:** the proposal in this conversation (2026-12-13), summarised in "What's not here" in `agent/README.md`, plus [threat model](/security/threat-model) T-01, T-15 and T-20 and plan.md §1, §2 and §6 ("TPM-sealed ML-DSA device key, plus a TPM ECDSA quote"; "Windows service + user helper").
+**Spec:** the proposal in this conversation (2026-12-13), summarized in "What's not here" in `agent/README.md`, plus [threat model](/security/threat-model) T-01, T-15 and T-20 and plan.md §1, §2 and §6 ("TPM-sealed ML-DSA device key, plus a TPM ECDSA quote"; "Windows service + user helper").
 
 ## Global Constraints
 
@@ -21,7 +21,7 @@
 - Don't add `ports:` to `deploy/docker-compose.yml`.
 - Lease issuing stays in `server/utils/lease-core.ts` and access decisions in `server/utils/access.ts`. Don't fork either.
 - Device-signed strings are built identically in `agent/src/device_api.rs` and `server/server/utils/device-auth.ts`. Change both together.
-- Update `docs/message-flows.html` for every flow that changes (attestation, Tier E lease, clip redeem and lease, device enrolment).
+- Update `docs/message-flows.html` for every flow that changes (attestation, Tier E lease, clip redeem and lease, device enrollment).
 
 ## Review Focus
 
@@ -67,7 +67,7 @@
 - Test: `agent/src/device_service.rs` (unit + in-process pipe test)
 
 **Interfaces:**
-- Consumes: `DeviceSigner`, `FileSigner` (Task 1); `pipe.rs`'s remote-client rejection and `client_image_name`. Generalise the latter to `pub fn client_image_path(pipe: &NamedPipeServer) -> Result<PathBuf, String>`.
+- Consumes: `DeviceSigner`, `FileSigner` (Task 1); `pipe.rs`'s remote-client rejection and `client_image_name`. Generalize the latter to `pub fn client_image_path(pipe: &NamedPipeServer) -> Result<PathBuf, String>`.
 - Produces:
   - `pub const DEVICE_PIPE: &str = r"\\.\pipe\rudrm-device";`
   - The protocol is one JSON line per request:
@@ -75,7 +75,7 @@
     - `{"op":"sign","nonce":"..","purpose":".."}` → `{"ok":true,"signature":"<b64>","tpmSignature":"<b64>"|null}`
     - On error: `{"ok":false,"error":"..."}`
   - `pub enum CallerRole { Viewer, PipeServer, Other }`
-  - `pub fn caller_role(image: &Path, own_exe: &Path, command_line: &str) -> CallerRole`. The image must equal `own_exe`, compared case-insensitively after canonicalising. The role comes from the first argument after the exe (`viewer` or `pipe-server`).
+  - `pub fn caller_role(image: &Path, own_exe: &Path, command_line: &str) -> CallerRole`. The image must equal `own_exe`, compared case-insensitively after canonicalizing. The role comes from the first argument after the exe (`viewer` or `pipe-server`).
   - `pub fn valid_nonce(n: &str) -> bool` accepts base64url only, 16 to 128 characters.
   - `pub fn purpose_allowed(role: CallerRole, purpose: &str) -> bool`:
     - `Viewer`: `""` or `tier-e-lease\n<uuid>\n<43-char b64url>`.
@@ -204,7 +204,7 @@
 - [ ] **Step 4:** Run `cargo test`, then `cargo test -- --ignored tpm_` on a machine with a TPM (the VM; the dev machine only if `tpm_present()` and the user agrees). Expected: all pass.
 - [ ] **Step 5:** Commit with the message `agent: TPM signing and sealing through the Platform Crypto Provider`.
 
-### Task 6: Enrolment on the device, and the service on the TPM
+### Task 6: Enrollment on the device, and the service on the TPM
 
 **Files:**
 - Create: `pki/device-pki.sh`, `pki/device-pki.ps1` (same shape as `user-pki.*`), `server/server/api/admin/devices.post.ts`, `server/server/utils/device-certs.ts`
@@ -215,7 +215,7 @@
   - [PKI guide](/install/pki)
   - [people and devices guide](/configure/people)
   - `tests/lib/drm.mjs`
-- Test: `tests/api/p9-device-enrol.test.ts`, `agent/src/device_service.rs` (unit)
+- Test: `tests/api/p9-device-enroll.test.ts`, `agent/src/device_service.rs` (unit)
 
 **Interfaces:**
 - Consumes: `TpmKey`, `DeviceKey::generate/from_seed/public_spki_der` (Task 5); `checkUserCertificate`'s pattern in `server/utils/user-certs.ts`.
@@ -235,17 +235,17 @@
 
 - [ ] **Step 1:** In `alpine/openssl`, check by hand that `openssl x509 -new -force_pubkey <mldsa pub.pem> -CA ... -CAkey ...` produces a cert that `openssl verify` accepts against the PQ chain. If it doesn't, stop and tell the user. The fallback is a CSR signed by the agent (`x509-cert`'s `builder` feature), which changes this task.
 - [ ] **Step 2:** Write the tests (P9-75 to P9-78):
-  - P9-75: an admin enrols a cert from `device-pki.sh` for a key generated in the test, with a P-256 TPM key → 200. Then `/api/attest` signed with both keys → 200, `keyStorage: "tpm"`.
+  - P9-75: an admin enrolls a cert from `device-pki.sh` for a key generated in the test, with a P-256 TPM key → 200. Then `/api/attest` signed with both keys → 200, `keyStorage: "tpm"`.
   - P9-76: bob (not admin) → 403.
   - P9-77: a classical-hierarchy cert → 400 "not issued by the RUDRM PQ intermediate".
   - P9-78: the same cert again → 409.
   - Clean up the device rows in `afterAll`.
   - Also the Rust unit test `service_prefers_tpm_signer`: given a temp folder containing `device.json` and `seed.sealed`, the signer selection picks `TpmSigner`. Make the folder path a parameter so it's testable.
-- [ ] **Step 3:** Run `npm test -- p9-device-enrol` and `cargo test service_prefers`. Expected: fail.
+- [ ] **Step 3:** Run `npm test -- p9-device-enroll` and `cargo test service_prefers`. Expected: fail.
 - [ ] **Step 4:** Implement the scripts, the route, `enroll` and `TpmSigner`.
 - [ ] **Step 5:** Run `npm test` and `cargo test`. Expected: all pass.
 - [ ] **Step 6:** In the VM, run `rudrm-agent enroll` → `device-pki.ps1` → `POST /api/admin/devices` (with `drm-client.mjs`) → `enroll --set-device-id` → restart the service. A Tier E view works, and the `device.attested` audit row says `keyStorage: tpm`. Add this to [manual test plan](/verify/test-plan) as P9-79 (manual).
-- [ ] **Step 7:** Commit with the message `Device enrolment with TPM-held keys`.
+- [ ] **Step 7:** Commit with the message `Device enrollment with TPM-held keys`.
 
 ## Phase 3: Tier E keys in the agent; bound leases
 
@@ -325,7 +325,7 @@ Deploy Tasks 7, 8 and 9 together: Task 7 changes what the viewer must send.
 - Consumes: the bridge messages from Task 8, and `tierELeasePurpose` semantics from Task 7.
 - Produces:
   - `interface KeyHolder { leaseRequest(licenseId: string, segmentIds: string[], previousLeaseId?: string): Promise<{clientKemPub: MlKemJwk; deviceProof?: DeviceProof}>; acceptLease(lease: LeaseResponse): Promise<void>; decrypt(segmentId: string, blob: Uint8Array): Promise<Uint8Array>; wipe(): Promise<void> }`
-  - `workerKeyHolder(worker)`, the current behaviour, for Tier D.
+  - `workerKeyHolder(worker)`, the current behavior, for Tier D.
   - `agentKeyHolder()`, for Tier E inside the protected viewer.
   - The page sets `data-key-holder="agent"|"worker"` on its root element, for the test.
   - The Worker's plaintext cache for blur/refocus stays with the page: the page caches the agent's plaintext the same way.
@@ -434,8 +434,8 @@ Deploy Tasks 7, 8 and 9 together: Task 7 changes what the viewer must send.
   - Admins and the kernel can read anything.
   - Same-user code can inject into Word.
   - rudrm-agent itself isn't Authenticode-signed.
-- [ ] **Step 3:** Update the sequence diagrams in `docs/message-flows.html`: attestation (service + TPM), Tier E lease (agent key holder + device proof), clip redeem and lease (the service signs), and a new device enrolment flow.
-- [ ] **Step 4:** Update `CLAUDE.md` and [deployment guide](/install/quick-start) (service, enrolment, `DEVICE_REQUIRE_TPM`).
+- [ ] **Step 3:** Update the sequence diagrams in `docs/message-flows.html`: attestation (service + TPM), Tier E lease (agent key holder + device proof), clip redeem and lease (the service signs), and a new device enrollment flow.
+- [ ] **Step 4:** Update `CLAUDE.md` and [deployment guide](/install/quick-start) (service, enrollment, `DEVICE_REQUIRE_TPM`).
 - [ ] **Step 5:** Rebuild `docs/presentation` (`npm run build`), since its facts come from these files.
 - [ ] **Step 6:** Commit with the message `docs: agent hardening`.
 
@@ -443,7 +443,7 @@ Deploy Tasks 7, 8 and 9 together: Task 7 changes what the viewer must send.
 
 ## Not in this plan
 
-- **TPM key attestation and PCR quote** (`NCryptCreateClaim`, AIK, EK certificate chain to the TPM vendor). Phase A proves the key is non-exportable on *some* TPM only by trusting enrolment. This needs its own plan.
-- **A device enrolment page in the admin console.** Enrolment is by script plus `POST /api/admin/devices`.
+- **TPM key attestation and PCR quote** (`NCryptCreateClaim`, AIK, EK certificate chain to the TPM vendor). Phase A proves the key is non-exportable on *some* TPM only by trusting enrollment. This needs its own plan.
+- **A device enrollment page in the admin console.** Enrollment is by script plus `POST /api/admin/devices`.
 - **Authenticode-signing rudrm-agent and the MSI.** The add-in checks the install path instead.
 - **Protecting WebView2's renderer processes**, where plaintext lives, and anything against admin or kernel readers.

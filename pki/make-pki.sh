@@ -325,7 +325,7 @@ NEXT STEPS
      Windows:  .\pki\user-pki.ps1 add person@$UDOM
      Linux:    docker run --rm -v "\$(pwd)/pki:/pki" -e HOME=/tmp --entrypoint sh alpine/openssl:latest /pki/user-pki.sh add person@$UDOM
    It writes the key, .crt and a .p12 under $P/classical/users/ and prints the .p12 password once.
-   Give the .p12 to the person, then enrol the .crt in the console (Admin > People).
+   Give the .p12 to the person, then enroll the .crt in the console (Admin > People).
    Details: site/configure/people.md.
 MSG
 if [ "$SAMPLES" = 1 ]; then

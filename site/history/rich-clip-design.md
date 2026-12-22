@@ -179,7 +179,7 @@ Each step ships on its own.
    keyboard copy on a picture), AutoRecover, drag-out of the picture.
 4. PowerPoint pictures (temp file). **Done 2026-12-19**: `PictureTempFile` (owner-only folder under
    `%LOCALAPPDATA%\RUDRM\tmp`, zero-overwrite and delete, sweep at add-in start), one tagged
-   picture shape ("slot") per picture beside the text box, a grey placeholder box in saved files,
+   picture shape ("slot") per picture beside the text box, a gray placeholder box in saved files,
    the guard re-asserts slots, and strays are blanked. `tests/manual/ppt-pictures.ps1` passed in real
    PowerPoint (embedded, no media in the saved `.pptx`, reopen, revocation, empty tmp folder);
    `ppt-phase7.ps1` still passes. **Not checked**: right-click, copy and drag-out on a picture.

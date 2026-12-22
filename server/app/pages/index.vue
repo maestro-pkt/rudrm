@@ -7,7 +7,7 @@
  * Access: reachable without a client certificate (see PUBLIC_PATHS in
  * `server/middleware/mtls.ts`). The browser may still show its certificate
  * picker because the server requests a cert during the TLS handshake, before
- * it knows which page is wanted; cancelling is fine here.
+ * it knows which page is wanted; canceling is fine here.
  * Data flow: identity comes from `useSession()` (`GET /api/session`, which
  * reports the cert-or-reason on public paths). Neither variant renders until
  * that answers — SSR cannot fetch it (no browser cert), so drawing either
@@ -19,7 +19,7 @@
 // server/middleware/mtls.ts). Every other page and API still requires one.
 // The browser may still show its certificate picker here: the server asks
 // for a cert during the TLS handshake, before it knows which page is
-// wanted. Cancelling the picker is fine for this page.
+// wanted. Canceling the picker is fine for this page.
 const session = useSession();
 const contentId = ref("");
 const idError = ref("");

@@ -17,7 +17,7 @@
 
 ## Positioning & Messaging
 
-**Observed:** Headline theme is PDF security "without passwords", with "NO insecure plugins or passwords" and no JavaScript. Pages criticise PDF passwords, data rooms, browser viewers and plugins. Sectors named: publishing, e-learning, government, healthcare, engineering, M&A. "One price for unlimited use" perpetual licenses; free 10-day trial.  
+**Observed:** Headline theme is PDF security "without passwords", with "NO insecure plugins or passwords" and no JavaScript. Pages criticize PDF passwords, data rooms, browser viewers and plugins. Sectors named: publishing, e-learning, government, healthcare, engineering, M&A. "One price for unlimited use" perpetual licenses; free 10-day trial.  
 **Inferred:** Aimed at publishers and SMBs who want to sell or distribute PDFs and keep them off the open web.
 
 ## Product & Features
@@ -41,7 +41,7 @@
 | Safeguard Lite (launched 2026-04-20) | Not public | Six packs by documents/customers; contact sales |
 | Safeguard Standard / Enterprise | Not public | Annual, perpetual, or own-server; support 12% of license fee (first 12 months required); 5% card fee |
 | Secure PDF Viewers | Free | |
-| Third-party figures (old, labelled) | G2 2021 "from $500 a month"; SC Magazine just under $5,000 perpetual plus $1,495/yr support; SC World $2,495 one-year | Not vendor-published; may be out of date |
+| Third-party figures (old, labeled) | G2 2021 "from $500 a month"; SC Magazine just under $5,000 perpetual plus $1,495/yr support; SC World $2,495 one-year | Not vendor-published; may be out of date |
 
 "Not public" means the vendor pages checked list no amounts.
 

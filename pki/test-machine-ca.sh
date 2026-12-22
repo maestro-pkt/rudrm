@@ -1,14 +1,14 @@
 #!/bin/sh
-# A throwaway "company CA" for testing machine-certificate enrolment (docs/
-# superpowers/specs/2026-12-14-fleet-enrolment-design.md). Real deployments use
+# A throwaway "company CA" for testing machine-certificate enrollment (docs/
+# superpowers/specs/2026-12-14-fleet-enrollment-design.md). Real deployments use
 # their own CA (Intune, AD CS); the server is only told which CA certificates
-# and CRLs to trust, in DEVICE_ENROL_CA_DIR.
+# and CRLs to trust, in DEVICE_ENROLL_CA_DIR.
 #
 #   docker run --rm -v "$(pwd):/pki" -e HOME=/tmp --entrypoint sh \
 #     alpine/openssl:latest /pki/test-machine-ca.sh init
 #
 #   init                       the CA (and a second, unrelated one) and an empty CRL
-#   issue <name> [flags]       key + certificate for DNS name <name>, in out/enrol-test/
+#   issue <name> [flags]       key + certificate for DNS name <name>, in out/enroll-test/
 #       --no-san               no DNS name
 #       --server-auth          serverAuth only (not clientAuth)
 #       --expired              validity ended in 2020
@@ -17,11 +17,11 @@
 #   revoke <name>              revoke it and reissue the CRL
 #   crl [--expired]            reissue the CRL (--expired: it ran out in 2020)
 #
-# out/enrol-ca/ holds only what the server reads (the CA certificate and CRL).
-# The CA keys stay in out/enrol-test/, which is never mounted into the server.
-# Side effects/failure: init wipes enrol-ca/ and enrol-test/ under
-# PKI_OUT_DIR (the CA keys live only in enrol-test/, never mounted into the
-# server - the server gets just the certificate and CRL in enrol-ca/).
+# out/enroll-ca/ holds only what the server reads (the CA certificate and CRL).
+# The CA keys stay in out/enroll-test/, which is never mounted into the server.
+# Side effects/failure: init wipes enroll-ca/ and enroll-test/ under
+# PKI_OUT_DIR (the CA keys live only in enroll-test/, never mounted into the
+# server - the server gets just the certificate and CRL in enroll-ca/).
 # issue/revoke die until init has run; unknown flags are refused rather than
 # silently ignored, so a typo'd test case cannot pass with the wrong cert.
 set -eu
@@ -32,14 +32,14 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # PKI_OUT_DIR (default out) lets the test suite point this at its own PKI (pki/out-test),
 # matching make-pki.sh / user-pki.sh; tests/api/util.ts machinePki() passes it through.
 OUT="$HERE/${PKI_OUT_DIR:-out}"
-CA_PUBLIC="$OUT/enrol-ca"
-WORK="$OUT/enrol-test"
+CA_PUBLIC="$OUT/enroll-ca"
+WORK="$OUT/enroll-test"
 
 die() { echo "test-machine-ca: $*" >&2; exit 1; }
 
 # One CA's openssl config. $1 = directory holding its key, index and serial.
 # unique_subject = no (not in the config template) lets the same name be
-# issued twice - the enrolment tests reissue one machine name on purpose.
+# issued twice - the enrollment tests reissue one machine name on purpose.
 # copy_extensions = none means extensions come only from these sections,
 # never copied from the CSR: a requester cannot smuggle in its own SAN/EKU.
 # ${ENV::MACHINE_NAME} is expanded when openssl loads the config, hence the

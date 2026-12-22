@@ -1,15 +1,15 @@
 # RUDRM theme
 
-The brand is two colours, yellow and black, in light and dark. Sources of truth:
+The brand is two colors, yellow and black, in light and dark. Sources of truth:
 `server/app/assets/console.css` (CSS variables, `--pq-*`) and `server/app/theme.ts`
 (OpenVue/Aura preset). Change them together. The logo files in this folder use the same two
-colours: `#FFD400` and `#111111`.
+colors: `#FFD400` and `#111111`.
 
-## Brand colours
+## Brand colors
 
 | Name | Hex | Use |
 |---|---|---|
-| Brand yellow | `#FFD400` | Header bar (light), primary colour (dark), logo ground |
+| Brand yellow | `#FFD400` | Header bar (light), primary color (dark), logo ground |
 | Brand black | `#111111` | Logo mark on yellow, text (light), page ground (dark) |
 
 Yellow is unreadable as text on white, so it is never body text on a light surface. In light
@@ -50,7 +50,7 @@ Dark mode is the class `rudrm-dark` on `<html>` (set by the head script in `nuxt
 Primary: light `#111111` (hover `#2e2e2e`, active `#444444`, contrast `#ffd400`); dark `#ffd400`
 (hover `#ffdb26`, active `#ffe34d`, contrast `#111111`).
 
-## Surface scale (warm greys)
+## Surface scale (warm grays)
 
 | Step | Light | Dark |
 |---|---|---|
@@ -89,13 +89,13 @@ The session font in the viewer (scrambled DejaVu Sans, `glyphfont.ts`) is not a 
 ## Components
 
 - **Buttons on the bar** (viewer toolbar): filled `--pq-bar-accent`, text `--pq-bar-accent-ink`,
-  2px border of the same colour, 6px radius, weight 700 at 0.9rem. Hover inverts to a
+  2px border of the same color, 6px radius, weight 700 at 0.9rem. Hover inverts to a
   transparent fill with `--pq-bar-ink` text. Disabled: 45% opacity.
 - **Status seal**: round, 3px double border, rotated -8deg, in `--pq-live`, `--pq-danger` or
   `--pq-steel`. The one bold element on a page.
 - **Focus**: 2px solid `--pq-ink` outline, 2px offset (`--pq-bar-ink` on the bar).
 - **Layout**: page width 1120px, side padding 1.5rem (1rem under 640px).
-- **Colour never carries meaning alone**: state words ("revoked", "live") accompany the colour.
+- **Color never carries meaning alone**: state words ("revoked", "live") accompany the color.
 
 ## Logo files
 
@@ -108,4 +108,4 @@ The session font in the viewer (scrambled DejaVu Sans, `glyphfont.ts`) is not a 
 | `icon-yellow.svg` | Rounded app icon |
 | `favicon-small.svg` | 16-32px favicon |
 
-Use only the two brand colours for the mark.
+Use only the two brand colors for the mark.

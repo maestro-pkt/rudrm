@@ -220,16 +220,16 @@ try {
   await alice.getByLabel("Email").fill(newEmail);
   await alice.getByLabel("Display name").fill("Gus (browser check)");
   await alice.getByRole("button", { name: "Add person", exact: true }).click();
-  const enrolDialog = alice.getByRole("dialog", { name: /Enroll a certificate for Gus/ });
-  await enrolDialog.waitFor();
-  const shownNumber = (await enrolDialog.locator(".user-number").innerText()).trim();
-  const shownCommand = await enrolDialog.locator(".cmd code").innerText();
+  const enrollDialog = alice.getByRole("dialog", { name: /Enroll a certificate for Gus/ });
+  await enrollDialog.waitFor();
+  const shownNumber = (await enrollDialog.locator(".user-number").innerText()).trim();
+  const shownCommand = await enrollDialog.locator(".cmd code").innerText();
   await shot(alice, "10-add-person");
   check("P8-31 add a person: user number and the CA command shown", /^[1-9]\d{6}$/.test(shownNumber) &&
     shownCommand === String.raw`.\pki\user-pki.ps1 add ` + newEmail, `${shownNumber} / ${shownCommand}`);
 
   userPki("add", newEmail);
-  await enrolDialog.locator('input[type="file"]').setInputFiles(join(PKI_OUT, "classical", "users", `${newEmail}.crt`));
+  await enrollDialog.locator('input[type="file"]').setInputFiles(join(PKI_OUT, "classical", "users", `${newEmail}.crt`));
   await alice.getByRole("button", { name: "Enroll certificate", exact: true }).click();
   await alice.getByText(`Certificate enrolled for Gus (browser check)`).waitFor();
   const gusRow = alice.getByRole("row").filter({ hasText: newEmail });

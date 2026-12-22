@@ -116,7 +116,7 @@ try {
 
     # P7-45: close + reopen
     $pres.Close()
-    if ($ppt.Presentations.Count -ne 0) { throw "P7-45: close was cancelled (a dialog?), presentation still open" }
+    if ($ppt.Presentations.Count -ne 0) { throw "P7-45: close was canceled (a dialog?), presentation still open" }
     $pres = $ppt.Presentations.Open($path)
     $status = Wait-Status $api "shown"
     $results["P7-45 reopen renders again"] = "PASS ($status)"

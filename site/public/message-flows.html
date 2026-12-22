@@ -959,7 +959,7 @@
           <text x="512" y="767" class="msg-label">POST /api/attest/nonce</text>
           <text x="4" y="812" class="step-num">19</text>
           <line x1="310" y1="816" x2="505" y2="816" class="msg" marker-end="url(#arrow-9)" />
-          <text x="407" y="807" class="msg-label">sign "tier-e-lease, licence, digest of request"</text>
+          <text x="407" y="807" class="msg-label">sign "tier-e-lease, license, digest of request"</text>
           <text x="4" y="852" class="step-num">20</text>
           <line x1="310" y1="856" x2="105" y2="856" class="msg" marker-end="url(#arrow-9)" />
           <text x="207" y="847" class="msg-label">{ clientKemPub, deviceProof }</text>
@@ -1266,7 +1266,7 @@
     <h2>Adding &amp; removing a person</h2>
     <figure>
       <div class="diagram-frame">
-        <svg viewBox="0 0 900 662" role="img" aria-label="Sequence diagram: an admin adds a person in the console, and the server stores them with a random 7-digit user number. The admin issues the certificate on the CA machine with user-pki, which signs it with the intermediate CA and writes a .crt and a password-protected .p12. The admin enrols the .crt in the console; the server checks it against the CA, the email and the CRL, then stores it. Removing the person disables them and revokes their certificates, devices and licenses in the database; user-pki remove revokes the certificate at the CA and reissues the CRL.">
+        <svg viewBox="0 0 900 662" role="img" aria-label="Sequence diagram: an admin adds a person in the console, and the server stores them with a random 7-digit user number. The admin issues the certificate on the CA machine with user-pki, which signs it with the intermediate CA and writes a .crt and a password-protected .p12. The admin enrolls the .crt in the console; the server checks it against the CA, the email and the CRL, then stores it. Removing the person disables them and revokes their certificates, devices and licenses in the database; user-pki remove revokes the certificate at the CA and reissues the CRL.">
           <defs>
             <marker id="arrow-13" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
@@ -1344,7 +1344,7 @@
         machine (steps 5 to 7, <code>docs/user-management.md</code>). Step 9 is everything the server
         can check without one: the certificate chains to the classical intermediate, is a
         client-auth leaf whose CN is this person's email, is in date, isn't on the CRL (reread on
-        every enrolment) and isn't enrolled already; an upload with a private key in it is refused.
+        every enrollment) and isn't enrolled already; an upload with a private key in it is refused.
         The <code>.p12</code> goes to the person, its password by another channel, and they import
         it themselves. Removal takes effect at step 13: the next request with that certificate gets
         a 401, open viewers are wiped (diagram 7). Step 14 brings the CRL up to date for everything
@@ -1525,14 +1525,14 @@
   </section>
 
   <!-- ============================================================ -->
-  <!-- DIAGRAM 16 — device enrolment -->
+  <!-- DIAGRAM 16 — device enrollment -->
   <!-- ============================================================ -->
   <section class="flow">
-    <p class="flow-eyebrow">16 / device enrolment</p>
+    <p class="flow-eyebrow">16 / device enrollment</p>
     <h2>Enrolling a machine</h2>
     <figure>
       <div class="diagram-frame">
-        <svg viewBox="0 0 1000 560" role="img" aria-label="Sequence diagram: the device service makes two keys in the TPM and an ML-DSA seed sealed to one of them, then asks the server to enroll it. With a valid company machine certificate the server enrols it at once; otherwise the request waits in a queue with a code, an administrator approves it in the console, and the service picks that up on its next try.">
+        <svg viewBox="0 0 1000 560" role="img" aria-label="Sequence diagram: the device service makes two keys in the TPM and an ML-DSA seed sealed to one of them, then asks the server to enroll it. With a valid company machine certificate the server enrolls it at once; otherwise the request waits in a queue with a code, an administrator approves it in the console, and the service picks that up on its next try.">
           <defs>
             <marker id="arrow-16" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
@@ -1555,12 +1555,12 @@
           <rect x="30" y="128" width="312" height="28" class="pill pill-accent" /><text x="186" y="143" class="pill-text">ML-DSA-65 seed, sealed to the TPM → seed.sealed</text>
           <text x="4" y="192" class="step-num">3</text>
           <line x1="100" y1="196" x2="720" y2="196" class="msg" marker-end="url(#arrow-16)" />
-          <text x="410" y="187" class="msg-label">POST /api/enrol/nonce, then /api/enrol: both keys sign (+ machine cert)</text>
+          <text x="410" y="187" class="msg-label">POST /api/enroll/nonce, then /api/enroll: both keys sign (+ machine cert)</text>
           <text x="4" y="242" class="step-num">4</text>
           <rect x="150" y="228" width="700" height="28" class="pill pill-accent" /><text x="500" y="243" class="pill-text">company machine certificate valid? enroll at once. Otherwise queue, code AB12-CD34-EF56</text>
           <text x="4" y="292" class="step-num">5</text>
           <line x1="720" y1="296" x2="910" y2="296" class="msg" marker-end="url(#arrow-16)" />
-          <text x="815" y="287" class="msg-label">device row (or device_enrolments row), audit</text>
+          <text x="815" y="287" class="msg-label">device row (or device_enrollments row), audit</text>
           <text x="4" y="342" class="step-num">6</text>
           <line x1="720" y1="346" x2="100" y2="346" class="msg" marker-end="url(#arrow-16)" />
           <text x="410" y="337" class="msg-label">enrolled {deviceId} | pending {code}</text>
@@ -1579,7 +1579,7 @@
         Once per machine, after the MSI; nobody runs a command. No TPM holds an ML-DSA key, so the
         seed is sealed by a TPM key and unsealed by the service at start; the TPM's ECDSA key signs
         beside it, and the server then requires both signatures from this device. A valid certificate
-        from your company CA (<code>DEVICE_ENROL_CA_DIR</code>) enrols the PC with no one approving it;
+        from your company CA (<code>DEVICE_ENROLL_CA_DIR</code>) enrolls the PC with no one approving it;
         any other PC waits in the console queue, and the code on the machine is how the administrator
         knows it is the right one. A PC admitted by certificate shows it again every 30 days (the server
         wants it within 90). The server holds no CA key and the device has no certificate: its public
@@ -1693,7 +1693,7 @@
           <text x="255" y="91" class="msg-label">read maker certificate; make attestation key</text>
           <text x="4" y="144" class="step-num">2</text>
           <line x1="100" y1="148" x2="715" y2="148" class="msg" marker-end="url(#arrow-18)" />
-          <text x="410" y="139" class="msg-label">POST /api/enrol/challenge {ekChain, akPublic}</text>
+          <text x="410" y="139" class="msg-label">POST /api/enroll/challenge {ekChain, akPublic}</text>
           <text x="4" y="192" class="step-num">3</text>
           <line x1="720" y1="196" x2="100" y2="196" class="msg" marker-end="url(#arrow-18)" />
           <text x="410" y="187" class="msg-label">secret sealed to that TPM and attestation key</text>
@@ -1702,7 +1702,7 @@
           <text x="255" y="235" class="msg-label">open it; certify the signing key</text>
           <text x="4" y="288" class="step-num">5</text>
           <line x1="100" y1="292" x2="715" y2="292" class="msg" marker-end="url(#arrow-18)" />
-          <text x="410" y="283" class="msg-label">POST /api/enrol + attestation {secret, certifyInfo}</text>
+          <text x="410" y="283" class="msg-label">POST /api/enroll + attestation {secret, certifyInfo}</text>
           <text x="4" y="336" class="step-num">6</text>
           <line x1="720" y1="340" x2="905" y2="340" class="msg" marker-end="url(#arrow-18)" />
           <text x="815" y="331" class="msg-label">hardware = verified</text>

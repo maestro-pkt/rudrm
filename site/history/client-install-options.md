@@ -13,7 +13,7 @@ Use: Office clips (Word/PowerPoint)
 What they need: Everything above, plus: 3. drm-agent, running pipe-server at sign-in. 4. The Word and PowerPoint
 add-ins. 5. An enrolled device: a device key file and a device certificate from the PQ CA, registered on the
 server. 6. The agent's settings: server, CA bundle, device id, key path.
-Admin needed?: No, except the device enrolment, which is an admin task on the server side.
+Admin needed?: No, except the device enrollment, which is an admin task on the server side.
 ────────────────────────────────────────
 Use: Tier E (protected viewer)
 What they need: Everything above, plus: 7. The browser extension. 8. The agent registered as a native-messaging host
@@ -44,7 +44,7 @@ A per-user install is fine for Tier D and Office clips. For Tier E it's weaker t
 
 If you want this, I'd do it in this order:
 
-1. Device enrolment: a console page, a server route with Vitest tests, and a script to issue the device certificate.
+1. Device enrollment: a console page, a server route with Vitest tests, and a script to issue the device certificate.
 2. The agent reading its settings from HKCU too.
 3. The per-user MSI.
 
@@ -67,14 +67,14 @@ Yes, one package can offer A, B and C. I'd build it as one per-machine MSI with 
 Two corrections to the earlier answer:
 
 - B needs admin. The device key is held by a Windows service, and release builds of the add-ins only trust an agent registered in HKLM. So a per-user install can't do Office clips.
-- Device enrolment already exists. There's rudrm-agent enroll, device-pki.sh and POST /api/admin/devices. It's just manual, with no console page.
+- Device enrollment already exists. There's rudrm-agent enroll, device-pki.sh and POST /api/admin/devices. It's just manual, with no console page.
 
 ┌─────────────┬──────────────────────────────────────────────────────────────────────┐
 │ Choice │ Installs │
 ├─────────────┼──────────────────────────────────────────────────────────────────────┤
 │ A: Tier D │ The RUDRM root CA, plus a helper to import your .p12 │
 ├─────────────┼──────────────────────────────────────────────────────────────────────┤
-│ B: + Office │ A, plus the agent, device service and add-ins, then device enrolment │
+│ B: + Office │ A, plus the agent, device service and add-ins, then device enrollment │
 ├─────────────┼──────────────────────────────────────────────────────────────────────┤
 │ C: + Tier E │ B, plus the browser-to-viewer link │
 └─────────────┴──────────────────────────────────────────────────────────────────────┘
@@ -85,11 +85,11 @@ The .p12 has to be imported at the person's first sign-in, not by the installer,
 
 Yes, with no agent change. It already reads rudrm-agent-config.json next to the exe, which only admins can edit under Program Files. Registry and Group Policy values override it.
 
-2. Enrolment across a fleet
+2. Enrollment across a fleet
 
 Today each machine needs files copied off, a certificate issued and an API call, which won't work for hundreds. I'd make it automatic:
 
-1. IT deploys the MSI with a short-lived enrolment token that has a maximum use count.
+1. IT deploys the MSI with a short-lived enrollment token that has a maximum use count.
 2. The device service creates its keys in the TPM and sends the public halves to the server.
 3. The request is approved by rule (for example, the machine name is on an imported inventory list) or waits in a console queue for bulk approval.
 4. A separate issuer, with its CA key in OpenBao or a KMS, signs the certificate. The web server still holds no CA key.
@@ -97,7 +97,7 @@ Today each machine needs files copied off, a certificate issued and an API call,
 
 Two things to settle:
 
-- Fake TPMs: the server can't currently tell that a key really came from a TPM. Self-enrolment needs TPM attestation, or anyone with a token could enrolla software key.
+- Fake TPMs: the server can't currently tell that a key really came from a TPM. Self-enrollment needs TPM attestation, or anyone with a token could enrolla software key.
 - Shared PCs: each device belongs to one person, and Tier E requires that owner. Shared or reassigned machines need that rule changed.
 
 3. Browser extension
@@ -134,12 +134,12 @@ That settles the installer: one per-machine MSI, deployed silently, with the fea
 
 The open choice is how a new machine proves it's one of yours before the server issues its device certificate.
 
-1. The company's machine certificate (my pick). Most managed fleets can already give each PC a certificate through Intune or AD CS. The device service signs its enrolment request with it, and the server checks it against your company CA.
+1. The company's machine certificate (my pick). Most managed fleets can already give each PC a certificate through Intune or AD CS. The device service signs its enrollment request with it, and the server checks it against your company CA.
 
 - For: no shared secret, no approval clicks, and only managed machines qualify.
 - Against: each customer needs machine certificates in place and has to tell the server which CA to trust.
 
-2. Enrolment token. IT puts a short-lived, limited-use token in the MSI command line.
+2. Enrollment token. IT puts a short-lived, limited-use token in the MSI command line.
 
 - For: works with any deployment tool and no company CA.
 - Against: anyone who reads the token can enrolltheir own machine until it expires or is used up.
@@ -153,10 +153,10 @@ All three need the same new certificate issuer. None proves the key is really in
 
 This is a project in two parts, and I'd do them in this order:
 
-1. Fleet enrolment, including renewal, retiring machines and shared PCs.
+1. Fleet enrollment, including renewal, retiring machines and shared PCs.
 2. The installer, with the rudrm:// link replacing the extension. Say if you'd rather keep the extension.
 
-Which enrolment method do you want? If some customers won't have machine certificates, I'd build 1 first and add 3 as the fallback.
+Which enrollment method do you want? If some customers won't have machine certificates, I'd build 1 first and add 3 as the fallback.
 
 Me:
 Use the machine certificate, with the approval queue as fallback. Some users will have admin privileges and can run the installer themselves, so that must be supported too. We should probably still support the extension.
@@ -169,7 +169,7 @@ My calls for the last two, which you can change:
 - Self-install: running the MSI shows the A/B/C choice and asks for the server address if IT hasn't supplied it. A PC without a company machine certificate goes into the approval queue.
 - Extension: published to both stores. IT force-installs it by policy, and for self-installs the MSI offers it for the user to accept in the browser. The installer also tells it your server address, since that can't be built into one store package.
 
-One thing changes the enrolment design. A machine certificate identifies a PC, not a person, and IT's silent install may happen before anyone signs in. Today every device belongs to one person, and Tier E only works for that owner.
+One thing changes the enrollment design. A machine certificate identifies a PC, not a person, and IT's silent install may happen before anyone signs in. Today every device belongs to one person, and Tier E only works for that owner.
 
 Who should be able to use an enrolled PC?
 
@@ -180,7 +180,7 @@ Me:
 Any enrolled person
 
 Claude:
-I've written the design for fleet enrolment to S:\DRM\docs\superpowers\specs\2026-12-14-fleet-enrolment-design.md. It isn't committed, because you're on main with other uncommitted work.
+I've written the design for fleet enrollment to S:\DRM\docs\superpowers\specs\2026-12-14-fleet-enrollment-design.md. It isn't committed, because you're on main with other uncommitted work.
 
 Please check this change to your original plan: devices wouldn't get certificates at all. The server already checks a device's signature against a public key in its own database, so a certificate from our PQ CA adds nothing. Dropping it means no new issuer service, no CA key online and no device certificate renewal. It replaces the issuer I described earlier. Signatures stay ML-DSA-65, but plan.md says devices get certificates from the PQ CA.
 
@@ -200,7 +200,7 @@ The main limit: a local administrator, which includes anyone installing it thems
 
 Do you approve this design, including dropping device certificates? If so, I'll write the implementation plan next, and we can design the installer after that.
 
-The implementation plan for fleet enrolment is at S:\DRM\docs\superpowers\plans\2026-12-14-fleet-enrolment.md. Neither it nor the design is committed yet.
+The implementation plan for fleet enrollment is at S:\DRM\docs\superpowers\plans\2026-12-14-fleet-enrollment.md. Neither it nor the design is committed yet.
 
 It has seven tasks:
 
@@ -209,13 +209,13 @@ It has seven tasks:
 ├─────┼─────────────────────────────────────────────────────────────────────────┤
 │ 1 │ Devices lose their owner and certificate; the database holds their keys │
 ├─────┼─────────────────────────────────────────────────────────────────────────┤
-│ 2 │ The enrolment endpoint and approval queue │
+│ 2 │ The enrollment endpoint and approval queue │
 ├─────┼─────────────────────────────────────────────────────────────────────────┤
 │ 3 │ Company machine certificates, and the 90-day re-check │
 ├─────┼─────────────────────────────────────────────────────────────────────────┤
 │ 4 │ Approve, reject and retire in the console │
 ├─────┼─────────────────────────────────────────────────────────────────────────┤
-│ 5 │ The Windows service enrols itself │
+│ 5 │ The Windows service enrolls itself │
 ├─────┼─────────────────────────────────────────────────────────────────────────┤
 │ 6 │ The agent signs with the machine certificate and shows its status │
 ├─────┼─────────────────────────────────────────────────────────────────────────┤
@@ -225,7 +225,7 @@ It has seven tasks:
 Two things to know before it runs:
 
 - Task 1 changes the database and removes things: device ownership, device-pki.sh, POST /api/admin/devices and its tests. Until task 2 lands, no new device can be enrolled.
-- Your uncommitted changes: the work goes on a new fleet-enrolment branch in this folder, staging only its own files, so your current edits stay out of its commits.
+- Your uncommitted changes: the work goes on a new fleet-enrollment branch in this folder, staging only its own files, so your current edits stay out of its commits.
 
 I can run it two ways:
 
@@ -237,15 +237,15 @@ Does the plan capture what you want, and which way should I run it?
 Me:
 native
 
-Fleet enrolment is finished on fleet-enrolment (HEAD 12c4016), and I haven't merged or pushed it. The Windows VM check was not run, so the machine-certificate signing in the agent has never run on real Windows.
+Fleet enrollment is finished on fleet-enrollment (HEAD 12c4016), and I haven't merged or pushed it. The Windows VM check was not run, so the machine-certificate signing in the agent has never run on real Windows.
 
 What it does:
 
-- Enrolment: a device belongs to no one and has no certificate. The device service enrols itself.
+- Enrollment: a device belongs to no one and has no certificate. The device service enrolls itself.
 - Admission: a valid company machine certificate admits the PC at once. Otherwise the request waits in Admin → Devices with a code.
 - Re-image: enrolling a new key under the same machine name retires the old device.
 - Re-verification: machine-certificate devices must show their certificate again within 90 days, and the agent re-checks every 30.
-- Docs: the enrolment guide, test plan phase 10, the enrolment flow diagram and the threat model are updated.
+- Docs: the enrollment guide, test plan phase 10, the enrollment flow diagram and the threat model are updated.
 
 Proof:
 
@@ -258,7 +258,7 @@ Review fixes. The final review found no critical problems. I fixed three importa
 
 - Re-verification: a refused certificate no longer looks like success. The server now says whether it accepted the certificate, and the agent only restarts its 30-day clock when it did.
 - Re-image: it now revokes the old device's licenses.
-- Retry race: a retried enrolment can no longer retire the device it just created. The new race test passed before the fix, so it doesn't prove this one. The fix itself is untested.
+- Retry race: a retried enrollment can no longer retire the device it just created. The new race test passed before the fix, so it doesn't prove this one. The fix itself is untested.
 - Process gap: for the agent change I wrote the Rust test together with its code, so I never saw it fail first.
 
 Rulings I made:
@@ -267,7 +267,7 @@ Rulings I made:
 - Retire doesn't block: retiring a machine-certificate device doesn't stop it re-enrolling while its certificate is valid. Not fixed, recorded as T-25. Revoke the certificate at your company CA as well.
 - P8-19: I recorded task 7 as complete although P8-19 timed out in the full suite. It also failed on main before this branch and passes alone in 2.4 s.
 - Retired devices at the nonce: a retired device is refused with a 401 at attestation, not at the nonce route.
-- Pending rows: a pending queue row is marked approved if its key later enrols by certificate.
+- Pending rows: a pending queue row is marked approved if its key later enrolls by certificate.
 
 Deferred minors:
 
@@ -283,12 +283,12 @@ Part 2 is merged-on-top-of-part-1 ground (main at 79fa29c, not pushed). Here is 
 
 What you want: one Windows installer with three choices: A is Tier D only, B adds Office, C adds Tier E. IT can push it, and admins can also run it themselves. A and B should also set up the person's certificate and the extension.
 
-What exists today: deploy/msi already installs everything for C with no feature choice. It installs the agent, the RudrmDevice service, native-messaging registration, both add-ins and the registry settings (SERVER=, CABUNDLE=, etc.). It doesn't install the extension, import the root CA or the person's .p12, handle rudrm:// links or offer a feature choice. Enrolment now happens by itself, which removes the old device-setup step.
+What exists today: deploy/msi already installs everything for C with no feature choice. It installs the agent, the RudrmDevice service, native-messaging registration, both add-ins and the registry settings (SERVER=, CABUNDLE=, etc.). It doesn't install the extension, import the root CA or the person's .p12, handle rudrm:// links or offer a feature choice. Enrollment now happens by itself, which removes the old device-setup step.
 
 Two findings that shape the design:
 
 1. The extension can't be one store build for every customer as it stands. externally_connectable hardcodes drm.local:8443 and localhost:8443, and Chrome forbids wildcard domains there. To publish once and work against any server, the extension would take the server address from a browser policy (managed storage) and bridge the page through a content script on that address. Then the MSI only has to write the address.
-2. Silent extension install has limits. Force-install of a store extension works from the MSI-written machine policy, but only for store-hosted extensions. It also puts a "managed by your organisation" label on the browser.
+2. Silent extension install has limits. Force-install of a store extension works from the MSI-written machine policy, but only for store-hosted extensions. It also puts a "managed by your organization" label on the browser.
 
 The choice that changes the most is how the server address and CA get in:
 

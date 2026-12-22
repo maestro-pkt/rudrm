@@ -11,12 +11,12 @@ tray menu shows where it stands ("Device: Enrolled", "Waiting for approval. Code
 There are two ways in:
 
 1. **A company machine certificate (nobody approves).** If your fleet already gets a certificate
-   per PC (Intune SCEP or PKCS, AD CS auto-enrolment), RUDRM accepts it. The server needs your CA:
+   per PC (Intune SCEP or PKCS, AD CS auto-enrollment), RUDRM accepts it. The server needs your CA:
    - export the CA certificate (and any intermediates) as PEM into one folder as `*.crt`;
    - export its CRL as PEM into the same folder as `*.crl` (`certutil -urlcache` or the CDP
      address in the certificate; AD CS publishes it on a schedule). **Keep the CRL current:** an
      expired CRL sends every machine to the approval queue;
-   - set `DEVICE_ENROL_CA_DIR` to that folder ([deployment guide](/install/quick-start));
+   - set `DEVICE_ENROLL_CA_DIR` to that folder ([deployment guide](/install/quick-start));
    - set `MachineCertIssuer` on the PCs to your CA's common name (Group Policy or Intune, the RUDRM
      ADMX; or the registry value under `HKLM\SOFTWARE\RUDRM\Agent`).
 
@@ -28,7 +28,7 @@ There are two ways in:
 
 2. **The approval queue.** A PC with no usable certificate waits. **Admin → Devices** lists it with
    its name, a code and the key fingerprint. Check that the code matches the one on the machine
-   (the tray menu, or `C:\ProgramData\RUDRM\enrolment.json`), tick it and choose **Approve
+   (the tray menu, or `C:\ProgramData\RUDRM\enrollment.json`), tick it and choose **Approve
    selected**. The machine picks the answer up within 5 minutes (it asks the server again every
    5 minutes while waiting; restarting its `RudrmDevice` service makes it ask immediately).
    Several can be ticked at once.
@@ -42,7 +42,7 @@ license it holds is revoked. To enroll the machine again, delete
 
 Off by default. When on, the server checks two things:
 
-1. **At enrolment:** the machine's signing key is inside a TPM from a maker you trust.
+1. **At enrollment:** the machine's signing key is inside a TPM from a maker you trust.
 2. **On every request:** the machine booted with Secure Boot on, code integrity on, and without
    test signing, kernel debugging or boot debugging.
 
@@ -68,7 +68,7 @@ checked again. Reasons you may see:
 
 - a TPM with no maker certificate (common on virtual machines), or with only an ECC one;
 - a certificate without the TCG endorsement-key purpose;
-- *the boot manager was not authorised by Windows*: something other than Windows' boot manager was
+- *the boot manager was not authorized by Windows*: something other than Windows' boot manager was
   allowed to run, including an add-in card whose firmware is signed under Microsoft's third-party
   UEFI certificate;
 - a key in a PEM file (development setups) has no TPM to check.

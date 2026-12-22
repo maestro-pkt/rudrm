@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
  * DeviceAdmin: the "Devices" tab of the admin console (`pages/admin.vue`) —
- * fleet enrolment queue and enrolled-device list (see CLAUDE.md "Fleet
- * enrolment"). Machines whose enrolment presented no valid company machine
+ * fleet enrollment queue and enrolled-device list (see CLAUDE.md "Fleet
+ * enrollment"). Machines whose enrollment presented no valid company machine
  * certificate wait here for a human to admit or reject them; enrolled devices
  * can be exempted from the TPM check or retired.
  *
@@ -11,7 +11,7 @@
  * allow.
  *
  * Data flow: `GET /api/admin/devices` on mount; decisions POST to
- * `/api/admin/device-enrolments/:id/{approve,reject}`, exemptions to
+ * `/api/admin/device-enrollments/:id/{approve,reject}`, exemptions to
  * `/api/admin/devices/:id/exempt`, retirement to `/api/admin/devices/:id/retire`
  * (which also revokes the device's licenses server-side). Fetched from the
  * browser only — SSR has no client cert.
@@ -45,7 +45,7 @@ const retiredCount = computed(() => (data.value?.devices ?? []).filter((d) => d.
 const shownDevices = computed(() => (data.value?.devices ?? []).filter((d) => showRetired.value || d.status === "active"));
 
 /**
- * Load pending enrolments + enrolled devices from `GET /api/admin/devices`.
+ * Load pending enrollments + enrolled devices from `GET /api/admin/devices`.
  * Called on mount and after every mutation; errors surface in the banner.
  */
 async function load() {
@@ -65,7 +65,7 @@ function duplicate(p: Pending) {
 }
 
 /**
- * Approve or reject every selected pending enrolment, one request each.
+ * Approve or reject every selected pending enrollment, one request each.
  *
  * Sequential on purpose: if a request fails mid-batch the toast reports how
  * many already succeeded ("N done, then it stopped") rather than claiming all
@@ -77,7 +77,7 @@ async function decide(action: "approve" | "reject") {
   let done = 0;
   try {
     for (const p of selected.value) {
-      await api(`/api/admin/device-enrolments/${p.id}/${action}`, { method: "POST", body: {} });
+      await api(`/api/admin/device-enrollments/${p.id}/${action}`, { method: "POST", body: {} });
       done++;
     }
     toast.add({ severity: "success", summary: action === "approve" ? `${done} machine(s) admitted` : `${done} request(s) rejected`, life: 4000 });
@@ -90,7 +90,7 @@ async function decide(action: "approve" | "reject") {
   }
 }
 
-/** Human label for a device/enrolment's TPM verification state. */
+/** Human label for a device/enrollment's TPM verification state. */
 const hardwareText = (r: { hardware: Hardware; ekMaker: string | null }) =>
   r.hardware === "verified" ? "Verified" : r.hardware === "exempt" ? "Allowed without check" : "Not verified";
 
@@ -123,7 +123,7 @@ function exempt(d: Device) {
 /**
  * Confirm, then retire one device (`POST /api/admin/devices/:id/retire`).
  * Retirement revokes every license the device holds server-side (the response
- * counts them for the toast); the machine must re-enrol to be used again.
+ * counts them for the toast); the machine must re-enroll to be used again.
  * @param d enrolled device to retire
  */
 function retire(d: Device) {

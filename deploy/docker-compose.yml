@@ -106,10 +106,10 @@ services:
       LICENSE_SIGNER: ${LICENSE_SIGNER:-}
       # 1 refuses attestation and clip requests from devices without a TPM key.
       DEVICE_REQUIRE_TPM: ${DEVICE_REQUIRE_TPM:-}
-      # Company machine certificates (site/history/fleet-enrolment-design.md):
+      # Company machine certificates (site/history/fleet-enrollment-design.md):
       # the folder with the company CA certificate(s) (*.crt) and CRL(s) (*.crl).
       # Empty or missing: every new machine waits for approval. In dev, pki/test-machine-ca.sh makes one.
-      DEVICE_ENROL_CA_DIR: ${DEVICE_ENROL_CA_DIR:-/pki/enrol-ca}
+      DEVICE_ENROLL_CA_DIR: ${DEVICE_ENROLL_CA_DIR:-/pki/enroll-ca}
       # TPM key attestation: off (default), report or require, and the folder with
       # the TPM makers' root and intermediate certificates.
       DEVICE_ATTESTATION: ${DEVICE_ATTESTATION:-}
@@ -284,7 +284,7 @@ services:
   # --- Key backend: Eviden KMS (formerly Cosmian KMS), profile `kms` -------------------------
   # A KMIP server holding the KEK and the license-signing key, non-exportable; the RUDRM server
   # sends it DEKs to wrap and data to sign (KMS_PROVIDER=kmip). Stands in for an enterprise
-  # KMS or HSM: see deploy/README.md "Key backends". BSL 1.1 licence (production use is free
+  # KMS or HSM: see deploy/README.md "Key backends". BSL 1.1 license (production use is free
   # up to 2 vCPUs). Nothing is published; the server reaches it over mTLS as rudrm-server.
   kms-certs:
     image: alpine/openssl:latest

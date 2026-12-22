@@ -76,7 +76,7 @@ describe("P8 policy editor (PATCH /api/content/:id)", () => {
   it("P8-03 only the creator can edit; bad requests are 400", async () => {
     expectStatus(await patch("bob", item.id, { title: "x" }), 403, "only the content creator");
     expectStatus(await patch("alice", item.id, {}), 400, "nothing to change");
-    expectStatus(await patch("alice", item.id, { colour: "red" }), 400, "unknown field");
+    expectStatus(await patch("alice", item.id, { color: "red" }), 400, "unknown field");
     expectStatus(await http("alice", "PATCH", "/api/content/00000000-0000-4000-8000-000000000000", { title: "x" }), 404);
   });
 

@@ -70,7 +70,7 @@ docker compose --profile openbao up -d
 |---|---|
 | `openbao-certs` (one-shot) | Same script as `kms-certs`, for `DNS:openbao`, into volume `openbao_certs` |
 | `openbao` | `ghcr.io/openbao/openbao:2.7.3`, one-node raft storage in `openbao_data` (2.x has no `file` storage). TLS 1.3 only, and every client must present a certificate from our classical CA (`deploy/openbao/openbao.hcl`) |
-| `openbao-init` (one-shot) | Initialises OpenBao on first start and unseals it on every start; creates `rudrm-kek` and `rudrm-license` (not exportable); enables certificate login with role `rudrm-server` (only that CN); writes a policy that allows encrypt and decrypt on the KEK and sign on the license key, nothing else (`deploy/openbao/openbao-init.sh`). Safe to rerun |
+| `openbao-init` (one-shot) | Initializes OpenBao on first start and unseals it on every start; creates `rudrm-kek` and `rudrm-license` (not exportable); enables certificate login with role `rudrm-server` (only that CN); writes a policy that allows encrypt and decrypt on the KEK and sign on the license key, nothing else (`deploy/openbao/openbao-init.sh`). Safe to rerun |
 | `openbao-license-cert` (one-shot) | Certifies the license key's public half with the PQ intermediate |
 
 The server logs in with its certificate and gets a one-hour token, renewed by logging in again.
@@ -105,7 +105,7 @@ one.
   RUDRM's keys (P9-60 checks that), but production should issue service identities from their
   own intermediate and give the KMS only that CA.
 - The KMS stores its objects in SQLite without its own KEK, and its audit log is off.
-- Its licence is BSL 1.1: production use is free up to 2 vCPUs. Check the terms before
+- Its license is BSL 1.1: production use is free up to 2 vCPUs. Check the terms before
   bundling it.
 
 ## Moving to an enterprise KMS or HSM

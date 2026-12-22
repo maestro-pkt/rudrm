@@ -1,16 +1,16 @@
 /**
  * @module app/theme
  * OpenVue (PrimeVue fork) preset for the creator/admin console: Aura
- * re-badged with the RUDRM brand colours (yellow #FFD400 with black #111111)
+ * re-badged with the RUDRM brand colors (yellow #FFD400 with black #111111)
  * and token-synced with app/assets/console.css (layout CSS for non-OpenVue
- * markup). Colour semantics here are design tokens, not logic: the numeric
+ * markup). Color semantics here are design tokens, not logic: the numeric
  * scales are brand shades, and the light/dark colorScheme overrides swap the
  * primary role because yellow is unreadable as text on white. Loaded by the
  * Nuxt primevue module's importTheme setting (nuxt.config.ts); dark mode is
  * driven by the `.rudrm-dark` class the pre-paint head script sets on <html>,
  * so these tokens and that class must change together.
  */
-// OpenVue theme (milestone 8): Aura in the RUDRM brand colours, yellow
+// OpenVue theme (milestone 8): Aura in the RUDRM brand colors, yellow
 // #FFD400 and black #111111 (docs/brand/logo). Yellow is unreadable as text on
 // white, so light mode's primary is black with yellow lettering, and dark
 // mode's is yellow with black. Tokens match app/assets/console.css.

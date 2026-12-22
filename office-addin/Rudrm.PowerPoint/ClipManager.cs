@@ -22,7 +22,7 @@
 //             PowerPoint can't clear its undo stack either, so that guard is
 //             also what stops Ctrl+Z bringing back plaintext after a revert -
 //             for at most one tick, while capture exclusion stays on.
-//   save      PresentationBeforeSave is cancelled and the add-in saves itself
+//   save      PresentationBeforeSave is canceled and the add-in saves itself
 //             (strip, save, restore - synchronously). The event doesn't say
 //             whether the user chose Save As, so Save As (F12 / FileSaveAs) is
 //             repurposed in DrmRibbon.xml and the backstage Save As tab is
@@ -71,7 +71,7 @@ namespace Rudrm.PowerPointAddIn
         /// <summary>What a text region shows when its clip is not (or no longer) leased.</summary>
         public const string PlaceholderText = "[Protected content: requires RUDRM add-in]";
         // A clip's pictures are separate shapes ("slots"), one per picture, tagged with the license.
-        // A slot is a picture while the clip is shown and a grey placeholder box otherwise (saved
+        // A slot is a picture while the clip is shown and a gray placeholder box otherwise (saved
         // files hold only the box), at the same place and size.
         /// <summary>Shape tag naming the clip license on a picture slot shape.</summary>
         public const string PicTag = "RUDRM-PIC";

@@ -23,3 +23,18 @@
 
 .mermaid, .mermaid svg, .mermaid .nodeLabel, .mermaid .edgeLabel { font-family: Arial, Helvetica, sans-serif !important; }
 .vp-doc .mermaid p, .vp-doc .mermaid span, .vp-doc .mermaid div { margin: 0 !important; line-height: 1.25 !important; }
+
+/* Scenario diagrams: click to open the zoom modal (DiagramZoom.vue). */
+figure.diagram-zoom img { cursor: zoom-in; }
+.diagram-zoom-expand {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 4px 10px;
+  font-size: 0.8rem;
+  border-radius: 6px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-2);
+  cursor: zoom-in;
+}
+.diagram-zoom-expand:hover { border-color: var(--vp-c-brand-1); color: var(--vp-c-text-1); }

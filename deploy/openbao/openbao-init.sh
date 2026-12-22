@@ -1,7 +1,7 @@
 #!/bin/sh
 # One-shot (compose service openbao-init, OpenBao image for its `bao` CLI), dev only. Safe to rerun.
 #
-# 1. Initialises OpenBao on first start (1 unseal key share) and unseals it on every start.
+# 1. Initializes OpenBao on first start (1 unseal key share) and unseals it on every start.
 #    The unseal key and root token are kept in volume openbao_init, mounted only here: a dev
 #    shortcut. Production uses auto-unseal (an HSM or cloud KMS seal) and revokes the root
 #    token after setup.
@@ -35,7 +35,7 @@ done
 if ! bao status -format=json | grep -q '"initialized": true'; then
   umask 077
   bao operator init -key-shares=1 -key-threshold=1 -format=json > /init/init.json
-  echo "openbao-init: initialised (dev: unseal key and root token in volume openbao_init)"
+  echo "openbao-init: initialized (dev: unseal key and root token in volume openbao_init)"
 fi
 UNSEAL=$(grep -A1 '"unseal_keys_b64"' /init/init.json | tail -1 | tr -d ' ",')
 ROOT=$(grep '"root_token"' /init/init.json | sed 's/.*: *"\([^"]*\)".*/\1/')

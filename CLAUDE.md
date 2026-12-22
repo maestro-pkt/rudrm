@@ -27,7 +27,7 @@ quickly.
 
 ## Documentation site
 
-Operator and contributor documentation is a VitePress site in `site/` (`cd site && npm install`, then `npm run docs:dev` or `npm run docs:build`; the build fails on dead links). It replaced the old `docs/*.md`, `deploy/README.md` and `pki/README.md`: `site/install`, `configure`, `run`, `monitor`, `maintain`, `security/threat-model.md`, `verify/test-plan.md` and `public/message-flows.html` (the flow diagrams) are the sources now. Update the matching page whenever behaviour changes. Pages must not contain a bare `<word>` outside code (Vue reads it as an element); mermaid diagrams need no escaping. `docs/brand` and `docs/presentation` stay in `docs/`.
+Operator and contributor documentation is a VitePress site in `site/` (`cd site && npm install`, then `npm run docs:dev` or `npm run docs:build`; the build fails on dead links). It replaced the old `docs/*.md`, `deploy/README.md` and `pki/README.md`: `site/install`, `configure`, `run`, `monitor`, `maintain`, `security/threat-model.md`, `verify/test-plan.md` and `public/message-flows.html` (the flow diagrams) are the sources now. Update the matching page whenever behavior changes. Pages must not contain a bare `<word>` outside code (Vue reads it as an element); mermaid diagrams need no escaping. `docs/brand` and `docs/presentation` stay in `docs/`.
 
 ## Commands
 
@@ -79,7 +79,7 @@ Run from `deploy/`. **Choose a PKI first** (2026-12-19): `docker-compose.yml` ha
   intermediate. Without `KMS_PROVIDER=kmip` the server stays on the file KEK. Before stopping the
   KMS, `KMS_PROVIDER=file npm run kms:rewrap` in the container, or items made under kmip won't open.
 - `$env:KMS_PROVIDER="openbao"; docker compose --profile openbao up -d` — the same with
-  OpenBao 2.7.3 (`deploy/openbao/`): raft storage, `openbao-init` initialises/unseals (dev: unseal
+  OpenBao 2.7.3 (`deploy/openbao/`): raft storage, `openbao-init` initializes/unseals (dev: unseal
   key and root token in volume `openbao_init`), creates the Transit keys, the cert role and a
   policy allowing only encrypt/decrypt/sign. It stays sealed after a restart until `up` reruns
   `openbao-init`. Same rewrap rule before stopping it.
@@ -107,7 +107,7 @@ you need to set this up fresh):
 - `cargo build` / `cargo build --release` — compiles `rudrm-agent`.
 - `cargo test` — unit tests, including a real (not mocked) `SetWindowDisplayAffinity` round-trip
   against a window the test creates and owns.
-- `cargo run -- device-service [--console --config <json>]` (the service enrols itself) - see "Tier E device attestation".
+- `cargo run -- device-service [--console --config <json>]` (the service enrolls itself) - see "Tier E device attestation".
 - `cargo run -- attest --device-id <uuid> --device-key <path to device-01.key> --server
   https://localhost:8443 --ca-bundle <path to classical/ca-bundle.pem>` — runs one real
   attestation against a live server (needs `nuxt-mtls` up and the DB seeded, from the commands
@@ -129,7 +129,7 @@ add-in's named pipe) and `cargo run -- pipe-call '<json>'` (one-shot client for 
 
 Run from the repo root (needs Docker): `.\pki\user-pki.ps1 add|remove|list <email>` issues or
 revokes a user certificate against the classical intermediate (`pki/user-pki.sh` in the
-`alpine/openssl` container). The server holds no CA key; an admin enrols the `.crt` in the
+`alpine/openssl` container). The server holds no CA key; an admin enrolls the `.crt` in the
 console. See `site/configure/people.md`.
 
 Test machines (`tests/vm/README.md`): `.\tests\vm\linux-browser.ps1 -User bob` starts a Debian +
@@ -395,7 +395,7 @@ cert-picker dialog that hung the earlier Playwright MCP attempt). It checks the 
 
 - text renders through the per-lease font (confirmed by screenshot);
 - the DOM text has no plaintext;
-- copy is cancelled;
+- copy is canceled;
 - the image canvas has the right size and every tile is drawn;
 - there are no console errors.
 
@@ -569,17 +569,17 @@ person's cert as well (see "Clip grants" below). The named-pipe API is built now
   `pipe-server` and only that role's purposes. Everything signs through `signer::DeviceSigner`;
   the dev machine still uses a PEM `DeviceKey` file (`FileSigner`).
 - **TPM**: the device service makes an ECDSA P-256 signing key and an RSA sealing key in the TPM
-  and seals the ML-DSA seed, then enrols itself (below). `device-auth.ts` requires both
+  and seals the ML-DSA seed, then enrolls itself (below). `device-auth.ts` requires both
   signatures; `DEVICE_REQUIRE_TPM=1` refuses devices without a TPM key. No EK chain or PCR quote.
-- **Fleet enrolment (2026-12-14, `site/history/fleet-enrolment-design.md`)**:
+- **Fleet enrollment (2026-12-14, `site/history/fleet-enrollment-design.md`)**:
   a device belongs to no one and has **no certificate**; `devices` holds its ML-DSA key, key
-  fingerprint and TPM key (migrations 0012-0014). `POST /api/enrol/nonce` and `/api/enrol` are
-  unauthenticated (exact-path exemption in `mtls.ts`, rate group `enrol`): a request signed by
+  fingerprint and TPM key (migrations 0012-0014). `POST /api/enroll/nonce` and `/api/enroll` are
+  unauthenticated (exact-path exemption in `mtls.ts`, rate group `enroll`): a request signed by
   both keys is admitted at once with a valid company machine certificate (`utils/machine-cert.ts`,
-  CA and CRL files in `DEVICE_ENROL_CA_DIR`, `pki/test-machine-ca.sh` for tests) or queued in
-  `device_enrolments` with a code, for **Admin → Devices** (`DeviceAdmin.vue`). Machine-cert
+  CA and CRL files in `DEVICE_ENROLL_CA_DIR`, `pki/test-machine-ca.sh` for tests) or queued in
+  `device_enrollments` with a code, for **Admin → Devices** (`DeviceAdmin.vue`). Machine-cert
   devices must show it again within `DEVICE_REVERIFY_DAYS` (90). Retiring a device revokes its
-  licenses (`revokeDeviceLicenses`). The agent side is `enrol_client.rs` and `machine_cert.rs`;
+  licenses (`revokeDeviceLicenses`). The agent side is `enroll_client.rs` and `machine_cert.rs`;
   there is no `enroll` command, `device-pki` script or `POST /api/admin/devices` any more.
   Tests: `p10-*.test.ts`, `tests/manual/device-admin-browser.mjs`. Threat model T-23, T-24.
 - **Tier E leases** (`lease-core.ts`) need the licensed device's signature over the lease's ML-KEM
@@ -599,11 +599,11 @@ person's cert as well (see "Clip grants" below). The named-pipe API is built now
 
 **TPM attestation (2026-12-22, `site/history/tpm-attestation-design.md`)**: `DEVICE_ATTESTATION=off|report|require`
 (default off; unknown values mean require) with TPM maker certificates in `DEVICE_EK_CA_DIR`.
-Enrolment: `POST /api/enrol/challenge` (stateless sealed challenge, `utils/attestation.ts`,
-`ek-cert.ts`, `tpm.ts`) then `/api/enrol`; `devices.hardware` is `unverified|verified|exempt`
+Enrollment: `POST /api/enroll/challenge` (stateless sealed challenge, `utils/attestation.ts`,
+`ek-cert.ts`, `tpm.ts`) then `/api/enroll`; `devices.hardware` is `unverified|verified|exempt`
 (migrations 0018, 0019). Boot: `POST /api/attest/boot` replays the TCG log (`utils/boot-log.ts`), and
 under require `authenticateDevice` wants a quote of exactly PCRs 0,2,4,7,11-14 matching a passing
-report. Agent: `attestation.rs`, `enrol_client::boot_loop`. Tests: `p13-attestation.test.ts`,
+report. Agent: `attestation.rs`, `enroll_client::boot_loop`. Tests: `p13-attestation.test.ts`,
 `tests/unit/{tpm,boot-log,ek-cert}.test.ts`. Not yet run with the installed service on a fleet PC.
 
 Not implemented: protection of WebView2's renderers,
@@ -957,7 +957,7 @@ Chrome/Edge (Nuxt viewer UI, Vue)              Word/PowerPoint (VSTO add-in, C#/
   as native host (see "Tier E device attestation" above). It only opens the agent's protected
   viewer (T-20).
 - `agent/` — Rust `rudrm-agent`: the per-user helpers (`viewer`, `pipe-server`, `native-host`,
-  `attest`), the SYSTEM service `device-service` that holds the device key and enrols itself (TPM keys, `enrol_client.rs`).
+  `attest`), the SYSTEM service `device-service` that holds the device key and enrolls itself (TPM keys, `enroll_client.rs`).
   Capture exclusion, TPM signing and the DACLs have real tests (`cargo test`; TPM tests are
   ignored by default). **Not started**: TPM key attestation or quote, Authenticode-signing.
 - `office-addin/` — `Rudrm.Office.Core` (pipe client, models, capture exclusion; verified live via

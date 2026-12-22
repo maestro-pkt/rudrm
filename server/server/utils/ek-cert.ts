@@ -92,7 +92,7 @@ export async function checkEkChain(chainDer: Buffer[]): Promise<EkCertResult> {
   return {
     ok: true,
     publicKey,
-    // Identifies this TPM across re-enrolments without storing its certificate.
+    // Identifies this TPM across re-enrollments without storing its certificate.
     ekHash: createHash("sha256").update(publicKey.export({ type: "spki", format: "der" })).digest("hex"),
     maker: /(?:^|\n)CN=(.+)/.exec(leaf.issuer)?.[1] ?? leaf.issuer.replace(/\n/g, ", "),
   };
