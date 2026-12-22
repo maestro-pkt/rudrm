@@ -1,116 +1,152 @@
 # Security Audit Report: RUDRM
 
-**Date:** 2026-12-18
-**Auditor:** Claude Security Auditor (default mode; semgrep, bandit and pip-audit not installed)
-**Scope:** dependency audits (`server/`, `tests/`, `agent/`), trivy secret and misconfiguration scan, gitleaks, and a
-manual read of the code touched since the last audit: `api/enrol/*`, `utils/{enrolment,machine-cert,attestation-nonces}.ts`,
-`middleware/cross-site.ts`, `api/print-requests/*`, `api/segment/[id].get.ts`, `utils/paging.ts`, the PROXY-protocol
-listener in `server.mjs`, `agent/src/link.rs`, `deploy/msi/{rudrm-setup.ps1,Rudrm.wxs}`, `deploy/docker-compose.yml`.
-**Risk Rating:** Low to Medium. No exploitable High finding. This run did not re-read the whole codebase.
+**Date:** 2026-12-21
+**Auditor:** Claude Security Auditor
+**Commit:** `425075c` plus the uncommitted content-delete feature
+**Scope:** gitleaks (history and working tree), trivy, `npm audit` (5 lock files), `cargo audit`, semgrep (509 files),
+and a targeted manual review of the content-delete feature, the T-31/T-32 guards, `deploy/release.ps1`, the release
+image and the Office test hooks. Replaces the 2026-12-19 report.
+**Risk Rating:** High
 
 ## Executive Summary
 
-The previous report's one High finding (Postgres and RustFS published on all interfaces) is resolved: the main compose
-file publishes neither, and only `docker-compose.debug.yml` binds them to 127.0.0.1. The new code (fleet enrolment,
-print requests, paging, the proxy listener, the MSI scripts) has no authorization or injection flaw that I could
-demonstrate. What remains is dependency hygiene, a root container, and a gap in what the tools could scan.
+No authentication, authorization or cryptographic break was found in the application code. Two problems are in how
+the project is built and stored: a Forgejo access token is committed and pushed in `HOWTO.md`, and the release image
+contains the file key-encryption key from whichever machine built it. Fix both before the next release.
 
 ## Findings
 
-### MEDIUM — `server/Dockerfile` runs as root
+### HIGH - Forgejo access token committed and pushed
+- **Fingerprint:** `HOWTO.md:build:gitleaks.generic-api-key:FORGEJO_TOKEN`
+- **Location:** `HOWTO.md:5-9`, added in `00f4436`, contained in `origin/main`
+- **Triage:** reality=`real` (a 40-character non-placeholder value), confidence=`high`. The token was not tried, so
+  whether it is still valid is unknown.
+- **Impact:** `release.ps1` documents its scopes as `write:repository` and `write:package`. If it is still valid,
+  anyone who can read the repository or a clone could push code, replace release files (the MSI) and push container
+  images. An anonymous API request for the repository returns 404, so it does not appear to be public.
+- **Remediation:** revoke the token in Forgejo now, then delete the lines from `HOWTO.md`. Revoking matters more than
+  rewriting history. Keep the new token outside the repository.
+- **Effort:** Low
+
+### HIGH - Release image contains the key-encryption key
+- **Status (2026-12-21):** `.dockerignore` fixed; a freshly built `prod` image has no `/app/.kms`. Uncommitted. **Still open:** remove published images that hold the key, and before upgrading a `file`-KMS deployment that relied on the baked-in key, copy `/app/.kms/kek.bin` out of the old container and mount it.
+- **Fingerprint:** `server/.dockerignore:-:dockerignore.secret-in-context:.kms`
+- **Location:** `server/.dockerignore` (no `.kms` entry) with `COPY . .` in `server/Dockerfile`; published by
+  `deploy/release.ps1`
+- **Triage:** reality=`real`, confidence=`high`. Verified: `/app/.kms/kek.bin` in the local
+  `rudrm-test-nuxt-mtls` image is byte-identical to `server/.kms/kek.bin` on this machine. That image is a local test
+  image. No registry image was checked, but `release.ps1` builds from the same context.
+- **Impact:** anyone who can pull a published image gets the builder's KEK, which unwraps every content key made under
+  it. A deployment that runs the image with the default `file` provider and nothing mounted at `/app/.kms` would use
+  that same key.
+- **Remediation:**
+  ```
+  # server/.dockerignore
+  .kms
+  ```
+  Then delete any published image built from a tree that had `server/.kms/`, and treat that KEK as disclosed (for a
+  development stack, reset the data and let a new key be generated). Deployments using `file` need a volume at
+  `/app/.kms` (or `KMS_KEK_PATH`), or the key is lost when the container is recreated.
+- **Effort:** Low
+
+### MEDIUM - Release image runs as root
 - **Fingerprint:** `server/Dockerfile:-:trivy.DS-0002:no-USER`
-- **Source:** trivy `DS-0002` (HIGH by trivy's rating; Medium here because the container is on an internal network
-  and exposes only the app's own ports)
-- **Triage:** reality=`real`, confidence=`high`
-- **Impact:** a code-execution bug in the Node process would run as root in the container, and `node_modules` and
-  `.kms/kek.bin` are writable by it.
-- **Remediation:** add `USER node` after install and make `.kms` and the build output owned by that user. The dev
-  bind mount of `../server` may need matching ownership, so test `nuxt` and `nuxt-mtls` after the change.
+- **Location:** `server/Dockerfile`, stage `prod`
+- **Triage:** reality=`real`, confidence=`high` (open since 2026-12-18; it matters more now that the image is published)
+- **Impact:** code execution in the server process is root in the container.
+- **Remediation:** in the `prod` stage, make `/app/.kms` writable by `node`, then `USER node`. Check that the mounted
+  PKI files are readable by that user.
 - **Effort:** Low to Medium
 
-### LOW — `drizzle-orm` 0.44.7 has a high-rated advisory (SQL injection through escaped identifiers)
-- **Fingerprint:** `server/package.json:-:npm-audit.drizzle-orm:<0.45.2`
-- **Triage:** reality=`real` advisory, not reachable. `grep` finds no `sql.identifier` or `sql.raw` anywhere in
-  `server/server`, so no attacker-controlled identifier reaches the library.
-- **Remediation:** upgrade to 0.45.2 or later (0.x minor bump, so run `db:generate` and check it reports no schema
-  drift, then `npm test`).
+### LOW - GCM tag length is not enforced
+- **Status (2026-12-21):** fixed, uncommitted. `tests/unit/aes-gcm.test.ts` failed under Node 24 before the change and the unit suite passes after it (75/75). Node 26 rejects short tags by itself, so this test only proves anything on Node 24.
+- **Fingerprint:** `server/server/utils/aes-gcm.ts:aesGcmDecrypt:semgrep.gcm-no-tag-length`
+- **Location:** `server/server/utils/aes-gcm.ts:20`, `server/server/utils/kms.ts:79`
+- **Triage:** reality=`real`, confidence=`medium`. Node accepts a shortened tag, so a blob truncated by someone who can
+  write to the object store or database is checked against as few as 4 bytes. That attacker position is already
+  privileged.
+- **Remediation:** `createDecipheriv("aes-256-gcm", key, iv, { authTagLength: 16 })` in both places.
 - **Effort:** Low
 
-### LOW — `tar` <= 8.0.1 (several advisories), build time only
-- **Fingerprint:** `server/package.json:-:npm-audit.tar`
-- **Triage:** reality=`real`, not reachable at runtime. It arrives through `nitropack → @vercel/nft → node-pre-gyp`
-  and never handles untrusted archives.
-- **Remediation:** `npm audit fix` if it does not force a Nuxt downgrade; otherwise wait for upstream.
+### LOW - Item quota does not bound storage
+- **Fingerprint:** `server/server/api/content.post.ts:handler:review.quota-excludes-revoked`
+- **Location:** `server/server/api/content.post.ts` (the T-31 quota)
+- **Triage:** reality=`real`, confidence=`high`. Revoked items are not counted but keep their blobs, so a creator can
+  create, revoke and repeat, limited only by the creation rate limit (20 a minute by default).
+- **Remediation:** count every item without `deleted_at` (deleting removes the blobs). The error text, which tells
+  people to revoke, changes with it.
 - **Effort:** Low
 
-### LOW — yanked crates in the agent: `serde`, `serde_core`, `serde_derive`
-- **Fingerprint:** `agent/Cargo.lock:-:cargo-audit:yanked`
-- **Triage:** reality=`real`, confidence=`high`. These are yank warnings, not vulnerabilities.
-- **Remediation:** `cargo update -p serde` to move to an unyanked release, then `cargo test`.
+### LOW - CI actions are referenced by mutable tags
+- **Fingerprint:** `.forgejo/workflows/ci.yml:-:semgrep.github-actions-mutable-action-tag`
+- **Location:** `.forgejo/workflows/ci.yml:24,44,57,69`
+- **Remediation:** pin `uses:` to commit hashes.
 - **Effort:** Low
 
-### INFO — the proxy publishes on all interfaces, but `CLAUDE.md` says 127.0.0.1
-- **Location:** `deploy/docker-compose.yml:331` (`0.0.0.0:443:443`; the loopback form is commented out on line 330)
-- **Triage:** reality=`real` configuration drift. Probably intended for a LAN test, since the app does its own mTLS
-  and the proxy never terminates it. The logs route (OpenSearch Dashboards) does end TLS at nginx with its own login.
-- **Remediation:** either restore the loopback binding or update `CLAUDE.md` and `deploy/README.md` to say the proxy
-  listens on all interfaces. Decide on purpose; I did not change it.
+### LOW - Vulnerable dependency versions, no reachable path found
+| Package | Where | Severity (advisory) | Assessment | Fix |
+|---|---|---|---|---|
+| drizzle-orm 0.44.7 | `server` | High (CVE-2026-39356, identifier escaping) | No reachable path found: `alias()` names are constants and `sql.identifier` is not used | 0.45.2 |
+| tar 7.5.24 | `server`, via nuxt > nitropack > @vercel/nft > node-pre-gyp | High | Build-time tooling; no request reaches it | override to 8.x, test the build |
+| vite | `site` (vitepress) | Critical | Documentation dev server and build only; do not expose `docs:dev` | wait for vitepress |
+| image-size 1.2.1 | `docs/presentation` | High (denial of service) | Builds the slide deck from local files | 2.0.3 |
+
+`server` also has 13 moderate and 1 low advisory that were not assessed one by one. `tests` has none.
+`cargo audit`: three yanked `serde` 1.0.229 crates, no vulnerability.
+
+### INFO - A deleted item's title can still appear in pending clip grants
+`server/server/api/clip/pending.post.ts` does not filter `content.deletedAt`. Only the person who created the grant
+sees it, for at most 10 minutes, and redeeming it is refused.
+
+## Content-delete feature (uncommitted)
+
+No authorization flaw found. Delete is creator-only; `getEffectiveAccess` refuses a deleted item; `PATCH` refuses it
+because its status is `revoked`; live licenses and shares are revoked; the route is rate limited. The title and
+metadata stay in the database row. This was a code read; its tests were not run.
+
+## Changes since 2026-12-19
+
+- **Resolved:** the proxy now binds `127.0.0.1` by default.
+- **Still open:** root container, drizzle-orm, tar, yanked crates.
+- **New:** the token, the KEK in the image, and the other Low and Info items above.
 
 ## Secrets Found
 
 | Type | Location | Status |
 |---|---|---|
-| gitleaks `generic-api-key` | `extension/manifest.json` | False positive: the manifest `key` is the extension's public key (SPKI), published by design. The private `extension/.signing/extension-key.pem` is gitignored and not tracked. |
-| gitleaks `generic-api-key` | `.claude/skills/video/evals/evals.json`, `.agents/skills/video/evals/evals.json` | False positive: example strings inside a third-party skill, not project code |
-| gitleaks `curl-auth-user` | `deploy/README.md` (2 hits) | Documentation examples of dev credentials; I did not confirm they are placeholders |
-| Test VM passwords | `tests/vm/windows-*.ps1` | Generated or test-only values for a throwaway VM; no production secret seen |
+| Forgejo token | `HOWTO.md` | **Real - revoke** (finding above) |
+| File KEK | built images | **Real** (finding above) |
+| Private keys | `pki/out/**`, `extension/.signing/` | On disk only, not tracked |
+| ClipGrant signatures | `deploy/backups/*.sql` | Not tracked; grants are single-use and long expired |
+| `generic-api-key` | `extension/manifest.json` | Public key, by design |
+| `generic-api-key` | `deploy/local.env:22`, `.agents/product-marketing.md:60` | False positives (comment, prose) |
+| `generic-api-key` | `tests/vm/windows-*.ps1` | Test VM product key or password parameter; not verified |
+| `curl-auth-user` | `deploy/docker-compose.yml`, old `deploy/README.md` | Development credentials; not confirmed to be placeholders |
+| `gcp-api-key` | `docs/research/*_files/` | Keys inside a saved third-party web page, not this project's |
 
-No tracked `.pem`, `.key` or `.env.keys` files. `server/.env` is the dotenvx-encrypted file.
+## Triaged as not findings
+
+- `server.mjs:35` `rejectUnauthorized: false` is deliberate; `middleware/mtls.ts` enforces the certificate.
+- `nginx.conf:60` passes `$host` to OpenSearch Dashboards, which listens on loopback by default.
+- semgrep's `unsafe`, `current_exe` and `temp_dir` notes in `agent/` are informational; not reviewed line by line.
+- Office add-in test automation is compiled into Debug builds only, and the MSI build uses Release.
 
 ## Positive Observations
 
-- `POST /api/enrol` and `/api/enrol/nonce` check shapes and name format, hold a nonce cap and a queue cap of 1,000
-  with 429, and verify the ML-DSA signature before any DB write. The machine certificate is bound into the signed
-  purpose string.
-- `middleware/cross-site.ts` still requires same-origin fetch metadata and a JSON body on every state-changing route.
-  No GET handler writes to the database (checked across `api/**/*.get.ts`).
-- Print requests: only the item's creator can decide (`createdBy` check, 404 otherwise), and the creator can't ask
-  to print their own item.
-- `rudrm://` links are parsed to a single strict shape in `link.rs`, with tests that reject extra `user` and server
-  fields.
-- The MSI creates `ProgramData\RUDRM\device` with an SDDL limited to SYSTEM and Administrators, and `rudrm-setup.ps1`
-  validates the server address and extension IDs by regex before using them.
-- KMIP and OpenBao clients pin their own CA; nothing sets `NODE_TLS_REJECT_UNAUTHORIZED`. The only
-  `rejectUnauthorized: false` is the documented one in `server.mjs`, where `mtls.ts` does the enforcement.
-- `tests/` has zero npm advisories.
-
-## Dependency Vulnerabilities
-
-| Package | Version | Advisory | Severity | Reachable |
-|---|---|---|---|---|
-| drizzle-orm | 0.44.7 | SQL injection via identifiers | High | No |
-| tar | 7.5.24 | symlink escape, PAX header injection, DoS | High | No (build time) |
-| 13 packages (nuxt, nitropack and others) | various | glob DoS and similar | Moderate | No (build tooling); `npm audit` also lists 1 low |
-| serde, serde_core, serde_derive | — | yanked | — | n/a |
-
-`npm audit` totals for `server/`: 16 (1 low, 13 moderate, 2 high, 0 critical).
+- Tombstoned items are refused inside `getEffectiveAccess`, so every access path that uses it inherits the check.
+- Segment and font routes bind to the caller's certificate and check revocation and expiry.
+- State-changing requests are checked for cross-site origin and content type; new expensive routes are rate limited.
 
 ## Recommendations (Priority Order)
 
-1. **This sprint:** run the server container as a non-root user. Upgrade `drizzle-orm`.
-2. **Soon:** `cargo update -p serde`; `npm audit fix` for `tar` if it is clean.
-3. **Decide:** whether the proxy should listen on all interfaces, and make the docs match.
-4. **Ongoing:** install `semgrep` and `bandit` so the SAST phase can run. This run had only trivy, gitleaks, npm
-   audit and cargo-audit.
+1. **Now:** revoke the Forgejo token.
+2. **Before the next release:** add `.kms` to `server/.dockerignore`, remove any published image that has the key,
+   run the container as non-root.
+3. **Soon:** drizzle-orm 0.45.2, `authTagLength`, the quota count.
+4. **Later:** pin CI actions, clear the yanked crates, filter deleted items from pending grants.
 
-## Out of Scope and Not Covered
+## Out of Scope
 
-- **No SAST run:** semgrep and bandit were not installed. Code review was manual and limited to the files listed above.
-- **Not reviewed this run:** `office-addin/` C#, the rest of `agent/src` (the TPM, pipe, viewer and authenticode
-  code), `deploy/policy`, the PKI scripts, the extension's `background.js`, and the OpenSearch and Vector config.
-  The previous audit's coverage of `server/server/**` was not repeated.
-- **Not scanned:** NuGet packages for the add-ins; trivy's vulnerability scanner (it crashed on `site/.vitepress/cache`,
-  so only the secret and misconfiguration scanners ran). `site/` was skipped for the same reason.
-- **Already tracked in `docs/threat-model.md`:** T-08, T-11, T-12, T-14, T-15, T-20, T-23 to T-28. These were not
-  re-assessed.
-- No runtime testing was done; nothing here was exploited.
+- No dynamic or penetration testing, and no test suites were run.
+- Not reviewed by hand in this pass: most of the Rust agent, the C# add-ins, the MSI scripts and the PKI scripts.
+- Infrastructure outside the repository, including the Forgejo server.

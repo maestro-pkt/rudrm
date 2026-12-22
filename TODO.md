@@ -33,10 +33,11 @@ Fair Use Rights Management (FURM)
   - [x] Is there anywhere in here that zero-trust principles could be added/improved?
         — [ ] audited 2026-12-21: edges are already mTLS + per-request re-verification; gaps are internal (flat compose network/ambient creds, agent config override, standing admin, unauthenticated object store, partial continuous verification, root containers/Docker socket). Recorded as T-37..T-42 in site/security/threat-model.md.
   - [ ] with eventually the pki is all outside of the RUDRM configuration and the RUDRM configuration just interfaces with "existing" enterprise PKI.
+  - [ ] check the test coverage percentages
 
 ## App
 
-- [ ] how to delete content from my list?
+- [x] how to delete content from my list?
 - [ ] why is there a lag after approving a machine before the viewer can be used to open protected content?
 - [ ] Here is the info from a protected document from /inbox: solar system
       from Alice (creator, admin) (alice@rudrm.test), on Managed device (Tier E) or Any browser (Tier D). However, when I click open this message is displayed in the browser: "This item opens in the protected viewer
@@ -65,7 +66,7 @@ Opened in the RUDRM protected viewer. Look for its window." That message isn't t
 ## agent
 
 - [x] use RUDRM logo for agent in the taskbar
-- [ ] The dialog message that is displayed when the device hasn't been approved is not clear. It says "The protected viewer couldn't open. device service: this device isn't enrolled; not enrolled yet; the service is asking the server to enroll this machine (or set DeviceKey)"
+- [x] The dialog message that is displayed when the device hasn't been approved is not clear. It says "The protected viewer couldn't open. device service: this device isn't enrolled; not enrolled yet; the service is asking the server to enroll this machine (or set DeviceKey)"
 
 ```
 The MSI built: S:\DRM\deploy\msi\out\rudrm-1.0.3.msi. I haven't installed it or run check-msi.ps1 on it.
@@ -99,8 +100,8 @@ But there isn't anything listening on 4443 after I run ~/dev/rudrm/deploy$ docke
 
 ## landing page
 
-- [ ] use the information from @.agents/product-marketing.md in landing and in the vitepress.
-- [ ] can vitepress use the landing page as well?
+- [x] use the information from @.agents/product-marketing.md in landing and in the vitepress.
+- [x] can vitepress use the landing page as well?
 
 ## Office addins
 
@@ -118,7 +119,7 @@ But there isn't anything listening on 4443 after I run ~/dev/rudrm/deploy$ docke
 
 - [ ] create a sample "authoring" app that creates protected content remotely
 - [ ] LOAD TESTING of different size notezs
-- [x] The tests (.\tests npm run test) are hard coded to drm.local, localhost:8443 and rudrm.test. The tests need to preconfigure themselves. It is ok if the tests require their own nuxt-mtls container with a special test configuration that listens on special ports, etc in order to prove the application is working as intended.
+- [ ] The tests (.\tests npm run test) are hard coded to drm.local, localhost:8443 and rudrm.test. The tests need to preconfigure themselves. It is ok if the tests require their own nuxt-mtls container with a special test configuration that listens on special ports, etc in order to prove the application is working as intended.
 -
 
 ## installer
@@ -341,3 +342,4 @@ My recommendation is the unit review plus second check, round 1 of the cross-uni
 ```
 
 ```
+- [ ] Before the public launch: replace the placeholder source link https://example.com/rudrm-source in site/index.md and site/.vitepress/config.ts with the public repository URL
