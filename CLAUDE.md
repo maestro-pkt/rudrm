@@ -154,7 +154,7 @@ helper, not an automated suite. Its "Known issues" section lists gaps found on 2
 - `npm run test:e2e` - Playwright browser specs (`tests/e2e/*.spec.ts`).
 - Both the suite and `tests/manual/drm-client.mjs` use `tests/lib/drm.mjs` (mTLS transport, and
   the ML-KEM/HKDF/AES-GCM/ML-DSA client crypto). Add helpers there, not in a second copy.
-- See `tests/README.md`. CI: `.forgejo/workflows/ci.yml` + `deploy/ci/` (act_runner on your VMs; not yet registered).
+- See `tests/README.md`. CI: `.forgejo/workflows/ci.yml` + `deploy/ci/README.md` (runs on every push, on self-hosted Ubuntu and Windows 11 runners configured in the `docker2` repo).
 
 There's still no lint config. Playwright browser tests are scripted by hand (`tests/manual/viewer-browser.mjs`, `tests/manual/viewer-lifecycle.mjs`, `tests/manual/viewer-tier-e.mjs` (Edge, headed, needs the native host registered), `tests/manual/creator-browser.mjs`, `tests/manual/extension-browser.mjs`, `tests/manual/csrf-browser.mjs`), not part of `npm test`.
 

@@ -1,10 +1,9 @@
 # RUDRM CI on Forgejo (git.thegoobs.com). See deploy/ci/README.md for runner
 # provisioning (Ubuntu and Windows 11).
 #
-# Design: no Docker-in-Docker and no hosted runners. Each job runs on a VM
-# you own; the test suites provision their own `rudrm-test` stack
-# (tests/lib/test-stack.mjs) via Docker Compose on that VM. Labels:
-#   ubuntu-latest   - unit + API + e2e (fast) + rust (if toolchain present)
+# No hosted runners. The test suites start their own `rudrm-test` stack
+# (tests/lib/test-stack.mjs) with Docker Compose on the runner. Labels:
+#   ubuntu-latest   - unit + API + e2e (fast), and the test PKI for the agent
 #   windows-latest  - cargo test, Office Core tests + smoke layout checks
 # Push + manual dispatch. The `slow` suites (timed waits) stay manual:
 # `npm run test:slow` / `test:e2e:slow` on demand via workflow_dispatch.
@@ -93,6 +92,9 @@ jobs:
         run: dotnet test office-addin/Rudrm.Office.Tests/Rudrm.Office.Tests.csproj --nologo
       - name: Office smoke layout checks (offline)
         run: |
+          # PowerShell only reports the last command's exit code, so check each one.
           dotnet build office-addin/Rudrm.Office.Smoke/Rudrm.Office.Smoke.csproj --nologo -v q
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & office-addin/Rudrm.Office.Smoke/bin/Debug/net48/Rudrm.Office.Smoke.exe --layout-test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & office-addin/Rudrm.Office.Smoke/bin/Debug/net48/Rudrm.Office.Smoke.exe --squat-test
