@@ -5,16 +5,21 @@
 // Raw TPM 2.0 commands over the TBS context of the Platform Crypto Provider, so
 // the key handles CNG holds are the ones the commands name. Keys have no password.
 
+use crate::signer::Quote;
 use crate::tpm::{TpmAlg, TpmKey};
 use base64::Engine;
 use sha2::{Digest, Sha256};
 use windows::core::{HSTRING, PCWSTR};
 use windows::Win32::Security::Cryptography::*;
 use windows::Win32::Security::OBJECT_SECURITY_INFORMATION;
-use windows::Win32::System::TpmBaseServices::{Tbsip_Submit_Command, TBS_COMMAND_LOCALITY_ZERO, TBS_COMMAND_PRIORITY_NORMAL};
+use windows::Win32::System::TpmBaseServices::{Tbsi_Get_TCG_Log_Ex, Tbsip_Submit_Command, TBS_COMMAND_LOCALITY_ZERO, TBS_COMMAND_PRIORITY_NORMAL};
 
+/// Name of the TPM attestation key (AK) in the platform crypto provider.
 pub const AK_KEY: &str = "RUDRM-Device-AK";
 const CC_CERTIFY: u32 = 0x148;
+const CC_QUOTE: u32 = 0x158;
+/// SHA-256 PCRs 0,2,4,7,11,12,13,14 (the server takes exactly these, device-auth.ts).
+const BOOT_PCR_MASK: [u8; 3] = [0x95, 0x78, 0];
 const CC_READ_PUBLIC: u32 = 0x173;
 
 fn command(tag: u16, cc: u32, body: &[u8]) -> Vec<u8> {
@@ -60,6 +65,28 @@ fn body(reply: &[u8]) -> Result<&[u8], String> {
 pub fn parse_public(reply: &[u8]) -> Result<Vec<u8>, String> {
     let b = body(reply)?;
     take(b, 2, u16_at(b, 0)?).map(<[u8]>::to_vec)
+}
+
+/// TPM2_Quote by `signer` of the boot PCRs, with the key's own scheme.
+pub fn quote_command(signer: u32, qualifying: &[u8; 32]) -> Vec<u8> {
+    let mut body = signer.to_be_bytes().to_vec();
+    body.extend(9u32.to_be_bytes());
+    body.extend([0x40, 0, 0, 9, 0, 0, 1, 0, 0]); // empty password
+    body.extend([0, 32]);
+    body.extend(qualifying);
+    body.extend([0, 0x10]); // the key's own scheme
+    body.extend([0, 0, 0, 1, 0, 0x0b, 3]); // one selection: SHA-256, 3 bytes
+    body.extend(BOOT_PCR_MASK);
+    command(0x8002, CC_QUOTE, &body)
+}
+
+/// The PCR digest a quote's TPMS_ATTEST ends with.
+pub fn quoted_digest(attest: &[u8]) -> Result<[u8; 32], String> {
+    let tail = attest.len().checked_sub(34).map(|at| &attest[at..]).ok_or("the quote is cut short")?;
+    match tail {
+        [0, 32, digest @ ..] => digest.try_into().map_err(|_| "the quote is cut short".to_string()),
+        _ => Err("the quote does not end in a SHA-256 digest".into()),
+    }
 }
 
 /// TPM2_Certify: the TPMS_ATTEST and the TPMT_SIGNATURE (RSASSA) over it.
@@ -147,6 +174,10 @@ impl Attestor {
         parse_public(&self.submit(&command)?)
     }
 
+/// The AK's public key in TPM2B_PUBLIC form (the `parse_public` encoding).
+///
+/// # Errors
+/// `Err` if the TPM handle or the ReadPublic reply cannot be obtained or parsed.
     pub fn ak_public(&self) -> Result<Vec<u8>, String> {
         self.public_of(self.ak)
     }
@@ -192,6 +223,15 @@ impl Attestor {
         Ok(Certified { key_public: self.public_of(self.key)?, attest, signature })
     }
 
+    /// The boot PCRs, signed over `signed` (a device proof's signing input).
+    pub fn quote(&self, signed: &[u8]) -> Result<Quote, String> {
+        let qualifying: [u8; 32] = Sha256::digest(signed).into();
+        // TPM2_Quote's reply is laid out like TPM2_Certify's.
+        let (attest, signature) = parse_certify(&self.submit(&quote_command(self.handle(self.ak)?, &qualifying))?)?;
+        let engine = base64::engine::general_purpose::STANDARD;
+        Ok(Quote { attest: engine.encode(attest), signature: engine.encode(signature) })
+    }
+
     /// The `attestation` object of POST /api/enrol (server/utils/attestation.ts).
     pub fn answer(&self, challenge: &Challenge, signed: &[u8]) -> Result<serde_json::Value, String> {
         let engine = base64::engine::general_purpose::STANDARD;
@@ -208,17 +248,42 @@ impl Attestor {
     }
 }
 
+/// What `certify` returns: the certified key's public half (TPM2B_PUBLIC), the
+/// TPM's signed statement about it (TPMS_ATTEST), and the AK's signature over it.
 pub struct Certified {
+    /// The certified key's public half, TPM2B_PUBLIC form.
     pub key_public: Vec<u8>,
+    /// The TPM's TPMS_ATTEST statement about that key.
     pub attest: Vec<u8>,
+    /// The AK's signature over `attest`.
     pub signature: Vec<u8>,
+}
+
+/// The TCG log of this boot, which replays to the quoted PCRs.
+pub fn boot_log() -> Result<Vec<u8>, String> {
+    let mut len = 0u32;
+    let read = |out: Option<*mut u8>, len: &mut u32| match unsafe { Tbsi_Get_TCG_Log_Ex(0, out, len) } {
+        0 => Ok(()),
+        rc => Err(format!("reading the boot log (0x{rc:08X})")),
+    };
+    // Asking for the size may itself report "too small"; only the second call counts.
+    let _ = read(None, &mut len);
+    let mut log = vec![0u8; len as usize];
+    read(Some(log.as_mut_ptr()), &mut len)?;
+    log.truncate(len as usize);
+    Ok(log)
 }
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
+/// A server challenge to answer: the session id, the credential blob to activate,
+/// and the encrypted secret that only this TPM's EK can unwrap.
 pub struct Challenge {
+    /// Server-issued challenge id; echoed back in the answer.
     pub challenge_id: String,
+    /// ActivateCredential credential blob (base64), from the server.
     pub credential: String,
+    /// Secret encrypted to this TPM's EK (base64); only this TPM can open it.
     pub encrypted_secret: String,
 }
 
@@ -311,6 +376,8 @@ mod tests {
         let certified = attestor.certify(b"signed request").unwrap();
         let ak_public = attestor.ak_public().unwrap();
         let ek = attestor.ek_cert();
+        let quote = attestor.quote(b"signed request").unwrap();
+        let log = boot_log().unwrap();
         if let Ok(out) = std::env::var("RUDRM_ATTEST_OUT") {
             let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
             let text = format!(
@@ -318,6 +385,7 @@ mod tests {
                 hex(&ak_public), hex(&certified.key_public), hex(&certified.attest), hex(&certified.signature),
                 hex(&made.public_spki_der().unwrap()), ek.as_ref().map(|c| hex(c)).unwrap_or_default(),
             );
+            let text = format!("{text}quoteAttest={}\nquoteSignature={}\ntcgLog={}\n", quote.attest, quote.signature, hex(&log));
             std::fs::write(out, text).unwrap();
         }
         drop(attestor);
@@ -325,5 +393,24 @@ mod tests {
         made.delete().unwrap();
         assert_eq!(&certified.attest[..6], &[0xff, b'T', b'C', b'G', 0x80, 0x17]);
         assert!(ek.is_ok(), "{ek:?}");
+    }
+
+    #[test]
+    fn quote_command_selects_the_boot_pcrs() {
+        let c = quote_command(0x80000002, &[9; 32]);
+        assert_eq!(&c[..2], &[0x80, 0x02]);
+        assert_eq!(u32::from_be_bytes(c[2..6].try_into().unwrap()) as usize, c.len());
+        assert_eq!(&c[6..10], &[0, 0, 1, 0x58]);
+        assert_eq!(&c[10..14], &[0x80, 0, 0, 2]);
+        assert_eq!(&c[27..29], &[0, 32]);
+        // No scheme override; one SHA-256 bank; PCRs 0,2,4,7,11,12,13,14.
+        assert_eq!(&c[61..], &[0, 0x10, 0, 0, 0, 1, 0, 0x0b, 3, 0x95, 0x78, 0]);
+    }
+
+    #[test]
+    fn the_quoted_digest_is_the_end_of_the_statement() {
+        let attest = [&[0xff, b'T', b'C', b'G', 0x80, 0x18][..], &[0; 40], &[0, 32], &[7; 32]].concat();
+        assert_eq!(quoted_digest(&attest).unwrap(), [7; 32]);
+        assert!(quoted_digest(&[1, 2, 3]).is_err());
     }
 }

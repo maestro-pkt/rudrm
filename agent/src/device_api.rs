@@ -22,6 +22,11 @@ use std::sync::Arc;
 
 // The HTTP client (which pools connections), the server's base URL, and the
 // signer.
+/// An HTTPS client whose requests carry device proof: the connection pool,
+/// the server base URL, and the signer that proves the machine.
+///
+/// Optionally also presents the person's client certificate over mTLS
+/// (clip routes only; the viewer needs signatures, not a user cert).
 pub struct DeviceApi {
     client: reqwest::Client,
     server: String,
@@ -34,6 +39,12 @@ impl DeviceApi {
     // Two ways to build the client: without a user certificate (the viewer, which
     // only needs signatures), or presenting the person's certificate (Office clips).
     // `Option<UserCert>` is the "optional argument".
+/// Builds the client against `server`, trusting `ca_bundle` and signing with
+/// `signer`; presents the person's certificate when `user` is given.
+///
+/// # Errors
+/// `Err` if the CA bundle cannot be read or parsed, or the client cannot
+/// be built.
     pub fn new(
         server: &str,
         ca_bundle: &Path,
@@ -115,6 +126,9 @@ impl DeviceApi {
         if let Some(t) = &signed.tpm_signature {
             fields.insert("tpmSignature".into(), b64(t));
         }
+        if let Some(quote) = &signed.quote {
+            fields.insert("quote".into(), serde_json::json!(quote));
+        }
         Ok(fields)
     }
 
@@ -133,6 +147,12 @@ impl DeviceApi {
 }
 
 // The exact bytes that get signed: "nonce" or "nonce\npurpose".
+/// The exact bytes that get signed: the bare nonce, or `nonce` plus a newline
+/// plus the purpose.
+///
+/// This is a wire contract with `server/utils/device-auth.ts` and must match
+/// it byte for byte; the empty purpose is the attestation case (`attest.rs`).
+/// Changing either side without the other breaks every device-signed route.
 pub fn signing_input(nonce: &str, purpose: &str) -> String {
     if purpose.is_empty() {
         nonce.to_string()

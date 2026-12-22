@@ -1,3 +1,14 @@
+/**
+ * @module db/schema
+ * The Drizzle schema: enums and tables for identity (users, devices, certs),
+ * content (content, segments, policies, content_recipients), rights
+ * (licenses, leases, clip_grants, shares), extensions/print requests, and
+ * revocation/audit. Field-level meaning lives in the inline comments;
+ * migrations under server/drizzle/ track this file (npm run db:generate).
+ * Invariants enforced in app code, not just here: recipient tiers subset of
+ * the item's superset, share ranges never wider than the sharer's, cert
+ * fingerprints channel-bind licenses (see utils/access.ts, utils/lease-core.ts).
+ */
 import { sql } from "drizzle-orm";
 import {
   bigserial,
@@ -15,21 +26,34 @@ import {
 
 // --- enums -------------------------------------------------------------
 
+/** The endpoint tier enum: E (enforced) or D (deterrence). */
 export const tierEnum = pgEnum("tier", ["E", "D"]);
 // "document" (milestone 8): text and images together, from the console editor.
+/** What kind of item it is: plain text, a plain image, or a mixed document. */
 export const contentTypeEnum = pgEnum("content_type", ["text", "image", "document"]);
+/** Item lifecycle: draft (ingesting), active (licensable), revoked. */
 export const contentStatusEnum = pgEnum("content_status", ["draft", "active", "revoked"]);
 // rich_text: one block of a document; its plaintext is JSON {b, t, m} (block
 // type, text, marks), so formatting is encrypted along with the words.
+/** Segment kinds: a text paragraph, an image tile, or one rich-text document block. */
 export const segmentKindEnum = pgEnum("segment_kind", ["text_paragraph", "image_tile", "rich_text"]);
+/** Who a cert row belongs to: a person (browser) or a device (agent). */
 export const certOwnerTypeEnum = pgEnum("cert_owner_type", ["user", "device"]);
+/** Which CA hierarchy issued a cert: classical (ECDSA) or PQ (ML-DSA). */
 export const certHierarchyEnum = pgEnum("cert_hierarchy", ["classical", "pq"]);
+/** Whether a person may sign in: active or disabled. */
 export const userStatusEnum = pgEnum("user_status", ["active", "disabled"]);
+/** Whether a device may attest/lease: active or revoked (retired). */
 export const deviceStatusEnum = pgEnum("device_status", ["active", "revoked"]);
+/** Fleet-enrolment queue state: pending admin approval, approved, or rejected. */
 export const enrolmentStatusEnum = pgEnum("enrolment_status", ["pending", "approved", "rejected"]);
+/** How a device was admitted: company machine cert, admin approval, or the dev seed. */
 export const deviceMethodEnum = pgEnum("device_method", ["machine_cert", "approval", "seed"]);
+/** Office target apps a clip can be redeemed into. */
 export const targetAppEnum = pgEnum("target_app", ["word", "ppt"]);
+/** Whether a share/clip covers the whole item or a segment range. */
 export const rangeKindEnum = pgEnum("range_kind", ["whole", "range"]);
+/** What a revocations row (utils/revoke.ts) killed. */
 export const revocationTargetEnum = pgEnum("revocation_target", [
   "cert",
   "license",
@@ -41,6 +65,7 @@ export const revocationTargetEnum = pgEnum("revocation_target", [
 
 // --- identity ------------------------------------------------------------
 
+/** People: identity, roles (canCreate/canReceive/isAdmin), 7-digit user number, status. */
 export const users = pgTable("users", {
   id: uuid().defaultRandom().primaryKey(),
   email: text().notNull(),
@@ -66,11 +91,13 @@ export const users = pgTable("users", {
 
 // What is known about a device's TPM (utils/attestation.ts). `exempt` is only
 // ever set by an administrator.
+/** What is known about a device's TPM: unverified, verified by attestation, or admin-exempt. */
 export const hardwareStatusEnum = pgEnum("hardware_status", ["unverified", "verified", "exempt"]);
 
 // A machine running rudrm-agent. It belongs to no one: any enrolled person can
 // use it, and is proven separately by their own certificate. This row is the
 // authority on the device's keys - there is no device certificate.
+/** Enrolled machines (no owner): ML-DSA + TPM keys, fingerprint, admission method/identity. */
 export const devices = pgTable("devices", {
   id: uuid().defaultRandom().primaryKey(),
   name: text().notNull(),
@@ -93,12 +120,18 @@ export const devices = pgTable("devices", {
   akPublic: text("ak_public"), // TPMT_PUBLIC of the attestation key, base64
   ekHash: text("ek_hash"),
   ekMaker: text("ek_maker"),
+  // The last boot this device reported (api/attest/boot.post.ts). `bootProblems`
+  // empty means it passed.
+  bootPcrDigest: text("boot_pcr_digest"),
+  bootProblems: text("boot_problems"),
+  bootReportedAt: timestamp("boot_reported_at", { withTimezone: true }),
 }, (table) => [
   uniqueIndex("devices_key_fingerprint_idx").on(table.keyFingerprint),
 ]);
 
 // A machine that asked to be enrolled and has not been admitted yet (POST
 // /api/enrol, utils/enrolment.ts). Approved requests keep their row and name the device.
+/** Machines awaiting admin admission (or decided): keys, reason, and the linking device once approved. */
 export const deviceEnrolments = pgTable("device_enrolments", {
   id: uuid().defaultRandom().primaryKey(),
   name: text().notNull(),
@@ -123,6 +156,7 @@ export const deviceEnrolments = pgTable("device_enrolments", {
 // Polymorphic: a cert belongs to either a user (browser client cert) or a
 // device (agent/service cert). ownerId is not FK-constrained across both
 // tables; ownerType disambiguates and the app layer enforces the join.
+/** Enrolled certificates by fingerprint (users and legacy devices); the mTLS lookup table. */
 export const certs = pgTable("certs", {
   id: uuid().defaultRandom().primaryKey(),
   ownerType: certOwnerTypeEnum("owner_type").notNull(),
@@ -152,6 +186,7 @@ export const certs = pgTable("certs", {
 
 // --- content ---------------------------------------------------------------
 
+/** Content items: creator, window/TTL defaults, tier superset, type/size, tombstone (deleted_at). */
 export const content = pgTable("content", {
   id: uuid().defaultRandom().primaryKey(),
   title: text().notNull(),
@@ -180,6 +215,7 @@ export const content = pgTable("content", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
+/** Encrypted segments: object-store key, KMS-wrapped DEK, tile position, reading order. */
 export const segments = pgTable("segments", {
   id: uuid().defaultRandom().primaryKey(),
   contentId: uuid("content_id").notNull().references(() => content.id),
@@ -206,6 +242,7 @@ export const segments = pgTable("segments", {
 ]);
 
 // Per-tier rights for a content item (view / clip:word / clip:ppt / share / shareWhole).
+/** Per-tier rights snapshot source: view/clip-word/clip-ppt/share/share-whole/print-request. */
 export const policies = pgTable("policies", {
   id: uuid().defaultRandom().primaryKey(),
   contentId: uuid("content_id").notNull().references(() => content.id),
@@ -224,6 +261,7 @@ export const policies = pgTable("policies", {
 // Addressing: the creator's per-recipient tier + lease TTL assignment, set at
 // (or edited after) content creation. Distinct from `shares`, which is a
 // recipient extending access to someone new.
+/** Addressing: the creator's per-recipient tiers and optional lease-TTL override. */
 export const contentRecipients = pgTable("content_recipients", {
   id: uuid().defaultRandom().primaryKey(),
   contentId: uuid("content_id").notNull().references(() => content.id),
@@ -241,6 +279,7 @@ export const contentRecipients = pgTable("content_recipients", {
 
 // --- licenses / leases -------------------------------------------------------
 
+/** Issued licenses: cert-bound signed token, rights snapshot, expiry, attested device (Tier E). */
 export const licenses = pgTable("licenses", {
   id: uuid().defaultRandom().primaryKey(),
   contentId: uuid("content_id").notNull().references(() => content.id),
@@ -260,6 +299,7 @@ export const licenses = pgTable("licenses", {
   attestedDeviceId: uuid("attested_device_id").references(() => devices.id),
 });
 
+/** Leases: short-lived key deliveries, renewal chain (previousLeaseId/renewalCount), superseded flag. */
 export const leases = pgTable("leases", {
   id: uuid().defaultRandom().primaryKey(),
   licenseId: uuid("license_id").notNull().references(() => licenses.id),
@@ -274,6 +314,7 @@ export const leases = pgTable("leases", {
 
 // --- clipping / sharing -------------------------------------------------------
 
+/** Single-use ML-DSA clip grants: range/offsets, cert binding, redeem-by device + license. */
 export const clipGrants = pgTable("clip_grants", {
   id: uuid().defaultRandom().primaryKey(),
   contentId: uuid("content_id").notNull().references(() => content.id),
@@ -310,6 +351,7 @@ export const clipGrants = pgTable("clip_grants", {
   uniqueIndex("clip_grants_nonce_idx").on(table.nonce),
 ]);
 
+/** Shares: sharer-bounded tier/range/expiry grants from one person to another. */
 export const shares = pgTable("shares", {
   id: uuid().defaultRandom().primaryKey(),
   contentId: uuid("content_id").notNull().references(() => content.id),
@@ -332,9 +374,11 @@ export const shares = pgTable("shares", {
 // that one person a later end date (extendedUntil) without moving the item's
 // window for anyone else: utils/extensions.ts accessWindowEnd() is the one
 // place that applies it. "ended": the creator took an approval back early.
+/** Extension request kind: addressed ("recipient") access or one share. */
 export const extensionKindEnum = pgEnum("extension_kind", ["recipient", "share"]);
+/** Extension lifecycle: awaiting the creator, approved, declined, or ended early. */
 export const extensionStatusEnum = pgEnum("extension_status", ["pending", "approved", "declined", "ended"]);
-
+/** Per-person extension asks: one open request per person/item (partial unique index). */
 export const extensionRequests = pgTable("extension_requests", {
   id: uuid().defaultRandom().primaryKey(),
   contentId: uuid("content_id").notNull().references(() => content.id),
@@ -362,8 +406,10 @@ export const extensionRequests = pgTable("extension_requests", {
 // without watermarks. The creator decides; an approval is spent by one print
 // (status "used", usedAt) - /api/print-requests/:id/use. Clean tiles are served
 // only for a short while after that (utils/print-requests.ts).
+/** Print-request lifecycle: pending, approved (one print), declined, used. */
 export const printStatusEnum = pgEnum("print_status", ["pending", "approved", "declined", "used"]);
 
+/** One-print asks: justification, clean flag, one open request per person/item/kind. */
 export const printRequests = pgTable("print_requests", {
   id: uuid().defaultRandom().primaryKey(),
   contentId: uuid("content_id").notNull().references(() => content.id),
@@ -382,6 +428,7 @@ export const printRequests = pgTable("print_requests", {
     .where(sql`status = 'pending'`),
 ]);
 
+/** Revocation ledger: one row per killed cert/license/lease/share/device/clip grant. */
 export const revocations = pgTable("revocations", {
   id: uuid().defaultRandom().primaryKey(),
   targetType: revocationTargetEnum("target_type").notNull(),
@@ -394,6 +441,7 @@ export const revocations = pgTable("revocations", {
 // Append-only, hash-chained: each row's hash covers its own fields plus the
 // previous row's hash, so the chain (not just a row) must be rewritten to
 // forge history. bigserial id preserves a strict, gap-free append order.
+/** Append-only hash-chained audit log (utils/audit.ts); bigserial id keeps append order strict. */
 export const auditLog = pgTable("audit_log", {
   id: bigserial({ mode: "number" }).primaryKey(),
   eventType: text("event_type").notNull(),

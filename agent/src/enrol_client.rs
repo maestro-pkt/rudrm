@@ -9,8 +9,11 @@
 //!
 //! Nothing here needs a person to run a command.
 
-use crate::attestation::{Attestor, Challenge, AK_KEY};
+use crate::attestation::{boot_log, quoted_digest, Attestor, Challenge, AK_KEY};
 use crate::config::AgentConfig;
+use crate::device_api::DeviceApi;
+use crate::signer::{self, DeviceSigner, Quote};
+use sha2::{Digest, Sha256};
 use crate::device_api::{purpose_digest, signing_input};
 use crate::device_key::DeviceKey;
 use crate::device_service::{log_to, read_device_id, SharedSigner, TpmSigner, SIGN_KEY};
@@ -41,7 +44,61 @@ pub enum Outcome {
         attested: bool,
     },
     Pending { code: String, reason: String },
+    /// The server refused this machine (bad evidence/machine cert).
     Rejected,
+}
+
+/// What a boot report is signed for (server/server/api/attest/boot.post.ts).
+pub fn boot_purpose(log: &[u8]) -> String {
+    let hex: String = Sha256::digest(log).iter().map(|b| format!("{b:02x}")).collect();
+    format!("boot\n{hex}")
+}
+
+/// The quoted PCR digest, if it is not the one the server last accepted.
+pub fn to_report(quote: Option<&Quote>, reported: Option<[u8; 32]>) -> Option<[u8; 32]> {
+    let attest = base64::engine::general_purpose::STANDARD.decode(&quote?.attest).ok()?;
+    quoted_digest(&attest).ok().filter(|d| reported != Some(*d))
+}
+
+/// How often the service looks whether its boot PCRs moved.
+const BOOT_CHECK: Duration = Duration::from_secs(60);
+
+async fn report_boot(cfg: &AgentConfig, signer: Arc<dyn DeviceSigner>, reported: &mut Option<[u8; 32]>) -> Result<(), String> {
+    // Signing anything yields a quote; this signature is never sent.
+    let probe = signer::sign(signer.clone(), "boot-state-probe-only".into(), String::new()).await?;
+    let Some(digest) = to_report(probe.quote.as_ref(), *reported) else {
+        return Ok(());
+    };
+    let log = tokio::task::spawn_blocking(boot_log).await.map_err(|e| e.to_string())??;
+    let api = DeviceApi::new(&cfg.server, &cfg.ca_bundle, signer, None)?;
+    let mut fields = serde_json::Map::new();
+    fields.insert("log".into(), base64::engine::general_purpose::STANDARD.encode(&log).into());
+    let reply: Value = api.signed_post("/api/attest/boot", &boot_purpose(&log), fields).await?;
+    *reported = Some(digest);
+    if let Some(reasons) = reply["reasons"].as_array().filter(|r| !r.is_empty()) {
+        log_to(&crate::device_service::data_dir(), &format!("the server rejected this boot: {}", Value::Array(reasons.clone())));
+    }
+    Ok(())
+}
+
+/// Tells the server how this machine booted, once per boot state. It fails until
+/// the server has this machine's attestation key, so a repeat is logged once.
+pub async fn boot_loop(cfg: AgentConfig, signer: SharedSigner) {
+    let (mut reported, mut last_error) = (None, String::new());
+    loop {
+        let current = signer.read().ok().and_then(|s| s.clone().ok());
+        if let Some(current) = current {
+            match report_boot(&cfg, current, &mut reported).await {
+                Ok(()) => last_error.clear(),
+                Err(e) if e != last_error => {
+                    log_to(&crate::device_service::data_dir(), &format!("boot report: {e}"));
+                    last_error = e;
+                }
+                Err(_) => {}
+            }
+        }
+        tokio::time::sleep(BOOT_CHECK).await;
+    }
 }
 
 /// The text both keys sign after the nonce. `server/utils/enrolment.ts` `enrolPurpose` builds the same.
@@ -98,7 +155,9 @@ pub fn sanitize_name(raw: &str) -> String {
 pub struct State {
     /// `enrolled`, `pending`, `rejected` or `error`.
     pub status: String,
+    /// Pending-enrolment code to quote to an administrator.
     pub code: Option<String>,
+    /// Why pending/rejected, when the server gave one.
     pub reason: Option<String>,
     /// Unix seconds of the last time the server enrolled or re-verified this machine.
     pub verified_at: Option<u64>,
@@ -457,5 +516,22 @@ mod tests {
         // A file written before this field existed reads as not attested.
         let old: State = serde_json::from_str(r#"{"status":"enrolled","code":null,"reason":null,"verifiedAt":1}"#).unwrap();
         assert!(!old.attested);
+    }
+
+    #[test]
+    fn the_boot_report_is_signed_as_the_server_expects() {
+        assert_eq!(boot_purpose(b"hello"), "boot\n2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
+    }
+
+    #[test]
+    fn a_boot_is_reported_only_when_it_differs_from_the_last_one_accepted() {
+        let quote = |digest: u8| crate::signer::Quote {
+            attest: base64::engine::general_purpose::STANDARD.encode([&[0u8; 8][..], &[0, 32], &[digest; 32]].concat()),
+            signature: String::new(),
+        };
+        assert_eq!(to_report(Some(&quote(1)), None), Some([1; 32]));
+        assert_eq!(to_report(Some(&quote(1)), Some([1; 32])), None);
+        assert_eq!(to_report(Some(&quote(2)), Some([1; 32])), Some([2; 32]));
+        assert_eq!(to_report(None, None), None, "no quote, nothing the server could check");
     }
 }

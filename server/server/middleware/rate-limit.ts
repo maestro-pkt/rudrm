@@ -1,3 +1,12 @@
+/**
+ * @module middleware/rate-limit
+ * Token-bucket rate limits (threat model T-16/T-31/T-32) on rights-issuing
+ * routes and the expensive authenticated GETs (segment/font). Keyed by the
+ * client cert fingerprint (mtls.ts runs first, file-name order) or, for
+ * device-signed routes without a cert, the real client address
+ * (utils/client-address.ts). Over-limit: 429 with Retry-After. In-memory per
+ * process, like utils/events.ts; buckets are capped and refilled ones dropped.
+ */
 import { createError, defineEventHandler, setResponseHeader } from "h3";
 import type { MtlsContext } from "./mtls";
 import { clientAddress } from "../utils/client-address";
@@ -27,6 +36,7 @@ const FONT_BURST = Number(process.env.FONT_RATE_BURST ?? 10);
 const FONT_PER_MIN = Number(process.env.FONT_RATE_PER_MIN ?? 60);
 const MAX_BUCKETS = 50_000;
 
+/** One route group's bucket limits: burst size and refill per minute (0 disables the group). */
 interface GroupLimits { burst: number; perMin: number }
 
 const RIGHTS: GroupLimits = { burst: BURST, perMin: PER_MIN };
@@ -34,7 +44,11 @@ const CONTENT: GroupLimits = { burst: CONTENT_BURST, perMin: CONTENT_PER_MIN };
 const SEGMENT: GroupLimits = { burst: SEGMENT_BURST, perMin: SEGMENT_PER_MIN };
 const FONT: GroupLimits = { burst: FONT_BURST, perMin: FONT_PER_MIN };
 
-/** Route group + limits for a request, or undefined when not limited. */
+/**
+ * Route group + limits for a request, or undefined when not limited.
+ * @param method - HTTP method.
+ * @param path - request path (query already stripped by the caller).
+ */
 export function limitsFor(method: string, path: string): { group: string; limits: GroupLimits } | undefined {
   const p = path.replace(/\/+$/, "");
   if (method === "POST") {
@@ -43,7 +57,7 @@ export function limitsFor(method: string, path: string): { group: string; limits
     if (p === "/api/share") return { group: "share", limits: RIGHTS };
     if (p === "/api/content") return { group: "content", limits: CONTENT };
     if (p === "/api/clip" || p.startsWith("/api/clip/")) return { group: "clip", limits: RIGHTS };
-    if (p === "/api/attest" || p === "/api/attest/nonce") return { group: "attest", limits: RIGHTS };
+    if (p === "/api/attest" || p === "/api/attest/nonce" || p === "/api/attest/boot") return { group: "attest", limits: RIGHTS };
     if (p === "/api/enrol" || p === "/api/enrol/nonce" || p === "/api/enrol/challenge") return { group: "enrol", limits: RIGHTS };
     if (/^\/api\/(license|share)\/[^/]+\/revoke$/.test(p)) return { group: "revoke", limits: RIGHTS };
     if (p === "/api/print-requests" || p.startsWith("/api/print-requests/")) return { group: "print", limits: RIGHTS };
@@ -64,10 +78,16 @@ export function limitsFor(method: string, path: string): { group: string; limits
   return undefined;
 }
 
+/** One caller's bucket: tokens left and when it was last touched. */
 type Bucket = { tokens: number; at: number };
 const buckets = new Map<string, Bucket>();
 
-/** Takes one token; returns 0 if allowed, else the seconds until one is free. */
+/**
+ * Takes one token; returns 0 if allowed, else the seconds until one is free.
+ * @param key - bucket key (group|caller).
+ * @param limits - the group's burst/per-minute limits.
+ * @param now - current time in ms (injectable for tests).
+ */
 export function take(key: string, limits: GroupLimits = RIGHTS, now = Date.now()): number {
   const { burst, perMin } = limits;
   if (!(burst > 0 && perMin > 0)) return 0;
@@ -91,6 +111,7 @@ export function take(key: string, limits: GroupLimits = RIGHTS, now = Date.now()
   return Math.max(1, Math.ceil((1 - b.tokens) / rate / 1000));
 }
 
+/** Middleware: 429 + Retry-After when the caller's bucket for this route group is empty (see module note for keying). */
 export default defineEventHandler((event) => {
   const method = event.node.req.method ?? "GET";
   const path = (event.node.req.url ?? "").split("?")[0];

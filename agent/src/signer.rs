@@ -13,17 +13,34 @@ use std::path::Path;
 use std::sync::Arc;
 
 // The result of signing: two signatures over the same bytes.
+/// The two signatures over the same bytes: ML-DSA-65 always, plus the TPM's
+/// ECDSA P-256 half when the device key has one.
 pub struct DeviceSignature {
     /// ML-DSA-65 over `signing_input(nonce, purpose)`.
     pub signature: Vec<u8>,
     /// ECDSA P-256 over the same bytes, when the device key has a TPM half.
     pub tpm_signature: Option<Vec<u8>>,
+    /// The attestation key's statement of the boot PCRs, over the same bytes.
+    pub quote: Option<Quote>,
+}
+
+/// TPM2_Quote, both fields base64, as the server takes them.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Quote {
+    pub attest: String,
+    pub signature: String,
 }
 
 /// Synchronous (the TPM and the pipe are); async callers use [`sign`].
 // The interface (abstract class). `Send + Sync` are compile-time promises that
 // an implementation may be passed to, and shared between, threads. Methods with
 // a body here are defaults that an implementation may override.
+/// Anything that can sign as this device: a key file in-process, or the
+/// SYSTEM device service over its pipe. Callers ask for this trait and do
+/// not care which (see module docs).
+///
+/// Synchronous: the TPM and the pipe are; async callers use `sign` below.
+/// `sign` signs `signing_input(nonce, purpose)` from `device_api.rs`.
 pub trait DeviceSigner: Send + Sync {
     fn device_id(&self) -> &str;
     fn sign(&self, nonce: &str, purpose: &str) -> Result<DeviceSignature, String>;
@@ -41,6 +58,11 @@ pub trait DeviceSigner: Send + Sync {
 // `Arc<dyn DeviceSigner>` = shared_ptr<DeviceSigner>. Signing can take seconds
 // (TPM, pipe), so it runs on a worker thread to keep the event loop responsive.
 // `??`-like `?` here unwraps the "did the thread survive" layer.
+/// `signer.ready()` run off the async threads (signing can block on the TPM
+/// or the pipe); surfaces why nothing can be signed yet.
+///
+/// # Errors
+/// `Err` if the signer is not ready, or the worker thread died.
 pub async fn ready(signer: Arc<dyn DeviceSigner>) -> Result<(), String> {
     tokio::task::spawn_blocking(move || signer.ready()).await.map_err(|e| e.to_string())?
 }
@@ -55,12 +77,19 @@ pub async fn sign(signer: Arc<dyn DeviceSigner>, nonce: String, purpose: String)
 /// A device key this process reads from a PEM file.
 // Implementation 1: the key was read from a file into this process (developer
 // machines and tests).
+/// A device key this process holds in memory, loaded from a PEM file.
+/// Developer machines and tests only; a managed machine's key lives in the
+/// device service and never enters this process.
 pub struct FileSigner {
     device_id: String,
     key: DeviceKey,
 }
 
 impl FileSigner {
+/// Loads a `FileSigner` for `device_id` from the PEM key at `key`.
+///
+/// # Errors
+/// `Err` if the key file cannot be loaded (see `DeviceKey::load_from_pkcs8_pem`).
     pub fn load(device_id: &str, key: &Path) -> Result<Self, String> {
         Ok(Self { device_id: device_id.to_string(), key: DeviceKey::load_from_pkcs8_pem(key)? })
     }
@@ -72,13 +101,19 @@ impl DeviceSigner for FileSigner {
         &self.device_id
     }
     fn sign(&self, nonce: &str, purpose: &str) -> Result<DeviceSignature, String> {
-        Ok(DeviceSignature { signature: self.key.sign(signing_input(nonce, purpose).as_bytes()), tpm_signature: None })
+        Ok(DeviceSignature { signature: self.key.sign(signing_input(nonce, purpose).as_bytes()), tpm_signature: None, quote: None })
     }
 }
 
 /// The key file named by the settings, or (the managed case) the device
 /// service.
 // Factory: picks the implementation from the settings.
+/// The signer the config names: a key file, or (the managed case) the device
+/// service, which must already be running.
+///
+/// # Errors
+/// `Err` if neither is available; see `deferred_signer_from_config` for the
+/// start-at-sign-in variant that connects later.
 pub fn signer_from_config(cfg: &AgentConfig) -> Result<Arc<dyn DeviceSigner>, String> {
     build(cfg, false)
 }

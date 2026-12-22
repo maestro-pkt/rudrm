@@ -7,6 +7,12 @@ import { attestationMode } from "../../utils/attestation";
 import { requireAdmin } from "../../utils/auth";
 import { shortCode } from "../../utils/enrolment";
 
+/**
+ * @module api/admin/devices.get
+ * GET /api/admin/devices - queued enrolment requests (with read-out codes)
+ * plus enrolled devices, newest first. Admin cert only. Read-only; shows
+ * full key fingerprints beside the short code (the code is for reading aloud).
+ */
 export default defineEventHandler(async (event) => {
   await requireAdmin(event);
   const pending = await db.select().from(deviceEnrolments)
@@ -34,6 +40,8 @@ export default defineEventHandler(async (event) => {
       keyStorage: d.tpmPublicKeySpkiDer ? "tpm" : "software",
       hardware: d.hardware,
       ekMaker: d.ekMaker,
+      bootProblems: d.bootProblems,
+      bootReportedAt: d.bootReportedAt,
       machineIdentity: d.machineIdentity,
       enrolledAt: d.enrolledAt,
       verifiedAt: d.verifiedAt,

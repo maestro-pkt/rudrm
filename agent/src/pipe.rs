@@ -48,6 +48,10 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
 
+/// This user's pipe name: `\\.\pipe\rudrm-agent.<USERNAME>`, one per
+/// logged-on user. `\\.\` is local-machine only, so there is no network
+/// surface and remote clients are impossible by construction.
+/// Falls back to `unknown` if `USERNAME` is unset.
 pub fn pipe_name() -> String {
     let user = std::env::var("USERNAME").unwrap_or_else(|_| "unknown".into());
     format!(r"\\.\pipe\rudrm-agent.{user}")
@@ -55,9 +59,15 @@ pub fn pipe_name() -> String {
 
 /// What the pipe server needs to build a client for any person.
 // Fixed for the life of the server.
+/// What the pipe server needs to build a client for any person: server, CA
+/// bundle, and signer, fixed for the life of the server. The person
+/// (`pinned`) is the only part that can change, via the registered user.
 pub struct Settings {
+    /// Server base URL clips are leased from.
     pub server: String,
+    /// CA bundle the server's certificate is verified against.
     pub ca_bundle: PathBuf,
+    /// Device signer (via the device service, deferred if needed).
     pub signer: Arc<dyn DeviceSigner>,
     /// `--user` / `RUDRM_AGENT_USER`: fixed for this run.
     pub pinned: Option<String>,
@@ -74,7 +84,7 @@ mod tests {
             "dev-stub"
         }
         fn sign(&self, _nonce: &str, _purpose: &str) -> Result<DeviceSignature, String> {
-            Ok(DeviceSignature { signature: vec![1, 2, 3], tpm_signature: None })
+            Ok(DeviceSignature { signature: vec![1, 2, 3], tpm_signature: None, quote: None })
         }
     }
 
@@ -185,6 +195,23 @@ struct Ctx {
 /// store (a tray choice also wakes it at once).
 const IDENTITY_POLL: Duration = Duration::from_secs(2);
 
+/// Serves the Office named pipe until it fails.
+///
+/// Hardens this process first (lease keys pass through it), creates the pipe
+/// with an owner-only DACL, and re-reads the registered user every 2 s
+/// (a tray choice wakes it at once) so it can switch person in-process
+/// without restarting.
+///
+/// Trust boundary: unless `allow_any_client` (dev/testing only), each
+/// connection's process image must be genuine Microsoft-signed Word or
+/// PowerPoint (`authenticode.rs`); the DACL already limits the pipe to
+/// the current user. `hello` reports `deviceError`/`userError` instead of
+/// failing, because the pipe server starts at sign-in, possibly before the
+/// device service or enrolment exists.
+///
+/// # Errors
+/// `Err` if hardening or pipe creation fails, or the pipe serve loop ends
+/// with an error.
 pub async fn serve(settings: Settings, allow_any_client: bool, tray: bool) -> Result<(), String> {
     // The person's lease keys pass through this process.
     // (see harden.rs)
@@ -450,6 +477,7 @@ pub(crate) mod security {
 
     /// A security descriptor to create pipes with.
     // Owns a Windows-allocated security descriptor; `Drop` below frees it (RAII).
+/// A pipe security descriptor. Owns the Windows allocation; `Drop` frees it.
     pub struct PipeSd {
         sd: PSECURITY_DESCRIPTOR,
     }
@@ -467,6 +495,10 @@ pub(crate) mod security {
             Self::from_sddl(&format!("D:P(A;;GA;;;{sid})(A;;GA;;;SY)"))
         }
 
+/// Builds a descriptor from an SDDL string.
+///
+/// # Errors
+/// `Err` if the SDDL does not parse.
         pub fn from_sddl(sddl: &str) -> windows::core::Result<Self> {
             // To NUL-terminated UTF-16.
             let sddl: Vec<u16> = sddl.encode_utf16().chain([0]).collect();
@@ -482,6 +514,10 @@ pub(crate) mod security {
             Ok(Self { sd })
         }
 
+/// Creates a named-pipe server instance with this descriptor.
+///
+/// # Errors
+/// `Err` (io) if the pipe cannot be created.
         pub fn create(&self, opts: &mut ServerOptions, name: &str) -> std::io::Result<NamedPipeServer> {
             let mut sa = SECURITY_ATTRIBUTES {
                 nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
@@ -502,6 +538,10 @@ pub(crate) mod security {
 
     // From the process token: ask the size, fetch, convert to "S-1-5-..." text,
     // free. `&*(ptr as *const TOKEN_USER)` is a reinterpret_cast of the buffer.
+/// The current process's user SID as `S-1-5-...` text, for building DACLs.
+///
+/// # Errors
+/// `Err` if the token or SID cannot be read or converted.
     pub fn current_user_sid() -> windows::core::Result<String> {
         unsafe {
             let mut token = HANDLE::default();
@@ -522,6 +562,11 @@ pub(crate) mod security {
     }
 
     // Ask Windows which process is on the other end, then that process's .exe path.
+/// The image path of the process on the other end of `pipe`, for the
+/// Word/PowerPoint-only check.
+///
+/// # Errors
+/// `Err` if the client pid or its image path cannot be obtained.
     pub fn client_image_path(pipe: &NamedPipeServer) -> Result<PathBuf, String> {
         unsafe {
             let mut pid = 0u32;

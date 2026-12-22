@@ -134,6 +134,13 @@
       "when": 1797903169210,
       "tag": "0018_device_attestation",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797946581715,
+      "tag": "0019_device_boot_state",
+      "breakpoints": true
     }
   ]
 }

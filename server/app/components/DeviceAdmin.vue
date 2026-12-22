@@ -1,11 +1,30 @@
 <script setup lang="ts">
+/**
+ * DeviceAdmin: the "Devices" tab of the admin console (`pages/admin.vue`) —
+ * fleet enrolment queue and enrolled-device list (see CLAUDE.md "Fleet
+ * enrolment"). Machines whose enrolment presented no valid company machine
+ * certificate wait here for a human to admit or reject them; enrolled devices
+ * can be exempted from the TPM check or retired.
+ *
+ * Access: admin-only. The server re-checks the admin role on every route
+ * (`utils/auth.ts` `requireAdmin()`); this UI merely renders what the routes
+ * allow.
+ *
+ * Data flow: `GET /api/admin/devices` on mount; decisions POST to
+ * `/api/admin/device-enrolments/:id/{approve,reject}`, exemptions to
+ * `/api/admin/devices/:id/exempt`, retirement to `/api/admin/devices/:id/retire`
+ * (which also revokes the device's licenses server-side). Fetched from the
+ * browser only — SSR has no client cert.
+ * Lifecycle: after every mutation the whole list is reloaded; retired devices
+ * are hidden behind a toggle (their rows stay, like disabled users).
+ */
 // Admin -> Devices: machines waiting to be admitted (no company certificate),
 // and the enrolled ones, which can be retired. Fetches from the browser only.
 import { api } from "~/composables/useSession";
 
 type Hardware = "unverified" | "verified" | "exempt";
 interface Pending { hardware: Hardware; ekMaker: string | null; id: string; name: string; code: string; fingerprint: string; reason: string; machineIdentity: string | null; createdAt: string }
-interface Device { hardware: Hardware; ekMaker: string | null; id: string; name: string; method: string; status: string; keyStorage: string; machineIdentity: string | null; enrolledAt: string; verifiedAt: string | null; lastAttestationAt: string | null }
+interface Device { bootProblems: string | null; bootReportedAt: string | null; hardware: Hardware; ekMaker: string | null; id: string; name: string; method: string; status: string; keyStorage: string; machineIdentity: string | null; enrolledAt: string; verifiedAt: string | null; lastAttestationAt: string | null }
 
 const toast = useToast();
 const confirm = useConfirm();
@@ -17,6 +36,10 @@ const showRetired = ref(false);
 const retiredCount = computed(() => (data.value?.devices ?? []).filter((d) => d.status !== "active").length);
 const shownDevices = computed(() => (data.value?.devices ?? []).filter((d) => showRetired.value || d.status === "active"));
 
+/**
+ * Load pending enrolments + enrolled devices from `GET /api/admin/devices`.
+ * Called on mount and after every mutation; errors surface in the banner.
+ */
 async function load() {
   try {
     data.value = await api("/api/admin/devices");
@@ -33,6 +56,14 @@ function duplicate(p: Pending) {
     || (data.value?.devices ?? []).some((d) => d.status === "active" && d.name === p.name);
 }
 
+/**
+ * Approve or reject every selected pending enrolment, one request each.
+ *
+ * Sequential on purpose: if a request fails mid-batch the toast reports how
+ * many already succeeded ("N done, then it stopped") rather than claiming all
+ * or nothing. The selection is cleared and the list reloaded either way.
+ * @param action "approve" admits the machine(s) as devices; "reject" drops them
+ */
 async function decide(action: "approve" | "reject") {
   busy.value = true;
   let done = 0;
@@ -51,13 +82,22 @@ async function decide(action: "approve" | "reject") {
   }
 }
 
+/** Human label for a device/enrolment's TPM verification state. */
 const hardwareText = (r: { hardware: Hardware; ekMaker: string | null }) =>
   r.hardware === "verified" ? "Verified" : r.hardware === "exempt" ? "Allowed without check" : "Not verified";
 
+/**
+ * Confirm, then exempt one enrolled device from the TPM hardware check
+ * (`POST /api/admin/devices/:id/exempt`). Only offered in "require" mode for
+ * live, unverified devices (see template).
+ * @param d enrolled device to allow without the hardware check
+ */
 function exempt(d: Device) {
   confirm.require({
     header: `Allow ${d.name} without a hardware check?`,
-    message: "The server hasn't verified that this machine's key is in a real TPM. It will be able to open protected items anyway.",
+    message: d.bootProblems
+      ? `The server rejected this machine's boot (${d.bootProblems}). It will be able to open protected items anyway, and its boot won't be checked again.`
+      : "The server hasn't verified that this machine's key is in a real TPM. It will be able to open protected items anyway.",
     acceptProps: { label: "Allow" },
     rejectProps: { label: "Cancel", severity: "secondary", text: true },
     accept: async () => {
@@ -72,6 +112,12 @@ function exempt(d: Device) {
   });
 }
 
+/**
+ * Confirm, then retire one device (`POST /api/admin/devices/:id/retire`).
+ * Retirement revokes every license the device holds server-side (the response
+ * counts them for the toast); the machine must re-enrol to be used again.
+ * @param d enrolled device to retire
+ */
 function retire(d: Device) {
   confirm.require({
     header: `Retire ${d.name}?`,
@@ -150,8 +196,10 @@ function retire(d: Device) {
           <template #body="{ data: d }">
             {{ hardwareText(d) }}
             <div v-if="d.ekMaker" class="pq-muted small">{{ d.ekMaker }}</div>
+            <div v-if="d.bootProblems" class="pq-error small">Boot rejected: {{ d.bootProblems }}</div>
+            <div v-else-if="d.bootReportedAt" class="pq-muted small">Boot checked</div>
             <Button
-              v-if="data.attestation === 'require' && d.status === 'active' && d.hardware === 'unverified'"
+              v-if="data.attestation === 'require' && d.status === 'active' && (d.hardware === 'unverified' || (d.hardware === 'verified' && d.bootProblems))"
               label="Allow without check…" text size="small" :data-testid="`exempt-${d.name}`" @click="exempt(d)"
             />
           </template>

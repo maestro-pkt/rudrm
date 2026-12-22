@@ -26,6 +26,7 @@
 // shapes its job needs.
 use crate::config::AgentConfig;
 use crate::device_api::signing_input;
+use crate::attestation::{Attestor, AK_KEY};
 use crate::device_key::DeviceKey;
 use crate::signer::{DeviceSignature, DeviceSigner};
 use crate::tpm::TpmKey;
@@ -38,6 +39,8 @@ use std::sync::Arc;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
 
+/// The device pipe the helpers reach the service on. `\\.\pipe\` is
+/// local-machine only, so remote clients are impossible by construction.
 pub const DEVICE_PIPE: &str = r"\\.\pipe\rudrm-device";
 
 /// Longest request line (a sign request is about 300 bytes).
@@ -45,9 +48,15 @@ const MAX_LINE: u64 = 4096;
 
 // Which kind of helper is calling.
 #[derive(Clone, Copy, Debug, PartialEq)]
+/// Which installed helper (if any) is calling: only the same exe run as
+/// `viewer` or `pipe-server` may ask for signatures.
 pub enum CallerRole {
+    /// The installed exe run as `viewer` (protected viewer).
     Viewer,
+    /// The installed exe run as `pipe-server` (Office clips) — not with
+    /// `--allow-any-client`, which would let any process drive it.
     PipeServer,
+    /// Anything else: not this exe, or neither helper. Refused.
     Other,
 }
 
@@ -71,6 +80,8 @@ pub fn caller_role(image: &Path, own_exe: &Path, command_line: &str) -> CallerRo
 
 /// The server's nonces are base64url.
 // 16-128 characters from the base64url alphabet, so no newline can sneak in.
+/// Nonces are base64url, 16 to 128 characters, so no newline can smuggle a
+/// second line (a second action) into the signed bytes.
 pub fn valid_nonce(n: &str) -> bool {
     (16..=128).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
@@ -105,22 +116,36 @@ fn pipe_security() -> Result<security::PipeSd, String> {
 
 /// Names of the enrolled key's parts (`enroll.rs` makes them).
 pub const SIGN_KEY: &str = "RUDRM-Device-Sign";
+/// Name of the TPM RSA-2048 sealing key: encrypts the ML-DSA seed at rest.
 pub const SEAL_KEY: &str = "RUDRM-Device-Seal";
+/// File holding the TPM-sealed ML-DSA seed, next to `device.json`.
 pub const SEED_FILE: &str = "seed.sealed";
+/// File holding `{"deviceId": ...}` once the server has enrolled this machine.
 pub const ID_FILE: &str = "device.json";
 
 /// The enrolled key: ML-DSA-65 from a seed the TPM sealed, unsealed once and
 /// kept in memory, and an ECDSA P-256 key that never leaves the TPM.
 // The production implementation of DeviceSigner: both halves of the key.
+/// The enrolled device key: ML-DSA-65 unsealed from the TPM into memory, plus
+/// the ECDSA P-256 TPM key that signs beside it and never leaves the chip.
 pub struct TpmSigner {
     device_id: String,
     key: DeviceKey,
     tpm: TpmKey,
+    /// None on a TPM that can't make an attestation key; proofs then carry no quote.
+    attestor: Option<Attestor>,
 }
 
 impl TpmSigner {
     // Check nobody could have planted the files, read the sealed seed, have the TPM
     // decrypt it.
+/// Loads the enrolled key from the data directory, refusing anything a user
+/// could have planted: directory, parent, and key files must be SYSTEM-owned
+/// (or absent), then the TPM unseals the seed.
+///
+/// # Errors
+/// `Err` if ownership checks fail, files are missing or malformed, or the
+/// TPM cannot unseal.
     pub fn load(dir: &Path) -> Result<Self, String> {
         // Nothing a user could have planted or could change.
         crate::enroll::system_owned(dir)?;
@@ -136,7 +161,7 @@ impl TpmSigner {
         let sealed = std::fs::read(dir.join(SEED_FILE)).map_err(|e| format!("reading {SEED_FILE}: {e}"))?;
         let seed = TpmKey::open(SEAL_KEY, true)?.decrypt_oaep_sha256(&sealed)?;
         let seed: Zeroizing<[u8; 32]> = Zeroizing::new(seed.as_slice().try_into().map_err(|_| "the sealed seed is not 32 bytes")?);
-        Ok(Self { device_id, key: DeviceKey::from_seed(&seed), tpm: TpmKey::open(SIGN_KEY, true)? })
+        Ok(Self { device_id, key: DeviceKey::from_seed(&seed), tpm: TpmKey::open(SIGN_KEY, true)?, attestor: Attestor::open(AK_KEY, SIGN_KEY, true).ok() })
     }
 }
 
@@ -151,12 +176,16 @@ impl DeviceSigner for TpmSigner {
         let input = signing_input(nonce, purpose);
         Ok(DeviceSignature {
             signature: self.key.sign(input.as_bytes()),
-            tpm_signature: Some(self.tpm.sign_sha256_p1363(input.as_bytes())?.to_vec()),
+            tpm_signature: Some(self.tpm.sign_sha256_p1363(input.as_bytes())?.to_vec()), quote: self.attestor.as_ref().and_then(|a| a.quote(input.as_bytes()).ok()),
         })
     }
 }
 
 // The id recorded when the server enrolled this machine (enrol_client.rs).
+/// Reads the enrolled device id from `<dir>/device.json`.
+///
+/// # Errors
+/// `Err` if the file is missing (not enrolled yet) or has no `deviceId`.
 pub(crate) fn read_device_id(dir: &Path) -> Result<String, String> {
     let text = std::fs::read_to_string(dir.join(ID_FILE))
         .map_err(|_| "no device ID yet: the server has not given this machine one".to_string())?;
@@ -168,9 +197,13 @@ pub(crate) fn read_device_id(dir: &Path) -> Result<String, String> {
 
 // Where the key should come from.
 #[derive(Debug, PartialEq)]
+/// Where the device key should come from for this machine.
 pub enum SignerSource {
+    /// Enrolled: the TPM-sealed key in the data directory.
     Tpm,
+    /// Developer machine: a key file from the config, no sealed seed.
     File,
+    /// Nothing yet: the service is still enrolling this machine.
     None,
 }
 
@@ -200,6 +233,8 @@ pub fn load_signer(cfg: Option<AgentConfig>, dir: &Path) -> Result<Arc<dyn Devic
 /// installed, not yet enrolled machine says so) and reads it once, at start.
 // An alias: "a signer, or the reason there is none". The service keeps running
 // either way.
+/// The key, or the reason there is none. The service runs either way, so an
+/// unenrolled machine answers `hello` with why, instead of not answering.
 pub type Signer = Result<Arc<dyn DeviceSigner>, String>;
 
 /// The signer the pipe answers with. The enrolment loop (enrol_client.rs) fills it
@@ -207,6 +242,8 @@ pub type Signer = Result<Arc<dyn DeviceSigner>, String>;
 /// current value.
 pub type SharedSigner = Arc<std::sync::RwLock<Signer>>;
 
+/// Puts a `Signer` behind the shared lock the pipe answers with; the enrolment
+/// loop later stores the real key in the same cell.
 pub fn shared(signer: Signer) -> SharedSigner {
     Arc::new(std::sync::RwLock::new(signer))
 }
@@ -308,7 +345,7 @@ async fn answer(line: &str, signer: Signer, role: CallerRole) -> Result<Value, S
             }
             let signed = crate::signer::sign(signer, nonce, purpose).await?;
             let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
-            Ok(json!({"ok": true, "signature": b64(&signed.signature), "tpmSignature": signed.tpm_signature.as_deref().map(b64)}))
+            Ok(json!({"ok": true, "signature": b64(&signed.signature), "tpmSignature": signed.tpm_signature.as_deref().map(b64), "quote": signed.quote}))
         }
         _ => Err("unknown op".into()),
     }
@@ -372,6 +409,7 @@ use crate::pipe::security;
 
 // ------------------------------------------------------------------ service
 
+/// Windows service name (`RudrmDevice`), as installed by the MSI.
 pub const SERVICE_NAME: &str = "RudrmDevice";
 
 // Macro that writes the ServiceMain C entry point (`ffi_service_main`), which
@@ -501,6 +539,7 @@ fn service_body() -> Result<(), String> {
         // Settings from the machine and no key file: this is a managed machine, which
         // enrols itself (and shows its company certificate again now and then).
         if let Some(cfg) = cfg.filter(|c| !c.user_supplied && c.device_key.is_none()) {
+            tokio::spawn(crate::enrol_client::boot_loop(cfg.clone(), signer.clone()));
             tokio::spawn(crate::enrol_client::run_loop(cfg, data_dir(), signer.clone()));
         }
         tokio::select! {

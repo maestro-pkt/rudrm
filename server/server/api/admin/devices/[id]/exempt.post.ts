@@ -1,6 +1,7 @@
-// POST /api/admin/devices/:id/exempt - let a device work without a verified TPM
-// (only matters under DEVICE_ATTESTATION=require). Admin only, audited.
-import { and, eq } from "drizzle-orm";
+// POST /api/admin/devices/:id/exempt - let a device work without a verified TPM,
+// or with a boot the server rejected (only matters under
+// DEVICE_ATTESTATION=require). Admin only, audited.
+import { and, eq, isNotNull, or } from "drizzle-orm";
 import { createError, defineEventHandler, getRouterParam } from "h3";
 import { db } from "../../../../db";
 import { devices } from "../../../../db/schema";
@@ -8,15 +9,28 @@ import { appendAudit } from "../../../../utils/audit";
 import { requireAdmin } from "../../../../utils/auth";
 import { assertUuid } from "../../../../utils/ids";
 
+/**
+ * @module api/admin/devices/[id]/exempt.post
+ * POST /api/admin/devices/:id/exempt - mark an active device's hardware
+ * "exempt" so it works without a verified TPM (only matters under
+ * DEVICE_ATTESTATION=require). Admin cert only. 409 unless the device is active
+ * and either unverified or on a rejected boot. Audited
+ * ("device.hardware_exempted", with the boot problems overridden).
+ */
 export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");
   return db.transaction(async (tx) => {
     const [device] = await tx.update(devices).set({ hardware: "exempt" })
-      .where(and(eq(devices.id, id), eq(devices.status, "active"), eq(devices.hardware, "unverified")))
-      .returning({ id: devices.id, name: devices.name });
-    if (!device) throw createError({ statusCode: 409, statusMessage: "no active unverified device with this id" });
-    await appendAudit("device.hardware_exempted", caller.userId, null, { deviceId: device.id, name: device.name }, tx);
+      .where(and(
+        eq(devices.id, id), eq(devices.status, "active"),
+        or(eq(devices.hardware, "unverified"), and(eq(devices.hardware, "verified"), isNotNull(devices.bootProblems))),
+      ))
+      .returning({ id: devices.id, name: devices.name, bootProblems: devices.bootProblems });
+    if (!device) throw createError({ statusCode: 409, statusMessage: "no active unverified or boot-rejected device with this id" });
+    await appendAudit("device.hardware_exempted", caller.userId, null, {
+      deviceId: device.id, name: device.name, ...(device.bootProblems ? { bootProblems: device.bootProblems } : {}),
+    }, tx);
     return { deviceId: device.id };
   });
 });

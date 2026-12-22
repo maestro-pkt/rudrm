@@ -65,6 +65,8 @@ export interface DeviceProof {
   nonce: string;
   signature: string;
   tpmSignature?: string;
+  /** The TPM's quote of the boot PCRs over the same request, from the device service. */
+  quote?: { attest: string; signature: string };
 }
 
 // The server refused the device (revoked, owner disabled): reqwest's

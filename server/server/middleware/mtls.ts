@@ -2,6 +2,17 @@ import { X509Certificate } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TLSSocket, PeerCertificate } from "node:tls";
+/**
+ * @module middleware/mtls
+ * Client-certificate enforcement on every request (the app layer, because
+ * server/server.mjs sets rejectUnauthorized=false at the TLS layer so failures
+ * become a proper 401, not a dropped connection). Maps the cert's SHA-256
+ * fingerprint to an enrolled user/device, checks hierarchy + CRL revocation
+ * (utils/crl.ts, reread on change), and sets event.context.mtls for routes
+ * (utils/auth.ts on top of it). Exemptions are exact: device-signed paths
+ * (attestation/enrolment, authenticated in utils/device-auth.ts) and public
+ * paths (/, /favicon.ico, /api/session, /_nuxt/*) carry no data or keys.
+ */
 import { defineEventHandler, createError } from "h3";
 import { eq } from "drizzle-orm";
 import { db } from "../db";
@@ -10,6 +21,7 @@ import { currentRevokedSerials, isRevoked, type RevokedSet } from "../utils/crl"
 
 const PKI_OUT = process.env.PKI_OUT ?? join(process.cwd(), "..", "pki", "out");
 
+/** The identity mtls.ts established for a request: hierarchy + cert fingerprint, with userId (browser) or deviceId (agent). */
 export type MtlsContext =
   | { hierarchy: "classical" | "pq"; fingerprint: string; ownerType: "user"; userId: string }
   | { hierarchy: "classical" | "pq"; fingerprint: string; ownerType: "device"; deviceId: string };
@@ -18,7 +30,10 @@ export type MtlsContext =
 // from the TLS handshake alone (Node's chain validation never consults a
 // CRL; it only checks the cert signs up the chain to one of `ca`). The CRL
 // is reread whenever the file changes (utils/crl.ts, threat model T-08).
-/** The CRL-revoked serials per hierarchy (utils/recipients.ts uses them too). */
+/**
+ * The CRL-revoked serials per hierarchy (utils/recipients.ts uses them too).
+ * @returns the classical + PQ revoked sets (reread on CRL change, utils/crl.ts).
+ */
 export function revokedSerials(): { classical: RevokedSet; pq: RevokedSet } {
   return {
     classical: currentRevokedSerials(join(PKI_OUT, "classical", "intermediate", "intermediate.crl"), join(PKI_OUT, "classical", "intermediate", "intermediate.crt")),
@@ -35,6 +50,11 @@ export function revokedSerials(): { classical: RevokedSet; pq: RevokedSet } {
 // (npm run dev has no PKI) and kept; a rebuilt PKI needs a restart anyway.
 let intermediates: { classical: X509Certificate; pq: X509Certificate } | undefined;
 
+/**
+ * Which hierarchy issued a client cert, by issuer + key identifier (not CN).
+ * Intermediates are read once at first use; a rebuilt PKI needs a restart.
+ * @param cert - the peer certificate from the TLS socket.
+ */
 function hierarchyFor(cert: PeerCertificate): "classical" | "pq" | undefined {
   intermediates ??= {
     classical: new X509Certificate(readFileSync(join(PKI_OUT, "classical", "intermediate", "intermediate.crt"))),
@@ -60,13 +80,14 @@ function hierarchyFor(cert: PeerCertificate): "classical" | "pq" | undefined {
 // device signature says which machine.
 const DEVICE_SIGNED_PATHS = new Set([
   "/api/attest",
-  "/api/attest/nonce",
+  "/api/attest/nonce", "/api/attest/boot",
   // A new machine has no identity yet; utils/enrolment.ts checks its key signatures.
   "/api/enrol",
   "/api/enrol/nonce",
   "/api/enrol/challenge",
 ]);
 
+/** Whether `url` (query stripped, trailing slashes trimmed) is an exact device-signed path. */
 function isDeviceSignedPath(url: string): boolean {
   return DEVICE_SIGNED_PATHS.has((url.split("?")[0] ?? "").replace(/\/+$/, ""));
 }
@@ -79,13 +100,21 @@ function isDeviceSignedPath(url: string): boolean {
 const PUBLIC_PATHS = new Set(["/", "/favicon.ico", "/api/session"]);
 const PUBLIC_PREFIXES = ["/_nuxt/"];
 
+/** Whether `path` needs no certificate at all (landing page, its assets, /api/session). */
 function isPublicPath(path: string): boolean {
   return PUBLIC_PATHS.has(path) || PUBLIC_PREFIXES.some((p) => path.startsWith(p));
 }
 
+/** checkClientCert's outcome: the mapped identity, or why the cert failed (for a 401 / the session page). */
 export type CertCheck = { ok: true; context: MtlsContext } | { ok: false; reason: string };
 
-/** Every client-cert check, as a result instead of a thrown 401. */
+/**
+ * Every client-cert check, as a result instead of a thrown 401. (async DB lookup)
+ * Checks: a peer cert was presented and chains (TLS layer, rejectUnauthorized
+ * off in server.mjs so this can answer), hierarchy, fingerprint enrolled for an
+ * active owner, and serial not on the CRL.
+ * @param socket - the request's TLS socket.
+ */
 export async function checkClientCert(socket: TLSSocket): Promise<CertCheck> {
   const cert = socket.getPeerCertificate?.(true);
   if (!cert || Object.keys(cert).length === 0) {
@@ -118,6 +147,7 @@ export async function checkClientCert(socket: TLSSocket): Promise<CertCheck> {
   return { ok: true, context: { hierarchy, fingerprint, ownerType: "device", deviceId: certRow.ownerId } };
 }
 
+/** Middleware: authenticates the client cert (401 on failure), except device-signed/public paths and Nuxt's internal error render (see module note). */
 export default defineEventHandler(async (event) => {
   const path = (event.node.req.url ?? "").split("?")[0] ?? "";
   if (isDeviceSignedPath(path)) {

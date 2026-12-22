@@ -1,3 +1,12 @@
+/**
+ * @module utils/boot-log
+ * A device's TCG boot log, checked against its TPM quote
+ * (site/history/tpm-attestation-design.md). The log comes from the client, so
+ * nothing in it counts until it replays to the quoted PCRs - and replaying only
+ * covers each event's *digest*. An event's type and body are not measured. So
+ * every event in a PCR the policy reads must hash to its digest, and is judged by
+ * that body alone, whatever type it claims.
+ */
 // A device's TCG boot log, checked against its TPM quote
 // (site/history/tpm-attestation-design.md). The log comes from the client, so
 // nothing in it counts until it replays to the quoted PCRs - and replaying only
@@ -27,6 +36,7 @@ const SETTINGS = [
 ];
 const CONTAINER = 0x40000000;
 
+/** One parsed TCG log event: PCR index, event type, measured digest, and raw body. */
 interface BootEvent {
   pcr: number;
   type: number;
@@ -37,6 +47,11 @@ interface BootEvent {
 const malformed = () => new Error("malformed boot log");
 const sha256 = (...parts: Buffer[]) => createHash("sha256").update(Buffer.concat(parts)).digest();
 
+/**
+ * A bounds-checked little-endian cursor over the log:
+ * every read throws "malformed boot log" instead of running past the buffer.
+ * @param buf - the bytes to read from.
+ */
 function reader(buf: Buffer) {
   let at = 0;
   const take = (n: number) => {
@@ -46,6 +61,12 @@ function reader(buf: Buffer) {
   return { take, u16: () => take(2).readUInt16LE(0), u32: () => take(4).readUInt32LE(0), more: () => at < buf.length };
 }
 
+/**
+ * Parses a TCG "Spec ID Event03" log into events (SHA-256 bank required).
+ * @param log - the raw boot log bytes (client-supplied, at most 1 MiB).
+ * @returns the events in log order.
+ * @throws when the log is oversized, has no SHA-256 bank, or is malformed.
+ */
 function parse(log: Buffer): BootEvent[] {
   if (log.length > MAX_LOG) throw new Error("boot log is too large");
   const r = reader(log);
@@ -79,6 +100,12 @@ function parse(log: Buffer): BootEvent[] {
   return events;
 }
 
+/**
+ * Replays events into PCR values (extend = SHA-256 of previous || digest),
+ * handling the locality-0 no-action event firmware records without extending.
+ * @param events - parsed log events.
+ * @returns PCR index -> final value (only PCRs that were extended).
+ */
 function replay(events: BootEvent[]): Map<number, Buffer> {
   const pcrs = new Map<number, Buffer>();
   for (const e of events) {
@@ -103,15 +130,28 @@ function secureBootValue(body: Buffer): number | undefined {
   return dataLength === 1 ? body[32 + nameLength] : 0;
 }
 
+/** The variable itself, as opposed to one entry of it: a chain of EFI_SIGNATURE_LISTs. */
+function isSignatureLists(data: Buffer): boolean {
+  let at = 0;
+  while (at + 28 <= data.length) {
+    const size = data.readUInt32LE(at + 16);
+    if (size < 28 || at + size > data.length) return false;
+    at += size;
+  }
+  return at > 0 && at === data.length;
+}
+
 /**
- * For an event that measures a `db` entry (the variable itself, or the authority
- * an image was accepted under): the SHA-256 of what follows the owner GUID.
+ * For an authority event (the `db` entry an image was accepted under): the
+ * SHA-256 of what follows the owner GUID. The type isn't measured, so the shape
+ * of what was is what tells an authority from the measurement of `db`.
  */
-function dbEntry(body: Buffer): string | undefined {
+function dbAuthority(body: Buffer): string | undefined {
   if (body.length < 32) return undefined;
   const nameLength = Number(body.readBigUInt64LE(16)) * 2;
   if (body.subarray(32, 32 + nameLength).toString("utf16le") !== "db") return undefined;
-  return sha256(body.subarray(32 + nameLength + 16)).toString("hex");
+  const data = body.subarray(32 + nameLength);
+  return isSignatureLists(data) ? undefined : sha256(data.subarray(16)).toString("hex");
 }
 
 /** The leaf tags of a PCR 12 event; containers hold more. None for a body that isn't tags. */
@@ -154,9 +194,11 @@ export function evaluateBootLog(log: Buffer, quote: { pcrs: number[]; pcrDigest:
   // Firmware closes its own PCR 7 measurements with a 4-byte separator; anything
   // the OS extends afterwards can't be what shows Secure Boot was on.
   let firmwareDone = false;
-  // The first image accepted after that is the boot manager. Unless Windows signed
-  // it, another system is running and can write PCR 12 as it likes.
-  let bootManagerCa: string | undefined;
+  // Whatever the firmware lets in can write the later PCRs as it likes. So the
+  // first thing after its separator has to be Windows' authority for the boot
+  // manager, and no other authority may appear anywhere.
+  let bootManagerIsWindows: boolean | undefined;
+  let otherAuthority = false;
   // Windows closes PCR 12 with a separator before it runs anything else.
   const openWindows = new Set<string>();
   let windowsDone = false;
@@ -167,7 +209,12 @@ export function evaluateBootLog(log: Buffer, quote: { pcrs: number[]; pcrDigest:
     // Every occurrence must be safe: a later event can't take back an earlier one.
     if (e.pcr === PCR_SECURE_BOOT) {
       if (e.body.length === 4) firmwareDone = true;
-      else if (firmwareDone) bootManagerCa ??= dbEntry(e.body);
+      else {
+        const authority = dbAuthority(e.body);
+        const windows = authority !== undefined && WINDOWS_BOOT_CAS.has(authority);
+        if (authority !== undefined && !windows) otherAuthority = true;
+        if (firmwareDone) bootManagerIsWindows ??= windows;
+      }
       const value = secureBootValue(e.body);
       if (value === undefined) continue;
       if (value !== 1) reasons.add("Secure Boot is off");
@@ -185,7 +232,7 @@ export function evaluateBootLog(log: Buffer, quote: { pcrs: number[]; pcrDigest:
     }
   }
   if (windowsDone) for (const name of openWindows) measured.add(name);
-  if (!bootManagerCa || !WINDOWS_BOOT_CAS.has(bootManagerCa)) reasons.add("the boot manager was not authorised by Windows");
+  if (!bootManagerIsWindows || otherAuthority) reasons.add("the boot manager was not authorised by Windows");
   for (const name of ["Secure Boot", ...SETTINGS.map((s) => s.name)]) {
     if (!measured.has(name)) reasons.add(`${name} was not measured`);
   }

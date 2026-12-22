@@ -1,14 +1,28 @@
+/**
+ * @module utils/attestation
+ * TPM key attestation at enrolment: is this device's signing key held in a TPM
+ * from a maker the operator trusts? The machine asks for a challenge
+ * (MakeCredential to its endorsement key, bound to its attestation key), then
+ * puts the recovered secret and a TPM2_Certify of its device key into the
+ * enrolment request. Called by api/enrol/challenge.post.ts (createChallenge)
+ * and utils/enrolment.ts (checkAttestation); EK chains are checked in
+ * utils/ek-cert.ts and TPM structures parsed in utils/tpm.ts. DEVICE_ATTESTATION
+ * selects off/report/require; an unrecognised value means require (fail closed).
+ * Challenges are in-memory, single-use, 60 s-lived and capped (2000).
+ */
 // TPM key attestation at enrolment (site/history/tpm-attestation-design.md):
 // is this device's signing key held in a TPM from a maker the operator trusts?
 // The machine asks for a challenge (MakeCredential to its endorsement key, bound
 // to its attestation key), then puts the recovered secret and a TPM2_Certify of
 // its device key into the enrolment request.
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual, createCipheriv, createDecipheriv } from "node:crypto";
 import { createError } from "h3";
 import { checkEkChain } from "./ek-cert.ts";
 import { makeCredential, parseAk, verifyCertify } from "./tpm.ts";
 
+/** How strictly enrolment requires TPM attestation: "off" ignores it, "report" records evidence, "require" refuses unverified devices. */
 export type AttestationMode = "off" | "report" | "require";
+/** What is known about a device's TPM: never checked, verified by attestation evidence, or exempted by an admin. */
 export type Hardware = "unverified" | "verified" | "exempt";
 
 /** DEVICE_ATTESTATION. A value nobody recognises means `require`, not "off". */
@@ -18,8 +32,14 @@ export function attestationMode(): AttestationMode {
   return value === "report" ? "report" : "require";
 }
 
+/**
+ * Whether a device's hardware status may be used under the current mode:
+ * everything passes except an unverified device under "require".
+ * @param hardware - the device's recorded hardware status.
+ */
 export const hardwareAllowed = (hardware: Hardware) => attestationMode() !== "require" || hardware !== "unverified";
 
+/** The attestation evidence a machine returns with its enrolment request (all base64, except challengeId). */
 export interface Attestation {
   challengeId: string;
   secret: string;
@@ -28,6 +48,7 @@ export interface Attestation {
   signature: string;
 }
 
+/** Evidence remembered from a challenge: the attestation key's public area and which maker the EK chain verified to. */
 export interface Evidence {
   akPublic: string;
   ekHash: string;
@@ -35,16 +56,53 @@ export interface Evidence {
 }
 
 const TTL_MS = 60_000;
-/** Unauthenticated callers fill this map, so it is capped; each entry costs them an EK chain. */
-const MAX_CHALLENGES = 2_000;
-/** And one endorsement key can't take the map over: it gets this many, oldest dropped first. */
-const MAX_PER_EK = 4;
 const MAX_CHAIN = 5;
 const MAX_FIELD = 8192;
-const challenges = new Map<string, { secret: Buffer; evidence: Evidence; expiresAt: number }>();
+
+// A challenge is not stored: its id is the expected secret and the evidence,
+// sealed with a key only this process has. Unauthenticated callers therefore
+// have nothing to fill up or to push each other out of. Single-process, like
+// the nonces: an id from before a restart simply fails.
+const sealKey = randomBytes(32);
+/** Secrets already answered for, until their challenge would have expired anyway. */
+const spent = new Map<string, number>();
+
+interface Challenge { secret: string; evidence: Evidence; expiresAt: number }
+
+function seal(challenge: Challenge): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", sealKey, iv);
+  const body = Buffer.concat([cipher.update(JSON.stringify(challenge), "utf8"), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
+}
+
+/** The challenge behind `id`, once; nothing for a forged, expired or answered one. */
+function redeem(id: string): Challenge | undefined {
+  const raw = Buffer.from(id, "base64url");
+  if (raw.length <= 28) return undefined;
+  let challenge: Challenge;
+  try {
+    const decipher = createDecipheriv("aes-256-gcm", sealKey, raw.subarray(0, 12), { authTagLength: 16 });
+    decipher.setAuthTag(raw.subarray(12, 28));
+    challenge = JSON.parse(Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8"));
+  } catch {
+    return undefined;
+  }
+  for (const [secret, expiresAt] of spent) if (expiresAt < Date.now()) spent.delete(secret);
+  if (challenge.expiresAt < Date.now() || spent.has(challenge.secret)) return undefined;
+  spent.set(challenge.secret, challenge.expiresAt);
+  return challenge;
+}
 
 const isBase64 = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= MAX_FIELD;
 
+/**
+ * API step 1 (async): verifies the EK chain, mints a secret, and returns the
+ * MakeCredential credential + encrypted secret only that TPM can open.
+ * @param body - JSON body with `ekChain` (base64 certs, leaf first) and `akPublic` (base64 TPMT_PUBLIC).
+ * @returns the challenge to answer, or `{ reason }` when attestation is off or the EK chain/AK is refused (a refusal is an answer, not an error).
+ * @throws 400 for a malformed body, 429 when too many challenges are outstanding.
+ */
 export async function createChallenge(body: { ekChain?: unknown; akPublic?: unknown } | undefined) {
   if (attestationMode() === "off") return { reason: "TPM attestation is off" };
   const { ekChain, akPublic } = body ?? {};
@@ -61,16 +119,9 @@ export async function createChallenge(body: { ekChain?: unknown; akPublic?: unkn
     return { reason: `attestation key: ${(e as Error).message}` };
   }
 
-  for (const [id, c] of challenges) if (c.expiresAt < Date.now()) challenges.delete(id);
-  const sameEk = [...challenges].filter(([, c]) => c.evidence.ekHash === ek.ekHash);
-  for (const [id] of sameEk.slice(0, Math.max(0, sameEk.length - MAX_PER_EK + 1))) challenges.delete(id);
-  if (challenges.size >= MAX_CHALLENGES) {
-    throw createError({ statusCode: 429, statusMessage: "too many outstanding attestation challenges" });
-  }
   const secret = randomBytes(32);
-  const challengeId = randomBytes(16).toString("base64url");
-  challenges.set(challengeId, {
-    secret, evidence: { akPublic, ekHash: ek.ekHash, ekMaker: ek.maker }, expiresAt: Date.now() + TTL_MS,
+  const challengeId = seal({
+    secret: secret.toString("base64"), evidence: { akPublic, ekHash: ek.ekHash, ekMaker: ek.maker }, expiresAt: Date.now() + TTL_MS,
   });
   const { credential, encryptedSecret } = makeCredential(ek.publicKey, name, secret);
   return { challengeId, credential: credential.toString("base64"), encryptedSecret: encryptedSecret.toString("base64") };
@@ -79,6 +130,10 @@ export async function createChallenge(body: { ekChain?: unknown; akPublic?: unkn
 /**
  * `signed` is the enrolment request's signing input: the TPM's certification
  * carries its hash, so it can't be moved to another request.
+ * @param attestation - the evidence submitted with the enrolment request.
+ * @param signed - the enrolment request's signing input, bound into the Certify as extraData.
+ * @param tpmSpki - base64 SPKI of the device TPM key the Certify must name.
+ * @returns the stored evidence on success, or a reason; never throws for bad evidence.
  */
 export function checkAttestation(
   attestation: Attestation, signed: Buffer, tpmSpki: string,
@@ -86,11 +141,11 @@ export function checkAttestation(
   const fail = (reason: string) => ({ ok: false as const, reason: `TPM attestation: ${reason}` });
   const { challengeId, secret, keyPublic, certifyInfo, signature } = attestation ?? {};
   if (![challengeId, secret, keyPublic, certifyInfo, signature].every(isBase64)) return fail("incomplete");
-  const challenge = challenges.get(challengeId);
-  challenges.delete(challengeId); // single use, right answer or not
-  if (!challenge || challenge.expiresAt < Date.now()) return fail("invalid, expired or reused challenge");
+  const challenge = redeem(challengeId); // single use, right answer or not
+  if (!challenge) return fail("invalid, expired or reused challenge");
   const answer = Buffer.from(secret, "base64");
-  if (answer.length !== challenge.secret.length || !timingSafeEqual(answer, challenge.secret)) {
+  const expected = Buffer.from(challenge.secret, "base64");
+  if (answer.length !== expected.length || !timingSafeEqual(answer, expected)) {
     return fail("the TPM did not recover the secret");
   }
   try {

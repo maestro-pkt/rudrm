@@ -42,15 +42,26 @@ struct AttestRequest<'a> {
     signature: String,
     #[serde(rename = "tpmSignature", skip_serializing_if = "Option::is_none")]
     tpm_signature: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    quote: Option<crate::signer::Quote>,
 }
 
 // `Debug` makes the struct printable with {:?}.
 #[derive(Deserialize, Serialize, Debug)]
+/// The server's reply to a completed attestation: proof this device
+/// signed the nonce, plus the short-lived bearer token Tier E needs.
+///
+/// The token is a 5-minute bearer token for its owner and is only ever
+/// handed to the protected viewer page (`viewer.rs`), never to a browser
+/// tab: a token in a tab would be Tier E without capture protection.
 pub struct AttestResponse {
+    /// Whether the server accepted the attestation.
     pub attested: bool,
     #[serde(rename = "deviceId")]
+    /// The enrolled device this attests, as the server knows it.
     pub device_id: String,
     #[serde(rename = "verifiedAt")]
+    /// When the server verified the signatures (ISO-8601).
     pub verified_at: String,
     /// Signed by the server; makes a session Tier E (threat model T-01). The
     /// protected viewer (viewer.rs) passes it to its page, which sends it with
@@ -58,11 +69,24 @@ pub struct AttestResponse {
     #[serde(rename = "attestationToken")]
     pub attestation_token: String,
     #[serde(rename = "attestationExpiresAt")]
+    /// When `attestation_token` expires (ISO-8601); attest again to renew.
     pub attestation_expires_at: String,
 }
 
 // Run the whole exchange. `.await` is JS `await`, written after the expression so
 // it chains; `?` after it returns early on failure.
+/// Runs the full attestation exchange: fetch a nonce, sign it with the
+/// device key, and return the server's attestation response.
+///
+/// Auth is application-layer, not TLS-layer (see the module docs): plain
+/// HTTPS, then an ML-DSA signature over the single-use nonce (empty
+/// purpose; see `device_api.rs`). When the signer has a TPM half, its
+/// signature is sent too and the server requires both.
+///
+/// # Errors
+/// Returns `Err` if the CA bundle cannot be read or parsed, the HTTP
+/// client cannot be built, the nonce or attest request fails or returns
+/// a non-2xx status, the response cannot be parsed, or signing fails.
 pub async fn attest(
     server_base_url: &str,
     ca_cert_path: &Path,
@@ -108,6 +132,7 @@ pub async fn attest(
             nonce: &nonce_res.nonce,
             signature: b64(&signed.signature),
             tpm_signature: signed.tpm_signature.as_deref().map(b64),
+            quote: signed.quote.clone(),
         })
         .send()
         .await
@@ -151,6 +176,7 @@ mod tests {
             nonce: "n-1",
             signature: "AAAA".into(),
             tpm_signature: None,
+            quote: None,
         })
         .unwrap();
         assert_eq!(v, serde_json::json!({"deviceId": "dev-1", "nonce": "n-1", "signature": "AAAA"}));
@@ -164,6 +190,7 @@ mod tests {
             nonce: "n-1",
             signature: "AAAA".into(),
             tpm_signature: Some("BBBB".into()),
+            quote: None,
         })
         .unwrap();
         assert_eq!(v["tpmSignature"], "BBBB");

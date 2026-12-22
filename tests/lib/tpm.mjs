@@ -127,11 +127,15 @@ export const WINDOWS_BOOT_CA = readFileSync(new URL("./windows-uefi-ca-2023.der"
 
 /** PCR 7: which db certificate the firmware accepted an image under (EFI_VARIABLE_AUTHORITY). */
 export function bootAuthority(cert = WINDOWS_BOOT_CA) {
+  return { ...dbVariable(Buffer.concat([Buffer.alloc(16), cert])), type: 0x800000e0 };
+}
+
+/** PCR 7: an event about the `db` variable (EFI_VARIABLE_DATA). */
+export function dbVariable(data) {
   const le64 = (n) => Buffer.concat([le32(n), le32(0)]);
-  const data = Buffer.concat([Buffer.alloc(16), cert]);
   return {
     pcr: 7,
-    type: 0x800000e0,
+    type: 0x80000001,
     body: Buffer.concat([Buffer.alloc(16), le64(2), le64(data.length), Buffer.from("db", "utf16le"), data]),
   };
 }

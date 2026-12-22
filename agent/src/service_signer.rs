@@ -28,6 +28,9 @@ const SIGN_TIMEOUT: Duration = Duration::from_secs(10);
 /// Who must be on the other end of the pipe.
 // Which pipe owner we accept. The `Any` case exists only in test builds.
 #[derive(Clone, Copy, PartialEq)]
+/// Who must be on the other end of the device pipe.
+/// `Service`: the pipe owner is SYSTEM or Administrators (the real service).
+/// `Any`: tests only, where the fake service runs as the test user.
 pub enum Server {
     /// The installed service: the pipe's owner is SYSTEM or Administrators.
     /// Anyone can create the pipe name while the service is down, and would
@@ -39,6 +42,8 @@ pub enum Server {
 }
 
 // Holds what `hello` told us; it opens a new connection for each request.
+/// A signer that asks the device service for each signature over its pipe.
+/// Holds only what `hello` reported (device id, TPM?) — never the key.
 pub struct ServiceSigner {
     server: Server,
     pipe: String,
@@ -48,10 +53,23 @@ pub struct ServiceSigner {
 
 impl ServiceSigner {
     // `connect_to` takes the pipe name so tests can use their own.
+/// Connects to the installed device service on its well-known pipe.
+///
+/// # Errors
+/// `Err` if the service is not running/reachable, the pipe owner is not
+/// SYSTEM/Administrators, or its `hello` has no device id.
     pub fn connect() -> Result<Self, String> {
         Self::connect_to(DEVICE_PIPE, Server::Service)
     }
 
+/// Connects to `pipe`, requiring the owner required by `server`
+/// (`Service`: SYSTEM/Administrators; `Any`: tests only).
+///
+/// Verifying the owner matters while the service is down: anyone can create
+/// the pipe name then, and must not be able to answer as the device.
+///
+/// # Errors
+/// `Err` if unreachable, wrong owner, or `hello` has no device id.
     pub fn connect_to(pipe: &str, server: Server) -> Result<Self, String> {
         let hello = request(pipe, server, json!({"op": "hello"}), CONNECT_TIMEOUT)?;
         let device_id = hello.get("deviceId").and_then(Value::as_str).ok_or("device service: no deviceId")?;
@@ -80,7 +98,7 @@ impl DeviceSigner for ServiceSigner {
             signature: decode(res.get("signature").and_then(Value::as_str).ok_or("device service: no signature")?)?,
             // `.map(decode).transpose()?`: decode only if present, turning
             // Option<Result<..>> inside out so that `?` can report a decoding error.
-            tpm_signature: res.get("tpmSignature").and_then(Value::as_str).map(decode).transpose()?,
+            tpm_signature: res.get("tpmSignature").and_then(Value::as_str).map(decode).transpose()?, quote: res.get("quote").filter(|q| !q.is_null()).map(|q| serde_json::from_value(q.clone())).transpose().map_err(|e| format!("device service: {e}"))?,
         })
     }
 }
@@ -90,6 +108,11 @@ impl DeviceSigner for ServiceSigner {
 /// every sign-in, also on a machine that isn't enrolled yet.
 // A lazy wrapper: `inner` is filled by the first successful connection and reused
 // from then on.
+/// A `ServiceSigner` that connects on first use and keeps retrying until a
+/// service with a key appears: the pipe server's start-without-service case.
+///
+/// `deviceId` is empty and `ready()` errs while disconnected, so callers can
+/// say why (e.g. `hello`'s `deviceError`) instead of crashing at sign-in.
 pub struct DeferredSigner {
     pipe: String,
     server: Server,
@@ -97,10 +120,12 @@ pub struct DeferredSigner {
 }
 
 impl DeferredSigner {
+/// A deferred signer for the installed device service pipe.
     pub fn new() -> Self {
         Self::to(DEVICE_PIPE, Server::Service)
     }
 
+/// A deferred signer for `pipe`, requiring the owner required by `server`.
     pub fn to(pipe: &str, server: Server) -> Self {
         Self { pipe: pipe.to_string(), server, inner: OnceLock::new() }
     }
@@ -156,6 +181,10 @@ fn request(pipe: &str, server: Server, body: Value, timeout: Duration) -> Result
 /// elevated can give a pipe neither owner.
 // Is this object's owner SYSTEM or Administrators? A program run by an ordinary
 // user can't create such an object, so it proves the pipe is the real service's.
+/// Whether `object`'s owner is SYSTEM or Administrators.
+///
+/// A non-elevated user cannot give an object either owner, so this proves a
+/// pipe is the real service's and not an impostor's.
 pub fn owned_by_the_system(object: &std::fs::File) -> bool {
     use windows::Win32::Foundation::{LocalFree, HANDLE, HLOCAL};
     use windows::Win32::Security::Authorization::{GetSecurityInfo, SE_KERNEL_OBJECT};
@@ -328,5 +357,32 @@ mod tests {
         let err = tokio::task::spawn_blocking(move || ServiceSigner::connect_to(&n, Server::Service)).await.unwrap().err().unwrap();
         assert!(err.contains("not the RUDRM device service"), "{err}");
         waiting.abort();
+    }
+
+    /// The quote travels with the signatures from the service to its helpers.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_quote_comes_through_the_pipe() {
+        use crate::signer::{DeviceSignature, Quote};
+        struct Quoting;
+        impl DeviceSigner for Quoting {
+            fn device_id(&self) -> &str {
+                "dev-q"
+            }
+            fn sign(&self, _: &str, _: &str) -> Result<DeviceSignature, String> {
+                Ok(DeviceSignature { signature: vec![1], tpm_signature: Some(vec![2]), quote: Some(Quote { attest: "YQ==".into(), signature: "cw==".into() }) })
+            }
+        }
+        let name = format!(r"\\.\pipe\rudrm-device-test6-{}", std::process::id());
+        let served = name.clone();
+        let server = tokio::spawn(async move { crate::device_service::serve(&served, crate::device_service::shared(Ok(std::sync::Arc::new(Quoting))), true).await });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let signed = tokio::task::spawn_blocking(move || {
+            ServiceSigner::connect_to(&name, Server::Any).unwrap().sign("0123456789abcdefghij", "clip-redeem\n7c405506-a7d0-4b58-9a2a-f454813bea46")
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(signed.quote, Some(Quote { attest: "YQ==".into(), signature: "cw==".into() }));
+        server.abort();
     }
 }

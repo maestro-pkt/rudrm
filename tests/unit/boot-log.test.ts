@@ -3,7 +3,7 @@
 // log is the client's; only what replays to the quoted PCRs may be believed.
 import { createHash, randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { EV, bootAuthority, bootConfigEvent, bootLog, bootQuote, goodBoot, secureBootEvent } from "../lib/tpm.mjs";
+import { EV, bootAuthority, bootConfigEvent, bootLog, bootQuote, dbVariable, goodBoot, secureBootEvent } from "../lib/tpm.mjs";
 
 const { evaluateBootLog } = await import("../../server/server/utils/boot-log.ts");
 
@@ -54,6 +54,28 @@ describe("boot policy", () => {
     ]) {
       expect(judge(events)).toEqual(["the boot manager was not authorised by Windows"]);
     }
+  });
+
+  // One Windows authority is not enough: whatever else was let in can write the rest.
+  it("accepts no other authority anywhere, and nothing ahead of the boot manager's", () => {
+    const stranger = bootAuthority(Buffer.from("some other certificate authority"));
+    const odd = { pcr: 7, type: EV.eventTag, body: Buffer.from("something else") };
+    for (const events of [
+      [secureBoot, separator, authority, stranger, config, closed],
+      [secureBoot, stranger, separator, authority, config, closed],
+      [secureBoot, { ...stranger, type: EV.variableConfig }, separator, authority, config, closed],
+      [secureBoot, separator, odd, authority, config, closed],
+    ]) {
+      expect(judge(events)).toEqual(["the boot manager was not authorised by Windows"]);
+    }
+  });
+
+  it("does not take the measurement of db itself for an authority", () => {
+    // EFI_SIGNATURE_LIST: type GUID, list size, header size, entry size, one entry.
+    const list = Buffer.concat([Buffer.alloc(16, 1), Buffer.alloc(12), Buffer.alloc(48)]);
+    list.writeUInt32LE(list.length, 16);
+    list.writeUInt32LE(48, 24);
+    expect(judge([secureBoot, dbVariable(list), separator, authority, config, closed])).toEqual([]);
   });
 
   it("fails when a quote leaves out the PCRs the policy reads", () => {
