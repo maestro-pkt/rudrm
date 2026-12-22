@@ -1,14 +1,3 @@
-## build
-
-- [x] forgejo should have the container and the executable
-
-FORGEJO_TOKEN=48046a6d0e493065ae38c81fefd8fcf6db464bb7
-
-Set-Variable -Name "FORGEJO_TOKEN" -Value 48046a6d0e493065ae38c81fefd8fcf6db464bb7
-
-"$env:FORGEJO_TOKEN = "48046a6d0e493065ae38c81fefd8fcf6db464bb7"
-.\deploy\release.ps1 -Version 1.0.1 -AllowDirty
-
 ## add a new pki user
 
 ```

@@ -1,13 +1,29 @@
 TODO:
 
-- [ ] make git.thegoobs.com auto-build and run tests
-  - [ ] can be done for the node backend pieces
-  - [ ] how would it work for the windows pieces?
+- [x] make git.thegoobs.com auto-build and run tests
+  - [x] can be done for the node backend pieces
+  - [x] how would it work for the windows pieces?
   - [ ] On linux and mac systems could an equivilent agent be created to safely manage Tier E access to content?
     - [ ] What about on Android and iOs?
   - [ ] how would test failures be visible?
 
-- [ ] store linux vms on D:
+- [x] store linux vms on D:
+
+- [x] clean up leaked forgejo token
+- [ ] set up push from forgejo to github
+- [ ] make githun create the static landing page/docs site.
+- [ ] set up example.rudrm.org for people to experiment with
+- [ ] set up pki.rudrm.org for people to experiment with that offers 1 week keys
+
+- [ ] check licenses of bundled software
+- [ ] consider a SBOM (software bill of materials)
+- [ ] Add AI guided caveat to README.md. 30+ years of dev guiding and evaluating what the AI produced.
+- [ ] add LICENSE to installer
+
+```
+• Use Apache 2.0 for the installer scripts and wrapper. Most projects keep the build and installer scripts (e.g., WiX, NSIS, Inno Setup, or shell scripts) in the same repository under the same LICENSE file so contributors and users deal with a single legal framework.
+• Include required files in the output directory. Per the Apache License 2.0 application guidelines, the installer must drop a copy of the LICENSE file and any upstream NOTICE file into the top-level installation folder on the user's machine.
+```
 
 ## names
 
@@ -119,7 +135,7 @@ But there isn't anything listening on 4443 after I run ~/dev/rudrm/deploy$ docke
 
 - [ ] create a sample "authoring" app that creates protected content remotely
 - [ ] LOAD TESTING of different size notezs
-- [ ] The tests (.\tests npm run test) are hard coded to drm.local, localhost:8443 and rudrm.test. The tests need to preconfigure themselves. It is ok if the tests require their own nuxt-mtls container with a special test configuration that listens on special ports, etc in order to prove the application is working as intended.
+- [x] The tests (.\tests npm run test) are hard coded to drm.local, localhost:8443 and rudrm.test. The tests need to preconfigure themselves. It is ok if the tests require their own nuxt-mtls container with a special test configuration that listens on special ports, etc in order to prove the application is working as intended.
 -
 
 ## installer
@@ -145,9 +161,11 @@ seeded device alice-laptop (Tier E, device-01) (cert D8E5EC780AD6D524...)
 
 Limit with the install approach: The main limit: a local administrator, which includes anyone installing it themselves, could use their machine certificate to enroll a software key and copy it to another PC. Only TPM attestation would stop that, and it's left for later. Hardware Root Of Trust and Device Identity: TPM 2.0 supports a few options for proving a TPM identity to a third party. There are tradeoffs of privacy and security here. There are ways to prove to a remote system that a key is held by a TPM, without identifying a TPM device ID—this is known as anonymous attestation. You can also do the opposite—attesting a unique device ID—which is useful for, say, an enterprise VPN that requires signing in from a company-controlled device.
 
-- in a previous conversation about creating the installer, claude said the following two topics were not covered by the existing installer. By covering the two topics, how does that improve RUDRM?
+- [x] in a previous conversation about creating the installer, claude said the following two topics were not covered by the existing installer. By covering the two topics, how does that improve RUDRM?
   - **TPM key attestation and PCR quote** (`NCryptCreateClaim`, AIK, EK certificate chain to the TPM vendor). Phase A proves the key is non-exportable on _some_ TPM only by trusting enrolment. This needs its own plan.
   - **Authenticode-signing rudrm-agent and the MSI.** The add-in checks the install path instead.
+
+Your response:
 
 ```
 
@@ -182,13 +200,6 @@ What it doesn't change:
 
 Authenticode-signing the agent and the MSI
 
-# Free code signing for Open Source projects
-```
-
-https://signpath.org/
-
-```
-
 What changes today: The add-ins and the device service identify the agent by its install location (HKLM\...\InstallDir). That depends on Program Files staying write-protected. It says where the file is, not who built it or whether it was altered.
 
 With signing:
@@ -206,6 +217,12 @@ Together they turn "the device and agent are probably genuine" into something th
 
 Signing is the cheaper one: it needs a certificate and a few verification calls. TPM attestation is a larger piece of work, because it needs vendor EK chain handling and a quote verifier on the server.
 
+```
+
+# Free code signing for Open Source projects
+
+```
+https://signpath.org/
 ```
 
 ---
@@ -342,4 +359,5 @@ My recommendation is the unit review plus second check, round 1 of the cross-uni
 ```
 
 ```
+
 - [ ] Before the public launch: replace the placeholder source link https://example.com/rudrm-source in site/index.md and site/.vitepress/config.ts with the public repository URL
