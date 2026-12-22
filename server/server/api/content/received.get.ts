@@ -2,14 +2,15 @@
 // ("Sent to you" in the inbox), newest first. Addressing is the creator's own
 // grant, distinct from shares (GET /api/shares/inbox); before this route an
 // addressed item could only be opened from its ID. Metadata only. Like the
-// share inbox, ended items stay listed with their state rather than vanishing.
-import { desc, eq } from "drizzle-orm";
+// share inbox, ended items stay listed with their state rather than
+// vanishing. Creator-deleted items are the exception: they're gone.
+import { and, count, desc, eq, isNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { defineEventHandler } from "h3";
 import { db } from "../../db";
 import { content, contentRecipients, users } from "../../db/schema";
 import { requireUser } from "../../utils/auth";
-import { countRows, pageParams } from "../../utils/paging";
+import { pageParams } from "../../utils/paging";
 import { approvedExtensionsFor, latestRequestsBy } from "../../utils/extensions";
 
 export default defineEventHandler(async (event) => {
@@ -33,7 +34,7 @@ export default defineEventHandler(async (event) => {
     .from(contentRecipients)
     .innerJoin(content, eq(content.id, contentRecipients.contentId))
     .innerJoin(creator, eq(creator.id, content.createdBy))
-    .where(mine)
+    .where(and(mine, isNull(content.deletedAt)))
     .orderBy(desc(contentRecipients.createdAt), desc(content.id))
     .limit(limit)
     .offset(offset);
@@ -61,5 +62,12 @@ export default defineEventHandler(async (event) => {
         : "active",
     };
   });
-  return { rows: page, total: await countRows(contentRecipients, mine) };
+  const total = (
+    await db
+      .select({ n: count() })
+      .from(contentRecipients)
+      .innerJoin(content, eq(content.id, contentRecipients.contentId))
+      .where(and(mine, isNull(content.deletedAt)))
+  )[0].n;
+  return { rows: page, total };
 });

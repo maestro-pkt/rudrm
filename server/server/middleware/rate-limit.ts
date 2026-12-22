@@ -50,6 +50,11 @@ export function limitsFor(method: string, path: string): { group: string; limits
     if (p === "/api/extension-requests" || p.startsWith("/api/extension-requests/")) return { group: "extension", limits: RIGHTS };
     return undefined;
   }
+  if (method === "DELETE") {
+    // Deleting an item revokes its licenses and shares, like the revoke routes.
+    if (/^\/api\/content\/[^/]+$/.test(p)) return { group: "revoke", limits: RIGHTS };
+    return undefined;
+  }
   if (method === "GET") {
     // Expensive per-request work (T-32): segment fetch unwraps + watermarks,
     // font regenerates. Cert-keyed only (handled by caller identity below).

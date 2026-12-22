@@ -3,13 +3,13 @@
 // reported rather than silently filtered (an expired/revoked share still
 // shows up, just flagged) so a recipient isn't left wondering where a
 // share went.
-import { desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, isNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { createError, defineEventHandler } from "h3";
 import { db } from "../../db";
 import { content, shares, users } from "../../db/schema";
 import type { MtlsContext } from "../../middleware/mtls";
-import { countRows, pageParams } from "../../utils/paging";
+import { pageParams } from "../../utils/paging";
 import { latestRequestsBy } from "../../utils/extensions";
 
 export default defineEventHandler(async (event) => {
@@ -43,7 +43,7 @@ export default defineEventHandler(async (event) => {
     .from(shares)
     .innerJoin(content, eq(shares.contentId, content.id))
     .innerJoin(owner, eq(owner.id, content.createdBy))
-    .where(mine)
+    .where(and(mine, isNull(content.deletedAt)))
     .orderBy(desc(shares.createdAt), desc(shares.id))
     .limit(limit)
     .offset(offset);
@@ -61,5 +61,12 @@ export default defineEventHandler(async (event) => {
       status: r.revokedAt ? "revoked" : now > r.notAfter ? "expired" : "active",
     };
   });
-  return { rows: page, total: await countRows(shares, mine) };
+  const total = (
+    await db
+      .select({ n: count() })
+      .from(shares)
+      .innerJoin(content, eq(content.id, shares.contentId))
+      .where(and(mine, isNull(content.deletedAt)))
+  )[0].n;
+  return { rows: page, total };
 });

@@ -160,6 +160,10 @@ export const content = pgTable("content", {
   // Creator's tag:value notes, shown to everyone who can open the item.
   metadata: jsonb().$type<{ tag: string; value: string }[]>().notNull().default([]),
   status: contentStatusEnum().notNull().default("draft"),
+  // Creator-deleted (DELETE /api/content/:id): the row stays as a tombstone
+  // because the append-only audit log and licenses point at it, but the item
+  // is revoked, its blobs are removed and no list or access path shows it.
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });

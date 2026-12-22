@@ -24,7 +24,9 @@ export default defineEventHandler(async (event) => {
   const id = assertUuid(getRouterParam(event, "id"), "id");
 
   const [contentRow] = await db.select().from(content).where(eq(content.id, id)).limit(1);
-  if (!contentRow) throw createError({ statusCode: 404, statusMessage: "not found" });
+  // Deleted items are gone for everyone, creator included (the row is
+  // only a tombstone for the audit log).
+  if (!contentRow || contentRow.deletedAt) throw createError({ statusCode: 404, statusMessage: "not found" });
 
   const access = await getEffectiveAccess(contentRow, mtls.userId);
   if (!access) {

@@ -10,7 +10,7 @@ import { countRows, pageParams } from "../../utils/paging";
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const { limit, offset } = pageParams(event);
-  const mine = eq(content.createdBy, caller.userId);
+  const mine = and(eq(content.createdBy, caller.userId), isNull(content.deletedAt));
   const items = await db
     .select()
     .from(content)

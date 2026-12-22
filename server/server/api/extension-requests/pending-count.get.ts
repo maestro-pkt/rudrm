@@ -1,6 +1,6 @@
 // GET /api/extension-requests/pending-count - the badge on the Requests link:
 // open requests on items the caller made.
-import { and, count, eq } from "drizzle-orm";
+import { and, count, eq, isNull } from "drizzle-orm";
 import { defineEventHandler } from "h3";
 import { db } from "../../db";
 import { content, extensionRequests, printRequests } from "../../db/schema";
@@ -12,11 +12,11 @@ export default defineEventHandler(async (event) => {
     .select({ n: count() })
     .from(extensionRequests)
     .innerJoin(content, eq(content.id, extensionRequests.contentId))
-    .where(and(eq(content.createdBy, caller.userId), eq(extensionRequests.status, "pending")));
+    .where(and(eq(content.createdBy, caller.userId), eq(extensionRequests.status, "pending"), isNull(content.deletedAt)));
   const [prints] = await db
     .select({ n: count() })
     .from(printRequests)
     .innerJoin(content, eq(content.id, printRequests.contentId))
-    .where(and(eq(content.createdBy, caller.userId), eq(printRequests.status, "pending")));
+    .where(and(eq(content.createdBy, caller.userId), eq(printRequests.status, "pending"), isNull(content.deletedAt)));
   return { pending: Number(row?.n ?? 0) + Number(prints?.n ?? 0) };
 });

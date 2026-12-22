@@ -2,8 +2,9 @@
 // milestone 8 pages: My content, the policy editor (PATCH), per-item access,
 // share revocation, and the admin role. The pages themselves are checked in
 // a browser by tests/manual/creator-browser.mjs.
+import { execFileSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { http, lease, openEvents, emails, PKI_USER_DOMAIN} from "../lib/drm.mjs";
+import { http, lease, openEvents, emails, CONTAINERS, PKI_USER_DOMAIN} from "../lib/drm.mjs";
 import { createContent, expectStatus, getJson, license, psql, sleep, withDevice } from "./util";
 
 const patch = (who: "alice" | "bob" | "carol", id: string, body: unknown) =>
@@ -347,6 +348,87 @@ describe("P8 admin", () => {
     expectStatus(await http("alice", "GET", "/api/admin/audit?limit=999"), 400);
     const types = new Set((await getJson("alice", "/api/admin/audit?limit=200")).rows.map((r: any) => r.eventType));
     for (const t of ["content.updated", "share.revoked", "user.updated", "license.revoked"]) expect(types).toContain(t);
+    expect(await getJson("alice", "/api/admin/audit/verify")).toMatchObject({ ok: true });
+  });
+});
+
+describe("P8 delete content (DELETE /api/content/:id)", () => {
+  let item: Awaited<ReturnType<typeof createContent>>;
+  let bobLicense: string;
+  let bobSegment: string;
+  let bobEvents: ReturnType<typeof openEvents>;
+
+  beforeAll(async () => {
+    item = await createContent("alice", "text-basic.json", { title: "P8 delete check" });
+    const lic = await license("bob", item.id);
+    expectStatus(lic, 200);
+    bobLicense = lic.data.licenseId;
+    bobSegment = (await segIds("bob", item.id))[0];
+    const l = await lease("bob", bobLicense, [bobSegment]);
+    expect(l.error).toBeUndefined();
+    bobEvents = openEvents("bob");
+    expect(await bobEvents.ready).toBe(200);
+    await bobEvents.next("ready");
+  });
+  afterAll(() => bobEvents?.close());
+
+  it("P8-61 only the creator can delete; a device or no cert can't, and an unknown item is 404", async () => {
+    expectStatus(await http("bob", "DELETE", `/api/content/${item.id}`), 403, "only the content creator can delete it");
+    expectStatus(await http("carol", "DELETE", `/api/content/${item.id}`), 403, "only the content creator can delete it");
+    expectStatus(await http("device-01", "DELETE", `/api/content/${item.id}`), 401);
+    expectStatus(await http("none", "DELETE", `/api/content/${item.id}`), 401);
+    expectStatus(await http("alice", "DELETE", "/api/content/00000000-0000-0000-0000-000000000001"), 404, "not found");
+    expectStatus(await http("alice", "DELETE", "/api/content/not-a-uuid"), 400);
+  });
+
+  it("P8-62 delete removes the item everywhere, revokes live access at once, and deletes its blobs", async () => {
+    const r = await http("alice", "DELETE", `/api/content/${item.id}`);
+    expectStatus(r, 200);
+    expect(r.data).toMatchObject({ deleted: true, blobsRemoved: 4 });
+    expect(r.data.revokedLicenses).toContain(bobLicense);
+
+    // The open viewer is told now, and the next lease is refused.
+    expect(await revokeEvent(bobEvents, bobLicense)).toBe(true);
+    const again = await lease("bob", bobLicense, [bobSegment]);
+    expect(again.error).toContain("license revoked");
+    expectStatus(await license("bob", item.id), 403);
+
+    // Gone from the creator's list, the recipient's inbox and both detail routes.
+    expect((await getJson("alice", "/api/content?limit=100")).rows.some((c: any) => c.id === item.id)).toBe(false);
+    expect((await getJson("bob", "/api/content/received?limit=100")).rows.some((c: any) => c.contentId === item.id)).toBe(false);
+    expectStatus(await http("alice", "GET", `/api/content/${item.id}`), 404, "not found");
+    expectStatus(await http("bob", "GET", `/api/content/${item.id}`), 404, "not found");
+
+    // The row is a tombstone (revoked, deleted_at set) so the audit log
+    // still points at it, with its content.deleted entry.
+    expect(psql(`select status || '|' || (deleted_at is not null) from content where id = '${item.id}'`)).toBe("revoked|true");
+    expect(psql(`select count(*) from audit_log where content_id = '${item.id}' and event_type = 'content.deleted'`)).toBe("1");
+
+    // The encrypted blob itself is gone from RustFS.
+    expect(() =>
+      execFileSync("docker", [
+        "run", "--rm", "--network", CONTAINERS.network,
+        "-e", "AWS_ACCESS_KEY_ID=drm-rustfs", "-e", "AWS_SECRET_ACCESS_KEY=drm-rustfs-secret", "-e", "AWS_DEFAULT_REGION=us-east-1",
+        "amazon/aws-cli", "--endpoint-url", "http://rustfs:9000",
+        "s3api", "head-object", "--bucket", "drm-content", "--key", `content/${item.id}/segments/0`,
+      ], { encoding: "utf8", env: { ...process.env, MSYS_NO_PATHCONV: "1" } }),
+    ).toThrow();
+  });
+
+  it("P8-63 delete works on an already-revoked item and repeating it is harmless", async () => {
+    const other = await createContent("alice", "text-basic.json", { title: "P8 delete revoked" });
+    expectStatus(await patch("alice", other.id, { status: "revoked" }), 200);
+    const first = await http("alice", "DELETE", `/api/content/${other.id}`);
+    expectStatus(first, 200);
+    expect(first.data.blobsRemoved).toBe(4);
+    const again = await http("alice", "DELETE", `/api/content/${other.id}`);
+    expectStatus(again, 200);
+    expect(again.data.blobsRemoved).toBe(4);
+    expect(psql(`select count(*) from audit_log where content_id = '${other.id}' and event_type = 'content.deleted'`)).toBe("1");
+    expect((await getJson("alice", "/api/content?limit=100")).rows.some((c: any) => c.id === other.id)).toBe(false);
+  });
+
+  it("P8-64 the audit chain is still intact after the deletes", async () => {
     expect(await getJson("alice", "/api/admin/audit/verify")).toMatchObject({ ok: true });
   });
 });

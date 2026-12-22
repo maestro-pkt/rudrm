@@ -1,7 +1,7 @@
 // GET /api/extension-requests - the Requests page (2026-12-12).
 // incoming: requests on items the caller made, pending first, then newest.
 // outgoing: the caller's own requests. Metadata only, never content.
-import { desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { defineEventHandler } from "h3";
 import { db } from "../../db";
@@ -41,8 +41,8 @@ export default defineEventHandler(async (event) => {
       .innerJoin(owner, eq(owner.id, content.createdBy));
 
   const [incoming, outgoing] = await Promise.all([
-    base().where(eq(content.createdBy, caller.userId)).orderBy(desc(extensionRequests.createdAt)).limit(LIMIT),
-    base().where(eq(extensionRequests.requestedBy, caller.userId)).orderBy(desc(extensionRequests.createdAt)).limit(LIMIT),
+    base().where(and(eq(content.createdBy, caller.userId), isNull(content.deletedAt))).orderBy(desc(extensionRequests.createdAt)).limit(LIMIT),
+    base().where(and(eq(extensionRequests.requestedBy, caller.userId), isNull(content.deletedAt))).orderBy(desc(extensionRequests.createdAt)).limit(LIMIT),
   ]);
 
   // For share requests the creator wants to know who passed it on, and how

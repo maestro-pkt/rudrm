@@ -1,4 +1,4 @@
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { timed } from "./metrics.ts";
 
 // Object store for encrypted segment blobs (plan.md §10). Talks to RustFS
@@ -32,3 +32,11 @@ export const putObject = (...args: Parameters<typeof putObjectUntimed>): ReturnT
   timed("s3_put", () => putObjectUntimed(...args));
 export const getObject = (...args: Parameters<typeof getObjectUntimed>): ReturnType<typeof getObjectUntimed> =>
   timed("s3_get", () => getObjectUntimed(...args));
+
+async function deleteObjectUntimed(key: string): Promise<void> {
+  // Deleting a missing key succeeds in S3, so a retried content delete is safe.
+  await client.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }));
+}
+
+export const deleteObject = (...args: Parameters<typeof deleteObjectUntimed>): ReturnType<typeof deleteObjectUntimed> =>
+  timed("s3_delete", () => deleteObjectUntimed(...args));

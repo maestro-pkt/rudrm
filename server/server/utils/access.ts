@@ -34,6 +34,10 @@ export async function getEffectiveAccess(
   contentRow: typeof content.$inferSelect,
   userId: string,
 ): Promise<EffectiveAccess | null> {
+  // A creator-deleted item (tombstone, schema.ts) has no access path at
+  // all - not even the creator's. Every caller (license, lease, clip,
+  // metadata) then refuses it, on top of the status checks.
+  if (contentRow.deletedAt) return null;
   if (contentRow.createdBy === userId) {
     return { via: "creator", allowedTiers: contentRow.allowedTiers };
   }

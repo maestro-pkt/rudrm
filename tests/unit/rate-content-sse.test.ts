@@ -20,6 +20,8 @@ describe("rate-limit limitsFor (T-16/T-31/T-32)", () => {
     expect(limitsFor("POST", "/api/clip/redeem")?.group).toBe("clip");
     expect(limitsFor("POST", "/api/content")).toMatchObject({ group: "content" });
     expect(limitsFor("POST", "/api/content")?.limits.perMin).toBe(20);
+    // Deleting an item revokes its licenses/shares, so it shares the revoke budget.
+    expect(limitsFor("DELETE", "/api/content/abc")).toMatchObject({ group: "revoke" });
   });
 
   it("expensive GETs are grouped (segment large, font small)", () => {

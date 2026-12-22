@@ -749,6 +749,14 @@ Chrome; `viewer-browser.mjs` renders documents too.
 - **Audit appends are serialized** with a Postgres advisory lock (`audit.ts`). Before that,
   concurrent appends forked the chain; the dev DB still carries one fork at entry 694 from that
   bug, so P8-18 fails there until the DB is reset.
+- **Delete content** (2026-12-21): `DELETE /api/content/:id` (creator only; **Delete** in My
+  Content, **Delete item…** on the item page - also on already-revoked items). The row stays as a
+  tombstone (`content.deleted_at`, status revoked - migration 0017) because the audit log and
+  licenses point at it; everything else goes: `utils/access.ts` refuses a tombstone outright, the
+  item leaves My Content / received / shares inbox / both Requests lists, live licenses and
+  shares are revoked via `reconcileContentAccess`, and the segment blobs are deleted from RustFS
+  (`s3.ts` `deleteObject`). Repeating the DELETE re-runs cleanup (idempotent; a blob-store failure
+  answers 502 after the tombstone has committed). Tests: P8-61 to P8-64 in `p8-creator-admin.test.ts`.
 
 ### Extension requests (2026-12-12)
 

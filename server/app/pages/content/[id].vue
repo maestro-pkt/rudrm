@@ -133,6 +133,24 @@ function revokeItem() {
   });
 }
 
+function deleteItem() {
+  confirm.require({
+    header: "Delete this item?",
+    message: "It will be removed from your list and from everyone else's, open copies will go blank, and its encrypted files will be deleted. This can't be undone — revoking (above) keeps the item listed as revoked instead.",
+    acceptProps: { label: "Delete item", severity: "danger" },
+    rejectProps: { label: "Keep it", severity: "secondary", text: true },
+    accept: async () => {
+      try {
+        await api(`/api/content/${id.value}`, { method: "DELETE" });
+        toast.add({ severity: "success", summary: "Item deleted", life: 5000 });
+        await navigateTo("/content");
+      } catch (e) {
+        toast.add({ severity: "error", summary: "Not deleted", detail: (e as Error).message, life: 6000 });
+      }
+    },
+  });
+}
+
 async function copyId() {
   await navigator.clipboard.writeText(id.value);
   toast.add({ severity: "info", summary: "Content ID copied", detail: "Send it to the people you added.", life: 3000 });
@@ -256,6 +274,15 @@ const rangeText = (s: any) =>
             <Button label="Revoke item…" severity="danger" outlined @click="revokeItem" />
           </div>
         </template>
+
+        <h2>Delete the item</h2>
+        <div class="pq-band pq-row-between">
+          <p class="pq-muted danger-text">
+            Removes it from your list and everyone else's, blanks open copies, and deletes its
+            encrypted files. A record that it existed stays in the audit log. You can't undo it.
+          </p>
+          <Button label="Delete item…" severity="danger" outlined @click="deleteItem" />
+        </div>
       </template>
     </template>
   </main>

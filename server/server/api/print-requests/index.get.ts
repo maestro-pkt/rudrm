@@ -2,7 +2,7 @@
 // the caller made; outgoing: the caller's own (optionally for one item, which
 // the viewer uses to show where each stands). Metadata and the justification
 // only, never content.
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { defineEventHandler, getQuery } from "h3";
 import { db } from "../../db";
@@ -37,8 +37,8 @@ export default defineEventHandler(async (event) => {
       .innerJoin(requester, eq(requester.id, printRequests.requestedBy));
   const forItem = contentId ? eq(printRequests.contentId, contentId) : undefined;
   const [incoming, outgoing] = await Promise.all([
-    base().where(and(eq(content.createdBy, caller.userId), forItem)).orderBy(desc(printRequests.createdAt)).limit(LIMIT),
-    base().where(and(eq(printRequests.requestedBy, caller.userId), forItem)).orderBy(desc(printRequests.createdAt)).limit(LIMIT),
+    base().where(and(eq(content.createdBy, caller.userId), isNull(content.deletedAt), forItem)).orderBy(desc(printRequests.createdAt)).limit(LIMIT),
+    base().where(and(eq(printRequests.requestedBy, caller.userId), isNull(content.deletedAt), forItem)).orderBy(desc(printRequests.createdAt)).limit(LIMIT),
   ]);
   return { incoming, outgoing };
 });

@@ -6,6 +6,31 @@ type Item = {
 };
 const { rows: items, total, first, error, reload, onPage, size } = usePagedList<Item>("/api/content");
 onMounted(reload);
+const toast = useToast();
+const confirm = useConfirm();
+
+function deleteItem(i: Item) {
+  confirm.require({
+    header: "Delete this item?",
+    message: `"${i.title}" will be removed from your list and from everyone else's, open copies will go blank, and its encrypted files will be deleted. This can't be undone.`,
+    acceptProps: { label: "Delete item", severity: "danger" },
+    rejectProps: { label: "Keep", severity: "secondary", text: true },
+    accept: async () => {
+      try {
+        const r = await api(`/api/content/${i.id}`, { method: "DELETE" });
+        toast.add({
+          severity: "success", summary: "Item deleted",
+          detail: r.blobsRemoved ? `${r.blobsRemoved} encrypted file${r.blobsRemoved > 1 ? "s" : ""} removed.` : "",
+          life: 5000,
+        });
+      } catch (e) {
+        toast.add({ severity: "error", summary: "Not deleted", detail: (e as Error).message, life: 6000 });
+      } finally {
+        await reload();
+      }
+    },
+  });
+}
 
 function windowState(i: Item) {
   if (i.status !== "active") return i.status;
@@ -55,6 +80,11 @@ const stateKey = (s: string) => (s === "active" ? "live" : s === "revoked" ? "re
         <Column field="liveShareCount" header="Live shares" />
         <Column field="createdAt" header="Created">
           <template #body="{ data }">{{ fmtDate(data.createdAt) }}</template>
+        </Column>
+        <Column header="">
+          <template #body="{ data }">
+            <Button label="Delete" text severity="danger" @click="deleteItem(data)" />
+          </template>
         </Column>
       </DataTable>
     </div>

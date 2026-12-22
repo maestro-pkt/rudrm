@@ -175,7 +175,7 @@ post-quantum, and the server maps each certificate to the right user, or rejects
 | P1-11 | Browser (Chrome, then Edge): open <https://drm.local:8443/api/whoami> and pick **bob** in the certificate prompt                                                                                                                                                                   | bob's JSON. No certificate warning                                                                                                              |
 | P1-12 | Same tab: DevTools → Security                                                                                                                                                                                                                                                      | Key exchange shows `X25519MLKEM768`                                                                                                             |
 | P1-13 | New Incognito/InPrivate window, open the same URL, **cancel** the certificate prompt                                                                                                                                                                                               | 401 `client certificate required`                                                                                                               |
-| P1-14 | New Incognito/InPrivate window, open <https://drm.local:8443/> and **cancel** the certificate prompt                                                                                                                                                                               | The landing page loads and says "Not signed in: client certificate required". The **Open** button is disabled                                   |
+| P1-14 | New Incognito/InPrivate window, open <https://drm.local:8443/> and **cancel** the certificate prompt                                                                                                                                                                               | The sign-in page loads ("Sign in to open a protected document"), says why (client certificate required), and shows no product pitch |
 | P1-15 | Open <https://drm.local:8443/> and pick **bob**                                                                                                                                                                                                                                    | "Signed in as Bob …". Pasting a content ID and choosing **Open** goes to the viewer. A made-up path such as `/nope` shows a 404 page, not a 500 |
 
 ---
@@ -617,6 +617,11 @@ renders, has no plaintext in the DOM, and keeps the Copy to Word/PowerPoint butt
 By hand: in **Admin → People**, turn bob's **Can create** off, sign in as bob, and confirm
 **New item** is gone from the nav and creating is refused; turn it back on.
 
+By hand (delete): in **My content**, **Delete** on one of alice's items (or **Delete item…** on
+its page — also offered on an already-revoked item) and confirm. The item leaves alice's list
+and bob's **Shared with me**, bob's open copy blanks, and the item's URL reports not found. A
+record of the deletion stays in the audit log. Scripted as P8-61 to P8-64.
+
 ## Phase 9 - Hardening (in progress)
 
 The threat-model review is [threat model](/security/threat-model). Fixed findings have a test named after their ID
@@ -920,7 +925,7 @@ gap**, and note the OS and browser.
 | P5-20 … P5-31 |        |       |
 | P6-01 … P6-12 |        |       |
 | P7-01 … P7-48 |        |       |
-| P8-01 … P8-58 |        |       |
+| P8-01 … P8-64 |        |       |
 | T-01 … T-10   |        |       |
 | P9-20 … P9-43 |        |       |
 | P9-50 … P9-55 |        |       |
