@@ -11,6 +11,10 @@
   },
   "reasons": [
     {
+      "title": "Take it back while they are reading",
+      "body": "Revoke someone and the page they have open goes blank. The file is never handed over: the server lends a key for each part, the key lasts minutes, and every renewal checks the rules again."
+    },
+    {
       "title": "Readers can ask for more, and the owner decides",
       "body": "When access runs out, a reader asks the owner for more time. When they need to pass a part on, they share it from the viewer, never wider than what they hold. A reader can ask to print, and the owner approves each print. Every answer is the owner's, one person at a time."
     },
@@ -23,12 +27,8 @@
       "body": "Each line carries the reader's number twice: in small digits down both sides, and in Morse code in the gap between lines. It is quiet enough to read through and hard to crop out of a photo or a screenshot."
     },
     {
-      "title": "Keys last minutes, not forever",
-      "body": "The server never sends a file you can keep. It lends a short-lived key for each part, and every renewal checks the rules again. Revoke someone and the page they have open goes blank."
-    },
-    {
-      "title": "Post-quantum on every link",
-      "body": "Key exchange is hybrid ML-KEM, lease keys travel under ML-KEM-768, and licenses are signed with ML-DSA-65. What someone records today can't be opened by a quantum computer later."
+      "title": "Post-quantum key exchange on every link",
+      "body": "Key exchange is hybrid ML-KEM, lease keys travel under ML-KEM-768, and licenses are signed with ML-DSA-65. This is there so that traffic recorded today stays closed to a future quantum computer. Sign-in certificates in browsers are still classical."
     },
     {
       "title": "You run it, you hold the keys",

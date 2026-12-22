@@ -1,4 +1,4 @@
-// Landing page check: no certificate -> the sales page; with one -> the
+// Landing page check: no certificate -> a sign-in page; with one -> the
 // console home. node tests/manual/landing-browser.mjs [--channel msedge] [--out dir]
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
@@ -28,18 +28,13 @@ async function open(who, w = 1280) {
 }
 try {
   const anon = await open(null);
-  await anon.page.getByRole("heading", { name: "Send it. Keep control of it." }).waitFor();
-  check("anonymous sees the landing page", true);
-  check("new sections present", (await anon.page.getByRole("heading", { name: /Your ID on every line|Where it fits|Into Word/ }).count()) >= 3);
-  check("comparison table present", (await anon.page.getByRole("row").count()) > 10);
-  const broken = await anon.page.$$eval("img", (is) => is.filter((i) => !i.complete || !i.naturalWidth).length);
-  for (const img of await anon.page.locator("img").all()) { await img.scrollIntoViewIfNeeded(); await anon.page.waitForTimeout(400); }
-  const broken2 = await anon.page.$$eval("img", (is) => is.filter((i) => !i.complete || !i.naturalWidth).length);
-  check("every screenshot loads without a cert", broken2 === 0 && (await anon.page.locator("img").count()) === 4);
+  await anon.page.getByRole("heading", { name: "Sign in to open a protected document" }).waitFor();
+  check("anonymous sees the sign-in page", true);
+  check("no sales pitch for a recipient", (await anon.page.getByRole("table").count()) === 0);
   check("no console errors (anon)", anon.errs.length === 0); if (anon.errs.length) console.log(anon.errs);
   await anon.page.screenshot({ path: join(out, "anon.png"), fullPage: true });
   const m = await open(null, 390);
-  await m.page.getByRole("heading", { name: "Send it. Keep control of it." }).waitFor();
+  await m.page.getByRole("heading", { name: "Sign in to open a protected document" }).waitFor();
   check("no horizontal page scroll at 390px", await m.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await m.page.screenshot({ path: join(out, "mobile.png") });
   const bob = await open("bob");
@@ -47,6 +42,7 @@ try {
   check("signed-in user sees the console home, not the landing page", (await bob.page.getByText("Why it is different").count()) === 0);
   await bob.page.getByRole("link", { name: "About RUDRM" }).click();
   await bob.page.getByRole("heading", { name: "How it compares" }).waitFor();
+  check("comparison table present", (await bob.page.getByRole("row").count()) > 10);
   check("signed-in About page shows the landing page without the sign-in notice", (await bob.page.getByText("Sign in with your certificate").count()) === 0);
 } finally { await browser.close(); }
 console.log("screenshots:", out); process.exit(bad ? 1 : 0);

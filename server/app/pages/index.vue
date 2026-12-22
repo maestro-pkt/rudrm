@@ -22,10 +22,22 @@ function openContent() {
 </script>
 
 <template>
-  <!-- No usable certificate: the public sales page. Until /api/session answers
+  <!-- No usable certificate: a short sign-in page. On a running deployment this
+       visitor is usually someone who was sent a document, not a shopper; the
+       product pitch is on /about and the docs site. Until /api/session answers
        (the browser asks, SSR can't) neither version is drawn, so a signed-in
        person never sees the other one flash by. -->
-  <LandingPage v-if="session && !session.signedIn" :reason="session.reason" />
+  <main v-if="session && !session.signedIn" class="pq-page landing">
+    <BrandLogo class="hero-logo" />
+    <h1>Sign in to open a protected document</h1>
+    <p class="pq-lede">This site opens documents only for people who hold a certificate it issued.</p>
+    <section class="pq-band" role="status">
+      <h2 class="first">Sign in with your certificate to get in.</h2>
+      <p v-if="session.reason">{{ session.reason.charAt(0).toUpperCase() + session.reason.slice(1) }}.</p>
+      <p>If you were sent a certificate, install it, then close every browser window and open this page again.</p>
+      <p class="pq-muted">If you weren't sent one, ask the person who sent you the document.</p>
+    </section>
+  </main>
   <main v-else-if="session" class="pq-page landing">
     <BrandLogo class="hero-logo" />
     <h1>Protected text and images</h1>

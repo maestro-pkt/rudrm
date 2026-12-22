@@ -1,8 +1,6 @@
 <script setup lang="ts">
-// What someone sees before they have a certificate: what RUDRM is, why it is
-// different, and how it compares. Public (no cert needed), so every asset is
-// imported and ends up under /_nuxt/, one of the public paths in
-// server/middleware/mtls.ts. The words live in assets/landing.json, shared
+// What RUDRM is, why it is different, and how it compares: the About page
+// (/about, signed-in only). The words live in assets/landing.json, shared
 // with the VitePress docs home (site/index.md); edit them there. Competitor
 // cells are category-level and dated; re-check them (and
 // .agents/product-marketing.md) before changing a claim.
@@ -11,9 +9,6 @@ import create from "~/assets/landing/create.jpg";
 import rules from "~/assets/landing/rules.jpg";
 import inbox from "~/assets/landing/inbox.jpg";
 import landing from "~/assets/landing.json";
-
-// `reason` is set only when the visitor has no usable certificate (the sign-in notice).
-defineProps<{ reason?: string }>();
 
 const shotsByFile: Record<string, string> = { "viewer.jpg": viewer, "create.jpg": create, "rules.jpg": rules, "inbox.jpg": inbox };
 const { reasons, useCases, compare, limits } = landing;
@@ -24,12 +19,8 @@ const shots = landing.shots.map((s) => ({ ...s, img: shotsByFile[s.img] ?? s.img
 <template>
   <main class="lp">
     <section class="hero">
-      <h1>Send it. Keep control of it.</h1>
+      <h1>Take a document back, even while they're reading it.</h1>
       <p class="lede">{{ hero.lede }}</p>
-      <p v-if="reason" class="gate" role="status">
-        <strong>Sign in with your certificate to get in.</strong>
-        {{ reason.charAt(0).toUpperCase() + reason.slice(1) }}. If you were sent a certificate, install it, then close every browser window and open this page again.
-      </p>
       <figure class="frame">
         <img :src="viewer" :width="hero.viewer.w" :height="hero.viewer.h" :alt="hero.viewer.alt" fetchpriority="high">
         <figcaption>{{ hero.viewer.caption }}</figcaption>
@@ -102,7 +93,6 @@ const shots = landing.shots.map((s) => ({ ...s, img: shotsByFile[s.img] ?? s.img
 .lp h3 { font-size: 1.1rem; margin: 0 0 0.4rem; }
 .lp p { margin: 0; }
 .lede { font-size: 1.2rem; max-width: 56ch; line-height: 1.55; }
-.gate { margin-top: 1.5rem; padding: 0.9rem 1.1rem; max-width: 62ch; background: var(--pq-wash); border-left: 6px solid var(--pq-brand); }
 
 .frame { margin: 2.5rem 0 0; }
 .frame img { display: block; width: 100%; height: auto; border: 3px solid var(--pq-ink); box-shadow: 14px 14px 0 var(--pq-brand); background: var(--pq-paper); }
