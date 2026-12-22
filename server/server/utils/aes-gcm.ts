@@ -17,7 +17,7 @@ export function aesGcmDecrypt(key: Buffer, blob: Buffer): Buffer {
   const iv = blob.subarray(0, 12);
   const tag = blob.subarray(12, 28);
   const ciphertext = blob.subarray(28);
-  const decipher = createDecipheriv("aes-256-gcm", key, iv);
+  const decipher = createDecipheriv("aes-256-gcm", key, iv, { authTagLength: 16 });
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
 }
