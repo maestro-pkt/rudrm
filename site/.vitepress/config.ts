@@ -29,12 +29,13 @@ export default withMermaid(
       // PLACEHOLDER until the public repository exists (TODO.md). Also in site/index.md.
       socialLinks: [{ icon: 'git', link: 'https://example.com/rudrm-source', ariaLabel: 'Source code' }],
       nav: [
-        { text: 'Install', link: '/install/quick-start' },
-        { text: 'Configure', link: '/configure/settings' },
-        { text: 'Run', link: '/run/' },
-        { text: 'Monitor', link: '/monitor/metrics' },
-        { text: 'Maintain', link: '/maintain/' },
-        { text: 'Security', link: '/security/threat-model' },
+        { text: 'Get started', link: '/install/quick-start' },
+        { text: 'What RUDRM is', link: '/guide/' },
+        { text: 'See it in action', link: '/scenarios/' },
+        { text: 'Set it up', link: '/configure/settings' },
+        { text: 'Run it', link: '/run/' },
+        { text: 'Keep it healthy', link: '/maintain/' },
+        { text: 'Know the limits', link: '/security/threat-model' },
       ],
       sidebar: [
         {
