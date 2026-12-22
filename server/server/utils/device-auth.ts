@@ -22,6 +22,7 @@ import { db } from "../db/index.ts";
 import { devices } from "../db/schema.ts";
 import { consumeNonce } from "./attestation-nonces.ts";
 import { assertUuid } from "./ids.ts";
+import { hardwareAllowed } from "./attestation.ts";
 import { importMlDsa65PublicKeySpki, verifyMlDsa65 } from "./pqc.ts";
 
 export interface DeviceSignedFields {
@@ -86,6 +87,9 @@ export async function authenticateDevice(
   // every route that acts for a person needs that person's own certificate.
   if (deviceRow.status !== "active") {
     throw createError({ statusCode: 401, statusMessage: "device is not active" });
+  }
+  if (!hardwareAllowed(deviceRow.hardware)) {
+    throw createError({ statusCode: 401, statusMessage: "this device's TPM has not been verified" });
   }
 
   // A machine admitted by a company certificate shows it again now and then

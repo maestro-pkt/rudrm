@@ -204,6 +204,10 @@ export default withMermaid(
               text: 'Rich content into Office: design',
               link: '/history/rich-clip-design',
             },
+            {
+              text: 'TPM attestation: design',
+              link: '/history/tpm-attestation-design',
+            },
           ],
         },
       ],

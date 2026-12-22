@@ -99,6 +99,8 @@
 // `#[cfg(windows)]` on a `mod` compiles that file on Windows only.
 mod attest;
 #[cfg(windows)]
+mod attestation;
+#[cfg(windows)]
 mod authenticode;
 mod capture;
 mod clip;

@@ -3,12 +3,13 @@
 // and the enrolled ones, which can be retired. Fetches from the browser only.
 import { api } from "~/composables/useSession";
 
-interface Pending { id: string; name: string; code: string; fingerprint: string; reason: string; machineIdentity: string | null; createdAt: string }
-interface Device { id: string; name: string; method: string; status: string; keyStorage: string; machineIdentity: string | null; enrolledAt: string; verifiedAt: string | null; lastAttestationAt: string | null }
+type Hardware = "unverified" | "verified" | "exempt";
+interface Pending { hardware: Hardware; ekMaker: string | null; id: string; name: string; code: string; fingerprint: string; reason: string; machineIdentity: string | null; createdAt: string }
+interface Device { hardware: Hardware; ekMaker: string | null; id: string; name: string; method: string; status: string; keyStorage: string; machineIdentity: string | null; enrolledAt: string; verifiedAt: string | null; lastAttestationAt: string | null }
 
 const toast = useToast();
 const confirm = useConfirm();
-const data = ref<{ pending: Pending[]; devices: Device[] } | null>(null);
+const data = ref<{ attestation: "off" | "report" | "require"; pending: Pending[]; devices: Device[] } | null>(null);
 const selected = ref<Pending[]>([]);
 const busy = ref(false);
 const error = ref("");
@@ -50,6 +51,27 @@ async function decide(action: "approve" | "reject") {
   }
 }
 
+const hardwareText = (r: { hardware: Hardware; ekMaker: string | null }) =>
+  r.hardware === "verified" ? "Verified" : r.hardware === "exempt" ? "Allowed without check" : "Not verified";
+
+function exempt(d: Device) {
+  confirm.require({
+    header: `Allow ${d.name} without a hardware check?`,
+    message: "The server hasn't verified that this machine's key is in a real TPM. It will be able to open protected items anyway.",
+    acceptProps: { label: "Allow" },
+    rejectProps: { label: "Cancel", severity: "secondary", text: true },
+    accept: async () => {
+      try {
+        await api(`/api/admin/devices/${d.id}/exempt`, { method: "POST", body: {} });
+        toast.add({ severity: "success", summary: "Device allowed", life: 4000 });
+      } catch (e) {
+        toast.add({ severity: "error", summary: "Not changed", detail: (e as Error).message, life: 6000 });
+      }
+      await load();
+    },
+  });
+}
+
 function retire(d: Device) {
   confirm.require({
     header: `Retire ${d.name}?`,
@@ -75,7 +97,10 @@ function retire(d: Device) {
     <p v-if="!data && !error" class="pq-muted">Loading…</p>
     <template v-if="data">
       <h2>Waiting for approval ({{ data.pending.length }})</h2>
-      <p class="pq-muted small">Check that the code on the machine matches the one here before you admit it. A machine with a company certificate never waits.</p>
+      <p class="pq-muted small">Check that the code on the machine matches the one here before you admit it.
+        {{ data.attestation === "require"
+          ? "A machine whose TPM isn't verified waits here, even with a company certificate. Admitting one allows it without the hardware check."
+          : "A machine with a company certificate never waits." }}</p>
       <DataTable v-model:selection="selected" :value="data.pending" data-key="id" size="small">
         <template #empty>No machines are waiting.</template>
         <Column selection-mode="multiple" header-style="width: 3rem" />
@@ -92,6 +117,12 @@ function retire(d: Device) {
           </template>
         </Column>
         <Column field="reason" header="Why it waits" />
+        <Column v-if="data.attestation !== 'off'" header="TPM">
+          <template #body="{ data: p }">
+            {{ hardwareText(p) }}
+            <div v-if="p.ekMaker" class="pq-muted small">{{ p.ekMaker }}</div>
+          </template>
+        </Column>
         <Column header="Asked">
           <template #body="{ data: p }"><ClientOnly>{{ new Date(p.createdAt).toLocaleString() }}</ClientOnly></template>
         </Column>
@@ -115,6 +146,16 @@ function retire(d: Device) {
           </template>
         </Column>
         <Column field="keyStorage" header="Key" />
+        <Column v-if="data.attestation !== 'off'" header="TPM">
+          <template #body="{ data: d }">
+            {{ hardwareText(d) }}
+            <div v-if="d.ekMaker" class="pq-muted small">{{ d.ekMaker }}</div>
+            <Button
+              v-if="data.attestation === 'require' && d.status === 'active' && d.hardware === 'unverified'"
+              label="Allow without check…" text size="small" :data-testid="`exempt-${d.name}`" @click="exempt(d)"
+            />
+          </template>
+        </Column>
         <Column header="Last seen">
           <template #body="{ data: d }">
             <ClientOnly>{{ d.lastAttestationAt ? new Date(d.lastAttestationAt).toLocaleString() : "never" }}</ClientOnly>

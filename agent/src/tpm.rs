@@ -24,6 +24,8 @@ const P256_SPKI_PREFIX: [u8; 27] = [
 pub enum TpmAlg {
     EcdsaP256,
     Rsa2048,
+    /// A restricted RSA-2048 signing key: signs only what the TPM itself states (attestation.rs).
+    Attestation,
 }
 
 // Owns a CNG key handle; `Drop` frees it.
@@ -113,7 +115,7 @@ impl TpmKey {
             }
             let algorithm = match alg {
                 TpmAlg::EcdsaP256 => NCRYPT_ECDSA_P256_ALGORITHM,
-                TpmAlg::Rsa2048 => NCRYPT_RSA_ALGORITHM,
+                TpmAlg::Rsa2048 | TpmAlg::Attestation => NCRYPT_RSA_ALGORITHM,
             };
             let create_flags = if machine { NCRYPT_MACHINE_KEY_FLAG } else { NCRYPT_FLAGS(0) };
             unsafe { NCryptCreatePersistedKey(provider, &mut key, algorithm, PCWSTR(name_w.as_ptr()), CERT_KEY_SPEC(0), create_flags) }
@@ -128,6 +130,18 @@ impl TpmKey {
                 };
                 set(NCRYPT_LENGTH_PROPERTY, 2048)?;
                 set(NCRYPT_KEY_USAGE_PROPERTY, NCRYPT_ALLOW_DECRYPT_FLAG)?;
+            }
+            if alg == TpmAlg::Attestation {
+                // The provider signs SHA-1 unless told both of these (RSASSA, SHA-256).
+                for (property, value) in [
+                    (NCRYPT_LENGTH_PROPERTY, 2048),
+                    (NCRYPT_PCP_KEY_USAGE_POLICY_PROPERTY, NCRYPT_PCP_IDENTITY_KEY),
+                    (NCRYPT_PCP_RSA_SCHEME_PROPERTY, 0x14),
+                    (NCRYPT_PCP_RSA_SCHEME_HASH_ALG_PROPERTY, 0x0b),
+                ] {
+                    unsafe { NCryptSetProperty(created.key.into(), property, &value.to_le_bytes(), NCRYPT_SILENT_FLAG) }
+                        .map_err(failed("setting up a TPM key"))?;
+                }
             }
             unsafe { NCryptFinalizeKey(created.key, NCRYPT_SILENT_FLAG) }.map_err(failed("creating a TPM key"))?;
             Ok(created)

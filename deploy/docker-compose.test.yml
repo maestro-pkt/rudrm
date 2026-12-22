@@ -41,6 +41,8 @@ services:
       KMS_PROVIDER: file
       LICENSE_SIGNER: ''
       DEVICE_ENROL_CA_DIR: /pki/enrol-ca
+      DEVICE_ATTESTATION: ${DEVICE_ATTESTATION:-report}
+      DEVICE_EK_CA_DIR: /pki/ek-ca
       # A test device key must be installable without a TPM (seeded device-01).
       DEVICE_REQUIRE_TPM: ''
       # T-31/T-32 guards raised for the suite (see test.env): the production

@@ -132,6 +132,17 @@ export function upTestStack() {
   }
 }
 
+/** Recreates the app container with extra env (e.g. DEVICE_ATTESTATION) and waits for it. */
+export function restartApp(env = {}) {
+  compose(["up", "-d", "--wait", "--force-recreate", "--no-deps", "nuxt-mtls"], { env: testStackEnv(env) });
+  // The service has no healthcheck, so --wait returns before the server listens.
+  const logs = () => execFileSync("docker", ["logs", TEST_CONTAINERS.nuxtMtls], { encoding: "utf8", stdio: "pipe" });
+  for (let i = 0; !logs().includes("RUDRM listening"); i++) {
+    if (i === 240) throw new Error("the app did not start listening within 2 minutes of its restart");
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+  }
+}
+
 /** 3. Migrate + seed inside nuxt-mtls (idempotent; seed maps the test PKI's certs to users). */
 export function migrateAndSeed() {
   const run = (args) => execFileSync("docker", ["exec", TEST_CONTAINERS.nuxtMtls, "npm", "run", "-s", ...args],

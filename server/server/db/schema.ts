@@ -64,6 +64,10 @@ export const users = pgTable("users", {
   check("users_user_number_check", sql`${table.userNumber} ~ '^[1-9][0-9]{6}$'`),
 ]);
 
+// What is known about a device's TPM (utils/attestation.ts). `exempt` is only
+// ever set by an administrator.
+export const hardwareStatusEnum = pgEnum("hardware_status", ["unverified", "verified", "exempt"]);
+
 // A machine running rudrm-agent. It belongs to no one: any enrolled person can
 // use it, and is proven separately by their own certificate. This row is the
 // authority on the device's keys - there is no device certificate.
@@ -85,6 +89,10 @@ export const devices = pgTable("devices", {
   status: deviceStatusEnum().notNull().default("active"),
   enrolledAt: timestamp("enrolled_at", { withTimezone: true }).defaultNow().notNull(),
   lastAttestationAt: timestamp("last_attestation_at", { withTimezone: true }),
+  hardware: hardwareStatusEnum().notNull().default("unverified"),
+  akPublic: text("ak_public"), // TPMT_PUBLIC of the attestation key, base64
+  ekHash: text("ek_hash"),
+  ekMaker: text("ek_maker"),
 }, (table) => [
   uniqueIndex("devices_key_fingerprint_idx").on(table.keyFingerprint),
 ]);
@@ -104,6 +112,10 @@ export const deviceEnrolments = pgTable("device_enrolments", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   decidedAt: timestamp("decided_at", { withTimezone: true }),
   decidedBy: uuid("decided_by").references(() => users.id),
+  hardware: hardwareStatusEnum().notNull().default("unverified"),
+  akPublic: text("ak_public"), // TPMT_PUBLIC of the attestation key, base64
+  ekHash: text("ek_hash"),
+  ekMaker: text("ek_maker"),
 }, (table) => [
   uniqueIndex("device_enrolments_key_fingerprint_idx").on(table.keyFingerprint),
 ]);

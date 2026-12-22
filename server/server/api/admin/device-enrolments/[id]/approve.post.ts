@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { createError, defineEventHandler, getRouterParam } from "h3";
 import { db } from "../../../../db";
 import { deviceEnrolments, devices } from "../../../../db/schema";
+import { attestationMode } from "../../../../utils/attestation";
 import { appendAudit } from "../../../../utils/audit";
 import { requireAdmin } from "../../../../utils/auth";
 import { assertUuid } from "../../../../utils/ids";
@@ -14,7 +15,10 @@ export default defineEventHandler(async (event) => {
     const [req] = await tx.select().from(deviceEnrolments).where(eq(deviceEnrolments.id, id)).limit(1);
     if (!req) throw createError({ statusCode: 404, statusMessage: "no such request" });
     if (req.status !== "pending") throw createError({ statusCode: 409, statusMessage: `this request was already ${req.status}` });
+    // Under `require`, approving a machine whose TPM wasn't verified is the exemption.
+    const hardware = req.hardware === "unverified" && attestationMode() === "require" ? "exempt" : req.hardware;
     const [device] = await tx.insert(devices).values({
+      hardware, akPublic: req.akPublic, ekHash: req.ekHash, ekMaker: req.ekMaker,
       name: req.name, mldsaSpkiDer: req.mldsaSpkiDer, keyFingerprint: req.keyFingerprint,
       tpmPublicKeySpkiDer: req.tpmSpkiDer, method: "approval", approvedBy: caller.userId,
     }).onConflictDoNothing().returning({ id: devices.id });
@@ -25,6 +29,9 @@ export default defineEventHandler(async (event) => {
     await appendAudit("device.enrolled", caller.userId, null, {
       deviceId: device.id, enrolmentId: id, name: req.name, method: "approval",
     }, tx);
+    if (hardware === "exempt") {
+      await appendAudit("device.hardware_exempted", caller.userId, null, { deviceId: device.id, name: req.name }, tx);
+    }
     return { deviceId: device.id };
   });
 });

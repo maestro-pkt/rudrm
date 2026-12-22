@@ -64,6 +64,7 @@ const DEVICE_SIGNED_PATHS = new Set([
   // A new machine has no identity yet; utils/enrolment.ts checks its key signatures.
   "/api/enrol",
   "/api/enrol/nonce",
+  "/api/enrol/challenge",
 ]);
 
 function isDeviceSignedPath(url: string): boolean {

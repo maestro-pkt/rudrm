@@ -9,10 +9,11 @@
 //!
 //! Nothing here needs a person to run a command.
 
+use crate::attestation::{Attestor, Challenge, AK_KEY};
 use crate::config::AgentConfig;
 use crate::device_api::{purpose_digest, signing_input};
 use crate::device_key::DeviceKey;
-use crate::device_service::{log_to, read_device_id, SharedSigner, TpmSigner};
+use crate::device_service::{log_to, read_device_id, SharedSigner, TpmSigner, SIGN_KEY};
 use crate::tpm::TpmKey;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
@@ -35,6 +36,9 @@ pub enum Outcome {
         /// Whether the server accepted the machine certificate this time. Absent: not a machine-certificate device.
         #[serde(default)]
         verified: Option<bool>,
+        /// The server recorded this request's TPM evidence.
+        #[serde(default)]
+        attested: bool,
     },
     Pending { code: String, reason: String },
     Rejected,
@@ -98,6 +102,14 @@ pub struct State {
     pub reason: Option<String>,
     /// Unix seconds of the last time the server enrolled or re-verified this machine.
     pub verified_at: Option<u64>,
+    /// The server has this machine's TPM evidence; until then each day asks again.
+    #[serde(default)]
+    pub attested: bool,
+}
+
+/// Nothing to ask the server until re-verification is due, unless it still lacks the TPM evidence.
+pub fn settled(state: &State, now: SystemTime) -> bool {
+    state.attested && state.verified_at.is_some_and(|v| !due(UNIX_EPOCH + Duration::from_secs(v), now))
 }
 
 impl State {
@@ -110,7 +122,8 @@ impl State {
             Err(e) => ("error", None, Some(e.clone())),
         };
         let verified_at = if status == "enrolled" { verified_at } else { None };
-        State { status: status.into(), code, reason, verified_at }
+        let attested = matches!(outcome, Ok(Outcome::Enrolled { attested: true, .. }));
+        State { status: status.into(), code, reason, verified_at, attested }
     }
 }
 
@@ -147,6 +160,36 @@ pub fn read_state_text() -> String {
 
 fn read_state(file: &Path) -> Option<State> {
     serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()
+}
+
+/// The `attestation` object for this request: a challenge only this TPM can open,
+/// and its statement that the signing key is its own. Any failure only means the
+/// request goes without, which the server records as not verified.
+async fn attestation(client: &reqwest::Client, base: &str, signed: &[u8]) -> Result<Value, String> {
+    let (attestor, ek_cert, ak_public) = tokio::task::spawn_blocking(|| {
+        let attestor = Attestor::open(AK_KEY, SIGN_KEY, true)?;
+        let (ek_cert, ak_public) = (attestor.ek_cert()?, attestor.ak_public()?);
+        Ok::<_, String>((attestor, ek_cert, ak_public))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+    let reply: Value = client
+        .post(format!("{base}/api/enrol/challenge"))
+        .json(&json!({ "ekChain": [b64(&ek_cert)], "akPublic": b64(&ak_public) }))
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(|e| format!("challenge request failed: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("parsing the challenge: {e}"))?;
+    if let Some(reason) = reply["reason"].as_str() {
+        return Err(reason.to_string());
+    }
+    let challenge: Challenge = serde_json::from_value(reply).map_err(|e| format!("parsing the challenge: {e}"))?;
+    let signed = signed.to_vec();
+    tokio::task::spawn_blocking(move || attestor.answer(&challenge, &signed)).await.map_err(|e| e.to_string())?
 }
 
 /// One exchange: nonce, both signatures, the server's answer. HTTPS trusts only
@@ -201,6 +244,10 @@ pub async fn run_once(cfg: &AgentConfig, keys: &(DeviceKey, TpmKey), name: &str)
             "signature": b64(&m.sign(input.as_bytes())?),
         });
     }
+    match attestation(&client, base, input.as_bytes()).await {
+        Ok(evidence) => body["attestation"] = evidence,
+        Err(e) => log_to(&crate::device_service::data_dir(), &format!("enrolment without TPM attestation: {e}")),
+    }
     client
         .post(format!("{base}/api/enrol"))
         .json(&body)
@@ -236,11 +283,8 @@ async fn step(
     let have_signer = signer.read().unwrap_or_else(|e| e.into_inner()).is_ok();
     // Already enrolled and verified recently: nothing to ask until it is due.
     if have_signer {
-        let verified = state_file.and_then(read_state).and_then(|s| s.verified_at);
-        if let Some(v) = verified {
-            if !due(UNIX_EPOCH + Duration::from_secs(v), SystemTime::now()) {
-                return next_delay(&Ok(Outcome::Enrolled { device_id: String::new(), verified: None }));
-            }
+        if state_file.and_then(read_state).is_some_and(|s| settled(&s, SystemTime::now())) {
+            return next_delay(&Ok(Outcome::Enrolled { device_id: String::new(), verified: None, attested: true }));
         }
     }
     // Files under ProgramData\RUDRM are only written while nobody else could have redirected them.
@@ -314,13 +358,13 @@ mod tests {
 
     #[test]
     fn refused_certificate_keeps_the_old_verification_time() {
-        let said = |v| Ok(Outcome::Enrolled { device_id: "d".into(), verified: v });
+        let said = |v| Ok(Outcome::Enrolled { device_id: "d".into(), verified: v, attested: false });
         assert_eq!(verified_stamp(&said(Some(true)), Some(5), Some(100)), Some(100));
         assert_eq!(verified_stamp(&said(None), Some(5), Some(100)), Some(100));
         assert_eq!(verified_stamp(&said(Some(false)), Some(5), Some(100)), Some(5));
         assert_eq!(verified_stamp(&said(Some(false)), None, Some(100)), None);
         let parsed: Outcome = serde_json::from_str(r#"{"status":"enrolled","deviceId":"d","verified":false}"#).unwrap();
-        assert_eq!(parsed, Outcome::Enrolled { device_id: "d".into(), verified: Some(false) });
+        assert_eq!(parsed, Outcome::Enrolled { device_id: "d".into(), verified: Some(false), attested: false });
     }
 
     #[test]
@@ -338,7 +382,7 @@ mod tests {
         assert_eq!(next_delay(&Ok(Outcome::Pending { code: "c".into(), reason: "r".into() })), min(5));
         assert_eq!(next_delay(&Err("offline".into())), min(5));
         assert_eq!(next_delay(&Ok(Outcome::Rejected)), min(60));
-        assert_eq!(next_delay(&Ok(Outcome::Enrolled { device_id: "d".into(), verified: None })), min(24 * 60));
+        assert_eq!(next_delay(&Ok(Outcome::Enrolled { device_id: "d".into(), verified: None, attested: false })), min(24 * 60));
     }
 
     #[test]
@@ -368,7 +412,7 @@ mod tests {
             status_text(Some(&pending)),
             "Waiting for approval. Code: AB12-CD34-EF56. This PC checks with the server every 5 minutes and starts signing once approved, up to 5 minutes after approval."
         );
-        let enrolled = State::from(&Ok(Outcome::Enrolled { device_id: "d".into(), verified: None }), Some(1));
+        let enrolled = State::from(&Ok(Outcome::Enrolled { device_id: "d".into(), verified: None, attested: false }), Some(1));
         assert_eq!(status_text(Some(&enrolled)), "Enrolled");
         assert_eq!(status_text(Some(&State::from(&Ok(Outcome::Rejected), None))), "Rejected by an administrator");
         assert_eq!(status_text(Some(&State::from(&Err("offline".into()), None))), "Not enrolled yet: offline");
@@ -386,10 +430,32 @@ mod tests {
         assert_eq!(v["code"], "AAAA-BBBB-CCCC");
         assert_eq!(v["reason"], "no machine certificate");
         assert!(v["verifiedAt"].is_null());
-        write_state(&file, &State::from(&Ok(Outcome::Enrolled { device_id: "d".into(), verified: None }), Some(1_700_000_000))).unwrap();
+        write_state(&file, &State::from(&Ok(Outcome::Enrolled { device_id: "d".into(), verified: None, attested: false }), Some(1_700_000_000))).unwrap();
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
         assert_eq!(v["status"], "enrolled");
         assert_eq!(v["verifiedAt"], 1_700_000_000u64);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_reply_says_whether_the_attestation_was_recorded() {
+        let parse = |t: &str| serde_json::from_str::<Outcome>(t).unwrap();
+        let with = parse(r#"{"status":"enrolled","deviceId":"d","attested":true}"#);
+        assert!(matches!(with, Outcome::Enrolled { attested: true, .. }));
+        assert!(matches!(parse(r#"{"status":"enrolled","deviceId":"d"}"#), Outcome::Enrolled { attested: false, .. }));
+        assert!(State::from(&Ok(with), Some(1)).attested);
+    }
+
+    #[test]
+    fn an_enrolled_machine_is_left_alone_only_when_attested_and_recently_verified() {
+        let now = UNIX_EPOCH + Duration::from_secs(100 * 86_400);
+        let state = |attested, verified_at| State { status: "enrolled".into(), code: None, reason: None, verified_at, attested };
+        assert!(settled(&state(true, Some(99 * 86_400)), now));
+        assert!(!settled(&state(false, Some(99 * 86_400)), now), "not attested yet");
+        assert!(!settled(&state(true, Some(10 * 86_400)), now), "verification is old");
+        assert!(!settled(&state(true, None), now));
+        // A file written before this field existed reads as not attested.
+        let old: State = serde_json::from_str(r#"{"status":"enrolled","code":null,"reason":null,"verifiedAt":1}"#).unwrap();
+        assert!(!old.attested);
     }
 }

@@ -44,7 +44,7 @@ export function limitsFor(method: string, path: string): { group: string; limits
     if (p === "/api/content") return { group: "content", limits: CONTENT };
     if (p === "/api/clip" || p.startsWith("/api/clip/")) return { group: "clip", limits: RIGHTS };
     if (p === "/api/attest" || p === "/api/attest/nonce") return { group: "attest", limits: RIGHTS };
-    if (p === "/api/enrol" || p === "/api/enrol/nonce") return { group: "enrol", limits: RIGHTS };
+    if (p === "/api/enrol" || p === "/api/enrol/nonce" || p === "/api/enrol/challenge") return { group: "enrol", limits: RIGHTS };
     if (/^\/api\/(license|share)\/[^/]+\/revoke$/.test(p)) return { group: "revoke", limits: RIGHTS };
     if (p === "/api/print-requests" || p.startsWith("/api/print-requests/")) return { group: "print", limits: RIGHTS };
     if (p === "/api/extension-requests" || p.startsWith("/api/extension-requests/")) return { group: "extension", limits: RIGHTS };

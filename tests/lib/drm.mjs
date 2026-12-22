@@ -405,7 +405,7 @@ export async function deviceSigned(deviceId, key, purpose, tpmKey, tpmPurpose = 
  * pairs; machine is { chainPem: [leaf, ...CAs], key } for a company certificate.
  * badMachineSignature corrupts that signature (tests only).
  */
-export async function enrolRequest({ mlDsa, tpm, name, machine, purpose, omitTpmSignature = false, badMachineSignature = false }) {
+export async function enrolRequest({ mlDsa, tpm, name, machine, purpose, attestation, omitTpmSignature = false, badMachineSignature = false }) {
   const spki = (k) => k.publicKey.export({ type: "spki", format: "der" }).toString("base64");
   const mlDsaSpki = spki(mlDsa);
   const tpmSpki = spki(tpm);
@@ -444,6 +444,8 @@ export async function enrolRequest({ mlDsa, tpm, name, machine, purpose, omitTpm
     if (badMachineSignature) sig[sig.length - 1] ^= 1;
     body.machine = { chain: chain.map((c) => c.toString("base64")), signature: sig.toString("base64") };
   }
+  // TPM key attestation: built over the same signing input the keys signed.
+  if (attestation) body.attestation = attestation(signed);
   return http("none", "POST", "/api/enrol", body);
 }
 

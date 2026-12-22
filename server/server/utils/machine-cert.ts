@@ -19,7 +19,7 @@ export type MachineCertResult =
 
 const fail = (reason: string): MachineCertResult => ({ ok: false, reason: `machine certificate: ${reason}` });
 
-const toPem = (der: Buffer) => `-----BEGIN CERTIFICATE-----\n${der.toString("base64").match(/.{1,64}/g)!.join("\n")}\n-----END CERTIFICATE-----\n`;
+export const toPem =(der: Buffer) => `-----BEGIN CERTIFICATE-----\n${der.toString("base64").match(/.{1,64}/g)!.join("\n")}\n-----END CERTIFICATE-----\n`;
 
 /** The leaf's first DNS name, lowercased; undefined if it has none we can use. */
 function identityOf(leaf: X509Certificate): string | undefined {
@@ -48,7 +48,7 @@ function signatureVerifies(leaf: X509Certificate, signed: Buffer, signature: Buf
   return undefined;
 }
 
-async function readAll(dir: string, exts: string[]): Promise<string> {
+export async function readAll(dir: string, exts: string[]): Promise<string> {
   const names = (await readdir(dir)).filter((n) => exts.some((e) => n.toLowerCase().endsWith(e))).sort();
   return (await Promise.all(names.map((n) => readFile(join(dir, n), "utf8")))).join("\n");
 }
@@ -65,9 +65,11 @@ export async function checkMachineCert(chainDer: Buffer[], signed: Buffer, signa
   if (!cas.trim()) return fail("no company CA is configured on the server");
   if (!crls.trim()) return fail("no CRL for the company CA is configured on the server");
 
+  const [first] = chainDer;
+  if (!first) return fail("could not be read");
   let leaf: X509Certificate;
   try {
-    leaf = new X509Certificate(chainDer[0]);
+    leaf = new X509Certificate(first);
     for (const c of chainDer.slice(1)) new X509Certificate(c);
   } catch {
     return fail("could not be read");
@@ -81,8 +83,8 @@ export async function checkMachineCert(chainDer: Buffer[], signed: Buffer, signa
   const work = await mkdtemp(join(tmpdir(), "rudrm-mc-"));
   try {
     await Promise.all([
-      writeFile(join(work, "leaf.pem"), toPem(chainDer[0])),
-      writeFile(join(work, "untrusted.pem"), chainDer.slice(1).map(toPem).join("") || toPem(chainDer[0])),
+      writeFile(join(work, "leaf.pem"), toPem(first)),
+      writeFile(join(work, "untrusted.pem"), chainDer.slice(1).map(toPem).join("") || toPem(first)),
       writeFile(join(work, "cas.pem"), cas),
       writeFile(join(work, "crls.pem"), crls),
     ]);

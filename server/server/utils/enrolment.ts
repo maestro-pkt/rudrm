@@ -10,6 +10,7 @@ import { createError } from "h3";
 import { db } from "../db/index.ts";
 import { deviceEnrolments, devices, revocations } from "../db/schema.ts";
 import { appendAudit } from "./audit.ts";
+import { type Attestation, attestationMode, checkAttestation, type Evidence } from "./attestation.ts";
 import { consumeNonce } from "./attestation-nonces.ts";
 import { deviceSigningInput, purposeDigest } from "./device-auth.ts";
 import { DEVICE_NAME_RE, isMlDsa65Spki, isP256Spki, keyFingerprint } from "./device-keys.ts";
@@ -24,6 +25,7 @@ const MAX_CERT_BYTES = 8192;
 export interface EnrolBody {
   mlDsaSpki: string;
   tpmSpki: string;
+  attestation?: Attestation;
   name: string;
   nonce: string;
   signature: string;
@@ -32,7 +34,8 @@ export interface EnrolBody {
 }
 
 export type EnrolReply =
-  | { status: "enrolled"; deviceId: string; verified?: boolean }
+  /** `attested`: this request's TPM evidence was recorded, so the agent can stop retrying. */
+  | { status: "enrolled"; deviceId: string; verified?: boolean; attested?: boolean }
   | { status: "pending"; code: string; reason: string }
   | { status: "rejected" };
 
@@ -79,7 +82,8 @@ export async function handleEnrol(raw: Partial<EnrolBody> | undefined): Promise<
   if (!consumeNonce(body.nonce, fingerprint)) throw bad("invalid, expired, or reused nonce", 401);
 
   const chain = body.machine?.chain.map((c) => Buffer.from(c, "base64"));
-  const leafHex = chain ? createHash("sha256").update(chain[0]).digest("hex") : "";
+  const leaf = chain?.[0];
+  const leafHex = leaf ? createHash("sha256").update(leaf).digest("hex") : "";
   const signed = deviceSigningInput(body.nonce, enrolPurpose(body, leafHex));
   if (!verifyMlDsa65(importMlDsa65PublicKeySpki(body.mlDsaSpki), signed, Buffer.from(body.signature, "base64"))) {
     throw bad("signature does not verify", 401);
@@ -97,6 +101,21 @@ export async function handleEnrol(raw: Partial<EnrolBody> | undefined): Promise<
     else reason = check.reason;
   }
 
+  // TPM key attestation. It was signed for with this request's keys, so it can
+  // only describe the TPM key named in it.
+  const mode = attestationMode();
+  let evidence: Evidence | undefined;
+  let attestationFailure: string | undefined;
+  if (mode !== "off" && body.attestation) {
+    const checked = checkAttestation(body.attestation, signed, body.tpmSpki);
+    if (checked.ok) evidence = checked.evidence;
+    else {
+      attestationFailure = checked.reason;
+      await appendAudit("device.attestation_failed", null, null, { name: body.name, reason: checked.reason });
+    }
+  }
+  const attested = evidence ? { hardware: "verified" as const, ...evidence } : {};
+
   const [known] = await db.select().from(devices).where(eq(devices.keyFingerprint, fingerprint)).limit(1);
   if (known) {
     if (known.status !== "active") return { status: "rejected" };
@@ -104,10 +123,22 @@ export async function handleEnrol(raw: Partial<EnrolBody> | undefined): Promise<
     // `verified` says whether that happened, so the agent only starts its own 30-day clock when it did.
     const verified = !!identity && known.method === "machine_cert" && known.machineIdentity === identity;
     if (verified) await db.update(devices).set({ verifiedAt: new Date() }).where(eq(devices.id, known.id));
-    return { status: "enrolled", deviceId: known.id, ...(known.method === "machine_cert" ? { verified } : {}) };
+    // Evidence about another TPM key says nothing about the one on record.
+    const recorded = !!evidence && known.tpmPublicKeySpkiDer === body.tpmSpki;
+    if (recorded) await db.update(devices).set(attested).where(eq(devices.id, known.id));
+    return {
+      status: "enrolled", deviceId: known.id,
+      ...(known.method === "machine_cert" ? { verified } : {}), ...(recorded ? { attested: true } : {}),
+    };
   }
 
-  if (identity) return enrolByMachineCert(body, fingerprint, identity);
+  // Under `require` a company certificate alone doesn't admit: the machine waits.
+  if (identity && (mode !== "require" || evidence)) return enrolByMachineCert(body, fingerprint, identity, attested);
+  if (mode === "require" && !evidence) {
+    reason = `no verified TPM${attestationFailure ? ` (${attestationFailure})` : ""}`;
+  } else if (attestationFailure) {
+    reason = `${reason}; ${attestationFailure}`;
+  }
 
   const cutoff = sql`now() - make_interval(days => ${REQUEST_LIFETIME_DAYS})`;
   await db.delete(deviceEnrolments).where(and(inArray(deviceEnrolments.status, ["pending", "rejected"]), lt(deviceEnrolments.createdAt, cutoff)));
@@ -115,14 +146,17 @@ export async function handleEnrol(raw: Partial<EnrolBody> | undefined): Promise<
   return db.transaction(async (tx) => {
     const [existing] = await tx.select().from(deviceEnrolments).where(eq(deviceEnrolments.keyFingerprint, fingerprint)).limit(1);
     if (existing) {
+      if (evidence && existing.status === "pending" && existing.tpmSpkiDer === body.tpmSpki) {
+        await tx.update(deviceEnrolments).set(attested).where(eq(deviceEnrolments.id, existing.id));
+      }
       return existing.status === "rejected"
         ? ({ status: "rejected" } as const)
         : ({ status: "pending", code: shortCode(fingerprint), reason: existing.reason ?? reason } as const);
     }
-    const [{ n }] = await tx.select({ n: count() }).from(deviceEnrolments).where(eq(deviceEnrolments.status, "pending"));
-    if (n >= QUEUE_CAP) throw bad("the enrolment queue is full; ask an administrator", 429);
+    const [queued] = await tx.select({ n: count() }).from(deviceEnrolments).where(eq(deviceEnrolments.status, "pending"));
+    if ((queued?.n ?? 0) >= QUEUE_CAP) throw bad("the enrolment queue is full; ask an administrator", 429);
     const [row] = await tx.insert(deviceEnrolments).values({
-      name: body.name, mldsaSpkiDer: body.mlDsaSpki, tpmSpkiDer: body.tpmSpki, keyFingerprint: fingerprint, reason,
+      name: body.name, mldsaSpkiDer: body.mlDsaSpki, tpmSpkiDer: body.tpmSpki, keyFingerprint: fingerprint, reason, ...attested,
     }).onConflictDoNothing().returning({ id: deviceEnrolments.id });
     if (row) await appendAudit("device.enrol_requested", null, null, { enrolmentId: row.id, name: body.name, code: shortCode(fingerprint), reason }, tx);
     return { status: "pending", code: shortCode(fingerprint), reason } as const;
@@ -130,7 +164,9 @@ export async function handleEnrol(raw: Partial<EnrolBody> | undefined): Promise<
 }
 
 /** Admits the machine, and retires any other active device that had the same company identity (a re-image). */
-async function enrolByMachineCert(body: EnrolBody, fingerprint: string, identity: string): Promise<EnrolReply> {
+async function enrolByMachineCert(
+  body: EnrolBody, fingerprint: string, identity: string, attested: Partial<Evidence> & { hardware?: "verified" },
+): Promise<EnrolReply> {
   const retired: string[] = [];
   const reply = await db.transaction(async (tx) => {
     // One enrolment per identity at a time, so two re-images can't both retire the other's device.
@@ -146,16 +182,17 @@ async function enrolByMachineCert(body: EnrolBody, fingerprint: string, identity
     }
     const [row] = await tx.insert(devices).values({
       name: body.name, mldsaSpkiDer: body.mlDsaSpki, keyFingerprint: fingerprint, tpmPublicKeySpkiDer: body.tpmSpki,
-      method: "machine_cert", machineIdentity: identity, verifiedAt: new Date(),
+      method: "machine_cert", machineIdentity: identity, verifiedAt: new Date(), ...attested,
     }).onConflictDoNothing().returning({ id: devices.id });
     if (!row) {
       const [again] = await tx.select({ id: devices.id }).from(devices).where(eq(devices.keyFingerprint, fingerprint)).limit(1);
+      if (!again) throw bad("this device could not be enrolled; try again", 409);
       return { status: "enrolled", deviceId: again.id } as const;
     }
     await tx.update(deviceEnrolments).set({ status: "approved", deviceId: row.id, decidedAt: new Date() })
       .where(and(eq(deviceEnrolments.keyFingerprint, fingerprint), eq(deviceEnrolments.status, "pending")));
     await appendAudit("device.enrolled", null, null, { deviceId: row.id, name: body.name, method: "machine_cert", identity }, tx);
-    return { status: "enrolled", deviceId: row.id } as const;
+    return { status: "enrolled", deviceId: row.id, ...(attested.hardware ? { attested: true } : {}) } as const;
   });
   // What the retired devices held stops now, with a push to any open viewer, like the console's Retire.
   for (const id of retired) await revokeDeviceLicenses(id, null, "device re-enrolled with a new key");
