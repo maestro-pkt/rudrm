@@ -17,7 +17,7 @@
 //      repeated runs stay fast, and `npm run test:down` + deleting out-test resets it);
 //   2. `docker compose -p rudrm-test -f deploy/docker-compose.yml
 //        -f deploy/docker-compose.test.yml -f deploy/docker-compose.pki-local.yml
-//        --env-file deploy/test.env up -d --wait
+//        --env-file deploy/test.env up -d --build --wait
 //        nuxt-mtls postgres rustfs proxy-cert proxy ocsp-classical ocsp-pq`;
 //   3. inside nuxt-mtls: `npm run db:migrate` then `npm run db:seed` (both idempotent).
 // The server it leaves running is the baked `prod` image (deploy/docker-compose.test.yml),
@@ -127,7 +127,8 @@ export function upTestStack() {
   // One-shot job that nothing depends on: `--wait` would count its normal exit as a failure.
   compose(["up", "-d", "rustfs-init"]);
   try {
-    compose(["up", "-d", "--wait", ...TEST_SERVICES]);
+    // --build: Compose otherwise reuses an existing image, and the suites would test old server code.
+    compose(["up", "-d", "--build", "--wait", ...TEST_SERVICES]);
   } catch {
     compose(["up", "-d", "--wait", ...TEST_SERVICES]);
   }
