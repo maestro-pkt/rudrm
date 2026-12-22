@@ -70,6 +70,19 @@ describe("boot policy", () => {
     }
   });
 
+  // A db hash entry that starts 30 00 00 00 reads as a 48-byte signature list.
+  it("cannot be talked out of an authority by the bytes of its hash", () => {
+    const hash = Buffer.alloc(32);
+    hash.writeUInt32LE(48, 0);
+    const sneaky = { ...dbVariable(Buffer.concat([Buffer.alloc(16), hash])), type: 0x800000e0 };
+    for (const events of [
+      [secureBoot, separator, authority, sneaky, config, closed],
+      [secureBoot, sneaky, separator, authority, config, closed],
+    ]) {
+      expect(judge(events)).toEqual(["the boot manager was not authorised by Windows"]);
+    }
+  });
+
   it("does not take the measurement of db itself for an authority", () => {
     // EFI_SIGNATURE_LIST: type GUID, list size, header size, entry size, one entry.
     const list = Buffer.concat([Buffer.alloc(16, 1), Buffer.alloc(12), Buffer.alloc(48)]);

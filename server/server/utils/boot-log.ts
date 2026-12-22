@@ -134,8 +134,11 @@ function secureBootValue(body: Buffer): number | undefined {
 function isSignatureLists(data: Buffer): boolean {
   let at = 0;
   while (at + 28 <= data.length) {
+    // ListSize, HeaderSize, SignatureSize: a header and at least one whole entry.
     const size = data.readUInt32LE(at + 16);
-    if (size < 28 || at + size > data.length) return false;
+    const each = data.readUInt32LE(at + 24);
+    const entries = size - 28 - data.readUInt32LE(at + 20);
+    if (each <= 16 || entries < each || entries % each !== 0 || at + size > data.length) return false;
     at += size;
   }
   return at > 0 && at === data.length;
@@ -146,12 +149,14 @@ function isSignatureLists(data: Buffer): boolean {
  * SHA-256 of what follows the owner GUID. The type isn't measured, so the shape
  * of what was is what tells an authority from the measurement of `db`.
  */
-function dbAuthority(body: Buffer): string | undefined {
+function dbAuthority(body: Buffer, afterSeparator: boolean): string | undefined {
   if (body.length < 32) return undefined;
   const nameLength = Number(body.readBigUInt64LE(16)) * 2;
   if (body.subarray(32, 32 + nameLength).toString("utf16le") !== "db") return undefined;
   const data = body.subarray(32 + nameLength);
-  return isSignatureLists(data) ? undefined : sha256(data.subarray(16)).toString("hex");
+  // The firmware measures `db` itself before its separator. After it, whatever a
+  // db event looks like, it is taken as an authority.
+  return !afterSeparator && isSignatureLists(data) ? undefined : sha256(data.subarray(16)).toString("hex");
 }
 
 /** The leaf tags of a PCR 12 event; containers hold more. None for a body that isn't tags. */
@@ -210,7 +215,7 @@ export function evaluateBootLog(log: Buffer, quote: { pcrs: number[]; pcrDigest:
     if (e.pcr === PCR_SECURE_BOOT) {
       if (e.body.length === 4) firmwareDone = true;
       else {
-        const authority = dbAuthority(e.body);
+        const authority = dbAuthority(e.body, firmwareDone);
         const windows = authority !== undefined && WINDOWS_BOOT_CAS.has(authority);
         if (authority !== undefined && !windows) otherAuthority = true;
         if (firmwareDone) bootManagerIsWindows ??= windows;
