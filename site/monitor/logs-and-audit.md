@@ -26,7 +26,7 @@ It needs about 1.1 GB of the Docker VM's memory: OpenSearch with a 512 MB heap, 
 
 | Part | What it does |
 |---|---|
-| `audit-shipper.sh` | Reads new `audit_log` rows every 2 s and POSTs them to Vector as JSON lines. Records a batch as sent only after Vector answers 200, which it does once OpenSearch has stored it, and keeps its place in the `audit_shipper_state` volume. Adds the actor's and target's emails, the hour of day, and `chain_ok` (does `prev_hash` match the row before; `/api/admin/audit/verify` remains the real check). Reads the database, never writes it. |
+| `audit-shipper.sh` | Reads new `audit_log` rows every 2 s and POSTs them to Vector as JSON lines. Records a batch as sent only after Vector answers 200, which it does once OpenSearch has stored it, and keeps its place in the `audit_shipper_state` directory under `DRM_DATA_DIR`. Adds the actor's and target's emails, the hour of day, and `chain_ok` (does `prev_hash` match the row before; `/api/admin/audit/verify` remains the real check). Reads the database, never writes it. |
 | `vector.yaml`, `vector-entrypoint.sh` | The collector. Inputs: the shipper's posts (basic auth, `AUDIT_SHIP_TOKEN`) and the RUDRM containers' logs (Docker API, with multi-line Node errors joined into one event). Also scrapes the server's metrics and its own counters. Writes `rudrm-audit` (the audit id is the document id, so a replay overwrites; end-to-end acknowledgements, so the shipper's 200 means stored), `rudrm-logs-YYYY.MM.DD` and `rudrm-metrics-YYYY.MM.DD`. Signs in to OpenSearch as its own `vector` user, which can only create `rudrm-*` indices and add documents to them: it can't read, delete or administer anything. |
 | `opensearch/template-*.json` | Index mappings. `detail` is a `flat_object`, so new keys can't explode the mapping; the fields worth aggregating are lifted to the top level by the shipper. |
 | `opensearch/monitors/*.json` | Alerting monitors: **lease burst** (one person, more than 20 leases in 10 minutes) and **audit chain link break** on the audit index, and the metric monitors (`metrics-*.json`, from `build-monitors.py`, [Monitoring](/monitor/metrics)). They have no actions yet; add a channel under Notifications. |
@@ -54,7 +54,7 @@ Audit log. In production, use the security plugin's roles: a read-only analyst r
 `rudrm-*`, and field-level security if some readers shouldn't see emails.
 
 **Postgres stays the record.** OpenSearch is a searchable copy. If it is lost, clear the
-`audit_shipper_state` volume and restart `audit-shipper` to rebuild it. The replay is
+`audit_shipper_state` directory under `DRM_DATA_DIR` and restart `audit-shipper` to rebuild it. The replay is
 idempotent.
 
 ## Why OpenSearch, not Loki (trial, 2026-12-12)

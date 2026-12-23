@@ -197,8 +197,9 @@ as in [People and devices](/configure/people).
 ## Clean up
 
 ```powershell
-docker compose @f down -v                       # from deploy/
-docker compose --profile tools down -v          # from deploy/examples/enterprise-stepca/
+docker compose @f down                       # from deploy/; its data stays in DRM_DATA_DIR
+docker compose --profile tools down          # from deploy/examples/enterprise-stepca/
+Remove-Item -Recurse -Force .\data           # the step-ca example's state (its DRM_DATA_DIR)
 Remove-Item -Recurse -Force .\pki\out-enterprise
 ```
 

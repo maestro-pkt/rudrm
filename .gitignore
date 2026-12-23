@@ -11,6 +11,9 @@ tests/skills-lock.json
 deploy/backups/
 # Local Compose settings (copied from a deploy/*.env scenario file); may hold passwords.
 deploy/.env
+# Container state under DRM_DATA_DIR (database, content blobs, certificates, caches).
+deploy/data/
+deploy/data-test/
 extension/test-server.json
 extension/out/
 

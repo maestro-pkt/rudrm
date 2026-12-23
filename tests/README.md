@@ -4,7 +4,7 @@ The suites **preconfigure themselves** (TODO #103): `cd tests && npm test` (or
 `npm run test:e2e`) needs nothing pre-started — no running stack, no built PKI, no seeded
 database and no edit to `deploy/.env`. `tests/lib/test-stack.mjs` brings up a dedicated
 `rudrm-test` Compose project (`deploy/docker-compose.test.yml` + `deploy/test.env`: own
-Postgres/RustFS/proxy volumes, baked `prod` nuxt-mtls, loopback ports `18443` app /
+data directory in `deploy/data-test`, baked `prod` nuxt-mtls, loopback ports `18443` app /
 `14443` front door) with its own PKI in `pki/out-test`, migrates and seeds it, then points
 the suite at it (`DRM_SERVER=https://localhost:18443`, `PKI_OUT=…/pki/out-test`,
 `PKI_USER_DOMAIN`, `rudrm-test-*` container names). Sample people's emails are derived from
@@ -23,8 +23,8 @@ Manage the test stack by hand (same implementation the suites use):
 
 ```sh
 npm run test:stack   # build PKI if needed, up, migrate, seed
-npm run test:down    # stop it (volumes kept; delete pki/out-test for a fresh PKI)
-.\test-stack.ps1 -Down -Volumes   # stop and drop the test volumes (PowerShell)
+npm run test:down    # stop it (data kept; delete deploy/data-test and pki/out-test for a fresh stack)
+.\test-stack.ps1 -Down -Volumes   # stop and delete the test data directory (PowerShell)
 ```
 
 | Folder | What | How it runs |
@@ -93,7 +93,7 @@ dev passthrough proxy. The tamper test always restores the row it changes.
 Every test creates its own content from `manual/fixtures/`, so the suite can run repeatedly
 against the same database. It does leave that content behind (see the test plan's "Reset and
 cleanup"). Rebuilding the test PKI while keeping the test database leaves stale serials
-enrolled — `test-stack.ps1 -Down -Volumes` (or `docker volume rm rudrm-test_*` plus deleting
+enrolled — `test-stack.ps1 -Down -Volumes` (or deleting `deploy/data-test` plus deleting
 `pki/out-test`) resets both together.
 
 Test names start with the test-plan row ID (`P3-11 ...`), so a failure points at the row that

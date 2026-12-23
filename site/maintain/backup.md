@@ -6,6 +6,10 @@ Content opens only if **three** things survive together. Back them up on a sched
 2. **The object store bucket.** It holds the encrypted segments. Turn on versioning.
 3. **The key store.** The KEK file, or the KMS or OpenBao behind it (and the HSM behind that). Without the KEK no segment key can be unwrapped, and without the database the keys' names are lost.
 
+In the Compose stack, the first two are the `postgres_data` and `rustfs_data` directories under
+`DRM_DATA_DIR` (default `deploy/data`), and the KMS/OpenBao profiles keep theirs there too:
+stop the stack and copy the folder.
+
 ::: danger
 Keep the key store backup apart from the database backup, offline, and never in the same place. For OpenBao, back the init token up with the key store, not with the database.
 :::

@@ -86,7 +86,7 @@ One environment variable changes what the script does. Set it before you start:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `COMPOSE_PROJECT_NAME` | `drm` | Names the containers and data volumes. Set a new name to run a second instance on one machine, with its own empty data and another port. The script saves it in `deploy/.env`, so you set it once. |
+| `COMPOSE_PROJECT_NAME` | `drm` | Names the containers. To run a second instance on one machine, set a new name and a new `DRM_DATA_DIR` (below), with its own empty data and another port. The script saves it in `deploy/.env`, so you set it once. |
 
 ```powershell
 $env:COMPOSE_PROJECT_NAME = 'rudrm-trial'; .\setup.ps1
@@ -97,17 +97,23 @@ doesn't manage:
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `DRM_DATA_DIR` | `./data` | Folder holding all container state, one subdirectory per service (`postgres_data`, `rustfs_data`, `proxy_certs`, the key-server data, caches): back it up as a folder, and delete one subdirectory (stack stopped) to reset that service. An install from Docker volumes is copied into it by `setup.ps1`. |
 | `DEVICE_ENROLL_CA_DIR` | `/pki/enroll-ca` | Folder, as the container sees it, with your company's machine-certificate CA and CRL. |
 | `DEVICE_EK_CA_DIR` | `/pki/ek-ca` | Folder, as the container sees it, with TPM makers' certificates. |
 | `DEVICE_REVERIFY_DAYS` | `90` | How often a PC admitted by machine certificate must show it again. |
 | `OPENSEARCH_DASHBOARDS_HOST_PORT` | `5601` | Port for OpenSearch Dashboards on this computer. |
 | `OPENSEARCH_ADMIN_PASSWORD`, `VECTOR_OPENSEARCH_PASSWORD`, `AUDIT_SHIP_TOKEN` | random | Set them before OpenSearch first starts to choose your own. |
 
-The script sets these from your answers: `PKI_DIR`, `COMPOSE_FILE`, `COMPOSE_PATH_SEPARATOR`,
+The script sets these from your answers: `PKI_DIR`, `DRM_DATA_DIR`, `COMPOSE_FILE`, `COMPOSE_PATH_SEPARATOR`,
 `COMPOSE_PROFILES`, `KMS_PROVIDER`, `PROXY_BIND`, `PROXY_HOST_PORT`, `DEVICE_REQUIRE_TPM` and
 `DEVICE_ATTESTATION`. If your shell has one of them, `LICENSE_SIGNER` or an OpenSearch password set,
 the script says so and ignores it, because it would override `deploy/.env`. All server settings are
 in [Server settings](/configure/settings).
+
+On Linux, Docker creates a missing data subdirectory root-owned. Services that run as another
+user then cannot write theirs: give Grafana's and Prometheus's to theirs before the first start
+(`sudo chown -R 472:472 deploy/data/grafana_data`, `sudo chown -R 65534:65534 deploy/data/prometheus_data`),
+and check a service's log for "permission denied" if one refuses to start.
 
 The rest of this page is the same installation by hand, with sample people.
 

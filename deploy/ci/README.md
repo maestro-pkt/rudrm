@@ -18,7 +18,7 @@ Its `docs/setup.md` has the install steps.
 - Node 24.7 or later, git, Docker with Compose, and Chrome.
 - Docker must see the checkout at the same path and publish ports on the job's `localhost`: the test stack bind-mounts
   the checkout and the tests connect to `localhost:18443`.
-- One job at a time, with containers and volumes wiped between jobs. The stack has a fixed name and ports, and each
+- One job at a time, with containers wiped and a fresh checkout (its `deploy/data-test` included) between jobs. The stack has a fixed name and ports, and each
   checkout makes a new test PKI that an old database wouldn't match.
 - Jobs run as root, because the PKI containers write root-owned files.
 

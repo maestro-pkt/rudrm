@@ -77,11 +77,12 @@ you can tell `Example Corp` from `RUDRM Test`.
 ## 3. Start RUDRM on it
 
 From `deploy/`. `PKI_DIR` points the server at the new directory (`local.env` sets the default `../pki/out`; the shell variable below beats it),
-`-p` gives the stack its own containers and volumes, and `PROXY_HOST_PORT` moves its front door off 443
+`-p` gives the stack its own containers and `DRM_DATA_DIR` its own data directory, and `PROXY_HOST_PORT` moves its front door off 443
 if the default stack is running (then browse to `https://<name>:8444`).
 
 ```powershell
 $env:PKI_DIR = "../pki/out-example"
+$env:DRM_DATA_DIR = "./data-example"
 $env:PROXY_HOST_PORT = "8444"
 docker compose -p drm-example up -d --build nuxt-mtls
 docker compose -p drm-example exec -T nuxt-mtls npm run db:migrate
@@ -133,6 +134,6 @@ dave@example.com`); the server rereads the CRL within seconds.
 ## Tear down
 
 ```powershell
-docker compose -p drm-example down -v   # -v also deletes this stack's database and objects
-Remove-Item -Recurse -Force .\pki\out-example
+docker compose -p drm-example down   # deletes this stack's containers, not its data
+Remove-Item -Recurse -Force .\pki\out-example, .\data-example
 ```

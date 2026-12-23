@@ -61,7 +61,7 @@ nginx sends that name to the app instead, because Dashboards has only a password
 ships with demo users. From another machine, use an SSH tunnel to `127.0.0.1:5601` on the server.
 
 The admin route does end TLS at nginx, with a certificate for `logs.localhost` issued by the `proxy-cert` job from the dev intermediate CA (kept in the
-`proxy_certs` volume, reissued when the CA changes or it nears expiry). Dashboards keeps its own
+`proxy_certs` directory under `DRM_DATA_DIR`, reissued when the CA changes or it nears expiry). Dashboards keeps its own
 login.
 
 Windows' `curl` also checks revocation online and fails on the test CA with "revocation status is

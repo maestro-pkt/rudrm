@@ -113,7 +113,7 @@ Run the server as in [the hardware setup, steps 3 to 5](/install/production-hard
 
 - **Firewall the host.** Only the front door (443, or your `PROXY_HOST_PORT`) is open from outside, and 80 if you serve CRLs from it.
   OpenSearch Dashboards stays on loopback, or behind your SSO; the metrics port (9464) is never published.
-- **Back up three things together:** the Postgres volume, the RustFS volume, and the KEK: the
+- **Back up three things together:** the Postgres and RustFS data, and the KEK: the
   file, or the KMS's own backup (and the HSM's, behind it). Test a restore: content opens only if all three match.
 
 ---

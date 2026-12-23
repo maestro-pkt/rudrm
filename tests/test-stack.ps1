@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Brings up (or tears down) the self-configuring test stack: a dedicated `rudrm-test`
-  Compose project (own Postgres/RustFS/proxy volumes, own PKI in pki/out-test, loopback
+  Compose project (own data directory in deploy/data-test, own PKI in pki/out-test, loopback
   ports 18443/14443) so `cd tests && npm test` never needs the dev `drm` stack running.
   tests/api/global-setup.ts and tests/e2e/global-setup.ts do this automatically via
   tests/lib/test-stack.mjs; this script is the manual equivalent (and the first-run
@@ -9,8 +9,8 @@
 
 .EXAMPLE
   .\tests\test-stack.ps1            # build PKI if needed, up --wait, migrate, seed
-  .\tests\test-stack.ps1 -Down      # compose down (volumes kept)
-  .\tests\test-stack.ps1 -Down -Volumes   # also delete the test volumes
+  .\tests\test-stack.ps1 -Down      # compose down (data kept)
+  .\tests\test-stack.ps1 -Down -Volumes   # also delete the test data directory
 
 .NOTES
   Env knobs (same as in tests/lib/drm.mjs): PKI_USER_DOMAIN (default rudrm.test),
@@ -28,9 +28,12 @@ $ErrorActionPreference = "Stop"
 if ($Down) {
   node (Join-Path $PSScriptRoot "lib/test-stack.mjs") --down
   if ($Volumes) {
-    docker volume rm rudrm-test_postgres_data rudrm-test_rustfs_data rudrm-test_rustfs_logs `
-      rudrm-test_proxy_certs rudrm-test_test_kms 2>$null | Out-Null
-    Write-Host "test volumes removed"
+    # The whole test data directory is test-only state; removing it is the old
+    # `docker volume rm rudrm-test_*` (TEST_DATA_DIR overrides the location, as in test-stack.mjs).
+    $dataDir = if ($env:TEST_DATA_DIR) { $env:TEST_DATA_DIR } else { Join-Path $PSScriptRoot '..\deploy\data-test' }
+    $dataDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($dataDir)
+    if (Test-Path -LiteralPath $dataDir) { Remove-Item -LiteralPath $dataDir -Recurse -Force }
+    Write-Host "test data directory removed ($dataDir)"
   }
   exit
 }

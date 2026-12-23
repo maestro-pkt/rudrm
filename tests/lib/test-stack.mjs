@@ -2,7 +2,7 @@
 // (`e2e/global-setup.ts`) both call `acquireStack()` before any test runs, so
 // `cd tests && npm test` needs nothing pre-started: no running stack, no built PKI, no seeded
 // database and no edit to deploy/.env - all of it is created here, in a dedicated
-// `rudrm-test` Compose project (own Postgres/RustFS/proxy volumes, own PKI in pki/out-test,
+// `rudrm-test` Compose project (own data directory in deploy/data-test, own PKI in pki/out-test,
 // loopback ports 18443/14443) that never touches a developer's `drm` stack.
 //
 // Set DRM_MANAGED=1 (with DRM_SERVER/PKI_OUT already pointing at a running stack) to reuse an
@@ -51,6 +51,9 @@ export const TEST_ENV_FILE = join(REPO, "deploy", "test.env");
 export const TEST_GUARDS_ENV_FILE = join(REPO, "deploy", "test-guards.env");
 export const TEST_SERVICES = ["nuxt-mtls", "postgres", "rustfs", "proxy-cert", "proxy", "ocsp-classical", "ocsp-pq"];
 export const TEST_PKI_OUT = join(REPO, "pki", "out-test");
+/** The test stack's container-state directory. Pinned here (never inherited) so the test
+ *  stack cannot land in a developer's DRM_DATA_DIR; TEST_DATA_DIR overrides it. */
+export const TEST_DATA_DIR = process.env.TEST_DATA_DIR ?? join(REPO, "deploy", "data-test");
 export const TEST_APP_PORT = process.env.TEST_APP_PORT ?? "18443";
 export const TEST_PROXY_PORT = process.env.TEST_PROXY_PORT ?? "14443";
 
@@ -70,6 +73,7 @@ export const TEST_CONTAINERS = {
 const testStackEnv = (extra = {}) => ({
   ...process.env,
   PKI_DIR: join(REPO, "pki", "out-test"),
+  DRM_DATA_DIR: TEST_DATA_DIR,
   PKI_USER_DOMAIN: process.env.PKI_USER_DOMAIN ?? "rudrm.test",
   PKI_OUT_DIR: "out-test",
   COMPOSE_FILE: "docker-compose.yml,docker-compose.test.yml,docker-compose.pki-local.yml",
@@ -220,7 +224,7 @@ export function acquireStack() {
   return { managed: false, exports: parsed };
 }
 
-/** `npm run test:down` (and the CLI below): stop the test stack. Volumes survive for reuse. */
+/** `npm run test:down` (and the CLI below): stop the test stack. Its data directory survives. */
 export function downTestStack() {
   compose(["down"]);
 }
@@ -228,5 +232,5 @@ export function downTestStack() {
 if (process.argv.includes("--provision")) provisionAndPrintExports();
 if (process.argv.includes("--down")) {
   downTestStack();
-  process.stdout.write("test stack stopped (volumes kept; delete pki/out-test for a fresh PKI)\n");
+  process.stdout.write("test stack stopped (data kept in deploy/data-test; delete it and pki/out-test for a fresh stack)\n");
 }

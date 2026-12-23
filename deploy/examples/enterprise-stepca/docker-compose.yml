@@ -2,6 +2,7 @@
 # runs. It is a separate compose project on purpose: RUDRM reaches it only
 # through the published ports 9000/9001 and through files, the same way it
 # would reach a real one (site/install/example-enterprise-pki.md).
+# The CA's state is the `step` directory under DRM_DATA_DIR (default ./data here).
 name: example-corp-pki
 
 x-step-env: &step-env
@@ -17,7 +18,7 @@ services:
     image: smallstep/step-ca:latest
     environment: *step-env
     volumes:
-      - step:/home/step
+      - ${DRM_DATA_DIR:-./data}/step:/home/step
       - ./ca-setup.sh:/ca-setup.sh:ro
     command: ['sh', '/ca-setup.sh']
 
@@ -32,7 +33,7 @@ services:
       - '127.0.0.1:9000:9000'
       - '127.0.0.1:9001:9001'
     volumes:
-      - step:/home/step
+      - ${DRM_DATA_DIR:-./data}/step:/home/step
     healthcheck:
       test: ['CMD', 'step', 'ca', 'health', '--ca-url', 'https://localhost:9000', '--root', '/home/step/certs/root_ca.crt']
       interval: 3s
@@ -51,7 +52,7 @@ services:
       USER_DOMAIN: ${USER_DOMAIN:-example.com}
       SERVER_NAME: ${SERVER_NAME:-drm.example.com}
     volumes:
-      - step:/home/step:ro
+      - ${DRM_DATA_DIR:-./data}/step:/home/step:ro
       - ./export-for-rudrm.sh:/export-for-rudrm.sh:ro
       - ./fetch-crl.sh:/fetch-crl.sh:ro
       # RUDRM's pki directory for this example; the script fills classical/.
@@ -59,6 +60,3 @@ services:
     # The image runs as "step"; the bind mount belongs to the host user.
     user: root
     command: ['sh', '/export-for-rudrm.sh']
-
-volumes:
-  step:

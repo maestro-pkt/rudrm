@@ -33,7 +33,7 @@ Operator and contributor documentation is a VitePress site in `site/` (`cd site 
 
 `setup.ps1` (repo root) is the guided installer: clone/pull, PKI, key backend, `deploy/.env`,
 start, seed the first admin, MSI. It drives the scripts below, so keep it in step when their
-parameters, the scenario `.env` files or the Compose volume/profile names change.
+parameters, the scenario `.env` files or the Compose data directory/profile names change.
 
 Build the test PKI first (needed before anything mTLS-related will work) — see `pki/README.md`:
 
@@ -61,7 +61,7 @@ Run from `server/`:
   run it any time you rebuild the PKI or reset the DB.
 - `npm run db:studio` — Drizzle Studio.
 
-Run from `deploy/`. **Choose a PKI first** (2026-12-19): `docker-compose.yml` has no default `PKI_DIR`, so copy a scenario file to `deploy/.env` (`local.env` test PKI + file keys, `local-openbao.env`, `local-kms.env`, `enterprise.env`; `production.env` is not read by Compose) or pass `--env-file`. They choose compose files with `COMPOSE_FILE`; the OCSP responders live in the optional `docker-compose.pki-local.yml`, so an enterprise stack has none. The `pki` profile no longer exists. `sample.env` is gone.
+Run from `deploy/`. **Choose a PKI first** (2026-12-19): `docker-compose.yml` has no default `PKI_DIR`, so copy a scenario file to `deploy/.env` (`local.env` test PKI + file keys, `local-openbao.env`, `local-kms.env`, `enterprise.env`; `production.env` is not read by Compose) or pass `--env-file`. They choose compose files with `COMPOSE_FILE`; the OCSP responders live in the optional `docker-compose.pki-local.yml`, so an enterprise stack has none. The `pki` profile no longer exists. `sample.env` is gone. Container state is not in Docker volumes: every former named volume is a subdirectory of `DRM_DATA_DIR` (default `./data`, set in the scenario files; the test stack pins `deploy/data-test`). `setup.ps1` copies a pre-switch install's volumes into it.
 
 - `docker compose up -d --build` — builds the Nuxt dev image and starts `proxy` (the front door), `nuxt` (plain
   HTTP, not published), `postgres`, and `rustfs`; `rustfs-init`
@@ -84,7 +84,7 @@ Run from `deploy/`. **Choose a PKI first** (2026-12-19): `docker-compose.yml` ha
   KMS, `KMS_PROVIDER=file npm run kms:rewrap` in the container, or items made under kmip won't open.
 - `$env:KMS_PROVIDER="openbao"; docker compose --profile openbao up -d` — the same with
   OpenBao 2.7.3 (`deploy/openbao/`): raft storage, `openbao-init` initializes/unseals (dev: unseal
-  key and root token in volume `openbao_init`), creates the Transit keys, the cert role and a
+  key and root token in the `openbao_init` directory under the data directory), creates the Transit keys, the cert role and a
   policy allowing only encrypt/decrypt/sign. It stays sealed after a restart until `up` reruns
   `openbao-init`. Same rewrap rule before stopping it.
 - `docker compose up -d` (no profile; `proxy` is always on) — nginx on 127.0.0.1:443 as a single front
@@ -100,8 +100,7 @@ Run from `deploy/`. **Choose a PKI first** (2026-12-19): `docker-compose.yml` ha
   alerts, all in OpenSearch (Dashboards on 127.0.0.1:5601). See "Monitoring" and "Logs and audit
   events" below. There is no Prometheus or Grafana any more (removed 2026-12-12, user's choice:
   one stack).
-- `docker compose down` / `docker compose down` — stop and remove containers (named
-  volumes, e.g. `postgres_data`, `rustfs_data`, persist across this).
+- `docker compose down` / `docker compose down` — stop and remove containers (the contents of the data directory persist across this; reset one service by deleting its subdirectory, e.g. `postgres_data`).
 
 Run from `agent/` (needs a Rust toolchain + MSVC linker - installed this machine via `winget
 install Rustlang.Rustup`; the MSVC linker already existed here from a prior VS Build Tools 2019
@@ -717,7 +716,8 @@ Chrome; `viewer-browser.mjs` renders documents too.
   who has access, revoke), `share/[id]`, `inbox`, `admin` (people, revocations, audit log). The
   viewer page uses `layout: false`. **Pages fetch from the browser only** (`onMounted` +
   `api()` in `composables/useSession.ts`): SSR has no client cert, so server-side fetches 401.
-- **Installing packages**: `node_modules` is a named volume in the containers, so run `docker
+- **Installing packages**: `node_modules` lives in the data directory (`DRM_DATA_DIR`, default
+  `deploy/data`) in the containers, so run `docker
   compose exec -T nuxt-mtls npm install <pkg>` (from `deploy/`), not `npm install` on the host.
 - **Admin role**: `users.is_admin` (seed makes alice admin); `server/utils/auth.ts`
   `requireAdmin()`. **Creator permission**: `users.can_create` (default true), checked by

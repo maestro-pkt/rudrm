@@ -50,7 +50,7 @@ The profile adds four services, none published to the host:
 | Service | What it does |
 |---|---|
 | `kms-certs` (one-shot) | Issues the KMS's TLS certificate (`DNS:kms`) and the server's client certificate (`CN=rudrm-server`) from the dev classical intermediate (`deploy/kms/make-kms-certs.sh tls`) |
-| `kms` | `ghcr.io/cosmian/kms:5.30.0`, SQLite in volume `kms_data`. Accepts only client certificates from our classical CA; the certificate's CN is the KMS user, so the keys belong to `rudrm-server` |
+| `kms` | `ghcr.io/cosmian/kms:5.30.0`, SQLite in the `kms_data` directory under `DRM_DATA_DIR`. Accepts only client certificates from our classical CA; the certificate's CN is the KMS user, so the keys belong to `rudrm-server` |
 | `kms-init` (one-shot) | Creates `rudrm-kek` and the `rudrm-license` key pair, both marked Sensitive (not exportable), and exports the public half (`deploy/kms/kms-init.sh`). Safe to rerun |
 | `kms-license-cert` (one-shot) | Certifies that public key with the PQ intermediate (`make-kms-certs.sh license`). There's no CSR, because the private key can't leave the KMS to sign one |
 
@@ -68,7 +68,7 @@ docker compose --profile openbao up -d
 
 | Service | What it does |
 |---|---|
-| `openbao-certs` (one-shot) | Same script as `kms-certs`, for `DNS:openbao`, into volume `openbao_certs` |
+| `openbao-certs` (one-shot) | Same script as `kms-certs`, for `DNS:openbao`, into the `openbao_certs` directory under `DRM_DATA_DIR` |
 | `openbao` | `ghcr.io/openbao/openbao:2.7.3`, one-node raft storage in `openbao_data` (2.x has no `file` storage). TLS 1.3 only, and every client must present a certificate from our classical CA (`deploy/openbao/openbao.hcl`) |
 | `openbao-init` (one-shot) | Initializes OpenBao on first start and unseals it on every start; creates `rudrm-kek` and `rudrm-license` (not exportable); enables certificate login with role `rudrm-server` (only that CN); writes a policy that allows encrypt and decrypt on the KEK and sign on the license key, nothing else (`deploy/openbao/openbao-init.sh`). Safe to rerun |
 | `openbao-license-cert` (one-shot) | Certifies the license key's public half with the PQ intermediate |
@@ -77,7 +77,7 @@ The server logs in with its certificate and gets a one-hour token, renewed by lo
 P9-60 checks that the token can't export, read or reconfigure the keys, and that alice's
 certificate, from the same CA, can't log in.
 
-**Dev only in this profile:** the unseal key and root token sit in volume `openbao_init`
+**Dev only in this profile:** the unseal key and root token sit in the `openbao_init` directory under `DRM_DATA_DIR`
 (mounted only into `openbao-init`), and OpenBao stays sealed after a restart until `docker
 compose up` reruns `openbao-init`. Production uses auto-unseal (an HSM or cloud KMS seal),
 revokes the root token after setup, and runs three raft nodes.

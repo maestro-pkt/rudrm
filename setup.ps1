@@ -18,7 +18,8 @@
   The server part needs only Git and Docker with Compose v2.20+. On Linux, run it with PowerShell 7
   (pwsh). For a company CA, use site/install/example-enterprise-pki.md instead.
 
-  Set the COMPOSE_PROJECT_NAME environment variable first to run a second instance on one machine.
+  Set the COMPOSE_PROJECT_NAME and DRM_DATA_DIR environment variables first to run a second
+  instance on one machine (each instance needs its own name and its own data directory).
   Every other setting is a question, or a line in deploy/.env: see "Settings setup.ps1 doesn't ask
   about" in site/install/quick-start.md.
 .PARAMETER SkipCheckout
@@ -202,11 +203,24 @@ if ("$($current['COMPOSE_FILE'])" -match 'enterprise' -or ($current['PKI_DIR'] -
 }
 
 $project = if ($env:COMPOSE_PROJECT_NAME) { $env:COMPOSE_PROJECT_NAME } elseif ($current['COMPOSE_PROJECT_NAME']) { $current['COMPOSE_PROJECT_NAME'] } else { 'drm' }
+# Container state lives in one host directory (DRM_DATA_DIR, default ./data next to the Compose
+# files), one subdirectory per former Docker volume. An install from before that switch still
+# has its data in the named volumes; below it is copied across rather than left behind.
+$dataDirSetting = if ($env:DRM_DATA_DIR) { $env:DRM_DATA_DIR } elseif ($current['DRM_DATA_DIR']) { $current['DRM_DATA_DIR'] } else { './data' }
+$dataDir = if ([IO.Path]::IsPathRooted($dataDirSetting)) { $dataDirSetting } else { Join-Path $deploy $dataDirSetting }
+$dataDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($dataDir)
+function Test-DataPopulated([string]$Name) {
+  $dir = Join-Path $dataDir $Name
+  return (Test-Path -LiteralPath $dir) -and @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue).Count -gt 0
+}
+$bindPopulated = Test-Path -LiteralPath (Join-Path $dataDir 'postgres_data/PG_VERSION')
 $volumes = @(docker volume ls -q)
 Assert-Native 'docker volume ls'
-$existing = $volumes -contains "${project}_postgres_data"
+$legacyPostgres = $volumes -contains "${project}_postgres_data"
+$existing = $bindPopulated -or $legacyPostgres
+$migrateLegacy = $legacyPostgres -and -not $bindPopulated
 
-# Two checkouts share containers and volumes when their Compose project name is the same.
+# Two checkouts share containers and data when their Compose project name is the same.
 $deployPath = (Resolve-Path $deploy).Path.Replace('\', '/')
 $listed = (docker compose ls --all --format json) -join "`n" | ConvertFrom-Json
 foreach ($stack in @($listed | Where-Object { $_.Name -eq $project })) {
@@ -217,9 +231,12 @@ foreach ($stack in @($listed | Where-Object { $_.Name -eq $project })) {
 }
 if ($existing) {
   Write-Host "Found an existing instance (Compose project '$project'). Its database and content are kept."
+  if ($migrateLegacy) {
+    Write-Problem "Its data is still in Docker volumes (${project}_postgres_data and friends) from before the data directory. It will be copied into $dataDirSetting; the volumes are kept, not deleted."
+  }
   if (-not (Test-Path $envFile)) {
     Write-Problem 'There is no deploy/.env here, so that data may come from another checkout. Content made there opens only with its keys (server/.kms, or its key server).'
-    if (-not (Read-YesNo 'Use that data for this instance?' $false)) { throw 'Set the COMPOSE_PROJECT_NAME environment variable to a new name to start with empty data, then run this again.' }
+    if (-not (Read-YesNo 'Use that data for this instance?' $false)) { throw 'Set the COMPOSE_PROJECT_NAME and DRM_DATA_DIR environment variables to new names to start with empty data, then run this again.' }
   }
 }
 
@@ -354,6 +371,7 @@ Write-Step 'Summary'
 $providerText = @{ openbao = 'OpenBao'; kmip = 'Eviden KMS'; file = 'key file (trial only)' }
 Write-Host "   Address         $url ($(if ($public) { 'reachable from other computers' } else { 'this computer only' }))"
 Write-Host "   PKI             $(if ($buildPki) { "build pki/$pkiName for $org" } else { "keep pki/$pkiName ($org)" })"
+Write-Host "   Data            $dataDirSetting$(if ($migrateLegacy) { ' (copied from the old Docker volumes)' })"
 Write-Host "   Administrators  $($admins -join ', ')"
 Write-Host "   Keys            $($providerText[$provider])$(if ($existing -and $current['KMS_PROVIDER'] -and $current['KMS_PROVIDER'] -ne $provider) { ", moving existing content keys from $($providerText[$current['KMS_PROVIDER']])" })"
 Write-Host "   Logs            $(if ($logs) { 'OpenSearch' } else { 'container logs only' })"
@@ -391,6 +409,7 @@ if ($existing) {
 }
 $settings = [ordered]@{
   PKI_DIR                = "../pki/$pkiName"
+  DRM_DATA_DIR           = $dataDirSetting
   COMPOSE_FILE           = 'docker-compose.yml,docker-compose.pki-local.yml'
   COMPOSE_PATH_SEPARATOR = ','
   COMPOSE_PROFILES       = ($finalProfiles + $oldKeyProfiles) -join ','
@@ -401,19 +420,19 @@ $settings = [ordered]@{
   DEVICE_ATTESTATION     = $attestation
 }
 if ($env:COMPOSE_PROJECT_NAME) { $settings['COMPOSE_PROJECT_NAME'] = $env:COMPOSE_PROJECT_NAME }
-# OpenSearch takes its admin password only when its volume is first created.
-if ($logs -and $volumes -notcontains "${project}_opensearch_data") {
+# OpenSearch takes its admin password only when its data directory is first created.
+if ($logs -and -not (Test-DataPopulated 'opensearch_data')) {
   foreach ($name in 'OPENSEARCH_ADMIN_PASSWORD', 'VECTOR_OPENSEARCH_PASSWORD', 'AUDIT_SHIP_TOKEN') {
     if (-not $current[$name]) { $settings[$name] = New-Secret }
   }
 } elseif ($logs -and $current['OPENSEARCH_ADMIN_PASSWORD'] -in $null, '', 'Rudrm-Dev-2026') {
-  Write-Problem "OpenSearch still has the published default admin password. Only this computer can reach its login page. To get new passwords, delete the volume ${project}_opensearch_data (this loses the stored logs, not the audit log in the database) and run setup again."
+  Write-Problem "OpenSearch still has the published default admin password. Only this computer can reach its login page. To get new passwords, delete the directory $(Join-Path $dataDir 'opensearch_data') (this loses the stored logs, not the audit log in the database) and run setup again."
 }
-# Grafana likewise takes its admin password only when its volume is first created.
-if ($monitoring -and $volumes -notcontains "${project}_grafana_data" -and -not $current['GRAFANA_ADMIN_PASSWORD']) {
+# Grafana likewise takes its admin password only when its data directory is first created.
+if ($monitoring -and -not (Test-DataPopulated 'grafana_data') -and -not $current['GRAFANA_ADMIN_PASSWORD']) {
   $settings['GRAFANA_ADMIN_PASSWORD'] = New-Secret
-} elseif ($monitoring -and $volumes -contains "${project}_grafana_data" -and -not $current['GRAFANA_ADMIN_PASSWORD']) {
-  Write-Problem "Grafana still has the published default admin password (rudrm-dev). Only this computer can reach it. To change it, delete the volume ${project}_grafana_data (this loses Grafana's own settings, not metrics: Prometheus keeps them) and run setup again."
+} elseif ($monitoring -and -not $current['GRAFANA_ADMIN_PASSWORD']) {
+  Write-Problem "Grafana still has the published default admin password (rudrm-dev). Only this computer can reach it. To change it, delete the directory $(Join-Path $dataDir 'grafana_data') (this loses Grafana's own settings, not metrics: Prometheus keeps them) and run setup again."
 }
 Set-EnvFile $envFile $settings
 if (-not $onWindows) { chmod 600 $envFile }
@@ -434,9 +453,29 @@ try {
     Write-Step 'Stop the running instance (data is kept)'
     docker compose --profile '*' down
     Assert-Native 'docker compose down'
+    if ($migrateLegacy) {
+      # Copy each old volume into its data subdirectory, postgres first. The volumes stay
+      # where they are; the copies are what the stack runs on from now on. The node_modules
+      # caches are not copied: they are rebuilt from the lockfile on the next start.
+      Write-Step "Copy the old Docker volumes into $dataDirSetting"
+      $legacy = @('postgres_data', 'rustfs_data', 'rustfs_logs', 'audit_shipper_state', 'opensearch_data', 'prometheus_data', 'grafana_data', 'proxy_certs', 'kms_certs', 'kms_state', 'kms_data', 'openbao_certs', 'openbao_state', 'openbao_init', 'openbao_data') |
+        Where-Object { $volumes -contains "${project}_$_" }
+      $copyArgs = @('run', '--rm')
+      foreach ($v in $legacy) {
+        $copyArgs += @('-v', "${project}_${v}:/src/$v:ro", '-v', "$(Join-Path $dataDir $v):/dst/$v")
+      }
+      $copyScript = ($legacy | ForEach-Object { "mkdir -p /dst/$_ && cp -a /src/$($_)/. /dst/$($_)/" }) -join ' && '
+      docker run @copyArgs alpine sh -c $copyScript
+      Assert-Native 'Copying the old Docker volumes (the volumes are untouched; run setup again once fixed)'
+    }
     # Only a cache of the image's packages; an old one would hide packages the new image added.
+    # Removed through a container: the containers wrote the files as root.
     foreach ($v in 'nuxt_node_modules', 'nuxt_mtls_node_modules') {
-      if ($volumes -contains "${project}_$v") { docker volume rm "${project}_$v" | Out-Null; Assert-Native "Removing volume ${project}_$v" }
+      $dir = Join-Path $dataDir $v
+      if (Test-Path -LiteralPath $dir) {
+        docker run --rm -v "${dir}:/cache" alpine sh -c 'rm -rf /cache/*'
+        Assert-Native "Clearing the package cache $dir"
+      }
     }
   }
 
@@ -609,9 +648,9 @@ if (-not $resolves) { Write-Host "   - $domain doesn't resolve yet. Add a DNS re
 if ($public) { Write-Host "   - Open TCP port $port in this machine's firewall if it has one." }
 Write-Host '   - On each PC: trust the root, import the person''s .p12 (site/install/pki-clients.md), then open the address.'
 Write-Host '   - Add people: site/configure/people.md. Approve PCs: Admin > Devices.'
-Write-Host "   - Back up pki/$pkiName, deploy/.env, server/.kms and the Docker volumes. Losing the keys loses the content."
+Write-Host "   - Back up pki/$pkiName, deploy/.env, server/.kms and the data directory ($dataDirSetting). Losing the keys loses the content."
 Write-Host "   - pki/$pkiName holds the CA keys. For content that matters, read site/install/production-pki.md first."
-if ($provider -eq 'openbao') { Write-Host '   - After a reboot OpenBao is sealed until you run "docker compose up -d" in deploy/. Its unseal key is in a Docker volume here.' }
+if ($provider -eq 'openbao') { Write-Host "   - After a reboot OpenBao is sealed until you run `"docker compose up -d`" in deploy/. Its unseal key and root token are in $dataDirSetting/openbao_init." }
 Show-AdminPasswords   # again, last: the MSI build scrolls the first ones away
 if ($msiError) { Write-Problem "The server is fine, but the MSI was not built: $msiError"; exit 1 }
 exit 0
