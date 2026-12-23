@@ -1,7 +1,7 @@
 # Product Marketing Context
 
-**Document version:** v3
-**Last updated:** 2026-12-12
+**Document version:** v4
+**Last updated:** 2026-12-23
 
 > Auto-drafted from the repository (README.md, CLAUDE.md, site/security/threat-model.md, site/verify/test-plan.md,
 > docs/presentation). Lines marked **TO CONFIRM** are proposals or gaps only the maintainer can fill;
@@ -15,7 +15,7 @@
 **Business model:** Free and open source under Apache-2.0. No paid tier, no paid support, no hosted version, now or planned.
 
 ## Target Audience
-**Target organizations:** Security-conscious teams that share sensitive text and images with named people and want to host the system themselves: research groups, legal and compliance teams, journalists' and NGOs' document desks, small regulated firms, and security engineers evaluating post-quantum migration. **TO CONFIRM** which one to lead with.
+**Target organizations:** Security-conscious teams that share sensitive text and images with named people and want to host the system themselves: research groups, legal and compliance teams, journalists' and NGOs' document desks, small regulated firms, security engineers evaluating post-quantum migration — and, since 2026-12-23, script licensors and theatres licensing a work for a run, where the script must be returned and cast, crew and stage managers come and go during the run (generic wording only; no licensor is named in public copy, and no endorsement is implied). **TO CONFIRM** which audience to lead with.
 **Who adopts it (open source, so no buyer):**
 - Security / platform engineers who would deploy and run it.
 - Cryptography and DRM developers who would read, audit and contribute.
@@ -26,6 +26,7 @@
 - "Let Bob ask for more time, pass a part on, or print — and let me decide each one."
 - "Make what I send now still safe when quantum computers can break today's key exchange." (Harvest-now, decrypt-later.)
 **Use cases:**
+- A licensed script for a theatre run: addressed to the theatre for the run's dates, then to cast, crew and stage managers for theirs; joining mid-run is an add, leaving is an immediate end, and closing the run closes the script for everyone — nothing to return or lose.
 - A board pack or legal draft readable for a week, by named people, on managed laptops only.
 - A snippet of a report shared onward by a recipient, never wider than their own access.
 - Quoting protected text into Word or PowerPoint without the plaintext ending up in the saved file.
@@ -169,6 +170,7 @@
 
 ## Changelog
 *Newest first. One line per revision: what changed and why.*
+- v4 (2026-12-23) — Theatre/script-licensing use case added (generic wording, no licensor named): landing card in `landing.json`, guide vignette, deck slide 2 line + notes.
 - v3 (2026-12-12) — Competitor check of the post-quantum claim done; claim reworded and dated.
 - v2 (2026-12-12) — Maintainer answers: Apache-2.0, free only, public January 2027, no goal, values confirmed, hosted demo and one-command install planned, external review undecided.
 - v1 (2026-12-12) — Initial context, auto-drafted from the repository after the rename to RUDRM; open-source positioning.

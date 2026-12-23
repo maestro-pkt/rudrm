@@ -221,7 +221,7 @@ startSection("Introduction");
 // ---- 2 what it does
 {
   const ctx = newSlide("CONTENT", "What RUDRM does",
-    "Four moves, going both ways. A creator writes something: text, an image, or a document mixing both. They address it to specific people and choose, per person, which devices it may open on and how long keys last. Recipients read it in Chrome or Edge, or clip it into Word or PowerPoint — and they can ask for more time, share a part, or ask to print. The creator sees each ask and decides. Revocation is there when it's needed: open copies go blank within seconds.");
+    "Four moves, going both ways. A creator writes something: text, an image, or a document mixing both. They address it to specific people and choose, per person, which devices it may open on and how long keys last. Recipients read it in Chrome or Edge, or clip it into Word or PowerPoint — and they can ask for more time, share a part, or ask to print. The creator sees each ask and decides. Revocation is there when it's needed: open copies go blank within seconds. Licensed scripts are the pattern it fits best: a licensor addresses a script to a theatre for the run, cast, crew and stage managers are addressed for their dates, people joining mid-run are added and people leaving lose access at once, and when the run closes the script closes for everyone — nothing to return, nothing to lose.");
   const items = [
     ["LuPenLine", "Write", "A creator writes text, uploads an image, or builds a document with both."],
     ["LuUsers", "Address", "They pick who may open it, on which kind of device, and for how long."],
@@ -242,7 +242,7 @@ startSection("Introduction");
     if (i > 0) parts.push(arrow(ctx, x - gap + 0.07, y + h / 2, x - 0.07, y + h / 2));
     anim(ctx, i === 0 ? "after" : "after", "wipeL", parts, { delay: i === 0 ? 200 : 150 });
   }
-  const note = text(ctx, "No Microsoft Purview, no outside rights service: all protection is the system's own post-quantum cryptography.",
+  const note = text(ctx, "A licensed script that must come back, a board pack for the week of the meeting, a draft for outside counsel: named people, bounded dates, and a copy that stops opening when the dates do. No Microsoft Purview, no outside rights service.",
     { x: 0.6, y: 5.85, w: 12.1, h: 0.5, fontSize: 17, italic: true, color: COL.night });
   anim(ctx, "after", "fade", note, { delay: 200 });
 }

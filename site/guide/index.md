@@ -25,6 +25,15 @@ Addressing and sharing are distinct. At creation the creator addresses an item t
 and picks each recipient's tiers and lease lifetime. A recipient can later share access with someone
 new, bounded by the recipient's own tier, window, and rights.
 
+## A licensed script, for example
+
+A theatre licenses a work for a run, and the script has to come back at the end. In RUDRM the licensor
+addresses the script for the run's dates, and the theatre addresses parts to cast, crew and stage
+managers for theirs. People join and leave during a run: a new cast member is addressed mid-run, and
+when someone leaves their access ends then, with nothing to collect. When the run closes, the licensor
+closes the item and every copy stops opening — no returns to chase, no scripts to lose. Each reader's
+watermark stays on the page throughout, so a photographed page still names who was reading it.
+
 ## Where to start
 
 | You are | Start with |
