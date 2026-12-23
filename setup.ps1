@@ -51,7 +51,7 @@ function Read-Answer([string]$Question, [string]$Default = '', [string]$Pattern 
   for ($i = 0; $i -lt 5; $i++) {
     $answer = "$(Read-Host $prompt)".Trim()
     if (-not $answer) { $answer = $Default }
-    if ($answer -and (-not $Pattern -or $answer -match $Pattern)) { return $answer }
+    if ($(if ($Pattern) { $answer -match $Pattern } else { $answer })) { return $answer }   # empty only if the pattern allows it
     Write-Problem $Hint
   }
   throw "No valid answer to: $Question"
@@ -78,6 +78,14 @@ function Assert-Native([string]$What) {
   if ($LASTEXITCODE -ne 0) { throw "$What failed (exit code $LASTEXITCODE). The output above says why." }
 }
 
+function Show-AdminPasswords {
+  if (-not $adminPasswords.Count) { return }
+  Write-Host "`nCertificate passwords (write them down, they are not saved):"
+  foreach ($who in $adminPasswords.Keys) {
+    Write-Host "   $who.p12   " -NoNewline
+    Write-Host $adminPasswords[$who] -ForegroundColor Green
+  }
+}
 function Test-Command([string]$Name) { return [bool](Get-Command $Name -ErrorAction SilentlyContinue) }
 
 # Letters and digits only: safe in an .env file, a URL and a shell. The fixed prefix supplies the
@@ -244,8 +252,12 @@ if ($buildPki) {
   $org = Read-Answer 'Organization name (shown in every certificate)' '' "^[A-Za-z0-9][A-Za-z0-9 .&'-]{0,63}$" "Use up to 64 letters, digits, spaces and . & ' -"
 }
 $adminDefault = if ($domain -match '^[^.]+\.(.+\..+)$') { "admin@$($Matches[1])" } else { '' }
-Write-Note 'The first administrator adds everyone else in the console. An existing person is made an administrator.'
-$admin = Read-Answer 'Administrator email' $adminDefault '^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})+$' 'Enter an email address.'
+Write-Note 'Administrators add everyone else in the console. An existing person is made an administrator.'
+$email = '[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})+'
+$admin = Read-Answer 'Administrator email' $adminDefault "^$email$" 'Enter an email address.'
+$more = Read-Answer 'Other administrators: emails separated by commas, or Enter for none' '' "^($email(\s*,\s*$email)*)?$" 'Enter email addresses separated by commas, or nothing.'
+$admins = @($admin)
+foreach ($who in $more.Split(',').Trim()) { if ($who -and $admins -notcontains $who) { $admins += $who } }
 
 # --- 3. Key backend --------------------------------------------------------------------------
 
@@ -278,6 +290,7 @@ $url = "https://$domain$(if ($port -ne '443') { ":$port" })"
 
 $oldProfiles = @("$($current['COMPOSE_PROFILES'])".Split(',') | Where-Object { $_ })
 $logs = Read-YesNo 'Run OpenSearch for logs, audit search, metrics and alerts? (about 2.5 GB more memory)' ($oldProfiles -contains 'opensearch')
+$monitoring = Read-YesNo 'Run Prometheus and Grafana for metrics percentiles, Postgres metrics and alerts too? (http://127.0.0.1:3300, about 900 MB more)' ($oldProfiles -contains 'monitoring')
 
 $requireTpm = Read-YesNo 'Tier E: accept only PCs whose keys are in a TPM? (recommended for real use)' ($current['DEVICE_REQUIRE_TPM'] -eq '1' -or -not $existing)
 $attestation = Read-Choice 'Tier E: check that the TPM is genuine and the PC booted safely?' @(
@@ -341,9 +354,10 @@ Write-Step 'Summary'
 $providerText = @{ openbao = 'OpenBao'; kmip = 'Eviden KMS'; file = 'key file (trial only)' }
 Write-Host "   Address         $url ($(if ($public) { 'reachable from other computers' } else { 'this computer only' }))"
 Write-Host "   PKI             $(if ($buildPki) { "build pki/$pkiName for $org" } else { "keep pki/$pkiName ($org)" })"
-Write-Host "   Administrator   $admin"
+Write-Host "   Administrators  $($admins -join ', ')"
 Write-Host "   Keys            $($providerText[$provider])$(if ($existing -and $current['KMS_PROVIDER'] -and $current['KMS_PROVIDER'] -ne $provider) { ", moving existing content keys from $($providerText[$current['KMS_PROVIDER']])" })"
 Write-Host "   Logs            $(if ($logs) { 'OpenSearch' } else { 'container logs only' })"
+Write-Host "   Monitoring      $(if ($monitoring) { 'Prometheus + Grafana (127.0.0.1:3300)' } else { 'not running' })"
 Write-Host "   Tier E          TPM $(if ($requireTpm) { 'required' } else { 'optional' }), attestation $attestation"
 Write-Host "   MSI             $(if ($buildMsi) { "version $msiVersion" } else { 'no' })"
 if ($existing) { Write-Host '   The running instance will be offline for a few minutes.' }
@@ -369,7 +383,7 @@ if (-not (Test-Path $envFile)) {
 }
 # While keys move from one key server to another both must run, so the old one stays in the
 # profiles until the move has succeeded. A rerun after a failure picks up from there.
-$finalProfiles = @(@($keyProfile[$provider], $(if ($logs) { 'opensearch' })) | Where-Object { $_ })
+$finalProfiles = @(@($keyProfile[$provider], $(if ($logs) { 'opensearch' }), $(if ($monitoring) { 'monitoring' })) | Where-Object { $_ })
 $oldKeyProfiles = @()
 if ($existing) {
   $oldKeyProfiles = @(@($oldProfiles) + @($(if ($current['KMS_PROVIDER']) { $keyProfile[$current['KMS_PROVIDER']] })) |
@@ -395,11 +409,17 @@ if ($logs -and $volumes -notcontains "${project}_opensearch_data") {
 } elseif ($logs -and $current['OPENSEARCH_ADMIN_PASSWORD'] -in $null, '', 'Rudrm-Dev-2026') {
   Write-Problem "OpenSearch still has the published default admin password. Only this computer can reach its login page. To get new passwords, delete the volume ${project}_opensearch_data (this loses the stored logs, not the audit log in the database) and run setup again."
 }
+# Grafana likewise takes its admin password only when its volume is first created.
+if ($monitoring -and $volumes -notcontains "${project}_grafana_data" -and -not $current['GRAFANA_ADMIN_PASSWORD']) {
+  $settings['GRAFANA_ADMIN_PASSWORD'] = New-Secret
+} elseif ($monitoring -and $volumes -contains "${project}_grafana_data" -and -not $current['GRAFANA_ADMIN_PASSWORD']) {
+  Write-Problem "Grafana still has the published default admin password (rudrm-dev). Only this computer can reach it. To change it, delete the volume ${project}_grafana_data (this loses Grafana's own settings, not metrics: Prometheus keeps them) and run setup again."
+}
 Set-EnvFile $envFile $settings
 if (-not $onWindows) { chmod 600 $envFile }
 Write-Host 'deploy/.env: written'
 
-$adminPassword = ''
+$adminPasswords = [ordered]@{}
 $savedEnv = @{}
 foreach ($name in 'PKI_OUT_DIR', 'PKI_ORG', 'P12_PASSWORD') { $savedEnv[$name] = [Environment]::GetEnvironmentVariable($name) }
 Push-Location $deploy
@@ -428,15 +448,17 @@ try {
     Assert-Native 'make-pki.sh'
   }
 
-  $adminP12 = Join-Path $pki "classical/users/$admin.p12"
-  if (Test-Path $adminP12) {
-    Write-Host "Using the certificate $admin already has."
-  } else {
-    Write-Step "Issue $admin's certificate"
-    $adminPassword = New-Secret 16
-    $env:PKI_OUT_DIR = $pkiName; $env:PKI_ORG = $org; $env:P12_PASSWORD = $adminPassword
-    & (Join-Path $repo 'pki/user-pki.ps1') add $admin
+  foreach ($who in $admins) {
+    if (Test-Path (Join-Path $pki "classical/users/$who.p12")) {
+      Write-Host "Using the certificate $who already has."
+      continue
+    }
+    Write-Step "Issue $who's certificate"
+    $password = New-Secret 16
+    $env:PKI_OUT_DIR = $pkiName; $env:PKI_ORG = $org; $env:P12_PASSWORD = $password
+    & (Join-Path $repo 'pki/user-pki.ps1') add $who
     Assert-Native 'user-pki.ps1'
+    $adminPasswords[$who] = $password
   }
   # The containers write the PKI as root, and make-pki.sh leaves it readable by everyone, CA keys
   # included. Give it to this account alone; the containers run as root, so they still read it.
@@ -486,8 +508,10 @@ https.get({ host: "proxy", port: 443, servername: host, headers: { host }, path:
   Write-Step 'Create the database and the administrator'
   docker compose exec -T nuxt-mtls npm run db:migrate
   Assert-Native 'db:migrate'
-  docker compose exec -T -e "SEED_ADMIN_CERT=/pki/classical/users/$admin.crt" nuxt-mtls npm run db:seed
-  Assert-Native 'db:seed'
+  foreach ($who in $admins) {
+    docker compose exec -T -e "SEED_ADMIN_CERT=/pki/classical/users/$who.crt" nuxt-mtls npm run db:seed
+    Assert-Native 'db:seed'
+  }
 
   if ($existing) {
     Write-Step 'Move content keys to the chosen key storage'
@@ -500,19 +524,17 @@ https.get({ host: "proxy", port: 443, servername: host, headers: { host }, path:
   }
 
   Write-Step 'Check it works'
-  $said = $probe | docker compose exec -T -e "RUDRM_HOST=$domain" -e "RUDRM_WHO=$admin" nuxt-mtls node --input-type=module -
-  if ($LASTEXITCODE -ne 0) { throw "Signing in as $admin failed: $said" }
-  Write-Host "Signed in through the front door as $admin (administrator)."
+  foreach ($who in $admins) {
+    $said = $probe | docker compose exec -T -e "RUDRM_HOST=$domain" -e "RUDRM_WHO=$who" nuxt-mtls node --input-type=module -
+    if ($LASTEXITCODE -ne 0) { throw "Signing in as $who failed: $said" }
+    Write-Host "Signed in through the front door as $who (administrator)."
+  }
   if (-not (Test-TcpPort $port)) { throw "Port $port doesn't answer on this machine: docker compose logs proxy" }
   Write-Host "Port $port answers on this machine."
 } finally {
   Pop-Location
   foreach ($name in $savedEnv.Keys) { [Environment]::SetEnvironmentVariable($name, $savedEnv[$name]) }
-  if ($adminPassword) {
-    # Shown even when a later step failed: it is stored nowhere.
-    Write-Host "`nPassword for $admin.p12 (write it down, it is not saved): " -NoNewline
-    Write-Host $adminPassword -ForegroundColor Green
-  }
+  Show-AdminPasswords   # even when a step above failed: they are stored nowhere
 }
 
 # --- 6. MSI ------------------------------------------------------------------------------------
@@ -561,14 +583,14 @@ $resolves = $false
 try { $resolves = @([Net.Dns]::GetHostAddresses($domain)).Count -gt 0 } catch { }
 
 $rootCrt = Join-Path $pki 'classical/ca/root.crt'
-if ($onWindows -and $adminPassword) {
+if ($onWindows -and $adminPasswords[$admin]) {
   Write-Step 'This PC'
   Write-Note "Trusts this PKI's root certificate and adds $admin's certificate, for your Windows account only."
   if (Read-YesNo "Set up this PC's Chrome and Edge to sign in as ${admin}?" $false) {
     try {
       Write-Host 'Windows asks you to confirm the root certificate.'
       Import-Certificate -FilePath $rootCrt -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
-      Import-PfxCertificate -FilePath $adminP12 -CertStoreLocation Cert:\CurrentUser\My -Password (ConvertTo-SecureString $adminPassword -AsPlainText -Force) | Out-Null
+      Import-PfxCertificate -FilePath (Join-Path $pki "classical/users/$admin.p12") -CertStoreLocation Cert:\CurrentUser\My -Password (ConvertTo-SecureString $adminPasswords[$admin] -AsPlainText -Force) | Out-Null
       Write-Host 'Done. Restart the browser.'
     } catch { Write-Problem "Not imported: $_" }
   }
@@ -576,9 +598,11 @@ if ($onWindows -and $adminPassword) {
 
 Write-Step 'RUDRM is running'
 Write-Host "   Address         $url"
-Write-Host "   Administrator   $admin, certificate $adminP12"
+Write-Host "   Administrators  $($admins -join ', ')"
+Write-Host "   Certificates    $(Join-Path $pki 'classical/users') (<email>.p12; give each person their own)"
 Write-Host "   Root to trust   $rootCrt"
 if ($logs) { Write-Host '   Dashboards      http://127.0.0.1:5601 (admin / OPENSEARCH_ADMIN_PASSWORD in deploy/.env)' }
+if ($monitoring) { Write-Host '   Grafana         http://127.0.0.1:3300 (admin / GRAFANA_ADMIN_PASSWORD in deploy/.env)' }
 if ($msi) { Write-Host "   MSI             $($msi.FullName)" }
 Write-Host "`nNext:"
 if (-not $resolves) { Write-Host "   - $domain doesn't resolve yet. Add a DNS record, or a hosts-file line on each PC: <this server's IP>  $domain" }
@@ -588,5 +612,6 @@ Write-Host '   - Add people: site/configure/people.md. Approve PCs: Admin > Devi
 Write-Host "   - Back up pki/$pkiName, deploy/.env, server/.kms and the Docker volumes. Losing the keys loses the content."
 Write-Host "   - pki/$pkiName holds the CA keys. For content that matters, read site/install/production-pki.md first."
 if ($provider -eq 'openbao') { Write-Host '   - After a reboot OpenBao is sealed until you run "docker compose up -d" in deploy/. Its unseal key is in a Docker volume here.' }
+Show-AdminPasswords   # again, last: the MSI build scrolls the first ones away
 if ($msiError) { Write-Problem "The server is fine, but the MSI was not built: $msiError"; exit 1 }
 exit 0

@@ -14,13 +14,13 @@ trial for a team. For content that matters, finish here, then read
 ## Guided setup
 
 `setup.ps1` in the repository root does everything on this page for you. It asks for the server
-name, organization, administrator, key storage (OpenBao, Eviden KMS or a file), port, logging and
+name, organization, administrators, key storage (OpenBao, Eviden KMS or a file), port, logging and
 Tier E rules, shows a summary, and then:
 
 1. clones the repository, or offers a `git pull` if you run it from a checkout;
-2. builds the PKI without sample people, and issues the first administrator's certificate;
+2. builds the PKI without sample people, and issues a certificate for each administrator;
 3. writes `deploy/.env` and `server/.env`, builds the image and starts the stack;
-4. creates the database, then signs in as the administrator through the front door to check it works;
+4. creates the database, then signs in as each administrator through the front door to check it works;
 5. on Windows, builds the [MSI](/install/msi-build) with your server address and CA already in it.
 
 ::: code-group
@@ -42,6 +42,43 @@ tools in [Build the MSI](/install/msi-build); the script lists any that are miss
 
 It uses the PKI built here, so the same limits apply: the CA keys, and OpenBao's unseal key, stay on
 the server. For a company CA, follow [the enterprise example](/install/example-enterprise-pki).
+
+### The administrators' certificate passwords
+
+Setup asks for one administrator, then for any others. It makes a certificate for each of them,
+`pki/out/classical/users/<email>.p12`, with its own random password. It shows the passwords in the
+terminal, in green at the very end, and **doesn't save them anywhere**, so write them down. Send each
+person their `.p12` and password separately; they need both to sign in from a browser. On Windows,
+setup can import the first administrator's certificate into this PC for you.
+
+To add an administrator later, run setup again and name them, or use [the console](/configure/people).
+
+If you lose a password, make a new `.p12` from the private key, which is still in the PKI folder.
+Run this from the repository root; it asks for a new password and replaces the old file. The
+certificate stays the same, so there is nothing to enroll again.
+
+::: code-group
+
+```powershell [Windows PowerShell]
+$email = 'admin@example.com'
+docker run --rm -it -v "${PWD}/pki:/pki" -w /pki/out/classical alpine/openssl:latest `
+  pkcs12 -export -inkey "users/$email.key" -in "users/$email.crt" `
+  -certfile ca-bundle.pem -name $email -out "users/$email.p12"
+```
+
+```sh [Linux]
+email=admin@example.com
+docker run --rm -it -v "$PWD/pki:/pki" -w /pki/out/classical alpine/openssl:latest \
+  pkcs12 -export -inkey "users/$email.key" -in "users/$email.crt" \
+  -certfile ca-bundle.pem -name "$email" -out "users/$email.p12"
+```
+
+:::
+
+::: warning
+The `.key` file beside the `.p12` is not encrypted. Anyone who can read that folder can sign in as that
+administrator without the password, so keep it private.
+:::
 
 ### Settings setup.ps1 doesn't ask about
 
