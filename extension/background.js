@@ -1,7 +1,8 @@
 // RUDRM Tier E helper - background service worker (plan.md §6).
-// The viewer page in Chrome or Edge can ask two things:
+// The viewer page in Chrome or Edge can ask three things:
 //   1. "ping" - is the extension installed?
-//   2. "open-viewer" {contentId} - ask rudrm-agent, over native
+//   2. "device-status" - can this PC do Tier E (enrolled device, TPM - no secrets)?
+//   3. "open-viewer" {contentId} - ask rudrm-agent, over native
 //      messaging (agent/src/native_msg.rs), to open the item in its
 //      protected viewer: the agent's own window, excluded from screen
 //      capture, hosting the viewer page in WebView2 (threat model T-20).
@@ -75,6 +76,21 @@ async function handleOpenViewer(message) {
   return {};
 }
 
+/**
+ * Handle a "device-status" request: relayed to the agent, which answers from its
+ * enrollment state - ready to sign for Tier E or not, why not, TPM present or not.
+ * No key material crosses: status text and booleans only.
+ */
+async function handleDeviceStatus() {
+  const result = await relayToAgent({ type: "device-status" });
+  if (!result.ok) throw new Error(result.error ?? "the agent didn't answer");
+  return {
+    deviceReady: result.ready === true,
+    deviceStatus: String(result.status ?? ""),
+    deviceTpm: result.tpm === true,
+  };
+}
+
 // The RUDRM server's origin comes from browser policy (managed storage, set by
 // the installer or IT; managed_schema.json) and from nowhere else: not from the
 // page, not from storage.local. Without it the extension answers nobody.
@@ -111,7 +127,7 @@ async function configuredOrigin() {
  * Gate every forwarded request on the sender: it must come from this
  * extension's own content script (sender.id) on the configured server origin.
  * Anything else gets {ignored:true} - silent to the page, logged here. This
- * answers only "ping" and "open-viewer"; it never relays attestation tokens
+ * answers only "ping", "device-status" and "open-viewer"; it never relays attestation tokens
  * to pages (Tier E content lives only in the agent's protected viewer, T-20).
  */
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -132,6 +148,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       switch (message?.type) {
         case "ping":
           sendResponse({ ok: true, version: chrome.runtime.getManifest().version });
+          break;
+        case "device-status":
+          sendResponse({ ok: true, ...(await handleDeviceStatus()) });
           break;
         case "open-viewer":
           sendResponse({ ok: true, ...(await handleOpenViewer(message)) });

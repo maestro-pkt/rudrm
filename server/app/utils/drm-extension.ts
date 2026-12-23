@@ -116,11 +116,21 @@ export async function agentBridge(type: string, payload: Record<string, unknown>
   throw new Error(`rudrm-agent: ${reply.error ?? "no answer"}`);
 }
 
+/**
+ * Ask the agent (inside the protected viewer) to open this item in the default
+ * browser - the Tier D escape hatch when this device turns out not to be
+ * Tier-E-capable (enrollment pending/rejected, no TPM). The agent launches
+ * only its own origin's viewer URL for the validated content id.
+ */
+export async function openInBrowserViaBridge(contentId: string): Promise<Reply> {
+  return agentBridge("open-in-browser", { contentId });
+}
+
 // ------------------------------------------------------- in Chrome or Edge
 // The extension's content script (extension/content-bridge.js) answers these
 // postMessage requests on the configured RUDRM server's pages only.
 function extensionCall(message: { type: string; [k: string]: unknown }, timeoutMs = 15000): Promise<Reply> {
-  if (typeof window === "undefined") return Promise.resolve({ ok: false, error: "the RUDRM extension isn't installed" });
+  if (typeof window === "undefined") return Promise.resolve({ ok: false, error: "the RUDRM extension didn't answer (it may not be installed, or this PC's device isn't enrolled for Tier E)" });
   const id = crypto.randomUUID();
   return new Promise((resolve) => {
     const done = (reply: Reply) => {
@@ -131,9 +141,9 @@ function extensionCall(message: { type: string; [k: string]: unknown }, timeoutM
     const onMessage = (event: MessageEvent) => {
       const d = event.data;
       if (event.source !== window || event.origin !== location.origin || d?.source !== "rudrm-extension" || d.id !== id) return;
-      done({ ok: d.ok === true, error: d.error, version: d.version });
+      done({ ok: d.ok === true, error: d.error, version: d.version, ready: d.ready, status: d.status, tpm: d.tpm, deviceReady: d.deviceReady, deviceStatus: d.deviceStatus, deviceTpm: d.deviceTpm });
     };
-    const timer = setTimeout(() => done({ ok: false, error: "the RUDRM extension isn't installed" }), timeoutMs);
+    const timer = setTimeout(() => done({ ok: false, error: "the RUDRM extension didn't answer (it may not be installed, or this PC's device isn't enrolled for Tier E)" }), timeoutMs);
     window.addEventListener("message", onMessage);
     window.postMessage({ source: "rudrm-page", id, ...message }, location.origin);
   });
@@ -146,6 +156,22 @@ export async function extensionPresent(): Promise<boolean> {
     if ((await extensionCall({ type: "ping" }, 1000)).ok) return true;
   }
   return false;
+}
+
+/**
+ * Whether this PC's agent can sign for Tier E (an enrolled device), why not when it
+ * can't (pending approval, rejected, no TPM - the agent's own enrollment status text),
+ * via the extension. Null when the extension/agent didn't answer at all - callers then
+ * cannot tell "no extension" from "agent down" and must not claim either.
+ */
+export async function deviceStatusViaExtension(): Promise<{ ready: boolean; status: string; tpm: boolean } | null> {
+  const r = await extensionCall({ type: "device-status" }, 5000);
+  if (!r.ok) return null;
+  return {
+    ready: r.deviceReady === true || r.ready === true,
+    status: typeof r.deviceStatus === "string" ? r.deviceStatus : typeof r.status === "string" ? r.status : "",
+    tpm: r.deviceTpm === true || r.tpm === true,
+  };
 }
 
 /** Ask rudrm-agent, through the extension, to open this item in the protected viewer. */

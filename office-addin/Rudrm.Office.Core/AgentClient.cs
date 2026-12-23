@@ -105,6 +105,15 @@ namespace Rudrm.Office
             return ClipPackage.FromRaw(result);
         }
 
+        /// <summary>Ask the server, as this person, for a clip an email refers to.</summary>
+        /// <param name="reference">From <see cref="ClipReference.Find"/>.</param>
+        /// <returns>The key-free package to <see cref="Open"/>.</returns>
+        public ClipPackage Read(string reference)
+        {
+            var result = Call(new Dictionary<string, object> { { "op", "read" }, { "ref", reference } });
+            return ClipPackage.FromRaw(result);
+        }
+
         /// <summary>
         /// Open (or renew) a clip: the agent takes a lease, decrypts inside its
         /// own process, and returns the plaintext blocks. Keys never leave it.

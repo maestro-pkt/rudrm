@@ -48,6 +48,7 @@ param(
   [string]$TrustCa = "",
   [string]$WritePolicy = "1",
   [string]$TierE = "",
+  [string]$Office = "",
   [string]$ChromeId = "",
   [string]$EdgeId = "",
   [string]$Unpacked = "0"
@@ -64,7 +65,7 @@ trap {
   exit 1
 }
 # Values come from MSI properties through a command line: refuse anything that could break out of it.
-foreach ($v in $Server, $CaBundle, $TrustCa, $WritePolicy, $TierE, $ChromeId, $EdgeId, $Unpacked) {
+foreach ($v in $Server, $CaBundle, $TrustCa, $WritePolicy, $TierE, $Office, $ChromeId, $EdgeId, $Unpacked) {
   if ($v -match '["`\r\n]') { throw "a setup value contains a quote or control character" }
 }
 if ($Server -and $Server -notmatch '^https://[A-Za-z0-9.\-]+(:[0-9]{1,5})?/?$') { throw "the server address must be https://host[:port]" }
@@ -249,14 +250,14 @@ if ($CaBundle) {
   }
 }
 
-# Say so plainly when this PC has no TPM 2.0: Tier E and Office clip signing need the
-# TPM-sealed device key, enrollment fails without one, and the most this machine can support
-# is Tier D. Detected the way the agent detects it (TBS device info, version 2.0) because the
-# registry and CIM views are not reliably readable at install time. Warning only (Tier D
-# installs and works either way), and never allowed to fail the install.
+# This PC's TPM decides how much of RUDRM it can support: Tier E and Office clip signing need
+# the TPM-sealed device key (enrollment fails without one), so without a TPM 2.0 this machine
+# gets Tier D only - no Tier E browser policy is written, and both logs say so plainly.
+# Detected the way the agent detects it (TBS device info, version 2.0) because the registry
+# and CIM views are not reliably readable at install time. Detection failure must never fail
+# the install itself, hence the catch-all around the check (the warning path is outside it).
+$tpm20 = $false
 try {
-  $tpm20 = $false
-  try {
     Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -275,12 +276,17 @@ public static class TpmCheck {
     $tpm20 = [TpmCheck]::Present20()
   } catch { }
   if (-not $tpm20) {
-    $warn = "WARNING {0} Configure: no TPM 2.0 was detected on this PC. This machine can support at most Tier D (viewing in a browser): Tier E protected viewing and device enrollment need a TPM 2.0, and enrollment will fail until one is present." -f (Get-Date -Format s)
+    if ($TierE -eq "1" -or $Office -eq "1") {
+      $warn = "WARNING {0} Configure: no TPM 2.0 was detected on this PC, so it can support at most Tier D. Tier E and the Office add-ins need a TPM-sealed device key and enrollment will fail without one; installing Tier D only (no Tier E browser policy written)." -f (Get-Date -Format s)
+      $TierE = ""
+      $Office = ""
+    } else {
+      $warn = "WARNING {0} Configure: no TPM 2.0 was detected on this PC (Tier D only was selected, which is all this machine can support). Tier E and device enrollment need a TPM 2.0." -f (Get-Date -Format s)
+    }
     [Console]::WriteLine($warn)
     try { New-Item -ItemType Directory -Force -Path $dataDir | Out-Null } catch { }
     Add-Content -LiteralPath (Join-Path $dataDir "msi-setup.log") -Value $warn -ErrorAction SilentlyContinue
   }
-} catch { }
 
 # What we wrote before goes first, so turning Tier E or policy writing off really removes it.
 Remove-RecordedPolicy

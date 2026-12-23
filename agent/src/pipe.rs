@@ -203,8 +203,8 @@ const IDENTITY_POLL: Duration = Duration::from_secs(2);
 /// without restarting.
 ///
 /// Trust boundary: unless `allow_any_client` (dev/testing only), each
-/// connection's process image must be genuine Microsoft-signed Word or
-/// PowerPoint (`authenticode.rs`); the DACL already limits the pipe to
+/// connection's process image must be genuine Microsoft-signed Word,
+/// PowerPoint or Outlook (`authenticode.rs`); the DACL already limits the pipe to
 /// the current user. `hello` reports `deviceError`/`userError` instead of
 /// failing, because the pipe server starts at sign-in, possibly before the
 /// device service or enrollment exists.
@@ -355,7 +355,7 @@ async fn handle(pipe: NamedPipeServer, ctx: Arc<Ctx>) -> Result<(), String> {
     };
     let exe = image.rsplit('\\').next().unwrap_or(&image).to_ascii_lowercase();
     // Arms are tried in order: with --allow-any-client everything passes; otherwise
-    // the program must be Microsoft's Word or PowerPoint (authenticode.rs).
+    // the program must be Microsoft's Word, PowerPoint or Outlook (authenticode.rs).
     let checked = match path {
         _ if ctx.allow_any_client => Ok(()),
         // Hashes the whole program, so off the async threads.
@@ -437,6 +437,10 @@ async fn dispatch(ctx: &Ctx, req: &Value) -> Result<Value, String> {
         "pending" => clip::pending(&api, &str_field("targetApp")?).await,
         "redeem" => {
             let pkg = clip::redeem(&api, &str_field("grantId")?).await?;
+            serde_json::to_value(pkg).map_err(|e| e.to_string())
+        }
+        "read" => {
+            let pkg = clip::read(&api, &str_field("ref")?).await?;
             serde_json::to_value(pkg).map_err(|e| e.to_string())
         }
         "open" => {

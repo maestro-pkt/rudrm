@@ -21,7 +21,7 @@
         <Control Id="ServerLabel" Type="Text" X="20" Y="56" Width="330" Height="12" NoPrefix="yes" Text="Server address, starting with https:// (for example https://drm.example.com):" />
         <Control Id="ServerEdit" Type="Edit" X="20" Y="70" Width="330" Height="18" Property="SERVER" Sunken="yes" />
 
-        <Control Id="CaLabel" Type="Text" X="20" Y="104" Width="330" Height="24" NoPrefix="yes" Text="Full path of your RUDRM CA file (.pem). Needed for the Word and PowerPoint add-ins and Tier E; optional for viewing in the browser only:" />
+        <Control Id="CaLabel" Type="Text" X="20" Y="104" Width="330" Height="24" NoPrefix="yes" Text="Full path of your RUDRM CA file (.pem). Needed for the Office add-ins and Tier E; optional for viewing in the browser only:" />
         <Control Id="CaEdit" Type="Edit" X="20" Y="130" Width="330" Height="18" Property="CABUNDLE" Sunken="yes" />
 
         <Control Id="TpmWarn" Type="Text" X="20" Y="156" Width="330" Height="24" NoPrefix="yes" Text="Tier E needs a TPM 2.0 on this PC. Without one, this machine can support at most Tier D (browser viewing), and device enrollment will fail." />
@@ -52,7 +52,7 @@
         </Control>
       </Dialog>
       <Dialog Id="NeedCaDlg" Width="260" Height="85" Title="RUDRM setup">
-        <Control Id="Text" Type="Text" X="48" Y="15" Width="194" Height="30" NoPrefix="yes" Text="The Word and PowerPoint add-ins and Tier E need the RUDRM CA file. Enter its full path, or turn those features off." />
+        <Control Id="Text" Type="Text" X="48" Y="15" Width="194" Height="30" NoPrefix="yes" Text="The Office add-ins and Tier E need the RUDRM CA file. Enter its full path, or turn those features off." />
         <Control Id="Ok" Type="PushButton" X="102" Y="57" Width="56" Height="17" Default="yes" Cancel="yes" Text="!(loc.WixUIOK)">
           <Publish Event="EndDialog" Value="Return" />
         </Control>

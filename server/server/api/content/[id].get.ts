@@ -102,6 +102,7 @@ export default defineEventHandler(async (event) => {
       canView: p.canView,
       canClipWord: p.canClipWord,
       canClipPpt: p.canClipPpt,
+      canClipOutlook: p.canClipOutlook,
       canShare: p.canShare,
       canShareWhole: p.canShareWhole,
       canRequestPrint: p.canRequestPrint,

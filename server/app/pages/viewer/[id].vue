@@ -51,7 +51,7 @@
 // definePageMeta({ layout: false });
 
 
-import { attestDevice, extensionPresent, hostInfo, inProtectedViewer, launchProtectedViewerLink, openProtectedViewer, protectedViewerLink } from "~/utils/drm-extension";
+import { attestDevice, deviceStatusViaExtension, extensionPresent, hostInfo, inProtectedViewer, launchProtectedViewerLink, openInBrowserViaBridge, openProtectedViewer, protectedViewerLink } from "~/utils/drm-extension";
 import { sideText, watermarkStyle } from "~/utils/text-watermark";
 import { agentKeyHolder, workerKeyHolder, type KeyHolder } from "~/utils/key-holder";
 // Viewer for both tiers (plan.md §4/§5). Tier E (threat model T-19, T-20)
@@ -88,7 +88,7 @@ interface ContentMeta {
   imageWidth: number | null;
   imageHeight: number | null;
   metadata?: { tag: string; value: string }[];
-  policies: { tier: string; canView: boolean; canClipWord: boolean; canClipPpt: boolean; canShare: boolean; canShareWhole: boolean; canRequestPrint: boolean }[];
+  policies: { tier: string; canView: boolean; canClipWord: boolean; canClipPpt: boolean; canClipOutlook: boolean; canShare: boolean; canShareWhole: boolean; canRequestPrint: boolean }[];
   yourShareRange?: { kind: "whole" } | { kind: "range"; startIndex: number; endIndex: number };
   segments: SegmentMeta[];
 }
@@ -119,6 +119,9 @@ const canOpenProtected = ref(false);
 const protectedLink = ref("");
 // Tier D shown for an item that also allows Tier E, because the extension didn't answer.
 const noExtensionNotice = ref(false);
+// Tier D shown because this PC's device isn't enrolled for Tier E (pending/rejected/no TPM):
+// the agent's own status text, so the person sees the actual reason.
+const deviceNotice = ref("");
 const protectedMessage = ref("");
 let userEmail: string | undefined;
 // The viewer's 7-digit user number, for the text watermark (utils/text-watermark.ts).
@@ -152,12 +155,24 @@ async function openProtected(fromClick = true): Promise<boolean> {
   if (!r.ok && fromClick) protectedError.value = `The protected viewer didn't open: ${r.error}.`;
   return r.ok;
 }
+
+/** Hand this item to the default browser as Tier D (from inside the protected viewer,
+ *  when this device turns out not to be Tier-E-capable after all). */
+async function openInBrowser() {
+  try {
+    await openInBrowserViaBridge(contentId);
+    protectedMessage.value = "Opened in your browser as Tier D. Close this window.";
+  } catch (err) {
+    protectedMessage.value = `Couldn't open the browser: ${(err as Error).message}`;
+  }
+}
 const clipMessage = ref("");
 const clipBusy = ref(false);
 const viewPolicy = computed(() => contentMeta.value?.policies.find((p) => p.tier === viewTier.value));
 const canClip = computed(() => ({
   word: !!contentMeta.value && !!viewPolicy.value?.canClipWord,
   ppt: !!contentMeta.value && !!viewPolicy.value?.canClipPpt,
+  outlook: !!contentMeta.value && !!viewPolicy.value?.canClipOutlook,
 }));
 // Sharing (plan.md §8) offered only where the viewing tier's rules allow it.
 // A selection needs text to select; someone who was themselves shared only a
@@ -362,6 +377,7 @@ const printMenu = ref();
 const copyItems = computed(() => [
   { label: "Word", disabled: !canClip.value.word, command: () => copyTo("word") },
   { label: "PowerPoint", disabled: !canClip.value.ppt, command: () => copyTo("ppt") },
+  { label: "Outlook email", disabled: !canClip.value.outlook, command: () => copyTo("outlook") },
 ]);
 const shareItems = computed(() => [
   { label: "Selected text", visible: canShare.value.part, command: () => openShare(false) },
@@ -736,7 +752,16 @@ function selectedSegmentRange(): { startIndex: number; endIndex: number; startOf
  * Office. Nothing is decrypted or posted to Office from this page.
  * @param targetApp "word" | "ppt" — which add-in the grant is for
  */
-async function copyTo(targetApp: "word" | "ppt") {
+/** What goes into the email: no content, only the title, a link and the marker. */
+function emailPlaceholder(title: string, origin: string, ref: string): string {
+  return [
+    `[Protected content: requires the RUDRM Outlook add-in] ${title}`,
+    `Open this message in classic Outlook and choose RUDRM > Show protected content, or view it at ${origin}/viewer/${contentId}`,
+    `[RUDRM:${ref}]`,
+  ].join("\n");
+}
+
+async function copyTo(targetApp: "word" | "ppt" | "outlook") {
   const range = selectedSegmentRange();
   clipBusy.value = true;
   clipMessage.value = "";
@@ -753,8 +778,14 @@ async function copyTo(targetApp: "word" | "ppt") {
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body.statusMessage ?? `HTTP ${res.status}`);
-    const app = targetApp === "word" ? "Word" : "PowerPoint";
     const what = range ? "the selected text" : "the whole item";
+    if (targetApp === "outlook") {
+      // The email carries only this reference; each reader is checked when they open it.
+      await navigator.clipboard.writeText(emailPlaceholder(contentMeta.value!.title, location.origin, body.ref));
+      clipMessage.value = `Copied a protected reference to ${what}. Paste it into your email.`;
+      return;
+    }
+    const app = targetApp === "word" ? "Word" : "PowerPoint";
     clipMessage.value = `Ready to insert ${what} in ${app}: open RUDRM > Authorized clips within 10 minutes.`;
   } catch (err) {
     clipMessage.value = `Copy failed: ${(err as Error).message}`;
@@ -916,26 +947,42 @@ onMounted(async () => {
           viewTier.value = "E";
         } catch (err) {
           tierEReason.value = `${(err as Error).message[0].toUpperCase()}${(err as Error).message.slice(1)}.`;
+          // Tier D is still allowed: say why Tier E isn't, on the Tier D page itself.
+          if (tiers.includes("D")) deviceNotice.value = tierEReason.value;
         }
       }
     } else if (tiers.includes("E")) {
       if (await extensionPresent()) {
-        canOpenProtected.value = true;
-        // Tier E is preferred: open the protected viewer straight away, without showing Tier D
-        // first. Only if it can't open does an E-or-D item fall back to Tier D (the message says why).
-        if ((await openProtected(false)) || !tiers.includes("D")) {
-          status.value = "elsewhere";
-          return;
+        // The extension answered: ask the agent whether this PC can do Tier E at all
+        // before opening its window. Pending/rejected enrollment (or no TPM) falls back
+        // to Tier D in this tab instead of a protected-viewer dead end.
+        const ds = await deviceStatusViaExtension();
+        if (ds && !ds.ready) {
+          tierEReason.value = ds.status;
+          if (tiers.includes("D")) {
+            deviceNotice.value = ds.status;
+          } else {
+            status.value = "managed-only";
+            return;
+          }
+        } else {
+          canOpenProtected.value = true;
+          // Tier E is preferred: open the protected viewer straight away, without showing Tier D
+          // first. Only if it can't open does an E-or-D item fall back to Tier D (the message says why).
+          if ((await openProtected(false)) || !tiers.includes("D")) {
+            status.value = "elsewhere";
+            return;
+          }
         }
       } else {
         console.info("[rudrm] the RUDRM extension didn't answer; offering the rudrm:// link");
-        // No extension: the page can't tell whether the agent's rudrm:// handler is installed, so it
-        // offers the link; the person clicks it (the browser asks before launching anything).
+        // Extension didn't answer: the page can't tell whether the agent's rudrm:// handler is
+        // installed, so it offers the link; the person clicks it (the browser asks first).
         protectedLink.value = protectedViewerLink(contentId);
         noExtensionNotice.value = tiers.includes("D");
         if (!tiers.includes("D")) {
           status.value = "elsewhere";
-          protectedMessage.value = "If nothing opens, the RUDRM agent isn't installed on this PC (the Tier E option of the RUDRM installer).";
+          protectedMessage.value = "If nothing opens, the protected viewer couldn't start on this PC — the RUDRM agent (the Tier E option of the installer) may be missing, or this device isn't enrolled for Tier E. Ask your IT administrator to check the agent and device enrollment on this PC.";
           return;
         }
       }
@@ -1051,7 +1098,7 @@ onUnmounted(() => {
     <Teleport to="#viewer-toolbar-slot" :disabled="!protectedViewer">
       <div v-show="status === 'ready'" class="viewer-toolbar" :class="{ 'in-appbar': protectedViewer }"
         role="toolbar" aria-label="Viewer actions">
-            <button :disabled="(!canClip.word && !canClip.ppt) || clipBusy" aria-haspopup="menu"
+            <button :disabled="(!canClip.word && !canClip.ppt && !canClip.outlook) || clipBusy" aria-haspopup="menu"
               title="Clip the selection (or the whole item) into Office" @click="copyMenu.toggle($event)">
               Copy to…
             </button>
@@ -1071,8 +1118,8 @@ onUnmounted(() => {
             </template>
             <a v-if="protectedLink" :href="protectedLink" class="protected-link" @click.prevent="openProtected()"
               title="Tier E: the agent's own window, hidden from screen capture">Open in protected viewer</a>
-            <button v-else-if="canOpenProtected" @click="openProtected()"
-              title="Tier E: the agent's own window, hidden from screen capture">
+            <button v-else-if="!protectedViewer && contentMeta?.yourAllowedTiers?.includes('E')" :disabled="!canOpenProtected" @click="openProtected()"
+              :title="canOpenProtected ? 'Tier E: the agent\'s own window, hidden from screen capture' : (deviceNotice || 'Tier E is not available on this PC')">
               Open in protected viewer
             </button>
       </div>
@@ -1103,12 +1150,20 @@ onUnmounted(() => {
          onMounted, while status is still "loading" - with v-else the ref
          was null then and text never rendered. -->
     <div v-if="status === 'ready' && noExtensionNotice" class="extension-notice" role="status">
-      <Message severity="info">The RUDRM browser extension isn't installed, so this is shown in the browser as Tier D
+      <Message severity="info">The RUDRM browser extension didn't answer on this PC, so this is shown in the browser as Tier D
         (watermarked,
         copy blocked, but screenshots are not blocked). Tier E opens in a separate protected viewer window
-        that hides it from screen capture: use "Open in protected viewer". With the extension installed, that
-        window opens straight from this page.
-        Ask your IT administrator to install it.</Message>
+        that hides it from screen capture — use "Open in protected viewer" (or the rudrm:// link) to try.
+        Tier E also needs a device enrolled with a TPM: without the extension, the agent, or an approved
+        device, Tier D is the most this PC can show.
+        Ask your IT administrator to check the extension and device enrollment on this PC.</Message>
+    </div>
+    <div v-if="status === 'ready' && deviceNotice" class="extension-notice" role="status">
+      <Message severity="warn">This PC isn't approved for Tier E. {{ deviceNotice }} This item is shown as Tier D
+        (watermarked, copy blocked, but screenshots are not blocked). Tier E needs a device enrolled with a
+        TPM; an administrator approves this PC in Admin → Devices using the code shown for this PC (the
+        agent tray menu shows it too).
+        <button v-if="protectedViewer && contentMeta?.yourAllowedTiers?.includes('D')" type="button" class="open-browser-btn" @click="openInBrowser">Open in browser (Tier D)</button></Message>
     </div>
 
     <div v-show="status === 'ready'" class="viewer-surface">

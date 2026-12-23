@@ -129,6 +129,24 @@ point below is documented in its `ClipManager.cs`:
 
 Event errors go to `%TEMP%\rudrm-powerpoint.log`.
 
+## Outlook: protected clips in email
+
+Classic Outlook for Windows only. New Outlook, Outlook on the web and mobile have no add-ins of this kind, so readers there see the placeholder and can follow its link to the viewer.
+
+**Sending.** In the viewer, choose **Copy to… → Outlook email** (the creator turns on **Copy to Outlook** for the tier), then paste into a message in any mail client. What you paste is a title, a link and a marker such as `[RUDRM:<id>:0-2]`. There is no content in it.
+
+**Reading.** Select or open the message and choose **RUDRM → Show protected content**. The add-in asks the server, through rudrm-agent, whether *you* may read it, and shows the content in a window of its own. That window is excluded from screen capture, can't be copied from, and blanks when a renewal is refused (revocation, expiry, agent stopped). Forwarding the message forwards only the marker.
+
+Limits:
+
+- The title is in the message, visible to anyone who receives it.
+- The marker's range can be edited by hand. A reader gets no more than their own access already allows with `canClipOutlook`.
+- Revoking one license doesn't stop a reader opening the message again. Remove their access instead.
+- Log: `%TEMP%\rudrm-outlook.log`.
+- **Not yet run in real Outlook.** See test plan P14.
+
+For a dev build, run MSBuild on `Rudrm.Outlook/Rudrm.Outlook.csproj` with a `.csproj.user` as for Word; the build registers the add-in under `HKCU\Software\Microsoft\Office\Outlook\Addins`.
+
 ## Project layout
 
 ```mermaid

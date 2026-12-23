@@ -99,6 +99,7 @@ export default defineEventHandler(async (event) => {
     canView: policyRow.canView,
     canClipWord: policyRow.canClipWord,
     canClipPpt: policyRow.canClipPpt,
+    canClipOutlook: policyRow.canClipOutlook,
     canShare: policyRow.canShare,
     canShareWhole: policyRow.canShareWhole,
   };

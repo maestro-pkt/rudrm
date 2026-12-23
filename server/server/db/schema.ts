@@ -50,7 +50,7 @@ export const enrollmentStatusEnum = pgEnum("enrollment_status", ["pending", "app
 /** How a device was admitted: company machine cert, admin approval, or the dev seed. */
 export const deviceMethodEnum = pgEnum("device_method", ["machine_cert", "approval", "seed"]);
 /** Office target apps a clip can be redeemed into. */
-export const targetAppEnum = pgEnum("target_app", ["word", "ppt"]);
+export const targetAppEnum = pgEnum("target_app", ["word", "ppt", "outlook"]);
 /** Whether a share/clip covers the whole item or a segment range. */
 export const rangeKindEnum = pgEnum("range_kind", ["whole", "range"]);
 /** What a revocations row (utils/revoke.ts) killed. */
@@ -250,6 +250,7 @@ export const policies = pgTable("policies", {
   canView: boolean("can_view").notNull().default(true),
   canClipWord: boolean("can_clip_word").notNull().default(false),
   canClipPpt: boolean("can_clip_ppt").notNull().default(false),
+  canClipOutlook: boolean("can_clip_outlook").notNull().default(false),
   canShare: boolean("can_share").notNull().default(false),
   canShareWhole: boolean("can_share_whole").notNull().default(false),
   // Printing is off by default; with this on, a viewer may ask the creator for a one-time print.

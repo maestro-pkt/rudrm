@@ -18,7 +18,7 @@ use windows::Win32::Security::WinTrust::{
 };
 
 // `&[&str]` = a constant array of strings.
-const OFFICE_CLIENTS: &[&str] = &["winword.exe", "powerpnt.exe"];
+const OFFICE_CLIENTS: &[&str] = &["winword.exe", "powerpnt.exe", "outlook.exe"];
 const OFFICE_SIGNER: &str = "Microsoft Corporation";
 
 /// The name on the certificate that signed `path`, once Windows has checked
@@ -92,7 +92,7 @@ fn signer_name(state: HANDLE) -> Option<String> {
 pub fn office_client_ok(path: &Path, signer: Result<String, String>) -> Result<(), String> {
     let name = path.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     if !OFFICE_CLIENTS.contains(&name.as_str()) {
-        return Err(format!("{name} is not Word or PowerPoint"));
+        return Err(format!("{name} is not Word, PowerPoint or Outlook"));
     }
     // `s if s == X` = "any s, provided that...".
     match signer? {
@@ -111,7 +111,8 @@ mod tests {
         let word = Path::new(r"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE");
         assert!(office_client_ok(word, ms()).is_ok());
         assert!(office_client_ok(Path::new(r"C:\x\powerpnt.exe"), ms()).is_ok());
-        // Microsoft-signed, but not Word or PowerPoint.
+        assert!(office_client_ok(Path::new(r"C:\x\OUTLOOK.EXE"), ms()).is_ok());
+        // Microsoft-signed, but not an Office app.
         assert!(office_client_ok(Path::new(r"C:\Windows\powershell.exe"), ms()).is_err());
         // The name alone isn't enough.
         assert!(office_client_ok(word, Err("not signed".into())).is_err());

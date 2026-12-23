@@ -6,7 +6,7 @@
   Installs per machine, into Program Files\RUDRM:
     - rudrm-agent.exe, plus the native messaging host manifest, registered
       for Chrome and Edge (HKLM\SOFTWARE\{Google\Chrome,Microsoft\Edge}\NativeMessagingHosts);
-    - the Word and PowerPoint VSTO add-ins, registered in HKLM for every user;
+    - the Word, PowerPoint and Outlook VSTO add-ins, registered in HKLM for every user;
     - the device service `RudrmDevice` (LocalSystem), which holds the device
       key, and its folder ProgramData\RUDRM\device (SYSTEM and Administrators);
     - a sign-in Run entry that starts the agent's named-pipe server for the
@@ -88,6 +88,7 @@
          1603 before any reason can be shown. rudrm-setup.ps1 re-validates it (deferred, in-box
          PowerShell); its failure reason lands in C:\ProgramData\RUDRM\msi-setup.log and the MSI log. -->
     <SetProperty Id="RUDRM_TIERE" Value="1" After="CostFinalize" Sequence="execute" Condition="&amp;TierE=3" />
+    <SetProperty Id="RUDRM_OFFICE" Value="1" After="CostFinalize" Sequence="execute" Condition="&amp;Office=3" />
     <!-- Execute sequence only: a hand install is stopped by the setup page, a silent one here. A launch
          condition would end a double-click before the setup page could ask. -->
     <InstallExecuteSequence>
@@ -101,7 +102,7 @@
     <!-- A build that ships the unpacked extension (-IncludeDevExtensionId) is not force-installed from a store. -->
     <?if $(var.ExtensionDir) != ""?><?define Unpacked = "1"?><?else?><?define Unpacked = "0"?><?endif?>
     <CustomAction Id="RudrmConfigure" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="no" Return="check"
-      ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]rudrm-setup.ps1&quot; -Action Configure -Server &quot;[SERVER]&quot; -CaBundle &quot;[CABUNDLE]&quot; -TrustCa &quot;[TRUSTCA]&quot; -WritePolicy &quot;[WRITEBROWSERPOLICY]&quot; -TierE &quot;[RUDRM_TIERE]&quot; -ChromeId &quot;[CHROMEEXTID]&quot; -EdgeId &quot;[EDGEEXTID]&quot; -Unpacked &quot;$(var.Unpacked)&quot;" />
+      ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]rudrm-setup.ps1&quot; -Action Configure -Server &quot;[SERVER]&quot; -CaBundle &quot;[CABUNDLE]&quot; -TrustCa &quot;[TRUSTCA]&quot; -WritePolicy &quot;[WRITEBROWSERPOLICY]&quot; -TierE &quot;[RUDRM_TIERE]&quot; -Office &quot;[RUDRM_OFFICE]&quot; -ChromeId &quot;[CHROMEEXTID]&quot; -EdgeId &quot;[EDGEEXTID]&quot; -Unpacked &quot;$(var.Unpacked)&quot;" />
     <CustomAction Id="RudrmUnconfigure" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="no" Return="ignore"
       ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]rudrm-setup.ps1&quot; -Action Unconfigure" />
     <!-- Undo what Configure did if the install fails afterwards (not for an upgrade: the old product's setup must stay). -->
@@ -124,6 +125,7 @@
         <Directory Id="ExtensionFolder" Name="extension" />
         <Directory Id="WordFolder" Name="Word" />
         <Directory Id="PowerPointFolder" Name="PowerPoint" />
+        <Directory Id="OutlookFolder" Name="Outlook" />
       </Directory>
     </StandardDirectory>
 
@@ -141,7 +143,7 @@
       <ComponentRef Id="SetupScript" />
       <ComponentRef Id="LicenseFiles" />
       <ComponentRef Id="MarkerTierD" />
-      <Feature Id="Office" Title="Word and PowerPoint (adds the agent and device service)" Description="Clips into Office. Needs the CA bundle." Level="1" AllowAbsent="yes">
+      <Feature Id="Office" Title="Word, PowerPoint and Outlook (adds the agent and device service)" Description="Protected clips in Office. Needs the CA bundle." Level="1" AllowAbsent="yes">
         <ComponentRef Id="DeviceDataFolder" />
         <ComponentGroupRef Id="AgentFiles" />
         <ComponentRef Id="SettingDeviceId" />
@@ -150,6 +152,7 @@
         <ComponentRef Id="MarkerOffice" />
         <ComponentGroupRef Id="WordAddIn" />
         <ComponentGroupRef Id="PowerPointAddIn" />
+        <ComponentGroupRef Id="OutlookAddIn" />
         <Feature Id="TierE" Title="Protected viewer (Tier E)" Description="Opens Tier E content in the agent's capture-protected window, from the browser extension or a rudrm:// link." Level="1" AllowAbsent="yes">
           <ComponentRef Id="NativeHost" />
           <?if $(var.ExtensionDir) != ""?><ComponentGroupRef Id="ExtensionFiles" /><?endif?>
@@ -280,6 +283,41 @@
       </Component>
       <Component Id="PptVstoUtilC" Bitness="always64">
         <File Id="PptVstoUtil" Source="$(var.PowerPointDir)\Microsoft.Office.Tools.Common.v4.0.Utilities.dll" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+    <ComponentGroup Id="OutlookAddIn" Directory="OutlookFolder">
+      <Component Id="OlVstoC" Bitness="always64">
+        <File Id="OlVsto" Source="$(var.OutlookDir)\Rudrm.OutlookAddIn.vsto" KeyPath="yes" />
+        <RegistryKey Root="HKLM" Key="SOFTWARE\Microsoft\Office\Outlook\Addins\Rudrm.OutlookAddIn">
+          <RegistryValue Name="FriendlyName" Type="string" Value="RUDRM" />
+          <RegistryValue Name="Description" Type="string" Value="Shows RUDRM protected content in email" />
+          <RegistryValue Name="LoadBehavior" Type="integer" Value="3" />
+          <RegistryValue Name="Manifest" Type="string" Value="[OutlookFolder]Rudrm.OutlookAddIn.vsto|vstolocal" />
+        </RegistryKey>
+      </Component>
+      <!-- 32-bit Office reads the WOW6432Node view (see WordVsto32C). -->
+      <Component Id="OlVsto32C" Bitness="always32">
+        <RegistryKey Root="HKLM" Key="SOFTWARE\Microsoft\Office\Outlook\Addins\Rudrm.OutlookAddIn">
+          <RegistryValue Name="FriendlyName" Type="string" Value="RUDRM" />
+          <RegistryValue Name="Description" Type="string" Value="Shows RUDRM protected content in email" />
+          <RegistryValue Name="LoadBehavior" Type="integer" Value="3" />
+          <RegistryValue Name="Manifest" Type="string" Value="[OutlookFolder]Rudrm.OutlookAddIn.vsto|vstolocal" />
+        </RegistryKey>
+      </Component>
+      <Component Id="OlDllC" Bitness="always64">
+        <File Id="OlDll" Source="$(var.OutlookDir)\Rudrm.OutlookAddIn.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="OlDllManifestC" Bitness="always64">
+        <File Id="OlDllManifest" Source="$(var.OutlookDir)\Rudrm.OutlookAddIn.dll.manifest" KeyPath="yes" />
+      </Component>
+      <Component Id="OlCoreC" Bitness="always64">
+        <File Id="OlCore" Source="$(var.OutlookDir)\Rudrm.Office.Core.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="OlVstoUtilC" Bitness="always64">
+        <File Id="OlVstoUtil" Source="$(var.OutlookDir)\Microsoft.Office.Tools.Common.v4.0.Utilities.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="OlVstoOutlookUtilC" Bitness="always64">
+        <File Id="OlVstoOutlookUtil" Source="$(var.OutlookDir)\Microsoft.Office.Tools.Outlook.v4.0.Utilities.dll" KeyPath="yes" />
       </Component>
     </ComponentGroup>
   </Fragment>

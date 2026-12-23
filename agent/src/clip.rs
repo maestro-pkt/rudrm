@@ -365,6 +365,17 @@ fn segment_block(index: u32, kind: &str, plain: Vec<u8>) -> Result<Paragraph, St
 const BLOCK_TYPES: [&str; 8] = ["p", "h1", "h2", "h3", "bullet", "ordered", "quote", "code"];
 const MARK_FLAGS: [&str; 5] = ["b", "i", "u", "s", "c"];
 
+/// Opens a clip reference found in an email: the server decides whether this
+/// person may read it and answers with the same package a redeemed grant gives.
+///
+/// # Errors
+/// `Err` if the server refuses this reader or the request fails.
+pub async fn read(api: &DeviceApi, reference: &str) -> Result<ClipPackage, String> {
+    let mut fields = Map::new();
+    fields.insert("ref".into(), json!(reference));
+    api.signed_post("/api/clip/read", &format!("clip-read\n{reference}"), fields).await
+}
+
 /// Forget the lease chain for a clip (document closed / region reverted).
 pub fn close(state: &ClipState, license_id: &str) {
     state.last_lease.lock().unwrap().remove(license_id);

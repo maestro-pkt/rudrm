@@ -563,6 +563,25 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
                                 send(reply(id, r));
                             });
                         }
+                        Some("open-in-browser") => {
+                            // Backstop for a device that turns out not to be Tier-E-capable
+                            // inside this window (pending/rejected enrollment, no TPM):
+                            // hand the item to the default browser, which renders Tier D
+                            // under the user's own certificate. Only this origin's viewer
+                            // URL for a validated content id is ever launched.
+                            let content = msg.get("contentId").and_then(Value::as_str).unwrap_or("");
+                            let r = if valid_content_id(content) {
+                                let url = format!("{origin}/viewer/{content}");
+                                std::process::Command::new("rundll32.exe")
+                                    .args(["url.dll,FileProtocolHandler", &url])
+                                    .spawn()
+                                    .map(|_| json!({"opened": true}))
+                                    .map_err(|e| e.to_string())
+                            } else {
+                                Err("contentId must be a UUID".to_string())
+                            };
+                            send(reply(id, r));
+                        }
                         Some("tier-e-lease-key") => match session.borrow_mut().lease_key(&msg) {
                             Ok((purpose, kem)) => {
                                 let api = api.clone();

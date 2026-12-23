@@ -16,7 +16,7 @@ There are no passwords, cookies or API keys. The TLS connection carries your **c
 | **User** | A client certificate enrolled for a person | Almost every route |
 | **Admin** | A user with the admin flag | `/api/admin/*` |
 | **Device** | A signature made with the device's ML-DSA key, sent in the JSON body | `/api/attest*`, `/api/enroll*` |
-| **User and device** | Both of the above | `/api/clip/pending`, `redeem`, `lease` |
+| **User and device** | Both of the above | `/api/clip/pending`, `redeem`, `read`, `lease` |
 | **Anyone** | Nothing | `/`, `/api/session`, `/favicon.ico`, `/_nuxt/*` |
 
 The server accepts only the hybrid post-quantum key exchange `X25519MLKEM768`. Older tools, including the `curl` shipped with Windows, cannot connect. Use `tests/manual/drm-client.mjs`, a command-line client for this API:
@@ -114,7 +114,7 @@ Creates an item: validates it, splits it into segments, encrypts each one and st
 | `allowedTiers` | yes | Non-empty subset of `["E","D"]`. |
 | `leaseTtlDefaultSeconds` | no | 60 to 3600. Default 600. |
 | `maxOfflineGraceSeconds` | no | Default 0. |
-| `policies[]` | no | Per tier: `canView` (default true), `canClipWord`, `canClipPpt`, `canShare`, `canShareWhole`, `canRequestPrint` (default false). A tier with no policy row cannot be viewed. |
+| `policies[]` | no | Per tier: `canView` (default true), `canClipWord`, `canClipPpt`, `canClipOutlook`, `canShare`, `canShareWhole`, `canRequestPrint` (default false). A tier with no policy row cannot be viewed. |
 | `recipients[]` | no | `email`, `allowedTiers` (subset of the item's), `leaseTtlOverrideSeconds`. |
 | `metadata[]` | no | `{ tag, value }` notes. |
 
@@ -236,7 +236,7 @@ Both kinds land on the creator's **Requests** page.
 
 ## Office clips
 
-A clip moves protected text and pictures into Word or PowerPoint. The browser asks for a **grant**; the agent redeems it.
+A clip moves protected text and pictures into Word or PowerPoint, where the browser asks for a **grant** and the agent redeems it, or into an email, which carries only a **reference** that each reader's agent opens.
 
 ### `POST /api/clip` (user)
 
@@ -247,6 +247,8 @@ A clip moves protected text and pictures into Word or PowerPoint. The browser as
 
 `range` defaults to the whole item. The offsets are optional, given together, and count UTF-16 units in the first and last segment. Returns `{ grantId, grant, expiresAt }`; the grant works once, within 10 minutes. A clip holds at most 10 pictures and 25 MB of tiles (413).
 
+With `"targetApp": "outlook"` there is no grant: the reply is `{ ref }`, either `<contentId>:whole` or `<contentId>:<start>[+<offset>]-<end>[+<offset>]`. It is public and holds no content; the tier needs `canClipOutlook`.
+
 ### Agent routes (user certificate **and** device signature)
 
 Each body also carries `{ deviceId, nonce, signature, tpmSignature? }`. Get the nonce from `POST /api/attest/nonce`.
@@ -255,6 +257,7 @@ Each body also carries `{ deviceId, nonce, signature, tpmSignature? }`. Get the 
 |---|---|---|---|
 | `POST /api/clip/pending` | `targetApp` | `clip-pending\n<app>` | `{ grants }` waiting for this person. |
 | `POST /api/clip/redeem` | `grantId` | `clip-redeem\n<grantId>` | `{ grantId, licenseId, license, contentId, title, tier, targetApp, expiresAt, segments }` |
+| `POST /api/clip/read` | `ref` | `clip-read\n<ref>` | What `redeem` returns, for this reader: they need access, the window, a tier of theirs with `canClipOutlook`, and the range inside any share. |
 | `POST /api/clip/lease` | the `/api/lease` fields | `clip-lease\n<licenseId>\n<digest>` | A lease plus `trim` (the snippet offsets, or `null`). |
 
 The digest covers the ML-KEM key, segment ids and previous lease id: see `leaseRequestDigest` in `server/server/utils/device-auth.ts`. Only the device that redeemed a grant can lease it.

@@ -25,6 +25,7 @@ interface PolicyInput {
   canView?: boolean;
   canClipWord?: boolean;
   canClipPpt?: boolean;
+  canClipOutlook?: boolean;
   canShare?: boolean;
   canShareWhole?: boolean;
   canRequestPrint?: boolean;
@@ -182,6 +183,7 @@ export default defineEventHandler(async (event) => {
             canView: p.canView ?? true,
             canClipWord: p.canClipWord ?? false,
             canClipPpt: p.canClipPpt ?? false,
+            canClipOutlook: p.canClipOutlook ?? false,
             canShare: p.canShare ?? false,
             canShareWhole: p.canShareWhole ?? false,
             canRequestPrint: p.canRequestPrint ?? false,

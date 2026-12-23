@@ -42,6 +42,7 @@ export interface Rights {
   canView: boolean;
   canClipWord: boolean;
   canClipPpt: boolean;
+  canClipOutlook: boolean;
   canShare: boolean;
   canShareWhole: boolean;
   canRequestPrint: boolean;
@@ -50,6 +51,7 @@ export const RIGHT_LABELS: [keyof Rights, string][] = [
   ["canView", "View"],
   ["canClipWord", "Copy to Word"],
   ["canClipPpt", "Copy to PowerPoint"],
+  ["canClipOutlook", "Copy to Outlook"],
   ["canShare", "Share a part"],
   ["canShareWhole", "Share all of it"],
   ["canRequestPrint", "Ask to print"],
@@ -71,7 +73,7 @@ export interface RecipientRow {
   ttlMinutes: number | null; // null: the item's default
 }
 
-const noRights = (): Rights => ({ canView: true, canClipWord: false, canClipPpt: false, canShare: false, canShareWhole: false, canRequestPrint: false });
+const noRights = (): Rights => ({ canView: true, canClipWord: false, canClipPpt: false, canClipOutlook: false, canShare: false, canShareWhole: false, canRequestPrint: false });
 
 export function defaultRules(): RulesForm {
   const now = new Date();
@@ -90,7 +92,7 @@ export function rulesFromMeta(meta: any): RulesForm {
   const rights = { E: noRights(), D: noRights() } as Record<Tier, Rights>;
   for (const p of meta.policies ?? []) {
     rights[p.tier as Tier] = {
-      canView: p.canView, canClipWord: p.canClipWord, canClipPpt: p.canClipPpt,
+      canView: p.canView, canClipWord: p.canClipWord, canClipPpt: p.canClipPpt, canClipOutlook: p.canClipOutlook,
       canShare: p.canShare, canShareWhole: p.canShareWhole, canRequestPrint: !!p.canRequestPrint,
     };
   }

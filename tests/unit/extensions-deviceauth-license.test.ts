@@ -93,7 +93,7 @@ const licensePayload: LicensePayload = {
   contentId: "content-1",
   userId: "user-1",
   tier: "D",
-  rights: { canView: true, canClipWord: false, canClipPpt: false, canShare: true, canShareWhole: false },
+  rights: { canView: true, canClipWord: false, canClipPpt: false, canClipOutlook: false, canShare: true, canShareWhole: false },
   cnf: { "x5t#S256": "FINGERPRINT" },
   notBefore: "2026-01-01T00:00:00.000Z",
   notAfter: "2026-01-02T00:00:00.000Z",

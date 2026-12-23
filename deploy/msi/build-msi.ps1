@@ -3,7 +3,7 @@
   Builds deploy/msi/out/rudrm-<version>.msi (or rudrm-<organization>-<version>.msi
   when -CaBundle is given) from Release builds of the agent and both Office add-ins.
 .DESCRIPTION
-  Builds the Rust agent and the Word/PowerPoint VSTO add-ins first (unless
+  Builds the Rust agent and the Word/PowerPoint/Outlook VSTO add-ins first (unless
   -NoBuild), generates the native-messaging host manifest for exactly the
   extension IDs this build trusts, then runs WiX. Feature selection at
   install time (ADDLOCAL=TierD,Office,TierE in the MSI) decides what a given
@@ -68,7 +68,7 @@ $wix = Join-Path $env:USERPROFILE ".dotnet\tools\wix.exe"
 
 if (-not $NoBuild) {
   Push-Location (Join-Path $repo "agent"); cargo build --release; if ($LASTEXITCODE) { throw "cargo failed" }; Pop-Location
-  foreach ($p in "Rudrm.Word\Rudrm.Word.csproj", "Rudrm.PowerPoint\Rudrm.PowerPoint.csproj") {
+  foreach ($p in "Rudrm.Word\Rudrm.Word.csproj", "Rudrm.PowerPoint\Rudrm.PowerPoint.csproj", "Rudrm.Outlook\Rudrm.Outlook.csproj") {
     & $msbuild (Join-Path $repo "office-addin\$p") -restore -p:Configuration=Release -v:minimal -nologo
     if ($LASTEXITCODE) { throw "MSBuild failed: $p" }
   }
@@ -154,6 +154,7 @@ $msi = Join-Path $out $msiName
   -d "NoticeFile=$repo\NOTICE" `
   -d "LicenseRtf=$licenseRtf" `
   -d "WordDir=$repo\office-addin\Rudrm.Word\bin\Release" `
-  -d "PowerPointDir=$repo\office-addin\Rudrm.PowerPoint\bin\Release"
+  -d "PowerPointDir=$repo\office-addin\Rudrm.PowerPoint\bin\Release" `
+  -d "OutlookDir=$repo\office-addin\Rudrm.Outlook\bin\Release"
 if ($LASTEXITCODE) { throw "wix build failed" }
 Write-Output "built $msi"

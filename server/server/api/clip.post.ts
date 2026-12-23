@@ -12,6 +12,8 @@ import { clipGrants, content, policies, segments } from "../db/schema";
 import type { MtlsContext } from "../middleware/mtls";
 import { getEffectiveAccess } from "../utils/access";
 import { appendAudit } from "../utils/audit";
+import { assertWithinShare, CLIP_FLAG } from "../utils/clip-issue";
+import { cleanRange, formatClipRef } from "../utils/clip-ref";
 import { assertClipFits } from "../utils/clip-segments";
 import { assertUuid } from "../utils/ids";
 import { signClipGrant, type ClipGrantPayload } from "../utils/license-token";
@@ -36,11 +38,12 @@ function fail(statusCode: number, statusMessage: string): never {
 /**
  * @module api/clip.post
  * POST /api/clip - the viewer (user cert) asks to clip a range or the whole
- * item into Word/PowerPoint. Checks the tier's canClipWord/canClipPpt, the
+ * item into Word, PowerPoint or an email. Checks the tier's canClip* flag, the
  * caller's share range and picture limits (utils/clip-segments.ts), then
  * issues a single-use ML-DSA ClipGrant (10 min; utils/license-token.ts) and
  * stores its row. No keys/plaintext move here - rudrm-agent redeems it via
- * POST /api/clip/redeem. Audited ("clip.requested").
+ * POST /api/clip/redeem. For "outlook" it returns a reference instead of a
+ * grant. Audited ("clip.requested").
  */
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
@@ -50,35 +53,9 @@ export default defineEventHandler(async (event) => {
   if (!body?.contentId) fail(400, "contentId is required");
   assertUuid(body.contentId, "contentId");
   if (body.tier !== "E" && body.tier !== "D") fail(400, "tier must be 'E' or 'D'");
-  if (body.targetApp !== "word" && body.targetApp !== "ppt") fail(400, "targetApp must be 'word' or 'ppt'");
-  const asked: ClipGrantPayload["range"] = body.range ?? { kind: "whole" };
-  const range = asked;
-  if (range.kind === "range") {
-    if (!Number.isInteger(range.startIndex) || !Number.isInteger(range.endIndex) || range.startIndex < 0 || range.endIndex < range.startIndex) {
-      fail(400, "range must be {kind:'range', startIndex, endIndex} with 0 <= startIndex <= endIndex");
-    }
-    // A snippet: both offsets or neither.
-    const { startOffset: so, endOffset: eo } = range;
-    if (so !== undefined || eo !== undefined) {
-      if (!Number.isInteger(so) || !Number.isInteger(eo) || so! < 0 || eo! < 0 || so! > 1_000_000 || eo! > 1_000_000) {
-        fail(400, "range.startOffset and range.endOffset must both be non-negative integers");
-      }
-      if (range.startIndex === range.endIndex && eo! <= so!) fail(400, "range.endOffset must be after range.startOffset");
-    }
-  } else if (range.kind !== "whole") {
-    fail(400, "range.kind must be 'whole' or 'range'");
-  }
-  // Only the known fields go into the signed grant and the row.
-  const snippet = range.kind === "range" && range.startOffset !== undefined;
-  const clean: ClipGrantPayload["range"] =
-    range.kind === "whole"
-      ? { kind: "whole" }
-      : {
-          kind: "range",
-          startIndex: range.startIndex,
-          endIndex: range.endIndex,
-          ...(snippet ? { startOffset: range.startOffset, endOffset: range.endOffset } : {}),
-        };
+  if (!Object.hasOwn(CLIP_FLAG, body.targetApp)) fail(400, "targetApp must be 'word', 'ppt' or 'outlook'");
+  // Only the known fields go into the signed grant, the row and the reference.
+  const range = cleanRange(body.range ?? { kind: "whole" });
 
   const [contentRow] = await db.select().from(content).where(eq(content.id, body.contentId)).limit(1);
   if (!contentRow) fail(404, "content not found");
@@ -99,8 +76,7 @@ export default defineEventHandler(async (event) => {
     .from(policies)
     .where(and(eq(policies.contentId, body.contentId), eq(policies.tier, body.tier)))
     .limit(1);
-  const allowed = body.targetApp === "word" ? policyRow?.canClipWord : policyRow?.canClipPpt;
-  if (!allowed) fail(403, `tier ${body.tier} policy does not allow clipping to ${body.targetApp}`);
+  if (!policyRow?.[CLIP_FLAG[body.targetApp]]) fail(403, `tier ${body.tier} policy does not allow clipping to ${body.targetApp}`);
 
   const [found] = await db
     .select({ maxIndex: max(segments.segmentIndex) })
@@ -122,12 +98,13 @@ export default defineEventHandler(async (event) => {
       )),
   );
 
-  // A share recipient can only clip within what was shared to them.
-  if (access.via === "share" && access.shareRange?.kind === "range") {
-    const { startIndex, endIndex } = access.shareRange;
-    if (range.kind === "whole" || range.startIndex < startIndex || range.endIndex > endIndex) {
-      fail(403, "clip range is outside the shared range");
-    }
+  assertWithinShare(access, range);
+
+  // An email carries only a public reference, checked per reader by
+  // /api/clip/read, so there is no grant to sign or redeem.
+  if (body.targetApp === "outlook") {
+    await appendAudit("clip.granted", mtls.userId, body.contentId, { tier: body.tier, targetApp: body.targetApp, range });
+    return { ref: formatClipRef(body.contentId, range) };
   }
 
   // The grant must be redeemed within REDEEM_WINDOW_MS, and never after the
@@ -143,7 +120,7 @@ export default defineEventHandler(async (event) => {
     userId: mtls.userId,
     tier: body.tier,
     targetApp: body.targetApp,
-    range: clean,
+    range,
     cnf: { "x5t#S256": mtls.fingerprint },
     nonce,
     issuedAt: now.toISOString(),
@@ -160,8 +137,8 @@ export default defineEventHandler(async (event) => {
       rangeKind: range.kind,
       rangeStart: range.kind === "range" ? range.startIndex : null,
       rangeEnd: range.kind === "range" ? range.endIndex : null,
-      rangeStartOffset: clean.kind === "range" ? (clean.startOffset ?? null) : null,
-      rangeEndOffset: clean.kind === "range" ? (clean.endOffset ?? null) : null,
+      rangeStartOffset: range.kind === "range" ? (range.startOffset ?? null) : null,
+      rangeEndOffset: range.kind === "range" ? (range.endOffset ?? null) : null,
       certFingerprint: mtls.fingerprint,
       nonce,
       expiresAt,
@@ -173,7 +150,7 @@ export default defineEventHandler(async (event) => {
       grantId,
       tier: body.tier,
       targetApp: body.targetApp,
-      range: clean,
+      range,
       via: access.via,
     }, tx);
   });

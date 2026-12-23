@@ -893,6 +893,23 @@ tests/manual/print-browser.mjs [--channel msedge]`. Diagram 17 in `message-flows
 | P12-24 | bob is told of the clean approval                                                                                 | Toast "Print without watermark approved"; the button becomes **Print without watermark…**                                                                                                                             |
 | P12-25 | By hand: bob presses **Print…**, then **Print without watermark…** on an image item                               | The print preview shows the content without toolbar; the first keeps bob's watermark, the second has none; the button goes back to "Request print…"; Ctrl+P without an approval prints nothing                        |
 
+## Phase 14 - Protected clips in email
+
+Automated: `tests/api/p14-outlook.test.ts` (P14-01 to P14-08, server rules), `tests/e2e/viewer.spec.ts`
+(P14-10, what Copy to Outlook puts on the clipboard), `office-addin/Rudrm.Office.Tests` (markers and
+the window), `cargo test` (pipe client and signing rules).
+
+By hand in classic Outlook with an agent running, **none run yet**:
+
+| ID | Step | Expected |
+|---|---|---|
+| P14-20 | Paste a copied reference into a mail, send it to an addressed reader, open it, choose **RUDRM → Show protected content** (reading pane and open message). | The content appears in its own window. The message body is unchanged. |
+| P14-21 | Screenshot or screen-share while the window is open. | The window is black or missing. |
+| P14-22 | Try Ctrl+C, Ctrl+A, right-click and drag in the window. | Nothing reaches the clipboard. |
+| P14-23 | Open the message as someone without access. | The window shows the reason, no content. |
+| P14-24 | Leave the window open, remove the reader's access, wait for the renewal. | The window blanks with the reason. |
+| P14-25 | Stop the agent, choose the button. | The window says the agent can't be reached. |
+
 ## Reset and cleanup
 
 - **Fresh data, same PKI:** from `deploy/`, run `docker compose down -v` (deletes

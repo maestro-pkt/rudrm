@@ -206,13 +206,14 @@ analysis, not tried).
 ```sh
 cargo run -- pipe-server --config <rudrm-agent-config.json> [--allow-any-client]
 cargo run -- pipe-call '{"op":"pending","targetApp":"word"}'
+cargo run -- pipe-call '{"op":"read","ref":"<contentId>:whole"}'   # an email's reference
 ```
 
 `pipe-server` serves `\\.\pipe\rudrm-agent.<USERNAME>`, one JSON request per line. The protocol
 is documented in `src/pipe.rs`. The ops are `hello`, `pending`, `redeem`, `open` and `close`.
 
 - **Who may connect:** the pipe's DACL allows only the current user and SYSTEM, remote clients
-  are rejected, and the client process must be Word or PowerPoint signed by Microsoft
+  are rejected, and the client process must be Word, PowerPoint or Outlook signed by Microsoft
   (`src/authenticode.rs`, no revocation lookup). `--allow-any-client` lifts the last check for
   testing with `pipe-call`; such a pipe server can't use the device service, so it needs a
   `DeviceKey` file.

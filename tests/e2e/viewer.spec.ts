@@ -179,6 +179,24 @@ test.describe("Tier D viewer", () => {
     expect(problems, "no console errors").toEqual([]);
   });
 
+  test("P14-10 Copy to Outlook puts only a placeholder and a reference on the clipboard", async ({ as }) => {
+    const body = fixture("text-clip-d.json", { title: `Viewer email ${Date.now()}` });
+    body.policies.find((p: any) => p.tier === "D").canClipOutlook = true;
+    const id = await create(body);
+    const page = await as("alice");
+    await page.context().grantPermissions(["clipboard-write"]);
+    await openViewer(page, id);
+    await clickMenuItem(page, "Copy to…", "Outlook email");
+    await page.locator(".clip-message").filter({ hasText: /Copied|failed/ }).waitFor({ timeout: 10_000 });
+    // The page may write the clipboard but not read it (Permissions-Policy), so paste it.
+    await page.evaluate(() => document.body.appendChild(document.createElement("textarea")).focus());
+    await page.keyboard.press("Control+V");
+    const clipboard = await page.locator("body > textarea").inputValue();
+    expect(clipboard).toContain(`[RUDRM:${id}:whole]`);
+    expect(clipboard).toContain("requires the RUDRM Outlook add-in");
+    expect(clipboard, "no plaintext in the email text").not.toContain("paragraph");
+  });
+
   test("P4-11 an image item draws every tile; clips are off for images", async ({ as, problems }, testInfo) => {
     const id = await create(fixture("image-basic.json", { title: `Viewer image ${Date.now()}` }));
     const page = await as("bob");

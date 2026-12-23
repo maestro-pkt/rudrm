@@ -86,6 +86,14 @@ pub fn valid_nonce(n: &str) -> bool {
     (16..=128).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+/// A clip reference from an email: `<uuid>:whole` or `<uuid>:<range>`
+/// (server/utils/clip-ref.ts, which does the full parse).
+fn valid_clip_ref(r: &str) -> bool {
+    r.split_once(':').is_some_and(|(id, range)| {
+        valid_uuid(id) && (range == "whole" || (range.contains('-') && range.len() <= 40 && range.bytes().all(|b| b.is_ascii_digit() || b == b'+' || b == b'-')))
+    })
+}
+
 /// What each helper may have signed. Every line is checked and the number of
 /// lines is exact, so a purpose can't carry a second action.
 pub fn purpose_allowed(role: CallerRole, purpose: &str) -> bool {
@@ -100,6 +108,7 @@ pub fn purpose_allowed(role: CallerRole, purpose: &str) -> bool {
         (CallerRole::Viewer, ["tier-e-lease", id, d]) => valid_uuid(id) && digest(d),
         (CallerRole::PipeServer, ["clip-pending", app]) => matches!(*app, "word" | "ppt"),
         (CallerRole::PipeServer, ["clip-redeem", id]) => valid_uuid(id),
+        (CallerRole::PipeServer, ["clip-read", r]) => valid_clip_ref(r),
         (CallerRole::PipeServer, ["clip-lease", id, d]) => valid_uuid(id) && digest(d),
         _ => false,
     }
@@ -597,6 +606,14 @@ mod tests {
         assert!(purpose_allowed(PipeServer, "clip-pending\nword"));
         assert!(purpose_allowed(PipeServer, "clip-pending\nppt"));
         assert!(!purpose_allowed(PipeServer, "clip-pending\nexcel"));
+        for r in ["whole", "0-1", "0+5-1+9"] {
+            assert!(purpose_allowed(PipeServer, &format!("clip-read\n{ID}:{r}")), "{r}");
+        }
+        for r in ["", "0", "0-1 ", "0-1\nx", "../x"] {
+            assert!(!purpose_allowed(PipeServer, &format!("clip-read\n{ID}:{r}")), "{r}");
+        }
+        assert!(!purpose_allowed(PipeServer, "clip-read\nnot-a-uuid:whole"));
+        assert!(!purpose_allowed(Viewer, &format!("clip-read\n{ID}:whole")));
         for p in ["", tier_e.as_str(), clip_lease.as_str(), redeem.as_str()] {
             assert!(!purpose_allowed(Other, p));
         }

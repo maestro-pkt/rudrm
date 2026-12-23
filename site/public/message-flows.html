@@ -1732,6 +1732,67 @@
     </figure>
   </section>
 
+  <section class="flow">
+    <p class="flow-eyebrow">19 / email</p>
+    <h2>Protected clips in email</h2>
+    <figure>
+      <div class="diagram-frame">
+        <svg viewBox="0 0 900 600" role="img" aria-label="Sequence diagram: the sender's viewer asks the server for an email reference and pastes a placeholder and marker into a message; the reader's Outlook add-in passes the reference to rudrm-agent, the server checks the reader, issues a clip license and ciphertext, then a lease, and the content is shown in a capture-excluded window that blanks when renewal is refused.">
+          <defs>
+            <marker id="arrow-19" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
+            </marker>
+          </defs>
+          <rect x="10" y="16" width="150" height="40" class="lane-box" /><text x="85" y="36" class="lane-label">Sender (viewer)</text>
+          <line x1="85" y1="56" x2="85" y2="590" class="lifeline" />
+          <rect x="225" y="16" width="150" height="40" class="lane-box" /><text x="300" y="36" class="lane-label">Reader (Outlook)</text>
+          <line x1="300" y1="56" x2="300" y2="590" class="lifeline" />
+          <rect x="445" y="16" width="150" height="40" class="lane-box" /><text x="520" y="36" class="lane-label">rudrm-agent</text>
+          <line x1="520" y1="56" x2="520" y2="590" class="lifeline" />
+          <rect x="705" y="16" width="150" height="40" class="lane-box" /><text x="780" y="36" class="lane-label">Server</text>
+          <line x1="780" y1="56" x2="780" y2="590" class="lifeline" />
+          <text x="14" y="96" class="step-num">1</text>
+          <line x1="85" y1="100" x2="775" y2="100" class="msg" marker-end="url(#arrow-19)" />
+          <text x="432" y="90" class="msg-label">POST /api/clip {targetApp: outlook}</text>
+          <text x="14" y="136" class="step-num">2</text>
+          <line x1="780" y1="140" x2="90" y2="140" class="msg" marker-end="url(#arrow-19)" />
+          <text x="432" y="130" class="msg-label">{ref}; audit clip.granted</text>
+          <text x="14" y="186" class="step-num">3</text>
+          <line x1="85" y1="190" x2="295" y2="190" class="msg" marker-end="url(#arrow-19)" />
+          <text x="192" y="180" class="msg-label">email: placeholder + [RUDRM:ref], no content</text>
+          <text x="14" y="236" class="step-num">4</text>
+          <line x1="300" y1="240" x2="515" y2="240" class="msg" marker-end="url(#arrow-19)" />
+          <text x="410" y="230" class="msg-label">Show protected content: read {ref}</text>
+          <text x="14" y="286" class="step-num">5</text>
+          <line x1="520" y1="290" x2="775" y2="290" class="msg" marker-end="url(#arrow-19)" />
+          <text x="650" y="280" class="msg-label">POST /api/clip/read (reader cert + device signature)</text>
+          <text x="14" y="339" class="step-num">6</text>
+          <rect x="515" y="321" width="350" height="28" class="pill" /><text x="690" y="336" class="pill-text">reader: access, window, canClipOutlook, range</text>
+          <text x="14" y="381" class="step-num">7</text>
+          <line x1="780" y1="385" x2="525" y2="385" class="msg" marker-end="url(#arrow-19)" />
+          <text x="650" y="375" class="msg-label">clip license + ciphertext; audit clip.read</text>
+          <text x="14" y="431" class="step-num">8</text>
+          <line x1="520" y1="435" x2="775" y2="435" class="msg" marker-end="url(#arrow-19)" />
+          <text x="650" y="425" class="msg-label">POST /api/clip/lease (ML-KEM key)</text>
+          <text x="14" y="476" class="step-num">9</text>
+          <line x1="780" y1="480" x2="525" y2="480" class="msg" marker-end="url(#arrow-19)" />
+          <text x="650" y="470" class="msg-label">wrapped keys</text>
+          <text x="14" y="521" class="step-num">10</text>
+          <line x1="520" y1="525" x2="305" y2="525" class="msg" marker-end="url(#arrow-19)" />
+          <text x="410" y="515" class="msg-label">plaintext to a capture-excluded window</text>
+          <text x="14" y="574" class="step-num">11</text>
+          <rect x="165" y="556" width="350" height="28" class="pill" /><text x="340" y="571" class="pill-text">renew at 80%; refused = blank with the reason</text>
+        </svg>
+      </div>
+      <figcaption>
+        The message never holds content: only a title, a link and a reference that anyone may read.
+        The server decides for each reader when they open it, so forwarding grants nothing. The
+        content appears in the add-in's own window, never in the message, so Outlook has nothing to
+        autosave or sync. Verified by <code>p14-outlook.test.ts</code>; not yet run in real Outlook.
+      </figcaption>
+    </figure>
+  </section>
+
   <footer>
     Generated alongside the RUDRM build. Source: <code>docs/message-flows.html</code> in the repo
     — update both when the flows it describes change.

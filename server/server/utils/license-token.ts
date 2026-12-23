@@ -25,6 +25,7 @@ export interface LicensePayload {
     canView: boolean;
     canClipWord: boolean;
     canClipPpt: boolean;
+    canClipOutlook: boolean;
     canShare: boolean;
     canShareWhole: boolean;
   };

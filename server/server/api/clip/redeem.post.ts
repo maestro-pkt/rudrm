@@ -9,19 +9,15 @@
 // is the person's cert and cnf["dev#S256"] the device cert, and the grant
 // records which device redeemed it, so only that person on that machine can
 // lease keys for the clip afterwards.
-import { randomUUID } from "node:crypto";
-import { and, asc, eq, gt, gte, isNull, lte } from "drizzle-orm";
+import { and, eq, gt, isNull } from "drizzle-orm";
 import { createError, defineEventHandler, readBody } from "h3";
 import { db } from "../../db";
-import { clipGrants, content, licenses, policies, segments, users } from "../../db/schema";
+import { clipGrants, content, policies } from "../../db/schema";
 import { getEffectiveAccess } from "../../utils/access";
-import { appendAudit } from "../../utils/audit";
 import { authenticateClipCaller } from "../../utils/clip-caller";
-import { assertClipFits, watermarkClipTile } from "../../utils/clip-segments";
+import { CLIP_FLAG, issueClip } from "../../utils/clip-issue";
 import type { DeviceSignedFields } from "../../utils/device-auth";
 import { assertUuid } from "../../utils/ids";
-import { signLicense } from "../../utils/license-token";
-import { getObject } from "../../utils/s3";
 
 interface RedeemRequest extends DeviceSignedFields {
   grantId: string;
@@ -73,97 +69,21 @@ export default defineEventHandler(async (event) => {
     .from(policies)
     .where(and(eq(policies.contentId, grant.contentId), eq(policies.tier, grant.tier)))
     .limit(1);
-  const stillAllowed = grant.targetApp === "word" ? policyRow?.canClipWord : policyRow?.canClipPpt;
-  if (!policyRow || !stillAllowed || !policyRow.canView) fail(403, `policy no longer allows clipping to ${grant.targetApp}`);
+  if (!policyRow || !policyRow[CLIP_FLAG[grant.targetApp]] || !policyRow.canView) fail(403, `policy no longer allows clipping to ${grant.targetApp}`);
 
-  const rangeFilter =
-    grant.rangeKind === "range"
-      ? and(gte(segments.segmentIndex, grant.rangeStart!), lte(segments.segmentIndex, grant.rangeEnd!))
-      : undefined;
-  const segmentRows = await db
-    .select()
-    .from(segments)
-    .where(and(eq(segments.contentId, grant.contentId), rangeFilter))
-    .orderBy(asc(segments.segmentIndex));
-  assertClipFits(segmentRows);
-  const [clipper] = await db.select({ email: users.email }).from(users).where(eq(users.id, grant.userId)).limit(1);
-
-  const licenseId = randomUUID();
-  const expiresAt =
-    access.shareNotAfter && access.shareNotAfter < contentRow.notAfter ? access.shareNotAfter : contentRow.notAfter;
-  const rights = {
-    canView: policyRow.canView,
-    canClipWord: policyRow.canClipWord,
-    canClipPpt: policyRow.canClipPpt,
-    canShare: policyRow.canShare,
-    canShareWhole: policyRow.canShareWhole,
-  };
-  const token = await signLicense({
-    licenseId,
-    contentId: grant.contentId,
+  return issueClip({
+    contentRow,
+    access,
+    policyRow,
     userId: grant.userId,
-    tier: grant.tier,
-    rights,
-    cnf: { "x5t#S256": user.fingerprint, "dev#S256": deviceFingerprint },
-    notBefore: contentRow.notBefore.toISOString(),
-    notAfter: contentRow.notAfter.toISOString(),
-    issuedAt: now.toISOString(),
-    expiresAt: expiresAt.toISOString(),
-  });
-  await db.transaction(async (tx) => {
-    await tx.insert(licenses).values({
-      id: licenseId,
-      contentId: grant.contentId,
-      userId: grant.userId,
-      certFingerprint: user.fingerprint,
-      tier: grant.tier,
-      rightsSnapshot: rights,
-      issuedAt: now,
-      expiresAt,
-      signature: token,
-    });
-    await tx.update(clipGrants).set({ licenseId }).where(eq(clipGrants.id, grant.id));
-    await appendAudit("clip.redeemed", grant.userId, grant.contentId, {
-      grantId: grant.id,
-      licenseId,
-      deviceId: device.id,
-      targetApp: grant.targetApp,
-      segmentCount: segmentRows.length,
-      pictureTiles: segmentRows.filter((s) => s.kind === "image_tile").length,
-    }, tx);
-  });
-
-  // Ciphertext only (iv||tag||ct) - the DEKs come later, per lease,
-  // ML-KEM-wrapped to the agent (POST /api/clip/lease). Picture tiles are
-  // opened here, watermarked with the clipper's name, and sealed again under
-  // the same DEK (utils/clip-segments.ts); their position and size go along so
-  // the add-in can put the tiles back together.
-  const label = `${clipper?.email ?? grant.userId} · ${now.toISOString()} · clip:${licenseId.slice(0, 8)}`;
-  const segmentBlobs = await Promise.all(
-    segmentRows.map(async (seg) => {
-      const stored = await getObject(seg.objectKey);
-      const tile = seg.kind === "image_tile";
-      return {
-        segmentId: seg.id,
-        index: seg.segmentIndex,
-        kind: seg.kind,
-        ciphertext: (tile ? await watermarkClipTile(seg, stored, label) : stored).toString("base64"),
-        ...(tile
-          ? { block: seg.blockIndex, left: seg.tileLeft, top: seg.tileTop, width: seg.tileWidth, height: seg.tileHeight }
-          : {}),
-      };
-    }),
-  );
-
-  return {
-    grantId: grant.id,
-    licenseId,
-    license: token,
-    contentId: grant.contentId,
-    title: contentRow.title,
+    userFingerprint: user.fingerprint,
+    deviceId: device.id,
+    deviceFingerprint,
     tier: grant.tier,
     targetApp: grant.targetApp,
-    expiresAt,
-    segments: segmentBlobs,
-  };
+    grantId: grant.id,
+    range: grant.rangeKind === "range" ? { kind: "range", startIndex: grant.rangeStart!, endIndex: grant.rangeEnd! } : { kind: "whole" },
+    event: "clip.redeemed",
+    record: (tx, licenseId) => tx.update(clipGrants).set({ licenseId }).where(eq(clipGrants.id, grant.id)),
+  });
 });

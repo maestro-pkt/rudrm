@@ -73,6 +73,8 @@ $wordViews = @($regs | Where-Object { $_[1] -eq "SOFTWARE\Microsoft\Office\Word\
 Check "Word add-in registered in both registry views" ($wordViews.Count -eq 2) ($wordViews -join ",")
 $pptViews = @($regs | Where-Object { $_[1] -eq "SOFTWARE\Microsoft\Office\PowerPoint\Addins\Rudrm.PowerPointAddIn" } | ForEach-Object { $_[4] } | Select-Object -Unique)
 Check "PowerPoint add-in registered in both registry views" ($pptViews.Count -eq 2) ($pptViews -join ",")
+$olViews = @($regs | Where-Object { $_[1] -eq "SOFTWARE\Microsoft\Office\Outlook\Addins\Rudrm.OutlookAddIn" } | ForEach-Object { $_[4] } | Select-Object -Unique)
+Check "Outlook add-in registered in both registry views" ($olViews.Count -eq 2) ($olViews -join ",")
 Check "Server setting is TierD" ((RegOwner "SOFTWARE\RUDRM\Agent" "Server") -eq "TierD")
 Check "device service files are Office" ((RegOwner "SOFTWARE\RUDRM\Agent" "InstallDir") -eq "Office")
 $protocol = @($regs | Where-Object { $_[1] -like "SOFTWARE\Classes\rudrm\shell\open\command" } | ForEach-Object { $_[3] })
@@ -142,6 +144,8 @@ $actionRows = Rows 'SELECT `Action` FROM `CustomAction`' 1
 $actions = ($actionRows | ForEach-Object { $_[0] }) -join ","
 Check "a rollback action undoes configure, and a policy-only cleanup exists" ($actions -match "RudrmRollback" -and $actions -match "RudrmDropPolicy") $actions
 Check "configure and unconfigure actions exist" ($actions -match "RudrmConfigure" -and $actions -match "RudrmUnconfigure") $actions
+$configureTarget = ((Rows "SELECT `Target` FROM `CustomAction` WHERE `Action`='RudrmConfigure'" 1) | ForEach-Object { $_[0] }) -join " "
+Check "configure receives the Office flag (no-TPM gate for TierE/Office)" ($configureTarget -match '-Office') $configureTarget
 $fileRows = Rows 'SELECT `FileName` FROM `File`' 1
 $files = ($fileRows | ForEach-Object { $_[0] }) -join ","
 $seq = Rows 'SELECT `Action`, `Condition` FROM `InstallExecuteSequence`' 2

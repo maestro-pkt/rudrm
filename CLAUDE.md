@@ -675,6 +675,15 @@ selected paragraph range (`ShadowRoot.getSelection()`, Chromium-only) or the who
 disabled when the viewer tier's policy says no. Verified in Chrome/Edge (grants stored with the
 right range).
 
+### Protected clips in email (2026-12-22, `site/history/outlook-clip-design.md`)
+
+The viewer's **Copy to → Outlook email** (`POST /api/clip` with `targetApp:"outlook"`, policy `canClipOutlook`,
+migration 0021) returns a public reference, not a grant; the sender pastes placeholder + `[RUDRM:<ref>]`. The reader's
+`office-addin/Rudrm.Outlook` sends it through the agent (`read` op) to `POST /api/clip/read` (reader cert + device
+signature), which shares `utils/clip-issue.ts` with redeem. Content is shown only in `ProtectedClipForm`
+(`Rudrm.Office.Core`), **never written into a message** - don't add that: Outlook autosaves and syncs bodies.
+Tests: `p14-outlook.test.ts`, `EmailClipTests.cs`. **Not yet run in real Outlook** (P14-20 to P14-25).
+
 ### Single installer (2026-12-14, `site/history/single-installer-design.md`)
 
 One per-machine MSI (`deploy/msi`, `site/install/windows-msi.md`): features `TierD` > `Office` > `TierE`

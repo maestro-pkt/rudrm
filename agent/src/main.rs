@@ -560,6 +560,17 @@ async fn handle_message(msg: &Value, settings: &config::AgentConfig) -> Value {
     match msg_type {
         #[cfg(windows)]
         "open-viewer" => open_viewer(msg),
+        // Can this PC do Tier E at all right now: is there a signer (enrolled device or
+        // configured key file), what does enrollment say, is there a TPM 2.0. The browser
+        // viewer asks before opening the protected viewer, so a pending/rejected/TPM-less
+        // device falls back to Tier D instead of a dead-end window. Status only - no token.
+        "device-status" => json!({
+            "type": "device-status-result",
+            "ok": true,
+            "ready": signer::signer_from_config(settings).is_ok(),
+            "status": crate::enroll_client::read_state_text(),
+            "tpm": crate::tpm::tpm_present(),
+        }),
         // The signer is built here, so `open-viewer` works without one.
         "attest" => match async {
             attest::attest(&settings.server, &settings.ca_bundle, signer::signer_from_config(settings)?).await

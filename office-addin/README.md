@@ -151,6 +151,17 @@ point below is documented in its `ClipManager.cs`:
 
 Event errors go to `%TEMP%\rudrm-powerpoint.log`.
 
+## Outlook: read-only
+
+`Rudrm.Outlook` (namespace `Rudrm.OutlookAddIn`) adds one ribbon button, **RUDRM → Show protected
+content**, on the main window and on an open message. It reads `[RUDRM:…]` markers from the body
+(`Rudrm.Office.Core/ClipReference.cs`) and opens `ProtectedClipForm` (also in Core, so the unit
+tests drive it). It **never writes to a message**: no plaintext for Outlook to autosave or sync,
+so no send-time strip. The window is excluded from capture before it shows anything, its text box
+drops copy, cut and every non-navigation key, pictures go in from memory as RTF, and each clip
+renews at 80% of its lease. Senders paste a reference from the viewer; there is no send-side code.
+Not yet run in real Outlook. Design: `site/history/outlook-clip-design.md`.
+
 ## Building
 
 ```sh
