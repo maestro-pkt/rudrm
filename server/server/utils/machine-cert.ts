@@ -73,6 +73,12 @@ export async function readAll(dir: string, exts: string[]): Promise<string> {
   return (await Promise.all(names.map((n) => readFile(join(dir, n), "utf8")))).join("\n");
 }
 
+/** Whether this server accepts company machine certificates at all (a CA is in DEVICE_ENROLL_CA_DIR). */
+export async function companyCertsConfigured(): Promise<boolean> {
+  const dir = process.env.DEVICE_ENROLL_CA_DIR;
+  return !!dir && (await readAll(dir, [".crt", ".pem"]).catch(() => "")).trim() !== "";
+}
+
 /**
  * Verifies a company machine certificate (async: proof-of-key first, then
  * `openssl verify -crl_check` against the configured CAs/CRLs).

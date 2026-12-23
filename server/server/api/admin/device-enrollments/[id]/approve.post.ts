@@ -22,8 +22,9 @@ export default defineEventHandler(async (event) => {
     const [req] = await tx.select().from(deviceEnrollments).where(eq(deviceEnrollments.id, id)).limit(1);
     if (!req) throw createError({ statusCode: 404, statusMessage: "no such request" });
     if (req.status !== "pending") throw createError({ statusCode: 409, statusMessage: `this request was already ${req.status}` });
-    // Under `require`, approving a machine whose TPM wasn't verified is the exemption.
-    const hardware = req.hardware === "unverified" && attestationMode() === "require" ? "exempt" : req.hardware;
+    // Approving a machine without a TPM is the exemption; so is, under `require`, one whose TPM wasn't verified.
+    const exempt = !req.tpmSpkiDer || (req.hardware === "unverified" && attestationMode() === "require");
+    const hardware = exempt ? "exempt" : req.hardware;
     const [device] = await tx.insert(devices).values({
       hardware, akPublic: req.akPublic, ekHash: req.ekHash, ekMaker: req.ekMaker,
       name: req.name, mldsaSpkiDer: req.mldsaSpkiDer, keyFingerprint: req.keyFingerprint,

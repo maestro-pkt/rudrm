@@ -109,6 +109,26 @@ fn property(handle: NCRYPT_HANDLE, name: PCWSTR) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// The certificates in a TPM property: the value is one certificate, or (pointer-sized)
+/// a certificate store holding them, which this closes.
+fn certificates(value: Vec<u8>) -> Result<Vec<Vec<u8>>, String> {
+    if value.len() != std::mem::size_of::<usize>() {
+        return Ok(vec![value]);
+    }
+    let store = HCERTSTORE(usize::from_le_bytes(value.try_into().map_err(|_| "bad certificate store")?) as *mut _);
+    let mut found = Vec::new();
+    unsafe {
+        // Each call frees the certificate passed to it; the last one returns null.
+        let mut cert = CertEnumCertificatesInStore(store, None);
+        while !cert.is_null() {
+            found.push(std::slice::from_raw_parts((*cert).pbCertEncoded, (*cert).cbCertEncoded as usize).to_vec());
+            cert = CertEnumCertificatesInStore(store, Some(cert));
+        }
+        let _ = CertCloseStore(Some(store), 0);
+    }
+    Ok(found)
+}
+
 /// The attestation key and the key it vouches for, both open under one provider:
 /// a TPM handle only means something inside the context that loaded it.
 pub struct Attestor {
@@ -188,21 +208,13 @@ impl Attestor {
             .into_iter()
             .find_map(|name| property(self.provider.into(), name).ok())
             .ok_or("this TPM has no endorsement certificate")?;
-        // Either the certificate itself, or (pointer-sized) a certificate store holding it.
-        if value.len() != std::mem::size_of::<usize>() {
-            return Ok(value);
-        }
-        let store = HCERTSTORE(usize::from_le_bytes(value.try_into().map_err(|_| "bad certificate store")?) as *mut _);
-        unsafe {
-            let cert = CertEnumCertificatesInStore(store, None);
-            let der = (!cert.is_null())
-                .then(|| std::slice::from_raw_parts((*cert).pbCertEncoded, (*cert).cbCertEncoded as usize).to_vec());
-            if !cert.is_null() {
-                let _ = CertFreeCertificateContext(Some(cert));
-            }
-            let _ = CertCloseStore(Some(store), 0);
-            der.ok_or_else(|| "this TPM has no endorsement certificate".to_string())
-        }
+        certificates(value)?.into_iter().next().ok_or_else(|| "this TPM has no endorsement certificate".to_string())
+    }
+
+    /// Certificates the TPM keeps between its own and its maker's root (DER), if any.
+    /// Newer Intel chips have some that are made per chip, so no published list has them.
+    pub fn ek_intermediates(&self) -> Vec<Vec<u8>> {
+        property(self.provider.into(), NCRYPT_PCP_INTERMEDIATE_CA_EKCERT_PROPERTY).and_then(certificates).unwrap_or_default()
     }
 
     /// TPM2_ActivateCredential: returns the secret only if this TPM holds both the

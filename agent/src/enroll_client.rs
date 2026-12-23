@@ -15,9 +15,9 @@ use crate::device_api::DeviceApi;
 use crate::signer::{self, DeviceSigner, Quote};
 use sha2::{Digest, Sha256};
 use crate::device_api::{purpose_digest, signing_input};
-use crate::device_key::DeviceKey;
-use crate::device_service::{log_to, read_device_id, SharedSigner, TpmSigner, SIGN_KEY};
-use crate::tpm::TpmKey;
+use crate::device_service::{log_to, read_device_id, SharedSigner, EnrolledSigner, SIGN_KEY};
+use crate::enroll::MachineKeys;
+use crate::tpm::{tpm_state, TpmState};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -25,6 +25,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+/// As many as the server takes beside the TPM's own certificate (MAX_CHAIN in utils/attestation.ts).
+const MAX_INTERMEDIATES: usize = 9;
 /// How long a machine-certificate enrollment lasts before the server wants the
 /// certificate again is 90 days; asking every 30 leaves two missed tries of slack.
 const REVERIFY_AFTER: Duration = Duration::from_secs(30 * 86_400);
@@ -86,7 +88,8 @@ async fn report_boot(cfg: &AgentConfig, signer: Arc<dyn DeviceSigner>, reported:
 pub async fn boot_loop(cfg: AgentConfig, signer: SharedSigner) {
     let (mut reported, mut last_error) = (None, String::new());
     loop {
-        let current = signer.read().ok().and_then(|s| s.clone().ok());
+        // Without a TPM there is no boot log the server could believe.
+        let current = signer.read().ok().and_then(|s| s.clone().ok()).filter(|s| s.has_tpm());
         if let Some(current) = current {
             match report_boot(&cfg, current, &mut reported).await {
                 Ok(()) => last_error.clear(),
@@ -213,16 +216,12 @@ pub fn mark_checking(dir: &Path) {
 }
 
 /// Adds what only this PC knows to the server's reason for not admitting it: the server
-/// sees that no certificate or TPM evidence came, not why.
-pub fn explain(reason: &str, no_certificate: Option<&str>, no_attestation: Option<&str>) -> String {
-    let mut out = reason.to_string();
-    if let Some(why) = no_certificate.filter(|_| reason.starts_with("no machine certificate")) {
-        out = out.replacen("no machine certificate", &format!("no machine certificate ({why})"), 1);
+/// sees that no certificate came, not why.
+pub fn explain(reason: &str, no_certificate: Option<&str>) -> String {
+    match no_certificate {
+        Some(why) => reason.replacen("no machine certificate", &format!("no machine certificate ({why})"), 1),
+        None => reason.to_string(),
     }
-    if let Some(why) = no_attestation.filter(|_| reason == "no verified TPM") {
-        out = format!("{out} ({why})");
-    }
-    out
 }
 
 /// Replaces the file whole: the tray never reads half of it.
@@ -265,17 +264,19 @@ fn read_state(file: &Path) -> Option<State> {
 /// and its statement that the signing key is its own. Any failure only means the
 /// request goes without, which the server records as not verified.
 async fn attestation(client: &reqwest::Client, base: &str, signed: &[u8]) -> Result<Value, String> {
-    let (attestor, ek_cert, ak_public) = tokio::task::spawn_blocking(|| {
+    let (attestor, ek_chain, ak_public) = tokio::task::spawn_blocking(|| {
         let attestor = Attestor::open(AK_KEY, SIGN_KEY, true)?;
-        let (ek_cert, ak_public) = (attestor.ek_cert()?, attestor.ak_public()?);
-        Ok::<_, String>((attestor, ek_cert, ak_public))
+        let mut ek_chain = vec![attestor.ek_cert()?];
+        ek_chain.extend(attestor.ek_intermediates().into_iter().take(MAX_INTERMEDIATES));
+        let ak_public = attestor.ak_public()?;
+        Ok::<_, String>((attestor, ek_chain, ak_public))
     })
     .await
     .map_err(|e| e.to_string())??;
     let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
     let reply: Value = client
         .post(format!("{base}/api/enroll/challenge"))
-        .json(&json!({ "ekChain": [b64(&ek_cert)], "akPublic": b64(&ak_public) }))
+        .json(&json!({ "ekChain": ek_chain.iter().map(|c| b64(c)).collect::<Vec<_>>(), "akPublic": b64(&ak_public) }))
         .send()
         .await
         .and_then(reqwest::Response::error_for_status)
@@ -293,7 +294,7 @@ async fn attestation(client: &reqwest::Client, base: &str, signed: &[u8]) -> Res
 
 /// One exchange: nonce, both signatures, the server's answer. HTTPS trusts only
 /// `cfg.ca_bundle`, the way every other agent call without a user does.
-pub async fn run_once(cfg: &AgentConfig, keys: &(DeviceKey, TpmKey), name: &str) -> Result<Outcome, String> {
+pub async fn run_once(cfg: &AgentConfig, keys: &MachineKeys, name: &str) -> Result<Outcome, String> {
     let ca_pem = std::fs::read(&cfg.ca_bundle).map_err(|e| format!("reading CA bundle: {e}"))?;
     let ca = reqwest::Certificate::from_pem(&ca_pem).map_err(|e| format!("parsing CA bundle: {e}"))?;
     crate::attest::install_tls_provider();
@@ -305,7 +306,8 @@ pub async fn run_once(cfg: &AgentConfig, keys: &(DeviceKey, TpmKey), name: &str)
     let base = cfg.server.trim_end_matches('/');
     let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
     let mldsa = b64(&keys.0.public_spki_der());
-    let tpm = b64(&keys.1.public_spki_der()?);
+    // Without a TPM key the empty string is signed for, and the request says what this PC has instead.
+    let tpm = keys.1.as_ref().map(|k| k.public_spki_der().map(|d| b64(&d))).transpose()?;
 
     let nonce: Value = client
         .post(format!("{base}/api/enroll/nonce"))
@@ -331,26 +333,28 @@ pub async fn run_once(cfg: &AgentConfig, keys: &(DeviceKey, TpmKey), name: &str)
         None => (None, Some("no company CA name is set on this PC".to_string())),
     };
     let leaf = machine.as_ref().map(|m| m.leaf_sha256_hex.as_str()).unwrap_or("");
-    let input = signing_input(&nonce, &request_purpose(&mldsa, &tpm, name, leaf));
+    let input = signing_input(&nonce, &request_purpose(&mldsa, tpm.as_deref().unwrap_or(""), name, leaf));
     let signature = keys.0.sign(input.as_bytes());
-    let tpm_signature = keys.1.sign_sha256_p1363(input.as_bytes())?;
-    let mut body = json!({
-        "mlDsaSpki": mldsa, "tpmSpki": tpm, "name": name, "nonce": nonce,
-        "signature": b64(&signature), "tpmSignature": b64(&tpm_signature),
-    });
+    let mut body = json!({ "mlDsaSpki": mldsa, "name": name, "nonce": nonce, "signature": b64(&signature) });
+    if let Some(key) = &keys.1 {
+        body["tpmSpki"] = json!(tpm);
+        body["tpmSignature"] = json!(b64(&key.sign_sha256_p1363(input.as_bytes())?));
+        match attestation(&client, base, input.as_bytes()).await {
+            Ok(evidence) => body["attestation"] = evidence,
+            Err(e) => {
+                log_to(&crate::device_service::data_dir(), &format!("enrollment without TPM attestation: {e}"));
+                // The administrator sees it beside the request.
+                body["attestationError"] = json!(e);
+            }
+        }
+    } else {
+        body["noTpm"] = json!(if tpm_state() == Ok(TpmState::V12) { "1.2" } else { "none" });
+    }
     if let Some(m) = &machine {
         body["machine"] = json!({
             "chain": m.chain.iter().map(|c| b64(c)).collect::<Vec<_>>(),
             "signature": b64(&m.sign(input.as_bytes())?),
         });
-    }
-    let mut no_attestation = None;
-    match attestation(&client, base, input.as_bytes()).await {
-        Ok(evidence) => body["attestation"] = evidence,
-        Err(e) => {
-            log_to(&crate::device_service::data_dir(), &format!("enrollment without TPM attestation: {e}"));
-            no_attestation = Some(e);
-        }
     }
     let outcome = client
         .post(format!("{base}/api/enroll"))
@@ -365,7 +369,7 @@ pub async fn run_once(cfg: &AgentConfig, keys: &(DeviceKey, TpmKey), name: &str)
         .map_err(|e| format!("parsing the enroll reply: {e}"))?;
     Ok(match outcome {
         Outcome::Pending { code, reason } => {
-            Outcome::Pending { code, reason: explain(&reason, no_certificate.as_deref(), no_attestation.as_deref()) }
+            Outcome::Pending { code, reason: explain(&reason, no_certificate.as_deref()) }
         }
         other => other,
     })
@@ -375,7 +379,7 @@ pub async fn run_once(cfg: &AgentConfig, keys: &(DeviceKey, TpmKey), name: &str)
 pub async fn run_loop(cfg: AgentConfig, dir: PathBuf, signer: SharedSigner) {
     let name = sanitize_name(&std::env::var("COMPUTERNAME").unwrap_or_default());
     let state_file = dir.parent().map(|p| p.join(STATE_FILE));
-    let mut keys: Option<Arc<(DeviceKey, TpmKey)>> = None;
+    let mut keys: Option<Arc<MachineKeys>> = None;
     loop {
         let delay = step(&cfg, &dir, &signer, &mut keys, &name, state_file.as_deref()).await;
         tokio::time::sleep(delay).await;
@@ -386,7 +390,7 @@ async fn step(
     cfg: &AgentConfig,
     dir: &Path,
     signer: &SharedSigner,
-    keys: &mut Option<Arc<(DeviceKey, TpmKey)>>,
+    keys: &mut Option<Arc<MachineKeys>>,
     name: &str,
     state_file: Option<&Path>,
 ) -> Duration {
@@ -453,7 +457,7 @@ async fn adopt(dir: &Path, signer: &SharedSigner, device_id: &str) -> Result<(),
         }
         let mut current = signer.write().unwrap_or_else(|e| e.into_inner());
         if current.is_err() {
-            *current = Ok(Arc::new(TpmSigner::load(&d)?));
+            *current = Ok(Arc::new(EnrolledSigner::load(&d)?));
         }
         Ok(())
     })
@@ -543,12 +547,10 @@ mod tests {
 
     #[test]
     fn the_reason_says_what_only_this_pc_knows() {
-        assert_eq!(explain("no machine certificate", Some("none found"), Some("x")), "no machine certificate (none found)");
-        assert_eq!(explain("no machine certificate; TPM attestation: bad", Some("none found"), None), "no machine certificate (none found); TPM attestation: bad");
-        assert_eq!(explain("no verified TPM", Some("none found"), Some("no EK certificate")), "no verified TPM (no EK certificate)");
-        // The server already said why.
-        assert_eq!(explain("no verified TPM (TPM attestation: bad)", None, Some("x")), "no verified TPM (TPM attestation: bad)");
-        assert_eq!(explain("machine certificate: revoked", None, Some("x")), "machine certificate: revoked");
+        assert_eq!(explain("TPM attestation: bad; no machine certificate", Some("none found")), "TPM attestation: bad; no machine certificate (none found)");
+        // Not asked for, or refused for a reason the server gives.
+        assert_eq!(explain("this PC has no TPM 2.0", Some("none found")), "this PC has no TPM 2.0");
+        assert_eq!(explain("machine certificate: revoked", None), "machine certificate: revoked");
     }
 
     #[test]

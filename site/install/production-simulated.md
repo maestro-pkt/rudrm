@@ -39,9 +39,11 @@ This is threat model T-11, still open for the file KEK. Say so in your risk regi
 
 ## Device keys: no TPM, or a TPM simulator
 
-The agent keeps the device key in a TPM 2.0 (setup 2, step 2). For a machine without one:
+The agent keeps the device key in a TPM 2.0 (setup 2, step 2). A machine without one makes a key
+in a file by itself and waits for an administrator to approve it
+([Enroll a device](/configure/devices)). For test machines there are two more ways:
 
-- **File key:**
+- **File key you provide:**
   - Set the MSI's device id and key location; keep the key under `C:\ProgramData\RUDRM\`.
   - Set its ACL to SYSTEM only: the `RudrmDevice` service is what reads it.
   - Turn on BitLocker, so a stolen disk doesn't hand over the key.

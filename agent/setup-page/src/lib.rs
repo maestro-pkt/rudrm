@@ -1,4 +1,4 @@
-//! What the installer's "This PC" page says: is there a TPM 2.0, and did the server
+//! What the installer's "This PC" page says: which TPM is there, and did the server
 //! enroll this machine.
 //!
 //! The MSI's UI sequence calls `RudrmSummary` once the install has finished and the
@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use windows::core::HSTRING;
 use windows::Win32::System::ApplicationInstallationAndServicing::{MsiGetPropertyW, MsiSetPropertyW, MSIHANDLE};
-use windows::Win32::System::TpmBaseServices::{Tbsi_GetDeviceInfo, TPM_DEVICE_INFO, TPM_VERSION_20};
+use windows::Win32::System::TpmBaseServices::{Tbsi_GetDeviceInfo, TPM_DEVICE_INFO, TPM_VERSION_12, TPM_VERSION_20};
 
 /// Making the TPM keys takes up to half a minute on slow TPMs, then the server is asked.
 const WAIT: Duration = Duration::from_secs(90);
@@ -35,13 +35,24 @@ struct Page {
     detail: String,
 }
 
+/// What this PC has. Only the server can say whether a TPM 2.0 is genuine.
+#[derive(Clone, Copy, PartialEq)]
+enum Tpm {
+    V20,
+    V12,
+    None,
+}
+
 /// `enrolls`: the chosen features include the device service. `state`: its answer, if one came in time.
-fn page(tpm: bool, enrolls: bool, state: Option<&State>) -> Page {
-    let tpm_line = if tpm { "Found (version 2.0)" } else { "Not found, or turned off in the PC's firmware settings" };
+fn page(tpm: Tpm, enrolls: bool, state: Option<&State>) -> Page {
+    let tpm_line = match tpm {
+        Tpm::V20 => "TPM 2.0 found (the server checks that it is genuine)",
+        Tpm::V12 => "Too old (version 1.2); automatic approval needs a TPM 2.0",
+        Tpm::None => "Not found, or turned off in the PC's firmware settings",
+    };
     let reason = |s: &State| clean(s.reason.as_deref().unwrap_or("the server gave no reason"));
     let (status, detail) = match state {
         _ if !enrolls => ("Not needed", "You installed browser viewing only (Tier D). Only Office clips and the protected viewer (Tier E) need this PC to be enrolled.".into()),
-        _ if !tpm => ("Not possible without a TPM 2.0", "This PC can only show protected content in the browser (Tier D). Office clips and the protected viewer (Tier E) won't work.\r\n\r\nIf the PC has a TPM, turn it on in the firmware (BIOS/UEFI) settings and restart. This PC then enrolls by itself.".into()),
         Some(s) if s.status == "enrolled" => ("Enrolled", "The server accepted this PC. There is nothing else to do.".into()),
         Some(s) if s.status == "pending" => ("Waiting for an administrator's approval", format!(
             "Approval code: {}\r\nGive this code to your RUDRM administrator, who approves the PC under Admin > Devices. It starts working within 5 minutes of that.\r\n\r\nWhy it wasn't approved automatically:\r\n{}",
@@ -86,10 +97,14 @@ fn wait_for_answer(file: &Path, limit: Duration) -> Option<State> {
     }
 }
 
-fn tpm_present() -> bool {
+fn find_tpm() -> Tpm {
     let mut info = TPM_DEVICE_INFO::default();
     let rc = unsafe { Tbsi_GetDeviceInfo(std::mem::size_of::<TPM_DEVICE_INFO>() as u32, std::ptr::addr_of_mut!(info).cast()) };
-    rc == 0 && info.tpmVersion == TPM_VERSION_20
+    match (rc, info.tpmVersion) {
+        (0, TPM_VERSION_20) => Tpm::V20,
+        (0, TPM_VERSION_12) => Tpm::V12,
+        _ => Tpm::None,
+    }
 }
 
 /// Whether an installer property has any value.
@@ -109,9 +124,9 @@ fn is_set(install: MSIHANDLE, name: &str) -> bool {
 #[no_mangle]
 pub unsafe extern "system" fn RudrmSummary(install: MSIHANDLE) -> u32 {
     let _ = std::panic::catch_unwind(|| {
-        let tpm = tpm_present();
+        let tpm = find_tpm();
         let enrolls = is_set(install, "RudrmEnrolls");
-        let state = (tpm && enrolls).then(|| {
+        let state = enrolls.then(|| {
             let data = std::env::var_os("ProgramData").map_or_else(|| PathBuf::from(r"C:\ProgramData"), PathBuf::from);
             wait_for_answer(&data.join("RUDRM").join("enrollment.json"), WAIT)
         });
@@ -133,22 +148,28 @@ mod tests {
 
     #[test]
     fn each_answer_has_its_own_page() {
-        assert_eq!(page(true, true, Some(&state("enrolled", None, None))).status, "Enrolled");
-        let p = page(true, true, Some(&state("pending", Some("AAAA-BBBB-CCCC"), Some("no machine certificate (none found)"))));
+        assert_eq!(page(Tpm::V20, true, Some(&state("enrolled", None, None))).status, "Enrolled");
+        let p = page(Tpm::V20, true, Some(&state("pending", Some("AAAA-BBBB-CCCC"), Some("no machine certificate (none found)"))));
         assert_eq!(p.status, "Waiting for an administrator's approval");
         assert!(p.detail.contains("AAAA-BBBB-CCCC") && p.detail.ends_with("no machine certificate (none found)"));
-        assert_eq!(page(true, true, Some(&state("rejected", None, None))).status, "Rejected by an administrator");
-        let p = page(true, true, Some(&state("error", None, Some("nonce request failed"))));
+        assert_eq!(page(Tpm::V20, true, Some(&state("rejected", None, None))).status, "Rejected by an administrator");
+        let p = page(Tpm::V20, true, Some(&state("error", None, Some("nonce request failed"))));
         assert!(p.status == "Not enrolled yet" && p.detail.ends_with("nonce request failed"));
-        assert_eq!(page(true, true, None).status, "No answer yet");
+        assert_eq!(page(Tpm::V20, true, None).status, "No answer yet");
     }
 
     #[test]
-    fn no_tpm_or_browser_only_never_claims_enrollment() {
+    fn a_pc_without_a_tpm_is_told_so_and_waits_like_any_other() {
+        let waiting = state("pending", Some("C"), Some("this PC has no TPM 2.0, or it is turned off"));
+        let p = page(Tpm::None, true, Some(&waiting));
+        assert!(p.tpm.starts_with("Not found") && p.status == "Waiting for an administrator's approval");
+        assert!(page(Tpm::V12, true, Some(&waiting)).tpm.contains("1.2"));
+    }
+
+    #[test]
+    fn browser_only_never_claims_enrollment() {
         let old = state("enrolled", None, None);
-        assert_eq!(page(false, true, Some(&old)).status, "Not possible without a TPM 2.0");
-        assert!(page(false, true, None).tpm.starts_with("Not found"));
-        assert_eq!(page(true, false, Some(&old)).status, "Not needed");
+        assert_eq!(page(Tpm::V20, false, Some(&old)).status, "Not needed");
     }
 
     #[test]

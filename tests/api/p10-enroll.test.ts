@@ -1,5 +1,5 @@
 // site/verify/test-plan.md P10-10 to P10-15: a new machine asks to be enrolled
-// (POST /api/enroll). With no machine certificate it waits in the approval queue.
+// (POST /api/enroll). With no verified TPM or machine certificate it waits in the approval queue.
 import { generateKeyPairSync } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { enrollRequest, http } from "../lib/drm.mjs";
@@ -25,7 +25,7 @@ describe("P10 enrollment queue", () => {
     const data = res.data as any;
     expect(data.status).toBe("pending");
     expect(data.code).toMatch(/^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
-    expect(data.reason).toBe("no machine certificate");
+    expect(data.reason).toBe("the TPM could not be verified");
     expect(psql(`select count(*) from device_enrollments where key_fingerprint = '${fingerprint(k)}'`)).toBe("1");
     expect(psql(`select count(*) from devices where key_fingerprint = '${fingerprint(k)}'`)).toBe("0");
   });
@@ -43,7 +43,35 @@ describe("P10 enrollment queue", () => {
     const name = `p10-f-${stamp}`;
     await enrollRequest({ ...k, name });
     psql(`update device_enrollments set reason = 'an older reason' where key_fingerprint = '${fingerprint(k)}'`);
-    expect(((await enrollRequest({ ...k, name })).data as any).reason).toBe("no machine certificate");
+    expect(((await enrollRequest({ ...k, name })).data as any).reason).toBe("the TPM could not be verified");
+  });
+
+  it("P10-17 a PC without a TPM 2.0 waits, says so, and works once approved", async () => {
+    const mlDsa = keys().mlDsa;
+    for (const [noTpm, why] of [["none", /no TPM 2\.0/], ["1.2", /only a TPM 1\.2/]] as const) {
+      const k = { mlDsa: noTpm === "none" ? mlDsa : keys().mlDsa, tpm: null, noTpm };
+      const res = await enrollRequest({ ...k, name: `p10-notpm-${noTpm}-${stamp}` });
+      expectStatus(res, 200);
+      expect(res.data).toMatchObject({ status: "pending", reason: expect.stringMatching(why) });
+    }
+    // Leaving the TPM key out without saying so is refused.
+    expectStatus(await enrollRequest({ mlDsa: keys().mlDsa, tpm: null, name: `p10-notpm-x-${stamp}` }), 400, "noTpm");
+
+    const k = { mlDsa, tpm: null, noTpm: "none", name: `p10-notpm-none-${stamp}` };
+    const row = ((await http("alice", "GET", "/api/admin/devices")).data as any).pending.find((p: any) => p.name === k.name);
+    expect(row).toMatchObject({ keyStorage: "software" });
+    expectStatus(await http("alice", "POST", `/api/admin/device-enrollments/${row.id}/approve`, {}), 200);
+    const admitted = (await enrollRequest(k)).data as any;
+    expect(admitted.status).toBe("enrolled");
+    // Exempt, so DEVICE_REQUIRE_TPM=1 lets it through (P13-18), and the exemption is audited.
+    expect(psql(`select hardware from devices where id = '${admitted.deviceId}'`)).toBe("exempt");
+    expect(psql(`select count(*) from audit_log where event_type = 'device.hardware_exempted' and detail->>'deviceId' = '${admitted.deviceId}'`)).toBe("1");
+  });
+
+  it("P10-18 the PC's own account of its TPM is shown on one line, and cut short", async () => {
+    const reason = ((await enrollRequest({ ...keys(), name: `p10-says-${stamp}`, attestationError: `no EK\n\u202ecertificate ${"x".repeat(999)}` })).data as any).reason;
+    expect(reason).toMatch(/^the TPM could not be verified \(the PC says: no EK certificate x+\)$/);
+    expect(reason.length).toBeLessThan(360);
   });
 
   it("P10-12 both signatures and the digest are required", async () => {

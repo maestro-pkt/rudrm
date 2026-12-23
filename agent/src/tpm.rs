@@ -9,8 +9,9 @@
 // hash.)
 use sha2::{Digest, Sha256};
 use windows::core::{HSTRING, PCWSTR};
+use windows::Win32::Foundation::TBS_E_TPM_NOT_FOUND;
 use windows::Win32::Security::Cryptography::*;
-use windows::Win32::System::TpmBaseServices::{Tbsi_GetDeviceInfo, TPM_DEVICE_INFO, TPM_VERSION_20};
+use windows::Win32::System::TpmBaseServices::{Tbsi_GetDeviceInfo, TPM_DEVICE_INFO, TPM_VERSION_12, TPM_VERSION_20};
 use zeroize::Zeroizing;
 
 /// SubjectPublicKeyInfo header for an uncompressed P-256 point; X and Y follow.
@@ -73,11 +74,41 @@ fn failed(doing: &str) -> impl Fn(windows::core::Error) -> String + '_ {
     move |e| format!("{doing}: {}", tpm_error_message(e.code().0))
 }
 
-/// A TPM 2.0 is there and enabled.
-pub fn tpm_present() -> bool {
+/// What Windows says about this machine's TPM.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TpmState {
+    /// A TPM 2.0, turned on: the only kind that can hold the device key.
+    V20,
+    /// A TPM 1.x, which Windows reports as 1.2.
+    V12,
+    /// None, or turned off in the firmware.
+    None,
+}
+
+/// Which TPM this machine has.
+///
+/// # Errors
+/// `Err` when Windows can't say (its TPM service isn't up yet, for example).
+/// That is not "none": a machine must not get a key outside its TPM because of it.
+pub fn tpm_state() -> Result<TpmState, String> {
     let mut info = TPM_DEVICE_INFO::default();
     let rc = unsafe { Tbsi_GetDeviceInfo(std::mem::size_of::<TPM_DEVICE_INFO>() as u32, std::ptr::addr_of_mut!(info).cast()) };
-    rc == 0 && info.tpmVersion == TPM_VERSION_20
+    state_of(rc, info.tpmVersion)
+}
+
+fn state_of(rc: u32, version: u32) -> Result<TpmState, String> {
+    match (rc, version) {
+        (0, TPM_VERSION_20) => Ok(TpmState::V20),
+        (0, TPM_VERSION_12) => Ok(TpmState::V12),
+        (0, v) => Err(format!("this machine's TPM is of an unknown version ({v})")),
+        (rc, _) if rc as i32 == TBS_E_TPM_NOT_FOUND.0 => Ok(TpmState::None),
+        (rc, _) => Err(format!("asking about the TPM: {}", tpm_error_message(rc as i32))),
+    }
+}
+
+/// A TPM 2.0 is there and enabled.
+pub fn tpm_present() -> bool {
+    tpm_state() == Ok(TpmState::V20)
 }
 
 impl TpmKey {
@@ -266,6 +297,16 @@ fn oaep_sha256() -> BCRYPT_OAEP_PADDING_INFO {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_missing_or_old_tpm_counts_as_none() {
+        assert_eq!(state_of(0, 2), Ok(TpmState::V20));
+        assert_eq!(state_of(0, 1), Ok(TpmState::V12));
+        assert_eq!(state_of(0x8028_400F, 0), Ok(TpmState::None));
+        // The TPM service isn't running (yet): not a reason to do without the TPM.
+        assert!(state_of(0x8028_4008, 0).is_err());
+        assert!(state_of(0, 0).is_err());
+    }
 
     #[test]
     fn tpm_error_message_names_lockout() {

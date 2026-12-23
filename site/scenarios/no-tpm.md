@@ -2,7 +2,7 @@
 
 <DiagramZoom />
 
-Alice installs the MSI on a Windows PC that has **no TPM 2.0** (or the TPM is disabled in firmware). She expects Tier E. Two separate gates stop it — one local, one human — and neither touches her ability to read Tier D items in a browser.
+Alice installs the MSI on a Windows PC that has **no TPM 2.0** (or the TPM is disabled in firmware). She expects Tier E. An administrator has to decide that, and the wait doesn't touch her ability to read Tier D items in a browser.
 
 ## What Alice does
 
@@ -10,15 +10,18 @@ She runs the installer and starts the machine. Nothing else is asked of her: the
 
 ## Behind the scenes
 
-**Gate 1 — local, before anything is sent.** `load_or_create_keys` (`agent/src/enroll.rs:92-116`) checks `tpm_present()` first. On a no-TPM PC it returns the plain-words error *&quot;this machine has no TPM (or it's disabled in firmware)&quot;* (`agent/src/tpm.rs:63`) and leaves nothing behind: no folders, no keys, no request. The tray menu reports `Not enrolled yet: …` from `enrollment.json` (`agent/src/enroll_client.rs:199-211`). On this machine there is simply no device key to enroll, so the server never hears from it.
+**The key (local, once).** `load_or_create_keys` (`agent/src/enroll.rs`) asks Windows which TPM there is (`tpm_state()` in `agent/src/tpm.rs`). With none, or only a TPM 1.2, it makes just the ML-DSA-65 key and stores its seed in `seed.dpapi`, encrypted by Windows for the SYSTEM account. If Windows can't answer, or a TPM 2.0 is there but fails, that is an error and the service tries again later: it never falls back to a file key.
 
-**Gate 2 — the approval queue, if a request ever arrives.** If a software-key request reaches `POST /api/enroll`, the server consumes the nonce first (a bad signature still burns it), verifies **both** signatures — ML-DSA-65 and the TPM ECDSA P-256 over the same `enroll\n&lt;digest&gt;` input (`server/server/utils/enrollment.ts:119-139`) — and, with no valid company machine certificate, queues the request in `device_enrollments` (30-day lifetime, cap 1000). The administrator sees name, read-out code, full key fingerprint, and the reason (`site/configure/devices.md:29-35`).
+**The request.** `POST /api/enroll` carries `noTpm` (`none` or `1.2`) in place of the TPM key and signature. The server never admits it at once, not even with a company machine certificate. It waits in `device_enrollments` (30 days, at most 1000) with the reason *"this PC has no TPM 2.0, or it is turned off"* or *"this PC has only a TPM 1.2, not a TPM 2.0"*. The installer's last page and the tray show the same reason and the code.
 
-**The admin's decision.** Alice's machine has no TPM to check, so under review it is a risk the admin can refuse. `POST /api/admin/device-enrollments/:id/reject` marks the row `rejected` with `decidedBy`/`decidedAt` and writes a `device.rejected` audit row in the same transaction (`server/server/api/admin/device-enrollments/[id]/reject.post.ts:16-29`). No `devices` row is created. The service learns of this on its next poll (hourly while rejected, `agent/src/enroll_client.rs:116-122`) and the tray reads *&quot;Rejected by an administrator&quot;*. Alice can reinstall or re-ask all she likes; without a TPM there is still no key, and without approval there is still no deviceId.
+**The admin's decision.** **Admin → Devices** shows the PC as **No TPM**. An administrator of that PC could copy its key, so this is a judgment about the PC and its owner.
+
+- **Approve:** the device row is made with `hardware = exempt`, audited as `device.hardware_exempted`. The service picks it up within 5 minutes, and Tier E and the Office add-ins work, even with `DEVICE_REQUIRE_TPM=1`.
+- **Reject:** the row becomes `rejected`, audited as `device.rejected`. The service asks again every hour and keeps getting the same answer.
 
 ## What Alice gets back
 
-- Tray: `Not enrolled yet` (no TPM) or `Rejected by an administrator`.
+- Tray: `Waiting for approval` with a code, then `Enrolled` or `Rejected by an administrator`.
 - Tier E items show the managed-only page. There is no path from a refused or never-enrolled PC to a Tier E lease: `authenticateDevice` requires an active device row (`server/server/utils/device-auth.ts:188-198`).
 - **Tier D is untouched.** Her person certificate still signs in by mTLS, and addressed Tier D items open in the browser as usual — that is the subject of the next sub-scenario ([Bob sends Alice content](/scenarios/no-tpm#bob-sends-alice-content-to-view-on-this-pc)).
 

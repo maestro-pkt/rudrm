@@ -23,6 +23,11 @@ describe("audit canonicalJson (T-13 jsonb trap)", () => {
     expect(a).toBe('{"a":{"c":3,"d":4},"b":1,"list":[{"y":2,"z":1}]}');
   });
 
+  it("ignores undefined fields, which jsonb never stores", () => {
+    const written = { deviceId: "d", identity: undefined, nested: { x: undefined, y: 1 } };
+    expect(canonicalJson(written)).toBe(canonicalJson(JSON.parse(JSON.stringify(written))));
+  });
+
   it("keeps array order (arrays are ordered in jsonb; objects inside them still sort)", () => {
     expect(canonicalJson([3, 1, 2])).toBe("[3,1,2]");
     expect(canonicalJson([{ b: 1, a: 2 }, { a: 9 }])).toBe('[{"a":2,"b":1},{"a":9}]');

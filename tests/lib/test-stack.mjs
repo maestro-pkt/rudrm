@@ -67,6 +67,9 @@ export const TEST_CONTAINERS = {
   opensearch: `${TEST_PROJECT}-opensearch-1`,
   vector: `${TEST_PROJECT}-vector-1`,
   auditShipper: `${TEST_PROJECT}-audit-shipper-1`,
+  prometheus: `${TEST_PROJECT}-prometheus-1`,
+  grafana: `${TEST_PROJECT}-grafana-1`,
+  postgresExporter: `${TEST_PROJECT}-postgres-exporter-1`,
 };
 
 /** Subprocess env for the test stack: pin PKI/env here so nothing leaks from deploy/.env. */
@@ -180,6 +183,9 @@ export function testStackExports() {
     DRM_OPENSEARCH_CONTAINER: TEST_CONTAINERS.opensearch,
     DRM_VECTOR_CONTAINER: TEST_CONTAINERS.vector,
     DRM_AUDIT_SHIPPER_CONTAINER: TEST_CONTAINERS.auditShipper,
+    DRM_PROMETHEUS_CONTAINER: TEST_CONTAINERS.prometheus,
+    DRM_GRAFANA_CONTAINER: TEST_CONTAINERS.grafana,
+    DRM_POSTGRES_EXPORTER_CONTAINER: TEST_CONTAINERS.postgresExporter,
   };
 }
 

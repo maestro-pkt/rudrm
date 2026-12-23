@@ -56,7 +56,7 @@ describe("P10 approving and retiring devices", () => {
     const list = await http("alice", "GET", "/api/admin/devices");
     expectStatus(list, 200);
     const row = (list.data as any).pending.find((p: any) => p.id === q.id);
-    expect(row).toMatchObject({ name: q.name, reason: "no machine certificate" });
+    expect(row).toMatchObject({ name: q.name, reason: "the TPM could not be verified" });
     expect(row.code).toMatch(/^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
     expect(row.fingerprint).toMatch(/^[0-9A-F]{64}$/); // shown beside the code
 

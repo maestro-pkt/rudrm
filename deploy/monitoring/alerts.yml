@@ -1,0 +1,81 @@
+# Alert rules. There is no Alertmanager in the dev stack: firing alerts show in
+# Grafana (Alerting -> Alert rules, http://127.0.0.1:3300) and on the dashboards; Prometheus's own
+# /alerts page needs docker-compose.debug.yml (port 9090 is not published by default).
+# Thresholds are starting points for a small deployment; tune them on real traffic.
+groups:
+  - name: rudrm
+    rules:
+      - alert: RudrmDown
+        expr: up{job="rudrm"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: The RUDRM server isn't answering metrics scrapes
+
+      - alert: RudrmServerErrors
+        expr: sum(rate(rudrm_http_requests_total{status=~"5.."}[5m])) > 0.05
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: More than 0.05 server errors (5xx) per second for 5 minutes
+
+      - alert: RudrmSlowLeases
+        expr: histogram_quantile(0.95, sum by (le) (rate(rudrm_http_request_duration_seconds_bucket{route="/api/lease"}[5m]))) > 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: 95th percentile lease time over 1 s for 10 minutes
+
+      - alert: RudrmEventLoopLag
+        expr: rudrm_nodejs_eventloop_lag_p99_seconds > 0.2
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: Event loop p99 lag over 200 ms - the single server process is saturated (threat model T-12)
+
+      - alert: RudrmAuditLockContention
+        expr: histogram_quantile(0.95, sum by (le) (rate(rudrm_op_duration_seconds_bucket{op="audit_lock_wait"}[5m]))) > 0.25
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: Audit appends wait over 250 ms (p95) for the chain lock
+
+      - alert: RudrmCrossSiteAttempts
+        expr: increase(rudrm_cross_site_blocked_total[15m]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: Cross-site requests were refused (threat model T-21) - someone may be trying CSRF against RUDRM users
+
+      - alert: RudrmRevokedCertUse
+        expr: increase(rudrm_mtls_rejections_total{reason="client certificate revoked"}[15m]) > 5
+        labels: { severity: warning }
+        annotations:
+          summary: A revoked client certificate keeps being presented
+
+      - alert: RudrmRateLimiting
+        expr: sum by (group) (increase(rudrm_rate_limited_total[10m])) > 20
+        labels: { severity: info }
+        annotations:
+          summary: "Callers are being rate limited on {{ $labels.group }}"
+
+      - alert: RudrmAuditChainBroken
+        expr: increase(rudrm_op_errors_total{op="audit_append"}[10m]) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: Audit appends are failing - audited actions are being refused (threat model T-13)
+
+      # Log shipping (deploy/logging/). Silent when the opensearch profile isn't running.
+      - alert: RudrmAuditNotShipped
+        expr: >
+          sum(increase(rudrm_audit_events_total[15m]))
+          - sum(increase(vector_component_sent_events_total{component_id="opensearch_audit"}[15m])) > 10
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: Audit events are not reaching OpenSearch (audit-shipper, Vector or OpenSearch is failing); Postgres still has them
+
+      - alert: RudrmLogShippingErrors
+        expr: sum(increase(vector_component_errors_total{component_id=~"opensearch_.*|audit_in"}[10m])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: Vector is failing to write to OpenSearch or to accept audit events

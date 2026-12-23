@@ -78,7 +78,7 @@ describe("P10 machine certificates", () => {
         const { res } = await enrollWith(label, flags);
         expectStatus(res, 200);
         expect((res.data as any).status).toBe("pending");
-        expect((res.data as any).reason).toMatch(/^machine certificate: /);
+        expect((res.data as any).reason).toMatch(/machine certificate: /);
         expect((res.data as any).reason).toMatch(reason);
       });
     }

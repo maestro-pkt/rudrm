@@ -17,7 +17,8 @@
 //   PKI_USER_DOMAIN  sample people's email domain (default rudrm.test)
 //   DRM_POSTGRES_CONTAINER / DRM_NUXT_MTLS_CONTAINER / DRM_PROXY_CONTAINER /
 //   DRM_OPENBAO_CONTAINER / DRM_KMS_CONTAINER / DRM_OPENSEARCH_CONTAINER /
-//   DRM_VECTOR_CONTAINER / DRM_AUDIT_SHIPPER_CONTAINER
+//   DRM_VECTOR_CONTAINER / DRM_AUDIT_SHIPPER_CONTAINER /
+//   DRM_PROMETHEUS_CONTAINER / DRM_GRAFANA_CONTAINER / DRM_POSTGRES_EXPORTER_CONTAINER
 //                  container names (defaults match the `drm` dev project; global setup points
 //                  them at `rudrm-test`, and a renamed project can set them too)
 //
@@ -85,6 +86,9 @@ export const CONTAINERS = {
   opensearch: process.env.DRM_OPENSEARCH_CONTAINER ?? "drm-opensearch-1",
   vector: process.env.DRM_VECTOR_CONTAINER ?? "drm-vector-1",
   auditShipper: process.env.DRM_AUDIT_SHIPPER_CONTAINER ?? "drm-audit-shipper-1",
+  prometheus: process.env.DRM_PROMETHEUS_CONTAINER ?? "drm-prometheus-1",
+  grafana: process.env.DRM_GRAFANA_CONTAINER ?? "drm-grafana-1",
+  postgresExporter: process.env.DRM_POSTGRES_EXPORTER_CONTAINER ?? "drm-postgres-exporter-1",
   /** The project's default network (<project>_default), derived from a container name. */
   get network() {
     return `${this.nuxtMtls.replace(/-nuxt-mtls-\d+$/, "")}_default`;
@@ -427,6 +431,16 @@ export async function deviceSigned(deviceId, key, purpose, tpmKey, tpmPurpose = 
   return { deviceId, nonce, signature, tpmSignature };
 }
 
+/** Sends again when the rate limiter (not the route, which sets no Retry-After) refused: it runs before a nonce is spent. */
+export async function retryRateLimit(send) {
+  for (let i = 0; ; i++) {
+    const res = await send();
+    const retryAfter = Number(res.headers?.["retry-after"]);
+    if (res.status !== 429 || !(retryAfter > 0) || i === 3) return res;
+    await sleepMs(Math.min(retryAfter * 1000, 5000));
+  }
+}
+
 /**
  * A new machine asking to be enrolled, as rudrm-agent does (server/utils/enrollment.ts):
  * nonce for the ML-DSA key, then both keys (and the machine certificate's key,
@@ -434,10 +448,10 @@ export async function deviceSigned(deviceId, key, purpose, tpmKey, tpmPurpose = 
  * pairs; machine is { chainPem: [leaf, ...CAs], key } for a company certificate.
  * badMachineSignature corrupts that signature (tests only).
  */
-export async function enrollRequest({ mlDsa, tpm, name, machine, purpose, attestation, omitTpmSignature = false, badMachineSignature = false }) {
+export async function enrollRequest({ mlDsa, tpm, name, machine, purpose, attestation, attestationError, noTpm, omitTpmSignature = false, badMachineSignature = false }) {
   const spki = (k) => k.publicKey.export({ type: "spki", format: "der" }).toString("base64");
   const mlDsaSpki = spki(mlDsa);
-  const tpmSpki = spki(tpm);
+  const tpmSpki = tpm ? spki(tpm) : undefined; // undefined: a PC without a TPM 2.0 (`noTpm` says what it has)
   // enroll/nonce is rate-limited too (group "enroll"); a 429 here used to fail
   // the P10 tests outright. Retry, but return the response (not throw) on a
   // real error, as before - callers assert on status.
@@ -455,13 +469,13 @@ export async function enrollRequest({ mlDsa, tpm, name, machine, purpose, attest
   }
   const chain = machine ? machine.chainPem.map((pem) => new X509Certificate(pem).raw) : [];
   const leaf = chain.length ? createHash("sha256").update(chain[0]).digest("hex") : "";
-  const digest = sha256b64url(`${mlDsaSpki}\n${tpmSpki}\n${name}\n${leaf}`);
+  const digest = sha256b64url(`${mlDsaSpki}\n${tpmSpki ?? ""}\n${name}\n${leaf}`);
   const signed = Buffer.from(`${nonce}\n${purpose ?? `enroll\n${digest}`}`, "utf8");
   const body = {
-    mlDsaSpki, tpmSpki, name, nonce,
+    mlDsaSpki, tpmSpki, name, nonce, noTpm, attestationError,
     signature: sign(null, signed, mlDsa.privateKey).toString("base64"),
   };
-  if (!omitTpmSignature) {
+  if (tpm && !omitTpmSignature) {
     body.tpmSignature = sign("sha256", signed, { key: tpm.privateKey, dsaEncoding: "ieee-p1363" }).toString("base64");
   }
   if (machine) {
@@ -475,7 +489,7 @@ export async function enrollRequest({ mlDsa, tpm, name, machine, purpose, attest
   }
   // TPM key attestation: built over the same signing input the keys signed.
   if (attestation) body.attestation = attestation(signed);
-  return http("none", "POST", "/api/enroll", body);
+  return retryRateLimit(() => http("none", "POST", "/api/enroll", body));
 }
 
 /** One real attestation (nonce, device signature, POST /api/attest); returns the token. */

@@ -133,9 +133,9 @@ shortcut. Harden it:
   in `license-token.ts` for the KMS call, like `kms.ts`'s `wrapKey`/`unwrapKey` boundary for
   content keys. (Plan.md §2's file-backed dev KEK has the same production requirement.)
 - **Devices** (Windows `rudrm-agent` only): no certificate. The device service makes its keys in
-  the **TPM**, never exported (plan.md §6), and the server enrolls them. An administrator approves,
-  or a company machine certificate admits the PC. TPM key attestation is not built, so enrollment
-  trusts that the keys are in a TPM.
+  the **TPM**, never exported (plan.md §6), and the server enrolls them. A PC with a
+  verified TPM (`DEVICE_ATTESTATION`) or a company machine certificate is admitted at once; an
+  administrator approves the others ([Enroll a device](/configure/devices)).
 - **Revocation**: real CRL distribution points and an OCSP responder for the PQ issuer,
   matching the classical side.
 

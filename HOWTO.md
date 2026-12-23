@@ -90,3 +90,32 @@ Get-Content C:\ProgramData\RUDRM\enrollment.json   # expect status "pending" + a
 ```
 
 2. Approve that code under Admin → Devices on the server. If it still errors, the detail is in C:\ProgramData\RUDRM\device\service.log.
+
+## Why does RUDRM require a TPM?
+
+In RUDRM the TPM is what makes a “device” a physical machine instead of a copyable file — but only the parts the server actually checks count. There are three separate uses, and they’re often conflated:
+
+1. The device keys can’t be copied off the machine (always, when the agent enrolls via TPM)
+
+- Finding (T-15) this fixes: with a PEM file, “copying the file copies the device” — anyone with the file can attest as that machine from anywhere (site/security/threat-model.md:80).
+- The agent creates two non-exportable TPM keys via PCP: an ECDSA P-256 signing key, and an RSA-2048 key that seals the ML-DSA seed, because a TPM can’t hold an ML-DSA key itself (agent/src/tpm.rs:1-4, agent/src/enroll.rs:141-142). Only the SYSTEM service RudrmDevice can unseal/sign, and only for the installed viewer/pipe-server.
+- Every device-authenticated request (Tier E attest/lease, clip redeem/lease) then needs both signatures: ML-DSA (PQ half) + TPM ECDSA over the same nonce\npurpose (server/server/utils/device-auth.ts:224-232). DEVICE_REQUIRE_TPM=1 refuses devices with no TPM key at all.
+- Value: exfiltrating/cloning a device identity now requires the physical TPM (or compromising the SYSTEM service on that machine), not copying a file over a share/backup. Retiring the device actually retires the identity.
+
+2. The server can prove the key really is in a genuine TPM (only when DEVICE_ATTESTATION is on)
+
+- Before this, the server accepted any P-256 public key as a “TPM key” — software could fake it (site/history/tpm-attestation-design.md:5-9).
+- At enrollment the agent proves possession via MakeCredential to the TPM endorsement key, and TPM2_Certify shows the signing key is restricted/fixedTPM/fixedParent inside a TPM whose EK certificate chains to a maker root in DEVICE_EK_CA_DIR with the TCG purpose OID (server/server/utils/attestation.ts:106-166). Result is stored as devices.hardware = verified|unverified|exempt.
+- This is also why “TPM present/verified” locally can differ from the Admin → Devices queue: the MSI/agent can see a TPM exists, but the server only marks verified after the EK chain checks pass. With an empty EK CA dir, nothing verifies.
+
+3. The server can check how the machine booted (only under DEVICE_ATTESTATION=require)
+
+- Every request carries a TPM2_Quote over PCRs 0,2,4,7,11–14, bound to that request’s nonce+purpose so it can’t be replayed (device-auth.ts:143-162,236-244). The server replays the TCG boot log to the quoted digest and enforces: Secure Boot on, Windows-authorized boot manager, no kernel/boot debugging, no test-signing, code integrity on (server/server/utils/boot-log.ts:187-245).
+- authenticateDevice is the single gate, so attest, Tier E leases, and clip routes all get it (device-auth.ts:196-198). Modes: off (default) = nothing checked, report = record only, require = unverified or bad-boot devices refused (admin exempt excepted).
+  Posture delta: Tier E and Office clipping move from “possession of a copyable software key” to “this specific TPM, on this machine, booted with these settings, signing this exact request.” That’s what justifies giving Tier E the longer lease / capture-protected viewer / clip rights that Tier D doesn’t get.
+  What it does not buy (honest limits):
+- The ML-DSA key is still software — only its seed is sealed; the unsealed seed lives in the service’s memory. TPM evidence is classical RSA/ECDSA, not PQ (tpm-attestation-design.md:14-16).
+- A boot quote proves how it started, not what ran since: later malware, a vulnerable signed driver, or the signed-in user’s own root CA/proxy (T-20) are unaffected.
+- It stops cloning a device, not misuse on the device: an enrolled person on an enrolled machine can still view/clip within their rights, and a phone camera / kernel capture tool remains out of scope.
+- Default is off, so out of the box the server gets (1) but cannot distinguish (2)/(3) — a software key still works unless DEVICE_REQUIRE_TPM=1. VMs without a maker EK cert, ECC-only EKs, and PCs whose boot manager isn’t Windows-authorized will fail require until an admin exempts them (audited, site/configure/devices.md:65-76).
+  Rollout implication: report first across the fleet, populate DEVICE_EK_CA_DIR, then require.

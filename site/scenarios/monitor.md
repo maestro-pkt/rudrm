@@ -20,7 +20,7 @@ The server emits metrics and audit rows continuously. Vector scrapes and ships t
 
 ## What the admin gets back
 
-Dashboards in OpenSearch Dashboards (`127.0.0.1:5601`): "RUDRM – Server metrics", the audit timeline, log search; 11 Alerting monitors (lease burst, chain-link break, metrics gaps, shipping errors). A broken chain names the row; a silent `:9464` names the outage.
+Dashboards in OpenSearch Dashboards (`127.0.0.1:5601`): "RUDRM – Server metrics", the audit timeline, log search; 11 Alerting monitors (lease burst, chain-link break, metrics gaps, shipping errors). A broken chain names the row; a silent `:9464` names the outage. The optional `monitoring` profile adds Prometheus and Grafana (`127.0.0.1:3300`) over the same endpoint — percentiles, Postgres metrics and its own alert rules; see [Metrics and alerts](/monitor/metrics).
 
 ## The three views
 

@@ -56,7 +56,7 @@ export interface Evidence {
 }
 
 const TTL_MS = 60_000;
-const MAX_CHAIN = 5;
+const MAX_CHAIN = 10;
 const MAX_FIELD = 8192;
 
 // A challenge is not stored: its id is the expected secret and the evidence,

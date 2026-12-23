@@ -31,7 +31,7 @@ needs the enrolled device. The device enrolls itself after install (see [Enroll 
 - **CA file** (PEM): the CA that signed the server's certificate and people's certificates.
   Required for B and C. For A it is optional if the server's certificate is already trusted.
 - For C: the **Microsoft Edge WebView2 Runtime** (built into current Windows 11 and Microsoft 365).
-- For B and C: a TPM 2.0 on the PC (the device key lives there).
+- For B and C: a TPM 2.0 on the PC (the device key lives there). Without one, an administrator has to approve the PC.
 
 ## 2. Install by hand (an administrator)
 
@@ -51,17 +51,16 @@ that policy overrides the installer's `-ExecutionPolicy Bypass` and refuses the 
 
 | Line | What it says |
 |---|---|
-| TPM chip | Found (version 2.0), or not found |
+| TPM chip | TPM 2.0 found, too old (1.2), or not found. Finding a TPM isn't the same as verifying it: only the server can check that it is genuine |
 | Enrollment | One of the results below |
 
 | Enrollment result | Meaning |
 |---|---|
 | Enrolled | The server accepted this PC. |
-| Waiting for an administrator's approval | Shows the approval code and why the PC wasn't approved automatically, for example no company machine certificate, an expired one, or a TPM the server couldn't verify. Approve it under **Admin → Devices** ([Enroll a device](/configure/devices)). |
+| Waiting for an administrator's approval | Shows the approval code and why the PC wasn't approved automatically, for example no TPM 2.0, or a TPM the server couldn't verify. Approve it under **Admin → Devices** ([Enroll a device](/configure/devices)). |
 | Rejected by an administrator | An administrator turned this PC down. |
 | Not enrolled yet | The server couldn't be asked, and why. The PC tries again every 5 minutes. |
 | No answer yet | Nothing came back within 90 seconds. Look at "Device:" in the tray menu later. |
-| Not possible without a TPM 2.0 | This PC can only use the browser (A). |
 | Not needed | You chose A only, which doesn't enroll the PC. |
 
 A silent install (`/qn`) shows no pages. Read the same result from
@@ -95,8 +94,8 @@ account can read. A drive letter mapped for your own sign-in is refused. An inst
 - `C:\ProgramData\RUDRM\msi-setup.log` — the setup script's reason (bad `CABUNDLE`, unreadable CA
   file, browser policy refused, and so on). Also holds a `WARNING` line, on an install that
   otherwise succeeds, when the bundle's roots are not trusted on this PC and `TRUSTCA` was not set,
-  or when no TPM 2.0 was detected (this machine can then support at most Tier D; with Tier E or
-  Office selected, setup installs Tier D only on such a PC and writes no Tier E browser policy).
+  or when Tier E or Office was selected and no TPM 2.0 was detected (an administrator then has to
+  approve the PC before those work).
 - The newest `MSI*.LOG` in the installing user's `%TEMP%` folder — the verbose Windows Installer
   log of the whole install, written for every install (interactive or `/qn`). `/l*v <path>` names
   a fixed file instead.

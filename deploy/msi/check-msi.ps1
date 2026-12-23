@@ -122,7 +122,7 @@ Check "a check box on ServerDlg is bound to TRUSTCA" (@($serverControls | Where-
 $warnText = ((Rows "SELECT `Text` FROM `Control` WHERE `Dialog_`='ServerDlg' AND `Control`='TrustWarn'" 1) | ForEach-Object { $_[0] }) -join " "
 Check "the trust box warns that an untrusted CA means browser certificate errors" ($warnText -match "isn't private") $warnText
 $tpmWarnControls = @($controlRows | Where-Object { $_[0] -eq "ServerDlg" -and $_[1] -eq "TpmWarn" })
-Check "the setup page warns that Tier E needs a TPM (at most Tier D without one)" ($tpmWarnControls.Count -eq 1)
+Check "the setup page says that a PC without a TPM needs approval" ($tpmWarnControls.Count -eq 1)
 $licText = ((Rows "SELECT `Text` FROM `Control` WHERE `Dialog_`='LicenseAgreementDlg' AND `Control`='LicenseText'" 1) | ForEach-Object { $_[0] }) -join " "
 Check "the license page shows the Apache license, not WiXUI placeholder text" ($licText -match 'Apache License' -and $licText -notmatch 'Lorem') $licText.Substring(0, [Math]::Min(60, $licText.Length))
 Check "a check box on ServerDlg is bound to WRITEBROWSERPOLICY" (@($serverControls | Where-Object { $_[3] -eq "WRITEBROWSERPOLICY" -and $_[2] -eq "CheckBox" }).Count -eq 1)
@@ -153,7 +153,7 @@ $actions = ($actionRows | ForEach-Object { $_[0] }) -join ","
 Check "a rollback action undoes configure, and a policy-only cleanup exists" ($actions -match "RudrmRollback" -and $actions -match "RudrmDropPolicy") $actions
 Check "configure and unconfigure actions exist" ($actions -match "RudrmConfigure" -and $actions -match "RudrmUnconfigure") $actions
 $configureTarget = ((Rows "SELECT `Target` FROM `CustomAction` WHERE `Action`='RudrmConfigure'" 1) | ForEach-Object { $_[0] }) -join " "
-Check "configure receives the Office flag (no-TPM gate for TierE/Office)" ($configureTarget -match '-Office') $configureTarget
+Check "configure receives the Office flag (for the no-TPM note)" ($configureTarget -match '-Office') $configureTarget
 $fileRows = Rows 'SELECT `FileName` FROM `File`' 1
 $files = ($fileRows | ForEach-Object { $_[0] }) -join ","
 $seq = Rows 'SELECT `Action`, `Condition` FROM `InstallExecuteSequence`' 2

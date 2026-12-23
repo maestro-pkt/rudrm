@@ -227,7 +227,7 @@ export async function authenticateDevice(
     if (!tpmSignatureVerifies(tpmKey, deviceSigningInput(fields.nonce, purpose), fields.tpmSignature)) {
       throw createError({ statusCode: 401, statusMessage: "TPM signature does not verify" });
     }
-  } else if (process.env.DEVICE_REQUIRE_TPM === "1") {
+  } else if (process.env.DEVICE_REQUIRE_TPM === "1" && deviceRow.hardware !== "exempt") {
     throw createError({ statusCode: 401, statusMessage: "device has no TPM key" });
   }
 

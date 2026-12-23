@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CONTAINERS, deviceSigned, enrollRequest, http, PKI_OUT } from "../lib/drm.mjs";
+import { CONTAINERS, deviceSigned, enrollRequest, http, PKI_OUT, retryRateLimit } from "../lib/drm.mjs";
 import { restartApp, TEST_CONTAINERS } from "../lib/test-stack.mjs";
 import {
   activateCredential, bootLog, bootQuote, certifyInfo, EK_EXT, goodBoot, issueCert, nameOf, quoteInfo, readCert,
@@ -41,7 +41,7 @@ function ok(res: { status: number; data: unknown }, status = 200): any {
 }
 
 const challenge = (m: Machine) =>
-  http("none", "POST", "/api/enroll/challenge", { ekChain: m.ekChain.map(b64), akPublic: b64(m.tpm.akPublic) });
+  retryRateLimit(() => http("none", "POST", "/api/enroll/challenge", { ekChain: m.ekChain.map(b64), akPublic: b64(m.tpm.akPublic) }));
 
 /** The `attestation` part of an enroll request, answering `c`. */
 const answer = (m: Machine, c: any, { wrongSecret = false, keyPublic = m.tpm.keyPublic } = {}) => (signed: Buffer) => {
@@ -109,8 +109,7 @@ async function reportBoot(m: Machine, id: string, events: Events, quotedEvents =
 /** A machine whose TPM the server has verified, approved by an administrator. */
 async function verifiedDevice(name: string) {
   const m = newMachine();
-  await enroll(m, name);
-  return { m, id: await approve((await pendingRow(name)).id) };
+  return { m, id: (await enroll(m, name)).deviceId as string };
 }
 
 beforeAll(() => {
@@ -125,13 +124,51 @@ afterAll(() => {
 });
 
 describe("P13 TPM key attestation (report mode)", () => {
-  it("P13-01 a genuine TPM is recorded as verified, through approval", async () => {
+  it("P13-01 a genuine TPM is admitted at once, with nobody approving", async () => {
     const m = newMachine();
-    expect((await enroll(m, "genuine")).status).toBe("pending");
-    const waiting = await pendingRow("genuine");
-    expect(waiting).toMatchObject({ hardware: "verified", ekMaker: "Test TPM CA" });
-    const id = await approve(waiting.id);
-    expect(await deviceRow(id)).toMatchObject({ hardware: "verified", ekMaker: "Test TPM CA" });
+    const reply = await enroll(m, "genuine");
+    expect(reply).toMatchObject({ status: "enrolled", attested: true });
+    expect(await pendingRow("genuine")).toBeUndefined();
+    expect(await deviceRow(reply.deviceId)).toMatchObject({ hardware: "verified", method: "tpm", ekMaker: "Test TPM CA" });
+    expect(psql(`select count(*) from audit_log where event_type = 'device.enrolled' and detail->>'deviceId' = '${reply.deviceId}' and detail->>'method' = 'tpm'`)).toBe("1");
+    ok(await attest(m, reply.deviceId), 200);
+  });
+
+  // The same TPM with new keys: a re-imaged PC, or someone trying again.
+  const rekeyed = (m: Machine): Machine => {
+    const tpm = softwareTpm(m.tpm.ek);
+    return { tpm, ekChain: m.ekChain, keys: { mlDsa: generateKeyPairSync("ml-dsa-65"), tpm: tpm.device } };
+  };
+
+  it("P13-16 a re-imaged PC replaces its own old device", async () => {
+    const m = newMachine();
+    const old = await enroll(m, "reimage");
+    const now = await enroll(rekeyed(m), "reimage");
+    expect(now.status).toBe("enrolled");
+    expect(now.deviceId).not.toBe(old.deviceId);
+    expect(await deviceRow(old.deviceId)).toMatchObject({ status: "revoked" });
+    expectStatus(await attest(m, old.deviceId), 401);
+    // Replaced, not turned away: it can be re-imaged again.
+    expect((await enroll(rekeyed(m), "reimage")).status).toBe("enrolled");
+  });
+
+  it("P13-17 a TPM an administrator turned away is not admitted by making new keys", async () => {
+    // Retired by an administrator.
+    const m = newMachine();
+    const { deviceId } = await enroll(m, "retired");
+    ok(await http("alice", "POST", `/api/admin/devices/${deviceId}/retire`, {}));
+    const queued = await enroll(rekeyed(m), "retired");
+    expect(queued).toMatchObject({ status: "pending", reason: expect.stringMatching(/turned this PC away/) });
+    // Rejected: still remembered after the 30 days a request is kept.
+    const row = await pendingRow("retired");
+    ok(await http("alice", "POST", `/api/admin/device-enrollments/${row.id}/reject`, {}));
+    psql(`update device_enrollments set created_at = now() - interval '40 days' where id = '${row.id}'`);
+    const third = rekeyed(m);
+    expect((await enroll(third, "retired")).status).toBe("pending");
+    // Until an administrator lets it back in.
+    await approve((await pendingRow("retired")).id);
+    expect((await enroll(third, "retired")).status).toBe("enrolled");
+    expect((await enroll(rekeyed(m), "retired")).status).toBe("enrolled");
   });
 
   // Anyone who has a machine's certificate can ask for challenges; that must not spoil its own.
@@ -139,8 +176,7 @@ describe("P13 TPM key attestation (report mode)", () => {
     const m = newMachine();
     const first = ok(await challenge(m), 200);
     for (let i = 0; i < 6; i++) ok(await challenge(m), 200);
-    ok(await enrollRequest({ ...m.keys, name: "p13-crowded", attestation: answer(m, first) }), 200);
-    expect(await pendingRow("crowded")).toMatchObject({ hardware: "verified" });
+    expect(ok(await enrollRequest({ ...m.keys, name: "p13-crowded", attestation: answer(m, first) }), 200)).toMatchObject({ status: "enrolled", attested: true });
   });
 
   it("P13-02 a maker nobody trusts gets no challenge, and may still enroll unverified", async () => {
@@ -236,11 +272,17 @@ describe("P13 TPM key attestation (report mode)", () => {
     expect(reply.status).toBe("enrolled");
     ok(await attest(m, reply.deviceId), 200);
   });
+
+  it("P13-19 a company certificate does not admit a PC without a TPM", async () => {
+    const k = { mlDsa: generateKeyPairSync("ml-dsa-65"), tpm: null, noTpm: "none", name: "p13-cert-notpm" };
+    const reply = ok(await enrollRequest({ ...k, machine: companyCert("notpm") }), 200);
+    expect(reply).toMatchObject({ status: "pending", reason: expect.stringMatching(/no TPM 2\.0/) });
+  });
 });
 
 // Only the suite's own stack may be restarted with another setting.
 describe.skipIf(CONTAINERS.nuxtMtls !== TEST_CONTAINERS.nuxtMtls)("P13 TPM key attestation (require mode)", () => {
-  beforeAll(() => restartApp({ DEVICE_ATTESTATION: "require" }), 600_000);
+  beforeAll(() => restartApp({ DEVICE_ATTESTATION: "require", DEVICE_REQUIRE_TPM: "1" }), 600_000);
   afterAll(() => restartApp(), 600_000);
 
   it("P13-10 a company certificate alone no longer admits", async () => {
@@ -262,6 +304,17 @@ describe.skipIf(CONTAINERS.nuxtMtls !== TEST_CONTAINERS.nuxtMtls)("P13 TPM key a
     const id = await approve((await pendingRow("req-exempt")).id);
     expect(await deviceRow(id)).toMatchObject({ hardware: "exempt" });
     ok(await attest(m, id), 200);
+  });
+
+  it("P13-18 a PC without a TPM works once an administrator allows it, even with DEVICE_REQUIRE_TPM=1", async () => {
+    const m = newMachine();
+    const k = { mlDsa: m.keys.mlDsa, tpm: null, noTpm: "none", name: "p13-req-notpm" };
+    ok(await enrollRequest(k), 200);
+    const id = await approve((await pendingRow("req-notpm")).id);
+    const attestWithoutTpm = async () => http("none", "POST", "/api/attest", await deviceSigned(id, m.keys.mlDsa.privateKey, ""));
+    ok(await attestWithoutTpm(), 200);
+    psql(`update devices set hardware = 'verified' where id = '${id}'`); // not exempt: the setting refuses it
+    expectStatus(await attestWithoutTpm(), 401, "no TPM key");
   });
 
   it("P13-12 an unverified device is refused until an administrator allows it", async () => {

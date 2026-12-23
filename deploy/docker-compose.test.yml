@@ -45,7 +45,7 @@ services:
       DEVICE_ATTESTATION: ${DEVICE_ATTESTATION:-report}
       DEVICE_EK_CA_DIR: /pki/ek-ca
       # A test device key must be installable without a TPM (seeded device-01).
-      DEVICE_REQUIRE_TPM: ''
+      DEVICE_REQUIRE_TPM: ${DEVICE_REQUIRE_TPM:-}
       # T-31/T-32 guards raised for the suite (see test.env): the production
       # content budget would throttle alice, who creates most fixtures.
       # DRM_GUARDS=1 (deploy/test-guards.env) drops these to production-small

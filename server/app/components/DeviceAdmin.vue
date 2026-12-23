@@ -31,7 +31,7 @@
 import { api } from "~/composables/useSession";
 
 type Hardware = "unverified" | "verified" | "exempt";
-interface Pending { hardware: Hardware; ekMaker: string | null; id: string; name: string; code: string; fingerprint: string; reason: string; machineIdentity: string | null; createdAt: string }
+interface Pending { keyStorage: string; hardware: Hardware; ekMaker: string | null; id: string; name: string; code: string; fingerprint: string; reason: string; machineIdentity: string | null; createdAt: string }
 interface Device { bootProblems: string | null; bootReportedAt: string | null; hardware: Hardware; ekMaker: string | null; id: string; name: string; method: string; status: string; keyStorage: string; machineIdentity: string | null; enrolledAt: string; verifiedAt: string | null; lastAttestationAt: string | null }
 
 const toast = useToast();
@@ -91,8 +91,8 @@ async function decide(action: "approve" | "reject") {
 }
 
 /** Human label for a device/enrollment's TPM verification state. */
-const hardwareText = (r: { hardware: Hardware; ekMaker: string | null }) =>
-  r.hardware === "verified" ? "Verified" : r.hardware === "exempt" ? "Allowed without check" : "Not verified";
+const hardwareText = (r: { hardware: Hardware; keyStorage: string }) =>
+  r.keyStorage === "software" ? "No TPM" : r.hardware === "verified" ? "Verified" : r.hardware === "exempt" ? "Allowed without check" : "Not verified";
 
 /**
  * Confirm, then exempt one enrolled device from the TPM hardware check
@@ -129,7 +129,7 @@ function exempt(d: Device) {
 function retire(d: Device) {
   confirm.require({
     header: `Retire ${d.name}?`,
-    message: "It can't attest or lease again, and every license it holds is revoked now. To use it again it has to enrollagain.",
+    message: "It can't attest or lease again, and every license it holds is revoked now. To use it again it has to enroll again.",
     acceptProps: { label: "Retire", severity: "danger" },
     rejectProps: { label: "Cancel", severity: "secondary", text: true },
     accept: async () => {
@@ -153,8 +153,11 @@ function retire(d: Device) {
       <h2>Waiting for approval ({{ data.pending.length }})</h2>
       <p class="pq-muted small">Check that the code on the machine matches the one here before you admit it.
         {{ data.attestation === "require"
-          ? "A machine whose TPM isn't verified waits here, even with a company certificate. Admitting one allows it without the hardware check."
-          : "A machine with a company certificate never waits." }}</p>
+          ? "A machine whose TPM is verified never waits. Admitting one of these allows it without the hardware check."
+          : data.attestation === "report"
+            ? "A machine whose TPM is verified, or with a company certificate, never waits."
+            : "TPM checking is off, so only a machine with a company certificate gets in by itself." }}
+        A machine without a TPM keeps its key in a file, which an administrator of that PC could copy.</p>
       <DataTable v-model:selection="selected" :value="data.pending" data-key="id" size="small">
         <template #empty>No machines are waiting.</template>
         <Column selection-mode="multiple" header-style="width: 3rem" />
@@ -195,7 +198,7 @@ function retire(d: Device) {
         <Column field="name" header="Name" />
         <Column header="How it got in">
           <template #body="{ data: d }">
-            {{ d.method === "machine_cert" ? "Company certificate" : d.method === "approval" ? "Approved" : "Set up by hand" }}
+            {{ d.method === "machine_cert" ? "Company certificate" : d.method === "tpm" ? "Verified TPM" : d.method === "approval" ? "Approved" : "Set up by hand" }}
             <div v-if="d.machineIdentity" class="pq-muted small">{{ d.machineIdentity }}</div>
           </template>
         </Column>

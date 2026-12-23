@@ -44,7 +44,8 @@ export function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) {
     return `[${value.map(canonicalJson).join(",")}]`;
   }
-  const keys = Object.keys(value as Record<string, unknown>).sort();
+  // An undefined field is not stored, so hashing it would make an untouched row look tampered with.
+  const keys = Object.keys(value).filter((k) => (value as Record<string, unknown>)[k] !== undefined).sort();
   const entries = keys.map((k) => `${JSON.stringify(k)}:${canonicalJson((value as Record<string, unknown>)[k])}`);
   return `{${entries.join(",")}}`;
 }

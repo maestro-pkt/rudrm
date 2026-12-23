@@ -56,10 +56,10 @@ Details, including how to move between backends, are in [Key backends](/install/
 
 | Variable               | Default | Meaning                                                                                                                                                  |
 | ---------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DEVICE_REQUIRE_TPM`   | unset   | `1` refuses devices that have no TPM key. Leave unset while dev devices sign with PEM files.                                                             |
+| `DEVICE_REQUIRE_TPM`   | unset   | `1` refuses devices that have no TPM key, except those an administrator approved without one. Leave unset while dev devices sign with PEM files.                                                             |
 | `DEVICE_ENROLL_CA_DIR`  | unset   | Directory with the company machine-certificate CA and its CRL. A device that shows a certificate from it is admitted at once; others queue for an admin. |
-| `DEVICE_ATTESTATION`   | `off`   | `off`, `report` or `require`: check that device keys are in a real TPM and that the machine booted safely. See [Enroll a device](/configure/devices). |
-| `DEVICE_EK_CA_DIR`     | unset   | Directory with TPM maker root and intermediate certificates (`*.crt`, `*.pem`). Compose sets `/pki/ek-ca`. |
+| `DEVICE_ATTESTATION`   | `off`   | `off`, `report` or `require`: check that device keys are in a real TPM and that the machine booted safely. With `report` or `require`, a PC with a verified TPM is admitted without approval. See [Enroll a device](/configure/devices). |
+| `DEVICE_EK_CA_DIR`     | unset   | Directory with TPM maker root and intermediate certificates (`*.crt`, `*.pem`), filled by `pki/tpm-makers.ps1`. Compose sets `/pki/ek-ca`. |
 | `DEVICE_REVERIFY_DAYS` | `90`    | How often a machine-certificate device must show its certificate again.                                                                                  |
 
 See [Enroll a device](/configure/devices).

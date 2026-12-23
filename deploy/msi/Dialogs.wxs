@@ -28,7 +28,7 @@
         <Control Id="CaLabel" Type="Text" X="20" Y="104" Width="330" Height="24" NoPrefix="yes" Text="Full path of your RUDRM CA file (.pem). Needed for the Office add-ins and Tier E; optional for viewing in the browser only:" />
         <Control Id="CaEdit" Type="Edit" X="20" Y="130" Width="330" Height="18" Property="CABUNDLE" Sunken="yes" />
 
-        <Control Id="TpmWarn" Type="Text" X="20" Y="156" Width="330" Height="24" NoPrefix="yes" Text="Tier E needs a TPM 2.0 on this PC. Without one, this machine can support at most Tier D (browser viewing), and device enrollment will fail." />
+        <Control Id="TpmWarn" Type="Text" X="20" Y="156" Width="330" Height="24" NoPrefix="yes" Text="The Office add-ins and Tier E work best with a TPM 2.0. Without one, a RUDRM administrator has to approve this PC before they work." />
         <Control Id="TrustCheck" Type="CheckBox" X="20" Y="182" Width="330" Height="18" Property="TRUSTCA" CheckBoxValue="1" Text="Trust this CA on this PC (so browsers accept the server's certificate)" />
         <Control Id="TrustWarn" Type="Text" X="20" Y="202" Width="330" Height="24" NoPrefix="yes" Text="If you leave this unticked and this CA isn't already trusted on this PC, browsers will show &quot;Your connection isn't private&quot; for the server." />
         <Control Id="PolicyCheck" Type="CheckBox" X="20" Y="230" Width="330" Height="18" Property="WRITEBROWSERPOLICY" CheckBoxValue="1" Text="Set the browser policy for Tier E (untick if your company manages Chrome/Edge policy centrally)" />

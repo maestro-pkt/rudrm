@@ -5,6 +5,10 @@
 //!    (ECDSA P-256) and `RUDRM-Device-Seal` (RSA-2048);
 //! 2. an ML-DSA-65 seed, sealed to the second, in `seed.sealed`.
 //!
+//! A machine without a TPM 2.0 gets only the seed, encrypted by Windows for SYSTEM
+//! (DPAPI), in `seed.dpapi`. An administrator of the machine can copy that key, so
+//! the server never admits such a machine without an administrator's approval.
+//!
 //! The service then asks the server to enroll the public halves
 //! (enroll_client.rs). This file only makes and loads the keys, and protects
 //! the folders they live in.
@@ -13,8 +17,8 @@
 // the key folder lives under ProgramData, where ordinary users can create things
 // (folders, links) before we get there.
 use crate::device_key::DeviceKey;
-use crate::device_service::{ID_FILE, SEAL_KEY, SEED_FILE, SIGN_KEY};
-use crate::tpm::{tpm_error_message, tpm_present, TpmAlg, TpmKey};
+use crate::device_service::{ID_FILE, SEAL_KEY, SEED_FILE, SIGN_KEY, SOFTWARE_SEED_FILE};
+use crate::tpm::{tpm_state, TpmAlg, TpmKey, TpmState};
 use serde_json::json;
 use std::path::Path;
 
@@ -26,6 +30,9 @@ pub const KEY_DIR_SDDL: &str = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
 /// `ProgramData\RUDRM` above it (the MSI sets the same): whoever controls it
 /// could swap the key folder or the CA bundle. Users may read.
 const PARENT_DIR_SDDL: &str = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)";
+
+/// Both halves of the device key; no TPM half on a machine without a TPM 2.0.
+pub type MachineKeys = (DeviceKey, Option<TpmKey>);
 
 const READ_CONTROL: u32 = 0x0002_0000;
 const WRITE_DAC: u32 = 0x0004_0000;
@@ -87,24 +94,22 @@ fn write_new(file: &Path, contents: &[u8]) -> Result<(), String> {
 /// leaves nothing behind.
 ///
 /// # Errors
-/// `Err` if there is no TPM, the files fail ownership/link checks, or key
-/// creation/sealing fails.
-pub fn load_or_create_keys(data_dir: &Path) -> Result<(DeviceKey, TpmKey), String> {
-    let seed_file = data_dir.join(SEED_FILE);
-    if seed_file.exists() {
-        return load_keys(data_dir, &seed_file);
+/// `Err` if the files fail ownership/link checks, or key creation/sealing fails.
+/// A TPM that is there but doesn't work is an error, never a reason to do without it.
+pub fn load_or_create_keys(data_dir: &Path) -> Result<MachineKeys, String> {
+    if data_dir.join(SEED_FILE).exists() || data_dir.join(SOFTWARE_SEED_FILE).exists() {
+        return load_keys(data_dir);
     }
-    if !tpm_present() {
-        return Err(tpm_error_message(windows::Win32::Foundation::TBS_E_TPM_NOT_FOUND.0));
-    }
+    let with_tpm = tpm_state()? == TpmState::V20;
+    let seed_file = data_dir.join(if with_tpm { SEED_FILE } else { SOFTWARE_SEED_FILE });
     let created_dir = !data_dir.exists();
-    let result = make_keys(data_dir, &seed_file);
+    let result = if with_tpm { make_keys(data_dir, &seed_file) } else { make_software_key(data_dir, &seed_file) };
     if result.is_err() {
         // Nothing half-made stays behind.
         let _ = std::fs::remove_file(&seed_file);
         // Delete any TPM key that got created.
         for (name, alg) in [(SIGN_KEY, TpmAlg::EcdsaP256), (SEAL_KEY, TpmAlg::Rsa2048)] {
-            if TpmKey::open(name, true).is_ok() {
+            if with_tpm && TpmKey::open(name, true).is_ok() {
                 let _ = TpmKey::open_or_create(name, alg, true).and_then(TpmKey::delete);
             }
         }
@@ -115,7 +120,14 @@ pub fn load_or_create_keys(data_dir: &Path) -> Result<(DeviceKey, TpmKey), Strin
     result
 }
 
-fn load_keys(data_dir: &Path, seed_file: &Path) -> Result<(DeviceKey, TpmKey), String> {
+/// The keys made earlier. A TPM-sealed seed wins: with one there, nothing else is used.
+///
+/// # Errors
+/// `Err` if a user could have planted the files, or the seed can't be opened.
+pub fn load_keys(data_dir: &Path) -> Result<MachineKeys, String> {
+    let sealed_file = data_dir.join(SEED_FILE);
+    let in_tpm = sealed_file.exists();
+    let seed_file = &if in_tpm { sealed_file } else { data_dir.join(SOFTWARE_SEED_FILE) };
     // Nothing a user could have planted or could change.
     system_owned(data_dir)?;
     if let Some(parent) = data_dir.parent() {
@@ -123,21 +135,59 @@ fn load_keys(data_dir: &Path, seed_file: &Path) -> Result<(DeviceKey, TpmKey), S
     }
     system_owned(seed_file)?;
     let sealed = std::fs::read(seed_file).map_err(|e| format!("reading {}: {e}", seed_file.display()))?;
-    let seed = TpmKey::open(SEAL_KEY, true)?.decrypt_oaep_sha256(&sealed)?;
+    let seed = if in_tpm { TpmKey::open(SEAL_KEY, true)?.decrypt_oaep_sha256(&sealed)? } else { dpapi(&sealed, false)? };
     let seed: zeroize::Zeroizing<[u8; 32]> =
         zeroize::Zeroizing::new(seed.as_slice().try_into().map_err(|_| "the sealed seed is not 32 bytes")?);
-    Ok((DeviceKey::from_seed(&seed), TpmKey::open(SIGN_KEY, true)?))
+    Ok((DeviceKey::from_seed(&seed), if in_tpm { Some(TpmKey::open(SIGN_KEY, true)?) } else { None }))
 }
 
-// Folders, then the two TPM keys, then the ML-DSA seed sealed to the TPM.
-fn make_keys(data_dir: &Path, seed_file: &Path) -> Result<(DeviceKey, TpmKey), String> {
-    // A lambda that adds a hint to permission errors.
-    let elevated = |e: String| format!("{e}. The device service has to run as SYSTEM");
+/// Windows' own encryption for the calling account (SYSTEM, in the service).
+fn dpapi(data: &[u8], protect: bool) -> Result<zeroize::Zeroizing<Vec<u8>>, String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{LocalFree, HLOCAL};
+    use windows::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
+    use zeroize::Zeroize;
+    let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr().cast_mut() };
+    let mut output = CRYPT_INTEGER_BLOB::default();
+    unsafe {
+        if protect {
+            CryptProtectData(&input, PCWSTR::null(), None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut output)
+        } else {
+            CryptUnprotectData(&input, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut output)
+        }
+        .map_err(|e| format!("{} the device key: {}", if protect { "encrypting" } else { "decrypting" }, e.message()))?;
+        let bytes = std::slice::from_raw_parts_mut(output.pbData, output.cbData as usize);
+        let result = zeroize::Zeroizing::new(bytes.to_vec());
+        bytes.zeroize();
+        LocalFree(Some(HLOCAL(output.pbData.cast())));
+        Ok(result)
+    }
+}
+
+/// The two folders the keys live in, taken over from whoever made them.
+fn protect_dirs(data_dir: &Path) -> Result<(), String> {
     // Parent first: once it's protected, the folder under it can't be swapped.
     if let Some(parent) = data_dir.parent() {
         protect_dir(parent, PARENT_DIR_SDDL).map_err(elevated)?;
     }
-    protect_dir(data_dir, KEY_DIR_SDDL).map_err(elevated)?;
+    protect_dir(data_dir, KEY_DIR_SDDL).map_err(elevated)
+}
+
+/// Adds a hint to permission errors.
+fn elevated(e: String) -> String {
+    format!("{e}. The device service has to run as SYSTEM")
+}
+
+fn make_software_key(data_dir: &Path, seed_file: &Path) -> Result<MachineKeys, String> {
+    protect_dirs(data_dir)?;
+    let (key, seed) = DeviceKey::generate()?;
+    write_new(seed_file, &dpapi(seed.as_slice(), true)?)?;
+    Ok((key, None))
+}
+
+// Folders, then the two TPM keys, then the ML-DSA seed sealed to the TPM.
+fn make_keys(data_dir: &Path, seed_file: &Path) -> Result<MachineKeys, String> {
+    protect_dirs(data_dir)?;
     let sign = TpmKey::open_or_create(SIGN_KEY, TpmAlg::EcdsaP256, true).map_err(elevated)?;
     let seal = TpmKey::open_or_create(SEAL_KEY, TpmAlg::Rsa2048, true).map_err(elevated)?;
     let (key, seed) = DeviceKey::generate()?;
@@ -147,7 +197,7 @@ fn make_keys(data_dir: &Path, seed_file: &Path) -> Result<(DeviceKey, TpmKey), S
         return Err("the TPM could not unseal what it sealed".into());
     }
     write_new(seed_file, &sealed)?;
-    Ok((key, sign))
+    Ok((key, Some(sign)))
 }
 
 // Once the server has enrolled this machine: record the id it assigned.
@@ -258,6 +308,17 @@ mod tests {
         assert!(err.contains("not owned by SYSTEM"), "{err}");
         assert!(!dir.join(crate::device_service::ID_FILE).exists());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_software_seed_is_stored_encrypted_and_opens_again() {
+        let seed = [7u8; 32];
+        let stored = dpapi(&seed, true).unwrap();
+        assert!(!stored.windows(8).any(|w| w == [7u8; 8]), "the seed is readable in the file");
+        assert_eq!(dpapi(&stored, false).unwrap().as_slice(), seed);
+        let mut changed = stored.to_vec();
+        *changed.last_mut().unwrap() ^= 1;
+        assert!(dpapi(&changed, false).is_err());
     }
 
     #[test]

@@ -19,7 +19,7 @@
 
 // Sections of this file:
 //   who is calling, and what may they sign   (caller_role, purpose_allowed)
-//   the key itself                           (TpmSigner, load_signer)
+//   the key itself                           (EnrolledSigner, load_signer)
 //   the pipe server                          (serve, handle, answer)
 //   Windows service boilerplate              (bottom)
 // The design: even a helper of ours may only get signatures for the few message
@@ -30,7 +30,6 @@ use crate::attestation::{Attestor, AK_KEY};
 use crate::device_key::DeviceKey;
 use crate::signer::{DeviceSignature, DeviceSigner};
 use crate::tpm::TpmKey;
-use zeroize::Zeroizing;
 use crate::viewer::valid_content_id as valid_uuid;
 use base64::Engine;
 use serde_json::{json, Value};
@@ -129,25 +128,24 @@ pub const SIGN_KEY: &str = "RUDRM-Device-Sign";
 pub const SEAL_KEY: &str = "RUDRM-Device-Seal";
 /// File holding the TPM-sealed ML-DSA seed, next to `device.json`.
 pub const SEED_FILE: &str = "seed.sealed";
+/// The same seed on a machine without a TPM 2.0, encrypted by Windows for SYSTEM.
+pub const SOFTWARE_SEED_FILE: &str = "seed.dpapi";
 /// File holding `{"deviceId": ...}` once the server has enrolled this machine.
 pub const ID_FILE: &str = "device.json";
 
-/// The enrolled key: ML-DSA-65 from a seed the TPM sealed, unsealed once and
-/// kept in memory, and an ECDSA P-256 key that never leaves the TPM.
 // The production implementation of DeviceSigner: both halves of the key.
-/// The enrolled device key: ML-DSA-65 unsealed from the TPM into memory, plus
-/// the ECDSA P-256 TPM key that signs beside it and never leaves the chip.
-pub struct TpmSigner {
+/// The enrolled device key: ML-DSA-65 unsealed once and kept in memory, plus the
+/// ECDSA P-256 key that signs beside it and never leaves the TPM. A machine
+/// without a TPM 2.0 has only the first.
+pub struct EnrolledSigner {
     device_id: String,
     key: DeviceKey,
-    tpm: TpmKey,
-    /// None on a TPM that can't make an attestation key; proofs then carry no quote.
+    tpm: Option<TpmKey>,
+    /// None without a TPM, or on a TPM that can't make an attestation key; proofs then carry no quote.
     attestor: Option<Attestor>,
 }
 
-impl TpmSigner {
-    // Check nobody could have planted the files, read the sealed seed, have the TPM
-    // decrypt it.
+impl EnrolledSigner {
 /// Loads the enrolled key from the data directory, refusing anything a user
 /// could have planted: directory, parent, and key files must be SYSTEM-owned
 /// (or absent), then the TPM unseals the seed.
@@ -156,36 +154,29 @@ impl TpmSigner {
 /// `Err` if ownership checks fail, files are missing or malformed, or the
 /// TPM cannot unseal.
     pub fn load(dir: &Path) -> Result<Self, String> {
-        // Nothing a user could have planted or could change.
-        crate::enroll::system_owned(dir)?;
-        if let Some(parent) = dir.parent() {
-            crate::enroll::system_owned(parent)?;
+        let (key, tpm) = crate::enroll::load_keys(dir)?;
+        // Checked before it is read, like the seed.
+        if dir.join(ID_FILE).exists() {
+            crate::enroll::system_owned(&dir.join(ID_FILE))?;
         }
-        for file in [SEED_FILE, ID_FILE] {
-            if dir.join(file).exists() {
-                crate::enroll::system_owned(&dir.join(file))?;
-            }
-        }
-        let device_id = read_device_id(dir)?;
-        let sealed = std::fs::read(dir.join(SEED_FILE)).map_err(|e| format!("reading {SEED_FILE}: {e}"))?;
-        let seed = TpmKey::open(SEAL_KEY, true)?.decrypt_oaep_sha256(&sealed)?;
-        let seed: Zeroizing<[u8; 32]> = Zeroizing::new(seed.as_slice().try_into().map_err(|_| "the sealed seed is not 32 bytes")?);
-        Ok(Self { device_id, key: DeviceKey::from_seed(&seed), tpm: TpmKey::open(SIGN_KEY, true)?, attestor: Attestor::open(AK_KEY, SIGN_KEY, true).ok() })
+        let attestor = tpm.as_ref().and_then(|_| Attestor::open(AK_KEY, SIGN_KEY, true).ok());
+        Ok(Self { device_id: read_device_id(dir)?, key, tpm, attestor })
     }
 }
 
-impl DeviceSigner for TpmSigner {
+impl DeviceSigner for EnrolledSigner {
     fn device_id(&self) -> &str {
         &self.device_id
     }
     fn has_tpm(&self) -> bool {
-        true
+        self.tpm.is_some()
     }
     fn sign(&self, nonce: &str, purpose: &str) -> Result<DeviceSignature, String> {
         let input = signing_input(nonce, purpose);
         Ok(DeviceSignature {
             signature: self.key.sign(input.as_bytes()),
-            tpm_signature: Some(self.tpm.sign_sha256_p1363(input.as_bytes())?.to_vec()), quote: self.attestor.as_ref().and_then(|a| a.quote(input.as_bytes()).ok()),
+            tpm_signature: self.tpm.as_ref().map(|t| t.sign_sha256_p1363(input.as_bytes())).transpose()?.map(|s| s.to_vec()),
+            quote: self.attestor.as_ref().and_then(|a| a.quote(input.as_bytes()).ok()),
         })
     }
 }
@@ -208,18 +199,18 @@ pub(crate) fn read_device_id(dir: &Path) -> Result<String, String> {
 #[derive(Debug, PartialEq)]
 /// Where the device key should come from for this machine.
 pub enum SignerSource {
-    /// Enrolled: the TPM-sealed key in the data directory.
-    Tpm,
+    /// The key the service made, in the data directory.
+    Enrolled,
     /// Developer machine: a key file from the config, no sealed seed.
     File,
     /// Nothing yet: the service is still enrolling this machine.
     None,
 }
 
-/// An enrolled machine uses its TPM-sealed key and nothing else.
+/// An enrolled machine uses the key its service made and nothing else.
 pub fn signer_source(dir: &Path, device_key: Option<&Path>) -> SignerSource {
-    if dir.join(SEED_FILE).exists() {
-        SignerSource::Tpm
+    if dir.join(SEED_FILE).exists() || dir.join(SOFTWARE_SEED_FILE).exists() {
+        SignerSource::Enrolled
     } else if device_key.is_some() {
         SignerSource::File
     } else {
@@ -232,9 +223,9 @@ pub fn signer_source(dir: &Path, device_key: Option<&Path>) -> SignerSource {
 /// an enrolled key needs no settings.
 pub fn load_signer(cfg: Option<AgentConfig>, dir: &Path) -> Result<Arc<dyn DeviceSigner>, String> {
     match (signer_source(dir, cfg.as_ref().and_then(|c| c.device_key.as_deref())), cfg) {
-        (SignerSource::Tpm, _) => Ok(Arc::new(TpmSigner::load(dir)?)),
+        (SignerSource::Enrolled, _) => Ok(Arc::new(EnrolledSigner::load(dir)?)),
         (SignerSource::File, Some(cfg)) => crate::signer::signer_from_config(&cfg),
-        _ => Err("no device key yet: the service is still enrolling this machine (it has no TPM-sealed device key and no DeviceKey file is set)".into()),
+        _ => Err("no device key yet: the service is still enrolling this machine (it has made no device key and no DeviceKey file is set)".into()),
     }
 }
 
@@ -764,9 +755,12 @@ mod tests {
         assert_eq!(with_key(Some("device.key")), SignerSource::File);
         std::fs::write(dir.join("seed.sealed"), b"x").unwrap();
         // Enrolled but not yet told its id: never fall back to a key file.
-        assert_eq!(with_key(Some("device.key")), SignerSource::Tpm);
+        assert_eq!(with_key(Some("device.key")), SignerSource::Enrolled);
         std::fs::write(dir.join("device.json"), br#"{"deviceId":"d"}"#).unwrap();
-        assert_eq!(with_key(Some("device.key")), SignerSource::Tpm);
+        assert_eq!(with_key(Some("device.key")), SignerSource::Enrolled);
+        // The same on a machine without a TPM.
+        std::fs::rename(dir.join("seed.sealed"), dir.join("seed.dpapi")).unwrap();
+        assert_eq!(with_key(Some("device.key")), SignerSource::Enrolled);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -775,8 +769,12 @@ mod tests {
         let dir = temp_dir("enrolled");
         std::fs::write(dir.join("seed.sealed"), b"x").unwrap();
         // The folder isn't SYSTEM's, so nothing in it is trusted: an error, and the seed untouched.
-        assert!(crate::enroll::load_or_create_keys(&dir).is_err());
-        assert_eq!(std::fs::read(dir.join("seed.sealed")).unwrap(), b"x");
+        for seed in ["seed.sealed", "seed.dpapi"] {
+            std::fs::write(dir.join(seed), b"x").unwrap();
+            assert!(crate::enroll::load_or_create_keys(&dir).is_err());
+            assert_eq!(std::fs::read(dir.join(seed)).unwrap(), b"x");
+            std::fs::remove_file(dir.join(seed)).unwrap();
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -870,7 +868,7 @@ mod tests {
             .output()
             .unwrap();
         assert!(owned.status.success());
-        let err = TpmSigner::load(&dir).err().unwrap();
+        let err = EnrolledSigner::load(&dir).err().unwrap();
         assert!(err.contains("not owned by SYSTEM or Administrators"), "{err}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -884,7 +882,7 @@ mod tests {
         let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&target).output().unwrap();
         assert!(made.status.success());
         for err in [
-            TpmSigner::load(&link).err().unwrap(),
+            EnrolledSigner::load(&link).err().unwrap(),
             crate::enroll::protect_dir(&link, crate::enroll::KEY_DIR_SDDL).err().unwrap(),
         ] {
             assert!(err.contains("is a link"), "{err}");

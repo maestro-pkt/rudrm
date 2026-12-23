@@ -250,12 +250,10 @@ if ($CaBundle) {
   }
 }
 
-# This PC's TPM decides how much of RUDRM it can support: Tier E and Office clip signing need
-# the TPM-sealed device key (enrollment fails without one), so without a TPM 2.0 this machine
-# gets Tier D only - no Tier E browser policy is written, and both logs say so plainly.
+# A PC without a TPM 2.0 can still be enrolled, but only by an administrator, and its key is
+# then in a file instead of a chip. Note it for whoever reads the log; nothing depends on it.
 # Detected the way the agent detects it (TBS device info, version 2.0) because the registry
-# and CIM views are not reliably readable at install time. Detection failure must never fail
-# the install itself, hence the catch-all around the check (the warning path is outside it).
+# and CIM views are not reliably readable at install time. Must never fail the install.
 $tpm20 = $false
 try {
     Add-Type -TypeDefinition @'
@@ -275,14 +273,8 @@ public static class TpmCheck {
 '@ -ErrorAction Stop
     $tpm20 = [TpmCheck]::Present20()
   } catch { }
-  if (-not $tpm20) {
-    if ($TierE -eq "1" -or $Office -eq "1") {
-      $warn = "WARNING {0} Configure: no TPM 2.0 was detected on this PC, so it can support at most Tier D. Tier E and the Office add-ins need a TPM-sealed device key and enrollment will fail without one; installing Tier D only (no Tier E browser policy written)." -f (Get-Date -Format s)
-      $TierE = ""
-      $Office = ""
-    } else {
-      $warn = "WARNING {0} Configure: no TPM 2.0 was detected on this PC (Tier D only was selected, which is all this machine can support). Tier E and device enrollment need a TPM 2.0." -f (Get-Date -Format s)
-    }
+  if (-not $tpm20 -and ($TierE -eq "1" -or $Office -eq "1")) {
+    $warn = "WARNING {0} Configure: no TPM 2.0 was detected on this PC. An administrator has to approve it under Admin > Devices before Tier E and the Office add-ins work, and its device key is kept in a file." -f (Get-Date -Format s)
     [Console]::WriteLine($warn)
     try { New-Item -ItemType Directory -Force -Path $dataDir | Out-Null } catch { }
     Add-Content -LiteralPath (Join-Path $dataDir "msi-setup.log") -Value $warn -ErrorAction SilentlyContinue

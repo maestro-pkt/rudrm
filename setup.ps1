@@ -322,15 +322,15 @@ $oldProfiles = @("$($current['COMPOSE_PROFILES'])".Split(',') | Where-Object { $
 $logs = Read-YesNo 'Run OpenSearch for logs, audit search, metrics and alerts? (about 2.5 GB more memory)' ($oldProfiles -contains 'opensearch')
 $monitoring = Read-YesNo 'Run Prometheus and Grafana for metrics percentiles, Postgres metrics and alerts too? (http://127.0.0.1:3300, about 900 MB more)' ($oldProfiles -contains 'monitoring')
 
-$requireTpm = Read-YesNo 'Tier E: accept only PCs whose keys are in a TPM? (recommended for real use)' ($current['DEVICE_REQUIRE_TPM'] -eq '1' -or -not $existing)
-$attestation = Read-Choice 'Tier E: check that the TPM is genuine and the PC booted safely?' @(
-  @('off', 'Off'),
-  @('report', 'Report: record the result, refuse nobody'),
-  @('require', "Require: refuse PCs that fail. Needs TPM makers' certificates in pki/$pkiName/ek-ca")
-) $(if ($current['DEVICE_ATTESTATION']) { $current['DEVICE_ATTESTATION'] } else { 'off' })
-if ($attestation -ne 'off' -and ($buildPki -or -not (Test-Path (Join-Path $pki 'ek-ca/*')))) {
-  Write-Problem "pki/$pkiName/ek-ca will be empty, so no TPM can be verified$(if ($attestation -eq 'require') { ' and no PC can enroll' }) until you add the certificates (site/configure/devices.md)."
+$attestation = Read-Choice 'Which PCs may use the Office add-ins and the protected viewer (Tier E)?' @(
+  @('report', 'A PC with a verified TPM gets in by itself; an administrator approves the others (recommended)'),
+  @('require', 'The same, and refuse a verified PC that did not boot safely (Secure Boot off, for example)'),
+  @('off', 'An administrator approves every PC (TPMs are not checked)')
+) $(if ($current['DEVICE_ATTESTATION']) { $current['DEVICE_ATTESTATION'] } elseif ($existing) { 'off' } else { 'report' })
+if ($attestation -ne 'off') {
+  Write-Note 'A verified TPM proves a real PC, not one of yours: any PC that can reach this server can enroll. People still need their own certificate to open anything.'
 }
+$requireTpm = Read-YesNo 'Refuse PCs without a TPM key, unless an administrator approved them that way? (recommended for real use)' ($current['DEVICE_REQUIRE_TPM'] -eq '1' -or -not $existing)
 
 # --- 6 (questions). MSI ----------------------------------------------------------------------
 
@@ -512,6 +512,12 @@ try {
     Assert-Native 'user-pki.ps1'
     $adminPasswords[$who] = $password
   }
+  if ($attestation -ne 'off') {
+    # Not worth failing the whole setup: without them every PC waits for an administrator.
+    try { & (Join-Path $repo 'pki/tpm-makers.ps1') -Out $pkiName | Out-Host }
+    catch { Write-Problem "Could not get the TPM makers' certificates: $($_.Exception.Message) Every PC will wait for approval until you run: pki/tpm-makers.ps1 -Out $pkiName" }
+  }
+
   # The containers write the PKI as root, and make-pki.sh leaves it readable by everyone, CA keys
   # included. Give it to this account alone; the containers run as root, so they still read it.
   if (-not $onWindows) {

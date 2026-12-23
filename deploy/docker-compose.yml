@@ -166,9 +166,12 @@ services:
   #   docker compose --profile opensearch up -d
   # audit-shipper reads new audit_log rows and posts them to Vector, which also reads the
   # RUDRM containers' logs and scrapes the server's metrics (nuxt-mtls:9464), and writes all
-  # three to OpenSearch; the alerts are OpenSearch Alerting monitors. (Prometheus and Grafana
-  # were removed 2026-12-12: OpenSearch is the one place for dashboards and alerts.) OpenSearch Dashboards on
+  # three to OpenSearch; the alerts are OpenSearch Alerting monitors. OpenSearch Dashboards on
   # http://127.0.0.1:5601 (admin / OPENSEARCH_ADMIN_PASSWORD). Chosen over Loki on 2026-12-12.
+  # Metrics are also scraped directly by Prometheus (profile `monitoring`, below) when that
+  # profile runs: OpenSearch keeps the logs and the audit log, Prometheus/Grafana keep the
+  # metric percentiles OpenSearch can't (Vector stores a histogram's count and sum, not its
+  # buckets) and Postgres internals. The two alert sets overlap; see site/monitor/metrics.md.
   audit-shipper:
     image: postgres:17-alpine
     profiles: ['opensearch']
@@ -262,6 +265,60 @@ services:
       opensearch:
         condition: service_healthy
     restart: 'no'
+
+  # Metrics and alerts (site/monitor/metrics.md): `docker compose --profile monitoring up -d`
+  # (add `--profile opensearch` too if Vector's own metrics should be scraped). Prometheus
+  # scrapes the server's metrics (nuxt-mtls:9464, the same endpoint Vector scrapes) and
+  # Postgres; Grafana shows the dashboards provisioned from deploy/monitoring/. Independent
+  # of the opensearch profile: either, both or neither may run. Only Grafana is published, on
+  # 127.0.0.1 (3300, or GRAFANA_HOST_PORT if taken). Restored 2026-12-23 after the 2026-12-12
+  # removal for an OpenSearch-only stack: percentiles and Postgres metrics were the gap.
+  prometheus:
+    image: prom/prometheus:latest
+    profiles: ['monitoring']
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ${DRM_DATA_DIR:-./data}/prometheus_data:/prometheus
+    mem_limit: 512m
+    restart: unless-stopped
+    # :9090 not published: Grafana reads it over the compose network and shows its alert
+    # rules (Alerting -> Alert rules). docker-compose.debug.yml publishes it on 127.0.0.1.
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:latest
+    profiles: ['monitoring']
+    environment:
+      DATA_SOURCE_NAME: postgresql://drm:drm@postgres:5432/drm?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:latest
+    profiles: ['monitoring']
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      # Dev default; set GRAFANA_ADMIN_PASSWORD for anything shared (setup.ps1 generates one).
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-rudrm-dev}
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/rudrm-overview.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ${DRM_DATA_DIR:-./data}/grafana_data:/var/lib/grafana
+    ports:
+      # GRAFANA_HOST_PORT if 3300 is taken (Windows sometimes reserves ports).
+      - '127.0.0.1:${GRAFANA_HOST_PORT:-3300}:3000'
+    depends_on:
+      - prometheus
+    restart: unless-stopped
 
   # The single front door, and the only way in (site/install/front-door.md):
   # https://<server name> (the app, TLS passed through to nuxt-mtls untouched),
@@ -444,4 +501,3 @@ services:
       openbao-init:
         condition: service_completed_successfully
     restart: 'no'
-

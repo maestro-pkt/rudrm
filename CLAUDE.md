@@ -61,7 +61,7 @@ Run from `server/`:
   run it any time you rebuild the PKI or reset the DB.
 - `npm run db:studio` — Drizzle Studio.
 
-Run from `deploy/`. **Choose a PKI first** (2026-12-19): `docker-compose.yml` has no default `PKI_DIR`, so copy a scenario file to `deploy/.env` (`local.env` test PKI + file keys, `local-openbao.env`, `local-kms.env`, `enterprise.env`; `production.env` is not read by Compose) or pass `--env-file`. They choose compose files with `COMPOSE_FILE`; the OCSP responders live in the optional `docker-compose.pki-local.yml`, so an enterprise stack has none. The `pki` profile no longer exists. `sample.env` is gone. Container state is not in Docker volumes: every former named volume is a subdirectory of `DRM_DATA_DIR` (default `./data`, set in the scenario files; the test stack pins `deploy/data-test`). `setup.ps1` copies a pre-switch install's volumes into it.
+Run from `deploy/`. **Choose a PKI first** (2026-12-19): `docker-compose.yml` has no default `PKI_DIR`, so copy a scenario file to `deploy/.env` (`local.env` test PKI + file keys,  `local-openbao.env`, `local-kms.env`, `enterprise.env`; `production.env` is not read by Compose) or pass `--env-file`. They choose compose files with `COMPOSE_FILE`; the OCSP responders live in the  optional `docker-compose.pki-local.yml`, so an enterprise stack has none. The `pki` profile no longer exists. `sample.env` is gone. Container state is not in Docker volumes: every former named volume is a subdirectory of `DRM_DATA_DIR` (default `./data`, set in the scenario files; the test stack pins `deploy/data-test`). `setup.ps1` copies a pre-switch install's volumes into it.
 
 - `docker compose up -d --build` — builds the Nuxt dev image and starts `proxy` (the front door), `nuxt` (plain
   HTTP, not published), `postgres`, and `rustfs`; `rustfs-init`
@@ -73,8 +73,8 @@ Run from `deploy/`. **Choose a PKI first** (2026-12-19): `docker-compose.yml` ha
   responders. Needs `pki/out` to exist first (above) and the DB seeded (`docker compose exec
   nuxt-mtls npm run db:seed`).
 - **Published ports (user's rule, 2026-12-12, tightened 2026-12-20): only the front door** - the
-  proxy on `${PROXY_BIND:-127.0.0.1}:${PROXY_HOST_PORT:-443}` is the only way to the app, and OpenSearch Dashboards is on `127.0.0.1:5601`. The mTLS app (`8443`) and dev UI (`3000`) are NOT published; `docker-compose.debug.yml` publishes them on 127.0.0.1, and the Vitest suite and `tests/manual` default to `https://localhost:8443`, so run them with that overlay (or `DRM_SERVER=https://localhost:443`). Postgres, RustFS (`:9000`/`:9001`), the OCSP
-  responders (`:8888`/`:8889`; `docker-compose.pki-local.debug.yml`), the server's metrics (`:9464`) and OpenSearch (`:9200`) stay on
+  proxy on `${PROXY_BIND:-127.0.0.1}:${PROXY_HOST_PORT:-443}` is the only way to the app, OpenSearch Dashboards is on `127.0.0.1:5601`, and Grafana (profile `monitoring`) is on `127.0.0.1:3300`. The mTLS app (`8443`) and dev UI (`3000`) are NOT published; `docker-compose.debug.yml` publishes them on 127.0.0.1, and the Vitest suite and `tests/manual` default to `https://localhost:8443`, so run them with that overlay (or `DRM_SERVER=https://localhost:443`). Postgres, RustFS (`:9000`/`:9001`), the OCSP
+  responders (`:8888`/`:8889`; `docker-compose.pki-local.debug.yml`), the server's metrics (`:9464`), OpenSearch (`:9200`) and Prometheus (`:9090`) stay on
   the compose network. Don't add `ports:` to the main file for convenience; for manual checks add
   `-f docker-compose.yml -f docker-compose.debug.yml`, which publishes them on 127.0.0.1.
 - `$env:KMS_PROVIDER="kmip"; docker compose --profile kms up -d` — Eviden KMS
@@ -98,8 +98,13 @@ Run from `deploy/`. **Choose a PKI first** (2026-12-19): `docker-compose.yml` ha
   runs the whole suite through it.
 - `docker compose --profile opensearch up -d` — logs, the audit log, metrics and
   alerts, all in OpenSearch (Dashboards on 127.0.0.1:5601). See "Monitoring" and "Logs and audit
-  events" below. There is no Prometheus or Grafana any more (removed 2026-12-12, user's choice:
-  one stack).
+  events" below.
+- `docker compose --profile monitoring up -d` — Prometheus + Grafana + postgres-exporter
+  (restored 2026-12-23 as an independent profile alongside OpenSearch; Grafana on
+  127.0.0.1:3300, admin / `GRAFANA_ADMIN_PASSWORD`, default `rudrm-dev`). Prometheus scrapes
+  `nuxt-mtls:9464` directly (15 s), keeping histogram buckets OpenSearch lacks, so Grafana has
+  percentiles and Postgres metrics. `setup.ps1` asks about `opensearch` and `monitoring`
+  separately. Test: `p9-monitoring.test.ts` P9-98 (skipped unless the profile runs).
 - `docker compose down` / `docker compose down` — stop and remove containers (the contents of the data directory persist across this; reset one service by deleting its subdirectory, e.g. `postgres_data`).
 
 Run from `agent/` (needs a Rust toolchain + MSVC linker - installed this machine via `winget
@@ -607,7 +612,10 @@ Enrollment: `POST /api/enroll/challenge` (stateless sealed challenge, `utils/att
 (migrations 0018, 0019). Boot: `POST /api/attest/boot` replays the TCG log (`utils/boot-log.ts`), and
 under require `authenticateDevice` wants a quote of exactly PCRs 0,2,4,7,11-14 matching a passing
 report. Agent: `attestation.rs`, `enroll_client::boot_loop`. Tests: `p13-attestation.test.ts`,
-`tests/unit/{tpm,boot-log,ek-cert}.test.ts`. Not yet run with the installed service on a fleet PC.
+`tests/unit/{tpm,boot-log,ek-cert}.test.ts`. **Auto-approval (2026-12-23)**: under `report`/`require` a verified TPM is admitted at once
+(`devices.method = 'tpm'`, `admitAtOnce` in `enrollment.ts`); `turnedAway` keeps a retired/rejected TPM out even with new
+keys. A PC without a TPM 2.0 makes a DPAPI-encrypted file key (`seed.dpapi`), sends `noTpm`, and always waits; approving it sets
+`hardware = exempt`. `pki/tpm-makers.ps1` fills `ek-ca` from Microsoft's TrustedTpm.cab. T-44, T-45. Not yet run with the installed service on a fleet PC.
 
 Not implemented: protection of WebView2's renderers,
 Authenticode-signing of the agent. See `agent/README.md`.
@@ -836,8 +844,10 @@ in those utils are thin timed wrappers over `*Untimed` originals. `appendAudit` 
 audited event by type, which is how licenses, leases, shares, revocations and extensions are
 counted; don't add per-route counters for those. **Labels never carry people or content** (no
 user ids, emails, fingerprints, content ids, titles); `p9-cross-site.test.ts` P9-52 checks it.
-**Collected by Vector, not Prometheus** (2026-12-12; Prometheus, Grafana and postgres-exporter
-were removed, user's choice): `deploy/logging/vector.yaml` scrapes `nuxt-mtls:9464` every 30 s,
+**Collected by Vector into OpenSearch, and scraped directly by Prometheus** (Prometheus/Grafana
+were removed 2026-12-12 for a one-stack OpenSearch setup, then restored 2026-12-23 as the
+independent `monitoring` profile — `deploy/monitoring/`, Grafana on 127.0.0.1:3300):
+`deploy/logging/vector.yaml` scrapes `nuxt-mtls:9464` every 30 s,
 flattens each sample (labels lifted to keyword fields, plus a readable `label`; counters stay
 cumulative; histograms keep only count and sum, so averages, not percentiles) into
 `rudrm-metrics-YYYY.MM.DD`, kept 7 days (ISM policy in `init.sh`). Dashboard "RUDRM - Server

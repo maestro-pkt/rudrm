@@ -2,7 +2,7 @@
 
 <DiagramZoom />
 
-Same installer, different hardware. This PC has a TPM 2.0, so the device service can make its keys, enroll, and — once an administrator approves (or a company machine certificate admits it at once) — sign. Alice then creates content addressed to Bob, and Bob reads it on Tier D from any browser.
+Same installer, different hardware. This PC has a TPM 2.0, so the device service can make its keys, enroll, and — once the server has verified the TPM (or a company machine certificate, or an administrator, admits it) — sign. Alice then creates content addressed to Bob, and Bob reads it on Tier D from any browser.
 
 ## What Alice does
 
@@ -16,6 +16,7 @@ Installs the MSI and starts the PC. When the tray shows a waiting code (`AB12-CD
 
 **Admission.** In `handleEnroll` (`server/server/utils/enrollment.ts:113-214`) the nonce is spent first, both signatures are verified, and then:
 
+- with `DEVICE_ATTESTATION` set to `report` or `require`, a **verified TPM** enrolls the machine immediately, method `tpm`, retiring any older device with the same TPM. A TPM an administrator rejected or retired waits instead;
 - a **valid company machine certificate** (chain to the configured CA, CRL current, client-auth purpose, key signs the same bytes) enrolls the machine immediately, method `machine_cert`, retiring any older device under the same DNS identity;
 - under `DEVICE_ATTESTATION=require`, a certificate alone no longer admits — the machine also needs verified TPM evidence, or it waits;
 - otherwise the request is queued.

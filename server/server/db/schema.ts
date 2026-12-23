@@ -48,7 +48,7 @@ export const deviceStatusEnum = pgEnum("device_status", ["active", "revoked"]);
 /** Fleet-enrollment queue state: pending admin approval, approved, or rejected. */
 export const enrollmentStatusEnum = pgEnum("enrollment_status", ["pending", "approved", "rejected"]);
 /** How a device was admitted: company machine cert, admin approval, or the dev seed. */
-export const deviceMethodEnum = pgEnum("device_method", ["machine_cert", "approval", "seed"]);
+export const deviceMethodEnum = pgEnum("device_method", ["machine_cert", "approval", "seed", "tpm"]);
 /** Office target apps a clip can be redeemed into. */
 export const targetAppEnum = pgEnum("target_app", ["word", "ppt", "outlook"]);
 /** Whether a share/clip covers the whole item or a segment range. */
@@ -136,7 +136,10 @@ export const deviceEnrollments = pgTable("device_enrollments", {
   id: uuid().defaultRandom().primaryKey(),
   name: text().notNull(),
   mldsaSpkiDer: text("mldsa_spki_der").notNull(),
-  tpmSpkiDer: text("tpm_spki_der").notNull(),
+  // Null: a PC without a TPM 2.0. Only an administrator can admit it.
+  tpmSpkiDer: text("tpm_spki_der"),
+  // Its first failed TPM attestation is in the audit log (once per request is enough).
+  attestationFailed: boolean("attestation_failed").notNull().default(false),
   keyFingerprint: text("key_fingerprint").notNull(),
   machineIdentity: text("machine_identity"),
   reason: text(),

@@ -99,7 +99,7 @@ doesn't manage:
 | Variable | Default | Meaning |
 |---|---|---|
 | `DEVICE_ENROLL_CA_DIR` | `/pki/enroll-ca` | Folder, as the container sees it, with your company's machine-certificate CA and CRL. |
-| `DEVICE_EK_CA_DIR` | `/pki/ek-ca` | Folder, as the container sees it, with TPM makers' certificates. |
+| `DEVICE_EK_CA_DIR` | `/pki/ek-ca` | Folder, as the container sees it, with TPM makers' certificates (`pki/tpm-makers.ps1` fills it; setup runs that). |
 | `DEVICE_REVERIFY_DAYS` | `90` | How often a PC admitted by machine certificate must show it again. |
 | `OPENSEARCH_DASHBOARDS_HOST_PORT` | `5601` | Port for OpenSearch Dashboards on this computer. |
 | `OPENSEARCH_ADMIN_PASSWORD`, `VECTOR_OPENSEARCH_PASSWORD`, `AUDIT_SHIP_TOKEN` | random | Set them before OpenSearch first starts to choose your own. |

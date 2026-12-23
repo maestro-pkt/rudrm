@@ -31,6 +31,7 @@ export default defineEventHandler(async (event) => {
       // The whole fingerprint, shown beside the code: the code alone is for reading out loud.
       fingerprint: p.keyFingerprint,
       reason: p.reason,
+      keyStorage: p.tpmSpkiDer ? "tpm" : "software",
       hardware: p.hardware,
       ekMaker: p.ekMaker,
       machineIdentity: p.machineIdentity,

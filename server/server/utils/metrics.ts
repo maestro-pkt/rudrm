@@ -8,7 +8,8 @@
  * the compose network / 127.0.0.1). Labels are bounded and carry nothing
  * about people or content: no user ids, emails, fingerprints, content ids or
  * titles. Route labels have ids replaced by ":id". Scraped by Vector into
- * OpenSearch (not Prometheus); recorded by server/plugins/metrics.ts and
+ * OpenSearch and, when the `monitoring` compose profile runs, directly by
+ * Prometheus (deploy/monitoring/); recorded by server/plugins/metrics.ts and
  * timed() here, served by server.mjs.
  */
 import client from "prom-client";

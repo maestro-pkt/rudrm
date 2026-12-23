@@ -33,6 +33,8 @@ TODO:
 - [ ] A new use case for rudrm is community theater and the script licensing companies. The major companies (MTI and concord) license works, sell scripts, etc and for the newer big shows like Frozen Broadway they require that the scripts be returned. RUDRM would be a great way to license the work and as cast, crew, stage managers, etc come and go for the theater and the company to manage the back and forth.
   - [ ] One thing missing from RUDRM for this to be useful is being able to annotate/markup the protected content.
 
+- [ ] evaluate the security of this project. how content is protected and controled.
+
 ---
 
 ## User flow diagrams
@@ -87,7 +89,7 @@ Fair Use Rights Management (FURM)
 
 - [ ] postgres encryption? Can the KMS manage it?
 - [ ] does rustfs have encryption? Can the KMS manage it?
-- [ ] reinsert grafana and prometheus metrics for more robust metrics collection/visualization
+- [ ] reinsert grafana and prometheus metrics for more robust metrics collection/visualization; opensearch needs 2.5G of ram
 - [x] move pki out of regular docker-compose.yml and put it in a "supporting" compose that is optional. This will force the RUDRM infrastructure to be configured to use either an enterprise or local.
 - [ ] revisit monitoring in @docs\monitoring.md
 - [ ] once testing is complete, we should have different scripts that spins up different configurations for evaluation:

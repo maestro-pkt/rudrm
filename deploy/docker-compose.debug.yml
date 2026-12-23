@@ -9,6 +9,7 @@
 #                                                     check `netsh int ipv4 show excludedportrange protocol=tcp`)
 # RustFS       127.0.0.1:9000 S3 API, 127.0.0.1:9001 console (test plan P2-10)
 # Metrics      127.0.0.1:9464/metrics (the server's Prometheus-format endpoint; Vector scrapes it)
+# Prometheus   127.0.0.1:9090 (monitoring profile only; Grafana is loopback-published already)
 # OpenSearch   127.0.0.1:9200 (opensearch profile; https, admin / OPENSEARCH_ADMIN_PASSWORD)
 services:
   postgres:
@@ -21,3 +22,5 @@ services:
     ports: ["127.0.0.1:8443:8443", "127.0.0.1:9464:9464"]
   opensearch:
     ports: ["127.0.0.1:9200:9200"]
+  prometheus:
+    ports: ["127.0.0.1:9090:9090"]

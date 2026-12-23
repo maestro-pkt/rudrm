@@ -3,24 +3,25 @@
  * Fleet enrollment of new machines (POST /api/enroll; design:
  * site/history/fleet-enrollment-design.md). The request is signed by both
  * halves of the new device key, so the server knows the machine holds them.
- * With a valid company machine certificate (utils/machine-cert.ts) it is
- * enrolled at once; otherwise it waits in the approval queue (QUEUE_CAP,
+ * With a verified TPM (utils/attestation.ts) or a valid company machine
+ * certificate (utils/machine-cert.ts) it is enrolled at once; otherwise, and
+ * always for a PC without a TPM 2.0, it waits in the approval queue (QUEUE_CAP,
  * 30-day lifetime) for api/admin/device-enrollments. Re-enrollment of a known
- * device starts a new verification period; admitting by machine certificate
- * retires any other active device with the same company identity.
+ * device starts a new verification period; admitting at once
+ * retires any other active device with the same TPM or company identity.
  */
 import { createHash, createPublicKey, verify } from "node:crypto";
-import { and, count, eq, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, count, eq, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { revokeDeviceLicenses } from "./revoke";
 import { createError } from "h3";
 import { db } from "../db/index.ts";
 import { deviceEnrollments, devices, revocations } from "../db/schema.ts";
 import { appendAudit } from "./audit.ts";
-import { type Attestation, attestationMode, checkAttestation, type Evidence } from "./attestation.ts";
+import { type Attestation, type AttestationMode, attestationMode, checkAttestation, type Evidence } from "./attestation.ts";
 import { consumeNonce } from "./attestation-nonces.ts";
 import { deviceSigningInput, purposeDigest } from "./device-auth.ts";
 import { DEVICE_NAME_RE, isMlDsa65Spki, isP256Spki, keyFingerprint } from "./device-keys.ts";
-import { checkMachineCert } from "./machine-cert.ts";
+import { checkMachineCert, companyCertsConfigured } from "./machine-cert.ts";
 import { importMlDsa65PublicKeySpki, verifyMlDsa65 } from "./pqc.ts";
 
 /** Maximum queued (unauthenticated) enrollment requests retained. */
@@ -33,12 +34,16 @@ const MAX_CERT_BYTES = 8192;
 /** The enrollment request body: both device public keys, the name, a single-use nonce, and both signatures; optionally a company machine cert and TPM attestation evidence. */
 export interface EnrollBody {
   mlDsaSpki: string;
-  tpmSpki: string;
+  /** Absent on a PC without a TPM 2.0, which then says what it found in `noTpm`. */
+  tpmSpki?: string;
+  noTpm?: "none" | "1.2";
   attestation?: Attestation;
+  /** Why the PC sent no attestation, in its own words. Only ever shown, never trusted. */
+  attestationError?: string;
   name: string;
   nonce: string;
   signature: string;
-  tpmSignature: string;
+  tpmSignature?: string;
   machine?: { chain: string[]; signature: string };
 }
 
@@ -65,7 +70,7 @@ export function shortCode(fingerprint: string): string {
  * @param leafSha256Hex - hex SHA-256 of the machine-cert leaf, or "" without one.
  */
 export function enrollPurpose(b: Pick<EnrollBody, "mlDsaSpki" | "tpmSpki" | "name">, leafSha256Hex: string): string {
-  return `enroll\n${purposeDigest(`${b.mlDsaSpki}\n${b.tpmSpki}\n${b.name}\n${leafSha256Hex}`)}`;
+  return `enroll\n${purposeDigest(`${b.mlDsaSpki}\n${b.tpmSpki ?? ""}\n${b.name}\n${leafSha256Hex}`)}`;
 }
 
 const bad = (message: string, statusCode = 400) => createError({ statusCode, statusMessage: message });
@@ -78,7 +83,9 @@ const bad = (message: string, statusCode = 400) => createError({ statusCode, sta
 function checkShapes(b: Partial<EnrollBody> | undefined): asserts b is EnrollBody {
   if (!b || typeof b !== "object") throw bad("a JSON body is required");
   if (!isMlDsa65Spki(b.mlDsaSpki)) throw bad("mlDsaSpki must be an ML-DSA-65 public key (base64 SPKI)");
-  if (!isP256Spki(b.tpmSpki)) throw bad("TPM key must be an ECDSA P-256 public key (base64 SPKI)");
+  if (b.tpmSpki === undefined) {
+    if (b.noTpm !== "none" && b.noTpm !== "1.2") throw bad("without a TPM key, noTpm must be 'none' or '1.2'");
+  } else if (!isP256Spki(b.tpmSpki)) throw bad("TPM key must be an ECDSA P-256 public key (base64 SPKI)");
   if (typeof b.name !== "string" || !DEVICE_NAME_RE.test(b.name)) throw bad("name must be 1-64 letters, digits, '.', '_' or '-'");
   if (typeof b.nonce !== "string" || typeof b.signature !== "string") throw bad("nonce and signature are required");
   if (b.machine !== undefined) {
@@ -125,17 +132,19 @@ export async function handleEnroll(raw: Partial<EnrollBody> | undefined): Promis
   if (!verifyMlDsa65(importMlDsa65PublicKeySpki(body.mlDsaSpki), signed, Buffer.from(body.signature, "base64"))) {
     throw bad("signature does not verify", 401);
   }
-  if (!body.tpmSignature) throw bad("TPM signature required", 401);
-  if (!tpmVerifies(body.tpmSpki, signed, body.tpmSignature)) throw bad("TPM signature does not verify", 401);
+  if (body.tpmSpki) {
+    if (!body.tpmSignature) throw bad("TPM signature required", 401);
+    if (!tpmVerifies(body.tpmSpki, signed, body.tpmSignature)) throw bad("TPM signature does not verify", 401);
+  }
 
   // A company machine certificate, if it checks out, enrolls the machine without anyone approving it.
   let identity: string | undefined;
-  let reason = "no machine certificate";
+  let certReason = (await companyCertsConfigured()) ? "no machine certificate" : "";
   if (body.machine && chain) {
     const check = await checkMachineCert(chain, signed, Buffer.from(body.machine.signature, "base64"));
     if (check.ok) identity = check.identity;
     else if (check.badSignature) throw bad(check.reason, 401);
-    else reason = check.reason;
+    else certReason = check.reason;
   }
 
   // TPM key attestation. It was signed for with this request's keys, so it can
@@ -143,7 +152,7 @@ export async function handleEnroll(raw: Partial<EnrollBody> | undefined): Promis
   const mode = attestationMode();
   let evidence: Evidence | undefined;
   let attestationFailure: string | undefined;
-  if (mode !== "off" && body.attestation) {
+  if (mode !== "off" && body.attestation && body.tpmSpki) {
     const checked = checkAttestation(body.attestation, signed, body.tpmSpki);
     if (checked.ok) evidence = checked.evidence;
     else {
@@ -174,27 +183,37 @@ export async function handleEnroll(raw: Partial<EnrollBody> | undefined): Promis
     };
   }
 
-  // Under `require` a company certificate alone doesn't admit: the machine waits.
-  if (identity && (mode !== "require" || evidence)) return enrollByMachineCert(body, fingerprint, identity, attested, attestationFailure);
-  if (mode === "require" && !evidence) {
-    reason = `no verified TPM${attestationFailure ? ` (${attestationFailure})` : ""}`;
-  } else if (attestationFailure) {
-    reason = `${reason}; ${attestationFailure}`;
+  // Under `require` a company certificate alone doesn't admit, and a PC without a TPM is
+  // always an administrator's decision: the machine waits.
+  if (identity && body.tpmSpki && (mode !== "require" || evidence)) {
+    return admitAtOnce(body, fingerprint, { method: "machine_cert", identity }, attested, attestationFailure);
   }
+  // A verified TPM is enough by itself, unless an administrator has turned this PC away.
+  const refused = !!evidence && (await turnedAway(evidence.ekHash, fingerprint));
+  if (evidence && !refused) return admitAtOnce(body, fingerprint, { method: "tpm", ekHash: evidence.ekHash }, attested);
+  const tpmReason = refused ? "an administrator turned this PC away before" : whyNoTpm(body, mode, attestationFailure);
+  const reason = [tpmReason, certReason].filter(Boolean).join("; ");
 
   const cutoff = sql`now() - make_interval(days => ${REQUEST_LIFETIME_DAYS})`;
-  await db.delete(deviceEnrollments).where(and(inArray(deviceEnrollments.status, ["pending", "rejected"]), lt(deviceEnrollments.createdAt, cutoff)));
+  // A rejected TPM is remembered: forgotten, it would be admitted at once the next time.
+  await db.delete(deviceEnrollments).where(and(
+    lt(deviceEnrollments.createdAt, cutoff),
+    or(eq(deviceEnrollments.status, "pending"), and(eq(deviceEnrollments.status, "rejected"), isNull(deviceEnrollments.ekHash))),
+  ));
 
   return db.transaction(async (tx) => {
     const [existing] = await tx.select().from(deviceEnrollments).where(eq(deviceEnrollments.keyFingerprint, fingerprint)).limit(1);
     if (existing) {
-      if (evidence && existing.status === "pending" && existing.tpmSpkiDer === body.tpmSpki) {
-        await tx.update(deviceEnrollments).set(attested).where(eq(deviceEnrollments.id, existing.id));
-      }
-      // The first failure of a waiting request is noted on it, so once is all it can be logged.
-      if (attestationFailure && existing.status === "pending" && !existing.reason?.includes("TPM attestation")) {
-        await tx.update(deviceEnrollments).set({ reason: `${existing.reason}; ${attestationFailure}` }).where(eq(deviceEnrollments.id, existing.id));
-        await appendAudit("device.attestation_failed", null, null, { name: body.name, reason: attestationFailure }, tx);
+      if (existing.status === "pending") {
+        // Administrators see why it waits now, not why it first did.
+        await tx.update(deviceEnrollments).set({
+          reason, ...(existing.tpmSpkiDer === (body.tpmSpki ?? null) ? attested : {}),
+          ...(attestationFailure ? { attestationFailed: true } : {}),
+        }).where(eq(deviceEnrollments.id, existing.id));
+        // Logged once per request, so this unauthenticated route can't grow the log.
+        if (attestationFailure && !existing.attestationFailed) {
+          await appendAudit("device.attestation_failed", null, null, { name: body.name, reason: attestationFailure }, tx);
+        }
       }
       return existing.status === "rejected"
         ? ({ status: "rejected" } as const)
@@ -204,7 +223,7 @@ export async function handleEnroll(raw: Partial<EnrollBody> | undefined): Promis
     const [queued] = await tx.select({ n: count() }).from(deviceEnrollments).where(eq(deviceEnrollments.status, "pending"));
     if ((queued?.n ?? 0) >= QUEUE_CAP) throw bad("the enrollment queue is full; ask an administrator", 429);
     const [row] = await tx.insert(deviceEnrollments).values({
-      name: body.name, mldsaSpkiDer: body.mlDsaSpki, tpmSpkiDer: body.tpmSpki, keyFingerprint: fingerprint, reason, ...attested,
+      name: body.name, mldsaSpkiDer: body.mlDsaSpki, tpmSpkiDer: body.tpmSpki, keyFingerprint: fingerprint, reason, attestationFailed: !!attestationFailure, ...attested,
     }).onConflictDoNothing().returning({ id: deviceEnrollments.id });
     if (row) {
       await appendAudit("device.enroll_requested", null, null, { enrollmentId: row.id, name: body.name, code: shortCode(fingerprint), reason }, tx);
@@ -215,26 +234,51 @@ export async function handleEnroll(raw: Partial<EnrollBody> | undefined): Promis
   });
 }
 
+/** Why the TPM didn't get this PC in, for the administrator and the PC's own screen. */
+function whyNoTpm(body: EnrollBody, mode: AttestationMode, failure: string | undefined): string {
+  if (!body.tpmSpki) return body.noTpm === "1.2" ? "this PC has only a TPM 1.2, not a TPM 2.0" : "this PC has no TPM 2.0, or it is turned off";
+  if (mode === "off") return "this server does not check TPMs (DEVICE_ATTESTATION is off)";
+  if (failure) return failure;
+  // The PC's own text: one short line of it.
+  const said = typeof body.attestationError === "string" ? body.attestationError.replace(/[\p{C}\s]+/gu, " ").trim().slice(0, 300) : "";
+  return `the TPM could not be verified${said ? ` (the PC says: ${said})` : ""}`;
+}
+
 /**
- * Admits the machine, and retires any other active device that had the same company identity (a re-image).
- * Atomic per identity (advisory lock); retired devices' licenses are revoked after commit.
- * @param body - the validated enrollment body.
- * @param fingerprint - SHA-256 hex of the ML-DSA public key.
- * @param identity - the company machine-cert DNS identity.
- * @param attested - verified TPM evidence to record, if any.
- * @param attestationFailure - why attestation evidence was refused, if it was (audited).
+ * Whether an administrator rejected this TPM or key, or retired its device, and
+ * has not let the TPM back in since. New keys on the same TPM don't get around it.
  */
-async function enrollByMachineCert(
-  body: EnrollBody, fingerprint: string, identity: string, attested: Partial<Evidence> & { hardware?: "verified" },
-  attestationFailure: string | undefined,
+async function turnedAway(ekHash: string, fingerprint: string): Promise<boolean> {
+  const [rejected] = await db.select({ id: deviceEnrollments.id }).from(deviceEnrollments).where(and(
+    eq(deviceEnrollments.status, "rejected"), or(eq(deviceEnrollments.ekHash, ekHash), eq(deviceEnrollments.keyFingerprint, fingerprint)),
+  )).limit(1);
+  const [retired] = await db.select({ id: devices.id }).from(devices)
+    .innerJoin(revocations, and(eq(revocations.targetId, devices.id), eq(revocations.targetType, "device"), isNotNull(revocations.revokedBy)))
+    .where(eq(devices.ekHash, ekHash)).limit(1);
+  if (!rejected && !retired) return false;
+  const [active] = await db.select({ id: devices.id }).from(devices)
+    .where(and(eq(devices.ekHash, ekHash), eq(devices.status, "active"))).limit(1);
+  return !active;
+}
+
+/**
+ * Enrolls a machine nobody has to approve, by verified TPM or company certificate.
+ * One active device per TPM or company identity: a re-imaged PC replaces its old one.
+ */
+async function admitAtOnce(
+  body: EnrollBody, fingerprint: string,
+  by: { method: "machine_cert"; identity: string } | { method: "tpm"; ekHash: string },
+  attested: Partial<Evidence> & { hardware?: "verified" }, attestationFailure?: string,
 ): Promise<EnrollReply> {
+  const identity = by.method === "machine_cert" ? by.identity : undefined;
+  const same = by.method === "machine_cert" ? eq(devices.machineIdentity, by.identity) : eq(devices.ekHash, by.ekHash);
   const retired: string[] = [];
   const reply = await db.transaction(async (tx) => {
     // One enrollment per identity at a time, so two re-images can't both retire the other's device.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"device-identity:" + identity}))`);
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"device-identity:" + (by.method === "tpm" ? by.ekHash : by.identity)}))`);
     const old = await tx.select({ id: devices.id }).from(devices)
       // Not this key's own device: a retry that lost the race must not retire what the other attempt made.
-      .where(and(eq(devices.machineIdentity, identity), eq(devices.status, "active"), ne(devices.keyFingerprint, fingerprint)));
+      .where(and(same, eq(devices.status, "active"), ne(devices.keyFingerprint, fingerprint)));
     for (const { id } of old) {
       retired.push(id);
       await tx.update(devices).set({ status: "revoked" }).where(eq(devices.id, id));
@@ -243,7 +287,7 @@ async function enrollByMachineCert(
     }
     const [row] = await tx.insert(devices).values({
       name: body.name, mldsaSpkiDer: body.mlDsaSpki, keyFingerprint: fingerprint, tpmPublicKeySpkiDer: body.tpmSpki,
-      method: "machine_cert", machineIdentity: identity, verifiedAt: new Date(), ...attested,
+      method: by.method, ...(identity ? { machineIdentity: identity, verifiedAt: new Date() } : {}), ...attested,
     }).onConflictDoNothing().returning({ id: devices.id });
     if (!row) {
       const [again] = await tx.select({ id: devices.id }).from(devices).where(eq(devices.keyFingerprint, fingerprint)).limit(1);
@@ -252,7 +296,7 @@ async function enrollByMachineCert(
     }
     await tx.update(deviceEnrollments).set({ status: "approved", deviceId: row.id, decidedAt: new Date() })
       .where(and(eq(deviceEnrollments.keyFingerprint, fingerprint), eq(deviceEnrollments.status, "pending")));
-    await appendAudit("device.enrolled", null, null, { deviceId: row.id, name: body.name, method: "machine_cert", identity }, tx);
+    await appendAudit("device.enrolled", null, null, { deviceId: row.id, name: body.name, method: by.method, ...(identity ? { identity } : { ekMaker: attested.ekMaker }) }, tx);
     if (attestationFailure) await appendAudit("device.attestation_failed", null, null, { name: body.name, reason: attestationFailure }, tx);
     return { status: "enrolled", deviceId: row.id, ...(attested.hardware ? { attested: true } : {}) } as const;
   });
