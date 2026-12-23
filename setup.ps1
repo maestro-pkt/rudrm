@@ -639,15 +639,38 @@ Write-Host "   Certificates    $(Join-Path $pki 'classical/users') (<email>.p12;
 Write-Host "   Root to trust   $rootCrt"
 if ($logs) { Write-Host '   Dashboards      http://127.0.0.1:5601 (admin / OPENSEARCH_ADMIN_PASSWORD in deploy/.env)' }
 if ($monitoring) { Write-Host '   Grafana         http://127.0.0.1:3300 (admin / GRAFANA_ADMIN_PASSWORD in deploy/.env)' }
-if ($msi) { Write-Host "   MSI             $($msi.FullName)" }
-Write-Host "`nNext:"
-if (-not $resolves) { Write-Host "   - $domain doesn't resolve yet. Add a DNS record, or a hosts-file line on each PC: <this server's IP>  $domain" }
-if ($public) { Write-Host "   - Open TCP port $port in this machine's firewall if it has one." }
-Write-Host '   - On each PC: trust the root, import the person''s .p12 (site/install/pki-clients.md), then open the address.'
-Write-Host '   - Add people: site/configure/people.md. Approve PCs: Admin > Devices.'
-Write-Host "   - Back up pki/$pkiName, deploy/.env, server/.kms and the data directory ($dataDirSetting). Losing the keys loses the content."
+Write-Host "`nWindows installer (MSI):"
+if ($msi) { Write-Host "   $($msi.FullName)" }
+elseif ($msiError) { Write-Host '   Not built: see the error at the end.' }
+else { Write-Host '   Not built. To build it on Windows, run setup again and answer yes to the MSI, or see site/install/msi-build.md.' }
+Write-Host '   People need it only for the protected viewer (Tier E) and for Word, PowerPoint and Outlook.'
+
+$keyDir = switch ($provider) { 'openbao' { Join-Path $dataDir 'openbao_data' } 'kmip' { Join-Path $dataDir 'kms_data' } default { Join-Path $repo 'server/.kms' } }
+Write-Host "`nWhere the data is stored:"
+Write-Host "   Data folder     $dataDir"
+Write-Host "   Database        $(Join-Path $dataDir 'postgres_data')"
+Write-Host "   Content         $(Join-Path $dataDir 'rustfs_data') (encrypted)"
+Write-Host "   Master key      $keyDir"
+
+$steps = @(
+  if (-not $resolves) { "Make $domain resolve: add a DNS record, or this line to each PC's hosts file: <this server's IP>  $domain" }
+  if ($public) { "Open TCP port $port in this machine's firewall, if it has one." }
+  "Sign in as an administrator: on your PC, trust the root certificate, import your .p12, then open $url (site/install/pki-clients.md)."
+  "Add people: issue each one a certificate from the repo folder with  `$env:PKI_OUT_DIR='$pkiName'; ./pki/user-pki.ps1 add person@example.com  then Admin > People > Add person, and enroll the .crt (site/configure/people.md)."
+  'Give each person their own .p12, its password by another route, the root certificate and the address.'
+  'For Tier E or Office, install the MSI on their PCs, then approve any that wait in Admin > Devices (site/install/windows-msi.md).'
+  'Protect something: New item, choose who can open it and what they may do. Read site/guide/limits.md before using valuable content.'
+)
+Write-Host "`nStart using RUDRM:"
+for ($n = 0; $n -lt $steps.Count; $n++) { Write-Host "   $($n + 1). $($steps[$n])" }
+
+Write-Host "`nKeep it safe:"
+Write-Host "   - Back up the database and content in one place, and the master key, pki/$pkiName and deploy/.env in another (site/maintain/backup.md). Losing the keys loses the content."
 Write-Host "   - pki/$pkiName holds the CA keys. For content that matters, read site/install/production-pki.md first."
-if ($provider -eq 'openbao') { Write-Host "   - After a reboot OpenBao is sealed until you run `"docker compose up -d`" in deploy/. Its unseal key and root token are in $dataDirSetting/openbao_init." }
+if ($provider -eq 'openbao') {
+  Write-Host "   - OpenBao's unseal key and root token are in $(Join-Path $dataDir 'openbao_init'). Back them up with the keys."
+  Write-Host '   - After a reboot OpenBao is sealed, and nothing opens, until you run "docker compose up -d" in deploy/.'
+}
 Show-AdminPasswords   # again, last: the MSI build scrolls the first ones away
 if ($msiError) { Write-Problem "The server is fine, but the MSI was not built: $msiError"; exit 1 }
 exit 0

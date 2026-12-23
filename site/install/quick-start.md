@@ -21,7 +21,8 @@ Tier E rules, shows a summary, and then:
 2. builds the PKI without sample people, and issues a certificate for each administrator;
 3. writes `deploy/.env` and `server/.env`, builds the image and starts the stack;
 4. creates the database, then signs in as each administrator through the front door to check it works;
-5. on Windows, builds the [MSI](/install/msi-build) with your server address and CA already in it.
+5. on Windows, builds the [MSI](/install/msi-build) with your server address and CA already in it;
+6. prints what you need to start: the address, the certificates, where the MSI and the data are, the first steps, and what to back up.
 
 ::: code-group
 
