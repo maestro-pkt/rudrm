@@ -23,6 +23,10 @@ the content.
 This starts the server on one machine with a test certificate authority. The full guide, with the
 choices explained, is [site/install/quick-start.md](site/install/quick-start.md).
 
+**Guided:** `.\setup.ps1` (on Linux, `pwsh ./setup.ps1`) asks for your server name and settings, then
+builds the certificates, key server, server and Windows installer, and checks that sign-in works. The
+steps below are the same by hand, with sample people.
+
 You need Git and Docker with Compose. Running tests from the host also needs Node 24.7 or newer.
 
 **1. Build the test certificates** (PowerShell shown; on Linux use `"$(pwd):/pki"`):

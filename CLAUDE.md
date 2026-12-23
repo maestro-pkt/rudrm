@@ -31,6 +31,10 @@ Operator and contributor documentation is a VitePress site in `site/` (`cd site 
 
 ## Commands
 
+`setup.ps1` (repo root) is the guided installer: clone/pull, PKI, key backend, `deploy/.env`,
+start, seed the first admin, MSI. It drives the scripts below, so keep it in step when their
+parameters, the scenario `.env` files or the Compose volume/profile names change.
+
 Build the test PKI first (needed before anything mTLS-related will work) — see `pki/README.md`:
 
 ```sh

@@ -11,6 +11,40 @@ This page sets up the server and a test-grade PKI. It is enough to evaluate RUDR
 trial for a team. For content that matters, finish here, then read
 [How a deployment fits together](/guide/deployment-overview) and [PKI for production](/install/production-pki).
 
+## Guided setup
+
+`setup.ps1` in the repository root does everything on this page for you. It asks for the server
+name, organization, administrator, key storage (OpenBao, Eviden KMS or a file), port, logging and
+Tier E rules, shows a summary, and then:
+
+1. clones the repository, or offers a `git pull` if you run it from a checkout;
+2. builds the PKI without sample people, and issues the first administrator's certificate;
+3. writes `deploy/.env` and `server/.env`, builds the image and starts the stack;
+4. creates the database, then signs in as the administrator through the front door to check it works;
+5. on Windows, builds the [MSI](/install/msi-build) with your server address and CA already in it.
+
+::: code-group
+
+```powershell [Windows PowerShell]
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
+```
+
+```sh [Linux (needs PowerShell 7)]
+pwsh ./setup.ps1
+```
+
+:::
+
+You can run it again to change a setting, update the code or switch key storage: it keeps the PKI
+and the data, and moves the content keys to the new key storage. It rebuilds the PKI only after you
+type the folder's name, because that invalidates every certificate. The MSI also needs the build
+tools in [Build the MSI](/install/msi-build); the script lists any that are missing.
+
+It uses the PKI built here, so the same limits apply: the CA keys, and OpenBao's unseal key, stay on
+the server. For a company CA, follow [the enterprise example](/install/example-enterprise-pki).
+
+The rest of this page is the same installation by hand, with sample people.
+
 ## What you need
 
 | Tool                                                      | Why                                                                              |

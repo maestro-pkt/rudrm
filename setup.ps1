@@ -1,0 +1,587 @@
+<#
+.SYNOPSIS
+  Guided setup: from nothing (or an existing checkout) to a running RUDRM server and, on
+  Windows, an MSI for that server's address.
+.DESCRIPTION
+  Asks its questions first, shows a summary, and changes nothing on the instance until you confirm:
+    1. code      clone the repository, or offer a git pull in this one
+    2. PKI       both certificate hierarchies (pki/make-pki.sh) and the first administrator
+    3. keys      OpenBao, Eviden KMS or a key file
+    4. settings  deploy/.env and server/.env
+    5. server    build, start, migrate, seed, then sign in as the administrator to prove it works
+    6. MSI       deploy/msi/build-msi.ps1 with the server address and CA bundle baked in
+
+  Safe to run again. It reuses the PKI, database and key server it finds, offers the current
+  settings as defaults, and moves content keys when you change the key backend. Only rebuilding
+  the PKI is destructive, and that needs a typed confirmation.
+
+  The server part needs only Git and Docker with Compose v2.20+. On Linux, run it with PowerShell 7
+  (pwsh). For a company CA, use site/install/example-enterprise-pki.md instead.
+.PARAMETER SkipCheckout
+  Don't offer a git pull. The script passes this to itself after a clone or pull.
+.EXAMPLE
+  .\setup.ps1
+.EXAMPLE
+  pwsh ./setup.ps1
+#>
+param([switch]$SkipCheckout)
+
+$ErrorActionPreference = 'Stop'
+$onWindows = $env:OS -eq 'Windows_NT'
+trap {
+  Write-Host "`nSetup stopped: $_" -ForegroundColor Red
+  Write-Host 'Once that is fixed, run setup.ps1 again: it carries on from what is already there.'
+  exit 1
+}
+
+# --- Helpers ---------------------------------------------------------------------------------
+
+function Write-Step($text) { Write-Host "`n== $text ==" -ForegroundColor Cyan }
+function Write-Note($text) { Write-Host "   $text" -ForegroundColor DarkGray }
+function Write-Problem($text) { Write-Host "!! $text" -ForegroundColor Yellow }
+
+# One question; Enter takes the default. Gives up after five bad answers, so running out of
+# piped input ends the script instead of looping.
+function Read-Answer([string]$Question, [string]$Default = '', [string]$Pattern = '', [string]$Hint = 'That is not valid.') {
+  $prompt = if ($Default) { "$Question [$Default]" } else { $Question }
+  for ($i = 0; $i -lt 5; $i++) {
+    $answer = "$(Read-Host $prompt)".Trim()
+    if (-not $answer) { $answer = $Default }
+    if ($answer -and (-not $Pattern -or $answer -match $Pattern)) { return $answer }
+    Write-Problem $Hint
+  }
+  throw "No valid answer to: $Question"
+}
+
+function Read-YesNo([string]$Question, [bool]$Default) {
+  $answer = Read-Answer "$Question (y/n)" $(if ($Default) { 'y' } else { 'n' }) '^(?i)(y|yes|n|no)$' 'Answer y or n.'
+  return $answer -match '^(?i)y'
+}
+
+# $Options: array of @(value, description). Returns the value.
+function Read-Choice([string]$Question, [object[]]$Options, [string]$Default) {
+  Write-Host $Question
+  $number = 1
+  for ($i = 0; $i -lt $Options.Count; $i++) {
+    Write-Host ("   {0}) {1}" -f ($i + 1), $Options[$i][1])
+    if ($Options[$i][0] -eq $Default) { $number = $i + 1 }
+  }
+  $picked = Read-Answer 'Number' "$number" "^[1-$($Options.Count)]$" "Enter a number from 1 to $($Options.Count)."
+  return $Options[[int]$picked - 1][0]
+}
+
+function Assert-Native([string]$What) {
+  if ($LASTEXITCODE -ne 0) { throw "$What failed (exit code $LASTEXITCODE). The output above says why." }
+}
+
+function Test-Command([string]$Name) { return [bool](Get-Command $Name -ErrorAction SilentlyContinue) }
+
+# Letters and digits only: safe in an .env file, a URL and a shell. The fixed prefix supplies the
+# character classes OpenSearch insists on.
+function New-Secret([int]$Length = 24) {
+  $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'
+  $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+  $byte = New-Object byte[] 1
+  $limit = 256 - (256 % $alphabet.Length)   # reject the tail, so every character is equally likely
+  $chars = while ($Length -gt 0) {
+    $rng.GetBytes($byte)
+    if ($byte[0] -lt $limit) { $alphabet[$byte[0] % $alphabet.Length]; $Length-- }
+  }
+  $rng.Dispose()
+  return 'Kx7-' + (-join $chars)
+}
+
+function Read-EnvFile([string]$Path) {
+  $values = @{}
+  if (Test-Path -LiteralPath $Path) {
+    foreach ($line in [IO.File]::ReadAllLines($Path)) {
+      if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$') { $values[$Matches[1]] = $Matches[2].Trim().Trim('"', "'") }
+    }
+  }
+  return $values
+}
+
+# Sets KEY=value lines in place (also a commented-out "#KEY=" line), so the file keeps its
+# explanations and any setting this script doesn't know about.
+function Set-EnvFile([string]$Path, [Collections.IDictionary]$Values) {
+  $lines = [Collections.Generic.List[string]]::new()
+  $lines.AddRange([string[]][IO.File]::ReadAllLines($Path))
+  foreach ($key in $Values.Keys) {
+    $entry = "$key=$($Values[$key])"
+    $at = $lines.FindIndex([Predicate[string]] { param($l) $l -match "^\s*$key=" })
+    if ($at -lt 0) { $at = $lines.FindIndex([Predicate[string]] { param($l) $l -match "^\s*#\s*$key=" }) }
+    if ($at -ge 0) { $lines[$at] = $entry } else { $lines.Add($entry) }
+  }
+  [IO.File]::WriteAllText($Path, (($lines -join "`n") + "`n"), (New-Object Text.UTF8Encoding $false))
+}
+
+function Test-TcpPort([int]$Port) {
+  $client = New-Object Net.Sockets.TcpClient
+  try { return $client.ConnectAsync('127.0.0.1', $Port).Wait(2000) -and $client.Connected } catch { return $false } finally { $client.Dispose() }
+}
+
+# --- 1. Code ---------------------------------------------------------------------------------
+
+Write-Host 'RUDRM setup' -ForegroundColor Cyan
+Write-Host 'Press Enter to accept the value in [brackets]. Ctrl+C stops at any time.'
+
+if (-not (Test-Path (Join-Path $PSScriptRoot 'deploy/docker-compose.yml'))) {
+  Write-Step 'Get the code'
+  if (-not (Test-Command git)) { throw 'Git is not installed: https://git-scm.com/downloads' }
+  $url = Read-Answer 'Git URL of the RUDRM repository' '' '^(https://|ssh://|git@|file://|/|[A-Za-z]:[\\/])\S+$' 'Enter an https://, ssh:// or git@ address.'
+  $target = Read-Answer 'Folder to put it in' (Join-Path (Get-Location).Path 'rudrm')
+  $target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($target)
+  git clone -- $url $target
+  Assert-Native 'git clone'
+  $next = Join-Path $target 'setup.ps1'
+  if (-not (Test-Path -LiteralPath $next)) { throw "$target has no setup.ps1: that repository or branch predates this script." }
+  & $next -SkipCheckout
+  exit $LASTEXITCODE
+}
+
+$repo = $PSScriptRoot
+$deploy = Join-Path $repo 'deploy'
+$server = Join-Path $repo 'server'
+$envFile = Join-Path $deploy '.env'
+$isGit = (Test-Path (Join-Path $repo '.git')) -and (Test-Command git)
+
+if (-not $SkipCheckout -and $isGit) {
+  Write-Step 'Update the code'
+  $before = git -C $repo rev-parse HEAD
+  Write-Note "On $(git -C $repo rev-parse --abbrev-ref HEAD) at $(git -C $repo log -1 --format='%h %s')"
+  if (Read-YesNo 'Pull the latest version first?' $false) {
+    git -C $repo pull --ff-only
+    if ($LASTEXITCODE -ne 0) {
+      Write-Problem 'git pull failed (output above). Your files are unchanged.'
+      if (-not (Read-YesNo 'Continue with the code as it is?' $false)) { exit 1 }
+    } elseif ((git -C $repo rev-parse HEAD) -ne $before) {
+      # This script may have changed too: carry on with the new one.
+      & (Join-Path $repo 'setup.ps1') -SkipCheckout
+      exit $LASTEXITCODE
+    }
+  }
+}
+
+# --- Checks ----------------------------------------------------------------------------------
+
+Write-Step 'Check Docker and any existing instance'
+if (-not (Test-Command docker)) { throw 'Docker is not installed. Install Docker Desktop (Windows) or Docker Engine with Compose v2 (Linux).' }
+docker info --format 'Docker {{.ServerVersion}}'
+Assert-Native 'Reaching the Docker daemon (is Docker running, and may this account use it?)'
+$composeVersion = "$(docker compose version --short)"
+Assert-Native 'docker compose version'
+if ($composeVersion -notmatch '^v?(\d+)\.(\d+)' -or ([int]$Matches[1] -lt 2) -or ([int]$Matches[1] -eq 2 -and [int]$Matches[2] -lt 20)) {
+  throw "Docker Compose $composeVersion is too old; RUDRM needs v2.20 or later."
+}
+
+$current = Read-EnvFile $envFile
+# A shell variable beats deploy/.env, so a leftover one would silently undo the answers below.
+foreach ($name in 'PKI_DIR', 'COMPOSE_FILE', 'COMPOSE_PATH_SEPARATOR', 'COMPOSE_PROFILES', 'KMS_PROVIDER', 'LICENSE_SIGNER',
+  'PROXY_BIND', 'PROXY_HOST_PORT', 'DEVICE_REQUIRE_TPM', 'DEVICE_ATTESTATION',
+  'OPENSEARCH_ADMIN_PASSWORD', 'VECTOR_OPENSEARCH_PASSWORD', 'AUDIT_SHIP_TOKEN') {
+  if (Test-Path "Env:$name") {
+    Write-Problem "$name is set in this shell and would override deploy/.env; ignoring it. Remove it from your profile if it comes back."
+    Remove-Item "Env:$name"
+  }
+}
+
+if ("$($current['COMPOSE_FILE'])" -match 'enterprise' -or ($current['PKI_DIR'] -and $current['PKI_DIR'] -notmatch '^\.\./pki/[A-Za-z0-9._-]+/?$')) {
+  throw "deploy/.env uses a PKI this script didn't build ($($current['PKI_DIR'])). Manage that instance by hand: site/install/example-enterprise-pki.md."
+}
+
+$project = if ($env:COMPOSE_PROJECT_NAME) { $env:COMPOSE_PROJECT_NAME } elseif ($current['COMPOSE_PROJECT_NAME']) { $current['COMPOSE_PROJECT_NAME'] } else { 'drm' }
+$volumes = @(docker volume ls -q)
+Assert-Native 'docker volume ls'
+$existing = $volumes -contains "${project}_postgres_data"
+
+# Two checkouts share containers and volumes when their Compose project name is the same.
+$deployPath = (Resolve-Path $deploy).Path.Replace('\', '/')
+$listed = (docker compose ls --all --format json) -join "`n" | ConvertFrom-Json
+foreach ($stack in @($listed | Where-Object { $_.Name -eq $project })) {
+  $first = "$($stack.ConfigFiles)".Split(',')[0].Replace('\', '/')
+  if (-not $first.StartsWith("$deployPath/", [StringComparison]::OrdinalIgnoreCase)) {
+    throw "Another checkout already runs as Compose project '$project': $first. Run setup there, or set the COMPOSE_PROJECT_NAME environment variable to a new name for this one."
+  }
+}
+if ($existing) {
+  Write-Host "Found an existing instance (Compose project '$project'). Its database and content are kept."
+  if (-not (Test-Path $envFile)) {
+    Write-Problem 'There is no deploy/.env here, so that data may come from another checkout. Content made there opens only with its keys (server/.kms, or its key server).'
+    if (-not (Read-YesNo 'Use that data for this instance?' $false)) { throw 'Set the COMPOSE_PROJECT_NAME environment variable to a new name to start with empty data, then run this again.' }
+  }
+}
+
+# --- 2. PKI questions ------------------------------------------------------------------------
+
+Write-Step 'Address and certificates'
+$pkiName = if ($current['PKI_DIR']) { $current['PKI_DIR'].TrimEnd('/').Substring('../pki/'.Length) } else { 'out' }
+$pki = Join-Path (Join-Path $repo 'pki') $pkiName
+$serverCrt = Join-Path $pki 'classical/server/server.crt'
+$pkiComplete = (Test-Path $serverCrt) -and (Test-Path (Join-Path $pki 'classical/intermediate/intermediate.key')) -and (Test-Path (Join-Path $pki 'pq/license/license-signing.crt'))
+$buildPki = $true
+
+if ($pkiComplete) {
+  $cert = New-Object Security.Cryptography.X509Certificates.X509Certificate2 $serverCrt
+  $domain = $cert.GetNameInfo('SimpleName', $false)
+  $org = if ($cert.Subject -match '(?:^|,\s*)O=(?:"([^"]+)"|([^,]+))') { "$($Matches[1])$($Matches[2])" } else { 'RUDRM' }
+  Write-Host "pki/$pkiName already holds a PKI for https://$domain ($org), server certificate valid to $($cert.NotAfter.ToString('yyyy-MM-dd'))."
+  $buildPki = -not (Read-YesNo 'Keep it? (A different address needs a new PKI.)' $true)
+}
+if ($buildPki -and (Test-Path $pki) -and @(Get-ChildItem -Force $pki).Count) {
+  Write-Problem "Rebuilding DELETES pki/$pkiName, including its CA keys and any enroll-ca or ek-ca folder in it."
+  Write-Problem 'Every certificate issued so far stops working: people need new ones, and PCs need the new root and MSI.'
+  if ((Read-Host "Type $pkiName to delete it, or press Enter to stop") -cne $pkiName) { throw 'Stopped. Nothing was changed.' }
+}
+
+if ($buildPki) {
+  Write-Note 'The address people will type. It goes into the server certificate and the MSI, and changing it later means a new PKI.'
+  $domain = (Read-Answer 'Server name, such as drm.example.com' '' '^(?=.{1,64}$)(?!\d+(\.\d+){3}$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$' 'Enter a host name: no https://, port or IP address.').ToLowerInvariant()
+  # Characters that openssl -subj or the MSI's file name would misread (/ + , \) are left out.
+  $org = Read-Answer 'Organization name (shown in every certificate)' '' "^[A-Za-z0-9][A-Za-z0-9 .&'-]{0,63}$" "Use up to 64 letters, digits, spaces and . & ' -"
+}
+$adminDefault = if ($domain -match '^[^.]+\.(.+\..+)$') { "admin@$($Matches[1])" } else { '' }
+Write-Note 'The first administrator adds everyone else in the console. An existing person is made an administrator.'
+$admin = Read-Answer 'Administrator email' $adminDefault '^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})+$' 'Enter an email address.'
+
+# --- 3. Key backend --------------------------------------------------------------------------
+
+Write-Step 'Key storage'
+$provider = Read-Choice 'Where should the content-encryption and license-signing keys live?' @(
+  @('openbao', 'OpenBao (recommended): keys never leave the key server. MPL 2.0'),
+  @('kmip', 'Eviden KMS: the same over KMIP. BSL 1.1, free in production up to 2 vCPUs'),
+  @('file', 'A key file on this server. For trials only')
+) $(if ($current['KMS_PROVIDER']) { $current['KMS_PROVIDER'] } else { 'openbao' })
+$keyProfile = @{ openbao = 'openbao'; kmip = 'kms'; file = '' }
+
+# --- 4. Settings -----------------------------------------------------------------------------
+
+Write-Step 'Settings'
+$public = Read-YesNo 'Should other computers be able to reach this server?' ($current['PROXY_BIND'] -ne '127.0.0.1' -and ($current['PROXY_BIND'] -or -not $existing))
+$bind = if (-not $public) { '127.0.0.1' } elseif ($current['PROXY_BIND'] -and $current['PROXY_BIND'] -ne '127.0.0.1') { $current['PROXY_BIND'] } else { '0.0.0.0' }
+$oldPort = if ($current['PROXY_HOST_PORT']) { $current['PROXY_HOST_PORT'] } else { '443' }
+for ($i = 0; ; $i++) {
+  $port = Read-Answer 'HTTPS port' $oldPort '^([1-9]\d{0,3}|[1-5]\d{4}|6[0-4]\d{3}|65[0-4]\d{2}|655[0-2]\d|6553[0-5])$' 'Enter a port from 1 to 65535.'
+  if (($existing -and $port -eq $oldPort) -or -not (Test-TcpPort $port)) { break }
+  if ($i -ge 4) { throw "Port $port is in use." }
+  Write-Problem "Something on this machine already uses port $port."
+}
+$url = "https://$domain$(if ($port -ne '443') { ":$port" })"
+
+$oldProfiles = @("$($current['COMPOSE_PROFILES'])".Split(',') | Where-Object { $_ })
+$logs = Read-YesNo 'Run OpenSearch for logs, audit search, metrics and alerts? (about 2.5 GB more memory)' ($oldProfiles -contains 'opensearch')
+
+$requireTpm = Read-YesNo 'Tier E: accept only PCs whose keys are in a TPM? (recommended for real use)' ($current['DEVICE_REQUIRE_TPM'] -eq '1' -or -not $existing)
+$attestation = Read-Choice 'Tier E: check that the TPM is genuine and the PC booted safely?' @(
+  @('off', 'Off'),
+  @('report', 'Report: record the result, refuse nobody'),
+  @('require', "Require: refuse PCs that fail. Needs TPM makers' certificates in pki/$pkiName/ek-ca")
+) $(if ($current['DEVICE_ATTESTATION']) { $current['DEVICE_ATTESTATION'] } else { 'off' })
+if ($attestation -ne 'off' -and ($buildPki -or -not (Test-Path (Join-Path $pki 'ek-ca/*')))) {
+  Write-Problem "pki/$pkiName/ek-ca will be empty, so no TPM can be verified$(if ($attestation -eq 'require') { ' and no PC can enroll' }) until you add the certificates (site/configure/devices.md)."
+}
+
+# --- 6 (questions). MSI ----------------------------------------------------------------------
+
+$buildMsi = $false
+if ($onWindows) {
+  Write-Step 'Windows installer (MSI)'
+  Write-Note "Installs the agent, the Office add-ins and browser settings on people's PCs, preset for $url."
+  $buildMsi = Read-YesNo 'Build it?' $true
+}
+if ($buildMsi) {
+  $wix = Join-Path $env:USERPROFILE '.dotnet\tools\wix.exe'                       # the paths build-msi.ps1 uses
+  $vs = 'C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild'
+  while ($true) {
+    $missing = @()
+    if (-not (Test-Command cargo)) { $missing += 'Rust:                      winget install Rustlang.Rustup   (then open a new terminal)' }
+    if (-not (Test-Path "$vs\Current\Bin\MSBuild.exe")) { $missing += 'Visual Studio 2026 Community, with "Desktop development with C++" and "Office/SharePoint development"' }
+    elseif (-not (Test-Path "$vs\Microsoft\VisualStudio\v18.0\OfficeTools")) { $missing += 'Visual Studio workload:    "Office/SharePoint development" (Visual Studio Installer > Modify)' }
+    if (-not (Test-Path $wix)) { $missing += 'WiX 7:                     dotnet tool install --global wix' }
+    elseif (-not ((& $wix extension list -g) -match 'WixToolset\.UI\.wixext')) { $missing += 'WiX UI extension:          wix extension add -g WixToolset.UI.wixext/7.0.1' }
+    if (-not $missing.Count) { break }
+    Write-Problem 'The MSI build needs these first:'
+    $missing | ForEach-Object { Write-Host "     $_" }
+    if (-not (Read-YesNo 'Check again? (n sets up the server without an MSI)' $false)) { $buildMsi = $false; break }
+  }
+}
+if ($buildMsi) {
+  Write-Note 'WiX 7 is under the Open Source Maintenance Fee EULA: https://wixtoolset.org/osmf/ (companies may owe a fee).'
+  if (-not (Read-YesNo 'Do you accept that EULA?' $false)) {
+    Write-Problem 'WiX will not build without it, so no MSI this time.'
+    $buildMsi = $false
+  }
+}
+if ($buildMsi) {
+  $msiVersion = Read-Answer 'MSI version (raise it for every build you hand out, or Windows will not upgrade)' '1.0.0' '^(\d{1,2}|1\d\d|2[0-4]\d|25[0-5])\.(\d{1,2}|1\d\d|2[0-4]\d|25[0-5])\.\d{1,4}$' 'Enter three numbers, such as 1.0.0.'
+  # The add-ins' manifests must be signed. The certificate is named in a gitignored file per project.
+  $addins = 'Word', 'PowerPoint', 'Outlook'
+  $userFiles = @{}
+  foreach ($a in $addins) { $userFiles[$a] = Join-Path $repo "office-addin\Rudrm.$a\Rudrm.$a.csproj.user" }
+  $unsigned = @($addins | Where-Object { -not (Test-Path $userFiles[$_]) })
+  $thumbprint = ''
+  if ($unsigned.Count) {
+    Write-Note 'The Office add-ins need a code-signing certificate. Self-signed works, but Office then asks each person to trust it.'
+    $thumbprint = (Read-Answer 'Thumbprint of a code-signing certificate in your personal store, or "new" for a self-signed one' 'new' '^(new|[0-9A-Fa-f]{40})$' 'Enter 40 hex digits, or new.').ToUpperInvariant()
+    if ($thumbprint -ne 'NEW' -and -not (Test-Path "Cert:\CurrentUser\My\$thumbprint")) { throw "No certificate $thumbprint in Cert:\CurrentUser\My." }
+  }
+}
+
+# --- Summary ---------------------------------------------------------------------------------
+
+Write-Step 'Summary'
+$providerText = @{ openbao = 'OpenBao'; kmip = 'Eviden KMS'; file = 'key file (trial only)' }
+Write-Host "   Address         $url ($(if ($public) { 'reachable from other computers' } else { 'this computer only' }))"
+Write-Host "   PKI             $(if ($buildPki) { "build pki/$pkiName for $org" } else { "keep pki/$pkiName ($org)" })"
+Write-Host "   Administrator   $admin"
+Write-Host "   Keys            $($providerText[$provider])$(if ($existing -and $current['KMS_PROVIDER'] -and $current['KMS_PROVIDER'] -ne $provider) { ", moving existing content keys from $($providerText[$current['KMS_PROVIDER']])" })"
+Write-Host "   Logs            $(if ($logs) { 'OpenSearch' } else { 'container logs only' })"
+Write-Host "   Tier E          TPM $(if ($requireTpm) { 'required' } else { 'optional' }), attestation $attestation"
+Write-Host "   MSI             $(if ($buildMsi) { "version $msiVersion" } else { 'no' })"
+if ($existing) { Write-Host '   The running instance will be offline for a few minutes.' }
+if (-not (Read-YesNo 'Go ahead?' $true)) { Write-Host 'Stopped. Nothing was changed.'; exit 1 }
+
+# --- Write settings --------------------------------------------------------------------------
+
+Write-Step 'Write settings'
+# The committed server/.env is encrypted with the maintainers' key. Without that key, use the
+# plain template, whose values match the Compose services.
+$serverEnv = Join-Path $server '.env'
+$serverKeys = Join-Path $server '.env.keys'
+if (-not (Test-Path $serverKeys)) { [IO.File]::WriteAllText($serverKeys, '') }   # Compose requires the file
+$hasKey = [IO.File]::ReadAllText($serverKeys) -match 'DOTENV_PRIVATE_KEY'
+if (-not (Test-Path $serverEnv) -or ([IO.File]::ReadAllText($serverEnv) -match 'encrypted:' -and -not $hasKey)) {
+  Copy-Item (Join-Path $server '.env.example') $serverEnv -Force
+  if ($isGit) { git -C $repo update-index --skip-worktree server/.env }          # never commit the plain copy
+  Write-Host 'server/.env: created from .env.example'
+} else { Write-Host 'server/.env: kept' }
+
+if (-not (Test-Path $envFile)) {
+  Copy-Item (Join-Path $deploy $(@{ openbao = 'local-openbao.env'; kmip = 'local-kms.env'; file = 'local.env' }[$provider])) $envFile
+}
+# While keys move from one key server to another both must run, so the old one stays in the
+# profiles until the move has succeeded. A rerun after a failure picks up from there.
+$finalProfiles = @(@($keyProfile[$provider], $(if ($logs) { 'opensearch' })) | Where-Object { $_ })
+$oldKeyProfiles = @()
+if ($existing) {
+  $oldKeyProfiles = @(@($oldProfiles) + @($(if ($current['KMS_PROVIDER']) { $keyProfile[$current['KMS_PROVIDER']] })) |
+    Where-Object { $_ -in 'openbao', 'kms' -and $_ -ne $keyProfile[$provider] } | Select-Object -Unique)
+}
+$settings = [ordered]@{
+  PKI_DIR                = "../pki/$pkiName"
+  COMPOSE_FILE           = 'docker-compose.yml,docker-compose.pki-local.yml'
+  COMPOSE_PATH_SEPARATOR = ','
+  COMPOSE_PROFILES       = ($finalProfiles + $oldKeyProfiles) -join ','
+  KMS_PROVIDER           = $provider
+  PROXY_BIND             = $bind
+  PROXY_HOST_PORT        = $port
+  DEVICE_REQUIRE_TPM     = $(if ($requireTpm) { '1' } else { '' })
+  DEVICE_ATTESTATION     = $attestation
+}
+if ($env:COMPOSE_PROJECT_NAME) { $settings['COMPOSE_PROJECT_NAME'] = $env:COMPOSE_PROJECT_NAME }
+# OpenSearch takes its admin password only when its volume is first created.
+if ($logs -and $volumes -notcontains "${project}_opensearch_data") {
+  foreach ($name in 'OPENSEARCH_ADMIN_PASSWORD', 'VECTOR_OPENSEARCH_PASSWORD', 'AUDIT_SHIP_TOKEN') {
+    if (-not $current[$name]) { $settings[$name] = New-Secret }
+  }
+}
+Set-EnvFile $envFile $settings
+if (-not $onWindows) { chmod 600 $envFile }
+Write-Host 'deploy/.env: written'
+
+$adminPassword = ''
+$savedEnv = @{}
+foreach ($name in 'PKI_OUT_DIR', 'PKI_ORG', 'P12_PASSWORD') { $savedEnv[$name] = [Environment]::GetEnvironmentVariable($name) }
+Push-Location $deploy
+try {
+  # --- 5. Build and start ----------------------------------------------------------------------
+
+  Write-Step 'Build the server image'
+  docker compose build
+  Assert-Native 'docker compose build'
+
+  if ($existing) {
+    Write-Step 'Stop the running instance (data is kept)'
+    docker compose --profile '*' down
+    Assert-Native 'docker compose down'
+    # Only a cache of the image's packages; an old one would hide packages the new image added.
+    foreach ($v in 'nuxt_node_modules', 'nuxt_mtls_node_modules') {
+      if ($volumes -contains "${project}_$v") { docker volume rm "${project}_$v" | Out-Null; Assert-Native "Removing volume ${project}_$v" }
+    }
+  }
+
+  if ($buildPki) {
+    Write-Step 'Build the PKI'
+    $caName = if ($org.Length -le 35) { $org } else { 'RUDRM' }   # "<name> Classical Intermediate CA" must fit in 64
+    docker run --rm -v "$(Join-Path $repo 'pki'):/pki" -e HOME=/tmp -e "PKI_OUT_DIR=$pkiName" -e "PKI_ORG=$org" -e "PKI_CA_NAME=$caName" `
+      -e "PKI_SERVER_NAME=$domain" -e PKI_SAMPLES=0 --entrypoint sh alpine/openssl:latest /pki/make-pki.sh
+    Assert-Native 'make-pki.sh'
+  }
+
+  $adminP12 = Join-Path $pki "classical/users/$admin.p12"
+  if (Test-Path $adminP12) {
+    Write-Host "Using the certificate $admin already has."
+  } else {
+    Write-Step "Issue $admin's certificate"
+    $adminPassword = New-Secret 16
+    $env:PKI_OUT_DIR = $pkiName; $env:PKI_ORG = $org; $env:P12_PASSWORD = $adminPassword
+    & (Join-Path $repo 'pki/user-pki.ps1') add $admin
+    Assert-Native 'user-pki.ps1'
+    # The container wrote it as root, readable by root only.
+    if (-not $onWindows) {
+      docker run --rm -v "$(Join-Path $repo 'pki'):/pki" --entrypoint chown alpine/openssl:latest "$(id -u):$(id -g)" "/pki/$pkiName/classical/users/$admin.p12"
+      Assert-Native 'Making the .p12 readable'
+    }
+  }
+
+  Write-Step 'Start the server'
+  docker compose up -d
+  Assert-Native 'docker compose up'
+
+  # Asks the server who we are, through the front door, over the same hybrid key exchange a
+  # browser uses. Run in the container: it has the CA, the certificate and a TLS stack that can.
+  $probe = @'
+import https from "node:https";
+import { readFileSync } from "node:fs";
+const { RUDRM_HOST: host, RUDRM_WHO: who } = process.env;
+const id = who ? { cert: readFileSync(`/pki/classical/users/${who}.crt`), key: readFileSync(`/pki/classical/users/${who}.key`) } : {};
+https.get({ host: "proxy", port: 443, servername: host, headers: { host }, path: "/api/session", timeout: 10000,
+  ca: readFileSync("/pki/classical/ca-bundle.pem"), ecdhCurve: "X25519MLKEM768", ...id }, (res) => {
+  let body = "";
+  res.on("data", (d) => (body += d)).on("end", () => {
+    console.log(body);
+    let session = {};
+    try { session = JSON.parse(body); } catch {}
+    process.exit(res.statusCode === 200 && (!who || (session.signedIn && session.isAdmin && session.email === who)) ? 0 : 1);
+  });
+}).on("timeout", () => process.exit(1)).on("error", (e) => { console.log(e.message); process.exit(1); });
+'@
+  Write-Host 'Waiting for the app to build itself (1-3 minutes, longer on a slow disk)' -NoNewline
+  $deadline = (Get-Date).AddMinutes(20)
+  while ($true) {
+    $said = $probe | docker compose exec -T -e "RUDRM_HOST=$domain" nuxt-mtls node --input-type=module -
+    if ($LASTEXITCODE -eq 0) { break }
+    $running = @(docker compose ps --status running --services) -contains 'nuxt-mtls'
+    if (-not $running -or (Get-Date) -gt $deadline) {
+      Write-Host ''
+      docker compose logs --tail 40 nuxt-mtls
+      throw "The server $(if ($running) { "did not answer in 20 minutes: $said" } else { 'stopped' }). Its log is above."
+    }
+    Write-Host '.' -NoNewline
+    Start-Sleep -Seconds 5
+  }
+  Write-Host ' ready'
+
+  Write-Step 'Create the database and the administrator'
+  docker compose exec -T nuxt-mtls npm run db:migrate
+  Assert-Native 'db:migrate'
+  $seedArgs = @('-e', "SEED_ADMIN_CERT=/pki/classical/users/$admin.crt")
+  # A PKI built with the sample people has them seeded too, under the email domain it was built with.
+  $alice = Join-Path $pki 'classical/users/alice.crt'
+  if (Test-Path $alice) {
+    $aliceName = (New-Object Security.Cryptography.X509Certificates.X509Certificate2 $alice).GetNameInfo('SimpleName', $false)
+    $seedArgs += @('-e', "PKI_USER_DOMAIN=$($aliceName.Split('@')[1])")
+  }
+  docker compose exec -T @seedArgs nuxt-mtls npm run db:seed
+  Assert-Native 'db:seed'
+
+  if ($existing) {
+    Write-Step 'Move content keys to the chosen key storage'
+    docker compose exec -T nuxt-mtls npm run kms:rewrap
+    Assert-Native 'kms:rewrap (both key stores are still running; run this script again once fixed)'
+    if ($oldKeyProfiles.Count) {
+      foreach ($p in $oldKeyProfiles) { docker compose --profile $p stop $p; Assert-Native "Stopping $p" }
+      Set-EnvFile $envFile ([ordered]@{ COMPOSE_PROFILES = $finalProfiles -join ',' })
+    }
+  }
+
+  Write-Step 'Check it works'
+  $said = $probe | docker compose exec -T -e "RUDRM_HOST=$domain" -e "RUDRM_WHO=$admin" nuxt-mtls node --input-type=module -
+  if ($LASTEXITCODE -ne 0) { throw "Signing in as $admin failed: $said" }
+  Write-Host "Signed in through the front door as $admin (administrator)."
+  if (-not (Test-TcpPort $port)) { throw "Port $port doesn't answer on this machine: docker compose logs proxy" }
+  Write-Host "Port $port answers on this machine."
+} finally {
+  Pop-Location
+  foreach ($name in $savedEnv.Keys) { [Environment]::SetEnvironmentVariable($name, $savedEnv[$name]) }
+  if ($adminPassword) {
+    # Shown even when a later step failed: it is stored nowhere.
+    Write-Host "`nPassword for $admin.p12 (write it down, it is not saved): " -NoNewline
+    Write-Host $adminPassword -ForegroundColor Green
+  }
+}
+
+# --- 6. MSI ------------------------------------------------------------------------------------
+
+$msi = $null
+$msiError = ''
+if ($buildMsi) {
+  Write-Step 'Build the MSI'
+  $here = Get-Location
+  try {
+    & $wix eula accept wix7
+    Assert-Native 'wix eula accept'
+    if ($thumbprint -eq 'NEW') {
+      $subject = "CN=$org RUDRM add-in signing (self-signed)"
+      $signer = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert | Where-Object { $_.Subject -eq $subject -and $_.NotAfter -gt (Get-Date).AddMonths(1) } | Select-Object -First 1
+      if (-not $signer) { $signer = New-SelfSignedCertificate -Type CodeSigningCert -Subject $subject -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(3) }
+      $thumbprint = $signer.Thumbprint
+    }
+    foreach ($a in $unsigned) {
+      [IO.File]::WriteAllText($userFiles[$a], @"
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <ManifestCertificateThumbprint>$thumbprint</ManifestCertificateThumbprint>
+    <ManifestKeyFile></ManifestKeyFile>
+    <GenerateManifests>true</GenerateManifests>
+    <SignManifests>true</SignManifests>
+  </PropertyGroup>
+</Project>
+"@)
+    }
+    $started = Get-Date
+    & (Join-Path $deploy 'msi/build-msi.ps1') -Version $msiVersion -Server $url -CaBundle (Join-Path $pki 'classical/ca-bundle.pem') | Out-Host
+    $msi = Get-ChildItem (Join-Path $deploy 'msi/out') -Filter "*-$msiVersion.msi" | Where-Object { $_.LastWriteTime -ge $started } | Select-Object -First 1
+    if (-not $msi) { throw 'build-msi.ps1 finished without producing an MSI.' }
+  } catch {
+    # The server is up and unaffected, so finish the instructions before failing.
+    $msiError = "$_"
+    Write-Problem "The MSI was not built: $msiError"
+  } finally { Set-Location $here }
+}
+
+# --- Finish ------------------------------------------------------------------------------------
+
+$resolves = $false
+try { $resolves = @([Net.Dns]::GetHostAddresses($domain)).Count -gt 0 } catch { }
+
+$rootCrt = Join-Path $pki 'classical/ca/root.crt'
+if ($onWindows -and $adminPassword) {
+  Write-Step 'This PC'
+  Write-Note "Trusts this PKI's root certificate and adds $admin's certificate, for your Windows account only."
+  if (Read-YesNo "Set up this PC's Chrome and Edge to sign in as ${admin}?" $false) {
+    try {
+      Write-Host 'Windows asks you to confirm the root certificate.'
+      Import-Certificate -FilePath $rootCrt -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
+      Import-PfxCertificate -FilePath $adminP12 -CertStoreLocation Cert:\CurrentUser\My -Password (ConvertTo-SecureString $adminPassword -AsPlainText -Force) | Out-Null
+      Write-Host 'Done. Restart the browser.'
+    } catch { Write-Problem "Not imported: $_" }
+  }
+}
+
+Write-Step 'RUDRM is running'
+Write-Host "   Address         $url"
+Write-Host "   Administrator   $admin, certificate $adminP12"
+Write-Host "   Root to trust   $rootCrt"
+if ($logs) { Write-Host '   Dashboards      http://127.0.0.1:5601 (admin / OPENSEARCH_ADMIN_PASSWORD in deploy/.env)' }
+if ($msi) { Write-Host "   MSI             $($msi.FullName)" }
+Write-Host "`nNext:"
+if (-not $resolves) { Write-Host "   - $domain doesn't resolve yet. Add a DNS record, or a hosts-file line on each PC: <this server's IP>  $domain" }
+if ($public) { Write-Host "   - Open TCP port $port in this machine's firewall if it has one." }
+Write-Host '   - On each PC: trust the root, import the person''s .p12 (site/install/pki-clients.md), then open the address.'
+Write-Host '   - Add people: site/configure/people.md. Approve PCs: Admin > Devices.'
+Write-Host "   - Back up pki/$pkiName, deploy/.env, server/.kms and the Docker volumes. Losing the keys loses the content."
+Write-Host "   - pki/$pkiName holds the CA keys. For content that matters, read site/install/production-pki.md first."
+if ($provider -eq 'openbao') { Write-Host '   - After a reboot OpenBao is sealed until you run "docker compose up -d" in deploy/. Its unseal key is in a Docker volume here.' }
+if ($msiError) { Write-Problem "The server is fine, but the MSI was not built: $msiError"; exit 1 }
+exit 0
