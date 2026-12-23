@@ -6,15 +6,19 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, w
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
-import { PKI_OUT, REPO } from "../lib/drm.mjs";
+import { CONTAINERS, PKI_OUT, REPO } from "../lib/drm.mjs";
 import { dockerAvailable } from "./util";
 
 const PROJECT = "rudrm-test-bao";
 const DEPLOY = join(REPO, "deploy");
 const IMAGE = /image: (\S*openbao\/openbao:\S+)/.exec(readFileSync(join(DEPLOY, "docker-compose.yml"), "utf8"))![1];
+/** The suite's own server image: it holds the code under test. */
+const SERVER_IMAGE = CONTAINERS.nuxtMtls.replace(/-1$/, "");
 const root = mkdtempSync(join(tmpdir(), "rudrm-bao-"));
 let dir = "";
 let runs = 0;
+/** Set only where Postgres runs too: OpenBao then manages the server's database password. */
+let dbPassword = "";
 
 const at = (...p: string[]) => join(dir, ...p);
 const run = (args: string[], input?: string) =>
@@ -23,6 +27,7 @@ const run = (args: string[], input?: string) =>
     env: {
       ...process.env, MSYS_NO_PATHCONV: "1", COMPOSE_FILE: "docker-compose.yml", COMPOSE_PROFILES: "",
       PKI_DIR: PKI_OUT, DRM_DATA_DIR: at("data"), RUDRM_KEYS_DIR: at("keys"),
+      OPENBAO_DB_PASSWORD: dbPassword,
     },
   });
 const compose = (...args: string[]) =>
@@ -72,7 +77,7 @@ function oldStore(): string {
 }
 
 describe.skipIf(!dockerAvailable())("P9 OpenBao's own keys", () => {
-  beforeEach(() => { dir = join(root, String(++runs)); mkdirSync(dir); });
+  beforeEach(() => { dbPassword = ""; dir = join(root, String(++runs)); mkdirSync(dir); });
   afterEach(() => { compose("down", "-v"); inDir("rm -rf /d/data /d/keys /d/away"); });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -115,6 +120,72 @@ describe.skipIf(!dockerAvailable())("P9 OpenBao's own keys", () => {
     const again = start();
     expect(again.ok, again.log).toBe(true);
     expect(again.log).toContain("revoked the root token");
+  }, 240_000);
+
+  it("P9-125 another store's recovery.key in the folder is set aside, not taken for this one's", () => {
+    // During a move: before, it stood in for the new key, and the old key stayed valid.
+    oldStore();
+    const old = readFileSync(at("data", "openbao_init", "init.json"), "utf8");
+    inDir("mkdir -p /d/keys/openbao/recovery; echo c3RhbGU= > /d/keys/openbao/recovery/recovery.key");
+    const moved = start();
+    expect(moved.ok, moved.log).toBe(true);
+    expect(moved.log).toContain("set aside a different recovery.key");
+    expect(moved.log).toContain("replaced the recovery key");
+    const again = () => { inDir("echo changed > /d/data/openbao_state/configured"); return start(); };
+    expect(again().log).toContain("made a temporary root token from recovery.key");
+    const oldKey = /"unseal_keys_b64": \[\s*"([^"]+)"/.exec(old)![1];
+    inDir(`echo '${oldKey}' > /d/keys/openbao/recovery/recovery.key`);
+    expect(again().log).toContain("OpenBao refused recovery.key");
+  }, 240_000);
+
+  it("P9-126 the server signs in to Postgres with a password OpenBao changes, and can't edit the audit log", () => {
+    dbPassword = "test-rotator";
+    expect(compose("up", "-d", "--wait", "postgres").status).toBe(0);
+    const psql = (sql: string, user = "drm", password = "drm") => {
+      const r = run(["exec", "-i", "-e", `PGPASSWORD=${password}`, `${PROJECT}-postgres-1`, "sh", "-c",
+        `psql -XAtq -v ON_ERROR_STOP=1 -h "$(hostname -i)" -U ${user} -d drm`], sql);
+      return (r.stdout + r.stderr).trim();
+    };
+    expect(psql("create table audit_log(id serial primary key, x int); create table users(id int, email text, user_number int);")).toBe("");
+    expect(compose("up", "--exit-code-from", "postgres-init", "postgres-init").status).toBe(0);
+    const first = start();
+    expect(first.ok, first.log).toBe(true);
+    expect(first.log).toContain("changes the server's database password daily");
+
+    const creds = (sh = "") => asServer(`${sh} bao read -field=password database/static-creds/rudrm-app`).split("\n").pop()!;
+    const before = creds();
+    expect(psql("insert into audit_log(x) values (1) returning id", "rudrm_app", before)).toBe("1");
+    for (const q of ["update audit_log set x = 2", "delete from audit_log", "drop table audit_log", "create table t(x int)"]) {
+      expect(psql(q, "rudrm_app", before), q).toMatch(/permission denied|must be owner/);
+    }
+    // OpenBao's own account sets that one password and reads nothing.
+    expect(psql("select * from users", "rudrm_rotator", dbPassword)).toMatch(/permission denied/);
+    expect(psql("alter role drm password 'x'", "rudrm_rotator", dbPassword)).toMatch(/permission denied/);
+
+    // The server's own connection code: an open connection outlives a change, a new one gets the
+    // new password, and a password Postgres no longer knows is replaced.
+    const server = (code: string) => {
+      const r = run(["run", "--rm", "-i", "--network", `${PROJECT}_default`, "-v", `${at("data", "openbao_certs")}:/openbao-certs:ro`,
+        "-e", "DATABASE_URL=postgresql://rudrm_app@postgres:5432/drm", "-e", "OPENBAO_ADDR=https://openbao:8200",
+        "-e", "OPENBAO_CA=/openbao-certs/ca-bundle.pem", "-e", "OPENBAO_CLIENT_CERT=/openbao-certs/rudrm-server.crt",
+        "-e", "OPENBAO_CLIENT_KEY=/openbao-certs/rudrm-server.key", "--entrypoint", "node", SERVER_IMAGE, "--input-type=module", "-"],
+      `import { db } from "/app/server/db/index.ts";
+       import { openbaoRotateDatabasePassword as rotate } from "/app/server/utils/openbao.ts";
+       const me = async (d = db) => (await d.execute("select current_user as u, pg_backend_pid() as p")).rows[0];
+       ${code}; process.exit(0);`);
+      return (r.stdout + r.stderr).trim();
+    };
+    expect(server(`await db.transaction(async (held) => {
+        const a = await me(held); await rotate(); const b = await me(held); const c = await me();
+        console.log(a.u, a.p === b.p, c.u, c.p !== a.p);
+      })`)).toBe("rudrm_app true rudrm_app true");
+    expect(creds()).not.toBe(before);
+    expect(psql("select 1", "rudrm_app", before)).toMatch(/password authentication failed/);
+
+    expect(psql("alter role rudrm_app password 'restored-from-backup'")).toBe("");
+    const healed = server("console.log((await me()).u)");
+    expect(healed).toContain("OpenBao set a new one");
+    expect(healed).toMatch(/^rudrm_app$/m);
   }, 240_000);
 
   it("P9-124 a copy of the data directory without the keys folder doesn't open, and no new key is made for it", () => {

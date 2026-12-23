@@ -85,7 +85,7 @@ $env:PKI_DIR = "../pki/out-example"
 $env:DRM_DATA_DIR = "./data-example"
 $env:PROXY_HOST_PORT = "8444"
 docker compose -p drm-example up -d --build proxy nuxt-mtls
-docker compose -p drm-example exec -T nuxt-mtls npm run db:migrate
+docker compose -p drm-example run --rm migrate
 docker compose -p drm-example exec -T -e PKI_USER_DOMAIN=example.com nuxt-mtls npm run db:seed
 ```
 

@@ -57,7 +57,7 @@ for you.
 ```powershell
 docker compose up -d --build
 docker compose logs -f nuxt-mtls    # wait for "RUDRM listening" (1-3 minutes), then Ctrl+C
-docker compose exec -T nuxt-mtls npm run db:migrate
+docker compose run --rm migrate
 docker compose exec -T nuxt-mtls npm run db:seed   # sample people: alice, bob, carol, mallory
 ```
 

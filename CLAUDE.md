@@ -51,8 +51,9 @@ Run from `server/`:
 - `npm run build` / `npm run start` — build, then run the real mTLS entry (`server.mjs`) on
   `:8443`. This is the one that actually enforces client certs; `npm run dev` never does.
 - `npm run db:generate` — diff `server/db/schema.ts` and write a new SQL migration to `drizzle/`.
-- `npm run db:migrate` — apply pending migrations. Run it in the container (`docker compose exec
-  -T nuxt-mtls npm run db:migrate`, from `deploy/`): Postgres's port isn't published to the host
+- `npm run db:migrate` — apply pending migrations. Run it as `docker compose run --rm migrate` from
+  `deploy/`: it needs the owner account, and with OpenBao the server signs in as `rudrm_app` (rows only,
+  audit log append-only), whose password OpenBao changes daily (`server/db/index.ts`). Postgres's port isn't published to the host
   (2026-12-12). From the host you need `docker-compose.debug.yml` (below) and `DATABASE_URL` set in
   the shell env, not `.env` — dotenvx's `run` does not override an already-set env var unless you
   pass `--overload`.

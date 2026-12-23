@@ -4,7 +4,7 @@
 // TPM key for its own duration.
 import { generateKeyPairSync } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { decodeToken, deviceKeyFor, deviceSigned, http } from "../lib/drm.mjs";
+import { decodeToken, deviceKeyFor, deviceSigned, http, retryRateLimit } from "../lib/drm.mjs";
 import { createContent, deviceId, expectStatus, psql } from "./util";
 
 const tpm = generateKeyPairSync("ec", { namedCurve: "P-256" });
@@ -14,12 +14,13 @@ describe("P9 TPM-backed device signatures", () => {
   let dev: string;
   const setTpmKey = (value: string | null) =>
     psql(`update devices set tpm_public_key_spki_der = ${value ? `'${value}'` : "null"} where id = '${dev}'`);
+  // Every certificate-less test shares one rate-limit bucket, so a long suite run can fill it.
   const attest = async (tpmKey?: typeof tpm.privateKey, purpose = "") =>
-    http("none", "POST", "/api/attest", await deviceSigned(dev, deviceKeyFor(), purpose, tpmKey));
+    retryRateLimit(async () => http("none", "POST", "/api/attest", await deviceSigned(dev, deviceKeyFor(), purpose, tpmKey)));
   const attestPlainPurpose = async (tpmPurpose: string) => {
     // The ML-DSA signature is right; the TPM signed something else.
-    const fields = await deviceSigned(dev, deviceKeyFor(), "", tpm.privateKey, tpmPurpose);
-    return http("none", "POST", "/api/attest", fields);
+    return retryRateLimit(async () =>
+      http("none", "POST", "/api/attest", await deviceSigned(dev, deviceKeyFor(), "", tpm.privateKey, tpmPurpose)));
   };
 
   beforeAll(async () => {

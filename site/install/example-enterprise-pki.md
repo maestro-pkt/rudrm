@@ -117,7 +117,7 @@ $env:PKI_DIR = "../pki/out-enterprise"
 $env:PROXY_HOST_PORT = "443"   # any free port
 $f = "-p", "drm-ent", "-f", "docker-compose.yml", "-f", "examples/enterprise-stepca/docker-compose.rudrm.yml"
 docker compose @f up -d --build nuxt-mtls crl-sync
-docker compose @f exec -T nuxt-mtls npm run db:migrate
+docker compose @f run --rm migrate
 docker compose @f exec -T -e PKI_USER_DOMAIN=example.com nuxt-mtls npm run db:seed
 ```
 

@@ -12,7 +12,7 @@ The server never serves a file anyone can keep. A reader gets a short lease for 
 ## Before the first person signs in
 
 1. Build or supply the [PKI](/install/pki) and give the server its certificate.
-2. Run `npm run db:migrate`, then `npm run db:seed` (dev only) in the container.
+2. Run `docker compose run --rm migrate`, then `npm run db:seed` (dev only) in the container.
 3. [Add people](/configure/people) and issue their certificates.
 4. Install the [Windows pieces](/install/windows-msi) on the PCs that need Tier E or Office.
 

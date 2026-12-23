@@ -333,7 +333,7 @@ Still in `deploy/`:
 docker compose up -d --build
 
 # Create the schema, then the sample people. Pass the domain you chose in step 2.
-docker compose exec -T nuxt-mtls npm run db:migrate
+docker compose run --rm migrate
 docker compose exec -T -e PKI_USER_DOMAIN=example.com nuxt-mtls npm run db:seed
 ```
 

@@ -126,7 +126,7 @@ Check: `node -v` prints `v24.7.0` or later. `docker compose version` prints a ve
 3. **Create the tables and load the test identities** (still in `deploy/`):
 
    ```sh
-   docker compose exec nuxt-mtls npm run db:migrate
+   docker compose run --rm migrate
    docker compose exec nuxt-mtls npm run db:seed
    cd ..
    ```
@@ -743,6 +743,8 @@ The add-in checks the agent, added 2026-12-13 (`office-addin/Rudrm.Office.Smoke`
 | P9-122 | OpenBao's first start keeps its keys out of the data and no root token, and it unseals itself after a restart (automated, `p9-openbao-seal.test.ts`) |
 | P9-123 | An older OpenBao store moves to the new key: content opens, the old key and root token stop working (automated, `p9-openbao-seal.test.ts`) |
 | P9-124 | A copy of the data directory without the keys folder doesn't open (automated, `p9-openbao-seal.test.ts`) |
+| P9-125 | A recovery.key from another store is set aside during a move, and the old key still stops working (automated, `p9-openbao-seal.test.ts`) |
+| P9-126 | The server signs in to Postgres with a password OpenBao changes, recovers from a mismatch, and can't edit the audit log (automated, `p9-openbao-seal.test.ts`) |
 
 **Known flaky check: T-03.** About 1 run in 3, the 2 MB upload in T-03 gets no answer and the test
 times out after 30 s. Reproduced with a plain Node client, with and without a client

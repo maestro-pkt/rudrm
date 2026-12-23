@@ -93,12 +93,14 @@ Read only by `npm run db:seed`.
 
 ## Database and object store passwords
 
-Docker Compose reads these from `deploy/.env` and won't start without them. In Compose they override
+Docker Compose reads these from `deploy/.env` and won't start without them (`OPENBAO_DB_PASSWORD` only
+matters with OpenBao). In Compose they override
 `DATABASE_URL`, `S3_ACCESS_KEY` and `S3_SECRET_KEY` in `server/.env`. `setup.ps1` generates them.
 
 | Variable | Account | What it can reach |
 | --- | --- | --- |
-| `POSTGRES_PASSWORD` | Postgres `drm`: the server and migrations | The whole database |
+| `POSTGRES_PASSWORD` | Postgres `drm`: migrations, and the server without OpenBao | The whole database |
+| `OPENBAO_DB_PASSWORD` | Postgres `rudrm_rotator`: OpenBao only | Sets the server's password; reads nothing |
 | `AUDIT_DB_PASSWORD` | Postgres `rudrm_audit`: the log shipper | Reads the audit log, and people's IDs, emails and numbers |
 | `METRICS_DB_PASSWORD` | Postgres `rudrm_metrics`: monitoring | Reads statistics, no tables |
 | `RUSTFS_ROOT_PASSWORD` | RustFS `rudrm-root`: the setup job only | The whole object store |
@@ -107,8 +109,16 @@ Docker Compose reads these from `deploy/.env` and won't start without them. In C
 To change one, edit it in `deploy/.env` (letters and digits) and run `docker compose up -d` in
 `deploy/`. It is applied to the existing data, and the server restarts.
 
+**With OpenBao, the server's own database password isn't in any file.** It signs in as `rudrm_app`, an
+account that reads and writes rows but can't change tables or edit the audit log. OpenBao sets a new
+password every 24 hours, and the server asks for the current one each time it opens a connection. This is
+on when `SERVER_DATABASE_URL` names an account without a password, as in `deploy/local-openbao.env`; leave it
+empty to use `drm`. New connections need OpenBao to be running, apart from a short outage while the
+password stays the same. Changing `OPENBAO_DB_PASSWORD` changes OpenBao's settings, so it needs
+[`recovery.key`](/install/key-backends#openbao-s-own-keys).
+
 **Upgrading by hand** from a version without them: copy the five lines from `deploy/local.env` into
-`deploy/.env`, put your own values in, then run `docker compose up -d` and `npm run db:migrate`.
+`deploy/.env`, put your own values in, then run `docker compose up -d` and `docker compose run --rm migrate`.
 `setup.ps1` does all of this.
 
 `RUDRM_KEYS_DIR` (default `./keys`, next to the Compose files) is the folder for

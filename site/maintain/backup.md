@@ -30,7 +30,8 @@ Also keep, outside any of these: the PKI (CA keys offline), `server/.env.keys`, 
 ## Test a restore
 
 1. Restore the three into a scratch environment.
-2. Run `npm run db:migrate` (it should do nothing).
+2. Run `docker compose run --rm migrate` (it should do nothing). If only the database or only OpenBao was
+   restored, their passwords differ; restart the server and it has OpenBao set a new one.
 3. Open an item as a recipient.
 4. Run the audit verify: `GET /api/admin/audit/verify` as an administrator. It walks the hash chain and names the first bad row.
 

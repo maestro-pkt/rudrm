@@ -71,7 +71,7 @@ docker compose --profile openbao up -d
 | `openbao-certs` (one-shot) | Same script as `kms-certs`, for `DNS:openbao`, into the `openbao_certs` directory under `DRM_DATA_DIR` |
 | `openbao-keys` (one-shot) | Makes the unseal key on first start, in `RUDRM_KEYS_DIR` |
 | `openbao` | `ghcr.io/openbao/openbao:2.7.3`, one-node raft storage in `openbao_data` (2.x has no `file` storage). TLS 1.3 only, and every client must present a certificate from our classical CA (`deploy/openbao/openbao.hcl`) |
-| `openbao-init` (one-shot) | Initializes OpenBao on first start; creates `rudrm-kek` and `rudrm-license` (not exportable); enables certificate login with role `rudrm-server` (only that CN); writes a policy that allows encrypt and decrypt on the KEK and sign on the license key, nothing else (`deploy/openbao/openbao-init.sh`). Then it revokes the root token. Safe to rerun |
+| `openbao-init` (one-shot) | Initializes OpenBao on first start; creates `rudrm-kek` and `rudrm-license` (not exportable); enables certificate login with role `rudrm-server` (only that CN); writes a policy that allows encrypt and decrypt on the KEK and sign on the license key, nothing else, except the server's own database password, which OpenBao [changes daily](/configure/settings#database-and-object-store-passwords) (`deploy/openbao/openbao-init.sh`). Then it revokes the root token. Safe to rerun |
 | `openbao-license-cert` (one-shot) | Certifies the license key's public half with the PQ intermediate |
 
 The server logs in with its certificate and gets a one-hour token, renewed by logging in again.

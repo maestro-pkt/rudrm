@@ -192,7 +192,8 @@ $current = Read-EnvFile $envFile
 foreach ($name in 'PKI_DIR', 'COMPOSE_FILE', 'COMPOSE_PATH_SEPARATOR', 'COMPOSE_PROFILES', 'KMS_PROVIDER', 'LICENSE_SIGNER',
   'PROXY_BIND', 'PROXY_HOST_PORT', 'DEVICE_REQUIRE_TPM', 'DEVICE_ATTESTATION',
   'OPENSEARCH_ADMIN_PASSWORD', 'VECTOR_OPENSEARCH_PASSWORD', 'AUDIT_SHIP_TOKEN',
-  'POSTGRES_PASSWORD', 'AUDIT_DB_PASSWORD', 'METRICS_DB_PASSWORD', 'RUSTFS_ROOT_PASSWORD', 'S3_SECRET_KEY') {
+  'POSTGRES_PASSWORD', 'AUDIT_DB_PASSWORD', 'METRICS_DB_PASSWORD', 'RUSTFS_ROOT_PASSWORD', 'S3_SECRET_KEY',
+  'OPENBAO_DB_PASSWORD', 'SERVER_DATABASE_URL') {
   if (Test-Path "Env:$name") {
     Write-Problem "$name is set in this shell and would override deploy/.env; ignoring it. Remove it from your profile if it comes back."
     Remove-Item "Env:$name"
@@ -317,6 +318,7 @@ $usesOpenbao = $provider -eq 'openbao' -or ($existing -and $current['KMS_PROVIDE
 $keysDirSetting = if ($env:RUDRM_KEYS_DIR) { $env:RUDRM_KEYS_DIR } elseif ($current['RUDRM_KEYS_DIR']) { $current['RUDRM_KEYS_DIR'] } else { './keys' }
 $keysDir = Resolve-DeployPath $keysDirSetting
 $moveSeal = $false
+$newRotator = $usesOpenbao -and (-not $current['OPENBAO_DB_PASSWORD'] -or $current['OPENBAO_DB_PASSWORD'] -match '^drm(-|$)')
 if ($usesOpenbao) {
   Write-Note 'OpenBao unseals itself at start with a key file. Keep it off the disk or backup that holds the data folder: whoever has both can open everything, and without the key nobody can.'
   for ($i = 0; ; $i++) {
@@ -333,8 +335,8 @@ if ($usesOpenbao) {
     if (-not (Test-Path -LiteralPath (Join-Path $keysDir 'openbao/unseal/unseal.key'))) {
       throw "OpenBao's data is in $dataDir, but its unseal key is not in $keysDir. Give the folder that has openbao/unseal/unseal.key, or move the old keys folder there first."
     }
-    if ($buildPki -and -not (Test-Path -LiteralPath (Join-Path $keysDir 'openbao/recovery/recovery.key'))) {
-      throw "Rebuilding the certificates changes OpenBao's settings, which needs its recovery key. Put recovery.key back in $(Join-Path $keysDir 'openbao/recovery') and run this again."
+    if (($buildPki -or $newRotator) -and -not (Test-Path -LiteralPath (Join-Path $keysDir 'openbao/recovery/recovery.key'))) {
+      throw "This changes OpenBao's settings (new certificates, or the daily database password), which needs its recovery key. Put recovery.key back in $(Join-Path $keysDir 'openbao/recovery') and run this again."
     }
   }
 }
@@ -454,13 +456,30 @@ $settings = [ordered]@{
   DEVICE_REQUIRE_TPM     = $(if ($requireTpm) { '1' } else { '' })
   DEVICE_ATTESTATION     = $attestation
 }
-if ($usesOpenbao) { $settings['RUDRM_KEYS_DIR'] = $keysDirSetting }
+if ($usesOpenbao) {
+  $settings['RUDRM_KEYS_DIR'] = $keysDirSetting
+  # Only this account, administrators and the system. Our own subfolder, never the folder chosen.
+  $private = Join-Path $keysDir 'openbao'
+  if ($onWindows) {
+    New-Item -ItemType Directory -Force -Path $private | Out-Null
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    icacls $private /inheritance:r /grant:r "*${me}:(OI)(CI)F" '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+    Assert-Native "Restricting access to $private"
+  } elseif (-not (Test-Path -LiteralPath $private)) {
+    New-Item -ItemType Directory -Force -Path $private | Out-Null
+    chmod 700 $private
+    Assert-Native "Restricting access to $private"
+  }
+}
 if ($env:COMPOSE_PROJECT_NAME) { $settings['COMPOSE_PROJECT_NAME'] = $env:COMPOSE_PROJECT_NAME }
 # Database and object store passwords. $current is deploy/.env as it was before this run, so an
 # instance from before they were generated gets new ones too: the init jobs apply them at start.
 foreach ($name in 'POSTGRES_PASSWORD', 'AUDIT_DB_PASSWORD', 'METRICS_DB_PASSWORD', 'RUSTFS_ROOT_PASSWORD', 'S3_SECRET_KEY') {
   if (-not $current[$name] -or $current[$name] -match '^drm(-|$)') { $settings[$name] = New-Secret 32 }
 }
+# With OpenBao, the server uses a limited account whose password OpenBao changes daily.
+if ($newRotator) { $settings['OPENBAO_DB_PASSWORD'] = New-Secret 32 }
+$settings['SERVER_DATABASE_URL'] = if ($provider -eq 'openbao') { 'postgresql://rudrm_app@postgres:5432/drm' } else { '' }
 # OpenSearch takes its admin password only when its data directory is first created.
 if ($logs -and -not (Test-DataPopulated 'opensearch_data')) {
   foreach ($name in 'OPENSEARCH_ADMIN_PASSWORD', 'VECTOR_OPENSEARCH_PASSWORD', 'AUDIT_SHIP_TOKEN') {
@@ -587,8 +606,8 @@ https.get({ host: "proxy", port: 443, servername: host, headers: { host }, path:
   Write-Host ' ready'
 
   Write-Step 'Create the database and the administrator'
-  docker compose exec -T nuxt-mtls npm run db:migrate
-  Assert-Native 'db:migrate'
+  docker compose run --rm -T migrate
+  Assert-Native 'Applying database migrations'
   foreach ($who in $admins) {
     docker compose exec -T -e "SEED_ADMIN_CERT=/pki/classical/users/$who.crt" nuxt-mtls npm run db:seed
     Assert-Native 'db:seed'
@@ -604,10 +623,12 @@ https.get({ host: "proxy", port: 443, servername: host, headers: { host }, path:
     }
   }
 
-  if ($usesOpenbao -and (Test-Path -LiteralPath $sealBackup)) {
-    Write-Step 'Check that OpenBao unseals itself and content still opens'
-    docker compose --profile openbao restart openbao
-    Assert-Native 'Restarting OpenBao'
+  if (Test-Path -LiteralPath $sealBackup) {   # whatever the key storage is now: it holds the old key
+    Write-Step 'Check that content still opens without the old unseal key'
+    if ($provider -eq 'openbao') {
+      docker compose --profile openbao restart openbao
+      Assert-Native 'Restarting OpenBao'
+    }
     $check = @'
 import { db } from "/app/server/db/index.ts";
 import { segments } from "/app/server/db/schema.ts";
@@ -621,13 +642,17 @@ process.exit(0);
     for ($i = 0; ; $i++) {
       $said = $check | docker compose exec -T nuxt-mtls node --input-type=module - 2>&1
       if ($LASTEXITCODE -eq 0) { break }
-      if ($i -ge 12) { throw "Content does not open after OpenBao restarted: $said. Its data from before the change is in $sealBackup." }
+      if ($i -ge 12) { throw "Content does not open: $said. Its data from before the change is in $sealBackup." }
       Start-Sleep -Seconds 5
     }
     Write-Host $said
     docker run --rm -v "${dataDir}:/d" alpine rm -rf /d/openbao_before_move
     Assert-Native 'Deleting the copy with the old unseal key'
     Write-Problem 'Older backups of the data folder still contain the old unseal key. Delete them once you have a new backup.'
+  }
+
+  if (-not $usesOpenbao -and (Test-Path -LiteralPath (Join-Path $dataDir 'openbao_init/init.json'))) {
+    Write-Problem "$dataDir still has an OpenBao store that this instance doesn't use, with its unseal key (openbao_init, openbao_data). Delete both folders if no backup or other instance needs them."
   }
 
   Write-Step 'Check it works'

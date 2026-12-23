@@ -9,7 +9,7 @@
  * Authentication is OpenBao's TLS certificate method: the server logs in with
  * OPENBAO_CLIENT_CERT/KEY (CN rudrm-server, from our classical CA) to the cert role
  * OPENBAO_CERT_ROLE, and gets a short-lived token whose policy allows exactly those three
- * calls on those two keys (deploy/openbao/openbao-init.sh). The token is renewed by logging
+ * calls on those two keys, and reading its own database password (deploy/openbao/openbao-init.sh). The token is renewed by logging
  * in again shortly before it expires, or once after a 403.
  */
 import { Agent, request } from "node:https";
@@ -153,7 +153,35 @@ function login(): Promise<string> {
 }
 
 /**
- * One authenticated Transit call (async), re-logging in once after a 403.
+ * One authenticated call (async), re-logging in once after a 403.
+ * @returns the reply, whatever its status.
+ */
+async function authed(method: string, path: string, body?: unknown): Promise<Reply> {
+  const r = await call(method, path, body, token && token.expiresAt > Date.now() ? token.value : await login());
+  if (r.status !== 403) return r;
+  token = undefined;
+  return call(method, path, body, await login());
+}
+
+/** What OpenBao said went wrong. Its errors name paths and keys, never key material or the input. */
+const failure = (what: string, r: Reply) =>
+  new Error(`OpenBao ${what} failed (${r.status}): ${(r.body?.errors ?? []).join("; ").slice(0, 200)}`);
+
+/** The current password of the server's Postgres account, which OpenBao changes daily (async). */
+export async function openbaoDatabasePassword(): Promise<string> {
+  const r = await authed("GET", "database/static-creds/rudrm-app");
+  if (r.status !== 200 || typeof r.body?.data?.password !== "string") throw failure("database password", r);
+  return r.body.data.password;
+}
+
+/** Makes OpenBao set a new password on that account now (async). */
+export async function openbaoRotateDatabasePassword(): Promise<void> {
+  const r = await authed("POST", "database/rotate-role/rudrm-app", {});
+  if (r.status !== 200 && r.status !== 204) throw failure("database password change", r);
+}
+
+/**
+ * One Transit call (async).
  * @param op - "encrypt" | "decrypt" | "sign".
  * @param keyName - the Transit key name.
  * @param body - the Transit request fields.
@@ -161,19 +189,8 @@ function login(): Promise<string> {
  * @throws on a non-success OpenBao reply (its errors name paths/keys, never key material).
  */
 async function transit(op: string, keyName: string, body: Record<string, unknown>): Promise<any> {
-  const c = config();
-  const path = `${c.mount}/${op}/${keyName}`;
-  let tok = token && token.expiresAt > Date.now() ? token.value : await login();
-  let r = await call("POST", path, body, tok);
-  if (r.status === 403) {
-    token = undefined;
-    tok = await login();
-    r = await call("POST", path, body, tok);
-  }
-  if (r.status !== 200 || !r.body?.data) {
-    // OpenBao's errors name paths and keys, never key material or the input.
-    throw new Error(`OpenBao ${op} failed (${r.status}): ${(r.body?.errors ?? []).join("; ").slice(0, 200)}`);
-  }
+  const r = await authed("POST", `${config().mount}/${op}/${keyName}`, body);
+  if (r.status !== 200 || !r.body?.data) throw failure(op, r);
   return r.body.data;
 }
 

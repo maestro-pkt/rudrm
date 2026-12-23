@@ -121,7 +121,7 @@ On Windows (PowerShell; use `cp local.env .env` in `sh` on Linux):
 cd deploy
 Copy-Item local.env .env     # PKI_DIR=../pki/out plus the optional OCSP add-on file
 docker compose up -d --build nuxt-mtls ocsp-classical ocsp-pq
-docker compose exec nuxt-mtls npm run db:migrate
+docker compose run --rm migrate
 docker compose exec nuxt-mtls npm run db:seed
 ```
 
