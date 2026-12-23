@@ -147,6 +147,27 @@ Check "the page is filled in, then shown, after the install" ($uiSeq["ExecuteAct
 $summaryText = ((Rows "SELECT `Text` FROM `Control` WHERE `Dialog_`='SummaryDlg'" 1) | ForEach-Object { $_[0] }) -join " "
 Check "SummaryDlg shows the TPM, the enrollment status and the reason" ($summaryText -match '\[RudrmTpm\]' -and $summaryText -match '\[RudrmStatus\]' -and $summaryText -match '\[RudrmDetail\]') $summaryText
 
+# The wizard pictures are the RUDRM ones (art\), byte for byte, not the stock WiX ones
+foreach ($art in "Dialog", "Banner") {
+  $view = $db.GetType().InvokeMember("OpenView", "InvokeMethod", $null, $db, @("SELECT ``Data`` FROM ``Binary`` WHERE ``Name``='WixUI_Bmp_$art'"))
+  $view.GetType().InvokeMember("Execute", "InvokeMethod", $null, $view, $null) | Out-Null
+  $rec = $view.GetType().InvokeMember("Fetch", "InvokeMethod", $null, $view, $null)
+  $same = $false
+  if ($rec) {
+    $size = $rec.GetType().InvokeMember("DataSize", "GetProperty", $null, $rec, @(1))
+    # msiReadStreamBytes (1): one byte per character, which is what Latin-1 (28591) decodes to.
+    $data = $rec.GetType().InvokeMember("ReadStream", "InvokeMethod", $null, $rec, @(1, $size, 1))
+    $want = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes((Join-Path $PSScriptRoot "art\$art.bmp")))
+    $same = [string]::Equals($data, $want, [StringComparison]::Ordinal)
+  }
+  $view.GetType().InvokeMember("Close", "InvokeMethod", $null, $view, $null) | Out-Null
+  Check "the $($art.ToLower()) picture is the RUDRM one" $same
+}
+
+$arpIcon = ((Rows "SELECT `Value` FROM `Property` WHERE `Property`='ARPPRODUCTICON'" 1) | ForEach-Object { $_[0] }) -join ""
+$icons = @((Rows 'SELECT `Name` FROM `Icon`' 1) | ForEach-Object { $_[0] })
+Check "Installed apps shows the RUDRM icon" ($arpIcon -eq "rudrm.ico" -and $icons -contains $arpIcon) $arpIcon
+
 # The setup script and its actions
 $actionRows = Rows 'SELECT `Action` FROM `CustomAction`' 1
 $actions = ($actionRows | ForEach-Object { $_[0] }) -join ","

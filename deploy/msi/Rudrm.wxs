@@ -32,6 +32,12 @@
     <!-- The wizard's license page: build-msi.ps1 renders the repo LICENSE as RTF. Without this
          the page shows WiXUI's lorem-ipsum placeholder. -->
     <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+    <!-- RUDRM artwork instead of the stock WiX pictures. Sources and renderer: art/. -->
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.ArtDir)\dialog.bmp" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.ArtDir)\banner.bmp" />
+    <!-- The icon in Windows' Installed apps list. -->
+    <Icon Id="rudrm.ico" SourceFile="$(var.IconFile)" />
+    <Property Id="ARPPRODUCTICON" Value="rudrm.ico" />
 
     <!-- Inputs. SERVER is required (https://). CABUNDLE is required for Office and Tier E.
          msiexec /i rudrm.msi ADDLOCAL=TierD,Office,TierE SERVER=https://drm.example.com CABUNDLE=C:\ca.pem -->

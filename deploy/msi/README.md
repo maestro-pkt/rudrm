@@ -95,3 +95,8 @@ IDs fixed at build time (`build-msi.ps1 -ChromeExtensionId ... -EdgeExtensionId 
 exactly what it added. `check-msi.ps1 [-Msi path]` inspects a built MSI's tables (features,
 conditions, protocol, setup page). Building needs the WiX UI extension:
 `wix extension add -g WixToolset.UI.wixext/7.0.1`.
+
+The wizard's pictures are in `art/`: `dialog.bmp` (welcome and finish pages) and `banner.bmp`
+(all other pages), in the brand colors from `docs/brand/logo/theme.md`. To change them, edit the
+SVG beside each one, run `art/render-art.ps1` (needs Edge) and commit the BMPs. The icon in
+Windows' **Installed apps** list is `agent/assets/rudrm.ico`.
