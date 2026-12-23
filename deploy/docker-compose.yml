@@ -164,6 +164,15 @@ services:
       OPENBAO_LICENSE_CERT: /openbao-state/license-signing.crt
     volumes:
       - ../server:/app
+      # Read-only: the server can't change its own source, nor the migrations that `migrate` runs
+      # as the database owner.
+      - ../server/app:/app/app:ro
+      - ../server/server:/app/server:ro
+      - ../server/drizzle:/app/drizzle:ro
+      - ../server/drizzle.config.ts:/app/drizzle.config.ts:ro
+      - ../server/nuxt.config.ts:/app/nuxt.config.ts:ro
+      - ../server/server.mjs:/app/server.mjs:ro
+      - ../server/Dockerfile:/app/Dockerfile:ro
       - ${PKI_DIR:?no PKI chosen - copy local.env or enterprise.env to deploy/.env}:/pki:ro
       - ${DRM_DATA_DIR:-./data}/nuxt_mtls_node_modules:/app/node_modules
       - ${DRM_DATA_DIR:-./data}/kms_certs:/kms-certs:ro
@@ -194,12 +203,13 @@ services:
       context: ../server
       dockerfile: Dockerfile
     profiles: ['tools']
-    command: ['sh', '-c', 'if [ ! -d node_modules/drizzle-kit ]; then npm ci; fi; npx drizzle-kit migrate']
+    # The image's own drizzle-kit, not the node_modules the server can write to.
+    command: ['node', 'node_modules/drizzle-kit/bin.cjs', 'migrate', '--config', 'drizzle.config.ts']
     environment:
       DATABASE_URL: postgresql://drm:${POSTGRES_PASSWORD}@postgres:5432/drm
     volumes:
-      - ../server:/app
-      - ${DRM_DATA_DIR:-./data}/nuxt_mtls_node_modules:/app/node_modules
+      - ../server/drizzle:/app/drizzle:ro
+      - ../server/drizzle.config.ts:/app/drizzle.config.ts:ro
     depends_on:
       postgres-init:
         condition: service_completed_successfully
