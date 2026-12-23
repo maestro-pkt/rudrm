@@ -43,6 +43,35 @@ tools in [Build the MSI](/install/msi-build); the script lists any that are miss
 It uses the PKI built here, so the same limits apply: the CA keys, and OpenBao's unseal key, stay on
 the server. For a company CA, follow [the enterprise example](/install/example-enterprise-pki).
 
+### Settings setup.ps1 doesn't ask about
+
+One environment variable changes what the script does. Set it before you start:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `COMPOSE_PROJECT_NAME` | `drm` | Names the containers and data volumes. Set a new name to run a second instance on one machine, with its own empty data and another port. The script saves it in `deploy/.env`, so you set it once. |
+
+```powershell
+$env:COMPOSE_PROJECT_NAME = 'rudrm-trial'; .\setup.ps1
+```
+
+These have no question. Put them in `deploy/.env` and run the script again, which keeps lines it
+doesn't manage:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DEVICE_ENROLL_CA_DIR` | `/pki/enroll-ca` | Folder, as the container sees it, with your company's machine-certificate CA and CRL. |
+| `DEVICE_EK_CA_DIR` | `/pki/ek-ca` | Folder, as the container sees it, with TPM makers' certificates. |
+| `DEVICE_REVERIFY_DAYS` | `90` | How often a PC admitted by machine certificate must show it again. |
+| `OPENSEARCH_DASHBOARDS_HOST_PORT` | `5601` | Port for OpenSearch Dashboards on this computer. |
+| `OPENSEARCH_ADMIN_PASSWORD`, `VECTOR_OPENSEARCH_PASSWORD`, `AUDIT_SHIP_TOKEN` | random | Set them before OpenSearch first starts to choose your own. |
+
+The script sets these from your answers: `PKI_DIR`, `COMPOSE_FILE`, `COMPOSE_PATH_SEPARATOR`,
+`COMPOSE_PROFILES`, `KMS_PROVIDER`, `PROXY_BIND`, `PROXY_HOST_PORT`, `DEVICE_REQUIRE_TPM` and
+`DEVICE_ATTESTATION`. If your shell has one of them, `LICENSE_SIGNER` or an OpenSearch password set,
+the script says so and ignores it, because it would override `deploy/.env`. All server settings are
+in [Server settings](/configure/settings).
+
 The rest of this page is the same installation by hand, with sample people.
 
 ## What you need

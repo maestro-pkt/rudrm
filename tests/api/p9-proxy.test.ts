@@ -72,4 +72,42 @@ describe.skipIf(!enabled)("P9 passthrough proxy", () => {
     `);
     expect(JSON.parse(out)).toEqual({ closed: true, data: 0 });
   });
+
+  it("P9-96 logs.localhost is served only when the front door is bound to 127.0.0.1", () => {
+    // A second proxy with the real one's template and certificates, differing only in PROXY_BIND.
+    // Returns the CN of the certificate it shows for logs.localhost, or why there was none. (The
+    // app's proxy-protocol port trusts only `proxy`, so "goes to the app" ends as a cut connection.)
+    const image = execFileSync("docker", ["inspect", "-f", "{{.Config.Image}}", CONTAINERS.proxy], { encoding: "utf8" }).trim();
+    const shownFor = (bind: string): string => {
+      const name = `${CONTAINERS.proxy}-bind-test`;
+      execFileSync("docker", ["run", "-d", "--rm", "--name", name, "--network", CONTAINERS.network,
+        "--volumes-from", `${CONTAINERS.proxy}:ro`, "-e", `PROXY_BIND=${bind}`,
+        "-e", "NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx", "-e", "NGINX_ENVSUBST_FILTER=^PROXY_BIND$", image]);
+      try {
+        return inServerContainer(`
+          import tls from "node:tls";
+          const attempt = (left) => {
+            const s = tls.connect({ host: "${name}", port: 443, servername: "logs.localhost", rejectUnauthorized: false,
+              ecdhCurve: "X25519MLKEM768:X25519" }, () => { console.log(s.getPeerCertificate().subject.CN); process.exit(0); });
+            s.on("error", (e) => {
+              if (left && ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"].includes(e.code)) return setTimeout(attempt, 500, left - 1);
+              console.log("cut off: " + e.code); process.exit(0);
+            });
+          };
+          attempt(20);
+        `).trim();
+      } finally {
+        execFileSync("docker", ["rm", "-f", name], { stdio: "ignore" });
+      }
+    };
+    expect(shownFor("127.0.0.1")).toMatch(/admin tools/);
+    expect(shownFor("0.0.0.0")).toBe("cut off: ECONNRESET");
+  });
+
+  it("P9-97 seeding with SEED_ADMIN_CERT adds that administrator and none of the sample people", () => {
+    const out = execFileSync("docker", ["exec", "-e", "SEED_ADMIN_CERT=/pki/classical/users/alice.crt",
+      CONTAINERS.nuxtMtls, "npm", "run", "db:seed"], { encoding: "utf8", timeout: 60_000 });
+    expect(out).toContain("seeded administrator alice@");
+    expect(out).not.toMatch(/seeded (user|device)/);
+  });
 });

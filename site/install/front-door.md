@@ -56,6 +56,10 @@ naming the client, sent to a **second listener**, `PROXY_PROTOCOL_PORT` (8445 in
 
 ## Admin tools
 
+`logs.localhost` works only while the front door is bound to 127.0.0.1. With any other `PROXY_BIND`
+nginx sends that name to the app instead, because Dashboards has only a password login and OpenSearch
+ships with demo users. From another machine, use an SSH tunnel to `127.0.0.1:5601` on the server.
+
 The admin route does end TLS at nginx, with a certificate for `logs.localhost` issued by the `proxy-cert` job from the dev intermediate CA (kept in the
 `proxy_certs` volume, reissued when the CA changes or it nears expiry). Dashboards keeps its own
 login.
@@ -67,7 +71,7 @@ unknown"; add `--ssl-no-revoke`. Browsers don't have this problem.
 
 - Use your own host names: one for the app (it must be in the server certificate) and one per
   admin tool.
-- Give the admin routes real certificates (`nginx.conf`, `ssl_certificate`) and put SSO in front
+- Give the admin routes real certificates (`deploy/proxy/nginx.conf.template`, `ssl_certificate`) and put SSO in front
   of them (OpenSearch supports OIDC/SAML), or keep them off the public listener.
 - Set `PROXY_PROTOCOL_TRUSTED` to the proxy's fixed address(es). With a cloud load balancer, use
   its TCP/TLS passthrough mode with PROXY protocol v1. Version 2 (binary) isn't parsed yet.

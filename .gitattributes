@@ -5,4 +5,4 @@ Dockerfile text eol=lf
 *.pptx binary
 *.png binary
 *.hcl text eol=lf
-deploy/proxy/nginx.conf text eol=lf
+deploy/proxy/nginx.conf.template text eol=lf

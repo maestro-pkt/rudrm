@@ -782,6 +782,8 @@ The add-in checks the agent, added 2026-12-13 (`office-addin/Rudrm.Office.Smoke`
 | P9-93 | `cargo test`: `clients_that_hang_up_do_not_stop_the_service` (4000 connect-and-hang-up clients, then `hello` still answers)                                                                                                                                                        |
 | P9-94 | On a machine with no device service, `rudrm-agent pipe-server` keeps running; `pipe-call '{"op":"hello"}'` reports `deviceError`, and other ops fail with it                                                                                                                       |
 | P9-95 | On such a machine, `rudrm-agent viewer --content <id> --show-errors` (how the extension starts it) shows a message box titled "RUDRM" with the reason                                                                                                                              |
+| P9-96 | `logs.localhost` reaches OpenSearch Dashboards only when the front door is bound to 127.0.0.1; with `PROXY_BIND=0.0.0.0` nginx sends that name to the app (automated, `p9-proxy.test.ts`) |
+| P9-97 | `db:seed` with `SEED_ADMIN_CERT` adds that administrator and none of the sample people (automated, `p9-proxy.test.ts`) |
 
 **Known flaky check: T-03.** About 1 run in 3, the 2 MB upload in T-03 gets no answer and the test
 times out after 30 s. Reproduced with a plain Node client, with and without a client

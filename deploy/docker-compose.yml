@@ -255,7 +255,7 @@ services:
 
   # The single front door, and the only way in (site/install/front-door.md):
   # https://<server name> (the app, TLS passed through to nuxt-mtls untouched),
-  # https://logs.localhost (OpenSearch Dashboards, TLS ends at nginx).
+  # https://logs.localhost (OpenSearch Dashboards, TLS ends at nginx; only on a 127.0.0.1 bind).
   # Bound to 127.0.0.1 by default. Set PROXY_BIND=0.0.0.0 in deploy/.env (not server/.env)
   # to serve other machines, and PROXY_HOST_PORT if 443 is taken.
   # The app's own ports (8443 mTLS, 3000 dev) are not published; docker-compose.debug.yml does.
@@ -271,8 +271,13 @@ services:
   proxy:
     image: nginx:1.29.8-alpine
     volumes:
-      - ./proxy/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./proxy/nginx.conf.template:/etc/nginx/templates/nginx.conf.template:ro
       - proxy_certs:/certs:ro
+    environment:
+      # Decides whether logs.localhost is served at all (loopback only; see the template).
+      PROXY_BIND: ${PROXY_BIND:-127.0.0.1}
+      NGINX_ENVSUBST_OUTPUT_DIR: /etc/nginx
+      NGINX_ENVSUBST_FILTER: ^PROXY_BIND$$
     ports:
       - '${PROXY_BIND:-127.0.0.1}:${PROXY_HOST_PORT:-443}:443'
     depends_on:

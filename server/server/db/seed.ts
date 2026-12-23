@@ -3,9 +3,9 @@
  * Seeds the sample PKI identities (plan.md §9) into the DB so mtls.ts has
  * something to map certs to. Idempotent - re-run after rebuilding the PKI.
  * Run with: npm run db:seed (needs DATABASE_URL reachable and pki/out built).
- * A PKI built with PKI_SAMPLES=0 has no sample identities; then this seeds nothing unless
  * SEED_ADMIN_CERT names a person's certificate (PEM, readable by the server) to make the first
- * administrator: their email is the certificate's CN.
+ * administrator: their email is the certificate's CN. Then no sample identities are seeded, even
+ * if the PKI has them. A PKI built with PKI_SAMPLES=0 has none, so it needs SEED_ADMIN_CERT.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { X509Certificate } from "node:crypto";
@@ -91,9 +91,14 @@ async function seedAdmin(certPath: string) {
   console.log(`seeded administrator ${email} (cert ${info.fingerprintSha256.slice(0, 16)}...)`);
 }
 
-/** Seeds the sample identities (alice/bob/carol/mallory, device-01) or only SEED_ADMIN_CERT when PKI_SAMPLES=0. Async; run via npm run db:seed. */
+/** Seeds the sample identities (alice/bob/carol/mallory, device-01) or, when SEED_ADMIN_CERT is set, only that administrator. Async; run via npm run db:seed. */
 async function main() {
-  if (process.env.SEED_ADMIN_CERT) await seedAdmin(process.env.SEED_ADMIN_CERT);
+  // A real deployment: never enroll the sample people beside its administrator (their .p12
+  // password is public, and alice would become an administrator again on every seed).
+  if (process.env.SEED_ADMIN_CERT) {
+    await seedAdmin(process.env.SEED_ADMIN_CERT);
+    return;
+  }
   if (!existsSync(join(PKI_OUT, "classical", "users", "alice.crt"))) {
     console.log(`no sample identities in ${PKI_OUT} (built with PKI_SAMPLES=0), so no samples seeded`);
     return;

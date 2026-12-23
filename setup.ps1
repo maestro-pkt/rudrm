@@ -17,6 +17,10 @@
 
   The server part needs only Git and Docker with Compose v2.20+. On Linux, run it with PowerShell 7
   (pwsh). For a company CA, use site/install/example-enterprise-pki.md instead.
+
+  Set the COMPOSE_PROJECT_NAME environment variable first to run a second instance on one machine.
+  Every other setting is a question, or a line in deploy/.env: see "Settings setup.ps1 doesn't ask
+  about" in site/install/quick-start.md.
 .PARAMETER SkipCheckout
   Don't offer a git pull. The script passes this to itself after a clone or pull.
 .EXAMPLE
@@ -258,6 +262,11 @@ $keyProfile = @{ openbao = 'openbao'; kmip = 'kms'; file = '' }
 Write-Step 'Settings'
 $public = Read-YesNo 'Should other computers be able to reach this server?' ($current['PROXY_BIND'] -ne '127.0.0.1' -and ($current['PROXY_BIND'] -or -not $existing))
 $bind = if (-not $public) { '127.0.0.1' } elseif ($current['PROXY_BIND'] -and $current['PROXY_BIND'] -ne '127.0.0.1') { $current['PROXY_BIND'] } else { '0.0.0.0' }
+if ($public -and -not $buildPki -and (Test-Path (Join-Path $pki 'classical/users/alice.crt'))) {
+  Write-Problem "pki/$pkiName has the sample people (alice, bob and others). Their .p12 password is public, and an earlier seed made alice an administrator."
+  Write-Problem 'Anyone who gets one of those files can sign in. Safer: stop, run this again and rebuild the PKI, or keep the server to this computer.'
+  if (-not (Read-YesNo 'Open it to other computers anyway?' $false)) { throw 'Stopped. Nothing was changed.' }
+}
 $oldPort = if ($current['PROXY_HOST_PORT']) { $current['PROXY_HOST_PORT'] } else { '443' }
 for ($i = 0; ; $i++) {
   $port = Read-Answer 'HTTPS port' $oldPort '^([1-9]\d{0,3}|[1-5]\d{4}|6[0-4]\d{3}|65[0-4]\d{2}|655[0-2]\d|6553[0-5])$' 'Enter a port from 1 to 65535.'
@@ -383,6 +392,8 @@ if ($logs -and $volumes -notcontains "${project}_opensearch_data") {
   foreach ($name in 'OPENSEARCH_ADMIN_PASSWORD', 'VECTOR_OPENSEARCH_PASSWORD', 'AUDIT_SHIP_TOKEN') {
     if (-not $current[$name]) { $settings[$name] = New-Secret }
   }
+} elseif ($logs -and $current['OPENSEARCH_ADMIN_PASSWORD'] -in $null, '', 'Rudrm-Dev-2026') {
+  Write-Problem "OpenSearch still has the published default admin password. Only this computer can reach its login page. To get new passwords, delete the volume ${project}_opensearch_data (this loses the stored logs, not the audit log in the database) and run setup again."
 }
 Set-EnvFile $envFile $settings
 if (-not $onWindows) { chmod 600 $envFile }
@@ -426,11 +437,12 @@ try {
     $env:PKI_OUT_DIR = $pkiName; $env:PKI_ORG = $org; $env:P12_PASSWORD = $adminPassword
     & (Join-Path $repo 'pki/user-pki.ps1') add $admin
     Assert-Native 'user-pki.ps1'
-    # The container wrote it as root, readable by root only.
-    if (-not $onWindows) {
-      docker run --rm -v "$(Join-Path $repo 'pki'):/pki" --entrypoint chown alpine/openssl:latest "$(id -u):$(id -g)" "/pki/$pkiName/classical/users/$admin.p12"
-      Assert-Native 'Making the .p12 readable'
-    }
+  }
+  # The containers write the PKI as root, and make-pki.sh leaves it readable by everyone, CA keys
+  # included. Give it to this account alone; the containers run as root, so they still read it.
+  if (-not $onWindows) {
+    docker run --rm -v "$(Join-Path $repo 'pki'):/pki" --entrypoint sh alpine/openssl:latest -c 'chown -R "$1" "$2" && chmod -R go-rwx "$2"' sh "$(id -u):$(id -g)" "/pki/$pkiName"
+    Assert-Native 'Restricting who can read the PKI'
   }
 
   Write-Step 'Start the server'
@@ -474,14 +486,7 @@ https.get({ host: "proxy", port: 443, servername: host, headers: { host }, path:
   Write-Step 'Create the database and the administrator'
   docker compose exec -T nuxt-mtls npm run db:migrate
   Assert-Native 'db:migrate'
-  $seedArgs = @('-e', "SEED_ADMIN_CERT=/pki/classical/users/$admin.crt")
-  # A PKI built with the sample people has them seeded too, under the email domain it was built with.
-  $alice = Join-Path $pki 'classical/users/alice.crt'
-  if (Test-Path $alice) {
-    $aliceName = (New-Object Security.Cryptography.X509Certificates.X509Certificate2 $alice).GetNameInfo('SimpleName', $false)
-    $seedArgs += @('-e', "PKI_USER_DOMAIN=$($aliceName.Split('@')[1])")
-  }
-  docker compose exec -T @seedArgs nuxt-mtls npm run db:seed
+  docker compose exec -T -e "SEED_ADMIN_CERT=/pki/classical/users/$admin.crt" nuxt-mtls npm run db:seed
   Assert-Native 'db:seed'
 
   if ($existing) {
