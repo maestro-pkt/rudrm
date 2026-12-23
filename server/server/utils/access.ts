@@ -1,6 +1,7 @@
 import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { db } from "../db/index.ts";
-import { content, contentRecipients, shares } from "../db/schema.ts";
+import { content, contentRecipients, policies, shares } from "../db/schema.ts";
+import { extendedShareIds } from "./extensions.ts";
 import type { Tier } from "./policy";
 
 /**
@@ -44,6 +45,70 @@ export interface EffectiveAccess {
   shareId?: string;
 }
 
+type ShareRow = typeof shares.$inferSelect;
+/** The database, or a transaction whose locks the reads must sit behind. */
+type Reader = Pick<typeof db, "select">;
+
+/**
+ * An item's live shares, split by whether they still stand (async DB reads).
+ * A share stands while its sharer could make it again (the rules POST
+ * /api/share applies): they hold its tier over at least its range and time,
+ * and the tier still allows that kind of sharing. What the sharer holds must
+ * itself trace back to the creator, an addressed recipient, or a share the
+ * creator extended, so two people sharing with each other can't keep access
+ * alive (threat model T-46). The creator's own shares don't need the sharing
+ * right: it is about what others may pass on.
+ * @param contentRow - the item.
+ * @param reader - `db`, or the caller's transaction.
+ */
+export async function liveShares(
+  contentRow: typeof content.$inferSelect,
+  reader: Reader = db,
+): Promise<{ standing: ShareRow[]; fallen: ShareRow[] }> {
+  let fallen = await reader
+    .select()
+    .from(shares)
+    .where(and(eq(shares.contentId, contentRow.id), isNull(shares.revokedAt), gt(shares.notAfter, new Date())))
+    .orderBy(desc(shares.createdAt));
+  const standing: ShareRow[] = [];
+  if (!fallen.length) return { standing, fallen };
+
+  const extended = await extendedShareIds(contentRow.id, reader);
+  const rights = await reader.select().from(policies).where(eq(policies.contentId, contentRow.id));
+  const recipients = await reader.select().from(contentRecipients).where(eq(contentRecipients.contentId, contentRow.id));
+
+  const stands = (s: ShareRow): boolean => {
+    if (!contentRow.allowedTiers.includes(s.tier)) return false;
+    if (extended.has(s.id) || s.sharedBy === contentRow.createdBy) return true;
+    const right = rights.find((p) => p.tier === s.tier);
+    if (!(s.sourceRangeKind === "whole" ? right?.canShareWhole : right?.canShare)) return false;
+    return (
+      recipients.some((r) => r.userId === s.sharedBy && r.allowedTiers.includes(s.tier)) ||
+      standing.some((held) => held.sharedTo === s.sharedBy && covers(held, s))
+    );
+  };
+  // From the roots outwards, until a pass adds nothing.
+  for (;;) {
+    const found = fallen.filter(stands);
+    if (!found.length) break;
+    standing.push(...found);
+    fallen = fallen.filter((s) => !found.includes(s));
+  }
+  standing.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  return { standing, fallen };
+}
+
+/** Whether `held` spans `s`: same tier, at least its range, and no earlier end. */
+function covers(held: ShareRow, s: ShareRow): boolean {
+  if (held.tier !== s.tier || s.notAfter > held.notAfter) return false;
+  if (held.sourceRangeKind === "whole") return true;
+  return (
+    s.sourceRangeKind === "range" &&
+    s.sourceRangeStart! >= held.sourceRangeStart! &&
+    s.sourceRangeEnd! <= held.sourceRangeEnd!
+  );
+}
+
 /**
  * Resolves access for `userId` to `contentRow` (async: reads the recipients
  * and shares tables). Returns null when there is no live path - including
@@ -52,11 +117,13 @@ export interface EffectiveAccess {
  *
  * @param contentRow - the content row being accessed (already loaded by the caller).
  * @param userId - the authenticated user (from the client cert), never a client-supplied id.
+ * @param reader - `db`, or the caller's transaction.
  * @returns the effective access, or null if the caller has none.
  */
 export async function getEffectiveAccess(
   contentRow: typeof content.$inferSelect,
   userId: string,
+  reader: Reader = db,
 ): Promise<EffectiveAccess | null> {
   // A creator-deleted item (tombstone, schema.ts) has no access path at
   // all - not even the creator's. Every caller (license, lease, clip,
@@ -66,7 +133,7 @@ export async function getEffectiveAccess(
     return { via: "creator", allowedTiers: contentRow.allowedTiers };
   }
 
-  const [recipientRow] = await db
+  const [recipientRow] = await reader
     .select()
     .from(contentRecipients)
     .where(and(eq(contentRecipients.contentId, contentRow.id), eq(contentRecipients.userId, userId)))
@@ -79,23 +146,8 @@ export async function getEffectiveAccess(
     };
   }
 
-  const now = new Date();
-  const [shareRow] = await db
-    .select()
-    .from(shares)
-    // Only live shares: filtering after .limit(1) let a revoked or expired
-    // share hide a live one to the same user (found 2026-12-08). With
-    // several live shares, the newest wins.
-    .where(
-      and(
-        eq(shares.contentId, contentRow.id),
-        eq(shares.sharedTo, userId),
-        isNull(shares.revokedAt),
-        gt(shares.notAfter, now),
-      ),
-    )
-    .orderBy(desc(shares.createdAt))
-    .limit(1);
+  // With several shares to the same person, the newest that stands wins.
+  const shareRow = (await liveShares(contentRow, reader)).standing.find((s) => s.sharedTo === userId);
   if (shareRow) {
     return {
       via: "share",

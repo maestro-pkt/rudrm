@@ -26,9 +26,9 @@ import { revokedSerials } from "../middleware/mtls.ts";
  * enrolled, unexpired, not revoked in the DB or on the CRL (async DB+CRL read).
  * @param userId - the person to check.
  */
-export async function hasUsableCert(userId: string): Promise<boolean> {
+export async function hasUsableCert(userId: string, reader: Pick<typeof db, "select"> = db): Promise<boolean> {
   const now = new Date();
-  const rows = await db
+  const rows = await reader
     .select({ hierarchy: certs.hierarchy, serial: certs.serialNumber })
     .from(certs)
     .where(and(eq(certs.ownerType, "user"), eq(certs.ownerId, userId), isNull(certs.revokedAt), gt(certs.notAfter, now)));
@@ -39,7 +39,8 @@ export async function hasUsableCert(userId: string): Promise<boolean> {
 /**
  * Whether `user` may be addressed/shared to at all: active, canReceive, and a usable cert (async).
  * @param user - the user row (already loaded by the caller).
+ * @param reader - `db`, or the caller's transaction.
  */
-export async function canBeAddressed(user: typeof users.$inferSelect): Promise<boolean> {
-  return user.status === "active" && user.canReceive && (await hasUsableCert(user.id));
+export async function canBeAddressed(user: typeof users.$inferSelect, reader: Pick<typeof db, "select"> = db): Promise<boolean> {
+  return user.status === "active" && user.canReceive && (await hasUsableCert(user.id, reader));
 }

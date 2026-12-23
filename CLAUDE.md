@@ -731,8 +731,8 @@ Chrome; `viewer-browser.mjs` renders documents too.
   `requireAdmin()`. **Creator permission**: `users.can_create` (default true), checked by
   `POST /api/content`; anyone can be a creator, a recipient, or both.
 - **Revocation lives in one place**: `server/utils/revoke.ts`. `reconcileContentAccess()` runs
-  after every policy edit, recipient change and share revoke: it revokes shares their sharer
-  could no longer make (to a fixed point), then licenses whose holder no longer has access at that
+  after every policy edit, recipient change and share revoke: it revokes shares that no longer
+  stand (`access.ts` `liveShares`, which every license and lease also uses), then licenses whose holder no longer has access at that
   tier or whose right (View, a clip's app) is off (T-46; `p9-rights-off.test.ts`),
   each with an SSE push and an audit row. Don't revoke by hand elsewhere.
 - **Documents** (`contentType: "document"`, text and images together): the creator writes in the

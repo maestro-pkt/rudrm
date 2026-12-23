@@ -2,8 +2,9 @@
 // under it. Before 2026-12-23 a policy edit only revoked access whose person or
 // tier was gone, so an existing clip kept renewing after "Clip to Word" went
 // off, and a share outlived the right to share.
+import { spawn } from "node:child_process";
 import { beforeAll, describe, expect, it } from "vitest";
-import { clipLease, deviceKeyFor, deviceSigned, emails, http, lease, openEvents } from "../lib/drm.mjs";
+import { clipLease, CONTAINERS, deviceKeyFor, deviceSigned, emails, http, lease, openEvents } from "../lib/drm.mjs";
 import { createContent, deviceId, expectStatus, getJson, license, psql } from "./util";
 
 type Person = "bob" | "carol";
@@ -135,5 +136,40 @@ describe("P9 switching a right off", () => {
     expect((await word.renew()).error).toBeUndefined();
     const segs = (await getJson("carol", `/api/content/${item.id}`)).segments.map((s: any) => s.id);
     expect((await lease("carol", lic.data.licenseId, segs)).error).toBeUndefined();
+  });
+
+  it("P9-114 two people sharing with each other can't keep access alive once the source is gone", async () => {
+    const item = await makeItem();
+    const there = await share("bob", "carol", item.id, WHOLE);
+    const back = await share("carol", "bob", item.id, WHOLE);
+    const out = await edit(item.id, { recipients: [] });
+    expect([...out.revokedShares].sort()).toEqual([there, back].sort());
+    expectStatus(await license("bob", item.id), 403);
+    expectStatus(await license("carol", item.id), 403);
+  });
+
+  it("P9-115 a newer, narrower share to a sharer doesn't end what their wider one allows", async () => {
+    const item = await createContent("alice", "text-basic.json", { allowedTiers: ["D"], policies: rights(), recipients: [] });
+    await share("alice", "bob", item.id, WHOLE);
+    await share("bob", "carol", item.id, WHOLE);
+    await share("carol", "bob", item.id, part(0, 0));
+    expect((await edit(item.id, { title: "renamed" })).revokedShares).toEqual([]);
+  });
+
+  it("P9-116 a share made while an edit is being saved waits for it and follows the new rules", async () => {
+    const item = await makeItem();
+    // Stands in for a slow PATCH: the item's row is locked and sharing goes off.
+    const sql = `begin; update content set updated_at = now() where id = '${item.id}';
+      update policies set can_share_whole = false where content_id = '${item.id}';
+      \\echo locked
+      select pg_sleep(2); commit;`;
+    const edit = spawn("docker", ["exec", "-i", CONTAINERS.postgres, "psql", "-U", "drm", "-d", "drm", "-v", "ON_ERROR_STOP=1"]);
+    const done = new Promise<number | null>((resolve) => edit.on("close", resolve));
+    const locked = new Promise<void>((resolve) => edit.stdout.on("data", (d) => String(d).includes("locked") && resolve()));
+    edit.stdin.end(sql.replace(/^ +/gm, ""));
+    await Promise.race([locked, done.then((code) => Promise.reject(new Error(`psql ended early (${code})`)))]);
+    const res = await http("bob", "POST", "/api/share", { contentId: item.id, sharedToEmail: emails.carol(), tier: "D", range: WHOLE });
+    expect(await done).toBe(0);
+    expectStatus(res, 403, "sharing the whole item is not permitted");
   });
 });

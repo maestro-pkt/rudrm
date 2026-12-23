@@ -125,9 +125,10 @@ export async function approvedExtensionsFor(userId: string, contentIds: string[]
 /**
  * Shares with an approved extension: the creator granted them directly (async).
  * @param contentId - the item whose shares to check.
+ * @param reader - `db`, or the caller's transaction.
  */
-export async function extendedShareIds(contentId: string): Promise<Set<string>> {
-  const rows = await db
+export async function extendedShareIds(contentId: string, reader: Pick<typeof db, "select"> = db): Promise<Set<string>> {
+  const rows = await reader
     .select({ shareId: extensionRequests.shareId })
     .from(extensionRequests)
     .where(

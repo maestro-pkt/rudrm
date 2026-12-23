@@ -791,6 +791,9 @@ The add-in checks the agent, added 2026-12-13 (`office-addin/Rudrm.Office.Smoke`
 | P9-111 | Turn View off: the live license is revoked and the open viewer gets the push (automated, `p9-rights-off.test.ts`) |
 | P9-112 | A sharer cut back to a snippet loses their wider share; a share inside the snippet stays (automated, `p9-rights-off.test.ts`) |
 | P9-113 | An edit that removes no right revokes nothing (automated, `p9-rights-off.test.ts`) |
+| P9-114 | Two people who share with each other both lose access when the source is removed (automated, `p9-rights-off.test.ts`) |
+| P9-115 | A newer, narrower share to a sharer doesn't end what their wider one allows (automated, `p9-rights-off.test.ts`) |
+| P9-116 | A share made while an edit is being saved waits for it and follows the new rules (automated, `p9-rights-off.test.ts`) |
 
 **Known flaky check: T-03.** About 1 run in 3, the 2 MB upload in T-03 gets no answer and the test
 times out after 30 s. Reproduced with a plain Node client, with and without a client

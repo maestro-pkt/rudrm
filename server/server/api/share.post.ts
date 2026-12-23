@@ -53,92 +53,94 @@ export default defineEventHandler(async (event) => {
   if (!body.sharedToEmail) badRequest("sharedToEmail is required");
   if (body.tier !== "E" && body.tier !== "D") badRequest("tier must be 'E' or 'D'");
 
-  const [contentRow] = await db.select().from(content).where(eq(content.id, body.contentId)).limit(1);
-  if (!contentRow) throw createError({ statusCode: 404, statusMessage: "content not found" });
-  if (contentRow.status !== "active") forbidden("content is not active");
+  // One transaction behind a lock on the item: a policy edit or a revocation
+  // either sees this share, or finishes first and is seen here (T-46).
+  const { shareRow, recipientUser, range } = await db.transaction(async (tx) => {
+    const [contentRow] = await tx.select().from(content).where(eq(content.id, body.contentId)).limit(1).for("share");
+    if (!contentRow) throw createError({ statusCode: 404, statusMessage: "content not found" });
+    if (contentRow.status !== "active") forbidden("content is not active");
 
-  const now = new Date();
-  if (now < contentRow.notBefore || now > contentRow.notAfter) {
-    forbidden("content is outside its access window");
-  }
-
-  const access = await getEffectiveAccess(contentRow, mtls.userId);
-  if (!access) forbidden("you have no access to this content to share");
-  if (!access.allowedTiers.includes(body.tier)) {
-    forbidden(`tier ${body.tier} is not available to you for this content`);
-  }
-
-  const [policyRow] = await db
-    .select()
-    .from(policies)
-    .where(and(eq(policies.contentId, body.contentId), eq(policies.tier, body.tier)))
-    .limit(1);
-  if (!policyRow) forbidden(`no policy defined for tier ${body.tier}`);
-
-  // Shape first, before any rights check (as POST /api/clip does): an
-  // unknown kind used to skip both checks below.
-  const range = (body.range ?? { kind: "whole" }) as ShareRange;
-  if (typeof range !== "object" || range === null) badRequest("range must be an object");
-  if (range.kind === "range") {
-    if (!Number.isInteger(range.startIndex) || !Number.isInteger(range.endIndex) || range.startIndex < 0) {
-      badRequest("range must be {kind:'range', startIndex, endIndex} with integer indices >= 0");
+    const now = new Date();
+    if (now < contentRow.notBefore || now > contentRow.notAfter) {
+      forbidden("content is outside its access window");
     }
-  } else if (range.kind !== "whole") {
-    badRequest("range.kind must be 'whole' or 'range'");
-  }
-  if (range.kind === "whole" && !policyRow.canShareWhole) {
-    forbidden("sharing the whole item is not permitted for this tier");
-  }
-  if (range.kind === "range" && !policyRow.canShare) {
-    forbidden("sharing is not permitted for this tier");
-  }
 
-  // A Share can never be broader than the original (plan.md §8) - here
-  // that means never broader than what the *sharer* themselves holds.
-  if (access.via === "share" && access.shareRange) {
-    if (access.shareRange.kind === "range") {
-      if (range.kind === "whole") {
-        forbidden("you were only given a snippet of this item - you can't re-share the whole thing");
+    const access = await getEffectiveAccess(contentRow, mtls.userId, tx);
+    if (!access) forbidden("you have no access to this content to share");
+    if (!access.allowedTiers.includes(body.tier)) {
+      forbidden(`tier ${body.tier} is not available to you for this content`);
+    }
+
+    const [policyRow] = await tx
+      .select()
+      .from(policies)
+      .where(and(eq(policies.contentId, body.contentId), eq(policies.tier, body.tier)))
+      .limit(1);
+    if (!policyRow) forbidden(`no policy defined for tier ${body.tier}`);
+
+    // Shape first, before any rights check (as POST /api/clip does): an
+    // unknown kind used to skip both checks below.
+    const range = (body.range ?? { kind: "whole" }) as ShareRange;
+    if (typeof range !== "object" || range === null) badRequest("range must be an object");
+    if (range.kind === "range") {
+      if (!Number.isInteger(range.startIndex) || !Number.isInteger(range.endIndex) || range.startIndex < 0) {
+        badRequest("range must be {kind:'range', startIndex, endIndex} with integer indices >= 0");
       }
-      if (range.startIndex < access.shareRange.startIndex || range.endIndex > access.shareRange.endIndex) {
-        forbidden("you can't re-share outside the range you were given");
+    } else if (range.kind !== "whole") {
+      badRequest("range.kind must be 'whole' or 'range'");
+    }
+    if (range.kind === "whole" && !policyRow.canShareWhole) {
+      forbidden("sharing the whole item is not permitted for this tier");
+    }
+    if (range.kind === "range" && !policyRow.canShare) {
+      forbidden("sharing is not permitted for this tier");
+    }
+
+    // A Share can never be broader than the original (plan.md §8) - here
+    // that means never broader than what the *sharer* themselves holds.
+    if (access.via === "share" && access.shareRange) {
+      if (access.shareRange.kind === "range") {
+        if (range.kind === "whole") {
+          forbidden("you were only given a snippet of this item - you can't re-share the whole thing");
+        }
+        if (range.startIndex < access.shareRange.startIndex || range.endIndex > access.shareRange.endIndex) {
+          forbidden("you can't re-share outside the range you were given");
+        }
       }
     }
-  }
 
-  if (range.kind === "range") {
-    if (range.startIndex > range.endIndex) badRequest("range.startIndex must be <= range.endIndex");
-    const [found] = await db
-      .select({ min: min(segments.segmentIndex), max: max(segments.segmentIndex) })
-      .from(segments)
-      .where(eq(segments.contentId, body.contentId));
-    const bounds = found!; // an aggregate always returns one row
-    if (
-      bounds.min === null ||
-      range.startIndex < bounds.min ||
-      range.endIndex > (bounds.max ?? -1)
-    ) {
-      badRequest(`range must be within this content's segment indices (0-${bounds.max})`);
+    if (range.kind === "range") {
+      if (range.startIndex > range.endIndex) badRequest("range.startIndex must be <= range.endIndex");
+      const [found] = await tx
+        .select({ min: min(segments.segmentIndex), max: max(segments.segmentIndex) })
+        .from(segments)
+        .where(eq(segments.contentId, body.contentId));
+      const bounds = found!; // an aggregate always returns one row
+      if (
+        bounds.min === null ||
+        range.startIndex < bounds.min ||
+        range.endIndex > (bounds.max ?? -1)
+      ) {
+        badRequest(`range must be within this content's segment indices (0-${bounds.max})`);
+      }
     }
-  }
 
-  const [recipientUser] = await db
-    .select()
-    .from(users)
-    .where(eq(users.email, body.sharedToEmail))
-    .limit(1);
-  if (!recipientUser) badRequest(`no such user: ${body.sharedToEmail}`);
-  if (!(await canBeAddressed(recipientUser))) forbidden(`${body.sharedToEmail} is not allowed to receive shares`);
-  if (recipientUser.id === mtls.userId) badRequest("cannot share with yourself");
+    const [recipientUser] = await tx
+      .select()
+      .from(users)
+      .where(eq(users.email, body.sharedToEmail))
+      .limit(1);
+    if (!recipientUser) badRequest(`no such user: ${body.sharedToEmail}`);
+    if (!(await canBeAddressed(recipientUser, tx))) forbidden(`${body.sharedToEmail} is not allowed to receive shares`);
+    if (recipientUser.id === mtls.userId) badRequest("cannot share with yourself");
 
-  // Ends with the item's own window, or earlier if the sharer's access is a
-  // share that ends sooner. An extension the sharer was granted is view-only,
-  // so it doesn't count here (utils/extensions.ts).
-  const shareNotAfter = new Date(
-    Math.min(contentRow.notAfter.getTime(), access.shareNotAfter?.getTime() ?? Infinity),
-  );
+    // Ends with the item's own window, or earlier if the sharer's access is a
+    // share that ends sooner. An extension the sharer was granted is view-only,
+    // so it doesn't count here (utils/extensions.ts).
+    const shareNotAfter = new Date(
+      Math.min(contentRow.notAfter.getTime(), access.shareNotAfter?.getTime() ?? Infinity),
+    );
 
-  const shareRow = await db.transaction(async (tx) => {
     const [inserted] = await tx
       .insert(shares)
       .values({
@@ -161,7 +163,7 @@ export default defineEventHandler(async (event) => {
       tier: body.tier,
       range,
     }, tx);
-    return row;
+    return { shareRow: row, recipientUser, range };
   });
 
   return {

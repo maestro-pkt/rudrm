@@ -14,7 +14,7 @@ On the item page she edits the window, tier rights, or the recipients table and 
 
 **Reconcile after commit.** Every policy, addressing, or status change then calls `reconcileContentAccess` (`server/server/utils/revoke.ts`) — the single place revocation happens, so routes never revoke by hand:
 
-1. **Shares to a fixed point.** A share lasts only while its sharer could make it again: they still hold the tier, over at least that range and time, and the tier still allows that kind of sharing (selection or whole item). Turning a sharing right off therefore ends the shares recipients made with it. The creator's own shares stay, because that right is about what others may pass on. Removing a recipient revokes the shares they made; revoking those can orphan shares made from them, so the loop repeats until stable. One exception: a share the creator extended via an approved extension request is now the creator's own grant and no longer hangs on its sharer.
+1. **Shares, from their source outwards.** A share stands only while its sharer could make it again: they still hold the tier, over at least that range and time, and the tier still allows that kind of sharing (selection or whole item). Turning a sharing right off therefore ends the shares recipients made with it. The creator's own shares stay, because that right is about what others may pass on. Removing a recipient revokes the shares they made; shares made from those go too. What a sharer holds must trace back to the creator or an addressed recipient, so two people sharing with each other can't keep access alive. One exception: a share the creator extended via an approved extension request is now the creator's own grant and no longer hangs on its sharer.
 2. **Live licenses.** Each live license is re-checked against its holder's current access and tier, and against the right it uses: View for every license, plus the app's own right for a clip. Turning off **Copy to Word** revokes the Word clips and leaves PowerPoint clips and open views alone.
 3. Each revocation gets the standard treatment — `revocations` row, audit entry, SSE push after commit — exactly like a manual revoke.
 
@@ -26,7 +26,7 @@ On the item page she edits the window, tier rights, or the recipients table and 
 
 Anyone who lost access sees their open view end on the SSE push; their next license or lease attempt is refused from current database state, push or no push. Anyone who kept access notices nothing. A clip in Word or PowerPoint gets no push: it goes blank when its next renewal is refused, at 80% of the lease.
 
-Before 2026-12-23 only people and tiers were reconciled, so turning a right off left existing clips and shares working. Edits made before that upgrade are applied the next time the item is saved.
+Every license and lease applies the same share rule (`liveShares` in `server/server/utils/access.ts`), so a share that no longer stands gives nothing even before it is revoked.
 
 ## The three views
 
