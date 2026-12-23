@@ -20,7 +20,8 @@ fingerprint has changed.
 
 - The KEK is `server/.kms/kek.bin`.
 - Every CA key is on disk unencrypted.
-- Postgres (`drm`/`drm`) and RustFS (`drm-rustfs`/`drm-rustfs-secret`) use fixed passwords.
+- The database and object store passwords in `deploy/local*.env` are published. `setup.ps1` generates
+  its own ([Database and object store passwords](/configure/settings#database-and-object-store-passwords)).
   They aren't published to the host, but anything on the compose network can reach them.
 - Device keys are PEM files.
 

@@ -80,6 +80,7 @@ export const emails = {
 export const CONTAINERS = {
   postgres: process.env.DRM_POSTGRES_CONTAINER ?? "drm-postgres-1",
   nuxtMtls: process.env.DRM_NUXT_MTLS_CONTAINER ?? "drm-nuxt-mtls-1",
+  rustfs: process.env.DRM_RUSTFS_CONTAINER ?? "drm-rustfs-1",
   proxy: process.env.DRM_PROXY_CONTAINER ?? "drm-proxy-1",
   kms: process.env.DRM_KMS_CONTAINER ?? "drm-kms-1",
   openbao: process.env.DRM_OPENBAO_CONTAINER ?? "drm-openbao-1",

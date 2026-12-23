@@ -191,7 +191,8 @@ $current = Read-EnvFile $envFile
 # A shell variable beats deploy/.env, so a leftover one would silently undo the answers below.
 foreach ($name in 'PKI_DIR', 'COMPOSE_FILE', 'COMPOSE_PATH_SEPARATOR', 'COMPOSE_PROFILES', 'KMS_PROVIDER', 'LICENSE_SIGNER',
   'PROXY_BIND', 'PROXY_HOST_PORT', 'DEVICE_REQUIRE_TPM', 'DEVICE_ATTESTATION',
-  'OPENSEARCH_ADMIN_PASSWORD', 'VECTOR_OPENSEARCH_PASSWORD', 'AUDIT_SHIP_TOKEN') {
+  'OPENSEARCH_ADMIN_PASSWORD', 'VECTOR_OPENSEARCH_PASSWORD', 'AUDIT_SHIP_TOKEN',
+  'POSTGRES_PASSWORD', 'AUDIT_DB_PASSWORD', 'METRICS_DB_PASSWORD', 'RUSTFS_ROOT_PASSWORD', 'S3_SECRET_KEY') {
   if (Test-Path "Env:$name") {
     Write-Problem "$name is set in this shell and would override deploy/.env; ignoring it. Remove it from your profile if it comes back."
     Remove-Item "Env:$name"
@@ -424,6 +425,11 @@ $settings = [ordered]@{
   DEVICE_ATTESTATION     = $attestation
 }
 if ($env:COMPOSE_PROJECT_NAME) { $settings['COMPOSE_PROJECT_NAME'] = $env:COMPOSE_PROJECT_NAME }
+# Database and object store passwords. $current is deploy/.env as it was before this run, so an
+# instance from before they were generated gets new ones too: the init jobs apply them at start.
+foreach ($name in 'POSTGRES_PASSWORD', 'AUDIT_DB_PASSWORD', 'METRICS_DB_PASSWORD', 'RUSTFS_ROOT_PASSWORD', 'S3_SECRET_KEY') {
+  if (-not $current[$name] -or $current[$name] -match '^drm(-|$)') { $settings[$name] = New-Secret 32 }
+}
 # OpenSearch takes its admin password only when its data directory is first created.
 if ($logs -and -not (Test-DataPopulated 'opensearch_data')) {
   foreach ($name in 'OPENSEARCH_ADMIN_PASSWORD', 'VECTOR_OPENSEARCH_PASSWORD', 'AUDIT_SHIP_TOKEN') {

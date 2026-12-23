@@ -43,8 +43,8 @@ flowchart LR
 
 ## Step 3: Run the server
 
-Don't use `deploy/docker-compose.yml` as it is. It builds at start-up, bind-mounts the source,
-publishes Postgres and RustFS on every interface, and uses fixed passwords. Instead:
+Don't use `deploy/docker-compose.yml` as it is. It builds at start-up, bind-mounts the source
+and runs everything on one flat network. Instead:
 
 1. **Build an image once:** `npm ci && npm run build`, and an entrypoint that runs
    `node server.mjs`. Publish only 8443.

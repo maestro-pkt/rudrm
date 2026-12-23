@@ -91,6 +91,25 @@ Read only by `npm run db:seed`.
 
 ## Compose-only settings
 
+## Database and object store passwords
+
+Docker Compose reads these from `deploy/.env` and won't start without them. In Compose they override
+`DATABASE_URL`, `S3_ACCESS_KEY` and `S3_SECRET_KEY` in `server/.env`. `setup.ps1` generates them.
+
+| Variable | Account | What it can reach |
+| --- | --- | --- |
+| `POSTGRES_PASSWORD` | Postgres `drm`: the server and migrations | The whole database |
+| `AUDIT_DB_PASSWORD` | Postgres `rudrm_audit`: the log shipper | Reads the audit log, and people's IDs, emails and numbers |
+| `METRICS_DB_PASSWORD` | Postgres `rudrm_metrics`: monitoring | Reads statistics, no tables |
+| `RUSTFS_ROOT_PASSWORD` | RustFS `rudrm-root`: the setup job only | The whole object store |
+| `S3_SECRET_KEY` | RustFS `rudrm-app`: the server | Objects in `drm-content` |
+
+To change one, edit it in `deploy/.env` (letters and digits) and run `docker compose up -d` in
+`deploy/`. It is applied to the existing data, and the server restarts.
+
+**Upgrading by hand** from a version without them: copy the five lines from `deploy/local.env` into
+`deploy/.env`, put your own values in, then run `docker compose up -d` and `npm run db:migrate`.
+`setup.ps1` does all of this.
 
 These are read by `docker compose`, not by the server: `OPENSEARCH_ADMIN_PASSWORD`, `VECTOR_OPENSEARCH_PASSWORD`, `AUDIT_SHIP_TOKEN`, `OPENSEARCH_DASHBOARDS_HOST_PORT`, `POSTGRES_HOST_PORT` (debug override only), `COMPOSE_PROFILES`, `DRM_DATA_DIR`, and the monitoring profile's `GRAFANA_ADMIN_PASSWORD` (default `rudrm-dev`) and `GRAFANA_HOST_PORT` (default `3300`, published on `127.0.0.1`). See [Metrics and alerts](/monitor/metrics) and [Logs and audit events](/monitor/logs-and-audit).
 

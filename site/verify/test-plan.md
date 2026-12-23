@@ -735,6 +735,11 @@ The add-in checks the agent, added 2026-12-13 (`office-addin/Rudrm.Office.Smoke`
 | P9-114 | Two people who share with each other both lose access when the source is removed (automated, `p9-rights-off.test.ts`) |
 | P9-115 | A newer, narrower share to a sharer doesn't end what their wider one allows (automated, `p9-rights-off.test.ts`) |
 | P9-116 | A share made while an edit is being saved waits for it and follows the new rules (automated, `p9-rights-off.test.ts`) |
+| P9-117 | The server's storage key reads its bucket and can't list, remove or reach anything else (automated, `p9-credentials.test.ts`) |
+| P9-118 | The old published storage key is refused (automated, `p9-credentials.test.ts`) |
+| P9-119 | The log shipper's database account reads the audit log and names, nothing else (automated, `p9-credentials.test.ts`) |
+| P9-120 | The metrics account reads statistics and no tables (automated, `p9-credentials.test.ts`) |
+| P9-121 | Compose refuses to start without the passwords (automated, `p9-credentials.test.ts`) |
 
 **Known flaky check: T-03.** About 1 run in 3, the 2 MB upload in T-03 gets no answer and the test
 times out after 30 s. Reproduced with a plain Node client, with and without a client

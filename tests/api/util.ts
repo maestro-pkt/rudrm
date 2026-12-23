@@ -97,3 +97,17 @@ export function machinePki(...args: string[]): string {
     { encoding: "utf8", stdio: "pipe", env: { ...process.env, MSYS_NO_PATHCONV: "1" } },
   );
 }
+
+/** One environment variable of a running container: how tests learn a stack's own passwords. */
+export function containerEnv(container: string, name: string): string {
+  return execFileSync("docker", ["exec", container, "printenv", name], { encoding: "utf8" }).trim();
+}
+
+/** `docker run` arguments that sign amazon/aws-cli in to RustFS with this key. */
+export const s3Env = (key: string, secret: string) => [
+  "-e", `AWS_ACCESS_KEY_ID=${key}`, "-e", `AWS_SECRET_ACCESS_KEY=${secret}`, "-e", "AWS_DEFAULT_REGION=us-east-1",
+];
+
+/** The same, as RustFS's root account. */
+export const s3RootEnv = () =>
+  s3Env(containerEnv(CONTAINERS.rustfs, "RUSTFS_ACCESS_KEY"), containerEnv(CONTAINERS.rustfs, "RUSTFS_SECRET_KEY"));

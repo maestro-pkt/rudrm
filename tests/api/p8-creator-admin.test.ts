@@ -5,7 +5,7 @@
 import { execFileSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { http, lease, openEvents, emails, CONTAINERS, PKI_USER_DOMAIN} from "../lib/drm.mjs";
-import { createContent, expectStatus, getJson, license, psql, sleep, withDevice } from "./util";
+import { createContent, expectStatus, getJson, license, psql, s3RootEnv, sleep, withDevice } from "./util";
 
 const patch = (who: "alice" | "bob" | "carol", id: string, body: unknown) =>
   http(who, "PATCH", `/api/content/${id}`, body);
@@ -408,7 +408,7 @@ describe("P8 delete content (DELETE /api/content/:id)", () => {
     expect(() =>
       execFileSync("docker", [
         "run", "--rm", "--network", CONTAINERS.network,
-        "-e", "AWS_ACCESS_KEY_ID=drm-rustfs", "-e", "AWS_SECRET_ACCESS_KEY=drm-rustfs-secret", "-e", "AWS_DEFAULT_REGION=us-east-1",
+        ...s3RootEnv(),
         "amazon/aws-cli", "--endpoint-url", "http://rustfs:9000",
         "s3api", "head-object", "--bucket", "drm-content", "--key", `content/${item.id}/segments/0`,
       ], { encoding: "utf8", env: { ...process.env, MSYS_NO_PATHCONV: "1" } }),

@@ -61,6 +61,7 @@ export const TEST_PROXY_PORT = process.env.TEST_PROXY_PORT ?? "14443";
 export const TEST_CONTAINERS = {
   postgres: `${TEST_PROJECT}-postgres-1`,
   nuxtMtls: `${TEST_PROJECT}-nuxt-mtls-1`,
+  rustfs: `${TEST_PROJECT}-rustfs-1`,
   proxy: `${TEST_PROJECT}-proxy-1`,
   kms: `${TEST_PROJECT}-kms-1`,
   openbao: `${TEST_PROJECT}-openbao-1`,
@@ -131,8 +132,6 @@ export function ensureTestPki() {
  *    before nuxt-mtls reports healthy, so retry once - the second `up` is a no-op that simply waits again.
  */
 export function upTestStack() {
-  // One-shot job that nothing depends on: `--wait` would count its normal exit as a failure.
-  compose(["up", "-d", "rustfs-init"]);
   try {
     // --build: Compose otherwise reuses an existing image, and the suites would test old server code.
     compose(["up", "-d", "--build", "--wait", ...TEST_SERVICES]);
@@ -177,6 +176,7 @@ export function testStackExports() {
     PKI_USER_DOMAIN: process.env.PKI_USER_DOMAIN ?? "rudrm.test",
     DRM_POSTGRES_CONTAINER: TEST_CONTAINERS.postgres,
     DRM_NUXT_MTLS_CONTAINER: TEST_CONTAINERS.nuxtMtls,
+    DRM_RUSTFS_CONTAINER: TEST_CONTAINERS.rustfs,
     DRM_PROXY_CONTAINER: TEST_CONTAINERS.proxy,
     DRM_KMS_CONTAINER: TEST_CONTAINERS.kms,
     DRM_OPENBAO_CONTAINER: TEST_CONTAINERS.openbao,

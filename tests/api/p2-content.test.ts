@@ -5,7 +5,7 @@ import { writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { CONTAINERS, FIXTURES, fixture, http, makePng, emails } from "../lib/drm.mjs";
-import { createContent, dockerAvailable, expectStatus, getJson } from "./util";
+import { createContent, dockerAvailable, expectStatus, getJson, s3RootEnv } from "./util";
 
 let content: Awaited<ReturnType<typeof createContent>>;
 
@@ -69,7 +69,7 @@ describe("P2 text content", () => {
   it.skipIf(!dockerAvailable())("P2-09 segments are ciphertext at rest in RustFS", () => {
     const blob = execFileSync("docker", [
       "run", "--rm", "--network", CONTAINERS.network,
-      "-e", "AWS_ACCESS_KEY_ID=drm-rustfs", "-e", "AWS_SECRET_ACCESS_KEY=drm-rustfs-secret", "-e", "AWS_DEFAULT_REGION=us-east-1",
+      ...s3RootEnv(),
       "amazon/aws-cli", "--endpoint-url", "http://rustfs:9000", "s3", "cp", `s3://drm-content/content/${content.id}/segments/0`, "-",
     ], { env: { ...process.env, MSYS_NO_PATHCONV: "1" }, maxBuffer: 1 << 20 });
     expect(blob.length).toBeGreaterThan(28); // iv + tag + ciphertext
