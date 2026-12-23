@@ -16,13 +16,18 @@ Chrome 137+ ignores `--load-extension`, so Chrome isn't scripted. Loading it by 
 
 ## How the viewer page uses it
 
-`server/app/utils/drm-extension.ts` sends two messages with `chrome.runtime.sendMessage`. The
-manifest's `externally_connectable` allows only `https://localhost:8443/*` and
-`https://drm.local:8443/*`.
+A content script (`content-bridge.js`, on `https://*/viewer/*`) relays two messages from the
+page (`server/app/utils/drm-extension.ts`, via `window.postMessage`) — but only when the page's
+origin equals the configured server (see [How it finds the server](#how-it-finds-the-server-2026-12-14)
+below). It answers only:
 
-- `ping` tells the page the extension is installed.
-- `open-viewer {contentId, user}` asks rudrm-agent, over native messaging, to run
-  `rudrm-agent viewer --content <id> --user <email>`, detached from the browser.
+- `ping` — tells the page the extension is installed.
+- `open-viewer {contentId}` — asks rudrm-agent, over native messaging, to open the protected
+  viewer for that item, detached from the browser. No user is sent: the agent opens it as the
+  registered user.
+
+There is no `externally_connectable` in the manifest and the page never talks to the extension
+with `chrome.runtime.sendMessage`.
 
 What the page shows in a browser:
 
@@ -37,22 +42,26 @@ before every lease (`server/server/utils/tier-e.ts`).
 
 ## Files
 
-- `manifest.json`: MV3, `nativeMessaging` and `offscreen` permissions, `externally_connectable`
-  as above, and a `key` that fixes the extension ID.
-- `background.js`: the service worker. Answers `ping` and relays `open-viewer` to the native
-  host `com.rudrm.agent` with `chrome.runtime.connectNative`.
-- `com.rudrm.agent.json`: the native-messaging host manifest. It allows the fixed extension ID
+- `manifest.json`: MV3, `nativeMessaging` and `storage` permissions only, a `content_scripts`
+  entry for `content-bridge.js`, the managed-storage schema, and a `key` that fixes the
+  dev/unpacked extension ID.
+- `content-bridge.js`: runs on viewer pages, checks the page origin against the managed
+  `server`, and forwards only `ping` and `open-viewer` to the service worker.
+- `background.js`: the service worker. Answers `ping` and relays `open-viewer` (contentId only)
+  to the native host `com.rudrm.agent` with `chrome.runtime.connectNative`.
+- `com.rudrm.agent.json`: the native-messaging host manifest. It allows the extension ID
   and names `rudrm-agent.exe` by a relative path, so it works from the folder rudrm-agent is
   installed in.
-- `offscreen/`: an unused stub from milestone 6, when Tier E decryption was planned for an
-  offscreen document (plan.md §5). Tier E now decrypts in the page's Worker inside the protected
-  viewer, so nothing loads it.
+- `offscreen/` (if present): an unused stub from milestone 6, when Tier E decryption was planned
+  for an offscreen document. Tier E keys never live in the browser at all — the protected
+  viewer holds them in rudrm-agent (`key-holder.ts`); the in-page Worker is Tier D only.
 
 ## Install
 
-The extension ID is always `jhkemedbachcidmohmgpdjemkocgofnk`, packed or unpacked, because
-`manifest.json` carries the public half of a packing key. The private key is in `.signing/`
-(gitignored). Use it to pack the `.crx` you deploy.
+For unpacked/dev builds the extension ID is `jhkemedbachcidmohmgpdjemkocgofnk`, because
+`manifest.json` carries the public half of a packing key (private key in `.signing/`,
+gitignored). Store builds strip that `key`, so the stores assign their own IDs per listing —
+the ID to put in browser policy depends on which build you deploy.
 
 The MSI (`deploy/msi`) installs rudrm-agent and registers the native host for Chrome and Edge. To
 do it by hand:

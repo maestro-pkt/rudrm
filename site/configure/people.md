@@ -104,10 +104,10 @@ step 3, **People**, of **New item**, and in **Share with**. The picker also find
    `pki/out/classical/intermediate/intermediate.crl`. It also deletes the person's `.key`, `.csr`
    and `.p12` from `pki/out`, and keeps the revoked `.crt` for the record.
 
-3. Restart the server so it loads the new CRL:
-   `docker compose restart nuxt-mtls ocsp-classical`. The database revocation from
-   step 1 already locks the person out. The CRL makes the certificate fail anywhere else that trusts
-   this CA, and in the server's TLS check if the database row is ever lost.
+3. No restart is needed: the server rereads the CRL when the file changes (checked at most
+   every 2 s; see [Revocation and the CRL](/maintain/revocation-crl)). The database revocation
+   from step 1 already locks the person out. The CRL makes the certificate fail anywhere else
+   that trusts this CA, and in the server's TLS check if the database row is ever lost.
 
 Removed and disabled people are hidden in **People**. Select **Show disabled and removed people**
 to see them. **Enable** turns an account back on with its roles still off. It needs a new
@@ -119,8 +119,9 @@ When a certificate is about to expire, or its `.p12` was lost:
 
 1. Run `.\pki\user-pki.ps1 remove <email>`, then `.\pki\user-pki.ps1 add <email>`.
 2. Enroll the new `.crt` from the person's row (**Enroll certificate…**). The account stays as it
-   is. The old certificate stops working at the server only after the restart in
-   [Remove a person](#remove-a-person) step 3, since the console has no per-certificate revoke yet.
+   is. The old certificate stops working at the server within seconds: `remove` reissues the
+   CRL and the server rereads it on change, so — like in [Remove a person](#remove-a-person)
+   step 3 — no restart is needed.
 
 ## List what the CA has issued
 
@@ -141,8 +142,10 @@ subject, from the CA's own database (`pki/out/classical/intermediate/index.txt`)
   person's email. The CA key is safe from the server, not from whoever runs the CA.
 - **The `.key` file is unencrypted** until you delete it. The `.p12` is encrypted only by its
   password.
-- **No live revocation at the TLS layer.** The server reads the CRL at start-up and doesn't query
-  OCSP (threat model T-08). Step 1 of removal covers this server; the restart covers the rest.
+- **Revocation at the TLS layer is by CRL file, not OCSP.** The server rereads the CRL when it
+  changes (at most every 2 s) and doesn't query OCSP per request (threat model T-08). Step 1
+  of removal covers this server immediately; the reissued CRL covers anywhere else that
+  trusts this CA.
 - The API behind the console is `POST /api/admin/users`, `POST /api/admin/users/:id/certs` and
   `DELETE /api/admin/users/:id`. Their checks are tested by `tests/api/p8-users.test.ts`
   (P8-50 to P8-58), and the console steps by `tests/manual/creator-browser.mjs` (P8-31 to P8-34).

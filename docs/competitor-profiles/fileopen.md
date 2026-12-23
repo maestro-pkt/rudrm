@@ -1,5 +1,7 @@
 # FileOpen - Competitor Profile
 
+> **Dated snapshot — generated 2026-12-18.** Pricing, roadmaps and product facts are time-sensitive and several rest on search snippets; re-check the vendor's current page before citing anything here. Evidence lives in `raw/<slug>/2026-12-18/`. The comparison record is [_summary.md](_summary.md).
+
 **URL:** https://www.fileopen.com  
 **Generated:** 2026-12-18  
 **Depth:** Deep (homepage, pricing, encryption, why-FileOpen, blog; /browserux 404; reviews via search snippets)
@@ -62,4 +64,4 @@ SEO metrics: unavailable (no SEO data source connected). **Blog observed:** most
 
 ## Raw Data Sources
 
-`S:\DRM\competitor-profiles\raw\fileopen\2026-12-18\scrapes\{home-pricing,encryption-why-blog}.md`, `...\reviews\reviews.md`. 404: /browserux. Not fetched: about, access controls, watermarking, developer toolkit, Capterra/G2 pages directly.
+`docs/competitor-profiles/raw\fileopen\2026-12-18\scrapes\{home-pricing,encryption-why-blog}.md`, `...\reviews\reviews.md`. 404: /browserux. Not fetched: about, access controls, watermarking, developer toolkit, Capterra/G2 pages directly.

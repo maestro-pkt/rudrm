@@ -115,10 +115,13 @@ Same on both OSes. Everything goes through the front door on port 443, which pas
 connection to the server untouched, so the server still asks for the client certificate. The
 `nuxt` dev service (plain HTTP, no cert prompt) is not published unless you add the debug file.
 
-```sh
+On Windows (PowerShell; use `cp local.env .env` in `sh` on Linux):
+
+```powershell
 cd deploy
 Copy-Item local.env .env     # PKI_DIR=../pki/out plus the optional OCSP add-on file
 docker compose up -d --build nuxt-mtls ocsp-classical ocsp-pq
+docker compose exec nuxt-mtls npm run db:migrate
 docker compose exec nuxt-mtls npm run db:seed
 ```
 
@@ -166,12 +169,14 @@ OSes and is the easier option on Windows.
 ```sh
 curl --cacert out/classical/ca-bundle.pem \
   --cert out/classical/users/alice.crt --key out/classical/users/alice.key \
-  https://localhost:8443/api/whoami
+  https://localhost/api/whoami
 ```
 
-A curl built against OpenSSL < 3.5 still connects. The server accepts plain `X25519` as a
-fallback group (`ecdhCurve: "X25519MLKEM768:X25519"`), so that connection is **not**
-post-quantum. Check your curl's OpenSSL version with `curl -V`.
+(All through the front door on 443; `localhost:8443` is not published by the default stack —
+see [Single front door](/install/front-door).) A curl built against OpenSSL < 3.5 **cannot
+connect at all**: the server accepts only the hybrid `X25519MLKEM768` key exchange (plain
+X25519 is re-allowed only with `TLS_ALLOW_CLASSICAL_KEX=1`), so there is no downgrade path.
+Check your curl's OpenSSL version with `curl -V`.
 
 If you'd rather not pass `--cacert` every time, add the root to the **system** store. CLI
 tools use this store; the browsers mostly don't:
@@ -196,7 +201,7 @@ const base = who.startsWith("device")
 request(
   {
     host: "localhost",
-    port: 8443,
+    port: 443, // the front door; 8443 is published only with docker-compose.debug.yml
     path: "/api/whoami",
     ca: readFileSync("pki/out/classical/ca-bundle.pem"), // verifies the *server* cert
     cert: readFileSync(`${base}.crt`),
@@ -211,19 +216,19 @@ request(
 ```
 
 **openssl s_client** (a handshake-level check that doesn't need OpenSSL 3.5 on the host). The
-container reaches the host's `:8443` differently per OS:
+container reaches the host's front door (`:443`, TCP passthrough) differently per OS:
 
 ```sh
 # Windows (Git Bash) - Docker Desktop provides host.docker.internal
 MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd)/out:/pki:ro" alpine/openssl:latest \
-  s_client -connect host.docker.internal:8443 -groups X25519MLKEM768 \
+  s_client -connect host.docker.internal:443 -groups X25519MLKEM768 \
   -CAfile /pki/classical/ca-bundle.pem \
   -cert /pki/classical/users/alice.crt -key /pki/classical/users/alice.key \
   -brief </dev/null
 
 # Linux - share the host's network namespace instead
 docker run --rm --network host -v "$(pwd)/out:/pki:ro" alpine/openssl:latest \
-  s_client -connect localhost:8443 -groups X25519MLKEM768 \
+  s_client -connect localhost:443 -groups X25519MLKEM768 \
   -CAfile /pki/classical/ca-bundle.pem \
   -cert /pki/classical/users/alice.crt -key /pki/classical/users/alice.key \
   -brief </dev/null

@@ -17,7 +17,7 @@ The setups are described in [How a deployment fits together](/guide/deployment-o
 | Device key held by a Windows service (`RudrmDevice`) | No | Yes | Yes | Yes (MSI; run on a test VM) |
 | Prebuilt server image, no source mounts | No | Yes | Yes | **No** (compose builds at start) |
 | Shared pub/sub for more than one replica | No | Only to scale | No | **No** (one process) |
-| MSI, GPO/Intune templates | Optional | Yes | Yes | Yes (MSI built and validated, never installed on a clean PC) |
-| Metrics, dashboards and alerts in OpenSearch | Optional | Yes (+ notification channel, SSO) | Yes | Yes (server and log shipping; not Postgres internals, the agent or add-ins) |
+| MSI, GPO/Intune templates | Optional | Yes | Yes | Yes (MSI built and validated; installed on a test VM, P11 install checks not recorded as run) |
+| Metrics, dashboards and alerts in OpenSearch, plus Prometheus/Grafana (`monitoring` profile) | Optional | Yes (+ notification channel, SSO) | Yes | Yes (server and log shipping; not Postgres internals, the agent or add-ins) |
 | Cross-site request refusal (T-21) | Yes | Yes | Yes | Yes |
 | Audit log and server logs in OpenSearch, with alerting monitors | Optional | Yes, with real certs, SSO and replicas | Yes | Yes, dev configuration |

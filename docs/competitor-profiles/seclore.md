@@ -1,5 +1,7 @@
 # Seclore - Competitor Profile
 
+> **Dated snapshot — generated 2026-12-18.** Pricing, roadmaps and product facts are time-sensitive and several rest on search snippets; re-check the vendor's current page before citing anything here. Evidence lives in `raw/<slug>/2026-12-18/`. The comparison record is [_summary.md](_summary.md).
+
 **URL:** https://www.seclore.com
 **Generated:** 2026-12-18
 **Depth:** Deep (limited by blocked review sites and no SEO data; see Raw Data Sources)
@@ -77,5 +79,5 @@ Traffic, domain rank, backlinks, keywords: unavailable (no SEO data source conne
 
 ## Raw Data Sources
 
-Raw files: `S:\DRM\competitor-profiles\raw\seclore\2026-12-18\scrapes\homepage-pricing-pqc-edrm.md`, `...\reviews\review-sites.md`.
+Raw files: `docs/competitor-profiles/raw\seclore\2026-12-18\scrapes\homepage-pricing-pqc-edrm.md`, `...\reviews\review-sites.md`.
 Fetched: seclore.com, /pricing/, /platform/pqc-readiness/, /platform/edrm/, /products/enterprise-digital-rights-management/. Blocked: G2, Capterra (403). Failed: EDRM checklist PDF (size). Search snippets: ratings, funding, case studies, headcount. No AI-directed instructions found in any page.

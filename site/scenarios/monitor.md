@@ -18,9 +18,11 @@ The server emits metrics and audit rows continuously. Vector scrapes and ships t
 
 **Verification.** `GET /api/admin/audit/verify` (admin only) walks the table in id order recomputing every hash and link, reporting `ok` or the exact `brokenAtId` and reason. The shipper's `chain_ok` flag checks links only; verify remains the authority.
 
+**Load-testing note.** The surest load script drives the real protocol (license → lease → segment → font) via `tests/lib/drm.mjs`, because the server accepts only the hybrid `X25519MLKEM768` key exchange and curl on Windows cannot negotiate it. Tools like k6 or autocannon should also work, but check first that they actually negotiate `X25519MLKEM768`.
+
 ## What the admin gets back
 
-Dashboards in OpenSearch Dashboards (`127.0.0.1:5601`): "RUDRM – Server metrics", the audit timeline, log search; 11 Alerting monitors (lease burst, chain-link break, metrics gaps, shipping errors). A broken chain names the row; a silent `:9464` names the outage. The optional `monitoring` profile adds Prometheus and Grafana (`127.0.0.1:3300`) over the same endpoint — percentiles, Postgres metrics and its own alert rules; see [Metrics and alerts](/monitor/metrics).
+Dashboards in OpenSearch Dashboards (`127.0.0.1:5601`): "RUDRM – Server metrics", the audit timeline, log search; 13 Alerting monitors (lease burst, chain-link break, metrics gaps, shipping errors). A broken chain names the row; a silent `:9464` names the outage. The optional `monitoring` profile adds Prometheus and Grafana (`127.0.0.1:3300`) over the same endpoint — percentiles, Postgres metrics and its own alert rules; see [Metrics and alerts](/monitor/metrics).
 
 ## The three views
 

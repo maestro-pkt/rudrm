@@ -57,8 +57,9 @@ flowchart LR
   viewer["viewer<br/>the Tier E protected viewer"]
   pipe["pipe-server<br/>the Office add-ins' named pipe"]
   pcall["pipe-call<br/>sends one JSON line to a running<br/>pipe-server, prints the reply"]
-  enroll["enroll<br/>makes the device key in the TPM"]
-  service["device-service<br/>RudrmDevice, SYSTEM:<br/>the only holder of the key"]
+  user["user<br/>sets the registered user for the pipe/viewer"]
+  openlink["open-link<br/>rudrm:// deep link from a browser"]
+  service["device-service<br/>RudrmDevice, SYSTEM:<br/>the only holder of the key;<br/>makes its TPM keys and enrolls itself"]
 
   you --> attest
   browser --> host
@@ -68,7 +69,10 @@ flowchart LR
   you --> pipe
   you --> pcall
   pcall -. "named pipe" .-> pipe
-  admin --> enroll
+  you --> user
+  browser -. "rudrm:// link" .-> openlink
+  openlink --> viewer
+  admin -. "approves enrollment" .-> service
   scm --> service
   viewer -. "sign (\\.\pipe\rudrm-device)" .-> service
   pipe -. "sign" .-> service
@@ -82,7 +86,7 @@ Details: [Device key and service](#device-key-and-service), [Native host](#nativ
 cargo run --release -- attest \
   --device-id <devices.id from Postgres> \
   --device-key ../pki/out/pq/devices/device-01.key \
-  --server https://localhost:8443 \
+  --server https://localhost \
   --ca-bundle ../pki/out/classical/ca-bundle.pem
 ```
 
@@ -114,7 +118,7 @@ The JSON file uses camelCase keys:
 {
   "deviceId": "<uuid>",
   "deviceKey": "C:/.../device-01.key",
-  "server": "https://localhost:8443",
+  "server": "https://localhost",
   "caBundle": "C:/.../classical/ca-bundle.pem"
 }
 ```
@@ -169,7 +173,8 @@ Rust's stdio does no CRLF translation on Windows, so the framing needs no binary
 
 | Message `type`                                  | Reply `type`            | Notes                                                                                                                                                                                                                                                                    |
 | ----------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `open-viewer` `{contentId, user}`               | `open-viewer-result`    | Starts `rudrm-agent viewer --content <id> --show-errors --user <email>`, detached from the browser; `--show-errors` puts a startup failure in a message box. `contentId` must be a UUID and `user` must look like an email. This is the only message the extension sends |
+| `device-status`                                 | `device-status-result`  | Reports whether a device is enrolled/active (used by the viewer page's device check)                                                                                                                                                                                        |
+| `open-viewer` `{contentId}`                     | `open-viewer-result`    | Starts `rudrm-agent viewer --content <id> --show-errors`, detached from the browser, as the registered user; `--show-errors` puts a startup failure in a message box. `contentId` must be a UUID. (An optional `user` field is still accepted for back-compat.) This is the only viewer-opening message the extension sends |
 | `attest`                                        | `attest-result`         | Same as the `attest` subcommand, with `attestationToken`. Refused by the device service on an installed machine                                                                                                                                                          |
 | `protect-window`, `unprotect-window` `{bounds}` | `protect-window-result` | Finds a window by its screen bounds and sets capture exclusion. On a browser window this fails with `Access is denied` (T-20). Kept for P6-09 and P6-11. Nothing calls it in normal use                                                                                  |
 
@@ -211,6 +216,7 @@ deviceProof}`: a new ML-KEM-768 public key, and the device's signature over the 
   them.
 - `decrypt {segmentId, blob}` returns `{plaintext}`, both base64.
 - `wipe` drops every key.
+- `open-in-browser` asks the OS to open the item's viewer URL in the default browser (a fallback for when the protected viewer cannot run).
 
 The ML-KEM key and the segment keys never reach the page (`server/app/utils/key-holder.ts`).
 
@@ -233,10 +239,12 @@ analysis, not tried).
 ```sh
 cargo run -- pipe-server --config <rudrm-agent-config.json> [--allow-any-client]
 cargo run -- pipe-call '{"op":"pending","targetApp":"word"}'
+cargo run -- pipe-call '{"op":"read","ref":"<contentId>:whole"}'   # an email's reference (Outlook)
 ```
 
 `pipe-server` serves `\\.\pipe\rudrm-agent.<USERNAME>`, one JSON request per line. The protocol
-is documented in `src/pipe.rs`. The ops are `hello`, `pending`, `redeem`, `open` and `close`.
+is documented in `src/pipe.rs`. The ops are `hello`, `pending`, `redeem`, `open`, `read` (the
+Outlook reader's redeem+lease in one call) and `close`.
 
 - **Who may connect:** the pipe's DACL allows only the current user and SYSTEM, remote clients
   are rejected, and the client process must be Word or PowerPoint signed by Microsoft
@@ -247,7 +255,8 @@ is documented in `src/pipe.rs`. The ops are `hello`, `pending`, `redeem`, `open`
   `rudrm-agent.exe` (`office-addin/Rudrm.Office.Core/AgentServer.cs`).
 - The pipe server restricts its own process and threads, like the viewer.
 - **Who:** the pipe server acts for the person whose RUDRM certificate it finds in the Windows
-  store (`CurrentUser\My`, issued by "RUDRM Classical Intermediate CA", in date, with a key;
+  store (`CurrentUser\My`, issued by a CN derived from the configured CA bundle — the test
+  PKI's "RUDRM Classical Intermediate CA" is the fallback — in date, with a key;
   `src/user_cert.rs`) and presents it over mTLS on the clip routes. The key isn't exportable:
   `rustls-cng` has CNG sign the handshake. Which one: `--user <email>` or `RUDRM_AGENT_USER`
   (pinned for the run), else the **registered user** (`HKCU\Software\RUDRM\Agent\User`,

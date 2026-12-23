@@ -1,5 +1,7 @@
 # Competitor Summary: RUDRM
 
+> **Dated snapshot — generated 2026-12-18.** Pricing, roadmaps and product facts are time-sensitive and several rest on search snippets; re-check the vendor's current page before citing anything here. Evidence lives in `raw/<slug>/2026-12-18/`. The comparison record is [_summary.md](_summary.md).
+
 **Generated**: 2026-12-18 · **Depth**: deep profile, 10 profiles (Adobe DRM covers three products) · **Method**: WebFetch and WebSearch only. G2, Capterra and Gartner returned 403 for most vendors, so ratings are search snippets. SEO metrics are unavailable (no SEO data source connected). Fasoo's own sites returned 403, so its profile rests on snippets and third-party pages. Raw data is in `raw/<slug>/2026-12-18/`; some raw files are summarized extractions, not verbatim pages.
 
 Observed facts below come from the individual profiles. "Not observed" never means "absent".
@@ -43,6 +45,6 @@ The field splits in three. Enterprise IRM (Seclore, Fasoo, Microsoft Purview) is
 - Customer logos were not obtained for Fasoo.
 - No page contained instructions aimed at AI.
 
-## Suggested replacement for the PQ line in `.agents/product-marketing.md` (not applied)
+## Suggested replacement for the PQ line in `.agents/product-marketing.md` (applied in substance)
 
-"As of 2026-12-18, among the vendors we checked, we found public post-quantum statements from Seclore, Fasoo, Virtru and Tresorit, mostly as roadmaps. RUDRM ships ML-KEM-768 lease key delivery and ML-DSA-65 licenses today." Verify each vendor's current page before publishing.
+"As of 2026-12-18, among the vendors we checked, we found public post-quantum statements from Seclore, Fasoo, Virtru and Tresorit, mostly as roadmaps. RUDRM ships ML-KEM-768 lease key delivery and ML-DSA-65 licenses today." Verify each vendor's current page before publishing. (Applied in substance at `.agents/product-marketing.md`'s 2026-12-18 note, which is the live wording.)

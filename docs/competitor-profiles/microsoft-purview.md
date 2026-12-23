@@ -1,5 +1,7 @@
 # Microsoft Purview Information Protection / Azure RMS - Competitor Profile
 
+> **Dated snapshot — generated 2026-12-18.** Pricing, roadmaps and product facts are time-sensitive and several rest on search snippets; re-check the vendor's current page before citing anything here. Evidence lives in `raw/<slug>/2026-12-18/`. The comparison record is [_summary.md](_summary.md).
+
 **URL:** https://learn.microsoft.com/en-us/purview/information-protection (product); https://www.microsoft.com/en-us/security/business/microsoft-purview (marketing)
 **Generated:** 2026-12-18
 **Depth:** Deep (docs-focused; marketing pages partly unreachable, see Raw Data Sources)
@@ -77,4 +79,4 @@ Traffic, keywords, backlinks: unavailable (no SEO data source connected). Conten
 
 ## Raw Data Sources
 
-All under S:\DRM\competitor-profiles\raw\microsoft-purview\2026-12-18\. Fetched: information-protection, double-key-encryption, encryption-sensitivity-labels, rights-management-tenant-key, rights-management-usage-rights, security/business/microsoft-purview, Microsoft quantum-safe blog (2026-06-30), Purview service description (only grepped). Failed: microsoft365 plans-and-pricing (timeout), byok-price-restrictions (404), G2/Capterra (403). No instructions aimed at AI observed in any page.
+All under docs/competitor-profiles/raw\microsoft-purview\2026-12-18\. Fetched: information-protection, double-key-encryption, encryption-sensitivity-labels, rights-management-tenant-key, rights-management-usage-rights, security/business/microsoft-purview, Microsoft quantum-safe blog (2026-06-30), Purview service description (only grepped). Failed: microsoft365 plans-and-pricing (timeout), byok-price-restrictions (404), G2/Capterra (403). No instructions aimed at AI observed in any page.

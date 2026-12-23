@@ -1,5 +1,7 @@
 # Adobe "DRM" (Content Server, Acrobat security, LiveCycle / AEM Document Security) - Competitor Profile
 
+> **Dated snapshot — generated 2026-12-18.** Pricing, roadmaps and product facts are time-sensitive and several rest on search snippets; re-check the vendor's current page before citing anything here. Evidence lives in `raw/<slug>/2026-12-18/`. The comparison record is [_summary.md](_summary.md).
+
 **URL:** https://www.adobe.com/solutions/ebook/content-server.html ; https://helpx.adobe.com (Acrobat security) ; https://experienceleague.adobe.com/en/docs/experience-manager-document-security
 **Generated:** 2026-12-18
 **Depth:** Deep on product map, lighter on Acrobat security detail (helpx pages returned 403)
@@ -77,4 +79,4 @@ Traffic, keywords, backlinks: unavailable (no SEO data source connected). Conten
 
 ## Raw Data Sources
 
-Under S:\DRM\competitor-profiles\raw\adobe-drm\2026-12-18\. Fetched: ACS page, AEM Document Security installer page, Acrobat pricing, FileOpen blog (secondary). Search-summary only: Adobe lifecycle table, Acrobat security pages. Failed (403): helpx choosing-security-method and password pages. Reviews: see reviews/reviews.md. No instructions aimed at AI observed.
+Under docs/competitor-profiles/raw\adobe-drm\2026-12-18\. Fetched: ACS page, AEM Document Security installer page, Acrobat pricing, FileOpen blog (secondary). Search-summary only: Adobe lifecycle table, Acrobat security pages. Failed (403): helpx choosing-security-method and password pages. Reviews: see reviews/reviews.md. No instructions aimed at AI observed.

@@ -29,17 +29,17 @@ flowchart LR
 
   subgraph host["Server side"]
     server["Server<br/>Nuxt 4 / Nitro on Node ≥ 24.7<br/>server/server.mjs: mTLS, hybrid PQ key exchange<br/>Linux container, port 8443"]
-    kms["KMS<br/>wraps each DEK under a KEK, signs licenses<br/>(server/server/utils/kms.ts)<br/>a file in dev, or a KMIP server"]
+    kms["KMS<br/>wraps each DEK under a KEK, signs licenses<br/>(server/server/utils/kms.ts)<br/>a file in dev, or a KMIP or OpenBao server"]
     pg[("Postgres 17<br/>users, certs, content metadata,<br/>licenses, the audit chain<br/>container or managed service")]
     s3[("Object store<br/>encrypted content blobs, any S3 API<br/>RustFS in dev, or managed S3")]
   end
 
-  pki["PKI<br/>classical: server TLS, people's certificates<br/>PQ: devices, license signing<br/>pki/ in dev, your CAs in production"]
+  pki["PKI<br/>classical: server TLS, people's certificates<br/>PQ: license signing (devices enroll certless, with their own keys)<br/>pki/ in dev, your CAs in production"]
 
   ext -- "native messaging" --> agent
   addins -- "named pipe" --> agent
   ext -. "viewer page" .-> server
-  agent -- "mTLS" --> server
+  agent -- "people's mTLS cert + signed device requests" --> server
   server --> kms
   server --> pg
   server --> s3
@@ -57,8 +57,8 @@ Policy and Intune templates are in `deploy/policy`.
   Node.
 - **mTLS has to reach the Node process.** A load balancer or reverse proxy that terminates TLS
   removes the client certificate, and then every request gets 401. Use TCP/TLS passthrough
-  (layer 4), or put nothing in front of the server. The `proxy` profile is a working example
-  ([Single front door](/install/front-door)).
+  (layer 4), or put nothing in front of the server. The `proxy` service in the default stack
+  is a working example ([Single front door](/install/front-door)).
 - **Run exactly one server process** (threat model T-12). Revocation push (`/api/events`) and
   attestation nonces are held in memory. If you run a second replica, revocations won't reach
   viewers connected to the other replica. A shared broker such as Redis would fix this, but it

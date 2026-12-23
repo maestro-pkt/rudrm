@@ -14,7 +14,8 @@ These are properties of the design, not bugs to fix.
   revoked certificate is refused within a few seconds of the CRL file changing, but the server reads
   the CRL file, not the CA: someone must publish a fresh CRL to it (the test PKI's OCSP responders
   are not queried per request).  See [OCSP and CRL](/maintain/revocation-crl).
-- The device key is held by a Windows service and sealed by the machine's TPM. The server checks that
+- The device key is held by a Windows service: sealed by the machine's TPM where one is present,
+  or a DPAPI-encrypted file key (always administrator-approved) where it is not. The server checks that
   the TPM is genuine and how the PC booted only when `DEVICE_ATTESTATION` is `report` or `require`; it
   is `off` by default. With it off, enrollment trusts the administrator who approves the device, or the
   company machine certificate that admits it. Programs running as the signed-in user can still use the

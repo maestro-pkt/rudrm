@@ -1,5 +1,7 @@
 # Virtru - Competitor Profile
 
+> **Dated snapshot — generated 2026-12-18.** Pricing, roadmaps and product facts are time-sensitive and several rest on search snippets; re-check the vendor's current page before citing anything here. Evidence lives in `raw/<slug>/2026-12-18/`. The comparison record is [_summary.md](_summary.md).
+
 **URL:** https://www.virtru.com
 **Generated:** 2026-12-18
 **Depth:** Deep (homepage, pricing, PQC blog, Share page, Keystore via search snippets, reviews via snippets).
@@ -84,5 +86,5 @@ Reviews (search snippets; G2/Capterra pages not fetched directly after sister si
 
 ## Raw Data Sources
 
-`S:\DRM\competitor-profiles\raw\virtru\2026-12-18\` : scrapes/homepage.md, pricing.md, pqc-keys-share.md; reviews/reviews.md.
+`docs/competitor-profiles/raw\virtru\2026-12-18\` : scrapes/homepage.md, pricing.md, pqc-keys-share.md; reviews/reviews.md.
 Failed: /data-protection-platform/private-keystore (404); G2 not fetched. Keystore/HSM and watermark details are search snippets. No embedded instructions to AI observed.

@@ -109,7 +109,7 @@ account can read. A drive letter mapped for your own sign-in is refused. An inst
 | `CABUNDLE`              | none (required for B, C) | Path of the PEM CA file. Copied to `C:\ProgramData\RUDRM\ca-bundle.pem`; the agent reads the copy                                                    |
 | `TRUSTCA`               | off                      | `1` trusts the bundle's root certificates machine-wide (browsers then accept the server). Only roots it added are ever removed again. Off (or unset), setup checks whether the bundle's roots are already in the machine store and warns — in the MSI log and `msi-setup.log` — when they are not: browsers then show "Your connection isn't private" for the server until the CA is trusted |
 | `WRITEBROWSERPOLICY`    | `1`                      | `0` writes no browser policy: for fleets that manage Chrome/Edge policy centrally (below)                                                            |
-| `MACHINECERTISSUER`     | none                     | Common name of your company CA, so PCs enroll with their machine certificate and nobody approves them ([people and devices guide](/configure/people)) |
+| `MACHINECERTISSUER`     | none                     | Common name of your company CA, so PCs enroll with their machine certificate and nobody approves them ([Enroll a device](/configure/devices)) |
 | `DEVICEID`, `DEVICEKEY` | none                     | **Test machines without a TPM only.** Never shown in setup                                                                                           |
 
 **Upgrades** keep what is installed and what was configured: run the new MSI over the old one with
@@ -157,19 +157,22 @@ Tier E opens in the agent's own protected window. There are two ways to start it
 
 If a PC has the agent but no extension, Tier E still works through the link.
 
-### Installing the extension by hand (until a store listing exists)
+### Installing the extension by hand (self-hosted, without a store listing)
 
-The installer can't install the extension yet (no store IDs). Without it the viewer shows a notice
-and the **Open in protected viewer** link still works. To get the one-click behavior:
+The installer writes the extension policy only when it was built with store IDs
+(`build-msi.ps1 -ChromeExtensionId ... -EdgeExtensionId ...`; `deploy/release.ps1` defaults the
+Edge store ID). Without that build, force-install the packed `.crx` with the browser's
+`ExtensionInstallForcelist` policy from a location you host. Without the extension the viewer
+shows a notice and the **Open in protected viewer** link still works.
 
 **For IT** (every PC, no user steps):
 
-1. Build the installer with the store IDs once the extension is listed
-   (`build-msi.ps1 -ChromeExtensionId ... -EdgeExtensionId ...`), or until then force-install the
-   packed `.crx` with the browser's `ExtensionInstallForcelist` policy from a location you host.
-2. The extension ID is always `jhkemedbachcidmohmgpdjemkocgofnk`. Install RUDRM with
-   `EDGEEXTID=` and `CHROMEEXTID=` set to that ID, so the installer writes the server address
-   under that ID (`edge://policy` should show `server` for it).
+1. Force-install the packed `.crx` via `ExtensionInstallForcelist` (above), or rebuild the
+   installer with your store IDs once you have them.
+2. The extension ID depends on the build: the dev/unpacked ID is
+   `jhkemedbachcidmohmgpdjemkocgofnk`; store builds get the listing's ID. Install RUDRM with
+   `EDGEEXTID=`/`CHROMEEXTID=` set to the ID of the build you deploy, so the installer writes
+   the server address under that ID (`edge://policy` should show `server` for it).
 
 **For a user on one PC** (needs a manual-install build of the MSI, built with `-IncludeDevExtensionId`: it puts the folder in `C:\Program Files\RUDRM\extension`, and doesn't force-install from a store):
 

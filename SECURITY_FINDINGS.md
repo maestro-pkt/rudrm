@@ -1,5 +1,11 @@
 # Security Audit Report: RUDRM
 
+> **Dated snapshot (2026-12-21), superseded as live guidance.** This is one auditor's
+> report against commit `425075c` plus the then-uncommitted tree. The maintained,
+> hand-updated security record is `site/security/threat-model.md` (findings T-01…T-46);
+> where this report and the threat model disagree, the threat model and the code win.
+> Retained as evidence of what that audit found at the time.
+
 **Date:** 2026-12-21
 **Auditor:** Claude Security Auditor
 **Commit:** `425075c` plus the uncommitted content-delete feature

@@ -1,5 +1,11 @@
 # TPM key attestation and PCR quote
 
+> **Historical — built.** Steps 1–5 are done (see the closing note at the end of this file);
+> the body below is written in future tense as the original design. One later change is not
+> in the body: since 2026-12-23, under `report`/`require` a verified TPM is enrolled at once
+> (`devices.method = 'tpm'`, threat model T-44). Live guidance: `CLAUDE.md` "TPM attestation"
+> and [Enroll a device](/configure/devices).
+
 ## Context
 
 Today the server accepts any P-256 key as a device's "TPM key" and knows nothing about the machine's

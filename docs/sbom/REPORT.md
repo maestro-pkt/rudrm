@@ -1,5 +1,11 @@
 # RUDRM SBOM vulnerability report, 2026-12-22
 
+> **Dated snapshot (2026-12-22), not live guidance.** Counts below describe that scan of
+> `main@4d2f37a` plus the then-uncommitted tree; there is no regeneration script in this
+> repo, so re-scan before acting on any count. The two CycloneDX files beside this report
+> are the evidence artifacts. Current security status lives in
+> `site/security/threat-model.md`.
+
 Source: `main` at 4d2f37a plus the uncommitted working tree. Scanners: Trivy 0.77.0 (database of 2026-12-21), `npm audit`, `cargo audit`, `dotnet list package --vulnerable`, CISA KEV catalog.
 
 SBOMs (CycloneDX): `rudrm-source.cdx.json` (lockfiles), `rudrm-image-1.0.3.cdx.json` (release image).

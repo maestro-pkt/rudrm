@@ -1,5 +1,7 @@
 # Vitrium - Competitor Profile
 
+> **Dated snapshot — generated 2026-12-18.** Pricing, roadmaps and product facts are time-sensitive and several rest on search snippets; re-check the vendor's current page before citing anything here. Evidence lives in `raw/<slug>/2026-12-18/`. The comparison record is [_summary.md](_summary.md).
+
 **URL:** https://www.vitrium.com  
 **Generated:** 2026-12-18  
 **Depth:** Deep (homepage, pricing, security policy, web viewer guide, blog index, search snippets; G2/Capterra blocked)
@@ -62,4 +64,4 @@ SEO metrics: unavailable (no SEO data source connected). **Blog observed (newest
 
 ## Raw Data Sources
 
-`S:\DRM\competitor-profiles\raw\vitrium\2026-12-18\scrapes\{home-pricing,security-viewer-blog}.md`, `...\reviews\reviews.md`. Blocked: Capterra and G2 (403). 404: web-viewer how-it-works KB URL. Not fetched: about, case studies, knowledge base, encryption datasheet PDF.
+`docs/competitor-profiles/raw\vitrium\2026-12-18\scrapes\{home-pricing,security-viewer-blog}.md`, `...\reviews\reviews.md`. Blocked: Capterra and G2 (403). 404: web-viewer how-it-works KB URL. Not fetched: about, case studies, knowledge base, encryption datasheet PDF.

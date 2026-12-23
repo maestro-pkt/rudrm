@@ -1,6 +1,11 @@
 # Rich content into Word and PowerPoint - design
 
-Status: draft for approval, 2026-12-19. Nothing is built. Read "Open decisions" before approving.
+Status: **built (2026-12-19, steps 1–4 done)** — rich Word/PowerPoint clips incl. pictures
+(`clip-segments.ts` limits, `PictureStitcher`, `PictureTempFile`) are live; the "Done
+2026-12-19" steps near the end of this file are the shipping record. The draft framing and
+intent sections below are the original design. Live guidance: `CLAUDE.md`
+("Creator & admin console" → Documents; "Clip grants + Office add-in") and
+`office-addin/README.md`.
 
 ## Intent
 

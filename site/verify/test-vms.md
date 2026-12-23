@@ -118,58 +118,61 @@ a random password, which is also kept in `%LOCALAPPDATA%\RUDRM-test-vms\rudrm-wi
 If the guest has no `C:\RUDRM\setup.log` after setup, run `rudrm-guest.ps1 -Stage machine` from
 the CD as administrator.
 
+
 ---
 
-I wrote the new script, tests/vm/windows-base-vm.ps1, plus a guest script, tests/vm/windows/rudrm-base-guest.ps1. Both parse cleanly, and -Action Destroy runs on a VM that doesn't exist. I haven't done a Create run, so the 20–40 minute Windows install is untested.
+## Base VM (`windows-base-vm.ps1`)
 
-Create the base VM:
+`tests/vm/windows-base-vm.ps1` (guest script `tests/vm/windows/rudrm-base-guest.ps1`)
+builds a reusable base VM, `rudrm-win11-base`, with the same VirtualBox setup as
+`windows-vm.ps1` (EFI, Secure Boot, TPM 2.0, NAT). **A Create run has not been done yet, so
+the 20–40 minute Windows install is untested**; `-Action Destroy` on a nonexistent VM is the
+part that has been exercised.
+
+Create it with:
+
+```powershell
 .\tests\vm\windows-base-vm.ps1 -IsoPath D:\iso\Win11_Eval.iso
-The VM is named rudrm-win11-base by default, or whatever you pass as -Name. It uses the same VirtualBox setup as windows-vm.ps1: EFI, Secure Boot, TPM 2.0 and NAT.
+```
 
-What the base VM gets:
+(`-Name` renames it.) What the base VM gets:
 
-- admUser: password test, created by VirtualBox's unattended install. The guest script also makes sure it is in Administrators.
-- user: password test, a standard user created by the guest script.
-- Reaching the server: drm.local maps to 10.0.2.2 in the hosts file, and the RUDRM root and intermediate CAs are trusted. An Edge policy picks the RUDRM client certificate for https://drm.local:8443 automatically once one is in a user's store. There is also a RUDRM shortcut on the desktop.
-- CA bundle for the MSI: C:\RUDRM\ca-bundle.pem, which is what the MSI's CABUNDLE property needs.
-- Left out: no MSI and no user keys. The script also never runs user-pki, since it needs no person's certificate.
+- Accounts: `admUser` (administrator, password `test`, from VirtualBox's unattended install,
+  also ensured in Administrators by the guest script) and `user` (standard, password `test`).
+- Server reachability: `drm.local` maps to `10.0.2.2` in the hosts file; the RUDRM root and
+  intermediate CAs are trusted; an Edge policy auto-selects the RUDRM client certificate for
+  the server once one is in a user's store; a RUDRM shortcut sits on the desktop.
+- CA bundle for the MSI at `C:\RUDRM\ca-bundle.pem` (the MSI's `CABUNDLE` property).
+  No MSI and no user keys are installed, and the script never runs `user-pki`.
 
-Making a clone: when C:\RUDRM\setup.log in the guest ends with base setup done, shut Windows down and run:
+Making a clone: when `C:\RUDRM\setup.log` in the guest ends with `base setup done`, shut
+Windows down and run:
+
+```powershell
 VBoxManage clonevm rudrm-win11-base --name rudrm-bob --register --mode machine
-In the clone, sign in as admUser and install the MSI with SERVER=https://drm.local:8443 CABUNDLE=C:\RUDRM\ca-bundle.pem. Then sign in as user and import that person's keys.
-
-- Shared computer name: clones keep the base's computer name and SID. That's fine on NAT, but don't join them to a domain.
-- Cleanup: -Action Destroy -Name &lt;name&gt; removes the base VM, its disk and the work folder. Destroy clones by name with the same command.
-
-I made this a new script with its own copy of the VirtualBox helper code, as you asked, rather than adding a mode to windows-vm.ps1. I reused common.ps1 only to find the PKI folder.
-
-❯ also the base vm should have bidirectional copy/paste with the host os, numlock on, and mount the S:\DRM directory from the host. This may require the base vm installing the virtualbox guest additions during creation.
-
-I added all three to the base VM script. I haven't built a VM with the changes, so none of them have been tested in a guest.
-
-I only checked that both scripts parse and that VirtualBox 7.1.6 accepts the sharedfolder add options.
-
-- Copy/paste: the clipboard is now two-way (--clipboard-mode bidirectional). Drag and drop stays off. It only works once the Guest Additions are running.
-- Guest Additions: the unattended install already installs them, because the script passes --install-additions. Nothing extra was needed.
-- Host folder: S:\DRM appears in the guest as drive S:. It is mounted read-write and automounted once the Guest Additions load.
-- NumLock:
-  - The guest script turns it on at the sign-in screen and for every new account, including admUser and user.
-  - It also turns off Fast Startup, because Fast Startup makes Windows restore the old NumLock state instead.
-
-The guest can change anything under S:\DRM, including pki\out and server\.env.keys. If you'd rather it be read-only, add --readonly to the sharedfolder add line in tests/vm/windows-base-vm.ps1. I left it writable so you can copy built MSIs and certificates into the guest.
-
-The files changed are tests/vm/windows-base-vm.ps1 and tests/vm/windows/rudrm-base-guest.ps1.
-
 ```
-Building the payload CD...
-Creating VM rudrm-win11-base...
-Preparing the unattended install...
-Starting the install...
 
-Started rudrm-win11-base. Windows now installs by itself (20 to 40 minutes, several restarts).
-  accounts  admUser (administrator) and user (standard), both with password 'test'
-  done when C:\RUDRM\setup.log in the guest ends with 'base setup done'; then shut Windows down
-  clone     VBoxManage clonevm rudrm-win11-base --name <new name> --register --mode machine
-  server    must be up on this machine's port 8443 (deploy: docker compose up -d)
-  remove    .\tests\vm\windows-base-vm.ps1 -Action Destroy -Name rudrm-win11-base
-```
+In the clone, sign in as `admUser` and install the MSI with
+`SERVER=https://drm.local:8443 CABUNDLE=C:\RUDRM\ca-bundle.pem`; then sign in as `user` and
+import that person's keys.
+
+- **Shared identity caveat:** clones keep the base's computer name and SID. Fine on NAT;
+  never join them to a domain.
+- **Cleanup:** `-Action Destroy -Name <name>` removes a VM, its disk and its work folder
+  (clones included, by name).
+
+Base VM guest configuration (added after the first version; in the script, not yet exercised
+in a built guest):
+
+- Clipboard: bidirectional (`--clipboard-mode bidirectional`); drag-and-drop stays off. It
+  works once the Guest Additions are running (the unattended install already installs them
+  via `--install-additions`).
+- NumLock: turned on at the sign-in screen and for every new account; Fast Startup is turned
+  off because it restores the old NumLock state.
+- Host folder: the host's `S:\DRM` appears in the guest as drive `S:`, mounted read-write
+  and automounted once the Guest Additions load.
+
+> **Warning — writable host folder.** Because `S:` is read-write, the guest can change
+> anything under `S:\DRM`, including `pki\out` and `server\.env.keys`. Add `--readonly`
+> to the sharedfolder line in `tests/vm/windows-base-vm.ps1` if you would rather it could
+> not. It is writable by choice here so built MSIs and certificates can be copied in.

@@ -29,7 +29,7 @@ features:
     details: Daily commands, what to start and stop, and how clients connect.
     link: /run/day-to-day
   - title: Monitor
-    details: Metrics, alerts, the audit log and container logs, all in OpenSearch.
+    details: Metrics, alerts, the audit log and container logs — in OpenSearch, plus Prometheus and Grafana with the monitoring profile.
     link: /monitor/metrics
   - title: Maintain
     details: Back up, upgrade, rotate keys, rebuild the PKI, and revoke certificates.

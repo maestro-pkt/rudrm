@@ -84,7 +84,7 @@ if the default stack is running (then browse to `https://<name>:8444`).
 $env:PKI_DIR = "../pki/out-example"
 $env:DRM_DATA_DIR = "./data-example"
 $env:PROXY_HOST_PORT = "8444"
-docker compose -p drm-example up -d --build nuxt-mtls
+docker compose -p drm-example up -d --build proxy nuxt-mtls
 docker compose -p drm-example exec -T nuxt-mtls npm run db:migrate
 docker compose -p drm-example exec -T -e PKI_USER_DOMAIN=example.com nuxt-mtls npm run db:seed
 ```
@@ -92,9 +92,10 @@ docker compose -p drm-example exec -T -e PKI_USER_DOMAIN=example.com nuxt-mtls n
 `PKI_USER_DOMAIN` tells the seed which domain `make-pki.sh` gave the sample people. Wait for
 `RUDRM listening` in `docker compose -p drm-example logs nuxt-mtls` before migrating.
 
-`PKI_DIR` and `NUXT_MTLS_PORT` are read by every `docker compose` command for this project,
-so keep them set in that window. In a new window, without them, `up` would recreate the
-stack on the default PKI.
+`PKI_DIR` is read by every `docker compose` command for this project, so keep it set in that
+window. In a new window, without it, `up` would recreate the stack on the default PKI. (The
+`proxy` service is started explicitly above: `nuxt-mtls` does not depend on it, and the
+front-door URL in step 4 needs it.)
 
 ## 4. Check it
 
@@ -120,10 +121,11 @@ dave@example.com`); the server rereads the CRL within seconds.
 
 ## What does not follow the names
 
-- **rudrm-agent finds the person's certificate in the Windows store by the issuer name
-  `RUDRM Classical Intermediate CA`** (`agent/src/user_cert.rs`, `USER_CA_CN`). With these CA
-  names the browser flows (Tier D, the protected viewer) work, but Office clips do not until
-  the agent is rebuilt with the new issuer name. The default test PKI keeps the old name.
+- **rudrm-agent finds the person's certificate in the Windows store by issuer CNs derived
+  from the configured CA bundle** (`agent/src/user_cert.rs`; `USER_CA_CN`, defaulting to
+  `RUDRM Classical Intermediate CA`, is only the fallback when the bundle names none). With
+  these CA names written into this example's bundle, Office clips work without a rebuilt
+  agent.
 - The browser auto-select policy takes the issuer as a parameter
   (`deploy/policy/browser-policy.ps1 -IssuerCn "Example Corp Classical Intermediate CA"`).
 - `tests/` and the test VMs assume `@rudrm.test` and the default `pki/out`. Run them against

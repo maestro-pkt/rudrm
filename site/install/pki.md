@@ -80,13 +80,13 @@ flowchart TB
     cint --> cusers
   end
 
-  subgraph pq["out/pq/ : ML-DSA hierarchy, for devices and licenses"]
+  subgraph pq["out/pq/ : ML-DSA hierarchy, for licenses and the test device key"]
     proot["ca/root.crt<br/>ML-DSA-87 self-signed root CA"]
     pint["intermediate/intermediate.crt<br/>ML-DSA-65 + intermediate.crl"]
     pocsp["intermediate/{ocsp.key,.crt}"]
     psrv["server/server.crt<br/>ML-DSA-65 service cert (rudrm-agent-svc.local)<br/>reserved for a future PQ-only listener"]
     plic["license/license-signing.crt<br/>ML-DSA-65: signs licenses<br/>(server/utils/license-token.ts)"]
-    pdev["devices/device-01.{key,crt}<br/>one sample enrolled rudrm-agent device"]
+    pdev["devices/device-01.{key,crt}<br/>test stand-in device key (dev/tests only; fleet devices have no certificate)"]
     pbundle["ca-bundle.pem"]
     proot --> pint
     pint --> pocsp
@@ -108,7 +108,7 @@ browsers validate TLS leaf signatures classically, even over the hybrid-PQ key e
 | `classical/users/*.{crt,key}` | CLI clients (curl, Node scripts) - same identities in PEM form | No, pass them on the command line |
 | `classical/server/server.{crt,key}` | `server/server.mjs` - the TLS leaf it presents | No |
 | `{classical,pq}/ca-bundle.pem` | `server.mjs` - which CAs it accepts *client* certs from | No |
-| `{classical,pq}/intermediate/intermediate.crl` | `server/middleware/mtls.ts` - revocation check, loaded once at boot | No |
+| `{classical,pq}/intermediate/intermediate.crl` | `server/middleware/mtls.ts` - revocation check, reread when the file changes (checked at most every 2 s) | No |
 | `pq/license/license-signing.{key,crt}` | the server, to sign ML-DSA licenses | No |
 | `pq/devices/device-01.{key,crt}` | stand-in for a `rudrm-agent` install (CLI/Node only - browsers can't present ML-DSA certs) | No |
 | `*/intermediate/ocsp.{key,crt}` | the `ocsp-classical` / `ocsp-pq` services of `docker-compose.pki-local.yml` | No |
@@ -124,7 +124,7 @@ chains. The server trusts it directly via `pq/ca-bundle.pem`.
 | **bob** | recipient | `200`, his user JSON |
 | **carol** | never granted anything - a *valid* cert with no rights, not an invalid one | `200`. She's only refused at `/api/license` etc., not at the mTLS layer |
 | **mallory** | revoked - on `classical/intermediate/intermediate.crl`, and OCSP returns `revoked` | `401 client certificate revoked` |
-| **device-01** | enrolled `rudrm-agent` device (PQ hierarchy) | `200` with `ownerType: "device"` (CLI only) |
+| **device-01** | test stand-in device identity (PQ hierarchy; fleet devices enroll without a certificate) | `200` with `ownerType: "device"` (CLI only) |
 
 PKCS#12 export password for the sample `users/*.p12` files is `drm-dev`.
 

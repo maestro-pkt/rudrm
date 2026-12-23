@@ -48,6 +48,10 @@ cd ../deploy
 Copy-Item local.env .env            # picks the test PKI
 ```
 
+**Never commit your plain `server/.env`** (it replaced the encrypted one in git): from the
+repo root run `git update-index --skip-worktree server/.env` first. `setup.ps1` does this
+for you.
+
 **3. Start it** (still in `deploy/`):
 
 ```powershell
@@ -107,8 +111,9 @@ Component guides: [agent](agent/README.md), [extension](extension/README.md),
 
 ## Contributing
 
-`plan.md` is the design; [`CLAUDE.md`](CLAUDE.md) records what was actually built, where it differs
-and what is missing. Read both before changing a subsystem.
+[`CLAUDE.md`](CLAUDE.md) records the live design decisions and what was actually built, where it
+differs from the original plan and what is missing — read it before changing a subsystem.
+(`plan.md` is the historical founding plan, bannered as superseded.)
 
 ```sh
 cd tests

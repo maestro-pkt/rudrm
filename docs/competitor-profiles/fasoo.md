@@ -1,5 +1,7 @@
 # Fasoo - Competitor Profile
 
+> **Dated snapshot — generated 2026-12-18.** Pricing, roadmaps and product facts are time-sensitive and several rest on search snippets; re-check the vendor's current page before citing anything here. Evidence lives in `raw/<slug>/2026-12-18/`. The comparison record is [_summary.md](_summary.md).
+
 **URL:** https://www.fasoo.com (global) / https://en.fasoo.com
 **Generated:** 2026-12-18
 **Depth:** Deep in intent, but shallow in evidence: fasoo.com and en.fasoo.com returned HTTP 403 to every fetch, so Fasoo-owned content below comes from search snippets or third-party pages and is labeled.
@@ -71,5 +73,5 @@ Traffic, domain rank, backlinks, keywords: unavailable (no SEO data source conne
 
 ## Raw Data Sources
 
-Raw: `S:\DRM\competitor-profiles\raw\fasoo\2026-12-18\scrapes\fasoo-pages-and-search.md`, `...\reviews\review-sites.md`.
+Raw: `docs/competitor-profiles/raw\fasoo\2026-12-18\scrapes\fasoo-pages-and-search.md`, `...\reviews\review-sites.md`.
 Fetched: Digital Today article. Blocked (403): fasoo.com, en.fasoo.com (home, ?p=66715, ?p=344), G2, Gartner, Capterra. 404: one 2024 press-release mirror. Everything else is search snippets. No AI-directed instructions found.

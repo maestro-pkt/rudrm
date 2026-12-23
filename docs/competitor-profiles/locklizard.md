@@ -1,5 +1,7 @@
 # Locklizard - Competitor Profile
 
+> **Dated snapshot — generated 2026-12-18.** Pricing, roadmaps and product facts are time-sensitive and several rest on search snippets; re-check the vendor's current page before citing anything here. Evidence lives in `raw/<slug>/2026-12-18/`. The comparison record is [_summary.md](_summary.md).
+
 **URL:** https://www.locklizard.com  
 **Generated:** 2026-12-18  
 **Depth:** Deep (homepage, FAQ, purchase page, Lite launch post, blog index, search snippets; some pages 404/403)
@@ -76,4 +78,4 @@ SEO metrics: unavailable (no SEO data source connected). **Observed blog (2026):
 
 ## Raw Data Sources
 
-`S:\DRM\competitor-profiles\raw\locklizard\2026-12-18\scrapes\{home,faq-and-purchase,safeguard-lite-blog}.md`, `...\reviews\reviews.md`. Blocked: Capterra (403). 404: /pricing/, /pdf-drm-software/, /safeguard-pdf-security/. Not fetched: about, customers, docs, changelog.
+`docs/competitor-profiles/raw\locklizard\2026-12-18\scrapes\{home,faq-and-purchase,safeguard-lite-blog}.md`, `...\reviews\reviews.md`. Blocked: Capterra (403). 404: /pricing/, /pdf-drm-software/, /safeguard-pdf-security/. Not fetched: about, customers, docs, changelog.

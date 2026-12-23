@@ -12,7 +12,7 @@ ML-DSA-signed licenses bound to the caller's certificate.
 | Device keys (the agent's own, no certificate) | ML-DSA-65, plus an ECDSA P-256 key in the TPM |
 | Content encryption | AES-256-GCM per segment |
 | Lease key delivery | ML-KEM-768 encapsulation, HKDF-SHA-384, AES-GCM wrap |
-| Licenses, clip grants, share tokens | ML-DSA-65 signatures (compact JWS form) |
+| Licenses, clip grants | ML-DSA-65 signatures (compact JWS form). Shares are database rows, not tokens |
 
 ## What each layer proves
 
@@ -29,5 +29,8 @@ ML-DSA-signed licenses bound to the caller's certificate.
 ## How the server checks a request
 
 The server reads client certificates, checks each serial against the issuing CRL, and looks the
-fingerprint up in the database. See the mTLS enforcement notes in `CLAUDE.md` for why
-`rejectUnauthorized` is off at the TLS layer and which paths are public.
+fingerprint up in the database. `rejectUnauthorized` is deliberately off at the TLS layer
+(`server/server.mjs` comment has the full reasoning): with it on, Node drops the connection
+before app code runs, so a missing/invalid certificate could never get a proper `401`. The
+middleware (`server/server/middleware/mtls.ts`) does the real enforcement instead, with a
+narrow set of public paths (landing page, session probe, compiled client assets).

@@ -41,3 +41,13 @@
 ## Wave 2 — API 契約（api-plan 代行，單次合併委派）
 
 （待填：`contracts/delete-content-api.md`）
+
+## 收尾註記（2026-12-23 doc cleanup）
+
+- 本功能已實作並提交（`dbcd3bc`）；上列 Wave 2 的 `contracts/delete-content-api.md` 從未建立，
+  功能未等待該契約文件即已上線——該待填項就此結案，不再補寫。
+- 仍未修的缺口（已於 2026-12-23 複驗仍存在，保留原文於上）：
+  1. `server/server/api/clip/pending.post.ts` join 無 `isNull(content.deletedAt)`；
+  2. `server/server/api/content/[id].patch.ts` UPDATE where 缺 `isNull` 守衛；
+  3. G1：`pages/content/index.vue` 與 `[id].vue` 在 502 時 summary 仍為 "Not deleted"；
+  4. G2：刪除成功未呼叫 `refreshPendingRequests()`，badge 殘留舊值。

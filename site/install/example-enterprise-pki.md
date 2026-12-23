@@ -212,10 +212,10 @@ Remove-Item -Recurse -Force .\pki\out-enterprise
 - **One issuing CA.** Point 2 compares against a single intermediate. A fleet with several
   issuers (AD CS for Windows, IdM for Linux) needs that widened; see
   [PKI for production](/install/production-pki).
-- **rudrm-agent selects the person's Windows certificate by issuer name**
-  (`USER_CA_CN`, `agent/src/user_cert.rs`, `RUDRM Classical Intermediate CA`), so Office
-  clips need an agent built for your CA's name. Browsers, Tier D and the protected viewer do
-  not.
+- **rudrm-agent selects the person's Windows certificate by issuer CNs derived from the
+  configured CA bundle** (`agent/src/user_cert.rs`; `USER_CA_CN` is only the fallback when
+  the bundle names none), so a renamed CA needs no rebuilt agent. Browsers, Tier D and the
+  protected viewer do not use this path at all.
 - **People's keys come out of the CA unencrypted** here (`step ca certificate` default, and
   `export` runs as root so that files are writable on the host). Fine for a demo, not for
   people's real keys: use the CA's enrollment flow, ideally with keys generated on the

@@ -84,7 +84,6 @@ Not built, by design or not yet:
 - Copying between protected regions (plan.md: "re-wraps the content as a new protected region").
 - The Tier E `DRM-Clip` clipboard format. The pending pane covers both tiers.
 - Offline grace (`maxOfflineGrace`): leases need the agent and the server every time.
-- Image clips. `POST /api/clip` refuses non-text content.
 - Programmatic `Document.SaveAs2` from other code is canceled, failing safe: `DocumentBeforeSave`
   doesn't carry the target path, so the add-in can't redo that save stripped. Callers need
   `ClipManager.SaveStripped(doc, false, path)` instead (the test automation's `SaveAs` uses it).

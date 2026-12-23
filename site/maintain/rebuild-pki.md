@@ -1,10 +1,19 @@
 # Rebuild or remove the PKI
 
-This applies to the **test PKI** only. Rebuilding it makes every certificate, fingerprint and license-signing key new, so everything that pinned the old ones goes stale. Do these four steps in order. To remove the PKI for good, go to [Removing everything](#removing-everything) instead.
+This applies to the **test PKI** only. Rebuilding it makes every certificate, fingerprint and license-signing key new, so everything that pinned the old ones goes stale. Do these five steps in order. To remove the PKI for good, go to [Removing everything](#removing-everything) instead.
 
 `make-pki.sh` creates entirely new CAs:
 
-1. **Remove the old certs** from the browser store. They have identical names, so the old and
+1. **Build the new PKI** (this wipes and recreates `pki/out`):
+
+   ```sh
+   cd pki
+   MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd):/pki" -e HOME=/tmp --entrypoint sh \
+     alpine/openssl:latest /pki/make-pki.sh
+   ```
+
+   (Same command as [Build the test PKI](/install/pki).)
+2. **Remove the old certs** from the browser store. They have identical names, so the old and
    new ones are easy to confuse:
 
    ```powershell
@@ -32,15 +41,15 @@ This applies to the **test PKI** only. Rebuilding it makes every certificate, fi
    If you added the root to the Linux *system* store, remove that file from
    `/usr/local/share/ca-certificates/` (or `/etc/pki/ca-trust/source/anchors/`) and re-run
    `update-ca-certificates --fresh` / `update-ca-trust`.
-2. **Re-import** the root and the `.p12` files ([Use the test certificates](/install/pki-clients), steps 2 and 3), then fully restart the browser.
-3. **Re-seed** (`docker compose exec nuxt-mtls npm run db:seed`). Fingerprints changed.
-4. **Restart the server and OCSP responders**:
+3. **Re-import** the root and the `.p12` files ([Use the test certificates](/install/pki-clients), steps 2 and 3), then fully restart the browser.
+4. **Re-seed** (`docker compose exec nuxt-mtls npm run db:seed`). Fingerprints changed.
+5. **Restart the server and OCSP responders**:
    `docker compose restart nuxt-mtls ocsp-classical ocsp-pq`. The license-signing key and the
    trusted CA certificates are only read at boot. (The CRLs are reread on change, so they alone
    don't need a restart.)
 
 ## Removing everything
 
-Run the removal commands from step 1 above, and delete the `drm.local` line from the hosts
+Run the removal commands from step 2 above, and delete the `drm.local` line from the hosts
 file (`C:\Windows\System32\drivers\etc\hosts` or `/etc/hosts`). `pki/out/` can simply be
 deleted. On Linux, if it was built without `--user`, it's root-owned: `sudo rm -rf pki/out`.

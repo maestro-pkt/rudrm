@@ -52,8 +52,9 @@ valid_serials() {
 gencrl() {
   openssl ca -config "$CNF" -gencrl -out "$INT/intermediate.crl" 2>/dev/null
   # make-pki.sh's OCSP responders and the server read this file; the server
-  # only at start-up (restart it to refuse a revoked cert at the TLS layer -
-  # the console's Remove already refuses it in the database).
+  # rereads it when it changes (checked at most every 2 s), so a revoked cert
+  # is refused at the TLS layer within seconds, no restart needed - and the
+  # console's Remove already refuses it in the database at once.
 }
 
 cmd="${1:-}"

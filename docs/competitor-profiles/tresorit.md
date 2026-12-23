@@ -1,5 +1,7 @@
 # Tresorit (incl. Tresorit Send / FileSharing) - Competitor Profile
 
+> **Dated snapshot — generated 2026-12-18.** Pricing, roadmaps and product facts are time-sensitive and several rest on search snippets; re-check the vendor's current page before citing anything here. Evidence lives in `raw/<slug>/2026-12-18/`. The comparison record is [_summary.md](_summary.md).
+
 **URL:** https://tresorit.com
 **Generated:** 2026-12-18
 **Depth:** Deep (homepage, pricing pages, PQC blog, support snippets, reviews via snippets). Price figures not extractable from pages.
@@ -79,4 +81,4 @@ Traffic/rank/backlinks/keywords: unavailable (no SEO data source connected). Obs
 
 ## Raw Data Sources
 
-`S:\DRM\competitor-profiles\raw\tresorit\2026-12-18\` : scrapes/homepage-products.md, pricing.md, pqc.md; reviews/reviews.md. Failed: G2 (403); numeric prices not extracted; support.tresorit.com Send FAQ fetch returned 403 (Send details from search snippets). No embedded instructions to AI observed.
+`docs/competitor-profiles/raw\tresorit\2026-12-18\` : scrapes/homepage-products.md, pricing.md, pqc.md; reviews/reviews.md. Failed: G2 (403); numeric prices not extracted; support.tresorit.com Send FAQ fetch returned 403 (Send details from search snippets). No embedded instructions to AI observed.

@@ -1,5 +1,10 @@
 # Single installer (part 2) Implementation Plan
 
+> **Historical — executed (2026-12-14).** This plan has been implemented; do not re-implement
+> it. Unchecked tasks and the dead spec path below are the original plan. Live guidance:
+> [Windows install (MSI)](/install/windows-msi). (P11-20…29 VM install checks remain not
+> recorded as run — see test plan.)
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** One per-machine MSI with three nested features (A Tier D, B + Office, C + Tier E), a server address chosen by the admin, a `rudrm://` link handler, and a store-ready extension that takes its server from browser policy.
@@ -8,7 +13,9 @@
 
 **Tech Stack:** WiX 7, PowerShell, Rust (`agent/`), MV3 JavaScript (`extension/`), Nuxt/Vue (`server/app`), Playwright (manual scripts), VirtualBox VM `pqdrm-win11`.
 
-**Spec:** `docs/superpowers/specs/2026-12-14-single-installer-design.md` (the binding authority; read its "Calls made after a reviewer read this draft").
+**Spec:** [single-installer design](single-installer-design.md) (formerly
+`docs/superpowers/specs/2026-12-14-single-installer-design.md`, which no longer exists; read
+its "Calls made after a reviewer read this draft").
 
 ## Global Constraints
 

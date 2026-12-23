@@ -91,7 +91,8 @@ Read only by `npm run db:seed`.
 
 ## Compose-only settings
 
-These are read by `docker compose`, not by the server: `OPENSEARCH_ADMIN_PASSWORD`, `VECTOR_OPENSEARCH_PASSWORD`, `AUDIT_SHIP_TOKEN`, `OPENSEARCH_DASHBOARDS_HOST_PORT`, `POSTGRES_HOST_PORT` (debug override only). See [Metrics and alerts](/monitor/metrics) and [Logs and audit events](/monitor/logs-and-audit).
+
+These are read by `docker compose`, not by the server: `OPENSEARCH_ADMIN_PASSWORD`, `VECTOR_OPENSEARCH_PASSWORD`, `AUDIT_SHIP_TOKEN`, `OPENSEARCH_DASHBOARDS_HOST_PORT`, `POSTGRES_HOST_PORT` (debug override only), `COMPOSE_PROFILES`, `DRM_DATA_DIR`, and the monitoring profile's `GRAFANA_ADMIN_PASSWORD` (default `rudrm-dev`) and `GRAFANA_HOST_PORT` (default `3300`, published on `127.0.0.1`). See [Metrics and alerts](/monitor/metrics) and [Logs and audit events](/monitor/logs-and-audit).
 
 ## Encrypted `.env`
 

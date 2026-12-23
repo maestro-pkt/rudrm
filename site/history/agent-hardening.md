@@ -1,5 +1,14 @@
 # Plan: agent hardening
 
+> **Historical — executed (2026-12-13).** This plan has been implemented (device service, TPM
+> keys, DACLs, proof-bound Tier E leases). The body below is the original plan: unchecked
+> boxes, future-tense steps and stale "next migration / P9-65" numbers are not current
+> status. Live guidance: `CLAUDE.md` sections "Tier E device attestation" (incl. agent
+> hardening) and [Agent install](/install/agent). Items the plan explicitly deferred (TPM
+> attestation/PCR quote, the enrollment page) were built later — see
+> [tpm-attestation-design](/history/tpm-attestation-design) and
+> [fleet-enrollment-design](/history/fleet-enrollment-design).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Close the five gaps in `agent/README.md` "What's not here": the missing Windows service, the missing TPM, the bearer attestation token, lease keys held in WebView2, and the weak Office pipe checks.

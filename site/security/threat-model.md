@@ -39,8 +39,9 @@ compromised server.
 ## Trust boundaries
 
 1. **Browser ↔ server.** mTLS with an ECDSA P-384 client cert over `X25519MLKEM768`. Every
-   request goes through `middleware/mtls.ts`, except the public landing paths and the
-   device-attestation routes.
+   request goes through `middleware/mtls.ts`, except the public landing paths, the
+   device-attestation routes (which authenticate the device themselves) and the
+   unauthenticated enrollment routes (`/api/enroll*`, signed by both device keys).
 2. **rudrm-agent ↔ server.** The device proves itself by signing a single-use nonce plus a
    purpose string with its ML-DSA key, and on an enrolled machine with a TPM ECDSA key too
    (`utils/device-auth.ts`), because rustls can't present an ML-DSA client cert. Attestation is
@@ -194,8 +195,8 @@ enrollment (`server/utils/user-certs.ts`): the certificate chains to the classic
 is a client-auth leaf for exactly that person's email, is in date, isn't on the CRL, isn't already
 enrolled, and comes without a private key. Removing a person disables the account, revokes their
 user certificates in the database and their licenses at once; it does not touch devices, which
-belong to no one (T-05). The CRL catches up only after `user-pki.sh remove` and a restart
-(T-08). Limits: any admin can enroll any certificate the CA issued for a person's email, so the
+belong to no one (T-05). `user-pki.sh remove` reissues the CRL and the server rereads it on
+change — within seconds, no restart (T-08, Fixed). Limits: any admin can enroll any certificate the CA issued for a person's email, so the
 CA operator and the admins are trusted together; the script leaves an unencrypted `.key` in
 `pki/out` until someone deletes it. The 7-digit user number is an identifier, not a secret.
 

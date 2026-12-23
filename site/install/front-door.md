@@ -1,8 +1,8 @@
 # Single front door (passthrough proxy)
 
 The app needs no reverse proxy: `server.mjs` does its own TLS, client certificates and hybrid
-key exchange. The `proxy` profile adds one port for everything, **without decrypting the app's
-traffic**:
+key exchange. The front door (in the default stack, no profile) adds one port for everything,
+**without decrypting the app's traffic**:
 
 ```text
 :443 ──┬─ logs.localhost ──── nginx does TLS ─> opensearch-dashboards:5601
@@ -23,8 +23,9 @@ docker compose up -d                       # the front door is part of the defau
 ```
 
 **Options**: `PROXY_HOST_PORT` if 443 is taken; `PROXY_BIND=0.0.0.0` to serve other machines,
-such as the test VMs (the default is 127.0.0.1). Port 8443 stays published, so both paths
-work side by side.
+such as the test VMs (the default is 127.0.0.1). The app's own ports (8443 mTLS, 3000 dev) are
+**not** published by the default stack — they stay on the compose network, reachable from the
+host only with `docker-compose.debug.yml` added.
 
 ## Why passthrough, and not nginx doing the TLS
 

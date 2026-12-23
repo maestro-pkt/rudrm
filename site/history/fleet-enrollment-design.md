@@ -1,6 +1,10 @@
 # Fleet device enrollment (part 1 of the Windows install package)
 
-Status: draft, waiting for approval. Date: 2026-12-14.
+Status: **built and shipped (2026-12-14)** — fleet enrollment (`/api/enroll*`, migrations
+0012–0014) is live code. The "draft, waiting for approval" framing and the part-2 sketch at
+the end are the original design record; the part-2 form was superseded by
+[single-installer-design](/history/single-installer-design). Live guidance:
+[Enroll a device](/configure/devices). Date: 2026-12-14.
 
 ## Why
 

@@ -1,5 +1,10 @@
 # Fleet Device Enrollment Implementation Plan
 
+> **Historical — executed (2026-12-14).** This plan has been implemented; do not re-implement
+> it. Unchecked tasks, branch/co-author constraints and the dead spec path below are the
+> original plan. Live guidance: [Enroll a device](/configure/devices). (Test-plan rows
+> P10-40…42 VM enrollment checks remain not-run — see test plan.)
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A Windows PC enrolls itself as a RUDRM device, at once with a company machine certificate, otherwise after an admin approves it, and any enrolled person can use it.
@@ -8,7 +13,8 @@
 
 **Tech Stack:** Nuxt 4 / Nitro, Drizzle + Postgres, `node:crypto` (ML-DSA-65), `openssl` CLI, Rust (`rustls-cng`, `reqwest`), Vitest.
 
-**Spec:** `docs/superpowers/specs/2026-12-14-fleet-enrollment-design.md`
+**Spec:** [fleet-enrollment design](fleet-enrollment-design.md) (formerly
+`docs/superpowers/specs/2026-12-14-fleet-enrollment-design.md`, which no longer exists)
 
 ## Global Constraints
 

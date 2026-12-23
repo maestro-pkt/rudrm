@@ -29,7 +29,7 @@ npm run test:down    # stop it (data kept; delete deploy/data-test and pki/out-t
 
 | Folder | What | How it runs |
 |---|---|---|
-| `api/` | **Vitest** API integration tests (plan.md §13): every scriptable row of `site/verify/test-plan.md` phases 1 to 8 (in phase 4 only the CSP check, P4-10, and the session font map, P4-17; the rest is browser-only), against the test stack | `npm test` here |
+| `api/` | **Vitest** API integration tests: the scriptable rows of `site/verify/test-plan.md` phases 0–14 (`p1-*`…`p14-*`; in phase 4 only the CSP check, P4-10, and the session font map, P4-17; the rest is browser-only), against the test stack | `npm test` here |
 | `unit/` | **Vitest unit tests** (no stack, no Docker): pure cores of `server/server/utils/**` with DB/KMS edges mocked - audit hash chain (T-13), policy/paging/ids/CSP, document allowlist, glyphfont scramble, extension window math (T-22), device-auth purpose binding, license-token tamper checks, rate-limit groups (T-31/T-32), extension origin gate + content-bridge (chrome stub). `npm run test:unit:cov` reports coverage of the utils | `npm run test:unit` here |
 | `e2e/` | **Playwright Test** browser specs (client certificate presented by the browser): `viewer`, `viewer-lifecycle` (`@slow`), `creator`, `csrf`, `print`, `device-admin`, `extension-requests`, `landing`. They replace the `manual/*-browser.mjs` scripts of the same names, which stay until the specs have been seen passing | `npm run test:e2e` (and `test:e2e:slow`) here |
 | `lib/drm.mjs` | Shared client: real mTLS requests with the test PKI identities, plus the same client-side crypto the viewer and rudrm-agent do (ML-KEM-768, HKDF-SHA-384, AES-256-GCM, ML-DSA device signatures) | imported by `api/` and `manual/drm-client.mjs` |
@@ -44,12 +44,17 @@ npm run test:down    # stop it (data kept; delete deploy/data-test and pki/out-t
 | `manual/extension-browser.mjs` | Extension requests: bob asks, alice's badge appears live, alice approves, bob's inbox reopens (Playwright) | see `site/verify/test-plan.md` phase 5, P5-29 to P5-31 |
 | `manual/csrf-browser.mjs` | A hostile page on another origin auto-submits a form to `POST /api/share` as bob; expects 403 and no share (threat model T-21) | see `site/verify/test-plan.md` phase 9, P9-51 |
 | `manual/word-phase7.ps1`, `manual/ppt-phase7.ps1` | Office add-ins driven over COM | see `site/verify/test-plan.md` phase 7 |
+| `manual/word-pictures.ps1`, `manual/ppt-pictures.ps1` | Rich-clip pictures in real Word / PowerPoint | see `site/verify/test-plan.md` phase 7 |
+| `manual/print-browser.mjs` | Print-request flow in a real browser (request, approve, spend; clean-print refusal) | see `site/verify/test-plan.md` phase 12, P12-20 to P12-24 |
+| `manual/device-admin-browser.mjs` | Admin → Devices enrollment queue in a real browser | see `site/verify/test-plan.md` phase 10 |
+| `manual/landing-browser.mjs`, `manual/theme-browser.mjs` | Landing page and console theme checks in a real browser | — |
+| `manual/agent-service.ps1` | Device-service harness for the agent service tests | see `agent/README.md` history in `site/history/agent-hardening.md` |
 | `vm/linux-browser.ps1` | Disposable Debian + Chromium container (noVNC) with one person's keys installed (`-User bob`, a PEM pair, or a `.p12`) | see `tests/vm/README.md` |
 | `vm/windows-vm.ps1` | Disposable Windows 11 VirtualBox VM from your ISO, keys installed at setup, optional `-Msi`. Run end to end 2026-12-10 (MSI not yet) | see `tests/vm/README.md` |
 
 ## Running the browser specs
 
-Same self-configuring stack as below, plus Chrome or Edge. First time: `npm install` (it
+Same self-configuring stack as above, plus Chrome or Edge. First time: `npm install` (it
 adds `@playwright/test`).
 
 ```sh
@@ -70,7 +75,7 @@ Needs Node >= 24.7 (ML-KEM/ML-DSA) and Docker:
 
 ```sh
 cd tests && npm install
-npm test            # ~2-3 min first run (PKI build + image build), ~90 s after: 203 tests
+npm test            # ~2-3 min first run (PKI build + image build), ~90 s after (test count deliberately not restated here)
 npm run test:slow   # + the timed checks P3-13, P3-14, P6-04: ~4 min
 ```
 

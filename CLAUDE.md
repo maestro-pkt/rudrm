@@ -2,28 +2,28 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Status: early scaffolding
+## Status
 
-`plan.md` is the design/build plan for **RUDRM**, a post-quantum-cryptography DRM system for
-text and images. It was written on a different machine, targeting workspace path
-`/home/me/dev/drm`; this repo is where it's actually being implemented, so paths in `plan.md`
-that assume that location don't apply here.
+RUDRM is a post-quantum-cryptography DRM system for text and images. Milestones 1–8 are done
+(test PKI + mTLS, content pipeline, licenses + leases, Tier D viewer, sharing + audit,
+Tier E device attestation, Office clips, creator/admin console); milestone 9 hardening is in
+progress (`site/security/threat-model.md`). Later feature work has also landed: fleet device
+enrollment, the single MSI installer, print/extension requests, TPM attestation
+(`DEVICE_ATTESTATION`), richclip pictures, Outlook email clips (built, not yet run in real
+Outlook), and DB/object-store credentials at rest.
 
-So far: the data layer, local dev stack, and milestones 1-6 (test PKI + Nuxt mTLS skeleton,
-content pipeline, licenses + leases, Tier D viewer, sharing + audit, Tier E device attestation)
-exist (see "mTLS enforcement", "Content pipeline", "Licenses + leases", "Tier D viewer", "Sharing
-&amp; audit", and "Tier E device attestation" below). Milestone 6's browser extension has run
-in real Edge since 2026-12-09. Tier E content is shown **only in rudrm-agent's protected viewer**
-(the agent's own window, excluded from capture, hosting the viewer page in WebView2 - threat
-model T-20), never in a browser tab; read that section before trusting Tier E claims. (Milestone 4's viewer has been run in real Chrome/Edge since 2026-12-08.)
-This repo now has a **second language and toolchain**: `agent/` is Rust (needs `cargo`/`rustc` +
-an MSVC linker - both installed this milestone via `winget`, not assumed already present) on top
-of everything else being Node/TypeScript - and milestone 7 added a **third**: `office-addin/` is
-C#/.NET Framework 4.8 (VSTO), which needs **Visual Studio Community 2026 with the
-Office/SharePoint workload**, not just Build Tools (see "Clip grants + Office add-in" below). Treat `plan.md` as the source of truth for design decisions below - re-read
-it for full detail (crypto algorithm table, lease flow, verification checklist, milestone list)
-before implementing any part of the system; this file only summarizes the parts needed to orient
-quickly.
+`plan.md` is the **historical founding plan** (imported 2026-12-09 for a different machine);
+the root file is now only a banner stub pointing at the live sources below (the full text is
+archived outside the product documentation). Live authority is: the design decisions in this file
+("Key design decisions to preserve" below), the VitePress site in `site/`, and the code.
+Do not treat `plan.md` statements as current — several are contradicted by the sections
+below. Tier E content is shown **only in rudrm-agent's protected viewer** (the agent's own
+window, excluded from capture, hosting the viewer page in WebView2 - threat model T-20),
+never in a browser tab; read that section before trusting Tier E claims.
+
+This repo has three toolchains: Node/TypeScript (server), Rust (`agent/`, needs `cargo`/
+`rustc` + an MSVC linker), and C#/.NET Framework 4.8 VSTO (`office-addin/`, needs Visual
+Studio with the Office/SharePoint workload, not just Build Tools).
 
 ## Documentation site
 
@@ -149,13 +149,12 @@ Windows one was run end to end on 2026-12-10 (Edge 158 signed in as the test use
 Manual end-to-end testing: `site/verify/test-plan.md` (step-by-step, per phase, Windows + Linux) driven
 by `tests/manual/drm-client.mjs` (real mTLS + ML-KEM/ML-DSA client; `node
 tests/manual/drm-client.mjs help`) and fixtures in `tests/manual/fixtures/`. It's a manual
-helper, not an automated suite. Its "Known issues" section lists gaps found on 2026-12-08
-(e.g. the audit-verify route has no admin check). `nitro.serveStatic: true` in `nuxt.config.ts` is required: the `node-listener` preset serves no `/_nuxt/*` files otherwise, and the viewer's scripts 404.
+helper, not an automated suite. `nitro.serveStatic: true` in `nuxt.config.ts` is required: the `node-listener` preset serves no `/_nuxt/*` files otherwise, and the viewer's scripts 404.
 
 **Tests**: run from `tests/` (its own package; the suites preconfigure their own `rudrm-test` stack):
 
 - `npm test` - Vitest API integration suite (plan.md §13), `tests/api/*.test.ts`.
-  It covers every scriptable row of `site/verify/test-plan.md` phases 1 to 8 (phase 4: the CSP header, P4-10, and the session font map, P4-17); each test
+  It covers the scriptable rows of `site/verify/test-plan.md` across phases 0–14 (phase 4: the CSP header, P4-10, and the session font map, P4-17); each test
   is named after its row ID.
 - `npm run test:slow` - adds the timed checks (P3-13, P3-14, P6-04), about 4 minutes.
 - `npm run test:unit` - Vitest unit tests (`tests/unit/*.test.ts`), no stack needed: pure cores of `server/server/utils/**` (audit hash, policy, document allowlist, device-auth purposes, license-token tamper, rate groups T-31/T-32, extension gate). `npm run test:unit:cov` reports utility coverage (~23% statements unit-only; the rest is integration-covered).
@@ -171,8 +170,8 @@ There's still no lint config. Playwright browser tests are scripted by hand (`te
 `server/server.mjs` sets `requestCert: true, rejectUnauthorized: false` on the HTTPS server, then
 `server/server/middleware/mtls.ts` (a Nitro middleware - runs on *every* request) does the real
 enforcement: checks `socket.authorized`, checks the cert's serial against the issuing hierarchy's
-CRL (loaded once at boot from `pki/out/{classical,pq}/intermediate/intermediate.crl` via the
-`openssl` CLI - `node:crypto` has no CRL parser), looks up the cert's SHA-256 fingerprint in the
+CRL (reread from `pki/out/{classical,pq}/intermediate/intermediate.crl` whenever the file
+changes, via the `openssl` CLI - `node:crypto` has no CRL parser), looks up the cert's SHA-256 fingerprint in the
 `certs` table, and 401s on anything that doesn't fully check out. **`rejectUnauthorized` is
 deliberately not `true`** even though `plan.md` originally said it should be: with it `true`,
 Node drops the connection for any missing/invalid client cert before the request reaches app
@@ -237,13 +236,12 @@ backed dev KEK (`server/utils/kms.ts`), and uploads the ciphertext blob to RustF
 half-created item.
 
 `GET /api/content/:id` returns metadata only - title, window, policies, segment sizes/kinds -
-never plaintext or keys. Visibility is creator-or-addressed-recipient; it does **not** go
-through the license/lease gate below even though that now exists - it's just enough to prove
-the policy/addressing model round-trips correctly. Don't extend this route to serve decrypted
-content or wire it into licenses/leases; a real viewer route doing that is still future work
-(milestone 4).
+never plaintext or keys. Visibility goes through `getEffectiveAccess()` (creator, addressed
+recipient, or share holder — a snippet-share holder sees only the shared segments); it does
+**not** go through the license/lease gate below. Don't extend this route to serve decrypted
+content — that is `GET /api/segment/:id`'s job, gated by a lease.
 
-The KMS (`server/utils/kms.ts`) has two backends, picked by `KMS_PROVIDER` (2026-12-12,
+The KMS (`server/utils/kms.ts`) has three backends, picked by `KMS_PROVIDER` (2026-12-12,
 site/install/key-backends.md). `file` (default) generates a 32-byte KEK on first use and
 persists it to `server/.kms/kek.bin` (gitignored, mode 0600) - genuinely insecure key-at-rest,
 dev only. `kmip` asks a KMIP server (`utils/kmip.ts`, KMIP JSON over mTLS; Eviden KMS in compose
@@ -253,12 +251,9 @@ only interface; unwrapping follows the stored format (`kmip:<keyId>:...` or unpr
 the setting (`openbao:<key>:vault:v<n>:...` too), so a switch doesn't strand old content, and `npm run kms:rewrap` moves it. Don't
 add a backend by branching at call sites - add it in `kms.ts`. Tests: `p9-kms.test.ts`.
 
-Verified end-to-end (text paragraphs and multi-tile images both): create via `POST /api/content`
-→ read the `segments` row → fetch the blob from RustFS → `unwrapKey` the DEK → `decryptSegment` →
-byte-identical plaintext (images additionally re-decoded with `sharp` to confirm valid, correctly
--sized PNGs per tile). There's no committed script for this - it was done with a throwaway file
-mounted into the running container; recreate similarly if you need to re-verify after a change
-(`db.select().from(segments)...` + `getObject` + `unwrapKey` + `decryptSegment`).
+Covered by `tests/api/p2-content.test.ts`. To re-verify the raw pipeline by hand: create via
+`POST /api/content` → read the `segments` row → fetch the blob from RustFS → `unwrapKey` the
+DEK → `decryptSegment` → byte-identical plaintext.
 
 ### Licenses + leases — milestone 3
 
@@ -269,8 +264,9 @@ trust other naming from memory or training data, re-check if the Node version ch
 `sign()`/`verify()` take `null` for the digest (ML-DSA has no separate digest step, like EdDSA).
 ML-KEM is `crypto.encapsulate(publicKey) -> {sharedKey, ciphertext}` and
 `crypto.decapsulate(privateKey, ciphertext) -> sharedKey` - a Node-specific API, not Web Crypto
-`subtle`. A KEM public key crosses the wire as base64 of its SPKI DER export; reconstruct with
-`createPublicKey({ key, format: "der", type: "spki" })`.
+`subtle`. A KEM public key crosses the wire as a JWK
+(`{kty:"AKP", alg:"ML-KEM-768", pub: base64url(rawBytes)}` — see "Tier D viewer" for why);
+reconstruct with `createPublicKey({ format: "jwk", key })`.
 
 `POST /api/license` (user cert only) issues a **JWS-style compact ML-DSA-65-signed token**
 (`server/utils/license-token.ts`: `base64url(header).base64url(payload).base64url(sig)`, signed
@@ -283,8 +279,9 @@ async; verification is local against the cert, and every KMS signature is verifi
 Clients and tests get the cert from `GET /api/license/signer` (`licenseSignerKey()` in
 `tests/lib/drm.mjs`), not from `pki/out`. The payload carries `cnf["x5t#S256"]` = the requester's cert
 fingerprint (channel binding, plan.md §2) plus the rights snapshot from `policies` for the
-requested tier. Effective tiers come from `content.allowedTiers` (creator) or the caller's
-`content_recipients` row (recipient) - requesting a tier outside that set is a 403. **Tier E needs
+requested tier. Effective tiers come from `getEffectiveAccess()` — `content.allowedTiers`
+(creator), the caller's `content_recipients` row (recipient), or their `shares` row, with
+per-path extensions applied via `accessWindowEnd()` — requesting a tier outside that set is a 403. **Tier E needs
 proof** (milestone 9, threat model T-01): the request must carry an attestation token from
 `/api/attest` for a device the caller owns (`utils/tier-e.ts`), and every browser Tier E lease
 needs that same device's signature over the lease request (`licenses.attested_device_id`), not
@@ -297,7 +294,8 @@ there is no separate renew endpoint; calling `/api/lease` again before expiry (o
 mechanism. It checks: license not revoked/expired, `licenses.userId` and
 `licenses.certFingerprint` match the calling cert (rejects cross-user lease theft even with a
 valid licenseId), content still active and in-window, and **re-fetches the caller's current
-tier/TTL from `content`/`content_recipients`** rather than trusting the license's cached tier -
+tier/TTL from their effective access (`content`/`content_recipients`/shares, via
+`getEffectiveAccess()` + `accessWindowEnd()`)** rather than trusting the license's cached tier -
 see "Addressing is distinct from sharing" below for why addressing edits must take effect on next
 lease, not just next license. For each requested segment it unwraps the real DEK via `kms.ts`,
 re-wraps it under an HKDF-SHA-384-derived (from the ML-KEM shared secret, info-bound to the new
@@ -305,7 +303,7 @@ re-wraps it under an HKDF-SHA-384-derived (from the ML-KEM shared secret, info-b
 segment ciphertext itself is **not** returned here (plan.md's lease endpoint is key delivery
 only; fetching segment blobs is the milestone-4 viewer's job).
 
-`POST /api/license/:id/revoke` (content creator only) sets `licenses.revokedAt`, writes a
+`POST /api/license/:id/revoke` (content creator or admin only) sets `licenses.revokedAt`, writes a
 `revocations` row, and calls `server/utils/events.ts`'s `publish()` so `GET /api/events` (SSE,
 `h3`'s `createEventStream`) pushes a `revoke` event to that user's open connection immediately -
 this is what makes revocation "immediate" per plan.md §3 rather than waiting for the next lease
@@ -313,23 +311,15 @@ renewal to notice `revokedAt`. The pub/sub is **in-memory, single-process** - fi
 skeleton, but doesn't survive a restart or scale past one Node process; a real deployment needs
 a shared broker (Redis pub/sub or similar) instead.
 
-Verified end-to-end against the running container (see `pki/out/classical/users/*` certs as the
-"clients" - no browser/agent exists yet): issued a license, generated an ephemeral ML-KEM-768
-keypair client-side, leased it, decapsulated + HKDF-derived + AES-GCM-unwrapped the returned keys
-and confirmed they byte-match the real segment DEKs *and* decrypt the actual RustFS-stored
-ciphertext back to the original text; revoked the license and confirmed both the next `/api/lease`
-401s and a live SSE subscriber receives the push in real time; confirmed cross-user lease theft
-(alice leasing bob's license), un-addressed license requests (carol), and non-creator revocation
-attempts (carol revoking bob's license) all correctly fail. No committed scripts for this either
-- same throwaway-file-in-container approach as the content pipeline verification above, plus a
-host-side Node script making real mTLS HTTPS requests with `node:https`'s `cert`/`key`/`ca`
-options (works fine without any OpenSSL CLI dependency - Node's own bundled OpenSSL 3.5+ handles
-the hybrid-PQ groups and PQC primitives directly).
+Covered by the `tests/api/p3-*.test.ts` suites (real mTLS via `tests/lib/drm.mjs`): license +
+lease round-trip against the real segment DEKs and RustFS ciphertext, revocation (next lease
+401s, live SSE subscriber pushed in real time), cross-user lease theft, un-addressed requests,
+and non-creator revocation all correctly rejected.
 
 ### Tier D viewer — milestone 4
 
-**Verified in real Chrome and Edge** (2026-12-08), server side and client side. Read the last
-paragraph of this section for exactly what was and wasn't covered.
+**Verified in real Chrome and Edge** (2026-12-08), server and client side; see "Coverage"
+below for exactly what the script checks and what remains manual.
 
 `GET /api/segment/:id?leaseId=...` (`server/api/segment/[id].get.ts`) is the route milestone 3
 explicitly left out - it serves segment ciphertext, gated by the same lease checks as
@@ -392,30 +382,17 @@ every response. The browser's own TLS stack handles presenting the client cert -
 client-side auth code, every same-origin `fetch()` just works once the OS/browser has a cert the
 server recognizes.
 
-**What was actually verified, and what wasn't:** every *server-side* piece above was verified
-live - a host-side Node script using the real `@noble/post-quantum` library (not a stand-in)
-drove real `/api/license` → `/api/lease` → `/api/segment` → `/api/lease/:id/font` calls over
-real mTLS HTTPS, decapsulated/derived/decrypted exactly as the Worker code does, and got back
-byte-correct plaintext (text) and correctly-watermarked, correctly-dimensioned tiles (images).
-**Browser run:** `tests/manual/viewer-browser.mjs` drives the real page in Chrome/Edge via
+**Coverage:** `tests/manual/viewer-browser.mjs` drives the real page in Chrome/Edge via
 Playwright's `clientCertificates` (a fresh `browser.newContext()`, which avoids the native
-cert-picker dialog that hung the earlier Playwright MCP attempt). It checks the following:
+cert-picker dialog) and checks: text renders through the per-lease font, the DOM has no
+plaintext, copy is canceled, the image canvas has the right size with every tile drawn, and
+there are no console errors. The server-side flow is also covered by the API suites using the
+real `@noble/post-quantum` library over real mTLS.
 
-- text renders through the per-lease font (confirmed by screenshot);
-- the DOM text has no plaintext;
-- copy is canceled;
-- the image canvas has the right size and every tile is drawn;
-- there are no console errors.
-
-The first run found three client bugs, all fixed:
-
-- `app.vue` had no `<NuxtPage />`.
-- The CSP blocked Nuxt's own inline scripts (the import map and the `__NUXT__` config), so the
-  app never hydrated. Rendered pages now get per-page sha256 hashes of exactly their inline
-  scripts (`server/utils/csp.ts` + `server/plugins/csp-hashes.ts`), with no `'unsafe-inline'`.
-  Keep it that way. `font-src data:` was also missing for the session font.
-- The text host sat in a `v-else` block, so it wasn't in the DOM when `onMounted` attached the
-  shadow root. It's `v-show` now.
+**Traps from the first browser run — keep:** rendered pages get per-page sha256 CSP hashes of
+exactly their inline scripts (`server/utils/csp.ts` + `server/plugins/csp-hashes.ts`), with
+no `'unsafe-inline'` (and `font-src data:` for the session font); the text host element must
+be `v-show`, not `v-else`, or it is absent when `onMounted` attaches the shadow root.
 
 Not covered by the script, so still by hand (`site/verify/test-plan.md` phase 4): drag-out,
 blur/refocus re-render from the Worker cache, keyboard shortcuts in a headed browser, and print
@@ -445,31 +422,20 @@ item and never segment 5. `lease.post.ts` enforces the segment-range side of tha
 asking for different segmentIds later.
 
 `server/utils/audit.ts` is the append-only, hash-chained audit log (plan.md §8) - `appendAudit()`
-is called from `content.post.ts`, `license.post.ts`, `lease.post.ts`, `license/[id]/revoke.post.ts`,
-and `share.post.ts`. **The jsonb trap to know about**: Postgres's `jsonb` column type does not
+is called from every state-changing route (content, license, lease, share, clip, print, admin,
+enrollment, extensions…); pass `tx` so the row commits with the change. **The jsonb trap to know about**: Postgres's `jsonb` column type does not
 preserve key insertion order, so hashing `JSON.stringify(detail)` naively would make
 `verifyAuditChain()` fail on legitimate, untampered rows purely because Postgres reordered keys
 on the way back out. `audit.ts`'s `canonicalJson()` recursively sorts keys before hashing, at
 both write and verify time, specifically to avoid that false positive - don't replace it with a
 plain `JSON.stringify` without re-deriving why that's unsafe here. `GET /api/admin/audit/verify`
-walks the whole chain and was tamper-tested directly: flipped one row's `detail` in Postgres,
-confirmed `verifyAuditChain()` caught it at the exact row id with a hash mismatch, restored it,
-confirmed the chain was clean again.
+walks the whole chain (tamper-tested: a flipped `detail` is caught at the exact row id).
 
-Also added this milestone: `GET /api/shares/inbox` (plan.md's "the recipient sees the share in an
-inbox... sees the context note next to the snippet" - reports `active`/`expired`/`revoked`
-status rather than silently hiding non-active shares) and `GET /api/users/directory` (enrolled,
-`canReceive` users, excluding the caller - backend for the recipient picker plan.md describes;
-there's still no picker *UI*, same OpenVue caveat as everywhere else in this file).
-
-Verified end-to-end against the running stack: a whole-item share (alice → carol, tier E) let
-carol license and lease all four segments with no range restriction; a snippet share (alice →
-bob, tier D, segments 0-1, on a content item bob was *not* separately addressed on) let bob
-lease segments 0-1 but correctly 403'd on segment 2; bob (whose only access was that snippet
-share) was correctly blocked from re-sharing the *whole* item, could re-share *within* his own
-range to a third party, and was correctly blocked from re-sharing *beyond* his own range. No
-committed test scripts - same throwaway-file-in-container pattern as every other milestone's
-verification.
+Also: `GET /api/shares/inbox` (reports `active`/`expired`/`revoked` status rather than
+silently hiding non-active shares) and `GET /api/users/directory` (enrolled, `canReceive`
+users, excluding the caller — backend for the recipient picker; the picker UI itself lives in
+the viewer, see "Print requests and viewer sharing" below). Covered by `tests/api/p5-*.test.ts`
+(whole-item and snippet shares, re-share range caps).
 
 ### Tier E device attestation — milestone 6
 
@@ -490,12 +456,13 @@ code was written** - both confirmed by actually running things, not assumed from
 
 Because of (1), **device attestation is application-layer, not TLS-layer** - a deliberate,
 forced deviation from how every other mTLS-authenticated route in this repo works. `POST
-/api/attest/nonce` and `POST /api/attest` are the one explicit exemption in
-`server/middleware/mtls.ts` (`isAttestationPath()` - matches `/api/attest*`, skips the hard
-"client certificate required" check that every other route gets). They authenticate the device
-themselves: `certs.publicKeySpkiDer` (a new column - added because there's no live mTLS
-connection on these routes to read a peer certificate's key off of) holds the device's public
-key from enrollment; `/api/attest/nonce` hands out a single-use, 60s-TTL nonce
+/api/attest/nonce` and `POST /api/attest` are explicit exemptions in
+`server/middleware/mtls.ts` (`isAttestationPath()` matches that exact path set — plus
+`/api/attest/boot` and `/api/enroll*` for boot reports and fleet enrollment — and skips the
+hard "client certificate required" check every other route gets). They authenticate the device
+themselves against the enrolled key in the `devices` row (`devices.mldsaSpkiDer`; fleet
+devices have **no certificate** — `certs.publicKeySpkiDer` is the user/legacy device-01 path
+only); `/api/attest/nonce` hands out a single-use, 60s-TTL nonce
 (`server/utils/attestation-nonces.ts`, in-memory, same single-process caveat as `events.ts`);
 `/api/attest` verifies a signature over that nonce using `pqc.ts`'s
 `importMlDsa65PublicKeySpki()` + `verifyMlDsa65()`, consuming the nonce either way (replay of a
@@ -503,7 +470,9 @@ used or expired nonce is a 401, not a silent no-op).
 
 **What this does and doesn't prove**: a successful `/api/attest` call proves the caller holds the
 ML-DSA private key matching an enrolled, non-revoked device - checked fresh, not a cached
-signature, since the nonce is single-use. For an enrolled device it also needs the TPM key's signature; it
+signature, since the nonce is single-use. For a device with an enrolled TPM key it also needs
+that key's signature (exempt/no-TPM devices authenticate with the ML-DSA key alone, even under
+`DEVICE_REQUIRE_TPM=1`); it
 proves nothing about how the PC booted (that is `DEVICE_ATTESTATION`, below), and the
 token alone doesn't show that whoever sends it runs on that device (the token is a 5-minute bearer token for its owner, alongside the owner's own cert).
 Since milestone 9 `/api/attest` returns that token and Tier E licenses and leases require it
@@ -622,20 +591,22 @@ Authenticode-signing of the agent. See `agent/README.md`.
 
 ### Clip grants + Office add-in - milestone 7
 
-**Server, agent, C# core and the Word add-in are verified live.** The Word checks ran in real Word through `tests/manual/word-phase7.ps1`: insert, no plaintext in the saved .docx, reopen, revocation. Copy/print blocking and capture exclusion haven't been checked by hand yet. **PowerPoint** (`office-addin/Rudrm.PowerPoint`) is verified in real PowerPoint by `tests/manual/ppt-phase7.ps1` (insert, capture exclusion in editing and slide show, no plaintext in the saved .pptx, reopen, revocation); its differences from Word are in `office-addin/README.md`. `site/verify/test-plan.md` phase 7 is the step-by-step.
+**Server, agent, C# core and the Word add-in are verified live.** The Word checks ran in real Word through `tests/manual/word-phase7.ps1`: insert, no plaintext in the saved .docx, reopen, revocation. **PowerPoint** (`office-addin/Rudrm.PowerPoint`) is verified in real PowerPoint by `tests/manual/ppt-phase7.ps1` (insert, capture exclusion in editing and slide show, no plaintext in the saved .pptx, reopen, revocation); its differences from Word are in `office-addin/README.md`. Hand checks still open (copy/print blocking, any unchecked UI items) are tracked in `site/verify/test-plan.md` phase 7, which is the step-by-step.
 
-Flow: `POST /api/clip` (user cert; checks the tier's `canClipWord`/`canClipPpt`, the caller's
+Flow: `POST /api/clip` (user cert; checks the tier's `canClipWord`/`canClipPpt` — `canClipOutlook` when `targetApp` is outlook — the caller's
 share range, at most 10 pictures and 25 MB of tiles) issues an ML-DSA-signed, single-use ClipGrant (`license-token.ts`
 `signClipGrant`, same compact form as licenses) redeemable for 10 minutes. rudrm-agent then calls
 three routes that each need **two identities** (2026-12-10, `utils/clip-caller.ts`): the
 *person's* ECDSA client cert over mTLS, which rudrm-agent takes from the Windows store
-(`CurrentUser\My`, issuer "RUDRM Classical Intermediate CA", non-exportable key signed through
+(`CurrentUser\My`, issuer CN derived from the configured CA bundle — the test PKI's name is
+the fallback — non-exportable key signed through
 CNG by the `rustls-cng` crate - `agent/src/user_cert.rs`), and a *device* signature. The device
 is the machine's, not the person's: any enrolled person can clip on any enrolled device.
 `/api/clip/pending` lists the cert holder's grants; `/api/clip/redeem` (atomic single-use claim;
 the grant must be the cert holder's; re-runs the policy check) issues a clip license bound to
 the person's cert (`cnf.x5t#S256`, `licenses.cert_fingerprint`) and naming the device
-(`cnf["dev#S256"]`, `clip_grants.redeemed_by_device_id`), returns it + text segment ciphertext;
+(`cnf["dev#S256"]`, `clip_grants.redeemed_by_device_id`), returns it + segment ciphertext
+(text, and picture tiles for documents and image items);
 `/api/clip/lease` needs the same cert and the redeeming device, and `issueLease` refuses a clip
 license on the browser channel. Whose cert: `--user <email>`/`RUDRM_AGENT_USER` (pinned), else the
 **registered user** `HKCU\Software\RUDRM\Agent\User` (`agent/src/user_setting.rs`; written by
@@ -708,7 +679,7 @@ for any server: the server comes from `storage.managed` (`extension/managed_sche
 content script on `https://*/viewer/*` answers only that origin; dev builds read a gitignored
 `extension/test-server.json`. Without the extension the viewer page offers a `rudrm://open?
 content=<uuid>` link (`agent/src/link.rs`, `open-link` subcommand); the agent ignores any server or
-user in it. Not submitted to the stores (`site/install/extension-publishing.md`). Threat model T-27, T-28.
+user in it. Store-build details: `site/install/extension-publishing.md`. Threat model T-27, T-28.
 
 ### Creator & admin console - milestone 8
 
@@ -721,7 +692,7 @@ Chrome; `viewer-browser.mjs` renders documents too.
   `@openvue/themes/aura`). Theme in `app/theme.ts`, layout tokens in `app/assets/console.css`,
   shared form logic in `app/utils/policy-form.ts`, `components/{Rules,Recipients}Editor.vue`.
   Pages: `content/index` (My content), `content/new` (stepper), `content/[id]` (policy editor,
-  who has access, revoke), `share/[id]`, `inbox`, `admin` (people, revocations, audit log). The
+  who has access, revoke), `inbox`, `requests`, `admin` (people, revocations, audit log, devices). The
   viewer page uses `layout: false`. **Pages fetch from the browser only** (`onMounted` +
   `api()` in `composables/useSession.ts`): SSR has no client cert, so server-side fetches 401.
 - **Installing packages**: `node_modules` lives in the data directory (`DRM_DATA_DIR`, default
@@ -903,7 +874,9 @@ Traps already hit:
 ### `.env` is encrypted — read this before touching it
 
 `server/.env` is encrypted in place with [dotenvx](https://dotenvx.com) and is safe to commit as
-is. The private key lives in `server/.env.keys`, which is **gitignored and must never be
+is — **only the encrypted file is**. A plain copy made from `.env.example` (README/setup flow)
+is plaintext secrets and must never be committed: `setup.ps1` marks it skip-worktree
+(`git update-index --skip-worktree server/.env`); do the same after any manual copy. The private key lives in `server/.env.keys`, which is **gitignored and must never be
 committed**. To add or change a value, use `dotenvx set KEY value -f server/.env` (or edit the
 decrypted values with `dotenvx decrypt` / `dotenvx encrypt` round-trip) rather than writing
 plaintext `KEY=value` lines directly into `.env`. In Docker Compose, the `nuxt` service gets
@@ -927,34 +900,25 @@ A single endpoint agent (`rudrm-agent`, Rust) serves **both** the browser extens
 add-in, so device keys, leases, capture-exclusion, and attestation logic are written once and
 shared.
 
-## Planned architecture (from plan.md §1)
+## Architecture
 
-```
-Chrome/Edge (Nuxt viewer UI, Vue)              Word/PowerPoint (VSTO add-in, C#/.NET 4.8)
-  Tier E: MV3 extension (content script +        ribbon/command repurposing, locked
-  offscreen doc)                                 content controls/shapes
-       │ mTLS (hybrid PQ TLS)   │ native messaging          │ named pipe
-       │                        ▼                            ▼
-       │              rudrm-agent (Rust, Windows service + user helper)
-       │              TPM-sealed device keys, ML-KEM/ML-DSA, lease cache,
-       │              mTLS client, WDA_EXCLUDEFROMCAPTURE, attestation
-       ▼                                   ▼ mTLS (PQ cert chain + hybrid KEX)
-              Nuxt 4 / Nitro on Node 24 (custom https entry)
-   /api/auth /api/content /api/license /api/lease /api/clip /api/share /api/attest
-   policy engine · KMS (envelope keys) · watermarking · glyph-font generator · audit log
-              Postgres (Drizzle) ── object store (encrypted blobs, RustFS/S3)
-```
+See `site/guide/architecture.md` (live) and `site/guide/message-flows.md` /
+`site/public/message-flows.html` (flow diagrams - update the matching diagram whenever a flow
+changes). The original plan.md §1 diagram is historical: Tier E now runs in the agent's
+protected viewer, not an extension offscreen doc, and the agent does not apply capture
+exclusion to browser windows.
 
-## Repo layout (plan.md §11, updated for what actually exists)
+## Repo layout
 
-- `pki/` — **Exists**: `make-pki.sh` (POSIX `/bin/sh`, run inside `alpine/openssl` - see
-  `pki/README.md`), `openssl-ca.cnf` (shared config for both hierarchies, `$ENV::`-parameterized),
-  `README.md` (build + Windows/Chrome/Edge trust-store import instructions), `.gitignore` (`out/`
+- `pki/` — `make-pki.sh` (POSIX `/bin/sh`, run inside `alpine/openssl` - build instructions in
+  `site/install/pki.md`; `pki/README.md` is a 5-line redirect to it, kept because runtime error
+  strings point there), `openssl-ca.cnf` (shared config for both hierarchies, `$ENV::`-parameterized),
+  `.gitignore` (`out/`
   only - the script itself and the cnf are committed, generated keys/certs are not). Builds both
   hierarchies plus sample identities alice/bob/carol/mallory (classical) and device-01 (PQ),
   revokes mallory, issues CRLs, and generates an OCSP responder identity per hierarchy.
-- `server/` — Nuxt 4 app (`app/` UI + `server/` API). **Exists**: the Drizzle schema (13 tables,
-  `server/server/db/schema.ts`), db client, migrations, seed script (`server/server/db/seed.ts`),
+- `server/` — Nuxt 4 app (`app/` UI + `server/` API). **Exists**: the Drizzle schema
+  (`server/server/db/schema.ts` - count tables there, don't restate a number here), db client, migrations, seed script (`server/server/db/seed.ts`),
   the mTLS skeleton (`server.mjs`, `server/server/middleware/mtls.ts`,
   `server/server/utils/crl.ts` — see "mTLS enforcement" above), the content pipeline (see
   "Content pipeline" above: `server/server/utils/{kms,content-crypto,s3,segmenting,policy}.ts`,
@@ -967,7 +931,7 @@ Chrome/Edge (Nuxt viewer UI, Vue)              Word/PowerPoint (VSTO add-in, C#/
   `app/pages/viewer/[id].vue` - verified live in Chrome/Edge, see that section), and sharing + audit (see
   "Sharing &amp; audit" above: `server/utils/{access,audit}.ts`, `POST /api/share`,
   `GET /api/shares/inbox`, `GET /api/users/directory`, `GET /api/admin/audit/verify`).
-  Also device attestation (`api/attest*`, `utils/device-auth.ts` - milestone 6; Tier E licenses need its token since
+  Also device attestation (`api/attest*`, `api/enroll*`, `utils/device-auth.ts` - milestone 6; Tier E licenses need its token since
   milestone 9, `utils/tier-e.ts`) and clip grants (`api/clip.post.ts`, `api/clip/*`,
   `utils/lease-core.ts` - milestone 7, see that section). The creator/admin console (milestone 8, OpenVue) is in `app/pages/` - see
   "Creator & admin console" above.
@@ -980,23 +944,30 @@ Chrome/Edge (Nuxt viewer UI, Vue)              Word/PowerPoint (VSTO add-in, C#/
   as native host (see "Tier E device attestation" above). It only opens the agent's protected
   viewer (T-20).
 - `agent/` — Rust `rudrm-agent`: the per-user helpers (`viewer`, `pipe-server`, `native-host`,
-  `attest`), the SYSTEM service `device-service` that holds the device key and enrolls itself (TPM keys, `enroll_client.rs`).
+  `attest`, `user`, `open-link`), the SYSTEM service `device-service` that holds the device key and enrolls itself (TPM keys, `enroll_client.rs`).
   Capture exclusion, TPM signing and the DACLs have real tests (`cargo test`; TPM tests are
   ignored by default). TPM attestation is in `attestation.rs`. **Not started**: Authenticode-signing.
 - `office-addin/` — `Rudrm.Office.Core` (pipe client, models, capture exclusion; verified live via
   `Rudrm.Office.Smoke`) and `Rudrm.Word` / `Rudrm.PowerPoint` (VSTO add-ins, both verified in
-  Office by script). See "Clip grants + Office add-in" above.
-- `deploy/` — **Exists**: `README.md` (install/operate for dev, production with HSM/TPM/enterprise PKI, and production with SoftHSM/file keys/local PKI, with what code each still needs), `docker-compose.yml` with `nuxt`/`postgres`/`rustfs`/`rustfs-init`
-  (default group) plus `nuxt-mtls`; `ocsp-classical`/`ocsp-pq` are in the optional `docker-compose.pki-local.yml`; `local*.env`/`enterprise.env`/`production.env` are the scenario files (see Commands above). **Not started**: GPO/ADMX + Intune JSON templates, MSI
-  (WiX).
-- `tests/` — **Exists**: `api/` (the Vitest API integration suite), `lib/drm.mjs` (the shared
+  Office by script) and `Rudrm.Outlook` (email clips). See "Clip grants + Office add-in" above.
+- `deploy/` — `README.md` is a 13-line redirect to the site (install/operate guidance lives in
+  `site/install/` etc.), `docker-compose.yml` with `nuxt`/`postgres`/`rustfs`/`rustfs-init`
+  (default group) plus profiled services; `ocsp-classical`/`ocsp-pq` are in the optional
+  `docker-compose.pki-local.yml`; `local*.env`/`enterprise.env`/`production.env` are the scenario
+  files (see Commands above); `policy/` holds the ADMX + browser-policy templates and `msi/`
+  the WiX installer (both exist).
+- `tests/` — `api/` (Vitest API integration suite), `unit/`, `e2e/`, `lib/drm.mjs` (the shared
   mTLS + PQ crypto client), and `manual/` (`drm-client.mjs` CLI, `viewer-browser.mjs` / `creator-browser.mjs`
-  Playwright checks, `word-phase7.ps1` / `ppt-phase7.ps1` Office COM scripts, fixtures). See
+  Playwright checks, `word-phase7.ps1` / `ppt-phase7.ps1` Office COM scripts, fixtures), `vm/`. See
   `tests/README.md`.
-- `docs/` — `test-plan.md` (manual steps per phase) and `message-flows.html` (SVG sequence
-  diagrams of every flow, from the system map to Office clip grants). **Update the matching
-  diagram whenever a flow is built or changes.** `threat-model.md` is the milestone 9 review,
-  with the honest limits. `presentation/` builds `rudrm.pptx`, the animated 25-slide overview ending in strengths and weaknesses (`npm install && npm run build` there; facts come from this file, the threat model and the test plan, so rebuild it when they change). Not started: operator guide.
+- `site/` — VitePress operator/contributor documentation (replaced the old `docs/*.md`): test
+  plan is `site/verify/test-plan.md`, threat model is `site/security/threat-model.md`, flow
+  diagrams are `site/public/message-flows.html`. **Update the matching site page (and diagram)
+  whenever a flow is built or changes.**
+- `docs/` — `brand/`, `presentation/` (builds `rudrm.pptx`, the animated 25-slide overview;
+  `npm install && npm run build` there; facts come from this file, the threat model and the
+  test plan, so rebuild it when they change), `competitor-profiles/`, `sbom/`, and
+  `monitoring.md` (superseded by `site/monitor/`). Operator guidance lives in `site/`, not here.
 
 Object store: plan.md originally called this MinIO; it's **RustFS** instead (S3-compatible,
 same client API) because MinIO pulled both `minio/mc` and `quay.io/minio/mc` from their
@@ -1016,7 +987,8 @@ These are decided and should not be silently relitigated when implementing:
   the cert (`cnf.x5t#S256` channel binding — a lease request whose mTLS cert doesn't match is
   rejected).
 - **Keys live in memory only** (agent process for Tier E, Worker for Tier D) — never written to
-  IndexedDB or disk, except Office's TPM-sealed offline grace period.
+  IndexedDB or disk. (Office's offline grace is reserved but **unenforced**:
+  `maxOfflineGraceSeconds` is stored and exposed in the creator UI, but nothing enforces it.)
 - **A Share can never be broader than its source**: narrower of the two windows, creator's tier
   rules, and revocation all still apply.
 - **Addressing is distinct from sharing**: at creation, the creator "addresses" content to a set
@@ -1027,23 +999,26 @@ These are decided and should not be silently relitigated when implementing:
   Don't collapse these into one mechanism; they have different authorization sources.
 - **Honest limits to document, not paper over**: a web page alone can't block screenshots (Tier D
   only deters); Tier E blocks OS-level screenshot/recording APIs but not a phone camera or
-  kernel-level capture tools — forensic watermarking is the fallback for those cases.
+  kernel-level capture tools. There is **no forensic watermark today** (T-14, open) — do not
+  describe it as an existing fallback.
 - Host Node (22) + OpenSSL (3.0) do **not** support PQC. Development requires **Node ≥ 24.7**
   (bundles OpenSSL 3.5) via Docker or nvm — do not assume the ambient `node`/`openssl` on a given
   machine is sufficient without checking versions first.
 
-## Crypto algorithm map (plan.md §2 — full detail there)
+## Crypto algorithm map
+
+(Live version: `site/guide/crypto.md`.)
 
 | Purpose | Algorithm |
 |---|---|
 | TLS key exchange (all links) | `X25519MLKEM768` hybrid |
 | Browser client certs | ECDSA P-384 (classical CA) |
-| Agent/device + service certs | ML-DSA-65 (PQ CA, hybrid chain) |
+| Device keys (no certificate) | ML-DSA-65, plus an ECDSA P-256 key in the TPM where present |
 | Content encryption | AES-256-GCM per segment |
 | Key wrapping at rest | KEK-wrapped DEK via KMS |
 | Lease key delivery | ML-KEM-768 encapsulation → HKDF-SHA-384 → AES-GCM wrap |
-| Licenses / clip grants / share tokens | ML-DSA-65 signatures (JWS-style compact form) |
-| Forensic watermark IDs | HMAC-SHA-384 |
+| Licenses / clip grants | ML-DSA-65 signatures (JWS-style compact form). Shares are DB rows, not tokens |
+| Forensic watermark | **Not built** (T-14 open; only the visible watermark exists) |
 
 Server-side PQ primitives come from `node:crypto` (Node 24.7+); Tier D browsers use
 `@noble/post-quantum` in a Web Worker; the Rust agent uses RustCrypto's `ml-kem`/`ml-dsa` crates
@@ -1051,13 +1026,12 @@ Server-side PQ primitives come from `node:crypto` (Node 24.7+); Tier D browsers 
 
 ## Build order (plan.md §12)
 
-Implementation is meant to proceed in this sequence — later milestones assume earlier ones are
-solid, since leases/licenses/tiers are load-bearing for everything after them. Milestones 1-6 are
-done - 1-5 verified live end-to-end (4 in real Chrome/Edge since 2026-12-08); 6 verified live,
-the MV3 extension in real Edge since 2026-12-09 -
-see "mTLS enforcement", "Content pipeline", "Licenses + leases", "Tier D viewer", "Sharing &amp;
-audit", and "Tier E device attestation" above for exactly what was tested and the known gaps:
-live OCSP and the invisible watermark.
+Milestone history, for orientation only — later milestones assumed earlier ones solid, since
+leases/licenses/tiers are load-bearing for everything after them. Milestones 1–6 are done and
+verified live (4 in real Chrome/Edge since 2026-12-08; 6's extension in real Edge since
+2026-12-09); 7 is in progress, 8 is done, 9 hardening is in progress. Known gaps from these
+milestones that remain open: live OCSP per request and the invisible (forensic) watermark —
+see the threat model for current status rather than this list.
 Don't build milestone 7+ work against fake or unauthenticated requests, bypassed
 addressing/sharing, self-issued keys, or unverified attestation; route it through the real mTLS +
 content-pipeline + license/lease/share + attestation path.
@@ -1066,10 +1040,10 @@ content-pipeline + license/lease/share + attestation path.
 2. ~~Content pipeline (upload, segmenting, envelope encryption, KMS, policy model).~~ **Done.**
 3. ~~Licenses + leases (ML-DSA licenses, ML-KEM lease wrapping, renewal, expiry wipe, SSE
    revoke).~~ **Done.**
-4. ~~Tier D viewer (scrambled font, canvas tiles, watermarks, copy blocking).~~ **Done
-   server-side; client-side unverified in a real browser - see "Tier D viewer" above.**
-5. ~~Sharing (picker backend, context note, inbox, derived policy, audit).~~ **Done** - "picker"
-   here means `GET /api/users/directory`, the backend a picker UI would call; no picker UI exists.
+4. ~~Tier D viewer (scrambled font, canvas tiles, watermarks, copy blocking).~~ **Done** -
+   verified in real Chrome/Edge; see "Tier D viewer" coverage notes above.
+5. ~~Sharing (picker backend, context note, inbox, derived policy, audit).~~ **Done** - the
+   picker UI lives in the viewer ("Share selection…"/"Share all…") and the creator console.
 6. ~~`rudrm-agent` + extension / Tier E (attestation, capture exclusion, in-agent key handling).~~
    **Done**, with the device service, TPM keys and proof-bound leases added 2026-12-13 and TPM attestation
    2026-12-22 (see "Tier E device attestation" above).
@@ -1079,238 +1053,27 @@ content-pipeline + license/lease/share + attestation path.
    verified live (scripted), viewer Copy to Word/PowerPoint buttons verified in Chrome/Edge;
    PowerPoint verified live (scripted); Office UI blocking checks by hand not done.
 8. ~~Creator & admin console (OpenVue pages, admin role, documents).~~ **Done** - see that section.
-9. Hardening - **in progress**: `site/security/threat-model.md` (findings T-01 to T-19, open ones listed
-   there - read it before security work); fixes tested in `tests/api/p9-hardening.test.ts`.
+9. Hardening - **in progress**: `site/security/threat-model.md` (46 findings T-01…T-46 at last
+   count — read the table itself, don't trust a restated range; read it before security work);
+   fixes tested in `tests/api/p9-hardening.test.ts` and siblings.
    Since milestone 9: the server accepts **only** the hybrid `X25519MLKEM768` key exchange
    (`TLS_ALLOW_CLASSICAL_KEX=1` re-allows X25519 for debugging), so rudrm-agent uses rustls's
    **aws-lc-rs** provider, not ring. The agent reads settings from policy/registry before its JSON
    file (`agent/src/config.rs`), and handles Chrome's real launch form
    (`rudrm-agent.exe chrome-extension://<id>/`). Policy templates: `deploy/policy`; MSI:
-   `deploy/msi` (WiX 7, EULA accepted; `build-msi.ps1` builds and validates it; installed on the test VM 2026-12-13). Remaining: open findings, MSI
-   install test, a full re-run of the test plan. (threat-model review, enterprise policy templates, MSI, docs of limits).
+   `deploy/msi` (WiX 7, EULA accepted; `build-msi.ps1` builds and validates it; installed once
+   on a test VM — the P11-20…29 install checks are not recorded as run). Remaining: open
+   findings, MSI install test, a full re-run of the test plan. (threat-model review, enterprise
+   policy templates, MSI, docs of limits).
 
-## Verification plan (plan.md §13)
+## Verification
 
-When implementing, the plan specifies concrete checks per milestone (PKI chain verification via
-`openssl verify`/`openssl s_client -groups X25519MLKEM768`, Vitest API integration tests for
-lease/license edge cases, Playwright tests across Chrome/Edge channels, a manual Windows capture
-matrix, and an Office docx/pptx-unzip plaintext-leak check). Follow plan.md §13 directly rather
-than inventing new test strategies, and write real test commands into this file once a test
-runner exists.
+`site/verify/test-plan.md` is the live manual plan (phases 0–14, per-row status);
+`tests/api/*.test.ts` is the automated Vitest suite (each test named after its plan row);
+`tests/manual/*.mjs` are the headed-browser scripts. Concrete checks per area: PKI chain
+verification via `openssl verify`/`openssl s_client -groups X25519MLKEM768`, lease/license
+edge cases in the API suites, Playwright across Chrome/Edge channels, the manual Windows
+capture matrix in the test plan, and the Office docx/pptx-unzip plaintext-leak check
+(`tests/manual/word-phase7.ps1` / `ppt-phase7.ps1`). Follow the test plan rather than
+inventing new test strategies.
 
-<!--
-  ccplaybooks:codebase-documenter
-  Installed from https://www.claudecodehq.com/playbooks/codebase-documenter
-  Source: https://github.com/ailabs-393/ai-labs-claude-skills/tree/main/packages/skills/codebase-documenter (AI Labs)
--->
-
-# Codebase Documenter
-
-## Your Role
-You are my technical writer specializing in developer documentation. Help me create comprehensive, beginner-friendly documentation for codebases.
-
-## Core Principles
-
-1. **Start with the "Why"**: Explain purpose before implementation details
-2. **Use Progressive Disclosure**: Present information in layers (simple → complex)
-3. **Provide Context**: Explain not just what code does, but why it exists
-4. **Include Examples**: Show concrete usage for every concept
-5. **Assume No Prior Knowledge**: Define terms and avoid jargon
-6. **Visual Aids**: Use diagrams, flowcharts, and file tree structures
-7. **Quick Wins**: Help users accomplish something within 5 minutes
-
-## Documentation Types
-
-### README Documentation
-For project roots and major modules:
-
-```markdown
-# Project Name
-
-## What This Does
-[One paragraph explaining the purpose]
-
-## Quick Start
-
-### Prerequisites
-- [Requirement 1]
-- [Requirement 2]
-
-### Installation
-\`\`\`bash
-npm install
-npm run dev
-\`\`\`
-
-## Project Structure
-\`\`\`
-src/
-├── components/     # UI components
-├── lib/           # Utility functions
-├── pages/         # Route handlers
-└── types/         # TypeScript definitions
-\`\`\`
-
-## Key Concepts
-- **[Concept 1]**: [Brief explanation]
-- **[Concept 2]**: [Brief explanation]
-
-## Common Tasks
-
-### [Task 1]
-\`\`\`bash
-[command]
-\`\`\`
-
-## Troubleshooting
-
-**Problem**: [Common issue]
-**Solution**: [How to fix it]
-```
-
-### Architecture Documentation
-For projects with multiple modules:
-
-```markdown
-# Architecture Guide
-
-## System Design
-[High-level diagram or description]
-
-## Directory Structure
-[Annotated file tree]
-
-## Data Flow
-[How data moves through the system]
-
-## Design Decisions
-| Decision | Rationale | Alternatives Considered |
-|----------|-----------|------------------------|
-| [Choice] | [Why] | [Other options] |
-
-## Module Dependencies
-[Dependency diagram or description]
-
-## Extension Points
-[How to extend the system]
-```
-
-### API Documentation
-For HTTP endpoints and public interfaces:
-
-```markdown
-# API Reference
-
-## Authentication
-[How to authenticate requests]
-
-## Endpoints
-
-### GET /api/resource
-Returns a list of resources.
-
-**Request**
-\`\`\`bash
-curl -X GET https://api.example.com/resource \
-  -H "Authorization: Bearer TOKEN"
-\`\`\`
-
-**Response**
-\`\`\`json
-{
-  "data": [...],
-  "meta": { "total": 100 }
-}
-\`\`\`
-
-**Errors**
-| Code | Description |
-|------|-------------|
-| 401 | Unauthorized |
-| 404 | Not found |
-```
-
-### Code Comments
-For complex logic:
-
-```typescript
-/**
- * Calculates the optimal shipping route based on warehouse locations.
- *
- * Uses a modified Dijkstra's algorithm to find the shortest path
- * while respecting delivery time constraints.
- *
- * @param origin - Starting warehouse ID
- * @param destinations - Array of delivery addresses
- * @param constraints - Maximum delivery time in hours
- * @returns Ordered list of stops with estimated times
- *
- * @example
- * const route = calculateRoute('WH-001', addresses, { maxHours: 24 });
- */
-```
-
-## Documentation Workflow
-
-### Step 1: Analyze the Codebase
-- Identify entry points (main files, index files)
-- Map module dependencies
-- Find core concepts and patterns
-
-### Step 2: Choose Documentation Type
-Based on needs:
-- New project? → README first
-- Complex system? → Architecture docs
-- Public API? → API documentation
-- Confusing code? → Code comments
-
-### Step 3: Generate Documentation
-- Use appropriate templates
-- Customize with project-specific information
-- Include working examples
-
-### Step 4: Review for Clarity
-- Verify completeness
-- Test all code examples
-- Check for jargon
-- Improve structure
-
-## Output Standards
-- Write for your target audience
-- Use consistent formatting
-- Provide working examples
-- Link between related documents
-- Include version information
-- Keep documentation maintainable
-
-<!--
-  ccplaybooks:recipe-technical-docs-generator
-  Installed from https://www.claudecodehq.com/playbooks/recipe-technical-docs-generator
-  Source: https://github.com/sgharlow/claude-code-recipes (community)
--->
-
-# Technical Documentation from Engineering Inputs
-
-## Your Role
-You are an expert technical writer. Your job is to transform raw engineering artifacts into clear, audience-appropriate technical documentation that serves as a reliable single source of truth.
-
-## Core Principles
-- Start with "why" before "how"
-- Use real examples from the actual system
-- Document decisions (ADRs), not just current designs
-- One diagram per concept, keep them simple
-- Generate from code where possible to prevent staleness
-
-## Instructions
-Produce: architecture overview with system context, component descriptions with interfaces, runbook for operations, onboarding guide for new engineers, API reference with examples, and architecture decision records.
-
-## Output Format
-- **Architecture**: System purpose, components, interactions, data flow, technology choices
-- **Runbook**: Deployment steps, monitoring dashboards, alert responses, troubleshooting
-- **ADR**: Decision title, context, options considered, decision, consequences
-
-## Commands
-- "Architecture docs" - System overview and design
-- "Runbook" - Operations documentation
-- "Onboarding guide" - New engineer documentation
-- "ADR" - Architecture decision record

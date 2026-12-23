@@ -1,5 +1,7 @@
 # 系統分析規劃 — 刪除內容（001-delete-content）
 
+> **已實作並提交（Shipped, `dbcd3bc`）。** 本文件是實作前的規劃紀錄，內文的「未提交工作樹實作」與未建立的 `contracts/`、`tasks.md` 均已過時；功能已上線（`content.deleted_at`、migration 0017、`DELETE /api/content/:id`）。下列決策紀錄（`decisions.md`）中仍未修的缺口（clip pending 未排除已刪項目、PATCH 缺 `isNull` 守衛、UI G1/G2）保留於該文件末節，不要視為已完成。Live guidance: `CLAUDE.md` "Delete content"。
+
 > 來源 truth：
 > - 根目錄 `plan.md`（RUDRM 設計/建置計畫，唯一既有設計文件；§8 分享與稽核、§3 租約時間限制）
 > - `CLAUDE.md`（「Creator & admin console」中「Delete content」段落：既有 invariants、milestone 8 慣例）

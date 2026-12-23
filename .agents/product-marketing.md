@@ -46,7 +46,7 @@
 - Commercial IRM ties you to one vendor's cloud and identity system, and you can't inspect how it protects anything.
 - "Secure sharing" links stop forwarding of the link, not copying of the content.
 - Plain encryption (PGP, encrypted ZIP) protects the file in transit, not after the recipient opens it.
-- **Superseded 2026-12-18.** The 2026-12-12 line "no document-DRM vendor documents post-quantum key exchange" no longer holds. On 2026-12-18 we found public post-quantum statements, mostly roadmaps, from Seclore (names ML-KEM, ML-DSA, SLH-DSA; no dates), Fasoo (news report, phased rollout from early 2027), Virtru (blog 2026-12-10: ML-KEM, hybrid keys, hybrid TLS 1.3; part live, part "Q1 2027") and Tresorit (blog 2025-11-26: "gradually integrating" hybrid PQ). None observed for Locklizard, Vitrium, FileOpen, Digify, Adobe; Microsoft targets 2029 and names no Purview/RMS product. Ratings and some facts are search snippets (see `competitor-profiles/_summary.md`). Safe wording: "RUDRM ships ML-KEM-768 lease key delivery and ML-DSA-65 licenses today" (checked 2026-12-18). Never "the only" or "the first", and no claim about others' roadmaps. Re-check each vendor's current page before launch.
+- **Superseded 2026-12-18.** The 2026-12-12 line "no document-DRM vendor documents post-quantum key exchange" no longer holds. On 2026-12-18 we found public post-quantum statements, mostly roadmaps, from Seclore (names ML-KEM, ML-DSA, SLH-DSA; no dates), Fasoo (news report, phased rollout from early 2027), Virtru (blog 2026-12-10: ML-KEM, hybrid keys, hybrid TLS 1.3; part live, part "Q1 2027") and Tresorit (blog 2025-11-26: "gradually integrating" hybrid PQ). None observed for Locklizard, Vitrium, FileOpen, Digify, Adobe; Microsoft targets 2029 and names no Purview/RMS product. Ratings and some facts are search snippets (see `docs/competitor-profiles/_summary.md`). Safe wording: "RUDRM ships ML-KEM-768 lease key delivery and ML-DSA-65 licenses today" (checked 2026-12-18). Never "the only" or "the first", and no claim about others' roadmaps. Re-check each vendor's current page before launch.
 **What it costs them:** Leaked drafts, lost deals, regulatory exposure, and records encrypted today that can be decrypted later.
 **Emotional tension:** "Did I just lose control of this?" and distrust of DRM that over-promises.
 
@@ -72,8 +72,8 @@
 |-----------|----------|
 | "DRM never works; someone can photograph the screen." | True, and RUDRM says so on its first page. It raises the cost and attributes leaks (per-viewer watermarks), blocks OS capture on Tier E, and lets you revoke. It doesn't claim more. |
 | "Post-quantum is premature." | Key exchange recorded today can be decrypted later ("harvest now, decrypt later"). The hybrid group keeps classical security too, and browsers already ship it. |
-| "Running our own PKI and server is a lot." | Planned: a hosted demo and a one-command install. Today, deploy/README.md covers dev and two production setups. Don't promise either before it ships. |
-| "Is it production-ready?" | Not yet: 5 threat-model findings are open (device key in a file, KEK in a file, single process, no forensic watermark, Office AutoRecover). They're listed publicly. |
+| "Running our own PKI and server is a lot." | A guided installer (`setup.ps1`) exists, and the documentation site covers dev and the production setups. No hosted demo exists — don't promise one. |
+| "Is it production-ready?" | Not yet: open threat-model findings remain — read the current list in `site/security/threat-model.md` (don't restate a count or an enumeration in marketing copy; both rot). They're listed publicly. |
 
 **Anti-persona:** Anyone who needs audio or video DRM, Mac or web Office, Firefox, or a guarantee that content can never leak. Also teams that want a fully managed SaaS today.
 
@@ -139,12 +139,13 @@
 **Never use (and why):** "unbreakable" / "leak-proof" (false), "quantum-proof" (overclaim), "military-grade" (meaningless), "redrum" (the name's origin; not the brand).
 
 ## Proof Points
-**Metrics (from the repo, 2026-12-12):**
-- 146 API integration tests passing (Vitest), plus browser scripts in real Chrome and Edge, and scripted checks in real Word and PowerPoint.
-- 18 Rust tests, including a real capture-exclusion round-trip.
+**Metrics (from the repo; test/finding counts intentionally not restated here — they rot
+within weeks. Verify current numbers in the repo before quoting any):**
+- Vitest API integration suite (`tests/api/`, named by test-plan row), plus browser scripts in real Chrome and Edge, and scripted checks in real Word and PowerPoint.
+- Rust test suite (`cargo test`), including a real capture-exclusion round-trip against a window the test creates and owns.
 - Three ML-KEM implementations interoperating: Node/OpenSSL, Rust (`ml-kem`), and the browser (`@noble/post-quantum`).
-- Threat model: 22 findings, 17 fixed, 5 open and listed.
-- Revocation reaches an open page in 43 ms to 1.5 s (Chrome tests).
+- Threat model: findings with fixed/open status in `site/security/threat-model.md`, listed publicly.
+- Revocation reaches an open page in 43 ms to 1.5 s (Chrome tests, 2026-12).
 **Customers:** None yet. **TO CONFIRM** first adopters.
 **Testimonials:** None yet.
 **Value themes:**

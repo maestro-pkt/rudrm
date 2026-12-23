@@ -1,3 +1,11 @@
+> **Historical — early notes (chat transcript), superseded.** This is a raw planning
+> conversation, retained for provenance. Its per-user-MSI proposal was rejected in favour of
+> the single per-machine MSI, and several claims below are corrected later in this same file
+> or refer to tools that no longer exist (`device-pki.sh`, `POST /api/admin/devices`). Live
+> guidance: [Windows install (MSI)](/install/windows-msi),
+> [extension](/install/extension) and [Enroll a device](/configure/devices). Do not build
+> from the top half alone.
+
 Me:
 A single person needs different things depending on what they'll use. For viewing in Chrome or Edge, nothing is installed: they only need a certificate. Office clips and Tier E need the agent, the add-ins and an enrolled device. A per-user installer that needs no admin can cover most of it, with three gaps described below.
 

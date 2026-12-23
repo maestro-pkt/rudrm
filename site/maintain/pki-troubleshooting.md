@@ -9,7 +9,7 @@
 | `401 client certificate required` | No cert was sent: the prompt was canceled, or the CLI command has no `--cert` |
 | `401 client certificate not trusted: ...` | Cert is from an older PKI build than the one the server loaded |
 | `401 client certificate not enrolled` | DB not seeded since the last PKI rebuild |
-| `401 client certificate revoked` | Expected for mallory. For anyone else, the server is running with a stale CRL: restart it |
+| `401 client certificate revoked` | Expected for mallory. For anyone else, the CRL on disk lists their serial: the server rereads the CRL on change (no restart needed), so reissue it with `user-pki.ps1 remove`/`add` or check the CA's `index.txt` |
 | Connection works but DevTools shows `X25519`, not `X25519MLKEM768` | Old browser version, or a client-side OpenSSL < 3.5 |
-| `s_client` can't connect from Docker (Linux) | `host.docker.internal` doesn't exist by default on Linux. Use `--network host` + `localhost` as shown above |
+| `s_client` can't connect from Docker (Linux) | `host.docker.internal` doesn't exist by default on Linux. Use `--network host` + `localhost` as shown in [command-line checks](/install/pki-clients#openssl-s_client) |
 | Permission denied deleting/rebuilding `out/` (Linux) | It was built as root (no `--user`). `sudo rm -rf pki/out`, then rebuild with `--user` |

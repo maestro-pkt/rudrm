@@ -97,23 +97,26 @@ browser never offers it.
   So one company issuing CA works as is - see [the step-ca example](/install/example-enterprise-pki).
   A mixed fleet with several issuers (AD CS for Windows, IdM for Linux) needs that
   list widened.
-- `agent/src/user_cert.rs` → `USER_CA_CN` still names `"RUDRM Classical Intermediate CA"`:
-  rudrm-agent finds the person's certificate in the Windows store by that issuer. Needed
-  only for Office clips; a different CA name needs a rebuilt agent.
+- `agent/src/user_cert.rs` finds the person's certificate in the Windows store by issuer CNs
+  **derived from the configured CA bundle** (`USER_CA_CN`, defaulting to
+  `"RUDRM Classical Intermediate CA"`, is only the fallback when the bundle names none).
+  Needed only for Office clips; renaming your CA needs no rebuilt agent.
 - `server.mjs` → `ca:` must hold the enterprise issuing CA chain(s) instead of
   `classical/ca-bundle.pem`.
-- **Enrollment**: `server/server/db/seed.ts` only knows the four sample users. Production
-  needs a real way to register a cert fingerprint against a user. Either:
-  - map automatically, by trusting the enterprise CA and looking up the user from the cert's
-    UPN / email SAN on first use, or
-  - add an explicit enrollment step.
+- **Enrollment**: the console already enrolls certificates — an admin issues with the CA and
+  enrolls the `.crt` (**Admin → People → Enroll certificate…**,
+  `POST /api/admin/users/:id/certs`; see [people](/configure/people)). `seed.ts` only knows
+  the four sample users. What production still needs is automatic mapping: trust the
+  enterprise CA and look the user up from the cert's UPN / email SAN on first use.
 
   Auto-enrolled certs (AD CS, Intune, certmonger) renew on their own schedule and every
   renewal changes the fingerprint, so pure fingerprint pinning without a remapping path will
-  lock users out at renewal time.
-- **Revocation**: `crl.ts` reads CRL files from disk once at boot. Production needs
-  periodic CRL fetches from the CA's CDP (CRL distribution point) URLs and/or live OCSP
-  queries. Live OCSP is already open milestone-1 work (root `CLAUDE.md`).
+  lock users out at renewal time — remapping on renewal is still open.
+- **Revocation**: `crl.ts` rereads CRL files from disk when they change (checked at most
+  every 2 s), so no restart is needed after a revocation. Production still needs periodic
+  CRL fetches from the CA's CDP (CRL distribution point) URLs and/or live OCSP queries —
+  neither exists yet (the CRL file is the shipped mechanism; see
+  [Revocation and the CRL](/maintain/revocation-crl)).
 
 ## PQ hierarchy → keep your own, but run it properly
 

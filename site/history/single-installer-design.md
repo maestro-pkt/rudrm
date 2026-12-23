@@ -1,7 +1,12 @@
 # Single installer (part 2) - design
 
-Status: draft for approval, 2026-12-14. Part 1 (fleet enrollment) is merged; this builds on it
-(`2026-12-14-fleet-enrollment-design.md`).
+Status: **built (2026-12-14)** — the single MSI, `rudrm://` links and the managed-storage
+extension are implemented (`agent/src/link.rs`, `extension/content-bridge.js`,
+`deploy/msi/check-msi.ps1`). The "draft for approval" framing is the original record. The
+P11-20…29 VM install checks are still not recorded as run — see the test plan; that caveat
+survives this banner. Live guidance: [Windows install (MSI)](/install/windows-msi). Part 1
+(fleet enrollment) is merged; this builds on it
+([fleet-enrollment design](fleet-enrollment-design.md)).
 
 ## Intent
 

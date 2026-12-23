@@ -43,9 +43,13 @@ The agent keeps the device key in a TPM 2.0 (setup 2, step 2). A machine without
 in a file by itself and waits for an administrator to approve it
 ([Enroll a device](/configure/devices)). For test machines there are two more ways:
 
-- **File key you provide:**
-  - Set the MSI's device id and key location; keep the key under `C:\ProgramData\RUDRM\`.
-  - Set its ACL to SYSTEM only: the `RudrmDevice` service is what reads it.
+- **File key you provide (test machines only):**
+  - Pass the MSI's `DEVICEID` and `DEVICEKEY` properties (see
+    [Windows install](/install/windows-msi)); the device service then reads that PEM file
+    instead of making its own keys, and still enrolls itself (fleet enrollment made the MSI
+    properties unnecessary on real PCs — this path exists for the dev harness).
+  - Keep the key under `C:\ProgramData\RUDRM\` with an ACL for SYSTEM only: the
+    `RudrmDevice` service is what reads it.
   - Turn on BitLocker, so a stolen disk doesn't hand over the key.
 
   Copying the file copies the device (T-15). Retire a lost device under Admin → Devices

@@ -121,11 +121,17 @@ Trade-offs
 - OpenBao becomes essential for everything. Today, if it's sealed, content won't open but the rest of the site works. With this, the server can't open new database connections either. That makes automatic unsealing (part B) a prerequisite.
 - The gain is moderate. A leaked password or old backup soon stops working, but someone who controls the server can still ask OpenBao for the current one.
 
-My recommendation
+My recommendation (updated 2026-12-23, doc cleanup)
 
-1. Part A: generate passwords for every install, and give RUDRM a RustFS key limited to its bucket instead of the main one.
-2. Part B: move the unseal key and unseal automatically.
-3. New part, OpenBao installs only: let OpenBao change the server's database password daily.
-4. Part C: Office AutoRecover, as before.
+1. Part A: generated passwords for every install — **built** in the working tree when this
+   note was written (`deploy/postgres/`, `deploy/rustfs/`, migration 0023 and
+   `tests/api/p9-credentials.test.ts` were untracked at that point; check `git status`
+   before relying on T-37's "partly fixed"). The RustFS bucket-limited key idea above is
+   **not** built.
+2. Part B: move the unseal key and unseal automatically — **not built**.
+3. Part C: let OpenBao change the server's database password daily (OpenBao installs only)
+   — **not built**.
+4. Part D: Office AutoRecover — **not built** (no `SaveInterval`/AutoRecover-off code yet;
+   see threat model T-18).
 
-Do you want me to add the RustFS key and the daily database password change to the plan, commit it with the limits page change, and start on part A?
+B, C and D above remain open work; this plan is not archived.

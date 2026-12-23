@@ -1,5 +1,7 @@
 # Digify - Competitor Profile
 
+> **Dated snapshot — generated 2026-12-18.** Pricing, roadmaps and product facts are time-sensitive and several rest on search snippets; re-check the vendor's current page before citing anything here. Evidence lives in `raw/<slug>/2026-12-18/`. The comparison record is [_summary.md](_summary.md).
+
 **URL:** https://www.digify.com
 **Generated:** 2026-12-18
 **Depth:** Deep (homepage, security, PPAD, pricing via third parties, reviews via search snippets). Several pages returned 404 or empty to the fetch tool; see Raw Data Sources.
@@ -96,5 +98,5 @@ Note: one source is a competitor's blog (papermark.com). Official pricing: not v
 
 ## Raw Data Sources
 
-`S:\DRM\competitor-profiles\raw\digify\2026-12-18\` : scrapes/homepage.md, security.md, ppad.md, pricing-search.md; reviews/reviews.md.
+`docs/competitor-profiles/raw\digify\2026-12-18\` : scrapes/homepage.md, security.md, ppad.md, pricing-search.md; reviews/reviews.md.
 Failed: digify.com/security, /persistent-protection-after-download, /screen-shield.html (404); /pricing variants (empty); G2 and Capterra (403). No embedded instructions to AI were seen in fetched content.

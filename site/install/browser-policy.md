@@ -4,13 +4,16 @@ Templates for pushing RUDRM's settings and a browser lockdown to managed PCs wit
 
 | File | What it sets | How to deploy |
 |---|---|---|
-| `rudrm.admx`, `en-US/rudrm.adml` | rudrm-agent's settings (`Server`, `CaBundle`, `DeviceId`, `DeviceKey`) under `HKLM\Software\Policies\RUDRM\Agent` | Group Policy: copy both into the central store (`PolicyDefinitions` and `PolicyDefinitions\en-US`), then *Computer Configuration → Administrative Templates → RUDRM → Endpoint agent*. Intune: import the ADMX (Devices → Configuration → Import ADMX), then a profile from it |
+| `rudrm.admx`, `en-US/rudrm.adml` | rudrm-agent's settings (`Server`, `CaBundle`, `MachineCertIssuer`, and — test machines only — `DeviceId`, `DeviceKey`) under `HKLM\Software\Policies\RUDRM\Agent` | Group Policy: copy both into the central store (`PolicyDefinitions` and `PolicyDefinitions\en-US`), then *Computer Configuration → Administrative Templates → RUDRM → Endpoint agent*. Intune: import the ADMX (Devices → Configuration → Import ADMX), then a profile from it |
 | `browser-policies.json` + `browser-policy.ps1` | Chrome and Edge lockdown for Tier E machines (below) | `browser-policy.ps1 -ServerOrigin … -UpdateUrl …` writes `out\rudrm-browser-policy.reg` for Group Policy Preferences or import. With `-Apply` (elevated) it writes the registry directly; use that as an Intune platform script |
 
 The agent reads its settings in this order: `--config`/`RUDRM_AGENT_CONFIG`, then this policy key,
 then `HKLM\Software\RUDRM\Agent` (the MSI's defaults), then `rudrm-agent-config.json` next to the
-exe (`agent/src/config.rs`). `DeviceId` and `DeviceKey` are per device; set them with item-level
-targeting or the MSI, not for a whole group.
+exe (`agent/src/config.rs`). `DeviceId` and `DeviceKey` point the agent at a PEM device key
+file for **test machines only** (the `--allow-any-client` dev setup); on fleet machines the
+device service makes and holds its own keys and enrolls itself, so leave both unset there.
+Where they are used they are per device: set them with item-level targeting or the MSI, not
+for a whole group.
 
 ## Browser lockdown
 
@@ -32,11 +35,12 @@ browser can scope these policies to one site, so they apply to all of them. Deci
 fits the machines you target. None of these stops a screenshot: on Tier E that's the agent's job
 (capture exclusion), and on Tier D nothing can (see [threat model](/security/threat-model)).
 
-The extension ID is fixed by the public `key` in `extension/manifest.json`
-(`jhkemedbachcidmohmgpdjemkocgofnk`). The matching private key, used to pack the `.crx` you host
-at the update URL, is in `extension/.signing/` (not committed). Keep it with your other signing
-keys: losing it means a new ID, and a new ID means redeploying this policy and the
-native-messaging manifest.
+For unpacked/dev builds the extension ID is fixed (`jhkemedbachcidmohmgpdjemkocgofnk`) by the
+public `key` in `extension/manifest.json`; the matching private key is in `extension/.signing/`
+(not committed) — keep it with your other signing keys, since losing it means a new ID, a
+redeployed policy and a new native-messaging manifest. Store builds are packed without that
+`key` (`build-package.ps1` strips it), so the stores assign their own IDs per listing — use
+the listing's ID in this policy for store installs.
 
 **Verified:** the ADMX and ADML cross-reference (every string, presentation and `refId` resolves),
 and the generated `.reg` was checked by hand. **Not yet verified:** loading the ADMX in the Group

@@ -7,9 +7,10 @@ authentication against your own PKI (a throwaway test PKI for development, your 
 Readers view it in Chrome or Edge, and can clip it into Word or PowerPoint where an add-in keeps
 protecting it. There is no audio or video support.
 
-This repository is the working implementation. `plan.md` is the design source of truth, and
-`CLAUDE.md` records how each milestone was actually built and verified, including the
-deviations from the plan and the known gaps. Read those two before changing a subsystem.
+This repository is the working implementation. `CLAUDE.md` records the live design decisions
+(invited reading before changing a subsystem), and the pages here are the operator sources.
+`plan.md` is the historical founding plan, bannered as superseded — do not treat it as
+current guidance.
 
 ## Two endpoint tiers
 
