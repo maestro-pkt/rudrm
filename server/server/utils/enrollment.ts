@@ -198,7 +198,8 @@ export async function handleEnroll(raw: Partial<EnrollBody> | undefined): Promis
       }
       return existing.status === "rejected"
         ? ({ status: "rejected" } as const)
-        : ({ status: "pending", code: shortCode(fingerprint), reason: existing.reason ?? reason } as const);
+        // This request's reason, not the first one's: the PC shows it to whoever is fixing the setup.
+        : ({ status: "pending", code: shortCode(fingerprint), reason } as const);
     }
     const [queued] = await tx.select({ n: count() }).from(deviceEnrollments).where(eq(deviceEnrollments.status, "pending"));
     if ((queued?.n ?? 0) >= QUEUE_CAP) throw bad("the enrollment queue is full; ask an administrator", 429);

@@ -67,7 +67,7 @@ $msbuild = "C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Curren
 $wix = Join-Path $env:USERPROFILE ".dotnet\tools\wix.exe"
 
 if (-not $NoBuild) {
-  Push-Location (Join-Path $repo "agent"); cargo build --release; if ($LASTEXITCODE) { throw "cargo failed" }; Pop-Location
+  Push-Location (Join-Path $repo "agent"); cargo build --release --workspace; if ($LASTEXITCODE) { throw "cargo failed" }; Pop-Location
   foreach ($p in "Rudrm.Word\Rudrm.Word.csproj", "Rudrm.PowerPoint\Rudrm.PowerPoint.csproj", "Rudrm.Outlook\Rudrm.Outlook.csproj") {
     & $msbuild (Join-Path $repo "office-addin\$p") -restore -p:Configuration=Release -v:minimal -nologo
     if ($LASTEXITCODE) { throw "MSBuild failed: $p" }
@@ -139,12 +139,14 @@ $hostManifest = Join-Path $out "com.rudrm.agent.json"
 $template = Get-Content -Raw (Join-Path $PSScriptRoot "com.rudrm.agent.json.template")
 [IO.File]::WriteAllText($hostManifest, $template.Replace("@ORIGINS@", $origins), (New-Object Text.UTF8Encoding $false))
 $msi = Join-Path $out $msiName
-# No managed custom action to build: CABUNDLE is validated by rudrm-setup.ps1 (deferred PowerShell).
+# No managed custom action to build: CABUNDLE is validated by rudrm-setup.ps1 (deferred PowerShell),
+# and the last page is filled in by a native DLL (agent/setup-page).
 & $wix build (Join-Path $PSScriptRoot "Rudrm.wxs") (Join-Path $PSScriptRoot "Dialogs.wxs") -ext WixToolset.UI.wixext -arch x64 -o $msi `
   -d "Version=$Version" `
   -d "DefaultServer=$Server" `
   -d "BundledCaFile=$bundledCa" `
   -d "AgentDir=$repo\agent\target\release" `
+  -d "SetupPageDll=$repo\agent\target\release\rudrm_setup_page.dll" `
   -d "ChromeExtensionId=$ChromeExtensionId" `
   -d "EdgeExtensionId=$EdgeExtensionId" `
   -d "HostManifest=$hostManifest" `

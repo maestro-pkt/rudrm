@@ -139,6 +139,14 @@ Check "no managed custom action runs at install time (SFXCA/CLR hosting fails on
 $logProp = $props["MsiLogging"]
 Check "MsiLogging is on, so every install writes a verbose log even when nobody passes /l" ($logProp -match 'v') "MsiLogging=$logProp"
 
+# The last page: TPM and enrollment result, after a successful install
+Check "SummaryDlg exists" ($dialogs -contains "SummaryDlg") ($dialogs -join ",")
+$uiSeq = @{}
+foreach ($r in (Rows 'SELECT `Action`, `Sequence` FROM `InstallUISequence`' 2)) { $uiSeq[$r[0]] = [int]$r[1] }
+Check "the page is filled in, then shown, after the install" ($uiSeq["ExecuteAction"] -lt $uiSeq["RudrmSummary"] -and $uiSeq["RudrmSummary"] -lt $uiSeq["SummaryDlg"]) "$($uiSeq['ExecuteAction']),$($uiSeq['RudrmSummary']),$($uiSeq['SummaryDlg'])"
+$summaryText = ((Rows "SELECT `Text` FROM `Control` WHERE `Dialog_`='SummaryDlg'" 1) | ForEach-Object { $_[0] }) -join " "
+Check "SummaryDlg shows the TPM, the enrollment status and the reason" ($summaryText -match '\[RudrmTpm\]' -and $summaryText -match '\[RudrmStatus\]' -and $summaryText -match '\[RudrmDetail\]') $summaryText
+
 # The setup script and its actions
 $actionRows = Rows 'SELECT `Action` FROM `CustomAction`' 1
 $actions = ($actionRows | ForEach-Object { $_[0] }) -join ","

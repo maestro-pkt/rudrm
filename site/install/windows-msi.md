@@ -47,6 +47,26 @@ that policy overrides the installer's `-ExecutionPolicy Bypass` and refuses the 
 `rudrm-setup.ps1`; sign the script or allow it by policy first. The server address must be
 `https://host[:port]` with no path (the extension serves `https://host/viewer/...`).
 
+**The last page** says whether this PC can open protected content:
+
+| Line | What it says |
+|---|---|
+| TPM chip | Found (version 2.0), or not found |
+| Enrollment | One of the results below |
+
+| Enrollment result | Meaning |
+|---|---|
+| Enrolled | The server accepted this PC. |
+| Waiting for an administrator's approval | Shows the approval code and why the PC wasn't approved automatically, for example no company machine certificate, an expired one, or a TPM the server couldn't verify. Approve it under **Admin → Devices** ([Enroll a device](/configure/devices)). |
+| Rejected by an administrator | An administrator turned this PC down. |
+| Not enrolled yet | The server couldn't be asked, and why. The PC tries again every 5 minutes. |
+| No answer yet | Nothing came back within 90 seconds. Look at "Device:" in the tray menu later. |
+| Not possible without a TPM 2.0 | This PC can only use the browser (A). |
+| Not needed | You chose A only, which doesn't enroll the PC. |
+
+A silent install (`/qn`) shows no pages. Read the same result from
+`C:\ProgramData\RUDRM\enrollment.json`: `status`, `code` and `reason`.
+
 ## 2. Or install by script (IT)
 
 ```

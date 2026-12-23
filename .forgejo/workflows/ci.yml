@@ -87,7 +87,7 @@ jobs:
           path: pki/out
       - name: Agent unit tests (cargo)
         working-directory: agent
-        run: cargo test
+        run: cargo test --workspace
       - name: Office Core unit tests
         run: dotnet test office-addin/Rudrm.Office.Tests/Rudrm.Office.Tests.csproj --nologo
       - name: Office smoke layout checks (offline)

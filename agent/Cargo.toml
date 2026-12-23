@@ -1,5 +1,8 @@
 # The project file: what package.json is to Node. `cargo build` compiles,
 # `cargo test` runs the tests; Cargo.lock pins exact versions.
+[workspace]
+members = ["setup-page"]   # the installer's last page (deploy/msi)
+
 [package]
 name = "rudrm-agent"
 version = "0.1.0"

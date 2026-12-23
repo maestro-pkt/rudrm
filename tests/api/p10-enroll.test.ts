@@ -38,6 +38,14 @@ describe("P10 enrollment queue", () => {
     expect(psql(`select count(*) from device_enrollments where key_fingerprint = '${fingerprint(k)}'`)).toBe("1");
   });
 
+  it("P10-16 asking again answers with this request's reason, not the first one's", async () => {
+    const k = keys();
+    const name = `p10-f-${stamp}`;
+    await enrollRequest({ ...k, name });
+    psql(`update device_enrollments set reason = 'an older reason' where key_fingerprint = '${fingerprint(k)}'`);
+    expect(((await enrollRequest({ ...k, name })).data as any).reason).toBe("no machine certificate");
+  });
+
   it("P10-12 both signatures and the digest are required", async () => {
     const k = keys();
     expectStatus(await enrollRequest({ ...k, name: `p10-c-${stamp}`, omitTpmSignature: true }), 401);

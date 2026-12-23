@@ -540,14 +540,18 @@ fn service_body() -> Result<(), String> {
     }
     let signer = shared(signer);
     let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+    // Settings from the machine and no key file: this is a managed machine, which
+    // enrolls itself (and shows its company certificate again now and then).
+    let enrolling = cfg.filter(|c| !c.user_supplied && c.device_key.is_none());
+    if enrolling.is_some() {
+        crate::enroll_client::mark_checking(&data_dir());
+    }
     report(ServiceState::Running, 0)?;
     let mut stop_rx = stop_rx;
     // `block_on` runs async code from this ordinary (non-async) function. `select!`
     // returns when EITHER the server ends or a stop arrives.
     let ended = runtime.block_on(async {
-        // Settings from the machine and no key file: this is a managed machine, which
-        // enrolls itself (and shows its company certificate again now and then).
-        if let Some(cfg) = cfg.filter(|c| !c.user_supplied && c.device_key.is_none()) {
+        if let Some(cfg) = enrolling {
             tokio::spawn(crate::enroll_client::boot_loop(cfg.clone(), signer.clone()));
             tokio::spawn(crate::enroll_client::run_loop(cfg, data_dir(), signer.clone()));
         }

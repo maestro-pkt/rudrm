@@ -5,6 +5,10 @@
   (CustomizeDlg) and the install summary (VerifyReadyDlg). Silent installs
   skip all dialogs and pass SERVER=, CABUNDLE=, TRUSTCA= instead.
   DEVICEID and DEVICEKEY are for test machines and are never shown here.
+
+  SummaryDlg, after the install: was a TPM found, and did the server enroll this
+  PC or is it waiting, and why. RudrmSummary (agent/setup-page) waits for the
+  device service's answer and sets the three properties it shows.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Fragment>
@@ -28,7 +32,7 @@
         <Control Id="TrustCheck" Type="CheckBox" X="20" Y="182" Width="330" Height="18" Property="TRUSTCA" CheckBoxValue="1" Text="Trust this CA on this PC (so browsers accept the server's certificate)" />
         <Control Id="TrustWarn" Type="Text" X="20" Y="202" Width="330" Height="24" NoPrefix="yes" Text="If you leave this unticked and this CA isn't already trusted on this PC, browsers will show &quot;Your connection isn't private&quot; for the server." />
         <Control Id="PolicyCheck" Type="CheckBox" X="20" Y="230" Width="330" Height="18" Property="WRITEBROWSERPOLICY" CheckBoxValue="1" Text="Set the browser policy for Tier E (untick if your company manages Chrome/Edge policy centrally)" />
-        <Control Id="IssuerLabel" Type="Text" X="20" Y="254" Width="330" Height="12" NoPrefix="yes" Text="Company CA name for machine certificates (optional; PCs then enrollwithout approval):" />
+        <Control Id="IssuerLabel" Type="Text" X="20" Y="254" Width="330" Height="12" NoPrefix="yes" Text="Company CA name for machine certificates (optional; PCs then enroll without approval):" />
         <Control Id="IssuerEdit" Type="Edit" X="20" Y="268" Width="330" Height="18" Property="MACHINECERTISSUER" Sunken="yes" />
         <Control Id="Note" Type="Text" X="20" Y="290" Width="330" Height="22" NoPrefix="yes" Text="Each person imports their own certificate (.p12) by double-clicking it. Setup never handles personal certificates." />
 
@@ -58,9 +62,36 @@
         </Control>
       </Dialog>
 
+      <Dialog Id="SummaryDlg" Width="370" Height="270" Title="RUDRM setup">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.InstallDirDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="340" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}RUDRM is installed" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="340" Height="15" Transparent="yes" NoPrefix="yes" Text="Can this PC open protected content?" />
+        <Control Id="TpmLabel" Type="Text" X="20" Y="58" Width="70" Height="12" NoPrefix="yes" Text="TPM chip:" />
+        <Control Id="TpmValue" Type="Text" X="90" Y="58" Width="260" Height="12" NoPrefix="yes" Text="[RudrmTpm]" />
+        <Control Id="StatusLabel" Type="Text" X="20" Y="76" Width="70" Height="12" NoPrefix="yes" Text="Enrollment:" />
+        <Control Id="StatusValue" Type="Text" X="90" Y="76" Width="260" Height="12" NoPrefix="yes" Text="[RudrmStatus]" />
+        <Control Id="Detail" Type="Text" X="20" Y="98" Width="330" Height="130" NoPrefix="yes" Text="[RudrmDetail]" />
+        <Control Id="Next" Type="PushButton" X="304" Y="243" Width="56" Height="17" Default="yes" Cancel="yes" Text="!(loc.WixUINext)">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+      </Dialog>
+      <ProgressText Action="RudrmSummary" Message="Asking the RUDRM server to enroll this PC. This can take a minute." />
+
+      <InstallUISequence>
+        <!-- After a successful install only: a failed one jumps to the failure page. Not on repair or
+             removal. DEVICEKEY machines (tests) don't enroll. -->
+        <Custom Action="RudrmSummary" After="ExecuteAction" Condition="(NOT Installed OR &amp;Office=3) AND NOT REMOVE AND NOT DEVICEKEY" />
+        <Show Dialog="SummaryDlg" After="RudrmSummary" Condition="(NOT Installed OR &amp;Office=3) AND NOT REMOVE AND NOT DEVICEKEY" />
+      </InstallUISequence>
+
       <!-- The feature tree and the install summary now go through ServerDlg (Order 4 beats the stock events). -->
       <Publish Dialog="CustomizeDlg" Control="Next" Event="NewDialog" Value="ServerDlg" Order="4" Condition="NOT Installed" />
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="ServerDlg" Order="4" Condition="NOT Installed" />
     </UI>
+    <Binary Id="SetupPage" SourceFile="$(var.SetupPageDll)" />
+    <CustomAction Id="RudrmSummary" BinaryRef="SetupPage" DllEntry="RudrmSummary" Execute="immediate" Return="ignore" />
+    <SetProperty Id="RudrmEnrolls" Value="1" Before="RudrmSummary" Sequence="ui" Condition="&amp;Office=3 OR (!Office=3 AND NOT &amp;Office=2)" />
   </Fragment>
 </Wix>

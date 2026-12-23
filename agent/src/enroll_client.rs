@@ -153,7 +153,8 @@ pub fn sanitize_name(raw: &str) -> String {
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct State {
-    /// `enrolled`, `pending`, `rejected` or `error`.
+    /// `checking` (the service just started and has no answer yet), `enrolled`, `pending`,
+    /// `rejected` or `error`. The installer's last page reads this too (agent/setup-page).
     pub status: String,
     /// Pending-enrollment code to quote to an administrator.
     pub code: Option<String>,
@@ -186,6 +187,44 @@ impl State {
     }
 }
 
+/// What the file says from the service's start until the first answer, or `None` to leave
+/// it alone (nothing will be asked). Without this, an answer from before a reinstall
+/// would pass for the new one.
+pub fn checking(prior: Option<State>, now: SystemTime) -> Option<State> {
+    if prior.as_ref().is_some_and(|s| settled(s, now)) {
+        return None;
+    }
+    let (verified_at, attested) = prior.map_or((None, false), |s| (s.verified_at, s.attested));
+    Some(State { status: "checking".into(), code: None, reason: None, verified_at, attested })
+}
+
+/// Writes `checking` over the last run's answer. The service calls it before it reports
+/// itself running, because the installer reads the file as soon as it does.
+pub fn mark_checking(dir: &Path) {
+    let Some(parent) = dir.parent() else { return };
+    // As in `step`: only while nobody else could have redirected the file.
+    if crate::enroll::system_owned(parent).is_err() {
+        return;
+    }
+    let file = parent.join(STATE_FILE);
+    if let Some(Err(e)) = checking(read_state(&file), SystemTime::now()).map(|s| write_state(&file, &s)) {
+        log_to(dir, &e);
+    }
+}
+
+/// Adds what only this PC knows to the server's reason for not admitting it: the server
+/// sees that no certificate or TPM evidence came, not why.
+pub fn explain(reason: &str, no_certificate: Option<&str>, no_attestation: Option<&str>) -> String {
+    let mut out = reason.to_string();
+    if let Some(why) = no_certificate.filter(|_| reason.starts_with("no machine certificate")) {
+        out = out.replacen("no machine certificate", &format!("no machine certificate ({why})"), 1);
+    }
+    if let Some(why) = no_attestation.filter(|_| reason == "no verified TPM") {
+        out = format!("{out} ({why})");
+    }
+    out
+}
+
 /// Replaces the file whole: the tray never reads half of it.
 pub fn write_state(file: &Path, state: &State) -> Result<(), String> {
     let tmp = file.with_extension("json.tmp");
@@ -198,6 +237,7 @@ pub fn write_state(file: &Path, state: &State) -> Result<(), String> {
 pub fn status_text(state: Option<&State>) -> String {
     let Some(s) = state else { return "Not enrolled".into() };
     match s.status.as_str() {
+        "checking" => "Checking with the server".into(),
         "enrolled" => "Enrolled".into(),
         "pending" => {
             let mins = PENDING_RECHECK.as_secs() / 60;
@@ -282,13 +322,14 @@ pub async fn run_once(cfg: &AgentConfig, keys: &(DeviceKey, TpmKey), name: &str)
 
     // The company machine certificate, if one is configured and usable. Without it the
     // request simply waits for approval; the reason is logged, never fatal.
-    let machine = cfg.machine_cert_issuer.as_deref().and_then(|issuer| match crate::machine_cert::find(issuer) {
-        Ok(m) => Some(m),
-        Err(e) => {
+    let (machine, no_certificate) = match cfg.machine_cert_issuer.as_deref().map(crate::machine_cert::find) {
+        Some(Ok(m)) => (Some(m), None),
+        Some(Err(e)) => {
             log_to(&crate::device_service::data_dir(), &format!("enrollment without a machine certificate: {e}"));
-            None
+            (None, Some(e))
         }
-    });
+        None => (None, Some("no company CA name is set on this PC".to_string())),
+    };
     let leaf = machine.as_ref().map(|m| m.leaf_sha256_hex.as_str()).unwrap_or("");
     let input = signing_input(&nonce, &request_purpose(&mldsa, &tpm, name, leaf));
     let signature = keys.0.sign(input.as_bytes());
@@ -303,21 +344,31 @@ pub async fn run_once(cfg: &AgentConfig, keys: &(DeviceKey, TpmKey), name: &str)
             "signature": b64(&m.sign(input.as_bytes())?),
         });
     }
+    let mut no_attestation = None;
     match attestation(&client, base, input.as_bytes()).await {
         Ok(evidence) => body["attestation"] = evidence,
-        Err(e) => log_to(&crate::device_service::data_dir(), &format!("enrollment without TPM attestation: {e}")),
+        Err(e) => {
+            log_to(&crate::device_service::data_dir(), &format!("enrollment without TPM attestation: {e}"));
+            no_attestation = Some(e);
+        }
     }
-    client
+    let outcome = client
         .post(format!("{base}/api/enroll"))
         .json(&body)
         .send()
         .await
-        .map_err(|e| format!("enrollrequest failed: {e}"))?
+        .map_err(|e| format!("enroll request failed: {e}"))?
         .error_for_status()
-        .map_err(|e| format!("enrollrequest returned an error status: {e}"))?
+        .map_err(|e| format!("enroll request returned an error status: {e}"))?
         .json::<Outcome>()
         .await
-        .map_err(|e| format!("parsing the enrollreply: {e}"))
+        .map_err(|e| format!("parsing the enroll reply: {e}"))?;
+    Ok(match outcome {
+        Outcome::Pending { code, reason } => {
+            Outcome::Pending { code, reason: explain(&reason, no_certificate.as_deref(), no_attestation.as_deref()) }
+        }
+        other => other,
+    })
 }
 
 /// Runs for as long as the service does.
@@ -476,6 +527,28 @@ mod tests {
         assert_eq!(status_text(Some(&State::from(&Ok(Outcome::Rejected), None))), "Rejected by an administrator");
         assert_eq!(status_text(Some(&State::from(&Err("offline".into()), None))), "Not enrolled yet: offline");
         assert_eq!(status_text(None), "Not enrolled");
+    }
+
+    #[test]
+    fn a_restart_marks_an_old_answer_as_being_checked() {
+        let now = UNIX_EPOCH + Duration::from_secs(100 * 86_400);
+        let old = |status: &str, attested, verified_at| State { status: status.into(), code: Some("A".into()), reason: Some("r".into()), verified_at, attested };
+        let c = checking(Some(old("pending", false, None)), now).unwrap();
+        assert_eq!((c.status.as_str(), c.code, c.reason), ("checking", None, None));
+        // The last verification is kept: the server may not repeat it.
+        assert_eq!(checking(Some(old("enrolled", false, Some(5))), now).unwrap().verified_at, Some(5));
+        assert_eq!(checking(None, now).unwrap().status, "checking");
+        assert!(checking(Some(old("enrolled", true, Some(99 * 86_400))), now).is_none(), "nothing will be asked");
+    }
+
+    #[test]
+    fn the_reason_says_what_only_this_pc_knows() {
+        assert_eq!(explain("no machine certificate", Some("none found"), Some("x")), "no machine certificate (none found)");
+        assert_eq!(explain("no machine certificate; TPM attestation: bad", Some("none found"), None), "no machine certificate (none found); TPM attestation: bad");
+        assert_eq!(explain("no verified TPM", Some("none found"), Some("no EK certificate")), "no verified TPM (no EK certificate)");
+        // The server already said why.
+        assert_eq!(explain("no verified TPM (TPM attestation: bad)", None, Some("x")), "no verified TPM (TPM attestation: bad)");
+        assert_eq!(explain("machine certificate: revoked", None, Some("x")), "machine certificate: revoked");
     }
 
     #[test]

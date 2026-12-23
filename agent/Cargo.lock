@@ -1170,6 +1170,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rudrm-setup-page"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "windows",
+]
+
+[[package]]
 name = "rustls"
 version = "0.23.48"
 source = "registry+https://github.com/rust-lang/crates.io-index"
