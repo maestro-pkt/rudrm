@@ -3,16 +3,37 @@
 These are properties of the design, not bugs to fix.
 
 - Tier D only deters. A web page cannot block a screenshot, so Tier D relies on watermarking and copy
-  blocking.
+  blocking. A recipient who scripts the download gets clean text: the text watermark is drawn in the
+  browser. Image watermarks are burned in by the server.
 - Tier E blocks the OS screenshot and recording APIs, but not a phone camera or a kernel-level capture
-  tool. Forensic watermarking is the fallback for those.
+  tool. There is no invisible (forensic) watermark; only the visible one can tie a photo to a viewer.
+- A signed-in user who adds their own root certificate and proxy can tamper with the page in the
+  protected viewer and read what it shows (threat model T-20). Tier E is not proof against a determined
+  recipient.
 - Revocation of a license reaches a browser through a server-sent event and the next lease check. A
   revoked certificate is refused within a few seconds of the CRL file changing, but the server reads
   the CRL file, not the CA: someone must publish a fresh CRL to it (the test PKI's OCSP responders
   are not queried per request).  See [OCSP and CRL](/maintain/revocation-crl).
-- The device key is held by a Windows service and made in the machine's TPM, but there is no TPM key
-  attestation or quote, so enrollment trusts the administrator who approves the device, or the
-  company machine certificate that admits it. Programs running as the signed-in user
-  can still use the key, not copy it.
+- The device key is held by a Windows service and sealed by the machine's TPM. The server checks that
+  the TPM is genuine and how the PC booted only when `DEVICE_ATTESTATION` is `report` or `require`; it
+  is `off` by default. With it off, enrollment trusts the administrator who approves the device, or the
+  company machine certificate that admits it. Programs running as the signed-in user can still use the
+  key, not copy it. See [Enroll a device](/configure/devices).
+
+## How content can reach someone you didn't choose
+
+Read this before you protect something valuable.
+
+| Situation | What can happen | What helps |
+| --- | --- | --- |
+| Someone else has a recipient's certificate file (`.p12`) and its password | They can open that person's Tier D items on any computer | Non-exportable keys (TPM or smart card); revoke the certificate at once |
+| Screen sharing, remote support, recording or Windows Recall while a Tier D item is open | Others see it, or a copy is kept | Tier E |
+| Browser extensions on a Tier D page | An extension allowed to read every page may read it | Managed browsers with an extension allowlist; Tier E |
+| A clip on screen in Word or PowerPoint | AutoRecover, dragging text out, or another program in Office can keep plaintext. Clipped text carries no watermark | Leave the Office rights off for sensitive items; turn AutoRecover off by policy (RUDRM's templates don't) |
+| An approved print | Paper, or a file if the person picks a PDF printer. Neither can be revoked | Approve rarely; avoid "without watermark" |
+| An unattended, unlocked PC | An open item stays readable: the viewer has no idle timeout | A Windows lock policy |
+| The title and tags | They are not encrypted, and a recipient sees them before the opening date | Keep secrets out of them |
+| Server operators | The server handles plaintext and can unwrap keys. An administrator who can also issue certificates can act as a recipient; the audit log records it | Separate the two roles; keep keys in a KMS or HSM |
+| Tier E over Remote Desktop or in a virtual machine | Not tested | Don't rely on it |
 
 The [threat model](/security/threat-model) records the full review and the open items.

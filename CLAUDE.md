@@ -88,7 +88,7 @@ Run from `deploy/`. **Choose a PKI first** (2026-12-19): `docker-compose.yml` ha
   policy allowing only encrypt/decrypt/sign. It stays sealed after a restart until `up` reruns
   `openbao-init`. Same rewrap rule before stopping it.
 - `docker compose up -d` (no profile; `proxy` is always on) — nginx on 127.0.0.1:443 as a single front
-  door (`deploy/proxy/`, deploy/README.md "Single front door"): the app is **TCP passthrough** (TLS
+  door (`deploy/proxy/`, site/install/front-door.md): the app is **TCP passthrough** (TLS
   and mTLS still end in `server.mjs`; never terminate the app's TLS in a proxy, see "mTLS
   enforcement"), `logs.localhost` (OpenSearch Dashboards) ends TLS at nginx. nginx sends a PROXY
   protocol v1 line to `server.mjs`'s second listener (`PROXY_PROTOCOL_PORT` 8445, accepts only
@@ -244,7 +244,7 @@ content or wire it into licenses/leases; a real viewer route doing that is still
 (milestone 4).
 
 The KMS (`server/utils/kms.ts`) has two backends, picked by `KMS_PROVIDER` (2026-12-12,
-deploy/README.md "Key backends"). `file` (default) generates a 32-byte KEK on first use and
+site/install/key-backends.md). `file` (default) generates a 32-byte KEK on first use and
 persists it to `server/.kms/kek.bin` (gitignored, mode 0600) - genuinely insecure key-at-rest,
 dev only. `kmip` asks a KMIP server (`utils/kmip.ts`, KMIP JSON over mTLS; Eviden KMS in compose
 profile `kms`) to wrap with a non-exportable key; `openbao` does the same with OpenBao Transit
@@ -504,7 +504,7 @@ used or expired nonce is a 401, not a silent no-op).
 **What this does and doesn't prove**: a successful `/api/attest` call proves the caller holds the
 ML-DSA private key matching an enrolled, non-revoked device - checked fresh, not a cached
 signature, since the nonce is single-use. For an enrolled device it also needs the TPM key's signature; it
-proves nothing about a TPM quote (plan.md's "plus a TPM ECDSA quote" isn't implemented), and the
+proves nothing about how the PC booted (that is `DEVICE_ATTESTATION`, below), and the
 token alone doesn't show that whoever sends it runs on that device (the token is a 5-minute bearer token for its owner, alongside the owner's own cert).
 Since milestone 9 `/api/attest` returns that token and Tier E licenses and leases require it
 (see "Licenses + leases").
@@ -578,7 +578,7 @@ person's cert as well (see "Clip grants" below). The named-pipe API is built now
   the dev machine still uses a PEM `DeviceKey` file (`FileSigner`).
 - **TPM**: the device service makes an ECDSA P-256 signing key and an RSA sealing key in the TPM
   and seals the ML-DSA seed, then enrolls itself (below). `device-auth.ts` requires both
-  signatures; `DEVICE_REQUIRE_TPM=1` refuses devices without a TPM key. No EK chain or PCR quote.
+  signatures; `DEVICE_REQUIRE_TPM=1` refuses devices without a TPM key. EK chain and PCR quote: "TPM attestation" below.
 - **Fleet enrollment (2026-12-14, `site/history/fleet-enrollment-design.md`)**:
   a device belongs to no one and has **no certificate**; `devices` holds its ML-DSA key, key
   fingerprint and TPM key (migrations 0012-0014). `POST /api/enroll/nonce` and `/api/enroll` are
@@ -702,8 +702,8 @@ One per-machine MSI (`deploy/msi`, `site/install/windows-msi.md`): features `Tie
 Office/Tier E), `TRUSTCA`, `WRITEBROWSERPOLICY`, `MACHINECERTISSUER`, store extension IDs fixed at
 build time (`build-msi.ps1 -ChromeExtensionId/-EdgeExtensionId`). `rudrm-setup.ps1` (custom
 actions, first install/upgrade only) copies/trusts the CA and writes Chrome/Edge policy, recording
-only what it added. `check-msi.ps1` inspects the built tables (no install); **the MSI itself has
-not been installed yet** (test plan P11-20 to P11-27 need the VM). The extension is one store build
+only what it added. `check-msi.ps1` inspects the built tables (no install); **the installer
+checks P11-20 to P11-29 (test VM) have not been recorded as run**. The extension is one store build
 for any server: the server comes from `storage.managed` (`extension/managed_schema.json`), a
 content script on `https://*/viewer/*` answers only that origin; dev builds read a gitignored
 `extension/test-server.json`. Without the extension the viewer page offers a `rudrm://open?
@@ -731,8 +731,9 @@ Chrome; `viewer-browser.mjs` renders documents too.
   `requireAdmin()`. **Creator permission**: `users.can_create` (default true), checked by
   `POST /api/content`; anyone can be a creator, a recipient, or both.
 - **Revocation lives in one place**: `server/utils/revoke.ts`. `reconcileContentAccess()` runs
-  after every policy edit, recipient change and share revoke: it revokes shares whose sharer
-  lost access (to a fixed point), then licenses whose holder no longer has access at that tier,
+  after every policy edit, recipient change and share revoke: it revokes shares their sharer
+  could no longer make (to a fixed point), then licenses whose holder no longer has access at that
+  tier or whose right (View, a clip's app) is off (T-46; `p9-rights-off.test.ts`),
   each with an SSE push and an audit row. Don't revoke by hand elsewhere.
 - **Documents** (`contentType: "document"`, text and images together): the creator writes in the
   OpenVue `<Editor>` (Quill); images are embedded as data: URLs. `server/utils/document.ts`
@@ -861,8 +862,7 @@ to the VRL lift list and `template-metrics.json`.
 
 The audit log and the RUDRM containers' logs go to **OpenSearch** (compose profile
 `opensearch`; OpenSearch Dashboards on 127.0.0.1:5601, admin / `OPENSEARCH_ADMIN_PASSWORD`).
-It was chosen over Loki after a side-by-side trial; the results are in `deploy/README.md`
-"Logs and audit events".
+It was chosen over Loki after a side-by-side trial; the results are in `site/monitor/logs-and-audit.md`.
 
 - `deploy/logging/audit-shipper.sh` (postgres image, psql) POSTs new `audit_log` rows to
   Vector, advancing its cursor only on a 200. The audit sink has **end-to-end
@@ -982,7 +982,7 @@ Chrome/Edge (Nuxt viewer UI, Vue)              Word/PowerPoint (VSTO add-in, C#/
 - `agent/` — Rust `rudrm-agent`: the per-user helpers (`viewer`, `pipe-server`, `native-host`,
   `attest`), the SYSTEM service `device-service` that holds the device key and enrolls itself (TPM keys, `enroll_client.rs`).
   Capture exclusion, TPM signing and the DACLs have real tests (`cargo test`; TPM tests are
-  ignored by default). **Not started**: TPM key attestation or quote, Authenticode-signing.
+  ignored by default). TPM attestation is in `attestation.rs`. **Not started**: Authenticode-signing.
 - `office-addin/` — `Rudrm.Office.Core` (pipe client, models, capture exclusion; verified live via
   `Rudrm.Office.Smoke`) and `Rudrm.Word` / `Rudrm.PowerPoint` (VSTO add-ins, both verified in
   Office by script). See "Clip grants + Office add-in" above.
@@ -1057,7 +1057,7 @@ done - 1-5 verified live end-to-end (4 in real Chrome/Edge since 2026-12-08); 6 
 the MV3 extension in real Edge since 2026-12-09 -
 see "mTLS enforcement", "Content pipeline", "Licenses + leases", "Tier D viewer", "Sharing &amp;
 audit", and "Tier E device attestation" above for exactly what was tested and the known gaps:
-live OCSP, the invisible watermark, no TPM key attestation or quote.
+live OCSP and the invisible watermark.
 Don't build milestone 7+ work against fake or unauthenticated requests, bypassed
 addressing/sharing, self-issued keys, or unverified attestation; route it through the real mTLS +
 content-pipeline + license/lease/share + attestation path.
@@ -1071,8 +1071,8 @@ content-pipeline + license/lease/share + attestation path.
 5. ~~Sharing (picker backend, context note, inbox, derived policy, audit).~~ **Done** - "picker"
    here means `GET /api/users/directory`, the backend a picker UI would call; no picker UI exists.
 6. ~~`rudrm-agent` + extension / Tier E (attestation, capture exclusion, in-agent key handling).~~
-   **Done**, with the device service, TPM keys and proof-bound leases added 2026-12-13 - **not
-   done**: TPM key attestation and quote (see "Tier E device attestation" above).
+   **Done**, with the device service, TPM keys and proof-bound leases added 2026-12-13 and TPM attestation
+   2026-12-22 (see "Tier E device attestation" above).
    Tier E browser content goes to the agent's protected viewer (T-20). "In-agent key handling"
    (lease keys unwrapped in the agent) was built 2026-12-13 for the protected viewer.
 7. Clip grants + Office add-in (Word first, then PowerPoint). **In progress**: Word end to end

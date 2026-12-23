@@ -29,7 +29,7 @@ curl -sk -u "$AUTH" -X PUT "$OS/rudrm-logs-$(date -u +%Y.%m.%d)" >/dev/null || t
 curl -sk -u "$AUTH" -X PUT "$OS/rudrm-metrics-$(date -u +%Y.%m.%d)" >/dev/null || true
 
 # Metrics are a sample every 30 s per series: keep 7 days. (Logs and audit have no policy yet;
-# deploy/README.md "Retention".) The ism_template attaches it to every new rudrm-metrics-* index.
+# site/monitor/metrics.md.) The ism_template attaches it to every new rudrm-metrics-* index.
 # PUT on an existing policy needs its seq_no/primary_term, so delete it first.
 curl -sk -u "$AUTH" -X DELETE "$OS/_plugins/_ism/policies/rudrm-metrics-7d" >/dev/null || true
 c -X PUT "$OS/_plugins/_ism/policies/rudrm-metrics-7d" -H 'Content-Type: application/json' -d '{"policy": {

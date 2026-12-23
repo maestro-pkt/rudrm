@@ -15,7 +15,7 @@
 # Each certificate is reissued only when missing, expiring within 30 days, no longer chaining
 # to the current CA (make-pki.sh rebuilds it), or (license) not matching the KMS key. None is
 # recorded in the CA's index, so none can be revoked through the CRL: production issues them
-# through the real CA (deploy/README.md "Key backends").
+# through the real CA (site/install/key-backends.md).
 #
 # Environment: SERVER_NAME (tls mode, server identity name; default kms),
 # SIGNER_LABEL (license mode, CN suffix; default KMS). Inputs are the dev

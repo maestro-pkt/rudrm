@@ -94,8 +94,8 @@ function openContent() {
     </section>
 
     <p class="pq-muted footnote">
-      Content is decrypted only inside your browser tab, watermarked with your identity, and can't
-      be copied out. A web page can't block screenshots; managed devices add that.
+      Content is decrypted only on your device and marked with your identity, and ordinary copying is
+      blocked. A web page can't stop a screenshot; managed devices hide content from screen capture.
     </p>
   </main>
 </template>

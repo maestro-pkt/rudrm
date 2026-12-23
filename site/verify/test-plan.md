@@ -785,6 +785,12 @@ The add-in checks the agent, added 2026-12-13 (`office-addin/Rudrm.Office.Smoke`
 | P9-96 | `logs.localhost` reaches OpenSearch Dashboards only when the front door is bound to 127.0.0.1; with `PROXY_BIND=0.0.0.0` nginx sends that name to the app (automated, `p9-proxy.test.ts`) |
 | P9-97 | `db:seed` with `SEED_ADMIN_CERT` adds that administrator and none of the sample people (automated, `p9-proxy.test.ts`) |
 | P9-98 | Monitoring profile restored (automated when it runs, `p9-monitoring.test.ts`; skipped otherwise): `docker compose --profile monitoring up -d` — Prometheus targets `rudrm` and `postgres` are up, its `rudrm` alert rules are loaded, a PromQL query over `rudrm_process_resident_memory_bytes` returns data, and Grafana (127.0.0.1:3300) lists the four provisioned RUDRM dashboards with the Prometheus datasource. By hand: the Overview dashboard has data in every panel after running the API suite, and a p95 lease panel shows percentiles the OpenSearch dashboard cannot |
+| P9-108 | Turn off **Copy to Word**: the Word clip is revoked; a PowerPoint clip and an open view are not (automated, `p9-rights-off.test.ts`) |
+| P9-109 | The clip lease refuses on the policy alone, without a revocation (automated, `p9-rights-off.test.ts`) |
+| P9-110 | Turn sharing off: recipients' shares of that kind and their licenses end; the creator's own shares stay (automated, `p9-rights-off.test.ts`) |
+| P9-111 | Turn View off: the live license is revoked and the open viewer gets the push (automated, `p9-rights-off.test.ts`) |
+| P9-112 | A sharer cut back to a snippet loses their wider share; a share inside the snippet stays (automated, `p9-rights-off.test.ts`) |
+| P9-113 | An edit that removes no right revokes nothing (automated, `p9-rights-off.test.ts`) |
 
 **Known flaky check: T-03.** About 1 run in 3, the 2 MB upload in T-03 gets no answer and the test
 times out after 30 s. Reproduced with a plain Node client, with and without a client
@@ -792,8 +798,8 @@ certificate: the server sometimes never sends its early 413 for a body it hasn't
 nothing. It predates the 2026-12-09 changes; reading and discarding the body before answering
 didn't fix it. Not yet diagnosed. A re-run passes.
 
-Still to come in this phase: the open findings in the threat model, an install test of the MSI
-(`deploy/msi`, built and validated, never installed), and a full re-run of this plan.
+Still to come in this phase: the open findings in the threat model, the installer checks
+P11-20 to P11-29 (`deploy/msi`), and a full re-run of this plan.
 
 ---
 

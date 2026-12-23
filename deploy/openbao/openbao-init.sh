@@ -63,7 +63,7 @@ bao write auth/cert/certs/rudrm-server display_name=rudrm-server policies=rudrm-
 echo "openbao-init: cert role rudrm-server ready"
 
 # The newest version's public key. One version is expected: rotating the license key means a
-# new key name and a new certificate (deploy/README.md "Key backends").
+# new key name and a new certificate (site/install/key-backends.md).
 bao read -format=json "$MOUNT/keys/$LIC" | grep '"public_key"' | tail -1 \
   | sed 's/.*: *"\([^"]*\)".*/\1/' > /state/license-signing.pub.b64
 [ -s /state/license-signing.pub.b64 ] || { echo "openbao-init: no public key in the key read"; exit 1; }

@@ -15,13 +15,8 @@ import { appendAudit } from "./audit";
 import type { ClipRange } from "./clip-ref";
 import { assertClipFits, watermarkClipTile } from "./clip-segments";
 import { signLicense } from "./license-token";
-import type { Tier } from "./policy";
+import type { ClipApp, Tier } from "./policy";
 import { getObject } from "./s3";
-
-export type ClipApp = "word" | "ppt" | "outlook";
-
-/** The `policies` column that allows each app. */
-export const CLIP_FLAG = { word: "canClipWord", ppt: "canClipPpt", outlook: "canClipOutlook" } as const;
 
 type Access = NonNullable<Awaited<ReturnType<typeof getEffectiveAccess>>>;
 

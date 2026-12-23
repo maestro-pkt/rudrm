@@ -10,16 +10,19 @@
  */
 import { and, eq, gt, inArray, isNull } from "drizzle-orm";
 import { db } from "../db";
-import { clipGrants, content, licenses, revocations, shares } from "../db/schema";
-import { getEffectiveAccess } from "./access";
+import { clipGrants, content, licenses, policies, revocations, shares } from "../db/schema";
+import { getEffectiveAccess, type EffectiveAccess } from "./access";
 import { appendAudit } from "./audit";
 import { publish } from "./events";
 import { extendedShareIds } from "./extensions.ts";
+import { CLIP_FLAG } from "./policy";
 
 /** One licenses-table row (inferred from the schema). */
 type LicenseRow = typeof licenses.$inferSelect;
 /** One shares-table row (inferred from the schema). */
 type ShareRow = typeof shares.$inferSelect;
+/** One tier's rights on an item. */
+type PolicyRow = typeof policies.$inferSelect;
 
 /**
  * Revoke one license: next lease 401s, open viewers/agents get the SSE push now. (async)
@@ -76,15 +79,34 @@ export async function revokeShare(row: ShareRow, actorId: string, reason: string
 }
 
 /**
+ * Whether a share's sharer could make it again today: they still hold its tier,
+ * over at least its range and time, and the tier still lets people share that
+ * much (the rules POST /api/share applies). The creator's own shares don't end
+ * with the sharing right: that right is about what other people may pass on.
+ */
+function sharerCanStillGive(share: ShareRow, sharer: EffectiveAccess | null, right: PolicyRow | undefined): boolean {
+  if (!sharer?.allowedTiers.includes(share.tier)) return false;
+  if (sharer.via === "creator") return true;
+  const whole = share.sourceRangeKind === "whole";
+  if (!(whole ? right?.canShareWhole : right?.canShare)) return false;
+  if (sharer.shareNotAfter && share.notAfter > sharer.shareNotAfter) return false;
+  const held = sharer.shareRange;
+  if (held?.kind !== "range") return true;
+  return !whole && share.sourceRangeStart! >= held.startIndex && share.sourceRangeEnd! <= held.endIndex;
+}
+
+/**
  * After a content item's policy, addressing or status changed: revoke
- * every share and live license that the new state no longer allows.
+ * every share and live license that the new state no longer allows,
+ * including those whose right (View, an app's clip, sharing) was switched
+ * off (threat model T-46).
  *
  * Shares first, to a fixed point: a share is only as good as its sharer's
  * own access (CLAUDE.md "A Share can never be broader than its source"),
  * so removing a recipient also removes the shares they made, and the
  * shares made from those. Then each live license is checked against its
- * holder's access now. lease-core re-checks all of this on the next lease
- * anyway; revoking here is what makes it immediate.
+ * holder's access now. lease-core re-checks the holder's side of this on the
+ * next lease anyway; revoking here is what makes it immediate.
  * @param contentId - the item whose access changed.
  * @param actorId - who caused the change, for audit rows.
  * @param reason - recorded on each revocation.
@@ -100,6 +122,9 @@ export async function reconcileContentAccess(
   if (!item) return { revokedLicenses, revokedShares };
   const now = new Date();
   const inactive = item.status !== "active";
+  const rights = new Map(
+    (await db.select().from(policies).where(eq(policies.contentId, contentId))).map((p) => [p.tier, p]),
+  );
 
   for (;;) {
     const live = await db
@@ -112,8 +137,10 @@ export async function reconcileContentAccess(
     // sharer's access - only on the item and its tiers.
     const extended = await extendedShareIds(contentId);
     for (const s of live) {
-      const sharer = inactive ? null : extended.has(s.id) ? { allowedTiers: [s.tier] } : await getEffectiveAccess(item, s.sharedBy);
-      const ok = sharer && sharer.allowedTiers.includes(s.tier) && item.allowedTiers.includes(s.tier);
+      const ok =
+        !inactive &&
+        item.allowedTiers.includes(s.tier) &&
+        (extended.has(s.id) || sharerCanStillGive(s, await getEffectiveAccess(item, s.sharedBy), rights.get(s.tier)));
       if (!ok && (await revokeShare(s, actorId, reason))) {
         revokedShares.push(s.id);
         changed = true;
@@ -123,11 +150,14 @@ export async function reconcileContentAccess(
   }
 
   const liveLicenses = await db
-    .select()
+    .select({ license: licenses, clipApp: clipGrants.targetApp })
     .from(licenses)
+    .leftJoin(clipGrants, eq(clipGrants.licenseId, licenses.id))
     .where(and(eq(licenses.contentId, contentId), isNull(licenses.revokedAt), gt(licenses.expiresAt, now)));
-  for (const l of liveLicenses) {
-    const access = inactive ? null : await getEffectiveAccess(item, l.userId);
+  for (const { license: l, clipApp } of liveLicenses) {
+    const right = rights.get(l.tier);
+    const allowed = !inactive && right?.canView && (!clipApp || right[CLIP_FLAG[clipApp]]);
+    const access = allowed ? await getEffectiveAccess(item, l.userId) : null;
     if (access && access.allowedTiers.includes(l.tier)) continue;
     if (await revokeLicense(l, actorId, reason)) revokedLicenses.push(l.id);
   }

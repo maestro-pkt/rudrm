@@ -1,6 +1,6 @@
 /**
  * @module utils/metrics
- * Prometheus metrics (2026-12-12; deploy/README.md "Monitoring").
+ * Prometheus metrics (2026-12-12; site/monitor/metrics.md).
  *
  * One registry per process, kept on globalThis so server.mjs - which lives
  * outside the Nitro bundle - can serve it on its own plain-HTTP port

@@ -133,7 +133,7 @@ A recipient `leaseTtlOverrideSeconds` outside 60–3600 answers 400.
 | `GET /api/content` | User | Items you created. Paged. Each row has segment, recipient, live license and live share counts. |
 | `GET /api/content/received` | User | Items addressed to you, with status (`active`, `not yet`, `closed`, `revoked`, `draft`) and whether you can ask for an extension. Paged. |
 | `GET /api/content/:id` | Anyone with access to the item | Metadata, policies, your tiers and the segment list. Never plaintext or keys. Snippet-share holders see only their segments. |
-| `PATCH /api/content/:id` | Creator | Edit `title`, window, lease TTL, tiers, `policies`, `recipients`, or `status` (`active`, `revoked`). Access that no longer fits is revoked. Returns `{ id, changed, status, revokedLicenses, revokedShares }`. 409 if already revoked. |
+| `PATCH /api/content/:id` | Creator | Edit `title`, window, lease TTL, tiers, `policies`, `recipients`, or `status` (`active`, `revoked`). Access, shares and clips that no longer fit, or whose right was turned off, are revoked. Returns `{ id, changed, status, revokedLicenses, revokedShares }`. 409 if already revoked. |
 | `DELETE /api/content/:id` | Creator | Removes the encrypted blobs and revokes everything; the row stays for the audit log. Returns `{ id, deleted, revokedLicenses, revokedShares, blobsRemoved }`. 502 if blob removal failed: repeat the call. |
 | `GET /api/content/:id/access` | Creator or admin | Who holds licenses and shares, and whether each is live, expired or revoked. |
 
@@ -258,7 +258,7 @@ Each body also carries `{ deviceId, nonce, signature, tpmSignature? }`. Get the 
 | `POST /api/clip/pending` | `targetApp` | `clip-pending\n<app>` | `{ grants }` waiting for this person. |
 | `POST /api/clip/redeem` | `grantId` | `clip-redeem\n<grantId>` | `{ grantId, licenseId, license, contentId, title, tier, targetApp, expiresAt, segments }` |
 | `POST /api/clip/read` | `ref` | `clip-read\n<ref>` | What `redeem` returns, for this reader: they need access, the window, a tier of theirs with `canClipOutlook`, and the range inside any share. |
-| `POST /api/clip/lease` | the `/api/lease` fields | `clip-lease\n<licenseId>\n<digest>` | A lease plus `trim` (the snippet offsets, or `null`). |
+| `POST /api/clip/lease` | the `/api/lease` fields | `clip-lease\n<licenseId>\n<digest>` | A lease plus `trim` (the snippet offsets, or `null`). 403 once the policy no longer allows clipping to that app. |
 
 The digest covers the ML-KEM key, segment ids and previous lease id: see `leaseRequestDigest` in `server/server/utils/device-auth.ts`. Only the device that redeemed a grant can lease it.
 
@@ -272,6 +272,7 @@ A device is a machine running the agent. It has no TLS certificate, so these rou
 |---|---|---|
 | `POST /api/attest/nonce` | `{ deviceId }` | `{ nonce }`, single use, 60 seconds. |
 | `POST /api/attest` | `{ deviceId, nonce, signature, tpmSignature? }` | `{ attested, deviceId, verifiedAt, attestationToken, attestationExpiresAt, attestationTtlSeconds }` |
+| `POST /api/attest/boot` | `{ deviceId, nonce, signature, tpmSignature, quote, log }`: the PC's boot log and a TPM quote. Sent by the device service, not by people. | `{ recorded: true, reasons }`; `reasons` lists what was wrong with the boot. 400 if the log is missing, too large or unreadable. |
 
 Errors: 401 bad or reused nonce, bad signature, inactive device, unverified TPM, or an overdue machine certificate; 404 unknown device.
 
@@ -283,7 +284,7 @@ Errors: 401 bad or reused nonce, bad signature, inactive device, unverified TPM,
 | `POST /api/enroll/challenge` | `{ ekChain, akPublic }` | `{ challengeId, credential, encryptedSecret }`, or `{ reason }` if the TPM cannot be verified or attestation is off. |
 | `POST /api/enroll` | `{ mlDsaSpki, tpmSpki, name, nonce, signature, tpmSignature, machine?, attestation? }` | `{ status: "enrolled", deviceId }`, `{ status: "pending", code, reason }` or `{ status: "rejected" }` |
 
-A valid company machine certificate enrolls at once. Otherwise the request waits for an admin, identified by `code`. TPM attestation is set by `DEVICE_ATTESTATION` ([design](/history/tpm-attestation-design)); the agent does not send it yet.
+A valid company machine certificate enrolls at once. Otherwise the request waits for an admin, identified by `code`. TPM attestation is set by `DEVICE_ATTESTATION` ([design](/history/tpm-attestation-design)); the device service sends it.
 
 ## Admin
 

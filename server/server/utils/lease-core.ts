@@ -21,6 +21,7 @@ import { appendAudit } from "./audit.ts";
 import { assertUuid, assertUuids } from "./ids.ts";
 import { authenticateDevice, tierELeasePurpose, type DeviceSignedFields } from "./device-auth.ts";
 import { unwrapKey } from "./kms.ts";
+import { CLIP_FLAG } from "./policy.ts";
 import {
   deriveLeaseWrapKey,
   encapsulateMlKem768,
@@ -104,9 +105,13 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
 
   // A clip license is the agent's: the same person's browser can't lease it
   // (that would hand clip keys to a page outside Office's protections).
-  if (caller.channel === "browser") {
-    const [clip] = await db.select({ id: clipGrants.id }).from(clipGrants).where(eq(clipGrants.licenseId, licenseRow.id)).limit(1);
-    if (clip) throw createError({ statusCode: 403, statusMessage: "a clip license can only be leased by rudrm-agent on the device that redeemed it" });
+  const [clip] = await db
+    .select({ targetApp: clipGrants.targetApp })
+    .from(clipGrants)
+    .where(eq(clipGrants.licenseId, licenseRow.id))
+    .limit(1);
+  if (clip && caller.channel === "browser") {
+    throw createError({ statusCode: 403, statusMessage: "a clip license can only be leased by rudrm-agent on the device that redeemed it" });
   }
 
   // A browser Tier E lease needs the device that got the license to sign for
@@ -147,12 +152,16 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
   // The tier's View right, fresh (threat model T-02): turning it off stops
   // the next lease, like any other policy edit.
   const [policyRow] = await db
-    .select({ canView: policies.canView })
+    .select()
     .from(policies)
     .where(and(eq(policies.contentId, contentRow.id), eq(policies.tier, licenseRow.tier)))
     .limit(1);
   if (!policyRow?.canView) {
     throw createError({ statusCode: 403, statusMessage: `viewing isn't allowed on tier ${licenseRow.tier}` });
+  }
+  // A clip also needs its app's right, as fresh as View (threat model T-46).
+  if (clip && !policyRow[CLIP_FLAG[clip.targetApp]]) {
+    throw createError({ statusCode: 403, statusMessage: `policy no longer allows clipping to ${clip.targetApp}` });
   }
   let leaseTtlSeconds = access.leaseTtlOverrideSeconds ?? contentRow.leaseTtlDefaultSeconds;
 

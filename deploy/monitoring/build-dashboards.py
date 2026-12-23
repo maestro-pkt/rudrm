@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the Grafana dashboards in grafana/dashboards/ (deploy/README.md "Monitoring").
+"""Writes the Grafana dashboards in grafana/dashboards/ (site/monitor/metrics.md).
 
 Edit this file, not the JSON: `python deploy/monitoring/build-dashboards.py`. If Grafana
 doesn't pick the files up (Windows bind mounts), POST /api/admin/provisioning/dashboards/reload.

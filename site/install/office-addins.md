@@ -66,7 +66,6 @@ Not built, by design or not yet:
 - Copying between protected regions (plan.md: "re-wraps the content as a new protected region").
 - The Tier E `DRM-Clip` clipboard format. The pending pane covers both tiers.
 - Offline grace (`maxOfflineGrace`): leases need the agent and the server every time.
-- Image clips. `POST /api/clip` refuses non-text content.
 - Programmatic `Document.SaveAs2` from other code is canceled, failing safe: `DocumentBeforeSave`
   doesn't carry the target path, so the add-in can't redo that save stripped. Callers need
   `ClipManager.SaveStripped(doc, false, path)` instead (the test automation's `SaveAs` uses it).
@@ -74,7 +73,7 @@ Not built, by design or not yet:
 Known gaps to record rather than paper over:
 
 - Word's AutoRecover snapshots (`.asd`) can capture plaintext while it is on screen. Disable
-  AutoRecover by policy (GPO, milestone 8).
+  AutoRecover with your own Office policy; the templates in `deploy/policy` don't set it.
 - Dragging text out of a region isn't blocked.
 - The undo stack is cleared after each render, so the user's own undo history goes too.
 - Capture exclusion stops OS capture APIs, not a phone camera.

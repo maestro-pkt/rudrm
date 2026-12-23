@@ -108,6 +108,7 @@ compromised server.
 | T-43 | Low      | **Email references are public and forwardable.** A message with a protected clip carries the title, a link and `<contentId>:<range>`. None of it grants access: `/api/clip/read` decides for each reader. Anyone holding the email learns the title, and can edit the range up to what their own access and `canClipOutlook` allow. Genuine Outlook joins Word and PowerPoint as a permitted pipe client (T-30). | Accepted 2026-12-22. |
 | T-44 | Medium | **A verified TPM admits a PC with nobody approving** (2026-12-23, with `DEVICE_ATTESTATION` `report` or `require`). It proves a real TPM from a known maker, not that the PC belongs to the company: anyone who can reach the server can enroll their own PC. | **Accepted** by the project owner, whose company issues no machine certificates. An enrolled PC opens nothing alone: a person's certificate and an item addressed to them are still needed, so what is lost is the assurance that Tier E content is shown only on company PCs. Mitigated: every admission is audited (`device.enrolled`, method `tpm`), a TPM an administrator rejected or retired stays out even with new keys, and one TPM holds one active device. To close it, keep the server on the company network or set `DEVICE_ATTESTATION=off`. |
 | T-45 | Medium | **A PC without a TPM 2.0 can be approved** and then keeps its ML-DSA key in `seed.dpapi`, encrypted by Windows for SYSTEM. A local administrator can copy the key to another computer and be that device. | **Accepted, and never automatic**: only an administrator can admit such a PC, a company certificate does not, and approving is audited as `device.hardware_exempted`. The reason names the missing TPM, but it is the PC's own statement: a PC can hide a TPM, which only makes it wait. A TPM that is present but failing is an error, not a fallback to this. |
+| T-46 | High | **Turning a right off left what was already given under it.** `reconcileContentAccess` compared only people and tiers. After "Copy to Word" went off, an existing clip kept getting fresh keys until its license ended. After sharing went off, recipients' shares kept working and gave new licenses. Turning View off pushed nothing, so an open view stayed until its next lease. A sharer cut back to a snippet left a wider share standing. | **Fixed** (2026-12-23): `utils/revoke.ts` revokes shares their sharer could not make again and licenses whose right is off, with the usual push and audit; `utils/lease-core.ts` also checks a clip's app right on every lease. The creator's own shares and shares the creator extended stay. Edits made before the upgrade: a clip is refused at its next lease, but a share stays until the item is next saved. P9-108 to P9-113 in `p9-rights-off.test.ts`. |
 
 Checked and found sound (no change):
 
@@ -119,7 +120,8 @@ Checked and found sound (no change):
 - **Clip grants are single-use** through a conditional UPDATE.
 - **Shares can't widen.** The range, tier and expiry are capped by the sharer, and leases
   re-check the range.
-- **Policy edits revoke to a fixed point** (`reconcileContentAccess`).
+- **Policy edits revoke to a fixed point** (`reconcileContentAccess`), including rights switched off
+  since T-46.
 - **Documents:**
   - parse5 allowlist; scripts and handlers are dropped.
   - Linked images are refused (no server-side fetch, so no SSRF).

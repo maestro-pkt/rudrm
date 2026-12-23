@@ -15,7 +15,8 @@ import { db } from "../../db";
 import { clipGrants, content, policies } from "../../db/schema";
 import { getEffectiveAccess } from "../../utils/access";
 import { authenticateClipCaller } from "../../utils/clip-caller";
-import { CLIP_FLAG, issueClip } from "../../utils/clip-issue";
+import { issueClip } from "../../utils/clip-issue";
+import { CLIP_FLAG } from "../../utils/policy";
 import type { DeviceSignedFields } from "../../utils/device-auth";
 import { assertUuid } from "../../utils/ids";
 

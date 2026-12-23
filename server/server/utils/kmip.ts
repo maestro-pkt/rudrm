@@ -12,7 +12,7 @@
  * signed the KMS's TLS certificate.
  *
  * The JSON shapes were captured from `ckms --print-json` against Eviden KMS
- * 5.30.0 and checked live; see deploy/README.md "Key backends".
+ * 5.30.0 and checked live; see site/install/key-backends.md.
  */
 import { Agent, request } from "node:https";
 import { readFileSync } from "node:fs";
@@ -29,7 +29,7 @@ import { readFileSync } from "node:fs";
 // signed the KMS's TLS certificate.
 //
 // The JSON shapes were captured from `ckms --print-json` against Eviden KMS
-// 5.30.0 and checked live; see deploy/README.md "Key backends".
+// 5.30.0 and checked live; see site/install/key-backends.md.
 
 /** KMIP endpoint + mTLS material, loaded once from the environment. */
 export interface KmipConfig {

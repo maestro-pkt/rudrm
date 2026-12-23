@@ -78,6 +78,10 @@ describe("P9 hardening", () => {
     const policies = on.policies ?? fixture("text-basic.json").policies;
     const edited = policies.map((p: any) => ({ ...p, canView: p.tier === "D" ? false : p.canView }));
     expectStatus(await http("alice", "PATCH", `/api/content/${on.id}`, { policies: edited }), 200);
+    // The edit revokes the license (T-46)...
+    expect((await lease("bob", lic.data.licenseId, segs)).error).toMatch(/license revoked/);
+    // ...and the lease checks View itself, should a license ever be missed.
+    psql(`update licenses set revoked_at = null where id = '${lic.data.licenseId}'`);
     expect((await lease("bob", lic.data.licenseId, segs)).error).toMatch(/viewing isn't allowed on tier D/);
   });
 

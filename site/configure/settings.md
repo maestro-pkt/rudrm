@@ -64,12 +64,27 @@ Details, including how to move between backends, are in [Key backends](/install/
 
 See [Enroll a device](/configure/devices).
 
+## Seeding
+
+Read only by `npm run db:seed`.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `SEED_ADMIN_CERT` | unset | Seed the first administrator from this certificate. |
+| `PKI_USER_DOMAIN` | `rudrm.test` | Email domain of the sample people. |
+
 ## Limits and monitoring
 
 | Variable             | Default     | Meaning                                                                                  |
 | -------------------- | ----------- | ---------------------------------------------------------------------------------------- |
 | `RATE_LIMIT_BURST`   | `60`        | Requests one caller can make at once, per route group.                                   |
 | `RATE_LIMIT_PER_MIN` | `120`       | Refill rate. Over the limit the server answers 429.                                      |
+| `CONTENT_RATE_BURST`, `CONTENT_RATE_PER_MIN` | `10`, `20` | The same limits for creating content. |
+| `SEGMENT_RATE_BURST`, `SEGMENT_RATE_PER_MIN` | `600`, `6000` | The same limits for fetching segments. |
+| `FONT_RATE_BURST`, `FONT_RATE_PER_MIN` | `10`, `60` | The same limits for the session font. |
+| `SSE_MAX_PER_USER` | `5` | Open event streams per person; more get 429. |
+| `CONTENT_QUOTA_MAX_ITEMS` | `1000` | Items one creator may have. |
+| `CONTENT_IMAGE_MAX_PIXELS`, `CONTENT_IMAGE_MAX_TILES` | `40000000`, `1000` | Largest image accepted, in pixels and in 512 px tiles. |
 | `METRICS_PORT`       | `9464`      | Plain-HTTP Prometheus-format metrics. `0` turns them off. Keep this off public networks. |
 | `METRICS_HOST`       | `0.0.0.0`   | Interface for the metrics port.                                                          |
 | `BASE_FONT_PATH`     | DejaVu Sans | Font whose glyph shapes the per-session scrambled font is built from.                    |

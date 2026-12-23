@@ -108,7 +108,7 @@ services:
       # PROXY protocol line from the proxy container and from nothing else. Not published.
       PROXY_PROTOCOL_PORT: '8445'
       PROXY_PROTOCOL_TRUSTED: proxy
-      # Key backend (deploy/README.md "Key backends"): `file` (default) keeps the KEK in
+      # Key backend (site/install/key-backends.md): `file` (default) keeps the KEK in
       # server/.kms/kek.bin and signs licenses with pki/out/pq/license; `kmip` uses the
       # Eviden KMS of profile `kms` for both, `openbao` the OpenBao of profile `openbao`.
       # Set KMS_PROVIDER in the shell before `up`. LICENSE_SIGNER overrides the signer alone.
@@ -162,7 +162,7 @@ services:
         condition: service_completed_successfully
         required: false
 
-  # Logs and audit events (deploy/README.md "Logs and audit events"):
+  # Logs and audit events (site/monitor/logs-and-audit.md):
   #   docker compose --profile opensearch up -d
   # audit-shipper reads new audit_log rows and posts them to Vector, which also reads the
   # RUDRM containers' logs and scrapes the server's metrics (nuxt-mtls:9464), and writes all
@@ -356,7 +356,7 @@ services:
   # --- Key backend: Eviden KMS (formerly Cosmian KMS), profile `kms` -------------------------
   # A KMIP server holding the KEK and the license-signing key, non-exportable; the RUDRM server
   # sends it DEKs to wrap and data to sign (KMS_PROVIDER=kmip). Stands in for an enterprise
-  # KMS or HSM: see deploy/README.md "Key backends". BSL 1.1 license (production use is free
+  # KMS or HSM: see site/install/key-backends.md. BSL 1.1 license (production use is free
   # up to 2 vCPUs). Nothing is published; the server reaches it over mTLS as rudrm-server.
   kms-certs:
     image: alpine/openssl:latest

@@ -12,12 +12,12 @@ import { clipGrants, content, policies, segments } from "../db/schema";
 import type { MtlsContext } from "../middleware/mtls";
 import { getEffectiveAccess } from "../utils/access";
 import { appendAudit } from "../utils/audit";
-import { assertWithinShare, CLIP_FLAG } from "../utils/clip-issue";
+import { assertWithinShare } from "../utils/clip-issue";
 import { cleanRange, formatClipRef } from "../utils/clip-ref";
 import { assertClipFits } from "../utils/clip-segments";
 import { assertUuid } from "../utils/ids";
 import { signClipGrant, type ClipGrantPayload } from "../utils/license-token";
-import type { Tier } from "../utils/policy";
+import { CLIP_FLAG, type Tier } from "../utils/policy";
 
 // How long a grant can sit unredeemed in the "Authorized clips" pane.
 // Short on purpose: it's a hand-off token, not an access grant - the

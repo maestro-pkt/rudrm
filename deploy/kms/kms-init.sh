@@ -9,7 +9,7 @@
 # Creating an id that already exists is refused by the KMS (Object_Already_Exists) and is fine
 # here, so the job is safe to rerun. It then exports the license key's public half (SPKI DER,
 # hex) to /kms-state for kms-license-cert to certify. The KMIP JSON is the same the server's
-# utils/kmip.ts speaks; see deploy/README.md "Key backends".
+# utils/kmip.ts speaks; see site/install/key-backends.md.
 #
 # Environment: KMIP_URL (default https://kms:9998), KMIP_KEK_ID and
 # KMIP_LICENSE_KEY_ID (defaults rudrm-kek / rudrm-license). No arguments.

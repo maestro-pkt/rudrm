@@ -1,5 +1,5 @@
 # Prometheus for the dev stack (deploy/docker-compose.yml, profile "monitoring").
-# See deploy/README.md "Monitoring". Scrapes run over the compose network.
+# See site/monitor/metrics.md. Scrapes run over the compose network.
 global:
   scrape_interval: 15s
   evaluation_interval: 15s

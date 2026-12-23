@@ -16,6 +16,12 @@ export function isTier(value: unknown): value is Tier {
   return value === "E" || value === "D";
 }
 
+/** The apps a clip can go to. */
+export type ClipApp = "word" | "ppt" | "outlook";
+
+/** The `policies` column that allows each app. */
+export const CLIP_FLAG = { word: "canClipWord", ppt: "canClipPpt", outlook: "canClipOutlook" } as const;
+
 /** An item's window and defaults: valid from `notBefore` to `notAfter`, default lease TTL, offline grace, and the tier superset. */
 export interface PolicyWindow {
   notBefore: Date;

@@ -1,4 +1,4 @@
-# RUDRM front door (compose profile `proxy`; deploy/README.md "Single front door").
+# RUDRM front door (compose profile `proxy`; site/install/front-door.md).
 #
 # One port, routed by the host name the client asks for (TLS SNI), without decrypting:
 #   - the app (any name not listed below, or no name) is passed through untouched to

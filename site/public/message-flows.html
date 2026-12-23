@@ -306,7 +306,7 @@
         protected viewer (diagram 9). Vector scrapes the server's metrics every 30 s on a separate
         plain-HTTP port that isn't published outside the compose network, into OpenSearch, where
         the alerts run as Alerting monitors; the metrics carry no people or content identifiers
-        (2026-12-12, <code>deploy/README.md</code> "Monitoring"; Prometheus and Grafana were removed
+        (2026-12-12, <code>site/monitor/metrics.md</code>; Prometheus and Grafana were removed
         the same day).
         The audit log and the containers' logs are copied to OpenSearch for search and alerting
         (diagram 15). An optional nginx front door (compose profile <code>proxy</code>) can sit in front of
@@ -316,7 +316,7 @@
         <code>KMS_PROVIDER=kmip</code> (Eviden KMS, profile <code>kms</code>) or <code>openbao</code>
         (OpenBao Transit, profile <code>openbao</code>), the KEK and the license-signing key live in
         that key server, not exportable: the server sends DEKs to wrap and bytes to sign over mTLS,
-        and never holds either key (<code>deploy/README.md</code> "Key backends").
+        and never holds either key (<code>site/install/key-backends.md</code>).
       </figcaption>
     </figure>
   </section>
@@ -768,7 +768,7 @@
           <text x="162" y="406" class="msg-label">200 { revoked: true }</text>
 
           <text x="34" y="472" class="step-num">10</text>
-          <text x="545" y="456" class="msg-label">no push (offline, or a policy edit): renew at 80%</text>
+          <text x="545" y="456" class="msg-label">no push (offline, or window closed): renew at 80%</text>
           <line x1="825" y1="476" x2="265" y2="476" class="msg" marker-end="url(#arrow-7)" />
           <text x="545" y="496" class="msg-label">POST /api/lease { previousLeaseId }</text>
 
@@ -790,7 +790,7 @@
         it already had open, not by polling. Step 8 is the viewer acting on it: the page blanks,
         the decrypt Worker drops every key and plaintext it held and is terminated, and nothing
         re-renders on refocus. Steps 10 to 13 cover a viewer that missed the push, and access that
-        ended without one (a policy edit turning View off, the window closing): the viewer renews
+        ended without one (the window closing): the viewer renews
         its lease at 80% of its life, the server re-checks everything from Postgres, and a refusal
         wipes the page the same way. If the lease simply runs out (a background tab, the network
         down), the viewer wipes at expiry on its own. The server pushes a <code>ready</code> event
@@ -1121,7 +1121,7 @@
     <h2>Policy edit &amp; cascade revocation</h2>
     <figure>
       <div class="diagram-frame">
-        <svg viewBox="0 0 900 520" role="img" aria-label="Sequence diagram: the creator saves a policy change from the console; the server validates the merged state, writes it in one transaction, then reconciles access: shares whose sharer lost access are revoked, then licenses whose holder no longer has access, each pushed over SSE to open viewers and written to the audit log.">
+        <svg viewBox="0 0 900 520" role="img" aria-label="Sequence diagram: the creator saves a policy change from the console; the server validates the merged state, writes it in one transaction, then reconciles access: shares whose sharer lost access are revoked, then licenses whose holder no longer has access or whose right is off, each pushed over SSE to open viewers and written to the audit log.">
           <defs>
             <marker id="arrow-11" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
@@ -1159,7 +1159,7 @@
 
           <text x="34" y="292" class="step-num">6</text>
           <line x1="290" y1="296" x2="490" y2="296" class="msg msg-danger" marker-end="url(#arrow-11)" />
-          <text x="392" y="286" class="msg-label">revoke licenses without access</text>
+          <text x="392" y="286" class="msg-label">revoke licenses: no access or right</text>
 
           <text x="34" y="332" class="step-num">7</text>
           <line x1="290" y1="336" x2="680" y2="336" class="msg" marker-end="url(#arrow-11)" />
@@ -1179,10 +1179,11 @@
         </svg>
       </div>
       <figcaption>
-        Removing a recipient, narrowing their tiers, dropping a tier from the item, revoking a share
-        or revoking the whole item all end in step 4. Shares are revoked first and repeatedly until
-        nothing changes, because a share is only as good as its sharer's own access; then any live
-        license whose holder no longer has access at its tier goes. Each revocation is pushed and
+        Removing a recipient, narrowing their tiers, dropping a tier from the item, turning a right
+        off, revoking a share or revoking the whole item all end in step 4. Shares are revoked first
+        and repeatedly until nothing changes, because a share lasts only while its sharer could make
+        it again; then any live license goes whose holder no longer has access at its tier, or whose
+        right (View, or a clip's app) is off. Each revocation is pushed and
         audited like a manual one (diagram 7). A key-lifetime change needs no revocation: the next
         lease uses it. Audit appends take a Postgres advisory lock so concurrent writers can't fork
         the hash chain.
@@ -1507,8 +1508,7 @@
         </svg>
       </div>
       <figcaption>
-        Added 2026-12-12, after a side-by-side trial against Loki (<code>deploy/README.md</code>
-        "Logs and audit events"). Postgres stays the record; OpenSearch is a searchable copy that
+        Added 2026-12-12, after a side-by-side trial against Loki (<code>site/monitor/logs-and-audit.md</code>). Postgres stays the record; OpenSearch is a searchable copy that
         can be rebuilt by replaying from the start. That's safe because step 7 uses the audit id as
         the document id. The shipper only reads (step 2) and adds what an investigator needs:
         the actor's and target's emails, and whether each row's <code>prev_hash</code> links to
