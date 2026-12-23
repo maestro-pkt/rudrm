@@ -2,8 +2,8 @@
 layout: home
 hero:
   name: RUDRM
-  text: Take a document back, even while they're reading it
-  tagline: Self-hosted rights management for text and images. The file is never handed over - readers get keys that last minutes. Open source, Apache-2.0.
+  text: Sharing that keeps both sides in control
+  tagline: Self-hosted rights management for text and images. Readers ask, creators decide — and the file is never handed over. Open source, Apache-2.0.
   image:
     src: /icon-yellow.svg
     alt: RUDRM logo

@@ -209,7 +209,7 @@ function move(ctx, on, target, x1, y1, x2, y2, o = {}) {
 startSection("Introduction");
 {
   const ctx = newSlide("TITLE", null,
-    "RUDRM lets a creator decide who can read a piece of text or an image, on what kind of device, for how long, and take it back at any time. Everything that crosses the network is protected with post-quantum cryptography. This deck covers how it works, how it was tested, and an honest look at its strengths and weaknesses.");
+    "RUDRM lets readers do their work with protected text and images — read, ask for more time, share a part, clip, or ask to print — inside rules the creator sets, and keeps the creator aware of every ask. Anything that crosses the network is protected with post-quantum cryptography. This deck covers how it works, how it was tested, and an honest look at its strengths and weaknesses.");
   ctx.s.addText("RUDRM", { placeholder: "title" });
   ctx.s.addText("Reasonable Use Digital Rights Management (roo-drum): text and images, built for the post-quantum era", { placeholder: "body" });
   const t = text(ctx, "How it works, how it was tested, and where it is still weak", { x: 0.8, y: 4.75, w: 9, h: 0.45, fontSize: 18, color: COL.amber });
@@ -221,12 +221,12 @@ startSection("Introduction");
 // ---- 2 what it does
 {
   const ctx = newSlide("CONTENT", "What RUDRM does",
-    "Four moves. A creator writes something: text, an image, or a document mixing both. They address it to specific people and choose, per person, which devices it may open on and how long keys last. Recipients read it in Chrome or Edge, or clip it into Word or PowerPoint. And the creator can take it back at any time: open copies go blank within seconds.");
+    "Four moves, going both ways. A creator writes something: text, an image, or a document mixing both. They address it to specific people and choose, per person, which devices it may open on and how long keys last. Recipients read it in Chrome or Edge, or clip it into Word or PowerPoint — and they can ask for more time, share a part, or ask to print. The creator sees each ask and decides. Revocation is there when it's needed: open copies go blank within seconds.");
   const items = [
     ["LuPenLine", "Write", "A creator writes text, uploads an image, or builds a document with both."],
     ["LuUsers", "Address", "They pick who may open it, on which kind of device, and for how long."],
-    ["LuEye", "View", "Recipients read it in Chrome or Edge, or clip it into Word or PowerPoint."],
-    ["LuBan", "Revoke", "The creator can take it back at any time. Open copies go blank."],
+    ["LuEye", "Use and ask", "Recipients read in Chrome or Edge, clip into Word or PowerPoint, ask for more time, share a part, or ask to print."],
+    ["LuBan", "Decide", "The creator sees each ask and decides. When they have to, revocation blanks open copies."],
   ];
   const w = 2.7, gap = 0.45, y = 1.75, h = 3.55;
   for (let i = 0; i < items.length; i++) {

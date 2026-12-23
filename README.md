@@ -3,7 +3,8 @@
 **RUDRM** (*roo-drum*): **R**easonable **U**se **D**igital **R**ights **M**anagement.
 
 RUDRM lets the person who writes something decide who may read it, for how long, and whether they may
-share, copy or print it, even after it has been sent. It protects text, images and documents (no audio
+share, copy or print it — and lets readers ask for more time, share a part, clip, or ask to print
+within those rules, with the creator deciding each ask. It protects text, images and documents (no audio
 or video) with post-quantum cryptography. People sign in with certificates, not passwords.
 
 Readers use Chrome or Edge, and can clip into Word or PowerPoint where an add-in keeps protecting

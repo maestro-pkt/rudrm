@@ -32,7 +32,7 @@ const shots = landing.shots.map((s) => ({ ...s, img: shotsByFile[s.img] ?? s.img
 <template>
   <main class="lp">
     <section class="hero">
-      <h1>Take a document back, even while they're reading it.</h1>
+      <h1>Sharing that keeps both sides in control.</h1>
       <p class="lede">{{ hero.lede }}</p>
       <figure class="frame">
         <img :src="viewer" :width="hero.viewer.w" :height="hero.viewer.h" :alt="hero.viewer.alt" fetchpriority="high">

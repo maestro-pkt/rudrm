@@ -3,7 +3,7 @@ TODO:
 - [x] make git.thegoobs.com auto-build and run tests
   - [x] can be done for the node backend pieces
   - [x] how would it work for the windows pieces?
-  - [ ] On linux and mac systems could an equivilent agent be created to safely manage Tier E access to content?
+  - [x] On linux and mac systems could an equivilent agent be created to safely manage Tier E access to content?
     - [ ] What about on Android and iOs?
   - [ ] how would test failures be visible?
 
@@ -11,14 +11,24 @@ TODO:
 
 - [x] clean up leaked forgejo token
 - [ ] set up push from forgejo to github
-- [ ] make githun create the static landing page/docs site.
+- [ ] make github create the static landing page/docs site.
+
+- [ ] we own rudrm.org, so set it up behind traefik and add a cloudflare tunnel for it.
 - [ ] set up example.rudrm.org for people to experiment with
 - [ ] set up pki.rudrm.org for people to experiment with that offers 1 week keys
 
 - [ ] check licenses of bundled software
-- [ ] consider a SBOM (software bill of materials)
+- [x] consider a SBOM (software bill of materials)
 - [ ] Add AI guided caveat to README.md. 30+ years of dev guiding and evaluating what the AI produced.
-- [ ] add LICENSE to installer
+- [x] add LICENSE to installer
+
+- [x] I dont love how the marketing plan changed the landing page to focus on the content owner turning content off. The point of RUDRM is to enable some back and forth between the end-user and the content creators. Yes, the content creators can turn content off whenever they want; but they can do that with any other DRM. RUDRM tries to strike a balance between what a user may want/need to do with content and the content creator maintaining awareness and control; but flexible control.
+
+- [ ] ASk for the instructions to re-enroll a device manually. It involved disabling rudrm, deleting a seed or flood and re-enabling rudrm
+
+- [ ] What happens when Word or Powerpoint is forwarded to someone other than the recipient?
+
+- [ ] Write a setup script that checks out the code, asks questions about domain, openbao/evian KMS, builds msi installer for that domain, generates random values where proper.
 
 ---
 
@@ -28,31 +38,34 @@ We want to create a new section of the "site" page that shows what is happening 
 
 The scenarios are:
 
-- [ ] RUDRM is installed on Alice's computer that does not have TPM
+- [x] RUDRM is installed on Alice's computer that does not have TPM
   - [ ] RUDRM admin reviews the risk and rejects alice's computer
-- [ ] Bob sends Alice a piece of content to view
-  - [ ] Show what Alice can do on a non-TPM computer
 
-- [ ] RUDRM is installed on Alice's computer with TPM
-  - [ ] RUDRM admin approves the computer
-- [ ] Alice logs in and creates content and sends to Bob
-- [ ] Bob logs in and views content on Tier-D
-- [ ] Bob logs in to a computer with TPM and views content on Tier-E
-- [ ] Bob copies a snippet to word
-- [ ] Bob copies a snippet to Powerpoint
-- [ ] Bob requests print
-  - [ ] Alice approves print
-    - [ ] Bob prints
-  - [ ] Alice denies print
+** this doesnt match functionality**
 
-- [ ] Suggest other scenario workflows that would exercise portions of RUDRM that haven't been shown yet.
+- [x] Bob sends Alice a piece of content to view
+  - [x] Show what Alice can do on a non-TPM computer
+
+- [x] RUDRM is installed on Alice's computer with TPM
+  - [x] RUDRM admin approves the computer
+- [x] Alice logs in and creates content and sends to Bob
+- [x] Bob logs in and views content on Tier-D
+- [x] Bob logs in to a computer with TPM and views content on Tier-E
+- [x] Bob copies a snippet to word
+- [x] Bob copies a snippet to Powerpoint
+- [x] Bob requests print
+  - [x] Alice approves print
+    - [x] Bob prints
+  - [x] Alice denies print
+
+- [x] Suggest other scenario workflows that would exercise portions of RUDRM that haven't been shown yet.
 
 ---
 
 - [ ] explain that a Tier-E browser/OS inside of a VM didn't detect when a screenshot was done in the host OS. From Windows 11 i was able to screenshot a Tier-E windows 11 instance inside of Virtualbox with TPM 2.0 enabled.
   - [ ] Can the protected viewer detect if it is inside of a VM?
 
-## Add license to repo and installs
+- [x] Add license to repo and installs
 
 ```
 • Use Apache 2.0 for the installer and write the LICENSE file so contributors and users deal with a single legal framework.
@@ -118,18 +131,6 @@ Opened in the RUDRM protected viewer. Look for its window." That message isn't t
 - [x] use RUDRM logo for agent in the taskbar
 - [x] The dialog message that is displayed when the device hasn't been approved is not clear. It says "The protected viewer couldn't open. device service: this device isn't enrolled; not enrolled yet; the service is asking the server to enroll this machine (or set DeviceKey)"
 
-```
-The MSI built: S:\DRM\deploy\msi\out\rudrm-1.0.3.msi. I haven't installed it or run check-msi.ps1 on it.
-
-Cause: the earlier machine wipe deleted the self-signed add-in signing cert and the gitignored Rudrm.Word.csproj.user that names its thumbprint. Without them, VSTO won't build.
-
-What I did:
-- New cert: I made a self-signed code-signing cert, CN=RUDRM Dev Add-in Signing (local, self-signed), in CurrentUser\My. It is valid for 3 years, and its thumbprint is 3279480220FBDDBC5DCE4C1C619D46FB8C1D8394.
-- Signing config: I wrote Rudrm.Word.csproj.user pointing at it, and copied it to Rudrm.PowerPoint.csproj.user, which hit the same error. Both files are gitignored through office-addin/.gitignore.
-
-Because the cert is self-signed, the VSTO manifests are signed by an unverified publisher. Anyone installing this MSI gets the "unverified publisher" prompt for the Office add-ins. For an MSI you ship to others, you'll want a real code-signing cert in place of this one.
-```
-
 ## documentation
 
 - [ ] use the information from @.agents/product-marketing.md and the landing page to better describe what RUDRM is.
@@ -163,7 +164,8 @@ But there isn't anything listening on 4443 after I run ~/dev/rudrm/deploy$ docke
 - [ ] unknown - rudrm-agent isn't answering (from powerpoint) also says rudrm-agent is not running (no pipe rudrm-agent.peste), start rudrm-agent pipe-server
 - [ ] need better error messages in RUDRM office add-on when a user isn't logged in. Explain to them what to do. Do not limit the message to the existing user box in the add-in. Show a notice message
 - [x] In the office add-in, when clicking on a list item in "protected regions in this document", the document should scroll to that protected item and highlight it.
-- [ ] Would the RUDRM approach also work with MS Outlook? Could clips or documents be shared via outlook and still validated by the RUDRM backend before the recipient would be exposed to the content? Or if the recipient wasn't authorized, a message would be displayed in place of the content?
+- [x] Would the RUDRM approach also work with MS Outlook? Could clips or documents be shared via outlook and still validated by the RUDRM backend before the recipient would be exposed to the content? Or if the recipient wasn't authorized, a message would be displayed in place of the content?
+  - [x] Answered: yes for classic desktop Outlook (third VSTO sibling to Word/PowerPoint); the email carries a key-free stub (placeholder + content/range reference, no grant/license/ciphertext) and the server validates the _reader_ (cert + device + current access) at read time — unauthorized readers see the placeholder. New Outlook / web / mobile get stub + viewer link only. Design drafted: `site/history/outlook-clip-design.md` (steps, acceptance, threat-model deltas T-30/T-18/T-43, docs+marketing updates). Not built.
 
 ## Misc
 
@@ -174,7 +176,7 @@ But there isn't anything listening on 4443 after I run ~/dev/rudrm/deploy$ docke
 
 ## installer
 
-- [ ] Insert some kind of license (Apache 2.0)
+- [x] Insert some kind of license (Apache 2.0)
 
 - [ ] The seed script is still trying to use device keys. Is that needed or valid any more?
 

@@ -75,7 +75,8 @@ account can read. A drive letter mapped for your own sign-in is refused. An inst
 - `C:\ProgramData\RUDRM\msi-setup.log` — the setup script's reason (bad `CABUNDLE`, unreadable CA
   file, browser policy refused, and so on). Also holds a `WARNING` line, on an install that
   otherwise succeeds, when the bundle's roots are not trusted on this PC and `TRUSTCA` was not set,
-  or when no TPM 2.0 was detected (this machine can then support at most Tier D).
+  or when no TPM 2.0 was detected (this machine can then support at most Tier D; with Tier E or
+  Office selected, setup installs Tier D only on such a PC and writes no Tier E browser policy).
 - The newest `MSI*.LOG` in the installing user's `%TEMP%` folder — the verbose Windows Installer
   log of the whole install, written for every install (interactive or `/qn`). `/l*v <path>` names
   a fixed file instead.

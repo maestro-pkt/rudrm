@@ -74,3 +74,19 @@ What the device key doesn't prove:
 - There is no TPM quote or EK chain, so it doesn't show that the machine booted clean or is unmodified. You are trusting the admin who enrolled it.
 - The signed-in user can still tamper with the page inside the protected viewer using their own root cert and proxy (T-20). Tier E raises the cost a lot, but it doesn't make the content safe from a determined recipient.
 - In dev, the key is a PEM file (DeviceKey), so there it proves only that someone has the file.
+
+## Manually re-register a device to the server
+
+To send a fresh join request (the service posts automatically — there is no manual join command; a restart makes it ask immediately instead of within 5 minutes):
+
+1. Open an elevated PowerShell, delete the orphaned seed so fresh TPM keys and a new device identity are created:
+
+```powershell
+Stop-Service RudrmDevice
+Remove-Item C:\ProgramData\RUDRM\device\seed.sealed -Force
+Remove-Item C:\ProgramData\RUDRM\enrollment.json, C:\ProgramData\RUDRM\enrolment.json -Force -ErrorAction SilentlyContinue
+Start-Service RudrmDevice
+Get-Content C:\ProgramData\RUDRM\enrollment.json   # expect status "pending" + a code
+```
+
+2. Approve that code under Admin → Devices on the server. If it still errors, the detail is in C:\ProgramData\RUDRM\device\service.log.

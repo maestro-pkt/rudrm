@@ -4,7 +4,7 @@
 // error. Needs the stack up and seeded.
 import { expect, shot, test } from "./fixtures";
 
-const HEADLINE = "Take a document back, even while they're reading it.";
+const HEADLINE = "Sharing that keeps both sides in control.";
 const SIGN_IN = "Sign in to open a protected document";
 
 test.describe("landing page", () => {

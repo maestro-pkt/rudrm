@@ -1,6 +1,6 @@
 {
   "hero": {
-    "lede": "RUDRM protects text and images with post-quantum encryption. People read in the browser they already have, for the time you allow, and you can take it back while they are reading.",
+    "lede": "RUDRM is post-quantum rights management for text and images that keeps the conversation open. Readers open documents in the browser they already have, ask for more time, share a part, clip into Word or PowerPoint, or ask to print — and the creator sees each ask and decides. Revocation is there when it's needed, but it isn't the point.",
     "viewer": {
       "img": "viewer.jpg",
       "w": 1280,
@@ -11,16 +11,20 @@
   },
   "reasons": [
     {
-      "title": "Take it back while they are reading",
-      "body": "Revoke someone and the page they have open goes blank. The file is never handed over: the server lends a key for each part, the key lasts minutes, and every renewal checks the rules again."
+      "title": "Readers ask, creators decide",
+      "body": "When access runs out, a reader asks the creator for more time. When they need to pass a part on, they share it from the viewer, never wider than what they hold. They can ask to print, and each print is approved individually. The creator stays in the loop on every step — not just the last one."
     },
     {
-      "title": "Readers can ask for more, and the owner decides",
-      "body": "When access runs out, a reader asks the owner for more time. When they need to pass a part on, they share it from the viewer, never wider than what they hold. A reader can ask to print, and the owner approves each print. Every answer is the owner's, one person at a time."
+      "title": "Flexible control, per person",
+      "body": "Choose who, on which devices, for how long, and whether they may share a part, clip into Word or PowerPoint, or ask to print — per person, not one switch for everyone. A share can only ever be narrower than what the sharer has."
     },
     {
       "title": "Into Word and PowerPoint, still protected",
-      "body": "Where the owner allows it, a reader sends the text, or just the selected part, into Word or PowerPoint. The copy stays locked to the reader and expires with their access, and the saved .docx or .pptx holds no readable text."
+      "body": "Where the rules allow it, a reader sends the text, or just the selected part, into Word or PowerPoint. The copy stays locked to the reader and expires with their access, and the saved .docx or .pptx holds no readable text."
+    },
+    {
+      "title": "Take it back when you have to",
+      "body": "Any DRM can turn content off. RUDRM can too — revoke someone and the page they have open goes blank — but that's the safety valve, not the headline. Keys that last minutes and renewals that re-check the rules mean most changes take effect without a confrontation."
     },
     {
       "title": "Your ID on every line, and still easy to read",
@@ -35,10 +39,6 @@
       "body": "Your server, your certificate authority, your key store. Nothing phones home and no outside rights service sits in the path. It is open source under Apache-2.0."
     },
     {
-      "title": "Rules per person, never wider than the source",
-      "body": "Choose who, on which devices, for how long, and whether they may share a part or clip it into Word. A share can only ever be narrower than what the sharer has."
-    },
-    {
       "title": "Two honest tiers",
       "body": "Tier D works in any Chrome or Edge with nothing installed: watermarks, scrambled fonts, copy blocking. Tier E, on a managed Windows PC, also blocks screen capture. You pick per item and per person."
     },
@@ -50,7 +50,7 @@
   "useCases": [
     {
       "title": "Board and deal papers",
-      "body": "Send a pack to named people for the week of the meeting. When the deal falls through, take it back."
+      "body": "Send a pack to named people for the week of the meeting. If the deal slips, they ask for more time — or you close it."
     },
     {
       "title": "Legal and advisers",
@@ -95,7 +95,7 @@
       "w": 1280,
       "h": 800,
       "title": "Readers see what is theirs",
-      "body": "Items sent to you and parts others shared with you sit in one list. When access runs out you can ask the owner for more time instead of hitting a dead end.",
+      "body": "Items sent to you and parts others shared with you sit in one list. When access runs out you can ask the creator for more time instead of hitting a dead end.",
       "alt": "The Shared with me page listing an item sent to a reader."
     }
   ],

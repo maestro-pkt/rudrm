@@ -8,8 +8,8 @@
 > nothing there is a quote from a real user.
 
 ## Product Overview
-**One-liner:** RUDRM (*roo-drum*) is open-source, post-quantum rights management for text and images: you decide who reads what, on which kind of device, for how long, and take it back at any time.
-**What it does:** A creator writes or uploads text, images or mixed documents, addresses them to named people, and sets per-person rules (which devices, how long, whether they may share a part or clip it into Word or PowerPoint). Readers view in an ordinary Chrome or Edge, or, on managed Windows machines, in a capture-protected viewer. Every key crosses the wire under post-quantum cryptography, licenses are bound to the reader's certificate, and revocation blanks screens that are already open.
+**One-liner:** RUDRM (*roo-drum*) is open-source, post-quantum rights management for text and images: readers can read, ask for more time, share a part, clip, or ask to print — within the rules the creator set — and the creator sees each ask and decides. Revocation exists when it's needed, but it isn't the point.
+**What it does:** A creator writes or uploads text, images or mixed documents, addresses them to named people, and sets per-person rules (which devices, how long, whether they may share a part, clip it into Word or PowerPoint, or ask to print). Readers view in an ordinary Chrome or Edge, or, on managed Windows machines, in a capture-protected viewer, and can ask for more time, share a part within their own access, or request a print. Every key crosses the wire under post-quantum cryptography, licenses are bound to the reader's certificate, and — when the creator has to — revocation blanks screens that are already open.
 **Product category:** Document / information rights management (DRM, IRM, "secure document sharing"). Searchers use: "document DRM", "information rights management", "secure document viewer", "self-hosted DRM", "post-quantum encryption for documents".
 **Product type:** Self-hosted open-source software: a Nuxt/Node server, a Rust Windows agent, a browser extension and Office add-ins.
 **Business model:** Free and open source under Apache-2.0. No paid tier, no paid support, no hosted version, now or planned.
@@ -20,10 +20,10 @@
 - Security / platform engineers who would deploy and run it.
 - Cryptography and DRM developers who would read, audit and contribute.
 - Content owners (the "creator" in the product) who need the control but don't run servers.
-**Primary use case:** Share a sensitive document with specific people, keep control after it leaves your hands, and be able to take it back.
+**Primary use case:** Share a sensitive document with specific people, keep awareness and flexible control after it leaves your hands, and give readers legitimate ways to do their work within the rules you set.
 **Jobs to be done:**
-- "Let me show this to Bob without giving it to Bob."
-- "Let me take it back after I've shared it, including from screens that are open now."
+- "Let me show this to Bob without giving it to Bob — and let Bob still get his work done."
+- "Let Bob ask for more time, pass a part on, or print — and let me decide each one."
 - "Make what I send now still safe when quantum computers can break today's key exchange." (Harvest-now, decrypt-later.)
 **Use cases:**
 - A board pack or legal draft readable for a week, by named people, on managed laptops only.
@@ -36,8 +36,8 @@
 |---------|-------------|-----------|------------------|
 | Security engineer (deployer) | Owning the keys, auditability, no vendor cloud | Commercial IRM is a black box tied to a vendor's cloud and identity system | Every line is readable; your PKI, your HSM, your server; a threat model that lists what's still open |
 | Crypto / DRM contributor | Real PQ implementations, interesting problems | Little open-source DRM exists to work on, and most "PQ" demos aren't wired end to end | ML-KEM and ML-DSA in Node, Rust and the browser, interoperating in a working system, with tests |
-| Content owner (creator) | Control, simplicity, revocation that works | Once a file is sent it's gone | Per-person rules, revoke in one click, open copies go blank |
-| Reader (recipient) | Getting their work done | DRM that's hostile or blocks normal use | Opens in the browser they have, nothing installed for Tier D; an "ask for more time" button instead of a dead end |
+| Content owner (creator) | Awareness and flexible control, not just an off switch | Once a file is sent it's gone; every DRM can turn content off, none can keep the conversation going | Per-person rules, every reader ask routed to you to decide, revoke when you have to |
+| Reader (recipient) | Getting their work done | DRM that's hostile or blocks normal use | Opens in the browser they have, nothing installed for Tier D; ask for more time, share a part, clip, or ask to print — inside the rules, instead of hitting a dead end |
 
 ## Problems & Pain Points
 **Core problem:** Once you send a document, you lose control of it: it gets forwarded, copied, screenshotted and kept forever, and today's encryption of it may be broken later.
@@ -62,8 +62,8 @@
 - Leases, not files: keys last minutes, live only in memory, and every renewal re-checks the rules. Revocation is pushed to open pages (43 ms to 1.5 s in Chrome tests).
 - Addressing and sharing are separate, and a share can never be wider than its source.
 - A published threat model with the open weaknesses listed.
-**How we do it differently:** The server never hands out a decrypted file. It leases short-lived keys, wrapped under ML-KEM, to a certificate-bound license, for segments of the content.
-**Why that's better:** You can revoke what's already open, inspect every protection, and stay ahead of quantum attacks on key exchange.
+**How we do it differently:** The server never hands out a decrypted file. It leases short-lived keys, wrapped under ML-KEM, to a certificate-bound license, for segments of the content — and every lease renewal re-checks the rules, so endings, extensions, and approvals take effect without handing over a copy.
+**Why that's better:** Readers get legitimate ways to do their work inside the rules, creators stay aware of every ask and decide each one, and revocation — when you need it — still blanks what's open. Plus: you can inspect every protection, and stay ahead of quantum attacks on key exchange.
 **Why people choose us:** **TO CONFIRM** after first external users.
 
 ## Objections

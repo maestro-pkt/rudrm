@@ -231,6 +231,10 @@ export default withMermaid(
               text: 'TPM attestation: design',
               link: '/history/tpm-attestation-design',
             },
+            {
+              text: 'Classic Outlook clips: design',
+              link: '/history/outlook-clip-design',
+            },
           ],
         },
       ],
