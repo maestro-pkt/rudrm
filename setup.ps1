@@ -257,7 +257,7 @@ if ($pkiComplete) {
   $buildPki = -not (Read-YesNo 'Keep it? (A different address needs a new PKI.)' $true)
 }
 if ($buildPki -and (Test-Path $pki) -and @(Get-ChildItem -Force $pki).Count) {
-  Write-Problem "Rebuilding DELETES pki/$pkiName, including its CA keys and any enroll-ca or ek-ca folder in it."
+  Write-Problem "Rebuilding DELETES pki/$pkiName, including its CA keys and any enroll-ca or extra ek-ca certificates in it (the bundled TPM maker list is put back by the PKI build)."
   Write-Problem 'Every certificate issued so far stops working: people need new ones, and PCs need the new root and MSI.'
   if ((Read-Host "Type $pkiName to delete it, or press Enter to stop") -cne $pkiName) { throw 'Stopped. Nothing was changed.' }
 }
@@ -513,9 +513,11 @@ try {
     $adminPasswords[$who] = $password
   }
   if ($attestation -ne 'off') {
-    # Not worth failing the whole setup: without them every PC waits for an administrator.
+    # Refresh the bundled TPM maker list from Microsoft. Not worth failing the whole setup:
+    # make-pki.sh already seeded ek-ca from the committed snapshot, so this only matters
+    # when that snapshot is stale for a very new chip.
     try { & (Join-Path $repo 'pki/tpm-makers.ps1') -Out $pkiName | Out-Host }
-    catch { Write-Problem "Could not get the TPM makers' certificates: $($_.Exception.Message) Every PC will wait for approval until you run: pki/tpm-makers.ps1 -Out $pkiName" }
+    catch { Write-Problem "Could not refresh the TPM makers' certificates: $($_.Exception.Message) The bundled list still applies; run pki/tpm-makers.ps1 -Out $pkiName to update it." }
   }
 
   # The containers write the PKI as root, and make-pki.sh leaves it readable by everyone, CA keys

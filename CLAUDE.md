@@ -615,7 +615,7 @@ report. Agent: `attestation.rs`, `enroll_client::boot_loop`. Tests: `p13-attesta
 `tests/unit/{tpm,boot-log,ek-cert}.test.ts`. **Auto-approval (2026-12-23)**: under `report`/`require` a verified TPM is admitted at once
 (`devices.method = 'tpm'`, `admitAtOnce` in `enrollment.ts`); `turnedAway` keeps a retired/rejected TPM out even with new
 keys. A PC without a TPM 2.0 makes a DPAPI-encrypted file key (`seed.dpapi`), sends `noTpm`, and always waits; approving it sets
-`hardware = exempt`. `pki/tpm-makers.ps1` fills `ek-ca` from Microsoft's TrustedTpm.cab. T-44, T-45. Not yet run with the installed service on a fleet PC.
+`hardware = exempt`. `make-pki.sh` seeds `ek-ca` from the committed snapshot `pki/tpm-makers.pem`; `pki/tpm-makers.ps1` refreshes that snapshot (and the PKI folder) from Microsoft's TrustedTpm.cab. T-44, T-45. Not yet run with the installed service on a fleet PC.
 
 Not implemented: protection of WebView2's renderers,
 Authenticode-signing of the agent. See `agent/README.md`.

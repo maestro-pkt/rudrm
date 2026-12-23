@@ -84,7 +84,10 @@ Off by default. When on, the server checks two things:
 | `report`             | A verified TPM admits a PC at once. Boot results are recorded and shown under **Admin → Devices**, and block nothing. |
 | `require`            | As `report`, and a device works only if its TPM is verified and the boot it is on passed, or an administrator has allowed it. A company certificate alone no longer admits a PC. Any other value means `require`. |
 
-**Before turning it on**, get the TPM makers' certificates (`setup.ps1` does this for you):
+**Before turning it on**, the TPM makers' certificates should already be in place: building the
+PKI (`make-pki.sh`, which `setup.ps1` runs) seeds `ek-ca/tpm-makers.pem` from the committed
+snapshot in `pki/tpm-makers.pem`. To refresh that snapshot from Microsoft's current list — and
+fill the folder again — run:
 
 ```powershell
 .\pki\tpm-makers.ps1            # for pki/out
@@ -93,9 +96,11 @@ Off by default. When on, the server checks two things:
 
 It downloads the list Microsoft keeps of the TPM makers' roots and intermediates (AMD, Infineon,
 Intel, Nuvoton, STMicroelectronics and others), checks Microsoft's signature on Windows, and writes
-`ek-ca/tpm-makers.pem` in that PKI folder, where Docker Compose looks (`DEVICE_EK_CA_DIR`). No
-restart is needed. Run it again when a new model of PC isn't recognized. You can add your own
-`*.crt` or `*.pem` files beside it. The server does not check these certificates for revocation.
+`ek-ca/tpm-makers.pem` in that PKI folder, where Docker Compose looks (`DEVICE_EK_CA_DIR`). It also
+refreshes the committed snapshot `pki/tpm-makers.pem`, so commit that file when you run it and the
+next PKI build starts current. No restart is needed. Run it again when a new model of PC isn't recognized. You can add your own
+`*.crt` or `*.pem` files beside it (a PKI rebuild wipes those; the bundled list is put back). The
+server does not check these certificates for revocation.
 
 A few STMicroelectronics intermediates in the list are malformed and are skipped, so some PCs with
 that maker's chips wait for approval.

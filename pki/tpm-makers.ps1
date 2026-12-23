@@ -6,10 +6,14 @@ Fetches the TPM makers' certificates, so the server can check that a PC's TPM is
 Microsoft collects the root and intermediate certificates of the TPM makers (AMD, Infineon,
 Intel, Nuvoton, STMicroelectronics and others) in one signed file, TrustedTpm.cab. This script
 downloads it, checks Microsoft's signature (on Windows; elsewhere it relies on HTTPS), and writes
-the certificates to pki/<out>/ek-ca/tpm-makers.pem, which DEVICE_EK_CA_DIR points at.
+the certificates to pki/<out>/ek-ca/tpm-makers.pem, which DEVICE_EK_CA_DIR points at. It also
+refreshes the committed snapshot in pki/tpm-makers.pem beside this script, which make-pki.sh
+copies into every fresh PKI's ek-ca, so a new PKI verifies TPMs even offline or before this
+script is ever run. The snapshot goes stale as makers add certificates for new chips; run this
+script again now and then and commit the refreshed snapshot.
 
 Other files in ek-ca are left alone. The server reads the folder for every request, so there is
-nothing to restart. Run it again now and then: makers add certificates for new chips.
+nothing to restart.
 
 Needs Docker, like the other scripts here. Works on Windows and Linux (PowerShell 7).
 
@@ -58,6 +62,10 @@ echo "$n TPM maker certificates written to ek-ca/tpm-makers.pem"
 '@ -replace "`r", ''
   docker run --rm -v "${work}:/work:ro" -v "${pki}:/out" --entrypoint sh alpine:3.22 -c $convert
   if ($LASTEXITCODE) { throw 'Converting the TPM maker certificates failed. Nothing was changed.' }
+  # Refresh the committed snapshot make-pki.sh seeds from (same download, so
+  # -Out only chooses which PKI folder is filled as well).
+  Copy-Item -LiteralPath (Join-Path $pki 'ek-ca/tpm-makers.pem') -Destination (Join-Path $PSScriptRoot 'tpm-makers.pem') -Force
+  Write-Host 'Refreshed the committed snapshot pki/tpm-makers.pem (commit it).'
 } finally {
   Remove-Item -LiteralPath $work -Recurse -Force
 }

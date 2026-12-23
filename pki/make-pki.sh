@@ -52,6 +52,16 @@ case "$ONLY" in ""|classical|pq) ;; *) echo "PKI_ONLY must be classical or pq" >
 if [ -z "$ONLY" ]; then rm -rf "$OUT"; else rm -rf "$OUT/$ONLY"; fi
 mkdir -p "$OUT"
 
+# TPM maker certificates (the server's DEVICE_EK_CA_DIR): seed the committed
+# snapshot beside this script, so a fresh PKI can verify TPMs at once and a
+# rebuild puts the bundled list back (extra *.pem/*.crt files are wiped with
+# $OUT, as before). Refresh the snapshot with pki/tpm-makers.ps1, which
+# downloads Microsoft's TrustedTpm.cab. No snapshot file = no ek-ca, as before.
+if [ -f "$HERE/tpm-makers.pem" ]; then
+  mkdir -p "$OUT/ek-ca"
+  cp "$HERE/tpm-makers.pem" "$OUT/ek-ca/tpm-makers.pem"
+fi
+
 # ---------------------------------------------------------------------------
 # helpers
 # ---------------------------------------------------------------------------
