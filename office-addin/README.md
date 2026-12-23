@@ -58,7 +58,10 @@ The add-in never talks to the server and never holds a key. Every server call go
 5. **Save:** the add-in cancels Word's save and does its own instead. It strips every region to
    its placeholder, saves (showing Save As when Word would have), then restores the plaintext,
    all synchronously, so no dialog in between can save plaintext. Closing the document prompts
-   through the add-in for the same reason. AutoSave is turned off for these documents.
+   through the add-in for the same reason. AutoSave is turned off for these documents. While a clip shows,
+   Word's AutoRecover and drag and drop are off too, in every open Word document, and the pane says
+   so. The person's own settings come back when no clip shows, or at the next start after a crash. If
+   AutoSave or, in Word, one of these settings can't be turned off, the region stays a placeholder.
 6. **Blocking** (`DrmRibbon.xml`): Copy and Cut are blocked when the selection touches a region.
    Print, quick print, send as attachment, email as PDF, and screen clipping are blocked while
    plaintext is shown, and so is `DocumentBeforePrint`. The backstage Print, Share and Export
@@ -90,13 +93,14 @@ Not built, by design or not yet:
 
 Known gaps to record rather than paper over:
 
-- Word's AutoRecover snapshots (`.asd`) can capture plaintext while it is on screen. Disable
-  AutoRecover by policy (GPO, milestone 8).
+- **PowerPoint's AutoRecover can keep a copy of a clip that is on screen.** PowerPoint reads that
+  setting only at start, so the add-in can't change it; the pane warns while it is on. Turn it off
+  with `deploy/policy/office-autorecover.reg` or Microsoft's Office templates.
 - PowerPoint pictures pass through a plaintext PNG in `%LOCALAPPDATA%\RUDRM\tmp` for milliseconds
   (the object model can't take a picture from memory). The folder is owner-only; the file is
   zeroed and deleted, and swept at start-up. A process that can read your profile in that window,
   or after a crash before the next start, can read the picture.
-- Dragging text out of a region isn't blocked.
+- Dragging a region's text out of PowerPoint into another program isn't blocked.
 - The undo stack is cleared after each render, so the user's own undo history goes too.
 - Capture exclusion stops OS capture APIs, not a phone camera.
 - **Any same-user process can automate Word over COM** and read a region's text while it is

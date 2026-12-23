@@ -18,8 +18,11 @@
 //   capture   WDA_EXCLUDEFROMCAPTURE on the document's windows while any
 //             region shows plaintext (in-process; see CaptureExclusion).
 //
-// Known gaps (not paper over): AutoRecover snapshots (.asd) taken while
-// plaintext is on screen; drag-and-drop out of a region; Word's undo stack
+//   settings  AutoRecover and drag and drop are off in all of Word while any
+//             region shows plaintext, and AutoSave for that document. If one
+//             can't be turned off, the region stays a placeholder (SettingHold).
+//
+// Known gap (not paper over): Word's undo stack
 // is cleared after each render so Ctrl+Z can't fetch old placeholder or
 // plaintext states back, which also drops the user's own undo history.
 using System;
@@ -45,8 +48,8 @@ namespace Rudrm.WordAddIn
     /// all it holds. Save replaces Word's own: strip every region, save, then
     /// restore - all synchronously, so no modal dialog in between can save
     /// plaintext (see SaveStripped). Capture exclusion is in-process
-    /// (CaptureExclusion). Known gaps: AutoRecover snapshots (.asd) taken
-    /// while plaintext is on screen; drag-and-drop out of a region; the undo
+    /// (CaptureExclusion). AutoRecover and drag and drop are off in all of Word
+    /// while plaintext shows (SettingHold). Known gap: the undo
     /// stack is cleared after each render so Ctrl+Z can't fetch old states
     /// back, which also drops the user's own undo history.
     /// </remarks>
@@ -57,6 +60,7 @@ namespace Rudrm.WordAddIn
         /// <summary>What a region shows when its clip is not (or no longer) leased.</summary>
         public const string PlaceholderText = "[Protected content: requires RUDRM add-in]";
         private const int MinRenewMs = 5000;
+        private const int SettingsMs = 5000;
 
         private sealed class LiveClip
         {
@@ -76,6 +80,8 @@ namespace Rudrm.WordAddIn
         private readonly AgentClient _agent;
         private readonly Control _ui;
         private readonly List<DocState> _docs = new List<DocState>();
+        private readonly SettingHold[] _holds;
+        private readonly Timer _settings;
         private bool _inOwnSave;
 
         /// <summary>Raised whenever clip state changes, so the ribbon and panes can refresh.</summary>
@@ -92,6 +98,70 @@ namespace Rudrm.WordAddIn
             // the thread pool, and their results are marshalled back here.
             _ui = new Control();
             _ui.CreateControl();
+            _holds = new[]
+            {
+                new SettingHold("Word AutoRecover", () => _app.Options.SaveInterval, v => _app.Options.SaveInterval = v),
+                new SettingHold("Word drag and drop", () => _app.Options.AllowDragAndDrop ? 1 : 0, v => _app.Options.AllowDragAndDrop = v != 0),
+            };
+            _settings = new Timer { Interval = SettingsMs };
+            _settings.Tick += (s, e) => CheckSettings();
+            _settings.Start();
+        }
+
+        /// <summary>What the person should know while Word's own settings are changed; null otherwise.</summary>
+        public string Notice
+        {
+            get
+            {
+                return _holds.Any(h => h.Held)
+                    ? "While protected content shows, AutoRecover and drag and drop are off in every Word document. Save your work."
+                    : null;
+            }
+        }
+
+        /// <summary>Everything that would copy plaintext to disk or let it be dragged out, off. Throws if something stays on.</summary>
+        private void SecureSettings(Word.Document doc)
+        {
+            var before = Notice;
+            foreach (var h in _holds) h.Hold();
+            DisableAutoSave(doc);
+            if (before == null) _app.StatusBar = Notice;
+        }
+
+        /// <summary>
+        /// Every SettingsMs: turns the settings off again if they were turned on while plaintext shows
+        /// (or hides it), and gives the person's values back when nothing shows any more - also those
+        /// a crashed Word left behind.
+        /// </summary>
+        private void CheckSettings()
+        {
+            if (_inOwnSave) return;
+            var shown = _docs.Where(d => d.Clips.Values.Any(c => c.Paragraphs != null)).ToList();
+            foreach (var st in shown)
+            {
+                try { SecureSettings(st.Doc); }
+                catch (COMException) { } // Word is busy, for example with a dialog: next tick
+                catch (InvalidOperationException e) { HideAll(st, e.Message); }
+            }
+            if (shown.Count == 0) ReleaseSettings();
+        }
+
+        private void ReleaseSettings()
+        {
+            var held = Notice != null;
+            // Another Word may be the one holding them; its values aren't ours to give back.
+            if (!held && System.Diagnostics.Process.GetProcessesByName("WINWORD").Length > 1) return;
+            foreach (var h in _holds)
+            {
+                try { h.Release(); }
+                catch (COMException) { } // next tick, or the next start
+            }
+            if (held) Changed();
+        }
+
+        private void HideAll(DocState st, string reason)
+        {
+            foreach (var id in st.Clips.Where(c => c.Value.Paragraphs != null).Select(c => c.Key).ToList()) Revert(st, id, reason);
         }
 
         /// <summary>The agent client (used by the pane to refresh grants).</summary>
@@ -276,6 +346,12 @@ namespace Rudrm.WordAddIn
         private void Render(DocState st, string licenseId, OpenedClip opened)
         {
             var clip = st.Clips[licenseId];
+            try { SecureSettings(st.Doc); }
+            catch (Exception e) when (e is COMException || e is InvalidOperationException)
+            {
+                Revert(st, licenseId, e.Message);
+                return;
+            }
             // Text, block types and formatting all count: a renewal that only changes a mark re-renders.
             // Pictures count by their hash, so a renewal that returns the same ones doesn't re-insert them.
             var changed = clip.Paragraphs == null || RichLayout.Signature(clip.Paragraphs) != RichLayout.Signature(opened.WithPictures);
@@ -361,7 +437,6 @@ namespace Rudrm.WordAddIn
         {
             var st = Find(doc);
             if (st == null) return;
-            DisableAutoSave(doc);
             var screen = _app.ScreenUpdating;
             _app.ScreenUpdating = false;
             _inOwnSave = true;
@@ -390,6 +465,9 @@ namespace Rudrm.WordAddIn
             finally
             {
                 _inOwnSave = false;
+                // Saving to OneDrive or SharePoint turns AutoSave on.
+                try { SecureSettings(doc); }
+                catch (Exception e) when (e is COMException || e is InvalidOperationException) { HideAll(st, e.Message); }
                 RestoreAll(st);
                 if (savedNow) doc.Saved = true; // restoring isn't an edit
                 _app.ScreenUpdating = screen;
@@ -610,9 +688,12 @@ namespace Rudrm.WordAddIn
 
         private static void DisableAutoSave(Word.Document doc)
         {
-            // plan.md §7: AutoSave off for documents with protected content.
-            // Document.AutoSaveOn is newer than the Office 15 PIA, so late-bound.
-            try { ((dynamic)doc).AutoSaveOn = false; } catch (Exception) { }
+            // AutoSaveOn is newer than the Office 15 PIA, so late-bound. An Office without it has no AutoSave.
+            dynamic d = doc;
+            try { if (!(bool)d.AutoSaveOn) return; }
+            catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { return; }
+            d.AutoSaveOn = false;
+            if ((bool)d.AutoSaveOn) throw new InvalidOperationException("AutoSave can't be turned off for this document");
         }
 
         private static void StopTimer(LiveClip clip)
@@ -658,7 +739,6 @@ namespace Rudrm.WordAddIn
             if (st != null) return st;
             st = new DocState { Doc = doc };
             _docs.Add(st);
-            DisableAutoSave(doc);
             return st;
         }
 
@@ -689,7 +769,9 @@ namespace Rudrm.WordAddIn
         /// <summary>Detach every document and dispose the UI marshaller.</summary>
         public void Dispose()
         {
+            _settings.Dispose();
             foreach (var st in _docs.ToList()) Detach(st.Doc);
+            ReleaseSettings();
             _ui.Dispose();
         }
     }

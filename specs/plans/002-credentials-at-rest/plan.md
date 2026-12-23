@@ -1,6 +1,7 @@
 # Plan: remaining must-fix items from the 2026-12-23 evaluation
 
-Status: A, B and C are built (2026-12-23). D is not.
+Status: A to D are built (2026-12-23). In PowerPoint an add-in can't turn AutoRecover off, so D is a
+warning and an optional policy there.
 
 | Item                                           | Can we fix it?                      | What stays                                                 |
 | ---------------------------------------------- | ----------------------------------- | ---------------------------------------------------------- |

@@ -103,6 +103,7 @@ namespace Rudrm.PowerPointAddIn
         private readonly Control _ui;
         private readonly Timer _guard;
         private readonly List<PresState> _pres = new List<PresState>();
+        private readonly bool _autoRecoverAtStart;
         private bool _inOwnSave;
         private string _captureError;
 
@@ -118,6 +119,7 @@ namespace Rudrm.PowerPointAddIn
             _agent = agent;
             _ui = new Control();
             _ui.CreateControl();
+            _autoRecoverAtStart = AutoRecoverOn();
             _guard = new Timer { Interval = GuardMs };
             _guard.Tick += (s, e) => AddInLog.Guard("guard", Guard);
             _guard.Start();
@@ -313,6 +315,7 @@ namespace Rudrm.PowerPointAddIn
             var clip = st.Clips[licenseId];
             try
             {
+                DisableAutoSave(st.Pres);
                 // The text box holds the text blocks; each picture is its own slot shape below it.
                 var layout = RichLayout.Build(opened.Blocks, "\r", "\v");
                 foreach (var sh in Regions(st.Pres, licenseId)) WriteRegion(st.Pres, sh, layout.Text, layout.Runs);
@@ -348,6 +351,38 @@ namespace Rudrm.PowerPointAddIn
             Changed();
         }
 
+        private void HideAll(PresState st, string reason)
+        {
+            foreach (var id in st.Clips.Where(c => c.Value.Paragraphs != null).Select(c => c.Key).ToList()) Revert(st, id, reason);
+        }
+
+        /// <summary>
+        /// PowerPoint has no way for an add-in to turn AutoRecover off: it reads the setting only when it
+        /// starts. So say so, unless it was off at start (site/install/office-addins.md has the policy).
+        /// </summary>
+        public string Notice
+        {
+            get
+            {
+                return _autoRecoverAtStart
+                    ? "PowerPoint's AutoRecover can keep a copy of protected content on this PC while it shows. To stop that, turn AutoRecover off in File > Options > Save and restart PowerPoint."
+                    : null;
+            }
+        }
+
+        private static bool AutoRecoverOn()
+        {
+            foreach (var root in new[] { @"Software\Policies\Microsoft\Office\", @"Software\Microsoft\Office\" })
+            {
+                using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(root + @"16.0\PowerPoint\Options"))
+                {
+                    var v = k == null ? null : k.GetValue("SaveAutoRecoveryInfo") as int?;
+                    if (v != null) return v != 0;
+                }
+            }
+            return true; // PowerPoint's default
+        }
+
         /// <summary>Every GuardMs: put back any region whose text was edited or
         /// undone, and keep capture exclusion on new windows (slide show,
         /// presenter view, dialogs).</summary>
@@ -356,6 +391,11 @@ namespace Rudrm.PowerPointAddIn
             if (_inOwnSave) return;
             foreach (var st in _pres.ToList())
             {
+                if (st.Clips.Values.Any(c => c.Paragraphs != null))
+                {
+                    try { DisableAutoSave(st.Pres); } // someone may have turned it back on
+                    catch (InvalidOperationException e) { HideAll(st, e.Message); }
+                }
                 foreach (var kv in st.Clips)
                 {
                     var expected = Expected(kv.Value);
@@ -478,7 +518,6 @@ namespace Rudrm.PowerPointAddIn
         {
             var st = Find(pres);
             if (st == null) return false;
-            DisableAutoSave(pres);
             if (path == null && showDialog)
             {
                 // Pick the file before stripping, so nothing is ever left
@@ -511,6 +550,9 @@ namespace Rudrm.PowerPointAddIn
             finally
             {
                 _inOwnSave = false;
+                // Saving to OneDrive or SharePoint turns AutoSave on.
+                try { DisableAutoSave(pres); }
+                catch (Exception e) when (e is COMException || e is InvalidOperationException) { HideAll(st, e.Message); }
                 RestoreAll(st);
                 if (savedNow) pres.Saved = Mso.MsoTriState.msoTrue;
             }
@@ -892,7 +934,12 @@ namespace Rudrm.PowerPointAddIn
 
         private static void DisableAutoSave(PowerPoint.Presentation pres)
         {
-            try { ((dynamic)pres).AutoSaveOn = false; } catch (Exception) { }
+            // AutoSaveOn is newer than the Office 15 PIA, so late-bound. An Office without it has no AutoSave.
+            dynamic d = pres;
+            try { if (!(bool)d.AutoSaveOn) return; }
+            catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { return; }
+            d.AutoSaveOn = false;
+            if ((bool)d.AutoSaveOn) throw new InvalidOperationException("AutoSave can't be turned off for this presentation");
         }
 
         private static void StopTimer(LiveClip clip)
@@ -936,7 +983,6 @@ namespace Rudrm.PowerPointAddIn
             if (st != null) return st;
             st = new PresState { Pres = pres };
             _pres.Add(st);
-            DisableAutoSave(pres);
             return st;
         }
 

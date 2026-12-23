@@ -1,0 +1,12 @@
+Windows Registry Editor Version 5.00
+
+; Optional: turns AutoRecover off in Word and PowerPoint for the current user, so neither keeps a copy
+; of protected content that was on screen. It covers all their documents: people lose unsaved work
+; after a crash. PowerPoint reads it at start. For many PCs, set the same values with Microsoft's Office
+; templates (word16.admx, ppt16.admx): "Save AutoRecover info". See site/install/browser-policy.md.
+
+[HKEY_CURRENT_USER\Software\Microsoft\Office\16.0\PowerPoint\Options]
+"SaveAutoRecoveryInfo"=dword:00000000
+
+[HKEY_CURRENT_USER\Software\Microsoft\Office\16.0\Word\Options]
+"AutosaveInterval"=dword:00000000

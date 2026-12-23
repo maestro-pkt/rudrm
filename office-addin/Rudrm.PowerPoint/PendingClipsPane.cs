@@ -26,6 +26,7 @@ namespace Rudrm.PowerPointAddIn
         private readonly ListBox _list = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false };
         private readonly ListBox _inDoc = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false };
         private readonly Label _status = new Label { Dock = DockStyle.Bottom, Height = 48, ForeColor = Color.DimGray };
+        private readonly Label _notice = new Label { Dock = DockStyle.Bottom, Height = 64, ForeColor = Color.DarkRed, Visible = false };
         private readonly Button _refresh = new Button { Text = "Refresh", Dock = DockStyle.Top };
         // Whose clips these are: the person rudrm-agent acts for (their RUDRM
         // certificate from the Windows store). Read-only here - it's chosen in
@@ -52,6 +53,7 @@ namespace Rudrm.PowerPointAddIn
             _user.Dock = DockStyle.Fill;
             Controls.Add(userRow);
             Controls.Add(_status);
+            Controls.Add(_notice);
 
             _refresh.Click += (s, e) => RefreshPending();
             _insert.Click += (s, e) => InsertSelected();
@@ -117,6 +119,8 @@ namespace Rudrm.PowerPointAddIn
         private void RefreshInDoc()
         {
             _inDoc.Items.Clear();
+            _notice.Text = _clips.Notice ?? "";
+            _notice.Visible = _clips.Notice != null;
             try
             {
                 foreach (var line in _clips.Describe(Globals.ThisAddIn.Application.ActivePresentation)) _inDoc.Items.Add(line);

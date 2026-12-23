@@ -50,3 +50,18 @@ These are persistent machine changes, so each one needs an explicit go-ahead.
 The MSI can write the three RUDRM-specific browser policies itself (`WRITEBROWSERPOLICY=1`,
 [Windows install guide](/install/windows-msi)). On fleets where Group Policy or Intune manages the same lists, install with
 `WRITEBROWSERPOLICY=0` and set them here: a managing policy removes values it did not write.
+
+## Office AutoRecover
+
+Optional. PowerPoint's AutoRecover can write a protected clip that is on screen to the person's profile, and
+the add-in can't stop it. Turning AutoRecover off prevents that, but people then lose unsaved work in **all**
+their presentations after a crash. Word doesn't need it: the add-in turns Word's AutoRecover off while a clip
+shows.
+
+- One person: import `deploy/policy/office-autorecover.reg` as that person, then restart PowerPoint.
+- Many: Microsoft's Office templates, **Save AutoRecover info** under the PowerPoint options, with the box
+  unchecked. For Word the same policy with 0 minutes.
+
+The values are `SaveAutoRecoveryInfo` (PowerPoint, 0 is off) and `AutosaveInterval` (Word, minutes, 0 is off)
+under `HKCU\Software\Microsoft\Office\16.0\<app>\Options`. Checked in PowerPoint 16.0: off at start writes
+no snapshot; changing it while PowerPoint runs does nothing.

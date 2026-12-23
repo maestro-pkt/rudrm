@@ -50,7 +50,8 @@ Run from `server/`:
   decrypts `.env`). Use this for everyday UI/route work.
 - `npm run build` / `npm run start` — build, then run the real mTLS entry (`server.mjs`) on
   `:8443`. This is the one that actually enforces client certs; `npm run dev` never does.
-- `npm run db:generate` — diff `server/db/schema.ts` and write a new SQL migration to `drizzle/`.
+- `npm run db:generate` — diff `server/db/schema.ts` and write a new SQL migration to `drizzle/`. In Docker
+  run it in `nuxt`: `nuxt-mtls` mounts its source and the migrations read-only.
 - `npm run db:migrate` — apply pending migrations. Run it as `docker compose run --rm migrate` from
   `deploy/`: it needs the owner account, and with OpenBao the server signs in as `rudrm_app` (rows only,
   audit log append-only), whose password OpenBao changes daily (`server/db/index.ts`). Postgres's port isn't published to the host
@@ -653,7 +654,9 @@ save** with strip-save-restore done synchronously (a posted restore could run in
 Save As/compatibility dialog *before* the save). Ribbon idMso names were checked against
 Microsoft's Word control list, not written from memory; backstage tasks (e.g.
 `FileSaveAsPdfOrXps`) can't be repurposed, so the Print/Share/Export backstage tabs are hidden
-instead. Gaps listed in `office-addin/README.md` (AutoRecover snapshots, drag-out, undo history).
+instead. While a clip
+shows, `SettingHold` keeps Word's AutoRecover and drag and drop off (check: `dotnet run --project
+office-addin/Rudrm.Word.Live`, real Word, no server); PowerPoint only warns. Other gaps: `office-addin/README.md`.
 Since 2026-12-10 the pane is **Authorized clips**: new grants from the viewer plus the clips
 already in the file; inserting one of the latter adds another region with the same license
 (`ClipManager.InsertCopy`, no new grant; every region of a license renders, reverts and strips
