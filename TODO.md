@@ -24,11 +24,14 @@ TODO:
 
 - [x] I dont love how the marketing plan changed the landing page to focus on the content owner turning content off. The point of RUDRM is to enable some back and forth between the end-user and the content creators. Yes, the content creators can turn content off whenever they want; but they can do that with any other DRM. RUDRM tries to strike a balance between what a user may want/need to do with content and the content creator maintaining awareness and control; but flexible control.
 
-- [ ] ASk for the instructions to re-enroll a device manually. It involved disabling rudrm, deleting a seed or flood and re-enabling rudrm
+- [x] ASk for the instructions to re-enroll a device manually. It involved disabling rudrm, deleting a seed or flood and re-enabling rudrm
 
 - [ ] What happens when Word or Powerpoint is forwarded to someone other than the recipient?
 
-- [ ] Write a setup script that checks out the code, asks questions about domain, openbao/evian KMS, builds msi installer for that domain, generates random values where proper.
+- [x] Write a setup script that walks a user through the entire setup process: optionally checks out the code or does a pull, asks questions about domain, sets up the pki, uses openbao/evian KMS, builds and starts the server, builds msi installer for that domain, asks about configuration settings along the way. The end result should be a fully functional and running RUDRM instance
+
+- [ ] A new use case for rudrm is community theater and the script licensing companies. The major companies (MTI and concord) license works, sell scripts, etc and for the newer big shows like Frozen Broadway they require that the scripts be returned. RUDRM would be a great way to license the work and as cast, crew, stage managers, etc come and go for the theater and the company to manage the back and forth.
+  - [ ] One thing missing from RUDRM for this to be useful is being able to annotate/markup the protected content.
 
 ---
 
