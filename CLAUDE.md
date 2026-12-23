@@ -61,7 +61,7 @@ Run from `server/`:
   run it any time you rebuild the PKI or reset the DB.
 - `npm run db:studio` — Drizzle Studio.
 
-Run from `deploy/`. **Choose a PKI first** (2026-12-19): `docker-compose.yml` has no default `PKI_DIR`, so copy a scenario file to `deploy/.env` (`local.env` test PKI + file keys,  `local-openbao.env`, `local-kms.env`, `enterprise.env`; `production.env` is not read by Compose) or pass `--env-file`. They choose compose files with `COMPOSE_FILE`; the OCSP responders live in the  optional `docker-compose.pki-local.yml`, so an enterprise stack has none. The `pki` profile no longer exists. `sample.env` is gone. Container state is not in Docker volumes: every former named volume is a subdirectory of `DRM_DATA_DIR` (default `./data`, set in the scenario files; the test stack pins `deploy/data-test`). `setup.ps1` copies a pre-switch install's volumes into it.
+Run from `deploy/`. **Choose a PKI first** (2026-12-19): `docker-compose.yml` has no default `PKI_DIR`, so copy a scenario file to `deploy/.env` (`local.env` test PKI + file keys,  `local-openbao.env`, `local-kms.env`, `enterprise.env`; `production.env` is not read by Compose) or pass `--env-file`. They choose compose files with `COMPOSE_FILE`; the OCSP responders live in the  optional `docker-compose.pki-local.yml`, so an enterprise stack has none. The `pki` profile no longer exists. `sample.env` is gone. Container state is not in Docker volumes: every former named volume is a subdirectory of `DRM_DATA_DIR` (default `./data`, set in the scenario files; the test stack pins `deploy/data-test`).
 
 - `docker compose up -d --build` — builds the Nuxt dev image and starts `proxy` (the front door), `nuxt` (plain
   HTTP, not published), `postgres`, and `rustfs`; `rustfs-init`

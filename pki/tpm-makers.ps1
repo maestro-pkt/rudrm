@@ -60,7 +60,9 @@ chown -R "$(stat -c %u:%g /out)" /out/ek-ca
 mv /out/ek-ca/tpm-makers.tmp /out/ek-ca/tpm-makers.pem
 echo "$n TPM maker certificates written to ek-ca/tpm-makers.pem"
 '@ -replace "`r", ''
-  docker run --rm -v "${work}:/work:ro" -v "${pki}:/out" --entrypoint sh alpine:3.22 -c $convert
+  # Run from a file, not sh -c: Windows PowerShell 5.1 drops the double quotes inside an argument.
+  [IO.File]::WriteAllText((Join-Path $work 'convert.sh'), $convert)
+  docker run --rm -v "${work}:/work:ro" -v "${pki}:/out" --entrypoint sh alpine:3.22 /work/convert.sh
   if ($LASTEXITCODE) { throw 'Converting the TPM maker certificates failed. Nothing was changed.' }
   # Refresh the committed snapshot make-pki.sh seeds from (same download, so
   # -Out only chooses which PKI folder is filled as well).

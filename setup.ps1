@@ -204,8 +204,7 @@ if ("$($current['COMPOSE_FILE'])" -match 'enterprise' -or ($current['PKI_DIR'] -
 
 $project = if ($env:COMPOSE_PROJECT_NAME) { $env:COMPOSE_PROJECT_NAME } elseif ($current['COMPOSE_PROJECT_NAME']) { $current['COMPOSE_PROJECT_NAME'] } else { 'drm' }
 # Container state lives in one host directory (DRM_DATA_DIR, default ./data next to the Compose
-# files), one subdirectory per former Docker volume. An install from before that switch still
-# has its data in the named volumes; below it is copied across rather than left behind.
+# files), one subdirectory per service.
 $dataDirSetting = if ($env:DRM_DATA_DIR) { $env:DRM_DATA_DIR } elseif ($current['DRM_DATA_DIR']) { $current['DRM_DATA_DIR'] } else { './data' }
 $dataDir = if ([IO.Path]::IsPathRooted($dataDirSetting)) { $dataDirSetting } else { Join-Path $deploy $dataDirSetting }
 $dataDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($dataDir)
@@ -213,12 +212,7 @@ function Test-DataPopulated([string]$Name) {
   $dir = Join-Path $dataDir $Name
   return (Test-Path -LiteralPath $dir) -and @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue).Count -gt 0
 }
-$bindPopulated = Test-Path -LiteralPath (Join-Path $dataDir 'postgres_data/PG_VERSION')
-$volumes = @(docker volume ls -q)
-Assert-Native 'docker volume ls'
-$legacyPostgres = $volumes -contains "${project}_postgres_data"
-$existing = $bindPopulated -or $legacyPostgres
-$migrateLegacy = $legacyPostgres -and -not $bindPopulated
+$existing = Test-Path -LiteralPath (Join-Path $dataDir 'postgres_data/PG_VERSION')
 
 # Two checkouts share containers and data when their Compose project name is the same.
 $deployPath = (Resolve-Path $deploy).Path.Replace('\', '/')
@@ -231,9 +225,6 @@ foreach ($stack in @($listed | Where-Object { $_.Name -eq $project })) {
 }
 if ($existing) {
   Write-Host "Found an existing instance (Compose project '$project'). Its database and content are kept."
-  if ($migrateLegacy) {
-    Write-Problem "Its data is still in Docker volumes (${project}_postgres_data and friends) from before the data directory. It will be copied into $dataDirSetting; the volumes are kept, not deleted."
-  }
   if (-not (Test-Path $envFile)) {
     Write-Problem 'There is no deploy/.env here, so that data may come from another checkout. Content made there opens only with its keys (server/.kms, or its key server).'
     if (-not (Read-YesNo 'Use that data for this instance?' $false)) { throw 'Set the COMPOSE_PROJECT_NAME and DRM_DATA_DIR environment variables to new names to start with empty data, then run this again.' }
@@ -309,7 +300,7 @@ Write-Note 'Container data (database, content objects, certificates, caches) goe
 $newDataDir = (Read-Answer 'Data folder' $dataDirSetting '^[^=\s][^=\r\n]*$' 'Enter a folder path (no = sign), or Enter for the default.').TrimEnd('/', '\')
 if (-not $newDataDir) { $newDataDir = $dataDirSetting }
 if ($newDataDir -ne $dataDirSetting) {
-  if ($existing -and -not $migrateLegacy) {
+  if ($existing) {
     Write-Problem "This instance's data is in $dataDirSetting. A different folder starts empty there: the database and content stay behind in the old folder (nothing is moved or deleted)."
     if (-not (Read-YesNo 'Use the new folder anyway?' $false)) { throw 'Stopped. Nothing was changed.' }
   }
@@ -384,7 +375,7 @@ Write-Step 'Summary'
 $providerText = @{ openbao = 'OpenBao'; kmip = 'Eviden KMS'; file = 'key file (trial only)' }
 Write-Host "   Address         $url ($(if ($public) { 'reachable from other computers' } else { 'this computer only' }))"
 Write-Host "   PKI             $(if ($buildPki) { "build pki/$pkiName for $org" } else { "keep pki/$pkiName ($org)" })"
-Write-Host "   Data            $dataDirSetting$(if (-not [IO.Path]::IsPathRooted($dataDirSetting)) { " ($dataDir)" })$(if ($migrateLegacy) { ' (copied from the old Docker volumes)' })"
+Write-Host "   Data            $dataDirSetting$(if (-not [IO.Path]::IsPathRooted($dataDirSetting)) { " ($dataDir)" })"
 Write-Host "   Administrators  $($admins -join ', ')"
 Write-Host "   Keys            $($providerText[$provider])$(if ($existing -and $current['KMS_PROVIDER'] -and $current['KMS_PROVIDER'] -ne $provider) { ", moving existing content keys from $($providerText[$current['KMS_PROVIDER']])" })"
 Write-Host "   Logs            $(if ($logs) { 'OpenSearch' } else { 'container logs only' })"
@@ -466,21 +457,6 @@ try {
     Write-Step 'Stop the running instance (data is kept)'
     docker compose --profile '*' down
     Assert-Native 'docker compose down'
-    if ($migrateLegacy) {
-      # Copy each old volume into its data subdirectory, postgres first. The volumes stay
-      # where they are; the copies are what the stack runs on from now on. The node_modules
-      # caches are not copied: they are rebuilt from the lockfile on the next start.
-      Write-Step "Copy the old Docker volumes into $dataDirSetting"
-      $legacy = @('postgres_data', 'rustfs_data', 'rustfs_logs', 'audit_shipper_state', 'opensearch_data', 'prometheus_data', 'grafana_data', 'proxy_certs', 'kms_certs', 'kms_state', 'kms_data', 'openbao_certs', 'openbao_state', 'openbao_init', 'openbao_data') |
-        Where-Object { $volumes -contains "${project}_$_" }
-      $copyArgs = @('run', '--rm')
-      foreach ($v in $legacy) {
-        $copyArgs += @('-v', "${project}_${v}:/src/$v:ro", '-v', "$(Join-Path $dataDir $v):/dst/$v")
-      }
-      $copyScript = ($legacy | ForEach-Object { "mkdir -p /dst/$_ && cp -a /src/$($_)/. /dst/$($_)/" }) -join ' && '
-      docker run @copyArgs alpine sh -c $copyScript
-      Assert-Native 'Copying the old Docker volumes (the volumes are untouched; run setup again once fixed)'
-    }
     # Only a cache of the image's packages; an old one would hide packages the new image added.
     # Removed through a container: the containers wrote the files as root.
     foreach ($v in 'nuxt_node_modules', 'nuxt_mtls_node_modules') {
