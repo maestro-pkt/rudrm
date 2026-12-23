@@ -305,6 +305,19 @@ for ($i = 0; ; $i++) {
 }
 $url = "https://$domain$(if ($port -ne '443') { ":$port" })"
 
+Write-Note 'Container data (database, content objects, certificates, caches) goes in one folder, one subdirectory per service. Relative paths are next to the Compose files in deploy/.'
+$newDataDir = (Read-Answer 'Data folder' $dataDirSetting '^[^=\s][^=\r\n]*$' 'Enter a folder path (no = sign), or Enter for the default.').TrimEnd('/', '\')
+if (-not $newDataDir) { $newDataDir = $dataDirSetting }
+if ($newDataDir -ne $dataDirSetting) {
+  if ($existing -and -not $migrateLegacy) {
+    Write-Problem "This instance's data is in $dataDirSetting. A different folder starts empty there: the database and content stay behind in the old folder (nothing is moved or deleted)."
+    if (-not (Read-YesNo 'Use the new folder anyway?' $false)) { throw 'Stopped. Nothing was changed.' }
+  }
+  $dataDirSetting = $newDataDir
+  $dataDir = if ([IO.Path]::IsPathRooted($dataDirSetting)) { $dataDirSetting } else { Join-Path $deploy $dataDirSetting }
+  $dataDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($dataDir)
+}
+
 $oldProfiles = @("$($current['COMPOSE_PROFILES'])".Split(',') | Where-Object { $_ })
 $logs = Read-YesNo 'Run OpenSearch for logs, audit search, metrics and alerts? (about 2.5 GB more memory)' ($oldProfiles -contains 'opensearch')
 $monitoring = Read-YesNo 'Run Prometheus and Grafana for metrics percentiles, Postgres metrics and alerts too? (http://127.0.0.1:3300, about 900 MB more)' ($oldProfiles -contains 'monitoring')
@@ -371,7 +384,7 @@ Write-Step 'Summary'
 $providerText = @{ openbao = 'OpenBao'; kmip = 'Eviden KMS'; file = 'key file (trial only)' }
 Write-Host "   Address         $url ($(if ($public) { 'reachable from other computers' } else { 'this computer only' }))"
 Write-Host "   PKI             $(if ($buildPki) { "build pki/$pkiName for $org" } else { "keep pki/$pkiName ($org)" })"
-Write-Host "   Data            $dataDirSetting$(if ($migrateLegacy) { ' (copied from the old Docker volumes)' })"
+Write-Host "   Data            $dataDirSetting$(if (-not [IO.Path]::IsPathRooted($dataDirSetting)) { " ($dataDir)" })$(if ($migrateLegacy) { ' (copied from the old Docker volumes)' })"
 Write-Host "   Administrators  $($admins -join ', ')"
 Write-Host "   Keys            $($providerText[$provider])$(if ($existing -and $current['KMS_PROVIDER'] -and $current['KMS_PROVIDER'] -ne $provider) { ", moving existing content keys from $($providerText[$current['KMS_PROVIDER']])" })"
 Write-Host "   Logs            $(if ($logs) { 'OpenSearch' } else { 'container logs only' })"
