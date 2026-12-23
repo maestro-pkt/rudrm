@@ -13,6 +13,8 @@ deploy/backups/
 deploy/.env
 # Container state under DRM_DATA_DIR (database, content blobs, certificates, caches).
 deploy/data/
+# OpenBao's unseal and recovery keys (RUDRM_KEYS_DIR).
+deploy/keys/
 deploy/data-test/
 extension/test-server.json
 extension/out/

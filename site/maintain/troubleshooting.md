@@ -10,7 +10,8 @@
 | `db:migrate` can't connect from the host | Postgres isn't published. Run it with `docker compose exec -T nuxt-mtls npm run db:migrate`. |
 | `docker compose` fails to bind a port on Windows | Windows can reserve ranges. Check `netsh int ipv4 show excludedportrange protocol=tcp`; `POSTGRES_HOST_PORT` moves Postgres in the debug override. |
 | Items made under KMS or OpenBao won't open after stopping it | Run `KMS_PROVIDER=file npm run kms:rewrap` **before** stopping that backend. See [Key backends](/install/key-backends). |
-| OpenBao is sealed after a restart | Run `up` again so `openbao-init` unseals it. |
+| OpenBao stays sealed, or `openbao-keys` says the unseal key is missing | `RUDRM_KEYS_DIR` in `deploy/.env` points to the wrong folder, or `openbao/unseal/unseal.key` there isn't the one this data was made with. Restore it from your backup of the keys. |
+| `openbao-init` asks for `recovery.key` | Put it back in `openbao/recovery` in `RUDRM_KEYS_DIR`, run `docker compose up -d`, then take it offline again. |
 | The audit check reports a break | A row was edited, or concurrent appends forked the chain. The report names the row. See [Logs and audit events](/monitor/logs-and-audit). |
 | Tier E item shows "opens in the protected viewer" | The extension or agent isn't installed or the device isn't enrolled. See [Install on a Windows PC](/install/windows-msi). |
 | Protected viewer: "This PC hasn't been approved to open protected items yet" | The dialog names this PC's enrollment status. If it still needs approval, an administrator approves it under **Admin → Devices** using the code in the dialog or the agent tray menu. Approval is pull-based: the PC notices on its own within 5 minutes, with no restart needed; restarting its `RudrmDevice` service makes it check now. See [Enroll a device](/configure/devices). |

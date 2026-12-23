@@ -470,6 +470,17 @@ services:
       - ${DRM_DATA_DIR:-./data}/openbao_certs:/kms-certs
     restart: 'no'
 
+  openbao-keys:
+    image: alpine/openssl:latest
+    profiles: ['openbao']
+    entrypoint: ['sh', '/make-unseal-key.sh']
+    volumes:
+      - ./openbao/make-unseal-key.sh:/make-unseal-key.sh:ro
+      - ${RUDRM_KEYS_DIR:-./keys}/openbao/unseal:/unseal
+      - ${DRM_DATA_DIR:-./data}/openbao_data:/data:ro
+      - ${DRM_DATA_DIR:-./data}/openbao_init:/init:ro
+    restart: 'no'
+
   openbao:
     image: ghcr.io/openbao/openbao:2.7.3
     profiles: ['openbao']
@@ -480,8 +491,9 @@ services:
       - ./openbao/openbao.hcl:/openbao/config/openbao.hcl:ro
       - ${DRM_DATA_DIR:-./data}/openbao_certs:/certs:ro
       - ${DRM_DATA_DIR:-./data}/openbao_data:/openbao/file
+      - ${RUDRM_KEYS_DIR:-./keys}/openbao/unseal:/openbao/unseal:ro
     healthcheck:
-      # 0 unsealed, 2 sealed: both mean it's up (openbao-init unseals it).
+      # 0 unsealed, 2 sealed: both mean it's up (openbao-init initializes or moves a sealed one).
       test:
         [
           'CMD-SHELL',
@@ -493,6 +505,8 @@ services:
     depends_on:
       openbao-certs:
         condition: service_completed_successfully
+      openbao-keys:
+        condition: service_completed_successfully
     mem_limit: 256m
     restart: unless-stopped
 
@@ -500,11 +514,13 @@ services:
     image: ghcr.io/openbao/openbao:2.7.3
     profiles: ['openbao']
     entrypoint: ['sh', '/openbao-init.sh']
+    network_mode: service:openbao
     user: '0' # writes to fresh data directories, which are root-owned
     volumes:
       - ./openbao/openbao-init.sh:/openbao-init.sh:ro
       - ${DRM_DATA_DIR:-./data}/openbao_certs:/certs:ro
       - ${DRM_DATA_DIR:-./data}/openbao_init:/init
+      - ${RUDRM_KEYS_DIR:-./keys}/openbao/recovery:/recovery
       - ${DRM_DATA_DIR:-./data}/openbao_state:/state
     depends_on:
       openbao:

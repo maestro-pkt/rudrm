@@ -206,9 +206,12 @@ if ("$($current['COMPOSE_FILE'])" -match 'enterprise' -or ($current['PKI_DIR'] -
 $project = if ($env:COMPOSE_PROJECT_NAME) { $env:COMPOSE_PROJECT_NAME } elseif ($current['COMPOSE_PROJECT_NAME']) { $current['COMPOSE_PROJECT_NAME'] } else { 'drm' }
 # Container state lives in one host directory (DRM_DATA_DIR, default ./data next to the Compose
 # files), one subdirectory per service.
+function Resolve-DeployPath([string]$Path) {   # as Compose reads it: relative to deploy/
+  if (-not [IO.Path]::IsPathRooted($Path)) { $Path = Join-Path $deploy $Path }
+  return $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+}
 $dataDirSetting = if ($env:DRM_DATA_DIR) { $env:DRM_DATA_DIR } elseif ($current['DRM_DATA_DIR']) { $current['DRM_DATA_DIR'] } else { './data' }
-$dataDir = if ([IO.Path]::IsPathRooted($dataDirSetting)) { $dataDirSetting } else { Join-Path $deploy $dataDirSetting }
-$dataDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($dataDir)
+$dataDir = Resolve-DeployPath $dataDirSetting
 function Test-DataPopulated([string]$Name) {
   $dir = Join-Path $dataDir $Name
   return (Test-Path -LiteralPath $dir) -and @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue).Count -gt 0
@@ -306,8 +309,34 @@ if ($newDataDir -ne $dataDirSetting) {
     if (-not (Read-YesNo 'Use the new folder anyway?' $false)) { throw 'Stopped. Nothing was changed.' }
   }
   $dataDirSetting = $newDataDir
-  $dataDir = if ([IO.Path]::IsPathRooted($dataDirSetting)) { $dataDirSetting } else { Join-Path $deploy $dataDirSetting }
-  $dataDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($dataDir)
+  $dataDir = Resolve-DeployPath $dataDirSetting
+}
+
+# OpenBao's unseal key lives apart from the data, or a copy of the data folder would open itself.
+$usesOpenbao = $provider -eq 'openbao' -or ($existing -and $current['KMS_PROVIDER'] -eq 'openbao')
+$keysDirSetting = if ($env:RUDRM_KEYS_DIR) { $env:RUDRM_KEYS_DIR } elseif ($current['RUDRM_KEYS_DIR']) { $current['RUDRM_KEYS_DIR'] } else { './keys' }
+$keysDir = Resolve-DeployPath $keysDirSetting
+$moveSeal = $false
+if ($usesOpenbao) {
+  Write-Note 'OpenBao unseals itself at start with a key file. Keep it off the disk or backup that holds the data folder: whoever has both can open everything, and without the key nobody can.'
+  for ($i = 0; ; $i++) {
+    $keysDirSetting = (Read-Answer 'Folder for OpenBao''s keys' $keysDirSetting '^[^=\s][^=\r\n]*$' 'Enter a folder path (no = sign), or Enter for the default.').TrimEnd('/', '\')
+    $keysDir = Resolve-DeployPath $keysDirSetting
+    $a = $keysDir.Replace('\', '/').TrimEnd('/') + '/'; $b = $dataDir.Replace('\', '/').TrimEnd('/') + '/'
+    if (-not $a.StartsWith($b, [StringComparison]::OrdinalIgnoreCase) -and -not $b.StartsWith($a, [StringComparison]::OrdinalIgnoreCase)) { break }
+    if ($i -ge 4) { throw 'The keys folder must be outside the data folder.' }
+    Write-Problem 'The keys folder and the data folder must not contain each other.'
+  }
+  # Before 2026-12-23 the unseal key was kept in the data folder; openbao-init moves it once.
+  $moveSeal = Test-Path -LiteralPath (Join-Path $dataDir 'openbao_init/init.json')
+  if (-not $moveSeal -and (Test-Path -LiteralPath (Join-Path $dataDir 'openbao_data/vault.db'))) {
+    if (-not (Test-Path -LiteralPath (Join-Path $keysDir 'openbao/unseal/unseal.key'))) {
+      throw "OpenBao's data is in $dataDir, but its unseal key is not in $keysDir. Give the folder that has openbao/unseal/unseal.key, or move the old keys folder there first."
+    }
+    if ($buildPki -and -not (Test-Path -LiteralPath (Join-Path $keysDir 'openbao/recovery/recovery.key'))) {
+      throw "Rebuilding the certificates changes OpenBao's settings, which needs its recovery key. Put recovery.key back in $(Join-Path $keysDir 'openbao/recovery') and run this again."
+    }
+  }
 }
 
 $oldProfiles = @("$($current['COMPOSE_PROFILES'])".Split(',') | Where-Object { $_ })
@@ -379,6 +408,7 @@ Write-Host "   PKI             $(if ($buildPki) { "build pki/$pkiName for $org" 
 Write-Host "   Data            $dataDirSetting$(if (-not [IO.Path]::IsPathRooted($dataDirSetting)) { " ($dataDir)" })"
 Write-Host "   Administrators  $($admins -join ', ')"
 Write-Host "   Keys            $($providerText[$provider])$(if ($existing -and $current['KMS_PROVIDER'] -and $current['KMS_PROVIDER'] -ne $provider) { ", moving existing content keys from $($providerText[$current['KMS_PROVIDER']])" })"
+if ($usesOpenbao) { Write-Host "   Unseal key      $keysDir$(if ($moveSeal) { ' (moved out of the data folder)' })" }
 Write-Host "   Logs            $(if ($logs) { 'OpenSearch' } else { 'container logs only' })"
 Write-Host "   Monitoring      $(if ($monitoring) { 'Prometheus + Grafana (127.0.0.1:3300)' } else { 'not running' })"
 Write-Host "   Tier E          TPM $(if ($requireTpm) { 'required' } else { 'optional' }), attestation $attestation"
@@ -424,6 +454,7 @@ $settings = [ordered]@{
   DEVICE_REQUIRE_TPM     = $(if ($requireTpm) { '1' } else { '' })
   DEVICE_ATTESTATION     = $attestation
 }
+if ($usesOpenbao) { $settings['RUDRM_KEYS_DIR'] = $keysDirSetting }
 if ($env:COMPOSE_PROJECT_NAME) { $settings['COMPOSE_PROJECT_NAME'] = $env:COMPOSE_PROJECT_NAME }
 # Database and object store passwords. $current is deploy/.env as it was before this run, so an
 # instance from before they were generated gets new ones too: the init jobs apply them at start.
@@ -472,6 +503,14 @@ try {
         Assert-Native "Clearing the package cache $dir"
       }
     }
+  }
+
+  # A way back while the seal moves; deleted once content opens after a restart. A copy left by a
+  # run that failed is the good one, so it is kept.
+  $sealBackup = Join-Path $dataDir 'openbao_before_move'
+  if ($moveSeal -and -not (Test-Path -LiteralPath (Join-Path $sealBackup 'complete'))) {
+    docker run --rm -v "${dataDir}:/d" alpine sh -c 'rm -rf /d/openbao_before_move && mkdir -m 700 /d/openbao_before_move && cp -a /d/openbao_data /d/openbao_init /d/openbao_before_move/ && touch /d/openbao_before_move/complete'
+    Assert-Native 'Copying OpenBao''s data before the change'
   }
 
   if ($buildPki) {
@@ -563,6 +602,32 @@ https.get({ host: "proxy", port: 443, servername: host, headers: { host }, path:
       foreach ($p in $oldKeyProfiles) { docker compose --profile $p stop $p; Assert-Native "Stopping $p" }
       Set-EnvFile $envFile ([ordered]@{ COMPOSE_PROFILES = $finalProfiles -join ',' })
     }
+  }
+
+  if ($usesOpenbao -and (Test-Path -LiteralPath $sealBackup)) {
+    Write-Step 'Check that OpenBao unseals itself and content still opens'
+    docker compose --profile openbao restart openbao
+    Assert-Native 'Restarting OpenBao'
+    $check = @'
+import { db } from "/app/server/db/index.ts";
+import { segments } from "/app/server/db/schema.ts";
+import { unwrapKey } from "/app/server/utils/kms.ts";
+import { like } from "/app/node_modules/drizzle-orm/index.js";
+const [row] = await db.select().from(segments).where(like(segments.wrappedDek, "openbao:%")).limit(1);
+if (row) await unwrapKey(row.wrappedDek);
+console.log(row ? "opened a stored content key" : "no content keys to check");
+process.exit(0);
+'@
+    for ($i = 0; ; $i++) {
+      $said = $check | docker compose exec -T nuxt-mtls node --input-type=module - 2>&1
+      if ($LASTEXITCODE -eq 0) { break }
+      if ($i -ge 12) { throw "Content does not open after OpenBao restarted: $said. Its data from before the change is in $sealBackup." }
+      Start-Sleep -Seconds 5
+    }
+    Write-Host $said
+    docker run --rm -v "${dataDir}:/d" alpine rm -rf /d/openbao_before_move
+    Assert-Native 'Deleting the copy with the old unseal key'
+    Write-Problem 'Older backups of the data folder still contain the old unseal key. Delete them once you have a new backup.'
   }
 
   Write-Step 'Check it works'
@@ -657,6 +722,7 @@ Write-Host "   Data folder     $dataDir"
 Write-Host "   Database        $(Join-Path $dataDir 'postgres_data')"
 Write-Host "   Content         $(Join-Path $dataDir 'rustfs_data') (encrypted)"
 Write-Host "   Master key      $keyDir"
+if ($provider -eq 'openbao') { Write-Host "   Unseal key      $(Join-Path $keysDir 'openbao/unseal/unseal.key') (opens the master key)" }
 
 $steps = @(
   if (-not $resolves) { "Make $domain resolve: add a DNS record, or this line to each PC's hosts file: <this server's IP>  $domain" }
@@ -671,11 +737,13 @@ Write-Host "`nStart using RUDRM:"
 for ($n = 0; $n -lt $steps.Count; $n++) { Write-Host "   $($n + 1). $($steps[$n])" }
 
 Write-Host "`nKeep it safe:"
-Write-Host "   - Back up the database and content in one place, and the master key, pki/$pkiName and deploy/.env in another (site/maintain/backup.md). Losing the keys loses the content."
+Write-Host "   - Back up the database and content in one place, and the $(if ($provider -eq 'openbao') { 'keys folder' } else { 'master key' }), pki/$pkiName and deploy/.env in another (site/maintain/backup.md). Losing the keys loses the content."
 Write-Host "   - pki/$pkiName holds the CA keys. For content that matters, read site/install/production-pki.md first."
 if ($provider -eq 'openbao') {
-  Write-Host "   - OpenBao's unseal key and root token are in $(Join-Path $dataDir 'openbao_init'). Back them up with the keys."
-  Write-Host '   - After a reboot OpenBao is sealed, and nothing opens, until you run "docker compose up -d" in deploy/.'
+  $recoveryKey = Join-Path $keysDir 'openbao/recovery/recovery.key'
+  if (Test-Path -LiteralPath $recoveryKey) {
+    Write-Host "   - Move $recoveryKey to offline storage. It gives full control of OpenBao while it runs; only a change to the certificates or a RUDRM upgrade may ask for it back."
+  }
 }
 Show-AdminPasswords   # again, last: the MSI build scrolls the first ones away
 if ($msiError) { Write-Problem "The server is fine, but the MSI was not built: $msiError"; exit 1 }

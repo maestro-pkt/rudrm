@@ -1,0 +1,129 @@
+// OpenBao unseals itself with a key kept outside the data directory, and keeps no root token
+// (deploy/openbao, site/install/key-backends.md "OpenBao's own keys"). Runs OpenBao's services
+// alone in a throwaway Compose project, because the suite's own stack uses the file KEK.
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { PKI_OUT, REPO } from "../lib/drm.mjs";
+import { dockerAvailable } from "./util";
+
+const PROJECT = "rudrm-test-bao";
+const DEPLOY = join(REPO, "deploy");
+const IMAGE = /image: (\S*openbao\/openbao:\S+)/.exec(readFileSync(join(DEPLOY, "docker-compose.yml"), "utf8"))![1];
+const root = mkdtempSync(join(tmpdir(), "rudrm-bao-"));
+let dir = "";
+let runs = 0;
+
+const at = (...p: string[]) => join(dir, ...p);
+const run = (args: string[], input?: string) =>
+  spawnSync("docker", args, {
+    encoding: "utf8", input, cwd: DEPLOY, timeout: 120_000,
+    env: {
+      ...process.env, MSYS_NO_PATHCONV: "1", COMPOSE_FILE: "docker-compose.yml", COMPOSE_PROFILES: "",
+      PKI_DIR: PKI_OUT, DRM_DATA_DIR: at("data"), RUDRM_KEYS_DIR: at("keys"),
+    },
+  });
+const compose = (...args: string[]) =>
+  run(["compose", "-p", PROJECT, "--env-file", "local-openbao.env", "--profile", "openbao", ...args]);
+/** Starts OpenBao, runs its init job to the end and returns what the jobs said. */
+function start(): { ok: boolean; log: string } {
+  compose("rm", "-fs", "openbao-keys", "openbao-init");
+  const up = compose("up", "-d", "--wait", "openbao");
+  const init = up.status === 0 ? compose("up", "--no-deps", "--exit-code-from", "openbao-init", "openbao-init") : up;
+  const log = compose("logs", "--no-log-prefix", "openbao-keys", "openbao-init").stdout;
+  return { ok: init.status === 0, log };
+}
+/** Runs `bao` as the RUDRM server: over the network, with its certificate. */
+function asServer(script: string): string {
+  const r = run(["run", "--rm", "--network", `${PROJECT}_default`, "-v", `${at("data", "openbao_certs")}:/certs:ro`,
+    "-e", "BAO_ADDR=https://openbao:8200", "-e", "BAO_CACERT=/certs/ca-bundle.pem",
+    "-e", "BAO_CLIENT_CERT=/certs/rudrm-server.crt", "-e", "BAO_CLIENT_KEY=/certs/rudrm-server.key",
+    "--entrypoint", "sh", IMAGE, "-c",
+    `export BAO_TOKEN=$(bao write -field=token auth/cert/login name=rudrm-server); ${script}`]);
+  return (r.stdout + r.stderr).trim();
+}
+const encrypt = () => asServer("bao write -field=ciphertext transit/encrypt/rudrm-kek plaintext=aGVsbG8=");
+const decrypt = (c: string) => asServer(`bao write -field=plaintext transit/decrypt/rudrm-kek ciphertext=${c}`);
+/** Files the containers wrote may belong to other users, so a container reads and deletes them. */
+const inDir = (script: string) =>
+  run(["run", "--rm", "-v", `${dir}:/d`, "--entrypoint", "sh", "alpine/openssl:latest", "-c", script]);
+
+/** A store as RUDRM made it before 2026-12-23: Shamir seal, init.json in the data directory. */
+function oldStore(): string {
+  for (const d of ["openbao_data", "openbao_init"]) mkdirSync(at("data", d), { recursive: true });
+  const hcl = readFileSync(join(DEPLOY, "openbao", "openbao.hcl"), "utf8").replace(/\r/g, "").replace(/^seal "static" \{[^}]*\}\n/m, "");
+  writeFileSync(at("old.hcl"), hcl);
+  expect(compose("up", "--exit-code-from", "openbao-certs", "openbao-certs").status).toBe(0);
+  const r = run(["run", "--rm", "-i", "--user", "0", "-v", `${at("old.hcl")}:/old.hcl:ro`, "-v", `${at("data", "openbao_certs")}:/certs:ro`,
+    "-v", `${at("data", "openbao_data")}:/openbao/file`, "-v", `${at("data", "openbao_init")}:/init`, "--entrypoint", "sh", IMAGE, "-s"], `
+    set -e; export BAO_ADDR=http://127.0.0.1:8202
+    bao server -config=/old.hcl >/tmp/log 2>&1 &
+    i=0; until bao status >/dev/null 2>&1 || [ $? = 2 ]; do i=$((i+1)); [ $i -lt 20 ] || { tail /tmp/log; exit 1; }; sleep 1; done
+    bao operator init -key-shares=1 -key-threshold=1 -format=json > /init/init.json
+    bao operator unseal "$(grep -A1 unseal_keys_b64 /init/init.json | tail -1 | tr -d ' ",')" >/dev/null; sleep 3
+    export BAO_TOKEN=$(sed -n 's/.*"root_token": *"\\([^"]*\\)".*/\\1/p' /init/init.json)
+    bao secrets enable transit >/dev/null; bao write -f transit/keys/rudrm-kek type=aes256-gcm96 >/dev/null
+    bao write -field=ciphertext transit/encrypt/rudrm-kek plaintext=aGVsbG8=
+    kill %1; wait; chown -R 100:1000 /openbao/file`);
+  expect(r.stdout, r.stderr).toMatch(/^vault:v1:/m);
+  return /^vault:v1:\S+/m.exec(r.stdout)![0];
+}
+
+describe.skipIf(!dockerAvailable())("P9 OpenBao's own keys", () => {
+  beforeEach(() => { dir = join(root, String(++runs)); mkdirSync(dir); });
+  afterEach(() => { compose("down", "-v"); inDir("rm -rf /d/data /d/keys /d/away"); });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  it("P9-122 a first start keeps its keys out of the data, keeps no root token, and unseals itself after a restart", () => {
+    const first = start();
+    expect(first.ok, first.log).toBe(true);
+    expect(first.log).toContain("revoked the root token");
+    expect(existsSync(at("data", "openbao_init", "init.json"))).toBe(false);
+    expect(existsSync(at("keys", "openbao", "recovery", "init.json"))).toBe(false);
+
+    const c = encrypt();
+    expect(c).toMatch(/^vault:v1:/);
+    expect(compose("restart", "openbao").status).toBe(0);
+    expect(compose("up", "-d", "--wait", "--no-deps", "openbao").status).toBe(0);
+    execFileSync(process.execPath, ["-e", "setTimeout(()=>{},4000)"]);
+    expect(decrypt(c)).toBe("aGVsbG8=");
+    // Making a root token is refused on the network listener.
+    expect(asServer("bao write -force sys/generate-root/attempt")).toMatch(/permission denied|unsupported|403|404/i);
+  }, 180_000);
+
+  it("P9-123 an older store moves to the new key: content opens, the old key and root token are gone", () => {
+    const c = oldStore();
+    const old = readFileSync(at("data", "openbao_init", "init.json"), "utf8");
+    const moved = start();
+    expect(moved.ok, moved.log).toBe(true);
+    expect(moved.log).toContain("moved to the unseal key in RUDRM_KEYS_DIR");
+    expect(moved.log).toContain("replaced the recovery key");
+    expect(decrypt(c)).toBe("aGVsbG8=");
+    expect(existsSync(at("data", "openbao_init", "init.json"))).toBe(false);
+    const oldRoot = /"root_token": *"([^"]+)"/.exec(old)![1];
+    expect(asServer(`BAO_TOKEN=${oldRoot} bao token lookup`)).toMatch(/permission denied|invalid token/);
+
+    // A configuration change needs the recovery key; the old unseal key no longer counts as one.
+    const oldKey = /"unseal_keys_b64": \[\s*"([^"]+)"/.exec(old)![1];
+    inDir(`echo changed > /d/data/openbao_state/configured; mv /d/keys/openbao/recovery/recovery.key /d/away; echo '${oldKey}' > /d/keys/openbao/recovery/recovery.key`);
+    expect(start().log).toContain("OpenBao refused recovery.key");
+    inDir("rm /d/keys/openbao/recovery/recovery.key");
+    expect(start().log).toContain("Put recovery.key back");
+    inDir("mv /d/away /d/keys/openbao/recovery/recovery.key");
+    const again = start();
+    expect(again.ok, again.log).toBe(true);
+    expect(again.log).toContain("revoked the root token");
+  }, 240_000);
+
+  it("P9-124 a copy of the data directory without the keys folder doesn't open, and no new key is made for it", () => {
+    expect(start().ok).toBe(true);
+    compose("down");
+    renameSync(at("keys"), at("away"));
+    const alone = start();
+    expect(alone.ok).toBe(false);
+    expect(alone.log).toContain("its unseal key is missing");
+    expect(existsSync(at("keys", "openbao", "unseal", "unseal.key"))).toBe(false);
+  }, 180_000);
+});

@@ -69,18 +69,37 @@ docker compose --profile openbao up -d
 | Service | What it does |
 |---|---|
 | `openbao-certs` (one-shot) | Same script as `kms-certs`, for `DNS:openbao`, into the `openbao_certs` directory under `DRM_DATA_DIR` |
+| `openbao-keys` (one-shot) | Makes the unseal key on first start, in `RUDRM_KEYS_DIR` |
 | `openbao` | `ghcr.io/openbao/openbao:2.7.3`, one-node raft storage in `openbao_data` (2.x has no `file` storage). TLS 1.3 only, and every client must present a certificate from our classical CA (`deploy/openbao/openbao.hcl`) |
-| `openbao-init` (one-shot) | Initializes OpenBao on first start and unseals it on every start; creates `rudrm-kek` and `rudrm-license` (not exportable); enables certificate login with role `rudrm-server` (only that CN); writes a policy that allows encrypt and decrypt on the KEK and sign on the license key, nothing else (`deploy/openbao/openbao-init.sh`). Safe to rerun |
+| `openbao-init` (one-shot) | Initializes OpenBao on first start; creates `rudrm-kek` and `rudrm-license` (not exportable); enables certificate login with role `rudrm-server` (only that CN); writes a policy that allows encrypt and decrypt on the KEK and sign on the license key, nothing else (`deploy/openbao/openbao-init.sh`). Then it revokes the root token. Safe to rerun |
 | `openbao-license-cert` (one-shot) | Certifies the license key's public half with the PQ intermediate |
 
 The server logs in with its certificate and gets a one-hour token, renewed by logging in again.
 P9-60 checks that the token can't export, read or reconfigure the keys, and that alice's
 certificate, from the same CA, can't log in.
 
-**Dev only in this profile:** the unseal key and root token sit in the `openbao_init` directory under `DRM_DATA_DIR`
-(mounted only into `openbao-init`), and OpenBao stays sealed after a restart until `docker
-compose up` reruns `openbao-init`. Production uses auto-unseal (an HSM or cloud KMS seal),
-revokes the root token after setup, and runs three raft nodes.
+### OpenBao's own keys
+
+OpenBao encrypts everything it stores and unseals itself at start with a key file. Two files live in
+`RUDRM_KEYS_DIR` (default `deploy/keys`), outside the data directory:
+
+| File | What it does | Where to keep it |
+|---|---|---|
+| `openbao/unseal/unseal.key` | Opens OpenBao's storage at every start | It must stay there. Keep a backup apart from the data. **Without it nothing opens** |
+| `openbao/recovery/recovery.key` | Makes a new root token while OpenBao runs. It can't open storage | Offline. Put it back only when `openbao-init` asks |
+
+No root token is kept. `openbao-init` needs a new one only when its configuration changes: after you
+rebuild the PKI, or when a RUDRM version changes the setup. It makes one from `recovery.key`, uses it and
+revokes it. OpenBao accepts that only from inside its own container's network.
+
+This protects a copied data directory or backup. It doesn't protect a stolen server, which has both
+folders. For that, production uses an HSM or cloud KMS seal and three raft nodes.
+
+**Upgrading from a version that kept the unseal key in the data directory.** `setup.ps1` does it: it
+copies OpenBao's data, moves it to the new key, restarts OpenBao, checks that content opens and deletes the
+copy. By hand: stop the stack, copy `openbao_data` and `openbao_init` somewhere safe, run `docker compose
+up -d`, then `docker compose restart openbao` and open an item. Delete the copy afterwards, and older
+backups once you have a new one: they contain the old key.
 
 ## Either key server
 

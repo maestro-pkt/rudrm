@@ -740,6 +740,9 @@ The add-in checks the agent, added 2026-12-13 (`office-addin/Rudrm.Office.Smoke`
 | P9-119 | The log shipper's database account reads the audit log and names, nothing else (automated, `p9-credentials.test.ts`) |
 | P9-120 | The metrics account reads statistics and no tables (automated, `p9-credentials.test.ts`) |
 | P9-121 | Compose refuses to start without the passwords (automated, `p9-credentials.test.ts`) |
+| P9-122 | OpenBao's first start keeps its keys out of the data and no root token, and it unseals itself after a restart (automated, `p9-openbao-seal.test.ts`) |
+| P9-123 | An older OpenBao store moves to the new key: content opens, the old key and root token stop working (automated, `p9-openbao-seal.test.ts`) |
+| P9-124 | A copy of the data directory without the keys folder doesn't open (automated, `p9-openbao-seal.test.ts`) |
 
 **Known flaky check: T-03.** About 1 run in 3, the 2 MB upload in T-03 gets no answer and the test
 times out after 30 s. Reproduced with a plain Node client, with and without a client

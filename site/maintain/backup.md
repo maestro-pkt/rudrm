@@ -11,14 +11,18 @@ In the Compose stack, stop the stack and copy these directories under `DRM_DATA_
 
 | Backup | Directories |
 | --- | --- |
-| Data | `postgres_data`, `rustfs_data` |
-| Keys | OpenBao: `openbao_data`, `openbao_init`. Eviden KMS: `kms_data`. File key: `server/.kms/kek.bin`, which is not in the data directory |
+| Data | `postgres_data`, `rustfs_data`, and with OpenBao `openbao_data` |
+| Keys | OpenBao: the whole `RUDRM_KEYS_DIR` folder (default `deploy/keys`). Eviden KMS: `kms_data`. File key: `server/.kms/kek.bin`. The keys folder and the file key are not in the data directory |
 
-Don't copy the whole data directory as one backup: it holds the content and, with OpenBao or the KMS,
-the keys that open it (`openbao_init` has the unseal key and root token).
+With OpenBao, a copy of the data directory can't be opened without `openbao/unseal/unseal.key` from the
+keys folder. Lose that file and nothing opens it, the recovery key included. With the Eviden KMS, don't
+copy the whole data directory as one backup: it holds the content and the keys that open it.
+
+Backups made before OpenBao's unseal key moved out of the data directory (2026-12-23) contain the old
+key in `openbao_init`. Delete them once you have a new backup.
 
 ::: danger
-Keep the key store backup apart from the database backup, offline, and never in the same place. For OpenBao, back the init token up with the key store, not with the database.
+Keep the key store backup apart from the database backup, offline, and never in the same place.
 :::
 
 Also keep, outside any of these: the PKI (CA keys offline), `server/.env.keys`, and the license-signing certificate.

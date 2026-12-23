@@ -42,7 +42,7 @@ type the folder's name, because that invalidates every certificate. The MSI also
 tools in [Build the MSI](/install/msi-build); the script lists any that are missing.
 
 It uses the PKI built here, so the same limits apply: the CA keys, and OpenBao's unseal key, stay on
-the server. For a company CA, follow [the enterprise example](/install/example-enterprise-pki).
+the server (the unseal key in a folder you choose, apart from the data). For a company CA, follow [the enterprise example](/install/example-enterprise-pki).
 
 ### The administrators' certificate passwords
 

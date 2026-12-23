@@ -89,10 +89,11 @@ Run from `deploy/`. **Choose a PKI first** (2026-12-19): `docker-compose.yml` ha
   intermediate. Without `KMS_PROVIDER=kmip` the server stays on the file KEK. Before stopping the
   KMS, `KMS_PROVIDER=file npm run kms:rewrap` in the container, or items made under kmip won't open.
 - `$env:KMS_PROVIDER="openbao"; docker compose --profile openbao up -d` — the same with
-  OpenBao 2.7.3 (`deploy/openbao/`): raft storage, `openbao-init` initializes/unseals (dev: unseal
-  key and root token in the `openbao_init` directory under the data directory), creates the Transit keys, the cert role and a
-  policy allowing only encrypt/decrypt/sign. It stays sealed after a restart until `up` reruns
-  `openbao-init`. Same rewrap rule before stopping it.
+  OpenBao 2.7.3 (`deploy/openbao/`): raft storage, it unseals itself (static seal)
+  with `openbao/unseal/unseal.key` in `RUDRM_KEYS_DIR` (default `deploy/keys`, gitignored, never inside
+  the data directory). `openbao-init` creates the Transit keys, the cert role and a policy allowing only
+  encrypt/decrypt/sign, then revokes the root token; when its configuration changes (raise `CONFIG` in
+  the script) it makes a temporary one from `recovery.key`. Tests: `p9-openbao-seal.test.ts`. Same rewrap rule before stopping it.
 - `docker compose up -d` (no profile; `proxy` is always on) — nginx on 127.0.0.1:443 as a single front
   door (`deploy/proxy/`, site/install/front-door.md): the app is **TCP passthrough** (TLS
   and mTLS still end in `server.mjs`; never terminate the app's TLS in a proxy, see "mTLS

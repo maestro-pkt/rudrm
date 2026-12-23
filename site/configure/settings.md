@@ -111,6 +111,9 @@ To change one, edit it in `deploy/.env` (letters and digits) and run `docker com
 `deploy/.env`, put your own values in, then run `docker compose up -d` and `npm run db:migrate`.
 `setup.ps1` does all of this.
 
+`RUDRM_KEYS_DIR` (default `./keys`, next to the Compose files) is the folder for
+[OpenBao's own keys](/install/key-backends#openbao-s-own-keys). Keep it outside `DRM_DATA_DIR`.
+
 These are read by `docker compose`, not by the server: `OPENSEARCH_ADMIN_PASSWORD`, `VECTOR_OPENSEARCH_PASSWORD`, `AUDIT_SHIP_TOKEN`, `OPENSEARCH_DASHBOARDS_HOST_PORT`, `POSTGRES_HOST_PORT` (debug override only), `COMPOSE_PROFILES`, `DRM_DATA_DIR`, and the monitoring profile's `GRAFANA_ADMIN_PASSWORD` (default `rudrm-dev`) and `GRAFANA_HOST_PORT` (default `3300`, published on `127.0.0.1`). See [Metrics and alerts](/monitor/metrics) and [Logs and audit events](/monitor/logs-and-audit).
 
 ## Encrypted `.env`

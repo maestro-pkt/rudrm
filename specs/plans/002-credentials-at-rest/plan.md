@@ -1,6 +1,6 @@
 # Plan: remaining must-fix items from the 2026-12-23 evaluation
 
-Status: A is built (2026-12-23). B, C and D are not.
+Status: A and B are built (2026-12-23). C and D are not.
 
 | Item                                           | Can we fix it?                      | What stays                                                 |
 | ---------------------------------------------- | ----------------------------------- | ---------------------------------------------------------- |
