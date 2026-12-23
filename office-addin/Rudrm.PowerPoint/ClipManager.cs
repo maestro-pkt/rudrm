@@ -96,6 +96,7 @@ namespace Rudrm.PowerPointAddIn
         {
             public PowerPoint.Presentation Pres;
             public readonly Dictionary<string, LiveClip> Clips = new Dictionary<string, LiveClip>();
+            public readonly BusyLimit Busy = new BusyLimit();
         }
 
         private readonly PowerPoint.Application _app;
@@ -353,7 +354,10 @@ namespace Rudrm.PowerPointAddIn
 
         private void HideAll(PresState st, string reason)
         {
-            foreach (var id in st.Clips.Where(c => c.Value.Paragraphs != null).Select(c => c.Key).ToList()) Revert(st, id, reason);
+            foreach (var id in st.Clips.Where(c => c.Value.Paragraphs != null).Select(c => c.Key).ToList())
+            {
+                AddInLog.Guard("hide", () => Revert(st, id, reason)); // the guard rewrites what this misses
+            }
         }
 
         /// <summary>
@@ -393,10 +397,15 @@ namespace Rudrm.PowerPointAddIn
             {
                 if (st.Clips.Values.Any(c => c.Paragraphs != null))
                 {
-                    try { DisableAutoSave(st.Pres); } // someone may have turned it back on
-                    catch (InvalidOperationException e) { HideAll(st, e.Message); }
+                    try
+                    {
+                        DisableAutoSave(st.Pres); // someone may have turned it back on
+                        st.Busy.Reset();
+                    }
+                    catch (Exception e) { if (!st.Busy.Tolerates(e)) HideAll(st, e.Message); }
                 }
-                foreach (var kv in st.Clips)
+                // Each clip on its own: one that fails must not stop the checks after it.
+                foreach (var kv in st.Clips.ToList()) AddInLog.Guard("guard", () =>
                 {
                     var expected = Expected(kv.Value);
                     foreach (var sh in Regions(st.Pres, kv.Key))
@@ -407,9 +416,9 @@ namespace Rudrm.PowerPointAddIn
                     }
                     // Undo can bring a deleted picture back, or a deleted slot; put each slot right.
                     WritePictures(st.Pres, kv.Key, kv.Value.Paragraphs != null ? kv.Value.Pictures : null);
-                }
+                });
             }
-            BlankStrays();
+            AddInLog.Guard("guard", BlankStrays);
             UpdateCapture();
         }
 
@@ -552,7 +561,7 @@ namespace Rudrm.PowerPointAddIn
                 _inOwnSave = false;
                 // Saving to OneDrive or SharePoint turns AutoSave on.
                 try { DisableAutoSave(pres); }
-                catch (Exception e) when (e is COMException || e is InvalidOperationException) { HideAll(st, e.Message); }
+                catch (Exception e) { HideAll(st, e.Message); }
                 RestoreAll(st);
                 if (savedNow) pres.Saved = Mso.MsoTriState.msoTrue;
             }

@@ -708,7 +708,8 @@ Chrome; `viewer-browser.mjs` renders documents too.
   `api()` in `composables/useSession.ts`): SSR has no client cert, so server-side fetches 401.
 - **Installing packages**: `node_modules` lives in the data directory (`DRM_DATA_DIR`, default
   `deploy/data`) in the containers, so run `docker
-  compose exec -T nuxt-mtls npm install <pkg>` (from `deploy/`), not `npm install` on the host.
+  compose run --rm --no-deps -T nuxt npm install <pkg>`, then stop `nuxt-mtls`, `docker compose run --rm
+  --no-deps -T nuxt-mtls npm ci`, and start it (`npm ci` under a running server ends it; from `deploy/`), not `npm install` on the host. `nuxt-mtls` mounts the package files read-only.
 - **Admin role**: `users.is_admin` (seed makes alice admin); `server/utils/auth.ts`
   `requireAdmin()`. **Creator permission**: `users.can_create` (default true), checked by
   `POST /api/content`; anyone can be a creator, a recipient, or both.

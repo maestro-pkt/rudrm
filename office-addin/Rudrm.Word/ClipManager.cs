@@ -66,6 +66,8 @@ namespace Rudrm.WordAddIn
         {
             public ClipPackage Package;
             public List<ClipBlock> Paragraphs; // null = showing the placeholder
+            public bool HidePending; // the placeholder isn't written yet: Word refused, or it is being done
+            public bool Showing { get { return Paragraphs != null || HidePending; } }
             public Timer RenewTimer;
             public string LastError;
         }
@@ -74,6 +76,7 @@ namespace Rudrm.WordAddIn
         {
             public Word.Document Doc;
             public readonly Dictionary<string, LiveClip> Clips = new Dictionary<string, LiveClip>();
+            public readonly BusyLimit Busy = new BusyLimit();
         }
 
         private readonly Word.Application _app;
@@ -104,7 +107,7 @@ namespace Rudrm.WordAddIn
                 new SettingHold("Word drag and drop", () => _app.Options.AllowDragAndDrop ? 1 : 0, v => _app.Options.AllowDragAndDrop = v != 0),
             };
             _settings = new Timer { Interval = SettingsMs };
-            _settings.Tick += (s, e) => CheckSettings();
+            _settings.Tick += (s, e) => AddInLog.Guard("settings", CheckSettings);
             _settings.Start();
         }
 
@@ -123,8 +126,14 @@ namespace Rudrm.WordAddIn
         private void SecureSettings(Word.Document doc)
         {
             var before = Notice;
-            foreach (var h in _holds) h.Hold();
-            DisableAutoSave(doc);
+            Exception failed = null;
+            // Each on its own, so one that fails doesn't leave the others on.
+            foreach (var step in _holds.Select(h => (Action)h.Hold).Concat(new Action[] { () => DisableAutoSave(doc) }))
+            {
+                try { step(); }
+                catch (Exception e) { if (failed == null || BusyLimit.IsBusy(failed)) failed = e; }
+            }
+            if (failed != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed).Throw();
             if (before == null) _app.StatusBar = Notice;
         }
 
@@ -136,12 +145,16 @@ namespace Rudrm.WordAddIn
         private void CheckSettings()
         {
             if (_inOwnSave) return;
-            var shown = _docs.Where(d => d.Clips.Values.Any(c => c.Paragraphs != null)).ToList();
+            var shown = _docs.Where(d => d.Clips.Values.Any(c => c.Showing)).ToList();
             foreach (var st in shown)
             {
-                try { SecureSettings(st.Doc); }
-                catch (COMException) { } // Word is busy, for example with a dialog: next tick
-                catch (InvalidOperationException e) { HideAll(st, e.Message); }
+                foreach (var kv in st.Clips.Where(c => c.Value.HidePending).ToList()) TryRevert(st, kv.Key, kv.Value.LastError);
+                try
+                {
+                    SecureSettings(st.Doc);
+                    st.Busy.Reset();
+                }
+                catch (Exception e) { if (!st.Busy.Tolerates(e)) HideAll(st, e.Message); }
             }
             if (shown.Count == 0) ReleaseSettings();
         }
@@ -161,7 +174,13 @@ namespace Rudrm.WordAddIn
 
         private void HideAll(DocState st, string reason)
         {
-            foreach (var id in st.Clips.Where(c => c.Value.Paragraphs != null).Select(c => c.Key).ToList()) Revert(st, id, reason);
+            foreach (var id in st.Clips.Where(c => c.Value.Showing).Select(c => c.Key).ToList()) TryRevert(st, id, reason);
+        }
+
+        /// <summary>Hides one clip; if Word refuses, CheckSettings tries again.</summary>
+        private void TryRevert(DocState st, string licenseId, string reason)
+        {
+            AddInLog.Guard("hide", () => Revert(st, licenseId, reason));
         }
 
         /// <summary>The agent client (used by the pane to refresh grants).</summary>
@@ -175,7 +194,7 @@ namespace Rudrm.WordAddIn
         public bool HasVisiblePlaintext(Word.Document doc)
         {
             var st = Find(doc);
-            return st != null && st.Clips.Values.Any(c => c.Paragraphs != null);
+            return st != null && st.Clips.Values.Any(c => c.Showing);
         }
 
         /// <summary>True when the document holds any clip, shown or placeholder.</summary>
@@ -347,7 +366,7 @@ namespace Rudrm.WordAddIn
         {
             var clip = st.Clips[licenseId];
             try { SecureSettings(st.Doc); }
-            catch (Exception e) when (e is COMException || e is InvalidOperationException)
+            catch (Exception e)
             {
                 Revert(st, licenseId, e.Message);
                 return;
@@ -371,6 +390,7 @@ namespace Rudrm.WordAddIn
                 ClearUndo(st.Doc);
             }
             clip.Paragraphs = opened.WithPictures;
+            clip.HidePending = false;
             clip.LastError = null;
             UpdateCapture(st);
 
@@ -388,7 +408,9 @@ namespace Rudrm.WordAddIn
             StopTimer(clip);
             clip.Paragraphs = null;
             clip.LastError = reason;
+            clip.HidePending = true;
             foreach (var cc in Controls(st.Doc, licenseId)) WriteRegion(st.Doc, cc, Placeholder(clip.Package, reason));
+            clip.HidePending = false;
             ClearUndo(st.Doc);
             UpdateCapture(st);
             Changed();
@@ -467,7 +489,7 @@ namespace Rudrm.WordAddIn
                 _inOwnSave = false;
                 // Saving to OneDrive or SharePoint turns AutoSave on.
                 try { SecureSettings(doc); }
-                catch (Exception e) when (e is COMException || e is InvalidOperationException) { HideAll(st, e.Message); }
+                catch (Exception e) { HideAll(st, e.Message); }
                 RestoreAll(st);
                 if (savedNow) doc.Saved = true; // restoring isn't an edit
                 _app.ScreenUpdating = screen;
@@ -670,7 +692,7 @@ namespace Rudrm.WordAddIn
 
         private void UpdateCapture(DocState st)
         {
-            var protect = st.Clips.Values.Any(c => c.Paragraphs != null);
+            var protect = st.Clips.Values.Any(c => c.Showing);
             foreach (Word.Window w in st.Doc.Windows)
             {
                 try
