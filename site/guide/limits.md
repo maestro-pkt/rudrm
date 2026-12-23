@@ -26,7 +26,7 @@ Read this before you protect something valuable.
 
 | Situation | What can happen | What helps |
 | --- | --- | --- |
-| Someone else has a recipient's certificate file (`.p12`) and its password | They can open that person's Tier D items on any computer | Non-exportable keys (TPM or smart card); revoke the certificate at once |
+| Someone else has a recipient's certificate file (`.p12`) and its password | They can open that person's Tier D items on any computer | Nothing in RUDRM prevents it: there is no second factor. Send the password separately, delete spare copies, revoke a lost certificate at once, and use Tier E only for content that matters, which also needs an enrolled PC |
 | Screen sharing, remote support, recording or Windows Recall while a Tier D item is open | Others see it, or a copy is kept | Tier E |
 | Browser extensions on a Tier D page | An extension allowed to read every page may read it | Managed browsers with an extension allowlist; Tier E |
 | A clip on screen in Word or PowerPoint | AutoRecover, dragging text out, or another program in Office can keep plaintext. Clipped text carries no watermark | Leave the Office rights off for sensitive items; turn AutoRecover off by policy (RUDRM's templates don't) |
