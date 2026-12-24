@@ -296,10 +296,8 @@ async fn attestation(client: &reqwest::Client, base: &str, signed: &[u8]) -> Res
 /// `cfg.ca_bundle`, the way every other agent call without a user does.
 pub async fn run_once(cfg: &AgentConfig, keys: &MachineKeys, name: &str) -> Result<Outcome, String> {
     let ca_pem = std::fs::read(&cfg.ca_bundle).map_err(|e| format!("reading CA bundle: {e}"))?;
-    let ca = reqwest::Certificate::from_pem(&ca_pem).map_err(|e| format!("parsing CA bundle: {e}"))?;
     crate::attest::install_tls_provider();
-    let client = reqwest::Client::builder()
-        .add_root_certificate(ca)
+    let client = crate::device_api::trusting(&ca_pem)?
         .timeout(Duration::from_secs(30))
         .build()
         .map_err(|e| format!("building HTTP client: {e}"))?;

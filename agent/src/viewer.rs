@@ -488,7 +488,9 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
                 let certs = args.MutuallyTrustedCertificates()?;
                 let mut n = 0u32;
                 certs.Count(&mut n)?;
+                // The wanted person's newest certificate, when they have more than one.
                 let mut chosen = None;
+                let mut chosen_from = f64::MIN;
                 for i in 0..n {
                     let cert = certs.GetValueAtIndex(i)?;
                     let mut subject = PWSTR::null();
@@ -501,8 +503,12 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
                         None => n == 1,
                     };
                     if matches {
-                        chosen = Some(cert);
-                        break;
+                        let mut from = 0f64;
+                        cert.ValidFrom(&mut from)?;
+                        if from > chosen_from {
+                            chosen = Some(cert);
+                            chosen_from = from;
+                        }
                     }
                 }
                 // No match: leave it to WebView2's own certificate picker.

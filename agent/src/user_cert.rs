@@ -5,9 +5,10 @@
 //! is signed in to Windows, not as the device's owner.
 //!
 //! The certificate is the same one Edge and the protected viewer's WebView2
-//! sign in with: `CurrentUser\My`, issued by this deployment's classical
-//! intermediate - whoever that is in the configured CA bundle, not one fixed
-//! name (a deployment may rename its CA) - ECDSA P-384. Its key is not
+//! sign in with: `CurrentUser\My`, issued by a user CA in the configured CA
+//! bundle - whatever it is named - ECDSA P-384. A bundle may hold several (an
+//! old and a new one while a deployment moves), and one person may then have a
+//! certificate from each: the newest the server accepts is used. Its key is not
 //! exportable, so it never leaves Windows: rustls-cng has CNG sign the TLS
 //! handshake. (rustls can't present an ML-DSA certificate - the device's -
 //! but ECDSA is fine.)
@@ -31,35 +32,34 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use x509_cert::der::Decode;
 use x509_cert::Certificate;
 
-/// Issuer CN of the test PKI's user certificates (pki/user-pki.sh defaults).
-/// Kept as a fallback for machines with no readable CA bundle configured;
-/// a deployment's own CA (whatever it is named) comes from its bundle.
-pub const USER_CA_CN: &str = "RUDRM Classical Intermediate CA";
-
 /// The issuer CNs whose certificates count as RUDRM user certificates: the
-/// subjects of the configured CA bundle's certificates (its root and
-/// intermediate), plus the legacy test-PKI name above. Deriving them from
-/// the bundle is what makes a renamed deployment CA work at all: with a
-/// fixed name, such a machine's store searches come back empty and the
-/// agent reports that no certificate is imported.
+/// subjects of the certificates in the configured CA bundle, without the
+/// Services CA, which certifies servers. With no readable bundle, none.
 pub fn trusted_issuer_cns(ca_bundle: Option<&std::path::Path>) -> Vec<String> {
-    let mut cns = vec![USER_CA_CN.to_string()];
-    if let Some(path) = ca_bundle {
-        if let Ok(bytes) = std::fs::read(path) {
-            if let Ok(blocks) = pem::parse_many(&bytes) {
-                for block in blocks {
-                    if let Ok(cert) = Certificate::from_der(block.contents()) {
-                        if let Some(cn) = common_name(cert.tbs_certificate().subject()) {
-                            if !cns.contains(&cn) {
-                                cns.push(cn);
-                            }
-                        }
-                    }
-                }
-            }
+    let mut cns = Vec::new();
+    let Some(Ok(bytes)) = ca_bundle.map(std::fs::read) else { return cns };
+    for block in pem::parse_many(&bytes).unwrap_or_default() {
+        let Ok(cert) = Certificate::from_der(block.contents()) else { continue };
+        let Some(cn) = common_name(cert.tbs_certificate().subject()) else { continue };
+        // The RUDRM PKI puts an issuing CA's role in its name.
+        if !cn.contains("RUDRM Services CA (") && !cns.contains(&cn) {
+            cns.push(cn);
         }
     }
     cns
+}
+
+/// Puts the certificate that was issued last first.
+fn newest_first<T>(found: &mut [(Candidate, T)]) {
+    found.sort_by_key(|(c, _)| std::cmp::Reverse(c.not_before));
+}
+
+/// The emails, sorted and each once.
+fn people(emails: impl Iterator<Item = String>) -> Vec<String> {
+    let mut v: Vec<String> = emails.collect();
+    v.sort();
+    v.dedup();
+    v
 }
 
 // What the TLS client needs, plus who it is.
@@ -148,15 +148,13 @@ pub fn resolve_choice(pinned: Option<&str>, registered: Option<&str>, usable: &[
 /// Emails of the usable RUDRM certificates in CurrentUser\My, sorted and
 /// without duplicates.
 pub fn list(issuers: &[String]) -> Result<Vec<String>, String> {
-    let mut v: Vec<String> = usable_contexts(issuers)?.into_iter().map(|(e, _, _)| e).collect();
-    v.sort();
-    v.dedup();
-    Ok(v)
+    Ok(people(usable_contexts(issuers)?.into_iter().map(|(c, _)| c.email)))
 }
 
-// `type` is a typedef / using alias: (email, certificate, private key handle).
-type Usable = (String, rustls_cng::cert::CertContext, rustls_cng::key::NCryptKey);
+// `type` is a typedef / using alias: what is known about it, then certificate and private key handle.
+type Usable = (Candidate, (rustls_cng::cert::CertContext, rustls_cng::key::NCryptKey));
 
+/// The usable certificates, newest first.
 fn usable_contexts(issuers: &[String]) -> Result<Vec<Usable>, String> {
     let store = CertStore::open(CertStoreType::CurrentUser, "my").map_err(|e| format!("opening CurrentUser\\My: {e}"))?;
     // Every certificate, filtered in `candidate_from_der`: searching the store
@@ -175,25 +173,40 @@ fn usable_contexts(issuers: &[String]) -> Result<Vec<Usable>, String> {
         }
         // Silent: never pop a Windows dialog from a background agent.
         let Ok(key) = ctx.acquire_key(true) else { continue };
-        usable.push((c.email, ctx, key));
+        usable.push((c, (ctx, key)));
     }
+    newest_first(&mut usable);
     Ok(usable)
 }
 
-/// Finds the person's certificate and its CNG key.
-pub fn find(wanted: Option<&str>, issuers: &[String]) -> Result<UserCert, String> {
+fn fingerprint(der: &[u8]) -> String {
+    // Each hash byte as two hex digits, joined.
+    Sha256::digest(der).iter().map(|b| format!("{b:02X}")).collect()
+}
+
+/// The fingerprint of the person's newest usable certificate, to notice a new one.
+pub fn newest(email: &str, issuers: &[String]) -> Option<String> {
+    let found = usable_contexts(issuers).ok()?;
+    found.iter().find(|(c, _)| c.email.eq_ignore_ascii_case(email)).map(|(_, (ctx, _))| fingerprint(ctx.as_der()))
+}
+
+/// The person's certificates and their CNG keys, newest first. At least one.
+pub fn find_all(wanted: Option<&str>, issuers: &[String]) -> Result<Vec<UserCert>, String> {
     let usable = usable_contexts(issuers)?;
-    let emails: Vec<String> = usable.iter().map(|(e, _, _)| e.clone()).collect();
+    let emails = people(usable.iter().map(|(c, _)| c.email.clone()));
     let chosen = choose(&emails, wanted)?.clone();
     // `into_iter` moves the items out of the list (the key handle can't be copied).
-    let (email, ctx, key) = usable.into_iter().find(|(e, _, _)| *e == chosen).expect("chosen from this list");
-
-    let leaf = ctx.as_der().to_vec();
-    // Each hash byte as two hex digits, joined.
-    let fingerprint = Sha256::digest(&leaf).iter().map(|b| format!("{b:02X}")).collect();
-    // The server only needs the leaf: it trusts the intermediate itself.
-    let chain = vec![CertificateDer::from(leaf)];
-    Ok(UserCert { email, fingerprint, credentials: CngCredentials { key, chain } })
+    Ok(usable
+        .into_iter()
+        .filter(|(c, _)| c.email == chosen)
+        .map(|(c, (ctx, key))| {
+            let leaf = ctx.as_der().to_vec();
+            let fingerprint = fingerprint(&leaf);
+            // The server only needs the leaf: it trusts the intermediate itself.
+            let chain = vec![CertificateDer::from(leaf)];
+            UserCert { email: c.email, fingerprint, credentials: CngCredentials { key, chain } }
+        })
+        .collect())
 }
 
 #[cfg(test)]
@@ -224,25 +237,37 @@ mod tests {
         assert_eq!(resolve_choice(None, None, &s(&["a@x.test"])).unwrap(), "a@x.test");
     }
 
+    // tests-fixtures/: a bundle holding the old PKI (intermediate and root) and the new one (Users
+    // CA, Services CA and root), and certificates for one person from each issuer.
+    const BUNDLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests-fixtures/ca-bundle.pem");
+
+    fn der(pem: &str) -> Vec<u8> {
+        pem::parse(pem).unwrap().into_contents()
+    }
+
     #[test]
-    fn reads_a_real_rudrm_user_cert() {
-        // The test PKI's alice certificate, if this checkout has one.
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../pki/out/classical/users/alice.crt");
-        let Ok(pem) = std::fs::read(path) else { return };
-        let der = pem::parse(pem).unwrap().into_contents();
-        // Issuers from this checkout's own CA bundle: a PKI built with a
-        // renamed CA ("Acme Corp …") must still be recognized.
-        let bundle = concat!(env!("CARGO_MANIFEST_DIR"), "/../pki/out/classical/ca-bundle.pem");
-        let issuers = trusted_issuer_cns(Some(std::path::Path::new(bundle)));
-        let c = candidate_from_der(&der, &issuers).expect("a RUDRM user cert");
-        assert!(c.email.contains('@'), "subject CN is a person's email: {}", c.email);
-        assert!(c.not_after > c.not_before);
-        // An issuer that is not trusted rejects the same certificate.
-        assert_eq!(candidate_from_der(&der, &["No Such CA".to_string()]), None);
-        // The device cert has a different issuer: not a user certificate.
-        let dev = concat!(env!("CARGO_MANIFEST_DIR"), "/../pki/out/pq/devices/device-01.crt");
-        if let Ok(pem) = std::fs::read(dev) {
-            assert_eq!(candidate_from_der(&pem::parse(pem).unwrap().into_contents(), &issuers), None);
+    fn a_bundle_with_old_and_new_roots() {
+        let issuers = trusted_issuer_cns(Some(std::path::Path::new(BUNDLE)));
+        for cert in [include_str!("../tests-fixtures/alice-old.crt"), include_str!("../tests-fixtures/alice-new.crt")] {
+            let c = candidate_from_der(&der(cert), &issuers).expect("a user certificate");
+            assert_eq!(c.email, "alice@rudrm.test");
         }
+        // A service certificate is never a person's, whatever name it carries.
+        assert_eq!(candidate_from_der(&der(include_str!("../tests-fixtures/alice-services.crt")), &issuers), None);
+    }
+
+    #[test]
+    fn only_the_bundle_says_who_issues() {
+        assert!(trusted_issuer_cns(None).is_empty());
+    }
+
+    #[test]
+    fn old_and_new_certificate_for_one_person() {
+        let c = |email: &str, not_before| Candidate { email: email.into(), not_before, not_after: u64::MAX };
+        let mut found = vec![(c("a@x.test", 100), "old"), (c("b@x.test", 200), "b"), (c("a@x.test", 300), "new")];
+        newest_first(&mut found);
+        assert_eq!(found.iter().map(|f| f.1).collect::<Vec<_>>(), ["new", "b", "old"]);
+        // One person, however many certificates: no choice to make.
+        assert_eq!(people(["a@x.test", "a@x.test"].map(String::from).into_iter()), ["a@x.test"]);
     }
 }

@@ -147,11 +147,11 @@ mod tests {
     #[tokio::test]
     async fn unknown_op_is_refused_once_a_person_exists() {
         // With no person, every non-hello op stops at the identity gate; the
-        // unknown-op branch needs an api. Build one against the test PKI's CA
+        // unknown-op branch needs an api. Build one against a CA bundle
         // (never called for unknown ops, so no server is contacted).
         let signer: Arc<dyn DeviceSigner> =
             Arc::new(FileSigner::load("dev-1", &crate::signer::tests::device_01_key()).unwrap());
-        let ca = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../pki/out/classical/ca-bundle.pem");
+        let ca = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests-fixtures/ca-bundle.pem");
         let api = Arc::new(DeviceApi::new("https://localhost:8443", &ca, signer, None).unwrap());
         let mut id = Identity::default();
         id.api = Some(api);
@@ -269,6 +269,22 @@ pub async fn serve(settings: Settings, allow_any_client: bool, tray: bool) -> Re
     }
 }
 
+/// Of one person's clients, newest certificate first, the first the server signs
+/// in; the newest if it signs none in (it may be unreachable). A new certificate
+/// is of no use until the server knows it, and the old one still is.
+async fn accepted(mut apis: Vec<(DeviceApi, String)>) -> (DeviceApi, String) {
+    let mut chosen = 0;
+    if apis.len() > 1 {
+        for (i, (api, _)) in apis.iter().enumerate() {
+            if api.signed_in().await {
+                chosen = i;
+                break;
+            }
+        }
+    }
+    apis.swap_remove(chosen)
+}
+
 /// Keeps `ctx.identity` on the person chosen by `user_cert::resolve_choice`
 /// (pinned, else registered, else the only certificate). Switching builds a
 /// new HTTPS client with the new certificate; the pipe stays up throughout.
@@ -276,6 +292,7 @@ async fn follow_identity(ctx: Arc<Ctx>, status: Arc<Mutex<TrayStatus>>, tray: Op
     // Whose certificates count: this deployment's CA, from the bundle this
     // server was configured with (read once, not on every 2-second poll).
     let issuers = user_cert::trusted_issuer_cns(Some(&ctx.settings.ca_bundle));
+    let mut seen = None;
     loop {
         let pinned = ctx.settings.pinned.clone();
         let issuers_look = issuers.clone();
@@ -284,25 +301,36 @@ async fn follow_identity(ctx: Arc<Ctx>, status: Arc<Mutex<TrayStatus>>, tray: Op
         let looked = tokio::task::spawn_blocking(move || {
             let usable = user_cert::list(&issuers_look);
             let choice = usable.clone().and_then(|u| user_cert::resolve_choice(pinned.as_deref(), user_setting::read().as_deref(), &u));
-            (usable.unwrap_or_default(), choice)
+            let newest = choice.as_ref().ok().and_then(|email| user_cert::newest(email, &issuers_look));
+            (usable.unwrap_or_default(), choice, newest)
         })
         .await;
-        if let Ok((usable, choice)) = looked {
+        if let Ok((usable, choice, newest)) = looked {
             let current = ctx.identity.read().unwrap().email.clone();
             match choice {
-                // A match arm with an extra `if` condition: a DIFFERENT person was chosen.
-                Ok(email) if current.as_deref() != Some(email.as_str()) => {
+                // A match arm with an extra `if` condition: a DIFFERENT person was chosen,
+                // or they have a newer certificate than the last time we looked.
+                Ok(email) if current.as_deref() != Some(email.as_str()) || seen != newest => {
+                    seen = newest;
                     let s = &ctx.settings;
                     let (server, ca, signer) = (s.server.clone(), s.ca_bundle.clone(), s.signer.clone());
                     let wanted = email.clone();
                     let issuers = issuers.clone();
                     let built = tokio::task::spawn_blocking(move || {
-                        let person = user_cert::find(Some(&wanted), &issuers)?;
-                        let fp = person.fingerprint[..16].to_string();
-                        DeviceApi::new(&server, &ca, signer, Some(person)).map(|api| (api, fp))
+                        user_cert::find_all(Some(&wanted), &issuers)?
+                            .into_iter()
+                            .map(|person| {
+                                let fp = person.fingerprint[..16].to_string();
+                                DeviceApi::new(&server, &ca, signer.clone(), Some(person)).map(|api| (api, fp))
+                            })
+                            .collect::<Result<Vec<_>, String>>()
                     })
                     .await
                     .unwrap_or_else(|e| Err(e.to_string()));
+                    let built = match built {
+                        Ok(apis) => Ok(accepted(apis).await),
+                        Err(e) => Err(e),
+                    };
                     // `*id = ...` replaces the whole locked value; the old HTTP client and lease
                     // chain are destroyed once no request is still using them.
                     let mut id = ctx.identity.write().unwrap();

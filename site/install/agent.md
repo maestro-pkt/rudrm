@@ -200,7 +200,7 @@ shown only in this window, never in a browser tab. `src/viewer.rs`:
 - Drops `WEBVIEW2_*` environment overrides.
 
 WebView2 takes the client certificate from the user's Windows certificate store. `--user` picks
-it by subject. WebView2 reports the subject as the bare CN (`alice@rudrm.test`), not a full DN.
+it by subject, and takes the newest if there are several. WebView2 reports the subject as the bare CN (`alice@rudrm.test`), not a full DN.
 
 The page talks to the agent through `window.chrome.webview`, and the agent answers only the
 server's origin:
@@ -255,9 +255,11 @@ Outlook reader's redeem+lease in one call) and `close`.
   `rudrm-agent.exe` (`office-addin/Rudrm.Office.Core/AgentServer.cs`).
 - The pipe server restricts its own process and threads, like the viewer.
 - **Who:** the pipe server acts for the person whose RUDRM certificate it finds in the Windows
-  store (`CurrentUser\My`, issued by a CN derived from the configured CA bundle — the test
-  PKI's "RUDRM Classical Intermediate CA" is the fallback — in date, with a key;
-  `src/user_cert.rs`) and presents it over mTLS on the clip routes. The key isn't exportable:
+  store (`CurrentUser\My`, issued by a user CA of the configured CA bundle, in date, with a key;
+  `src/user_cert.rs`) and presents it over mTLS on the clip routes. The bundle may hold several
+  CAs and roots, as it does during a change of CA; the Services CA is never accepted for a person.
+  A person with several certificates gets the newest one the server signs them in with, so a
+  replacement is used as soon as it has been uploaded on **My certificate**. The key isn't exportable:
   `rustls-cng` has CNG sign the handshake. Which one: `--user <email>` or `RUDRM_AGENT_USER`
   (pinned for the run), else the **registered user** (`HKCU\Software\RUDRM\Agent\User`,
   `src/user_setting.rs`; `rudrm-agent user list|show|set <email>|clear`), else the only one. With

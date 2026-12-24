@@ -33,6 +33,16 @@ pub struct DeviceApi {
     signer: Arc<dyn DeviceSigner>,
 }
 
+/// An HTTP client builder that trusts every certificate in the bundle: there
+/// may be an old and a new root.
+pub fn trusting(ca_pem: &[u8]) -> Result<reqwest::ClientBuilder, String> {
+    let certs = reqwest::Certificate::from_pem_bundle(ca_pem).map_err(|e| format!("parsing CA bundle: {e}"))?;
+    if certs.is_empty() {
+        return Err("parsing CA bundle: no certificate in it".into());
+    }
+    Ok(certs.into_iter().fold(reqwest::Client::builder(), |b, c| b.add_root_certificate(c)))
+}
+
 impl DeviceApi {
     /// `user`: the person's certificate to present over mTLS. The clip
     /// routes refuse requests without one.
@@ -55,8 +65,7 @@ impl DeviceApi {
         crate::attest::install_tls_provider();
         let client = match user {
             None => {
-                let ca = reqwest::Certificate::from_pem(&ca_pem).map_err(|e| format!("parsing CA bundle: {e}"))?;
-                reqwest::Client::builder().add_root_certificate(ca).build()
+                trusting(&ca_pem)?.build()
             }
             // reqwest can't use a Windows-held key itself, so build the TLS configuration
             // with rustls and hand it over ready-made.
@@ -80,6 +89,12 @@ impl DeviceApi {
             server: server.trim_end_matches('/').to_string(),
             signer,
         })
+    }
+
+    /// Whether the server signs this client's person in (`GET /api/session`).
+    pub async fn signed_in(&self) -> bool {
+        let Ok(res) = self.client.get(format!("{}/api/session", self.server)).send().await else { return false };
+        res.json::<Value>().await.is_ok_and(|v| v["signedIn"] == true)
     }
 
     // Generic POST: `T` is the expected response type (a template parameter).

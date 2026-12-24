@@ -432,9 +432,7 @@ async fn main() {
         }
         #[cfg(windows)]
         Command::User { action } => {
-            // Issuers from this machine's configured CA bundle (plus the legacy
-            // test-PKI name): a renamed deployment CA is recognized through
-            // its bundle, not a hardcoded name.
+            // Issuers from this machine's configured CA bundle.
             let issuers = user_cert::trusted_issuer_cns(crate::config::resolve(None).ok().as_ref().map(|c| c.ca_bundle.as_path()));
             let result = match action {
                 UserAction::List => user_cert::list(&issuers).map(|usable| {
