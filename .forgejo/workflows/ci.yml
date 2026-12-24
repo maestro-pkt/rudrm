@@ -49,7 +49,11 @@ jobs:
           (umask 077 && printf 'DOTENV_PRIVATE_KEY=%s\n' "$DOTENV_PRIVATE_KEY" > server/.env.keys)
       - name: API integration (self-provisioned rudrm-test stack)
         working-directory: tests
-        run: npm test
+        # Some suites mount temporary directories into containers. A runner with its own Docker daemon
+        # (dind) shares the workspace with it, not /tmp.
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/.ci-tmp"
+          TMPDIR="$GITHUB_WORKSPACE/.ci-tmp" npm test
       - name: Browser e2e (Chrome via Playwright clientCertificates)
         working-directory: tests
         run: npm run test:e2e
