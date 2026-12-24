@@ -61,9 +61,20 @@ naming the client, sent to a **second listener**, `PROXY_PROTOCOL_PORT` (8445 in
 nginx sends that name to the app instead, because Dashboards has only a password login and OpenSearch
 ships with demo users. From another machine, use an SSH tunnel to `127.0.0.1:5601` on the server.
 
-The admin route does end TLS at nginx, with a certificate for `logs.localhost` issued by the `proxy-cert` job from the dev intermediate CA (kept in the
-`proxy_certs` directory under `DRM_DATA_DIR`, reissued when the CA changes or it nears expiry). Dashboards keeps its own
-login.
+The admin route does end TLS at nginx, with `admin.crt` and `admin.key` from `PROXY_TLS_DIR`, a
+certificate for `logs.rudrm.internal` (or `logs.localhost`). The internal name needs an entry in
+your hosts file or DNS. Dashboards keeps its own login.
+
+## Renewing certificates
+
+`deploy/renew-certs.sh`, run weekly from cron on the RUDRM host, renews the app's and the admin
+tools' certificates with `pki cert renew` from the PKI's repository (`PKI_REPO`), reloads nginx,
+and reissues the [key-server link](/install/key-backends) when it is due. The app takes a new
+`server.crt` by itself.
+
+```
+0 3 * * 1  /srv/rudrm/deploy/renew-certs.sh
+```
 
 Windows' `curl` also checks revocation online and fails on the test CA with "revocation status is
 unknown"; add `--ssl-no-revoke`. Browsers don't have this problem.

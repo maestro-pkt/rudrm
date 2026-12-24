@@ -22,7 +22,8 @@ stream {
   resolver 127.0.0.11 valid=30s ipv6=off;
 
   map "${PROXY_BIND}/$ssl_preread_server_name" $rudrm_backend {
-    "127.0.0.1/logs.localhost"  127.0.0.1:8446;
+    "127.0.0.1/logs.localhost"       127.0.0.1:8446;
+    "127.0.0.1/logs.rudrm.internal"  127.0.0.1:8446;
     default                     nuxt-mtls:8445;
   }
 
@@ -48,7 +49,7 @@ http {
   # Admin tools. Only reached through the stream block above.
   server {
     listen 127.0.0.1:8446 ssl proxy_protocol;
-    server_name logs.localhost;
+    server_name logs.localhost logs.rudrm.internal;
     ssl_certificate     /certs/admin.crt;
     ssl_certificate_key /certs/admin.key;
     ssl_protocols TLSv1.3;

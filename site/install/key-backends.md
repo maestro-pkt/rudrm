@@ -49,8 +49,8 @@ The profile adds four services, none published to the host:
 
 | Service | What it does |
 |---|---|
-| `kms-certs` (one-shot) | Issues the KMS's TLS certificate (`DNS:kms`) and the server's client certificate (`CN=rudrm-server`) from the dev classical intermediate (`deploy/kms/make-kms-certs.sh tls`) |
-| `kms` | `ghcr.io/cosmian/kms:5.30.0`, SQLite in the `kms_data` directory under `DRM_DATA_DIR`. Accepts only client certificates from our classical CA; the certificate's CN is the KMS user, so the keys belong to `rudrm-server` |
+| `kms-certs` (one-shot) | Makes a CA for this link alone, issues the KMS's TLS certificate (`DNS:kms`) and the server's client certificate (`CN=rudrm-server`) from it, and destroys the CA's key (`deploy/kms/make-kms-certs.sh tls`). No certificate of your PKI is accepted on the link |
+| `kms` | `ghcr.io/cosmian/kms:5.30.0`, SQLite in the `kms_data` directory under `DRM_DATA_DIR`. Accepts only client certificates from the link's CA; the certificate's CN is the KMS user, so the keys belong to `rudrm-server` |
 | `kms-init` (one-shot) | Creates `rudrm-kek` and the `rudrm-license` key pair, both marked Sensitive (not exportable), and exports the public half (`deploy/kms/kms-init.sh`). Safe to rerun |
 | `kms-license-cert` (one-shot) | Certifies that public key with the PQ intermediate (`make-kms-certs.sh license`). There's no CSR, because the private key can't leave the KMS to sign one |
 
@@ -70,13 +70,16 @@ docker compose --profile openbao up -d
 |---|---|
 | `openbao-certs` (one-shot) | Same script as `kms-certs`, for `DNS:openbao`, into the `openbao_certs` directory under `DRM_DATA_DIR` |
 | `openbao-keys` (one-shot) | Makes the unseal key on first start, in `RUDRM_KEYS_DIR` |
-| `openbao` | `ghcr.io/openbao/openbao:2.7.3`, one-node raft storage in `openbao_data` (2.x has no `file` storage). TLS 1.3 only, and every client must present a certificate from our classical CA (`deploy/openbao/openbao.hcl`) |
+| `openbao` | `ghcr.io/openbao/openbao:2.7.3`, one-node raft storage in `openbao_data` (2.x has no `file` storage). TLS 1.3 only, and every client must present a certificate from the link's CA (`deploy/openbao/openbao.hcl`) |
 | `openbao-init` (one-shot) | Initializes OpenBao on first start; creates `rudrm-kek` and `rudrm-license` (not exportable); enables certificate login with role `rudrm-server` (only that CN); writes a policy that allows encrypt and decrypt on the KEK and sign on the license key, nothing else, except the server's own database password, which OpenBao [changes daily](/configure/settings#database-and-object-store-passwords) (`deploy/openbao/openbao-init.sh`). Then it revokes the root token. Safe to rerun |
 | `openbao-license-cert` (one-shot) | Certifies the license key's public half with the PQ intermediate |
 
 The server logs in with its certificate and gets a one-hour token, renewed by logging in again.
 P9-60 checks that the token can't export, read or reconfigure the keys, and that alice's
-certificate, from the same CA, can't log in.
+certificate, from another CA, can't log in.
+
+The link's certificates last 90 days. The `-certs` jobs make new ones, with a new CA, when under
+30 days remain; `deploy/renew-certs.sh` runs them and restarts both ends.
 
 ### OpenBao's own keys
 
@@ -119,10 +122,9 @@ one.
 
 **Dev only in the `kms` profile:**
 
-- The TLS and client certificates aren't in the CA's index, so the CRL can't revoke them, and
-  any certificate from the classical CA can log in to the KMS as its own user. It can't use
-  RUDRM's keys (P9-60 checks that), but production should issue service identities from their
-  own intermediate and give the KMS only that CA.
+- The link's certificates can't be revoked. Its CA's key is destroyed when they are made, so
+  nothing else can be issued for the link; to replace them, delete the `kms_certs` or
+  `openbao_certs` directory and run the `-certs` job again.
 - The KMS stores its objects in SQLite without its own KEK, and its audit log is off.
 - Its license is BSL 1.1: production use is free up to 2 vCPUs. Check the terms before
   bundling it.

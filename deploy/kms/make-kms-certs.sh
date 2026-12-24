@@ -1,26 +1,26 @@
 #!/bin/sh
-# One-shot jobs for the key-backend compose profiles `kms` and `openbao` (alpine/openssl), dev
-# only. Two modes:
+# One-shot jobs for the key-backend compose profiles `kms` and `openbao` (alpine/openssl). Two
+# modes:
 #
 #   tls      (services kms-certs, openbao-certs) TLS identities for the link between the RUDRM
-#            server and the key server, from the dev classical intermediate: $SERVER_NAME.crt
-#            (server, DNS:$SERVER_NAME; default kms) and rudrm-server.crt (client,
-#            CN=rudrm-server; the key server's user or cert role). Written to /kms-certs.
+#            server and the key server: $SERVER_NAME.crt (server, DNS:$SERVER_NAME; default kms)
+#            and rudrm-server.crt (client, CN=rudrm-server; the key server's user or cert role),
+#            from a CA made for this link alone. The CA's key never leaves this container and is
+#            destroyed, so nothing else can ever be signed for the link: no certificate of the
+#            RUDRM PKI is accepted by a key server. Written to /kms-certs.
 #   license  (services kms-license-cert, openbao-license-cert) the certificate for the
 #            license-signing key the key server generated; its init job exported the public key
 #            to /kms-state, as SPKI DER in hex (Eviden KMS) or raw ML-DSA-65 in base64
 #            (OpenBao). Issued by the dev PQ intermediate with the profile make-pki.sh uses for
 #            license-signing.crt.
 #
-# Each certificate is reissued only when missing, expiring within 30 days, no longer chaining
-# to the current CA (make-pki.sh rebuilds it), or (license) not matching the KMS key. None is
-# recorded in the CA's index, so none can be revoked through the CRL: production issues them
-# through the real CA (site/install/key-backends.md).
+# Certificates are reissued only when missing or expiring within 30 days; in tls mode both, with
+# a new CA, and the key server and the app must then be restarted (deploy/renew-certs.sh does it).
+# The license certificate is also reissued when it no longer chains to the PQ CA or match the key.
 #
-# Environment: SERVER_NAME (tls mode, server identity name; default kms),
-# SIGNER_LABEL (license mode, CN suffix; default KMS). Inputs are the dev
-# PKI under /pki plus, in license mode, the public key the init job left in
-# /kms-state; MODE is the only argument (${1:?...} dies on anything else).
+# Environment: SERVER_NAME (tls mode, server identity name; default kms), SIGNER_LABEL (license
+# mode, CN suffix; default KMS). License mode reads the dev PQ intermediate under /pki and the
+# public key the init job left in /kms-state. MODE is the only argument.
 set -eu
 MODE=${1:?tls or license}
 umask 077
@@ -31,36 +31,43 @@ good() { # cert ca-bundle: present, 30+ days left, chains to the current CA
 }
 
 if [ "$MODE" = tls ]; then
-  CA=/pki/classical/intermediate
   OUT=/kms-certs
   NAME=${SERVER_NAME:-kms}
+  CA_CN="RUDRM key link CA ($NAME)"
+  # One certificate, ours: an earlier release left the classical PKI's bundle here.
+  if [ -f "$OUT/ca-bundle.pem" ] && [ "$(grep -c 'BEGIN CERTIFICATE' "$OUT/ca-bundle.pem")" = 1 ] \
+     && openssl x509 -in "$OUT/ca-bundle.pem" -noout -subject -nameopt RFC2253 | grep -qF "CN=$CA_CN" \
+     && good "$OUT/$NAME.crt" "$OUT/ca-bundle.pem" && good "$OUT/rudrm-server.crt" "$OUT/ca-bundle.pem"; then
+    echo "kms-certs: still good"; exit 0
+  fi
+  WORK=$(mktemp -d)
+  trap 'rm -rf "$WORK"' EXIT
+  newkey() { openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out "$1"; }
+  newkey "$WORK/ca.key"
+  openssl req -x509 -new -key "$WORK/ca.key" -subj "/CN=$CA_CN" -days 91 -sha384 -out "$WORK/ca.crt" \
+    -addext 'basicConstraints = critical, CA:TRUE, pathlen:0' -addext 'keyUsage = critical, keyCertSign'
   issue() { # name subject ext
-    openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out "/tmp/$1.key"
-    openssl req -new -key "/tmp/$1.key" -subj "$2" -out "/tmp/$1.csr"
-    printf '%s\n' "$3" > "/tmp/$1.ext"
-    # Plain x509 -req, not openssl ca: these certs deliberately never enter
-    # the CA index (see header), and a random serial avoids index state.
-    openssl x509 -req -in "/tmp/$1.csr" -CA "$CA/intermediate.crt" -CAkey "$CA/intermediate.key" \
-      -set_serial "0x$(openssl rand -hex 16)" -days 90 -sha384 -extfile "/tmp/$1.ext" -out "/tmp/$1.crt"
-    cat "/tmp/$1.crt" "$CA/intermediate.crt" > "$OUT/$1.crt"
-    mv "/tmp/$1.key" "$OUT/$1.key"
-    chmod 644 "$OUT/$1.crt"; chmod 644 "$OUT/$1.key"
-    echo "kms-certs: issued $1 ($(openssl x509 -in "$OUT/$1.crt" -noout -enddate))"
+    newkey "$WORK/$1.key"
+    openssl req -new -key "$WORK/$1.key" -subj "$2" -out "$WORK/$1.csr"
+    printf '%s\nsubjectKeyIdentifier = hash\nauthorityKeyIdentifier = keyid\n' "$3" > "$WORK/$1.ext"
+    openssl x509 -req -in "$WORK/$1.csr" -CA "$WORK/ca.crt" -CAkey "$WORK/ca.key" \
+      -set_serial "0x$(openssl rand -hex 16)" -days 90 -sha384 -extfile "$WORK/$1.ext" -out "$WORK/$1.crt"
   }
   BASE="basicConstraints = critical, CA:FALSE
 keyUsage = critical, digitalSignature"
-  if good "$OUT/$NAME.crt" /pki/classical/ca-bundle.pem; then echo "kms-certs: $NAME still good"; else
-    issue "$NAME" "/CN=$NAME" "$BASE
+  issue "$NAME" "/CN=$NAME" "$BASE
 extendedKeyUsage = serverAuth
 subjectAltName = DNS:$NAME"
-  fi
-  if good "$OUT/rudrm-server.crt" /pki/classical/ca-bundle.pem; then echo "kms-certs: rudrm-server still good"; else
-    issue rudrm-server "/CN=rudrm-server" "$BASE
+  issue rudrm-server "/CN=rudrm-server" "$BASE
 extendedKeyUsage = clientAuth"
-  fi
-  cp /pki/classical/ca-bundle.pem "$OUT/ca-bundle.pem"; chmod 644 "$OUT/ca-bundle.pem"
+  rm "$WORK/ca.key"
   # Keys are 644 because the KMS image and the Node server don't run as root in every setup;
-  # the volume is mounted only into the key server, its init job and nuxt-mtls.
+  # the directory is mounted only into the key server, its init job and nuxt-mtls.
+  for f in "$NAME.key" "$NAME.crt" rudrm-server.key rudrm-server.crt; do
+    cp "$WORK/$f" "$OUT/$f"; chmod 644 "$OUT/$f"
+  done
+  cp "$WORK/ca.crt" "$OUT/ca-bundle.pem"; chmod 644 "$OUT/ca-bundle.pem"
+  echo "kms-certs: issued $NAME and rudrm-server ($(openssl x509 -in "$OUT/$NAME.crt" -noout -enddate))"
   exit 0
 fi
 

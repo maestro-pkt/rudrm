@@ -35,7 +35,7 @@ A variable already set in your shell beats `deploy/.env`. In PowerShell, clear o
 | `HOST`, `PORT`                                  | `0.0.0.0`, `8443` | Where `server.mjs` listens for mTLS.                                                                                                  |
 | `PKI_OUT`                                       | `pki/out`         | Directory holding the server certificate and key, the CA bundles and the current CRLs. No CA keys belong here.                        |
 | `CLASSICAL_PKI_DIR`                             | `PKI_OUT/classical` | The trust directory: `generations.json`, `ca-bundle.pem` and each issuer's certificate and CRL. |
-| `SERVER_TLS_DIR`                                | `PKI_OUT/classical/server` | `server.crt` and `server.key`. Replacing them or the CA list takes effect without a restart. |
+| `SERVER_TLS_DIR`                                | `PKI_OUT/classical/server` | `server.crt` and `server.key`. Replacing them or the CA list takes effect without a restart. In `deploy/.env` it is the host directory Compose mounts, and `PROXY_TLS_DIR` is the one with `admin.crt` and `admin.key`. |
 | `CRL_RECHECK_MS`                                | `2000`            | How often the server checks whether a CRL file changed.                                                                               |
 | `TLS_ALLOW_CLASSICAL_KEX`                       | unset             | `1` also allows plain X25519. For debugging only: the server otherwise accepts only the hybrid `X25519MLKEM768` exchange.             |
 | `PROXY_PROTOCOL_PORT`, `PROXY_PROTOCOL_TRUSTED` | `8445`, `proxy`   | Second listener for the passthrough proxy, and the only address allowed to speak to it. See [Single front door](/install/front-door). |

@@ -88,7 +88,7 @@ One environment variable changes what the script does. Set it before you start:
 | Variable | Default | Meaning |
 |---|---|---|
 | `COMPOSE_PROJECT_NAME` | `drm` | Names the containers. To run a second instance on one machine, set a new name and a new `DRM_DATA_DIR`, with its own empty data and another port. The script saves it in `deploy/.env`, so you set it once. |
-| `DRM_DATA_DIR` | `./data` | Folder holding all container state, one subdirectory per service (`postgres_data`, `rustfs_data`, `proxy_certs`, the key-server data, caches): back it up as a folder, and delete one subdirectory (stack stopped) to reset that service. The script asks where it is, with this as the default. |
+| `DRM_DATA_DIR` | `./data` | Folder holding all container state, one subdirectory per service (`postgres_data`, `rustfs_data`, the key-server data, caches): back it up as a folder, and delete one subdirectory (stack stopped) to reset that service. The script asks where it is, with this as the default. |
 
 ```powershell
 $env:COMPOSE_PROJECT_NAME = 'rudrm-trial'; .\setup.ps1

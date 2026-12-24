@@ -18,7 +18,7 @@
 //   2. `docker compose -p rudrm-test -f deploy/docker-compose.yml
 //        -f deploy/docker-compose.test.yml -f deploy/docker-compose.pki-local.yml
 //        --env-file deploy/test.env up -d --build --wait
-//        nuxt-mtls postgres rustfs proxy-cert proxy ocsp-classical ocsp-pq`;
+//        nuxt-mtls postgres rustfs proxy ocsp-classical ocsp-pq`;
 //   3. inside nuxt-mtls: `npm run db:migrate` then `npm run db:seed` (both idempotent).
 // The server it leaves running is the baked `prod` image (deploy/docker-compose.test.yml),
 // listening on 127.0.0.1:18443 (app) and 127.0.0.1:14443 (front door). lib/drm.mjs reads the
@@ -49,7 +49,7 @@ export const TEST_COMPOSE_FILES = [
 export const TEST_ENV_FILE = join(REPO, "deploy", "test.env");
 /** Guard mode (DRM_GUARDS=1): small T-31/T-32 limits for p9-rate-limit's live tests. */
 export const TEST_GUARDS_ENV_FILE = join(REPO, "deploy", "test-guards.env");
-export const TEST_SERVICES = ["nuxt-mtls", "postgres", "rustfs", "proxy-cert", "proxy", "ocsp-classical", "ocsp-pq"];
+export const TEST_SERVICES = ["nuxt-mtls", "postgres", "rustfs", "proxy", "ocsp-classical", "ocsp-pq"];
 export const TEST_PKI_OUT = join(REPO, "pki", "out-test");
 /** The test stack's container-state directory. Pinned here (never inherited) so the test
  *  stack cannot land in a developer's DRM_DATA_DIR; TEST_DATA_DIR overrides it. */
@@ -77,6 +77,8 @@ export const TEST_CONTAINERS = {
 const testStackEnv = (extra = {}) => ({
   ...process.env,
   PKI_DIR: join(REPO, "pki", "out-test"),
+  SERVER_TLS_DIR: join(REPO, "pki", "out-test", "classical", "server"),
+  PROXY_TLS_DIR: join(REPO, "pki", "out-test", "classical", "server"),
   DRM_DATA_DIR: TEST_DATA_DIR,
   PKI_USER_DOMAIN: process.env.PKI_USER_DOMAIN ?? "rudrm.test",
   PKI_OUT_DIR: "out-test",
@@ -128,7 +130,7 @@ export function ensureTestPki() {
 
 /**
  * 2. Bring the test stack up (idempotent) and wait until its services are healthy.
- *    `up -d --wait` on a cold start can race the one-shot proxy-cert job exiting
+ *    `up -d --wait` on a cold start can race a one-shot job exiting
  *    before nuxt-mtls reports healthy, so retry once - the second `up` is a no-op that simply waits again.
  */
 export function upTestStack() {

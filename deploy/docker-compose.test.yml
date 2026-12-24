@@ -32,11 +32,13 @@ services:
     command: ['npm', 'run', 'start']
     volumes: !override
       - ${PKI_DIR:?test.env must set PKI_DIR}:/pki:ro
+      - ${SERVER_TLS_DIR:?test.env must set SERVER_TLS_DIR}:/tls:ro
       - ${DRM_DATA_DIR:-./data}/test_kms:/app/.kms
     ports:
       - '127.0.0.1:${TEST_APP_PORT:-18443}:8443'
     environment:
       PKI_OUT: /pki
+      SERVER_TLS_DIR: /tls
       # The seeded certs' CN domain (seed.ts default stays rudrm.test for the dev stack).
       PKI_USER_DOMAIN: ${PKI_USER_DOMAIN:-rudrm.test}
       KMS_PROVIDER: file

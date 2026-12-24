@@ -140,6 +140,14 @@ sign_with_ca "$CLASSICAL/ca" "$CLASSICAL/ca/root.key" "$CLASSICAL/ca/root.crt" s
   v3_intermediate_ca 5475 -
 
 cat "$CLASSICAL/intermediate/intermediate.crt" "$CLASSICAL/ca/root.crt" > "$CLASSICAL/ca-bundle.pem"
+# The admin tools behind the proxy (PROXY_TLS_DIR).
+printf 'basicConstraints = critical, CA:FALSE\nkeyUsage = critical, digitalSignature\nextendedKeyUsage = serverAuth\nsubjectAltName = DNS:logs.localhost, DNS:logs.rudrm.internal\n' >/tmp/admin.ext
+openssl ecparam -name prime256v1 -genkey -noout -out "$CLASSICAL/server/admin.key"
+openssl req -new -key "$CLASSICAL/server/admin.key" -subj "/CN=RUDRM admin tools (dev)" -out /tmp/admin.csr
+openssl x509 -req -in /tmp/admin.csr -CA "$CLASSICAL/intermediate/intermediate.crt" -CAkey "$CLASSICAL/intermediate/intermediate.key" \
+  -set_serial "0x$(openssl rand -hex 16)" -days 825 -sha384 -extfile /tmp/admin.ext -out /tmp/admin.crt
+cat /tmp/admin.crt "$CLASSICAL/intermediate/intermediate.crt" >"$CLASSICAL/server/admin.crt"
+chmod 644 "$CLASSICAL/server/admin.crt" "$CLASSICAL/server/admin.key"
 # What the server trusts to issue people's certificates (server/utils/trust.ts).
 cat > "$CLASSICAL/generations.json" <<'EOF'
 {"root": "ca/root.crt", "generations": [{"id": "classical", "role": "users", "state": "issuing",

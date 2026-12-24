@@ -8,7 +8,7 @@
 # 3. Configures it, when this is new or changed:
 #      rudrm-kek       aes256-gcm96   wraps every segment DEK          (not exportable)
 #      rudrm-license   mldsa-65       signs licenses (pure ML-DSA-65)  (not exportable)
-#      cert role rudrm-server: our classical CA, only CN=rudrm-server, and a policy allowing
+#      cert role rudrm-server: the CA of this link, only CN=rudrm-server, and a policy allowing
 #      encrypt/decrypt on the KEK and sign on the license key. No export, key reads or rotation.
 #      static database role rudrm-app, if OPENBAO_DB_PASSWORD is set: OpenBao changes the password of
 #      the server's Postgres account daily, and the server may read it.

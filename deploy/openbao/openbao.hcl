@@ -1,5 +1,5 @@
 # OpenBao server for the `openbao` compose profile. On the network: TLS 1.3 only, and every client must
-# present a certificate from our classical CA; the RUDRM server then logs in with it (cert auth
+# present a certificate from the CA of this link; the RUDRM server then logs in with it (cert auth
 # method, role rudrm-server, set up by openbao-init.sh).
 ui           = false
 api_addr     = "https://openbao:8200"

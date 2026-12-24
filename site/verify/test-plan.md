@@ -909,6 +909,16 @@ Automated: `tests/api/p16-replacement.test.ts`.
 | P16-05 | A second one within 24 hours is refused |
 | P16-06 | Of two sent at once, one is taken |
 
+## Phase 17 - The key-server link and certificate renewal
+
+Automated: `tests/api/p17-key-link.test.ts` and `tests/unit/renew-certs.test.ts`.
+
+| ID     | What is checked |
+| ------ | --------------- |
+| P17-01 | Eviden KMS and OpenBao take the server's certificate and refuse one from the PKI |
+| P17-02 | Neither leaves the link CA's key behind |
+| P17-03 | Good certificates are kept; ones an earlier release made are replaced |
+
 ## Reset and cleanup
 
 - **Fresh data, same PKI:** from `deploy/`, run `docker compose down`, delete the

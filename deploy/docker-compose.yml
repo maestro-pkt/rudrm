@@ -131,6 +131,7 @@ services:
       S3_ACCESS_KEY: rudrm-app
       S3_SECRET_KEY: ${S3_SECRET_KEY}
       PKI_OUT: /pki
+      SERVER_TLS_DIR: /tls
       PORT: '8443'
       # For the front-door proxy: a second TLS listener that expects a
       # PROXY protocol line from the proxy container and from nothing else. Not published.
@@ -182,6 +183,7 @@ services:
       - ../server/.dockerignore:/app/.dockerignore:ro
       - ../server/Dockerfile:/app/Dockerfile:ro
       - ${PKI_DIR:?no PKI chosen - copy local.env or enterprise.env to deploy/.env}:/pki:ro
+      - ${SERVER_TLS_DIR:?set SERVER_TLS_DIR to the directory with server.crt and server.key}:/tls:ro
       - ${DRM_DATA_DIR:-./data}/nuxt_mtls_node_modules:/app/node_modules
       - ${DRM_DATA_DIR:-./data}/kms_certs:/kms-certs:ro
       - ${DRM_DATA_DIR:-./data}/kms_state:/kms-state:ro
@@ -392,20 +394,12 @@ services:
   # Bound to 127.0.0.1 by default. Set PROXY_BIND=0.0.0.0 in deploy/.env (not server/.env)
   # to serve other machines, and PROXY_HOST_PORT if 443 is taken.
   # The app's own ports (8443 mTLS, 3000 dev) are not published; docker-compose.debug.yml does.
-  proxy-cert:
-    image: alpine/openssl:latest
-    entrypoint: ['sh', '/make-admin-cert.sh']
-    volumes:
-      - ./proxy/make-admin-cert.sh:/make-admin-cert.sh:ro
-      - ${PKI_DIR:?no PKI chosen - copy local.env or enterprise.env to deploy/.env}:/pki:ro
-      - ${DRM_DATA_DIR:-./data}/proxy_certs:/certs
-    restart: 'no'
-
   proxy:
     image: nginx:1.29.8-alpine
     volumes:
       - ./proxy/nginx.conf.template:/etc/nginx/templates/nginx.conf.template:ro
-      - ${DRM_DATA_DIR:-./data}/proxy_certs:/certs:ro
+      # admin.crt and admin.key, for logs.rudrm.internal and logs.localhost (deploy/README.md).
+      - ${PROXY_TLS_DIR:?set PROXY_TLS_DIR to the directory with the admin tools' certificate}:/certs:ro
     environment:
       # Decides whether logs.localhost is served at all (loopback only; see the template).
       PROXY_BIND: ${PROXY_BIND:-127.0.0.1}
@@ -413,9 +407,6 @@ services:
       NGINX_ENVSUBST_FILTER: ^PROXY_BIND$$
     ports:
       - '${PROXY_BIND:-127.0.0.1}:${PROXY_HOST_PORT:-443}:443'
-    depends_on:
-      proxy-cert:
-        condition: service_completed_successfully
     mem_limit: 64m
     restart: unless-stopped
 
@@ -430,7 +421,6 @@ services:
     entrypoint: ['sh', '/make-kms-certs.sh', 'tls']
     volumes:
       - ./kms/make-kms-certs.sh:/make-kms-certs.sh:ro
-      - ${PKI_DIR:?no PKI chosen - copy local.env or enterprise.env to deploy/.env}:/pki:ro
       - ${DRM_DATA_DIR:-./data}/kms_certs:/kms-certs
     restart: 'no'
 
@@ -440,7 +430,7 @@ services:
     environment:
       KMS_TLS_CERT_FILE: /kms-certs/kms.crt
       KMS_TLS_KEY_FILE: /kms-certs/kms.key
-      # mTLS for clients: only certificates from our classical CA, CN = KMS user name.
+      # mTLS for clients: only certificates from the CA of this link, CN = KMS user name.
       KMS_CLIENTS_CA_CERT_FILE: /kms-certs/ca-bundle.pem
       KMS_DATABASE_TYPE: sqlite
       KMS_SQLITE_PATH: /data
@@ -510,7 +500,6 @@ services:
       SERVER_NAME: openbao
     volumes:
       - ./kms/make-kms-certs.sh:/make-kms-certs.sh:ro
-      - ${PKI_DIR:?no PKI chosen - copy local.env or enterprise.env to deploy/.env}:/pki:ro
       - ${DRM_DATA_DIR:-./data}/openbao_certs:/kms-certs
     restart: 'no'
 
