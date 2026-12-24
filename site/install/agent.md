@@ -87,10 +87,10 @@ cargo run --release -- attest \
   --device-id <devices.id from Postgres> \
   --device-key ../pki/out/pq/devices/device-01.key \
   --server https://localhost \
-  --ca-bundle ../pki/out/classical/ca-bundle.pem
+  --ca-bundle ../pki/out/web/ca-bundle.pem
 ```
 
-Use the **classical** CA bundle, not `pq/ca-bundle.pem`. The server's TLS certificate is always
+Use the **browser-facing** CA bundle (`web/ca-bundle.pem`, or `trust-sync`'s), not `pq/ca-bundle.pem`. The server's TLS certificate is always
 the classical one, even though this call proves the PQ device identity.
 
 The flags are for a development key file. Without `--device-id`/`--device-key` the settings say
@@ -119,7 +119,7 @@ The JSON file uses camelCase keys:
   "deviceId": "<uuid>",
   "deviceKey": "C:/.../device-01.key",
   "server": "https://localhost",
-  "caBundle": "C:/.../classical/ca-bundle.pem"
+  "caBundle": "C:/.../web/ca-bundle.pem"
 }
 ```
 

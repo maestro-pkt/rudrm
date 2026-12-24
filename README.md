@@ -34,8 +34,15 @@ You need Git and Docker with Compose. Running tests from the host also needs Nod
 ```powershell
 cd pki
 docker run --rm -v "${PWD}:/pki" -e HOME=/tmp --entrypoint sh alpine/openssl:latest /pki/make-pki.sh
+cd ../deploy
+New-Item -ItemType Directory -Force ../pki/out/web
+docker compose -f docker-compose.pki.yml run --rm --build testkit
 cd ..
 ```
+
+The first command makes the post-quantum hierarchy. The second is the RUDRM PKI's `testkit`: the
+web server's certificate and the sample people. On Linux, prefix it with
+`PKI_UID=$(id -u) PKI_GID=$(id -g)` after `mkdir -p ../pki/out/web`.
 
 **2. Make your own settings files.** The `server/.env` in git is encrypted with the maintainers'
 key, so replace it with a plain one:
@@ -61,13 +68,14 @@ docker compose run --rm migrate
 docker compose exec -T nuxt-mtls npm run db:seed   # sample people: alice, bob, carol, mallory
 ```
 
-**4. Sign in.** Add the server name to your `hosts` file, trust `pki/out/classical/ca/root.crt`,
-import `pki/out/classical/users/alice.p12` (password `drm-dev`), and open the server at its
+**4. Sign in.** Add the server name to your `hosts` file, trust `pki/out/web/root.crt`,
+import `pki/out/web/users/alice.p12` (password `drm-dev`), and open the server at its
 certificate name. [Use the test certificates](site/install/pki-clients.md) has the steps.
 
 > Rebuilding the PKI changes every certificate. Run `db:seed` again or every request answers 401.
 
-The test PKI's keys are unencrypted on disk. Do not use it for real data: see
+The test PKI's keys are readable by anyone. Use it on this computer only; for real use, RUDRM takes
+its certificates from a running RUDRM PKI (`setup.ps1` asks for its address and root fingerprint). See
 [what each setup still needs](site/install/production-gaps.md).
 
 ## Documentation

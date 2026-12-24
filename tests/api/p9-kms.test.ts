@@ -99,7 +99,7 @@ describe("P9 key backend", () => {
       });
       const id = (v) => ({ tag: "UniqueIdentifier", type: "TextString", value: v });
       const server = [readFileSync("/kms-certs/rudrm-server.crt"), readFileSync("/kms-certs/rudrm-server.key")];
-      const alice = [readFileSync("/pki/classical/users/alice.crt"), readFileSync("/pki/classical/users/alice.key")];
+      const alice = [readFileSync("/pki/web/users/alice.crt"), readFileSync("/pki/web/users/alice.key")];
       const enc = { tag: "Encrypt", value: [id("rudrm-kek"), { tag: "CryptographicParameters", value: [
         { tag: "BlockCipherMode", type: "Enumeration", value: "GCM" }, { tag: "CryptographicAlgorithm", type: "Enumeration", value: "AES" }] },
         { tag: "Data", type: "ByteString", value: "00112233" }] };
@@ -134,7 +134,7 @@ describe("P9 key backend", () => {
         req.end(body ? JSON.stringify(body) : undefined);
       });
       const server = [readFileSync("/openbao-certs/rudrm-server.crt"), readFileSync("/openbao-certs/rudrm-server.key")];
-      const alice = [readFileSync("/pki/classical/users/alice.crt"), readFileSync("/pki/classical/users/alice.key")];
+      const alice = [readFileSync("/pki/web/users/alice.crt"), readFileSync("/pki/web/users/alice.key")];
       const login = await call(...server, "POST", "auth/cert/login", { name: "rudrm-server" });
       const tok = login.status === 200 ? JSON.parse(login.body).auth.client_token : "";
       console.log(JSON.stringify({

@@ -114,7 +114,7 @@ async function main() {
     await seedAdmin(process.env.SEED_ADMIN_CERT);
     return;
   }
-  if (!existsSync(join(PKI_OUT, "classical", "users", "alice.crt"))) {
+  if (!existsSync(join(PKI_OUT, "web", "users", "alice.crt"))) {
     console.log(`no sample identities in ${PKI_OUT} (built with PKI_SAMPLES=0), so no samples seeded`);
     return;
   }
@@ -136,7 +136,7 @@ async function main() {
       ? (await db.update(users).set({ displayName: u.displayName, isAdmin: u.isAdmin }).where(eq(users.id, found.id)).returning())[0]
       : await insertUserWithNumber({ email: u.email, displayName: u.displayName, isAdmin: u.isAdmin });
 
-    const path = join(PKI_OUT, "classical", "users", `${u.key}.crt`);
+    const path = join(PKI_OUT, "web", "users", `${u.key}.crt`);
     const info = certInfo(path);
     await upsertCert("user", userRow.id, "classical", userIssuer(path), info);
     console.log(`seeded user ${u.email} (cert ${info.fingerprintSha256.slice(0, 16)}...)`);

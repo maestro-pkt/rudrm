@@ -9,7 +9,7 @@ import { http, PKI_OUT, PKI_USER_DOMAIN} from "../lib/drm.mjs";
 import { expectStatus, sleep, userPki } from "./util";
 
 const frank = `frank.${Date.now().toString(36)}@${PKI_USER_DOMAIN}`;
-const file = (ext: string) => readFileSync(join(PKI_OUT, "classical", "users", `${frank}.${ext}`));
+const file = (ext: string) => readFileSync(join(PKI_OUT, "web", "users", `${frank}.${ext}`));
 let frankId = "";
 let id: { cert: Buffer; key: Buffer };
 
@@ -25,12 +25,12 @@ describe("P9 certificate revocation reaches the server without a restart", () =>
 
   afterAll(async () => {
     if (frankId) await http("alice", "DELETE", `/api/admin/users/${frankId}`);
-    try { userPki("remove", frank); } catch { /* already revoked */ }
+    try { userPki("revoke", frank); } catch { /* already revoked */ }
   }, 60_000);
 
   it("P9-40 revoking at the CA (new CRL, database untouched) refuses the certificate within seconds", async () => {
     expectStatus(await http(id as any, "GET", "/api/whoami"), 200);
-    userPki("remove", frank); // openssl ca -revoke + gencrl
+    userPki("revoke", frank); // openssl ca -revoke + gencrl
     let res: any;
     const deadline = Date.now() + 8000;
     do {

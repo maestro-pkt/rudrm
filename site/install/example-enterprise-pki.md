@@ -20,11 +20,11 @@ flowchart LR
     sync["crl-sync"]
     srv["nuxt-mtls<br/>mTLS server"]
   end
-  files[("pki/out-enterprise<br/>classical/ (from the CA)<br/>pq/ (RUDRM's own)")]
+  files[("pki/out-enterprise<br/>web/ (from the CA)<br/>pq/ (RUDRM's own)")]
   exp -- "step ca certificate / revoke" --> ca
   exp -- "bundle, intermediate, server cert, people" --> files
   ca -- "CRL over http (host port 9001)" --> sync
-  sync -- "intermediate.crl" --> files
+  sync -- "company.crl" --> files
   files -- "read-only /pki" --> srv
   user(["person's browser<br/>certificate from the CA"]) -- "mTLS, X25519MLKEM768" --> srv
 ```
@@ -33,16 +33,15 @@ flowchart LR
 
 | # | RUDRM needs | The company CA provides it as | Where RUDRM reads it |
 |---|---|---|---|
-| 1 | Which client certificates to trust | Issuing CA and root, as one PEM bundle | `classical/ca-bundle.pem`, the server's TLS `ca` list |
-| 1b | Which of them signs people in | `generations.json`, written once by the export script | `classical/generations.json` |
-| 2 | Which hierarchy signed a certificate | The issuing CA's certificate | `classical/intermediate/intermediate.crt`. A certificate is "classical" when this certificate issued it (issuer name and key ID); names do not matter |
-| 3 | The web server's own certificate | Issued to the server name, with the SANs the browsers use | `classical/server/server.{crt,key}` |
-| 4 | Revocation | The CA's CRL, published on a URL | `classical/intermediate/intermediate.crl` as PEM, reread within 2 s of any change. `crl-sync` is what copies the URL to the file |
+| 1 | Which client certificates to trust | Issuing CA and root, as one PEM bundle | `web/ca-bundle.pem`, the server's TLS `ca` list |
+| 1b | Which of them signs people in | `generations.json`, written once by the export script | `web/generations.json` |
+| 2 | Which hierarchy signed a certificate | The issuing CA's certificate | `web/issuers/company.crt`. A certificate is "classical" when this certificate issued it (issuer name and key ID); names do not matter |
+| 3 | The web server's own certificate | Issued to the server name, with the SANs the browsers use | `web/server/server.{crt,key}` |
+| 4 | Revocation | The CA's CRL, published on a URL | `web/issuers/company.crl` as PEM, reread within 2 s of any change. `crl-sync` is what copies the URL to the file |
 | 5 | A person to certificate mapping | A certificate with `CN` = the person's email, `clientAuth`, in date | Enrolled in **Admin → People** (leaf certificate only); checked there against the issuing CA and the CRL |
 | 6 | Nothing | OCSP | Not used. The server never queries a responder, and the test PKI's OCSP responders are not started here |
 
-Everything else, `pq/`, comes from `make-pki.sh` with `PKI_ONLY=pq`, which builds only the PQ
-hierarchy and leaves `classical/` alone.
+Everything else, `pq/`, comes from `make-pki.sh`. RUDRM holds no classical CA key.
 
 ## 1. Start the company CA
 
@@ -60,19 +59,17 @@ and client certificates that may live a year. The CA publishes `127.0.0.1:9000` 
 
 ## 2. Build RUDRM's PQ PKI next to it
 
-From `pki/` in Git Bash or Linux (same variables as in
-[the separate PKI example](/install/example-separate-pki)):
+From `pki/` in Git Bash or Linux:
 
 ```sh
 MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd):/pki" -e HOME=/tmp \
-  -e PKI_ONLY=pq -e PKI_OUT_DIR=out-enterprise \
+  -e PKI_OUT_DIR=out-enterprise \
   -e "PKI_ORG=Example Corp" -e "PKI_CA_NAME=Example Corp" \
   -e PKI_USER_DOMAIN=example.com -e PKI_SERVER_NAME=drm.example.com \
   --entrypoint sh alpine/openssl:latest /pki/make-pki.sh
 ```
 
-This writes `pki/out-enterprise/pq/` only. (The classical half would be a second, throw-away
-CA that nothing uses; `PKI_ONLY=pq` is what makes the split real.)
+This writes `pki/out-enterprise/pq/` and `ek-ca/`.
 
 ## 3. Take what RUDRM needs from the CA
 
@@ -87,7 +84,7 @@ docker compose --profile tools run --rm export
 ask the CA for a certificate for `drm.example.com` (3); ask for four sample people,
 `alice`, `bob`, `carol` and `mallory` at `example.com`, each as `.crt` (leaf only), `.key` and
 `.p12` (password `drm-dev`) (5); revoke mallory at the CA with an admin token; fetch the CRL
-(4). The result is `pki/out-enterprise/classical/`, in the same layout `make-pki.sh` writes.
+(4). The result is `pki/out-enterprise/web/`, a trust directory like the one `trust-sync` keeps.
 
 ::: tip A real CA
 With your own CA you do the same four things with its own tools: export the issuing CA and
@@ -97,24 +94,27 @@ people's certificates through your normal process. RUDRM does not care how.
 
 ## 4. Trust, map the name, import a person
 
-As in [Certificates and the test PKI](/install/pki), with the new paths. In an elevated
+As in [Use a certificate](/install/pki-clients), with these paths. In an elevated
 PowerShell, from the repository root:
 
 ```powershell
 Add-Content -Path "$env:windir\System32\drivers\etc\hosts" -Value "127.0.0.1 drm.example.com"
 # Skip this on a company machine: the root is already trusted there (Group Policy).
-Import-Certificate -FilePath .\pki\out-enterprise\classical\ca\root.crt -CertStoreLocation Cert:\CurrentUser\Root
-Import-PfxCertificate -FilePath .\pki\out-enterprise\classical\users\alice.p12 `
+Import-Certificate -FilePath .\pki\out-enterprise\web\root.crt -CertStoreLocation Cert:\CurrentUser\Root
+Import-PfxCertificate -FilePath .\pki\out-enterprise\web\users\alice.p12 `
   -CertStoreLocation Cert:\CurrentUser\My `
   -Password (ConvertTo-SecureString -String "drm-dev" -AsPlainText -Force)
 ```
 
 ## 5. Start RUDRM against it
 
-From `deploy/`, with the extra compose file that adds `crl-sync`. `deploy/enterprise.env` is this setup's scenario file: it sets `PKI_DIR` (required, because the sync job mounts the CRL's directory writable; the server's mount stays read-only) and picks that compose file. The `-f` flags below do the same by hand.
+From `deploy/`, with the extra compose file that adds `crl-sync`. `deploy/enterprise.env` is this setup's scenario file: it sets `PKI_DIR` and `CLASSICAL_TRUST_DIR` (the sync job mounts the CRL's directory writable; the server's mount stays read-only) and picks that compose file. The `-f` flags below do the same by hand.
 
 ```powershell
 $env:PKI_DIR = "../pki/out-enterprise"
+$env:CLASSICAL_TRUST_DIR = "../pki/out-enterprise/web"
+$env:SERVER_TLS_DIR = "../pki/out-enterprise/web/server"
+$env:PROXY_TLS_DIR = "../pki/out-enterprise/web/server"
 $env:PROXY_HOST_PORT = "443"   # any free port
 $f = "-p", "drm-ent", "-f", "docker-compose.yml", "-f", "examples/enterprise-stepca/docker-compose.rudrm.yml"
 docker compose @f up -d --build nuxt-mtls crl-sync
@@ -131,10 +131,10 @@ is only for the sample set.
 server keeps using the last CRL it read.
 
 The fetch is plain HTTP, so `crl-sync` checks nothing itself. The server does. It accepts a
-CRL only if `classical/intermediate/intermediate.crt` signed it, its CRL number isn't lower
+CRL only if `web/issuers/company.crt` signed it, its CRL number isn't lower
 than the one in use (an old CRL put back), and `nextUpdate` hasn't passed. A CRL that fails
 is ignored and the last good list kept; at first load the server refuses to start. When the
-list in use passes its `nextUpdate`, classical sign-ins stop until a fresh CRL arrives, so
+list in use passes its `nextUpdate`, sign-ins stop until a fresh CRL arrives, so
 the CA must keep reissuing it (step-ca does, every `cacheDuration`). The dev PKI's CRLs last
 30 days. Over a network you don't control, still serve the CRL over HTTPS.
 
@@ -163,11 +163,11 @@ CLI:
 
 ```powershell
 docker compose --profile tools run --rm --entrypoint sh export -c '
-  step ca certificate dave@example.com /out/classical/users/dave.crt /out/classical/users/dave.key \
+  step ca certificate dave@example.com /out/web/users/dave.crt /out/web/users/dave.key \
     --provisioner admin --provisioner-password-file /home/step/secrets/password \
     --ca-url https://ca:9000 --root /home/step/certs/root_ca.crt --not-after 8760h
-  awk "/BEGIN CERTIFICATE/ { n++ } n == 1" /out/classical/users/dave.crt > /tmp/leaf
-  cat /tmp/leaf > /out/classical/users/dave.crt'
+  awk "/BEGIN CERTIFICATE/ { n++ } n == 1" /out/web/users/dave.crt > /tmp/leaf
+  cat /tmp/leaf > /out/web/users/dave.crt'
 ```
 
 `step ca certificate` writes the leaf followed by the CA chain; **Admin → People** takes
@@ -182,7 +182,7 @@ Revoke in the company's own tooling; RUDRM is not told. With an admin token:
 ```powershell
 docker compose --profile tools run --rm --entrypoint sh export -c '
   R="--ca-url https://ca:9000 --root /home/step/certs/root_ca.crt"
-  S=$(step certificate inspect /out/classical/users/bob.crt --format json | jq -r .serial_number)
+  S=$(step certificate inspect /out/web/users/bob.crt --format json | jq -r .serial_number)
   T=$(step ca token --revoke --provisioner admin --provisioner-password-file /home/step/secrets/password $R "$S" 2>/dev/null)
   step ca revoke --token "$T" --reason "left the company" $R "$S"'
 ```
@@ -208,15 +208,13 @@ Remove-Item -Recurse -Force .\pki\out-enterprise
 
 - **step-ca's CRL support is marked experimental by its authors**, and the default CRL
   lifetime is 24 h (`cacheDuration`). Polling is a design choice here, not a requirement:
-  anything that puts a PEM CRL at `classical/intermediate/intermediate.crl` works (a
+  anything that puts a PEM CRL at `web/issuers/company.crl` works (a
   scheduled task, a mounted share, your PKI's own publisher).
-- **One issuing CA.** Point 2 compares against a single intermediate. A fleet with several
-  issuers (AD CS for Windows, IdM for Linux) needs that widened; see
-  [PKI for production](/install/production-pki).
-- **rudrm-agent selects the person's Windows certificate by issuer CNs derived from the
-  configured CA bundle** (`agent/src/user_cert.rs`; `USER_CA_CN` is only the fallback when
-  the bundle names none), so a renamed CA needs no rebuilt agent. Browsers, Tier D and the
-  protected viewer do not use this path at all.
+- **One issuing CA here.** `generations.json` can list several (AD CS for Windows, IdM for
+  Linux); each needs its certificate, its CRL and an entry.
+- **rudrm-agent selects the person's Windows certificate by the issuers in its configured CA
+  bundle** (`agent/src/user_cert.rs`), so a company CA needs no rebuilt agent. Browsers, Tier D
+  and the protected viewer do not use this path at all.
 - **People's keys come out of the CA unencrypted** here (`step ca certificate` default, and
   `export` runs as root so that files are writable on the host). Fine for a demo, not for
   people's real keys: use the CA's enrollment flow, ideally with keys generated on the

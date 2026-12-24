@@ -1,4 +1,4 @@
-# "Example Corp's" classical PKI, as a stand-in for the one a company already
+# "Example Corp's" browser-facing PKI, as a stand-in for the one a company already
 # runs. It is a separate compose project on purpose: RUDRM reaches it only
 # through the published ports 9000/9001 and through files, the same way it
 # would reach a real one (site/install/example-enterprise-pki.md).
@@ -55,7 +55,7 @@ services:
       - ${DRM_DATA_DIR:-./data}/step:/home/step:ro
       - ./export-for-rudrm.sh:/export-for-rudrm.sh:ro
       - ./fetch-crl.sh:/fetch-crl.sh:ro
-      # RUDRM's pki directory for this example; the script fills classical/.
+      # RUDRM's pki directory for this example; the script fills web/.
       - ${RUDRM_PKI_DIR:-../../../pki/out-enterprise}:/out
     # The image runs as "step"; the bind mount belongs to the host user.
     user: root

@@ -16,8 +16,8 @@ Both scripts take the keys the same way (`common.ps1`); give exactly one:
 
 | Parameters                         | Keys used                                                                                                                                    |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-User bob`                        | `pki\out\classical\users\bob.{crt,key}`. Works for alice, bob, carol, and anyone added with `pki\user-pki.ps1 add <email>` (`-User <email>`) |
-| `-CertPath me.crt -KeyPath me.key` | Any PEM pair issued by the classical intermediate                                                                                            |
+| `-User bob`                        | `pki\out\web\users\bob.{crt,key}`. Works for alice, bob, carol, and anyone added with `testkit user add <email>` (`-User <email>`) |
+| `-CertPath me.crt -KeyPath me.key` | Any PEM pair issued by the Users CA                                                                                            |
 | `-P12Path me.p12 -P12Password ...` | An existing bundle                                                                                                                           |
 
 The script repacks them into a new `.p12` with a random password, copies that and the classical
@@ -143,7 +143,7 @@ Create it with:
   intermediate CAs are trusted; an Edge policy auto-selects the RUDRM client certificate for
   the server once one is in a user's store; a RUDRM shortcut sits on the desktop.
 - CA bundle for the MSI at `C:\RUDRM\ca-bundle.pem` (the MSI's `CABUNDLE` property).
-  No MSI and no user keys are installed, and the script never runs `user-pki`.
+  No MSI and no user keys are installed, and the script issues no certificate.
 
 Making a clone: when `C:\RUDRM\setup.log` in the guest ends with `base setup done`, shut
 Windows down and run:

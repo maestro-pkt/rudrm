@@ -1,24 +1,17 @@
 /**
  * @module utils/user-certs
- * Enrolling a user certificate that pki/user-pki.sh issued (docs/user-
- * management.md). The server holds no CA key: it only checks that what an
- * admin uploads really is a client certificate from the RUDRM user CA, for
- * this person, and still good. A private key in the upload is refused, never
- * stored. Called by api/admin/users/[id]/certs.post.ts; the CA/CRL are
- * re-read per enrollment so a fresh revocation/issuance is seen at once.
- * Enrolling a user certificate that pki/user-pki.sh issued (docs/user-
+ * Enrolling a person's certificate from the PKI. The server holds no CA key:
+ * it only checks that what is uploaded really is a client certificate from a
+ * user CA of the trust directory, for this person, and still good. A private
+ * key in the upload is refused, never stored. Called by
+ * api/admin/users/[id]/certs.post.ts and api/me/certs.post.ts; the CA and CRL
+ * are reread per enrollment so a fresh revocation or issuer is seen at once.
  */
 import { X509Certificate } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { db } from "../db/index.ts";
 import { certs } from "../db/schema.ts";
 import { issuerOf, issuers, revocationOf } from "./trust.ts";
-
-// Enrolling a user certificate that pki/user-pki.sh issued (docs/user-
-// management.md). The server holds no CA key: it only checks that what an
-// admin uploads really is a client certificate from the RUDRM user CA, for
-// this person, and still good. A private key in the upload is refused, never
-// stored.
 
 const CLIENT_AUTH = "1.3.6.1.5.5.7.3.2";
 
@@ -57,7 +50,7 @@ export async function checkUserCertificate(pem: string, email: string): Promise<
   if (typeof pem !== "string" || !pem.trim()) return bad("certificate is required");
   if (/PRIVATE KEY/.test(pem)) return bad("that file holds a private key; upload only the .crt (the key stays with the person)");
   const blocks = pem.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) ?? [];
-  if (blocks.length !== 1) return bad("upload exactly one PEM certificate (the .crt from user-pki)");
+  if (blocks.length !== 1) return bad("upload exactly one PEM certificate (the .crt)");
 
   let cert: X509Certificate;
   try {

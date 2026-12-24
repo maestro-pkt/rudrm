@@ -132,6 +132,8 @@ services:
       S3_SECRET_KEY: ${S3_SECRET_KEY}
       PKI_OUT: /pki
       SERVER_TLS_DIR: /tls
+      CLASSICAL_PKI_DIR: /trust
+      PKI_PORTAL_URL: ${PKI_PORTAL_URL:-}
       PORT: '8443'
       # For the front-door proxy: a second TLS listener that expects a
       # PROXY protocol line from the proxy container and from nothing else. Not published.
@@ -184,6 +186,7 @@ services:
       - ../server/Dockerfile:/app/Dockerfile:ro
       - ${PKI_DIR:?no PKI chosen - copy local.env or enterprise.env to deploy/.env}:/pki:ro
       - ${SERVER_TLS_DIR:?set SERVER_TLS_DIR to the directory with server.crt and server.key}:/tls:ro
+      - ${CLASSICAL_TRUST_DIR:?set CLASSICAL_TRUST_DIR to the directory with generations.json}:/trust:ro
       - ${DRM_DATA_DIR:-./data}/nuxt_mtls_node_modules:/app/node_modules
       - ${DRM_DATA_DIR:-./data}/kms_certs:/kms-certs:ro
       - ${DRM_DATA_DIR:-./data}/kms_state:/kms-state:ro

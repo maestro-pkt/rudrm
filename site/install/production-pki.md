@@ -1,10 +1,9 @@
 # PKI for production: what to keep, what to replace
 
-**Nothing under `out/` goes to production.** `make-pki.sh` itself doesn't either. It keeps
-every CA key unencrypted on disk, root and intermediate are online at the same time, and each
-run wipes the hierarchy. What carries over is the *shape*: two hierarchies (classical for
-browsers, PQ for agents/devices/licenses), a server leaf that's always classical, client certs
-mapped to users by fingerprint, and CRL + OCSP per issuer.
+**Nothing under `out/` goes to production.** Both `make-pki.sh` and the PKI's `testkit` leave
+keys readable on disk. For certificates that browsers, people and the web server use, run the
+[RUDRM PKI](/install/pki#a-running-rudrm-pki), or use a company CA; RUDRM holds no classical CA
+key either way. The post-quantum hierarchy stays RUDRM's own.
 
 **Platform note:** Tier E (`rudrm-agent`, capture blocking, attestation) is Windows-only per
 plan.md, so Linux endpoints can only ever be **Tier D** users. Linux needs browser client
@@ -12,19 +11,18 @@ certs and trust distribution, but never a device.
 
 ## Summary
 
-| Piece | Dev (this folder) | Production |
+| Piece | Test | Production |
 |---|---|---|
-| Server TLS cert (`:8443` leaf) | `classical/server/server.crt` | **Replace**: public CA (internet-facing) or enterprise CA (internal-only) |
-| Trust for the server cert | Manual import (Windows store / NSS) | **Replace**: nothing for a public CA; for an enterprise CA, managed distribution (below) |
-| Browser client certs (users) | `classical/users/*.p12`, manual import | **Replace**: existing enterprise PKI with auto-enrollment |
-| Classical root/intermediate | Self-run, keys on disk | **Replace**: the enterprise CA *is* the classical hierarchy |
+| Server TLS cert | `web/server/server.crt` | **Replace**: the RUDRM PKI, a public CA (internet-facing) or enterprise CA (internal) |
+| Trust for the server cert | Manual import (Windows store / NSS) | Managed distribution of the root (below), or nothing for a public CA |
+| Browser client certs (users) | `web/users/*.p12` | **Replace**: the PKI's portal, or an enterprise PKI with auto-enrollment |
+| Classical root and CAs | `testkit`'s throwaway keys | The RUDRM PKI (offline root, keys in an HSM), or the enterprise CA |
 | PQ root/intermediate (ML-DSA) | Self-run, keys on disk | **Keep your own, run properly**: offline root, HSM-backed issuing CA |
 | License-signing key | `pq/license/license-signing.key` on disk | **Keep, move into an HSM/KMS** |
 | Device keys (`rudrm-agent`, Windows only) | `pq/devices/device-01` (a file, dev only) | **Replace**: no certificate; the device service makes TPM-bound keys and enrolls them ([Enroll a device](/configure/devices)) |
-| CRL / OCSP | Generated files + `openssl ocsp` containers | **Replace**: served by the CA products themselves at real URLs |
-| `drm.local` hosts entry | Hosts file | **Replace**: real DNS |
+| CRL / OCSP | Files | Served by the PKI's public port, fetched by `trust-sync` |
 
-## Server TLS certificate → public or enterprise CA
+## Server TLS certificate → the PKI, a public or an enterprise CA
 
 - **Internet-facing:** any public CA (Let's Encrypt/ACME, DigiCert, Sectigo...). Browsers on
   every OS already trust it, so there's nothing to distribute. Use an ECDSA P-384 (or P-256)
@@ -34,8 +32,8 @@ certs and trust distribution, but never a device.
   with the enterprise root already distributed to clients (below).
 - Either way it stays **classical**. No browser validates an ML-DSA server cert, and no public
   CA issues one.
-- Code impact: only file paths. `server.mjs` reads the cert/key from `PKI_OUT`; point it at the
-  real files, or change it to read from wherever your secret store mounts them.
+- `server.mjs` reads the certificate and key from `SERVER_TLS_DIR` and reloads them when they
+  change, so renewal needs no restart.
 
 ## Distributing an enterprise root
 
@@ -89,34 +87,16 @@ NSS or a PKCS#11 token. Make sure the enrollment flow also lands the cert in the
 (certmonger can target an NSS DB directly with `-d sql:...`). Otherwise the cert exists but the
 browser never offers it.
 
-**Code that has to change** when you switch (it's written for the test PKI):
+**Using a company CA instead of the RUDRM PKI** needs no code: write its CA certificates and CRLs
+into a trust directory with a `generations.json` naming which CA issues people's certificates, and
+keep the CRLs fresh ([the step-ca example](/install/example-enterprise-pki) does both). Several
+issuing CAs can be listed. What is still missing:
 
-- `server/server/middleware/mtls.ts` → `hierarchyFor()` decides which hierarchy signed a
-  client cert by comparing it with **one** intermediate certificate per hierarchy
-  (`classical/intermediate/intermediate.crt`, matched by issuer name and key ID, not by CN).
-  So one company issuing CA works as is - see [the step-ca example](/install/example-enterprise-pki).
-  A mixed fleet with several issuers (AD CS for Windows, IdM for Linux) needs that
-  list widened.
-- `agent/src/user_cert.rs` finds the person's certificate in the Windows store by issuer CNs
-  **derived from the configured CA bundle** (`USER_CA_CN`, defaulting to
-  `"RUDRM Classical Intermediate CA"`, is only the fallback when the bundle names none).
-  Needed only for Office clips; renaming your CA needs no rebuilt agent.
-- `server.mjs` → `ca:` must hold the enterprise issuing CA chain(s) instead of
-  `classical/ca-bundle.pem`.
-- **Enrollment**: the console already enrolls certificates — an admin issues with the CA and
-  enrolls the `.crt` (**Admin → People → Enroll certificate…**,
-  `POST /api/admin/users/:id/certs`; see [people](/configure/people)). `seed.ts` only knows
-  the four sample users. What production still needs is automatic mapping: trust the
-  enterprise CA and look the user up from the cert's UPN / email SAN on first use.
-
-  Auto-enrolled certs (AD CS, Intune, certmonger) renew on their own schedule and every
-  renewal changes the fingerprint, so pure fingerprint pinning without a remapping path will
-  lock users out at renewal time — remapping on renewal is still open.
-- **Revocation**: `crl.ts` rereads CRL files from disk when they change (checked at most
-  every 2 s), so no restart is needed after a revocation. Production still needs periodic
-  CRL fetches from the CA's CDP (CRL distribution point) URLs and/or live OCSP queries —
-  neither exists yet (the CRL file is the shipped mechanism; see
-  [Revocation and the CRL](/maintain/revocation-crl)).
+- **Automatic mapping.** An admin enrolls each `.crt` (**Admin → People**), and people can add
+  their own replacement on **My certificate**. Auto-enrolled certificates (AD CS, Intune,
+  certmonger) change fingerprint on every renewal, so their users would have to do that each time.
+- **Fetching CRLs** from a company CA's CDP URL is your job; `trust-sync` only reads the RUDRM
+  PKI's layout.
 
 ## PQ hierarchy → keep your own, but run it properly
 
@@ -140,11 +120,11 @@ shortcut. Harden it:
   verified TPM (`DEVICE_ATTESTATION`) or a company machine certificate is admitted at once; an
   administrator approves the others ([Enroll a device](/configure/devices)).
 - **Revocation**: real CRL distribution points and an OCSP responder for the PQ issuer,
-  matching the classical side.
+  as the classical CA has.
 
 ## Operational basics either way
 
-- Validity periods: the dev script uses 825 days for leaves. Use whatever the enterprise
+- Validity periods: the test PQ script uses 825 days for leaves. Use whatever the enterprise
   policy says for user certs. Keep server certs short (public CAs are heading to ≤ 47 days,
   so automate renewal).
 - The CRL/OCSP URLs baked into certs (`http://drm.local/...` here) must be real and reachable

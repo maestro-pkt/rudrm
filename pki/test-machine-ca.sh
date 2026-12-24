@@ -30,7 +30,7 @@ export MACHINE_NAME="${MACHINE_NAME:-unused}"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # PKI_OUT_DIR (default out) lets the test suite point this at its own PKI (pki/out-test),
-# matching make-pki.sh / user-pki.sh; tests/api/util.ts machinePki() passes it through.
+# matching make-pki.sh; tests/api/util.ts machinePki() passes it through.
 OUT="$HERE/${PKI_OUT_DIR:-out}"
 CA_PUBLIC="$OUT/enroll-ca"
 WORK="$OUT/enroll-test"

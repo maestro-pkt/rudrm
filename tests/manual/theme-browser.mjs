@@ -44,8 +44,8 @@ try {
     clientCertificates: [
       {
         origin: SERVER,
-        certPath: join(PKI_OUT, "classical", "users", `${who}.crt`),
-        keyPath: join(PKI_OUT, "classical", "users", `${who}.key`),
+        certPath: join(PKI_OUT, "web", "users", `${who}.crt`),
+        keyPath: join(PKI_OUT, "web", "users", `${who}.key`),
       },
     ],
   });

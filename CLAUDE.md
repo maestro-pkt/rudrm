@@ -41,6 +41,7 @@ Build the test PKI first (needed before anything mTLS-related will work) — see
 cd pki
 MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd):/pki" -e HOME=/tmp --entrypoint sh \
   alpine/openssl:latest /pki/make-pki.sh
+mkdir -p out/web && cd ../deploy && docker compose -f docker-compose.pki.yml run --rm --build testkit
 ```
 
 Run from `server/`:
@@ -76,9 +77,9 @@ Run from `deploy/`. **Choose a PKI first** (2026-12-19): `docker-compose.yml` ha
   creates the `drm-content` bucket and exits. `nuxt`'s source is bind-mounted from `../server`, so
   edits take effect without a rebuild; rebuild only after changing `package.json` or the
   `Dockerfile`. This is the default group; it still needs a `deploy/.env` that sets `PKI_DIR` (above).
-- `docker compose up -d --build nuxt-mtls ocsp-classical ocsp-pq` — the mTLS
-  skeleton for real: `nuxt-mtls` (`:8443`, builds then runs `server.mjs`) plus both OCSP
-  responders. Needs `pki/out` to exist first (above) and the DB seeded (`docker compose exec
+- `docker compose up -d --build nuxt-mtls ocsp-pq` — the mTLS
+  skeleton for real: `nuxt-mtls` (`:8443`, builds then runs `server.mjs`) plus the PQ OCSP
+  responder. Needs `pki/out` to exist first (above) and the DB seeded (`docker compose exec
   nuxt-mtls npm run db:seed`).
 - **Published ports (user's rule, 2026-12-12, tightened 2026-12-20): only the front door** - the
   proxy on `${PROXY_BIND:-127.0.0.1}:${PROXY_HOST_PORT:-443}` is the only way to the app, OpenSearch Dashboards is on `127.0.0.1:5601`, and Grafana (profile `monitoring`) is on `127.0.0.1:3300`. The mTLS app (`8443`) and dev UI (`3000`) are NOT published; `docker-compose.debug.yml` publishes them on 127.0.0.1, and the Vitest suite and `tests/manual` default to `https://localhost:8443`, so run them with that overlay (or `DRM_SERVER=https://localhost:443`). Postgres, RustFS (`:9000`/`:9001`), the OCSP
@@ -126,7 +127,7 @@ you need to set this up fresh):
   against a window the test creates and owns.
 - `cargo run -- device-service [--console --config <json>]` (the service enrolls itself) - see "Tier E device attestation".
 - `cargo run -- attest --device-id <uuid> --device-key <path to device-01.key> --server
-  https://localhost:8443 --ca-bundle <path to classical/ca-bundle.pem>` — runs one real
+  https://localhost:8443 --ca-bundle <path to web/ca-bundle.pem>` — runs one real
   attestation against a live server (needs `nuxt-mtls` up and the DB seeded, from the commands
   above). Get `<uuid>` from `select id from devices where name like '%device-01%'` in Postgres.
 
@@ -144,10 +145,12 @@ Run from `office-addin/` (see `office-addin/README.md`):
 From `agent/`, also: `cargo run -- pipe-server --config <json> [--allow-any-client]` (the Office
 add-in's named pipe) and `cargo run -- pipe-call '<json>'` (one-shot client for testing it). `--allow-any-client` can't use the device service, so it needs a `DeviceKey` file. The agent restricts its own process: `Stop-Process`/`taskkill` are refused unelevated and its command line can't be read; end it with a terminate-only handle.
 
-Run from the repo root (needs Docker): `.\pki\user-pki.ps1 add|remove|list <email>` issues or
-revokes a user certificate against the classical intermediate (`pki/user-pki.sh` in the
-`alpine/openssl` container). The server holds no CA key; an admin enrolls the `.crt` in the
-console. See `site/configure/people.md`.
+Certificates for browsers, the web server and people come from the RUDRM PKI (its own repository):
+in production its portal, fetched by `trust-sync` (`deploy/docker-compose.trust-sync.yml`); for
+testing its `testkit` (`deploy/docker-compose.pki.yml`, output in `pki/<out>/web`). Both are built
+from the commit pinned in those files; `PKI_SOURCE` points at a checkout's `images/pki` instead.
+RUDRM holds no classical CA, and `tests/unit/no-classical-ca.test.ts` keeps it that way. An admin
+enrolls a person's `.crt` in the console. See `site/configure/people.md`.
 
 Test machines (`tests/vm/README.md`): `.\tests\vm\linux-browser.ps1 -User bob` starts a Debian +
 Chromium container (noVNC on 127.0.0.1:6080) with that person's keys imported;
@@ -189,7 +192,7 @@ without a valid cert get 401." Don't "fix" this back to `true`; see the note inl
 §10 for the full reasoning.
 
 **Issuers** (`server/server/utils/trust.ts`): the browser-facing CAs are whatever
-`CLASSICAL_PKI_DIR/generations.json` (default `PKI_OUT/classical`) lists, possibly several, each
+`CLASSICAL_PKI_DIR/generations.json` (default `PKI_OUT/web`) lists, possibly several, each
 with its own CRL, and only a `users` one can sign a person in. `socket.authorized` doesn't say
 that: every CA under one root passes it. `certs.issuer` records which one (`pq` for devices),
 and serials are unique per issuer. `server.mjs` reloads its certificate (`SERVER_TLS_DIR`) and CA
@@ -207,7 +210,7 @@ Before that, every error page, including the 401 itself, became a bare 500. Don'
 public set without the same "no content, no keys, no other user's data" argument.
 
 Revocation: `mtls.ts` checks the CRL, which `utils/crl.ts` rereads whenever the file changes
-(checked at most every 2 s; T-08, 2026-12-09), so `user-pki.ps1 remove` takes effect in seconds
+(checked at most every 2 s; T-08, 2026-12-09), so a revocation at the CA takes effect in seconds
 without a restart. OCSP responders exist and are reachable (`openssl ocsp -url
 http://127.0.0.1:8888 ...` with `docker-compose.pki-local.debug.yml` - see `site/maintain/revocation-crl.md`) but nothing queries them per request.
 `make-pki.sh` rebuilds the whole PKI, so it still needs a re-seed and restart (new fingerprints).
@@ -227,7 +230,7 @@ audited change writes its audit row in its own transaction (`appendAudit(..., tx
 can't do X25519MLKEM768, so wait for "RUDRM listening" in the container log instead.
 
 The server's own TLS leaf is always the **classical** ECDSA cert
-(`pki/out/classical/server/server.crt`) - never the PQ one - because browsers don't validate
+(`pki/out/web/server/server.crt`) - never the PQ one - because browsers don't validate
 ML-DSA-signed leaf certificates, only the hybrid-PQ KEX group. `pki/out/pq/server/` exists but is
 unused by `server.mjs`; it's reserved for a possible future PQ-only listener (e.g. dedicated to
 `rudrm-agent` traffic) if the two are ever split onto separate ports.
@@ -755,7 +758,7 @@ Chrome; `viewer-browser.mjs` renders documents too.
   `users.user_number` (migration 0008 backfilled; new rows via `utils/user-number.ts`
   `insertUserWithNumber()`, which the seed uses too - don't insert users without it). **Admin →
   People → Add person…** (`POST /api/admin/users`) creates the account; the certificate comes from
-  `pki/user-pki.sh` and is enrolled with `POST /api/admin/users/:id/certs`
+  the PKI portal and is enrolled with `POST /api/admin/users/:id/certs`
   (`utils/user-certs.ts`: our CA, CN = email, clientAuth, in date, not on the CRL - reread per
   call - no key in the upload). **Remove…** (`DELETE /api/admin/users/:id`) disables, roles off,
   revokes their certs and devices in the DB and their licenses. The People list hides disabled
@@ -931,11 +934,10 @@ exclusion to browser windows.
 
 - `pki/` — `make-pki.sh` (POSIX `/bin/sh`, run inside `alpine/openssl` - build instructions in
   `site/install/pki.md`; `pki/README.md` is a 5-line redirect to it, kept because runtime error
-  strings point there), `openssl-ca.cnf` (shared config for both hierarchies, `$ENV::`-parameterized),
+  strings point there), `openssl-ca.cnf` (`$ENV::`-parameterized),
   `.gitignore` (`out/`
-  only - the script itself and the cnf are committed, generated keys/certs are not). Builds both
-  hierarchies plus sample identities alice/bob/carol/mallory (classical) and device-01 (PQ),
-  revokes mallory, issues CRLs, and generates an OCSP responder identity per hierarchy.
+  only - the script itself and the cnf are committed, generated keys/certs are not). Builds the PQ
+  hierarchy, the sample device-01, its CRL and an OCSP responder identity.
 - `server/` — Nuxt 4 app (`app/` UI + `server/` API). **Exists**: the Drizzle schema
   (`server/server/db/schema.ts` - count tables there, don't restate a number here), db client, migrations, seed script (`server/server/db/seed.ts`),
   the mTLS skeleton (`server.mjs`, `server/server/middleware/mtls.ts`,
@@ -971,7 +973,7 @@ exclusion to browser windows.
   Office by script) and `Rudrm.Outlook` (email clips). See "Clip grants + Office add-in" above.
 - `deploy/` — `README.md` is a 13-line redirect to the site (install/operate guidance lives in
   `site/install/` etc.), `docker-compose.yml` with `nuxt`/`postgres`/`rustfs`/`rustfs-init`
-  (default group) plus profiled services; `ocsp-classical`/`ocsp-pq` are in the optional
+  (default group) plus profiled services; `ocsp-pq` is in the optional
   `docker-compose.pki-local.yml`; `local*.env`/`enterprise.env`/`production.env` are the scenario
   files (see Commands above); `policy/` holds the ADMX + browser-policy templates and `msi/`
   the WiX installer (both exist).
@@ -1031,7 +1033,7 @@ These are decided and should not be silently relitigated when implementing:
 | Purpose | Algorithm |
 |---|---|
 | TLS key exchange (all links) | `X25519MLKEM768` hybrid |
-| Browser client certs | ECDSA P-384 (classical CA) |
+| Browser client certs | ECDSA P-384 (issued by the RUDRM PKI) |
 | Device keys (no certificate) | ML-DSA-65, plus an ECDSA P-256 key in the TPM where present |
 | Content encryption | AES-256-GCM per segment |
 | Key wrapping at rest | KEK-wrapped DEK via KMS |

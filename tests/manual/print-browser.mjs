@@ -32,7 +32,7 @@ const browser = await chromium.launch({ channel, headless: !args.includes("--hea
 /** Fresh page as `who` (test-PKI cert via clientCertificates). */
 const as = async (who) => (await browser.newContext({
   ignoreHTTPSErrors: true, viewport: { width: 1280, height: 900 },
-  clientCertificates: [{ origin: SERVER, certPath: join(PKI_OUT, "classical", "users", `${who}.crt`), keyPath: join(PKI_OUT, "classical", "users", `${who}.key`) }],
+  clientCertificates: [{ origin: SERVER, certPath: join(PKI_OUT, "web", "users", `${who}.crt`), keyPath: join(PKI_OUT, "web", "users", `${who}.key`) }],
 })).newPage();
 try {
   const bob = await as("bob");

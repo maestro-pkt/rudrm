@@ -21,8 +21,8 @@ function openssl(args: string[]): { code: number; out: string } {
 
 describe.skipIf(!dockerAvailable())("P1 certificate chains (openssl in docker)", () => {
   it("P1-01 classical chain verifies (server + alice)", () => {
-    const r = openssl(["verify", "-CAfile", "/p/classical/ca/root.crt", "-untrusted", "/p/classical/intermediate/intermediate.crt",
-      "/p/classical/server/server.crt", "/p/classical/users/alice.crt"]);
+    const r = openssl(["verify", "-CAfile", "/p/web/root.crt", "-untrusted", "/p/web/ca-bundle.pem",
+      "/p/web/server/server.crt", "/p/web/users/alice.crt"]);
     expect(r.out).toContain("server.crt: OK");
     expect(r.out).toContain("alice.crt: OK");
   });
@@ -35,8 +35,8 @@ describe.skipIf(!dockerAvailable())("P1 certificate chains (openssl in docker)",
   });
 
   it("P1-03 mallory is revoked in the CRL", () => {
-    const r = openssl(["verify", "-crl_check", "-CRLfile", "/p/classical/intermediate/intermediate.crl", "-CAfile",
-      "/p/classical/ca/root.crt", "-untrusted", "/p/classical/intermediate/intermediate.crt", "/p/classical/users/mallory.crt"]);
+    const r = openssl(["verify", "-crl_check", "-CRLfile", "/p/web/issuers/users-g1-p384.crl", "-CAfile",
+      "/p/web/root.crt", "-untrusted", "/p/web/issuers/users-g1-p384.crt", "/p/web/users/mallory.crt"]);
     expect(r.code).not.toBe(0);
     expect(r.out).toMatch(/error 23 .*certificate revoked/);
   });

@@ -1,18 +1,18 @@
 # Shared by windows-vm.ps1 and linux-browser.ps1 (dot-sourced). Builds a
 # throwaway folder holding one person's keys in the form both test machines
 # import: a .p12 (key + certificate + intermediate) with a fresh random
-# password, and the classical root and intermediate CA certificates.
+# password, and the root and Users CA certificates.
 #
 # The keys come from one of:
-#   -User alice | bob | carol | <email>   pki/out/classical/users/<name>.{crt,key}
-#   -CertPath x.crt -KeyPath x.key         any PEM pair issued by the classical intermediate
+#   -User alice | bob | carol | <email>   pki/out/web/users/<name>.{crt,key}
+#   -CertPath x.crt -KeyPath x.key         any PEM pair issued by the Users CA
 #   -P12Path x.p12 -P12Password ...        an existing bundle (re-wrapped with a new password)
 #
 # Needs Docker (OpenSSL runs in the alpine/openssl image, as for the PKI).
 
 $ErrorActionPreference = "Stop"
 $script:Repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
-$script:PkiOut = Join-Path $script:Repo "pki\out\classical"
+$script:PkiOut = Join-Path $script:Repo "pki\out\web"
 $script:OpenSslImage = "alpine/openssl:latest"
 
 function New-RandomSecret([int]$Bytes = 18) {
@@ -37,7 +37,7 @@ function Resolve-UserKeys {
     $CertPath = Join-Path $users "$User.crt"
     $KeyPath = Join-Path $users "$User.key"
     if (-not (Test-Path $CertPath) -or -not (Test-Path $KeyPath)) {
-      throw "No certificate and key for '$User' in $users. Sample users are alice, bob, carol; people added later are <email> (pki\user-pki.ps1 add <email>)."
+      throw "No certificate and key for '$User' in $users. Sample users are alice, bob, carol; people added later are <email> (testkit user add <email>, deploy/docker-compose.pki.yml)."
     }
   }
   if ($CertPath -and -not $KeyPath) { throw "-CertPath needs -KeyPath." }
@@ -46,16 +46,16 @@ function Resolve-UserKeys {
   foreach ($f in @($CertPath, $KeyPath, $P12Path) | Where-Object { $_ }) {
     if (-not (Test-Path $f)) { throw "Not found: $f" }
   }
-  foreach ($f in "ca\root.crt", "intermediate\intermediate.crt") {
-    if (-not (Test-Path (Join-Path $script:PkiOut $f))) { throw "Missing pki\out\classical\$f. Build the PKI first (pki\README.md)." }
+  foreach ($f in "root.crt", "issuers\users-g1-p384.crt") {
+    if (-not (Test-Path (Join-Path $script:PkiOut $f))) { throw "Missing pki\out\web\$f. Build the PKI first (pki\README.md)." }
   }
 
   $stage = Join-Path ([IO.Path]::GetTempPath()) ("rudrm-keys-" + [guid]::NewGuid().ToString("N"))
   New-Item -ItemType Directory -Path $stage | Out-Null
   $in = Join-Path $stage "in"
   New-Item -ItemType Directory -Path $in | Out-Null
-  Copy-Item (Join-Path $script:PkiOut "ca\root.crt") (Join-Path $stage "root.crt")
-  Copy-Item (Join-Path $script:PkiOut "intermediate\intermediate.crt") (Join-Path $stage "intermediate.crt")
+  Copy-Item (Join-Path $script:PkiOut "root.crt") (Join-Path $stage "root.crt")
+  Copy-Item (Join-Path $script:PkiOut "issuers\users-g1-p384.crt") (Join-Path $stage "intermediate.crt")
 
   $pass = New-RandomSecret
   $env:RUDRM_NEW_PASS = $pass

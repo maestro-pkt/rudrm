@@ -1,7 +1,7 @@
 # Runs inside the Windows test VM; windows-vm.ps1 puts it on the payload CD.
 #
 # -Stage machine: run once by Windows setup's post-install step, as SYSTEM.
-#   Copies the CD to C:\RUDRM, trusts the RUDRM classical root, adds the
+#   Copies the CD to C:\RUDRM, trusts the test PKI's root, adds the
 #   intermediate, points drm.local at the host (VirtualBox NAT: 10.0.2.2),
 #   sets an Edge policy that picks the RUDRM certificate there without asking,
 #   optionally installs the RUDRM MSI, and queues the user stage for the
@@ -36,7 +36,7 @@ try {
 
     $edge = "HKLM:\SOFTWARE\Policies\Microsoft\Edge\AutoSelectCertificateForUrls"
     New-Item -Force -Path $edge | Out-Null
-    $rule = @{ pattern = $cfg.serverOrigin; filter = @{ ISSUER = @{ CN = "RUDRM Classical Intermediate CA" } } } | ConvertTo-Json -Compress -Depth 4
+    $rule = @{ pattern = $cfg.serverOrigin; filter = @{ ISSUER = @{ CN = "TEST ONLY RUDRM Users CA (users-g1-p384)" } } } | ConvertTo-Json -Compress -Depth 4
     New-ItemProperty -Force -Path $edge -Name "1" -Value $rule -PropertyType String | Out-Null
 
     $msi = Get-ChildItem -Path $Dest -Filter "*.msi" | Select-Object -First 1

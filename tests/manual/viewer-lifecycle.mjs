@@ -61,8 +61,8 @@ try {
     ignoreHTTPSErrors: true,
     clientCertificates: [{
       origin: SERVER,
-      certPath: join(PKI_OUT, "classical", "users", "bob.crt"),
-      keyPath: join(PKI_OUT, "classical", "users", "bob.key"),
+      certPath: join(PKI_OUT, "web", "users", "bob.crt"),
+      keyPath: join(PKI_OUT, "web", "users", "bob.key"),
     }],
   });
 

@@ -1,24 +1,12 @@
 ## add a new pki user
 
-```
-PS S:\DRM> .\pki\user-pki.ps1 add goober@pq-drm.test
-issued goober@pq-drm.test
-serial 1013
-sha-256 DBAC8AC653EBF344D40E223AEFA1733835F8583131B77CCE8916BE11A87DD408
-expires Mar 13 22:06:54 2029 GMT
-certificate pki/out/classical/users/goober@pq-drm.test.crt (enrollthis in the console)
-bundle pki/out/classical/users/goober@pq-drm.test.p12 (give this to the person)
-password qIm1VXpm9xsb9dGYsZkk
-Send the password separately from the .p12. Nothing has been imported anywhere.
-```
+Invite the email in the certificate portal, then in RUDRM: Admin > People > Add person..., and enroll the `.crt`
+downloaded from the portal (site/configure/people.md).
+
+With the test PKI, from `deploy/`:
 
 ```
-db:seed is only for the sample identities (alice, bob, …) and leaves the certs table mapped by fingerprint. An ad-hoc person goes through the admin console instead:
-1. Admin → People → Add person… creates the account (POST /api/admin/users, server/server/api/admin/users/index.post.ts:27) and shows a pkiCommand.
-2. Run .\pki\user-pki.ps1 add <email> on the CA machine.
-3. In the Enroll a certificate dialog (or the row's Enroll certificate…) upload the resulting .crt . That calls POST /api/admin/users/:id/certs (server/server/api/admin/users/id/certs.post.ts:15), which validates it via checkUserCertificate() and inserts the certs row.
-Full steps are in site/configure/people.md.
-
+docker compose -f docker-compose.pki.yml run --rm testkit testkit user add goober@pq-drm.test
 ```
 
 ## To start the agent for alice (PowerShell, with the server running; its container was up when I checked):

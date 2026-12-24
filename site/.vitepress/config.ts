@@ -57,7 +57,7 @@ export default withMermaid(
           items: [
             { text: 'Quick start', link: '/install/quick-start' },
             { text: 'Build the test PKI', link: '/install/pki' },
-            { text: 'Use the test certificates', link: '/install/pki-clients' },
+            { text: 'Use a certificate', link: '/install/pki-clients' },
           ],
         },
         {
@@ -76,10 +76,6 @@ export default withMermaid(
               link: '/install/production-simulated',
             },
             { text: 'PKI for production', link: '/install/production-pki' },
-            {
-              text: 'Example: separate PKI (example.com)',
-              link: '/install/example-separate-pki',
-            },
             {
               text: 'Example: enterprise step-ca PKI',
               link: '/install/example-enterprise-pki',
@@ -148,6 +144,7 @@ export default withMermaid(
             { text: 'Overview', link: '/maintain/' },
             { text: 'Backup and restore', link: '/maintain/backup' },
             { text: 'Upgrade', link: '/maintain/upgrade' },
+            { text: 'Move to the RUDRM PKI', link: '/maintain/move-to-rudrm-pki' },
             { text: 'OCSP and CRL', link: '/maintain/revocation-crl' },
             {
               text: 'Rebuild or remove the PKI',

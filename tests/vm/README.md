@@ -16,11 +16,11 @@ Both scripts take the keys the same way (`common.ps1`); give exactly one:
 
 | Parameters                         | Keys used                                                                                                                                    |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-User bob`                        | `pki\out\classical\users\bob.{crt,key}`. Works for alice, bob, carol, and anyone added with `pki\user-pki.ps1 add <email>` (`-User <email>`) |
-| `-CertPath me.crt -KeyPath me.key` | Any PEM pair issued by the classical intermediate                                                                                            |
+| `-User bob`                        | `pki\out\web\users\bob.{crt,key}`. Works for alice, bob, carol, and anyone added with `testkit user add <email>` (`-User <email>`) |
+| `-CertPath me.crt -KeyPath me.key` | Any PEM pair issued by the Users CA                                                                                            |
 | `-P12Path me.p12 -P12Password ...` | An existing bundle                                                                                                                           |
 
-The script repacks them into a new `.p12` with a random password, copies that and the classical
+The script repacks them into a new `.p12` with a random password, copies that and the
 root and intermediate certificates into the machine, and deletes its own temporary copy. The
 machine imports them on first start and then deletes the `.p12` too. Only the person's
 certificate is installed. The server still has to know the person: enroll the certificate in

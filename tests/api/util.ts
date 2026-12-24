@@ -1,3 +1,4 @@
+import { testkit } from "../lib/testkit.mjs";
 import { execFileSync } from "node:child_process";
 import { expect } from "vitest";
 import { join } from "node:path";
@@ -76,15 +77,9 @@ export function dockerAvailable(): boolean {
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Run pki/user-pki.sh in the alpine/openssl container (as an admin would); returns stdout. */
-export function userPki(...args: string[]): string {
-  const pkiDir = join(REPO, "pki");
-  const outDir = PKI_OUT.startsWith(join(pkiDir)) ? PKI_OUT.slice(pkiDir.length + 1) : "out";
-  return execFileSync(
-    "docker",
-    ["run", "--rm", "-v", `${pkiDir}:/pki`, "-e", "HOME=/tmp", "-e", `PKI_OUT_DIR=${outDir}`, "--entrypoint", "sh", "alpine/openssl:latest", "/pki/user-pki.sh", ...args],
-    { encoding: "utf8", stdio: "pipe", env: { ...process.env, MSYS_NO_PATHCONV: "1" } },
-  );
+/** Add or revoke a person in the test PKI's browser-facing half (testkit). */
+export function userPki(command: "add" | "revoke", email: string): string {
+  return testkit(join(PKI_OUT, "web"), "user", command, email);
 }
 
 /** Run pki/test-machine-ca.sh (a throwaway company CA) in the alpine/openssl container. */

@@ -15,7 +15,8 @@
   The extension ID this policy force-installs/pins (fills {EXTENSION_ID}).
   Default is the development unpacked ID - pass your store ID in production.
 .PARAMETER IssuerCn
-  Client-certificate issuer CN the browser must auto-select (fills {ISSUER_CN}).
+  Client-certificate issuer CN the browser must auto-select (fills {ISSUER_CN}): the Users CA's
+  name. Set the policy again when a new generation of that CA starts issuing.
 .PARAMETER OutFile
   Where the .reg file is written (default out\rudrm-browser-policy.reg beside
   this script). Ignored with -Apply.
@@ -35,7 +36,7 @@ param(
   [Parameter(Mandatory)] [string]$ServerOrigin,          # https://drm.example.com
   [Parameter(Mandatory)] [string]$UpdateUrl,             # where your packed .crx's update manifest lives
   [string]$ExtensionId = "jhkemedbachcidmohmgpdjemkocgofnk",
-  [string]$IssuerCn = "RUDRM Classical Intermediate CA",
+  [string]$IssuerCn = "RUDRM Users CA (users-g1-p384)",
   [string]$OutFile = (Join-Path $PSScriptRoot "out\rudrm-browser-policy.reg"),
   [switch]$Apply
 )

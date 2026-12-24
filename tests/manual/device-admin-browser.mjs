@@ -37,8 +37,8 @@ const context = await browser.newContext({
   ignoreHTTPSErrors: true, viewport: { width: 1280, height: 900 },
   clientCertificates: [{
     origin: SERVER,
-    certPath: join(PKI_OUT, "classical", "users", "alice.crt"),
-    keyPath: join(PKI_OUT, "classical", "users", "alice.key"),
+    certPath: join(PKI_OUT, "web", "users", "alice.crt"),
+    keyPath: join(PKI_OUT, "web", "users", "alice.key"),
   }],
 });
 const page = await context.newPage();

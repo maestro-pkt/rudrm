@@ -1,11 +1,9 @@
 # Opt-in, with docker-compose.pki-local.yml: publishes the OCSP responders on the host loopback for the
 # manual check in site/maintain/revocation-crl.md. Nothing needs these to run.
 #
-#   docker compose -f docker-compose.yml -f docker-compose.pki-local.yml -f docker-compose.pki-local.debug.yml up -d ocsp-classical ocsp-pq
+#   docker compose -f docker-compose.yml -f docker-compose.pki-local.yml -f docker-compose.pki-local.debug.yml up -d ocsp-pq
 #
-# OCSP  127.0.0.1:8888 classical, 127.0.0.1:8889 pq
+# OCSP  127.0.0.1:8889 pq
 services:
-  ocsp-classical:
-    ports: ["127.0.0.1:8888:8888"]
   ocsp-pq:
     ports: ["127.0.0.1:8889:8889"]

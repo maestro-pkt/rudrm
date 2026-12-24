@@ -24,8 +24,8 @@ const pkiOut = process.env.PKI_OUT ?? join(__dirname, "..", "pki", "out");
 
 // Browser-facing trust (server/utils/trust.ts) and the server's own certificate, each in a
 // directory of its own.
-const trustDir = process.env.CLASSICAL_PKI_DIR ?? join(pkiOut, "classical");
-const serverTlsDir = process.env.SERVER_TLS_DIR ?? join(pkiOut, "classical", "server");
+const trustDir = process.env.CLASSICAL_PKI_DIR ?? join(pkiOut, "web");
+const serverTlsDir = process.env.SERVER_TLS_DIR ?? join(pkiOut, "web", "server");
 
 const tlsFiles = {
   cert: join(serverTlsDir, "server.crt"),
@@ -36,7 +36,7 @@ const tlsFiles = {
 for (const file of [...Object.values(tlsFiles), join(trustDir, "generations.json")]) {
   if (!existsSync(file)) {
     throw new Error(
-      `missing ${file} - run pki/make-pki.sh first (see pki/README.md), ` +
+      `missing ${file} - build the test PKI first (see pki/README.md), ` +
         `or set PKI_OUT, CLASSICAL_PKI_DIR and SERVER_TLS_DIR to existing directories`,
     );
   }

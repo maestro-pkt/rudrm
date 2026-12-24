@@ -20,7 +20,7 @@ let erin: Identity; // from Users CA B, with the same serial
 const whoami = (as: Identity) => new Promise<{ status: number; body: string }>((resolve, reject) => {
   const url = new URL("/api/whoami", SERVER);
   const req = https.request(url, { agent: false, cert: as.cert, key: as.key, ecdhCurve: "X25519MLKEM768",
-    ca: readFileSync(join(trust, "ca", "root.crt")) }, (res) => {
+    ca: readFileSync(join(trust, "root.crt")) }, (res) => {
     let body = "";
     res.on("data", (c) => (body += c)).on("end", () => resolve({ status: res.statusCode!, body }));
   });
@@ -93,7 +93,7 @@ describe("P15 more than one issuer", () => {
     const agent = new https.Agent({ keepAlive: true, maxSockets: 1 });
     const open = () => new Promise<number>((resolve, reject) => {
       https.get(new URL("/api/whoami", SERVER), { agent, cert: erin.cert, key: erin.key, ecdhCurve: "X25519MLKEM768",
-        ca: readFileSync(join(trust, "ca", "root.crt")) }, (res) => res.resume().on("end", () => resolve(res.statusCode!)))
+        ca: readFileSync(join(trust, "root.crt")) }, (res) => res.resume().on("end", () => resolve(res.statusCode!)))
         .on("error", reject);
     });
     expect(await open()).toBe(200);

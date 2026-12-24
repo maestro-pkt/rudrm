@@ -5,7 +5,7 @@
  * server-side (`requireAdmin()`); hiding the nav link is only a convenience.
  *
  * Access: admins only (mTLS + `users.is_admin`). Certificates are issued and
- * revoked in the PKI (`pki/user-pki.ps1`), never by this server — the console
+ * revoked in the PKI (the certificate portal), never by this server — the console
  * creates accounts and enrolls already-issued certificates; it never sees a
  * private key.
  *
@@ -107,7 +107,7 @@ function disable(u: any) {
 /**
  * Confirm, then remove a user (`DELETE /api/admin/users/:id`): account
  * disabled with every role off, certificates revoked in the DB, licenses
- * revoked now. The response's `pkiCommand` is shown afterwards so an operator
+ * revoked now. The portal's address is shown afterwards so an operator
  * also revokes the certificate at the CA (which reissues the CRL) — this
  * server revoking alone doesn't refuse the cert at the TLS layer.
  * @param u user row to remove
@@ -121,9 +121,9 @@ function remove(u: any) {
     accept: async () => {
       busyUser.value = u.id;
       try {
-        const r = await api<{ revokedCerts: number; revokedLicenses: string[]; pkiCommand: string }>(
+        const r = await api<{ revokedCerts: number; revokedLicenses: string[]; portalUrl: string | null }>(
           `/api/admin/users/${u.id}`, { method: "DELETE" });
-        removed.value = { name: u.displayName, command: r.pkiCommand,
+        removed.value = { name: u.displayName, portalUrl: r.portalUrl, email: u.email,
           detail: `${r.revokedCerts} certificate(s), and ${r.revokedLicenses.length} license(s) revoked.` };
         await Promise.all([loadUsers(), loadRevs()]);
       } catch (e) {
@@ -134,11 +134,11 @@ function remove(u: any) {
     },
   });
 }
-const removed = ref<{ name: string; command: string; detail: string } | null>(null);
+const removed = ref<{ name: string; email: string; portalUrl: string | null; detail: string } | null>(null);
 
 // Adding a person (site/configure/people.md): the console creates the account
 // and its user number; the certificate is issued outside the server by
-// pki/user-pki.ps1 and enrolled here. The server never sees a private key.
+// the certificate portal and enrolled here. The server never sees a private key.
 const adding = ref(false);
 const addForm = reactive({ email: "", displayName: "", canCreate: true, canReceive: true, isAdmin: false });
 const addError = ref("");
@@ -151,8 +151,8 @@ function openAdd() {
 }
 /**
  * Create the account (`POST /api/admin/users`), then immediately open the
- * enroll-certificate dialog carrying the server-returned `pkiCommand` — the
- * normal flow is add → issue cert on the CA machine → enroll it here.
+ * enroll-certificate dialog with the portal's address — the normal flow is
+ * add → invite them in the portal → enroll their .crt here.
  */
 async function submitAdd() {
   addError.value = "";
@@ -161,7 +161,7 @@ async function submitAdd() {
     const u = await api<any>("/api/admin/users", { method: "POST", body: { ...addForm } });
     adding.value = false;
     await loadUsers();
-    openEnroll({ ...u, certs: [] }, u.pkiCommand);
+    openEnroll({ ...u, certs: [] }, u.portalUrl);
   } catch (e) {
     addError.value = (e as Error).message;
   } finally {
@@ -170,19 +170,18 @@ async function submitAdd() {
 }
 
 const enrollFor = ref<any | null>(null);
-const enrollCommand = ref("");
+const portalUrl = ref<string | null>(null);
 const enrollPem = ref("");
 const enrollError = ref("");
 const enrollBusy = ref(false);
 /**
  * Open the enroll-certificate dialog for a user.
- * @param u user row (email used to derive the default `user-pki.ps1` command)
- * @param command pre-built PKI command, when the caller already has one
- *   (e.g. straight after adding the person)
+ * @param u user row
+ * @param url the certificate portal's address, when the server knows it
  */
-function openEnroll(u: any, command?: string) {
+function openEnroll(u: any, url?: string | null) {
   enrollFor.value = u;
-  enrollCommand.value = command ?? `.\\pki\\user-pki.ps1 add ${u.email}`;
+  portalUrl.value = url ?? portalUrl.value;
   enrollPem.value = "";
   enrollError.value = "";
 }
@@ -262,8 +261,10 @@ const detailText = (d: unknown) => JSON.stringify(d);
           </div>
           <div v-if="removed" class="pq-band removed" role="status">
             <p><strong>{{ removed.name }} removed.</strong> {{ removed.detail }}</p>
-            <p>Now revoke the certificate at the CA, which reissues the CRL, then restart the server so TLS refuses it too:</p>
-            <div class="cmd"><code>{{ removed.command }}</code><Button label="Copy" text size="small" @click="copy(removed.command)" /></div>
+            <p>
+              Now disable {{ removed.email }} in the certificate portal, which revokes their certificates at the CA<template
+              v-if="removed.portalUrl">: <a :href="`${removed.portalUrl}/admin`" target="_blank" rel="noopener">open the portal</a></template>.
+            </p>
             <Button label="Done" text size="small" @click="removed = null" />
           </div>
           <p v-if="!users" class="pq-muted">Loading…</p>
@@ -322,7 +323,7 @@ const detailText = (d: unknown) => JSON.stringify(d);
             </Column>
           </DataTable>
           <p class="pq-muted small note">
-            Certificates are issued and revoked in the PKI (<code>pki/user-pki.ps1</code>), never by this
+            Certificates are issued and revoked in the certificate portal, never by this
             server. Disabling or removing a person stops their certificate working here at once.
           </p>
         </TabPanel>
@@ -395,10 +396,9 @@ const detailText = (d: unknown) => JSON.stringify(d);
             <p v-if="enrollFor.userNumber" class="small">User no. <span class="user-number">{{ enrollFor.userNumber }}</span>, {{ enrollFor.email }}</p>
             <ol class="steps">
               <li>
-                Issue the certificate on the CA machine (this server holds no CA key):
-                <div class="cmd"><code>{{ enrollCommand }}</code><Button label="Copy" text size="small" @click="copy(enrollCommand)" /></div>
-                It prints a one-time password and writes a <code>.crt</code> and a <code>.p12</code> in
-                <code>pki/out/classical/users/</code>. Nothing is imported into any browser.
+                Invite {{ enrollFor.email }} in the certificate portal<template v-if="portalUrl">
+                (<a :href="`${portalUrl}/admin`" target="_blank" rel="noopener">open it</a>)</template>. They get their
+                certificate there; its key never leaves their browser. Then download their <code>.crt</code> from the portal.
               </li>
               <li>
                 Choose the <code>.crt</code> (or paste it). Never the key or the <code>.p12</code>.
@@ -406,7 +406,7 @@ const detailText = (d: unknown) => JSON.stringify(d);
                 <Textarea v-model="enrollPem" rows="6" class="pem" aria-label="Certificate PEM"
                           placeholder="-----BEGIN CERTIFICATE-----" />
               </li>
-              <li>Give the person the <code>.p12</code>, and its password by another channel. They import it themselves.</li>
+              <li>They import their own <code>.p12</code>. Later replacements they add themselves, on <strong>My certificate</strong>.</li>
             </ol>
             <p v-if="enrollError" class="pq-error" role="alert">{{ enrollError }}</p>
             <div class="pq-actions">

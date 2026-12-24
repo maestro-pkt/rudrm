@@ -35,8 +35,8 @@ async function open(who, w = 1280) {
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: w, height: 900 },
     clientCertificates: [{
       origin: who ? SERVER : "https://other.invalid", // anonymous: cert for another origin, so Playwright does the TLS and presents none here (skips the OS picker)
-      certPath: join(PKI_OUT, "classical", "users", `${who ?? "bob"}.crt`),
-      keyPath: join(PKI_OUT, "classical", "users", `${who ?? "bob"}.key`),
+      certPath: join(PKI_OUT, "web", "users", `${who ?? "bob"}.crt`),
+      keyPath: join(PKI_OUT, "web", "users", `${who ?? "bob"}.key`),
     }] });
   const page = await ctx.newPage(); const errs = [];
   page.on("console", (m) => m.type() === "error" && errs.push(m.text()));

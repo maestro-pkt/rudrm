@@ -7,7 +7,7 @@
 .DESCRIPTION
   You supply the Windows 11 ISO (-IsoPath); Microsoft's evaluation ISO works
   and needs no product key. Create:
-    1. builds a small payload CD (in Docker, with xorriso) holding the classical
+    1. builds a small payload CD (in Docker, with xorriso) holding the
        root and intermediate CA certificates and the guest script
        (windows\rudrm-base-guest.ps1);
     2. creates the VM (EFI, Secure Boot, TPM 2.0, NAT), sets up VirtualBox's
@@ -40,7 +40,7 @@
     VBoxManage clonevm rudrm-win11-base --name rudrm-bob --register --mode machine
   In the clone, sign in as admUser and install the MSI (SERVER=https://drm.local:8443
   CABUNDLE=C:\RUDRM\ca-bundle.pem, see docs\installing.md), then sign in as
-  "user" and import that person's certificate (pki\user-pki.ps1, or the .p12
+  "user" and import that person's certificate (from testkit or the portal, the .p12
   that tests\vm\windows-vm.ps1 makes) into the user's certificate store.
 
   On this machine it creates a VirtualBox VM and a work folder,
@@ -125,8 +125,8 @@ if ($Action -eq "Destroy") {
 if (-not $IsoPath) { throw "Create needs -IsoPath, a Windows 11 ISO (Microsoft's evaluation ISO works)." }
 $IsoPath = (Resolve-Path $IsoPath).Path
 if (Test-Vm) { throw "A VM named $Name already exists. Destroy it first, or pick another -Name." }
-foreach ($f in "ca\root.crt", "intermediate\intermediate.crt") {
-  if (-not (Test-Path (Join-Path $script:PkiOut $f))) { throw "Missing pki\out\classical\$f. Build the PKI first (pki\README.md)." }
+foreach ($f in "root.crt", "issuers\users-g1-p384.crt") {
+  if (-not (Test-Path (Join-Path $script:PkiOut $f))) { throw "Missing pki\out\web\$f. Build the PKI first (pki\README.md)." }
 }
 if (Test-Path $Work) { Remove-Item -Recurse -Force $Work }
 New-Item -ItemType Directory -Path $Work | Out-Null
@@ -136,8 +136,8 @@ try {
   # Payload CD
   $payload = Join-Path $Work "payload"
   New-Item -ItemType Directory -Path $payload | Out-Null
-  Copy-Item (Join-Path $script:PkiOut "ca\root.crt") $payload
-  Copy-Item (Join-Path $script:PkiOut "intermediate\intermediate.crt") $payload
+  Copy-Item (Join-Path $script:PkiOut "root.crt") $payload
+  Copy-Item (Join-Path $script:PkiOut "issuers\users-g1-p384.crt") (Join-Path $payload "intermediate.crt")
   Copy-Item (Join-Path $PSScriptRoot "windows\rudrm-base-guest.ps1") $payload
   @{ hostIp = "10.0.2.2"; hostName = ([uri]$ServerOrigin).Host; serverOrigin = $ServerOrigin.TrimEnd("/")
      adminUser = $AdminUser; standardUser = $StandardUser; password = $Password } |

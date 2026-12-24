@@ -3,37 +3,17 @@
 // tests/manual/creator-browser.mjs. One test, because each step builds on the
 // last: create and address an item, edit its rules, revoke a license, share
 // from the viewer, inbox, admin (people, audit chain, revocations), add a
-// person and enroll a certificate that pki/user-pki.sh issued (run in Docker,
-// as an admin would), find them in the picker, remove them, revoke the item.
+// person and enroll a certificate that the PKI issued (testkit, standing in
+// for the portal), find them in the picker, remove them, revoke the item.
 // Fails on any console error, CSP violation or unexpected HTTP error.
 // Needs the stack up and seeded, and docker on PATH.
-import { execFileSync } from 'node:child_process';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { testkit } from '../lib/testkit.mjs';
 import { FIXTURES, PKI_OUT, emails, PKI_USER_DOMAIN} from '../lib/drm.mjs';
 import { api, expect, shot, test } from './fixtures';
 
-const userPki = (...a: string[]) =>
-  execFileSync(
-    'docker',
-    [
-      'run',
-      '--rm',
-      '-v',
-      `${resolve(PKI_OUT, '..')}:/pki`,
-      '-e',
-      'HOME=/tmp',
-      // The managed test stack's PKI is pki/out-test (PKI_OUT), not pki/out:
-      // without this the issued cert lands where the spec never looks.
-      '-e',
-      `PKI_OUT_DIR=${PKI_OUT.endsWith('out-test') ? 'out-test' : 'out'}`,
-      '--entrypoint',
-      'sh',
-      'alpine/openssl:latest',
-      '/pki/user-pki.sh',
-      ...a,
-    ],
-    { encoding: 'utf8', stdio: 'pipe', env: { ...process.env, MSYS_NO_PATHCONV: '1' } },
-  );
+const userPki = (command: 'add' | 'revoke', email: string) =>
+  testkit(join(PKI_OUT, 'web'), 'user', command, email);
 
 test('P8-20 to P8-34 the console, from creating an item to removing a person', async ({
   as,
@@ -127,9 +107,10 @@ test('P8-20 to P8-34 the console, from creating an item to removing a person', a
     // key lifetime 15 min, and let Tier D share parts
     await alice.locator('#ttl').fill('15');
     await alice.locator('#ttl').blur();
-    await alice
-      .getByLabel('Share a part, Any browser (Tier D)')
-      .click({ force: true });
+    // Centred first: a forced click on a box under the sticky save bar lands on the bar.
+    const sharePart = alice.getByLabel('Share a part, Any browser (Tier D)');
+    await sharePart.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await sharePart.click({ force: true });
     await alice.getByRole('button', { name: 'Save changes' }).click();
     await expect(alice.getByText('Changes saved')).toBeVisible();
     const edited = await api(alice, `/api/content/${itemId}`);
@@ -254,7 +235,7 @@ test('P8-20 to P8-34 the console, from creating an item to removing a person', a
     name: /Enroll a certificate for Gus/,
   });
 
-  await test.step('P8-31 add a person: user number and the CA command shown', async () => {
+  await test.step('P8-31 add a person: user number, and sent to the portal', async () => {
     await alice.getByRole('tab', { name: 'People' }).click();
     await alice.getByRole('button', { name: 'Add person…' }).click();
     await alice.getByLabel('Email').fill(newEmail);
@@ -264,17 +245,16 @@ test('P8-20 to P8-34 the console, from creating an item to removing a person', a
       .click();
     await enrollDialog.waitFor();
     userNumber = (await enrollDialog.locator('.user-number').innerText()).trim();
-    const command = await enrollDialog.locator('.cmd code').innerText();
+    await expect(enrollDialog).toContainText('in the certificate portal');
     await shot(alice, testInfo, '10-add-person');
     expect(userNumber).toMatch(/^[1-9]\d{6}$/);
-    expect(command).toBe(String.raw`.\pki\user-pki.ps1 add ` + newEmail);
   });
 
   await test.step('P8-32 enroll the issued .crt; the person signs in with it', async () => {
     userPki('add', newEmail);
     await enrollDialog
       .locator('input[type="file"]')
-      .setInputFiles(join(PKI_OUT, 'classical', 'users', `${newEmail}.crt`));
+      .setInputFiles(join(PKI_OUT, 'web', 'users', `${newEmail}.crt`));
     await alice
       .getByRole('button', { name: 'Enroll certificate', exact: true })
       .click();
@@ -319,17 +299,16 @@ test('P8-20 to P8-34 the console, from creating an item to removing a person', a
     await alice.keyboard.press('Escape');
   });
 
-  await test.step('P8-34 remove the person: disabled, CA command shown, not a recipient', async () => {
+  await test.step('P8-34 remove the person: disabled, sent to the portal, not a recipient', async () => {
     await alice.goto('/admin');
     await alice.getByTestId(`remove-${newEmail}`).click();
     await alice.getByRole('button', { name: 'Remove', exact: true }).click();
     const banner = alice.getByRole('status').filter({ hasText: 'removed.' });
     await banner.waitFor();
-    const command = await banner.locator('.cmd code').innerText();
+    await expect(banner).toContainText('in the certificate portal');
     await shot(alice, testInfo, '13-removed');
-    userPki('remove', newEmail);
+    userPki('revoke', newEmail);
     const directory = await api(alice, '/api/users/directory');
-    expect(command).toBe(String.raw`.\pki\user-pki.ps1 remove ` + newEmail);
     expect(
       directory.data.some((d: { email: string }) => d.email === newEmail),
     ).toBe(false);

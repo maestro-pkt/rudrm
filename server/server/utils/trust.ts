@@ -3,7 +3,7 @@
  * The CAs that may have issued a browser-facing client certificate, read from a
  * trust directory: generations.json, ca-bundle.pem, and each issuer's
  * certificate and CRL at the paths the list gives. The RUDRM PKI's trust-sync
- * writes it; make-pki.sh writes one for the test PKI. There may be several
+ * writes it, as does the PKI's testkit. There may be several
  * issuers at once, each with its own CRL, and the set changes while the server
  * runs. Only a "users" issuer's certificates are a person's. The list is taken
  * as given: whoever writes the directory has checked it. The PQ hierarchy
@@ -16,10 +16,10 @@ import { currentRevokedSerials, isRevoked } from "./crl.ts";
 
 export type Issuer = { id: string; role: string; certificate: X509Certificate; certPath: string; crlPath: string };
 
-/** CLASSICAL_PKI_DIR, or classical/ under PKI_OUT. */
+/** CLASSICAL_PKI_DIR, or web/ under PKI_OUT (testkit's output). */
 export function trustDir(): string {
   return process.env.CLASSICAL_PKI_DIR
-    ?? join(process.env.PKI_OUT ?? join(process.cwd(), "..", "pki", "out"), "classical");
+    ?? join(process.env.PKI_OUT ?? join(process.cwd(), "..", "pki", "out"), "web");
 }
 
 const RECHECK_MS = Number(process.env.CRL_RECHECK_MS ?? 2000);

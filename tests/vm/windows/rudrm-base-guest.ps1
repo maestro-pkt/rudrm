@@ -3,7 +3,7 @@
 # to reach RUDRM, with no RUDRM software and no person's keys:
 #   - copies the CD (CA certificates, config) to C:\RUDRM; C:\RUDRM\ca-bundle.pem
 #     is what the MSI's CABUNDLE property wants;
-#   - trusts the RUDRM classical root, adds the intermediate;
+#   - trusts the test PKI's root, adds the intermediate;
 #   - points the server's name at the host (VirtualBox NAT: 10.0.2.2);
 #   - sets an Edge policy that picks the RUDRM certificate for the server
 #     without asking (applies to every user; it only matches once a RUDRM
@@ -34,7 +34,7 @@ try {
 
   $edge = "HKLM:\SOFTWARE\Policies\Microsoft\Edge\AutoSelectCertificateForUrls"
   New-Item -Force -Path $edge | Out-Null
-  $rule = @{ pattern = $cfg.serverOrigin; filter = @{ ISSUER = @{ CN = "RUDRM Classical Intermediate CA" } } } | ConvertTo-Json -Compress -Depth 4
+  $rule = @{ pattern = $cfg.serverOrigin; filter = @{ ISSUER = @{ CN = "TEST ONLY RUDRM Users CA (users-g1-p384)" } } } | ConvertTo-Json -Compress -Depth 4
   New-ItemProperty -Force -Path $edge -Name "1" -Value $rule -PropertyType String | Out-Null
 
   # Groups by well-known SID (544 Administrators, 545 Users) so this works on any Windows language.

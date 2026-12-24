@@ -3,14 +3,14 @@
 // cert, like viewer-browser.mjs). Walks the whole flow through the UI:
 // create + address, edit rules, revoke a license, enable sharing, share,
 // inbox, admin (people, audit chain, revocations), adding a person and
-// enrolling a certificate issued by pki/user-pki.sh (run in Docker, as an
+// enrolling a certificate issued by testkit (standing in for the portal, as an
 // admin would), the new person in step 3's picker, removing them, revoke
 // the item.
 // Fails on any console error, CSP violation or unexpected HTTP error.
 //
 // Needs the `playwright` package; see viewer-browser.mjs for PLAYWRIGHT_HOME.
 //   node tests/manual/creator-browser.mjs [--channel chrome|msedge] [--out dir] [--headed]
-import { execFileSync } from "node:child_process";
+import { testkit } from "../lib/testkit.mjs";
 import { createRequire } from "node:module";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -58,8 +58,8 @@ async function as(who, { allow = [] } = {}) {
     viewport: { width: 1280, height: 900 },
     clientCertificates: [{
       origin: SERVER,
-      certPath: join(PKI_OUT, "classical", "users", `${who}.crt`),
-      keyPath: join(PKI_OUT, "classical", "users", `${who}.key`),
+      certPath: join(PKI_OUT, "web", "users", `${who}.crt`),
+      keyPath: join(PKI_OUT, "web", "users", `${who}.key`),
     }],
   });
   const page = await context.newPage();
@@ -213,8 +213,7 @@ try {
 
   // ---------------------------------------------------------------- people
   const newEmail = `gus.${Date.now().toString(36)}@${PKI_USER_DOMAIN}`;
-  const userPki = (...a) => execFileSync("docker", ["run", "--rm", "-v", `${resolve(PKI_OUT, "..")}:/pki`, "-e", "HOME=/tmp",
-    "--entrypoint", "sh", "alpine/openssl:latest", "/pki/user-pki.sh", ...a], { encoding: "utf8", stdio: "pipe" });
+  const userPki = (command, email) => testkit(join(PKI_OUT, "web"), "user", command, email);
   await alice.getByRole("tab", { name: "People" }).click();
   await alice.getByRole("button", { name: "Add person…" }).click();
   await alice.getByLabel("Email").fill(newEmail);
@@ -223,13 +222,13 @@ try {
   const enrollDialog = alice.getByRole("dialog", { name: /Enroll a certificate for Gus/ });
   await enrollDialog.waitFor();
   const shownNumber = (await enrollDialog.locator(".user-number").innerText()).trim();
-  const shownCommand = await enrollDialog.locator(".cmd code").innerText();
+  const shownSteps = await enrollDialog.innerText();
   await shot(alice, "10-add-person");
-  check("P8-31 add a person: user number and the CA command shown", /^[1-9]\d{6}$/.test(shownNumber) &&
-    shownCommand === String.raw`.\pki\user-pki.ps1 add ` + newEmail, `${shownNumber} / ${shownCommand}`);
+  check("P8-31 add a person: user number, and sent to the portal", /^[1-9]\d{6}$/.test(shownNumber) &&
+    shownSteps.includes("certificate portal"), shownNumber);
 
   userPki("add", newEmail);
-  await enrollDialog.locator('input[type="file"]').setInputFiles(join(PKI_OUT, "classical", "users", `${newEmail}.crt`));
+  await enrollDialog.locator('input[type="file"]').setInputFiles(join(PKI_OUT, "web", "users", `${newEmail}.crt`));
   await alice.getByRole("button", { name: "Enroll certificate", exact: true }).click();
   await alice.getByText(`Certificate enrolled for Gus (browser check)`).waitFor();
   const gusRow = alice.getByRole("row").filter({ hasText: newEmail });
@@ -258,12 +257,12 @@ try {
   await alice.getByRole("button", { name: "Remove", exact: true }).click();
   const banner = alice.getByRole("status").filter({ hasText: "removed." });
   await banner.waitFor();
-  const removeCmd = await banner.locator(".cmd code").innerText();
+  const removedText = await banner.innerText();
   await shot(alice, "13-removed");
-  userPki("remove", newEmail);
+  userPki("revoke", newEmail);
   const gone = await api(alice, "/api/users/directory");
-  check("P8-34 remove the person: disabled, CA command shown, not a recipient",
-    removeCmd === String.raw`.\pki\user-pki.ps1 remove ` + newEmail && !gone.data.some((d) => d.email === newEmail), removeCmd);
+  check("P8-34 remove the person: disabled, sent to the portal, not a recipient",
+    removedText.includes("certificate portal") && !gone.data.some((d) => d.email === newEmail), removedText);
 
   // ---------------------------------------------------------------- revoke item
   await alice.goto(`${SERVER}/content/${itemId}`);

@@ -1,5 +1,5 @@
 # pki
 
-`make-pki.sh` builds the test PKI (a classical ECDSA P-384 hierarchy and a post-quantum ML-DSA-65 one, with sample identities, CRLs and OCSP responder identities) into `pki/out`. `user-pki.sh` and `user-pki.ps1` issue and revoke a person's certificate.
+`make-pki.sh` builds the post-quantum half of the test PKI (ML-DSA hierarchy, sample device, CRL and OCSP responder identity) into `pki/out`. Certificates for browsers, the web server and people come from the RUDRM PKI: for testing its `testkit`, written to `pki/out/web`; for real use a running PKI. RUDRM makes no classical CA.
 
 Build it, import it into a browser, rebuild it, and move to a real PKI: see [Certificates and the test PKI](../site/install/pki.md), [Rebuild or remove the PKI](../site/maintain/rebuild-pki.md) and [PKI for production](../site/install/production-pki.md).

@@ -63,27 +63,19 @@ in a file by itself and waits for an administrator to approve it
 
 ## Local PKI, run properly
 
-`pki/make-pki.sh` is **not** for production: it wipes and recreates every CA on each run, and
-leaves every key unencrypted on disk. For a local PKI:
+For people's and browsers' certificates, run the [RUDRM PKI](/install/pki#a-running-rudrm-pki)
+itself: it needs one Linux machine with Docker, keeps its issuing keys in SoftHSM2 and its root
+offline, and follows its own runbooks. The rest of this section is about the post-quantum
+hierarchy. `pki/make-pki.sh` is **not** for production: it wipes and recreates it on each run, and
+leaves every key unencrypted on disk. Instead:
 
-1. **Generate the hierarchies once** on an offline machine. You can adapt `make-pki.sh` and
-   `openssl-ca.cnf` there, with OpenSSL ≥ 3.5 in `alpine/openssl`. Set real CRL/OCSP URLs (not
-   `drm.local`), and encrypt each CA key with a passphrase (`-aes256`).
-2. **Keep the two roots offline.** Copy only the intermediates' keys to the machine that issues
-   certificates. That machine is the CA host, not the server: the server holds no CA key, as in
-   dev.
-3. **Issue and revoke people** on the CA host with `pki/user-pki.sh` or `user-pki.ps1`. These
-   work against the classical intermediate. Copy the new CRL to the server's `PKI_OUT`; the
-   server picks up changes in about 2 seconds. Enroll the `.crt` under Admin → People
-   ([people and devices guide](/configure/people)).
-4. **Use a CA product for the classical side**, if you want auto-enrollment and ACME. step-ca or
-   EJBCA Community can be the classical hierarchy: point `mtls.ts` and `user-certs.ts` at it
-   (setup 2, step 2). Keep the PQ hierarchy on OpenSSL 3.5 until your CA product signs ML-DSA.
-5. **Serve the CRLs** over HTTP. Run OCSP with `openssl ocsp`, as the compose `ocsp-*` services
-   do, but behind real DNS.
-6. **Server TLS:** Let's Encrypt if the server is reachable from the internet, otherwise your
-   local classical CA. Distribute its root by GPO, Intune or configuration management, never by
-   asking people to import it.
+1. **Generate it once** on an offline machine. You can adapt `make-pki.sh` and `openssl-ca.cnf`
+   there, with OpenSSL ≥ 3.5 in `alpine/openssl`. Set real CRL and OCSP URLs (not `drm.local`), and
+   encrypt each CA key with a passphrase (`-aes256`).
+2. **Keep its root offline.** Copy only the intermediate's key to the machine that issues
+   certificates. That machine is the CA host, not the server.
+3. **Serve its CRL** over HTTP. Run OCSP with `openssl ocsp`, as the compose `ocsp-pq` service does,
+   but behind real DNS.
 
 ## Run it
 

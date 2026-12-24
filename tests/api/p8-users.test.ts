@@ -1,5 +1,5 @@
 // site/verify/test-plan.md phase 8, P8-50 to P8-58 - user numbers, adding a person,
-// enrolling a certificate issued outside the server by pki/user-pki.sh, and
+// enrolling a certificate issued outside the server by the PKI, and
 // removing a person. Certificates are issued for real by the script, in the
 // alpine/openssl container, against the test PKI (site/configure/people.md).
 import { readFileSync } from "node:fs";
@@ -12,7 +12,7 @@ const stamp = Date.now().toString(36);
 const dave = `dave.${stamp}@${PKI_USER_DOMAIN}`; // added, enrolled, then removed
 const erin = `erin.${stamp}@${PKI_USER_DOMAIN}`; // revoked at the CA before enrollment
 const as = (email: string) => email as any; // http() takes a who; an email loads users/<email>.crt
-const crt = (name: string) => readFileSync(join(PKI_OUT, "classical", "users", `${name}.crt`), "utf8");
+const crt = (name: string) => readFileSync(join(PKI_OUT, "web", "users", `${name}.crt`), "utf8");
 
 let daveId = "";
 let erinId = "";
@@ -37,12 +37,12 @@ describe("P8 adding and removing people", () => {
   beforeAll(() => {
     userPki("add", dave);
     userPki("add", erin);
-    userPki("remove", erin);
+    userPki("revoke", erin);
   }, 60_000);
 
   afterAll(async () => {
     if (erinId) await http("alice", "DELETE", `/api/admin/users/${erinId}`);
-    try { userPki("remove", dave); } catch { /* already removed */ }
+    try { userPki("revoke", dave); } catch { /* already removed */ }
   }, 60_000);
 
   it("P8-51 an admin adds a person, who gets a fresh user number; others can't", async () => {
@@ -54,7 +54,7 @@ describe("P8 adding and removing people", () => {
     expect(u.email).toBe(dave);
     expect(u.displayName).toBe("Dave Test");
     expect(u.userNumber).toMatch(/^[1-9][0-9]{6}$/);
-    expect(u.pkiCommand).toBe(`.\\pki\\user-pki.ps1 add ${dave}`);
+    expect(u.portalUrl).toBeNull();
     const others = psql(`select count(*) from users where user_number = '${u.userNumber}'`);
     expect(others).toBe("1");
     expect(psql(`select count(*) from audit_log where event_type = 'user.created' and detail->>'userId' = '${daveId}'`)).toBe("1");
@@ -81,11 +81,11 @@ describe("P8 adding and removing people", () => {
     const post = (certificate: unknown, who = "alice") =>
       http(who as any, "POST", `/api/admin/users/${daveId}/certs`, { certificate });
     expectStatus(await post(crt(dave), "bob"), 403);
-    const key = readFileSync(join(PKI_OUT, "classical", "users", `${dave}.key`), "utf8");
+    const key = readFileSync(join(PKI_OUT, "web", "users", `${dave}.key`), "utf8");
     expectStatus(await post(crt(dave) + key), 400, "private key");
     expectStatus(await post(crt("alice")), 400, `for ${emails.alice()}`);
     expectStatus(await post(readFileSync(join(PKI_OUT, "pq", "devices", "device-01.crt"), "utf8")), 400, "not issued by");
-    expectStatus(await post(readFileSync(join(PKI_OUT, "classical", "intermediate", "intermediate.crt"), "utf8")), 400);
+    expectStatus(await post(readFileSync(join(PKI_OUT, "web", "issuers", "users-g1-p384.crt"), "utf8")), 400);
     expectStatus(await post("hello"), 400);
     expect(psql(`select count(*) from certs where owner_id = '${daveId}'`)).toBe("0");
   });
@@ -130,7 +130,7 @@ describe("P8 adding and removing people", () => {
     const r = res.data as any;
     expect(r.revokedCerts).toBe(1);
     expect(r.revokedLicenses).toContain(licenseId);
-    expect(r.pkiCommand).toBe(`.\\pki\\user-pki.ps1 remove ${dave}`);
+    expect(r.portalUrl).toBeNull();
 
     expectStatus(await http(as(dave), "GET", "/api/whoami"), 401);
     const dir = await getJson("bob", "/api/users/directory");

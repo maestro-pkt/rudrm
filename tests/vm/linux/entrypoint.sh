@@ -10,8 +10,8 @@ DB="sql:$HOME/.pki/nssdb"
 if [ -f /keys/user.p12 ]; then
   mkdir -p "$HOME/.pki/nssdb"
   [ -f "$HOME/.pki/nssdb/cert9.db" ] || certutil -N -d "$DB" --empty-password
-  certutil -A -d "$DB" -n "RUDRM Classical Root CA" -t "C,," -i /keys/root.crt
-  certutil -A -d "$DB" -n "RUDRM Classical Intermediate CA" -t ",," -i /keys/intermediate.crt
+  certutil -A -d "$DB" -n "TEST ONLY RUDRM Root CA" -t "C,," -i /keys/root.crt
+  certutil -A -d "$DB" -n "TEST ONLY RUDRM Users CA (users-g1-p384)" -t ",," -i /keys/intermediate.crt
   pk12util -i /keys/user.p12 -d "$DB" -w /keys/p12pass.txt
   rm -f /keys/user.p12 /keys/p12pass.txt
   echo "keys imported:"

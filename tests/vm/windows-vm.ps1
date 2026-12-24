@@ -10,7 +10,7 @@
     1. packs the person's certificate and key into a .p12 with a random
        password (common.ps1);
     2. builds a small payload CD (in Docker, with xorriso) holding the .p12,
-       the classical root and intermediate CA certificates, the guest script
+       the root and Users CA certificates, the guest script
        (windows\rudrm-guest.ps1) and, with -Msi, the MSI;
     3. creates the VM (EFI, Secure Boot, TPM 2.0, NAT), sets up VirtualBox's
        unattended Windows install with the Guest Additions, attaches the

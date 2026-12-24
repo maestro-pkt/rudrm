@@ -4,8 +4,8 @@
 // every role off, their user certificates are revoked in the database (so
 // mtls.ts refuses them on the next request, no
 // CRL or restart needed), and their open licenses are revoked with the SSE
-// push. Revoking the certificate at the CA is the admin's other half:
-// pki/user-pki.sh remove <email> (site/configure/people.md).
+// push. Revoking the certificate at the CA is the admin's other half: disable
+// them in the certificate portal (site/configure/people.md).
 import { and, eq, isNull } from "drizzle-orm";
 import { createError, defineEventHandler, getRouterParam } from "h3";
 import { db } from "../../../db";
@@ -21,8 +21,8 @@ import { revokeUserLicenses } from "../../../utils/revoke";
  * stays (content/licenses/audit point at it) but is disabled with roles off,
  * certs revoked in the DB (mtls.ts refuses them next request - no CRL/restart
  * needed), and live licenses revoked with SSE pushes (utils/revoke.ts).
- * 400 removing yourself, 404 unknown. CA-side revocation (pki/user-pki.sh
- * remove) is the admin's other half. Audited.
+ * 400 removing yourself, 404 unknown. CA-side revocation (disabling them in the
+ * certificate portal) is the admin's other half. Audited.
  */
 export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);
@@ -62,6 +62,6 @@ export default defineEventHandler(async (event) => {
     status: "disabled",
     revokedCerts,
     revokedLicenses,
-    pkiCommand: `.\\pki\\user-pki.ps1 remove ${user.email}`,
+    portalUrl: process.env.PKI_PORTAL_URL || null,
   };
 });

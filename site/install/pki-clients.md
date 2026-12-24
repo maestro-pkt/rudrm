@@ -1,9 +1,9 @@
-# Use the test certificates
+# Use a certificate
 
-You built the test PKI in [Certificates and the test PKI](/install/pki). This page puts its
-certificates to use: first in Chrome or Edge (the normal way to sign in), then from the command
-line (for scripts and checks). Run the commands from the `pki/` directory unless a step says
-otherwise.
+This page puts a certificate to use: first in Chrome or Edge (the normal way to sign in), then from
+the command line (for scripts and checks). The examples use the [test PKI](/install/pki), with its
+files under `pki/out/web/`. With a running PKI, use the `.p12` you got from its portal and its
+`root.crt` instead. Run the commands from the `pki/` directory unless a step says otherwise.
 
 ## Using the certs in Chrome / Edge
 
@@ -36,16 +36,16 @@ Add-Content -Path "$env:windir\System32\drivers\etc\hosts" -Value "127.0.0.1 drm
 echo "127.0.0.1 drm.local" | sudo tee -a /etc/hosts
 ```
 
-### 2. Trust the classical root
+### 2. Trust the root
 
 **Windows:**
 
 ```powershell
-Import-Certificate -FilePath .\out\classical\ca\root.crt -CertStoreLocation Cert:\CurrentUser\Root
+Import-Certificate -FilePath .\out\web\root.crt -CertStoreLocation Cert:\CurrentUser\Root
 ```
 
-Windows shows a security warning asking you to confirm installing a root CA called "RUDRM
-Classical Root CA". Click **Yes**. `CurrentUser\Root` avoids an admin prompt; use
+Windows shows a security warning asking you to confirm installing a root CA called "TEST
+ONLY RUDRM Root CA". Click **Yes**. `CurrentUser\Root` avoids an admin prompt; use
 `Cert:\LocalMachine\Root` (elevated) for machine-wide trust instead.
 
 **Linux:**
@@ -58,8 +58,8 @@ sudo dnf install nss-tools            # Fedora/RHEL
 # create the DB if no Chromium-based browser has run yet (harmless if it already exists)
 mkdir -p ~/.pki/nssdb && certutil -d sql:$HOME/.pki/nssdb -N --empty-password 2>/dev/null
 
-certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "RUDRM Classical Root CA" \
-  -i out/classical/ca/root.crt
+certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "TEST ONLY RUDRM Root CA" \
+  -i out/web/root.crt
 ```
 
 `-t "C,,"` means "trusted CA for TLS server certs" only, not for email or code signing.
@@ -81,7 +81,7 @@ Task Manager; on Linux check `pgrep -a chrome` / `pgrep -a msedge`.
 **Windows:**
 
 ```powershell
-Import-PfxCertificate -FilePath .\out\classical\users\alice.p12 `
+Import-PfxCertificate -FilePath .\out\web\users\alice.p12 `
   -CertStoreLocation Cert:\CurrentUser\My `
   -Password (ConvertTo-SecureString -String "drm-dev" -AsPlainText -Force)
 ```
@@ -89,18 +89,18 @@ Import-PfxCertificate -FilePath .\out\classical\users\alice.p12 `
 **Linux:**
 
 ```sh
-pk12util -d sql:$HOME/.pki/nssdb -i out/classical/users/alice.p12 -W drm-dev
+pk12util -d sql:$HOME/.pki/nssdb -i out/web/users/alice.p12 -W drm-dev
 ```
 
 Repeat for each identity you want available (`bob`, `carol`, `mallory`). It's fine to have
 several installed at once. The browser asks which one to use. (The `.p12` also carries the
-intermediate and root, which get imported as untrusted chain certs. That's expected.)
+issuing CAs and the root, which get imported as untrusted chain certs. That's expected.)
 
 To check what's installed:
 
 ```powershell
 # Windows
-Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -like "*O=RUDRM Test*" |
+Get-ChildItem Cert:\CurrentUser\My | Where-Object Issuer -like "*RUDRM*" |
   Format-Table Subject, Thumbprint, NotAfter
 ```
 
@@ -119,8 +119,8 @@ On Windows (PowerShell; use `cp local.env .env` in `sh` on Linux):
 
 ```powershell
 cd deploy
-Copy-Item local.env .env     # PKI_DIR=../pki/out plus the optional OCSP add-on file
-docker compose up -d --build nuxt-mtls ocsp-classical ocsp-pq
+Copy-Item local.env .env     # picks the test PKI
+docker compose up -d --build nuxt-mtls ocsp-pq
 docker compose run --rm migrate
 docker compose exec nuxt-mtls npm run db:seed
 ```
@@ -167,8 +167,8 @@ The Node helper `tests/manual/drm-client.mjs` (see [manual test plan](/verify/te
 OSes and is the easier option on Windows.
 
 ```sh
-curl --cacert out/classical/ca-bundle.pem \
-  --cert out/classical/users/alice.crt --key out/classical/users/alice.key \
+curl --cacert out/web/ca-bundle.pem \
+  --cert out/web/users/alice.crt --key out/web/users/alice.key \
   https://localhost/api/whoami
 ```
 
@@ -181,9 +181,9 @@ Check your curl's OpenSSL version with `curl -V`.
 If you'd rather not pass `--cacert` every time, add the root to the **system** store. CLI
 tools use this store; the browsers mostly don't:
 - **Linux Debian/Ubuntu:**
-  `sudo cp out/classical/ca/root.crt /usr/local/share/ca-certificates/rudrm-classical-root.crt && sudo update-ca-certificates`
+  `sudo cp out/web/root.crt /usr/local/share/ca-certificates/rudrm-root.crt && sudo update-ca-certificates`
 - **Linux Fedora/RHEL:**
-  `sudo cp out/classical/ca/root.crt /etc/pki/ca-trust/source/anchors/rudrm-classical-root.crt && sudo update-ca-trust`
+  `sudo cp out/web/root.crt /etc/pki/ca-trust/source/anchors/rudrm-root.crt && sudo update-ca-trust`
 - **Windows:** step 2 already covers it (Schannel-based tools read the Windows store).
 
 **Node** (≥ 24.7, which gets the hybrid group and can also present the ML-DSA test device cert):
@@ -196,14 +196,14 @@ import { readFileSync } from "node:fs";
 const who = process.argv[2] ?? "alice";
 const base = who.startsWith("device")
   ? `pki/out/pq/devices/${who}`
-  : `pki/out/classical/users/${who}`;
+  : `pki/out/web/users/${who}`;
 
 request(
   {
     host: "localhost",
     port: 443, // the front door; 8443 is published only with docker-compose.debug.yml
     path: "/api/whoami",
-    ca: readFileSync("pki/out/classical/ca-bundle.pem"), // verifies the *server* cert
+    ca: readFileSync("pki/out/web/ca-bundle.pem"), // verifies the *server* cert
     cert: readFileSync(`${base}.crt`),
     key: readFileSync(`${base}.key`),
     ecdhCurve: "X25519MLKEM768",
@@ -222,15 +222,15 @@ container reaches the host's front door (`:443`, TCP passthrough) differently pe
 # Windows (Git Bash) - Docker Desktop provides host.docker.internal
 MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd)/out:/pki:ro" alpine/openssl:latest \
   s_client -connect host.docker.internal:443 -groups X25519MLKEM768 \
-  -CAfile /pki/classical/ca-bundle.pem \
-  -cert /pki/classical/users/alice.crt -key /pki/classical/users/alice.key \
+  -CAfile /pki/web/ca-bundle.pem \
+  -cert /pki/web/users/alice.crt -key /pki/web/users/alice.key \
   -brief </dev/null
 
 # Linux - share the host's network namespace instead
 docker run --rm --network host -v "$(pwd)/out:/pki:ro" alpine/openssl:latest \
   s_client -connect localhost:443 -groups X25519MLKEM768 \
-  -CAfile /pki/classical/ca-bundle.pem \
-  -cert /pki/classical/users/alice.crt -key /pki/classical/users/alice.key \
+  -CAfile /pki/web/ca-bundle.pem \
+  -cert /pki/web/users/alice.crt -key /pki/web/users/alice.key \
   -brief </dev/null
 ```
 

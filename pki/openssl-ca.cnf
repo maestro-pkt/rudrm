@@ -1,4 +1,4 @@
-# Shared openssl(1) config for both the classical and PQ test CA hierarchies.
+# openssl(1) config for the post-quantum test CA hierarchy.
 # CA_DIR / CA_KEY / CA_CERT / DEFAULT_MD are set via environment before each
 # `openssl ca`/`openssl req` invocation - see pki/make-pki.sh.
 

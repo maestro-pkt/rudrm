@@ -1,19 +1,20 @@
 #!/bin/sh
-# Writes what RUDRM's server needs from a classical CA into /out/classical/,
-# in the layout make-pki.sh uses, by asking the company CA for it:
+# Writes what RUDRM needs for people's and browsers' certificates into /out/web/, in the layout of a
+# trust directory, by asking the company CA for it:
+#   root.crt                    the root alone (what a person imports to trust the server)
 #   ca-bundle.pem               intermediate + root: who may sign a client cert
 #   generations.json            which CA issues people's certificates, and its CRL
-#   ca/root.crt                 the root alone (what a person imports to trust the server)
-#   intermediate/intermediate.crt  the CA that issues the people's certificates
-#   intermediate/intermediate.crl  its CRL (the server rereads this file)
+#   issuers/company.crt         the CA that issues the people's certificates
+#   issuers/company.crl         its CRL (the server rereads this file)
 #   server/server.{crt,key}     the web server's TLS certificate
+#   server/admin.{crt,key}      the admin tools' certificate
 #   users/<name>.{crt,key,p12}  sample people (p12 password: drm-dev)
 # A real deployment does the same steps once, with the company's own tooling.
 #
 # Environment: SERVER_NAME / USER_DOMAIN come from the compose environment
 # (the script runs inside the step-ca example container, with /out and the
 # CA's own certs/secrets mounted at the fixed paths below; there are no
-# arguments). Side effects: writes the whole tree under /out/classical and
+# arguments). Side effects: writes the whole tree under /out/web and
 # revokes mallory at the CA (a real revocation, mirrored in the CRL fetched
 # last). Failure modes: set -eu - a failed step/jq call stops the export
 # part-way; re-running rewrites the files and re-revoking is a no-op error
@@ -23,26 +24,29 @@ set -eu
 CA=https://ca:9000
 ROOT=/home/step/certs/root_ca.crt
 PROV="--provisioner admin --provisioner-password-file /home/step/secrets/password"
-OUT=/out/classical
+OUT=/out/web
 LIFE=8760h
 W=/tmp/work
-mkdir -p "$W" "$OUT/ca" "$OUT/intermediate" "$OUT/server" "$OUT/users"
+mkdir -p "$W" "$OUT/issuers" "$OUT/server" "$OUT/users"
 
 step_ca() { step ca "$@" --ca-url "$CA" --root "$ROOT"; }
 
 echo "== trust"
 cat /home/step/certs/intermediate_ca.crt "$ROOT" > "$OUT/ca-bundle.pem"
-cp "$ROOT" "$OUT/ca/root.crt"
-cp /home/step/certs/intermediate_ca.crt "$OUT/intermediate/intermediate.crt"
+cp "$ROOT" "$OUT/root.crt"
+cp /home/step/certs/intermediate_ca.crt "$OUT/issuers/company.crt"
 # What the server trusts to issue people's certificates (server/utils/trust.ts).
 cat > "$OUT/generations.json" <<'EOF'
-{"root": "ca/root.crt", "generations": [{"id": "classical", "role": "users", "state": "issuing",
-  "certificate": "intermediate/intermediate.crt", "crl": "intermediate/intermediate.crl"}]}
+{"root": "root.crt", "generations": [{"id": "company", "role": "users", "state": "issuing",
+  "certificate": "issuers/company.crt", "crl": "issuers/company.crl"}]}
 EOF
 
 echo "== server certificate for $SERVER_NAME"
 step_ca certificate "$SERVER_NAME" "$OUT/server/server.crt" "$OUT/server/server.key" $PROV \
   --san localhost --san 127.0.0.1 --not-after "$LIFE" --force
+
+step_ca certificate logs.localhost "$OUT/server/admin.crt" "$OUT/server/admin.key" $PROV \
+  --san logs.localhost --san logs.rudrm.internal --not-after "$LIFE" --force
 
 echo "== people"
 for u in alice bob carol mallory; do
@@ -64,6 +68,6 @@ token="$(step ca token --revoke --provisioner admin --provisioner-password-file 
 step_ca revoke --token "$token" --reason "left the company" "$serial"
 
 echo "== CRL"
-sh /fetch-crl.sh "http://ca:9001/1.0/crl?pem" "$OUT/intermediate/intermediate.crl"
+sh /fetch-crl.sh "http://ca:9001/1.0/crl?pem" "$OUT/issuers/company.crl"
 chmod -R a+rX /out
 echo done

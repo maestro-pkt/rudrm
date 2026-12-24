@@ -60,8 +60,8 @@ export const test = base.extend<{
           // Anonymous: a certificate for another origin, so Playwright does the
           // TLS itself and presents none to the server (skips the OS picker).
           origin: who ? ORIGIN : "https://other.invalid",
-          certPath: join(PKI_OUT, "classical", "users", `${cert}.crt`),
-          keyPath: join(PKI_OUT, "classical", "users", `${cert}.key`),
+          certPath: join(PKI_OUT, "web", "users", `${cert}.crt`),
+          keyPath: join(PKI_OUT, "web", "users", `${cert}.key`),
         }],
       });
       contexts.push(context);

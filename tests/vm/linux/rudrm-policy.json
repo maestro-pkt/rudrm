@@ -1,5 +1,5 @@
 {
   "AutoSelectCertificateForUrls": [
-    "{\"pattern\":\"https://drm.local:8443\",\"filter\":{\"ISSUER\":{\"CN\":\"RUDRM Classical Intermediate CA\"}}}"
+    "{\"pattern\":\"https://drm.local:8443\",\"filter\":{\"ISSUER\":{\"CN\":\"TEST ONLY RUDRM Users CA (users-g1-p384)\"}}}"
   ]
 }

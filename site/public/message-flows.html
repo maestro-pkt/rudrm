@@ -1267,7 +1267,7 @@
     <h2>Adding &amp; removing a person</h2>
     <figure>
       <div class="diagram-frame">
-        <svg viewBox="0 0 900 662" role="img" aria-label="Sequence diagram: an admin adds a person in the console, and the server stores them with a random 7-digit user number. The admin issues the certificate on the CA machine with user-pki, which signs it with the intermediate CA and writes a .crt and a password-protected .p12. The admin enrolls the .crt in the console; the server checks it against the CA, the email and the CRL, then stores it. Removing the person disables them and revokes their certificates, devices and licenses in the database; user-pki remove revokes the certificate at the CA and reissues the CRL.">
+        <svg viewBox="0 0 900 662" role="img" aria-label="Sequence diagram: an admin adds a person in the console, and the server stores them with a random 7-digit user number. The admin invites the person in the certificate portal, whose CA signs a key made in their browser. The person downloads a .p12 and the admin a .crt. The admin enrolls the .crt in the console; the server checks it against the CA, the email and the CRL, then stores it. Removing the person disables them and revokes their certificates, devices and licenses in the database; disabling them in the certificate portal revokes the certificate at the CA, which publishes a new CRL.">
           <defs>
             <marker id="arrow-13" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
@@ -1277,7 +1277,7 @@
           <rect x="185" y="16" width="130" height="40" class="lane-box" /><text x="250" y="30" class="lane-label">Console</text><text x="250" y="46" class="lane-label" fill="var(--ink-soft)">admin.vue</text>
           <rect x="365" y="16" width="150" height="40" class="lane-box" /><text x="440" y="30" class="lane-label">Server</text><text x="440" y="46" class="lane-label" fill="var(--ink-soft)">user-certs.ts</text>
           <rect x="560" y="16" width="120" height="40" class="lane-box" /><text x="620" y="36" class="lane-label">Postgres</text>
-          <rect x="735" y="16" width="150" height="40" class="lane-box" /><text x="810" y="30" class="lane-label">CA machine</text><text x="810" y="46" class="lane-label" fill="var(--ink-soft)">user-pki.sh</text>
+          <rect x="735" y="16" width="150" height="40" class="lane-box" /><text x="810" y="30" class="lane-label">RUDRM PKI</text><text x="810" y="46" class="lane-label" fill="var(--ink-soft)">its portal</text>
 
           <line x1="80" y1="56" x2="80" y2="632" class="lifeline" />
           <line x1="250" y1="56" x2="250" y2="632" class="lifeline" />
@@ -1303,7 +1303,7 @@
 
           <text x="34" y="252" class="step-num">5</text>
           <line x1="80" y1="256" x2="805" y2="256" class="msg" marker-end="url(#arrow-13)" />
-          <text x="445" y="246" class="msg-label">user-pki.ps1 add &lt;email&gt;</text>
+          <text x="445" y="246" class="msg-label">invite &lt;email&gt;</text>
 
           <text x="34" y="292" class="step-num">6</text>
           <rect x="735" y="278" width="150" height="28" class="pill" /><text x="810" y="293" class="pill-text">sign with intermediate</text>
@@ -1337,13 +1337,13 @@
 
           <text x="34" y="612" class="step-num">14</text>
           <line x1="80" y1="616" x2="805" y2="616" class="msg msg-danger" marker-end="url(#arrow-13)" />
-          <text x="445" y="606" class="msg-label">user-pki.ps1 remove &lt;email&gt;: new CRL</text>
+          <text x="445" y="606" class="msg-label">disable &lt;email&gt;: new CRL</text>
         </svg>
       </div>
       <figcaption>
         The server holds no CA key, so issuing a certificate is the admin's own step on the CA
         machine (steps 5 to 7, <code>docs/user-management.md</code>). Step 9 is everything the server
-        can check without one: the certificate chains to the classical intermediate, is a
+        can check without one: the certificate chains to a user CA of the PKI, is a
         client-auth leaf whose CN is this person's email, is in date, isn't on the CRL (reread on
         every enrollment) and isn't enrolled already; an upload with a private key in it is refused.
         The <code>.p12</code> goes to the person, its password by another channel, and they import

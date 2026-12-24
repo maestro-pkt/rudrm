@@ -115,8 +115,8 @@ export function identity(who) {
     };
   }
   return {
-    cert: readFileSync(join(PKI_OUT, "classical", "users", `${who}.crt`)),
-    key: readFileSync(join(PKI_OUT, "classical", "users", `${who}.key`)),
+    cert: readFileSync(join(PKI_OUT, "web", "users", `${who}.crt`)),
+    key: readFileSync(join(PKI_OUT, "web", "users", `${who}.key`)),
   };
 }
 
@@ -136,7 +136,7 @@ export function http(who, method, path, body, { raw = false, ecdhCurve = "X25519
         port: SERVER.port || 443,
         path,
         method,
-        ca: readFileSync(join(PKI_OUT, "classical", "ca-bundle.pem")),
+        ca: readFileSync(join(PKI_OUT, "web", "ca-bundle.pem")),
         servername: SERVER.hostname === "127.0.0.1" ? undefined : SERVER.hostname,
         ecdhCurve,
         agent: false,
@@ -203,7 +203,7 @@ export function openEvents(who) {
         port: SERVER.port || 443,
         path: "/api/events",
         method: "GET",
-        ca: readFileSync(join(PKI_OUT, "classical", "ca-bundle.pem")),
+        ca: readFileSync(join(PKI_OUT, "web", "ca-bundle.pem")),
         agent: false,
         ...identity(who),
         headers: { accept: "text/event-stream" },

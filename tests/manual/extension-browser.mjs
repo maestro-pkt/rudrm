@@ -54,8 +54,8 @@ async function as(who) {
     viewport: { width: 1280, height: 900 },
     clientCertificates: [{
       origin: SERVER,
-      certPath: join(PKI_OUT, "classical", "users", `${who}.crt`),
-      keyPath: join(PKI_OUT, "classical", "users", `${who}.key`),
+      certPath: join(PKI_OUT, "web", "users", `${who}.crt`),
+      keyPath: join(PKI_OUT, "web", "users", `${who}.key`),
     }],
   });
   const page = await context.newPage();

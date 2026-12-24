@@ -53,7 +53,7 @@ describe.skipIf(!dockerAvailable())("P17 the key-server link", () => {
   it.each(SERVERS)("P17-01 %s takes the server's certificate and refuses one from this PKI", (server) => {
     expect(call(server, "/c/rudrm-server.crt", "/c/rudrm-server.key").status).toBe(0);
     for (const [cert, key] of [["users/alice.crt", "users/alice.key"], ["server/server.crt", "server/server.key"]]) {
-      expect(call(server, `/pki/classical/${cert}`, `/pki/classical/${key}`).status, cert).not.toBe(0);
+      expect(call(server, `/pki/web/${cert}`, `/pki/web/${key}`).status, cert).not.toBe(0);
     }
   });
 
@@ -73,8 +73,8 @@ describe.skipIf(!dockerAvailable())("P17 the key-server link", () => {
     expect(compose("run", "--rm", "kms-certs").status).toBe(0);
     expect(hash()).toBe(before);
     // As an earlier release left them.
-    inCerts("kms_certs", `cp /pki/classical/server/server.crt /c/kms.crt; cp /pki/classical/server/server.crt /c/rudrm-server.crt
-      cp /pki/classical/ca-bundle.pem /c/ca-bundle.pem`);
+    inCerts("kms_certs", `cp /pki/web/server/server.crt /c/kms.crt; cp /pki/web/server/server.crt /c/rudrm-server.crt
+      cp /pki/web/ca-bundle.pem /c/ca-bundle.pem`);
     expect(compose("run", "--rm", "kms-certs").status).toBe(0);
     expect(inCerts("kms_certs", "openssl x509 -in /c/ca-bundle.pem -noout -subject")).toContain("RUDRM key link CA");
     expect(inCerts("kms_certs", "openssl verify -CAfile /c/ca-bundle.pem /c/kms.crt /c/rudrm-server.crt")).toContain("OK");

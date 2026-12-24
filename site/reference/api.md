@@ -295,7 +295,7 @@ All need an admin's user certificate; anyone else gets 403.
 | Route | Body and reply |
 |---|---|
 | `GET /api/admin/users` | Everyone, with their certificates. |
-| `POST /api/admin/users` | `{ email, displayName, canCreate?, canReceive?, isAdmin? }`. Returns the person and `pkiCommand`, the command that issues their certificate. 409 if the email exists. |
+| `POST /api/admin/users` | `{ email, displayName, canCreate?, canReceive?, isAdmin? }`. Returns the person and `portalUrl` (`PKI_PORTAL_URL`, or null), where their certificate is issued. 409 if the email exists. |
 | `PATCH /api/admin/users/:id` | `{ status?, canCreate?, canReceive?, isAdmin? }`. You cannot disable or demote yourself. |
 | `DELETE /api/admin/users/:id` | Disables, removes roles, revokes certificates, devices and licenses. |
 | `POST /api/admin/users/:id/certs` | `{ certificate }` (PEM, no private key). It must be from our CA, name the person's email, be in date and not revoked. |

@@ -30,7 +30,7 @@ const nonceBurst = (url: string, count: number) => `
   import https from "node:https";
   import { readFileSync } from "node:fs";
   // The server certificate names localhost; check it against the test CA (mounted at /pki).
-  const agent = new https.Agent({ ca: readFileSync("/pki/classical/ca-bundle.pem"), ecdhCurve: "X25519MLKEM768", keepAlive: true });
+  const agent = new https.Agent({ ca: readFileSync("/pki/web/ca-bundle.pem"), ecdhCurve: "X25519MLKEM768", keepAlive: true });
   const one = () => new Promise((ok) => {
     const req = https.request(${JSON.stringify(url)} + "/api/attest/nonce", { method: "POST", agent,
       servername: "localhost", headers: { "content-type": "application/json" } },
@@ -100,12 +100,12 @@ describe.skipIf(!enabled)("P9 passthrough proxy", () => {
         execFileSync("docker", ["rm", "-f", name], { stdio: "ignore" });
       }
     };
-    expect(shownFor("127.0.0.1")).toMatch(/admin tools/);
+    expect(shownFor("127.0.0.1")).toBe("logs.rudrm.internal");
     expect(shownFor("0.0.0.0")).toBe("cut off: ECONNRESET");
   });
 
   it("P9-97 seeding with SEED_ADMIN_CERT adds that administrator and none of the sample people", () => {
-    const out = execFileSync("docker", ["exec", "-e", "SEED_ADMIN_CERT=/pki/classical/users/alice.crt",
+    const out = execFileSync("docker", ["exec", "-e", "SEED_ADMIN_CERT=/pki/web/users/alice.crt",
       CONTAINERS.nuxtMtls, "npm", "run", "db:seed"], { encoding: "utf8", timeout: 60_000 });
     expect(out).toContain("seeded administrator alice@");
     expect(out).not.toMatch(/seeded (user|device)/);

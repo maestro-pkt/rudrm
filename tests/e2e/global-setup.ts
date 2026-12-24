@@ -13,7 +13,7 @@ export default async function globalSetup() {
   if (!nodeVersionOk()) {
     throw new Error(`Node ${process.versions.node} is too old: ML-KEM/ML-DSA need Node >= 24.7`);
   }
-  if (!existsSync(join(PKI_OUT, "classical", "users", "alice.crt"))) {
+  if (!existsSync(join(PKI_OUT, "web", "users", "alice.crt"))) {
     throw new Error(`no test PKI at ${PKI_OUT}: run pki/make-pki.sh first (pki/README.md), or unset DRM_MANAGED to let the suite build pki/out-test itself`);
   }
   try {

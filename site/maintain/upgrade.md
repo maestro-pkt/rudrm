@@ -8,7 +8,9 @@ Use a single server replica. The revocation push and the attestation nonces live
 3. Wait for `RUDRM listening` in the container log. (`curl` on Windows cannot do `X25519MLKEM768`, so a curl check will fail even when the server is fine.)
 4. Open viewers reconnect to the event stream and renew their leases.
 
-After rebuilding the PKI (`make-pki.sh`) you must re-seed and restart, because certificate fingerprints change. See [Rebuild or remove the PKI](/maintain/rebuild-pki).
+An instance with the old built-in classical CA needs [Move to the RUDRM PKI](/maintain/move-to-rudrm-pki) first.
+
+After rebuilding the test PKI you must re-seed and restart, because certificate fingerprints change. See [Rebuild or remove the PKI](/maintain/rebuild-pki).
 
 ## Windows clients
 

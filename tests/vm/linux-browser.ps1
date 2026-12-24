@@ -7,7 +7,7 @@
 .DESCRIPTION
   Create builds the image (tests/vm/linux), packs the person's certificate
   and key into a .p12 with a random password (common.ps1), copies it with the
-  classical root and intermediate CA into the new container, and starts it.
+  root and Users CA into the new container, and starts it.
   On its first start the container imports them into Chromium's NSS database
   and deletes the .p12. Chromium opens https://drm.local:8443/, which the
   container resolves to this machine (Docker's host-gateway), and a policy

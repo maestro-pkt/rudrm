@@ -7,7 +7,7 @@ import { PKI_OUT } from "../lib/drm.mjs";
 import { issuerPki } from "../unit/issuer-pki.ts";
 import { psql } from "./util.ts";
 
-export const trust = join(PKI_OUT, "classical");
+export const trust = join(PKI_OUT, "web");
 const IDS = ["users-a", "users-b", "services"];
 
 /** Renamed into place, as trust-sync does it. */
@@ -29,7 +29,7 @@ export async function addIssuers() {
   /** Makes the extra CAs listed exactly these. */
   const list = (...ids: string[]) => {
     put("ca-bundle.pem", [...ids, "root"].map((id) => readFileSync(pki.at(`${id}.crt`), "utf8")).join("") + saved.get("ca-bundle.pem"));
-    put("generations.json", JSON.stringify({ root: "ca/root.crt", generations: [...base, ...ids.map((id) => ({
+    put("generations.json", JSON.stringify({ root: "root.crt", generations: [...base, ...ids.map((id) => ({
       id, role: id === "services" ? "services" : "users", state: "issuing", certificate: `${id}.crt`, crl: `${id}.crl` }))] }));
   };
   for (const id of IDS) {

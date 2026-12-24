@@ -163,8 +163,8 @@ const device = psql("select id from devices where name like '%device-01%' limit 
 if (!device) throw new Error("no device-01: re-seed the DB");
 const cert = [{
   origin: SERVER,
-  certPath: join(PKI_OUT, "classical", "users", "alice.crt"),
-  keyPath: join(PKI_OUT, "classical", "users", "alice.key"),
+  certPath: join(PKI_OUT, "web", "users", "alice.crt"),
+  keyPath: join(PKI_OUT, "web", "users", "alice.key"),
 }];
 const eOnly = await create({ ...E_ONLY, title: "Tier E: E only", leaseTtlDefaultSeconds: 60 });
 const both = await create({ title: "Tier E: E or D" });

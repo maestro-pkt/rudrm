@@ -39,8 +39,8 @@ const as = async (who) => {
     viewport: { width: 1280, height: who === "alice" ? 1180 : 800 },
     clientCertificates: [{
       origin: SERVER,
-      certPath: join(PKI_OUT, "classical", "users", `${who}.crt`),
-      keyPath: join(PKI_OUT, "classical", "users", `${who}.key`),
+      certPath: join(PKI_OUT, "web", "users", `${who}.crt`),
+      keyPath: join(PKI_OUT, "web", "users", `${who}.key`),
     }],
   });
   return context.newPage();

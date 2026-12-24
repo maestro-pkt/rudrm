@@ -5,7 +5,8 @@
 .DESCRIPTION
   Asks its questions first, shows a summary, and changes nothing on the instance until you confirm:
     1. code      clone the repository, or offer a git pull in this one
-    2. PKI       both certificate hierarchies (pki/make-pki.sh) and the first administrator
+    2. PKI       where certificates come from, the post-quantum hierarchy (pki/make-pki.sh) and
+                 the first administrator
     3. keys      OpenBao, Eviden KMS or a key file
     4. settings  deploy/.env and server/.env
     5. server    build, start, migrate, seed, then sign in as the administrator to prove it works
@@ -15,8 +16,14 @@
   settings as defaults, and moves content keys when you change the key backend. Only rebuilding
   the PKI is destructive, and that needs a typed confirmation.
 
+  Certificates for browsers, the web server and people come from one of two places:
+    a test PKI  made here, for trying RUDRM on this computer only: its keys are readable
+    your PKI    a running RUDRM PKI, by its address and root fingerprint; you bring the web
+                server's certificate and each administrator's .crt from it
+  This script makes no classical CA. For a company CA, use site/install/example-enterprise-pki.md.
+
   The server part needs only Git and Docker with Compose v2.20+. On Linux, run it with PowerShell 7
-  (pwsh). For a company CA, use site/install/example-enterprise-pki.md instead.
+  (pwsh).
 
   Set the COMPOSE_PROJECT_NAME and DRM_DATA_DIR environment variables first to run a second
   instance on one machine (each instance needs its own name and its own data directory).
@@ -79,14 +86,6 @@ function Assert-Native([string]$What) {
   if ($LASTEXITCODE -ne 0) { throw "$What failed (exit code $LASTEXITCODE). The output above says why." }
 }
 
-function Show-AdminPasswords {
-  if (-not $adminPasswords.Count) { return }
-  Write-Host "`nCertificate passwords (write them down, they are not saved):"
-  foreach ($who in $adminPasswords.Keys) {
-    Write-Host "   $who.p12   " -NoNewline
-    Write-Host $adminPasswords[$who] -ForegroundColor Green
-  }
-}
 function Test-Command([string]$Name) { return [bool](Get-Command $Name -ErrorAction SilentlyContinue) }
 
 # Letters and digits only: safe in an .env file, a URL and a shell. The fixed prefix supplies the
@@ -193,7 +192,8 @@ foreach ($name in 'PKI_DIR', 'COMPOSE_FILE', 'COMPOSE_PATH_SEPARATOR', 'COMPOSE_
   'PROXY_BIND', 'PROXY_HOST_PORT', 'DEVICE_REQUIRE_TPM', 'DEVICE_ATTESTATION',
   'OPENSEARCH_ADMIN_PASSWORD', 'VECTOR_OPENSEARCH_PASSWORD', 'AUDIT_SHIP_TOKEN',
   'POSTGRES_PASSWORD', 'AUDIT_DB_PASSWORD', 'METRICS_DB_PASSWORD', 'RUSTFS_ROOT_PASSWORD', 'S3_SECRET_KEY',
-  'OPENBAO_DB_PASSWORD', 'SERVER_DATABASE_URL') {
+  'OPENBAO_DB_PASSWORD', 'SERVER_DATABASE_URL', 'CLASSICAL_TRUST_DIR', 'SERVER_TLS_DIR', 'PROXY_TLS_DIR', 'PKI_URL',
+  'PKI_ROOT_SHA256', 'PKI_PORTAL_URL', 'TESTKIT_DIR') {
   if (Test-Path "Env:$name") {
     Write-Problem "$name is set in this shell and would override deploy/.env; ignoring it. Remove it from your profile if it comes back."
     Remove-Item "Env:$name"
@@ -241,36 +241,74 @@ if ($existing) {
 Write-Step 'Address and certificates'
 $pkiName = if ($current['PKI_DIR']) { $current['PKI_DIR'].TrimEnd('/').Substring('../pki/'.Length) } else { 'out' }
 $pki = Join-Path (Join-Path $repo 'pki') $pkiName
-$serverCrt = Join-Path $pki 'classical/server/server.crt'
-$pkiComplete = (Test-Path $serverCrt) -and (Test-Path (Join-Path $pki 'classical/intermediate/intermediate.key')) -and (Test-Path (Join-Path $pki 'pq/license/license-signing.crt'))
-$buildPki = $true
-
-if ($pkiComplete) {
-  $cert = New-Object Security.Cryptography.X509Certificates.X509Certificate2 $serverCrt
-  $domain = $cert.GetNameInfo('SimpleName', $false)
-  $org = if ($cert.Subject -match '(?:^|,\s*)O=(?:"([^"]+)"|([^,]+))') { "$($Matches[1])$($Matches[2])" } else { 'RUDRM' }
-  Write-Host "pki/$pkiName already holds a PKI for https://$domain ($org), server certificate valid to $($cert.NotAfter.ToString('yyyy-MM-dd'))."
-  $buildPki = -not (Read-YesNo 'Keep it? (A different address needs a new PKI.)' $true)
-}
-if ($buildPki -and (Test-Path $pki) -and @(Get-ChildItem -Force $pki).Count) {
-  Write-Problem "Rebuilding DELETES pki/$pkiName, including its CA keys and any enroll-ca or extra ek-ca certificates in it (the bundled TPM maker list is put back by the PKI build)."
-  Write-Problem 'Every certificate issued so far stops working: people need new ones, and PCs need the new root and MSI.'
-  if ((Read-Host "Type $pkiName to delete it, or press Enter to stop") -cne $pkiName) { throw 'Stopped. Nothing was changed.' }
+if (Test-Path (Join-Path $pki 'classical')) {
+  throw "pki/$pkiName has the old built-in classical CA. Move this instance to the RUDRM PKI first: site/maintain/move-to-rudrm-pki.md."
 }
 
-if ($buildPki) {
-  Write-Note 'The address people will type. It goes into the server certificate and the MSI, and changing it later means a new PKI.'
-  $domain = (Read-Answer 'Server name, such as drm.example.com' '' '^(?=.{1,64}$)(?!\d+(\.\d+){3}$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$' 'Enter a host name: no https://, port or IP address.').ToLowerInvariant()
-  # Characters that openssl -subj or the MSI's file name would misread (/ + , \) are left out.
-  $org = Read-Answer 'Organization name (shown in every certificate)' '' "^[A-Za-z0-9][A-Za-z0-9 .&'-]{0,63}$" "Use up to 64 letters, digits, spaces and . & ' -"
-}
-$adminDefault = if ($domain -match '^[^.]+\.(.+\..+)$') { "admin@$($Matches[1])" } else { '' }
-Write-Note 'Administrators add everyone else in the console. An existing person is made an administrator.'
+$source = Read-Choice 'Where do certificates for browsers, the web server and people come from?' @(
+  @('test', 'A test PKI made now. This computer only: its keys are readable'),
+  @('pki', 'A running RUDRM PKI (you need its address and its root fingerprint)')
+) $(if ("$($current['COMPOSE_FILE'])" -match 'trust-sync') { 'pki' } else { 'test' })
+$trustDir = if ($source -eq 'test') { 'web' } else { 'trust' }
+$trust = Join-Path $pki $trustDir
+$pqComplete = Test-Path (Join-Path $pki 'pq/license/license-signing.crt')
+$buildPki = -not $pqComplete
 $email = '[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})+'
-$admin = Read-Answer 'Administrator email' $adminDefault "^$email$" 'Enter an email address.'
+
+function Read-Path([string]$Question, [string]$Default, [string[]]$Holding) {
+  while ($true) {
+    $path = Read-Answer $Question $Default '^\S.*$' 'Enter a path.'
+    $path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($path.Trim('"'))
+    $missing = @($Holding | Where-Object { -not (Test-Path -LiteralPath $(if ($_) { Join-Path $path $_ } else { $path }) -PathType Leaf) })
+    if (-not $missing.Count) { return $path }
+    Write-Problem "Not found: $(if ($missing[0]) { Join-Path $path $missing[0] } else { $path })"
+    $Default = ''
+  }
+}
+
+if ($pqComplete) {
+  $pqRoot = New-Object Security.Cryptography.X509Certificates.X509Certificate2 (Join-Path $pki 'pq/ca/root.crt')
+  $org = if ($pqRoot.Subject -match '(?:^|,\s*)O=(?:"([^"]+)"|([^,]+))') { "$($Matches[1])$($Matches[2])" } else { 'RUDRM' }
+  Write-Host "pki/$pkiName already holds the post-quantum PKI ($org)."
+}
+
+if ($source -eq 'test') {
+  # testkit's server certificate is for localhost, 127.0.0.1 and drm.local.
+  $domain = 'localhost'
+  if (-not $pqComplete) { $org = 'RUDRM Test' }
+  Write-Note 'The administrators get test certificates with a password everybody knows.'
+  $admin = Read-Answer 'Administrator email' 'alice@rudrm.test' "^$email$" 'Enter an email address.'
+} else {
+  if (-not $pqComplete) {
+    $org = Read-Answer 'Organization name (shown in the post-quantum certificates)' '' "^[A-Za-z0-9][A-Za-z0-9 .&'-]{0,63}$" "Use up to 64 letters, digits, spaces and . & ' -"
+  }
+  Write-Note 'The public address of the PKI, where its CA certificates and revocation lists are.'
+  $pkiUrl = (Read-Answer 'PKI address, such as http://pki.example.com:8080' $current['PKI_URL'] '^https?://[^\s/]+(/\S*)?$' 'Enter an http:// or https:// address.').TrimEnd('/')
+  Write-Note 'From the ceremony record. It is how this server knows the certificates it fetches are yours.'
+  $pkiRoot = Read-Answer 'SHA-256 fingerprint of the root' $current['PKI_ROOT_SHA256'] '^([0-9A-Fa-f]{2}:?){31}[0-9A-Fa-f]{2}$' 'Enter 64 hex digits, with or without colons.'
+  $portalUrl = (Read-Answer 'Address of the certificate portal, or Enter for none' $current['PKI_PORTAL_URL'] '^(https://\S+)?$' 'Enter an https:// address, or nothing.').TrimEnd('/')
+  Write-Note "The web server's certificate and the admin tools', issued on the PKI's machine (site/install/pki.md)."
+  $tlsFiles = 'server.crt', 'server.key', 'admin.crt', 'admin.key'
+  $tlsDefault = if ($current['SERVER_TLS_DIR']) { Resolve-DeployPath $current['SERVER_TLS_DIR'] } else { '' }
+  $tls = Read-Path "Folder holding $($tlsFiles -join ', ')" $tlsDefault $tlsFiles
+  $cert = New-Object Security.Cryptography.X509Certificates.X509Certificate2 (Join-Path $tls 'server.crt')
+  $domain = $cert.GetNameInfo('SimpleName', $false)
+  Write-Host "The server certificate is for $domain, valid to $($cert.NotAfter.ToString('yyyy-MM-dd'))."
+  $adminDefault = if ($domain -match '^[^.]+\.(.+\..+)$') { "admin@$($Matches[1])" } else { '' }
+  $admin = Read-Answer 'Administrator email' $adminDefault "^$email$" 'Enter an email address.'
+}
+Write-Note 'Administrators add everyone else in the console. An existing person is made an administrator.'
 $more = Read-Answer 'Other administrators: emails separated by commas, or Enter for none' '' "^($email(\s*,\s*$email)*)?$" 'Enter email addresses separated by commas, or nothing.'
 $admins = @($admin)
 foreach ($who in $more.Split(',').Trim()) { if ($who -and $admins -notcontains $who) { $admins += $who } }
+$adminCerts = [ordered]@{}
+if ($source -eq 'pki') {
+  Write-Note 'Each administrator needs their certificate from the portal first: the .crt, never the .p12 or a key.'
+  foreach ($who in $admins) {
+    $kept = Join-Path $pki "admins/$who.crt"
+    $adminCerts[$who] = Read-Path "$who's .crt file" $(if (Test-Path -LiteralPath $kept) { $kept } else { '' }) @('')
+  }
+}
 
 # --- 3. Key backend --------------------------------------------------------------------------
 
@@ -285,13 +323,8 @@ $keyProfile = @{ openbao = 'openbao'; kmip = 'kms'; file = '' }
 # --- 4. Settings -----------------------------------------------------------------------------
 
 Write-Step 'Settings'
-$public = Read-YesNo 'Should other computers be able to reach this server?' ($current['PROXY_BIND'] -ne '127.0.0.1' -and ($current['PROXY_BIND'] -or -not $existing))
+$public = $source -eq 'pki' -and (Read-YesNo 'Should other computers be able to reach this server?' ($current['PROXY_BIND'] -ne '127.0.0.1' -and ($current['PROXY_BIND'] -or -not $existing)))
 $bind = if (-not $public) { '127.0.0.1' } elseif ($current['PROXY_BIND'] -and $current['PROXY_BIND'] -ne '127.0.0.1') { $current['PROXY_BIND'] } else { '0.0.0.0' }
-if ($public -and -not $buildPki -and (Test-Path (Join-Path $pki 'classical/users/alice.crt'))) {
-  Write-Problem "pki/$pkiName has the sample people (alice, bob and others). Their .p12 password is public, and an earlier seed made alice an administrator."
-  Write-Problem 'Anyone who gets one of those files can sign in. Safer: stop, run this again and rebuild the PKI, or keep the server to this computer.'
-  if (-not (Read-YesNo 'Open it to other computers anyway?' $false)) { throw 'Stopped. Nothing was changed.' }
-}
 $oldPort = if ($current['PROXY_HOST_PORT']) { $current['PROXY_HOST_PORT'] } else { '443' }
 for ($i = 0; ; $i++) {
   $port = Read-Answer 'HTTPS port' $oldPort '^([1-9]\d{0,3}|[1-5]\d{4}|6[0-4]\d{3}|65[0-4]\d{2}|655[0-2]\d|6553[0-5])$' 'Enter a port from 1 to 65535.'
@@ -406,7 +439,8 @@ if ($buildMsi) {
 Write-Step 'Summary'
 $providerText = @{ openbao = 'OpenBao'; kmip = 'Eviden KMS'; file = 'key file (trial only)' }
 Write-Host "   Address         $url ($(if ($public) { 'reachable from other computers' } else { 'this computer only' }))"
-Write-Host "   PKI             $(if ($buildPki) { "build pki/$pkiName for $org" } else { "keep pki/$pkiName ($org)" })"
+Write-Host "   Certificates    $(if ($source -eq 'test') { "a test PKI in pki/$pkiName/web" } else { "$pkiUrl, root $pkiRoot" })"
+Write-Host "   Post-quantum    $(if ($buildPki) { "build pki/$pkiName for $org" } else { "keep pki/$pkiName ($org)" })"
 Write-Host "   Data            $dataDirSetting$(if (-not [IO.Path]::IsPathRooted($dataDirSetting)) { " ($dataDir)" })"
 Write-Host "   Administrators  $($admins -join ', ')"
 Write-Host "   Keys            $($providerText[$provider])$(if ($existing -and $current['KMS_PROVIDER'] -and $current['KMS_PROVIDER'] -ne $provider) { ", moving existing content keys from $($providerText[$current['KMS_PROVIDER']])" })"
@@ -444,10 +478,19 @@ if ($existing) {
   $oldKeyProfiles = @(@($oldProfiles) + @($(if ($current['KMS_PROVIDER']) { $keyProfile[$current['KMS_PROVIDER']] })) |
     Where-Object { $_ -in 'openbao', 'kms' -and $_ -ne $keyProfile[$provider] } | Select-Object -Unique)
 }
+$serverTls = if ($source -eq 'test') { "../pki/$pkiName/web/server" } else { $tls.Replace('\', '/') }
 $settings = [ordered]@{
   PKI_DIR                = "../pki/$pkiName"
+  CLASSICAL_TRUST_DIR    = "../pki/$pkiName/$trustDir"
+  SERVER_TLS_DIR         = $serverTls
+  PROXY_TLS_DIR          = $serverTls
+  PKI_URL                = $(if ($source -eq 'pki') { $pkiUrl } else { '' })
+  PKI_ROOT_SHA256        = $(if ($source -eq 'pki') { $pkiRoot } else { '' })
+  PKI_PORTAL_URL         = $(if ($source -eq 'pki') { $portalUrl } else { '' })
+  PKI_UID                = $(if ($onWindows) { '1000' } else { "$(id -u)" })
+  PKI_GID                = $(if ($onWindows) { '1000' } else { "$(id -g)" })
   DRM_DATA_DIR           = $dataDirSetting
-  COMPOSE_FILE           = 'docker-compose.yml,docker-compose.pki-local.yml'
+  COMPOSE_FILE           = "docker-compose.yml,docker-compose.pki-local.yml$(if ($source -eq 'pki') { ',docker-compose.trust-sync.yml' })"
   COMPOSE_PATH_SEPARATOR = ','
   COMPOSE_PROFILES       = ($finalProfiles + $oldKeyProfiles) -join ','
   KMS_PROVIDER           = $provider
@@ -498,9 +541,6 @@ Set-EnvFile $envFile $settings
 if (-not $onWindows) { chmod 600 $envFile }
 Write-Host 'deploy/.env: written'
 
-$adminPasswords = [ordered]@{}
-$savedEnv = @{}
-foreach ($name in 'PKI_OUT_DIR', 'PKI_ORG', 'P12_PASSWORD') { $savedEnv[$name] = [Environment]::GetEnvironmentVariable($name) }
 Push-Location $deploy
 try {
   # --- 5. Build and start ----------------------------------------------------------------------
@@ -533,24 +573,11 @@ try {
   }
 
   if ($buildPki) {
-    Write-Step 'Build the PKI'
-    $caName = if ($org.Length -le 35) { $org } else { 'RUDRM' }   # "<name> Classical Intermediate CA" must fit in 64
+    Write-Step 'Build the post-quantum PKI'
+    $caName = if ($org.Length -le 35) { $org } else { 'RUDRM' }   # "<name> PQ Intermediate CA" must fit in 64
     docker run --rm -v "$(Join-Path $repo 'pki'):/pki" -e HOME=/tmp -e "PKI_OUT_DIR=$pkiName" -e "PKI_ORG=$org" -e "PKI_CA_NAME=$caName" `
       -e "PKI_SERVER_NAME=$domain" -e PKI_SAMPLES=0 --entrypoint sh alpine/openssl:latest /pki/make-pki.sh
     Assert-Native 'make-pki.sh'
-  }
-
-  foreach ($who in $admins) {
-    if (Test-Path (Join-Path $pki "classical/users/$who.p12")) {
-      Write-Host "Using the certificate $who already has."
-      continue
-    }
-    Write-Step "Issue $who's certificate"
-    $password = New-Secret 16
-    $env:PKI_OUT_DIR = $pkiName; $env:PKI_ORG = $org; $env:P12_PASSWORD = $password
-    & (Join-Path $repo 'pki/user-pki.ps1') add $who
-    Assert-Native 'user-pki.ps1'
-    $adminPasswords[$who] = $password
   }
   if ($attestation -ne 'off') {
     # Refresh the bundled TPM maker list from Microsoft. Not worth failing the whole setup:
@@ -567,6 +594,33 @@ try {
     Assert-Native 'Restricting who can read the PKI'
   }
 
+  # Made here, so that it belongs to the account the PKI's containers write it as.
+  New-Item -ItemType Directory -Force -Path $trust | Out-Null
+  if ($source -eq 'test') {
+    Write-Step 'Make the test PKI'
+    $env:TESTKIT_DIR = "../pki/$pkiName/web"
+    if (-not (Test-Path (Join-Path $trust 'server/server.crt'))) {
+      docker compose -f docker-compose.pki.yml run --rm --build testkit
+      Assert-Native 'testkit'
+    }
+    foreach ($who in $admins) {
+      if (-not (Test-Path (Join-Path $trust "users/$who.p12"))) {
+        docker compose -f docker-compose.pki.yml run --rm testkit testkit user add $who
+        Assert-Native "testkit user add $who"
+      }
+    }
+    Remove-Item Env:TESTKIT_DIR
+  } else {
+    Write-Step 'Fetch the CA certificates and revocation lists'
+    docker compose run --rm --build -T trust-sync trust-sync once
+    Assert-Native 'trust-sync (check the PKI address and the root fingerprint)'
+    New-Item -ItemType Directory -Force -Path (Join-Path $pki 'admins') | Out-Null
+    foreach ($who in $admins) {
+      $kept = Join-Path $pki "admins/$who.crt"
+      if ($adminCerts[$who] -ne $kept) { Copy-Item -LiteralPath $adminCerts[$who] -Destination $kept -Force }
+    }
+  }
+
   Write-Step 'Start the server'
   docker compose up -d
   Assert-Native 'docker compose up'
@@ -577,9 +631,9 @@ try {
 import https from "node:https";
 import { readFileSync } from "node:fs";
 const { RUDRM_HOST: host, RUDRM_WHO: who } = process.env;
-const id = who ? { cert: readFileSync(`/pki/classical/users/${who}.crt`), key: readFileSync(`/pki/classical/users/${who}.key`) } : {};
+const id = who ? { cert: readFileSync(`/trust/users/${who}.crt`), key: readFileSync(`/trust/users/${who}.key`) } : {};
 https.get({ host: "proxy", port: 443, servername: host, headers: { host }, path: "/api/session", timeout: 10000,
-  ca: readFileSync("/pki/classical/ca-bundle.pem"), ecdhCurve: "X25519MLKEM768", ...id }, (res) => {
+  ca: readFileSync("/trust/ca-bundle.pem"), ecdhCurve: "X25519MLKEM768", ...id }, (res) => {
   let body = "";
   res.on("data", (d) => (body += d)).on("end", () => {
     console.log(body);
@@ -609,7 +663,8 @@ https.get({ host: "proxy", port: 443, servername: host, headers: { host }, path:
   docker compose run --rm -T migrate
   Assert-Native 'Applying database migrations'
   foreach ($who in $admins) {
-    docker compose exec -T -e "SEED_ADMIN_CERT=/pki/classical/users/$who.crt" nuxt-mtls npm run db:seed
+    $seedCert = if ($source -eq 'test') { "/trust/users/$who.crt" } else { "/pki/admins/$who.crt" }
+    docker compose exec -T -e "SEED_ADMIN_CERT=$seedCert" nuxt-mtls npm run db:seed
     Assert-Native 'db:seed'
   }
 
@@ -656,7 +711,8 @@ process.exit(0);
   }
 
   Write-Step 'Check it works'
-  foreach ($who in $admins) {
+  # Signing in needs a person's key, and only the test PKI's are here. Yours never leave their browsers.
+  foreach ($who in $(if ($source -eq 'test') { $admins } else { @() })) {
     $said = $probe | docker compose exec -T -e "RUDRM_HOST=$domain" -e "RUDRM_WHO=$who" nuxt-mtls node --input-type=module -
     if ($LASTEXITCODE -ne 0) { throw "Signing in as $who failed: $said" }
     Write-Host "Signed in through the front door as $who (administrator)."
@@ -665,8 +721,6 @@ process.exit(0);
   Write-Host "Port $port answers on this machine."
 } finally {
   Pop-Location
-  foreach ($name in $savedEnv.Keys) { [Environment]::SetEnvironmentVariable($name, $savedEnv[$name]) }
-  Show-AdminPasswords   # even when a step above failed: they are stored nowhere
 }
 
 # --- 6. MSI ------------------------------------------------------------------------------------
@@ -699,7 +753,7 @@ if ($buildMsi) {
 "@)
     }
     $started = Get-Date
-    & (Join-Path $deploy 'msi/build-msi.ps1') -Version $msiVersion -Server $url -CaBundle (Join-Path $pki 'classical/ca-bundle.pem') | Out-Host
+    & (Join-Path $deploy 'msi/build-msi.ps1') -Version $msiVersion -Server $url -CaBundle (Join-Path $trust 'ca-bundle.pem') | Out-Host
     $msi = Get-ChildItem (Join-Path $deploy 'msi/out') -Filter "*-$msiVersion.msi" | Where-Object { $_.LastWriteTime -ge $started } | Select-Object -First 1
     if (-not $msi) { throw 'build-msi.ps1 finished without producing an MSI.' }
   } catch {
@@ -714,15 +768,15 @@ if ($buildMsi) {
 $resolves = $false
 try { $resolves = @([Net.Dns]::GetHostAddresses($domain)).Count -gt 0 } catch { }
 
-$rootCrt = Join-Path $pki 'classical/ca/root.crt'
-if ($onWindows -and $adminPasswords[$admin]) {
+$rootCrt = Join-Path $trust 'root.crt'
+if ($onWindows -and $source -eq 'test') {
   Write-Step 'This PC'
   Write-Note "Trusts this PKI's root certificate and adds $admin's certificate, for your Windows account only."
   if (Read-YesNo "Set up this PC's Chrome and Edge to sign in as ${admin}?" $false) {
     try {
       Write-Host 'Windows asks you to confirm the root certificate.'
       Import-Certificate -FilePath $rootCrt -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
-      Import-PfxCertificate -FilePath (Join-Path $pki "classical/users/$admin.p12") -CertStoreLocation Cert:\CurrentUser\My -Password (ConvertTo-SecureString $adminPasswords[$admin] -AsPlainText -Force) | Out-Null
+      Import-PfxCertificate -FilePath (Join-Path $trust "users/$admin.p12") -CertStoreLocation Cert:\CurrentUser\My -Password (ConvertTo-SecureString 'drm-dev' -AsPlainText -Force) | Out-Null
       Write-Host 'Done. Restart the browser.'
     } catch { Write-Problem "Not imported: $_" }
   }
@@ -731,7 +785,7 @@ if ($onWindows -and $adminPasswords[$admin]) {
 Write-Step 'RUDRM is running'
 Write-Host "   Address         $url"
 Write-Host "   Administrators  $($admins -join ', ')"
-Write-Host "   Certificates    $(Join-Path $pki 'classical/users') (<email>.p12; give each person their own)"
+if ($source -eq 'test') { Write-Host "   Certificates    $(Join-Path $trust 'users') (<email>.p12, password drm-dev)" }
 Write-Host "   Root to trust   $rootCrt"
 if ($logs) { Write-Host '   Dashboards      http://127.0.0.1:5601 (admin / OPENSEARCH_ADMIN_PASSWORD in deploy/.env)' }
 if ($monitoring) { Write-Host '   Grafana         http://127.0.0.1:3300 (admin / GRAFANA_ADMIN_PASSWORD in deploy/.env)' }
@@ -752,9 +806,14 @@ if ($provider -eq 'openbao') { Write-Host "   Unseal key      $(Join-Path $keysD
 $steps = @(
   if (-not $resolves) { "Make $domain resolve: add a DNS record, or this line to each PC's hosts file: <this server's IP>  $domain" }
   if ($public) { "Open TCP port $port in this machine's firewall, if it has one." }
-  "Sign in as an administrator: on your PC, trust the root certificate, import your .p12, then open $url (site/install/pki-clients.md)."
-  "Add people: issue each one a certificate from the repo folder with  `$env:PKI_OUT_DIR='$pkiName'; ./pki/user-pki.ps1 add person@example.com  then Admin > People > Add person, and enroll the .crt (site/configure/people.md)."
-  'Give each person their own .p12, its password by another route, the root certificate and the address.'
+  if ($source -eq 'test') {
+    "Sign in as an administrator: trust the root certificate, import your .p12 (password drm-dev), then open $url (site/install/pki-clients.md)."
+    "Add test people from deploy/:  `$env:TESTKIT_DIR='../pki/$pkiName/web'; docker compose -f docker-compose.pki.yml run --rm testkit testkit user add person@rudrm.test  then Admin > People > Add person, and enroll the .crt."
+  } else {
+    "Sign in as an administrator: open $url in the browser that holds your certificate from the portal."
+    'Add people: invite them in the portal, then Admin > People > Add person, and enroll their .crt (site/configure/people.md).'
+    "Renew the server's certificates weekly from cron: deploy/renew-certs.sh (site/install/front-door.md)."
+  }
   'For Tier E or Office, install the MSI on their PCs, then approve any that wait in Admin > Devices (site/install/windows-msi.md).'
   'Protect something: New item, choose who can open it and what they may do. Read site/guide/limits.md before using valuable content.'
 )
@@ -763,13 +822,12 @@ for ($n = 0; $n -lt $steps.Count; $n++) { Write-Host "   $($n + 1). $($steps[$n]
 
 Write-Host "`nKeep it safe:"
 Write-Host "   - Back up the database and content in one place, and the $(if ($provider -eq 'openbao') { 'keys folder' } else { 'master key' }), pki/$pkiName and deploy/.env in another (site/maintain/backup.md). Losing the keys loses the content."
-Write-Host "   - pki/$pkiName holds the CA keys. For content that matters, read site/install/production-pki.md first."
+Write-Host "   - pki/$pkiName holds the post-quantum CA keys. For content that matters, read site/install/production-pki.md first."
 if ($provider -eq 'openbao') {
   $recoveryKey = Join-Path $keysDir 'openbao/recovery/recovery.key'
   if (Test-Path -LiteralPath $recoveryKey) {
     Write-Host "   - Move $recoveryKey to offline storage. It gives full control of OpenBao while it runs; only a change to the certificates or a RUDRM upgrade may ask for it back."
   }
 }
-Show-AdminPasswords   # again, last: the MSI build scrolls the first ones away
 if ($msiError) { Write-Problem "The server is fine, but the MSI was not built: $msiError"; exit 1 }
 exit 0

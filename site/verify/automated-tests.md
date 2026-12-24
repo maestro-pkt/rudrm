@@ -21,7 +21,7 @@
 
 ## Running the Vitest suite
 
-Needs Node >= 24.7 (ML-KEM/ML-DSA), the test PKI built (`pki/make-pki.sh`), and Docker. The
+Needs Node >= 24.7 (ML-KEM/ML-DSA), the test PKI built (`pki/make-pki.sh` and `testkit`), and Docker. The
 suites **provision their own `rudrm-test` stack** — no manually started stack is needed:
 
 ```sh

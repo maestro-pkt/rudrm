@@ -12,7 +12,7 @@
 // PKI_OUT (default pki/out) and the container names from the environment.
 //
 // Provisioning means - unless DRM_MANAGED=1:
-//   1. build the test PKI in pki/out-test (make-pki.sh) if <pki>/classical/users/alice.crt is
+//   1. build the test PKI in pki/out-test (make-pki.sh, then testkit) if <pki>/web/users/alice.crt is
 //      missing (a fresh or emptied out-test counts as missing; an existing PKI is reused, so
 //      repeated runs stay fast, and `npm run test:down` + deleting out-test resets it);
 //   2. `docker compose -p rudrm-test -f deploy/docker-compose.yml
@@ -31,6 +31,7 @@
 // acquireStack() is the shared primitive: with DRM_MANAGED=1 it is a no-op returning
 // {managed:true}; otherwise it provisions in a child and applies the exports to
 // process.env, returning {managed:false, exports}.
+import { testkit } from "./testkit.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -49,7 +50,7 @@ export const TEST_COMPOSE_FILES = [
 export const TEST_ENV_FILE = join(REPO, "deploy", "test.env");
 /** Guard mode (DRM_GUARDS=1): small T-31/T-32 limits for p9-rate-limit's live tests. */
 export const TEST_GUARDS_ENV_FILE = join(REPO, "deploy", "test-guards.env");
-export const TEST_SERVICES = ["nuxt-mtls", "postgres", "rustfs", "proxy", "ocsp-classical", "ocsp-pq"];
+export const TEST_SERVICES = ["nuxt-mtls", "postgres", "rustfs", "proxy", "ocsp-pq"];
 export const TEST_PKI_OUT = join(REPO, "pki", "out-test");
 /** The test stack's container-state directory. Pinned here (never inherited) so the test
  *  stack cannot land in a developer's DRM_DATA_DIR; TEST_DATA_DIR overrides it. */
@@ -77,8 +78,9 @@ export const TEST_CONTAINERS = {
 const testStackEnv = (extra = {}) => ({
   ...process.env,
   PKI_DIR: join(REPO, "pki", "out-test"),
-  SERVER_TLS_DIR: join(REPO, "pki", "out-test", "classical", "server"),
-  PROXY_TLS_DIR: join(REPO, "pki", "out-test", "classical", "server"),
+  CLASSICAL_TRUST_DIR: join(REPO, "pki", "out-test", "web"),
+  SERVER_TLS_DIR: join(REPO, "pki", "out-test", "web", "server"),
+  PROXY_TLS_DIR: join(REPO, "pki", "out-test", "web", "server"),
   DRM_DATA_DIR: TEST_DATA_DIR,
   PKI_USER_DOMAIN: process.env.PKI_USER_DOMAIN ?? "rudrm.test",
   PKI_OUT_DIR: "out-test",
@@ -120,12 +122,21 @@ function dockerRunPki(args) {
 
 /** 1. Build the test PKI if missing (an emptied or absent out-test is treated as missing). */
 export function ensureTestPki() {
-  if (existsSync(join(TEST_PKI_OUT, "classical", "users", "alice.crt"))) return false;
-  dockerRunPki([]);
-  if (!existsSync(join(TEST_PKI_OUT, "classical", "users", "alice.crt"))) {
-    throw new Error(`test PKI build did not produce ${join(TEST_PKI_OUT, "classical", "users", "alice.crt")}`);
+  const alice = join(TEST_PKI_OUT, "web", "users", "alice.crt");
+  const pq = join(TEST_PKI_OUT, "pq", "ca", "root.crt");
+  let built = false;
+  if (!existsSync(pq)) {
+    dockerRunPki([]);
+    built = true;
   }
-  return true;
+  if (!existsSync(alice)) {
+    testkit(join(TEST_PKI_OUT, "web"));
+    built = true;
+  }
+  for (const file of [pq, alice]) {
+    if (!existsSync(file)) throw new Error(`building the test PKI did not produce ${file}`);
+  }
+  return built;
 }
 
 /**

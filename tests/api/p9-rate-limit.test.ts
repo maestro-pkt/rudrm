@@ -26,13 +26,13 @@ describe("P9 rate limits", () => {
     const u = await http("alice", "POST", "/api/admin/users", { email: gina, displayName: "Gina" });
     expectStatus(u, 200);
     ginaId = (u.data as any).id;
-    const certificate = readFileSync(join(PKI_OUT, "classical", "users", `${gina}.crt`), "utf8");
+    const certificate = readFileSync(join(PKI_OUT, "web", "users", `${gina}.crt`), "utf8");
     expectStatus(await http("alice", "POST", `/api/admin/users/${ginaId}/certs`, { certificate }), 200);
   }, 60_000);
 
   afterAll(async () => {
     if (ginaId) await http("alice", "DELETE", `/api/admin/users/${ginaId}`);
-    try { userPki("remove", gina); } catch { /* already revoked */ }
+    try { userPki("revoke", gina); } catch { /* already revoked */ }
   }, 60_000);
 
   it("P9-41 a burst of share requests from one certificate gets 429 with Retry-After; other callers don't", async () => {
@@ -89,7 +89,7 @@ describe("P9 rate limits", () => {
     const u = await http("alice", "POST", "/api/admin/users", { email: hank, displayName: "Hank" });
     expectStatus(u, 200);
     const hankId = (u.data as any).id;
-    const certificate = readFileSync(join(PKI_OUT, "classical", "users", `${hank}.crt`), "utf8");
+    const certificate = readFileSync(join(PKI_OUT, "web", "users", `${hank}.crt`), "utf8");
     expectStatus(await http("alice", "POST", `/api/admin/users/${hankId}/certs`, { certificate }), 200);
     try {
       let saw413 = false;
@@ -105,7 +105,7 @@ describe("P9 rate limits", () => {
       expect(saw413, "quota 413 not reached (check DRM_GUARDS limits)").toBe(true);
     } finally {
       await http("alice", "DELETE", `/api/admin/users/${hankId}`);
-      try { userPki("remove", hank); } catch { /* already revoked */ }
+      try { userPki("revoke", hank); } catch { /* already revoked */ }
     }
   }, 60_000);
 

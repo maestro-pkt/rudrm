@@ -7,39 +7,37 @@ How the server learns that a certificate is revoked, and how to check it.
 The server reads each issuer's **CRL file** and rereads it whenever the file changes, checked at most every 2 seconds. A revoked person is
 refused within seconds of the file changing, with no restart. Enrolling a certificate
 always checks the file, so a revoked one can't be enrolled in that gap. The server does **not** query OCSP
-per request. To revoke a person's certificate, use `.\pki\user-pki.ps1 remove <email>` (see
-[Add and remove people](/configure/people)); that regenerates the CRL.
+per request. To revoke a person's certificate, disable them in the certificate portal (with the test PKI,
+`testkit user revoke <email>`; see [Add and remove people](/configure/people)). The CA publishes a new
+CRL, and `trust-sync` fetches it within about a minute.
 
-The CAs that sign people in are listed in `classical/generations.json` (the trust directory,
-`CLASSICAL_PKI_DIR`), each with its certificate and CRL; the PQ CRL is
+The CAs that sign people in are listed in `generations.json` in the trust directory
+(`CLASSICAL_PKI_DIR`), each with its certificate and CRL; the PQ CRL is
 `pq/intermediate/intermediate.crl`. There can be several, and one CA's missing or expired CRL
 refuses only its own certificates. A replacement list that is expired, unsigned or older than the
 one in use isn't taken. Removing a CA from the list refuses its certificates within seconds.
 
-## The test PKI's OCSP responders
+## The test PKI's OCSP responder
 
-Each hierarchy's intermediate has its own OCSP responder and CRL, because they are separate issuers.
-One OCSP process can't answer for both. The responders exist so you can check a certificate by hand.
+The post-quantum hierarchy of the test PKI has an OCSP responder, so you can check a certificate by
+hand. The browser-facing CAs publish CRLs only.
 
-- `ocsp-classical` (`:8888`) and `ocsp-pq` (`:8889`) are in `deploy/docker-compose.pki-local.yml`. That file is
-  optional and belongs to the local test PKI (`local.env` selects it). An enterprise PKI has no
-  responders here and uses `crl-sync` to fetch its CRL instead
-  ([Example: enterprise step-ca PKI](/install/example-enterprise-pki)).
-- Their ports are not published by default. To publish them on `127.0.0.1` for the check below, start with
+- `ocsp-pq` (`:8889`) is in `deploy/docker-compose.pki-local.yml`. That file is optional and belongs
+  to the local test PKI (`local.env` selects it).
+- Its port is not published by default. To publish it on `127.0.0.1`, start with
   `-f docker-compose.yml -f docker-compose.pki-local.yml -f docker-compose.pki-local.debug.yml`:
 
 ```sh
-docker compose up -d ocsp-classical ocsp-pq
+docker compose up -d ocsp-pq
 ```
 
-## Check by hand
+## Check a person's certificate by hand
 
-This needs `openssl` on the host; any version works for OCSP on the classical hierarchy. On Windows,
-use Git Bash's `openssl`. Run it from `pki/`:
+Read the list the server is using. For the test PKI, from `pki/`:
 
 ```sh
-openssl ocsp -CAfile out/classical/intermediate/intermediate.crt \
-  -issuer out/classical/intermediate/intermediate.crt \
-  -cert out/classical/users/mallory.crt -url http://127.0.0.1:8888 -noverify
-# -> out/classical/users/mallory.crt: revoked
+openssl crl -in out/web/issuers/users-g1-p384.crl -noout -text
+openssl verify -crl_check -CAfile out/web/root.crt -untrusted out/web/issuers/users-g1-p384.crt \
+  -CRLfile out/web/issuers/users-g1-p384.crl out/web/users/mallory.crt
+# -> error 23 ... certificate revoked
 ```

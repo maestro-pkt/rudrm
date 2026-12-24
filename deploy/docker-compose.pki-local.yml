@@ -7,31 +7,10 @@
 #   COMPOSE_FILE=docker-compose.yml,docker-compose.pki-local.yml
 #   COMPOSE_PATH_SEPARATOR=,
 #
-# OCSP responders for the test PKI (plan.md section 9/10), one per hierarchy since each has its own
-# intermediate/index. They need the CA's index.txt, which only exists in a test PKI. Nothing queries
-# them per request (the server reads the CRLs, site/maintain/revocation-crl.md).
+# The OCSP responder for the post-quantum test PKI (plan.md section 9/10). It needs the CA's
+# index.txt, which only exists in a test PKI. Nothing queries it per request (the server reads the
+# CRLs, site/maintain/revocation-crl.md).
 services:
-  ocsp-classical:
-    image: alpine/openssl:latest
-    entrypoint: ['openssl']
-    working_dir: /pki
-    volumes:
-      - ${PKI_DIR:?no PKI chosen - copy local.env or enterprise.env to deploy/.env}:/pki:ro
-    # :8888, not published (docker-compose.pki-local.debug.yml does, on 127.0.0.1).
-    command:
-      - ocsp
-      - -port
-      - '8888'
-      - -text
-      - -index
-      - classical/intermediate/index.txt
-      - -CA
-      - classical/intermediate/intermediate.crt
-      - -rkey
-      - classical/intermediate/ocsp.key
-      - -rsigner
-      - classical/intermediate/ocsp.crt
-
   ocsp-pq:
     image: alpine/openssl:latest
     entrypoint: ['openssl']

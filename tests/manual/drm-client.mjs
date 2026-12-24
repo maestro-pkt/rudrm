@@ -226,7 +226,7 @@ async function cmdEvents(who) {
       port: SERVER.port || 443,
       path: "/api/events",
       method: "GET",
-      ca: readFileSync(join(PKI_OUT, "classical", "ca-bundle.pem")),
+      ca: readFileSync(join(PKI_OUT, "web", "ca-bundle.pem")),
       ...identity(who),
       headers: { accept: "text/event-stream" },
     },

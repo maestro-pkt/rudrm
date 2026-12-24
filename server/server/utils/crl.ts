@@ -14,7 +14,7 @@ import { readFileSync, statSync } from "node:fs";
 // node:crypto has no CRL parser, so this shells out to the openssl CLI
 // (installed via apt in the Dockerfile) rather than hand-rolling ASN.1.
 // `currentRevokedSerials()` rereads a CRL file whenever it changes on disk
-// (threat model T-08), so a re-issued CRL - e.g. after `user-pki.sh remove`
+// (threat model T-08), so a re-issued CRL - e.g. after a revocation at the CA
 // - takes effect within CRL_RECHECK_MS without a restart.
 /** The set of revoked certificate serials (uppercase hex) for one hierarchy. */
 export type RevokedSet = Set<string>;

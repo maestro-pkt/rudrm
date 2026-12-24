@@ -1,6 +1,6 @@
 // POST /api/admin/users - {email, displayName, canCreate?, canReceive?, isAdmin?}. Admin only.
 // Adds a person and gives them a unique random 7-digit user number. They
-// can't sign in until an admin issues a certificate with pki/user-pki.sh and
+// can't sign in until the PKI issues them a certificate and an admin
 // enrolls it (POST /api/admin/users/:id/certs): the server holds no CA key.
 // See site/configure/people.md.
 import { eq } from "drizzle-orm";
@@ -29,7 +29,7 @@ function bad(message: string): never {
  * POST /api/admin/users {email, displayName, canCreate?, canReceive?,
  * isAdmin?} - add a person with a unique random 7-digit user number
  * (utils/user-number.ts). Admin cert only. They cannot sign in until a cert
- * is issued (pki/user-pki.sh; server holds no CA key) and enrolled via
+ * is issued by the PKI (the server holds no CA key) and enrolled via
  * POST /api/admin/users/:id/certs. 400 invalid field, 409 duplicate email.
  */
 export default defineEventHandler(async (event) => {
@@ -83,6 +83,6 @@ export default defineEventHandler(async (event) => {
     canCreate: row.canCreate,
     canReceive: row.canReceive,
     isAdmin: row.isAdmin,
-    pkiCommand: `.\\pki\\user-pki.ps1 add ${email}`,
+    portalUrl: process.env.PKI_PORTAL_URL || null,
   };
 });

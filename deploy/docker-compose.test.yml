@@ -15,7 +15,7 @@
 # Manage it by hand with `npm run test:stack` / `test:down` in tests/.
 #
 #   docker compose -p rudrm-test -f docker-compose.yml -f docker-compose.test.yml \
-#     --env-file test.env up -d --wait [nuxt-mtls postgres rustfs proxy ocsp-classical ocsp-pq]
+#     --env-file test.env up -d --wait [nuxt-mtls postgres rustfs proxy ocsp-pq]
 #
 # test.env pins PKI_DIR here (not ../pki/out): the compose files in this folder read PKI_DIR to
 # mount the PKI, and a developer's deploy/.env must not leak its choice into the test stack.
@@ -33,12 +33,14 @@ services:
     volumes: !override
       - ${PKI_DIR:?test.env must set PKI_DIR}:/pki:ro
       - ${SERVER_TLS_DIR:?test.env must set SERVER_TLS_DIR}:/tls:ro
+      - ${CLASSICAL_TRUST_DIR:?test.env must set CLASSICAL_TRUST_DIR}:/trust:ro
       - ${DRM_DATA_DIR:-./data}/test_kms:/app/.kms
     ports:
       - '127.0.0.1:${TEST_APP_PORT:-18443}:8443'
     environment:
       PKI_OUT: /pki
       SERVER_TLS_DIR: /tls
+      CLASSICAL_PKI_DIR: /trust
       # The seeded certs' CN domain (seed.ts default stays rudrm.test for the dev stack).
       PKI_USER_DOMAIN: ${PKI_USER_DOMAIN:-rudrm.test}
       KMS_PROVIDER: file
