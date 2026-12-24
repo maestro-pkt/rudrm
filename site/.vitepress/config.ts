@@ -145,6 +145,7 @@ export default withMermaid(
             { text: 'Backup and restore', link: '/maintain/backup' },
             { text: 'Upgrade', link: '/maintain/upgrade' },
             { text: 'Move to the RUDRM PKI', link: '/maintain/move-to-rudrm-pki' },
+            { text: 'Changing a CA', link: '/maintain/change-ca' },
             { text: 'OCSP and CRL', link: '/maintain/revocation-crl' },
             {
               text: 'Rebuild or remove the PKI',

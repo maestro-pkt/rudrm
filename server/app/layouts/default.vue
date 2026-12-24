@@ -82,11 +82,22 @@ const isCurrent = (to: string) =>
       </p>
       <ThemeToggle />
     </header>
+    <p v-if="session?.signedIn && session.outdated && !protectedViewer" class="outdated" role="status">
+      Your certificate is from a CA that is being replaced, and will stop working. Get a new one from the certificate
+      portal, then add it under <NuxtLink to="/certificate">My certificate</NuxtLink>.
+    </p>
     <slot />
   </div>
 </template>
 
 <style scoped>
+.outdated {
+  margin: 0;
+  padding: 0.6rem 1.5rem;
+  background: var(--p-message-warn-background);
+  color: var(--p-message-warn-color);
+}
+.outdated a { color: inherit; }
 .bar {
   display: flex;
   align-items: center;

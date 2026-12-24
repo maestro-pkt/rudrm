@@ -4,14 +4,17 @@
 import { defineEventHandler } from "h3";
 import { eq } from "drizzle-orm";
 import { db } from "../db";
-import { users } from "../db/schema";
+import { certs, users } from "../db/schema";
 import type { MtlsContext } from "../middleware/mtls";
+import { outgoing } from "../utils/rekey";
+import { issuers } from "../utils/trust";
 
 /**
  * @module api/session.get
  * GET /api/session (public, middleware/mtls.ts PUBLIC_PATHS) - who this
  * connection's cert says we are, and why not if it failed; reports only the
  * caller's own identity, never content. The landing page's sign-in state.
+ * `outdated`: this certificate's CA is being replaced (utils/rekey.ts).
  */
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
@@ -26,5 +29,8 @@ export default defineEventHandler(async (event) => {
     .from(users)
     .where(eq(users.id, mtls.userId))
     .limit(1);
-  return { signedIn: true, email: user?.email, userNumber: user?.userNumber, displayName: user?.displayName, isAdmin: user?.isAdmin === true, canCreate: user?.canCreate === true };
+  const [cert] = await db.select({ issuer: certs.issuer }).from(certs)
+    .where(eq(certs.fingerprintSha256, mtls.fingerprint)).limit(1);
+  const outdated = mtls.hierarchy === "classical" && outgoing(cert?.issuer ?? "", issuers());
+  return { signedIn: true, outdated, email: user?.email, userNumber: user?.userNumber, displayName: user?.displayName, isAdmin: user?.isAdmin === true, canCreate: user?.canCreate === true };
 });

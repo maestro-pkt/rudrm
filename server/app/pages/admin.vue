@@ -29,6 +29,8 @@ const tab = ref("people");
 
 const users = ref<any[] | null>(null);
 const revs = ref<any[] | null>(null);
+// User CAs being replaced, and who has yet to move (GET /api/admin/rekey).
+const rekey = ref<{ issuer: string; moved: number; waiting: string[] }[]>([]);
 const audit = ref<any[]>([]);
 const nextBefore = ref<number | null>(null);
 const verify = ref<{ ok: boolean; rowsChecked: number; brokenAtId?: number; reason?: string } | null>(null);
@@ -43,6 +45,7 @@ const disabledCount = computed(() => users.value?.filter((u) => u.status !== "ac
 /** Reload the people list (`GET /api/admin/users`). */
 async function loadUsers() {
   users.value = await api("/api/admin/users");
+  rekey.value = await api("/api/admin/rekey");
 }
 /** Reload the revocations list (`GET /api/admin/revocations`). */
 async function loadRevs() {
@@ -266,6 +269,10 @@ const detailText = (d: unknown) => JSON.stringify(d);
               v-if="removed.portalUrl">: <a :href="`${removed.portalUrl}/admin`" target="_blank" rel="noopener">open the portal</a></template>.
             </p>
             <Button label="Done" text size="small" @click="removed = null" />
+          </div>
+          <div v-for="move in rekey" :key="move.issuer" class="pq-band rekey" role="status">
+            <p><strong>Moving from {{ move.issuer }}:</strong> {{ move.moved }} moved, {{ move.waiting.length }} still to go.</p>
+            <p v-if="move.waiting.length" class="small">{{ move.waiting.join(", ") }}</p>
           </div>
           <p v-if="!users" class="pq-muted">Loading…</p>
           <DataTable v-else :value="shownUsers" data-key="id" size="small">

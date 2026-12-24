@@ -14,7 +14,7 @@ import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { currentRevokedSerials, isRevoked } from "./crl.ts";
 
-export type Issuer = { id: string; role: string; certificate: X509Certificate; certPath: string; crlPath: string };
+export type Issuer = { id: string; role: string; state: string; certificate: X509Certificate; certPath: string; crlPath: string };
 
 /** CLASSICAL_PKI_DIR, or web/ under PKI_OUT (testkit's output). */
 export function trustDir(): string {
@@ -41,7 +41,7 @@ function load(dir: string): Loaded {
   const found = generations.filter((g) => g.state !== "retired").map((g): Issuer => {
     if (!g.id || !g.certificate || !g.crl) throw new Error(`${listPath} has an incomplete entry`);
     const certPath = join(dir, g.certificate);
-    return { id: g.id, role: g.role, certPath, crlPath: join(dir, g.crl), certificate: new X509Certificate(readFileSync(certPath)) };
+    return { id: g.id, role: g.role, state: g.state, certPath, crlPath: join(dir, g.crl), certificate: new X509Certificate(readFileSync(certPath)) };
   });
   const files = [listPath, ...found.map((i) => i.certPath)];
   return { checkedAt: Date.now(), stamp: [before, stampOf(files.slice(1))].join(" ").trim(), files, issuers: found };

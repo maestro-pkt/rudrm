@@ -8,7 +8,7 @@
  */
 /** GET /api/session's answer: signed-in identity, or why not. */
 export type Session =
-  | { signedIn: true; email: string; displayName: string; isAdmin: boolean; canCreate: boolean }
+  | { signedIn: true; email: string; displayName: string; isAdmin: boolean; canCreate: boolean; outdated: boolean }
   | { signedIn: false; reason: string };
 
 /**

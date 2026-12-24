@@ -26,11 +26,12 @@ export async function addIssuers() {
   const saved = new Map(["generations.json", "ca-bundle.pem"].map((f) => [f, readFileSync(join(trust, f), "utf8")]));
   const base = JSON.parse(saved.get("generations.json")!).generations;
   const publish = (name: string) => put(name, readFileSync(pki.at(name), "utf8"));
-  /** Makes the extra CAs listed exactly these. */
-  const list = (...ids: string[]) => {
+  /** Makes the extra CAs listed exactly these. Each is issuing, unless written `id:state`. */
+  const list = (...entries: string[]) => {
+    const ids = entries.map((entry) => entry.split(":")[0]!);
     put("ca-bundle.pem", [...ids, "root"].map((id) => readFileSync(pki.at(`${id}.crt`), "utf8")).join("") + saved.get("ca-bundle.pem"));
-    put("generations.json", JSON.stringify({ root: "root.crt", generations: [...base, ...ids.map((id) => ({
-      id, role: id === "services" ? "services" : "users", state: "issuing", certificate: `${id}.crt`, crl: `${id}.crl` }))] }));
+    put("generations.json", JSON.stringify({ root: "root.crt", generations: [...base, ...ids.map((id, i) => ({ id, role: id === "services" ? "services" : "users",
+      state: entries[i]!.split(":")[1] ?? "issuing", certificate: `${id}.crt`, crl: `${id}.crl` }))] }));
   };
   for (const id of IDS) {
     publish(`${id}.crt`);
