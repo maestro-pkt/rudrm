@@ -1,39 +1,21 @@
 // Several user CAs at once, against the running stack. The test PKI's trust directory gets two more
 // user CAs and a services CA while the server runs, and is put back afterwards.
-import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { copyFileSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import https from "node:https";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { http, PKI_OUT, PKI_USER_DOMAIN, SERVER } from "../lib/drm.mjs";
-import { issuerPki } from "../unit/issuer-pki.ts";
+import { http, PKI_USER_DOMAIN, SERVER } from "../lib/drm.mjs";
+import { addIssuers, trust } from "./issuers.ts";
 import { expectStatus, psql } from "./util.ts";
 
-const trust = join(PKI_OUT, "classical");
-const work = mkdtempSync(join(tmpdir(), "rudrm-p15-"));
 const run = randomBytes(4).toString("hex");
 const email = (name: string) => `${name}.${run}@${PKI_USER_DOMAIN}`;
 type Identity = { cert: string; key: string };
-let pki: ReturnType<typeof issuerPki>;
+let extra: Awaited<ReturnType<typeof addIssuers>>;
 let dana: Identity; // from Users CA A
 let erin: Identity; // from Users CA B, with the same serial
-const saved = new Map(["generations.json", "ca-bundle.pem"].map((f) => [f, readFileSync(join(trust, f), "utf8")]));
 
-/** Renamed into place, as trust-sync does it. */
-const put = (name: string, content: string) => {
-  writeFileSync(join(trust, `.${name}.new`), content, { mode: 0o644 });
-  renameSync(join(trust, `.${name}.new`), join(trust, name));
-};
-const publish = (name: string) => put(name, readFileSync(pki.at(name), "utf8"));
-const entry = (id: string, role: string) => ({ id, role, state: "issuing", certificate: `${id}.crt`, crl: `${id}.crl` });
-const base = JSON.parse(saved.get("generations.json")!).generations;
-const list = (...ids: string[]) => {
-  put("ca-bundle.pem", [...ids, "root"].map((id) => readFileSync(pki.at(`${id}.crt`), "utf8")).join("") + saved.get("ca-bundle.pem"));
-  put("generations.json", JSON.stringify({ root: "ca/root.crt",
-    generations: [...base, ...ids.map((id) => entry(id, id === "services" ? "services" : "users"))] }));
-};
 /** A new connection each time, so that the server's current CA list is used. */
 const whoami = (as: Identity) => new Promise<{ status: number; body: string }>((resolve, reject) => {
   const url = new URL("/api/whoami", SERVER);
@@ -66,27 +48,14 @@ const addPerson = async (name: string) => {
 const enroll = (id: string, certificate: string) => http("alice", "POST", `/api/admin/users/${id}/certs`, { certificate });
 
 beforeAll(async () => {
-  pki = issuerPki(work);
-  for (const id of ["users-a", "users-b", "services"]) {
-    publish(`${id}.crt`);
-    publish(`${id}.crl`);
-  }
-  list("users-a", "users-b", "services");
-  dana = pki.leaf("dana", email("dana"), "users-a", 4242);
-  erin = pki.leaf("erin", email("erin"), "users-b", 4242);
-  // The server picks up the list within a few seconds.
-  await new Promise((r) => setTimeout(r, 3000));
+  extra = await addIssuers();
+  dana = extra.pki.leaf("dana", email("dana"), "users-a", 4242);
+  erin = extra.pki.leaf("erin", email("erin"), "users-b", 4242);
 });
 
 afterAll(async () => {
-  // Another run's CAs have the same ids, so their serials must not stay enrolled.
-  psql("delete from certs where issuer in ('users-a', 'users-b', 'services')");
+  extra.restore();
   for (const id of added) await http("alice", "DELETE", `/api/admin/users/${id}`);
-  for (const [name, content] of saved) put(name, content);
-  for (const id of ["users-a", "users-b", "services"]) {
-    for (const ext of ["crt", "crl"]) rmSync(join(trust, `${id}.${ext}`), { force: true });
-  }
-  rmSync(work, { recursive: true, force: true });
 });
 
 describe("P15 more than one issuer", () => {
@@ -101,21 +70,21 @@ describe("P15 more than one issuer", () => {
 
   it("P15-02 a services certificate can't be enrolled, nor sign in", async () => {
     const id = await addPerson("svc");
-    const svc = pki.leaf("svc", email("svc"), "services", 7);
+    const svc = extra.pki.leaf("svc", email("svc"), "services", 7);
     expectStatus(await enroll(id, svc.cert), 400, "not issued by the RUDRM user CA");
     await eventually(svc, 401, "not from a user CA");
   });
 
   it("P15-03 each CA's CRL revokes only its own certificates", async () => {
-    pki.crl("users-a", ["dana"]);
-    publish("users-a.crl");
+    extra.pki.crl("users-a", ["dana"]);
+    extra.publish("users-a.crl");
     await eventually(dana, 401, "revoked");
     await eventually(erin, 200);
   });
 
   it("P15-04 an expired CRL over a good one is not taken", async () => {
-    pki.crl("users-b", [], true);
-    publish("users-b.crl");
+    extra.pki.crl("users-b", [], true);
+    extra.publish("users-b.crl");
     await new Promise((r) => setTimeout(r, 3000));
     await eventually(erin, 200);
   });
@@ -128,7 +97,7 @@ describe("P15 more than one issuer", () => {
         .on("error", reject);
     });
     expect(await open()).toBe(200);
-    list("users-a", "services");
+    extra.list("users-a", "services");
     await new Promise((r) => setTimeout(r, 3000));
     expect(await open()).toBe(401);
     await eventually(erin, 401);

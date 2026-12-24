@@ -149,3 +149,10 @@ subject, from the CA's own database (`pki/out/classical/intermediate/index.txt`)
 - The API behind the console is `POST /api/admin/users`, `POST /api/admin/users/:id/certs` and
   `DELETE /api/admin/users/:id`. Their checks are tested by `tests/api/p8-users.test.ts`
   (P8-50 to P8-58), and the console steps by `tests/manual/creator-browser.mjs` (P8-31 to P8-34).
+
+## Replacing a certificate
+
+A person replaces their own, without an admin: signed in with the old one, they open
+**My certificate** and add the new `.crt`. It must be for their email, from a trusted user CA,
+and they can add one a day. The old one keeps working until it expires or is revoked. The first
+certificate is still enrolled by an admin.

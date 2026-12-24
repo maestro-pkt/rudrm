@@ -896,6 +896,19 @@ the server runs and puts it back afterwards.
 | P15-04 | An expired CRL put over a good one isn't taken |
 | P15-05 | A removed CA is refused at once, on an open connection too |
 
+## Phase 16 - Replacing your own certificate
+
+Automated: `tests/api/p16-replacement.test.ts`.
+
+| ID     | What is checked |
+| ------ | --------------- |
+| P16-01 | Another person's, another CA's, a revoked or an enrolled certificate, and a key, are refused |
+| P16-02 | Only a signed-in person can add one |
+| P16-03 | The new certificate is accepted, content opens with it, and the change is audited |
+| P16-04 | **My certificate** lists your own, and which one you're using |
+| P16-05 | A second one within 24 hours is refused |
+| P16-06 | Of two sent at once, one is taken |
+
 ## Reset and cleanup
 
 - **Fresh data, same PKI:** from `deploy/`, run `docker compose down`, delete the

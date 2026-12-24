@@ -4,7 +4,7 @@ import { defineEventHandler } from "h3";
 import { db } from "../../../db";
 import { certs, users } from "../../../db/schema";
 import { requireAdmin } from "../../../utils/auth";
-import { certStanding } from "../../../utils/cert-standing";
+import { certState } from "../../../utils/cert-standing";
 
 /**
  * @module api/admin/users/index.get
@@ -16,19 +16,12 @@ export default defineEventHandler(async (event) => {
   await requireAdmin(event);
   const rows = await db.select().from(users).orderBy(asc(users.email));
   const certRows = await db.select().from(certs);
-  const now = new Date();
-  // "revoked" covers both the database (Remove) and the CA's CRL.
-  const stateOf = (c: typeof certs.$inferSelect) => {
-    const standing = c.revokedAt ? "revoked" : certStanding(c);
-    if (standing !== "good") return standing;
-    return now > c.notAfter ? "expired" : "valid";
-  };
   const certView = (c: typeof certs.$inferSelect) => ({
     hierarchy: c.hierarchy,
     subject: c.subject,
     fingerprint: c.fingerprintSha256,
     notAfter: c.notAfter,
-    state: stateOf(c),
+    state: certState(c),
   });
   return rows.map((u) => ({
     id: u.id,

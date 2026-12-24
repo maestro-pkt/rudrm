@@ -25,3 +25,10 @@ export function certStanding(row: { hierarchy: "classical" | "pq"; issuer: strin
   const issuer = issuers().find((i) => i.id === row.issuer && i.role === "users");
   return issuer ? revocationOf(issuer, row.serialNumber) : "untrusted";
 }
+
+/** What a certificate list shows: revoked (here or by its CA), untrusted, unavailable, expired or valid. */
+export function certState(row: Parameters<typeof certStanding>[0] & { revokedAt: Date | null; notAfter: Date }) {
+  const standing = row.revokedAt ? "revoked" : certStanding(row);
+  if (standing !== "good") return standing;
+  return new Date() > row.notAfter ? "expired" : "valid";
+}

@@ -55,6 +55,7 @@ export function limitsFor(method: string, path: string): { group: string; limits
     if (p === "/api/license") return { group: "license", limits: RIGHTS };
     if (p === "/api/lease") return { group: "lease", limits: RIGHTS };
     if (p === "/api/share") return { group: "share", limits: RIGHTS };
+    if (p === "/api/me/certs") return { group: "me-certs", limits: RIGHTS };
     if (p === "/api/content") return { group: "content", limits: CONTENT };
     if (p === "/api/clip" || p.startsWith("/api/clip/")) return { group: "clip", limits: RIGHTS };
     if (p === "/api/attest" || p === "/api/attest/nonce" || p === "/api/attest/boot") return { group: "attest", limits: RIGHTS };

@@ -73,3 +73,14 @@ test.describe("landing page", () => {
     await expect(input).toHaveAttribute("aria-describedby", await alert.getAttribute("id") ?? "");
   });
 });
+
+test("P16-04 My certificate shows your own, and says why one is refused", async ({ as, problems }, testInfo) => {
+  const page = await as("bob", { allow: [/400/] });
+  await page.goto("/certificate");
+  await expect(page.getByRole("list", { name: "Your certificates" })).toContainText("in use now");
+  await page.getByRole("textbox", { name: "Certificate PEM" }).fill("not a certificate");
+  await page.getByRole("button", { name: "Add certificate" }).click();
+  await expect(page.getByRole("alert")).toContainText("exactly one PEM certificate");
+  await shot(page, testInfo, "certificate");
+  expect(problems, "console errors").toEqual([]);
+});

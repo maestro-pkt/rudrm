@@ -16,6 +16,7 @@ const { IMAGE_LIMITS, segmentImage } = await import("../../server/server/utils/s
 describe("rate-limit limitsFor (T-16/T-31/T-32)", () => {
   it("rights POSTs keep the shared budget; content gets its own small one", () => {
     expect(limitsFor("POST", "/api/license")?.group).toBe("license");
+    expect(limitsFor("POST", "/api/me/certs")?.group).toBe("me-certs");
     expect(limitsFor("POST", "/api/attest/nonce")?.group).toBe("attest");
     expect(limitsFor("POST", "/api/clip/redeem")?.group).toBe("clip");
     expect(limitsFor("POST", "/api/content")).toMatchObject({ group: "content" });

@@ -120,6 +120,8 @@ Checked and found sound (no change):
 - **Cross-user license theft is refused** (P3 tests).
 - **Only a user CA signs a person in.** Another CA under the same root passes TLS, and is refused
   (P15 tests). A removed CA is refused on open connections too.
+- **A replacement certificate is the same person's, once a day, and audited.** A stolen
+  certificate could add its successor; removing the person revokes all of theirs (P16 tests).
 - **Device signatures can't be replayed.** The purpose string binds a signature to its action,
   and the nonce is single-use, consumed even when the signature fails.
 - **Clip grants are single-use** through a conditional UPDATE.
