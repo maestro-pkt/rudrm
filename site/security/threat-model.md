@@ -118,6 +118,8 @@ Checked and found sound (no change):
 - **Channel binding.** Licenses carry `cnf.x5t#S256`, and lease, segment and font fetches all
   check the caller's cert fingerprint.
 - **Cross-user license theft is refused** (P3 tests).
+- **Only a user CA signs a person in.** Another CA under the same root passes TLS, and is refused
+  (P15 tests). A removed CA is refused on open connections too.
 - **Device signatures can't be replayed.** The purpose string binds a signature to its action,
   and the nonce is single-use, consumed even when the signature fails.
 - **Clip grants are single-use** through a conditional UPDATE.

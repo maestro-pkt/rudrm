@@ -176,6 +176,13 @@
       "when": 1798055249316,
       "tag": "0024_app_role_audit_append_only",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798130460362,
+      "tag": "0025_cert_issuer",
+      "breakpoints": true
     }
   ]
 }

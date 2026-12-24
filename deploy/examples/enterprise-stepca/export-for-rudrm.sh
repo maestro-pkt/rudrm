@@ -2,6 +2,7 @@
 # Writes what RUDRM's server needs from a classical CA into /out/classical/,
 # in the layout make-pki.sh uses, by asking the company CA for it:
 #   ca-bundle.pem               intermediate + root: who may sign a client cert
+#   generations.json            which CA issues people's certificates, and its CRL
 #   ca/root.crt                 the root alone (what a person imports to trust the server)
 #   intermediate/intermediate.crt  the CA that issues the people's certificates
 #   intermediate/intermediate.crl  its CRL (the server rereads this file)
@@ -33,6 +34,11 @@ echo "== trust"
 cat /home/step/certs/intermediate_ca.crt "$ROOT" > "$OUT/ca-bundle.pem"
 cp "$ROOT" "$OUT/ca/root.crt"
 cp /home/step/certs/intermediate_ca.crt "$OUT/intermediate/intermediate.crt"
+# What the server trusts to issue people's certificates (server/utils/trust.ts).
+cat > "$OUT/generations.json" <<'EOF'
+{"root": "ca/root.crt", "generations": [{"id": "classical", "role": "users", "state": "issuing",
+  "certificate": "intermediate/intermediate.crt", "crl": "intermediate/intermediate.crl"}]}
+EOF
 
 echo "== server certificate for $SERVER_NAME"
 step_ca certificate "$SERVER_NAME" "$OUT/server/server.crt" "$OUT/server/server.key" $PROV \

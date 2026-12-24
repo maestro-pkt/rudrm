@@ -11,8 +11,7 @@
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { db } from "../db/index.ts";
 import { certs, users } from "../db/schema.ts";
-import { isRevoked } from "./crl.ts";
-import { revokedSerials } from "../middleware/mtls.ts";
+import { certStanding } from "./cert-standing.ts";
 
 // Who content can be sent to (threat model T-06): the one rule behind the
 // recipient picker (GET /api/users/directory), addressing at creation and on
@@ -29,11 +28,10 @@ import { revokedSerials } from "../middleware/mtls.ts";
 export async function hasUsableCert(userId: string, reader: Pick<typeof db, "select"> = db): Promise<boolean> {
   const now = new Date();
   const rows = await reader
-    .select({ hierarchy: certs.hierarchy, serial: certs.serialNumber })
+    .select({ hierarchy: certs.hierarchy, issuer: certs.issuer, serialNumber: certs.serialNumber })
     .from(certs)
     .where(and(eq(certs.ownerType, "user"), eq(certs.ownerId, userId), isNull(certs.revokedAt), gt(certs.notAfter, now)));
-  const crl = revokedSerials();
-  return rows.some((r) => !isRevoked(r.serial, crl[r.hierarchy]));
+  return rows.some((r) => certStanding(r) === "good");
 }
 
 /**

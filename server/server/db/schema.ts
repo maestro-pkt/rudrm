@@ -165,6 +165,8 @@ export const certs = pgTable("certs", {
   ownerType: certOwnerTypeEnum("owner_type").notNull(),
   ownerId: uuid("owner_id").notNull(),
   hierarchy: certHierarchyEnum().notNull(),
+  // Which CA: a generation id from the trust directory, or "pq".
+  issuer: text().notNull(),
   serialNumber: text("serial_number").notNull(),
   subject: text().notNull(),
   // cnf.x5t#S256 channel-binding value used on every license/lease check.
@@ -180,10 +182,8 @@ export const certs = pgTable("certs", {
   revokedAt: timestamp("revoked_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
-  // Serials are only unique within one issuing CA, not globally - the
-  // classical and PQ hierarchies both mint their own 1000-based sequence,
-  // so this must be composite.
-  uniqueIndex("certs_hierarchy_serial_idx").on(table.hierarchy, table.serialNumber),
+  // Serials are only unique within one issuing CA, not globally.
+  uniqueIndex("certs_issuer_serial_idx").on(table.hierarchy, table.issuer, table.serialNumber),
   uniqueIndex("certs_fingerprint_idx").on(table.fingerprintSha256),
 ]);
 

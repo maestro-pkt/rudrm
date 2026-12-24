@@ -9,12 +9,10 @@
  * Enrolling a user certificate that pki/user-pki.sh issued (docs/user-
  */
 import { X509Certificate } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { and, eq } from "drizzle-orm";
 import { db } from "../db/index.ts";
 import { certs } from "../db/schema.ts";
-import { currentRevokedSerials, isRevoked } from "./crl.ts";
+import { issuerOf, issuers, revocationOf } from "./trust.ts";
 
 // Enrolling a user certificate that pki/user-pki.sh issued (docs/user-
 // management.md). The server holds no CA key: it only checks that what an
@@ -22,7 +20,6 @@ import { currentRevokedSerials, isRevoked } from "./crl.ts";
 // this person, and still good. A private key in the upload is refused, never
 // stored.
 
-const PKI_OUT = process.env.PKI_OUT ?? join(process.cwd(), "..", "pki", "out");
 const CLIENT_AUTH = "1.3.6.1.5.5.7.3.2";
 
 /** The email shape a person record must match (also enforced in api/admin/users). */
@@ -30,6 +27,7 @@ export const EMAIL_RE = /^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-
 
 /** The facts an accepted certificate enrolls: fingerprint, serial, subject, validity window, public key. */
 export type CertInfo = {
+  issuer: string;
   fingerprintSha256: string;
   serialNumber: string;
   subject: string;
@@ -68,12 +66,9 @@ export async function checkUserCertificate(pem: string, email: string): Promise<
     return bad("that isn't a readable X.509 certificate");
   }
 
-  // Reread on every enrollment: pki/user-pki.sh may have just changed them.
-  const dir = join(PKI_OUT, "classical", "intermediate");
-  const issuer = new X509Certificate(readFileSync(join(dir, "intermediate.crt")));
-  if (!cert.checkIssued(issuer) || !cert.verify(issuer.publicKey)) {
-    return bad("not issued by the RUDRM user CA");
-  }
+  // Rechecked on every enrollment: the CA may have just changed its files.
+  const issuer = issuerOf(cert, issuers(undefined, true));
+  if (issuer?.role !== "users") return bad("not issued by the RUDRM user CA");
   if (cert.ca) return bad("that's a CA certificate, not a person's");
   if (!(cert.keyUsage ?? []).includes(CLIENT_AUTH)) return bad("not a client-authentication certificate");
 
@@ -87,9 +82,9 @@ export async function checkUserCertificate(pem: string, email: string): Promise<
   if (!cn || cn.toLowerCase() !== email.toLowerCase()) {
     return bad(`the certificate is for ${cn ?? "no one"}, not ${email}`);
   }
-  if (isRevoked(cert.serialNumber, currentRevokedSerials(join(dir, "intermediate.crl"), join(dir, "intermediate.crt"), now, true))) {
-    return bad("the certificate is on the CA's revocation list");
-  }
+  const revocation = revocationOf(issuer, cert.serialNumber, true);
+  if (revocation === "revoked") return bad("the certificate is on the CA's revocation list");
+  if (revocation === "unavailable") return bad("that CA's revocation list is missing or out of date");
 
   const fingerprintSha256 = cert.fingerprint256.replace(/:/g, "").toUpperCase();
   const [existing] = await db.select({ id: certs.id }).from(certs).where(eq(certs.fingerprintSha256, fingerprintSha256)).limit(1);
@@ -97,12 +92,13 @@ export async function checkUserCertificate(pem: string, email: string): Promise<
   // Serials are unique per CA; a clash means a row left over from an earlier
   // PKI build (make-pki.sh restarts serials at 1000).
   const [sameSerial] = await db.select({ id: certs.id }).from(certs)
-    .where(and(eq(certs.hierarchy, "classical"), eq(certs.serialNumber, cert.serialNumber))).limit(1);
+    .where(and(eq(certs.hierarchy, "classical"), eq(certs.issuer, issuer.id), eq(certs.serialNumber, cert.serialNumber))).limit(1);
   if (sameSerial) return { ok: false, status: 409, reason: `serial ${cert.serialNumber} is already enrolled for another certificate (left from an earlier PKI build?)` };
 
   return {
     ok: true,
     info: {
+      issuer: issuer.id,
       fingerprintSha256,
       serialNumber: cert.serialNumber,
       subject: cert.subject.replace(/\n/g, ", "),

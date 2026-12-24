@@ -15,6 +15,7 @@ import { db } from "./index.ts";
 import { certs, devices, users } from "./schema.ts";
 import { insertUserWithNumber } from "../utils/user-number.ts";
 import { keyFingerprint } from "../utils/device-keys.ts";
+import { issuerOf } from "../utils/trust.ts";
 
 const PKI_OUT = process.env.PKI_OUT ?? join(process.cwd(), "..", "pki", "out");
 
@@ -35,27 +36,41 @@ function certInfo(path: string) {
 }
 
 /**
+ * The trust directory's id for the CA that signed a person's certificate.
+ * @param path - the .crt file.
+ * @throws when no users issuer signed it.
+ */
+function userIssuer(path: string): string {
+  const issuer = issuerOf(new X509Certificate(readFileSync(path)));
+  if (issuer?.role !== "users") throw new Error(`${path} was not issued by a user CA of the trust directory`);
+  return issuer.id;
+}
+
+/**
  * Inserts/updates one certs row by fingerprint (async), first dropping stale
- * rows with the same hierarchy+serial from an earlier PKI build.
+ * rows with the same issuer+serial from an earlier PKI build.
  * @param ownerType - "user" or "device".
  * @param ownerId - the users/devices row id.
  * @param hierarchy - "classical" or "pq".
+ * @param issuer - the CA's id (userIssuer, or "pq").
  * @param info - certInfo() output for the certificate file.
  */
 async function upsertCert(
   ownerType: "user" | "device",
   ownerId: string,
   hierarchy: "classical" | "pq",
+  issuer: string,
   info: ReturnType<typeof certInfo>,
 ) {
   // make-pki.sh numbers every build's certificates from 1001, so after a rebuild (or a
   // second PKI folder) the previous build's row holds this hierarchy and serial under a
   // different fingerprint. That certificate's CA is gone, so it can never sign in again:
-  // drop it, or the insert below fails on certs_hierarchy_serial_idx.
+  // drop it, or the insert below fails on certs_issuer_serial_idx.
   const stale = await db
     .delete(certs)
     .where(and(
       eq(certs.hierarchy, hierarchy),
+      eq(certs.issuer, issuer),
       eq(certs.serialNumber, info.serialNumber),
       ne(certs.fingerprintSha256, info.fingerprintSha256),
     ))
@@ -63,10 +78,10 @@ async function upsertCert(
   for (const s of stale) console.log(`replaced earlier PKI build's certificate ${hierarchy} serial ${info.serialNumber} (${s.subject})`);
   await db
     .insert(certs)
-    .values({ ownerType, ownerId, hierarchy, ...info })
+    .values({ ownerType, ownerId, hierarchy, issuer, ...info })
     .onConflictDoUpdate({
       target: certs.fingerprintSha256,
-      set: { ownerType, ownerId, hierarchy, ...info },
+      set: { ownerType, ownerId, hierarchy, issuer, ...info },
     });
 }
 
@@ -87,7 +102,7 @@ async function seedAdmin(certPath: string) {
     ? (await db.update(users).set({ isAdmin: true }).where(eq(users.id, found.id)).returning())[0]
     : await insertUserWithNumber({ email, displayName: email, isAdmin: true });
   const info = certInfo(certPath);
-  await upsertCert("user", row.id, "classical", info);
+  await upsertCert("user", row.id, "classical", userIssuer(certPath), info);
   console.log(`seeded administrator ${email} (cert ${info.fingerprintSha256.slice(0, 16)}...)`);
 }
 
@@ -121,8 +136,9 @@ async function main() {
       ? (await db.update(users).set({ displayName: u.displayName, isAdmin: u.isAdmin }).where(eq(users.id, found.id)).returning())[0]
       : await insertUserWithNumber({ email: u.email, displayName: u.displayName, isAdmin: u.isAdmin });
 
-    const info = certInfo(join(PKI_OUT, "classical", "users", `${u.key}.crt`));
-    await upsertCert("user", userRow.id, "classical", info);
+    const path = join(PKI_OUT, "classical", "users", `${u.key}.crt`);
+    const info = certInfo(path);
+    await upsertCert("user", userRow.id, "classical", userIssuer(path), info);
     console.log(`seeded user ${u.email} (cert ${info.fingerprintSha256.slice(0, 16)}...)`);
   }
 
@@ -141,7 +157,7 @@ async function main() {
   const deviceInfo = certInfo(join(PKI_OUT, "pq", "devices", "device-01.crt"));
   // The certs row is only for mTLS (/api/whoami); the keys on the device row are
   // what attestation checks.
-  await upsertCert("device", deviceRow.id, "pq", deviceInfo);
+  await upsertCert("device", deviceRow.id, "pq", "pq", deviceInfo);
   await db
     .update(devices)
     .set({

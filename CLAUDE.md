@@ -178,15 +178,22 @@ There's still no lint config. Playwright browser tests are scripted by hand (`te
 
 `server/server.mjs` sets `requestCert: true, rejectUnauthorized: false` on the HTTPS server, then
 `server/server/middleware/mtls.ts` (a Nitro middleware - runs on *every* request) does the real
-enforcement: checks `socket.authorized`, checks the cert's serial against the issuing hierarchy's
-CRL (reread from `pki/out/{classical,pq}/intermediate/intermediate.crl` whenever the file
-changes, via the `openssl` CLI - `node:crypto` has no CRL parser), looks up the cert's SHA-256 fingerprint in the
+enforcement: checks `socket.authorized`, finds which issuer signed the cert and checks the serial
+against that issuer's CRL (reread whenever the file changes, via the `openssl` CLI - `node:crypto`
+has no CRL parser), looks up the cert's SHA-256 fingerprint in the
 `certs` table, and 401s on anything that doesn't fully check out. **`rejectUnauthorized` is
 deliberately not `true`** even though `plan.md` originally said it should be: with it `true`,
 Node drops the connection for any missing/invalid client cert before the request reaches app
 code, so the app could never return a proper 401 - which contradicts plan.md's own "Requests
 without a valid cert get 401." Don't "fix" this back to `true`; see the note inline in plan.md
 §10 for the full reasoning.
+
+**Issuers** (`server/server/utils/trust.ts`): the browser-facing CAs are whatever
+`CLASSICAL_PKI_DIR/generations.json` (default `PKI_OUT/classical`) lists, possibly several, each
+with its own CRL, and only a `users` one can sign a person in. `socket.authorized` doesn't say
+that: every CA under one root passes it. `certs.issuer` records which one (`pq` for devices),
+and serials are unique per issuer. `server.mjs` reloads its certificate (`SERVER_TLS_DIR`) and CA
+list while running (`server/tls-context.mjs`). Never assume one issuer.
 
 **Public paths** (added 2026-12-08, at the user's request): `/` (the landing page,
 `app/pages/index.vue`), `/favicon.ico`, `/api/session`, and `/_nuxt/*` (compiled client code,

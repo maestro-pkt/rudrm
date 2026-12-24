@@ -34,6 +34,7 @@ flowchart LR
 | # | RUDRM needs | The company CA provides it as | Where RUDRM reads it |
 |---|---|---|---|
 | 1 | Which client certificates to trust | Issuing CA and root, as one PEM bundle | `classical/ca-bundle.pem`, the server's TLS `ca` list |
+| 1b | Which of them signs people in | `generations.json`, written once by the export script | `classical/generations.json` |
 | 2 | Which hierarchy signed a certificate | The issuing CA's certificate | `classical/intermediate/intermediate.crt`. A certificate is "classical" when this certificate issued it (issuer name and key ID); names do not matter |
 | 3 | The web server's own certificate | Issued to the server name, with the SANs the browsers use | `classical/server/server.{crt,key}` |
 | 4 | Revocation | The CA's CRL, published on a URL | `classical/intermediate/intermediate.crl` as PEM, reread within 2 s of any change. `crl-sync` is what copies the URL to the file |

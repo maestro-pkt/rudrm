@@ -883,6 +883,19 @@ By hand in classic Outlook with an agent running, **none run yet**:
 | P14-24 | Leave the window open, remove the reader's access, wait for the renewal. | The window blanks with the reason. |
 | P14-25 | Stop the agent, choose the button. | The window says the agent can't be reached. |
 
+## Phase 15 - More than one issuer
+
+Automated: `tests/api/p15-issuers.test.ts`, which adds CAs to the test PKI's trust directory while
+the server runs and puts it back afterwards.
+
+| ID     | What is checked |
+| ------ | --------------- |
+| P15-01 | People from two user CAs enroll and sign in, though their serial numbers match |
+| P15-02 | A services CA certificate can't be enrolled and can't sign in |
+| P15-03 | Each CA's CRL revokes only its own certificates |
+| P15-04 | An expired CRL put over a good one isn't taken |
+| P15-05 | A removed CA is refused at once, on an open connection too |
+
 ## Reset and cleanup
 
 - **Fresh data, same PKI:** from `deploy/`, run `docker compose down`, delete the

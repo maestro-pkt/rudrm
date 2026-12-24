@@ -4,13 +4,12 @@ import { defineEventHandler } from "h3";
 import { db } from "../../../db";
 import { certs, users } from "../../../db/schema";
 import { requireAdmin } from "../../../utils/auth";
-import { isRevoked } from "../../../utils/crl";
-import { revokedSerials } from "../../../middleware/mtls";
+import { certStanding } from "../../../utils/cert-standing";
 
 /**
  * @module api/admin/users/index.get
  * GET /api/admin/users - every person with their certs (state covers both
- * DB revocation and the CRL, utils/crl.ts via revokedSerials). Admin cert
+ * DB revocation and the CRL, utils/cert-standing.ts). Admin cert
  * only. Read-only; includes disabled people.
  */
 export default defineEventHandler(async (event) => {
@@ -18,14 +17,18 @@ export default defineEventHandler(async (event) => {
   const rows = await db.select().from(users).orderBy(asc(users.email));
   const certRows = await db.select().from(certs);
   const now = new Date();
-  const crl = revokedSerials();
+  // "revoked" covers both the database (Remove) and the CA's CRL.
+  const stateOf = (c: typeof certs.$inferSelect) => {
+    const standing = c.revokedAt ? "revoked" : certStanding(c);
+    if (standing !== "good") return standing;
+    return now > c.notAfter ? "expired" : "valid";
+  };
   const certView = (c: typeof certs.$inferSelect) => ({
     hierarchy: c.hierarchy,
     subject: c.subject,
     fingerprint: c.fingerprintSha256,
     notAfter: c.notAfter,
-    // "revoked" covers both the database (Remove) and the CRL the server loaded at start.
-    state: c.revokedAt || isRevoked(c.serialNumber, crl[c.hierarchy]) ? "revoked" : now > c.notAfter ? "expired" : "valid",
+    state: stateOf(c),
   });
   return rows.map((u) => ({
     id: u.id,

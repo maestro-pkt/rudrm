@@ -7,8 +7,8 @@ import type { TLSSocket, PeerCertificate } from "node:tls";
  * Client-certificate enforcement on every request (the app layer, because
  * server/server.mjs sets rejectUnauthorized=false at the TLS layer so failures
  * become a proper 401, not a dropped connection). Maps the cert's SHA-256
- * fingerprint to an enrolled user/device, checks hierarchy + CRL revocation
- * (utils/crl.ts, reread on change), and sets event.context.mtls for routes
+ * fingerprint to an enrolled user/device, checks the issuer and its CRL
+ * (utils/trust.ts and utils/crl.ts, reread on change), and sets event.context.mtls for routes
  * (utils/auth.ts on top of it). Exemptions are exact: device-signed paths
  * (attestation/enrollment, authenticated in utils/device-auth.ts) and public
  * paths (/, /favicon.ico, /api/session, /_nuxt/*) carry no data or keys.
@@ -17,7 +17,9 @@ import { defineEventHandler, createError } from "h3";
 import { eq } from "drizzle-orm";
 import { db } from "../db";
 import { certs, users } from "../db/schema";
-import { currentRevokedSerials, isRevoked, type RevokedSet } from "../utils/crl";
+import { isRevoked } from "../utils/crl";
+import { issuerOf, revocationOf } from "../utils/trust";
+import { pqRevokedSerials } from "../utils/cert-standing";
 
 const PKI_OUT = process.env.PKI_OUT ?? join(process.cwd(), "..", "pki", "out");
 
@@ -26,44 +28,35 @@ export type MtlsContext =
   | { hierarchy: "classical" | "pq"; fingerprint: string; ownerType: "user"; userId: string }
   | { hierarchy: "classical" | "pq"; fingerprint: string; ownerType: "device"; deviceId: string };
 
-// Revocation is re-checked against the CRL file here rather than trusted
-// from the TLS handshake alone (Node's chain validation never consults a
-// CRL; it only checks the cert signs up the chain to one of `ca`). The CRL
-// is reread whenever the file changes (utils/crl.ts, threat model T-08).
-/**
- * The CRL-revoked serials per hierarchy (utils/recipients.ts uses them too).
- * @returns the classical + PQ revoked sets (reread on CRL change, utils/crl.ts).
- */
-export function revokedSerials(): { classical: RevokedSet; pq: RevokedSet } {
-  return {
-    classical: currentRevokedSerials(join(PKI_OUT, "classical", "intermediate", "intermediate.crl"), join(PKI_OUT, "classical", "intermediate", "intermediate.crt")),
-    pq: currentRevokedSerials(join(PKI_OUT, "pq", "intermediate", "intermediate.crl")),
-  };
-}
+// The PQ intermediate is read once, at first use (npm run dev has no PKI); a
+// rebuilt PKI needs a restart. The browser-facing issuers come from the trust
+// directory and can change at any time (utils/trust.ts).
+let pqIntermediate: X509Certificate | undefined;
 
-// Which hierarchy issued a client cert: the one whose intermediate certificate
-// (PKI_OUT/<hierarchy>/intermediate/intermediate.crt) it names as issuer and
-// key identifier. By certificate, not by CN, so the CAs can carry any name -
-// another test PKI (site/install/example-separate-pki.md) or a company's own
-// CA (example-enterprise-pki.md). The TLS layer has already checked the
-// signature chain; this only says which of the two it was. Read at first use
-// (npm run dev has no PKI) and kept; a rebuilt PKI needs a restart anyway.
-let intermediates: { classical: X509Certificate; pq: X509Certificate } | undefined;
+/** Why the client cert can't be accepted on its issuer's say, or what it is. */
+type Issued = { ok: true; hierarchy: "classical" | "pq" } | { ok: false; reason: string };
 
 /**
- * Which hierarchy issued a client cert, by issuer + key identifier (not CN).
- * Intermediates are read once at first use; a rebuilt PKI needs a restart.
- * @param cert - the peer certificate from the TLS socket.
+ * Which issuer signed a client cert (by certificate, not by CN, so CAs can
+ * carry any name), that it is one for people or the PQ one, and that the cert
+ * isn't on that issuer's CRL. The TLS layer's chain check doesn't say either:
+ * any CA under the same root passes it, and it never consults a CRL.
+ * @param peer - the peer certificate from the TLS socket.
  */
-function hierarchyFor(cert: PeerCertificate): "classical" | "pq" | undefined {
-  intermediates ??= {
-    classical: new X509Certificate(readFileSync(join(PKI_OUT, "classical", "intermediate", "intermediate.crt"))),
-    pq: new X509Certificate(readFileSync(join(PKI_OUT, "pq", "intermediate", "intermediate.crt"))),
-  };
-  const leaf = new X509Certificate(cert.raw);
-  if (leaf.checkIssued(intermediates.classical)) return "classical";
-  if (leaf.checkIssued(intermediates.pq)) return "pq";
-  return undefined;
+function issuedBy(peer: PeerCertificate): Issued {
+  const cert = new X509Certificate(peer.raw);
+  const issuer = issuerOf(cert);
+  if (issuer) {
+    if (issuer.role !== "users") return { ok: false, reason: "client certificate is not from a user CA" };
+    const state = revocationOf(issuer, cert.serialNumber);
+    if (state === "revoked") return { ok: false, reason: "client certificate revoked" };
+    if (state === "unavailable") return { ok: false, reason: "the issuer's revocation list is missing or out of date" };
+    return { ok: true, hierarchy: "classical" };
+  }
+  pqIntermediate ??= new X509Certificate(readFileSync(join(PKI_OUT, "pq", "intermediate", "intermediate.crt")));
+  if (!cert.checkIssued(pqIntermediate)) return { ok: false, reason: "client certificate issuer not recognized" };
+  if (isRevoked(cert.serialNumber, pqRevokedSerials())) return { ok: false, reason: "client certificate revoked" };
+  return { ok: true, hierarchy: "pq" };
 }
 
 // Device attestation is the one deliberate exception to "every request
@@ -111,8 +104,8 @@ export type CertCheck = { ok: true; context: MtlsContext } | { ok: false; reason
 /**
  * Every client-cert check, as a result instead of a thrown 401. (async DB lookup)
  * Checks: a peer cert was presented and chains (TLS layer, rejectUnauthorized
- * off in server.mjs so this can answer), hierarchy, fingerprint enrolled for an
- * active owner, and serial not on the CRL.
+ * off in server.mjs so this can answer), a users or PQ issuer, serial not on
+ * that issuer's CRL, and fingerprint enrolled for an active owner.
  * @param socket - the request's TLS socket.
  */
 export async function checkClientCert(socket: TLSSocket): Promise<CertCheck> {
@@ -128,12 +121,9 @@ export async function checkClientCert(socket: TLSSocket): Promise<CertCheck> {
     return { ok: false, reason: `client certificate not trusted: ${socket.authorizationError ?? "unknown error"}` };
   }
 
-  const hierarchy = hierarchyFor(cert);
-  if (!hierarchy) return { ok: false, reason: "client certificate issuer not recognized" };
-
-  if (isRevoked(cert.serialNumber, revokedSerials()[hierarchy])) {
-    return { ok: false, reason: "client certificate revoked" };
-  }
+  const issued = issuedBy(cert);
+  if (!issued.ok) return issued;
+  const { hierarchy } = issued;
 
   const fingerprint = cert.fingerprint256.replace(/:/g, "").toUpperCase();
   const [certRow] = await db.select().from(certs).where(eq(certs.fingerprintSha256, fingerprint)).limit(1);

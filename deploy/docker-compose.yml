@@ -174,6 +174,7 @@ services:
       - ../server/drizzle.config.ts:/app/drizzle.config.ts:ro
       - ../server/nuxt.config.ts:/app/nuxt.config.ts:ro
       - ../server/server.mjs:/app/server.mjs:ro
+      - ../server/tls-context.mjs:/app/tls-context.mjs:ro
       - ../server/package.json:/app/package.json:ro
       - ../server/package-lock.json:/app/package-lock.json:ro
       - ../server/tsconfig.json:/app/tsconfig.json:ro

@@ -107,6 +107,7 @@ browsers validate TLS leaf signatures classically, even over the hybrid-PQ key e
 | `classical/users/*.p12` | Your browser, to present a client cert for mTLS | **Yes**, browser cert store, one per identity you want to use (step 4) |
 | `classical/users/*.{crt,key}` | CLI clients (curl, Node scripts) - same identities in PEM form | No, pass them on the command line |
 | `classical/server/server.{crt,key}` | `server/server.mjs` - the TLS leaf it presents | No |
+| `classical/generations.json` | the server - which CAs may sign a person in, and where their certificate and CRL are | No |
 | `{classical,pq}/ca-bundle.pem` | `server.mjs` - which CAs it accepts *client* certs from | No |
 | `{classical,pq}/intermediate/intermediate.crl` | `server/middleware/mtls.ts` - revocation check, reread when the file changes (checked at most every 2 s) | No |
 | `pq/license/license-signing.{key,crt}` | the server, to sign ML-DSA licenses | No |

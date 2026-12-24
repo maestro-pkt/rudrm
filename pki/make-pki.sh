@@ -140,6 +140,11 @@ sign_with_ca "$CLASSICAL/ca" "$CLASSICAL/ca/root.key" "$CLASSICAL/ca/root.crt" s
   v3_intermediate_ca 5475 -
 
 cat "$CLASSICAL/intermediate/intermediate.crt" "$CLASSICAL/ca/root.crt" > "$CLASSICAL/ca-bundle.pem"
+# What the server trusts to issue people's certificates (server/utils/trust.ts).
+cat > "$CLASSICAL/generations.json" <<'EOF'
+{"root": "ca/root.crt", "generations": [{"id": "classical", "role": "users", "state": "issuing",
+  "certificate": "intermediate/intermediate.crt", "crl": "intermediate/intermediate.crl"}]}
+EOF
 
 # server TLS leaf (drm.local, localhost) - the one Nuxt's https entry presents
 openssl ecparam -name secp384r1 -genkey -noout -out "$CLASSICAL/server/server.key"
