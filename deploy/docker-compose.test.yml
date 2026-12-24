@@ -35,12 +35,20 @@ services:
       - ${SERVER_TLS_DIR:?test.env must set SERVER_TLS_DIR}:/tls:ro
       - ${CLASSICAL_TRUST_DIR:?test.env must set CLASSICAL_TRUST_DIR}:/trust:ro
       - ${DRM_DATA_DIR:-./data}/test_kms:/app/.kms
+      # Server integration coverage: Node writes V8 coverage JSON here when
+      # this service stops; deploy/ci/coverage-badge.mjs's header and ci.yml
+      # convert it with c8. Gitignored (coverage/ at the repo root). The shim
+      # makes server.mjs exit normally on SIGTERM so its coverage flushes.
+      - ../coverage/integration:/coverage
+      - ./ci/coverage-shim.cjs:/coverage-shim.cjs:ro
     ports:
       - '127.0.0.1:${TEST_APP_PORT:-18443}:8443'
     environment:
       PKI_OUT: /pki
       SERVER_TLS_DIR: /tls
       CLASSICAL_PKI_DIR: /trust
+      NODE_V8_COVERAGE: /coverage
+      NODE_OPTIONS: --require=/coverage-shim.cjs
       # The seeded certs' CN domain (seed.ts default stays rudrm.test for the dev stack).
       PKI_USER_DOMAIN: ${PKI_USER_DOMAIN:-rudrm.test}
       KMS_PROVIDER: file
