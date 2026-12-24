@@ -15,8 +15,8 @@ const banned: [string, RegExp][] = [
   ["a classical CA being made", /CN=[^"\n]*Classical (Root|Intermediate) CA/],
 ];
 // The agent's fixture is a public certificate of an old CA, for telling old from new; history pages
-// describe what was.
-const skipped = /^(agent\/tests-fixtures\/|site\/history\/|docs\/history\/|server\/drizzle\/)/;
+// describe what was, and the move runbook names what to remove.
+const skipped = /^(agent\/tests-fixtures\/|site\/history\/|docs\/history\/|server\/drizzle\/|site\/maintain\/move-to-rudrm-pki\.md$)/;
 
 describe("no classical CA", () => {
   const files = execFileSync("git", ["ls-files", "-z"], { cwd: repo, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
