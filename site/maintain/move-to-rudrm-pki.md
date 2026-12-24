@@ -8,7 +8,7 @@ It is a clean break. After the switch every old certificate is refused, so every
 one beforehand. The post-quantum PKI, the content, the accounts and the audit log all stay.
 
 Commands run from the repository root unless they say otherwise. The examples call the PKI folder
-`pki/out`.
+`pki/out`, and keep the new files outside the checkout, in `/srv/rudrm/`.
 
 ## Before you start
 
@@ -25,13 +25,14 @@ None of this changes what works today.
 
 1. **Send the new root to every browser**, by GPO, Intune or configuration management. It is the
    PKI's `root.crt`. Keep the old root in place.
-2. **Fetch the new CA certificates**, into a folder beside the old PKI. Take the new version's code
-   in a second checkout so the running one isn't touched:
+2. **Fetch the new CA certificates** into the trust folder the server will read. Take the new
+   version's code in a second checkout so the running one isn't touched. Make the folder yourself:
+   on Linux the old PKI folder belongs to root.
 
    ```sh
    git clone <your RUDRM repository> rudrm-new && cd rudrm-new
-   mkdir -p pki/out/trust
-   PKI_URL=http://pki.example.com:8080 PKI_ROOT_SHA256=<fingerprint> CLASSICAL_TRUST_DIR=../pki/out/trust \
+   sudo mkdir -p /srv/rudrm/trust /srv/rudrm/tls && sudo chown $(id -u):$(id -g) /srv/rudrm/trust /srv/rudrm/tls
+   PKI_URL=http://pki.example.com:8080 PKI_ROOT_SHA256=<fingerprint> CLASSICAL_TRUST_DIR=/srv/rudrm/trust \
      PKI_UID=$(id -u) PKI_GID=$(id -g) \
      docker compose -f deploy/docker-compose.trust-sync.yml run --rm --build trust-sync trust-sync once
    ```
@@ -40,7 +41,7 @@ None of this changes what works today.
    the new CAs:
 
    ```sh
-   cat rudrm-new/pki/out/trust/ca-bundle.pem rudrm/pki/out/classical/ca-bundle.pem > both.pem
+   cat /srv/rudrm/trust/ca-bundle.pem rudrm/pki/out/classical/ca-bundle.pem > both.pem
    ```
 
    Build the [MSI](/install/msi-build) with `-CaBundle both.pem`. The new agent takes the newest
@@ -48,7 +49,7 @@ None of this changes what works today.
 4. **Invite everyone in the certificate portal.** They import their `.p12` beside their old
    certificate, and keep picking the old one until the switch. Download each person's `.crt`.
 5. **Issue the server's certificates** on the PKI's machine, and copy them to the RUDRM host as
-   `server.crt`, `server.key`, `admin.crt` and `admin.key` in one folder, outside the checkout:
+   `server.crt`, `server.key`, `admin.crt` and `admin.key` in `/srv/rudrm/tls`:
 
    ```sh
    scripts/pki.sh cert service drm.example.com --out /srv/rudrm/tls
@@ -80,7 +81,7 @@ Allow an hour, and tell people. Run these in the checkout that serves the instan
 3. **Edit `deploy/.env`:**
 
    ```ini
-   CLASSICAL_TRUST_DIR=../pki/out/trust
+   CLASSICAL_TRUST_DIR=/srv/rudrm/trust
    SERVER_TLS_DIR=/srv/rudrm/tls
    PROXY_TLS_DIR=/srv/rudrm/tls
    PKI_URL=http://pki.example.com:8080
@@ -92,8 +93,7 @@ Allow an hour, and tell people. Run these in the checkout that serves the instan
    ```
 
    Keep any other files your `COMPOSE_FILE` already lists, and add `docker-compose.trust-sync.yml`
-   to them. Create the trust folder if step 2 above made it somewhere else:
-   `mkdir -p ../pki/out/trust`.
+   to them.
 4. **Start it and migrate:**
 
    ```sh
@@ -109,12 +109,12 @@ Allow an hour, and tell people. Run these in the checkout that serves the instan
      "update certs set revoked_at = now() where issuer = 'classical' and revoked_at is null"
    ```
 
-6. **Enroll the first administrator.** Copy their `.crt` into the PKI folder, which the server can
-   read, and seed it:
+6. **Enroll the first administrator.** Put their `.crt` in the trust folder, which the server reads,
+   and seed it:
 
    ```sh
-   mkdir -p ../pki/out/admins && cp /path/to/admin@example.com.crt ../pki/out/admins/
-   docker compose exec -T -e SEED_ADMIN_CERT=/pki/admins/admin@example.com.crt nuxt-mtls npm run db:seed
+   cp /path/to/admin@example.com.crt /srv/rudrm/trust/
+   docker compose exec -T -e SEED_ADMIN_CERT=/trust/admin@example.com.crt nuxt-mtls npm run db:seed
    ```
 
 7. **Enroll everyone else.** The administrator signs in with the new certificate and uses
@@ -123,7 +123,7 @@ Allow an hour, and tell people. Run these in the checkout that serves the instan
 ## Check it
 
 - An old certificate gets a `401`; a new one signs in.
-- `docker compose logs trust-sync` shows the files it wrote and no `trust-sync:` errors.
+- `docker compose logs trust-sync` shows no errors. It stays quiet while nothing has changed.
 - The agent on one PC signs in and opens a protected item (Tier E).
 - Office clips still work.
 
@@ -137,7 +137,7 @@ cd deploy
 docker compose down
 git checkout "$(cat ../before-pki.commit)"
 cp .env.before-pki .env
-# Restore the data folder from the copy made in step 1 of the switch.
+# Put back the data folder copied in step 1 of the switch, keeping file owners (sudo cp -a).
 docker compose up -d --build
 ```
 
