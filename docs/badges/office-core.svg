@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="154" height="20" role="img" aria-label="office core coverage: 55%">
+  <title>office core coverage: 55%</title>
+  <rect width="121" height="20" fill="#555"/>
+  <rect x="121" width="33" height="20" fill="#fe7d37"/>
+  <g fill="#fff" font-family="Verdana,Geneva,sans-serif" font-size="11">
+    <text x="5" y="14" textLength="111" lengthAdjust="spacingAndGlyphs">office core coverage</text>
+    <text x="126" y="14" textLength="23" lengthAdjust="spacingAndGlyphs">55%</text>
+  </g>
+</svg>

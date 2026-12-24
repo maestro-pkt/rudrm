@@ -1,5 +1,7 @@
 # RUDRM
 
+[![Build Status](https://git.thegoobs.com/pest/rudrm/badges/workflows/ci.yml/badge.svg)](https://git.thegoobs.com/pest/rudrm/actions) [![Server Unit Coverage](docs/badges/server-unit.svg)](https://git.thegoobs.com/pest/rudrm/actions) [![Server Integration Coverage](docs/badges/server-integration.svg)](https://git.thegoobs.com/pest/rudrm/actions) [![Agent Coverage](docs/badges/agent.svg)](https://git.thegoobs.com/pest/rudrm/actions) [![Office Core Coverage](docs/badges/office-core.svg)](https://git.thegoobs.com/pest/rudrm/actions) [![Latest Release](https://git.thegoobs.com/pest/rudrm/badges/release.svg)](https://git.thegoobs.com/pest/rudrm/releases) [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
 **RUDRM** (*roo-drum*): **R**easonable **U**se **D**igital **R**ights **M**anagement.
 
 RUDRM lets the person who writes something decide who may read it, for how long, and whether they may
