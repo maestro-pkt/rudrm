@@ -107,3 +107,29 @@ In RUDRM the TPM is what makes a “device” a physical machine instead of a co
 - It stops cloning a device, not misuse on the device: an enrolled person on an enrolled machine can still view/clip within their rights, and a phone camera / kernel capture tool remains out of scope.
 - Default is off, so out of the box the server gets (1) but cannot distinguish (2)/(3) — a software key still works unless DEVICE_REQUIRE_TPM=1. VMs without a maker EK cert, ECC-only EKs, and PCs whose boot manager isn’t Windows-authorized will fail require until an admin exempts them (audited, site/configure/devices.md:65-76).
   Rollout implication: report first across the fleet, populate DEVICE_EK_CA_DIR, then require.
+
+## Start a windows runner in forgejo
+
+- is there any way to save the windows runners state so that it doesn't install from scratch everytime? or would that be a bad idea?
+
+```
+It already saves its state, and keeping it isn't a bad idea. The VM's disk lives in the docker2_windows_runner_storage volume. But it's only treated as installed once a file called windows.boot exists, and the runner's image writes that only when the container stops cleanly after Windows has booted. Yours has no such file, so the next start installed Windows again.
+
+This affects what you just did. Today's start created a new disk and is reinstalling now, so the old install is gone. This one also won't register itself: the registration token file, runner.env, was removed after the first install, as the script advises. I'd start over with a new token:
+
+cd /home/me/docker2
+docker rm -f windows-runner
+docker volume rm docker2_windows_runner_storage     # deletes the VM disk; Windows downloads again
+scripts/forgejo-runners.sh prepare-windows          # writes a new runner.env
+scripts/compose.sh up -d windows-runner
+
+Wait until scripts/forgejo-runners.sh list shows win11 with a current time. Then do the one clean stop that makes it stick:
+
+docker stop -t 120 windows-runner && docker start windows-runner
+docker run --rm -v docker2_windows_runner_storage:/s:ro alpine ls /s    # should list windows.boot
+rm /home/me/appdata2/windows-runner/oem/runner.env
+
+After that, reboots and restarts should reuse the installed system. You may see the old win11 entry left over in Forgejo, which you can delete.
+
+The tradeoff with a persistent runner: whatever one job leaves behind, the next one sees. That's fine while only you can run code on it. Sign-up is disabled on your Forgejo, which matters now that the repos are public. Keep it that way, because these runners serve every repo on the instance.
+```

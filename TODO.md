@@ -13,13 +13,28 @@ TODO:
 - [ ] set up push from forgejo to github
 - [ ] make github create the static landing page/docs site.
 
-- [ ] we own rudrm.org, so set it up behind traefik and add a cloudflare tunnel for it.
-- [ ] set up example.rudrm.org for people to experiment with
-- [ ] set up pki.rudrm.org for people to experiment with that offers 1 week keys
+- [x] we own rudrm.org, so set it up behind traefik and add a cloudflare tunnel for it.
+
+We now own the domain rudrm.org through cloudflare.
+
+Develop a plan that:
+
+- [x] adds it to our cloudflare tunnel
+- [x] configures traefik in /home/me/docker2 to send \*.rudrm.org to the right places
+- [x] we need pki.rudrm.org configured to point to the containers from /home/me/dev/PKI
+- [x] we need pki-docs.rudrm.org configured to point to the compiled vitepress from /home/me/dev/PKI/docs. This is probably an nginx container.
+- [x] we need example.rudrm.org pointed to the docker image from here. This will be the full setup.ps1
+- [x] we need rudrm.org set up to point to a compiled/built vitepress from ./site. This is probably an nginx container.
+- [x] configure up pki.rudrm.org for people to experiment with that offers 1 week keys
+  - [x] the pki certificates should only last one week
+
+- [x] add a "try RUDRM" link to the main page on rudrm.org. that link should take the user to a page that explains our demo setup, it explains why mTLS is necessary, explains that we have set up a sample pki infrastructure to let people try RUDRM out. Show them diagrams of the infrastructure and give them a guided tour (with screenshots) of what to type in each page.
+- [x] make sure the SBOM is available as part of the rudrm.org documentation
+- [x] Add AI guided caveat to README.md and the rudrm.org and pki-docs.rudrm.org. Explain that I have 30+ years of development experience building large and small software systems. I guided and evaluated what the AI produced; but AI was used in the development of both RUDRM and our local PKI infrastructure.
 
 - [ ] check licenses of bundled software
 - [x] consider a SBOM (software bill of materials)
-- [ ] Add AI guided caveat to README.md. 30+ years of dev guiding and evaluating what the AI produced.
+
 - [x] add LICENSE to installer
 
 - [x] I dont love how the marketing plan changed the landing page to focus on the content owner turning content off. The point of RUDRM is to enable some back and forth between the end-user and the content creators. Yes, the content creators can turn content off whenever they want; but they can do that with any other DRM. RUDRM tries to strike a balance between what a user may want/need to do with content and the content creator maintaining awareness and control; but flexible control.
@@ -30,10 +45,11 @@ TODO:
 
 - [x] Write a setup script that walks a user through the entire setup process: optionally checks out the code or does a pull, asks questions about domain, sets up the pki, uses openbao/evian KMS, builds and starts the server, builds msi installer for that domain, asks about configuration settings along the way. The end result should be a fully functional and running RUDRM instance
 
-- [ ] A new use case for rudrm is community theater and the script licensing companies. The major companies (MTI and concord) license works, sell scripts, etc and for the newer big shows like Frozen Broadway they require that the scripts be returned. RUDRM would be a great way to license the work and as cast, crew, stage managers, etc come and go for the theater and the company to manage the back and forth.
+- [x] A new use case for rudrm is community theater and the script licensing companies. The major companies (MTI and concord) license works, sell scripts, etc and for the newer big shows like Frozen Broadway they require that the scripts be returned. RUDRM would be a great way to license the work and as cast, crew, stage managers, etc come and go for the theater and the company to manage the back and forth.
   - [ ] One thing missing from RUDRM for this to be useful is being able to annotate/markup the protected content.
 
-- [ ] evaluate the security of this project. how content is protected and controled.
+- [x] would anything from this article (https://blog.openziti.io/effortless-docker-management-with-private-web-access) help improve the security of our pki application?
+- [x] evaluate the security of this project. how content is protected and controled.
 
 ---
 
@@ -171,6 +187,20 @@ But there isn't anything listening on 4443 after I run ~/dev/rudrm/deploy$ docke
 - [x] In the office add-in, when clicking on a list item in "protected regions in this document", the document should scroll to that protected item and highlight it.
 - [x] Would the RUDRM approach also work with MS Outlook? Could clips or documents be shared via outlook and still validated by the RUDRM backend before the recipient would be exposed to the content? Or if the recipient wasn't authorized, a message would be displayed in place of the content?
   - [x] Answered: yes for classic desktop Outlook (third VSTO sibling to Word/PowerPoint); the email carries a key-free stub (placeholder + content/range reference, no grant/license/ciphertext) and the server validates the _reader_ (cert + device + current access) at read time — unauthorized readers see the placeholder. New Outlook / web / mobile get stub + viewer link only. Design drafted: `site/history/outlook-clip-design.md` (steps, acceptance, threat-model deltas T-30/T-18/T-43, docs+marketing updates). Not built.
+
+- [ ] The web versions of office says:
+
+```
+Yes, Microsoft 365 (Office) on the web supports modern web add-ins across apps like Word, Excel, PowerPoint, and Outlook. However, it does not support legacy desktop plug-ins (such as COM or VSTO add-ins).
+
+What Is Supported vs. Not Supported
+
+• Web Add-ins (Supported). Built using standard web technologies (HTML, JavaScript), these run directly inside your browser's task pane and work seamlessly across web and desktop versions.
+
+Browser Extensions (Limited/Third-Party). You can use third-party browser extensions (like Grammarly or Zotero) in Chrome or Edge while working in Office on the web, though Microsoft retired its own official "Microsoft 365 browser extension" in early 2024.
+```
+
+- [ ] So could we combine what O365 supports with a browser plugin and use its background to communicate with the rudrm-agent? Either over a named pipe or a local socket/local http server to allow the web O365 word/powerpoint/outlook to talk to the agent?
 
 ## Misc
 
