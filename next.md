@@ -13,9 +13,9 @@ Run commands as yourself, in a normal terminal (some ask questions). Stop at the
 |---|---|
 | `rudrm.org`, `pki-docs.rudrm.org` | Live |
 | `pki.rudrm.org`, `pki-login.rudrm.org` | Live: anyone can get a one-week certificate |
-| `example.rudrm.org` | Live, but with its own CA, so **certificates from `pki.rudrm.org` don't sign in there** |
+| `example.rudrm.org` | Live, and takes certificates from `pki.rudrm.org`. Its own certificate is from Let's Encrypt |
 | Merging into `main` | Done on 25 December 2026, in both repositories |
-| <https://rudrm.org/try> | Live. Its last steps work once Part 1 below is done |
+| <https://rudrm.org/try> | Live |
 
 ---
 
@@ -37,6 +37,8 @@ You do three things:
 3. At the end, type your `sudo` password, so that the example starts at boot.
 
 It does the rest: the ceremony, both CAs, the portal, the server's certificates, RUDRM itself, letting in visitors who have a certificate from `pki.rudrm.org`, and weekly renewal of the server's certificates.
+
+**Every demo gets Let's Encrypt certificates for the names visitors open**, so that nobody sees a browser warning or has to install a demo root. The container `rudrm-pki-cert` in docker2 gets and renews them, and the script connects the example to its own. For a demo under another name, first add that name to `compose/apps/rudrm-edge.yml`. The demo's own PKI still issues the visitors' certificates.
 
 If it stops, fix what it says and run it again. It starts from the beginning.
 
