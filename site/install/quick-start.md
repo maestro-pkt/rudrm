@@ -19,7 +19,8 @@ Tier E rules, shows a summary, and then:
 
 1. clones the repository, or offers a `git pull` if you run it from a checkout;
 2. builds the post-quantum hierarchy, and either makes the test PKI or fetches your PKI's CA
-   certificates and revocation lists;
+   certificates and revocation lists. With a PKI on the same computer, it also has the server's
+   certificates issued and gets the administrators' from the portal;
 3. writes `deploy/.env` and `server/.env`, builds the images and starts the stack;
 4. creates the database and the administrators, and with the test PKI signs in as each through the
    front door to check it works;

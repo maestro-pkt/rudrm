@@ -14,193 +14,39 @@ Run commands as yourself, in a normal terminal (some ask questions). Stop at the
 | `rudrm.org`, `pki-docs.rudrm.org` | Live |
 | `pki.rudrm.org`, `pki-login.rudrm.org` | Live: anyone can get a one-week certificate |
 | `example.rudrm.org` | Live, but with its own CA, so **certificates from `pki.rudrm.org` don't sign in there** |
-| Merging (step 1 of Part 1) | Done on 25 December 2026, in both repositories, PKI `phase-4` included. Start at step 2 |
+| Merging into `main` | Done on 25 December 2026, in both repositories |
+| <https://rudrm.org/try> | Live. Its last steps work once Part 1 below is done |
 
 ---
 
 # Part 1: Get the PKI and RUDRM live
 
-The demo's Services CA may only certify `demo.rudrm.org`, and that list can't be changed. So the demo PKI gets a new ceremony, and the example is reinstalled on top of it. **Everything in both is thrown away**: demo certificates people already have, and anything in the example.
-
-I rehearsed steps 2 to 5 on 2026-12-24 with a throwaway copy, except the portal parts: ceremony, import, server certificates, `setup.ps1`, administrator sign-in and renewal all worked.
-
-## 1. Merge the branches
-
-Merge normally. **Don't squash or rebase**: RUDRM builds from a specific PKI commit (`7f3a393`), which must stay in the history.
-
-First let the other Claude sessions finish and commit what they are doing in these repositories.
-
-PKI:
+One command clears the demo PKI and the example, and builds both again, already connected:
 
 ```sh
-cd /home/me/dev/PKI
-git status                      # must be clean, on phase-5
-git push origin phase-5
-git switch main
-git merge --ff-only phase-5
-git merge --no-edit demo-mode   # merged cleanly in a test
-git push origin main
-git switch phase-5
+cd /home/me/docker2
+./scripts/rudrm-demo.sh
 ```
 
-RUDRM. Your checkout has uncommitted changes in `HOWTO.md`, which the branch changes too, so commit those first:
+**Everything in both goes**: certificates people already have stop working, and so does anything in the example. The old folders are moved to `/home/me/rudrm-demo-old`, not deleted.
 
-```sh
-cd /home/me/dev/rudrm
-git add HOWTO.md TODO.md next.md
-git commit -m "docs: notes and next steps"
-git pull --no-rebase
-git merge --no-edit site-try-rudrm      # contains pki-phase-3 too
-git push origin main
-```
+You do three things:
 
-**Don't rebuild `rudrm.org` until step 9.** Its new Try RUDRM page describes what works only after step 6.
+1. Give your email address, and type `start over`.
+2. Open the link it prints. Make your certificate, save the `.p12` and its password, and import it into your browser. The script notices by itself and goes on.
+3. At the end, type your `sudo` password, so that the example starts at boot.
 
-- [ ] CI passes on both `main` branches: <https://git.thegoobs.com/pest/pki/actions>, <https://git.thegoobs.com/pest/rudrm/actions>
+It does the rest: the ceremony, both CAs, the portal, the server's certificates, RUDRM itself, letting in visitors who have a certificate from `pki.rudrm.org`, and weekly renewal of the server's certificates.
 
-## 2. New ceremony for the demo PKI
+If it stops, fix what it says and run it again. It starts from the beginning.
 
-This takes `pki.rudrm.org` down for a few minutes. The old state is moved aside, not deleted.
+> **Visitors can store files on your server**, up to 200 new people a day. Look at the example's content and disk space now and then. To stop new sign-ups, empty `DEMO_ENROLL_DOMAIN` in `/home/me/rudrm-example/deploy/.env` and run `docker compose up -d` there.
 
-```sh
-cd /home/me/rudrm-pki-demo
-docker compose down
-OLD=/home/me/rudrm-pki-demo-old
-mkdir -m 700 "$OLD"
-mv data secrets ceremony/copy-a ceremony/copy-b ceremony/root-out ceremony/bundles "$OLD"/
-
-scripts/pki.sh init-host
-ceremony/run.sh
-```
-
-`run.sh` asks for your name, the date, and a new passphrase of at least 16 characters, then that passphrase several more times. The Services CA will now cover `demo.rudrm.org`, `example.rudrm.org`, `rudrm.internal` and `logs.localhost`.
-
-Import the CAs and start:
-
-```sh
-FP=$(openssl x509 -in ceremony/root-out/root.crt -noout -fingerprint -sha256 | cut -d= -f2)
-echo "$FP"                      # you need this in step 5
-scripts/pki.sh import ceremony/bundles/users-g1-p384.bundle.age --root-sha256 "$FP"
-scripts/pki.sh import ceremony/bundles/services-g1-p384.bundle.age --root-sha256 "$FP"
-
-docker compose up -d --wait postgres users-ca services-ca
-scripts/pki.sh portal init
-docker compose up -d --wait
-```
-
-- [ ] <https://pki.rudrm.org> shows the new fingerprint
-
-## 3. Get your administrator certificate
-
-Use the address you want to be administrator with:
-
-```sh
-scripts/pki.sh portal admin add you@example.com
-scripts/pki.sh portal invite you@example.com
-```
-
-1. Open the link it prints. Save the `.p12` and its password, and import it into your browser.
-2. Open <https://pki-login.rudrm.org/me>, choose that certificate, and select **Download .crt**. Copy the `.crt` to this server, for example to `/home/me/admin.crt`.
-
-## 4. Issue the example's server certificates
-
-```sh
-mkdir -m 700 /home/me/rudrm-example-tls
-cd /home/me/rudrm-pki-demo
-scripts/pki.sh cert service example.rudrm.org --out /home/me/rudrm-example-tls
-scripts/pki.sh cert service logs.rudrm.internal logs.localhost --out /home/me/rudrm-example-tls
-
-cd /home/me/rudrm-example-tls
-mv example.rudrm.org.crt server.crt
-mv example.rudrm.org.key server.key
-mv logs.rudrm.internal.crt admin.crt
-mv logs.rudrm.internal.key admin.key
-```
-
-## 5. Reinstall the example
-
-Setup can't convert an instance that has the old built-in CA, so start with a new one:
-
-```sh
-cd /home/me/rudrm-example/deploy && docker compose down
-mv /home/me/rudrm-example /home/me/rudrm-example-old
-
-git clone https://git.thegoobs.com/pest/rudrm.git /home/me/rudrm-example
-cd /home/me/rudrm-example
-
-# Without this, RustFS stops with "permission denied", as it did last time.
-mkdir -p deploy/data/{rustfs_data,rustfs_logs,prometheus_data,grafana_data}
-docker run --rm -v "$PWD/deploy/data:/d" alpine sh -c \
-  'chown 10001:10001 /d/rustfs_data /d/rustfs_logs; chown 65534:65534 /d/prometheus_data; chown 472:472 /d/grafana_data'
-
-COMPOSE_PROJECT_NAME=rudrm-example pwsh ./setup.ps1
-```
-
-| Question | Answer |
-|---|---|
-| Pull the latest version first? | `n` |
-| Where do certificates come from? | `2`, a running RUDRM PKI |
-| Organization name | `RUDRM Demo` |
-| PKI address | `http://pki.rudrm.org` |
-| Fingerprint of the root | the one from step 2 |
-| Address of the certificate portal | `https://pki.rudrm.org` |
-| Folder holding `server.crt`… | `/home/me/rudrm-example-tls` |
-| Administrator email | the address from step 3 |
-| Other administrators | Enter |
-| That person's `.crt` file | `/home/me/admin.crt` |
-| Key storage | `1`, OpenBao |
-| Should other computers reach this server? | `y` |
-| **HTTPS port** | **`8446`** (Traefik sends `example.rudrm.org` there) |
-| Data folder, OpenBao's keys | Enter, Enter |
-| OpenSearch | `n` |
-| Prometheus and Grafana | `n`, or `y` if you want them |
-| Which PCs may use Tier E | `1` |
-| Refuse PCs without a TPM key | `y` |
-
-It prints the address with `:8446`. Visitors use <https://example.rudrm.org>, without a port.
-
-## 6. Let visitors in by themselves
-
-By default an administrator must enroll each person. For the demo, turn that off:
-
-```sh
-cd /home/me/rudrm-example/deploy
-echo 'DEMO_ENROLL_DOMAIN=demo.rudrm.org' >> .env
-docker compose up -d
-```
-
-Anyone with a certificate from the `pki.rudrm.org` start page is now added the first time they sign in. They can create and receive items, but are never administrators.
-
-> **This lets strangers store files on your server**, up to 200 new people a day. Keep nothing of value in the example, look at its content and disk space now and then, and remove the line and run `docker compose up -d` again to stop new sign-ups.
-
-## 7. Keep it running
-
-Start the example at boot:
-
-```sh
-sudo cp /home/me/docker2/config/rudrm-example/rudrm-example.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable rudrm-example
-```
-
-Renew its server certificates every week (they last 90 days). Run `crontab -e` and add:
-
-```
-0 3 * * 1  PKI_REPO=/home/me/rudrm-pki-demo /home/me/rudrm-example/deploy/renew-certs.sh
-```
-
-Your own certificate lasts **one week** too, like everyone's from this PKI. Before it expires: make a new one at <https://pki-login.rudrm.org/me>, download its `.crt`, and add it at `https://example.rudrm.org/certificate` while still signed in with the old one. If you miss it, invite yourself again as in step 3, then:
-
-```sh
-cp /home/me/admin.crt /home/me/rudrm-example/pki/out/trust/
-cd /home/me/rudrm-example/deploy
-docker compose exec -T -e SEED_ADMIN_CERT=/trust/admin.crt nuxt-mtls npm run db:seed
-```
-
-## 8. Check it
+## Check it
 
 - [ ] <https://example.rudrm.org> signs you in as administrator. Trust `http://pki.rudrm.org/root.crt` in your browser first, or accept its warning
 - [ ] Without a certificate, it doesn't sign you in
-- [ ] In another browser profile, get a certificate from the `pki.rudrm.org` start page. It signs in at the example without your help, and can't open **Admin**
+- [ ] In another browser profile, follow <https://rudrm.org/try> as a visitor would. The certificate signs in at the example without your help, and can't open **Admin**
 - [ ] The example opens from a phone hotspot, with Wi-Fi off
 - [ ] From the hotspot, Forgejo refuses the direct route. This must print `403`; if it prints `200`, remove the port forward for 443:
 
@@ -209,18 +55,21 @@ docker compose exec -T -e SEED_ADMIN_CERT=/trust/admin.crt nuxt-mtls npm run db:
   ```
 
 - [ ] After a reboot, all five `rudrm.org` names come back
-- [ ] After a week without problems, delete `/home/me/rudrm-pki-demo-old` and `/home/me/rudrm-example-old` (the second needs `sudo`)
+- [ ] After a week without problems, delete `/home/me/rudrm-demo-old` (needs `sudo`)
 
-## 9. Publish the Try RUDRM page
+## Your own certificate lasts a week
 
-Only when the visitor check above passes. The sites are built from `/home/me/dev/rudrm` and `/home/me/dev/PKI`, as they are checked out, so both must be on `main` (`git switch main`):
+Like everyone's from this PKI. Before it expires, make a new one at <https://pki-login.rudrm.org/me>, download its `.crt`, and add it at `https://example.rudrm.org/certificate` while still signed in with the old one.
+
+If you miss that, invite yourself again, make the certificate, and hand it to the example:
 
 ```sh
-cd /home/me/docker2
-./scripts/up.sh --build rudrm-site rudrm-pki-docs
+cd /home/me/rudrm-pki-demo
+scripts/pki.sh portal invite you@example.com
+scripts/pki.sh portal certificate you@example.com --out /home/me/rudrm-example/pki/out/admins/you@example.com.crt
+cd /home/me/rudrm-example/deploy
+docker compose exec -T -e SEED_ADMIN_CERT=/pki/admins/you@example.com.crt nuxt-mtls npm run db:seed
 ```
-
-- [ ] Follow <https://rudrm.org/try> yourself, as a visitor would
 
 ---
 
@@ -439,42 +288,40 @@ scripts/pki.sh portal admin add you@example.com
 scripts/pki.sh portal invite you@example.com
 ```
 
-Open the link, import the `.p12`, then download your `.crt` from <https://id.rudrm.org/me> and copy it to the server.
+Open the link, make the certificate, save the `.p12` and its password, and import it. Setup gets the public part from the portal by itself.
 
 ## 10. Install RUDRM
 
 ```sh
-mkdir -m 700 /srv/rudrm/tls
-cd /opt/pki
-scripts/pki.sh cert service drm.rudrm.org --out /srv/rudrm/tls
-scripts/pki.sh cert service logs.rudrm.internal logs.localhost --out /srv/rudrm/tls
-cd /srv/rudrm/tls
-mv drm.rudrm.org.crt server.crt; mv drm.rudrm.org.key server.key
-mv logs.rudrm.internal.crt admin.crt; mv logs.rudrm.internal.key admin.key
-
 git clone https://git.thegoobs.com/pest/rudrm.git /srv/rudrm/app
 cd /srv/rudrm/app
-mkdir -p deploy/data/{rustfs_data,rustfs_logs,prometheus_data,grafana_data}
-docker run --rm -v "$PWD/deploy/data:/d" alpine sh -c \
-  'chown 10001:10001 /d/rustfs_data /d/rustfs_logs; chown 65534:65534 /d/prometheus_data; chown 472:472 /d/grafana_data'
 COMPOSE_PROJECT_NAME=rudrm pwsh ./setup.ps1
 ```
 
-Answer as in the [table in Part 1](#5-reinstall-the-example), except:
-
 | Question | Answer |
 |---|---|
+| Pull the latest version first? | `n` |
+| Where do certificates come from? | `2`, a running RUDRM PKI on this computer |
 | Organization name | your organization |
-| PKI address | `http://crl.rudrm.org` |
-| Fingerprint of the root | from your paper |
-| Address of the certificate portal | `https://id.rudrm.org` |
-| Folder holding `server.crt`… | `/srv/rudrm/tls` |
+| Folder of the PKI | `/opt/pki`. Compare the fingerprint it shows with your paper |
+| Name people will open this server by | `drm.rudrm.org` |
+| Administrator email | the address from step 9 |
+| Other administrators | Enter |
+| Key storage | `1`, OpenBao |
+| Should other computers reach this server? | `y` |
+| HTTPS port | **`8446`** (step 7 sends the name there) |
+| Data folder | Enter |
 | Folder for OpenBao's keys | a folder on **another disk** than the data, such as `/srv/rudrm-keys` |
+| OpenSearch, Prometheus and Grafana | as you like |
+| Which PCs may use Tier E | `1` |
+| Refuse PCs without a TPM key | `y` |
+
+It issues the server's certificates into `deploy/tls`.
 
 Then:
 
 - [ ] Move `openbao/recovery/recovery.key` out of the keys folder to offline storage. A RUDRM upgrade or a certificate change may ask for it
-- [ ] Copy `/home/me/docker2/config/rudrm-example/rudrm-example.service` to the new server, change its description, user and `WorkingDirectory` (`/srv/rudrm/app/deploy`), and enable it, so RUDRM starts at boot
+- [ ] Copy `/home/me/docker2/config/rudrm-demo/rudrm-example.service` to the new server, change its description, user and `WorkingDirectory` (`/srv/rudrm/app/deploy`), and enable it, so RUDRM starts at boot
 
 ## 11. Automate the upkeep
 
@@ -483,7 +330,7 @@ Then:
 ```
 15 2 * * *    cd /opt/pki && scripts/pki.sh backup
 */15 * * * *  cd /opt/pki && scripts/pki.sh status >/dev/null || scripts/pki.sh status
-0 3 * * 1     PKI_REPO=/opt/pki /srv/rudrm/app/deploy/renew-certs.sh
+0 3 * * 1     /srv/rudrm/app/deploy/renew-certs.sh
 30 3 * * 1    cd /opt/pki && scripts/pki.sh cert renew secrets/portal/id.rudrm.org.crt secrets/portal/id.rudrm.org.key && docker compose restart portal
 ```
 
@@ -527,6 +374,6 @@ When someone leaves, disable them in **both** the portal and RUDRM.
 # What wasn't tested
 
 - Part 2 as a whole. Its PKI and RUDRM steps come from the runbooks and from the Part 1 rehearsal; the routes in step 7 are modelled on the ones running now
-- Step 6 of Part 1 on a running instance. The feature's own tests pass, with the rest of the API suite
-- Portal steps in Part 1 after the new ceremony. They are the same commands that set up today's demo
-- Anything on Windows by hand, and a move of an existing instance with real data (`site/maintain/move-to-rudrm-pki.md`)
+- Making a certificate by hand in the browser during Part 1. The rehearsal, on throwaway copies, used a script for that. It then signed in as administrator and as a visitor
+- `setup.ps1` with a PKI on the same computer, on Windows. It was tested on Linux
+- Moving an existing instance with real data (`site/maintain/move-to-rudrm-pki.md`)

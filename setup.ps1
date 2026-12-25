@@ -18,8 +18,11 @@
 
   Certificates for browsers, the web server and people come from one of two places:
     a test PKI  made here, for trying RUDRM on this computer only: its keys are readable
-    your PKI    a running RUDRM PKI, by its address and root fingerprint; you bring the web
-                server's certificate and each administrator's .crt from it
+    PKI here    a running RUDRM PKI on this computer, by its folder; the script reads its address
+                and root, has it issue the web server's certificate, and gets each
+                administrator's certificate from its portal
+    your PKI    a running RUDRM PKI elsewhere, by its address and root fingerprint; you bring the
+                web server's certificate and each administrator's .crt from it
   This script makes no classical CA. For a company CA, use site/install/example-enterprise-pki.md.
 
   The server part needs only Git and Docker with Compose v2.20+. On Linux, run it with PowerShell 7
@@ -193,7 +196,7 @@ foreach ($name in 'PKI_DIR', 'COMPOSE_FILE', 'COMPOSE_PATH_SEPARATOR', 'COMPOSE_
   'OPENSEARCH_ADMIN_PASSWORD', 'VECTOR_OPENSEARCH_PASSWORD', 'AUDIT_SHIP_TOKEN',
   'POSTGRES_PASSWORD', 'AUDIT_DB_PASSWORD', 'METRICS_DB_PASSWORD', 'RUSTFS_ROOT_PASSWORD', 'S3_SECRET_KEY',
   'OPENBAO_DB_PASSWORD', 'SERVER_DATABASE_URL', 'CLASSICAL_TRUST_DIR', 'SERVER_TLS_DIR', 'PROXY_TLS_DIR', 'PKI_URL',
-  'PKI_ROOT_SHA256', 'PKI_PORTAL_URL', 'TESTKIT_DIR') {
+  'PKI_ROOT_SHA256', 'PKI_PORTAL_URL', 'PKI_REPO', 'DEMO_ENROLL_DOMAIN', 'TESTKIT_DIR') {
   if (Test-Path "Env:$name") {
     Write-Problem "$name is set in this shell and would override deploy/.env; ignoring it. Remove it from your profile if it comes back."
     Remove-Item "Env:$name"
@@ -247,8 +250,13 @@ if (Test-Path (Join-Path $pki 'classical')) {
 
 $source = Read-Choice 'Where do certificates for browsers, the web server and people come from?' @(
   @('test', 'A test PKI made now. This computer only: its keys are readable'),
-  @('pki', 'A running RUDRM PKI (you need its address and its root fingerprint)')
-) $(if ("$($current['COMPOSE_FILE'])" -match 'trust-sync') { 'pki' } else { 'test' })
+  @('local', 'A running RUDRM PKI on this computer (you need only its folder)'),
+  @('pki', 'A running RUDRM PKI elsewhere (you need its address and its root fingerprint)')
+) $(if ($current['PKI_REPO']) { 'local' } elseif ("$($current['COMPOSE_FILE'])" -match 'trust-sync') { 'pki' } else { 'test' })
+# Both kinds of running PKI are used alike; on this computer the script also does what you would there.
+$pkiHere = $source -eq 'local'
+if ($pkiHere) { $source = 'pki' }
+$demoDomain = ''
 $trustDir = if ($source -eq 'test') { 'web' } else { 'trust' }
 $trust = Join-Path $pki $trustDir
 $pqComplete = Test-Path (Join-Path $pki 'pq/license/license-signing.crt')
@@ -264,6 +272,32 @@ function Read-Path([string]$Question, [string]$Default, [string[]]$Holding) {
     Write-Problem "Not found: $(if ($missing[0]) { Join-Path $path $missing[0] } else { $path })"
     $Default = ''
   }
+}
+
+# Runs a command of the PKI on this computer. Its output is shown; $LASTEXITCODE says how it went.
+function Invoke-Pki([string[]]$Arguments) {
+  $ours = $env:COMPOSE_PROJECT_NAME   # RUDRM's, which would beat the name in the PKI's own .env
+  $env:COMPOSE_PROJECT_NAME = $null
+  try {
+    if ($onWindows) { pwsh -NoProfile -File (Join-Path $pkiRepo 'scripts/pki.ps1') @Arguments | Out-Host }
+    else { & (Join-Path $pkiRepo 'scripts/pki.sh') @Arguments | Out-Host }
+  } finally { $env:COMPOSE_PROJECT_NAME = $ours }
+}
+
+# The .crt that the portal of the PKI on this computer issued someone. Invites them if there is none.
+function Get-PortalCertificate([string]$Who, [string]$Folder) {
+  $file = Join-Path $Folder "$Who.crt"
+  Write-Host "Looking for the certificate of $Who in the portal."
+  Invoke-Pki 'portal', 'certificate', $Who, '--out', $file
+  if ($LASTEXITCODE -eq 0) { return $file }
+  Invoke-Pki 'portal', 'invite', $Who
+  Assert-Native "Inviting $Who"
+  for ($i = 0; $i -lt 20; $i++) {
+    Read-Host 'Make the certificate with that link, then press Enter' | Out-Null
+    Invoke-Pki 'portal', 'certificate', $Who, '--out', $file
+    if ($LASTEXITCODE -eq 0) { return $file }
+  }
+  throw "$Who has no certificate yet. Run setup again once they do."
 }
 
 if ($pqComplete) {
@@ -282,18 +316,50 @@ if ($source -eq 'test') {
   if (-not $pqComplete) {
     $org = Read-Answer 'Organization name (shown in the post-quantum certificates)' '' "^[A-Za-z0-9][A-Za-z0-9 .&'-]{0,63}$" "Use up to 64 letters, digits, spaces and . & ' -"
   }
-  Write-Note 'The public address of the PKI, where its CA certificates and revocation lists are.'
-  $pkiUrl = (Read-Answer 'PKI address, such as http://pki.example.com:8080' $current['PKI_URL'] '^https?://[^\s/]+(/\S*)?$' 'Enter an http:// or https:// address.').TrimEnd('/')
-  Write-Note 'From the ceremony record. It is how this server knows the certificates it fetches are yours.'
-  $pkiRoot = Read-Answer 'SHA-256 fingerprint of the root' $current['PKI_ROOT_SHA256'] '^([0-9A-Fa-f]{2}:?){31}[0-9A-Fa-f]{2}$' 'Enter 64 hex digits, with or without colons.'
-  $portalUrl = (Read-Answer 'Address of the certificate portal, or Enter for none' $current['PKI_PORTAL_URL'] '^(https://\S+)?$' 'Enter an https:// address, or nothing.').TrimEnd('/')
-  Write-Note "The web server's certificate and the admin tools', issued on the PKI's machine (site/install/pki.md)."
-  $tlsFiles = 'server.crt', 'server.key', 'admin.crt', 'admin.key'
-  $tlsDefault = if ($current['SERVER_TLS_DIR']) { Resolve-DeployPath $current['SERVER_TLS_DIR'] } else { '' }
-  $tls = Read-Path "Folder holding $($tlsFiles -join ', ')" $tlsDefault $tlsFiles
-  $cert = New-Object Security.Cryptography.X509Certificates.X509Certificate2 (Join-Path $tls 'server.crt')
-  $domain = $cert.GetNameInfo('SimpleName', $false)
-  Write-Host "The server certificate is for $domain, valid to $($cert.NotAfter.ToString('yyyy-MM-dd'))."
+  if ($pkiHere) {
+    if ($onWindows -and -not (Test-Command pwsh)) { throw 'The PKI''s commands need PowerShell 7: winget install Microsoft.PowerShell' }
+    $pkiRepo = Read-Path 'Folder of the PKI (where its compose.yml is)' $current['PKI_REPO'] 'compose.yml', '.env', 'scripts/pki.sh'
+    $pkiEnv = Read-EnvFile (Join-Path $pkiRepo '.env')
+    $pkiData = if ($pkiEnv['PKI_DATA_DIR']) { $pkiEnv['PKI_DATA_DIR'] } else { './data' }
+    if (-not [IO.Path]::IsPathRooted($pkiData)) { $pkiData = Join-Path $pkiRepo $pkiData }
+    $rootFile = Join-Path $pkiData 'public/root.crt'
+    if (-not (Test-Path -LiteralPath $rootFile)) { throw "The PKI in $pkiRepo has no root certificate yet. Hold its ceremony and import the CAs first." }
+    if (-not $pkiEnv['PKI_PUBLIC_URL']) { throw "$pkiRepo/.env doesn't set PKI_PUBLIC_URL." }
+    $pkiUrl = $pkiEnv['PKI_PUBLIC_URL'].TrimEnd('/')
+    $portalUrl = "$($pkiEnv['PKI_PORTAL_URL'])".TrimEnd('/')
+    if (-not $portalUrl) { throw "$pkiRepo/.env doesn't set PKI_PORTAL_URL. Set up the PKI's portal first: administrators get their certificates from it." }
+    $rootCert = New-Object Security.Cryptography.X509Certificates.X509Certificate2 $rootFile
+    $sha256 = [Security.Cryptography.SHA256]::Create()
+    $pkiRoot = [BitConverter]::ToString($sha256.ComputeHash($rootCert.RawData)).Replace('-', ':')
+    Write-Host "The PKI is $pkiUrl, with the root $($rootCert.GetNameInfo('SimpleName', $false))"
+    Write-Host "   $pkiRoot"
+
+    # Issued once you confirm, into a folder that setup keeps. A name the PKI may not certify is refused then.
+    $tls = Join-Path $deploy 'tls'
+    $oldCert = Join-Path $tls 'server.crt'
+    $domainDefault = if (Test-Path -LiteralPath $oldCert) { (New-Object Security.Cryptography.X509Certificates.X509Certificate2 $oldCert).GetNameInfo('SimpleName', $false) } else { '' }
+    $domain = Read-Answer 'Name people will open this server by, such as drm.example.com' $domainDefault '^(?-i)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9-]*[a-z][a-z0-9-]*$' 'Enter a DNS name in lower case, without https:// or a port.'
+
+    if ($pkiEnv['PKI_PORTAL_DEMO_DOMAIN']) {
+      Write-Note "This PKI is a public demo: anyone can get a certificate for an address in $($pkiEnv['PKI_PORTAL_DEMO_DOMAIN'])."
+      if (Read-YesNo 'Let those people in without an administrator? For a public demo only: strangers can then store files here' ([bool]$current['DEMO_ENROLL_DOMAIN'])) {
+        $demoDomain = $pkiEnv['PKI_PORTAL_DEMO_DOMAIN']
+      }
+    }
+  } else {
+    Write-Note 'The public address of the PKI, where its CA certificates and revocation lists are.'
+    $pkiUrl = (Read-Answer 'PKI address, such as http://pki.example.com:8080' $current['PKI_URL'] '^https?://[^\s/]+(/\S*)?$' 'Enter an http:// or https:// address.').TrimEnd('/')
+    Write-Note 'From the ceremony record. It is how this server knows the certificates it fetches are yours.'
+    $pkiRoot = Read-Answer 'SHA-256 fingerprint of the root' $current['PKI_ROOT_SHA256'] '^([0-9A-Fa-f]{2}:?){31}[0-9A-Fa-f]{2}$' 'Enter 64 hex digits, with or without colons.'
+    $portalUrl = (Read-Answer 'Address of the certificate portal, or Enter for none' $current['PKI_PORTAL_URL'] '^(https://\S+)?$' 'Enter an https:// address, or nothing.').TrimEnd('/')
+    Write-Note "The web server's certificate and the admin tools', issued on the PKI's machine (site/install/pki.md)."
+    $tlsFiles = 'server.crt', 'server.key', 'admin.crt', 'admin.key'
+    $tlsDefault = if ($current['SERVER_TLS_DIR']) { Resolve-DeployPath $current['SERVER_TLS_DIR'] } else { '' }
+    $tls = Read-Path "Folder holding $($tlsFiles -join ', ')" $tlsDefault $tlsFiles
+    $cert = New-Object Security.Cryptography.X509Certificates.X509Certificate2 (Join-Path $tls 'server.crt')
+    $domain = $cert.GetNameInfo('SimpleName', $false)
+    Write-Host "The server certificate is for $domain, valid to $($cert.NotAfter.ToString('yyyy-MM-dd'))."
+  }
   $adminDefault = if ($domain -match '^[^.]+\.(.+\..+)$') { "admin@$($Matches[1])" } else { '' }
   $admin = Read-Answer 'Administrator email' $adminDefault "^$email$" 'Enter an email address.'
 }
@@ -302,7 +368,11 @@ $more = Read-Answer 'Other administrators: emails separated by commas, or Enter 
 $admins = @($admin)
 foreach ($who in $more.Split(',').Trim()) { if ($who -and $admins -notcontains $who) { $admins += $who } }
 $adminCerts = [ordered]@{}
-if ($source -eq 'pki') {
+if ($pkiHere) {
+  $fetched = Join-Path ([IO.Path]::GetTempPath()) "rudrm-setup-$([Guid]::NewGuid().ToString('N'))"
+  New-Item -ItemType Directory -Path $fetched | Out-Null
+  foreach ($who in $admins) { $adminCerts[$who] = Get-PortalCertificate $who.ToLowerInvariant() $fetched }
+} elseif ($source -eq 'pki') {
   Write-Note 'Each administrator needs their certificate from the portal first: the .crt, never the .p12 or a key.'
   foreach ($who in $admins) {
     $kept = Join-Path $pki "admins/$who.crt"
@@ -440,6 +510,7 @@ Write-Step 'Summary'
 $providerText = @{ openbao = 'OpenBao'; kmip = 'Eviden KMS'; file = 'key file (trial only)' }
 Write-Host "   Address         $url ($(if ($public) { 'reachable from other computers' } else { 'this computer only' }))"
 Write-Host "   Certificates    $(if ($source -eq 'test') { "a test PKI in pki/$pkiName/web" } else { "$pkiUrl, root $pkiRoot" })"
+if ($demoDomain) { Write-Host "   Open to         anyone with a certificate for an address in $demoDomain" }
 Write-Host "   Post-quantum    $(if ($buildPki) { "build pki/$pkiName for $org" } else { "keep pki/$pkiName ($org)" })"
 Write-Host "   Data            $dataDirSetting$(if (-not [IO.Path]::IsPathRooted($dataDirSetting)) { " ($dataDir)" })"
 Write-Host "   Administrators  $($admins -join ', ')"
@@ -453,6 +524,24 @@ if ($existing) { Write-Host '   The running instance will be offline for a few m
 if (-not (Read-YesNo 'Go ahead?' $true)) { Write-Host 'Stopped. Nothing was changed.'; exit 1 }
 
 # --- Write settings --------------------------------------------------------------------------
+
+if ($pkiHere) {
+  Write-Step "Issue the web server's certificate and the admin tools'"
+  # Into a new folder first, so that a refusal leaves the current ones in place.
+  $newTls = Join-Path $deploy 'tls/new'
+  if (Test-Path -LiteralPath $newTls) { Remove-Item -LiteralPath $newTls -Recurse -Force }
+  New-Item -ItemType Directory -Force -Path $newTls | Out-Null
+  if (-not $onWindows) { chmod 700 $tls $newTls }
+  Invoke-Pki 'cert', 'service', $domain, '--out', $newTls
+  Assert-Native "Issuing the certificate for $domain"
+  Invoke-Pki 'cert', 'service', 'logs.rudrm.internal', 'logs.localhost', '--out', $newTls
+  Assert-Native 'Issuing the certificate for the admin tools'
+  foreach ($kind in 'crt', 'key') {
+    Move-Item -LiteralPath (Join-Path $newTls "$domain.$kind") -Destination (Join-Path $tls "server.$kind") -Force
+    Move-Item -LiteralPath (Join-Path $newTls "logs.rudrm.internal.$kind") -Destination (Join-Path $tls "admin.$kind") -Force
+  }
+  Remove-Item -LiteralPath $newTls
+}
 
 Write-Step 'Write settings'
 # The committed server/.env is encrypted with the maintainers' key. Without that key, use the
@@ -487,6 +576,7 @@ $settings = [ordered]@{
   PKI_URL                = $(if ($source -eq 'pki') { $pkiUrl } else { '' })
   PKI_ROOT_SHA256        = $(if ($source -eq 'pki') { $pkiRoot } else { '' })
   PKI_PORTAL_URL         = $(if ($source -eq 'pki') { $portalUrl } else { '' })
+  PKI_REPO               = $(if ($pkiHere) { $pkiRepo.Replace('\', '/') } else { "$($current['PKI_REPO'])" })
   PKI_UID                = $(if ($onWindows) { '1000' } else { "$(id -u)" })
   PKI_GID                = $(if ($onWindows) { '1000' } else { "$(id -g)" })
   DRM_DATA_DIR           = $dataDirSetting
@@ -514,6 +604,7 @@ if ($usesOpenbao) {
     Assert-Native "Restricting access to $private"
   }
 }
+if ($pkiHere) { $settings['DEMO_ENROLL_DOMAIN'] = $demoDomain }
 if ($env:COMPOSE_PROJECT_NAME) { $settings['COMPOSE_PROJECT_NAME'] = $env:COMPOSE_PROJECT_NAME }
 # Database and object store passwords. $current is deploy/.env as it was before this run, so an
 # instance from before they were generated gets new ones too: the init jobs apply them at start.
@@ -540,6 +631,13 @@ if ($monitoring -and -not (Test-DataPopulated 'grafana_data') -and -not $current
 Set-EnvFile $envFile $settings
 if (-not $onWindows) { chmod 600 $envFile }
 Write-Host 'deploy/.env: written'
+
+# Docker makes a missing data folder as root, and these services run as other users.
+if (-not $onWindows) {
+  New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+  docker run --rm -v "${dataDir}:/d" alpine sh -c 'cd /d && mkdir -p rustfs_data rustfs_logs prometheus_data grafana_data && chown 10001:10001 rustfs_data rustfs_logs && chown 65534:65534 prometheus_data && chown 472:472 grafana_data'
+  Assert-Native "Setting the owners of the data folders in $dataDir"
+}
 
 Push-Location $deploy
 try {

@@ -1,7 +1,8 @@
 #!/bin/sh
 # Renews what expires, and has each service take it up. Run it weekly on the RUDRM host:
 #   0 3 * * 1  /srv/rudrm/deploy/renew-certs.sh
-# It needs the PKI's repository on the same host (PKI_REPO), with its CAs running.
+# It needs the PKI's repository on the same host (PKI_REPO, which setup.ps1 sets for a PKI on this
+# computer), with its CAs running.
 #
 #   SERVER_TLS_DIR/server.crt  renewed by `pki cert renew`; the app sees the new file by itself
 #   PROXY_TLS_DIR/admin.crt    renewed the same way; nginx is told to reload
@@ -21,8 +22,9 @@ pki=$(setting PKI_REPO)/scripts/pki.sh
 server=$(setting SERVER_TLS_DIR)
 proxy=$(setting PROXY_TLS_DIR)
 
-"$pki" cert renew "$server/server.crt" "$server/server.key"
-"$pki" cert renew "$proxy/admin.crt" "$proxy/admin.key"
+# Without this project's name, which would beat the one in the PKI's own .env.
+env -u COMPOSE_PROJECT_NAME "$pki" cert renew "$server/server.crt" "$server/server.key"
+env -u COMPOSE_PROJECT_NAME "$pki" cert renew "$proxy/admin.crt" "$proxy/admin.key"
 docker compose exec -T proxy nginx -s reload
 
 running=$(docker compose ps --status running --services)

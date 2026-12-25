@@ -19,7 +19,13 @@ reach a server that trusts it.**
 
 ## A running RUDRM PKI
 
-RUDRM needs three things from it:
+**If it runs on the same computer**, choose "A running RUDRM PKI on this computer" in `setup.ps1` and
+give it the PKI's folder. It reads the address and the root's fingerprint, has the PKI issue the
+server certificates into `deploy/tls`, and gets each administrator's certificate from the portal, or
+prints an invitation link for one who has none. The PKI needs its portal, and its Services CA must be
+allowed to certify the server's name, `rudrm.internal` and `logs.localhost`.
+
+**If it runs elsewhere**, RUDRM needs three things from it:
 
 1. **Its public address**, and **the SHA-256 fingerprint of its root** from the ceremony record.
    Add `docker-compose.trust-sync.yml` to `COMPOSE_FILE` and set `PKI_URL`, `PKI_ROOT_SHA256` and
