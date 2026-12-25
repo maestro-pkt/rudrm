@@ -134,6 +134,9 @@ services:
       SERVER_TLS_DIR: /tls
       CLASSICAL_PKI_DIR: /trust
       PKI_PORTAL_URL: ${PKI_PORTAL_URL:-}
+      # A public demo only: anyone with a certificate for an address in this domain
+      # is added as a person the first time they sign in. Leave unset otherwise.
+      DEMO_ENROLL_DOMAIN: ${DEMO_ENROLL_DOMAIN:-}
       PORT: '8443'
       # For the front-door proxy: a second TLS listener that expects a
       # PROXY protocol line from the proxy container and from nothing else. Not published.

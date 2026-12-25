@@ -1,0 +1,48 @@
+// A public demo adds people by their certificate (DEMO_ENROLL_DOMAIN; site/configure/settings.md).
+import { randomBytes } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { http, PKI_USER_DOMAIN } from "../lib/drm.mjs";
+import { addIssuers } from "./issuers.ts";
+import { expectStatus, psql } from "./util.ts";
+
+const run = randomBytes(4).toString("hex");
+const DEMO = "demo.rudrm.test"; // as docker-compose.test.yml sets it
+let extra: Awaited<ReturnType<typeof addIssuers>>;
+let serial = 800;
+const issue = (cn: string, signer = "users-b") => extra.pki.leaf(`demo-${serial}`, cn, signer, serial++);
+const session = async (who: { cert: string; key: string }) => (await http(who, "GET", "/api/me/certs")).status;
+
+beforeAll(async () => {
+  extra = await addIssuers();
+});
+
+afterAll(async () => {
+  extra.restore();
+  for (const id of psql(`select id from users where email like '%-${run}@%'`).split("\n").filter(Boolean)) {
+    await http("alice", "DELETE", `/api/admin/users/${id}`);
+  }
+});
+
+describe("P18 demo enrollment", () => {
+  it("P18-01 adds a person with a demo address once, however many requests arrive together", async () => {
+    const email = `ada-${run}@${DEMO}`;
+    const ada = issue(email);
+    const statuses = await Promise.all([1, 2, 3, 4, 5, 6].map(() => session(ada)));
+    expect(statuses).toEqual([200, 200, 200, 200, 200, 200]);
+    expect(psql(`select is_admin, can_create, can_receive from users where email = '${email}'`).trim()).toBe("f|t|t");
+  });
+
+  it("P18-02 leaves any other domain to an administrator", async () => {
+    for (const cn of [`eve-${run}@${PKI_USER_DOMAIN}`, `eve-${run}@x.${DEMO}`, `eve-${run}@${DEMO}.example`]) {
+      expectStatus(await http(issue(cn), "GET", "/api/me/certs"), 401, "not enrolled");
+      expect(psql(`select count(*) from users where email = '${cn}'`).trim()).toBe("0");
+    }
+  });
+
+  it("P18-03 refuses a second certificate for a person who exists, and a server CA's", async () => {
+    const email = `bea-${run}@${DEMO}`;
+    expect(await session(issue(email))).toBe(200);
+    expectStatus(await http(issue(email), "GET", "/api/me/certs"), 401, "not enrolled");
+    expectStatus(await http(issue(`cy-${run}@${DEMO}`, "services"), "GET", "/api/me/certs"), 401, "not from a user CA");
+  });
+});

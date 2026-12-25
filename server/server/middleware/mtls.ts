@@ -18,6 +18,7 @@ import { eq } from "drizzle-orm";
 import { db } from "../db";
 import { certs, users } from "../db/schema";
 import { isRevoked } from "../utils/crl";
+import { demoEnroll } from "../utils/demo-enroll";
 import { issuerOf, revocationOf } from "../utils/trust";
 import { pqRevokedSerials } from "../utils/cert-standing";
 
@@ -126,7 +127,12 @@ export async function checkClientCert(socket: TLSSocket): Promise<CertCheck> {
   const { hierarchy } = issued;
 
   const fingerprint = cert.fingerprint256.replace(/:/g, "").toUpperCase();
-  const [certRow] = await db.select().from(certs).where(eq(certs.fingerprintSha256, fingerprint)).limit(1);
+  const enrolled = () => db.select().from(certs).where(eq(certs.fingerprintSha256, fingerprint)).limit(1);
+  let [certRow] = await enrolled();
+  if (!certRow && hierarchy === "classical") {
+    await demoEnroll(new X509Certificate(cert.raw));
+    [certRow] = await enrolled();
+  }
   if (!certRow || certRow.revokedAt) return { ok: false, reason: "client certificate not enrolled" };
 
   if (certRow.ownerType === "user") {
