@@ -16,7 +16,12 @@ test("P10-35 a queued machine is approved in the console", async ({ as, problems
 
   const page = await as("alice");
   await page.goto("/admin");
-  await page.getByRole("tab", { name: "Devices" }).click();
+  // The tabs are server-rendered, so they can be clicked before Vue takes over, and that click does nothing.
+  const tab = page.getByRole("tab", { name: "Devices" });
+  await expect(async () => {
+    await tab.click();
+    await expect(tab).toHaveAttribute("aria-selected", "true", { timeout: 1000 });
+  }).toPass();
   const row = page.getByRole("row").filter({ hasText: name });
   await expect(row).toBeVisible();
   await expect(row, "the row shows the enrollment code").toContainText(queued.data.code);
