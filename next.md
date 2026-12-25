@@ -44,7 +44,7 @@ If it stops, fix what it says and run it again. It starts from the beginning.
 
 ## Check it
 
-- [ ] <https://example.rudrm.org> signs you in as administrator. Trust `http://pki.rudrm.org/root.crt` in your browser first, or accept its warning
+- [ ] <https://example.rudrm.org> signs you in as administrator, without a warning: the server has a Let's Encrypt certificate
 - [ ] Without a certificate, it doesn't sign you in
 - [ ] In another browser profile, follow <https://rudrm.org/try> as a visitor would. The certificate signs in at the example without your help, and can't open **Admin**
 - [ ] The example opens from a phone hotspot, with Wi-Fi off

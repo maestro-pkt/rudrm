@@ -133,3 +133,64 @@ After that, reboots and restarts should reuse the installed system. You may see 
 
 The tradeoff with a persistent runner: whatever one job leaves behind, the next one sees. That's fine while only you can run code on it. Sign-up is disabled on your Forgejo, which matters now that the repos are public. Keep it that way, because these runners serve every repo on the instance.
 ```
+
+## How to start the demo RUDRM over?
+
+```
+
+To start again from the beginning, run this in a normal terminal:
+
+cd /home/me/docker2
+./scripts/rudrm-demo.sh
+
+What you do
+1. Give your email address, then type start over. That clears the current PKI and example, so both are offline until they're rebuilt.
+2. Open the link it prints, make your certificate, save the .p12 and its password, and import it into your browser. The script notices and carries on. Remove the certificate you made earlier, because it stops working.
+3. Type your sudo password at the end, so the example starts at boot.
+
+Everything else is automatic: the ceremony, the server certificates, fetching your certificate, installing RUDRM, letting visitors in and renewing the server certificates every week. In rehearsal, the part after your certificate took only a few minutes.
+
+Worth knowing
+- The old folders aren't deleted. They're moved to /home/me/rudrm-demo-old.
+- You don't type a ceremony passphrase any more. The script makes one and keeps it on this server beside the root key. That's fine for a throwaway demo, but not for a real PKI, so Part 2 of next.md still does it by hand.
+- Your own certificate lasts a week. next.md explains how to renew it.
+- If it stops with an error, send me the last lines. Running it again starts from the beginning.
+
+Not tested: making the certificate by hand in a browser (a script did that in rehearsal), the sudo and weekly renewal steps at the end, and the new setup option on Windows. CI will run on the new commits; I haven't checked it yet.
+
+When it finishes, open https://example.rudrm.org and sign in with your new certificate. The browser will warn you unless you first trust http://pki.rudrm.org/root.crt.
+
+Worked for 22s · done 11:08 AM
+
+recap: We're getting your RUDRM demo and its PKI live from a clean start, now rebuilt by one tested, pushed command. Next, run ./scripts/rudrm-demo.sh in /home/me/docker2, then make your certificate from the link it prints.
+
+❯ does it use the same passwords as before?
+
+No. Everything is made new, and none of the old demo's passwords carry over.
+
+┌────────────────────────────┬────────────────────────────────────────────────────────────────────────────────────┐
+│      Password or key       │                                 After the rebuild                                  │
+├────────────────────────────┼────────────────────────────────────────────────────────────────────────────────────┤
+│ Your .p12 password         │ New. Your browser makes it and shows it once, so save it with the file             │
+├────────────────────────────┼────────────────────────────────────────────────────────────────────────────────────┤
+│ Ceremony passphrase        │ New and random, saved in /home/me/rudrm-pki-demo/ceremony/passphrase. The one you  │
+│                            │ typed this morning only opens the old root key                                     │
+├────────────────────────────┼────────────────────────────────────────────────────────────────────────────────────┤
+│ The PKI's database         │                                                                                    │
+│ passwords, CA PINs and     │ New and random, in /home/me/rudrm-pki-demo/secrets/                                │
+│ keys                       │                                                                                    │
+├────────────────────────────┼────────────────────────────────────────────────────────────────────────────────────┤
+│ RUDRM's database and       │ New and random, in /home/me/rudrm-example/deploy/.env                              │
+│ storage passwords          │                                                                                    │
+├────────────────────────────┼────────────────────────────────────────────────────────────────────────────────────┤
+│ RUDRM's encryption keys    │ New, in /home/me/rudrm-example/deploy/keys/                                        │
+│ (OpenBao)                  │                                                                                    │
+└────────────────────────────┴────────────────────────────────────────────────────────────────────────────────────┘
+
+The only one you need to keep is your .p12 password. The scripts read the rest from those files, so you never type them.
+
+The old passwords stay with the old folders in /home/me/rudrm-demo-old. That's also why the new example can't open anything stored in the old one.
+
+These don't change: your sudo password, the passwords for your other docker2 apps, and the Let's Encrypt certificate that pki.rudrm.org uses.
+
+```

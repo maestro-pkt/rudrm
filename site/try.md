@@ -125,10 +125,7 @@ to use: pick the one with your made-up address.
 
 Open [example.rudrm.org](https://example.rudrm.org).
 
-The demo server's own certificate comes from the demo root, which your computer doesn't know, so
-**the browser warns you first**. Choose to continue (in Chrome and Edge: **Advanced**, then
-**Continue**). We suggest that over installing a demo root on your computer. Then pick your
-certificate. The page says who you are signed in as.
+Pick your certificate when the browser asks. The page says who you are signed in as.
 
 ![RUDRM showing who is signed in](/try/rudrm-signed-in.jpg)
 
