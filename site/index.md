@@ -9,6 +9,9 @@ hero:
     alt: RUDRM logo
   actions:
     - theme: brand
+      text: Try RUDRM
+      link: /try
+    - theme: alt
       text: Run it on one machine
       link: /install/quick-start
     - theme: alt
