@@ -18,7 +18,7 @@
 //   2. `docker compose -p rudrm-test -f deploy/docker-compose.yml
 //        -f deploy/docker-compose.test.yml -f deploy/docker-compose.pki-local.yml
 //        --env-file deploy/test.env up -d --build --wait
-//        nuxt-mtls postgres rustfs proxy ocsp-classical ocsp-pq`;
+//        nuxt-mtls postgres rustfs proxy ocsp-pq`;
 //   3. inside nuxt-mtls: `npm run db:migrate` then `npm run db:seed` (both idempotent).
 // The server it leaves running is the baked `prod` image (deploy/docker-compose.test.yml),
 // listening on 127.0.0.1:18443 (app) and 127.0.0.1:14443 (front door). lib/drm.mjs reads the
@@ -139,12 +139,20 @@ export function ensureTestPki() {
   return built;
 }
 
+/** RustFS runs as uid 10001. Docker on Linux makes a missing bind-mount directory as root, which it can't write. */
+function ownRustfsDirs() {
+  execFileSync("docker", ["run", "--rm", "-v", `${TEST_DATA_DIR}:/d`, "--entrypoint", "sh", "alpine/openssl:latest", "-c",
+    "mkdir -p /d/rustfs_data /d/rustfs_logs && chown -R 10001:10001 /d/rustfs_data /d/rustfs_logs"],
+  { stdio: "pipe", env: { ...process.env, MSYS_NO_PATHCONV: "1" } });
+}
+
 /**
  * 2. Bring the test stack up (idempotent) and wait until its services are healthy.
  *    `up -d --wait` on a cold start can race a one-shot job exiting
  *    before nuxt-mtls reports healthy, so retry once - the second `up` is a no-op that simply waits again.
  */
 export function upTestStack() {
+  ownRustfsDirs();
   try {
     // --build: Compose otherwise reuses an existing image, and the suites would test old server code.
     compose(["up", "-d", "--build", "--wait", ...TEST_SERVICES]);

@@ -36,6 +36,11 @@ jobs:
           npm ci --ignore-scripts=false
           npm run test:unit
           npm run test:unit:cov
+      # Fresh badge SVG from coverage/unit/coverage-summary.json, uploaded with
+      # the reports below. The copy in the README (docs/badges/server-unit.svg) is
+      # a committed snapshot of the same script's output; see that file's header.
+      - name: Coverage badge (server unit)
+        run: node deploy/ci/coverage-badge.mjs --output tests/coverage/server-unit.svg
       - name: Key for the encrypted server/.env (not in git; the test stack needs it)
         env:
           DOTENV_PRIVATE_KEY: ${{ secrets.DOTENV_PRIVATE_KEY }}
@@ -44,10 +49,35 @@ jobs:
           (umask 077 && printf 'DOTENV_PRIVATE_KEY=%s\n' "$DOTENV_PRIVATE_KEY" > server/.env.keys)
       - name: API integration (self-provisioned rudrm-test stack)
         working-directory: tests
-        run: npm test
+        # Some suites mount temporary directories into containers. A runner with its own Docker daemon
+        # (dind) shares the workspace with it, not /tmp.
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/.ci-tmp"
+          TMPDIR="$GITHUB_WORKSPACE/.ci-tmp" npm test
       - name: Browser e2e (Chrome via Playwright clientCertificates)
         working-directory: tests
         run: npm run test:e2e
+      # Server integration coverage: flush the test server's V8 coverage
+      # (deploy/ci/coverage-shim.cjs makes it exit normally on SIGTERM), then
+      # convert with c8 against the container's own .output sourcemaps.
+      # Best-effort (continue-on-error): a coverage failure must not mask the
+      # suites' result. The badge counts only /app/server/ statements.
+      - name: Flush server coverage
+        if: always()
+        continue-on-error: true
+        run: node deploy/ci/stop-test-server.mjs
+      - name: Server integration coverage badge
+        if: always()
+        continue-on-error: true
+        run: |
+          docker cp rudrm-test-nuxt-mtls-1:/app/.output server/.output.build
+          rm -rf server/.output
+          mv server/.output.build server/.output
+          [ -e /app ] || ln -s "$PWD/server" /app
+          mkdir -p coverage/server-only
+          grep -l '/\.output/' coverage/integration/*.json | xargs -r cp -t coverage/server-only/
+          tests/node_modules/.bin/c8 report --allowExternal --temp-directory coverage/server-only --reporter=text-summary --reporter=json-summary --reports-dir coverage/server-integration
+          node deploy/ci/coverage-badge.mjs --label "server integration coverage" --only-prefix "/app/server/" --input coverage/server-integration/coverage-summary.json --output tests/coverage/server-integration.svg
       - name: Upload coverage + reports
         if: always()
         # Forgejo's version: actions/upload-artifact@v4 refuses to run anywhere but GitHub.
@@ -55,6 +85,8 @@ jobs:
         with:
           name: ubuntu-reports
           path: |
+            coverage/unit/
+            coverage/server-integration/
             tests/coverage/
             tests/e2e-report/
             tests/e2e-results/
@@ -88,8 +120,10 @@ jobs:
       - name: Agent unit tests (cargo)
         working-directory: agent
         run: cargo test --workspace
+      # Coverlet.MsBuild (package referenced by the test project) writes
+      # coverage/office-core/coverage.cobertura.xml for the badge step below.
       - name: Office Core unit tests
-        run: dotnet test office-addin/Rudrm.Office.Tests/Rudrm.Office.Tests.csproj --nologo
+        run: dotnet test office-addin/Rudrm.Office.Tests/Rudrm.Office.Tests.csproj --nologo /p:CollectCoverage=true /p:CoverletOutputFormat=cobertura "/p:CoverletOutput=$PWD/coverage/office-core/"
       - name: Office smoke layout checks (offline)
         run: |
           # PowerShell only reports the last command's exit code, so check each one.
@@ -98,3 +132,30 @@ jobs:
           & office-addin/Rudrm.Office.Smoke/bin/Debug/net48/Rudrm.Office.Smoke.exe --layout-test
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & office-addin/Rudrm.Office.Smoke/bin/Debug/net48/Rudrm.Office.Smoke.exe --squat-test
+      # Per-part coverage badges (best-effort, like the ubuntu job's): the
+      # agent step re-runs the cargo tests instrumented, installing
+      # cargo-llvm-cov + llvm-tools-preview on the runner if missing.
+      - name: Agent coverage badge
+        if: always()
+        continue-on-error: true
+        working-directory: agent
+        run: |
+          rustup component add llvm-tools-preview
+          if (-not (Get-Command cargo-llvm-cov -ErrorAction SilentlyContinue)) { cargo install cargo-llvm-cov --locked }
+          New-Item -ItemType Directory -Force ../coverage/agent | Out-Null
+          cargo llvm-cov --workspace --lcov --output-path ../coverage/agent/lcov.info
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node ../deploy/ci/coverage-badge.mjs --label "agent coverage" --input ../coverage/agent/lcov.info --output ../coverage/agent/agent.svg
+      - name: Office Core coverage badge
+        if: always()
+        continue-on-error: true
+        run: node deploy/ci/coverage-badge.mjs --label "office core coverage" --input coverage/office-core/coverage.cobertura.xml --output coverage/office-core/office-core.svg
+      - name: Upload windows coverage
+        if: always()
+        uses: https://code.forgejo.org/forgejo/upload-artifact@v4
+        with:
+          name: windows-reports
+          path: |
+            coverage/agent/
+            coverage/office-core/
+          if-no-files-found: ignore
