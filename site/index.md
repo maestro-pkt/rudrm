@@ -40,3 +40,9 @@ features:
 ---
 
 <HomeLanding />
+
+## Built with AI assistance
+
+AI was used to develop both RUDRM and the RUDRM PKI, the certificate authority built for it. I have
+more than 30 years of experience building software systems, large and small. I guided and evaluated
+what the AI produced. Neither project has had an independent security review.

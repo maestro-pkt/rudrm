@@ -159,7 +159,10 @@ export default withMermaid(
         },
         {
           text: 'Security',
-          items: [{ text: 'Threat model', link: '/security/threat-model' }],
+          items: [
+            { text: 'Threat model', link: '/security/threat-model' },
+            { text: 'Software bill of materials', link: '/security/sbom' },
+          ],
         },
         {
           text: 'Verify',
