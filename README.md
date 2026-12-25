@@ -12,6 +12,14 @@ or video) with post-quantum cryptography. People sign in with certificates, not 
 Readers use Chrome or Edge, and can clip into Word or PowerPoint where an add-in keeps protecting
 the content.
 
+## Built with AI assistance
+
+AI was used to develop both RUDRM and the RUDRM PKI, the certificate authority built for it. I have
+more than 30 years of experience building software systems, large and small. I guided and evaluated
+what the AI produced. Neither project has had an independent security review.
+
+What RUDRM is built from: the [software bill of materials](site/security/sbom.md).
+
 ## Two levels of protection
 
 | | Tier D (deterrence) | Tier E (enforced) |

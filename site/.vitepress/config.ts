@@ -29,6 +29,7 @@ export default withMermaid(
       // PLACEHOLDER until the public repository exists (TODO.md). Also in site/index.md.
       socialLinks: [{ icon: 'git', link: 'https://example.com/rudrm-source', ariaLabel: 'Source code' }],
       nav: [
+        { text: 'Try RUDRM', link: '/try' },
         { text: 'Get started', link: '/install/quick-start' },
         { text: 'What RUDRM is', link: '/guide/' },
         { text: 'See it in action', link: '/scenarios/' },
@@ -55,6 +56,7 @@ export default withMermaid(
         {
           text: 'Try it on one machine',
           items: [
+            { text: 'Try the public demo', link: '/try' },
             { text: 'Quick start', link: '/install/quick-start' },
             { text: 'Build the test PKI', link: '/install/pki' },
             { text: 'Use a certificate', link: '/install/pki-clients' },
@@ -160,7 +162,10 @@ export default withMermaid(
         },
         {
           text: 'Security',
-          items: [{ text: 'Threat model', link: '/security/threat-model' }],
+          items: [
+            { text: 'Threat model', link: '/security/threat-model' },
+            { text: 'Software bill of materials', link: '/security/sbom' },
+          ],
         },
         {
           text: 'Verify',
