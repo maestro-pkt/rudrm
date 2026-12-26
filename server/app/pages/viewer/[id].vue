@@ -53,6 +53,7 @@
 
 import { attestDevice, deviceStatusViaExtension, extensionPresent, hostInfo, inProtectedViewer, launchProtectedViewerLink, openInBrowserViaBridge, openProtectedViewer, protectedViewerLink } from "~/utils/drm-extension";
 import { sideText, watermarkStyle } from "~/utils/text-watermark";
+import { buildSheet, type Sheet } from "~/utils/annotations/sheet";
 import { agentKeyHolder, workerKeyHolder, type KeyHolder } from "~/utils/key-holder";
 // Viewer for both tiers (plan.md §4/§5). Tier E (threat model T-19, T-20)
 // runs only inside rudrm-agent's protected viewer: the agent's own window,
@@ -465,7 +466,7 @@ async function renderSegment(seg: SegmentMeta, plaintext: Uint8Array) {
 // drawn inside the same closed shadow root as plain text, images on their
 // own canvas between the paragraphs.
 const DOC_STYLE = `
-.doc { font-family: RUDRMSession, sans-serif; line-height: 1.6; max-width: 46rem; }
+.doc { font-family: RUDRMSession, sans-serif; line-height: 1.6; }
 .doc > * { white-space: pre-wrap; margin: 0 0 0.8em; }
 .doc h1 { font-size: 1.8em; line-height: 1.25; } .doc h2 { font-size: 1.4em; } .doc h3 { font-size: 1.15em; }
 .doc .li { padding-left: 1.6em; position: relative; margin-bottom: 0.3em; }
@@ -474,10 +475,11 @@ const DOC_STYLE = `
 .doc :not(.ordered) + .ordered, .doc .ordered:first-child { counter-reset: pqol; }
 .doc .ordered::before { content: counter(pqol) "."; position: absolute; left: 0; }
 .doc blockquote { border-left: 3px solid var(--pq-line); padding-left: 1em; color: var(--pq-steel); }
-.doc pre { background: var(--pq-wash); padding: 0.6em 0.8em; }
+/* See-through, so a highlight under the text shows. */
+.doc pre { background: rgba(var(--pq-ink-rgb), 0.06); padding: 0.6em 0.8em; }
 .doc .m-b { font-weight: 700; } .doc .m-i { font-style: italic; } .doc .m-u { text-decoration: underline; }
 .doc .m-s { text-decoration: line-through; } .doc .m-u.m-s { text-decoration: underline line-through; }
-.doc .m-c { background: var(--pq-wash); }
+.doc .m-c { background: rgba(var(--pq-ink-rgb), 0.06); }
 .doc canvas { display: block; max-width: 100%; height: auto; }
 `;
 
@@ -507,8 +509,11 @@ function layoutDocument() {
       const c = document.createElement("canvas");
       c.width = Math.max(...b.segs.map((t) => (t.tileLeft ?? 0) + (t.tileWidth ?? 0)));
       c.height = Math.max(...b.segs.map((t) => (t.tileTop ?? 0) + (t.tileHeight ?? 0)));
-      b.el = c;
+      c.className = "pic-body";
       b.ctx = c.getContext("2d");
+      b.el = document.createElement("div");
+      b.el.className = "pic";
+      b.el.append(c);
     } else {
       b.el = document.createElement("p"); // replaced by the real block element once decrypted
       b.el.dataset.segmentIndex = String(b.segs[0].segmentIndex);
@@ -519,23 +524,32 @@ function layoutDocument() {
   textBody.append(root);
 }
 
-// Text and documents sit in a frame: the user number down both sides, and
-// in Morse under every line (utils/text-watermark.ts). Rebuilt on every
-// render, since a clear empties the shadow root.
+// Everything sits on a sheet of fixed width (utils/annotations/sheet.ts). Around
+// text and documents: the user number down both sides, and in Morse under every
+// line (utils/text-watermark.ts). Rebuilt on every render, since a clear empties
+// the shadow root.
 let textBody: HTMLElement | null = null;
+let sheet: Sheet | null = null;
 
 /**
- * (Re)build the watermark frame around the text body: the viewer's 7-digit
- * user number down both sides and in Morse under every line
- * (`utils/text-watermark.ts`). Skipped entirely for a clean print. Must be
- * rebuilt on every render because `clearRendering` empties the shadow root.
+ * (Re)build the sheet and, for text, the watermark frame around it: the
+ * viewer's 7-digit user number down both sides and in Morse under every line
+ * (`utils/text-watermark.ts`), skipped for a clean print. A picture item's
+ * canvas stays in the page and shows through a slot. Must be rebuilt on every
+ * render because `clearRendering` empties the shadow root.
  */
-function buildTextFrame() {
+function buildFrame() {
   textBody = null;
-  if (!shadow) return;
+  sheet?.destroy();
+  sheet = null;
+  if (!shadow || !textHost.value) return;
+  const image = contentMeta.value?.contentType === "image";
   const frame = document.createElement("div");
   frame.className = "wm";
-  if (userNumber && !cleanPrint.value) {
+  const body = document.createElement("div");
+  body.className = image ? "wm-body" : "wm-body text";
+  sheet = buildSheet(textHost.value, shadow, frame, body, { shrink: !image });
+  if (!image && userNumber && !cleanPrint.value) {
     const style = document.createElement("style");
     style.textContent = watermarkStyle(userNumber);
     shadow.append(style);
@@ -547,10 +561,16 @@ function buildTextFrame() {
       frame.append(d);
     }
   }
-  const body = document.createElement("div");
-  body.className = "wm-body";
+  if (image) {
+    const pic = document.createElement("div");
+    pic.className = "pic";
+    const slot = document.createElement("slot");
+    slot.className = "pic-body";
+    pic.append(slot);
+    body.append(pic);
+  }
   frame.append(body);
-  shadow.append(frame);
+  sheet.fit();
   textBody = body;
 }
 
@@ -619,7 +639,7 @@ async function renderAll(fromCache: boolean) {
   const ctx = canvas.value?.getContext("2d");
   ctx?.clearRect(0, 0, canvas.value!.width, canvas.value!.height);
   const isDoc = contentMeta.value.contentType === "document";
-  if (contentMeta.value.contentType !== "image") buildTextFrame();
+  buildFrame();
   if (isDoc) layoutDocument();
   const render = isDoc ? renderDocSegment : renderSegment;
 
@@ -649,6 +669,8 @@ async function renderAll(fromCache: boolean) {
  */
 function clearRendering() {
   renderGen++;
+  sheet?.destroy();
+  sheet = null;
   if (shadow) shadow.innerHTML = "";
   const ctx = canvas.value?.getContext("2d");
   ctx?.clearRect(0, 0, canvas.value!.width, canvas.value!.height);
@@ -1167,8 +1189,8 @@ onUnmounted(() => {
     </div>
 
     <div v-show="status === 'ready'" class="viewer-surface">
-      <div ref="textHost"></div>
-      <canvas ref="canvas"></canvas>
+      <!-- The canvas is only shown for a picture item, through the sheet's slot. -->
+      <div ref="textHost"><canvas ref="canvas"></canvas></div>
       <div v-if="hidden" class="hidden-notice">Paused while this window isn't in front. Click it to show the content
         again.</div>
       <div v-if="!cleanPrint" class="watermark-overlay">{{ watermarkLabel }}</div>
@@ -1219,6 +1241,11 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+/* A slotted canvas would otherwise add the gap below an inline element. */
+.viewer-surface canvas {
+  display: block;
+}
+
 .managed-only {
   max-width: 36rem;
   margin: 4rem auto;

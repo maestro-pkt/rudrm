@@ -15,7 +15,7 @@ import { createRequire } from "node:module";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONTAINERS, emails, PKI_OUT, SERVER, PKI_USER_DOMAIN} from "../lib/drm.mjs";
+import { CONTAINERS, emails, PKI_OUT, SERVER, PKI_USER_DOMAIN, textLeft } from "../lib/drm.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const requireFrom = createRequire(
@@ -166,7 +166,7 @@ try {
   check("P8-25a no 'Entire document' where the item doesn't allow it", await bob.getByRole("menuitem", { name: "Entire document" }).count() === 0);
   await bob.keyboard.press("Escape");
   const box = await surface.boundingBox();
-  await bob.mouse.click(box.x + 120, box.y + 68, { clickCount: 3 }); // second paragraph
+  await bob.mouse.click(textLeft(box) + 120, box.y + 68, { clickCount: 3 }); // second paragraph
   await bob.getByRole("button", { name: "Share with…" }).click();
   await bob.getByRole("menuitem", { name: "Selected text" }).click();
   const dialog = bob.getByRole("dialog", { name: "Share" });

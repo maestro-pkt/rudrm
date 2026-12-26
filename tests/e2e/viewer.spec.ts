@@ -2,7 +2,7 @@
 // (site/verify/test-plan.md phase 4 and the viewer rows of phases 7 to 9).
 // Ported from tests/manual/viewer-browser.mjs, which took a content ID; this
 // makes one item of each kind itself. Needs the stack up and seeded.
-import { fixture, http, makePng } from "../lib/drm.mjs";
+import { fixture, http, makePng, textLeft } from "../lib/drm.mjs";
 import { expect, shot, test } from "./fixtures";
 import type { Page } from "@playwright/test";
 
@@ -125,9 +125,9 @@ test.describe("Tier D viewer", () => {
 
     // Clip the first paragraph only: drag-select inside it, then Copy to Word.
     const box = (await page.locator(".viewer-surface > div").first().boundingBox())!;
-    await page.mouse.move(box.x + 5, box.y + 12);
+    await page.mouse.move(textLeft(box) + 5, box.y + 12);
     await page.mouse.down();
-    await page.mouse.move(box.x + 200, box.y + 12, { steps: 5 });
+    await page.mouse.move(textLeft(box) + 200, box.y + 12, { steps: 5 });
     await page.mouse.up();
     await clickMenuItem(page, "Copy to…", "Word");
     const msg = page.locator(".clip-message");
@@ -258,9 +258,9 @@ test.describe("Tier D viewer", () => {
     if (!wordOff) {
       // A snippet: drag-select inside the first block, then Copy to Word.
       const b = (await page.locator(".viewer-surface > div").first().boundingBox())!;
-      await page.mouse.move(b.x + 5, b.y + 20);
+      await page.mouse.move(textLeft(b) + 5, b.y + 20);
       await page.mouse.down();
-      await page.mouse.move(b.x + 60, b.y + 20, { steps: 5 });
+      await page.mouse.move(textLeft(b) + 60, b.y + 20, { steps: 5 });
       await page.mouse.up();
       await clickMenuItem(page, "Copy to…", "Word");
       const msg = page.locator(".clip-message");

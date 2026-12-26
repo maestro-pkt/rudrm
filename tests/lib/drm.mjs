@@ -292,6 +292,9 @@ export function fixture(name, overrides = {}) {
   return { ...JSON.parse(text), ...overrides };
 }
 
+/** The left edge of the text, from the box of the viewer's surface or text host: a centered, fixed-width sheet (app/utils/annotations/sheet.ts). */
+export const textLeft = (box) => box.x + Math.max(0, (box.width - 808) / 2) + 36;
+
 // --------------------------------------------------------------------- crypto
 
 /** This repo's wire format: iv(12) || tag(16) || ciphertext. */
@@ -358,7 +361,11 @@ function unwrapLease(l, privateKey) {
   const shared = Buffer.from(decapsulate(privateKey, Buffer.from(l.kemCiphertext, "base64")));
   const wrapKey = Buffer.from(hkdfSync("sha384", shared, Buffer.alloc(0), Buffer.from(l.leaseId, "utf8"), 32));
   const deks = new Map(l.segments.map((s) => [s.segmentId, aesGcmDecrypt(wrapKey, Buffer.from(s.wrappedKey, "base64"))]));
-  return { leaseId: l.leaseId, expiresAt: l.expiresAt, renewalCount: l.renewalCount, deks };
+  // The person's own annotation layer on the item, if they have one (api/annotations).
+  const annotations = l.annotations && {
+    ...l.annotations, dek: aesGcmDecrypt(wrapKey, Buffer.from(l.annotations.wrappedKey, "base64")),
+  };
+  return { leaseId: l.leaseId, expiresAt: l.expiresAt, renewalCount: l.renewalCount, deks, annotations };
 }
 
 /** Browser-style lease: fresh ML-KEM-768 key, POST /api/lease, unwrap the DEKs. */

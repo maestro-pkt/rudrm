@@ -20,7 +20,7 @@ import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PKI_OUT, SERVER } from "../lib/drm.mjs";
+import { PKI_OUT, SERVER, textLeft } from "../lib/drm.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const requireFrom = createRequire(
@@ -193,9 +193,9 @@ try {
       // A snippet: drag-select inside the first block, then Copy to Word.
       const body = page.locator(".viewer-surface > div").first();
       const b = await body.boundingBox();
-      await page.mouse.move(b.x + 5, b.y + 20);
+      await page.mouse.move(textLeft(b) + 5, b.y + 20);
       await page.mouse.down();
-      await page.mouse.move(b.x + 60, b.y + 20, { steps: 5 });
+      await page.mouse.move(textLeft(b) + 60, b.y + 20, { steps: 5 });
       await page.mouse.up();
       await clickMenuItem(page, "Copy to…", "Word");
       const msg = page.locator(".clip-message");
@@ -213,9 +213,9 @@ try {
   // Clip the first paragraph only: drag-select inside it, then Copy to Word.
   const host = page.locator(".viewer-surface > div").first();
   const box = await host.boundingBox();
-  await page.mouse.move(box.x + 5, box.y + 12);
+  await page.mouse.move(textLeft(box) + 5, box.y + 12);
   await page.mouse.down();
-  await page.mouse.move(box.x + 200, box.y + 12, { steps: 5 });
+  await page.mouse.move(textLeft(box) + 200, box.y + 12, { steps: 5 });
   await page.mouse.up();
   await clickMenuItem(page, "Copy to…", "Word");
   const msg = page.locator(".clip-message");
