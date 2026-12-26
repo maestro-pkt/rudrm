@@ -145,9 +145,9 @@ Fair Use Rights Management (FURM)
 
 - [ ] postgres encryption? Can the KMS manage it?
 - [ ] does rustfs have encryption? Can the KMS manage it?
-- [ ] reinsert grafana and prometheus metrics for more robust metrics collection/visualization; opensearch needs 2.5G of ram
+- [x] reinsert grafana and prometheus metrics for more robust metrics collection/visualization; opensearch needs 2.5G of ram
 - [x] move pki out of regular docker-compose.yml and put it in a "supporting" compose that is optional. This will force the RUDRM infrastructure to be configured to use either an enterprise or local.
-- [ ] revisit monitoring in @docs\monitoring.md
+- [x] revisit monitoring in @docs\monitoring.md
 - [ ] once testing is complete, we should have different scripts that spins up different configurations for evaluation:
   - [ ] drm.local with all software
   - [ ] drm.local with opentao
@@ -157,7 +157,7 @@ Fair Use Rights Management (FURM)
   - [x] Is there anywhere in here that zero-trust principles could be added/improved?
         — [ ] audited 2026-12-21: edges are already mTLS + per-request re-verification; gaps are internal (flat compose network/ambient creds, agent config override, standing admin, unauthenticated object store, partial continuous verification, root containers/Docker socket). Recorded as T-37..T-42 in site/security/threat-model.md.
   - [ ] with eventually the pki is all outside of the RUDRM configuration and the RUDRM configuration just interfaces with "existing" enterprise PKI.
-  - [ ] check the test coverage percentages
+  - [x] check the test coverage percentages
 
 ## App
 
