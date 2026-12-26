@@ -10,6 +10,7 @@ import { clipGrants, content } from "../../db/schema";
 import { authenticateClipCaller } from "../../utils/clip-caller";
 import type { DeviceSignedFields } from "../../utils/device-auth";
 
+/** The body: the Office app asking, plus the device's signature. */
 interface PendingRequest extends DeviceSignedFields {
   targetApp: "word" | "ppt";
 }
@@ -20,6 +21,10 @@ interface PendingRequest extends DeviceSignedFields {
  * unredeemed, unexpired clip grants for Word or PowerPoint (person cert +
  * device signature, purpose clip-pending). Returns grant metadata only
  * (never plaintext or keys). 400 for a bad targetApp.
+ *
+ * Called by: pending() in agent/src/clip.rs, for the add-in's pane.
+ * @returns `{ grants }`, newest first; `snippet` marks a grant that starts or ends inside a segment.
+ * @throws 400 above, or authenticateClipCaller()'s 401s.
  */
 export default defineEventHandler(async (event) => {
   const body = await readBody<PendingRequest>(event);

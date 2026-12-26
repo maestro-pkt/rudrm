@@ -3,10 +3,11 @@
   Renders dialog.svg and banner.svg to the 24-bit BMPs that Windows Installer needs.
 .DESCRIPTION
   Run it after editing either SVG, and commit the BMPs: build-msi.ps1 only uses them.
-  Needs Microsoft Edge. The sizes are the ones WixUI expects.
+  Needs Microsoft Edge. The sizes are the ones WixUI expects. Run by hand only.
 #>
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
+# Edge without a window ("headless") opens each picture and saves a screenshot.
 $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
 $tmp = Join-Path ([IO.Path]::GetTempPath()) "rudrm-art-$PID"
 New-Item -ItemType Directory $tmp | Out-Null
@@ -20,6 +21,7 @@ try {
     if (-not (Test-Path $png)) { throw "Edge did not render $($a.n).svg" }
     $src = [Drawing.Bitmap]::new($png)
     $rect = [Drawing.Rectangle]::new(0, 0, $a.w, $a.h)
+    # Cut the picture out of the top left corner, without transparency: 24 bits per pixel.
     $bmp = $src.Clone($rect, [Drawing.Imaging.PixelFormat]::Format24bppRgb)
     $bmp.Save((Join-Path $PSScriptRoot "$($a.n).bmp"), [Drawing.Imaging.ImageFormat]::Bmp)
     $bmp.Dispose(); $src.Dispose()

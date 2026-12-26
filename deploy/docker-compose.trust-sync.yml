@@ -3,18 +3,24 @@
 # trust-sync fetches the CA certificates and CRLs from the PKI's public port into CLASSICAL_TRUST_DIR
 # every minute, believing only what the pinned root signed. It holds no key. Make the directory
 # first, owned by PKI_UID.
+#
+# Used by: setup.ps1, which adds this file to COMPOSE_FILE when it sets up RUDRM with a RUDRM PKI.
 services:
   trust-sync:
     image: rudrm-pki/trust-sync:7f3a39327843
+    # A Git URL as build context: repository#commit:folder. Docker fetches exactly that commit.
     build:
       context: ${PKI_SOURCE:-https://git.thegoobs.com/pest/pki.git#7f3a39327843b4b2e1442c6dc26a9ba48d9432a3:images/pki}
       target: trust-sync
     restart: unless-stopped
+    # As little power as possible: an ordinary user, a read-only file system, no Linux capabilities and
+    # no way to gain more. It can write only to /out and to /tmp, which is in memory.
     user: '${PKI_UID:-1000}:${PKI_GID:-1000}'
     read_only: true
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
     tmpfs: ['/tmp:mode=1777']
+    # ${NAME:?text}: Compose stops with that text when NAME isn't set.
     environment:
       HOME: /tmp
       PKI_URL: ${PKI_URL:?set PKI_URL to the PKI's public address, such as http://pki.example.com:8080}

@@ -1,17 +1,27 @@
-// The creator and admin console end to end, as alice, bob and carol
-// (site/verify/test-plan.md phase 8, P8-20 to P8-34). Ported from
-// tests/manual/creator-browser.mjs. One test, because each step builds on the
-// last: create and address an item, edit its rules, revoke a license, share
-// from the viewer, inbox, admin (people, audit chain, revocations), add a
-// person and enroll a certificate that the PKI issued (testkit, standing in
-// for the portal), find them in the picker, remove them, revoke the item.
-// Fails on any console error, CSP violation or unexpected HTTP error.
-// Needs the stack up and seeded, and docker on PATH.
+/**
+ * @module tests/e2e/creator.spec
+ *
+ * The creator and admin console end to end, as alice, bob and carol
+ * (site/verify/test-plan.md phase 8, P8-20 to P8-34). Ported from
+ * tests/manual/creator-browser.mjs. One test, because each step builds on the
+ * last: create and address an item, edit its rules, revoke a license, share
+ * from the viewer, inbox, admin (people, audit chain, revocations), add a
+ * person and enroll a certificate that the PKI issued (testkit, standing in
+ * for the portal), find them in the picker, remove them, revoke the item.
+ * Fails on any console error, CSP violation or unexpected HTTP error.
+ * Needs the stack up and seeded, and docker on PATH.
+ */
 import { join } from 'node:path';
 import { testkit } from '../lib/testkit.mjs';
 import { FIXTURES, PKI_OUT, emails, PKI_USER_DOMAIN, textLeft } from '../lib/drm.mjs';
 import { api, expect, shot, test } from './fixtures';
 
+/**
+ * Issue or revoke a person's certificate in the test PKI, as the certificate portal would.
+ * Called by: steps P8-32 and P8-34.
+ * @param command - `add` writes the .crt and .key under PKI_OUT/web/users; `revoke` updates the CRL
+ * @param email - the person's address, which becomes the certificate's CN
+ */
 const userPki = (command: 'add' | 'revoke', email: string) =>
   testkit(join(PKI_OUT, 'web'), 'user', command, email);
 
@@ -78,6 +88,7 @@ test('P8-20 to P8-34 the console, from creating an item to removing a person', a
     await alice.getByRole('option', { name: /Bob/ }).click();
     await alice.getByRole('button', { name: 'Add', exact: true }).click();
     await expect(
+      // The address goes into a regular expression, so its dots are escaped.
       alice.getByRole('cell', { name: new RegExp(emails.bob().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }),
     ).toBeVisible();
     await shot(alice, testInfo, '03-new-people');

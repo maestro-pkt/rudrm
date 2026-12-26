@@ -1,12 +1,17 @@
-// Phase 2 headless tests: extension/background.js + content-bridge.js with a
-// chrome stub - no browser, no Edge, no native host (tests/manual/
-// viewer-tier-e.mjs remains the headed smoke until P11-01...05 are covered
-// here; deprecate it then, per 2026-12-21 decision).
-//
-// The extension files are plain scripts (no exports): background.js wires
-// chrome.runtime.onMessage at load and fetches test-server.json at load.
-// We load each in a vm context with a fake `chrome`/`crypto`/`fetch`, capture
-// the listener, then drive messages through it.
+/**
+ * @module tests/unit/extension.test
+ * Phase 2 headless tests: extension/background.js + content-bridge.js with a
+ * chrome stub - no browser, no Edge, no native host (tests/manual/
+ * viewer-tier-e.mjs remains the headed smoke until P11-01...05 are covered
+ * here; deprecate it then, per 2026-12-21 decision).
+ *
+ * The extension files are plain scripts (no exports): background.js wires
+ * chrome.runtime.onMessage at load and fetches test-server.json at load.
+ * We load each in a vm context with a fake `chrome`/`crypto`/`fetch`, capture
+ * the listener, then drive messages through it.
+ *
+ * Runs with `npm run test:unit` in tests/; it needs no running stack.
+ */
 import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 import { describe, expect, it, vi } from "vitest";
@@ -14,9 +19,12 @@ import { describe, expect, it, vi } from "vitest";
 const backgroundSrc = readFileSync(new URL("../../extension/background.js", import.meta.url), "utf8");
 const bridgeSrc = readFileSync(new URL("../../extension/content-bridge.js", import.meta.url), "utf8");
 
+/** A well-formed content id. */
 const UUID = "123e4567-e89b-42d3-a456-426614174000";
+/** The server the extension is set up for. */
 const SERVER = "https://drm.local:8443";
 
+/** What background.js uses of a chrome.runtime.Port. */
 interface FakePort {
   postMessage: ReturnType<typeof vi.fn>;
   disconnect: ReturnType<typeof vi.fn>;
@@ -24,6 +32,18 @@ interface FakePort {
   onDisconnect: { addListener: ReturnType<typeof vi.fn> };
 }
 
+/**
+ * Runs background.js in a new context with a stubbed `chrome`.
+ * Called by: the "extension background: origin gate (P11-01/P11-03 headless)" tests and the
+ * "extension background: open-viewer (P11-02 headless)" tests.
+ *
+ * @param opts.managedServer - the server an administrator's policy sets.
+ * @param opts.devServer - the one in test-server.json; without it that file is missing.
+ * @param opts.nativeReply - rudrm-agent's answer; null for none.
+ * @param opts.nativeError - with no answer, the agent disconnects with this error.
+ * @returns `send`, which delivers a message to the script and resolves with its reply, and the
+ *   stubs.
+ */
 function loadBackground(opts: {
   managedServer?: string;
   devServer?: string | null;
@@ -69,6 +89,7 @@ function loadBackground(opts: {
     },
   };
 
+  /** Answers the script's fetch of test-server.json. */
   const fetchStub = async () => ({
     ok: opts.devServer !== null && opts.devServer !== undefined,
     json: async () => (opts.devServer ? { server: opts.devServer } : {}),
@@ -86,6 +107,7 @@ function loadBackground(opts: {
   runInContext(backgroundSrc, ctx, { filename: "background.js" });
   if (!listener) throw new Error("background.js did not register onMessage");
 
+  /** Delivers a message as Chrome does; resolves with the reply. */
   const send = (msg: unknown, sender: { id?: string; url?: string }) =>
     new Promise<unknown>((resolve) => {
       listener!(msg, { id: chrome.runtime.id, ...sender }, resolve);
@@ -180,6 +202,10 @@ describe("extension background: open-viewer (P11-02 headless)", () => {
 });
 
 describe("extension content-bridge: page-message filters", () => {
+  /**
+   * Runs content-bridge.js with a stubbed page and `chrome`, and records what it relays and posts.
+   * Called by: the "extension content-bridge: page-message filters" tests.
+   */
   function loadBridge() {
     const listeners: ((e: { source: unknown; origin: string; data: unknown }) => void)[] = [];
     const sent: unknown[] = [];
@@ -200,6 +226,7 @@ describe("extension content-bridge: page-message filters", () => {
 
     const ctx = createContext({ window: fakeWindow, location: fakeLocation, chrome, console });
     runInContext(bridgeSrc, ctx, { filename: "content-bridge.js" });
+    /** Delivers a page message, by default one from the page itself. */
     const dispatch = (e: { source?: unknown; origin?: string; data?: unknown }) =>
       listeners.forEach((fn) => fn({ source: fakeWindow, origin: SERVER, ...e }));
     return { dispatch, sent, posted, reply: (r: unknown) => replyCallback?.(r), window: fakeWindow };

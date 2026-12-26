@@ -1,9 +1,10 @@
 /**
  * @module workers/decrypt-worker
  * Tier D decryption Worker (plan.md §5: "Tier D: Decryption runs in a
- * Worker"). Keys and plaintext live only here, never in the main thread -
- * the page asks this Worker to decrypt and hands back only what's needed
- * to render (text string / image bytes), never the DEK itself.
+ * Worker"). Keys live only here, never in the main thread: the page sends
+ * ciphertext and gets back only the plaintext it has to draw (text or image
+ * bytes), never the DEK itself. Started by pages/viewer/[id].vue and driven by
+ * workerKeyHolder() in utils/key-holder.ts.
  *
  * ML-KEM-768 uses @noble/post-quantum, NOT a browser built-in - no browser
  * ships native ML-KEM yet. HKDF-SHA-384 and AES-256-GCM use the browser's
@@ -13,7 +14,6 @@
  * storage/wire convention - to "iv" + "ciphertext||tag" - what
  * SubtleCrypto's AES-GCM expects). Plaintext copies are cached here so a
  * blur/refocus re-render needs no re-fetch; "wipe" drops keys + plaintext.
- * Tier D decryption Worker (plan.md §5: "Tier D: Decryption runs in a
  */
 import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
 
@@ -24,7 +24,9 @@ interface ClientKeys {
 }
 
 let clientKeys: ClientKeys | null = null;
+/** Unwrapped segment keys (DEKs) by segment id. A renewed lease overwrites them. */
 const dekCache = new Map<string, ArrayBuffer>();
+/** Decrypted segments, for a re-render after a blur. */
 const plaintextCache = new Map<string, { kind: string; data: ArrayBuffer }>();
 
 /** Page -> Worker messages: init / lease-ready / decrypt-segment / get-cached / wipe. */
@@ -41,7 +43,9 @@ type InMessage =
   | { type: "wipe" };
 
 /**
+ * Bytes to base64url, as a JWK needs.
  * Exported for unit tests (tests/unit/): the cross-implementation wire conversions.
+ * Called by: the "init" message; tests/unit/decrypt-worker.test.ts.
  * @param bytes - raw bytes.
  * @returns base64url (no padding).
  */
@@ -51,7 +55,11 @@ export function toBase64Url(bytes: Uint8Array): string {
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-/** Decodes standard or URL-safe base64 to bytes. (Used for server-sent ciphertexts/keys.) */
+/**
+ * Decodes standard or URL-safe base64 to bytes. (Used for server-sent ciphertexts/keys.)
+ * Called by: the "lease-ready" message; tests/unit/decrypt-worker.test.ts.
+ * @param b64 - the base64 text
+ */
 export function fromBase64(b64: string): Uint8Array {
   const bin = atob(b64.replace(/-/g, "+").replace(/_/g, "/"));
   const bytes = new Uint8Array(bin.length);
@@ -59,13 +67,11 @@ export function fromBase64(b64: string): Uint8Array {
   return bytes;
 }
 
-// Our wire/storage convention is iv(12) || authTag(16) || ciphertext.
-// SubtleCrypto's AES-GCM wants `iv` separately and `data` = ciphertext
-// with the tag appended at the end - this reorders one into the other.
 /**
  * Our wire/storage convention is iv(12) || authTag(16) || ciphertext.
  * SubtleCrypto's AES-GCM wants `iv` separately and `data` = ciphertext
  * with the tag appended at the end - this reorders one into the other.
+ * Called by: the "lease-ready" and "decrypt-segment" messages; tests/unit/decrypt-worker.test.ts.
  * @param blob - iv || authTag || ciphertext.
  * @returns { iv, data } in SubtleCrypto's shape.
  */
@@ -79,6 +85,11 @@ export function toSubtleGcmInput(blob: Uint8Array): { iv: Uint8Array; data: Uint
   return { iv, data };
 }
 
+/**
+ * Handle one message from the page (see InMessage). A failed decryption rejects here, which the
+ * page isn't told about.
+ * Called by: the browser, for each message workerKeyHolder() posts.
+ */
 self.onmessage = async (e: MessageEvent<InMessage>) => {
   const msg = e.data;
 
@@ -99,6 +110,8 @@ self.onmessage = async (e: MessageEvent<InMessage>) => {
     const kemCiphertext = fromBase64(msg.kemCiphertextB64);
     const sharedSecret = ml_kem768.decapsulate(kemCiphertext, clientKeys.secretKey);
 
+    // Must match the server's wrapping exactly: HKDF-SHA-384, no salt, the
+    // lease id as info. That ties the wrapped keys to this one lease.
     const baseKey = await crypto.subtle.importKey("raw", sharedSecret, "HKDF", false, [
       "deriveKey",
     ]);

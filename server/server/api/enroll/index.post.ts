@@ -8,6 +8,10 @@ import { handleEnroll } from '../../utils/enrollment';
  * (utils/enrollment.ts handleEnroll). Unauthenticated (enroll exemption): both
  * key halves sign; a valid company machine cert enrolls at once, else the
  * request queues for admin approval. Answers enrolled/pending/rejected.
+ *
+ * Called by: run_once() in agent/src/enroll_client.rs, from the device service.
+ * @returns an EnrollReply (utils/enrollment.ts): `status`, with deviceId, or code and reason.
+ * @throws 400/401/404 from handleEnroll() for malformed input, a bad signature or a spent nonce.
  */
 export default defineEventHandler(async (event) =>
   handleEnroll(await readBody(event)),

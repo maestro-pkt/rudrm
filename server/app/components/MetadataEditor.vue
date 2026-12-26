@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /**
+ * @module components/MetadataEditor
  * MetadataEditor: editable tag/value rows bound two-way (`v-model`) to the
  * parent's metadata array, e.g. on the create page (`pages/content/new.vue`).
  *
@@ -11,10 +12,18 @@
 // Optional tag:value notes that travel with the item (shown to viewers in a
 // collapsed panel). Blank rows are dropped when the item is created.
 const rows = defineModel<{ tag: string; value: string }[]>({ required: true });
+/** Most rows allowed. */
 const MAX = 50;
-/** Append a blank tag/value row, up to {@link MAX}. */
+/**
+ * Append a blank tag/value row, up to {@link MAX}.
+ * Called by: Vue, on click of Add.
+ */
 function add() { if (rows.value.length < MAX) rows.value.push({ tag: "", value: "" }); }
-/** Remove the row at index `i` from the bound array. */
+/**
+ * Remove the row at index `i` from the bound array.
+ * Called by: Vue, on click of a row's trash button.
+ * @param i - the row's index
+ */
 function remove(i: number) { rows.value.splice(i, 1); }
 </script>
 

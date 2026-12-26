@@ -8,6 +8,12 @@
 //! The server checks the signature in the encodings a TLS client would use, so
 //! the signing goes through the same CNG code (rustls-cng): ECDSA as DER,
 //! RSA as PSS with SHA-256.
+//!
+//! Used by run_once() in enroll_client.rs.
+
+// `LocalMachine\\My` is Windows' store for the computer's own certificates. AD CS is Microsoft's
+// certificate server and Intune its device management; either can fill that store. CNG is Windows'
+// crypto API: we hold a handle to the private key and ask Windows to sign.
 
 use rustls::sign::SigningKey;
 use rustls::SignatureScheme;
@@ -24,12 +30,20 @@ pub struct MachineCert {
     pub chain: Vec<Vec<u8>>,
     /// SHA-256 of the leaf, lowercase hex: the digest both signatures commit to.
     pub leaf_sha256_hex: String,
+    /// A handle to the private key, which stays in Windows.
     key: CngSigningKey,
 }
 
+/// Signing with the certificate's key.
 impl MachineCert {
     /// A signature the server's `checkMachineCert` accepts, over exactly `data`.
+    ///
+    /// Called by: run_once() in enroll_client.rs.
+    ///
+    /// # Errors
+    /// `Err` if the key is of another type, or Windows can't sign.
     pub fn sign(&self, data: &[u8]) -> Result<Vec<u8>, String> {
+        // What the server accepts; choose_scheme() takes the first that fits this key.
         let offered = [
             SignatureScheme::ECDSA_NISTP256_SHA256,
             SignatureScheme::ECDSA_NISTP384_SHA384,
@@ -45,6 +59,10 @@ impl MachineCert {
 
 /// Of `(not_before, not_after)` pairs (Unix seconds), the one valid at `now` that
 /// ends last. Expired and not-yet-valid ones are skipped.
+///
+/// Returns its position in `pairs`.
+///
+/// Called by: find().
 pub fn pick_latest(now: u64, pairs: &[(u64, u64)]) -> Option<usize> {
     pairs
         .iter()
@@ -56,6 +74,11 @@ pub fn pick_latest(now: u64, pairs: &[(u64, u64)]) -> Option<usize> {
 
 /// The newest valid certificate in `LocalMachine\My` issued by a CA whose name is
 /// `issuer_cn`, and whose private key this process can use.
+///
+/// Called by: run_once() in enroll_client.rs, when the settings name a company CA.
+///
+/// # Errors
+/// `Err` if the store can't be read, or no certificate in it will do.
 pub fn find(issuer_cn: &str) -> Result<MachineCert, String> {
     let store = CertStore::open(CertStoreType::LocalMachine, "my").map_err(|e| format!("opening LocalMachine\\My: {e}"))?;
     let contexts = store.find_by_issuer_str(issuer_cn).map_err(|e| format!("searching LocalMachine\\My: {e}"))?;
@@ -83,10 +106,12 @@ pub fn find(issuer_cn: &str) -> Result<MachineCert, String> {
     Err(format!("no valid certificate from \"{issuer_cn}\" with a usable key in LocalMachine\\My"))
 }
 
+/// Only the choice between dates; the store itself needs a real machine certificate.
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Expired and future certificates lose, whatever their end date.
     #[test]
     fn latest_unexpired_candidate_wins() {
         let now = 1_000;

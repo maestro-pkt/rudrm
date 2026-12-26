@@ -3,6 +3,9 @@
 // `dotnet test`) plus Models wire parsing. Live-agent and in-Office checks
 // stay in Smoke and tests/manual/*.ps1. Test plan: P7 (layout/pictures),
 // P9-90 (pipe squat - stays in Smoke, needs a real pipe).
+//
+// MSTest runs every [TestMethod]; run them with `dotnet test office-addin/Rudrm.Office.Tests`,
+// as CI does.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -17,6 +20,11 @@ namespace Rudrm.Office.Tests
     [TestClass]
     public class RichLayoutTests
     {
+        /// <summary>
+        /// One block of most types, with a bold word and two separate numbered lists.
+        /// </summary>
+        /// <returns>A new list each time, so a test may change it.</returns>
+        /// <remarks>Called by: the layout tests below.</remarks>
         private static List<ClipBlock> SampleBlocks()
         {
             return new List<ClipBlock>
@@ -125,6 +133,8 @@ namespace Rudrm.Office.Tests
         /// <param name="w">Tile width in pixels.</param>
         /// <param name="h">Tile height in pixels.</param>
         /// <returns>PNG bytes.</returns>
+        /// <remarks>Called by: PictureTakesOneMarkerCharacterAndIsPlacedThere() and
+        /// PictureAndFlatOpcTests.</remarks>
         internal static byte[] TilePng(Color c, int w, int h)
         {
             using (var bmp = new Bitmap(w, h))
@@ -215,6 +225,11 @@ namespace Rudrm.Office.Tests
     [TestClass]
     public class ModelParsingTests
     {
+        /// <summary>
+        /// Builds a dictionary such as the agent's JSON gives, from name, value, name, value...
+        /// </summary>
+        /// <param name="kv">The names and values in turn.</param>
+        /// <remarks>Called by: PendingGrantFrom() and the ClipPackage test.</remarks>
         private static Dictionary<string, object> Raw(params object[] kv)
         {
             var d = new Dictionary<string, object>();
@@ -231,6 +246,12 @@ namespace Rudrm.Office.Tests
             Assert.AreEqual("selected text", PendingGrantFrom("range", true, 0, 0).RangeLabel);
         }
 
+        /// <summary>A grant with everything fixed but its range.</summary>
+        /// <param name="kind">"whole" or "range".</param>
+        /// <param name="snippet">True for selected text inside a paragraph.</param>
+        /// <param name="start">First paragraph, from 0.</param>
+        /// <param name="end">Last paragraph, from 0.</param>
+        /// <remarks>Called by: the two PendingGrant tests.</remarks>
         private static PendingGrant PendingGrantFrom(string kind, bool snippet = false, long start = 0, long end = 0)
         {
             var d = Raw("grantId", "g1", "contentId", "c1", "title", "T", "tier", "D",

@@ -12,6 +12,7 @@ import { requireAdmin } from "../../../utils/auth";
 import { EMAIL_RE } from "../../../utils/user-certs";
 import { insertUserWithNumber } from "../../../utils/user-number";
 
+/** The POST body, untyped until checked. */
 interface Body {
   email?: unknown;
   displayName?: unknown;
@@ -20,6 +21,11 @@ interface Body {
   isAdmin?: unknown;
 }
 
+/**
+ * Refuses the request with a 400.
+ * Called by: the handler below.
+ * @param message - what is wrong, shown to the admin.
+ */
 function bad(message: string): never {
   throw createError({ statusCode: 400, statusMessage: message });
 }
@@ -31,6 +37,10 @@ function bad(message: string): never {
  * (utils/user-number.ts). Admin cert only. They cannot sign in until a cert
  * is issued by the PKI (the server holds no CA key) and enrolled via
  * POST /api/admin/users/:id/certs. 400 invalid field, 409 duplicate email.
+ *
+ * Called by: submitAdd() in app/pages/admin.vue.
+ * @returns the new person's row, and `portalUrl` (PKI_PORTAL_URL, null when unset).
+ * @throws 401 without a user certificate, 403 for a non-admin, 400, 409 (see above).
  */
 export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);

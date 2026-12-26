@@ -13,6 +13,12 @@ import { publish } from "../../utils/events";
 import { assertUuid } from "../../utils/ids";
 import { MAX_JUSTIFICATION } from "../../utils/print-requests";
 
+/**
+ * Refuses the request.
+ * Called by: the handler below.
+ * @param statusCode - HTTP status.
+ * @param statusMessage - the reason, shown to the person.
+ */
 function fail(statusCode: number, statusMessage: string): never {
   throw createError({ statusCode, statusMessage });
 }
@@ -23,6 +29,12 @@ function fail(statusCode: number, statusMessage: string): never {
  * creator for one print (clean = without watermarks). User cert; needs item
  * access and a tier with canRequestPrint; one open request per
  * person/item/kind. Creator told over SSE. Audited.
+ *
+ * Called by: sendPrintAsk() in app/pages/viewer/[id].vue.
+ * @returns `{ requestId, clean, status, createdAt }`.
+ * @throws 401 without a user certificate; 400 bad body or own item; 403 no access, outside the
+ *   window or not allowed by
+ *   the rules; 404 unknown item; 409 already asked.
  */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
@@ -58,6 +70,7 @@ export default defineEventHandler(async (event) => {
     await appendAudit("print.requested", caller.userId, item.id, { requestId: inserted.id, clean }, tx);
     return inserted;
   }).catch((e: any) => {
+    // The partial unique index (one pending request per person, item and kind) is the check.
     if (e?.cause?.code === "23505" || e?.code === "23505") fail(409, "you already asked; the owner hasn't answered yet");
     throw e;
   });

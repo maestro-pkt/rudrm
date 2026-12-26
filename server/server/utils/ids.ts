@@ -15,6 +15,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /**
  * Whether `value` is a syntactically valid UUID (shape only; existence is the caller's DB lookup).
+ * Called by: assertUuid() here, parseChanges() in utils/annotations.ts and parseClipRef() in
+ * utils/clip-ref.ts.
  * @param value - untrusted input.
  */
 export function isUuid(value: unknown): value is string {
@@ -25,6 +27,7 @@ export function isUuid(value: unknown): value is string {
  * Assert `value` is a UUID, throwing a 400 (not letting it reach the DB and
  * become a 500) otherwise. `name` names the field for the error message.
  * Returns the value narrowed to string so call sites can use it directly.
+ * Called by: every route that takes an id, authenticateDevice() and validateLeaseFields().
  * @param value - untrusted input.
  * @param name - field name for the error message (default "id").
  * @throws 400 when `value` is not a UUID string.
@@ -38,8 +41,10 @@ export function assertUuid(value: unknown, name = "id"): string {
 
 /**
  * Assert every element of an array is a UUID (e.g. segmentIds).
+ * Called by: validateLeaseFields() in utils/lease-core.ts.
  * @param values - untrusted input.
  * @param name - field name for the error message (default "id").
+ * @returns the same ids, narrowed to strings.
  * @throws 400 when `values` is not an array or any element fails assertUuid.
  */
 export function assertUuids(values: unknown, name = "id"): string[] {

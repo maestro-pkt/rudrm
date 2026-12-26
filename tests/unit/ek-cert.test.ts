@@ -1,7 +1,12 @@
-// server/utils/ek-cert.ts: is this endorsement key certificate from a TPM maker
-// the operator trusts? (site/history/tpm-attestation-design.md). The test CA is
-// made with openssl, shaped like a real EK chain: root, intermediate, and a leaf
-// with an empty subject and a critical subjectAltName.
+/**
+ * @module tests/unit/ek-cert.test
+ * server/utils/ek-cert.ts: is this endorsement key certificate from a TPM maker
+ * the operator trusts? (site/history/tpm-attestation-design.md). The test CA is
+ * made with openssl, shaped like a real EK chain: root, intermediate, and a leaf
+ * with an empty subject and a critical subjectAltName.
+ *
+ * Runs with `npm run test:unit` in tests/; it needs no running stack.
+ */
 import { X509Certificate } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,9 +18,21 @@ const { checkEkChain } = await import("../../server/server/utils/ek-cert.ts");
 
 const work = mkdtempSync(join(tmpdir(), "rudrm-ek-"));
 const trusted = join(work, "trusted");
+/**
+ * A path in the test's directory.
+ * Called by: der() and the "endorsement key chain" tests.
+ */
 const path = (name: string) => join(work, name);
+/**
+ * A certificate that issue() made, as DER.
+ * Called by: the "endorsement key chain" tests.
+ */
 const der = (name: string) => new X509Certificate(readFileSync(path(`${name}.crt`))).raw;
 
+/**
+ * issueCert() in the test's directory: <name>.crt, signed by `ca` or by itself.
+ * Called by: beforeAll.
+ */
 const issue = (name: string, ca: string | undefined, ext: string, keyArgs?: string[], subject?: string) =>
   issueCert(work, name, ca, ext, keyArgs, subject);
 beforeAll(() => {
@@ -31,6 +48,10 @@ beforeAll(() => {
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
 describe("endorsement key chain", () => {
+  /**
+   * checkEkChain() with the test's maker CAs as the trusted ones.
+   * Called by: the "endorsement key chain" tests.
+   */
   const check = (chain: Buffer[]) => {
     process.env.DEVICE_EK_CA_DIR = trusted;
     return checkEkChain(chain);

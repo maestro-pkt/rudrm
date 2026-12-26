@@ -3,31 +3,31 @@
  * Who holds the lease keys for what the viewer page shows.
  *
  * Tier D: a Web Worker in this page (app/workers/decrypt-worker.ts) — keys
- * and decrypted segments stay in the Worker so page scripts, DOM scrape or
- * DevTools never see them; this module only posts segment ciphertext in and
- * plaintext out. Tier E: rudrm-agent, outside the page
+ * stay in the Worker, so page scripts never hold one; this module posts segment
+ * ciphertext in and gets the plaintext back, for the page to draw. Tier E: rudrm-agent, outside the page
  * (agent/src/viewer.rs TierESession) over the WebView2 bridge — the page
  * asks it for a lease request this device signs, hands it the server's
  * answer, and sends it ciphertext; no key ever reaches the page. Both are
  * the KeyHolder interface below: leaseRequest() also returns the device
- * proof for Tier E (Tier D returns none), and the page's plaintext cache
- * for re-render-after-blur is held by each holder, agent-side state being
- * keys-only (the agent keeps no plaintext).
+ * proof for Tier E (Tier D returns none). The plaintext kept for a re-render
+ * after a blur is in the Worker for Tier D, and in this page for Tier E,
+ * because the agent keeps no plaintext.
+ *
+ * Used by pages/viewer/[id].vue, which makes one holder per view.
  */
-// Who holds the lease keys for what the viewer page shows.
-//
-// Tier D: a Worker in this page (app/workers/decrypt-worker.ts).
-// Tier E: rudrm-agent, outside the page (agent/src/viewer.rs TierESession).
-// The page asks it for a lease request this device signs, hands it the
-// server's answer, and sends it ciphertext; no key ever reaches the page.
 import { agentBridge, type DeviceProof } from "~/utils/drm-extension";
 
+/** An ML-KEM-768 public key as a JWK ("AKP": algorithm key pair), base64url in `pub`. */
 export interface MlKemJwk {
   kty: "AKP";
   alg: "ML-KEM-768";
   pub: string;
 }
 
+/**
+ * The parts of POST /api/lease's answer that a holder needs. Wrapped keys are iv || tag ||
+ * ciphertext, in base64.
+ */
 export interface LeaseResponse {
   leaseId: string;
   kemCiphertext: string;
@@ -36,16 +36,24 @@ export interface LeaseResponse {
   annotations?: { layerId: string; wrappedKey: string; keptUntil: string };
 }
 
-/** Every key in a lease. To a holder, the annotation layer is one more id to decrypt. */
+/**
+ * Every key in a lease. To a holder, the annotation layer is one more id to decrypt.
+ * Called by: acceptLease() of both holders.
+ */
 const leaseKeys = ({ segments, annotations: a }: LeaseResponse) =>
   a ? [...segments, { segmentId: a.layerId, wrappedKey: a.wrappedKey }] : segments;
 
+/**
+ * What the viewer page needs from whoever holds the keys. The page calls these in requestLease(),
+ * renderAll(), loadAnnotations() and endView().
+ */
 export interface KeyHolder {
   readonly kind: "worker" | "agent";
   /** A fresh ML-KEM key for the next lease, and, for Tier E, the device's proof over it. */
   leaseRequest(licenseId: string, segmentIds: string[], previousLeaseId?: string): Promise<{ clientKemPub: MlKemJwk; deviceProof?: DeviceProof }>;
   /** Unwrap the segment keys of the lease the server granted. */
   acceptLease(lease: LeaseResponse): Promise<void>;
+  /** Decrypt one stored blob (iv || tag || ciphertext) with that segment's key. */
   decrypt(segmentId: string, blob: Uint8Array): Promise<Uint8Array>;
   /** Plaintext decrypted earlier, for the re-render after a blur; null if there is none. */
   cached(segmentId: string): Promise<Uint8Array | null>;
@@ -53,8 +61,17 @@ export interface KeyHolder {
   wipe(): Promise<void>;
 }
 
+/**
+ * The Worker's next message of a type. Listen before posting the request, or the answer can be
+ * missed.
+ * Called by: workerKeyHolder(). It waits for ever if the Worker reports an error instead.
+ * @param w - the Worker
+ * @param type - the message type to wait for
+ * @returns the message's data
+ */
 function waitForMessage(w: Worker, type: string): Promise<any> {
   return new Promise((resolve) => {
+    /** Take the first message of the type, once. */
     const handler = (e: MessageEvent) => {
       if (e.data?.type === type) {
         w.removeEventListener("message", handler);
@@ -65,12 +82,26 @@ function waitForMessage(w: Worker, type: string): Promise<any> {
   });
 }
 
+/**
+ * The Tier D holder: passes each call to the decrypt Worker as a message.
+ * Called by: pages/viewer/[id].vue, on mount.
+ * @param worker - a new decrypt-worker.ts; wipe() terminates it
+ */
 export function workerKeyHolder(worker: Worker): KeyHolder {
+  /**
+   * Post a request and wait for that segment's plaintext.
+   * Called by: decrypt() and cached().
+   * @param segmentId - the segment
+   * @param timeoutMs - give up with null after this; null waits for ever
+   * @param post - sends the request, once the listener is in place
+   */
   const plaintextOf = (segmentId: string, timeoutMs: number | null, post: () => void) =>
     new Promise<Uint8Array | null>((resolve) => {
+      /** Take this segment's plaintext; other segments may be under way. */
       const handler = (e: MessageEvent) => {
         if (e.data?.type === "segment-plaintext" && e.data.segmentId === segmentId) done(new Uint8Array(e.data.plaintext));
       };
+      /** Stop listening and answer. */
       const done = (value: Uint8Array | null) => {
         clearTimeout(timer);
         worker.removeEventListener("message", handler);
@@ -99,11 +130,14 @@ export function workerKeyHolder(worker: Worker): KeyHolder {
       await ack;
     },
     async decrypt(segmentId, blob) {
+      // A copy, because the buffer is transferred and so lost to this side; and
+      // `blob` may be a view on a larger buffer.
       const ciphertext = blob.slice().buffer;
       return (await plaintextOf(segmentId, null, () =>
         worker.postMessage({ type: "decrypt-segment", segmentId, kind: "", ciphertext }, [ciphertext]),
       ))!;
     },
+    // The Worker says nothing when it has no copy, so no answer in 500 ms means none.
     cached: (segmentId) => plaintextOf(segmentId, 500, () => worker.postMessage({ type: "get-cached", segmentId })),
     async wipe() {
       const ack = waitForMessage(worker, "wipe-ack");
@@ -115,12 +149,22 @@ export function workerKeyHolder(worker: Worker): KeyHolder {
   };
 }
 
+/**
+ * Bytes to standard base64, 32 KB at a time: spreading a whole segment into String.fromCharCode()
+ * would overflow the call stack.
+ * Called by: agentKeyHolder(), in decrypt().
+ * @param bytes - the bytes
+ */
 function toBase64(bytes: Uint8Array): string {
   let bin = "";
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(bin);
 }
 
+/**
+ * The Tier E holder: passes each call to rudrm-agent over the WebView2 bridge.
+ * Called by: pages/viewer/[id].vue, on mount in the protected viewer.
+ */
 export function agentKeyHolder(): KeyHolder {
   // The agent keeps no plaintext, so the page caches it, as the Worker does.
   const plaintext = new Map<string, Uint8Array>();

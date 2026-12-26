@@ -1,16 +1,33 @@
-// A viewer's private annotations in a real Chrome/Edge (site/verify/test-plan.md
-// phase 19, P19-20 to P19-31): every tool, saving and coming back, leaving the
-// window in the middle of a note, two window sizes, clips and shares unchanged,
-// printing with and without them.
-//
-// The viewer draws in closed shadow roots, which Playwright can't see into, so
-// each page records them as they are made (`watch`).
+/**
+ * @module tests/e2e/annotations.spec
+ *
+ * A viewer's private annotations in a real Chrome/Edge (site/verify/test-plan.md
+ * phase 19, P19-20 to P19-31): every tool, saving and coming back, leaving the
+ * window in the middle of a note, two window sizes, clips and shares unchanged,
+ * printing with and without them.
+ *
+ * The viewer draws in closed shadow roots, which Playwright can't see into, so
+ * each page records them as they are made (`watch`).
+ *
+ * Runs with `npm run test:e2e` in tests/. In the selectors below, `.text[class*=c-]` is a note's
+ * or label's text (`c-` is its color class), `.tint` a highlight, `.ann-space` inserted blank space,
+ * `.grip` the handle that resizes such a space, and `[data-segment-index]` a paragraph of the item.
+ */
 import type { Page } from "@playwright/test";
 import { emails, fixture, http } from "../lib/drm.mjs";
 import { api, expect, psql, shot, test } from "./fixtures";
 
+/** A rectangle in viewport coordinates, as the mouse helpers use. */
 type Box = { x: number; y: number; width: number; height: number };
 
+/**
+ * Create an item as alice, addressed to bob on Tier D.
+ * Called by: each test in this file.
+ * @param file - fixture in tests/manual/fixtures
+ * @param policy - fields to add to the Tier D policy
+ * @param overrides - other fields of the request body
+ * @returns the item's id
+ */
 async function make(file = "text-basic.json", policy = {}, overrides = {}) {
   const res = await http("alice", "POST", "/api/content", fixture(file, {
     title: `Annotations ${Date.now()}`,
@@ -23,7 +40,11 @@ async function make(file = "text-basic.json", policy = {}, overrides = {}) {
   return res.data.id as string;
 }
 
-/** Record closed shadow roots, and stop print dialogs. Before the first goto. */
+/**
+ * Record closed shadow roots, and stop print dialogs. Before the first goto.
+ * Called by: open(). In the page it defines `all(selector)`, which queries every live recorded
+ * root, and `prints`, a snapshot of what was on the page at each window.print().
+ */
 const watch = (page: Page) =>
   page.addInitScript(() => {
     const w = window as any;
@@ -42,24 +63,41 @@ const watch = (page: Page) =>
     window.print = () => w.prints.push({ notes: w.all(".text[class*=c-]").map((e: Element) => e.textContent), spaces: w.all(".ann-space").length, tools: w.all(".grip").length, dialogs: document.querySelectorAll("[role=dialog]").length });
   });
 
+/**
+ * Open the viewer with its shadow roots recorded, and wait for the content.
+ * Called by: each test in this file.
+ */
 async function open(page: Page, id: string) {
   await watch(page);
   await page.goto(`/viewer/${id}`);
   await rendered(page);
 }
+/** Wait for the item's content and for the Annotate button. Called by: open(), and after each reload. */
 const rendered = (page: Page) =>
   expect.poll(() => count(page, "[data-segment-index], .pic")).toBeGreaterThan(0).then(() =>
     expect(page.getByRole("button", { name: "Annotate" })).toBeEnabled());
+/** Number of elements that match in the recorded shadow roots. Called by: the tests and helpers here. */
 const count = (page: Page, sel: string) => page.evaluate((s) => (window as any).all(s).length as number, sel);
+/** The texts of all notes, labels and spaces, sorted. Called by: the tests in this file. */
 const texts = (page: Page) => page.evaluate(() => (window as any).all(".text[class*=c-]").map((e: Element) => e.textContent).sort() as string[]);
+/**
+ * Where the nth match in the recorded shadow roots is. Called by: the tests and helpers here.
+ * @param sel - CSS selector
+ * @param n - index among the matches
+ */
 const box = (page: Page, sel: string, n = 0) =>
   page.evaluate(([s, i]) => {
     const r = (window as any).all(s)[i as number].getBoundingClientRect();
     return { x: r.x, y: r.y, width: r.width, height: r.height };
   }, [sel, n] as const) as Promise<Box>;
+/** A button of the annotation toolbar, which is outside the shadow roots. Called by: the tests here. */
 const tool = (page: Page, name: string) => page.getByRole("toolbar", { name: "Annotation tools" }).getByRole("button", { name, exact: true });
+/** Wait for the toolbar to say that everything is saved. Called by: the tests in this file. */
 const saved = (page: Page) => expect(page.locator(".ann-bar [role=status]")).toHaveText("Saved");
-/** What the page says is selected, through the same function clips and shares use. */
+/**
+ * Press at one point, move to another by way of the middle, and release.
+ * Called by: selectIn(), and the drawing, moving, erasing and clip steps.
+ */
 const drag = async (page: Page, a: [number, number], b: [number, number]) => {
   await page.mouse.move(...a);
   await page.mouse.down();
@@ -67,12 +105,22 @@ const drag = async (page: Page, a: [number, number], b: [number, number]) => {
   await page.mouse.move(...b, { steps: 4 });
   await page.mouse.up();
 };
-/** Select across the start of paragraph `n`. */
+/**
+ * Select across the start of paragraph `n`.
+ * Called by: the tests in this file, before using a tool that needs a selection.
+ * @param n - index of the paragraph
+ * @param from - start, in pixels from the paragraph's left edge
+ * @param to - end, in pixels from the paragraph's left edge
+ */
 const selectIn = async (page: Page, n: number, from = 5, to = 160) => {
   const p = await box(page, "[data-segment-index]", n);
   await drag(page, [p.x + from, p.y + 14], [p.x + to, p.y + 14]);
 };
-/** Type in the editor that just opened, and close it. */
+/**
+ * Type in the editor that just opened, and close it.
+ * Called by: the tests in this file, after a tool that opens an editor.
+ * @param close - false leaves the editor open, for the tests that interrupt someone mid-note
+ */
 const write = async (page: Page, text: string, close = true) => {
   await expect.poll(() => count(page, "textarea")).toBe(1);
   await page.keyboard.type(text);
@@ -81,6 +129,7 @@ const write = async (page: Page, text: string, close = true) => {
     await expect.poll(() => count(page, "textarea")).toBe(0);
   }
 };
+/** The item's own text in the DOM (scrambled), by paragraph. Called by: test P19-20 to P19-24. */
 const segmentTexts = (page: Page) => page.evaluate(() => (window as any).all("[data-segment-index]").map((e: Element) => e.textContent) as string[]);
 
 test("P19-20 to P19-24 mark up a text, and find it again", async ({ as, problems }, testInfo) => {
@@ -145,6 +194,7 @@ test("P19-20 to P19-24 mark up a text, and find it again", async ({ as, problems
   });
 
   await test.step("P19-23 reload, and another window size: everything is on the same words", async () => {
+    /** Where a highlight, a label and a space are, as fractions of the sheet, so that sizes compare. */
     const where = async (page: Page) => {
       const s = await box(page, ".sheet");
       const rel = (b: Box) => [(b.x - s.x) / s.width, (b.y - s.y) / s.height];
@@ -181,6 +231,7 @@ test("P19-25 clips and shares cover the same text with annotations and space in 
     ranges.push(r.request().postDataJSON().range);
     await r.continue();
   });
+  /** Clip the same words to Word; the route above records the range that was asked for. */
   const clip = async () => {
     // From inside paragraph 2 to inside paragraph 3, across the inserted space.
     const a = await box(bob, "[data-segment-index]", 1);
@@ -277,6 +328,7 @@ test("P19-28 draw, move and erase", async ({ as, problems }, testInfo) => {
   await bob.getByRole("button", { name: "Annotate" }).click();
   const p = await box(bob, "[data-segment-index]", 0);
   const q = await box(bob, "[data-segment-index]", 3);
+  /** A point relative to the first paragraph. */
   const at = (dx: number, dy: number): [number, number] => [p.x + dx, p.y + dy];
   let n = 0;
   for (const [name, a, b] of [["Pen", at(500, 0), at(620, 30)], ["Arrow", at(400, 150), at(300, 90)], ["Circle", at(10, 60), at(120, 95)], ["Box", at(200, 170), at(330, 210)]] as const) {
@@ -330,6 +382,7 @@ test("P19-28 a picture: drawing on it, a callout, a margin note", async ({ as, p
   await write(bob, "Beside it");
   await expect.poll(() => texts(bob)).toEqual(["Beside it", "This corner"]);
   await saved(bob);
+  /** Offsets of the circle and the label from the picture, in whole pixels. */
   const relative = async () => {
     const [c, l, p] = [await box(bob, "path.c-amber"), await box(bob, ".label"), await box(bob, ".pic")];
     return [c.x - p.x, c.y - p.y, l.x - p.x, l.y - p.y].map(Math.round);

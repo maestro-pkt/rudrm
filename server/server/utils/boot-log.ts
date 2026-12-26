@@ -6,13 +6,8 @@
  * covers each event's *digest*. An event's type and body are not measured. So
  * every event in a PCR the policy reads must hash to its digest, and is judged by
  * that body alone, whatever type it claims.
+ * Used by api/attest/boot.post.ts, after utils/device-auth.ts checked the quote.
  */
-// A device's TCG boot log, checked against its TPM quote
-// (site/history/tpm-attestation-design.md). The log comes from the client, so
-// nothing in it counts until it replays to the quoted PCRs - and replaying only
-// covers each event's *digest*. An event's type and body are not measured. So
-// every event in a PCR the policy reads must hash to its digest, and is judged by
-// that body alone, whatever type it claims.
 import { createHash } from "node:crypto";
 
 const MAX_LOG = 1024 * 1024;
@@ -44,16 +39,26 @@ interface BootEvent {
   body: Buffer;
 }
 
+/**
+ * The error for a log that can't be parsed.
+ * Called by: the parsers here.
+ */
 const malformed = () => new Error("malformed boot log");
+/**
+ * SHA-256 of the parts, concatenated.
+ * Called by: replay(), dbAuthority() and evaluateBootLog().
+ */
 const sha256 = (...parts: Buffer[]) => createHash("sha256").update(Buffer.concat(parts)).digest();
 
 /**
  * A bounds-checked little-endian cursor over the log:
  * every read throws "malformed boot log" instead of running past the buffer.
+ * Called by: parse() and tags().
  * @param buf - the bytes to read from.
  */
 function reader(buf: Buffer) {
   let at = 0;
+  /** The next `n` bytes, as a view. */
   const take = (n: number) => {
     if (n < 0 || at + n > buf.length) throw malformed();
     return buf.subarray(at, (at += n));
@@ -63,6 +68,7 @@ function reader(buf: Buffer) {
 
 /**
  * Parses a TCG "Spec ID Event03" log into events (SHA-256 bank required).
+ * Called by: evaluateBootLog().
  * @param log - the raw boot log bytes (client-supplied, at most 1 MiB).
  * @returns the events in log order.
  * @throws when the log is oversized, has no SHA-256 bank, or is malformed.
@@ -76,7 +82,9 @@ function parse(log: Buffer): BootEvent[] {
   r.take(20);
   const spec = reader(r.take(r.u32()));
   if (spec.take(16).toString("latin1") !== "Spec ID Event03\0") throw malformed();
+  // platformClass, spec version (minor, major, errata) and uintnSize
   spec.take(8);
+  // Digest size by hash algorithm: the events below list digests without their lengths.
   const sizes = new Map<number, number>();
   for (let n = spec.u32(); n > 0; n--) sizes.set(spec.u16(), spec.u16());
   if (sizes.get(SHA256) !== 32) throw new Error("boot log has no SHA-256 bank");
@@ -103,6 +111,7 @@ function parse(log: Buffer): BootEvent[] {
 /**
  * Replays events into PCR values (extend = SHA-256 of previous || digest),
  * handling the locality-0 no-action event firmware records without extending.
+ * Called by: evaluateBootLog().
  * @param events - parsed log events.
  * @returns PCR index -> final value (only PCRs that were extended).
  */
@@ -121,7 +130,12 @@ function replay(events: BootEvent[]): Map<number, Buffer> {
   return pcrs;
 }
 
-/** The SecureBoot variable's value if this event measures it. */
+/**
+ * The SecureBoot variable's value if this event measures it. The body is a UEFI_VARIABLE_DATA:
+ * vendor GUID (16), name length in characters (8), data length (8), UTF-16 name, data.
+ * Called by: evaluateBootLog().
+ * @returns the value; 0 when the data is not one byte; undefined for any other event.
+ */
 function secureBootValue(body: Buffer): number | undefined {
   if (body.length < 32) return undefined;
   const nameLength = Number(body.readBigUInt64LE(16)) * 2;
@@ -130,7 +144,10 @@ function secureBootValue(body: Buffer): number | undefined {
   return dataLength === 1 ? body[32 + nameLength] : 0;
 }
 
-/** The variable itself, as opposed to one entry of it: a chain of EFI_SIGNATURE_LISTs. */
+/**
+ * The variable itself, as opposed to one entry of it: a chain of EFI_SIGNATURE_LISTs.
+ * Called by: dbAuthority().
+ */
 function isSignatureLists(data: Buffer): boolean {
   let at = 0;
   while (at + 28 <= data.length) {
@@ -148,6 +165,10 @@ function isSignatureLists(data: Buffer): boolean {
  * For an authority event (the `db` entry an image was accepted under): the
  * SHA-256 of what follows the owner GUID. The type isn't measured, so the shape
  * of what was is what tells an authority from the measurement of `db`.
+ * Called by: evaluateBootLog().
+ * @param body - the event body, a UEFI_VARIABLE_DATA (see secureBootValue).
+ * @param afterSeparator - whether the firmware's separator has been seen.
+ * @returns the hex hash, or undefined when this is no authority.
  */
 function dbAuthority(body: Buffer, afterSeparator: boolean): string | undefined {
   if (body.length < 32) return undefined;
@@ -159,9 +180,13 @@ function dbAuthority(body: Buffer, afterSeparator: boolean): string | undefined 
   return !afterSeparator && isSignatureLists(data) ? undefined : sha256(data.subarray(16)).toString("hex");
 }
 
-/** The leaf tags of a PCR 12 event; containers hold more. None for a body that isn't tags. */
+/**
+ * The leaf tags of a PCR 12 event; containers hold more. None for a body that isn't tags.
+ * Called by: evaluateBootLog().
+ */
 function tags(body: Buffer): [number, Buffer][] {
   const found: [number, Buffer][] = [];
+  /** Collects the tags in `buf`, descending into containers up to MAX_DEPTH. */
   const walk = (buf: Buffer, depth: number) => {
     if (depth > MAX_DEPTH) throw malformed();
     const r = reader(buf);
@@ -183,6 +208,10 @@ function tags(body: Buffer): [number, Buffer][] {
 /**
  * Why this boot is unsafe; empty when it passes. Throws when the log cannot be
  * believed at all. `quote` is what `verifyQuote` returned for the same boot.
+ * Called by: api/attest/boot.post.ts.
+ * @param log - the raw TCG log.
+ * @param quote - the PCRs quoted and the digest of their values.
+ * @returns the reasons, for the device record and the audit log.
  */
 export function evaluateBootLog(log: Buffer, quote: { pcrs: number[]; pcrDigest: Buffer }): string[] {
   if (!quote.pcrs.includes(PCR_SECURE_BOOT) || !quote.pcrs.includes(PCR_WINDOWS)) {

@@ -8,6 +8,7 @@ import { db } from "../../db";
 import { content, extensionRequests, shares, users } from "../../db/schema";
 import { requireUser } from "../../utils/auth";
 
+/** Most rows returned per list. */
 const LIMIT = 200;
 
 /**
@@ -15,6 +16,10 @@ const LIMIT = 200;
  * GET /api/extension-requests - the Requests page lists: incoming (on the
  * caller's items, pending first) and outgoing (the caller's own). User cert.
  * Metadata only; for share requests the creator sees sharer + range + end.
+ *
+ * Called by: load() in app/pages/requests.vue.
+ * @returns `{ incoming, outgoing }`.
+ * @throws 401 without a user certificate.
  */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
@@ -38,6 +43,10 @@ export default defineEventHandler(async (event) => {
     ownerName: owner.displayName,
     ownerEmail: owner.email,
   };
+  /**
+   * The shared select and joins, as a new query for each list to filter.
+   * Called by: the two lists below.
+   */
   const base = () =>
     db
       .select(cols)
@@ -68,6 +77,7 @@ export default defineEventHandler(async (event) => {
     for (const r of rows) shareInfo.set(r.id, r);
   }
 
+  /** Sort order: pending first. Array.sort is stable, so newest-first is kept within each half. */
   const pendingFirst = (a: { status: string }, b: { status: string }) =>
     (a.status === "pending" ? 0 : 1) - (b.status === "pending" ? 0 : 1);
   return {

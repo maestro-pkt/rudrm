@@ -8,6 +8,9 @@
  * Invariants enforced in app code, not just here: recipient tiers subset of
  * the item's superset, share ranges never wider than the sharer's, cert
  * fingerprints channel-bind licenses (see utils/access.ts, utils/lease-core.ts).
+ *
+ * Used by: db/index.ts (the typed client), every route and util that queries, and drizzle-kit
+ * through drizzle.config.ts, which writes the migrations. A comment here changes no SQL.
  */
 import { sql } from "drizzle-orm";
 import {
@@ -39,7 +42,7 @@ export const contentStatusEnum = pgEnum("content_status", ["draft", "active", "r
 // type, text, marks), so formatting is encrypted along with the words.
 /** Segment kinds: a text paragraph, an image tile, or one rich-text document block. */
 export const segmentKindEnum = pgEnum("segment_kind", ["text_paragraph", "image_tile", "rich_text"]);
-/** Who a cert row belongs to: a person (browser) or a device (agent). */
+/** Who a cert row belongs to: a person or a device. */
 export const certOwnerTypeEnum = pgEnum("cert_owner_type", ["user", "device"]);
 /** Which CA hierarchy issued a cert: classical (ECDSA) or PQ (ML-DSA). */
 export const certHierarchyEnum = pgEnum("cert_hierarchy", ["classical", "pq"]);
@@ -49,13 +52,19 @@ export const userStatusEnum = pgEnum("user_status", ["active", "disabled"]);
 export const deviceStatusEnum = pgEnum("device_status", ["active", "revoked"]);
 /** Fleet-enrollment queue state: pending admin approval, approved, or rejected. */
 export const enrollmentStatusEnum = pgEnum("enrollment_status", ["pending", "approved", "rejected"]);
-/** How a device was admitted: company machine cert, admin approval, or the dev seed. */
+/**
+ * How a device was admitted: company machine cert, admin approval, the dev seed, or TPM
+ * attestation.
+ */
 export const deviceMethodEnum = pgEnum("device_method", ["machine_cert", "approval", "seed", "tpm"]);
-/** Office target apps a clip can be redeemed into. */
+/**
+ * Office apps a clip can go to: Word and PowerPoint by grant, Outlook by reference
+ * (api/clip/read.post.ts).
+ */
 export const targetAppEnum = pgEnum("target_app", ["word", "ppt", "outlook"]);
 /** Whether a share/clip covers the whole item or a segment range. */
 export const rangeKindEnum = pgEnum("range_kind", ["whole", "range"]);
-/** What a revocations row (utils/revoke.ts) killed. */
+/** What a revocations row (utils/revoke.ts and the admin routes) killed. */
 export const revocationTargetEnum = pgEnum("revocation_target", [
   "cert",
   "license",
@@ -72,13 +81,13 @@ export const users = pgTable("users", {
   id: uuid().defaultRandom().primaryKey(),
   email: text().notNull(),
   // A unique random 7-digit number per person (1000000-9999999), shown in the
-  // console and in the image watermark. Not a secret and not a credential.
+  // console and in the viewer's text watermark. Not a secret and not a credential.
   // Set by utils/user-number.ts; migration 0008 backfilled existing rows.
   userNumber: text("user_number").notNull(),
   displayName: text("display_name").notNull(),
-  // Whether this identity may appear in the recipient/share picker.
   // Milestone 8 roles. canCreate: may protect new content (POST /api/content).
-  // canReceive: may be addressed or shared to. One person can be both.
+  // canReceive: may be addressed or shared to, and appears in the recipient picker. One person can
+  // be both.
   canCreate: boolean("can_create").notNull().default(true),
   canReceive: boolean("can_receive").notNull().default(true),
   // Milestone 8: admin pages (users, revocations, audit). Set by the seed for alice.
@@ -246,8 +255,10 @@ export const segments = pgTable("segments", {
   uniqueIndex("segments_content_index_idx").on(table.contentId, table.segmentIndex),
 ]);
 
-// Per-tier rights for a content item (view / clip:word / clip:ppt / share / shareWhole).
-/** Per-tier rights snapshot source: view/clip-word/clip-ppt/share/share-whole/print-request. */
+/**
+ * Per-tier rights of an item: view, clip (Word/PowerPoint/Outlook), share, print request, annotate.
+ * Licenses snapshot them.
+ */
 export const policies = pgTable("policies", {
   id: uuid().defaultRandom().primaryKey(),
   contentId: uuid("content_id").notNull().references(() => content.id),
@@ -296,7 +307,7 @@ export const licenses = pgTable("licenses", {
   // Bound to the cert presented at issuance (cnf.x5t#S256); re-checked on every lease call.
   certFingerprint: text("cert_fingerprint").notNull(),
   tier: tierEnum().notNull(),
-  // Snapshot of the rights this license carries, taken from policies + content_recipients.
+  // Snapshot of the rights this license carries, taken from the tier's policies row.
   rightsSnapshot: jsonb("rights_snapshot").notNull(),
   issuedAt: timestamp("issued_at", { withTimezone: true }).defaultNow().notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
@@ -308,7 +319,10 @@ export const licenses = pgTable("licenses", {
   attestedDeviceId: uuid("attested_device_id").references(() => devices.id),
 });
 
-/** Leases: short-lived key deliveries, renewal chain (previousLeaseId/renewalCount), superseded flag. */
+/**
+ * Leases: short-lived key deliveries. A renewal revokes the lease it replaces and counts one up
+ * (utils/lease-core.ts).
+ */
 export const leases = pgTable("leases", {
   id: uuid().defaultRandom().primaryKey(),
   licenseId: uuid("license_id").notNull().references(() => licenses.id),
@@ -348,11 +362,12 @@ export const clipGrants = pgTable("clip_grants", {
   // Redemption deadline (<= the content's notAfter). After redemption the
   // clip's lifetime is governed by its license + leases, not this.
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-  // ML-DSA-signed ClipGrant (user, cert binding, target app, range, expiry, nonce).
+  // ML-DSA-signed ClipGrant (user, cert binding, target app, range, expiry, nonce);
+  // for an Outlook read, which has no grant, the clip license itself.
   signature: text().notNull(),
   redeemedAt: timestamp("redeemed_at", { withTimezone: true }),
   // Set on redemption: the agent device that redeemed it, and the clip
-  // license issued to that device (bound to the device cert, not the user's).
+  // license, bound to the person's cert and to that device's key.
   redeemedByDeviceId: uuid("redeemed_by_device_id").references(() => devices.id),
   licenseId: uuid("license_id").references(() => licenses.id),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -479,7 +494,8 @@ export const revocations = pgTable("revocations", {
 
 // Append-only, hash-chained: each row's hash covers its own fields plus the
 // previous row's hash, so the chain (not just a row) must be rewritten to
-// forge history. bigserial id preserves a strict, gap-free append order.
+// forge history. The id only gives the order: a rolled-back append leaves a gap,
+// so a missing number alone isn't a sign of tampering.
 /** Append-only hash-chained audit log (utils/audit.ts); bigserial id keeps append order strict. */
 export const auditLog = pgTable("audit_log", {
   id: bigserial({ mode: "number" }).primaryKey(),

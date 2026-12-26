@@ -12,7 +12,6 @@ use crate::device_key::DeviceKey;
 use std::path::Path;
 use std::sync::Arc;
 
-// The result of signing: two signatures over the same bytes.
 /// The two signatures over the same bytes: ML-DSA-65 always, plus the TPM's
 /// ECDSA P-256 half when the device key has one.
 pub struct DeviceSignature {
@@ -27,103 +26,137 @@ pub struct DeviceSignature {
 /// TPM2_Quote, both fields base64, as the server takes them.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Quote {
+    /// The TPM's statement (TPMS_ATTEST).
     pub attest: String,
+    /// The attestation key's signature over it.
     pub signature: String,
 }
 
-/// Synchronous (the TPM and the pipe are); async callers use [`sign`].
-// The interface (abstract class). `Send + Sync` are compile-time promises that
-// an implementation may be passed to, and shared between, threads. Methods with
-// a body here are defaults that an implementation may override.
-/// Anything that can sign as this device: a key file in-process, or the
-/// SYSTEM device service over its pipe. Callers ask for this trait and do
-/// not care which (see module docs).
+/// Anything that can sign as this device: a key file in-process, or the SYSTEM device service
+/// over its pipe. Callers ask for this trait and do not care which (see module docs).
 ///
-/// Synchronous: the TPM and the pipe are; async callers use `sign` below.
-/// `sign` signs `signing_input(nonce, purpose)` from `device_api.rs`.
+/// Synchronous: the TPM and the pipe are; async callers use `sign` below. `sign` signs
+/// `signing_input(nonce, purpose)` from `device_api.rs`.
+// The interface (abstract class). `Send + Sync` are compile-time promises that an implementation
+// may be passed to, and shared between, threads. Methods with a body here are defaults that an
+// implementation may override.
 pub trait DeviceSigner: Send + Sync {
+    /// The id the server knows this device by.
+    ///
+    /// Called by: attest.rs, device_api.rs, and the `hello` answers in pipe.rs and
+    /// device_service.rs.
     fn device_id(&self) -> &str;
+    /// Signs `nonce` for `purpose` with every key the device has.
+    ///
+    /// Called by: sign() below; DeferredSigner passes it on to its ServiceSigner.
+    ///
+    /// # Errors
+    /// `Err` if the key can't be used, or the service refuses.
     fn sign(&self, nonce: &str, purpose: &str) -> Result<DeviceSignature, String>;
     /// Whether signatures carry a TPM half.
+    ///
+    /// Called by: answer() in device_service.rs, for `hello`, and boot_loop() in
+    /// enroll_client.rs.
     fn has_tpm(&self) -> bool {
         false
     }
     /// Why nothing can be signed yet; `device_id` means nothing until this is Ok.
+    ///
+    /// Called by: ready() below.
     fn ready(&self) -> Result<(), String> {
         Ok(())
     }
 }
 
-/// `signer.ready` off the async threads.
-// `Arc<dyn DeviceSigner>` = shared_ptr<DeviceSigner>. Signing can take seconds
-// (TPM, pipe), so it runs on a worker thread to keep the event loop responsive.
-// `??`-like `?` here unwraps the "did the thread survive" layer.
-/// `signer.ready()` run off the async threads (signing can block on the TPM
-/// or the pipe); surfaces why nothing can be signed yet.
+/// `signer.ready()` run off the async threads (connecting can block on the pipe); surfaces why
+/// nothing can be signed yet.
+///
+/// Called by: dispatch() in pipe.rs, for `hello`, and DeviceApi::proof() in device_api.rs.
 ///
 /// # Errors
 /// `Err` if the signer is not ready, or the worker thread died.
+// `Arc<dyn DeviceSigner>` = shared_ptr<DeviceSigner>. The `?` unwraps the "did the thread
+// survive" layer; what is left is the signer's own Result.
 pub async fn ready(signer: Arc<dyn DeviceSigner>) -> Result<(), String> {
     tokio::task::spawn_blocking(move || signer.ready()).await.map_err(|e| e.to_string())?
 }
 
 /// `signer.sign` off the async threads.
+///
+/// Called by: attest() in attest.rs, DeviceApi::proof() in device_api.rs, answer() in
+/// device_service.rs and report_boot() in enroll_client.rs.
+///
+/// # Errors
+/// `Err` if signing fails, or the worker thread died.
 pub async fn sign(signer: Arc<dyn DeviceSigner>, nonce: String, purpose: String) -> Result<DeviceSignature, String> {
     tokio::task::spawn_blocking(move || signer.sign(&nonce, &purpose))
         .await
         .map_err(|e| e.to_string())?
 }
 
-/// A device key this process reads from a PEM file.
-// Implementation 1: the key was read from a file into this process (developer
-// machines and tests).
-/// A device key this process holds in memory, loaded from a PEM file.
-/// Developer machines and tests only; a managed machine's key lives in the
-/// device service and never enters this process.
+/// A device key this process holds in memory, loaded from a PEM file. Developer machines and
+/// tests only; a managed machine's key lives in the device service and never enters this process.
 pub struct FileSigner {
+    /// The device id from the settings.
     device_id: String,
+    /// The ML-DSA key.
     key: DeviceKey,
 }
 
+/// Loading the key file.
 impl FileSigner {
-/// Loads a `FileSigner` for `device_id` from the PEM key at `key`.
-///
-/// # Errors
-/// `Err` if the key file cannot be loaded (see `DeviceKey::load_from_pkcs8_pem`).
+    /// Loads a `FileSigner` for `device_id` from the PEM key at `key`.
+    ///
+    /// Called by: build(), and tests.
+    ///
+    /// # Errors
+    /// `Err` if the key file cannot be loaded (see `DeviceKey::load_from_pkcs8_pem`).
     pub fn load(device_id: &str, key: &Path) -> Result<Self, String> {
         Ok(Self { device_id: device_id.to_string(), key: DeviceKey::load_from_pkcs8_pem(key)? })
     }
 }
 
 // "FileSigner implements DeviceSigner".
+/// Called by: whoever holds the `Arc<dyn DeviceSigner>`: attest.rs, device_api.rs and signer.rs.
 impl DeviceSigner for FileSigner {
+    /// The id given to load().
     fn device_id(&self) -> &str {
         &self.device_id
     }
+    /// The ML-DSA signature only: a key file has no TPM.
     fn sign(&self, nonce: &str, purpose: &str) -> Result<DeviceSignature, String> {
         Ok(DeviceSignature { signature: self.key.sign(signing_input(nonce, purpose).as_bytes()), tpm_signature: None, quote: None })
     }
 }
 
-/// The key file named by the settings, or (the managed case) the device
-/// service.
-// Factory: picks the implementation from the settings.
-/// The signer the config names: a key file, or (the managed case) the device
-/// service, which must already be running.
+/// The signer the config names: a key file, or (the managed case) the device service, which must
+/// already be running.
+///
+/// Called by: the `attest` and `viewer` commands and the native host's messages (main.rs),
+/// load_signer() in device_service.rs for a key file, and tests.
 ///
 /// # Errors
-/// `Err` if neither is available; see `deferred_signer_from_config` for the
-/// start-at-sign-in variant that connects later.
+/// `Err` if neither is available; see `deferred_signer_from_config` for the start-at-sign-in
+/// variant that connects later.
 pub fn signer_from_config(cfg: &AgentConfig) -> Result<Arc<dyn DeviceSigner>, String> {
     build(cfg, false)
 }
 
 /// The same, for a process that starts at sign-in and stays: it doesn't need
 /// the device service to be there yet, and uses it once it is.
+///
+/// Called by: the `pipe-server` command in main.rs.
+///
+/// # Errors
+/// `Err` if the settings can't be used; a missing service is not an error here.
 pub fn deferred_signer_from_config(cfg: &AgentConfig) -> Result<Arc<dyn DeviceSigner>, String> {
     build(cfg, true)
 }
 
+/// Picks the implementation from the settings (a factory). `deferred`: connect to the service on
+/// first use instead of now.
+///
+/// Called by: signer_from_config() and deferred_signer_from_config().
 fn build(cfg: &AgentConfig, deferred: bool) -> Result<Arc<dyn DeviceSigner>, String> {
     // `ok_or` turns an Option into a Result so `?` can report it. `Arc::new` boxes
     // the object; the compiler converts it to the interface type.
@@ -153,16 +186,21 @@ fn build(cfg: &AgentConfig, deferred: bool) -> Result<Arc<dyn DeviceSigner>, Str
 }
 
 // `pub(crate)`: other files' tests reuse `device_01_key()`.
+/// They need the test PKI (pki/out, made by pki/make-pki.sh).
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
     use signature::Verifier;
 
+    /// The test PKI's device key file.
+    ///
+    /// Called by: tests here and in device_service.rs, pipe.rs and service_signer.rs.
     pub(crate) fn device_01_key() -> std::path::PathBuf {
         // `env!` reads an environment variable at COMPILE time (here: the project dir).
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../pki/out/pq/devices/device-01.key")
     }
 
+    /// The signature verifies with the key in the same file, over nonce, newline and purpose.
     #[test]
     fn file_signer_matches_device_key() {
         let signer = FileSigner::load("dev-1", &device_01_key()).unwrap();
@@ -174,6 +212,7 @@ pub(crate) mod tests {
         assert_eq!(signer.device_id(), "dev-1");
     }
 
+    /// Refused before anything tries to reach the device service.
     #[test]
     fn service_key_needs_machine_settings() {
         // A user-supplied server must not get the machine key's signatures.

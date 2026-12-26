@@ -1,11 +1,20 @@
 <script setup lang="ts">
-// The marketing sections of the public home (index.md), below the VitePress
-// hero/features. The words are the same ones the server's landing page uses:
-// server/app/assets/landing.json, imported here by relative path so there is
-// one copy to edit. Screenshots are served from site/public/landing/.
+/**
+ * @module site/.vitepress/theme/HomeLanding
+ * The marketing sections of the public home (index.md), below the VitePress
+ * hero/features. The words are the same ones the server's About page uses
+ * (server/app/components/LandingPage.vue): server/app/assets/landing.json,
+ * imported here by relative path so there is one copy to edit. Screenshots
+ * are served from site/public/landing/. Registered in theme/index.ts.
+ */
 import landing from "../../../server/app/assets/landing.json";
 
 const { hero, reasons, useCases, shots, compare, limits } = landing;
+/**
+ * A screenshot's URL.
+ * Called by: the template, for each picture.
+ * @param img - its file name in landing.json
+ */
 const shot = (img: string) => `/landing/${img}`;
 </script>
 
@@ -102,6 +111,7 @@ const shot = (img: string) => `/landing/${img}`;
 .hl-limits { margin-top: 2rem; padding: 1.5rem; border: 1px solid var(--vp-c-divider); background: var(--vp-c-bg-soft); }
 .hl-limits h2 { margin-top: 0; }
 .hl-limits p { max-width: 70ch; line-height: 1.6; margin: 0; }
+/* For screen readers only: out of sight, but still read aloud. */
 .hl-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (max-width: 820px) {
   .hl-row, .hl-row.hl-flip { grid-template-columns: 1fr; gap: 1rem; }

@@ -1,7 +1,13 @@
-// Who has moved off a user CA that is being replaced (utils/rekey.ts).
+/**
+ * @module tests/unit/rekey.test
+ * Who has moved off a user CA that is being replaced (utils/rekey.ts).
+ *
+ * Runs with `npm run test:unit` in tests/; it needs no running stack.
+ */
 import { describe, expect, it } from "vitest";
 import { movement, outgoing } from "../../server/server/utils/rekey.ts";
 
+/** A people's CA on its way out, its successor, and a services CA that doesn't count. */
 const cas = [
   { id: "users-g1", role: "users", state: "retiring" },
   { id: "users-g2", role: "users", state: "issuing" },

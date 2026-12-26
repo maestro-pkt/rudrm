@@ -1,12 +1,25 @@
-// site/verify/test-plan.md phase 8 - documents: text and images together, from the
-// console editor's HTML (server/utils/document.ts). Checks what the server
-// stores (only encrypted blocks, no HTML), what a client decrypts back, and
-// the parser's guards.
+/**
+ * @module tests/api/p8-documents.test
+ * site/verify/test-plan.md phase 8 - documents: text and images together, from the
+ * console editor's HTML (server/utils/document.ts). Checks what the server
+ * stores (only encrypted blocks, no HTML), what a client decrypts back, and
+ * the parser's guards.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { beforeAll, describe, expect, it } from "vitest";
 import { aesGcmDecrypt, clipLease, decodePng, deviceKeyFor, deviceSigned, fixture, http, lease, makePng, pngSize, emails} from "../lib/drm.mjs";
 import { createContent, deviceId, expectStatus, getJson, license, psql } from "./util";
 
+/**
+ * A picture as the data: URL the editor puts in its HTML.
+ * Called by: P8-45, P8-46, P8-49 and this module, as it loads.
+ */
 const png = (w: number, h: number) => `data:image/png;base64,${makePng(w, h).toString("base64")}`;
+/**
+ * A create request for a document with this HTML.
+ * Called by: create() and P8-45.
+ */
 const docBody = (html: string, overrides: Record<string, unknown> = {}) => ({
   ...fixture("text-basic.json"),
   title: "P8 document",
@@ -15,9 +28,14 @@ const docBody = (html: string, overrides: Record<string, unknown> = {}) => ({
   html,
   ...overrides,
 });
+/**
+ * Creates a document as alice; returns the response unchecked.
+ * Called by: beforeAll, P8-44, P8-45, P8-46 and P8-49.
+ */
 const create = (html: string, overrides: Record<string, unknown> = {}) =>
   http("alice", "POST", "/api/content", docBody(html, overrides));
 
+/** One block of every kind, with every mark, and script that must not survive. */
 const HTML = [
   "<h1>Quarterly <em>outlook</em></h1>",
   "<p>Revenue rose <strong>12%</strong>, with <u>margins</u> <s>flat</s> <code>steady</code>.</p>",
@@ -31,6 +49,7 @@ const HTML = [
 describe("P8 documents", () => {
   let id: string;
   let meta: any;
+  /** What bob's lease decrypts, by segmentIndex. */
   let plain: Map<number, Buffer>;
 
   beforeAll(async () => {
@@ -51,6 +70,10 @@ describe("P8 documents", () => {
     }
   });
 
+  /**
+   * The text blocks in order, decrypted and parsed.
+   * Called by: P8-41.
+   */
   const texts = () =>
     meta.segments
       .filter((s: any) => s.kind === "rich_text")
@@ -111,7 +134,7 @@ describe("P8 documents", () => {
   });
 
   it("P8-46 a document clips to Office with its pictures: watermarked tiles, text blocks, in order", async () => {
-    // alice creates it, so her device (device-01) can redeem the grant.
+    // alice made it, so she may clip it; device-01 redeems, as any enrolled device could.
     const clipHtml = `<h1>Clip <em>title</em></h1><p>${'<img src="' + png(600, 100) + '">'}</p><p>After the image.</p>`;
     const r = await create(clipHtml, {
       policies: [{ tier: "D", canView: true, canClipWord: true, canClipPpt: false }, { tier: "E", canView: true }],
@@ -121,6 +144,7 @@ describe("P8 documents", () => {
     const segs = [...(await getJson("alice", `/api/content/${docId}`)).segments].sort((a: any, b: any) => a.segmentIndex - b.segmentIndex);
     const tiles = segs.filter((s: any) => s.kind === "image_tile");
     expect(tiles.length).toBeGreaterThan(1);
+    /** Asks for a clip of the document, for Word on Tier D by default. */
     const clipReq = (body: Record<string, unknown>) =>
       http("alice", "POST", "/api/clip", { contentId: docId, tier: "D", targetApp: "word", ...body });
 
@@ -143,12 +167,12 @@ describe("P8 documents", () => {
     expect(kinds[kinds.length - 1]).toBe("rich_text");
     const l = await clipLease(dev, deviceKeyFor(), red.data.licenseId, red.data.segments.map((s: any) => s.segmentId));
     expect(l.error).toBeUndefined();
+    /** A redeemed segment, decrypted. */
     const plainOf = (s: any) => aesGcmDecrypt(l.deks.get(s.segmentId), Buffer.from(s.ciphertext, "base64"));
     const blocks = red.data.segments.filter((s: any) => s.kind === "rich_text").map((s: any) => JSON.parse(plainOf(s).toString("utf8")));
     expect(blocks.map((b: any) => [b.b, b.t])).toEqual([["h1", "Clip title"], ["p", "After the image."]]);
 
-    // Tiles are valid PNGs at their stored position and size, and carry the clipper's
-    // watermark: they differ from the stored original that a viewer lease decrypts.
+    // Tiles are valid PNGs at their stored position and size.
     const sent = red.data.segments.filter((s: any) => s.kind === "image_tile");
     for (const s of sent) {
       const meta0 = tiles.find((t: any) => t.id === s.segmentId);
@@ -165,6 +189,7 @@ describe("P8 documents", () => {
       for (let y = 0; y < t.height; y++) for (let x = 0; x < t.width; x++) for (let c = 0; c < 3; c++) {
         const a = t.data[(y * t.width + x) * t.channels + c];
         const b = src.data[((s.top + y) * src.width + s.left + x) * src.channels + c];
+        // One channel off by more than rounding counts the pixel, once.
         if (Math.abs(a - b) > 2) { changed++; break; }
       }
     }
@@ -194,6 +219,10 @@ describe("P8 documents", () => {
 });
 
 describe("P8 creator role", () => {
+  /**
+   * bob's user id.
+   * Called by: P8-47.
+   */
   const bobId = async () => (await getJson("alice", "/api/admin/users")).find((u: any) => u.email === emails.bob()).id;
 
   it("P8-47 anyone can create by default; turning canCreate off stops it, and the session says so", async () => {

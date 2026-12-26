@@ -5,13 +5,17 @@ name = "rudrm-setup-page"
 version = "0.1.0"
 edition = "2021"
 
+# cdylib: a DLL with plain C functions, which is what Windows Installer can load.
 [lib]
 crate-type = ["cdylib"]
 
+# Reading the service's enrollment.json.
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
+# Windows only: Microsoft's bindings to the Windows API. The features are the parts used here:
+# basic types, Windows Installer, and the TPM.
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
   "Win32_Foundation",

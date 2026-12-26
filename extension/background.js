@@ -1,4 +1,9 @@
-// RUDRM Tier E helper - background service worker (plan.md §6).
+/**
+ * @module extension/background
+ * RUDRM Tier E helper - background service worker (plan.md §6). Loaded by the browser as the
+ * extension's service worker (manifest.json); tests/unit/extension.test.ts runs it with a fake
+ * `chrome`. Its only client is content-bridge.js, which passes on requests from the viewer page.
+ */
 // The viewer page in Chrome or Edge can ask three things:
 //   1. "ping" - is the extension installed?
 //   2. "device-status" - can this PC do Tier E (enrolled device, TPM - no secrets)?
@@ -6,6 +11,9 @@
 //      messaging (agent/src/native_msg.rs), to open the item in its
 //      protected viewer: the agent's own window, excluded from screen
 //      capture, hosting the viewer page in WebView2 (threat model T-20).
+//
+// content-bridge.js currently forwards only "ping" and "open-viewer", so a
+// "device-status" request is answered here but none arrives from a page.
 //
 // It no longer relays attestation tokens or tries to protect the browser
 // window. Windows only lets a process exclude its own windows from capture,
@@ -18,13 +26,16 @@
 // (it can be killed and restarted at any time), and every async reply must
 // return true from the message listener to keep the channel open.
 
+/**
+ * The native messaging host's name, as registered in com.rudrm.agent.json. Used by relayToAgent().
+ */
 const NATIVE_HOST_NAME = "com.rudrm.agent";
 
 /**
  * Send one request to rudrm-agent over native messaging and await its reply.
  * A fresh port per request: native ports are long-lived, and the agent is
  * only ever asked to do one thing at a time here.
- *
+ * Called by: handleOpenViewer() and handleDeviceStatus().
  * @param {object} message Agent request without requestId (added here).
  * @returns {Promise<object>} The agent's reply, matched by requestId.
  * @throws {Error} On timeout, disconnect, or a native-messaging failure.
@@ -60,7 +71,7 @@ function relayToAgent(message) {
  * Handle an "open-viewer" request: validate the content id, then ask the
  * agent to open the item in its protected viewer (T-20). No user is sent -
  * the agent opens it as the person registered on this PC.
- *
+ * Called by: the runtime.onMessage listener below, for "open-viewer".
  * @param {{contentId?: string}} message The page's request.
  * @returns {Promise<object>} Empty object on success (reply carries ok:true).
  * @throws {Error} If contentId is not a UUID, or the agent refuses.
@@ -80,6 +91,10 @@ async function handleOpenViewer(message) {
  * Handle a "device-status" request: relayed to the agent, which answers from its
  * enrollment state - ready to sign for Tier E or not, why not, TPM present or not.
  * No key material crosses: status text and booleans only.
+ * Called by: the runtime.onMessage listener below, for "device-status".
+ * @returns {Promise<{deviceReady: boolean, deviceStatus: string, deviceTpm: boolean}>} Whether the
+ *   device can sign, the agent's status text, and whether it has a TPM.
+ * @throws {Error} If the agent refuses or doesn't answer.
  */
 async function handleDeviceStatus() {
   const result = await relayToAgent({ type: "device-status" });
@@ -107,7 +122,8 @@ const devServerLoaded = fetch(chrome.runtime.getURL("test-server.json"))
  * The one origin this extension will answer: the RUDRM server configured by
  * browser policy (storage.managed "server"), or in dev builds test-server.json.
  * Only https origins count; anything else means "answer nobody".
- *
+ * Called by: the runtime.onMessage listener below, for every request (policy can change while the
+ * worker runs).
  * @returns {Promise<string|null>} The configured origin, or null.
  */
 async function configuredOrigin() {
@@ -122,13 +138,14 @@ async function configuredOrigin() {
   }
 }
 
-// The content script (content-bridge.js) forwards the page's requests here.
 /**
+ * The content script (content-bridge.js) forwards the page's requests here.
  * Gate every forwarded request on the sender: it must come from this
  * extension's own content script (sender.id) on the configured server origin.
  * Anything else gets {ignored:true} - silent to the page, logged here. This
  * answers only "ping", "device-status" and "open-viewer"; it never relays attestation tokens
  * to pages (Tier E content lives only in the agent's protected viewer, T-20).
+ * Called by: Chrome, for each message sent to this extension.
  */
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {

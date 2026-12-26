@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /**
+ * @module pages/content/index
  * "My content" (`/content`): the creator's paged list of protected items —
  * title, state, viewable-until, recipient/license/share counts, and a delete
  * action per row.
@@ -15,6 +16,7 @@
  * Lifecycle: tombstoned (deleted) items never appear here; the server keeps
  * the row for audit/license references.
  */
+/** One row of `GET /api/content`. */
 type Item = {
   id: string; title: string; contentType: "text" | "image"; status: string;
   notBefore: string; notAfter: string; allowedTiers: Tier[]; createdAt: string;
@@ -29,6 +31,7 @@ const confirm = useConfirm();
  * Confirm, then delete one item (`DELETE /api/content/:id`, creator only).
  * The server tombstones the row, revokes live licenses/shares, and deletes
  * the encrypted blobs; open viewers go blank via the resulting revocations.
+ * Called by: Vue, on click of Delete.
  * @param i list row being deleted
  */
 function deleteItem(i: Item) {
@@ -58,6 +61,7 @@ function deleteItem(i: Item) {
  * Display state for one item: the stored status, refined by the clock —
  * a still-"active" item before its window is "not yet open", after it is
  * "closed". Computed in the browser (client clock), never during SSR.
+ * Called by: the template, for each row.
  * @param i list row to classify
  * @returns state label shown in the table
  */
@@ -68,6 +72,11 @@ function windowState(i: Item) {
   if (now > new Date(i.notAfter).getTime()) return "closed";
   return "active";
 }
+/**
+ * The `.pq-state` color for a state (assets/console.css).
+ * Called by: the template, for each row.
+ * @param s label from windowState()
+ */
 const stateKey = (s: string) => (s === "active" ? "live" : s === "revoked" ? "revoked" : "expired");
 </script>
 

@@ -20,6 +20,11 @@ import { approvedExtensionsFor, latestRequestsBy } from "../../utils/extensions"
  * ("Sent to you"), newest first, paged. User cert only. Addressing is the
  * creator's grant, distinct from shares (GET /api/shares/inbox). Ended items
  * stay listed with state (and approved extensions move their end); deleted gone.
+ *
+ * Called by: usePagedList() in app/pages/inbox.vue.
+ * @returns `{ rows, total }`; each row has `status`, `canRequestExtension` and the latest
+ *   `extensionRequest`.
+ * @throws 401 without a user certificate, 400 for a bad limit or offset.
  */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /**
+ * @module components/RulesEditor
  * RulesEditor: the policy form for one item — viewable window, lease TTL,
  * offline grace, allowed tiers, and the per-tier rights matrix. Bound two-way
  * (`v-model`) to a `RulesForm` owned by the create page (`pages/content/new.vue`)
@@ -21,6 +22,7 @@ defineProps<{ contentType?: "text" | "image" | "document" }>();
 /**
  * Add or remove a tier in `rules.allowedTiers`, re-ordered to `TIER_ORDER` so
  * the stored list (and everything derived from it) has a stable order.
+ * Called by: Vue, on a device checkbox changing.
  * @param t tier being toggled
  * @param on true to allow the tier, false to remove it
  */

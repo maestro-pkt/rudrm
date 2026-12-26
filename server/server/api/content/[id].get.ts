@@ -3,10 +3,9 @@
 // authorization needed to prove the policy model works: visible to the
 // creator, an addressed recipient, or a share recipient - nobody else.
 // Full license/lease gating (actually *viewing* a segment) is milestone
-// 3's job, not this. A share recipient sees the whole item's metadata
-// here even for a snippet share - the actual lease (lease.post.ts) is
-// what enforces the range; this route only ever reveals sizes/kinds, not
-// plaintext, so that's a deliberately minor relaxation, not a real leak.
+// 3's job, not this. A snippet share's recipient sees the item's title,
+// window and rules, but only the segments their share covers; the lease
+// (lease.post.ts) enforces the same range when keys are asked for.
 import { createError, defineEventHandler, getRouterParam } from "h3";
 import { eq } from "drizzle-orm";
 import { db } from "../../db";
@@ -22,6 +21,11 @@ import { assertUuid } from "../../utils/ids";
  * visible to creator/addressed recipient/share recipient (utils/access.ts,
  * tombstones 404). A snippet-share holder sees only their segments.
  * Recipients do not see each other (addressing is the creator's business).
+ *
+ * Called by: load() in app/pages/content/[id].vue and onMounted in app/pages/viewer/[id].vue.
+ * @returns the metadata; `recipients` only for the creator, `yourAllowedTiers`/`yourShareRange` for
+ *   the caller.
+ * @throws 401 without a user certificate, 403 no access, 404 unknown or deleted.
  */
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;

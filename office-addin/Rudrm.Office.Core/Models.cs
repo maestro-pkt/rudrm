@@ -3,6 +3,9 @@
 // bound to classes, so a field the agent adds later doesn't break the
 // add-in - and so ClipPackage can keep the agent's exact JSON for storage
 // and hand it back to `open` unchanged.
+//
+// JSON objects arrive as Dictionary<string, object>, JSON arrays as a list of objects and
+// numbers as int, long or decimal, so every read below converts to the type it needs.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -10,11 +13,17 @@ using System.Web.Script.Serialization;
 
 namespace Rudrm.Office
 {
-    // Tiny typed reads over the agent's JSON dictionaries: missing keys read
-    // as null/0 rather than throwing, so an older add-in survives a new field.
+    /// <summary>
+    /// Tiny typed reads over the agent's JSON dictionaries: missing keys read
+    /// as null/0 rather than throwing, so an older add-in survives a new field.
+    /// </summary>
+    /// <remarks>Called by: the classes in this file.</remarks>
     internal static class Field
     {
         /// <summary>The value at <paramref name="key"/> as a string, or null when absent.</summary>
+        /// <param name="d">The JSON object.</param>
+        /// <param name="key">The field's name.</param>
+        /// <remarks>Called by: the classes in this file.</remarks>
         public static string Str(Dictionary<string, object> d, string key)
         {
             object v;
@@ -22,6 +31,9 @@ namespace Rudrm.Office
         }
 
         /// <summary>The value at <paramref name="key"/> as a long, or 0 when absent.</summary>
+        /// <param name="d">The JSON object.</param>
+        /// <param name="key">The field's name.</param>
+        /// <remarks>Called by: PendingGrant.From() and OpenedClip.From().</remarks>
         public static long Long(Dictionary<string, object> d, string key)
         {
             object v;
@@ -34,6 +46,8 @@ namespace Rudrm.Office
     /// lists it. Redeeming spends it (single-use); it expires 10 minutes after
     /// the viewer created it.
     /// </summary>
+    /// <remarks>Called by: AgentClient.Pending() makes them; both PendingClipsPane classes list
+    /// them.</remarks>
     public sealed class PendingGrant
     {
         /// <summary>The grant's id, handed to <c>AgentClient.Redeem</c>.</summary>
@@ -49,6 +63,9 @@ namespace Rudrm.Office
         /// <summary>When the grant stops being redeemable (ISO string from the agent).</summary>
         public string ExpiresAt { get; private set; }
 
+        /// <summary>Reads one grant from the agent's <c>pending</c> reply.</summary>
+        /// <param name="d">The grant as JSON.</param>
+        /// <remarks>Called by: AgentClient.Pending(), and CoreTests.</remarks>
         internal static PendingGrant From(Dictionary<string, object> d)
         {
             var kind = Field.Str(d, "rangeKind");
@@ -58,6 +75,9 @@ namespace Rudrm.Office
                 ContentId = Field.Str(d, "contentId"),
                 Title = Field.Str(d, "title"),
                 Tier = Field.Str(d, "tier"),
+                // Three cases: part of a text, whole paragraphs (counted from 0 on the wire, from 1
+                // for people), or everything. "is bool sn && sn" means: it is a boolean, and it is
+                // true.
                 RangeLabel = kind == "range" && d.ContainsKey("snippet") && d["snippet"] is bool sn && sn
                     ? "selected text"
                     : kind == "range"
@@ -68,6 +88,8 @@ namespace Rudrm.Office
         }
 
         /// <summary>One line for the pane list: title, range, tier.</summary>
+        /// <remarks>Called by: the ListBox in both PendingClipsPane classes, which shows each
+        /// item's ToString(); Rudrm.Office.Smoke.</remarks>
         public override string ToString()
         {
             return string.Format("{0} ({1}, tier {2})", Title, RangeLabel, Tier);
@@ -79,8 +101,13 @@ namespace Rudrm.Office
     /// Safe to persist in the document - useless without a lease, and only
     /// the device the license is bound to can get one.
     /// </summary>
+    /// <remarks>Called by: AgentClient.Redeem() and Read() make them; both ClipStore classes store
+    /// and load them.</remarks>
     public sealed class ClipPackage
     {
+        /// <summary>
+        /// The JSON reader and writer, with the size limit lifted for clips with pictures.
+        /// </summary>
         private static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
 
         /// <summary>
@@ -100,6 +127,11 @@ namespace Rudrm.Office
 
         /// <summary>Wraps a redeem result; refuses anything without a license id.</summary>
         /// <param name="raw">The agent's redeem result dictionary.</param>
+        /// <returns>The package.</returns>
+        /// <exception cref="ArgumentException">The dictionary is null or has no license
+        /// id.</exception>
+        /// <remarks>Called by: AgentClient.Redeem() and Read(), FromJson(), CoreTests and
+        /// Rudrm.Word.Live.</remarks>
         public static ClipPackage FromRaw(Dictionary<string, object> raw)
         {
             if (raw == null || Field.Str(raw, "licenseId") == null) throw new ArgumentException("not a clip package");
@@ -108,6 +140,10 @@ namespace Rudrm.Office
 
         /// <summary>Rebuilds a package from the JSON stored in the document.</summary>
         /// <param name="json">Exactly what <see cref="ToJson"/> wrote.</param>
+        /// <returns>The package.</returns>
+        /// <exception cref="ArgumentException">The JSON isn't a clip package.</exception>
+        /// <remarks>Called by: Load() in both ClipStore classes, Rudrm.Office.Smoke and
+        /// CoreTests.</remarks>
         public static ClipPackage FromJson(string json)
         {
             return FromRaw(Json.Deserialize<Dictionary<string, object>>(json));
@@ -115,6 +151,8 @@ namespace Rudrm.Office
 
         /// <summary>The exact JSON to store in the document's CustomXMLPart.</summary>
         /// <returns>Serialized <see cref="Raw"/>; contains no key material.</returns>
+        /// <remarks>Called by: Add() in both ClipStore classes, Rudrm.Office.Smoke and
+        /// CoreTests.</remarks>
         public string ToJson()
         {
             return Json.Serialize(Raw);
@@ -128,6 +166,8 @@ namespace Rudrm.Office
     /// Pictures are stitched here, in memory, as part of parsing: a picture that
     /// does not stitch fails the whole open, because showing the text without a
     /// picture the creator put there would be a different document.
+    /// Called by: AgentClient.Open() makes them; both ClipManager classes and ProtectedClipForm
+    /// show them.
     /// </remarks>
     public sealed class OpenedClip
     {
@@ -143,12 +183,21 @@ namespace Rudrm.Office
         public List<string> Paragraphs { get; private set; }
         /// <summary>The same blocks with their type and formatting marks.</summary>
         public List<ClipBlock> Blocks { get; private set; }
-        /// <summary>Text blocks and pictures in reading order (a picture is a block of
-        /// type "picture"). Word lays this out; PowerPoint still uses Blocks until step 4.</summary>
+        /// <summary>Text blocks and pictures in reading order (a picture is a block of type
+        /// "picture"). Word and the email window lay this out as one text; PowerPoint takes only the
+        /// pictures from it, because there each picture is a shape of its own.</summary>
         public List<ClipBlock> WithPictures { get; private set; }
 
+        /// <summary>Reads the agent's <c>open</c> reply, and joins each picture's tiles.</summary>
+        /// <param name="d">The reply as JSON.</param>
+        /// <returns>The clip, ready to show.</returns>
+        /// <exception cref="ArgumentException">A picture has no tiles or an impossible size; the
+        /// clip must not be shown.</exception>
+        /// <remarks>Called by: AgentClient.Open(), and the stand-in agent in
+        /// Rudrm.Word.Live.</remarks>
         internal static OpenedClip From(Dictionary<string, object> d)
         {
+            // A SortedList keeps its entries ordered by key, here the block's index in the item.
             var blocks = new SortedList<long, ClipBlock>();
             foreach (var p in (System.Collections.IEnumerable)d["paragraphs"])
             {
@@ -221,11 +270,15 @@ namespace Rudrm.Office
 {
     /// <summary>One clip in the open document, for the add-ins' pane. LicenseId
     /// is null for a status line that isn't a clip.</summary>
+    /// <remarks>Called by: Describe() in both ClipManager classes makes them; both PendingClipsPane
+    /// classes list them.</remarks>
     public sealed class InDocClip
     {
         /// <summary>Creates a pane entry; <paramref name="licenseId"/> is null for a status line.</summary>
         /// <param name="licenseId">The clip license, or null for a non-clip status line.</param>
         /// <param name="text">The line shown in the pane.</param>
+        /// <remarks>Called by: Describe() in both ClipManager classes, and RefreshPending() in both
+        /// panes.</remarks>
         public InDocClip(string licenseId, string text)
         {
             LicenseId = licenseId;
@@ -237,6 +290,8 @@ namespace Rudrm.Office
         /// <summary>The line shown in the pane.</summary>
         public string Text { get; private set; }
         /// <summary>The pane line itself.</summary>
+        /// <remarks>Called by: the ListBox in both PendingClipsPane classes, and Status() in both
+        /// TestAutomation classes.</remarks>
         public override string ToString() { return Text; }
     }
 }

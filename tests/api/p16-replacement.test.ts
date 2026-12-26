@@ -1,21 +1,50 @@
-// A person adds their own replacement certificate (site/verify/test-plan.md phase 16).
+/**
+ * @module tests/api/p16-replacement.test
+ * A person adds their own replacement certificate (site/verify/test-plan.md phase 16).
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { X509Certificate, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { aesGcmDecrypt, fixture, http, lease, PKI_USER_DOMAIN, decodeToken } from "../lib/drm.mjs";
 import { addIssuers } from "./issuers.ts";
 import { createContent, expectStatus, getJson, license, psql } from "./util.ts";
 
+/** Marks this run's people. */
 const run = randomBytes(4).toString("hex");
+/**
+ * This run's address for a person.
+ * Called by: issue(), person(), P16-01 and P16-03.
+ */
 const email = (name: string) => `${name}.${run}@${PKI_USER_DOMAIN}`;
+/** A client certificate and its key, as PEM. */
 type Identity = { cert: string; key: string };
+/** The extra CAs; see addIssuers(). */
 let extra: Awaited<ReturnType<typeof addIssuers>>;
+/** The next serial: each certificate and its files get their own. */
 let serial = 500;
+/**
+ * A new certificate, by default the replacement kind: from Users CA B, for the person's own
+ * address.
+ * Called by: person(), beforeAll, P16-01, P16-05 and P16-06.
+ *
+ * @param signer - the CA's id.
+ * @param cn - the address in it.
+ */
 const issue = (name: string, signer = "users-b", cn = email(name)) =>
   extra.pki.leaf(`${name}-${serial}`, cn, signer, serial++);
+/**
+ * The fingerprint as the server writes it.
+ * Called by: P16-03 and P16-04.
+ */
 const fingerprint = (who: Identity) => new X509Certificate(who.cert).fingerprint256.replace(/:/g, "");
 
+/** Ids of the people added, to remove at the end. */
 const added: string[] = [];
-/** A new person, enrolled by the admin with a certificate from Users CA A. */
+/**
+ * A new person, enrolled by the admin with a certificate from Users CA A.
+ * Called by: beforeAll and P16-06.
+ */
 async function person(name: string) {
   const res = await http("alice", "POST", "/api/admin/users", { email: email(name), displayName: name, canReceive: true });
   expectStatus(res, 200);
@@ -25,9 +54,17 @@ async function person(name: string) {
   expectStatus(await http("alice", "POST", `/api/admin/users/${id}/certs`, { certificate: old.cert }), 200);
   return { id, old };
 }
+/**
+ * A person sends their own replacement certificate.
+ * Called by: P16-01, P16-03, P16-05 and P16-06.
+ *
+ * @param as - the certificate they are signed in with.
+ */
 const replace = (as: Identity, certificate: string) => http(as, "POST", "/api/me/certs", { certificate });
 
+/** The person whose certificate is replaced. */
 let frank: Awaited<ReturnType<typeof person>>;
+/** frank's replacement, which P16-03 adds. */
 let next: Identity;
 
 beforeAll(async () => {

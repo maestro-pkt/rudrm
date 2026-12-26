@@ -1,30 +1,57 @@
-// site/verify/test-plan.md phase 14 (protected clips in email, API level).
-// The sender gets a public reference to put in an email; every reader is
-// checked on their own by POST /api/clip/read, then leases like any Office clip.
-// The Outlook add-in itself is checked by hand.
+/**
+ * @module tests/api/p14-outlook.test
+ * site/verify/test-plan.md phase 14 (protected clips in email, API level).
+ * The sender gets a public reference to put in an email; every reader is
+ * checked on their own by POST /api/clip/read, then leases like any Office clip.
+ * The Outlook add-in itself is checked by hand.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { beforeAll, describe, expect, it } from "vitest";
 import { aesGcmDecrypt, certFingerprint, clipLease, decodeToken, deviceKeyFor, deviceSigned, emails, fixture, http, lease } from "../lib/drm.mjs";
 import { createContent, deviceId, expectStatus, getJson, psql } from "./util";
 
+/** The people these tests use. */
 type Who = "alice" | "bob" | "carol";
 
 describe("P14 protected clips in email", () => {
+  /** The fixture's text, one entry per segment. */
   const paragraphs = (fixture("text-clip.json").text as string).split("\n\n");
+  /** The item's policies: whether Tier D may be copied to Outlook is what the tests vary. */
   const policies = (outlook: boolean) => [
     { tier: "D", canView: true, canClipOutlook: outlook, canShare: true },
     { tier: "E", canView: true, canClipOutlook: false },
   ];
+  /** Item that allows Copy to Outlook. */
   let id: string;
+  /** Item that doesn't. */
   let off: string;
+  /** device-01's id. */
   let dev: string;
 
+  /**
+   * An item from bob, addressed to alice on Tier D.
+   * Called by: beforeAll.
+   */
   const make = async (outlook: boolean) =>
     (await createContent("bob", "text-clip.json", { policies: policies(outlook), recipients: [{ email: emails.alice(), allowedTiers: ["D"] }] })).id;
 
+  /**
+   * Reads a clip as the add-in does: the person's certificate and a device signature over the
+   * reference.
+   * Called by: P14-01, P14-04, P14-05, P14-06, P14-07 and P14-08.
+   *
+   * @param ref - what the email holds: item and range.
+   * @param signedRef - what the device signs instead, to test a mismatch.
+   */
   async function read(who: Who, ref: string, signedRef = ref) {
     const fields = await deviceSigned(dev, deviceKeyFor(), `clip-read\n${signedRef}`);
     return http(who, "POST", "/api/clip/read", { ...fields, ref });
   }
+  /**
+   * The sender's side: asks for a reference to put in an email.
+   * Called by: P14-01 and P14-03.
+   */
   const copy = (who: Who, contentId: string, extra: Record<string, unknown> = {}) =>
     http(who, "POST", "/api/clip", { contentId, tier: "D", targetApp: "outlook", ...extra });
 

@@ -11,8 +11,16 @@
 #   rudrm_rotator  OpenBao: can set rudrm_app's password, and reads nothing
 #   rudrm_audit    deploy/logging/audit-shipper.sh: reads the audit log and three user columns
 #   rudrm_metrics  postgres-exporter: reads server statistics, no tables
+#
+# Run by: the postgres-init service in deploy/docker-compose.yml, at every `up`. A role is Postgres's
+# word for an account. Exits 1 on a password it won't accept, and on any SQL error.
+
+# -e: stop at the first command that fails. -u: an unset variable is an error.
 set -eu
 
+# Check every password first. `eval` reads the variable whose name is in $name; the names are the fixed
+# ones here, so nothing from outside is run. The pattern matches an empty value, or one with any
+# character outside the list.
 for name in POSTGRES_PASSWORD AUDIT_DB_PASSWORD METRICS_DB_PASSWORD OPENBAO_DB_PASSWORD; do
   eval "value=\${$name:-}"
   [ "$name" = OPENBAO_DB_PASSWORD ] && [ -z "$value" ] && continue   # only with OpenBao
@@ -21,6 +29,15 @@ for name in POSTGRES_PASSWORD AUDIT_DB_PASSWORD METRICS_DB_PASSWORD OPENBAO_DB_P
   esac
 done
 
+# The SQL, sent to psql as one transaction (begin ... commit): all of it applies, or none. The quoted
+# 'SQL' mark keeps the shell from changing the text. Lines with a backslash are psql's own commands:
+#   \getenv v NAME   sets psql's variable v from the environment; :'v' is its value as a quoted string
+#   \gexec           runs each row the query returned as a command of its own
+#   \gset            keeps the query's result in a variable
+#   \if \else \endif choose; :{?v} asks whether v is set
+# log_statement 'none' keeps the passwords out of Postgres's log. rudrm_rotator can change rudrm_app's
+# password (admin) but not act as it (inherit false, set false). The default privileges cover tables
+# that later migrations create.
 psql -X -q -h 127.0.0.1 -U drm -d drm -v ON_ERROR_STOP=1 <<'SQL'
 \getenv owner_pw POSTGRES_PASSWORD
 \getenv audit_pw AUDIT_DB_PASSWORD

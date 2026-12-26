@@ -4,41 +4,45 @@
  * It's an identifier for people to read (console, watermark), not a secret:
  * nothing authenticates with it. The unique index is the real guarantee;
  * this picks a free one and retries if two inserts race for the same value.
- * Called by the seed (server/db/seed.ts) and api/admin/users/index.post.ts.
- * Every person has a unique random 7-digit user number (1000000-9999999).
+ * Used by the seed (server/db/seed.ts), api/admin/users/index.post.ts and
+ * utils/demo-enroll.ts.
  */
 import { randomInt } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db } from "../db/index.ts";
 import { users } from "../db/schema.ts";
 
-// Every person has a unique random 7-digit user number (1000000-9999999).
-// It's an identifier for people to read (console, watermark), not a secret:
-// nothing authenticates with it. The unique index is the real guarantee;
-// this picks a free one and retries if two inserts race for the same value.
-
-/** A random 7-digit user number (1000000-9999999), as a string. */
+/**
+ * A random 7-digit user number (1000000-9999999), as a string.
+ * Called by: insertUserWithNumber().
+ */
 export function randomUserNumber(): string {
   return String(randomInt(1_000_000, 10_000_000));
 }
 
-/** Whether `v` is a 7-digit user number string. */
+/** Whether `v` is a 7-digit user number string. Not called at present. */
 export function isUserNumber(v: unknown): v is string {
   return typeof v === "string" && /^[1-9][0-9]{6}$/.test(v);
 }
 
-/** Whether `err` is the unique-index clash on users.user_number (the retryable race). */
+/**
+ * Whether `err` is the unique-index clash on users.user_number (the retryable race).
+ * Called by: insertUserWithNumber().
+ */
 function isNumberClash(err: unknown): boolean {
   const e = err as { code?: string; constraint?: string; cause?: { code?: string; constraint?: string } };
   const c = e.cause ?? e;
+  // 23505: Postgres unique_violation
   return c.code === "23505" && c.constraint === "users_user_number_idx";
 }
 
 /**
  * Insert a user row with a fresh user number; other unique clashes (email) are rethrown. (async)
  * Retries up to 10 times on a number race; each attempt is its own (sub)transaction.
+ * Called by: api/admin/users/index.post.ts, demoEnroll() and server/db/seed.ts.
  * @param values - the user fields, without a number.
  * @param exec - the DB handle (or a caller's transaction surface).
+ * @returns the inserted row.
  * @throws when no free number is found in 10 attempts, or on any other DB error.
  */
 export async function insertUserWithNumber(

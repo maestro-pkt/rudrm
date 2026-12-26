@@ -7,6 +7,11 @@
  * share range and picture limits. Returns the same package as
  * /api/clip/redeem, so /api/clip/lease and revocation work unchanged.
  * Audited ("clip.read").
+ *
+ * Called by: read() in agent/src/clip.rs, for the Outlook add-in.
+ * @returns issueClip()'s package: the signed license and the segments' ciphertext.
+ * @throws 400 bad reference or range, 403 when status, window, access, policy or share range forbid it,
+ *   404 unknown item, 409 item with no segments; 401 from authenticateClipCaller().
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { eq, max } from "drizzle-orm";
@@ -19,6 +24,12 @@ import { assertWithinShare, issueClip } from "../../utils/clip-issue";
 import { parseClipRef } from "../../utils/clip-ref";
 import type { DeviceSignedFields } from "../../utils/device-auth";
 
+/**
+ * Refuses the request.
+ * Called by: the handler below.
+ * @param statusCode - HTTP status.
+ * @param statusMessage - the reason.
+ */
 function fail(statusCode: number, statusMessage: string): never {
   throw createError({ statusCode, statusMessage });
 }

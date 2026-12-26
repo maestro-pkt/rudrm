@@ -1,16 +1,22 @@
-// site/verify/test-plan.md phase 9 - F-1 from the 2026-12-09 web pentest
-// (engagement-*/reports/pentest-report.md). A malformed (non-UUID) id in a
-// path param or body field used to reach a Drizzle eq(<uuid column>, value)
-// and surface as a generic HTTP 500 (Postgres 22P02, uuid.c/string_to_uuid);
-// server/server/utils/ids.ts now rejects it with a 400 *before* the DB call,
-// while a well-formed-but-nonexistent id still falls through to the route's
-// own 403/404 (the fail-closed path must not regress).
+/**
+ * @module tests/api/p9-uuid-validation.test
+ * site/verify/test-plan.md phase 9 - F-1 from the 2026-12-09 web pentest
+ * (reports/pentest-report.md of that engagement). A malformed (non-UUID) id in a
+ * path param or body field used to reach a Drizzle eq(<uuid column>, value)
+ * and surface as a generic HTTP 500 (Postgres 22P02, uuid.c/string_to_uuid);
+ * server/server/utils/ids.ts now rejects it with a 400 *before* the DB call,
+ * while a well-formed-but-nonexistent id still falls through to the route's
+ * own 403/404 (the fail-closed path must not regress).
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { describe, it } from "vitest";
 import { http, emails} from "../lib/drm.mjs";
 import { createContent, expectStatus, getJson, license } from "./util";
 
+/** An id that Postgres can't cast to uuid. */
 const BAD = "not-a-uuid";
-// well-formed v4 UUID that does not exist in the DB
+/** well-formed v4 UUID that does not exist in the DB */
 const ABSENT = "00000000-0000-4000-8000-000000000000";
 
 describe("F-1 malformed-UUID input validation", () => {

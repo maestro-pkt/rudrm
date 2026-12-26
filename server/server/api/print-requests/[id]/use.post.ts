@@ -11,6 +11,12 @@ import { appendAudit } from "../../../utils/audit";
 import { requireUser } from "../../../utils/auth";
 import { assertUuid } from "../../../utils/ids";
 
+/**
+ * Refuses the request.
+ * Called by: the handler below.
+ * @param statusCode - HTTP status.
+ * @param statusMessage - the reason, shown to the person.
+ */
 function fail(statusCode: number, statusMessage: string): never {
   throw createError({ statusCode, statusMessage });
 }
@@ -21,6 +27,11 @@ function fail(statusCode: number, statusMessage: string): never {
  * printing: atomic approved->used, item access re-checked. User cert; not
  * theirs/unknown 404. A used clean approval opens ?clean=1 tiles for 2 min
  * (utils/print-requests.ts). Audited.
+ *
+ * Called by: printNow() in app/pages/viewer/[id].vue, just before it prints.
+ * @returns `{ requestId, clean }`.
+ * @throws 401 without a user certificate, 403 item or access gone, 404 (see above), 409 not
+ *   approved or already used.
  */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);

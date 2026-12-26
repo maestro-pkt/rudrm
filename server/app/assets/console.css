@@ -1,7 +1,20 @@
 /* RUDRM: the brand yellow and black (docs/brand/logo), light and dark.
    System faces only: the CSP allows fonts from 'self' and data: alone, and no
    font files are vendored. --pq-bar* is the header: yellow with a black logo
-   in light mode, black with a yellow logo in dark. */
+   in light mode, black with a yellow logo in dark.
+
+   Loaded on every page through `css` in nuxt.config.ts. app/theme.ts holds the
+   same colors for the OpenVue components; change both together.
+
+   Names starting with -- are CSS custom properties (variables): they are read
+   with var(--name) and inherited, also into shadow roots, which is how the
+   viewer's content gets them. "pq" is this app's prefix, to avoid clashes. */
+
+/* Light theme, the default. ground = page, paper = panels, ink = text, steel =
+   secondary text, line = borders, wash = hover; danger, live and amber are
+   states. --pq-ink-rgb is ink as bare numbers, for use inside rgba().
+   color-scheme makes the browser's own parts (scrollbars, form fields) match,
+   and picks the side of light-dark(). */
 :root {
   color-scheme: light;
   --pq-brand: #ffd400;
@@ -24,6 +37,9 @@
   --pq-display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
   --pq-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
 }
+/* Dark theme: the same names, other values. The head script in nuxt.config.ts and
+   ThemeToggle.vue put this class on <html>. What isn't repeated here, such as the fonts,
+   stays as above. */
 :root.rudrm-dark {
   color-scheme: dark;
   --pq-ground: #111111;
@@ -44,6 +60,8 @@
   --pq-bar-accent-ink: #111111;
 }
 
+/* Page base. The background is on html too, so it also fills the area past the end of a short
+   page. */
 html { background: var(--pq-ground); }
 body {
   margin: 0;
@@ -53,6 +71,8 @@ body {
   line-height: 1.5;
 }
 
+/* The column every console page sits in (<main class="pq-page">), its headings, and text
+   colors by meaning. 62ch is about 62 characters: a comfortable line to read. */
 .pq-page { max-width: 1120px; margin: 0 auto; padding: 2rem 1.5rem 4rem; }
 .pq-page h1, .pq-page h2, .pq-page h3 {
   font-family: var(--pq-display);
@@ -77,6 +97,8 @@ body {
 }
 .pq-band + .pq-band { margin-top: 1rem; }
 
+/* Forms. pq-grid makes as many columns of at least 14rem as fit, so it needs no breakpoints.
+   pq-field is a label above its input, pq-actions a row of buttons. */
 .pq-grid { display: grid; gap: 1rem 1.5rem; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
 .pq-field { display: flex; flex-direction: column; gap: 0.35rem; }
 .pq-field > label { font-weight: 600; font-size: 0.9rem; }
@@ -99,6 +121,7 @@ body {
   transform: rotate(-8deg);
   flex: none;
 }
+/* The seal's color follows its data-state attribute, set by content/[id].vue. */
 .pq-seal[data-state="active"], .pq-seal[data-state="live"] { color: var(--pq-live); }
 .pq-seal[data-state="revoked"] { color: var(--pq-danger); }
 .pq-seal[data-state="draft"], .pq-seal[data-state="expired"] { color: var(--pq-steel); }
@@ -109,13 +132,18 @@ body {
 .pq-state[data-state="revoked"], .pq-state[data-state="disabled"] { color: var(--pq-danger); }
 .pq-state[data-state="expired"] { color: var(--pq-steel); }
 
+/* What a list shows when it has nothing in it. */
 .pq-empty { padding: 2.5rem 1rem; text-align: center; color: var(--pq-steel); }
 .pq-empty p { margin: 0 0 1rem; }
 
+/* IDs and code in a fixed-width font, so look-alike characters can be told apart. */
 code, .pq-id { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.85em; }
 
+/* The outline for keyboard users: :focus-visible doesn't match an ordinary mouse click on a
+   button. */
 :focus-visible { outline: 2px solid var(--pq-ink); outline-offset: 2px; }
 
+/* Phones: less padding and smaller headings. */
 @media (max-width: 640px) {
   .pq-page { padding: 1.25rem 1rem 3rem; }
   .pq-page h1 { font-size: 1.6rem; }

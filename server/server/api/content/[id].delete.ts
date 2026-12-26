@@ -33,6 +33,10 @@ import { deleteObject } from "../../utils/s3";
  * live licenses/shares are revoked (utils/revoke.ts) and segment blobs are
  * removed from RustFS. Order: tombstone+audit commit, revocations, then
  * idempotent blob removal (502 if the store fails; just retry). 403/404.
+ *
+ * Called by: deleteItem() in app/pages/content/index.vue and app/pages/content/[id].vue.
+ * @returns `{ id, deleted, revokedLicenses, revokedShares, blobsRemoved }`.
+ * @throws 401 without a user certificate, 403, 404, 502 (see above).
  */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);

@@ -1,14 +1,21 @@
-// The annotation format (server/shared/annotations.ts) and retention dates
-// (server/server/utils/annotations.ts). Integration: p19-annotations.test.ts.
+/**
+ * @module tests/unit/annotations.test
+ * The annotation format (server/shared/annotations.ts) and retention dates
+ * (server/server/utils/annotations.ts). Integration: p19-annotations.test.ts.
+ *
+ * Runs with `npm run test:unit` in tests/; it needs no running stack.
+ */
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../../server/server/db/index.ts", () => ({ db: {} }));
 const { annotationProblem, annotationSegments, ANNOTATION_LIMITS } = await import("../../server/shared/annotations.ts");
 const { keptUntil, parseChanges, retentionDays } = await import("../../server/server/utils/annotations.ts");
 
+/** Two segment ids, and a place in the first. */
 const s = "11111111-1111-4111-8111-111111111111";
 const t = "22222222-2222-4222-8222-222222222222";
 const at = { s, o: 3 };
+/** One valid annotation of each kind. */
 const good: any[] = [
   { k: "mark", style: "underline", color: "red", from: at, to: { s: t, o: 9 } },
   { k: "callout", color: "blue", text: "Louder", from: at, to: at, dx: 40, dy: -60 },

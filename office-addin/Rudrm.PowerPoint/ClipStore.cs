@@ -9,6 +9,10 @@
 // Nothing here is secret on its own: segment ciphertext without keys, and
 // an ML-DSA-signed license bound to one device cert. Keys only ever come
 // from a fresh lease, which only that device's agent can get.
+//
+// A CustomXMLPart is a piece of XML that Office keeps inside the file without showing it.
+// XNamespace, XElement and XDocument are .NET's "LINQ to XML" classes for reading and
+// building XML; Ns + "clip" is the name "clip" in our namespace.
 using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
@@ -28,16 +32,19 @@ namespace Rudrm.PowerPointAddIn
     /// PowerPoint. Nothing here is secret on its own: ciphertext without keys,
     /// and a license bound to one device cert - keys only ever come from a
     /// fresh lease that only that device's agent can get.
+    /// Called by: ClipManager.
     /// </remarks>
     internal static class ClipStore
     {
         /// <summary>The CustomXMLPart namespace holding all clip packages.</summary>
         public const string Namespace = "urn:rudrm:clips:v1";
+        /// <summary>The same namespace in the form LINQ to XML needs.</summary>
         private static readonly XNamespace Ns = Namespace;
 
         /// <summary>All stored clip packages in the presentation, keyed by license id.</summary>
         /// <param name="doc">The presentation to read.</param>
         /// <returns>An empty dictionary when the presentation holds no clips.</returns>
+        /// <remarks>Called by: ClipManager.Attach().</remarks>
         public static Dictionary<string, ClipPackage> Load(PowerPoint.Presentation doc)
         {
             var result = new Dictionary<string, ClipPackage>();
@@ -54,6 +61,7 @@ namespace Rudrm.PowerPointAddIn
         /// <summary>Store (or replace) one clip package in the presentation.</summary>
         /// <param name="doc">The presentation to write to.</param>
         /// <param name="pkg">The key-free package to store.</param>
+        /// <remarks>Called by: ClipManager.InsertAsync().</remarks>
         public static void Add(PowerPoint.Presentation doc, ClipPackage pkg)
         {
             var part = FindPart(doc);
@@ -65,6 +73,10 @@ namespace Rudrm.PowerPointAddIn
             doc.CustomXMLParts.Add(xml.ToString(SaveOptions.DisableFormatting));
         }
 
+        /// <summary>Finds the presentation's clip part.</summary>
+        /// <param name="doc">The presentation to look in.</param>
+        /// <returns>The part, or null when there is none yet.</returns>
+        /// <remarks>Called by: Load() and Add().</remarks>
         private static Mso.CustomXMLPart FindPart(PowerPoint.Presentation doc)
         {
             foreach (Mso.CustomXMLPart p in doc.CustomXMLParts.SelectByNamespace(Namespace)) return p;

@@ -2,6 +2,11 @@
 // application events to ClipManager, which does the actual protection.
 // All crypto and every server call stay in rudrm-agent; this add-in talks to
 // it over the named pipe (Rudrm.Office.AgentClient).
+//
+// VSTO (Visual Studio Tools for Office) is what loads this .NET add-in into Word. Word itself is
+// driven through COM, Windows' way for programs to call each other's objects; the "Interop"
+// classes are .NET stand-ins for Word's objects, and a call Word refuses throws COMException.
+// "partial" because VSTO generates the rest of the class in ThisAddIn.Designer.cs.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -22,16 +27,25 @@ namespace Rudrm.WordAddIn
     /// exception escaping into Word becomes a modal dialog, so failures are
     /// logged instead - and where Word would save plaintext, the save is
     /// canceled closed (fail shut).
+    /// Called by: VSTO, which makes one when Word starts; reached elsewhere as Globals.ThisAddIn.
     /// </remarks>
     public partial class ThisAddIn
     {
         /// <summary>The named-pipe client to rudrm-agent, shared by all documents.</summary>
+        /// <remarks>Called by: TestAutomation; set in ThisAddIn_Startup().</remarks>
         internal AgentClient Agent { get; private set; }
         /// <summary>Owns every protected region in every open document.</summary>
+        /// <remarks>Called by: DrmRibbon and TestAutomation; set in ThisAddIn_Startup().</remarks>
         internal ClipManager Clips { get; private set; }
+        /// <summary>Our ribbon tab; null until Word asks for it.</summary>
         private DrmRibbon _ribbon;
+        /// <summary>The task panes made so far, one per window.</summary>
         private readonly List<CustomTaskPane> _panes = new List<CustomTaskPane>();
 
+        /// <summary>Gives Word the object that describes and serves our ribbon tab.</summary>
+        /// <returns>A new DrmRibbon.</returns>
+        /// <remarks>Called by: VSTO, while it loads the add-in, before
+        /// ThisAddIn_Startup().</remarks>
         protected override Microsoft.Office.Core.IRibbonExtensibility CreateRibbonExtensibilityObject()
         {
             _ribbon = new DrmRibbon();
@@ -39,6 +53,11 @@ namespace Rudrm.WordAddIn
         }
 
 #if DEBUG
+        /// <summary>
+        /// Gives scripts the test automation object, in DEBUG builds with the registry switch on.
+        /// </summary>
+        /// <returns>The object, or null when it is off.</returns>
+        /// <remarks>Called by: VSTO, while it loads the add-in.</remarks>
         protected override object RequestComAddInAutomationService()
         {
             // Test-only scripting surface; see TestAutomation.cs for the gating.
@@ -46,6 +65,13 @@ namespace Rudrm.WordAddIn
         }
 #endif
 
+        /// <summary>
+        /// Makes the agent client and the clip manager, and connects Word's events to them.
+        /// </summary>
+        /// <param name="sender">Not used.</param>
+        /// <param name="e">Not used.</param>
+        /// <remarks>Called by: VSTO, when the add-in has loaded (hooked up in
+        /// InternalStartup()).</remarks>
         private void ThisAddIn_Startup(object sender, EventArgs e)
         {
             Agent = new AgentClient();
@@ -55,8 +81,11 @@ namespace Rudrm.WordAddIn
             // Every handler is guarded: an exception escaping into Word becomes a
             // modal dialog that blocks the user (and any automation) - log it instead.
             Application.DocumentOpen += doc => AddInLog.Guard("DocumentOpen", () => Clips.Attach(doc));
+            // The cast is needed because Word also has a property called NewDocument.
             ((Word.ApplicationEvents4_Event)Application).NewDocument +=
                 doc => AddInLog.Guard("NewDocument", () => Clips.Attach(doc));
+            // In Word's "Before" events, setting the "ref" parameter cancel to true stops the
+            // operation.
             Application.DocumentBeforeSave += (Word.Document doc, ref bool saveAsUi, ref bool cancel) =>
             {
                 try { Clips.OnBeforeSave(doc, ref saveAsUi, ref cancel); }
@@ -103,6 +132,10 @@ namespace Rudrm.WordAddIn
             AddInLog.Write("add-in started");
         }
 
+        /// <summary>Forgets all clips, gives their leases back and closes the pipe.</summary>
+        /// <param name="sender">Not used.</param>
+        /// <param name="e">Not used.</param>
+        /// <remarks>Called by: VSTO, when Word closes or unloads the add-in.</remarks>
         private void ThisAddIn_Shutdown(object sender, EventArgs e)
         {
             Clips.Dispose();
@@ -110,6 +143,7 @@ namespace Rudrm.WordAddIn
         }
 
         /// <summary>Show (or create) this window's "RUDRM clips" task pane.</summary>
+        /// <remarks>Called by: DrmRibbon.OnShowPending().</remarks>
         internal void ShowPendingPane()
         {
             Word.Window window;
@@ -133,6 +167,7 @@ namespace Rudrm.WordAddIn
         /// Required method for Designer support - do not modify
         /// the contents of this method with the code editor.
         /// </summary>
+        /// <remarks>Called by: VSTO's generated code in ThisAddIn.Designer.cs.</remarks>
         private void InternalStartup()
         {
             this.Startup += new System.EventHandler(ThisAddIn_Startup);

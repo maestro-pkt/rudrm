@@ -1,15 +1,21 @@
-// Drives the milestone 8 creator/admin pages in a real Chrome/Edge, as
-// alice, bob and carol (each a fresh context presenting their test-PKI
-// cert, like viewer-browser.mjs). Walks the whole flow through the UI:
-// create + address, edit rules, revoke a license, enable sharing, share,
-// inbox, admin (people, audit chain, revocations), adding a person and
-// enrolling a certificate issued by testkit (standing in for the portal, as an
-// admin would), the new person in step 3's picker, removing them, revoke
-// the item.
-// Fails on any console error, CSP violation or unexpected HTTP error.
-//
-// Needs the `playwright` package; see viewer-browser.mjs for PLAYWRIGHT_HOME.
-//   node tests/manual/creator-browser.mjs [--channel chrome|msedge] [--out dir] [--headed]
+/**
+ * @module tests/manual/creator-browser
+ *
+ * Drives the milestone 8 creator/admin pages in a real Chrome/Edge, as
+ * alice, bob and carol (each a fresh context presenting their test-PKI
+ * cert, like viewer-browser.mjs). Walks the whole flow through the UI:
+ * create + address, edit rules, revoke a license, enable sharing, share,
+ * inbox, admin (people, audit chain, revocations), adding a person and
+ * enrolling a certificate issued by testkit (standing in for the portal, as an
+ * admin would), the new person in step 3's picker, removing them, revoke
+ * the item.
+ * Fails on any console error, CSP violation or unexpected HTTP error.
+ *
+ * Needs the `playwright` package; see viewer-browser.mjs for PLAYWRIGHT_HOME.
+ *   node tests/manual/creator-browser.mjs [--channel chrome|msedge] [--out dir] [--headed]
+ *
+ * tests/e2e/creator.spec.ts is the Playwright Test version of this check.
+ */
 import { testkit } from "../lib/testkit.mjs";
 import { createRequire } from "node:module";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -18,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { CONTAINERS, emails, PKI_OUT, SERVER, PKI_USER_DOMAIN, textLeft } from "../lib/drm.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+/** Loads `playwright` from PLAYWRIGHT_HOME when that is set: ES modules ignore NODE_PATH. */
 const requireFrom = createRequire(
   process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
 );
@@ -26,7 +33,13 @@ const { chromium } = requireFrom("playwright");
 
 
 const args = process.argv.slice(2);
-/** --name value from argv, or the default. (Shared shape across the manual browser scripts.) */
+/**
+ * --name value from argv, or the default. (Shared shape across the manual browser scripts.)
+ * Called by: this script's own settings, below.
+ * @param {string} name - flag name without the dashes
+ * @param {string} [dflt] - value when the flag is absent
+ * @returns {string | undefined}
+ */
 const flag = (name, dflt) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : dflt;
@@ -36,14 +49,24 @@ const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `rudrm-creator-
 mkdirSync(out, { recursive: true });
 
 const results = [];
-/** Record one check; a failure throws at once so later steps never run on a broken premise. */
+/**
+ * Record one check; a failure throws at once so later steps never run on a broken premise.
+ * Called by: the steps below.
+ * @param {string} id - the test plan row and what it says
+ * @param {boolean} ok - whether it passed
+ * @param {string} [detail] - what was seen
+ * @throws {Error} when the check failed
+ */
 const check = (id, ok, detail = "") => {
   results.push(`${id.padEnd(46)} ${ok ? "PASS" : "FAIL"}  ${detail}`);
   if (!ok) throw new Error(`${id} failed: ${detail}`);
 };
+/** Unexpected console errors, page errors and HTTP errors, from every page that `as` made. */
 const problems = [];
+/** Save a full-page screenshot as `<name>.png` in the output folder. Called by: the steps below. */
 const shot = (page, name) => page.screenshot({ path: join(out, `${name}.png`), fullPage: true });
 
+/** Every page opened, so that a failure can screenshot them all. */
 const pages = [];
 const browser = await chromium.launch({ channel, headless: !args.includes("--headed") });
 /**
@@ -51,6 +74,10 @@ const browser = await chromium.launch({ channel, headless: !args.includes("--hea
  * Playwright's clientCertificates (no native cert picker). Console errors,
  * pageerrors and HTTP >= 400 are collected into `problems` (the script
  * fails at the end if any remain), unless they match an `allow` pattern.
+ * Called by: the steps below, once for each person.
+ * @param {string} who - a person with a certificate in PKI_OUT/web/users
+ * @param {{allow?: RegExp[]}} [options] - messages that are expected and don't count
+ * @returns {Promise<import("playwright").Page>}
  */
 async function as(who, { allow = [] } = {}) {
   const context = await browser.newContext({
@@ -70,7 +97,14 @@ async function as(who, { allow = [] } = {}) {
   page.on("response", (r) => r.status() >= 400 && !ok(`${r.status()} ${r.url()}`) && problems.push(`[${who}] HTTP ${r.status()} ${r.url()}`));
   return page;
 }
-/** fetch() inside the page (same-origin, cert presented by the browser), as JSON. */
+/**
+ * fetch() inside the page (same-origin, cert presented by the browser), as JSON.
+ * Called by: the steps below, to check in the API what the page did.
+ * @param {import("playwright").Page} page - a page on the server's origin
+ * @param {string} path - path to request
+ * @param {{method: string, body?: unknown}} [init] - leave out for a GET
+ * @returns {Promise<{status: number, data: any}>}
+ */
 const api = (page, path, init) =>
   page.evaluate(async ([p, i]) => {
     const r = await fetch(p, i && { method: i.method, headers: { "content-type": "application/json" }, body: JSON.stringify(i.body) });
@@ -213,6 +247,13 @@ try {
 
   // ---------------------------------------------------------------- people
   const newEmail = `gus.${Date.now().toString(36)}@${PKI_USER_DOMAIN}`;
+  /**
+   * Issue (`add`) or revoke a person's certificate in the test PKI, as the certificate portal would.
+   * Called by: the P8-32 and P8-34 steps.
+   * @param {"add" | "revoke"} command
+   * @param {string} email - becomes the certificate's CN
+   * @returns {string} testkit's output
+   */
   const userPki = (command, email) => testkit(join(PKI_OUT, "web"), "user", command, email);
   await alice.getByRole("tab", { name: "People" }).click();
   await alice.getByRole("button", { name: "Add person…" }).click();

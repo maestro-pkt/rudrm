@@ -27,6 +27,10 @@
   An older ISO's Edge updates itself once the VM is online; until then the
   server refuses the connection.
 
+  -Action Start, Stop (as if the power button was pressed) and Status act on an
+  existing VM; Status also says where the guest password is. Run it by hand; it
+  needs VirtualBox 7.1 or later, and Docker.
+
   On this machine it creates a VirtualBox VM and a work folder,
   %LOCALAPPDATA%\RUDRM-test-vms\<Name> (payload CD and the guest password).
   Destroy powers the VM off and deletes both.
@@ -61,6 +65,7 @@ param(
   [string]$ServerOrigin = "https://drm.local:8443",
   [switch]$Headless
 )
+# Loads the shared functions and paths into this script. VBoxManage is VirtualBox's command line.
 . (Join-Path $PSScriptRoot "common.ps1")
 
 $VBox = (Get-Command VBoxManage -ErrorAction SilentlyContinue).Source
@@ -68,6 +73,14 @@ if (-not $VBox) { $VBox = Join-Path $env:ProgramFiles "Oracle\VirtualBox\VBoxMan
 if (-not (Test-Path $VBox)) { throw "VBoxManage not found. Install VirtualBox 7.1 or later." }
 $Work = Join-Path $env:LOCALAPPDATA "RUDRM-test-vms\$Name"
 
+<#
+.SYNOPSIS
+  Runs VBoxManage with the given arguments and stops the script when it fails.
+.OUTPUTS
+  VBoxManage's output lines.
+.NOTES
+  Called by: everything below that needs an answer or must succeed.
+#>
 function Invoke-VBox {
   # EAP=Stop (set in common.ps1) makes Windows PowerShell 5.1 turn any native
   # stderr line into a terminating NativeCommandError before the $LASTEXITCODE
@@ -77,13 +90,32 @@ function Invoke-VBox {
   if ($LASTEXITCODE -ne 0) { throw "VBoxManage $($args[0]) failed:`n$($out -join "`n")" }
   $out
 }
+<#
+.SYNOPSIS
+  True when a VM of this name exists.
+.NOTES
+  Called by: this script, for every action but Start and Stop.
+#>
 function Test-Vm { [bool](Invoke-VBox list vms | Select-String -SimpleMatch "`"$Name`"") }
+<#
+.SYNOPSIS
+  The VM's state, such as running, poweroff or saved.
+.NOTES
+  Called by: the Status and Destroy actions.
+#>
 function Get-VmState {
   $line = Invoke-VBox showvminfo $Name --machinereadable | Select-String '^VMState='
   ($line -replace '^VMState="?([^"]*)"?$', '$1')
 }
-# Best-effort native call for cleanup/teardown: never throw (even on native
-# stderr under EAP=Stop in Windows PowerShell 5.1), never abort the caller.
+<#
+.SYNOPSIS
+  Runs VBoxManage for cleanup: never throws, so it can't hide the error that led to it.
+.DESCRIPTION
+  Native error output becomes an exception under ErrorActionPreference Stop in Windows PowerShell
+  5.1, hence the switch to Continue.
+.NOTES
+  Called by: the Destroy action, and the catch block of Create.
+#>
 function Invoke-VBoxQuiet {
   $eap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
   try { & $VBox @args 2>&1 | Out-Null } catch { } finally { $ErrorActionPreference = $eap }
@@ -164,6 +196,8 @@ try {
   Invoke-VBox modifyvm $Name --memory $MemoryMB --cpus $Cpus --firmware efi --tpm-type 2.0 `
     --graphicscontroller vboxsvga --vram 128 --nic1 nat --audio-enabled off `
     --clipboard-mode disabled --drag-and-drop disabled --rtc-use-utc on | Out-Null
+  # Secure Boot: make the VM's store of UEFI settings, add Microsoft's keys and VirtualBox's
+  # platform key, then turn it on. Windows 11 setup asks for it and for a TPM.
   Invoke-VBox modifynvram $Name inituefivarstore | Out-Null
   Invoke-VBox modifynvram $Name enrollmssignatures | Out-Null
   Invoke-VBox modifynvram $Name enrollorclpk | Out-Null
@@ -203,6 +237,7 @@ try {
   Start-Sleep -Seconds 2
   $eap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
   try {
+    # 1c is the scan code for Enter pressed, 9c for Enter released.
     for ($i = 0; $i -lt 16; $i++) {
       & $VBox controlvm $Name keyboardputscancode 1c 9c 2>&1 | Out-Null
       Start-Sleep -Milliseconds 700

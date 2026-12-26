@@ -19,6 +19,10 @@ import { latestRequestsBy } from "../../utils/extensions";
  * notes and live/expired/revoked status reported rather than hidden.
  * User cert only. Only a share that timed out on an active item can be
  * asked to be extended (latest extension request shown).
+ *
+ * Called by: usePagedList() in app/pages/inbox.vue.
+ * @returns `{ rows, total }`, newest first; shares of deleted items are left out.
+ * @throws 401 without a user certificate, 400 for a bad limit or offset.
  */
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;

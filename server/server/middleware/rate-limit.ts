@@ -21,7 +21,7 @@ import { clientAddress } from "../utils/client-address";
 // Retry-After. In memory, per process, like events.ts (T-12).
 //
 // Groups and defaults (env-overridable, 0 disables a group):
-//   rights groups (license/lease/share/clip/attest/enroll/revoke/print/
+//   rights groups (license/lease/share/me-certs/clip/attest/enroll/revoke/print/
 //     extension/annotation): RATE_LIMIT_BURST=60, RATE_LIMIT_PER_MIN=120 (unchanged).
 //   content (POST /api/content): CONTENT_RATE_BURST=10, _PER_MIN=20.
 //   segment (GET /api/segment/:id): SEGMENT_RATE_BURST=600, _PER_MIN=6000.
@@ -34,6 +34,7 @@ const SEGMENT_BURST = Number(process.env.SEGMENT_RATE_BURST ?? 600);
 const SEGMENT_PER_MIN = Number(process.env.SEGMENT_RATE_PER_MIN ?? 6000);
 const FONT_BURST = Number(process.env.FONT_RATE_BURST ?? 10);
 const FONT_PER_MIN = Number(process.env.FONT_RATE_PER_MIN ?? 60);
+/** Most buckets kept in memory, so made-up callers can't grow the map without end. */
 const MAX_BUCKETS = 50_000;
 
 /** One route group's bucket limits: burst size and refill per minute (0 disables the group). */
@@ -46,6 +47,7 @@ const FONT: GroupLimits = { burst: FONT_BURST, perMin: FONT_PER_MIN };
 
 /**
  * Route group + limits for a request, or undefined when not limited.
+ * Called by: the middleware below, and tests/unit/rate-content-sse.test.ts.
  * @param method - HTTP method.
  * @param path - request path (query already stripped by the caller).
  */
@@ -84,10 +86,12 @@ export function limitsFor(method: string, path: string): { group: string; limits
 
 /** One caller's bucket: tokens left and when it was last touched. */
 type Bucket = { tokens: number; at: number };
+/** Every live bucket, by `group|caller`. */
 const buckets = new Map<string, Bucket>();
 
 /**
  * Takes one token; returns 0 if allowed, else the seconds until one is free.
+ * Called by: the middleware below, and tests/unit/rate-content-sse.test.ts.
  * @param key - bucket key (group|caller).
  * @param limits - the group's burst/per-minute limits.
  * @param now - current time in ms (injectable for tests).
@@ -101,6 +105,7 @@ export function take(key: string, limits: GroupLimits = RIGHTS, now = Date.now()
     if (buckets.size >= MAX_BUCKETS) {
       // Drop buckets that have refilled completely: they carry no state.
       for (const [k, v] of buckets) if (v.tokens + (now - v.at) * rate >= burst) buckets.delete(k);
+      // All still in use: forgetting everyone's count is better than growing without limit.
       if (buckets.size >= MAX_BUCKETS) buckets.clear();
     }
     b = { tokens: burst, at: now };
@@ -115,7 +120,11 @@ export function take(key: string, limits: GroupLimits = RIGHTS, now = Date.now()
   return Math.max(1, Math.ceil((1 - b.tokens) / rate / 1000));
 }
 
-/** Middleware: 429 + Retry-After when the caller's bucket for this route group is empty (see module note for keying). */
+/**
+ * Middleware: 429 + Retry-After when the caller's bucket for this route group is empty (see module
+ * note for keying).
+ * Called by: Nitro, for each request, after mtls.ts.
+ */
 export default defineEventHandler((event) => {
   const method = event.node.req.method ?? "GET";
   const path = (event.node.req.url ?? "").split("?")[0];

@@ -14,6 +14,9 @@ import { requireLiveLease } from "../../../utils/live-lease";
  * GET /api/lease/:id/font - the per-lease glyph-scrambled WOFF2 font + char
  * map (utils/glyphfont.ts, deterministic from leaseId). User cert; lease
  * must be live and the caller's (401 revoked/expired, 403 not yours, 404 unknown).
+ *
+ * Called by: onMounted in app/pages/viewer/[id].vue.
+ * @returns `{ fontWoff2Base64, charMap }`.
  */
 export default defineEventHandler(async (event) => {
   const leaseId = assertUuid(getRouterParam(event, "id"), "id");

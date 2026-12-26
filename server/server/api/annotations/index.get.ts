@@ -10,6 +10,9 @@ import { requireLiveLease } from "../../utils/live-lease";
  * lease's item, as one CIPHERTEXT blob under the layer key that came with the
  * lease (utils/lease-core.ts). There is no way to ask for anyone else's.
  * `layerId` is null when there are none. 401/403/404 as for a segment.
+ *
+ * Called by: loadAnnotations() in app/pages/viewer/[id].vue.
+ * @returns `{ layerId, blob }`, blob in base64.
  */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);

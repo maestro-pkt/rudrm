@@ -1,12 +1,20 @@
-// Admin -> Devices as alice (site/verify/test-plan.md P10-35): a queued machine
-// shows its code, is approved with the tick box, and moves to the enrolled
-// devices. Ported from tests/manual/device-admin-browser.mjs.
+/**
+ * @module tests/e2e/device-admin.spec
+ *
+ * Admin -> Devices as alice (site/verify/test-plan.md P10-35): a queued machine
+ * shows its code, is approved with the tick box, and moves to the enrolled
+ * devices. Ported from tests/manual/device-admin-browser.mjs.
+ *
+ * Runs with `npm run test:e2e` in tests/.
+ */
 import { generateKeyPairSync } from "node:crypto";
 import { enrollRequest } from "../lib/drm.mjs";
 import { expect, shot, test } from "./fixtures";
 
 test("P10-35 a queued machine is approved in the console", async ({ as, problems }, testInfo) => {
   const name = `p10-ui-${Date.now()}`;
+  // Fresh keys stand in for a real machine: the server sees a correctly signed enrollment
+  // without a machine certificate, which it queues for an admin.
   const queued = await enrollRequest({
     mlDsa: generateKeyPairSync("ml-dsa-65"),
     tpm: generateKeyPairSync("ec", { namedCurve: "P-256" }),

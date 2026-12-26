@@ -15,7 +15,10 @@ import { appendAudit } from "./audit.ts";
 import { checkUserCertificate, EMAIL_RE } from "./user-certs.ts";
 import { insertUserWithNumber } from "./user-number.ts";
 
-/** The certificate's CN, lowercased, if it is an address in the demo domain. */
+/**
+ * The certificate's CN, lowercased, if it is an address in the demo domain.
+ * Called by: demoEnroll().
+ */
 function demoEmail(cert: X509Certificate): string | undefined {
   const domain = process.env.DEMO_ENROLL_DOMAIN?.trim().toLowerCase();
   if (!domain) return undefined;
@@ -23,9 +26,13 @@ function demoEmail(cert: X509Certificate): string | undefined {
   return cn && EMAIL_RE.test(cn) && cn.endsWith(`@${domain}`) ? cn : undefined;
 }
 
-/** Whether the insert lost to another request that added the same person or certificate. */
+/**
+ * Whether the insert lost to another request that added the same person or certificate.
+ * Called by: demoEnroll().
+ */
 function isDuplicate(err: unknown): boolean {
   const e = err as { code?: string; cause?: { code?: string } };
+  // 23505: Postgres unique_violation. Drizzle wraps the driver error in `cause`.
   return (e.cause ?? e).code === "23505";
 }
 
@@ -34,6 +41,7 @@ function isDuplicate(err: unknown): boolean {
  * who already exists is left alone, whatever their status. A browser opens with
  * several requests at once, so the caller looks the certificate up again
  * afterwards rather than rely on which request did the work.
+ * Called by: checkClientCert() in middleware/mtls.ts.
  * @param cert - a certificate already found to be from a user CA and not revoked.
  */
 export async function demoEnroll(cert: X509Certificate): Promise<void> {

@@ -10,6 +10,10 @@
   somebody else set. Configure first removes what a previous Configure
   recorded, so re-running it (upgrade, feature change) converges instead of
   stacking duplicate policy entries.
+
+  Called by: the MSI's custom actions in Rudrm.wxs: RudrmConfigure (-Action Configure),
+  RudrmUnconfigure and RudrmRollback (Unconfigure), and RudrmDropPolicy (DropPolicy). Exits 0 when
+  done and 1 after a failure, with the reason in %ProgramData%\RUDRM\msi-setup.log.
 .PARAMETER Action
   Configure (apply), Unconfigure (remove recorded entries), DropPolicy
   (remove browser policy only).
@@ -24,6 +28,8 @@
 .PARAMETER TierE
   "1" when the TierE feature is selected (enables the extension's
   native-messaging host entries and the rudrm:// protocol allow-list).
+.PARAMETER Office
+  "1" when the Office feature is selected; only used to decide whether a missing TPM matters.
 .PARAMETER ChromeId
 .PARAMETER EdgeId
   Store extension IDs to force-install; empty means that browser gets none.
@@ -36,11 +42,6 @@
   Values arrive through an MSI command line, so quotes/backticks/control
   characters are refused up front; a bad value fails the install loudly.
 #>
-# Run by the MSI (custom actions RudrmConfigure and RudrmUnconfigure) as SYSTEM.
-# It does what a Windows Installer table can't: read a CA bundle, trust its roots,
-# and write browser policy for an address it must first reduce to an origin.
-# It records exactly what it added under HKLM\SOFTWARE\RUDRM\Agent, so removing
-# or upgrading touches only that, never a root or policy somebody else set.
 param(
   [Parameter(Mandatory)][ValidateSet("Configure", "Unconfigure", "DropPolicy")][string]$Action,
   [string]$Server = "",
@@ -54,6 +55,7 @@ param(
   [string]$Unpacked = "0"
 )
 $ErrorActionPreference = "Stop"
+# "trap" catches any error of this script, wherever it happens, and runs this block.
 # The MSI runs this in a console that closes at once: keep the reason. The folder is
 # admin-write only (set by the MSI), and the log stays behind when a failed install rolls back.
 # Create the folder here too: a failure before the MSI's own folder exists must not lose the log.
@@ -70,25 +72,58 @@ foreach ($v in $Server, $CaBundle, $TrustCa, $WritePolicy, $TierE, $Office, $Chr
 }
 if ($Server -and $Server -notmatch '^https://[A-Za-z0-9.\-]+(:[0-9]{1,5})?/?$') { throw "the server address must be https://host[:port]" }
 foreach ($id in $ChromeId, $EdgeId) { if ($id -and $id -notmatch '^[a-p]{32}$') { throw "not an extension ID: $id" } }
+# HKLM: is the part of the registry, Windows' settings database, for the whole computer. PowerShell
+# reads it like a drive.
 $agentKey = "HKLM:\SOFTWARE\RUDRM\Agent"
 $dataDir = Join-Path $env:ProgramData "RUDRM"
 $bundleCopy = Join-Path $dataDir "ca-bundle.pem"
 $slot = "9001"
 
-# The record is the contract with Unconfigure: only values written here are
-# ever removed later. Get-Recorded returns MultiString entries (or nothing).
+<#
+.SYNOPSIS
+  Reads one of the lists of what this script added earlier.
+.DESCRIPTION
+  The record is the contract with Unconfigure: only values written there are ever removed later.
+.PARAMETER name
+  TrustedRoots, PolicyValues or AutoLaunchEntries.
+.OUTPUTS
+  The entries, or nothing.
+.NOTES
+  Called by: Remove-RecordedPolicy, Remove-RecordedRoots and the Configure part.
+#>
 function Get-Recorded($name) {
   if (-not (Test-Path $agentKey)) { return @() }
   @((Get-ItemProperty $agentKey -Name $name -ErrorAction SilentlyContinue).$name | Where-Object { $_ })
 }
+<#
+.SYNOPSIS
+  Replaces one of those lists; an empty one is deleted.
+.PARAMETER name
+  As for Get-Recorded.
+.PARAMETER values
+  The entries.
+.NOTES
+  Called by: Remove-RecordedPolicy, Remove-RecordedRoots and the Configure part.
+#>
 function Set-Recorded($name, $values) {
   if (-not (Test-Path $agentKey)) { New-Item $agentKey -Force | Out-Null }
   if ($values.Count) { New-ItemProperty $agentKey -Name $name -PropertyType MultiString -Value ([string[]]$values) -Force | Out-Null }
   else { Remove-ItemProperty $agentKey -Name $name -ErrorAction SilentlyContinue }
 }
-# Splits a PEM bundle by hand (no certutil dependency as SYSTEM): each armored
-# block becomes an X509Certificate2, roots and intermediates alike - callers
-# filter self-signed (Subject -eq Issuer) when only roots should be trusted.
+<#
+.SYNOPSIS
+  Reads the certificates in a PEM bundle.
+.DESCRIPTION
+  Splits it by hand (no certutil dependency as SYSTEM): the Base64 text between each pair of marker
+  lines is one certificate. Roots and intermediates alike; callers filter self-signed ones (Subject
+  -eq Issuer) when only roots should be trusted.
+.PARAMETER path
+  The bundle.
+.OUTPUTS
+  X509Certificate2 objects.
+.NOTES
+  Called by: the Configure part.
+#>
 function Get-BundleCerts($path) {
   $text = Get-Content -Raw -LiteralPath $path
   [regex]::Matches($text, "-----BEGIN CERTIFICATE-----(.+?)-----END CERTIFICATE-----", "Singleline") | ForEach-Object {
@@ -96,21 +131,56 @@ function Get-BundleCerts($path) {
     New-Object Security.Cryptography.X509Certificates.X509Certificate2 (,$der)
   }
 }
+<#
+.SYNOPSIS
+  Opens this computer's store of trusted root certificates for writing.
+.OUTPUTS
+  The store. The caller must close it.
+.NOTES
+  Called by: Remove-RecordedRoots and the Configure part.
+#>
 function Open-Root {
   $s = New-Object Security.Cryptography.X509Certificates.X509Store "Root", "LocalMachine"
   $s.Open("ReadWrite"); $s
 }
 
 # ---- browser policy -------------------------------------------------------
+# Per browser: the extension's store ID, the registry key that holds its policy, and the address it
+# fetches the extension from.
 $browsers = @(
   @{ Name = "Chrome"; Id = $ChromeId; Policy = "HKLM:\SOFTWARE\Policies\Google\Chrome"; Update = "https://clients2.google.com/service/update2/crx" },
   @{ Name = "Edge"; Id = $EdgeId; Policy = "HKLM:\SOFTWARE\Policies\Microsoft\Edge"; Update = "https://edge.microsoft.com/extensionwebstorebase/v1/crx" }
 )
+<#
+.SYNOPSIS
+  Writes one text value, making the registry key first if needed.
+.PARAMETER key
+  The registry key.
+.PARAMETER name
+  The value's name.
+.PARAMETER value
+  The text.
+.NOTES
+  Called by: Add-AutoLaunch, Remove-AutoLaunch and the Configure part.
+#>
 function Write-Policy($key, $name, $value) {
   if (-not (Test-Path $key)) { New-Item $key -Force | Out-Null }
   New-ItemProperty $key -Name $name -PropertyType String -Value $value -Force | Out-Null
 }
-# The first list slot from 9001 that is free or already ours, so another entry is never overwritten.
+<#
+.SYNOPSIS
+  Finds a place in a policy list, whose entries are values named 1, 2, 3 and so on.
+.DESCRIPTION
+  The first slot from 9001 that is free or already ours, so another entry is never overwritten.
+.PARAMETER listKey
+  The list's registry key.
+.PARAMETER value
+  The entry to place.
+.OUTPUTS
+  The slot's number, as text.
+.NOTES
+  Called by: the Configure part, for the extension force-install list.
+#>
 function Find-Slot($listKey, $value) {
   for ($n = [int]$slot; $n -lt [int]$slot + 100; $n++) {
     $existing = if (Test-Path $listKey) { (Get-ItemProperty $listKey -Name "$n" -ErrorAction SilentlyContinue)."$n" } else { $null }
@@ -119,8 +189,21 @@ function Find-Slot($listKey, $value) {
   throw "no free slot in $listKey"
 }
 
-# AutoLaunchProtocolsFromOrigins is ONE string value holding a JSON array (a dictionary-list policy).
-# We add our entry to whatever array is there and later take out exactly that entry.
+<#
+.SYNOPSIS
+  Lets the server's pages open rudrm:// links without the browser asking.
+.DESCRIPTION
+  AutoLaunchProtocolsFromOrigins is ONE string value holding a JSON array (a dictionary-list
+  policy). We add our entry to whatever array is there and later take out exactly that entry.
+.PARAMETER policyKey
+  The browser's policy key.
+.PARAMETER origin
+  The server, as https://host[:port].
+.OUTPUTS
+  The record that Remove-AutoLaunch needs, or $null when the entry was already there.
+.NOTES
+  Called by: the Configure part, once per browser.
+#>
 function Add-AutoLaunch($policyKey, $origin) {
   $entry = [ordered]@{ allowed_origins = @($origin); protocol = "rudrm" }
   $existing = if (Test-Path $policyKey) { (Get-ItemProperty $policyKey -Name "AutoLaunchProtocolsFromOrigins" -ErrorAction SilentlyContinue).AutoLaunchProtocolsFromOrigins } else { $null }
@@ -130,6 +213,14 @@ function Add-AutoLaunch($policyKey, $origin) {
   Write-Policy $policyKey "AutoLaunchProtocolsFromOrigins" (ConvertTo-Json -InputObject @($list) -Compress -Depth 5)
   return "$policyKey|$origin"
 }
+<#
+.SYNOPSIS
+  Takes one entry out again, and the whole value when nothing is left in it.
+.PARAMETER record
+  What Add-AutoLaunch returned: the policy key and the origin, separated by "|".
+.NOTES
+  Called by: Remove-RecordedPolicy.
+#>
 function Remove-AutoLaunch($record) {
   $policyKey, $origin = $record -split "\|", 2
   $existing = if (Test-Path $policyKey) { (Get-ItemProperty $policyKey -Name "AutoLaunchProtocolsFromOrigins" -ErrorAction SilentlyContinue).AutoLaunchProtocolsFromOrigins } else { $null }
@@ -139,6 +230,12 @@ function Remove-AutoLaunch($record) {
   else { Remove-ItemProperty -LiteralPath $policyKey -Name "AutoLaunchProtocolsFromOrigins" -ErrorAction SilentlyContinue }
 }
 
+<#
+.SYNOPSIS
+  Removes all browser policy this script wrote.
+.NOTES
+  Called by: all three actions; Configure does it before writing the new policy.
+#>
 function Remove-RecordedPolicy {
   foreach ($entry in (Get-Recorded "PolicyValues")) {
     $key, $name = $entry -split "\|", 2
@@ -149,6 +246,14 @@ function Remove-RecordedPolicy {
   Set-Recorded "AutoLaunchEntries" @()
 }
 
+<#
+.SYNOPSIS
+  Takes the roots this script added out of Windows' store.
+.PARAMETER keep
+  Thumbprints (fingerprints of certificates) to leave there.
+.NOTES
+  Called by: the Unconfigure and Configure parts.
+#>
 function Remove-RecordedRoots($keep = @()) {
   $store = Open-Root
   try {
@@ -283,6 +388,7 @@ public static class TpmCheck {
 # What we wrote before goes first, so turning Tier E or policy writing off really removes it.
 Remove-RecordedPolicy
 if ($TierE -eq "1" -and $WritePolicy -eq "1" -and $Server) {
+  # An origin is the scheme, host and port of an address, without a path: what browsers compare.
   $uri = [Uri]$Server
   if ($uri.Scheme -ne "https") { throw "the server address must start with https://" }
   $origin = $uri.GetLeftPart([UriPartial]::Authority)

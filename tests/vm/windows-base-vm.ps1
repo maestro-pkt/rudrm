@@ -20,8 +20,8 @@
   "user", turns NumLock on at sign-in, and leaves the CA bundle at
   C:\RUDRM\ca-bundle.pem. Progress is in C:\RUDRM\setup.log in the guest.
 
-  Clipboard sharing is two-way. The Guest Additions (installed by the
-  unattended install) mount this repo from the host as drive S:, read-write -
+  Clipboard sharing is two-way. The Guest Additions (installed by the guest
+  script) mount this repo from the host as drive S:, read-write -
   the guest can change it, including pki\out and server\.env.keys. Drag and
   drop stays off.
 
@@ -39,7 +39,7 @@
   clone it (a full clone, so the base stays untouched):
     VBoxManage clonevm rudrm-win11-base --name rudrm-bob --register --mode machine
   In the clone, sign in as admUser and install the MSI (SERVER=https://drm.local:8443
-  CABUNDLE=C:\RUDRM\ca-bundle.pem, see docs\installing.md), then sign in as
+  CABUNDLE=C:\RUDRM\ca-bundle.pem, see site\install\windows-msi.md), then sign in as
   "user" and import that person's certificate (from testkit or the portal, the .p12
   that tests\vm\windows-vm.ps1 makes) into the user's certificate store.
 
@@ -70,6 +70,7 @@ param(
   [string]$ServerOrigin = "https://drm.local:8443",
   [switch]$Headless
 )
+# Loads the shared functions and paths into this script. VBoxManage is VirtualBox's command line.
 . (Join-Path $PSScriptRoot "common.ps1")
 
 $AdminUser = "admUser"
@@ -83,6 +84,14 @@ $GuestAdditionsIso = Join-Path (Split-Path -Parent $VBox) "VBoxGuestAdditions.is
 if ($Action -eq "Create" -and -not (Test-Path $GuestAdditionsIso)) { throw "Guest Additions CD not found: $GuestAdditionsIso" }
 $Work = Join-Path $env:LOCALAPPDATA "RUDRM-test-vms\$Name"
 
+<#
+.SYNOPSIS
+  Runs VBoxManage with the given arguments and stops the script when it fails.
+.OUTPUTS
+  VBoxManage's output lines.
+.NOTES
+  Called by: everything below that needs an answer or must succeed.
+#>
 function Invoke-VBox {
   # EAP=Stop (set in common.ps1) makes Windows PowerShell 5.1 turn any native
   # stderr line into a terminating NativeCommandError before the $LASTEXITCODE
@@ -92,16 +101,42 @@ function Invoke-VBox {
   if ($LASTEXITCODE -ne 0) { throw "VBoxManage $($args[0]) failed:`n$($out -join "`n")" }
   $out
 }
+<#
+.SYNOPSIS
+  True when a VM of this name exists.
+.NOTES
+  Called by: this script, before Create and Destroy.
+#>
 function Test-Vm { [bool](Invoke-VBox list vms | Select-String -SimpleMatch "`"$Name`"") }
+<#
+.SYNOPSIS
+  The VM's state, such as running, poweroff or saved.
+.NOTES
+  Called by: the Destroy action.
+#>
 function Get-VmState {
   $line = Invoke-VBox showvminfo $Name --machinereadable | Select-String '^VMState='
   ($line -replace '^VMState="?([^"]*)"?$', '$1')
 }
-# Best-effort native call for cleanup/teardown: never throw, never abort the caller.
+<#
+.SYNOPSIS
+  Runs VBoxManage for cleanup: never throws, so it can't hide the error that led to it.
+.DESCRIPTION
+  Native error output becomes an exception under ErrorActionPreference Stop in Windows PowerShell
+  5.1, hence the switch to Continue.
+.NOTES
+  Called by: the Destroy action, and the catch block of Create.
+#>
 function Invoke-VBoxQuiet {
   $eap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
   try { & $VBox @args 2>&1 | Out-Null } catch { } finally { $ErrorActionPreference = $eap }
 }
+<#
+.SYNOPSIS
+  The folder VirtualBox keeps this VM in, read from the path of its settings file.
+.NOTES
+  Called by: the Destroy action, and Create for the disk's place.
+#>
 function Get-VmDir { ((Invoke-VBox showvminfo $Name --machinereadable | Select-String '^CfgFile=') -replace '^CfgFile="(.*)"$', '$1').Replace('\\', '\') | Split-Path -Parent }
 
 if ($Action -eq "Destroy") {
@@ -163,8 +198,10 @@ try {
     --graphicscontroller vboxsvga --vram 128 --nic1 nat --nat-localhostreachable1 on --audio-enabled off `
     --clipboard-mode bidirectional --drag-and-drop disabled --rtc-use-utc on | Out-Null
   # The host's repo, read-write, as drive S: in the guest once the Guest
-  # Additions (installed by the unattended install below) are running.
+  # Additions (installed by the guest script) are running.
   Invoke-VBox sharedfolder add $Name --name DRM --hostpath $script:Repo --automount --auto-mount-point=S: | Out-Null
+  # Secure Boot: make the VM's store of UEFI settings, add Microsoft's keys and VirtualBox's
+  # platform key, then turn it on. Windows 11 setup asks for it and for a TPM.
   Invoke-VBox modifynvram $Name inituefivarstore | Out-Null
   Invoke-VBox modifynvram $Name enrollmssignatures | Out-Null
   Invoke-VBox modifynvram $Name enrollorclpk | Out-Null
@@ -205,6 +242,7 @@ try {
   Start-Sleep -Seconds 2
   $eap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
   try {
+    # 1c is the scan code for Enter pressed, 9c for Enter released.
     for ($i = 0; $i -lt 16; $i++) {
       & $VBox controlvm $Name keyboardputscancode 1c 9c 2>&1 | Out-Null
       Start-Sleep -Milliseconds 700

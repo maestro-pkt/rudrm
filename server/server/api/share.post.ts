@@ -16,8 +16,10 @@ import { assertUuid } from "../utils/ids";
 import { canBeAddressed } from "../utils/recipients";
 import type { Tier } from "../utils/policy";
 
+/** What is shared: everything, or segments startIndex to endIndex, both included. */
 type ShareRange = { kind: "whole" } | { kind: "range"; startIndex: number; endIndex: number };
 
+/** The body; no range means the whole item. */
 interface ShareRequest {
   contentId: string;
   sharedToEmail: string;
@@ -26,9 +28,19 @@ interface ShareRequest {
   range?: ShareRange;
 }
 
+/**
+ * Refuses the request with a 400.
+ * Called by: the handler below.
+ * @param message - what is wrong, shown to the person.
+ */
 function badRequest(message: string): never {
   throw createError({ statusCode: 400, statusMessage: message });
 }
+/**
+ * Refuses the request with a 403.
+ * Called by: the handler below.
+ * @param message - why not, shown to the person.
+ */
 function forbidden(message: string): never {
   throw createError({ statusCode: 403, statusMessage: message });
 }
@@ -40,6 +52,11 @@ function forbidden(message: string): never {
  * (utils/access.ts; never the item superset directly, extensions don't count).
  * User cert. No plaintext/keys move - a shares row points the recipient at
  * license/lease time. Audited ("share.created").
+ *
+ * Called by: sendShare() in app/pages/viewer/[id].vue.
+ * @returns `{ shareId, sharedTo, tier, range, notAfter }`.
+ * @throws 401 without a user certificate, 400 bad body, range or recipient, 403 beyond the sharer's own
+ *   rights, 404 unknown item.
  */
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;

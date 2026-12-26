@@ -1,3 +1,17 @@
+# The RUDRM stack: the server, its database and object store, the front door, and optional extras.
+# Run by: setup.ps1, or by hand from deploy/ with `docker compose up -d` (site/install/quick-start.md).
+#
+# How to read this file:
+#   ${NAME:-value}   the setting NAME from deploy/.env or the shell, or `value` if it is empty or unset
+#   ${NAME:?text}    the same, but Compose refuses to start and prints `text` instead
+#   $$               a plain $ for the container's own shell, not a Compose setting
+#   profiles         the service starts only with `--profile <name>` (or COMPOSE_PROFILES)
+#   ...-init, -certs one-shot jobs: they run, exit 0, and what needs them waits for that
+#                    (condition: service_completed_successfully)
+#   service_healthy  wait until that service's `healthcheck` command has succeeded
+#   ports            published on this computer. A service without it can be reached only by the other
+#                    services here, by its name, such as postgres:5432
+#   :ro              the file or folder is mounted read-only
 name: drm
 
 # Persistent state lives in one host directory, DRM_DATA_DIR (default ./data, relative to
@@ -8,6 +22,8 @@ name: drm
 # services that run as another user (Grafana, Prometheus) then need theirs chowned
 # once - see site/install/quick-start.md ("Settings setup.ps1 doesn't ask about").
 services:
+  # The development server, for everyday work on pages and routes: plain HTTP, live reload, no client
+  # certificates. nuxt-mtls below is the real one.
   nuxt:
     build:
       context: ../server
@@ -35,6 +51,7 @@ services:
       rustfs-init:
         condition: service_completed_successfully
 
+  # The database: people, items' metadata, rights and the audit log. Never the content itself.
   postgres:
     image: postgres:17-alpine
     environment:
@@ -55,7 +72,8 @@ services:
       # Creating the database can take minutes on a busy machine or a slow disk. Ready sooner is healthy sooner.
       start_period: 300s
 
-  # Applies the passwords in deploy/.env to the database (the script says how).
+  # Applies the passwords in deploy/.env to the database (the script says how). `network_mode:
+  # service:postgres` shares that container's network, so 127.0.0.1 there is the database.
   postgres-init:
     image: postgres:17-alpine
     network_mode: service:postgres
@@ -265,6 +283,7 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  # The collector: takes in logs, metrics and audit events and passes them to OpenSearch.
   vector:
     image: timberio/vector:0.63.0-alpine
     profiles: ['opensearch']
@@ -286,6 +305,7 @@ services:
     restart: unless-stopped
     # :8687 (audit_in) not published: only audit-shipper posts to it.
 
+  # The searchable store for logs, metrics and a copy of the audit log. Postgres keeps the original.
   opensearch:
     image: opensearchproject/opensearch:3.10.1
     profiles: ['opensearch']
@@ -311,6 +331,7 @@ services:
       retries: 30
     # :9200 not published: Vector and Dashboards reach it on the compose network.
 
+  # The web pages for searching and charting what OpenSearch holds.
   opensearch-dashboards:
     image: opensearchproject/opensearch-dashboards:3.10.0
     profiles: ['opensearch']
@@ -326,6 +347,7 @@ services:
       opensearch:
         condition: service_healthy
 
+  # One-shot: creates the indices, Vector's user, the alerts and the dashboards (init.sh).
   opensearch-init:
     image: curlimages/curl:latest
     profiles: ['opensearch']
@@ -362,6 +384,7 @@ services:
     # :9090 not published: Grafana reads it over the compose network and shows its alert
     # rules (Alerting -> Alert rules). docker-compose.debug.yml publishes it on 127.0.0.1.
 
+  # Turns Postgres's own statistics into metrics Prometheus can read.
   postgres-exporter:
     image: prometheuscommunity/postgres-exporter:latest
     profiles: ['monitoring']
@@ -372,6 +395,7 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  # The web pages for the Prometheus metrics.
   grafana:
     image: grafana/grafana:latest
     profiles: ['monitoring']
@@ -404,11 +428,13 @@ services:
     image: nginx:1.29.8-alpine
     volumes:
       - ./proxy/nginx.conf.template:/etc/nginx/templates/nginx.conf.template:ro
-      # admin.crt and admin.key, for logs.rudrm.internal and logs.localhost (deploy/README.md).
+      # admin.crt and admin.key, for logs.rudrm.internal and logs.localhost (site/install/front-door.md).
       - ${PROXY_TLS_DIR:?set PROXY_TLS_DIR to the directory with the admin tools' certificate}:/certs:ro
     environment:
       # Decides whether logs.localhost is served at all (loopback only; see the template).
       PROXY_BIND: ${PROXY_BIND:-127.0.0.1}
+      # The image's start script writes the template, filled in, to this folder. The filter is a pattern
+      # for the names it may fill in; everything else that looks like ${...} is nginx's own.
       NGINX_ENVSUBST_OUTPUT_DIR: /etc/nginx
       NGINX_ENVSUBST_FILTER: ^PROXY_BIND$$
     ports:
@@ -421,6 +447,8 @@ services:
   # sends it DEKs to wrap and data to sign (KMS_PROVIDER=kmip). Stands in for an enterprise
   # KMS or HSM: see site/install/key-backends.md. BSL 1.1 license (production use is free
   # up to 2 vCPUs). Nothing is published; the server reaches it over mTLS as rudrm-server.
+  #
+  # One-shot: the certificates for the link between the server and the KMS.
   kms-certs:
     image: alpine/openssl:latest
     profiles: ['kms']
@@ -430,6 +458,7 @@ services:
       - ${DRM_DATA_DIR:-./data}/kms_certs:/kms-certs
     restart: 'no'
 
+  # The KMS itself.
   kms:
     image: ghcr.io/cosmian/kms:5.30.0
     profiles: ['kms']
@@ -468,6 +497,7 @@ services:
     mem_limit: 512m
     restart: unless-stopped
 
+  # One-shot: creates the two keys in the KMS.
   kms-init:
     image: ghcr.io/cosmian/kms:5.30.0
     profiles: ['kms']
@@ -481,6 +511,7 @@ services:
         condition: service_healthy
     restart: 'no'
 
+  # One-shot: has the PQ CA certify the license-signing key.
   kms-license-cert:
     image: alpine/openssl:latest
     profiles: ['kms']
@@ -498,6 +529,8 @@ services:
   # MPL-2.0, no usage limits. Transit holds the KEK (aes256-gcm96) and the license-signing key
   # (mldsa-65), neither exportable; the server logs in with its certificate (cert auth, role
   # rudrm-server) and may only encrypt, decrypt and sign (KMS_PROVIDER=openbao). Not published.
+  #
+  # One-shot: the certificates for the link between the server and OpenBao.
   openbao-certs:
     image: alpine/openssl:latest
     profiles: ['openbao']
@@ -509,6 +542,7 @@ services:
       - ${DRM_DATA_DIR:-./data}/openbao_certs:/kms-certs
     restart: 'no'
 
+  # One-shot: makes the key OpenBao unseals itself with.
   openbao-keys:
     image: alpine/openssl:latest
     profiles: ['openbao']
@@ -520,6 +554,7 @@ services:
       - ${DRM_DATA_DIR:-./data}/openbao_init:/init:ro
     restart: 'no'
 
+  # OpenBao itself. "Sealed" means its data is still locked; it opens it at start with that key.
   openbao:
     image: ghcr.io/openbao/openbao:2.7.3
     profiles: ['openbao']
@@ -549,6 +584,7 @@ services:
     mem_limit: 256m
     restart: unless-stopped
 
+  # One-shot: initializes and configures OpenBao. It shares OpenBao's network, so 127.0.0.1 is OpenBao.
   openbao-init:
     image: ghcr.io/openbao/openbao:2.7.3
     profiles: ['openbao']
@@ -570,6 +606,7 @@ services:
         condition: service_completed_successfully
     restart: 'no'
 
+  # One-shot: has the PQ CA certify the license-signing key.
   openbao-license-cert:
     image: alpine/openssl:latest
     profiles: ['openbao']

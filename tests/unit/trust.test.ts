@@ -1,4 +1,9 @@
-// The set of issuers the server trusts (utils/trust.ts), read from a trust directory.
+/**
+ * @module tests/unit/trust.test
+ * The set of issuers the server trusts (utils/trust.ts), read from a trust directory.
+ *
+ * Runs with `npm run test:unit` in tests/; it needs no running stack.
+ */
 import { X509Certificate } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,11 +14,32 @@ import { issuerPki } from "./issuer-pki.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "rudrm-trust-"));
 let pki: ReturnType<typeof issuerPki>;
+/**
+ * An issuer as generations.json lists it.
+ * Called by: the "trusted issuers" tests and this module, as it loads.
+ */
 const entry = (id: string, role: string, state = "issuing") => ({ id, role, state, certificate: `${id}.crt`, crl: `${id}.crl` });
+/** Every CA that issuerPki() makes. */
 const ALL = [entry("users-a", "users"), entry("users-b", "users"), entry("services", "services")];
+/**
+ * Writes generations.json.
+ * Called by: beforeEach and the "trusted issuers" tests.
+ */
 const list = (...generations: object[]) => writeFileSync(pki.at("generations.json"), JSON.stringify({ root: "root.crt", generations }));
+/**
+ * Reads the directory now, past the cache.
+ * Called by: state() and the "trusted issuers" tests.
+ */
 const load = () => issuers(dir, true);
+/**
+ * A new certificate from `signer`.
+ * Called by: the "trusted issuers" tests.
+ */
 const person = (name: string, signer: string, serial: number) => new X509Certificate(pki.leaf(name, `${name}@x.test`, signer, serial).cert);
+/**
+ * What revocationOf() says of the certificate, or a falsy value when no trusted CA issued it.
+ * Called by: the "trusted issuers" tests.
+ */
 const state = (cert: X509Certificate) => {
   const issuer = issuerOf(cert, load());
   return issuer && revocationOf(issuer, cert.serialNumber, true);
@@ -81,6 +107,7 @@ describe("trusted issuers", () => {
     const old = issuerPki(other);
     writeFileSync(old.at("generations.json"), JSON.stringify({ generations: ALL }));
     old.crl("users-a", [], true);
+    /** state(), for a new certificate in the other directory. */
     const stateIn = (name: string, signer: string) => {
       const cert = new X509Certificate(old.leaf(name, `${name}@x.test`, signer, 300).cert);
       return revocationOf(issuerOf(cert, issuers(other, true))!, cert.serialNumber, true);

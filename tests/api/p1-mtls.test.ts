@@ -1,13 +1,24 @@
-// site/verify/test-plan.md phase 1 - PKI + mTLS. Browser rows (P1-11 to P1-15) stay
-// manual; the landing page's server side is covered at the end.
+/**
+ * @module tests/api/p1-mtls.test
+ * site/verify/test-plan.md phase 1 - PKI + mTLS. Browser rows (P1-11 to P1-15) stay
+ * manual; the landing page's server side is covered at the end.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { certFingerprint, http, PKI_OUT, emails} from "../lib/drm.mjs";
 import { dockerAvailable, expectStatus } from "./util";
 
-/** openssl inside alpine/openssl with pki/out mounted at /p (the test plan's own commands). */
+/**
+ * openssl inside alpine/openssl with pki/out mounted at /p (the test plan's own commands).
+ * Called by: P1-01, P1-02 and P1-03.
+ *
+ * @returns the exit code, and openssl's output (stdout and stderr together when it fails).
+ */
 function openssl(args: string[]): { code: number; out: string } {
   try {
+    // MSYS_NO_PATHCONV: Git Bash on Windows would turn the container's paths into Windows ones.
     const out = execFileSync(
       "docker",
       ["run", "--rm", "-v", `${PKI_OUT}:/p:ro`, "alpine/openssl:latest", ...args],

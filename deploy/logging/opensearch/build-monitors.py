@@ -18,11 +18,17 @@ run writes CRLF line endings into the JSON - OpenSearch parses that fine,
 but the diff will show every line changed; regenerate on Linux if a clean
 diff matters. (build-saved-objects.py pins newline="\\n" because its ndjson
 is imported line-by-line.)
+
+Run by: a developer, by hand; the JSON files it writes are committed. Terms: a monitor is a search
+that OpenSearch repeats on a schedule, with a trigger, a condition that raises the alert. Painless is
+OpenSearch's small script language for such conditions. An aggregation is a figure computed over the
+documents found, such as a count per group (a "bucket"). A series is one metric with one set of labels.
 """
 import json
 from pathlib import Path
 
 OUT = Path(__file__).parent / "monitors"
+# Alerting numbers its severities, 1 being the worst.
 SEVERITY = {"critical": "1", "warning": "2", "info": "3"}
 
 # Painless: the increase of every series in an aggregation, summed. `field` is value, count or sum.
@@ -40,7 +46,10 @@ double inc(def buckets, String field) {
 
 
 def window(minutes):
-    """Time-range filter clause: the last `minutes` before {{period_end}} (Alerting's placeholder)."""
+    """Time-range filter clause: the last `minutes` before {{period_end}} (Alerting's placeholder).
+
+    Called by: counter(), average() and the monitors below.
+    """
     return {"range": {"timestamp": {"gte": "{{period_end}}||-%dm" % minutes, "lte": "{{period_end}}",
                                     "format": "epoch_millis"}}}
 
@@ -51,7 +60,10 @@ def by_series(fields):
     The INC Painless script reads ctx...aggregations.s.buckets, whose first
     and last hits give each series' earliest and latest sample in the window
     - that pair is what makes an increase computable from cumulative counters.
+    `fields` are the document fields the script needs.
+    Called by: counter(), average() and the monitors below.
     """
+    # The first (asc) or last (desc) document of a series in the window.
     edge = lambda order: {"top_hits": {"size": 1, "sort": [{"timestamp": {"order": order}}],
                                        "_source": {"includes": fields}}}
     return {"terms": {"field": "series", "size": 1000},
@@ -59,7 +71,11 @@ def by_series(fields):
 
 
 def terms(**kv):
-    """One match clause per label filter (e.g. name="rudrm_http_requests"), as a filter list."""
+    """One match clause per label filter (e.g. name="rudrm_http_requests_total"), as a filter list.
+
+    `**kv` collects the named arguments into a dictionary.
+    Called by: counter() and average().
+    """
     return [{"term": {k: v}} for k, v in kv.items()]
 
 
@@ -69,6 +85,10 @@ def monitor(slug, name, every, filters, aggs, condition, trigger, severity):
     `condition` is Painless run against the search result; severity maps to
     Alerting's "1".."3". Actions are empty - firing is recorded by Alerting,
     notification wiring lives outside these generated files.
+
+    slug: the file name's ending. name: the title. every: minutes between runs. filters: which
+    documents to look at. aggs: what to compute. trigger: the alert's text.
+    Called by: counter(), average() and the monitors below.
     """
     doc = {
         "type": "monitor", "monitor_type": "query_level_monitor", "name": f"RUDRM - {name}",
@@ -83,7 +103,10 @@ def monitor(slug, name, every, filters, aggs, condition, trigger, severity):
 
 
 def counter(slug, title, minutes, threshold, trigger, severity, **labels):
-    """Fires when a counter (summed over its series) rose by more than `threshold` in the window."""
+    """Fires when a counter (summed over its series) rose by more than `threshold` in the window.
+
+    `labels` choose the series, as in terms(). Called by: this script, below.
+    """
     monitor(slug, title, 5, [*terms(**labels), window(minutes)], {"s": by_series(["value"])},
             INC + "return inc(ctx.results[0].aggregations.s.buckets, 'value') > %s;" % threshold,
             trigger, severity)
@@ -91,7 +114,10 @@ def counter(slug, title, minutes, threshold, trigger, severity, **labels):
 
 def average(slug, title, minutes, threshold, trigger, severity, **labels):
     """Fires when a histogram's average over the window (increase of sum / increase of count)
-    is above `threshold` seconds."""
+    is above `threshold` seconds.
+
+    `labels` choose the series, as in terms(). Called by: this script, below.
+    """
     monitor(slug, title, 5, [*terms(**labels), window(minutes)], {"s": by_series(["count", "sum"])},
             INC + """
 def b = ctx.results[0].aggregations.s.buckets;
@@ -99,6 +125,8 @@ double n = inc(b, 'count');
 return n > 0 && inc(b, 'sum') / n > %s;""" % threshold, trigger, severity)
 
 
+# Start clean, so that a monitor removed from this script doesn't live on as a file. The audit-based
+# monitors (other names) are written by hand and stay.
 OUT.mkdir(exist_ok=True)
 for old in OUT.glob("metrics-*.json"):
     old.unlink()

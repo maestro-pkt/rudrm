@@ -31,6 +31,9 @@ use std::sync::Mutex;
 /// What `redeem` returns and the add-in persists in the document. Holds
 /// no key material - the ciphertext is useless without a lease, and a
 /// lease can only be obtained by the person and device the license is bound to.
+///
+/// redeem() and read() receive it from the server; pipe.rs passes it to the add-in,
+/// and back into open().
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipPackage {
@@ -46,7 +49,7 @@ pub struct ClipPackage {
     pub title: String,
     /// Tier the license allows (`E` or `D`).
     pub tier: String,
-    /// `word` or `powerpoint`: the app this grant was issued for.
+    /// `word`, `ppt` or `outlook`: the app this grant was issued for.
     pub target_app: String,
     /// License expiry (ISO-8601); renewals cannot pass it.
     pub expires_at: String,
@@ -68,33 +71,46 @@ pub struct PackageSegment {
     pub ciphertext: String,
     /// Picture tiles only: which picture (a document's block, or none for an image
     /// item) and where this tile sits in it, in pixels.
+    ///
+    /// `skip_serializing_if` below leaves the field out of the JSON when it is `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub block: Option<i64>,
+    /// The tile's left edge.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub left: Option<u32>,
+    /// The tile's top edge.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub top: Option<u32>,
+    /// The tile's width.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<u32>,
+    /// The tile's height.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,
 }
 
-/// One picture of the clip: its tiles, in the order stored. `index` is the first tile's
-/// segment index, so the add-in can place it among the text blocks (reading order).
+/// One picture of the clip: its tiles, in the order stored.
 #[derive(Serialize, Debug)]
 pub struct Picture {
+    /// Segment index of the first tile, so the add-in can place the picture among the text blocks
+    /// (reading order).
     pub index: u32,
+    /// The pieces the picture was cut into.
     pub tiles: Vec<PictureTile>,
 }
 
 /// A PNG tile (base64) and its place in the picture.
 #[derive(Serialize, Debug)]
 pub struct PictureTile {
+    /// Distance from the picture's left edge, in pixels.
     pub left: u32,
+    /// Distance from the picture's top edge, in pixels.
     pub top: u32,
+    /// Width in pixels.
     pub width: u32,
+    /// Height in pixels.
     pub height: u32,
+    /// The tile's PNG file, base64.
     pub png: String,
 }
 
@@ -139,12 +155,19 @@ pub struct Paragraph {
 }
 
 // The server's reply to a lease request. `default`: a missing field is None.
+/// The server's reply to `POST /api/clip/lease`.
+///
+/// Called by: open(), which parses the reply into this.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct LeaseResponse {
+    /// The new lease's id.
     lease_id: String,
+    /// The shared secret, encrypted to this lease's ML-KEM key (base64).
     kem_ciphertext: String,
+    /// When the lease ends (ISO-8601).
     expires_at: String,
+    /// One encrypted key per segment.
     segments: Vec<WrappedKey>,
     /// A snippet clip: keep only this much of the text (from the grant,
     /// server-side - the package in the document never decides it).
@@ -152,18 +175,26 @@ struct LeaseResponse {
     trim: Option<Trim>,
 }
 
+/// The part of the text a snippet clip shows: from `start_offset` in paragraph `start_index` up
+/// to, but not including, `end_offset` in paragraph `end_index`.
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct Trim {
+    /// Segment index of the first paragraph.
     start_index: u32,
+    /// Where the text starts in it (UTF-16 units).
     start_offset: usize,
+    /// Segment index of the last paragraph.
     end_index: u32,
+    /// Where the text ends in it (UTF-16 units, exclusive).
     end_offset: usize,
 }
 
 /// Cuts the first and last paragraph down to the selected text. Offsets are
 /// UTF-16 code units (what the browser counted), clamped to the text and
 /// moved off a surrogate pair's middle; end exclusive.
+///
+/// Called by: open(), when the lease says the clip is a snippet.
 // `&mut Vec<..>` = modify the caller's list in place. The browser counts
 // characters in UTF-16 (as JS strings do) while Rust strings are UTF-8, hence
 // the conversion.
@@ -184,6 +215,7 @@ fn apply_trim(paragraphs: &mut Vec<Paragraph>, trim: Trim) {
         let (a, b) = (fix(from), fix(to.unwrap_or(units.len())));
         let b = b.max(a);
         p.text = String::from_utf16_lossy(&units[a..b]);
+        // `mem::take` moves the list out and leaves an empty one, so it can be rebuilt.
         p.marks = std::mem::take(&mut p.marks)
             .into_iter()
             .filter_map(|(s, e, f)| {
@@ -204,10 +236,13 @@ fn apply_trim(paragraphs: &mut Vec<Paragraph>, trim: Trim) {
     paragraphs.retain(|p| p.index >= trim.start_index && p.index <= trim.end_index);
 }
 
+/// One segment's key inside a `LeaseResponse`.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct WrappedKey {
+    /// Which segment the key opens.
     segment_id: String,
+    /// The segment's AES key, encrypted under the lease's wrap key (base64).
     wrapped_key: String,
 }
 
@@ -218,6 +253,7 @@ struct WrappedKey {
 /// renewal chains onto it and bumps the server-side renewal count. No keys,
 /// no plaintext: only ids.
 pub struct ClipState {
+    /// License id -> the id of its latest lease.
     last_lease: Mutex<HashMap<String, String>>,
 }
 
@@ -227,6 +263,8 @@ pub struct ClipState {
 ///
 /// Lists only: claiming a grant is `redeem`'s job, and the server re-checks
 /// who the certificate holder is on every call.
+///
+/// Called by: dispatch() in pipe.rs, for the add-in's `pending` request.
 ///
 /// # Errors
 /// `Err` for an unknown `target_app`, or if the device-signed request fails.
@@ -242,6 +280,8 @@ pub async fn pending(api: &DeviceApi, target_app: &str) -> Result<Value, String>
 ///
 /// Single-use and atomic server-side; the purpose signed is exactly
 /// `clip-redeem` plus the grant id.
+///
+/// Called by: dispatch() in pipe.rs, for the add-in's `redeem` request.
 ///
 /// # Errors
 /// `Err` if the grant is unknown, already used, expired, or not the
@@ -262,6 +302,8 @@ pub async fn redeem(api: &DeviceApi, grant_id: &str) -> Result<ClipPackage, Stri
 /// again at the renewal point re-checks everything server-side, exactly like
 /// a browser lease renewal.
 ///
+/// Called by: dispatch() in pipe.rs, for the add-in's `open` request.
+///
 /// # Errors
 /// `Err` if the lease is refused (revoked, expired, out of window), the
 /// device signature is rejected, or a key does not unwrap.
@@ -271,7 +313,10 @@ pub async fn open(api: &DeviceApi, state: &ClipState, pkg: &ClipPackage) -> Resu
     // statement. `unwrap` here only fails if another thread crashed while holding it.
     let previous = state.last_lease.lock().unwrap().get(&pkg.license_id).cloned();
 
+    // A new key pair for this lease. `dk`, the private half, stays in this function.
     let (dk, pub_b64url) = new_kem();
+    // Signing the public key, the segment list and the previous lease means none of them can be
+    // swapped on the way to the server.
     let purpose = lease_purpose("clip-lease", &pkg.license_id, &pub_b64url, &segment_ids, previous.as_deref());
     let mut fields = Map::new();
     fields.insert("licenseId".into(), json!(pkg.license_id));
@@ -300,6 +345,7 @@ pub async fn open(api: &DeviceApi, state: &ClipState, pkg: &ClipPackage) -> Resu
     }
     let pictures = pictures.into_iter().map(|(_, p)| p).collect();
 
+    // Cut a snippet to size here, so the rest of the text never leaves this process.
     if let Some(t) = lease.trim {
         apply_trim(&mut paragraphs, t);
     }
@@ -316,7 +362,13 @@ pub async fn open(api: &DeviceApi, state: &ClipState, pkg: &ClipPackage) -> Resu
 
 /// Put a decrypted tile into its picture (tiles of one block share a picture; segments
 /// arrive in index order). Only a PNG with its position and size is accepted.
+///
+/// Called by: open(), for each picture segment.
+///
+/// # Errors
+/// `Err` if the bytes aren't a PNG, or the tile has no position or size.
 fn add_tile(pictures: &mut Vec<(Option<i64>, Picture)>, seg: &PackageSegment, png: Vec<u8>) -> Result<(), String> {
+    // The first four bytes of every PNG file.
     if !png.starts_with(&[0x89, b'P', b'N', b'G']) {
         return Err("a picture tile is not a PNG".into());
     }
@@ -337,6 +389,11 @@ fn add_tile(pictures: &mut Vec<(Option<i64>, Picture)>, seg: &PackageSegment, pn
 /// which the add-ins turn into formatting through the Office object model. An unknown
 /// block type becomes `p`; an unknown or malformed mark is dropped.
 /// Any other kind (an image tile) is refused.
+///
+/// Called by: open(), for each text segment.
+///
+/// # Errors
+/// `Err` if the bytes aren't UTF-8, a rich block isn't the expected JSON, or `kind` is unknown.
 fn segment_block(index: u32, kind: &str, plain: Vec<u8>) -> Result<Paragraph, String> {
     let text = String::from_utf8(plain).map_err(|_| "not UTF-8 text".to_string())?;
     match kind {
@@ -345,6 +402,8 @@ fn segment_block(index: u32, kind: &str, plain: Vec<u8>) -> Result<Paragraph, St
             let v: Value = serde_json::from_str(&text).map_err(|_| "rich_text block is not JSON".to_string())?;
             let t = v.get("t").and_then(Value::as_str).ok_or_else(|| "rich_text block has no text".to_string())?;
             let block = v.get("b").and_then(Value::as_str).filter(|b| BLOCK_TYPES.contains(b)).unwrap_or("p");
+            // Each mark is `[start, end, flag]`. Inside filter_map, `?` returns None from the
+            // lambda, which drops just that mark.
             let marks = v
                 .get("m")
                 .and_then(Value::as_array)
@@ -362,11 +421,15 @@ fn segment_block(index: u32, kind: &str, plain: Vec<u8>) -> Result<Paragraph, St
     }
 }
 
+/// The block types the add-ins can format.
 const BLOCK_TYPES: [&str; 8] = ["p", "h1", "h2", "h3", "bullet", "ordered", "quote", "code"];
+/// The text formatting flags: bold, italic, underline, strikethrough, code.
 const MARK_FLAGS: [&str; 5] = ["b", "i", "u", "s", "c"];
 
 /// Opens a clip reference found in an email: the server decides whether this
 /// person may read it and answers with the same package a redeemed grant gives.
+///
+/// Called by: dispatch() in pipe.rs, for the Outlook add-in's `read` request.
 ///
 /// # Errors
 /// `Err` if the server refuses this reader or the request fails.
@@ -377,10 +440,15 @@ pub async fn read(api: &DeviceApi, reference: &str) -> Result<ClipPackage, Strin
 }
 
 /// Forget the lease chain for a clip (document closed / region reverted).
+///
+/// Called by: dispatch() in pipe.rs, for the add-in's `close` request.
 pub fn close(state: &ClipState, license_id: &str) {
     state.last_lease.lock().unwrap().remove(license_id);
 }
 
+/// Refuses anything but the two apps that have pending grants, before the value is signed.
+///
+/// Called by: pending().
 fn check_target_app(app: &str) -> Result<(), String> {
     match app {
         "word" | "ppt" => Ok(()),
@@ -388,6 +456,9 @@ fn check_target_app(app: &str) -> Result<(), String> {
     }
 }
 
+/// 80% of the time left until `expires_at`, in milliseconds; 0 when it has passed.
+///
+/// Called by: open().
 fn renew_after_ms(expires_at: &str) -> u64 {
     // let-else: if the date can't be parsed, renew in a minute.
     let Some(expiry) = parse_rfc3339_ms(expires_at) else { return 60_000 };
@@ -400,6 +471,8 @@ fn renew_after_ms(expires_at: &str) -> u64 {
 
 /// Parses the `YYYY-MM-DDTHH:MM:SS(.fff)Z` form JSON.stringify(Date)
 /// produces. Not a general RFC 3339 parser - the server only emits UTC.
+///
+/// Called by: renew_after_ms().
 // Hand-written date parsing to avoid a date library. Returns milliseconds since
 // 1970, or None. In `d.next()??` the first `?` handles "no more parts" and the
 // second "not a number".
@@ -411,6 +484,7 @@ fn parse_rfc3339_ms(s: &str) -> Option<i64> {
     let (hms, frac) = time.split_once('.').unwrap_or((time, "0"));
     let mut t = hms.split(':').map(|p| p.parse::<i64>().ok());
     let (hh, mm, ss) = (t.next()??, t.next()??, t.next()??);
+    // Pad the fraction with zeros on the right and keep three digits: ".5" is 500 ms.
     let ms: i64 = format!("{frac:0<3}")[..3].parse().ok()?;
     // Days from civil (Howard Hinnant's algorithm).
     let (y2, m2) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
@@ -422,10 +496,12 @@ fn parse_rfc3339_ms(s: &str) -> Option<i64> {
     Some(((days * 86400 + hh * 3600 + mm * 60 + ss) * 1000) + ms)
 }
 
+/// `cargo test`: only the pure functions; no server, no pipe.
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Plain and rich text come through; bad bytes and picture tiles are refused.
     #[test]
     fn segment_block_handles_each_kind() {
         let plain = segment_block(4, "text_paragraph", b"Plain para".to_vec()).unwrap();
@@ -440,6 +516,7 @@ mod tests {
         assert!(segment_block(0, "text_paragraph", vec![0xff, 0xfe]).is_err());
     }
 
+    /// Content made by a newer server still opens.
     #[test]
     fn segment_block_drops_what_it_does_not_know() {
         // Unknown block type -> p; unknown flag, short, negative or non-numeric marks are dropped.
@@ -451,6 +528,9 @@ mod tests {
         assert!(segment_block(0, "rich_text", br#"{"t":"abc"}"#.to_vec()).unwrap().marks.is_empty());
     }
 
+    /// A 512 x 512 picture segment at the given place.
+    ///
+    /// Called by: the picture tests below.
     fn tile(index: u32, block: Option<i64>, left: u32, top: u32) -> PackageSegment {
         PackageSegment {
             segment_id: format!("s{index}"), index, kind: "image_tile".into(), ciphertext: String::new(),
@@ -458,6 +538,7 @@ mod tests {
         }
     }
 
+    /// Tiles of one block make one picture, in the order they arrive.
     #[test]
     fn tiles_group_by_picture_in_order() {
         let png = || vec![0x89, b'P', b'N', b'G', 1];
@@ -475,6 +556,7 @@ mod tests {
         assert_eq!(one.len(), 1);
     }
 
+    /// Bytes that aren't a PNG, or a tile without a size, are refused.
     #[test]
     fn a_tile_must_be_a_png_with_a_position() {
         let mut pics = Vec::new();
@@ -485,6 +567,7 @@ mod tests {
         assert!(pics.is_empty());
     }
 
+    /// The epoch, a date with milliseconds and one without, on the day after a leap day.
     #[test]
     fn parses_json_dates() {
         assert_eq!(parse_rfc3339_ms("1970-01-01T00:00:00.000Z"), Some(0));
@@ -492,6 +575,7 @@ mod tests {
         assert_eq!(parse_rfc3339_ms("2000-03-01T00:00:00Z"), Some(951_868_800_000));
     }
 
+    /// One paragraph, several paragraphs, and offsets that are out of range.
     #[test]
     fn apply_trim_keeps_only_the_selection() {
         let ps = |v: &[(u32, &str)]| {
@@ -512,6 +596,7 @@ mod tests {
         assert_eq!(texts(&odd), ["😀b"]);
     }
 
+    /// Formatting stays on the same words after the cut.
     #[test]
     fn apply_trim_moves_the_marks_with_the_text() {
         // "Revenue rose 12% this quarter." with bold on "rose 12%" (8..16) and italic on

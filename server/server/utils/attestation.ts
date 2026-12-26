@@ -8,13 +8,9 @@
  * and utils/enrollment.ts (checkAttestation); EK chains are checked in
  * utils/ek-cert.ts and TPM structures parsed in utils/tpm.ts. DEVICE_ATTESTATION
  * selects off/report/require; an unrecognized value means require (fail closed).
- * Challenges are in-memory, single-use, 60 s-lived and capped (2000).
+ * A challenge is single-use and lives 60 s; it is not stored but sealed into its
+ * own id (see sealKey), so there is nothing to cap.
  */
-// TPM key attestation at enrollment (site/history/tpm-attestation-design.md):
-// is this device's signing key held in a TPM from a maker the operator trusts?
-// The machine asks for a challenge (MakeCredential to its endorsement key, bound
-// to its attestation key), then puts the recovered secret and a TPM2_Certify of
-// its device key into the enrollment request.
 import { createHash, randomBytes, timingSafeEqual, createCipheriv, createDecipheriv } from "node:crypto";
 import { createError } from "h3";
 import { checkEkChain } from "./ek-cert.ts";
@@ -25,7 +21,11 @@ export type AttestationMode = "off" | "report" | "require";
 /** What is known about a device's TPM: never checked, verified by attestation evidence, or exempted by an admin. */
 export type Hardware = "unverified" | "verified" | "exempt";
 
-/** DEVICE_ATTESTATION. A value nobody recognizes means `require`, not "off". */
+/**
+ * DEVICE_ATTESTATION. A value nobody recognizes means `require`, not "off".
+ * Called by: hardwareAllowed() and createChallenge() here, authenticateDevice(), handleEnroll(),
+ * api/admin/devices.get.ts and api/admin/device-enrollments/[id]/approve.post.ts.
+ */
 export function attestationMode(): AttestationMode {
   const value = (process.env.DEVICE_ATTESTATION ?? "").trim().toLowerCase();
   if (value === "" || value === "off") return "off";
@@ -35,6 +35,7 @@ export function attestationMode(): AttestationMode {
 /**
  * Whether a device's hardware status may be used under the current mode:
  * everything passes except an unverified device under "require".
+ * Called by: authenticateDevice() in utils/device-auth.ts.
  * @param hardware - the device's recorded hardware status.
  */
 export const hardwareAllowed = (hardware: Hardware) => attestationMode() !== "require" || hardware !== "unverified";
@@ -67,8 +68,17 @@ const sealKey = randomBytes(32);
 /** Secrets already answered for, until their challenge would have expired anyway. */
 const spent = new Map<string, number>();
 
+/**
+ * What a challenge id holds, sealed: the secret (base64) the TPM must recover, the evidence to
+ * record if it does, and when it ends (ms).
+ */
 interface Challenge { secret: string; evidence: Evidence; expiresAt: number }
 
+/**
+ * Encrypts a challenge under this process's key; the result is the challenge id.
+ * Called by: createChallenge().
+ * @returns base64url of iv(12) || authTag(16) || ciphertext.
+ */
 function seal(challenge: Challenge): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", sealKey, iv);
@@ -76,7 +86,11 @@ function seal(challenge: Challenge): string {
   return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
 }
 
-/** The challenge behind `id`, once; nothing for a forged, expired or answered one. */
+/**
+ * The challenge behind `id`, once; nothing for a forged, expired or answered one.
+ * Called by: checkAttestation().
+ * @param id - the challenge id, untrusted.
+ */
 function redeem(id: string): Challenge | undefined {
   const raw = Buffer.from(id, "base64url");
   if (raw.length <= 28) return undefined;
@@ -94,14 +108,20 @@ function redeem(id: string): Challenge | undefined {
   return challenge;
 }
 
+/**
+ * A non-empty string of bounded length. Doesn't check the alphabet: Buffer.from skips other
+ * characters, and what it yields is verified later.
+ * Called by: createChallenge() and checkAttestation().
+ */
 const isBase64 = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= MAX_FIELD;
 
 /**
  * API step 1 (async): verifies the EK chain, mints a secret, and returns the
  * MakeCredential credential + encrypted secret only that TPM can open.
+ * Called by: api/enroll/challenge.post.ts.
  * @param body - JSON body with `ekChain` (base64 certs, leaf first) and `akPublic` (base64 TPMT_PUBLIC).
  * @returns the challenge to answer, or `{ reason }` when attestation is off or the EK chain/AK is refused (a refusal is an answer, not an error).
- * @throws 400 for a malformed body, 429 when too many challenges are outstanding.
+ * @throws 400 for a malformed body.
  */
 export async function createChallenge(body: { ekChain?: unknown; akPublic?: unknown } | undefined) {
   if (attestationMode() === "off") return { reason: "TPM attestation is off" };
@@ -128,8 +148,9 @@ export async function createChallenge(body: { ekChain?: unknown; akPublic?: unkn
 }
 
 /**
- * `signed` is the enrollment request's signing input: the TPM's certification
- * carries its hash, so it can't be moved to another request.
+ * Checks the evidence sent with an enrollment request. `signed` is that request's signing input:
+ * the TPM's certification carries its hash, so it can't be moved to another request.
+ * Called by: handleEnroll() in utils/enrollment.ts.
  * @param attestation - the evidence submitted with the enrollment request.
  * @param signed - the enrollment request's signing input, bound into the Certify as extraData.
  * @param tpmSpki - base64 SPKI of the device TPM key the Certify must name.

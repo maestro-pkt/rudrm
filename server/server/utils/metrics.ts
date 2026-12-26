@@ -18,7 +18,11 @@ import client from "prom-client";
 type Metrics = ReturnType<typeof create>;
 const KEY = "__rudrmMetrics";
 
-/** Creates the full registry: HTTP counters/histograms, op timings/errors, audit events, and security counters. */
+/**
+ * Creates the full registry: HTTP counters/histograms, op timings/errors, audit events, and
+ * security counters.
+ * Called by: metrics(), once.
+ */
 function create() {
   const registry = new client.Registry();
   client.collectDefaultMetrics({ register: registry, prefix: "rudrm_" });
@@ -89,7 +93,12 @@ function create() {
   };
 }
 
-/** The process-wide registry (created on first use; shared with server.mjs via globalThis). */
+/**
+ * The process-wide registry (created on first use; shared with server.mjs via globalThis).
+ * Called by: timed() here, appendAudit() in utils/audit.ts, api/events.get.ts and
+ * plugins/metrics.ts.
+ * @returns the registry and each metric.
+ */
 export function metrics(): Metrics {
   const g = globalThis as unknown as Record<string, Metrics | undefined>;
   return (g[KEY] ??= create());
@@ -97,8 +106,10 @@ export function metrics(): Metrics {
 
 /**
  * Time a synchronous or async operation under rudrm_op_duration_seconds{op}.
+ * Called by: the crypto, KMS, object store, font, watermark and audit utilities.
  * @param op - bounded operation name (no ids/labels with personal data).
  * @param fn - the operation; sync throws and async rejections also count as op errors.
+ * @returns whatever `fn` returns; a promise settles the same way, after the timer has stopped.
  */
 export function timed<T>(op: string, fn: () => T): T {
   const m = metrics();
@@ -129,6 +140,7 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 
 /**
  * A bounded route label: ids become ":id", pages and assets are grouped.
+ * Called by: plugins/metrics.ts, for each finished request.
  * @param url - the request URL (query dropped).
  * @param status - the response status (404s collapse to "unmatched" so probes can't mint labels).
  */
@@ -142,6 +154,7 @@ export function routeLabel(url: string, status: number): string {
 
 /**
  * mtls.ts reasons, with the variable tail dropped.
+ * Called by: plugins/metrics.ts.
  * @param reason - a rejection reason from middleware/mtls.ts.
  */
 export function mtlsReasonLabel(reason: string): string {

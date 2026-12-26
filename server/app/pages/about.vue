@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /**
+ * @module pages/about
  * About page (/about): re-presents the marketing {@link LandingPage} component
  * to already-signed-in users (the home page links here).
  *

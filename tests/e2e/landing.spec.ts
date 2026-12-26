@@ -1,10 +1,18 @@
-// The landing page: no certificate -> a sign-in page; with one -> the console
-// home, with the product pitch on /about. Ported from tests/manual/landing-browser.mjs, plus the accessibility
-// checks for the page language, the table's scroll region and the content ID
-// error. Needs the stack up and seeded.
+/**
+ * @module tests/e2e/landing.spec
+ *
+ * The landing page: no certificate -> a sign-in page; with one -> the console
+ * home, with the product pitch on /about. Ported from tests/manual/landing-browser.mjs, plus the accessibility
+ * checks for the page language, the table's scroll region and the content ID
+ * error. Needs the stack up and seeded.
+ *
+ * Runs with `npm run test:e2e` in tests/. Also covers /certificate (P16-04).
+ */
 import { expect, shot, test } from "./fixtures";
 
+/** Headline of the product pitch on /about. */
 const HEADLINE = "Sharing that keeps both sides in control.";
+/** Heading that a visitor without a certificate gets on `/`. */
 const SIGN_IN = "Sign in to open a protected document";
 
 test.describe("landing page", () => {

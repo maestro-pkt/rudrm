@@ -1,15 +1,21 @@
-// Cross-site request forgery check (threat model T-21, site/verify/test-plan.md
-// P9-50/P9-51), in real Chrome/Edge through Playwright's clientCertificates.
-// The browser presents the client certificate to the RUDRM origin on its
-// own, like a cookie (with AutoSelectCertificateForUrls, silently), so a page
-// on another origin can make it send requests. This serves a hostile page on
-// http://127.0.0.1:<port> that auto-submits an ordinary form (form-encoded, a
-// "simple" request with no CORS preflight) to POST /api/share as bob.
-//
-//   PLAYWRIGHT_HOME=<dir> node tests/manual/csrf-browser.mjs [--channel chrome|msedge] [--headed]
-//
-// PASS means the server refused it (403) and no share was created.
-// Needs the stack up and seeded, and docker on PATH (to look for the share).
+/**
+ * @module tests/manual/csrf-browser
+ *
+ * Cross-site request forgery check (threat model T-21, site/verify/test-plan.md
+ * P9-50/P9-51), in real Chrome/Edge through Playwright's clientCertificates.
+ * The browser presents the client certificate to the RUDRM origin on its
+ * own, like a cookie (with AutoSelectCertificateForUrls, silently), so a page
+ * on another origin can make it send requests. This serves a hostile page on
+ * http://127.0.0.1:<port> that auto-submits an ordinary form (form-encoded, a
+ * "simple" request with no CORS preflight) to POST /api/share as bob.
+ *
+ *   PLAYWRIGHT_HOME=<dir> node tests/manual/csrf-browser.mjs [--channel chrome|msedge] [--headed]
+ *
+ * PASS means the server refused it (403) and no share was created.
+ * Needs the stack up and seeded, and docker on PATH (to look for the share).
+ *
+ * tests/e2e/csrf.spec.ts is the Playwright Test version of this check.
+ */
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
@@ -18,6 +24,7 @@ import { fileURLToPath } from "node:url";
 import { emails, fixture, http, SERVER, CONTAINERS, PKI_OUT} from "../lib/drm.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+/** Loads `playwright` from PLAYWRIGHT_HOME when that is set: ES modules ignore NODE_PATH. */
 const requireFrom = createRequire(
   process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
 );
@@ -26,7 +33,12 @@ const { chromium } = requireFrom("playwright");
 
 const args = process.argv.slice(2);
 const channel = args.includes("--channel") ? args[args.indexOf("--channel") + 1] : "chrome";
-/** Run one SQL statement in the dev Postgres container, returning trimmed tuples-only output. */
+/**
+ * Run one SQL statement in the dev Postgres container, returning trimmed tuples-only output.
+ * Called by: the check for a forged share, at the end.
+ * @param {string} sql - one statement
+ * @returns {string}
+ */
 const psql = (sql) =>
   execFileSync("docker", ["exec", CONTAINERS.postgres, "psql", "-U", "drm", "-d", "drm", "-tAc", sql], { encoding: "utf8" }).trim();
 
@@ -41,7 +53,12 @@ const contentId = made.data.id;
 // (no CORS preflight), and h3's readBody turns it into an object, so flat
 // fields are enough. range is left out, so the share is the whole item.
 const fields = { contentId, sharedToEmail: emails.carol(), tier: "E", contextNote: "forged" };
-/** Escape a value for a double-quoted HTML attribute in the hostile page. */
+/**
+ * Escape a value for a double-quoted HTML attribute in the hostile page.
+ * Called by: the template of the hostile page.
+ * @param {string} s
+ * @returns {string}
+ */
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 const page = `<!doctype html><title>Nothing to see</title>
 <iframe name="sink" id="sink"></iframe>

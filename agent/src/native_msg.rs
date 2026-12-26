@@ -6,16 +6,17 @@
 use serde_json::Value;
 use std::io::{self, Read, Write};
 
-// `<R: Read>` is a template constrained to "anything readable" (stdin in real
-// use, an in-memory buffer in the tests). Return type: Err = I/O failure,
-// Ok(None) = the other side closed, Ok(Some(json)) = a message.
 /// Reads one native-messaging frame: 4-byte little-endian length, then JSON.
 ///
-/// Returns `Ok(None)` when the other side closes the stream (clean EOF
-/// before a length), so the caller loops until `None`.
+/// Returns `Ok(None)` when the other side closes the stream (an end of file before a whole
+/// length), so the caller loops until `None`.
+///
+/// Called by: run_native_host() in main.rs, on stdin.
 ///
 /// # Errors
 /// `Err` on I/O failure, a truncated frame, or invalid JSON.
+// `<R: Read>` is a template constrained to "anything readable" (stdin in real use, an in-memory
+// buffer in the tests).
 pub fn read_message<R: Read>(mut r: R) -> io::Result<Option<Value>> {
     let mut len_buf = [0u8; 4];
     match r.read_exact(&mut len_buf) {
@@ -36,6 +37,8 @@ pub fn read_message<R: Read>(mut r: R) -> io::Result<Option<Value>> {
 /// Writes one native-messaging frame: 4-byte little-endian length, then JSON,
 /// then flush (the browser is waiting on the read).
 ///
+/// Called by: run_native_host() in main.rs, on stdout.
+///
 /// # Errors
 /// `Err` on serialization or I/O failure.
 pub fn write_message<W: Write>(mut w: W, value: &Value) -> io::Result<()> {
@@ -47,12 +50,14 @@ pub fn write_message<W: Write>(mut w: W, value: &Value) -> io::Result<()> {
     Ok(())
 }
 
+/// The streams are buffers in memory, so no browser is needed.
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
     use std::io::Cursor;
 
+    /// Checks the exact bytes written, then reads them back.
     #[test]
     fn round_trips_a_message() {
         let mut buf = Vec::new();
@@ -68,12 +73,14 @@ mod tests {
         assert_eq!(read_back, msg);
     }
 
+    /// A closed pipe is a normal end, not an error.
     #[test]
     fn returns_none_at_clean_eof() {
         let result = read_message(Cursor::new(Vec::<u8>::new())).unwrap();
         assert!(result.is_none());
     }
 
+    /// Reading one frame doesn't touch the next.
     #[test]
     fn two_messages_back_to_back() {
         let mut buf = Vec::new();

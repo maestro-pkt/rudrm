@@ -15,6 +15,10 @@ import { reconcileContentAccess, revokeShare } from "../../../utils/revoke";
  * POST /api/share/:id/revoke - ends a share (sharer, content creator, or
  * admin; 403 otherwise, 404 unknown). Re-shares made from it and the
  * recipient's live licenses go too, via utils/revoke.ts reconcile.
+ *
+ * Called by: revokeShare() in app/pages/content/[id].vue.
+ * @returns `{ shareId, revoked, revokedLicenses, revokedShares }`.
+ * @throws 401 without a user certificate, 403, 404 (see above).
  */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);

@@ -1,3 +1,6 @@
+# Tells Grafana where its data comes from. Read by: the grafana service, at start.
+# uid is the name the dashboards use for it (DS in build-dashboards.py). `access: proxy` means Grafana's
+# server fetches the data, not the browser, which can't reach Prometheus.
 apiVersion: 1
 datasources:
   - name: Prometheus

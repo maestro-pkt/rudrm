@@ -2,8 +2,8 @@
  * @module utils/clip-issue
  * What handing a clip to a person involves, shared by POST /api/clip/redeem
  * (Word and PowerPoint) and POST /api/clip/read (a reference in an email), so
- * the two can't drift: the per-app policy flag, the share-range limit, and
- * issuing the clip license with its ciphertext.
+ * the two can't drift: the share-range limit, and issuing the clip license
+ * with its ciphertext. The routes check access and the per-app flag themselves.
  */
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, gte, lte } from "drizzle-orm";
@@ -18,9 +18,16 @@ import { signLicense } from "./license-token";
 import type { ClipApp, Tier } from "./policy";
 import { getObject } from "./s3";
 
+/** A resolved access path: what getEffectiveAccess() returns when there is one. */
 type Access = NonNullable<Awaited<ReturnType<typeof getEffectiveAccess>>>;
 
-/** A share recipient can only clip within what was shared to them. */
+/**
+ * A share recipient can only clip within what was shared to them.
+ * Called by: api/clip.post.ts and api/clip/read.post.ts.
+ * @param access - the caller's access path.
+ * @param range - the segments they want to clip.
+ * @throws 403 when the range goes outside the shared one.
+ */
 export function assertWithinShare(access: Access, range: ClipRange): void {
   if (access.via !== "share" || access.shareRange?.kind !== "range") return;
   const { startIndex, endIndex } = access.shareRange;
@@ -29,6 +36,7 @@ export function assertWithinShare(access: Access, range: ClipRange): void {
   }
 }
 
+/** Everything issueClip() needs, already checked by the route. */
 interface IssueClip {
   contentRow: typeof content.$inferSelect;
   access: Access;
@@ -51,6 +59,10 @@ interface IssueClip {
  * Issues a clip license bound to the person and the device and returns the
  * package rudrm-agent keeps: ciphertext only, picture tiles watermarked with
  * the person's name. The caller has already checked access and policy.
+ * Called by: api/clip/redeem.post.ts and api/clip/read.post.ts.
+ * @param c - the checked clip.
+ * @returns the license, and the segments as base64 ciphertext in reading order.
+ * @throws 413 when the clip holds more pictures than allowed (assertClipFits).
  */
 export async function issueClip(c: IssueClip) {
   const now = new Date();

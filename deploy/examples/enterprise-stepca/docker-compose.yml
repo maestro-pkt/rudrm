@@ -3,8 +3,12 @@
 # through the published ports 9000/9001 and through files, the same way it
 # would reach a real one (site/install/example-enterprise-pki.md).
 # The CA's state is the `step` directory under DRM_DATA_DIR (default ./data here).
+#
+# Run by: a person trying the example, from this folder. RUDRM never starts it.
 name: example-corp-pki
 
+# Compose ignores top-level names starting with x-. `&step-env` names this block, and `*step-env`
+# below reuses it.
 x-step-env: &step-env
   DOCKER_STEPCA_INIT_NAME: Example Corp
   DOCKER_STEPCA_INIT_DNS_NAMES: localhost,ca
@@ -22,6 +26,7 @@ services:
       - ./ca-setup.sh:/ca-setup.sh:ro
     command: ['sh', '/ca-setup.sh']
 
+  # The CA. It starts once ca-setup has changed its configuration.
   ca:
     image: smallstep/step-ca:latest
     environment: *step-env

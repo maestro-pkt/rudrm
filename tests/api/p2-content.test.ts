@@ -1,5 +1,10 @@
-// site/verify/test-plan.md phase 2 - content pipeline. P2-10 (RustFS web console)
-// stays manual; P2-09 checks the same thing through the S3 API.
+/**
+ * @module tests/api/p2-content.test
+ * site/verify/test-plan.md phase 2 - content pipeline. P2-10 (RustFS web console)
+ * stays manual; P2-09 checks the same thing through the S3 API.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { execFileSync } from "node:child_process";
 import { writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
@@ -7,10 +12,12 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { CONTAINERS, FIXTURES, fixture, http, makePng, emails } from "../lib/drm.mjs";
 import { createContent, dockerAvailable, expectStatus, getJson, s3RootEnv } from "./util";
 
+/** The text item the first tests look at. */
 let content: Awaited<ReturnType<typeof createContent>>;
 
 beforeAll(async () => {
   content = await createContent("alice", "text-basic.json");
+  // image-basic.json embeds this picture, so it must exist before a test reads that fixture.
   const png = join(FIXTURES, "test-image.png");
   if (!existsSync(png)) writeFileSync(png, makePng(1200, 800));
 });
@@ -92,6 +99,10 @@ describe("P2 image content", () => {
 });
 
 describe("P2 metadata", () => {
+  /**
+   * The text fixture with this `metadata`.
+   * Called by: P2-20 and P2-22.
+   */
   const body = (metadata: unknown) => ({ ...fixture("text-basic.json"), metadata });
 
   it("P2-20 tag:value metadata is trimmed, stored and returned to a recipient", async () => {

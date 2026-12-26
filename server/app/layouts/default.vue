@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /**
+ * @module layouts/default
  * Default console layout: the top bar (brand, nav, signed-in identity, theme
  * toggle) wrapped around every console page. The viewer page uses this
  * layout too, but inside rudrm-agent's protected viewer the layout hides the
@@ -30,6 +31,9 @@ const protectedViewer = ref(false);
 onMounted(() => {
   protectedViewer.value = inProtectedViewer();
 });
+/**
+ * The nav links this person can use. Only a convenience: the server checks every page and route.
+ */
 const links = computed(() => {
   const s = session.value;
   if (!s?.signedIn) return [];
@@ -57,6 +61,7 @@ watch(
  * Whether nav link `to` points at the current route, for `aria-current`.
  * "/content" also matches item pages (`/content/<id>`) but not the create
  * page (`/content/new`), which has its own link.
+ * Called by: the template, for each nav link.
  * @param to link target path
  * @returns true when the link should be marked current
  */
@@ -75,6 +80,8 @@ const isCurrent = (to: string) =>
                 :aria-label="`${pending} waiting`">{{ pending }}</span>
         </NuxtLink>
       </nav>
+      <!-- The viewer page teleports its toolbar in here, so this must exist whichever page is
+           open. -->
       <div id="viewer-toolbar-slot" class="viewer-toolbar-slot" :class="{ active: protectedViewer }"></div>
       <p class="who" aria-live="polite">
         <template v-if="session?.signedIn">{{ session.displayName }}</template>

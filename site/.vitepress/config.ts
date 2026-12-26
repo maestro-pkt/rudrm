@@ -1,6 +1,16 @@
+/**
+ * @module site/.vitepress/config
+ * The documentation site: build options, navigation and sidebar. Read by VitePress for
+ * `npm run docs:dev` and `npm run docs:build` in site/ (package.json). A new page needs an entry in
+ * `sidebar` to be found; a link to a page that doesn't exist fails the build.
+ */
 import { defineConfig } from 'vitepress';
 import { withMermaid } from 'vitepress-plugin-mermaid';
 
+/**
+ * The site's configuration. withMermaid() adds rendering of ```mermaid blocks.
+ * Called by: VitePress, when it starts.
+ */
 export default withMermaid(
   defineConfig({
     // fastdom (a mermaid dependency) is UMD; the dev server must pre-bundle it
@@ -19,8 +29,8 @@ export default withMermaid(
     cleanUrls: true,
     lastUpdated: false,
     head: [['link', { rel: 'icon', href: '/favicon.svg' }]],
-    // Some pages are copied from READMEs and plans that link to repo files
-    // (source, scripts, other READMEs). Those links are not site pages.
+    // Links to a stack on the reader's own machine can't be checked when the
+    // site is built. Every other dead link fails the build.
     ignoreDeadLinks: [/^https?:\/\/localhost/],
     themeConfig: {
       logo: { light: '/symbol-black.svg', dark: '/symbol-on-black.svg' },
@@ -28,6 +38,7 @@ export default withMermaid(
       search: { provider: 'local' },
       // PLACEHOLDER until the public repository exists (TODO.md). Also in site/index.md.
       socialLinks: [{ icon: 'git', link: 'https://example.com/rudrm-source', ariaLabel: 'Source code' }],
+      // The top bar.
       nav: [
         { text: 'Try RUDRM', link: '/try' },
         { text: 'Get started', link: '/install/quick-start' },
@@ -38,6 +49,7 @@ export default withMermaid(
         { text: 'Keep it healthy', link: '/maintain/' },
         { text: 'Know the limits', link: '/security/threat-model' },
       ],
+      // One sidebar for all pages, in the order someone would need them.
       sidebar: [
         {
           text: 'Understand',

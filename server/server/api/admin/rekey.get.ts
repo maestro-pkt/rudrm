@@ -15,6 +15,10 @@ import { issuers } from "../../utils/trust";
  * counts before the old CA is retired: a certificate made in the portal but
  * not added here signs nobody in. Empty when no CA is retiring. Admin cert
  * only. Read-only.
+ *
+ * Called by: loadUsers() in app/pages/admin.vue.
+ * @returns movement()'s per-CA summary (utils/rekey.ts).
+ * @throws 401 without a user certificate, 403 for a non-admin.
  */
 export default defineEventHandler(async (event) => {
   await requireAdmin(event);

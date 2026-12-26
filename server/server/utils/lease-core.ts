@@ -61,6 +61,7 @@ export interface LeaseOptions {
 /**
  * Shape-checks a lease body before any DB work; malformed ids fail as 400
  * here instead of reaching a uuid column as a 500 (see utils/ids.ts).
+ * Called by: api/lease.post.ts and api/clip/lease.post.ts.
  * @param body - the untrusted request body.
  * @throws 400 when required fields are missing or ids aren't UUIDs.
  */
@@ -86,6 +87,7 @@ export function validateLeaseFields(body: Partial<LeaseRequestFields> | undefine
  * and its audit entry. Returns the ML-KEM ciphertext and per-segment DEKs
  * wrapped under an HKDF key bound to the new leaseId; never returns plaintext
  * or segment ciphertext. Tier D TTLs are capped at 5 minutes.
+ * Called by: api/lease.post.ts (channel "browser") and api/clip/lease.post.ts (channel "agent").
  * @param caller - user id + cert fingerprint + channel from the authenticated request.
  * @param body - validated lease fields (see validateLeaseFields).
  * @param opts - channel constraints (clip segment range).
@@ -201,6 +203,7 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
   let supersedes: string | undefined;
   if (body.previousLeaseId) {
     const [prevLease] = await db.select().from(leases).where(eq(leases.id, body.previousLeaseId)).limit(1);
+    // A previous lease of another license is ignored, not an error: this is then a first lease.
     if (prevLease && prevLease.licenseId === body.licenseId) {
       renewalCount = prevLease.renewalCount + 1;
       supersedes = prevLease.id;
@@ -210,6 +213,7 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
   const clientPub = importMlKem768PublicKeyJwk(body.clientKemPub);
   const { sharedKey, ciphertext: kemCiphertext } = encapsulateMlKem768(clientPub);
 
+  // No lease outlives the access window, its license or the share.
   const hardCap = Math.min(
     windowEnd.getTime(),
     licenseRow.expiresAt.getTime(),

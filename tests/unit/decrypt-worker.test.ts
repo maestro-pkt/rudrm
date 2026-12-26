@@ -1,7 +1,12 @@
-// Worker wire-conversion units: the three pure helpers decrypt-worker.ts
-// exports for tests. These pin the cross-implementation contract verified
-// live in milestone 4 (noble ML-KEM <-> Node/OpenSSL, SubtleCrypto GCM tag
-// move); the live round-trip stays in tests/e2e/viewer.spec.ts + P4-17.
+/**
+ * @module tests/unit/decrypt-worker.test
+ * Worker wire-conversion units: the three pure helpers decrypt-worker.ts
+ * exports for tests. These pin the cross-implementation contract verified
+ * live in milestone 4 (noble ML-KEM <-> Node/OpenSSL, SubtleCrypto GCM tag
+ * move); the live round-trip stays in tests/e2e/viewer.spec.ts + P4-17.
+ *
+ * Runs with `npm run test:unit` in tests/; it needs no running stack.
+ */
 import { hkdfSync } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 

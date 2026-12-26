@@ -1,5 +1,5 @@
-//! Which programs may use the Office pipe: Word and PowerPoint as Microsoft
-//! signed them, not merely something with their file name.
+//! Which programs may use the Office pipe: Word, PowerPoint and Outlook as Microsoft
+//! signed them, not merely something with their file name. Used by pipe.rs.
 //!
 //! What it doesn't stop: code running inside a genuine Word (a macro, an
 //! injected DLL) is Word as far as this can tell.
@@ -18,12 +18,19 @@ use windows::Win32::Security::WinTrust::{
 };
 
 // `&[&str]` = a constant array of strings.
+/// The program file names that may connect, in lower case.
 const OFFICE_CLIENTS: &[&str] = &["winword.exe", "powerpnt.exe", "outlook.exe"];
+/// The exact name that must be on the certificate the program was signed with.
 const OFFICE_SIGNER: &str = "Microsoft Corporation";
 
 /// The name on the certificate that signed `path`, once Windows has checked
 /// the embedded Authenticode signature up to a trusted root. No network:
 /// revocation isn't looked up, so a pipe client is never held up by it.
+///
+/// Called by: handle() in pipe.rs, for each new connection.
+///
+/// # Errors
+/// `Err` if the file isn't signed, the signature doesn't match, or its root isn't trusted.
 pub fn signer_subject(path: &Path) -> Result<String, String> {
     let file_path = HSTRING::from(path.as_os_str());
     // The C structs, filled in as usual with cbStruct = sizeof. Unlisted fields are
@@ -33,6 +40,8 @@ pub fn signer_subject(path: &Path) -> Result<String, String> {
         pcwszFilePath: PCWSTR(file_path.as_ptr()),
         ..Default::default()
     };
+    // No windows (UI_NONE), no revocation lookup (REVOKE_NONE), check a file on disk
+    // (CHOICE_FILE), and use only what is already cached, never the network.
     let mut data = WINTRUST_DATA {
         cbStruct: std::mem::size_of::<WINTRUST_DATA>() as u32,
         dwUIChoice: WTD_UI_NONE,
@@ -46,10 +55,13 @@ pub fn signer_subject(path: &Path) -> Result<String, String> {
     let mut action: GUID = WINTRUST_ACTION_GENERIC_VERIFY_V2;
     let window = HWND(std::ptr::null_mut());
     // A lambda to avoid writing the call twice.
+    // SAFETY: both structs are ours, they and the path string outlive every call, and their size
+    // fields are set.
     let trust = |action: &mut GUID, data: &mut WINTRUST_DATA| unsafe {
         WinVerifyTrust(window, action, data as *mut WINTRUST_DATA as *mut _)
     };
     let status = trust(&mut action, &mut data);
+    // 0 = trusted. The signer's name must be read before CLOSE frees the state it is in.
     let name = if status == 0 { signer_name(data.hWVTStateData) } else { None };
     data.dwStateAction = WTD_STATEACTION_CLOSE;
     trust(&mut action, &mut data);
@@ -58,7 +70,12 @@ pub fn signer_subject(path: &Path) -> Result<String, String> {
 
 // Walk the pointers Windows hands back; `(*p).field` is p->field. Every pointer
 // is checked for null first.
+/// The signer's display name, from the state a successful check left behind.
+///
+/// Called by: signer_subject().
 fn signer_name(state: HANDLE) -> Option<String> {
+    // SAFETY: `state` is from a check that succeeded and hasn't been closed yet, so the pointers
+    // read from it stay valid; each is null-checked before use.
     unsafe {
         let provider = WTHelperProvDataFromStateData(state);
         if provider.is_null() {
@@ -70,25 +87,26 @@ fn signer_name(state: HANDLE) -> Option<String> {
         }
         // The first certificate in the chain is the signer's own.
         let cert = (*(*signer).pasCertChain).pCert;
+        // First the length (including the closing NUL), then the text.
         let len = CertGetNameStringW(cert, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, None, None);
         let mut name = vec![0u16; len as usize];
         CertGetNameStringW(cert, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, None, Some(&mut name));
+        // A length of 1 is only the NUL: no name.
         (len > 1).then(|| String::from_utf16_lossy(&name[..len as usize - 1]))
     }
 }
 
-/// `signer` is `signer_subject(path)`.
-// Ok(()) means allowed; Err carries the reason. The signature check result is
-// passed in, so tests can fake it.
-/// Checks that `path` is a genuine Microsoft Word or PowerPoint executable.
+/// Checks that `path` is a genuine Microsoft Word, PowerPoint or Outlook executable.
 ///
-/// The file name must be Word's or PowerPoint's *and* the Authenticode
-/// signer (from `signer_subject(path)`, passed in so tests can fake it)
-/// must be Microsoft. Either half alone can be faked by renaming a binary.
+/// The file name must be one of the three *and* the Authenticode signer must be Microsoft. Either
+/// half alone is easy to get past: any file can be renamed, and Microsoft signs many other
+/// programs. `signer` is the result of `signer_subject(path)`, passed in so tests can fake it.
+///
+/// Called by: handle() in pipe.rs, for each new connection.
 ///
 /// # Errors
-/// `Err` with the reason if the name is not Word/PowerPoint, the signer
-/// check failed, or the signer is not Microsoft. `Ok(())` means allowed.
+/// `Err` with the reason if the name is not an Office one, the signature check failed, or the
+/// signer is not Microsoft. `Ok(())` means allowed.
 pub fn office_client_ok(path: &Path, signer: Result<String, String>) -> Result<(), String> {
     let name = path.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     if !OFFICE_CLIENTS.contains(&name.as_str()) {
@@ -101,10 +119,12 @@ pub fn office_client_ok(path: &Path, signer: Result<String, String>) -> Result<(
     }
 }
 
+/// `cargo test`; the ignored test needs Office installed.
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Name and signer are both needed, and the signer's name must match exactly.
     #[test]
     fn office_client_rules() {
         let ms = || Ok("Microsoft Corporation".to_string());
@@ -119,6 +139,7 @@ mod tests {
         assert!(office_client_ok(word, Ok("Microsoft Corporation Ltd".into())).is_err());
     }
 
+    /// A file without a signature is an error, not an empty name.
     #[test]
     fn test_binary_is_unsigned() {
         assert!(signer_subject(&std::env::current_exe().unwrap()).is_err());

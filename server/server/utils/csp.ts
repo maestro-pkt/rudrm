@@ -5,18 +5,14 @@ import { createHash } from "node:crypto";
  * Strict Content-Security-Policy construction (plan.md §5). middleware/csp.ts
  * sets the default on every response; server/plugins/csp-hashes.ts replaces it
  * on rendered pages with per-page sha256 hashes of exactly their inline
- * scripts - no 'unsafe-inline'. Inline style and data: fonts/blobs are allowed
+ * scripts - no 'unsafe-inline'. Without them the browser refuses Nuxt's inline
+ * bootstrap script and the app never hydrates. Inline style and data: fonts/blobs are allowed
  * because the viewer injects a scoped style for the per-lease session font.
  */
-// Strict CSP (plan.md §5: "strict CSP, with no third-party scripts").
-// `scriptHashes` are the sha256 hashes of the inline scripts one rendered
-// page actually contains (server/plugins/csp-hashes.ts). Nuxt's SSR output
-// has an inline bootstrap script (`window.__NUXT__...config`); with plain
-// `script-src 'self'` the browser refused it and the app never hydrated -
-// found in the first real browser run (2026-12-08). Hashing allows exactly
-// those scripts and nothing injected, unlike 'unsafe-inline'.
+
 /**
  * Builds the CSP header value, allowing exactly `scriptHashes` as inline scripts.
+ * Called by: middleware/csp.ts (no hashes) and plugins/csp-hashes.ts (with them).
  * @param scriptHashes - base64 sha256 hashes of the page's executable inline scripts (default: none).
  * @returns the `Content-Security-Policy` header value.
  */
@@ -39,6 +35,7 @@ export function contentSecurityPolicy(scriptHashes: string[] = []): string {
 /**
  * base64 sha256 of each executable inline <script> in `html` (external-src
  * scripts and non-executable data blocks such as JSON payloads are skipped).
+ * Called by: plugins/csp-hashes.ts, for each rendered page.
  * @param html - a rendered page's HTML.
  * @returns the distinct hashes, for contentSecurityPolicy.
  */

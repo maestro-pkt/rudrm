@@ -1,19 +1,39 @@
-// site/verify/test-plan.md P10-30 to P10-34: the console queue. An administrator
-// approves or rejects waiting machines and retires enrolled ones.
+/**
+ * @module tests/api/p10-device-admin.test
+ * site/verify/test-plan.md P10-30 to P10-34: the console queue. An administrator
+ * approves or rejects waiting machines and retires enrolled ones.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { generateKeyPairSync } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { deviceSigned, enrollRequest, http, emails} from "../lib/drm.mjs";
 import { createContent, expectStatus, license, psql } from "./util";
 
+/** Makes this run's device names unique; an earlier run's rows may still be there. */
 const stamp = Date.now();
+/** Names queue() gave out, for the cleanup. */
 const made: string[] = [];
 
+/**
+ * A new machine's key pairs: ML-DSA-65, and P-256 as its TPM would hold.
+ * Called by: queue().
+ */
 const keys = () => ({
   mlDsa: generateKeyPairSync("ml-dsa-65"),
   tpm: generateKeyPairSync("ec", { namedCurve: "P-256" }),
 });
+/** What keys() returns. */
 type Keys = ReturnType<typeof keys>;
 
+/**
+ * Sends an enrollment request that has to wait for approval (nothing vouches for the machine).
+ * Called by: P10-30, P10-31, P10-32, P10-33 and P10-34.
+ *
+ * @param label - goes into the device's name.
+ * @param k - the machine's keys.
+ * @returns the keys, the device name and the request's id in device_enrollments.
+ */
 async function queue(label: string, k: Keys = keys()) {
   const name = `p10a-${label}-${stamp}`;
   made.push(name);
@@ -23,10 +43,17 @@ async function queue(label: string, k: Keys = keys()) {
   const id = psql(`select id from device_enrollments where name = '${name}'`);
   return { k, name, id };
 }
+/**
+ * Request fields signed by an enrolled machine with both of its keys.
+ * Called by: P10-31 and P10-34.
+ *
+ * @param purpose - what is signed for; empty means attestation.
+ */
 const sign = (k: Keys, deviceId: string, purpose = "") => deviceSigned(deviceId, k.mlDsa.privateKey, purpose, k.tpm.privateKey);
 
 describe("P10 approving and retiring devices", () => {
   afterAll(() => {
+    // Rows that refer to a device go, or let go of it, before the device itself.
     for (const name of made) {
       psql(`delete from revocations where target_type = 'device' and target_id in (select id from devices where name = '${name}')`);
       psql(`update device_enrollments set device_id = null where name = '${name}'`);

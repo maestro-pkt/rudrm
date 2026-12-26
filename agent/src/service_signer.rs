@@ -12,6 +12,7 @@ use std::os::windows::io::AsRawHandle;
 use std::sync::{mpsc, OnceLock};
 use std::time::{Duration, Instant};
 
+/// What the person sees when nothing answers on the pipe.
 const NOT_RUNNING: &str = "rudrm-agent device service isn't running";
 /// FILE_GENERIC_READ | FILE_WRITE_DATA | FILE_WRITE_EA | FILE_WRITE_ATTRIBUTES:
 /// what the service grants. GENERIC_WRITE would also ask for
@@ -19,18 +20,16 @@ const NOT_RUNNING: &str = "rudrm-agent device service isn't running";
 const PIPE_ACCESS: u32 = 0x0012_019b;
 /// Whoever serves the pipe may look at who's asking, not act as them.
 const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
+/// Windows' error code for "the pipe exists, but all its instances are in use".
 const ERROR_PIPE_BUSY: i32 = 231;
 
+/// How long to wait for a free pipe instance, and for the answer to `hello`.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 /// A signature may include a TPM operation.
 const SIGN_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Who must be on the other end of the pipe.
-// Which pipe owner we accept. The `Any` case exists only in test builds.
+/// Who must be on the other end of the device pipe. The `Any` case exists only in test builds.
 #[derive(Clone, Copy, PartialEq)]
-/// Who must be on the other end of the device pipe.
-/// `Service`: the pipe owner is SYSTEM or Administrators (the real service).
-/// `Any`: tests only, where the fake service runs as the test user.
 pub enum Server {
     /// The installed service: the pipe's owner is SYSTEM or Administrators.
     /// Anyone can create the pipe name while the service is down, and would
@@ -45,31 +44,40 @@ pub enum Server {
 /// A signer that asks the device service for each signature over its pipe.
 /// Holds only what `hello` reported (device id, TPM?) — never the key.
 pub struct ServiceSigner {
+    /// Who has to own the pipe.
     server: Server,
+    /// The pipe's name.
     pipe: String,
+    /// The device id the service reported.
     device_id: String,
+    /// Whether the service's signatures have a TPM half.
     tpm: bool,
 }
 
+/// Connecting to the service.
 impl ServiceSigner {
     // `connect_to` takes the pipe name so tests can use their own.
-/// Connects to the installed device service on its well-known pipe.
-///
-/// # Errors
-/// `Err` if the service is not running/reachable, the pipe owner is not
-/// SYSTEM/Administrators, or its `hello` has no device id.
+    /// Connects to the installed device service on its well-known pipe.
+    ///
+    /// Called by: signer_from_config() in signer.rs (through build()).
+    ///
+    /// # Errors
+    /// `Err` if the service is not running/reachable, the pipe owner is not
+    /// SYSTEM/Administrators, or its `hello` has no device id.
     pub fn connect() -> Result<Self, String> {
         Self::connect_to(DEVICE_PIPE, Server::Service)
     }
 
-/// Connects to `pipe`, requiring the owner required by `server`
-/// (`Service`: SYSTEM/Administrators; `Any`: tests only).
-///
-/// Verifying the owner matters while the service is down: anyone can create
-/// the pipe name then, and must not be able to answer as the device.
-///
-/// # Errors
-/// `Err` if unreachable, wrong owner, or `hello` has no device id.
+    /// Connects to `pipe`, requiring the owner required by `server`
+    /// (`Service`: SYSTEM/Administrators; `Any`: tests only).
+    ///
+    /// Verifying the owner matters while the service is down: anyone can create
+    /// the pipe name then, and must not be able to answer as the device.
+    ///
+    /// Called by: connect(), DeferredSigner::get(), and tests, which use pipe names of their own.
+    ///
+    /// # Errors
+    /// `Err` if unreachable, wrong owner, or `hello` has no device id.
     pub fn connect_to(pipe: &str, server: Server) -> Result<Self, String> {
         let hello = request(pipe, server, json!({"op": "hello"}), CONNECT_TIMEOUT)?;
         let device_id = hello.get("deviceId").and_then(Value::as_str).ok_or("device service: no deviceId")?;
@@ -82,15 +90,20 @@ impl ServiceSigner {
     }
 }
 
+/// Called by: whoever holds the `Arc<dyn DeviceSigner>`: attest.rs, device_api.rs and signer.rs.
 impl DeviceSigner for ServiceSigner {
+    /// What `hello` reported.
     fn device_id(&self) -> &str {
         &self.device_id
     }
 
+    /// What `hello` reported.
     fn has_tpm(&self) -> bool {
         self.tpm
     }
 
+    /// Asks the service for the signatures and decodes them. The service refuses purposes this
+    /// process has no business signing.
     fn sign(&self, nonce: &str, purpose: &str) -> Result<DeviceSignature, String> {
         let res = request(&self.pipe, self.server, json!({"op": "sign", "nonce": nonce, "purpose": purpose}), SIGN_TIMEOUT)?;
         let decode = |v: &str| base64::engine::general_purpose::STANDARD.decode(v).map_err(|e| format!("device service: {e}"));
@@ -103,34 +116,42 @@ impl DeviceSigner for ServiceSigner {
     }
 }
 
-/// A [`ServiceSigner`] that connects when first used, and keeps trying until
-/// there is a service with a key: for the pipe server, which the MSI starts at
-/// every sign-in, also on a machine that isn't enrolled yet.
-// A lazy wrapper: `inner` is filled by the first successful connection and reused
-// from then on.
-/// A `ServiceSigner` that connects on first use and keeps retrying until a
-/// service with a key appears: the pipe server's start-without-service case.
+/// A `ServiceSigner` that connects on first use and keeps retrying until a service with a key
+/// appears: for the pipe server, which the MSI starts at every sign-in, also on a machine that
+/// isn't enrolled yet.
 ///
-/// `deviceId` is empty and `ready()` errs while disconnected, so callers can
-/// say why (e.g. `hello`'s `deviceError`) instead of crashing at sign-in.
+/// `device_id()` is empty and `ready()` errs while disconnected, so callers can say why (e.g.
+/// `hello`'s `deviceError`) instead of crashing at sign-in.
 pub struct DeferredSigner {
     pipe: String,
     server: Server,
+    /// Filled by the first successful connection and reused from then on.
     inner: OnceLock<ServiceSigner>,
 }
 
+/// Making one, and connecting it when it is needed.
 impl DeferredSigner {
-/// A deferred signer for the installed device service pipe.
+    /// A deferred signer for the installed device service pipe.
+    ///
+    /// Called by: deferred_signer_from_config() in signer.rs (through build()).
     pub fn new() -> Self {
         Self::to(DEVICE_PIPE, Server::Service)
     }
 
-/// A deferred signer for `pipe`, requiring the owner required by `server`.
+    /// A deferred signer for `pipe`, requiring the owner required by `server`.
+    ///
+    /// Called by: new(), and tests.
     pub fn to(pipe: &str, server: Server) -> Self {
         Self { pipe: pipe.to_string(), server, inner: OnceLock::new() }
     }
 
     // Returns a reference to the connected signer, connecting if necessary.
+    /// The connected signer, connecting if necessary.
+    ///
+    /// Called by: the DeviceSigner methods below.
+    ///
+    /// # Errors
+    /// `Err` if there is still no service, or it has no key yet.
     fn get(&self) -> Result<&ServiceSigner, String> {
         if let Some(signer) = self.inner.get() {
             return Ok(signer);
@@ -140,19 +161,25 @@ impl DeferredSigner {
     }
 }
 
+/// Called by: dispatch() in pipe.rs and DeviceApi::proof() (device_api.rs), which check ready()
+/// first.
 impl DeviceSigner for DeferredSigner {
+    /// Empty while there is no connection.
     fn device_id(&self) -> &str {
         self.get().map(|s| s.device_id()).unwrap_or("")
     }
 
+    /// False while there is no connection.
     fn has_tpm(&self) -> bool {
         self.get().is_ok_and(|s| s.has_tpm())
     }
 
+    /// Connects if needed; the error says why it can't.
     fn ready(&self) -> Result<(), String> {
         self.get().map(|_| ())
     }
 
+    /// Connects if needed, then signs.
     fn sign(&self, nonce: &str, purpose: &str) -> Result<DeviceSignature, String> {
         self.get()?.sign(nonce, purpose)
     }
@@ -160,6 +187,11 @@ impl DeviceSigner for DeferredSigner {
 
 /// One connection per request, on its own thread so a service that hangs
 /// can't hang the caller.
+///
+/// Called by: ServiceSigner::connect_to() and ServiceSigner::sign().
+///
+/// # Errors
+/// `Err` if there is no answer in time, the exchange fails, or the service answers `"ok":false`.
 // The timeout pattern: do the blocking I/O on a throwaway thread, send the result
 // over a channel, and wait at most `timeout` for it. The `??` below peels two
 // layers: "timed out", then "the exchange failed".
@@ -177,20 +209,20 @@ fn request(pipe: &str, server: Server, body: Value, timeout: Duration) -> Result
     Ok(res)
 }
 
-/// SYSTEM's default owner is the Administrators group, and a user who isn't
-/// elevated can give a pipe neither owner.
-// Is this object's owner SYSTEM or Administrators? A program run by an ordinary
-// user can't create such an object, so it proves the pipe is the real service's.
-/// Whether `object`'s owner is SYSTEM or Administrators.
+/// Whether `object`'s owner is SYSTEM or Administrators (the default owner of what SYSTEM makes).
 ///
-/// A non-elevated user cannot give an object either owner, so this proves a
-/// pipe is the real service's and not an impostor's.
+/// A non-elevated user cannot give an object either owner, so this proves a pipe is the real
+/// service's and not an impostor's.
+///
+/// Called by: exchange(), for the pipe, and system_owned() in enroll.rs, for files and folders.
 pub fn owned_by_the_system(object: &std::fs::File) -> bool {
     use windows::Win32::Foundation::{LocalFree, HANDLE, HLOCAL};
     use windows::Win32::Security::Authorization::{GetSecurityInfo, SE_KERNEL_OBJECT};
     use windows::Win32::Security::{
         IsWellKnownSid, WinBuiltinAdministratorsSid, WinLocalSystemSid, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
     };
+    // SAFETY: the handle is open while `object` is borrowed. `owner` points into `sd`, which is
+    // freed once, after the last use of `owner`.
     unsafe {
         let mut owner = PSID::default();
         let mut sd = PSECURITY_DESCRIPTOR::default();
@@ -215,6 +247,13 @@ pub fn owned_by_the_system(object: &std::fs::File) -> bool {
 
 // Open the pipe (a pipe can be opened like a file), check its owner, write one
 // line, read one line.
+/// One connection: open the pipe (it opens like a file), check its owner, write one line, read
+/// one line.
+///
+/// Called by: request(), on a thread of its own.
+///
+/// # Errors
+/// `Err` if the pipe isn't there, isn't the real service's, or answers something that isn't JSON.
 fn exchange(pipe: &str, server: Server, body: &Value) -> Result<Value, String> {
     let started = Instant::now();
     // `loop` can produce a value: `break f` makes `f` the value of the whole loop.
@@ -242,6 +281,7 @@ fn exchange(pipe: &str, server: Server, body: &Value) -> Result<Value, String> {
     serde_json::from_str(&line).map_err(|_| "device service: bad answer".to_string())
 }
 
+/// Those that sign need the test PKI (pki/out).
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,6 +290,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     // Tests run a real pipe server and client inside the test process.
+    /// Nobody serves the pipe: the error comes at once, without waiting for the timeout.
     #[test]
     fn connect_without_service_fails_fast() {
         let started = Instant::now();
@@ -258,6 +299,7 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(2));
     }
 
+    /// The signature that comes back over the pipe verifies with the device's public key.
     #[tokio::test(flavor = "multi_thread")]
     async fn signs_through_the_service() {
         let key_path = crate::signer::tests::device_01_key();
@@ -363,11 +405,15 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_quote_comes_through_the_pipe() {
         use crate::signer::{DeviceSignature, Quote};
+        /// A signer that always has a quote, which needs no TPM.
         struct Quoting;
+        /// Fixed answers.
         impl DeviceSigner for Quoting {
+            /// A made-up id. Called by: the service under test.
             fn device_id(&self) -> &str {
                 "dev-q"
             }
+            /// Made-up bytes. Called by: the service under test.
             fn sign(&self, _: &str, _: &str) -> Result<DeviceSignature, String> {
                 Ok(DeviceSignature { signature: vec![1], tpm_signature: Some(vec![2]), quote: Some(Quote { attest: "YQ==".into(), signature: "cw==".into() }) })
             }

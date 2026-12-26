@@ -13,12 +13,17 @@ import { createError, defineEventHandler, setResponseHeader } from "h3";
 // fetch, the test client, rudrm-agent's reqwest) sends Content-Length, so a
 // body without one (chunked) is refused rather than counted while streaming.
 const MB = 1024 * 1024;
+/** Limit for every route not in LIMITS. */
 const DEFAULT_LIMIT = 1 * MB;
 // POST /api/content carries documents with embedded images (document.ts
 // allows 40 MB of HTML; base64 JSON adds a little).
 const LIMITS: Record<string, number> = { "POST /api/content": 48 * MB };
 
-/** Middleware: refuses a body with no Content-Length (411) or over its route limit (413). No-op for GET/HEAD/OPTIONS. */
+/**
+ * Middleware: refuses a body with no Content-Length (411) or over its route limit (413). No-op for
+ * GET/HEAD/OPTIONS.
+ * Called by: Nitro, for each request, first of the middleware (file-name order).
+ */
 export default defineEventHandler((event) => {
   const method = event.node.req.method ?? "GET";
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") return;
@@ -33,6 +38,7 @@ export default defineEventHandler((event) => {
     throw createError({ statusCode: 400, statusMessage: "bad Content-Length" });
   }
   if (length > limit) {
+    // The body is refused unread, so the connection can't be used for another request.
     setResponseHeader(event, "Connection", "close");
     throw createError({ statusCode: 413, statusMessage: `request body over ${Math.round(limit / MB)} MB` });
   }

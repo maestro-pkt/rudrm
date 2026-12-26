@@ -15,25 +15,11 @@ import { metrics, timed } from "./metrics.ts";
  * cannot fork the chain; hashing uses canonicalJson because Postgres jsonb
  * does not preserve key order and would otherwise false-alarm on intact rows.
  */
-// Append-only, hash-chained audit log (plan.md §8: "every grant, lease,
-// clip, share and revoke goes to an append-only, hash-chained audit
-// table"). Each row's hash covers its own fields plus the previous row's
-// hash, so forging history means rewriting the whole chain from that
-// point forward, not just one row.
-//
-// `detail` is stored as jsonb, and Postgres's jsonb storage does NOT
-// preserve key insertion order - it can come back from a SELECT with
-// keys reordered even though nothing was tampered with. Hashing
-// `JSON.stringify(detail)` directly would make `verifyAuditChain` fail
-// on perfectly legitimate rows for that reason alone. `canonicalJson`
-// recursively sorts object keys before stringifying, at both write and
-// verify time, so the hash is independent of whatever order Postgres
-// happens to return.
-// Exported for unit tests (tests/unit/): the hash must be independent of
-// Postgres jsonb key order - see the comment above.
+
 /**
  * JSON with object keys recursively sorted, so the hash is independent of
  * Postgres jsonb key reordering (see module note). Exported for unit tests.
+ * Called by: rowHash().
  * @param value - any JSON-shaped value (objects, arrays, primitives, null).
  * @returns the canonical JSON string.
  */
@@ -56,6 +42,7 @@ export const GENESIS_HASH = "0".repeat(64);
 /**
  * SHA-256 over canonicalJson of the row fields (eventType, actor, content,
  * detail, prevHash) - the chain link computed at append and recomputed at verify.
+ * Called by: appendAudit() and verifyAuditChain().
  * @param row - the fields to hash; `detail` may be any JSON value.
  * @returns the hex digest.
  */
@@ -81,6 +68,12 @@ export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  * change and its audit row together, so there's never an unaudited change.
  * Append last in the transaction - the advisory lock below is held until
  * commit and serializes every appender.
+ * Called by: every route and utility that changes access, content, people or devices.
+ * @param eventType - what happened, e.g. "license.revoked".
+ * @param actorUserId - who did it, or null for a device or the system.
+ * @param contentId - the item concerned, or null.
+ * @param detail - event-specific facts; never secrets or content.
+ * @param tx - the transaction of the change being recorded; without it the row gets its own.
  */
 export async function appendAudit(
   eventType: string,
@@ -93,6 +86,10 @@ export async function appendAudit(
   // both chained onto the same row and forked the chain (found 2026-12-08,
   // "prevHash mismatch" with no tampering). A transaction-scoped advisory
   // lock serializes appenders, across server processes too.
+  /**
+   * Takes the lock, chains onto the last row and inserts.
+   * Called by: timedWrite().
+   */
   const write = async (t: Tx) => {
     await timed("audit_lock_wait", () => t.execute(sql`select pg_advisory_xact_lock(${AUDIT_LOCK_KEY})`));
     const [prev] = await t
@@ -118,9 +115,14 @@ export interface AuditVerifyResult {
   reason?: string;
 }
 
-// Walks the whole table in id order and recomputes every hash. O(n) and
-// meant for operator/debug use (plan.md's audit table has no built-in
-// query UI yet), not a per-request check.
+/**
+ * Walks the whole table in id order and recomputes every hash (async). O(n), and all rows are read
+ * into memory: for operators, not a per-request check. Rows cut off the end leave an intact chain,
+ * so this can't notice them.
+ * Called by: api/admin/audit/verify.get.ts.
+ * @returns ok, or the first row that breaks the chain and why. `rowsChecked` is the size of the
+ *   table either way.
+ */
 export async function verifyAuditChain(): Promise<AuditVerifyResult> {
   const rows = await db.select().from(auditLog).orderBy(asc(auditLog.id));
   let prevHash = GENESIS_HASH;

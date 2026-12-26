@@ -12,6 +12,9 @@ import { countRows, pageParams } from "../../utils/paging";
  * GET /api/content?limit&offset - the caller's own items ("My content"),
  * newest first, paged {rows,total} (utils/paging.ts). User cert only
  * (requireUser). Metadata only; revoked items included (badged), deleted gone.
+ *
+ * Called by: usePagedList() in app/pages/content/index.vue.
+ * @throws 401 without a user certificate, 400 for a bad limit or offset.
  */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
@@ -26,6 +29,12 @@ export default defineEventHandler(async (event) => {
     .offset(offset);
 
   const now = new Date();
+  /**
+   * Rows of `table` belonging to one item. Called by: the row mapping below.
+   * @param table - the table to count.
+   * @param where - builds the filter from the item id.
+   * @param id - the item.
+   */
   const countBy = async (table: any, where: (id: string) => any, id: string) =>
     (await db.select({ n: count() }).from(table).where(where(id)))[0].n;
 

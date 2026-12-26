@@ -20,6 +20,7 @@ import { isTier, validatePolicyWindow, validateSubsetTiers, type Tier } from "..
 import { reconcileContentAccess } from "../../utils/revoke";
 import { canBeAddressed } from "../../utils/recipients";
 
+/** One tier's rights; a missing flag takes the default applied at the insert below. */
 interface PolicyInput {
   tier: Tier;
   canView?: boolean;
@@ -31,11 +32,13 @@ interface PolicyInput {
   canRequestPrint?: boolean;
   canAnnotate?: boolean;
 }
+/** One addressed person; a null or missing override means the item's default lease length. */
 interface RecipientInput {
   email: string;
   allowedTiers: Tier[];
   leaseTtlOverrideSeconds?: number | null;
 }
+/** The PATCH body: only the fields given change. */
 interface PatchBody {
   title?: string;
   notBefore?: string;
@@ -48,11 +51,20 @@ interface PatchBody {
   status?: "active" | "revoked";
 }
 
+/**
+ * Every field PATCH accepts; anything else is a 400. Also what the audit entry's `changed` is built
+ * from.
+ */
 const FIELDS = [
   "title", "notBefore", "notAfter", "leaseTtlDefaultSeconds", "maxOfflineGraceSeconds",
   "allowedTiers", "policies", "recipients", "status",
 ] as const;
 
+/**
+ * Refuses the request with a 400.
+ * Called by: the handler below.
+ * @param message - what is wrong, shown to the creator.
+ */
 function bad(message: string): never {
   throw createError({ statusCode: 400, statusMessage: message });
 }
@@ -65,6 +77,10 @@ function bad(message: string): never {
  * with creation's rules, writes in one transaction (+audit), then whatever
  * the new state no longer allows is revoked (utils/revoke.ts). 403 non-creator,
  * 404 unknown, 409 revoked item.
+ *
+ * Called by: save() and revokeItem() in app/pages/content/[id].vue.
+ * @returns `{ id, changed, status, revokedLicenses, revokedShares }`.
+ * @throws 401 without a user certificate, 400 invalid field or merged state, 403, 404, 409 (see above).
  */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
@@ -116,6 +132,7 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  /** A checked recipient, as written to content_recipients. */
   type Recipient = { userId: string; email: string; allowedTiers: Tier[]; leaseTtlOverrideSeconds: number | null };
   let recipients: Recipient[];
   const existing = await db
@@ -140,6 +157,7 @@ export default defineEventHandler(async (event) => {
       const [u] = await db.select().from(users).where(eq(users.email, email)).limit(1);
       if (!u) bad(`no such recipient: ${email}`);
       if (u.id === caller.userId) bad("you can't address content to yourself; the creator always has access");
+      // Someone already addressed may stay on the list even if they can no longer receive new content.
       const already = existing.some((x) => x.userId === u.id);
       if (!already && !(await canBeAddressed(u))) bad(`${email} can't receive content`);
       const ttl = r.leaseTtlOverrideSeconds ?? null;

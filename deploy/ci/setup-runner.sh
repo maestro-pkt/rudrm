@@ -15,8 +15,13 @@
 # starts the act_runner systemd unit as root (the test suites need Docker).
 # Failure modes: unknown arg / missing instance-or-token / unsupported arch
 # exit 2 before touching the system; missing docker or Node < 24.7 exit 1.
+# Run by: an administrator, as root, on a new runner machine (deploy/ci/README.md). Not run in CI.
+
+# -e: stop at the first command that fails. -u: an unset variable is an error.
+# -o pipefail: a pipeline fails if any command in it fails, not only the last.
 set -euo pipefail
 
+# Read the options. "$1" is the option and "$2" its value; `shift 2` drops both and moves on.
 INSTANCE="" TOKEN="" LABEL="ubuntu-latest" NAME="$(hostname)-rudrm"
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -29,14 +34,18 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -n "$INSTANCE" && -n "$TOKEN" ]] || { echo "--instance and --token are required" >&2; exit 2; }
 
+# ${NAME:-value} means: NAME if it is set and not empty, else value.
 ACT_RUNNER_VERSION="${ACT_RUNNER_VERSION:-0.2.13}"
 ARCH="$(uname -m)"
+# The downloads name processors differently from uname.
 case "$ARCH" in
   x86_64) RUNNER_ARCH="amd64" ;;
   aarch64|arm64) RUNNER_ARCH="arm64" ;;
   *) echo "unsupported arch: $ARCH" >&2; exit 2 ;;
 esac
 
+# `command -v` finds a program on the PATH. curl -f fails on an HTTP error instead of saving the
+# error page, -sS hides progress but not errors, and -L follows redirects.
 if ! command -v act_runner >/dev/null 2>&1; then
   echo "downloading act_runner v${ACT_RUNNER_VERSION} (${RUNNER_ARCH})…"
   curl -fsSL -o /usr/local/bin/act_runner \
@@ -75,6 +84,7 @@ User=root
 WantedBy=multi-user.target
 EOF
 
+# Have systemd read the new unit, then start it now (--now) and at every boot (enable).
 systemctl daemon-reload
 systemctl enable --now act_runner
 echo "act_runner '$NAME' registered for label '$LABEL' and running."

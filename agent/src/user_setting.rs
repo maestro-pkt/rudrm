@@ -13,17 +13,25 @@ use windows::Win32::System::Registry::{
     RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ,
 };
 
+/// The registry key, under HKEY_CURRENT_USER.
 const KEY: &str = r"Software\RUDRM\Agent";
+/// The value in it.
 const VALUE: &str = "User";
 
 /// The registered user, or None when unset or empty.
+///
+/// Called by: follow_identity() in pipe.rs, every two seconds; the `user` command and
+/// spawn_viewer() in main.rs.
 pub fn read() -> Option<String> {
     let (k, n) = (HSTRING::from(KEY), HSTRING::from(VALUE));
     let mut len: u32 = 0;
+    // SAFETY: `k` and `n` are NUL-terminated wide strings that outlive both calls, and `len`
+    // always holds the size of the buffer passed with it.
     unsafe {
         RegGetValueW(HKEY_CURRENT_USER, PCWSTR(k.as_ptr()), PCWSTR(n.as_ptr()), RRF_RT_REG_SZ, None, None, Some(&mut len))
             .ok()
             .ok()?;
+        // The size is in bytes, the buffer in 2-byte units; round up.
         let mut buf = vec![0u16; (len as usize).div_ceil(2)];
         RegGetValueW(
             HKEY_CURRENT_USER,
@@ -43,8 +51,16 @@ pub fn read() -> Option<String> {
 }
 
 /// Sets (Some) or clears (None) the registered user.
+///
+/// Called by: the tray menu's choice (serve() in pipe.rs), and `user set` and `user clear` in
+/// main.rs.
+///
+/// # Errors
+/// `Err` if the registry can't be changed.
 pub fn write(email: Option<&str>) -> Result<(), String> {
     let (k, n) = (HSTRING::from(KEY), HSTRING::from(VALUE));
+    // SAFETY: all strings are NUL-terminated and outlive the calls, and the byte count is that of
+    // `data`.
     unsafe {
         match email {
             Some(e) => {
@@ -75,6 +91,7 @@ pub fn write(email: Option<&str>) -> Result<(), String> {
     }
 }
 
+/// They change the real HKCU value and put it back.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -82,8 +99,12 @@ mod tests {
     // Registry round-trip against the real HKCU value, restored afterwards.
     // Serialized by a static lock because tests run in parallel and share
     // the one value; each test saves and restores the previous setting.
+    /// Held by with_saved(), so only one test uses the value at a time.
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+    /// Runs `f` and then puts the previous setting back.
+    ///
+    /// Called by: every test below.
     fn with_saved<R>(f: impl FnOnce() -> R) -> R {
         let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let saved = read();
@@ -99,6 +120,7 @@ mod tests {
         out
     }
 
+    /// A second write replaces the first.
     #[test]
     fn write_then_read_round_trips() {
         with_saved(|| {
@@ -109,6 +131,7 @@ mod tests {
         });
     }
 
+    /// Clearing twice is fine.
     #[test]
     fn clear_removes_and_is_idempotent() {
         with_saved(|| {
@@ -120,14 +143,14 @@ mod tests {
         });
     }
 
+    /// An empty value counts as "not set", and spaces around an email are dropped.
     #[test]
     fn empty_and_whitespace_read_as_unset() {
         with_saved(|| {
             write(Some("")).unwrap();
             assert_eq!(read(), None);
             write(Some("  padded@rudrm.test  ")).unwrap();
-            // Stored verbatim, trimmed on read (pipe.rs trims again for the
-            // cert pick; the registry layer only strips the NUL padding).
+            // Stored verbatim, trimmed on read.
             assert_eq!(read().as_deref(), Some("padded@rudrm.test"));
         });
     }

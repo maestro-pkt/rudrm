@@ -12,6 +12,7 @@ import { requireAdmin } from "../../../utils/auth";
 import { assertUuid } from "../../../utils/ids";
 import { revokeUserLicenses } from "../../../utils/revoke";
 
+/** The PATCH body: every field optional, at least one required. */
 interface Body {
   status?: "active" | "disabled";
   canCreate?: boolean;
@@ -19,6 +20,11 @@ interface Body {
   isAdmin?: boolean;
 }
 
+/**
+ * Refuses the request with a 400.
+ * Called by: the handler below.
+ * @param message - what is wrong, shown to the admin.
+ */
 function bad(message: string): never {
   throw createError({ statusCode: 400, statusMessage: message });
 }
@@ -30,6 +36,11 @@ function bad(message: string): never {
  * request; live licenses revoked with SSE pushes). An admin cannot disable
  * or demote themselves, so the last admin can't lock everyone out. 400 for
  * an unknown/invalid field, 404 unknown id. Audited.
+ *
+ * Called by: setUser() in app/pages/admin.vue.
+ * @returns the person's new status and roles, and `revokedLicenses` (ids; empty unless this
+ *   disabled them).
+ * @throws 401 without a user certificate, 403 for a non-admin, 400, 404 (see above).
  */
 export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);
@@ -50,6 +61,7 @@ export default defineEventHandler(async (event) => {
   }
 
   const updated = await db.transaction(async (tx) => {
+    // Safe to pass the body straight in: unknown fields were refused above.
     const [row] = await tx.update(users).set(body).where(eq(users.id, id)).returning();
     await appendAudit("user.updated", caller.userId, null, { userId: id, ...body }, tx);
     return row;

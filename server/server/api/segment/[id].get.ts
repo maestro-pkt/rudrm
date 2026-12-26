@@ -23,6 +23,11 @@ import { applyVisibleWatermark } from "../../utils/watermark";
  * live, belong to the caller, and cover this segment. Image tiles get a
  * visible per-viewer watermark burned in and are re-encrypted under the
  * same DEK (fresh IV). ?clean=1 (approved clean print, 2-min window) skips it.
+ *
+ * Called by: renderAll() in app/pages/viewer/[id].vue.
+ * @returns raw bytes (iv || tag || ciphertext), with X-Segment-Kind.
+ * @throws 401/403/404 from requireLiveLease(), 403 segment not in the lease or no clean print open,
+ *   404 unknown segment.
  */
 export default defineEventHandler(async (event) => {
   const mtls = requireUser(event);

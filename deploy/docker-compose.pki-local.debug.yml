@@ -4,6 +4,7 @@
 #   docker compose -f docker-compose.yml -f docker-compose.pki-local.yml -f docker-compose.pki-local.debug.yml up -d ocsp-pq
 #
 # OCSP  127.0.0.1:8889 pq
+# Compose merges this into the other two files, so `ports` is all it adds.
 services:
   ocsp-pq:
     ports: ["127.0.0.1:8889:8889"]

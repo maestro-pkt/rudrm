@@ -9,6 +9,8 @@
  * Safe to rerun; each row commits on its own. (Top-level script, no exports.)
  * Run it where the server runs (`docker compose exec -T nuxt-mtls npm run
  * kms:rewrap`), with the same KMS_* and KMIP_* settings.
+ *
+ * Called by: an administrator, `npm run kms:rewrap`, and the tests (tests/api/p9-kms.test.ts).
  */
 import { eq } from "drizzle-orm";
 import { db } from "./index.ts";
@@ -33,10 +35,12 @@ for (const table of [segments, annotationLayers] as const) {
     }
     const dek = await unwrapKey(row.wrappedDek);
     const rewrapped = await wrapKey(dek);
+    // Don't leave the plaintext key in memory for the rest of the run.
     dek.fill(0);
     await db.update(table).set({ wrappedDek: rewrapped }).where(eq(table.id, row.id));
     moved++;
   }
 }
 console.log(`kms:rewrap: ${moved} DEK(s) now wrapped by ${target}, ${skipped} already were`);
+// The pool's open connections would otherwise keep the process alive.
 process.exit(0);

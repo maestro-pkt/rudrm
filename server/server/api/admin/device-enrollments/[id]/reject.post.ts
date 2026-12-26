@@ -12,6 +12,10 @@ import { assertUuid } from "../../../../utils/ids";
  * POST /api/admin/device-enrollments/:id/reject - refuse a queued machine.
  * Admin cert only. 404 unknown id, 409 already decided. Marks the row
  * rejected and audits it; the machine gets no device row.
+ *
+ * Called by: decide() in app/components/DeviceAdmin.vue.
+ * @returns `{ ok: true }`.
+ * @throws 401 without a user certificate, 403 for a non-admin, 404, 409 (see above).
  */
 export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);

@@ -1,9 +1,19 @@
-// Playwright globalSetup: verify the stack the config provisioned (TODO #103).
-// playwright.config.ts calls acquireStack() before importing lib/drm.mjs, so by the
-// time tests run the env already names the dedicated `rudrm-test` stack (or the
-// DRM_MANAGED=1 external stack the caller pointed DRM_SERVER at). This just fails
-// fast with a clear message instead of 100 connection errors.
+/**
+ * @module tests/e2e/global-setup
+ *
+ * Playwright globalSetup: verify the stack the config provisioned (TODO #103).
+ * playwright.config.ts calls acquireStack() before importing lib/drm.mjs, so by the
+ * time tests run the env already names the dedicated `rudrm-test` stack (or the
+ * DRM_MANAGED=1 external stack the caller pointed DRM_SERVER at). This just fails
+ * fast with a clear message instead of 100 connection errors.
+ */
+/**
+ * Check the Node version, the test PKI and that alice can sign in.
+ * Called by: Playwright, once before any test (`globalSetup` in playwright.config.ts).
+ * @throws with the command that fixes it, when a prerequisite is missing
+ */
 export default async function globalSetup() {
+  // Imported dynamically: lib/drm.mjs reads the environment as it loads, so acquireStack() must run first.
   const { acquireStack } = await import("../lib/test-stack.mjs");
   acquireStack();
   const { http, nodeVersionOk, PKI_OUT, SERVER } = await import("../lib/drm.mjs");

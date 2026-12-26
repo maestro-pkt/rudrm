@@ -7,16 +7,20 @@
  * recipientsFromMeta), validated locally (rulesProblems), and sent back as
  * POST /api/content / PATCH /api/content/:id bodies (rulesBody). Times are
  * minutes in the form and seconds on the wire. Validation here is only a
- * pre-send check for the editor's confirm dialog — server/utils/policy.ts
- * re-validates everything against the DB, so nothing here is advisory-only
- * in effect; keep the two in sync when adding rights fields.
+ * pre-send check, shown beside the form: server/utils/policy.ts decides, and
+ * checks everything again. Keep the two in sync when adding rights fields.
  */
 // The rules + recipients form shared by "New item" and the item page, and
 // its conversion to and from the API's shape (POST /api/content,
 // GET/PATCH /api/content/:id). Times are minutes in the form, seconds on
 // the wire.
+/** How strongly a device protects what it shows: E is enforced, D only deters. */
 export type Tier = "E" | "D";
-/** "12 paragraphs and 2 images", from GET /api/content/:id segments. */
+/**
+ * "12 paragraphs and 2 images", from GET /api/content/:id segments.
+ * Called by: pages/content/[id].vue.
+ * @param meta - the item, from GET /api/content/:id
+ */
 export function describeContent(meta: { contentType: string; segments: { kind: string; blockIndex?: number | null }[]; imageWidth?: number | null; imageHeight?: number | null }) {
   if (meta.contentType === "image") return `Image, ${meta.imageWidth} by ${meta.imageHeight} pixels`;
   if (meta.contentType === "text") return `${meta.segments.length} paragraphs of text`;
@@ -28,16 +32,20 @@ export function describeContent(meta: { contentType: string; segments: { kind: s
   return `Document: ${parts.join(" and ")}`;
 }
 
+/** The order tiers are listed and stored in. */
 export const TIER_ORDER: Tier[] = ["E", "D"];
+/** What each tier is called on screen. */
 export const TIER_NAMES: Record<Tier, string> = {
   E: "Managed device (Tier E)",
   D: "Any browser (Tier D)",
 };
+/** A line about each tier, under its checkbox in RulesEditor.vue. */
 export const TIER_HELP: Record<Tier, string> = {
   E: "Windows with the RUDRM agent. Screenshots and recording are blocked.",
   D: "Chrome or Edge with nothing installed. Watermarked and copy-blocked, but screenshots can't be stopped.",
 };
 
+/** What people may do with an item on one tier. */
 export interface Rights {
   canView: boolean;
   canClipWord: boolean;
@@ -48,6 +56,7 @@ export interface Rights {
   canRequestPrint: boolean;
   canAnnotate: boolean;
 }
+/** The columns of the rights table in RulesEditor.vue, in order. */
 export const RIGHT_LABELS: [keyof Rights, string][] = [
   ["canView", "View"],
   ["canClipWord", "Copy to Word"],
@@ -59,6 +68,7 @@ export const RIGHT_LABELS: [keyof Rights, string][] = [
   ["canAnnotate", "Annotate"],
 ];
 
+/** What RulesEditor.vue edits. */
 export interface RulesForm {
   notBefore: Date;
   notAfter: Date;
@@ -68,6 +78,7 @@ export interface RulesForm {
   rights: Record<Tier, Rights>;
 }
 
+/** One person in RecipientsEditor.vue. */
 export interface RecipientRow {
   email: string;
   displayName: string;
@@ -75,9 +86,17 @@ export interface RecipientRow {
   ttlMinutes: number | null; // null: the item's default
 }
 
-/** What a new item allows: viewing, and annotating, which is private to the viewer. */
+/**
+ * What a new item allows: viewing, and annotating, which is private to the viewer.
+ * Called by: defaultRules() and rulesFromMeta().
+ */
 const startRights = (): Rights => ({ canView: true, canClipWord: false, canClipPpt: false, canClipOutlook: false, canShare: false, canShareWhole: false, canRequestPrint: false, canAnnotate: true });
 
+/**
+ * The form for a new item: viewable from now for 30 days, on both tiers, with a 10 minute key
+ * lifetime.
+ * Called by: pages/content/new.vue.
+ */
 export function defaultRules(): RulesForm {
   const now = new Date();
   now.setSeconds(0, 0);
@@ -91,6 +110,12 @@ export function defaultRules(): RulesForm {
   };
 }
 
+/**
+ * The form for an existing item. A tier without a policy row gets the starting rights, so turning
+ * it on later has something to show.
+ * Called by: pages/content/[id].vue, when it loads or discards.
+ * @param meta - the item, from GET /api/content/:id
+ */
 export function rulesFromMeta(meta: any): RulesForm {
   const rights = { E: startRights(), D: startRights() } as Record<Tier, Rights>;
   for (const p of meta.policies ?? []) {
@@ -109,6 +134,12 @@ export function rulesFromMeta(meta: any): RulesForm {
   };
 }
 
+/**
+ * The people table for an existing item. An override equal to the item's default shows as
+ * "default".
+ * Called by: pages/content/[id].vue, when it loads or discards.
+ * @param meta - the item, from GET /api/content/:id
+ */
 export function recipientsFromMeta(meta: any): RecipientRow[] {
   return (meta.recipients ?? []).map((r: any) => ({
     email: r.email,
@@ -121,7 +152,13 @@ export function recipientsFromMeta(meta: any): RecipientRow[] {
   }));
 }
 
-/** Fields shared by create and PATCH. */
+/**
+ * Fields shared by create and PATCH.
+ * Tiers the item no longer allows are dropped from each person here.
+ * Called by: pages/content/new.vue and pages/content/[id].vue, on submit.
+ * @param r - the rules form
+ * @param recipients - the people table
+ */
 export function rulesBody(r: RulesForm, recipients: RecipientRow[]) {
   return {
     notBefore: r.notBefore.toISOString(),
@@ -138,7 +175,13 @@ export function rulesBody(r: RulesForm, recipients: RecipientRow[]) {
   };
 }
 
-/** Problems to fix before sending, in the order a person meets them. */
+/**
+ * Problems to fix before sending, in the order a person meets them.
+ * Called by: pages/content/new.vue and pages/content/[id].vue, on every edit.
+ * @param r - the rules form
+ * @param recipients - the people table
+ * @returns a sentence for each problem; empty when the form can be sent
+ */
 export function rulesProblems(r: RulesForm, recipients: RecipientRow[]): string[] {
   const out: string[] = [];
   if (!(r.notAfter > r.notBefore)) out.push("The end of the viewing window must be after its start.");

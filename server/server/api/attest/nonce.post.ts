@@ -10,6 +10,7 @@ import { devices } from "../../db/schema";
 import { issueNonce, NonceCapacityError } from "../../utils/attestation-nonces";
 import { assertUuid } from "../../utils/ids";
 
+/** The body: which enrolled device is about to sign. */
 interface NonceRequest {
   deviceId: string;
 }
@@ -20,6 +21,10 @@ interface NonceRequest {
  * out a single-use 60 s nonce (utils/attestation-nonces.ts, capped). No
  * credentials (mtls.ts exemption); a nonce reveals nothing - proof happens
  * in POST /api/attest. 400 missing deviceId, 404 not enrolled, 429 at cap.
+ *
+ * Called by: attest() in agent/src/attest.rs and DeviceApi::proof() in agent/src/device_api.rs, before
+ * every device-signed request.
+ * @returns `{ nonce }`.
  */
 export default defineEventHandler(async (event) => {
   const body = await readBody<NonceRequest>(event);

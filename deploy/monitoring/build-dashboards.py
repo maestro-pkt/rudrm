@@ -5,21 +5,37 @@ Edit this file, not the JSON: `python deploy/monitoring/build-dashboards.py`. If
 doesn't pick the files up (Windows bind mounts), POST /api/admin/provisioning/dashboards/reload.
 Metric names come from server/utils/metrics.ts, postgres_exporter and Vector. The audit and log
 dashboard lives in OpenSearch Dashboards (deploy/logging/opensearch/build-saved-objects.py).
+
+Run by: a developer, by hand; the JSON files it writes are committed, and Grafana loads them at start.
+
+The expressions are PromQL, Prometheus's query language: rate(x[5m]) is a counter's rise per second over
+5 minutes, increase() its whole rise, `sum by (label)` adds up per value of a label, and `or vector(0)`
+shows 0 instead of "no data". In a legend, {{name}} is filled in with that label's value. In this
+file's f-strings, {{ and }} stand for one brace each.
 """
 import json
 from pathlib import Path
 
 OUT = Path(__file__).parent / "grafana" / "dashboards"
+# The data source, by the uid in grafana/provisioning/datasources/prometheus.yml.
 DS = {"type": "prometheus", "uid": "rudrm-prom"}
 
 
 class Board:
+    """One dashboard being put together: add rows and panels in order, then write() it.
+
+    Grafana's page is a grid 24 units wide. Panels go left to right and wrap onto a new line, so the
+    caller only gives sizes. Used by: this script, below, once per dashboard.
+    """
+
     def __init__(self, uid, title, description, ds=DS, time_from="now-6h"):
+        """Start an empty dashboard. uid: its id and file name. time_from: the period first shown."""
         self.uid, self.title, self.description = uid, title, description
         self.ds, self.time_from = ds, time_from
         self.panels, self.y, self.x, self.row_h, self.next_id = [], 0, 0, 0, 1
 
     def _place(self, w, h):
+        """The grid position for the next panel, w wide and h high. Called by: _panel()."""
         if self.x + w > 24:
             self.x, self.y, self.row_h = 0, self.y + self.row_h, 0
         pos = {"x": self.x, "y": self.y, "w": w, "h": h}
@@ -28,6 +44,7 @@ class Board:
         return pos
 
     def row(self, title):
+        """Start a titled section on a new line. Called by: this script, below."""
         if self.x:
             self.x, self.y, self.row_h = 0, self.y + self.row_h, 0
         self.panels.append({"type": "row", "title": title, "id": self.next_id, "collapsed": False,
@@ -36,9 +53,16 @@ class Board:
         self.y += 1
 
     def _panel(self, kind, title, targets, w, h, unit, description, extra=None):
+        """Add one panel. Called by: stat(), ts() and table().
+
+        kind: Grafana's panel type. targets: (query, legend) pairs. unit: Grafana's name for the unit.
+        extra: more panel settings; a dictionary is merged into the setting of that name (one level
+        deep), anything else replaces it.
+        """
         p = {
             "type": kind, "title": title, "id": self.next_id, "datasource": self.ds,
             "description": description, "gridPos": self._place(w, h),
+            # refId names the queries A, B, C...: 65 is the letter A.
             "targets": [{"datasource": self.ds, "expr": e, "legendFormat": l, "refId": chr(65 + i)}
                         for i, (e, l) in enumerate(targets)],
             "fieldConfig": {"defaults": {"unit": unit}, "overrides": []},
@@ -54,12 +78,17 @@ class Board:
         self.panels.append(p)
 
     def _instant(self, expr, fmt=None):
+        """A query for the present value only, not a series over time. Called by: stat() and table()."""
         t = {"datasource": self.ds, "expr": expr, "refId": "A", "instant": True}
         if fmt:
             t["format"] = fmt
         return t
 
     def stat(self, title, expr, unit="short", description="", w=4, h=4, thresholds=None, instant=False):
+        """Add a panel with one big number. Called by: this script, below.
+
+        thresholds: (value, color) pairs, lowest first; the number is green below the first.
+        """
         steps = [{"color": "green", "value": None}] + [
             {"color": c, "value": v} for v, c in (thresholds or [])]
         self._panel("stat", title, [(expr, "")], w, h, unit, description, {
@@ -71,6 +100,11 @@ class Board:
         })
 
     def ts(self, title, targets, unit="short", description="", w=12, h=8, stack=False, bars=False, step=None):
+        """Add a chart over time. Called by: this script, below.
+
+        targets: (query, legend) pairs. stack: draw the series on top of each other. step: the time
+        between points, such as "1m"; Grafana chooses when it is None.
+        """
         self._panel("timeseries", title, targets, w, h, unit, description, {
             "fieldConfig": {"defaults": {"unit": unit, "custom": {
                 "drawStyle": "bars" if bars else "line", "lineWidth": 1,
@@ -86,6 +120,10 @@ class Board:
             self.panels[-1]["interval"] = step
 
     def table(self, title, expr, description="", w=12, h=8, unit="short", rename=None):
+        """Add a table with a row per result, highest count first. Called by: this script, below.
+
+        rename: new titles for columns, by their present name.
+        """
         value = "Value"
         self._panel("table", title, [(expr, "")], w, h, unit, description, {
             "targets": [self._instant(expr, "table")],
@@ -95,6 +133,7 @@ class Board:
         })
 
     def write(self):
+        """Save the dashboard as <uid>.json. Called by: this script, after each dashboard's panels."""
         board = {
             "uid": self.uid, "title": self.title, "description": self.description,
             "tags": ["rudrm"], "timezone": "browser", "schemaVersion": 39, "version": 1,
@@ -106,10 +145,17 @@ class Board:
         (OUT / f"{self.uid}.json").write_text(json.dumps(board, indent=2) + "\n", encoding="utf-8")
 
 
+# The period rate() looks back over; Grafana picks one that suits the zoom and the scrape interval.
 R = "[$__rate_interval]"
 
 
 def q(quantile, metric, by="", where=""):
+    """The PromQL for a percentile of a histogram metric; quantile 0.95 is the 95th.
+
+    Prometheus stores a histogram as counts of values up to each limit, labelled `le`.
+    by: a label to split by. where: a filter inside the braces.
+    Called by: this script, below.
+    """
     sel = f"{{{where}}}" if where else ""
     group = f"le{', ' + by if by else ''}"
     return f"histogram_quantile({quantile}, sum by ({group}) (rate({metric}_bucket{sel}{R})))"

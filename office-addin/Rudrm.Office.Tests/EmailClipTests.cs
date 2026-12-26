@@ -1,6 +1,9 @@
 // Protected clips in email (site/history/outlook-clip-design.md): finding the
 // marker in a message body, and the window that shows the content. The window
 // tests need no Outlook and no agent. Test plan: P14.
+//
+// MSTest runs every [TestMethod]; run them with `dotnet test office-addin/Rudrm.Office.Tests`,
+// as CI does.
 
 using System.Collections.Generic;
 using System.Drawing;
@@ -10,11 +13,17 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace Rudrm.Office.Tests
 {
+    /// <summary>ClipReference, ProtectedTextBox and ProtectedClipForm.</summary>
     [TestClass]
     public class EmailClipTests
     {
+        /// <summary>A content id for the markers.</summary>
         private const string Id = "0b8f2c1e-1111-4222-8333-444455556666";
 
+        /// <summary>
+        /// Repeats count once; a bad id, a bad range and a marker broken over two lines don't
+        /// count.
+        /// </summary>
         [TestMethod]
         public void FindsEachMarkerOnceAndIgnoresLookalikes()
         {
@@ -24,6 +33,7 @@ namespace Rudrm.Office.Tests
             Assert.AreEqual(0, ClipReference.Find(null).Count);
         }
 
+        /// <summary>Forty markers give only MaxPerMessage references.</summary>
         [TestMethod]
         public void CapsHowManyOneMessageCanOpen()
         {
@@ -32,6 +42,10 @@ namespace Rudrm.Office.Tests
             Assert.AreEqual(ClipReference.MaxPerMessage, ClipReference.Find(body).Count);
         }
 
+        /// <summary>
+        /// One clip with content and one refused clip: text, bold, picture and reason all show, and
+        /// the box stays read-only.
+        /// </summary>
         [TestMethod]
         public void ShowsTextFormattingAndPicturesInMemory()
         {
@@ -59,6 +73,7 @@ namespace Rudrm.Office.Tests
                 StringAssert.Contains(box.Text, "first bold word");
                 StringAssert.Contains(box.Text, "after picture");
                 StringAssert.Contains(box.Text, "Other - content is outside its access window");
+                // "\pict" is how RTF starts a picture.
                 StringAssert.Contains(box.Rtf, "\\pict");
                 box.Select(box.Text.IndexOf("bold"), 4);
                 Assert.IsTrue(box.SelectionFont.Bold);
@@ -69,6 +84,9 @@ namespace Rudrm.Office.Tests
             }
         }
 
+        /// <summary>
+        /// Keys that move get through; those that copy, cut, select or delete don't.
+        /// </summary>
         [TestMethod]
         public void OnlyNavigationKeysReachTheText()
         {
@@ -78,6 +96,9 @@ namespace Rudrm.Office.Tests
                 Assert.IsFalse(ProtectedTextBox.KeyAllowed(k), k.ToString());
         }
 
+        /// <summary>
+        /// Reading Handle makes the window without showing it, and it is protected already.
+        /// </summary>
         [TestMethod]
         public void TheWindowIsExcludedFromCaptureBeforeItShowsAnything()
         {

@@ -1,6 +1,11 @@
-// RUDRM holds no classical CA: the RUDRM PKI (or a company CA) issues every certificate a browser,
-// a person or the web server uses. This fails when a classical/ path, the old issuing scripts or a
-// classical CA's creation comes back into the repository.
+/**
+ * @module tests/unit/no-classical-ca.test
+ * RUDRM holds no classical CA: the RUDRM PKI (or a company CA) issues every certificate a browser,
+ * a person or the web server uses. This fails when a classical/ path, the old issuing scripts or a
+ * classical CA's creation comes back into the repository.
+ *
+ * Runs with `npm run test:unit` in tests/; it needs no running stack.
+ */
 import { execFileSync } from "node:child_process";
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -8,7 +13,9 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+/** This file, which has to name what it bans. */
 const self = "tests/unit/no-classical-ca.test.ts";
+/** What is looked for, with the name to report it by. */
 const banned: [string, RegExp][] = [
   ["a classical/ path", /(?<![\w-])classical[\/\\](ca|intermediate|server|users|ca-bundle\.pem|generations\.json)\b/],
   ["the old issuing script", /user-pki\.(sh|ps1)/],

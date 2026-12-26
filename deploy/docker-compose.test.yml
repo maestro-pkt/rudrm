@@ -21,6 +21,8 @@
 # mount the PKI, and a developer's deploy/.env must not leak its choice into the test stack.
 name: rudrm-test
 
+# `!override` replaces the list in docker-compose.yml. Without it Compose would merge the two, and the
+# test stack would also get the base file's mounts or ports.
 services:
   # Baked production build: server.mjs serves .output from the image, so no `npm run build`
   # at container start and no bind-mounted source. PKI_OUT inside is /pki (the test PKI).
@@ -29,6 +31,7 @@ services:
       context: ../server
       dockerfile: Dockerfile
       target: prod
+    # The base file's command installs and builds first; this image already has the build.
     command: ['npm', 'run', 'start']
     volumes: !override
       - ${PKI_DIR:?test.env must set PKI_DIR}:/pki:ro

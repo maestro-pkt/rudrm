@@ -1,5 +1,11 @@
+// A console program that tries out Rudrm.Office.Core without Office. Exit code 0 = passed, 1 = failed.
+//
 // Usage: Rudrm.Office.Smoke [word|ppt]
 //        Rudrm.Office.Smoke --squat-test   (P9-90; no rudrm-agent running)
+//        Rudrm.Office.Smoke --layout-test  (no agent needed)
+//
+// The two tests run in CI (.forgejo/workflows/ci.yml); the first form is run by hand, with a
+// running agent and a grant just made in the viewer:
 // hello -> pending -> redeem the newest grant -> open (lease + decrypt) ->
 // round-trip the package through JSON (as the document stores it) -> open
 // again (renewal) -> close.
@@ -21,11 +27,14 @@ internal static class Program
     /// AgentClient must refuse to send anything to it.
     /// </summary>
     /// <returns>0 on PASS, 1 on FAIL.</returns>
+    /// <remarks>Called by: Main() for --squat-test.</remarks>
     private static int SquatTest()
     {
         using (var server = new NamedPipeServerStream(AgentClient.PipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous))
         {
             string received = null;
+            // The false agent: waits for a client, notes what it receives and answers as if all is
+            // well.
             var serving = System.Threading.Tasks.Task.Run(() =>
             {
                 server.WaitForConnection();
@@ -46,6 +55,8 @@ internal static class Program
                 }
                 catch (AgentException e)
                 {
+                    // Any other error (a timeout, say) would not prove that the client looked at
+                    // who was there.
                     outcome = e.GetType().Name == "AgentUnavailableException" && e.Message == "the process serving the RUDRM pipe is not rudrm-agent"
                         ? "PASS: " + e.Message
                         : "FAIL: " + e.GetType().Name + ": " + e.Message;
@@ -60,9 +71,11 @@ internal static class Program
 
     /// <summary>Offline checks for layout, stitching, Flat OPC and temp files.</summary>
     /// <returns>0 when every check passes, 1 otherwise.</returns>
+    /// <remarks>Called by: Main() for --layout-test.</remarks>
     private static int LayoutTest()
     {
         var failures = 0;
+        // Prints one PASS or FAIL line and counts the failures.
         Action<string, bool> check = (name, ok) => { Console.WriteLine((ok ? "PASS " : "FAIL ") + name); if (!ok) failures++; };
 
         var blocks = new System.Collections.Generic.List<ClipBlock>
@@ -97,6 +110,7 @@ internal static class Program
         check("the signature changes when only a mark changes", a != RichLayout.Signature(blocks));
 
         // Pictures (step 3): tiles stitched at their offsets, a marker in the text, a stable hash.
+        // Makes a PNG of one plain color.
         Func<System.Drawing.Color, int, int, byte[]> tilePng = (c, w, h) =>
         {
             using (var bmp = new System.Drawing.Bitmap(w, h))
@@ -149,6 +163,7 @@ internal static class Program
             PictureTempFile.Use(data, p => { seen = p; read = System.IO.File.ReadAllBytes(p); return 0; });
             check("the temp file holds the picture while it is used", read != null && read.Length == 5 && read[4] == 5);
             check("the temp file is gone afterwards", seen != null && !System.IO.File.Exists(seen));
+            // The callback throws on purpose: the file must be removed all the same.
             try { PictureTempFile.Use<int>(data, p => { seen = p; throw new InvalidOperationException("x"); }); } catch (InvalidOperationException) { }
             check("the temp file is gone after a failure too", !System.IO.File.Exists(seen));
             var left = System.IO.Path.Combine(PictureTempFile.Folder, "left-over.png");
@@ -165,6 +180,7 @@ internal static class Program
     /// </summary>
     /// <param name="args">Mode flags as above.</param>
     /// <returns>0 on success, 1 on failure.</returns>
+    /// <remarks>Called by: Windows, when the program starts.</remarks>
     private static int Main(string[] args)
     {
         if (args.Length > 0 && args[0] == "--squat-test") return SquatTest();

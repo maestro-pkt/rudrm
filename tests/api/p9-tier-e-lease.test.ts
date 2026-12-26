@@ -1,13 +1,21 @@
-// site/verify/test-plan.md phase 9 - a browser Tier E lease needs the licensed device
-// to sign for the key the lease is wrapped to, on every request.
+/**
+ * @module tests/api/p9-tier-e-lease.test
+ * site/verify/test-plan.md phase 9 - a browser Tier E lease needs the licensed device
+ * to sign for the key the lease is wrapped to, on every request.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { generateKeyPairSync } from "node:crypto";
 import { beforeAll, describe, it } from "vitest";
 import { attestDevice, deviceKeyFor, deviceSigned, http, tierELeasePurpose } from "../lib/drm.mjs";
 import { createContent, deviceId, expectStatus, getJson, license, psql } from "./util";
 
 describe("P9 Tier E leases are proven by the device", () => {
+  /** device-01's id. */
   let dev: string;
+  /** Its attestation token. */
   let token: string;
+  /** alice's Tier E license, bound to that device. */
   let licenseId: string;
   let segmentIds: string[];
 
@@ -21,9 +29,23 @@ describe("P9 Tier E leases are proven by the device", () => {
     licenseId = lic.data.licenseId;
   });
 
+  /**
+   * A fresh ML-KEM-768 public key, as a JWK.
+   * Called by: P9-80, P9-81, P9-82, P9-83, P9-84 and P9-85.
+   */
   const kemKey = () => generateKeyPairSync("ml-kem-768").publicKey.export({ format: "jwk" }) as any;
+  /**
+   * The device's proof for a lease to this key.
+   * Called by: P9-80, P9-82, P9-83, P9-84 and P9-85.
+   *
+   * @param previousLeaseId - the lease it renews.
+   */
   const prove = (kem: any, previousLeaseId?: string) =>
     deviceSigned(dev, deviceKeyFor(), tierELeasePurpose(licenseId, kem.pub, segmentIds, previousLeaseId));
+  /**
+   * Asks for the lease; returns the response unchecked.
+   * Called by: P9-80, P9-81, P9-82, P9-83, P9-84 and P9-85.
+   */
   const post = (kem: any, extra: Record<string, unknown>) =>
     http("alice", "POST", "/api/lease", { licenseId, clientKemPub: kem, segmentIds, ...extra });
 

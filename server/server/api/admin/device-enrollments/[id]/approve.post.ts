@@ -14,6 +14,10 @@ import { assertUuid } from "../../../../utils/ids";
  * (utils/enrollment.ts admitDevice logic; under TPM "require" this approval
  * is the exemption). Admin cert only. 404 unknown id, 409 already decided
  * or a device with that key exists. Writes the device + audit row in one tx.
+ *
+ * Called by: decide() in app/components/DeviceAdmin.vue.
+ * @returns `{ deviceId }`, the new devices row.
+ * @throws 401 without a user certificate, 403 for a non-admin, 404, 409 (see above).
  */
 export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);

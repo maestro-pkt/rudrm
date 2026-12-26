@@ -35,8 +35,12 @@ use x509_cert::Certificate;
 /// The issuer CNs whose certificates count as RUDRM user certificates: the
 /// subjects of the certificates in the configured CA bundle, without the
 /// Services CA, which certifies servers. With no readable bundle, none.
+///
+/// Called by: follow_identity() in pipe.rs, and the `user` command in main.rs.
 pub fn trusted_issuer_cns(ca_bundle: Option<&std::path::Path>) -> Vec<String> {
     let mut cns = Vec::new();
+    // `ca_bundle.map(read)` is "maybe a path" turned into "maybe a read result"; anything but a
+    // successful read ends here with the empty list.
     let Some(Ok(bytes)) = ca_bundle.map(std::fs::read) else { return cns };
     for block in pem::parse_many(&bytes).unwrap_or_default() {
         let Ok(cert) = Certificate::from_der(block.contents()) else { continue };
@@ -50,11 +54,17 @@ pub fn trusted_issuer_cns(ca_bundle: Option<&std::path::Path>) -> Vec<String> {
 }
 
 /// Puts the certificate that was issued last first.
+///
+/// `T` is whatever travels along with each candidate.
+///
+/// Called by: usable_contexts(), and a test.
 fn newest_first<T>(found: &mut [(Candidate, T)]) {
     found.sort_by_key(|(c, _)| std::cmp::Reverse(c.not_before));
 }
 
 /// The emails, sorted and each once.
+///
+/// Called by: list() and find_all(), and a test.
 fn people(emails: impl Iterator<Item = String>) -> Vec<String> {
     let mut v: Vec<String> = emails.collect();
     v.sort();
@@ -77,13 +87,19 @@ pub struct UserCert {
 /// What a store entry tells us before we try its key.
 #[derive(Debug, PartialEq)]
 struct Candidate {
+    /// The certificate's common name: whose it is.
     email: String,
+    /// Start of its validity, in Unix seconds.
     not_before: u64,
+    /// End of its validity, in Unix seconds.
     not_after: u64,
 }
 
-// Returns None for anything that isn't a RUDRM user certificate; `?` works on
-// Option too ("if None, return None").
+/// Reads a certificate, and returns None for anything that isn't a RUDRM user certificate,
+/// meaning one whose issuer isn't in `issuers`. (`?` works on Option too: "if None, return
+/// None".)
+///
+/// Called by: usable_contexts(), and a test.
 fn candidate_from_der(der: &[u8], issuers: &[String]) -> Option<Candidate> {
     let cert = Certificate::from_der(der).ok()?;
     let tbs = cert.tbs_certificate();
@@ -100,6 +116,9 @@ fn candidate_from_der(der: &[u8], issuers: &[String]) -> Option<Candidate> {
     })
 }
 
+/// The CN (common name) of a certificate's subject or issuer, if it has one.
+///
+/// Called by: trusted_issuer_cns() and candidate_from_der().
 fn common_name(name: &x509_cert::name::Name) -> Option<String> {
     // RFC 4514 string, e.g. "CN=alice@rudrm.test,O=RUDRM Test".
     let s = name.to_string();
@@ -108,6 +127,12 @@ fn common_name(name: &x509_cert::name::Name) -> Option<String> {
 
 /// Picks one certificate from the usable ones (already filtered for issuer,
 /// dates and a private key).
+///
+/// Called by: resolve_choice() and find_all().
+///
+/// # Errors
+/// `Err`, worded for the person, if `wanted` isn't there, or nobody was named and there isn't
+/// exactly one.
 // `'a`: the returned reference points into `usable`, not into `wanted`. The
 // `match` on a slice has cases for empty, exactly one, and several.
 fn choose<'a>(usable: &'a [String], wanted: Option<&str>) -> Result<&'a String, String> {
@@ -133,6 +158,13 @@ fn choose<'a>(usable: &'a [String], wanted: Option<&str>) -> Result<&'a String, 
 }
 
 /// Which person to act for, given the usable certificates (`list`).
+///
+/// `pinned` comes from the command line or the environment, `registered` from the registry.
+///
+/// Called by: follow_identity() in pipe.rs, and `user list` in main.rs.
+///
+/// # Errors
+/// `Err` if the chosen person has no usable certificate, or a choice is needed.
 pub fn resolve_choice(pinned: Option<&str>, registered: Option<&str>, usable: &[String]) -> Result<String, String> {
     if let Some(p) = pinned {
         return choose(usable, Some(p)).cloned();
@@ -147,14 +179,25 @@ pub fn resolve_choice(pinned: Option<&str>, registered: Option<&str>, usable: &[
 
 /// Emails of the usable RUDRM certificates in CurrentUser\My, sorted and
 /// without duplicates.
+///
+/// Called by: follow_identity() in pipe.rs, and `user list` and `user set` in main.rs.
+///
+/// # Errors
+/// `Err` if the certificate store can't be read.
 pub fn list(issuers: &[String]) -> Result<Vec<String>, String> {
     Ok(people(usable_contexts(issuers)?.into_iter().map(|(c, _)| c.email)))
 }
 
-// `type` is a typedef / using alias: what is known about it, then certificate and private key handle.
+/// One usable certificate: what is known about it, then the certificate and the handle to its
+/// private key. (`type` is a typedef / using alias.)
 type Usable = (Candidate, (rustls_cng::cert::CertContext, rustls_cng::key::NCryptKey));
 
 /// The usable certificates, newest first.
+///
+/// Called by: list(), newest() and find_all().
+///
+/// # Errors
+/// `Err` if the certificate store can't be read.
 fn usable_contexts(issuers: &[String]) -> Result<Vec<Usable>, String> {
     let store = CertStore::open(CertStoreType::CurrentUser, "my").map_err(|e| format!("opening CurrentUser\\My: {e}"))?;
     // Every certificate, filtered in `candidate_from_der`: searching the store
@@ -179,18 +222,28 @@ fn usable_contexts(issuers: &[String]) -> Result<Vec<Usable>, String> {
     Ok(usable)
 }
 
+/// SHA-256 of a certificate as upper-case hex.
+///
+/// Called by: newest() and find_all().
 fn fingerprint(der: &[u8]) -> String {
     // Each hash byte as two hex digits, joined.
     Sha256::digest(der).iter().map(|b| format!("{b:02X}")).collect()
 }
 
 /// The fingerprint of the person's newest usable certificate, to notice a new one.
+///
+/// Called by: follow_identity() in pipe.rs, on every look.
 pub fn newest(email: &str, issuers: &[String]) -> Option<String> {
     let found = usable_contexts(issuers).ok()?;
     found.iter().find(|(c, _)| c.email.eq_ignore_ascii_case(email)).map(|(_, (ctx, _))| fingerprint(ctx.as_der()))
 }
 
 /// The person's certificates and their CNG keys, newest first. At least one.
+///
+/// Called by: follow_identity() in pipe.rs, when the person or their newest certificate changed.
+///
+/// # Errors
+/// `Err` if the store can't be read, or choose() finds nobody.
 pub fn find_all(wanted: Option<&str>, issuers: &[String]) -> Result<Vec<UserCert>, String> {
     let usable = usable_contexts(issuers)?;
     let emails = people(usable.iter().map(|(c, _)| c.email.clone()));
@@ -209,14 +262,19 @@ pub fn find_all(wanted: Option<&str>, issuers: &[String]) -> Result<Vec<UserCert
         .collect())
 }
 
+/// No certificate store needed: the certificates are files in tests-fixtures.
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Owned strings from literals.
+    ///
+    /// Called by: the tests below.
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
     }
 
+    /// None, one and several certificates, with and without a name.
     #[test]
     fn choose_rules() {
         assert_eq!(choose(&s(&["a@x.test"]), None).unwrap(), "a@x.test");
@@ -227,6 +285,7 @@ mod tests {
         assert!(choose(&many, Some("c@x.test")).unwrap_err().contains("found: a@x.test, b@x.test"));
     }
 
+    /// Pinned beats registered beats "the only one".
     #[test]
     fn resolve_choice_order() {
         let many = s(&["a@x.test", "b@x.test"]);
@@ -239,12 +298,17 @@ mod tests {
 
     // tests-fixtures/: a bundle holding the old PKI (intermediate and root) and the new one (Users
     // CA, Services CA and root), and certificates for one person from each issuer.
+    /// The bundle's path.
     const BUNDLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests-fixtures/ca-bundle.pem");
 
+    /// A PEM file's text as the binary certificate.
+    ///
+    /// Called by: a_bundle_with_old_and_new_roots().
     fn der(pem: &str) -> Vec<u8> {
         pem::parse(pem).unwrap().into_contents()
     }
 
+    /// Both of one person's certificates count, whichever CA issued them.
     #[test]
     fn a_bundle_with_old_and_new_roots() {
         let issuers = trusted_issuer_cns(Some(std::path::Path::new(BUNDLE)));
@@ -256,11 +320,13 @@ mod tests {
         assert_eq!(candidate_from_der(&der(include_str!("../tests-fixtures/alice-services.crt")), &issuers), None);
     }
 
+    /// Without a bundle nobody is trusted.
     #[test]
     fn only_the_bundle_says_who_issues() {
         assert!(trusted_issuer_cns(None).is_empty());
     }
 
+    /// Newest first, and still one person.
     #[test]
     fn old_and_new_certificate_for_one_person() {
         let c = |email: &str, not_before| Candidate { email: email.into(), not_before, not_after: u64::MAX };

@@ -1,9 +1,8 @@
 /**
  * @module utils/metadata
  * Creator-supplied tag:value notes stored with a content item (shown to
- * anyone who can open it). Validated here so creation and edits share one
- * set of bounds; callers turn the thrown Error into a 400.
- * Creator-supplied tag:value notes stored with a content item.
+ * anyone who can open it). Set at creation (api/content.post.ts), which turns
+ * the thrown Error into a 400.
  */
 /** Maximum tag:value entries per item. */
 export const MAX_METADATA = 50;
@@ -15,6 +14,7 @@ export const MAX_VALUE = 1000;
 /**
  * Validates creator metadata: null/undefined means none; entries are trimmed
  * and bounds-checked (at most MAX_METADATA entries).
+ * Called by: api/content.post.ts.
  * @param input - untrusted request input.
  * @returns the normalized [{tag, value}] list.
  * @throws Error naming the first violation (callers answer 400).

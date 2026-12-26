@@ -1,6 +1,11 @@
-// Phase 1+ (T-31/T-32) unit tests: rate-limit groups/buckets, image caps,
-// font cache identity, SSE cap. Live behavior (429s over HTTP, quota 413)
-// stays in tests/api/p9-rate-limit.test.ts; here we pin the pure cores.
+/**
+ * @module tests/unit/rate-content-sse.test
+ * Phase 1+ (T-31/T-32) unit tests: rate-limit groups/buckets, image caps,
+ * font cache identity, SSE cap. Live behavior (429s over HTTP, quota 413)
+ * stays in tests/api/p9-rate-limit.test.ts; here we pin the pure cores.
+ *
+ * Runs with `npm run test:unit` in tests/; it needs no running stack.
+ */
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../../server/server/db/index.ts", () => ({ db: {} }));

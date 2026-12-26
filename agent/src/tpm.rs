@@ -36,16 +36,24 @@ pub enum TpmAlg {
 /// A non-exportable key inside the TPM, reached through CNG's platform
 /// crypto provider. Owns the CNG handle; `Drop` frees it.
 pub struct TpmKey {
+    /// Windows' reference to the open key; 0 when there is none.
     key: NCRYPT_KEY_HANDLE,
 }
 
 // CNG key handles may be used from any thread.
+// SAFETY: Windows documents these handles as usable from any thread, and this type changes its
+// handle only in delete(), which owns the whole object.
 unsafe impl Send for TpmKey {}
+// SAFETY: as above.
 unsafe impl Sync for TpmKey {}
 
+/// Closes the handle. The key itself stays in the TPM.
 impl Drop for TpmKey {
+    /// Called by: Rust, when a `TpmKey` goes out of scope.
     fn drop(&mut self) {
         if !self.key.is_invalid() {
+            // SAFETY: the handle is open, is owned by this object and is freed only here
+            // (delete() clears it).
             unsafe {
                 let _ = NCryptFreeObject(self.key.into());
             }
@@ -53,11 +61,10 @@ impl Drop for TpmKey {
     }
 }
 
-/// Plain words for the errors a person can do something about.
-// Translate common error codes. `match` works on numbers like `switch`, and here
-// produces a value.
-/// Plain words for the TPM errors a person can act on (lockout, no TPM, not
-/// ready), with the raw code appended for support.
+/// Plain words for the TPM errors a person can act on (lockout, no TPM, not ready), with the raw
+/// code appended for support. `hr` is an HRESULT, Windows' 32-bit error code.
+///
+/// Called by: failed() and state_of() here, and attestation.rs.
 pub fn tpm_error_message(hr: i32) -> String {
     let what = match hr as u32 {
         0x8028_0921 => "the TPM is in dictionary-attack lockout; wait, or reset it in Windows Security",
@@ -70,6 +77,7 @@ pub fn tpm_error_message(hr: i32) -> String {
 
 // Returns a LAMBDA that formats an error, for use as `.map_err(failed("..."))`.
 // `'_`: the lambda borrows `doing`.
+/// Called by: the `TpmKey` methods.
 fn failed(doing: &str) -> impl Fn(windows::core::Error) -> String + '_ {
     move |e| format!("{doing}: {}", tpm_error_message(e.code().0))
 }
@@ -87,15 +95,24 @@ pub enum TpmState {
 
 /// Which TPM this machine has.
 ///
+/// Called by: tpm_present(), load_or_create_keys() in enroll.rs, and run_once() in
+/// enroll_client.rs.
+///
 /// # Errors
 /// `Err` when Windows can't say (its TPM service isn't up yet, for example).
 /// That is not "none": a machine must not get a key outside its TPM because of it.
 pub fn tpm_state() -> Result<TpmState, String> {
     let mut info = TPM_DEVICE_INFO::default();
+    // SAFETY: the pointer is to a local struct, and the size passed with it is that struct's
+    // size.
     let rc = unsafe { Tbsi_GetDeviceInfo(std::mem::size_of::<TPM_DEVICE_INFO>() as u32, std::ptr::addr_of_mut!(info).cast()) };
     state_of(rc, info.tpmVersion)
 }
 
+/// What Windows' answer means: its return code `rc`, and the version it filled in. Separate from
+/// tpm_state() so it can be tested without a TPM.
+///
+/// Called by: tpm_state().
 fn state_of(rc: u32, version: u32) -> Result<TpmState, String> {
     match (rc, version) {
         (0, TPM_VERSION_20) => Ok(TpmState::V20),
@@ -107,13 +124,23 @@ fn state_of(rc: u32, version: u32) -> Result<TpmState, String> {
 }
 
 /// A TPM 2.0 is there and enabled.
+///
+/// Called by: the native host's `device-status` message (main.rs), and a test.
 pub fn tpm_present() -> bool {
     tpm_state() == Ok(TpmState::V20)
 }
 
+/// Making, finding and using keys.
 impl TpmKey {
     // Open provider, open key, free provider.
     /// The key called `name`, which must exist.
+    ///
+    /// `machine`: look among the machine's keys rather than the user's.
+    ///
+    /// Called by: load_keys() and load_or_create_keys() in enroll.rs.
+    ///
+    /// # Errors
+    /// `Err` if there is no TPM, or no such key.
     pub fn open(name: &str, machine: bool) -> Result<Self, String> {
         let name_w = HSTRING::from(name);
         let mut flags = NCRYPT_SILENT_FLAG;
@@ -121,9 +148,13 @@ impl TpmKey {
             flags |= NCRYPT_MACHINE_KEY_FLAG;
         }
         let mut provider = NCRYPT_PROV_HANDLE::default();
+        // SAFETY: the call writes the handle into a local.
         unsafe { NCryptOpenStorageProvider(&mut provider, MS_PLATFORM_CRYPTO_PROVIDER, 0) }.map_err(failed("opening the TPM"))?;
         let mut key = NCRYPT_KEY_HANDLE::default();
+        // SAFETY: the provider is open and the name is NUL-terminated and outlives the call.
         let opened = unsafe { NCryptOpenKey(provider, &mut key, PCWSTR(name_w.as_ptr()), CERT_KEY_SPEC(0), flags) };
+        // SAFETY: the provider was opened above and is freed once. An open key doesn't need it
+        // any more.
         unsafe {
             let _ = NCryptFreeObject(provider.into());
         }
@@ -133,6 +164,12 @@ impl TpmKey {
 
     /// The key called `name`, created if it isn't there. `machine` keys belong
     /// to the machine (SYSTEM and Administrators) and need elevation to make.
+    ///
+    /// Called by: make_keys() and load_or_create_keys() in enroll.rs, Attestor::open() in
+    /// attestation.rs, and tests.
+    ///
+    /// # Errors
+    /// `Err` if the TPM can't be used, or refuses to make the key.
     pub fn open_or_create(name: &str, alg: TpmAlg, machine: bool) -> Result<Self, String> {
         let name_w = HSTRING::from(name);
         let mut flags = NCRYPT_SILENT_FLAG;
@@ -140,11 +177,14 @@ impl TpmKey {
             flags |= NCRYPT_MACHINE_KEY_FLAG;
         }
         let mut provider = NCRYPT_PROV_HANDLE::default();
+        // SAFETY: the call writes the handle into a local.
         unsafe { NCryptOpenStorageProvider(&mut provider, MS_PLATFORM_CRYPTO_PROVIDER, 0) }.map_err(failed("opening the TPM"))?;
         // A lambda that is called immediately (note the `()` at the end). It lets `?` and
         // `return` leave just the lambda, so the provider below is always freed.
         let result = (|| {
             let mut key = NCRYPT_KEY_HANDLE::default();
+            // SAFETY: the provider stays open until after this lambda, and the name outlives the
+            // call.
             match unsafe { NCryptOpenKey(provider, &mut key, PCWSTR(name_w.as_ptr()), CERT_KEY_SPEC(0), flags) } {
                 Ok(()) => return Ok(Self { key }),
                 // "No such key" is the one error that means "go on and create it".
@@ -156,6 +196,7 @@ impl TpmKey {
                 TpmAlg::Rsa2048 | TpmAlg::Attestation => NCRYPT_RSA_ALGORITHM,
             };
             let create_flags = if machine { NCRYPT_MACHINE_KEY_FLAG } else { NCRYPT_FLAGS(0) };
+            // SAFETY: as above; the new handle goes into a local.
             unsafe { NCryptCreatePersistedKey(provider, &mut key, algorithm, PCWSTR(name_w.as_ptr()), CERT_KEY_SPEC(0), create_flags) }
                 .map_err(failed("creating a TPM key"))?;
             // Dropped (and so freed) if it can't be finished.
@@ -163,6 +204,7 @@ impl TpmKey {
             // The RSA key is for decryption only (sealing), 2048 bits.
             if alg == TpmAlg::Rsa2048 {
                 let set = |property: PCWSTR, value: u32| {
+                    // SAFETY: the key is open and the value is a live 4-byte slice.
                     unsafe { NCryptSetProperty(created.key.into(), property, &value.to_le_bytes(), NCRYPT_SILENT_FLAG) }
                         .map_err(failed("setting up a TPM key"))
                 };
@@ -174,16 +216,21 @@ impl TpmKey {
                 for (property, value) in [
                     (NCRYPT_LENGTH_PROPERTY, 2048),
                     (NCRYPT_PCP_KEY_USAGE_POLICY_PROPERTY, NCRYPT_PCP_IDENTITY_KEY),
+                    // 0x14 is TPM_ALG_RSASSA, 0x0b on the next line TPM_ALG_SHA256.
                     (NCRYPT_PCP_RSA_SCHEME_PROPERTY, 0x14),
                     (NCRYPT_PCP_RSA_SCHEME_HASH_ALG_PROPERTY, 0x0b),
                 ] {
+                    // SAFETY: as above.
                     unsafe { NCryptSetProperty(created.key.into(), property, &value.to_le_bytes(), NCRYPT_SILENT_FLAG) }
                         .map_err(failed("setting up a TPM key"))?;
                 }
             }
+            // SAFETY: the key is open. Only this call makes the key in the TPM; until then it was
+            // a description.
             unsafe { NCryptFinalizeKey(created.key, NCRYPT_SILENT_FLAG) }.map_err(failed("creating a TPM key"))?;
             Ok(created)
         })();
+        // SAFETY: the provider was opened above and is freed once, after its last use.
         unsafe {
             let _ = NCryptFreeObject(provider.into());
         }
@@ -191,10 +238,16 @@ impl TpmKey {
     }
 
     /// The P-256 public key.
+    ///
+    /// Called by: run_once() in enroll_client.rs, and tests.
+    ///
+    /// # Errors
+    /// `Err` if the key is not P-256 or can't be read.
     pub fn public_spki_der(&self) -> Result<Vec<u8>, String> {
         // BCRYPT_ECCKEY_BLOB: magic, key length (32), X, Y.
         let mut blob = [0u8; 8 + 64];
         let mut len = 0u32;
+        // SAFETY: `blob` is a live buffer passed with its length.
         unsafe { NCryptExportKey(self.key, None, BCRYPT_ECCPUBLIC_BLOB, None, Some(&mut blob), &mut len, NCRYPT_SILENT_FLAG) }
             .map_err(failed("reading the TPM public key"))?;
         if len as usize != blob.len() || blob[4..8] != 32u32.to_le_bytes() {
@@ -203,17 +256,19 @@ impl TpmKey {
         Ok([&P256_SPKI_PREFIX[..], &blob[8..]].concat())
     }
 
-    /// ECDSA over SHA-256(data), r||s.
-    // "p1363" is the fixed 64-byte r||s signature layout (not DER).
-/// ECDSA P-256 signature over SHA-256(`data`), in P1363 `r || s` form
-/// (64 bytes, not DER) — the encoding the server verifies for the TPM half.
-///
-/// # Errors
-/// `Err` if the key is not P-256 or the TPM refuses to sign.
+    /// ECDSA P-256 signature over SHA-256(`data`), in P1363 `r || s` form (64 bytes, not DER) —
+    /// the encoding the server verifies for the TPM half.
+    ///
+    /// Called by: EnrolledSigner::sign() in device_service.rs, run_once() in enroll_client.rs,
+    /// and tests.
+    ///
+    /// # Errors
+    /// `Err` if the key is not P-256 or the TPM refuses to sign.
     pub fn sign_sha256_p1363(&self, data: &[u8]) -> Result<[u8; 64], String> {
         let digest = Sha256::digest(data);
         let mut signature = [0u8; 64];
         let mut len = 0u32;
+        // SAFETY: the hash and the signature are live buffers passed with their lengths.
         unsafe { NCryptSignHash(self.key, None, digest.as_slice(), Some(&mut signature), &mut len, NCRYPT_SILENT_FLAG) }
             .map_err(failed("signing with the TPM"))?;
         if len != 64 {
@@ -222,18 +277,22 @@ impl TpmKey {
         Ok(signature)
     }
 
-    // "Seal": encrypt so that only this TPM can decrypt. OAEP is the RSA padding.
-/// Seals `plain` so only this TPM can open it (RSA-OAEP with SHA-256).
-///
-/// This is how the ML-DSA seed rests on disk: sealed here at enrollment,
-/// unsealed by the device service on each start.
-///
-/// # Errors
-/// `Err` if the key cannot encrypt or the plaintext is too long.
+    /// Seals `plain`: encrypts it so that only this TPM can open it (RSA with OAEP padding and
+    /// SHA-256).
+    ///
+    /// This is how the ML-DSA seed rests on disk: sealed once, when the service makes the keys,
+    /// and unsealed on each start.
+    ///
+    /// Called by: make_keys() in enroll.rs, and a test.
+    ///
+    /// # Errors
+    /// `Err` if the key cannot encrypt or the plaintext is too long.
     pub fn encrypt_oaep_sha256(&self, plain: &[u8]) -> Result<Vec<u8>, String> {
         let padding = oaep_sha256();
         let mut out = vec![0u8; 512];
         let mut len = 0u32;
+        // SAFETY: `padding` and both buffers outlive the call, and each buffer is passed with its
+        // length.
         unsafe {
             NCryptEncrypt(
                 self.key,
@@ -249,15 +308,17 @@ impl TpmKey {
         Ok(out)
     }
 
-    // "Unseal". The output buffer is wiped when destroyed.
-/// Unseals `sealed` with this TPM; the plaintext is wiped on drop.
-///
-/// # Errors
-/// `Err` if the blob was not sealed for this TPM/key or decryption fails.
+    /// Unseals `sealed` with this TPM; the plaintext is wiped on drop.
+    ///
+    /// Called by: load_keys() and make_keys() in enroll.rs, and a test.
+    ///
+    /// # Errors
+    /// `Err` if the blob was not sealed for this TPM/key or decryption fails.
     pub fn decrypt_oaep_sha256(&self, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, String> {
         let padding = oaep_sha256();
         let mut out = Zeroizing::new(vec![0u8; 512]);
         let mut len = 0u32;
+        // SAFETY: as in encrypt_oaep_sha256().
         unsafe {
             NCryptDecrypt(
                 self.key,
@@ -273,16 +334,18 @@ impl TpmKey {
         Ok(out)
     }
 
-    /// Removes the key from the TPM's store.
-    // `self` by value: this consumes the object, so the compiler forbids using the
-    // key afterwards.
-/// Removes the key from the TPM's store. Consumes `self`.
-///
-/// # Errors
-/// `Err` if the TPM refuses to delete the key.
+    /// Removes the key from the TPM's store. Takes `self` by value, which consumes the object, so
+    /// the compiler forbids using the key afterwards.
+    ///
+    /// Called by: load_or_create_keys() in enroll.rs, to clean up after a failure, and tests.
+    ///
+    /// # Errors
+    /// `Err` if the TPM refuses to delete the key.
     pub fn delete(mut self) -> Result<(), String> {
         // NCryptDeleteKey frees the handle when it succeeds. The TPM provider
         // refuses the silent flag here (NTE_BAD_FLAGS).
+        // SAFETY: the key is open and owned by this object. On success the handle is cleared
+        // below, so `Drop` doesn't free it a second time.
         unsafe { NCryptDeleteKey(self.key, 0) }.map_err(failed("deleting a TPM key"))?;
         self.key = NCRYPT_KEY_HANDLE::default();
         Ok(())
@@ -290,14 +353,19 @@ impl TpmKey {
 }
 
 // The C padding-parameters struct.
+/// The C struct that says "OAEP with SHA-256, no label".
+///
+/// Called by: encrypt_oaep_sha256() and decrypt_oaep_sha256().
 fn oaep_sha256() -> BCRYPT_OAEP_PADDING_INFO {
     BCRYPT_OAEP_PADDING_INFO { pszAlgId: BCRYPT_SHA256_ALGORITHM, pbLabel: std::ptr::null_mut(), cbLabel: 0 }
 }
 
+/// The first two run anywhere on Windows; the ignored ones need a TPM.
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// "Windows can't say" is an error, not "no TPM".
     #[test]
     fn only_a_missing_or_old_tpm_counts_as_none() {
         assert_eq!(state_of(0, 2), Ok(TpmState::V20));
@@ -308,6 +376,7 @@ mod tests {
         assert!(state_of(0, 0).is_err());
     }
 
+    /// Known codes get plain words, and every code is shown.
     #[test]
     fn tpm_error_message_names_lockout() {
         let m = tpm_error_message(0x8028_0921u32 as i32);
@@ -319,6 +388,7 @@ mod tests {
 
     // These need a TPM (the test VM): `cargo test -- --ignored tpm_`. They
     // create user-scope keys named RUDRM-Test-* and delete them.
+    /// Another library (`p256`) accepts the public key and the signature.
     #[test]
     #[ignore = "needs a TPM"]
     fn tpm_sign_verifies() {
@@ -337,6 +407,7 @@ mod tests {
         verifier.verify(b"nonce\npurpose", &p256::ecdsa::Signature::from_slice(&sig).unwrap()).unwrap();
     }
 
+    /// What was sealed opens again; a changed blob doesn't.
     #[test]
     #[ignore = "needs a TPM"]
     fn tpm_seal_round_trip() {

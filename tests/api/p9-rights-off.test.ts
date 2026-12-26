@@ -1,19 +1,38 @@
-// Threat model T-46: switching a right off takes back what was already given
-// under it. Before 2026-12-23 a policy edit only revoked access whose person or
-// tier was gone, so an existing clip kept renewing after "Clip to Word" went
-// off, and a share outlived the right to share.
+/**
+ * @module tests/api/p9-rights-off.test
+ * Threat model T-46: switching a right off takes back what was already given
+ * under it. Before 2026-12-23 a policy edit only revoked access whose person or
+ * tier was gone, so an existing clip kept renewing after "Clip to Word" went
+ * off, and a share outlived the right to share.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { spawn } from "node:child_process";
 import { beforeAll, describe, expect, it } from "vitest";
 import { clipLease, CONTAINERS, deviceKeyFor, deviceSigned, emails, http, lease, openEvents } from "../lib/drm.mjs";
 import { createContent, deviceId, expectStatus, getJson, license, psql } from "./util";
 
+/** Those whom things are shared with. */
 type Person = "bob" | "carol";
+/**
+ * Tier D with every right on, except those changed by `off`.
+ * Called by: makeItem(), P9-108, P9-110, P9-111, P9-113 and P9-115.
+ */
 const rights = (off: Record<string, boolean> = {}) => [
   { tier: "D", canView: true, canClipWord: true, canClipPpt: true, canShare: true, canShareWhole: true, ...off },
 ];
+/** The range of a whole item. */
 const WHOLE = { kind: "whole" };
+/**
+ * The range of some segments, both ends included.
+ * Called by: P9-110, P9-112 and P9-115.
+ */
 const part = (startIndex: number, endIndex: number) => ({ kind: "range", startIndex, endIndex });
 
+/**
+ * An item with every right on, addressed to bob on Tier D.
+ * Called by: P9-108, P9-109, P9-110, P9-111, P9-112 and other tests here.
+ */
 const makeItem = () =>
   createContent("alice", "text-basic.json", {
     allowedTiers: ["D"],
@@ -21,12 +40,20 @@ const makeItem = () =>
     recipients: [{ email: emails.bob(), allowedTiers: ["D"] }],
   });
 
+/**
+ * Edits alice's item; returns what that revoked.
+ * Called by: P9-108, P9-110, P9-111, P9-112, P9-113 and other tests here.
+ */
 async function edit(id: string, body: Record<string, unknown>) {
   const res = await http("alice", "PATCH", `/api/content/${id}`, body);
   expectStatus(res, 200);
   return res.data as { revokedLicenses: string[]; revokedShares: string[] };
 }
 
+/**
+ * Shares an item on Tier D; returns the share's id.
+ * Called by: P9-110, P9-112, P9-113, P9-114 and P9-115.
+ */
 async function share(from: "alice" | "bob", to: Person, contentId: string, range: object): Promise<string> {
   const res = await http(from, "POST", "/api/share", { contentId, sharedToEmail: emails[to](), tier: "D", range });
   expectStatus(res, 200);
@@ -39,6 +66,12 @@ describe("P9 switching a right off", () => {
     dev = await deviceId();
   });
 
+  /**
+   * bob clips the whole item to an app.
+   * Called by: P9-108, P9-109 and P9-113.
+   *
+   * @returns the clip license's id, and `renew`, which asks for a lease on it.
+   */
   async function clip(contentId: string, targetApp: "word" | "ppt") {
     const grant = await http("bob", "POST", "/api/clip", { contentId, tier: "D", targetApp, range: WHOLE });
     expectStatus(grant, 200);
@@ -166,6 +199,7 @@ describe("P9 switching a right off", () => {
     const edit = spawn("docker", ["exec", "-i", CONTAINERS.postgres, "psql", "-U", "drm", "-d", "drm", "-v", "ON_ERROR_STOP=1"]);
     const done = new Promise<number | null>((resolve) => edit.on("close", resolve));
     const locked = new Promise<void>((resolve) => edit.stdout.on("data", (d) => String(d).includes("locked") && resolve()));
+    // psql reads a backslash command only at the start of a line.
     edit.stdin.end(sql.replace(/^ +/gm, ""));
     await Promise.race([locked, done.then((code) => Promise.reject(new Error(`psql ended early (${code})`)))]);
     const res = await http("bob", "POST", "/api/share", { contentId: item.id, sharedToEmail: emails.carol(), tier: "D", range: WHOLE });

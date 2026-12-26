@@ -1,15 +1,28 @@
-// server/utils/boot-log.ts: replaying a device's TCG boot log against its quote
-// and judging the boot settings (site/history/tpm-attestation-design.md). The
-// log is the client's; only what replays to the quoted PCRs may be believed.
+/**
+ * @module tests/unit/boot-log.test
+ * server/utils/boot-log.ts: replaying a device's TCG boot log against its quote
+ * and judging the boot settings (site/history/tpm-attestation-design.md). The
+ * log is the client's; only what replays to the quoted PCRs may be believed.
+ *
+ * Runs with `npm run test:unit` in tests/; it needs no running stack.
+ */
 import { createHash, randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { EV, bootAuthority, bootConfigEvent, bootLog, bootQuote, dbVariable, goodBoot, secureBootEvent } from "../lib/tpm.mjs";
 
 const { evaluateBootLog } = await import("../../server/server/utils/boot-log.ts");
 
+/**
+ * The verdict on a log that is quoted honestly.
+ * Called by: the "boot policy" tests and the "forged boot logs" tests.
+ */
 const judge = (events: any[]) => evaluateBootLog(bootLog(events), bootQuote(events));
+/** The events of a normal boot, in order, for tests that replace one. */
 const [secureBoot, separator, authority, config, closed] = goodBoot();
-/** A normal boot, except that Windows measured `events` as its settings. */
+/**
+ * A normal boot, except that Windows measured `events` as its settings.
+ * Called by: the "boot policy" tests.
+ */
 const windows = (...events: any[]) => [secureBoot, separator, authority, ...events, closed];
 
 describe("boot policy", () => {
@@ -143,6 +156,10 @@ describe("forged boot logs", () => {
   });
 });
 
+/**
+ * An event's SHA-256, as an honest log states it.
+ * Called by: the "forged boot logs" tests.
+ */
 function digestOf(event: { body: Buffer }) {
   return createHash("sha256").update(event.body).digest();
 }

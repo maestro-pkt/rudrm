@@ -10,6 +10,10 @@ import { issueLease, validateLeaseFields, type LeaseRequestFields } from "../uti
  * POST /api/lease - browser lease: user cert required (401 otherwise), all
  * checks in utils/lease-core.ts issueLease (shared with POST /api/clip/lease).
  * Renewal is just calling again (optionally with previousLeaseId).
+ *
+ * Called by: requestLease() in app/pages/viewer/[id].vue, at opening and before each lease ends.
+ * @returns issueLease()'s answer: the lease and its segment keys, encrypted to the caller's KEM key.
+ * @throws 401 as above, 400 from validateLeaseFields(), and issueLease()'s refusals.
  */
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;

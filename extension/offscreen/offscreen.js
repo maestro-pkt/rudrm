@@ -1,3 +1,8 @@
+/**
+ * @module extension/offscreen/offscreen
+ * An AES-GCM decrypt primitive for an extension offscreen document. Unused: nothing opens
+ * offscreen.html, and build-package.ps1 leaves this folder out.
+ */
 // Tier E segment decryption boundary (plan.md §5: "Segment decryption
 // happens in the extension offscreen document, never in page JS").
 //
@@ -10,7 +15,8 @@
 // background-worker <-> agent exchange this milestone didn't build out
 // (see CLAUDE.md "Tier E device attestation" for the reasoning on scope).
 // Treat this file as the one proven building block, not a working
-// pipeline.
+// pipeline. Tier E now decrypts in rudrm-agent's protected viewer instead
+// (agent/src/viewer.rs), and no key reaches the browser.
 
 // Our wire/storage convention is iv(12) || authTag(16) || ciphertext.
 // SubtleCrypto's AES-GCM wants `iv` separately and `data` = ciphertext
@@ -18,7 +24,7 @@
 /**
  * Reorder one stored blob (iv || tag || ciphertext) into the shape
  * SubtleCrypto expects: iv separate, ciphertext with the tag appended.
- *
+ * Called by: decryptSegment().
  * @param {Uint8Array} blob The stored segment blob.
  * @returns {{iv: Uint8Array, data: Uint8Array}} SubtleCrypto-ready parts.
  */
@@ -35,10 +41,11 @@ function toSubtleGcmInput(blob) {
 /**
  * Decrypt one segment with its DEK. Key material is imported in this
  * offscreen document only and never returns to page JS.
- *
+ * Called by: the message listener below.
  * @param {BufferSource} dekRawBytes The segment's raw AES-256 key.
  * @param {BufferSource} ciphertextBlob The stored iv||tag||ciphertext blob.
  * @returns {Promise<ArrayBuffer>} The plaintext.
+ * @throws {DOMException} OperationError when the tag doesn't match (wrong key or altered data).
  */
 async function decryptSegment(dekRawBytes, ciphertextBlob) {
   const key = await crypto.subtle.importKey("raw", dekRawBytes, "AES-GCM", false, ["decrypt"]);
@@ -49,6 +56,7 @@ async function decryptSegment(dekRawBytes, ciphertextBlob) {
 /**
  * Offscreen-document message entry: only "decrypt-segment" is handled.
  * Returns true to keep the MV3 message channel open for the async reply.
+ * Called by: Chrome, for each extension message; nothing sends "decrypt-segment" at present.
  */
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type !== "decrypt-segment") return false;

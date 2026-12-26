@@ -1,6 +1,11 @@
-// site/verify/test-plan.md phase 19: a viewer's private annotations on an item
-// (server/utils/annotations.ts). Dates are moved in Postgres, so nothing waits
-// for real time to pass.
+/**
+ * @module tests/api/p19-annotations.test
+ * site/verify/test-plan.md phase 19: a viewer's private annotations on an item
+ * (server/utils/annotations.ts). Dates are moved in Postgres, so nothing waits
+ * for real time to pass.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -8,15 +13,33 @@ import { aesGcmDecrypt, CONTAINERS, emails, http, lease } from "../lib/drm.mjs";
 import { restartApp } from "../lib/test-stack.mjs";
 import { createContent, expectStatus, getJson, license, psql, sleep, type Who } from "./util";
 
+/** What createContent() returns. */
 type Item = Awaited<ReturnType<typeof createContent>>;
+/** The note's text, which must not turn up in the database or the audit log. */
 const SECRET = "Enter stage left, wait for the lamp";
+/** Both tiers, with sharing on D. canAnnotate is left out: it is on by default. */
 const rules = [{ tier: "D", canView: true, canShare: true, canShareWhole: true }, { tier: "E", canView: true }];
 
+/**
+ * A new item from alice, addressed to bob.
+ * Called by: beforeAll, P19-04, P19-05, P19-06, P19-07 and other tests here.
+ */
 const make = (overrides = {}) => createContent("alice", "text-basic.json", { title: `P19 ${Date.now()}`, policies: rules, ...overrides });
+/**
+ * The id of the item's segment `i`.
+ * Called by: P19-01, P19-03, P19-04, P19-05, P19-06 and other tests here.
+ */
 const seg = (item: Item, i: number) => item.segments.find((s) => s.segmentIndex === i)!.id;
+/**
+ * A margin note at the start of segment `s`.
+ * Called by: P19-01, P19-03, P19-04, P19-05, P19-06 and other tests here.
+ */
 const note = (s: string, text = SECRET) => ({ k: "note", side: "l", color: "blue", text, at: { s, o: 0 }, dy: 0 });
 
-/** A license and lease on everything the person can see, like the viewer. */
+/**
+ * A license and lease on everything the person can see, like the viewer.
+ * Called by: P19-01, P19-03, P19-04, P19-05, P19-06 and other tests here.
+ */
 async function open(who: Who, id: string) {
   const lic = await license(who, id);
   expectStatus(lic, 200);
@@ -25,15 +48,31 @@ async function open(who: Who, id: string) {
   expect(l.status, l.error).toBe(200);
   return { ...l, licenseId: (lic.data as any).licenseId as string };
 }
+/**
+ * Saves changes under a lease.
+ * Called by: bad(), P19-01, P19-03, P19-04, P19-05 and other tests here.
+ *
+ * @param put - annotations to add or replace: `{ id, data }`.
+ * @param remove - those to delete: `{ id, rev }`.
+ */
 const save = (who: Who, leaseId: string, put: unknown[] = [], remove: unknown[] = []) =>
   http(who, "POST", "/api/annotations", { leaseId, put, remove });
-/** What the viewer would show: the blob, opened with the key from the lease. */
+/**
+ * What the viewer would show: the blob, opened with the key from the lease.
+ * Called by: P19-01, P19-03, P19-05, P19-07, P19-08 and other tests here.
+ *
+ * @param l - open()'s result.
+ */
 async function read(who: Who, l: any): Promise<{ id: string; rev: number; data: any }[]> {
   const res = await getJson(who, `/api/annotations?leaseId=${l.leaseId}`);
   if (!res.layerId) return [];
   expect(l.annotations?.layerId).toBe(res.layerId);
   return JSON.parse(aesGcmDecrypt(l.annotations.dek, Buffer.from(res.blob, "base64")).toString("utf8"));
 }
+/**
+ * How many people's layers the item has.
+ * Called by: P19-01, P19-09 and P19-11.
+ */
 const layers = (id: string) => Number(psql(`select count(*) from annotation_layers where content_id = '${id}'`));
 
 describe("P19 annotations", () => {
@@ -95,6 +134,7 @@ describe("P19 annotations", () => {
     const l = await open("bob", item.id);
     const other = await make();
     const s = seg(item, 0);
+    /** Expects this annotation to be refused with 400 and `message`. */
     const bad = async (data: unknown, message: string) => expectStatus(await save("bob", l.leaseId, [{ id: randomUUID(), data }]), 400, message);
     await bad({ k: "script" }, "unknown kind");
     await bad({ ...note(s), color: "red;}" }, "bad color");
@@ -160,6 +200,7 @@ describe("P19 annotations", () => {
 
   it("P19-08 someone who holds only a part doesn't get their annotations on the rest", async () => {
     const it8 = await make();
+    /** alice shares `range` of the item with carol. */
     const shareWith = (range: object) => http("alice", "POST", "/api/share", { contentId: it8.id, sharedToEmail: emails.carol(), tier: "D", range });
     const whole = await shareWith({ kind: "whole" });
     expectStatus(whole, 200);
@@ -195,6 +236,7 @@ describe("P19 annotations", () => {
   });
 
   it("P19-11 opening the item restarts the 90 days; a layer past them is gone, then purged", async () => {
+    /** Makes the layer last opened `days` days ago. */
     const at = (days: number) => psql(`update annotation_layers set last_accessed_at = now() - interval '${days} days' where content_id = '${item.id}'`);
     at(89);
     expect((await open("bob", item.id)).annotations).toBeDefined();

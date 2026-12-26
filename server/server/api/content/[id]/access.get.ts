@@ -9,6 +9,14 @@ import { clipGrants, content, licenses, shares, users } from "../../../db/schema
 import { isAdmin, requireUser } from "../../../utils/auth";
 import { assertUuid } from "../../../utils/ids";
 
+/**
+ * A license's or share's status for display. Revocation wins over expiry.
+ * Called by: the handler below.
+ * @param revokedAt - when it was revoked, or null.
+ * @param until - its end.
+ * @param now - one time for the whole answer.
+ * @returns "revoked", "expired" or "live".
+ */
 function state(revokedAt: Date | null, until: Date, now: Date) {
   return revokedAt ? "revoked" : now > until ? "expired" : "live";
 }
@@ -19,6 +27,10 @@ function state(revokedAt: Date | null, until: Date, now: Date) {
  * clip) and share with live/expired/revoked status, for the creator's item
  * page and admins. User cert; creator or admin only (403), 404 unknown or
  * deleted. Read-only.
+ *
+ * Called by: load() in app/pages/content/[id].vue.
+ * @returns `{ licenses, shares }`, each newest first with `state`; licenses also have `kind`.
+ * @throws 401 without a user certificate, 403, 404 (see above).
  */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);

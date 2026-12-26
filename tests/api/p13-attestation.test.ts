@@ -1,7 +1,12 @@
-// site/verify/test-plan.md P13: TPM key attestation at enrollment
-// (site/history/tpm-attestation-design.md). The "TPM" is tests/lib/tpm.mjs with a
-// maker CA the test stack is told to trust; the test stack runs in `report`
-// mode, and the `require` block recreates the app container.
+/**
+ * @module tests/api/p13-attestation.test
+ * site/verify/test-plan.md P13: TPM key attestation at enrollment
+ * (site/history/tpm-attestation-design.md). The "TPM" is tests/lib/tpm.mjs with a
+ * maker CA the test stack is told to trust; the test stack runs in `report`
+ * mode, and the `require` block recreates the app container.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, X509Certificate } from "node:crypto";
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,12 +20,23 @@ import {
 } from "../lib/tpm.mjs";
 import { expectStatus, machinePki, psql } from "./util";
 
+/** Makes this run's company certificate names unique. */
 const stamp = Date.now();
+/** Where the test maker CA and the EK certificates are made. */
 const work = mkdtempSync(join(tmpdir(), "rudrm-p13-"));
+/** The TPM makers the server trusts (DEVICE_EK_CA_DIR in docker-compose.test.yml). */
 const caDir = join(PKI_OUT, "ek-ca");
+/** What machinePki() writes; removed at the end. */
 const enrollDirs = [join(PKI_OUT, "enroll-ca"), join(PKI_OUT, "enroll-test")];
+/** The encoding of every binary field in the API. */
 const b64 = (b: Buffer) => b.toString("base64");
 
+/**
+ * A PC with a TPM: its keys, and an EK certificate from `ca`.
+ * Called by: verifiedDevice(), P13-01, P13-02, P13-03, P13-04 and other tests here.
+ *
+ * @param ca - a name under `work`; by default the maker the server trusts.
+ */
 function newMachine(ca = "Test TPM CA") {
   const id = `ek-${randomUUID().slice(0, 8)}`;
   issueCert(work, id, ca, EK_EXT, undefined, "/");
@@ -32,18 +48,33 @@ function newMachine(ca = "Test TPM CA") {
     keys: { mlDsa: generateKeyPairSync("ml-dsa-65"), tpm: tpm.device },
   };
 }
+/** What newMachine() returns. */
 type Machine = ReturnType<typeof newMachine>;
 
-/** Asserts the status and hands back the body. */
+/**
+ * Asserts the status and returns the body.
+ * Called by: the helpers below and nearly every test here.
+ */
 function ok(res: { status: number; data: unknown }, status = 200): any {
   expectStatus(res, status);
   return res.data;
 }
 
+/**
+ * Asks for a MakeCredential challenge for the machine's EK and AK.
+ * Called by: enroll(), P13-02, P13-03 and P13-09.
+ */
 const challenge = (m: Machine) =>
   retryRateLimit(() => http("none", "POST", "/api/enroll/challenge", { ekChain: m.ekChain.map(b64), akPublic: b64(m.tpm.akPublic) }));
 
-/** The `attestation` part of an enroll request, answering `c`. */
+/**
+ * The `attestation` part of an enroll request, answering challenge `c`. Returns the function that
+ * enrollRequest() calls with the bytes the request signs.
+ * Called by: enroll(), P13-03 and P13-09.
+ *
+ * @param options.wrongSecret - answer with a secret that is one bit off.
+ * @param options.keyPublic - certify this device key instead of the machine's.
+ */
 const answer = (m: Machine, c: any, { wrongSecret = false, keyPublic = m.tpm.keyPublic } = {}) => (signed: Buffer) => {
   const secret = activateCredential(m.tpm.ek.privateKey, nameOf(m.tpm.akPublic), {
     credential: Buffer.from(c.credential, "base64"),
@@ -60,17 +91,48 @@ const answer = (m: Machine, c: any, { wrongSecret = false, keyPublic = m.tpm.key
   };
 };
 
+/**
+ * Takes a challenge, answers it and enrolls.
+ * Called by: verifiedDevice(), P13-01, P13-03, P13-04, P13-10 and other tests here.
+ *
+ * @param name - the device name, without its `p13-` prefix.
+ * @param extra - more fields for enrollRequest().
+ * @param opts - for answer().
+ * @returns the reply's body.
+ */
 async function enroll(m: Machine, name: string, extra: Record<string, unknown> = {}, opts = {}) {
   const c = ok(await challenge(m), 200);
   return ok(await enrollRequest({ ...m.keys, name: `p13-${name}`, attestation: answer(m, c, opts), ...extra }), 200);
 }
 
+/**
+ * What an administrator sees: waiting requests and devices.
+ * Called by: pendingRow() and deviceRow().
+ */
 const admin = async () => ok(await http("alice", "GET", "/api/admin/devices"), 200);
+/**
+ * The waiting request with this name (without `p13-`), if there is one.
+ * Called by: P13-01, P13-02, P13-03, P13-04, P13-11 and other tests here.
+ */
 const pendingRow = async (name: string) => (await admin()).pending.find((p: any) => p.name === `p13-${name}`);
+/**
+ * The device, as the console lists it.
+ * Called by: P13-01, P13-04, P13-06, P13-07, P13-10 and other tests here.
+ */
 const deviceRow = async (id: string) => (await admin()).devices.find((d: any) => d.id === id);
+/**
+ * An administrator admits a waiting request.
+ * Called by: P13-04, P13-11, P13-12, P13-17 and P13-18.
+ *
+ * @returns the new device's id.
+ */
 const approve = async (id: string) =>
   ok(await http("alice", "POST", `/api/admin/device-enrollments/${id}/approve`), 200).deviceId as string;
 
+/**
+ * A company machine certificate, in the form enrollRequest() takes.
+ * Called by: P13-05, P13-10 and P13-19.
+ */
 function companyCert(label: string) {
   const name = `${label}-${stamp}.corp.test`;
   machinePki("issue", name);
@@ -80,33 +142,58 @@ function companyCert(label: string) {
   };
 }
 
-/** One real /api/attest call by an enrolled machine. */
+/**
+ * One real /api/attest call by an enrolled machine.
+ * Called by: P13-01, P13-05, P13-06, P13-11 and other tests here.
+ */
 async function attest(m: Machine, deviceId: string) {
   return http("none", "POST", "/api/attest", await deviceSigned(deviceId, m.keys.mlDsa.privateKey, "", m.tpm.device.privateKey));
 }
 
+/** What a boot measured, in order. */
 type Events = ReturnType<typeof goodBoot>;
+/**
+ * A boot with Secure Boot off, and otherwise normal.
+ * Called by: P13-06, P13-07, P13-13 and P13-15.
+ */
 const unsafeBoot = () => [secureBootEvent(false), ...goodBoot().slice(1)];
 
-/** A device proof with the TPM quote of a boot that measured `events`, over this very request. */
+/**
+ * A device proof with the TPM quote of a boot that measured `events`, over this very request.
+ * Called by: attestQuoted(), reportBoot() and P13-07.
+ *
+ * @param purpose - what the proof is for; empty means attestation.
+ */
 async function quoted(m: Machine, deviceId: string, purpose: string, events: Events) {
   const proof = await deviceSigned(deviceId, m.keys.mlDsa.privateKey, purpose, m.tpm.device.privateKey);
   const signed = purpose ? `${proof.nonce}\n${purpose}` : proof.nonce;
   const { pcrs, pcrDigest } = bootQuote(events);
+  // The quote's extraData is the hash of what the device keys sign, which binds it to this request.
   const info = quoteInfo(pcrs, pcrDigest, createHash("sha256").update(signed).digest());
   return { ...proof, quote: { attest: b64(info), signature: b64(tpmSignature(m.tpm.ak.privateKey, info)) } };
 }
+/**
+ * An /api/attest call with the quote of a boot that measured `events`.
+ * Called by: P13-10, P13-13 and P13-15.
+ */
 const attestQuoted = async (m: Machine, id: string, events: Events) =>
   http("none", "POST", "/api/attest", await quoted(m, id, "", events));
 
-/** POST /api/attest/boot, as the device service does. `quotedEvents` differs from the log in the forged case. */
+/**
+ * POST /api/attest/boot, as the device service does. `quotedEvents` differs from the log in the
+ * forged case.
+ * Called by: P13-06, P13-07, P13-10, P13-13, P13-14 and P13-15.
+ */
 async function reportBoot(m: Machine, id: string, events: Events, quotedEvents = events) {
   const log = bootLog(events);
   const purpose = `boot\n${createHash("sha256").update(log).digest("hex")}`;
   return http("none", "POST", "/api/attest/boot", { ...(await quoted(m, id, purpose, quotedEvents)), log: b64(log) });
 }
 
-/** A machine whose TPM the server has verified, approved by an administrator. */
+/**
+ * A machine whose TPM the server has verified, and which was therefore admitted at once.
+ * Called by: P13-03, P13-06, P13-07, P13-13, P13-14 and P13-15.
+ */
 async function verifiedDevice(name: string) {
   const m = newMachine();
   return { m, id: (await enroll(m, name)).deviceId as string };
@@ -134,7 +221,10 @@ describe("P13 TPM key attestation (report mode)", () => {
     ok(await attest(m, reply.deviceId), 200);
   });
 
-  // The same TPM with new keys: a re-imaged PC, or someone trying again.
+  /**
+   * The same TPM with new keys: a re-imaged PC, or someone trying again.
+   * Called by: P13-16 and P13-17.
+   */
   const rekeyed = (m: Machine): Machine => {
     const tpm = softwareTpm(m.tpm.ek);
     return { tpm, ekChain: m.ekChain, keys: { mlDsa: generateKeyPairSync("ml-dsa-65"), tpm: tpm.device } };
@@ -311,6 +401,7 @@ describe.skipIf(CONTAINERS.nuxtMtls !== TEST_CONTAINERS.nuxtMtls)("P13 TPM key a
     const k = { mlDsa: m.keys.mlDsa, tpm: null, noTpm: "none", name: "p13-req-notpm" };
     ok(await enrollRequest(k), 200);
     const id = await approve((await pendingRow("req-notpm")).id);
+    /** An attestation signed by the ML-DSA key alone. */
     const attestWithoutTpm = async () => http("none", "POST", "/api/attest", await deviceSigned(id, m.keys.mlDsa.privateKey, ""));
     ok(await attestWithoutTpm(), 200);
     psql(`update devices set hardware = 'verified' where id = '${id}'`); // not exempt: the setting refuses it
@@ -357,6 +448,7 @@ describe.skipIf(CONTAINERS.nuxtMtls !== TEST_CONTAINERS.nuxtMtls)("P13 TPM key a
 
   it("P13-15 an administrator can let in a machine whose boot is rejected, and only then", async () => {
     const { m, id } = await verifiedDevice("req-override");
+    /** The administrator lets this device attest whatever its boot settings are. */
     const exempt = () => http("alice", "POST", `/api/admin/devices/${id}/exempt`);
     ok(await reportBoot(m, id, goodBoot()));
     expectStatus(await exempt(), 409); // nothing to override

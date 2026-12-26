@@ -10,6 +10,7 @@ import { content, printRequests, users } from "../../db/schema";
 import { requireUser } from "../../utils/auth";
 import { assertUuid } from "../../utils/ids";
 
+/** Most rows returned per list. */
 const LIMIT = 200;
 
 /**
@@ -17,12 +18,20 @@ const LIMIT = 200;
  * GET /api/print-requests[?contentId=...] - incoming (on the caller's items)
  * and outgoing (the caller's own; one item when contentId given, for the
  * viewer's status). User cert. Metadata + justification only, never content.
+ *
+ * Called by: load() in app/pages/requests.vue and loadPrintReqs() in app/pages/viewer/[id].vue.
+ * @returns `{ incoming, outgoing }`, newest first.
+ * @throws 401 without a user certificate, 400 for a malformed contentId.
  */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const q = getQuery(event).contentId;
   const contentId = typeof q === "string" ? assertUuid(q, "contentId") : undefined;
   const requester = alias(users, "requester");
+  /**
+   * The shared select and joins, as a new query for each list to filter.
+   * Called by: the two lists below.
+   */
   const base = () =>
     db
       .select({

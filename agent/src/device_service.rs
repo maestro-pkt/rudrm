@@ -6,7 +6,7 @@
 //!   -> {"op":"hello"}
 //!   <- {"ok":true,"deviceId":"<uuid>","tpm":false}
 //!   -> {"op":"sign","nonce":"..","purpose":".."}
-//!   <- {"ok":true,"signature":"<b64>","tpmSignature":"<b64>"|null}
+//!   <- {"ok":true,"signature":"<b64>","tpmSignature":"<b64>"|null,"quote":{..}|null}
 //!   <- {"ok":false,"error":"..."}
 //!
 //! It never hands out the key, and it signs only for the installed
@@ -22,6 +22,9 @@
 //   the key itself                           (EnrolledSigner, load_signer)
 //   the pipe server                          (serve, handle, answer)
 //   Windows service boilerplate              (bottom)
+// Terms: a Windows "service" is a background program (a daemon) started by the service control
+// manager (SCM). SYSTEM is the account it runs as, with more rights than any user. A named pipe
+// is a local socket.
 // The design: even a helper of ours may only get signatures for the few message
 // shapes its job needs.
 use crate::config::AgentConfig;
@@ -61,6 +64,8 @@ pub enum CallerRole {
 
 /// The client must be this same executable; its first argument says which
 /// helper it is.
+///
+/// Called by: client_role(), for each new connection.
 pub fn caller_role(image: &Path, own_exe: &Path, command_line: &str) -> CallerRole {
     // Normalize both paths (resolve links, lower-case) before comparing.
     let canonical = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()).to_string_lossy().to_lowercase();
@@ -77,16 +82,18 @@ pub fn caller_role(image: &Path, own_exe: &Path, command_line: &str) -> CallerRo
     }
 }
 
-/// The server's nonces are base64url.
-// 16-128 characters from the base64url alphabet, so no newline can sneak in.
 /// Nonces are base64url, 16 to 128 characters, so no newline can smuggle a
 /// second line (a second action) into the signed bytes.
+///
+/// Called by: answer(), and purpose_allowed() for digests (the same alphabet).
 pub fn valid_nonce(n: &str) -> bool {
     (16..=128).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
 /// A clip reference from an email: `<uuid>:whole` or `<uuid>:<range>`
 /// (server/utils/clip-ref.ts, which does the full parse).
+///
+/// Called by: purpose_allowed().
 fn valid_clip_ref(r: &str) -> bool {
     r.split_once(':').is_some_and(|(id, range)| {
         valid_uuid(id) && (range == "whole" || (range.contains('-') && range.len() <= 40 && range.bytes().all(|b| b.is_ascii_digit() || b == b'+' || b == b'-')))
@@ -95,6 +102,8 @@ fn valid_clip_ref(r: &str) -> bool {
 
 /// What each helper may have signed. Every line is checked and the number of
 /// lines is exact, so a purpose can't carry a second action.
+///
+/// Called by: answer(), before anything is signed.
 pub fn purpose_allowed(role: CallerRole, purpose: &str) -> bool {
     // A SHA-256 in base64url is 43 characters.
     let digest = |d: &str| d.len() == 43 && valid_nonce(d);
@@ -116,13 +125,22 @@ pub fn purpose_allowed(role: CallerRole, purpose: &str) -> bool {
 /// SYSTEM and this service's own account: everything. Signed-in users: read
 /// and write, but not FILE_CREATE_PIPE_INSTANCE (0x4), so they can't add an
 /// instance of the pipe and answer in the service's place.
+///
+/// Called by: serve().
+///
+/// # Errors
+/// `Err` if the current account can't be read or the descriptor can't be built.
 fn pipe_security() -> Result<security::PipeSd, String> {
     let own = security::current_user_sid().map_err(|e| e.to_string())?;
+    // SDDL, the text form of a permission list. D:P = a list that inherits nothing; each
+    // (A;;rights;;;who) allows something. GA = everything, SY = SYSTEM, IU = users signed in at
+    // this PC.
     security::PipeSd::from_sddl(&format!("D:P(A;;GA;;;SY)(A;;0x12019b;;;IU)(A;;GA;;;{own})"))
         .map_err(|e| format!("pipe security descriptor: {e}"))
 }
 
-/// Names of the enrolled key's parts (`enroll.rs` makes them).
+/// Name of the TPM's ECDSA P-256 signing key. This and the names below are the parts of the
+/// enrolled key; `enroll.rs` makes them.
 pub const SIGN_KEY: &str = "RUDRM-Device-Sign";
 /// Name of the TPM RSA-2048 sealing key: encrypts the ML-DSA seed at rest.
 pub const SEAL_KEY: &str = "RUDRM-Device-Seal";
@@ -138,43 +156,65 @@ pub const ID_FILE: &str = "device.json";
 /// ECDSA P-256 key that signs beside it and never leaves the TPM. A machine
 /// without a TPM 2.0 has only the first.
 pub struct EnrolledSigner {
+    /// The id the server gave this machine.
     device_id: String,
+    /// The ML-DSA half.
     key: DeviceKey,
+    /// The TPM half, if there is one.
     tpm: Option<TpmKey>,
     /// None without a TPM, or on a TPM that can't make an attestation key; proofs then carry no quote.
     attestor: Option<Attestor>,
 }
 
+/// Loading the key.
 impl EnrolledSigner {
-/// Loads the enrolled key from the data directory, refusing anything a user
-/// could have planted: directory, parent, and key files must be SYSTEM-owned
-/// (or absent), then the TPM unseals the seed.
-///
-/// # Errors
-/// `Err` if ownership checks fail, files are missing or malformed, or the
-/// TPM cannot unseal.
+    /// Loads the enrolled key from the data directory. Refuses anything a user could have
+    /// planted: the directory, its parent and the key files must be owned by SYSTEM or
+    /// Administrators. Then the seed is opened, by the TPM or, without one, by Windows
+    /// (enroll.rs).
+    ///
+    /// Called by: load_signer() at the service's start, and adopt() in enroll_client.rs once the
+    /// server has enrolled the machine.
+    ///
+    /// # Errors
+    /// `Err` if ownership checks fail, files are missing or malformed, or the seed can't be
+    /// opened.
     pub fn load(dir: &Path) -> Result<Self, String> {
         let (key, tpm) = crate::enroll::load_keys(dir)?;
         // Checked before it is read, like the seed.
         if dir.join(ID_FILE).exists() {
             crate::enroll::system_owned(&dir.join(ID_FILE))?;
         }
+        // `.ok()`: a TPM that can't do attestation still signs, only without a quote.
         let attestor = tpm.as_ref().and_then(|_| Attestor::open(AK_KEY, SIGN_KEY, true).ok());
         Ok(Self { device_id: read_device_id(dir)?, key, tpm, attestor })
     }
 }
 
+/// Called by: answer(), through the DeviceSigner trait (signer.rs); boot reports use it too.
 impl DeviceSigner for EnrolledSigner {
+    /// The id from `device.json`.
+    ///
+    /// Called by: answer(), for `hello`.
     fn device_id(&self) -> &str {
         &self.device_id
     }
+    /// Whether there is a TPM half.
+    ///
+    /// Called by: answer(), for `hello`, and boot_loop() in enroll_client.rs.
     fn has_tpm(&self) -> bool {
         self.tpm.is_some()
     }
+    /// Signs the same bytes with each key this machine has. A failing TPM signature is an error;
+    /// a failing quote is only left out.
+    ///
+    /// Called by: signer::sign(), from answer() and report_boot() (enroll_client.rs).
     fn sign(&self, nonce: &str, purpose: &str) -> Result<DeviceSignature, String> {
         let input = signing_input(nonce, purpose);
         Ok(DeviceSignature {
             signature: self.key.sign(input.as_bytes()),
+            // `transpose` turns "maybe a Result" into "a Result of maybe", so `?` can report the
+            // error.
             tpm_signature: self.tpm.as_ref().map(|t| t.sign_sha256_p1363(input.as_bytes())).transpose()?.map(|s| s.to_vec()),
             quote: self.attestor.as_ref().and_then(|a| a.quote(input.as_bytes()).ok()),
         })
@@ -183,6 +223,8 @@ impl DeviceSigner for EnrolledSigner {
 
 // The id recorded when the server enrolled this machine (enroll_client.rs).
 /// Reads the enrolled device id from `<dir>/device.json`.
+///
+/// Called by: EnrolledSigner::load(), and adopt() in enroll_client.rs.
 ///
 /// # Errors
 /// `Err` if the file is missing (not enrolled yet) or has no `deviceId`.
@@ -208,6 +250,8 @@ pub enum SignerSource {
 }
 
 /// An enrolled machine uses the key its service made and nothing else.
+///
+/// Called by: load_signer().
 pub fn signer_source(dir: &Path, device_key: Option<&Path>) -> SignerSource {
     if dir.join(SEED_FILE).exists() || dir.join(SOFTWARE_SEED_FILE).exists() {
         SignerSource::Enrolled
@@ -221,6 +265,11 @@ pub fn signer_source(dir: &Path, device_key: Option<&Path>) -> SignerSource {
 /// The key the service holds. Never the service itself (which is what
 /// `signer_from_config` falls back to in the helpers). `cfg` may be absent:
 /// an enrolled key needs no settings.
+///
+/// Called by: service_body(), and the `device-service --console` command (main.rs).
+///
+/// # Errors
+/// `Err` if there is no key yet, or the one there can't be loaded.
 pub fn load_signer(cfg: Option<AgentConfig>, dir: &Path) -> Result<Arc<dyn DeviceSigner>, String> {
     match (signer_source(dir, cfg.as_ref().and_then(|c| c.device_key.as_deref())), cfg) {
         (SignerSource::Enrolled, _) => Ok(Arc::new(EnrolledSigner::load(dir)?)),
@@ -229,12 +278,9 @@ pub fn load_signer(cfg: Option<AgentConfig>, dir: &Path) -> Result<Arc<dyn Devic
     }
 }
 
-/// The key, or why there isn't one: the service runs either way (so an
-/// installed, not yet enrolled machine says so) and reads it once, at start.
-// An alias: "a signer, or the reason there is none". The service keeps running
-// either way.
-/// The key, or the reason there is none. The service runs either way, so an
-/// unenrolled machine answers `hello` with why, instead of not answering.
+/// The key, or the reason there is none. The service runs either way, so an unenrolled machine
+/// answers `hello` with why, instead of not answering. (`type` only gives a long type a shorter
+/// name.)
 pub type Signer = Result<Arc<dyn DeviceSigner>, String>;
 
 /// The signer the pipe answers with. The enrollment loop (enroll_client.rs) fills it
@@ -244,12 +290,20 @@ pub type SharedSigner = Arc<std::sync::RwLock<Signer>>;
 
 /// Puts a `Signer` behind the shared lock the pipe answers with; the enrollment
 /// loop later stores the real key in the same cell.
+///
+/// Called by: service_body(), and the `device-service --console` command (main.rs).
 pub fn shared(signer: Signer) -> SharedSigner {
     Arc::new(std::sync::RwLock::new(signer))
 }
 
 /// Serves `pipe_name` until it fails. `test_callers` treats this executable as
 /// a pipe server whatever its command line (tests only).
+///
+/// Called by: service_body(), the `device-service --console` command (main.rs), and tests.
+///
+/// # Errors
+/// `Err` if the pipe can't be created, usually because the name is already taken, or accepting a
+/// client fails.
 pub async fn serve(pipe_name: &str, signer: SharedSigner, test_callers: bool) -> Result<(), String> {
     if test_callers && !(cfg!(test) || crate::viewer::test_automation_enabled()) {
         return Err("test callers need a debug build and HKCU\\Software\\RUDRM\\EnableTestAutomation = 1".into());
@@ -259,6 +313,7 @@ pub async fn serve(pipe_name: &str, signer: SharedSigner, test_callers: bool) ->
     let mut opts = ServerOptions::new();
     opts.reject_remote_clients(true);
     let mut first = opts.clone();
+    // Fail if the name already exists: then another program is posing as this service.
     first.first_pipe_instance(true);
     let mut server = sd
         .create(&mut first, pipe_name)
@@ -280,6 +335,9 @@ pub async fn serve(pipe_name: &str, signer: SharedSigner, test_callers: bool) ->
     }
 }
 
+/// Which helper is on the other end of `pipe`.
+///
+/// Called by: serve(), for each new connection.
 fn client_role(pipe: &NamedPipeServer, own_exe: &Path, test_callers: bool) -> CallerRole {
     // If we can't tell who it is, it gets no rights.
     let Ok((image, command_line)) = client_process(pipe) else { return CallerRole::Other };
@@ -291,12 +349,19 @@ fn client_role(pipe: &NamedPipeServer, own_exe: &Path, test_callers: bool) -> Ca
 
 // Read request lines. `take(MAX_LINE)` caps a line's length so a client can't make
 // the service allocate without limit.
+/// Serves one connection until the client hangs up.
+///
+/// Called by: serve(), in a task of its own.
+///
+/// # Errors
+/// `Err` if the connection breaks or a line is too long; that ends only this connection.
 async fn handle(pipe: NamedPipeServer, signer: Signer, role: CallerRole) -> Result<(), String> {
     let (r, mut w) = tokio::io::split(pipe);
     let mut reader = BufReader::new(r);
     loop {
         let mut line = String::new();
         let n = (&mut reader).take(MAX_LINE).read_line(&mut line).await.map_err(|e| e.to_string())?;
+        // 0 bytes = the client closed its end.
         if n == 0 {
             return Ok(());
         }
@@ -320,6 +385,8 @@ async fn handle(pipe: NamedPipeServer, signer: Signer, role: CallerRole) -> Resu
 /// recorded (`enroll_client::read_state_text`): pending approval with its code,
 /// rejected, or the last error — never the raw stored error alone, which
 /// reads as a permanent refusal and names internals (`DeviceKey`, device IDs).
+///
+/// Called by: answer().
 fn not_enrolled_message() -> String {
     let mins = crate::enroll_client::PENDING_RECHECK.as_secs() / 60;
     format!(
@@ -329,6 +396,12 @@ fn not_enrolled_message() -> String {
 }
 
 // Validate, check the role may sign that purpose, sign.
+/// Answers one request line.
+///
+/// Called by: handle().
+///
+/// # Errors
+/// The `Err` text is what the caller gets as `error`.
 async fn answer(line: &str, signer: Signer, role: CallerRole) -> Result<Value, String> {
     let req: Value = serde_json::from_str(line).map_err(|e| format!("bad JSON: {e}"))?;
     let field = |name: &str| req.get(name).and_then(Value::as_str).map(str::to_string).ok_or_else(|| format!("{name} is required"));
@@ -352,6 +425,11 @@ async fn answer(line: &str, signer: Signer, role: CallerRole) -> Result<Value, S
 }
 
 /// The client's executable and command line.
+///
+/// Called by: client_role().
+///
+/// # Errors
+/// `Err` if the client has gone, or Windows won't let us look at it.
 fn client_process(pipe: &NamedPipeServer) -> Result<(PathBuf, String), String> {
     use std::os::windows::io::AsRawHandle;
     use windows::Wdk::System::Threading::{NtQueryInformationProcess, PROCESSINFOCLASS};
@@ -360,12 +438,18 @@ fn client_process(pipe: &NamedPipeServer) -> Result<(PathBuf, String), String> {
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
     // NtQueryInformationProcess is a low-level (ntdll) call; class 60 returns the
     // command line of another process.
+    /// ProcessCommandLineInformation, which the `windows` crate has no name for.
     const PROCESS_COMMAND_LINE_INFORMATION: PROCESSINFOCLASS = PROCESSINFOCLASS(60);
 
+    // SAFETY: the pipe handle is open for as long as `pipe` is borrowed; `proc` is closed once,
+    // at the end. The buffer is large enough for the longest command line (65534 bytes plus the
+    // header), and Windows sets `Buffer` to point into it.
     unsafe {
         let mut pid = 0u32;
         GetNamedPipeClientProcessId(HANDLE(pipe.as_raw_handle()), &mut pid).map_err(|e| e.to_string())?;
         let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).map_err(|e| e.to_string())?;
+        // A lambda that is called at once: `?` leaves only the lambda, so CloseHandle always
+        // runs.
         let queried = (|| {
             let image = security::image_path(proc)?;
             // A UNICODE_STRING followed by its characters; u64 for alignment.
@@ -385,6 +469,9 @@ fn client_process(pipe: &NamedPipeServer) -> Result<(PathBuf, String), String> {
 }
 
 // Let Windows do the argv quoting rules.
+/// A command line as its separate arguments, the program's name first.
+///
+/// Called by: caller_role().
 fn split_command_line(command_line: &str) -> Vec<String> {
     use windows::core::HSTRING;
     use windows::Win32::Foundation::{LocalFree, HLOCAL};
@@ -393,6 +480,8 @@ fn split_command_line(command_line: &str) -> Vec<String> {
     if command_line.is_empty() {
         return Vec::new();
     }
+    // SAFETY: `argv` is null-checked, holds `n` strings, and is freed once, after they were
+    // copied.
     unsafe {
         let mut n = 0i32;
         let argv = CommandLineToArgvW(&HSTRING::from(command_line), &mut n);
@@ -418,11 +507,20 @@ windows_service::define_windows_service!(ffi_service_main, service_main);
 
 /// Hands this process to the service control manager; returns when the
 /// service stops. Fails when not started by it (use --console).
+///
+/// Called by: the `device-service` command (main.rs), which is how the installed service is
+/// started.
+///
+/// # Errors
+/// `Err` if this process wasn't started by the service control manager.
 pub fn run_as_service() -> Result<(), String> {
     windows_service::service_dispatcher::start(SERVICE_NAME, ffi_service_main)
         .map_err(|e| format!("not started by the service manager (use --console to run it here): {e}"))
 }
 
+/// The service's entry point. Nobody sees its errors, so they go to the log file.
+///
+/// Called by: the service control manager, on its own thread, through `ffi_service_main`.
 fn service_main(_args: Vec<std::ffi::OsString>) {
     if let Err(e) = service_body() {
         log(&e);
@@ -430,6 +528,8 @@ fn service_main(_args: Vec<std::ffi::OsString>) {
 }
 
 /// A service has no console; the data folder is readable by admins only.
+///
+/// Called by: service_main() and service_body().
 fn log(message: &str) {
     log_to(&data_dir(), message);
 }
@@ -437,6 +537,8 @@ fn log(message: &str) {
 /// Writes nothing unless a user can't redirect it: the folder and its parent
 /// trusted (this is LocalSystem), the file a plain one with a single name. The
 /// reason a key didn't load still reaches the callers of the pipe.
+///
+/// Called by: log(), and enroll_client.rs.
 pub(crate) fn log_to(dir: &Path, message: &str) {
     use std::io::Write;
     use std::os::windows::fs::OpenOptionsExt;
@@ -450,6 +552,8 @@ pub(crate) fn log_to(dir: &Path, message: &str) {
         .custom_flags(0x0020_0000) // FILE_FLAG_OPEN_REPARSE_POINT
         .open(dir.join("service.log"));
     if let Ok(mut file) = file {
+        // A hard link would be a second name for some other file, which SYSTEM would then write
+        // to.
         if crate::enroll::single_link(&file) {
             let _ = writeln!(file, "{message}");
         }
@@ -457,6 +561,8 @@ pub(crate) fn log_to(dir: &Path, message: &str) {
 }
 
 /// `C:\ProgramData\RUDRM\device`: the service's key material.
+///
+/// Called by: this file, enroll_client.rs, and the `device-service --console` command (main.rs).
 pub fn data_dir() -> PathBuf {
     PathBuf::from(std::env::var_os("ProgramData").unwrap_or_else(|| r"C:\ProgramData".into())).join("RUDRM").join("device")
 }
@@ -464,6 +570,11 @@ pub fn data_dir() -> PathBuf {
 /// Has Windows start the service again if it dies: without it, Tier E stays
 /// off until someone notices. Set by the service itself (the MSI's own table
 /// for this is unreliable).
+///
+/// Called by: service_body(), at every start.
+///
+/// # Errors
+/// `Err` if the service manager refuses; the service runs anyway.
 fn restart_on_failure() -> Result<(), String> {
     use std::time::Duration;
     use windows_service::service::{ServiceAccess, ServiceAction, ServiceActionType, ServiceFailureActions, ServiceFailureResetPeriod};
@@ -473,6 +584,8 @@ fn restart_on_failure() -> Result<(), String> {
     let service = manager
         .open_service(SERVICE_NAME, ServiceAccess::CHANGE_CONFIG | ServiceAccess::START)
         .map_err(|e| e.to_string())?;
+    // First and second failure: after 5 seconds. Every later one: after a minute. A day without a
+    // failure starts the count again.
     let restart = |secs| ServiceAction { action_type: ServiceActionType::Restart, delay: Duration::from_secs(secs) };
     service
         .update_failure_actions(ServiceFailureActions {
@@ -488,6 +601,12 @@ fn restart_on_failure() -> Result<(), String> {
 
 // The usual service lifecycle: register a control handler (Stop sends a message
 // on a channel), report Running, serve until stopped or failed, report Stopped.
+/// Runs the service from start to stop.
+///
+/// Called by: service_main().
+///
+/// # Errors
+/// `Err` if it can't register with the service manager, or the pipe server fails.
 fn service_body() -> Result<(), String> {
     use std::time::Duration;
     use windows_service::service::{ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus, ServiceType};
@@ -499,10 +618,13 @@ fn service_body() -> Result<(), String> {
             let _ = stop_tx.send(());
             ServiceControlHandlerResult::NoError
         }
+        // The manager asks "are you there?"; answering is enough.
         ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
         _ => ServiceControlHandlerResult::NotImplemented,
     })
     .map_err(|e| format!("registering the service: {e}"))?;
+    // Tells the service manager which state we are in. A service that never reports counts as
+    // failed to start.
     let report = |state: ServiceState, exit: u32| {
         let accepts = match state {
             ServiceState::Running => ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN,
@@ -535,6 +657,7 @@ fn service_body() -> Result<(), String> {
     // enrolls itself (and shows its company certificate again now and then).
     let enrolling = cfg.filter(|c| !c.user_supplied && c.device_key.is_none());
     if enrolling.is_some() {
+        // Before "Running" is reported: the installer reads the state file from then on.
         crate::enroll_client::mark_checking(&data_dir());
     }
     report(ServiceState::Running, 0)?;
@@ -556,6 +679,7 @@ fn service_body() -> Result<(), String> {
 }
 
 // The tests double as a specification of who may sign what.
+/// Several serve real pipes, and those that sign need the test PKI (pki/out).
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -565,9 +689,12 @@ mod tests {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::net::windows::named_pipe::ClientOptions;
 
+    /// A device or license id for the tests.
     const ID: &str = "7c405506-a7d0-4b58-9a2a-f454813bea46";
+    /// Any valid purpose digest.
     const DIGEST: &str = "LPJNul-wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ";
 
+    /// Only this executable, only as a helper.
     #[test]
     fn caller_role_needs_same_exe() {
         let own = std::env::current_exe().unwrap();
@@ -584,6 +711,7 @@ mod tests {
         assert_eq!(caller_role(&own, &own, &line("pipe-server --allow-any-client")), CallerRole::Other);
     }
 
+    /// Each role may sign its own purposes and none of the other's.
     #[test]
     fn purpose_allowed_by_role() {
         use CallerRole::*;
@@ -614,6 +742,7 @@ mod tests {
         }
     }
 
+    /// An extra line, or an id that isn't one, is refused.
     #[test]
     fn purpose_rejects_smuggled_lines() {
         use CallerRole::*;
@@ -624,6 +753,7 @@ mod tests {
         assert!(!purpose_allowed(Viewer, "\n"));
     }
 
+    /// Also checks the shortest and longest length allowed.
     #[test]
     fn nonce_rejects_newline() {
         assert!(valid_nonce("0123456789abcdef_-XY"));
@@ -633,6 +763,7 @@ mod tests {
         assert!(!valid_nonce(&"a".repeat(129)));
     }
 
+    /// The text names the wait, the place to approve and no internals.
     #[test]
     fn not_enrolled_message_explains_the_wait() {
         let m = not_enrolled_message();
@@ -645,6 +776,7 @@ mod tests {
         assert!(!m.contains("device ID"), "{m}");
     }
 
+    /// A real client over a real pipe: hello, a good signature, and three refusals.
     #[tokio::test]
     async fn serve_signs_for_allowed_caller() {
         let key_path = crate::signer::tests::device_01_key();
@@ -698,11 +830,18 @@ mod tests {
         server.abort();
     }
 
+    /// Opens the pipe with exactly the rights an ordinary user is granted on it.
+    ///
+    /// Called by: clients_that_hang_up_do_not_stop_the_service().
     fn open_as_a_user(name: &str) -> std::io::Result<std::fs::File> {
         use std::os::windows::fs::OpenOptionsExt;
         std::fs::OpenOptions::new().access_mode(0x0012_019b).open(name)
     }
 
+    /// Starts a service on a pipe of its own, with the test device's key. Returns the pipe's name
+    /// and the task, which the test must abort.
+    ///
+    /// Called by: clients_that_hang_up_do_not_stop_the_service().
     async fn test_service(tag: &str) -> (String, tokio::task::JoinHandle<Result<(), String>>) {
         let signer = std::sync::Arc::new(crate::signer::FileSigner::load("dev-1", &crate::signer::tests::device_01_key()).unwrap());
         let name = format!(r"\\.\pipe\rudrm-device-{tag}-{}", std::process::id());
@@ -740,6 +879,9 @@ mod tests {
         server.abort();
     }
 
+    /// A new empty folder for one test.
+    ///
+    /// Called by: the folder tests below.
     fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("rudrm-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -747,6 +889,7 @@ mod tests {
         dir
     }
 
+    /// A sealed seed always wins over a key file in the settings.
     #[test]
     fn service_prefers_tpm_signer() {
         let dir = temp_dir("source");
@@ -764,6 +907,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// An existing seed that can't be used is an error, never a reason to make a new key.
     #[test]
     fn enrollment_never_overwrites_a_key() {
         let dir = temp_dir("enrolled");
@@ -812,6 +956,10 @@ mod tests {
         server.abort();
     }
 
+    /// Makes the current user the owner, whatever account runs the tests (an elevated one would
+    /// create folders owned by Administrators).
+    ///
+    /// Called by: the two tests of untrusted folders below.
     fn give_to_current_user(path: &Path) {
         let owned = std::process::Command::new("icacls")
             .arg(path)
@@ -821,7 +969,7 @@ mod tests {
         assert!(owned.status.success());
     }
 
-    /// enroll --set-device-id runs elevated and writes into the folder.
+    /// The service writes the id as SYSTEM, so it must be a UUID and the folder a trusted one.
     #[test]
     fn set_device_id_wants_a_uuid_and_a_trusted_folder() {
         let dir = temp_dir("id");
@@ -845,6 +993,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// Two names for one file, however they were made.
     #[test]
     fn a_hard_linked_file_is_noticed() {
         let dir = temp_dir("hardlink");
@@ -873,6 +1022,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// `mklink /J` makes a junction: a folder that leads to another folder.
     #[test]
     fn a_key_folder_that_is_a_link_is_refused() {
         let base = temp_dir("link");

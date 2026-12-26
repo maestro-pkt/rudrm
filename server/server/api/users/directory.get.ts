@@ -14,7 +14,12 @@ import { hasUsableCert } from "../../utils/recipients";
  * @module api/users/directory.get
  * GET /api/users/directory - recipient-picker backend: enrolled, active,
  * canReceive people with a usable cert (utils/recipients.ts), excluding the
- * caller. User cert only. Email/display only - no keys or content.
+ * caller. User cert only. Ids, emails, names and user numbers - no keys or content.
+ *
+ * Called by: onMounted in app/components/RecipientsEditor.vue and openShare() in
+ * app/pages/viewer/[id].vue.
+ * @returns `[{ id, email, displayName, userNumber }]`.
+ * @throws 401 without a user certificate.
  */
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;

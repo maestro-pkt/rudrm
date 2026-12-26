@@ -56,6 +56,7 @@ export type EnrollReply =
 
 /**
  * What an operator reads out to the administrator: first 12 hex digits (48 bits), XXXX-XXXX-XXXX.
+ * Called by: handleEnroll() here and api/admin/devices.get.ts.
  * @param fingerprint - the device key fingerprint (hex).
  */
 export function shortCode(fingerprint: string): string {
@@ -66,6 +67,7 @@ export function shortCode(fingerprint: string): string {
 /**
  * The text both keys sign (after the nonce). The agent builds the same string.
  * Binds the two public keys, the name, and the company cert leaf (if any).
+ * Called by: handleEnroll().
  * @param b - the enrollment fields being bound.
  * @param leafSha256Hex - hex SHA-256 of the machine-cert leaf, or "" without one.
  */
@@ -73,10 +75,15 @@ export function enrollPurpose(b: Pick<EnrollBody, "mlDsaSpki" | "tpmSpki" | "nam
   return `enroll\n${purposeDigest(`${b.mlDsaSpki}\n${b.tpmSpki ?? ""}\n${b.name}\n${leafSha256Hex}`)}`;
 }
 
+/**
+ * An HTTP error to throw, 400 unless told otherwise.
+ * Called by: the checks here.
+ */
 const bad = (message: string, statusCode = 400) => createError({ statusCode, statusMessage: message });
 
 /**
  * Shape-checks an enrollment body before any crypto/DB work.
+ * Called by: handleEnroll().
  * @param b - the untrusted body.
  * @throws 400 (h3) naming the first bad field; asserts `b is EnrollBody` on success.
  */
@@ -99,6 +106,7 @@ function checkShapes(b: Partial<EnrollBody> | undefined): asserts b is EnrollBod
 
 /**
  * Verifies a TPM ECDSA P-256 signature over `data` (SHA-256, IEEE P1363).
+ * Called by: handleEnroll().
  * @param spki - base64 SPKI of the claimed TPM key.
  * @param data - the bytes that were signed.
  * @param signature - untrusted; non-strings are refused without throwing.
@@ -113,9 +121,11 @@ function tpmVerifies(spki: string, data: Buffer, signature: unknown): boolean {
  * Handles one enrollment request (async: nonce burn, key/machine-cert/TPM
  * attestation checks, then enroll-now, re-verify, or queue). The nonce is
  * spent first, so a wrong signature still burns it.
+ * Called by: api/enroll/index.post.ts.
  * @param raw - the request body (shape-checked inside).
  * @returns enrolled / pending / rejected (see EnrollReply).
- * @throws 400/401/404 (h3) for malformed input, a bad signature, or a bad/expired nonce.
+ * @throws 400 for malformed input, 401 for a bad signature or nonce, 409 when it can't be
+ *   enrolled, 429 when the queue is full.
  */
 export async function handleEnroll(raw: Partial<EnrollBody> | undefined): Promise<EnrollReply> {
   checkShapes(raw);
@@ -204,6 +214,8 @@ export async function handleEnroll(raw: Partial<EnrollBody> | undefined): Promis
   return db.transaction(async (tx) => {
     const [existing] = await tx.select().from(deviceEnrollments).where(eq(deviceEnrollments.keyFingerprint, fingerprint)).limit(1);
     if (existing) {
+      // The same key asked before: its row is kept, and only what this request adds is
+      // updated.
       if (existing.status === "pending") {
         // Administrators see why it waits now, not why it first did.
         await tx.update(deviceEnrollments).set({
@@ -234,7 +246,13 @@ export async function handleEnroll(raw: Partial<EnrollBody> | undefined): Promis
   });
 }
 
-/** Why the TPM didn't get this PC in, for the administrator and the PC's own screen. */
+/**
+ * Why the TPM didn't get this PC in, for the administrator and the PC's own screen.
+ * Called by: handleEnroll().
+ * @param body - the request.
+ * @param mode - the attestation mode in force.
+ * @param failure - why its evidence was refused, if it sent any.
+ */
 function whyNoTpm(body: EnrollBody, mode: AttestationMode, failure: string | undefined): string {
   if (!body.tpmSpki) return body.noTpm === "1.2" ? "this PC has only a TPM 1.2, not a TPM 2.0" : "this PC has no TPM 2.0, or it is turned off";
   if (mode === "off") return "this server does not check TPMs (DEVICE_ATTESTATION is off)";
@@ -247,6 +265,9 @@ function whyNoTpm(body: EnrollBody, mode: AttestationMode, failure: string | und
 /**
  * Whether an administrator rejected this TPM or key, or retired its device, and
  * has not let the TPM back in since. New keys on the same TPM don't get around it.
+ * Called by: handleEnroll().
+ * @param ekHash - the verified TPM.
+ * @param fingerprint - this request's device key.
  */
 async function turnedAway(ekHash: string, fingerprint: string): Promise<boolean> {
   const [rejected] = await db.select({ id: deviceEnrollments.id }).from(deviceEnrollments).where(and(
@@ -264,6 +285,13 @@ async function turnedAway(ekHash: string, fingerprint: string): Promise<boolean>
 /**
  * Enrolls a machine nobody has to approve, by verified TPM or company certificate.
  * One active device per TPM or company identity: a re-imaged PC replaces its old one.
+ * Called by: handleEnroll().
+ * @param body - the checked request.
+ * @param fingerprint - the device key it enrolls.
+ * @param by - what admits it.
+ * @param attested - columns to store for verified TPM evidence; empty without it.
+ * @param attestationFailure - why evidence was refused, to be audited with the enrollment.
+ * @throws 409 when the row conflicts with something other than this same key.
  */
 async function admitAtOnce(
   body: EnrollBody, fingerprint: string,

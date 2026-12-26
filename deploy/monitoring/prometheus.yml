@@ -1,5 +1,7 @@
 # Prometheus for the dev stack (deploy/docker-compose.yml, profile "monitoring").
 # See site/monitor/metrics.md. Scrapes run over the compose network.
+# Read by: the prometheus service, at start. To scrape is to fetch a service's page of current metrics;
+# Prometheus keeps each value with its time. A target is host:port, and the path is /metrics.
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
@@ -19,12 +21,14 @@ scrape_configs:
     static_configs:
       - targets: ["postgres-exporter:9187"]
 
+  # Prometheus's own metrics.
   - job_name: prometheus
     static_configs:
       - targets: ["localhost:9090"]
 
   # The log collector (deploy/logging/vector.yaml): events in, out and dropped per component.
-  # Down unless the loki or opensearch profile is running.
+  # Down at present even with the opensearch profile: vector.yaml has no exporter on port 9598, and
+  # sends Vector's own metrics to OpenSearch instead.
   - job_name: vector
     static_configs:
       - targets: ["vector:9598"]

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /**
+ * @module pages/content/[id]
  * One item (`/content/:id`): for its creator this is the policy editor (plan.md
  * §10) — title/rules/people forms, who holds access now, targeted revocations,
  * whole-item revoke, and delete. Anyone else who can open it sees a short
@@ -37,11 +38,19 @@ const snapshot = ref("");
 const saving = ref(false);
 const saveError = ref("");
 
+/**
+ * The form as text, to compare with the snapshot.
+ * Called by: the `dirty` computed and load().
+ */
 const formJson = () => JSON.stringify([title.value, rules.value, recipients.value]);
 const dirty = computed(() => rules.value !== null && formJson() !== snapshot.value);
 const problems = computed(() => (rules.value ? rulesProblems(rules.value, recipients.value) : []));
 const canEdit = computed(() => meta.value?.isCreator && meta.value.status === "active");
 
+/**
+ * Load the item and, for its creator, fill the form and list who has access.
+ * Called by: Vue, on mount; and after every save or revocation.
+ */
 async function load() {
   loadError.value = "";
   try {
@@ -59,6 +68,7 @@ async function load() {
 }
 onMounted(load);
 
+/** The seal's state: the stored status, or "expired" once an active item's window has closed. */
 const sealState = computed(() => {
   const m = meta.value;
   if (!m) return "draft";
@@ -73,6 +83,7 @@ const sealText = computed(() => ({ active: "Active", revoked: "Revoked", expired
  * Human summary for a save/revoke response that reconciled access, e.g.
  * "Revoked 2 licenses and 1 share that the new rules no longer allow."; empty
  * string when nothing was cut off.
+ * Called by: save(), revokeShare() and revokeItem().
  * @param r counts returned by the mutation response
  */
 function summarize(r: { revokedLicenses: string[]; revokedShares: string[] }) {
@@ -86,6 +97,7 @@ function summarize(r: { revokedLicenses: string[]; revokedShares: string[] }) {
  * Save title/rules/people (`PATCH /api/content/:id`). The server reconciles
  * access afterwards and returns what it revoked; the form is then reloaded
  * from the server so the snapshot (dirty check) matches stored state.
+ * Called by: Vue, on click of Save changes.
  */
 async function save() {
   saving.value = true;
@@ -107,6 +119,7 @@ async function save() {
 /**
  * Reset the form to the last loaded server state (discards unsaved edits).
  * Does not touch the snapshot, so the dirty flag clears by comparison.
+ * Called by: Vue, on click of Discard.
  */
 function discard() {
   rules.value = rulesFromMeta(meta.value);
@@ -118,6 +131,7 @@ function discard() {
  * Confirm, then revoke one live license (`POST /api/license/:id/revoke`).
  * Revocation is pushed to the holder's open viewers over SSE, so open copies
  * blank immediately rather than at next renewal.
+ * Called by: Vue, on click of Revoke in the licenses table.
  * @param l license row from the access list
  */
 function revokeLicense(l: any) {
@@ -142,6 +156,7 @@ function revokeLicense(l: any) {
  * Confirm, then revoke one live share (`POST /api/share/:id/revoke`).
  * Downstream shares made from it are revoked too (server reconciliation);
  * the response counts everything revoked for the toast.
+ * Called by: Vue, on click of Revoke in the shares table.
  * @param s share row from the access list
  */
 function revokeShare(s: any) {
@@ -167,6 +182,7 @@ function revokeShare(s: any) {
  * `status: "revoked"`). Ends every license and share and blanks open copies;
  * irreversible. (Delete, below, additionally removes the blobs and the row
  * from everyone's lists.)
+ * Called by: Vue, on click of Revoke item.
  */
 function revokeItem() {
   confirm.require({
@@ -192,6 +208,7 @@ function revokeItem() {
  * licenses/shares, and deletes the encrypted blobs; this page then leaves
  * for the list. Distinct from revoke: the item disappears from everyone's
  * lists instead of remaining visible as "revoked".
+ * Called by: Vue, on click of Delete item.
  */
 function deleteItem() {
   confirm.require({
@@ -211,12 +228,20 @@ function deleteItem() {
   });
 }
 
-/** Copy the content UUID to the clipboard (recipients open it via `/viewer/<id>`). */
+/**
+ * Copy the content UUID to the clipboard (recipients open it via `/viewer/<id>`).
+ * Called by: Vue, on click of Copy content ID.
+ */
 async function copyId() {
   await navigator.clipboard.writeText(id.value);
   toast.add({ severity: "info", summary: "Content ID copied", detail: "Send it to the people you added.", life: 3000 });
 }
 
+/**
+ * What a share covers, in 1-based part numbers.
+ * Called by: the template, for each share.
+ * @param s share row from the access list
+ */
 const rangeText = (s: any) =>
   s.rangeKind === "whole" ? "all of it" : s.rangeStart === s.rangeEnd ? `part ${s.rangeStart + 1}` : `parts ${s.rangeStart + 1}-${s.rangeEnd + 1}`;
 </script>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /**
+ * @module components/DeviceAdmin
  * DeviceAdmin: the "Devices" tab of the admin console (`pages/admin.vue`) —
  * fleet enrollment queue and enrolled-device list (see CLAUDE.md "Fleet
  * enrollment"). Machines whose enrollment presented no valid company machine
@@ -21,17 +22,20 @@
 // Admin -> Devices: machines waiting to be admitted (no company certificate),
 // and the enrolled ones, which can be retired. Fetches from the browser only.
 
-/**
+/*
  * Per-request state: `busy` guards the batch buttons while a decide()
- * request is in flight; `error` is replaced (not appended) by every load()
- * attempt; `showRetired` hides retired devices until the admin asks.
+ * request is in flight; `error` holds the last failed load()
+ * (a later success doesn't clear it); `showRetired` hides retired devices until the admin asks.
  * The three `computed`s below are pure derivations of `data` — see them
  * for the counts the template displays (retiredCount, shownDevices).
  */
 import { api } from "~/composables/useSession";
 
+/** The TPM check's result: not checked or failed, passed, or waived by an admin. */
 type Hardware = "unverified" | "verified" | "exempt";
+/** A machine waiting for approval, from GET /api/admin/devices. */
 interface Pending { keyStorage: string; hardware: Hardware; ekMaker: string | null; id: string; name: string; code: string; fingerprint: string; reason: string; machineIdentity: string | null; createdAt: string }
+/** An enrolled device, from GET /api/admin/devices. */
 interface Device { bootProblems: string | null; bootReportedAt: string | null; hardware: Hardware; ekMaker: string | null; id: string; name: string; method: string; status: string; keyStorage: string; machineIdentity: string | null; enrolledAt: string; verifiedAt: string | null; lastAttestationAt: string | null }
 
 const toast = useToast();
@@ -46,7 +50,8 @@ const shownDevices = computed(() => (data.value?.devices ?? []).filter((d) => sh
 
 /**
  * Load pending enrollments + enrolled devices from `GET /api/admin/devices`.
- * Called on mount and after every mutation; errors surface in the banner.
+ * Errors surface in the banner.
+ * Called by: Vue, on mount; decide(), exempt() and retire().
  */
 async function load() {
   try {
@@ -57,7 +62,11 @@ async function load() {
 }
 onMounted(load);
 
-/** Two requests with the same name or code are worth a second look before approving. */
+/**
+ * Two requests with the same name or code are worth a second look before approving.
+ * Called by: the template, for each waiting machine.
+ * @param p - the waiting enrollment to compare with the others and with active devices
+ */
 function duplicate(p: Pending) {
   const list = data.value?.pending ?? [];
   return list.some((o) => o.id !== p.id && (o.name === p.name || o.code === p.code))
@@ -70,6 +79,7 @@ function duplicate(p: Pending) {
  * Sequential on purpose: if a request fails mid-batch the toast reports how
  * many already succeeded ("N done, then it stopped") rather than claiming all
  * or nothing. The selection is cleared and the list reloaded either way.
+ * Called by: Vue, on click of Approve selected or Reject.
  * @param action "approve" admits the machine(s) as devices; "reject" drops them
  */
 async function decide(action: "approve" | "reject") {
@@ -90,14 +100,18 @@ async function decide(action: "approve" | "reject") {
   }
 }
 
-/** Human label for a device/enrollment's TPM verification state. */
+/**
+ * Human label for a device/enrollment's TPM verification state.
+ * Called by: the template, for the TPM column of both tables.
+ */
 const hardwareText = (r: { hardware: Hardware; keyStorage: string }) =>
   r.keyStorage === "software" ? "No TPM" : r.hardware === "verified" ? "Verified" : r.hardware === "exempt" ? "Allowed without check" : "Not verified";
 
 /**
  * Confirm, then exempt one enrolled device from the TPM hardware check
  * (`POST /api/admin/devices/:id/exempt`). Only offered in "require" mode for
- * live, unverified devices (see template).
+ * live devices that are unverified, or whose boot was rejected (see template).
+ * Called by: Vue, on click of Allow without check.
  * @param d enrolled device to allow without the hardware check
  */
 function exempt(d: Device) {
@@ -124,6 +138,7 @@ function exempt(d: Device) {
  * Confirm, then retire one device (`POST /api/admin/devices/:id/retire`).
  * Retirement revokes every license the device holds server-side (the response
  * counts them for the toast); the machine must re-enroll to be used again.
+ * Called by: Vue, on click of Retire.
  * @param d enrolled device to retire
  */
 function retire(d: Device) {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /**
+ * @module pages/admin
  * Admin console (`/admin`, plan.md §10): tabs for People, Devices,
  * Revocations, and the audit log. Every route behind it checks the admin role
  * server-side (`requireAdmin()`); hiding the nav link is only a convenience.
@@ -11,7 +12,8 @@
  *
  * Data flow (all browser-only, in `onMounted` — SSR has no client cert):
  * `GET /api/admin/users`, `GET /api/admin/revocations`, `GET /api/admin/audit`
- * (paged by cursor via `loadAudit(more)`), `GET /api/admin/audit/verify`.
+ * (paged by cursor via `loadAudit(more)`), `GET /api/admin/rekey`; and, on
+ * request, `GET /api/admin/audit/verify`.
  * Mutations: `POST /api/admin/users` (add), `PATCH /api/admin/users/:id`
  * (role/status toggles), `DELETE /api/admin/users/:id` (remove),
  * `POST /api/admin/users/:id/certs` (enroll certificate).
@@ -42,17 +44,25 @@ const showDisabled = ref(false);
 const shownUsers = computed(() => users.value?.filter((u) => showDisabled.value || u.status === "active") ?? null);
 const disabledCount = computed(() => users.value?.filter((u) => u.status !== "active").length ?? 0);
 
-/** Reload the people list (`GET /api/admin/users`). */
+/**
+ * Reload the people list (`GET /api/admin/users`) and who has yet to move to
+ * a new CA (`GET /api/admin/rekey`).
+ * Called by: Vue, on mount; and after every change to a person.
+ */
 async function loadUsers() {
   users.value = await api("/api/admin/users");
   rekey.value = await api("/api/admin/rekey");
 }
-/** Reload the revocations list (`GET /api/admin/revocations`). */
+/**
+ * Reload the revocations list (`GET /api/admin/revocations`).
+ * Called by: Vue, on mount; setUser() and remove().
+ */
 async function loadRevs() {
   revs.value = await api("/api/admin/revocations");
 }
 /**
  * Load one audit page (`GET /api/admin/audit?limit=50[&before=<cursor>]`).
+ * Called by: Vue, on mount and on click of Load older entries.
  * @param more false = first page (replaces rows); true = append the next
  *   older page using the `nextBefore` cursor from the previous response
  */
@@ -74,6 +84,7 @@ onMounted(async () => {
  * Apply one people change (`PATCH /api/admin/users/:id`) — role toggles and
  * disable/enable go through here. The response may report licenses the server
  * revoked as a knock-on effect; people and revocations lists are reloaded.
+ * Called by: disable(); Vue, on a role switch or on click of Enable.
  * @param u user row being changed
  * @param change partial user fields to set
  * @param done success toast summary
@@ -87,7 +98,7 @@ async function setUser(u: any, change: Record<string, unknown>, done: string) {
     await Promise.all([loadUsers(), loadRevs()]);
   } catch (e) {
     toast.add({ severity: "error", summary: "Not changed", detail: (e as Error).message, life: 6000 });
-    await loadUsers();
+    await loadUsers(); // puts the switch back where the server has it
   } finally {
     busyUser.value = null;
   }
@@ -96,6 +107,7 @@ async function setUser(u: any, change: Record<string, unknown>, done: string) {
  * Confirm, then disable a user (`setUser` with `status: "disabled"`): their
  * certificate stops working on the next request and every license they hold
  * is revoked now.
+ * Called by: Vue, on click of Disable.
  * @param u user row to disable
  */
 function disable(u: any) {
@@ -113,6 +125,7 @@ function disable(u: any) {
  * revoked now. The portal's address is shown afterwards so an operator
  * also revokes the certificate at the CA (which reissues the CRL) — this
  * server revoking alone doesn't refuse the cert at the TLS layer.
+ * Called by: Vue, on click of Remove.
  * @param u user row to remove
  */
 function remove(u: any) {
@@ -137,6 +150,7 @@ function remove(u: any) {
     },
   });
 }
+/** The person just removed, for the band that says to revoke their certificate at the CA too. */
 const removed = ref<{ name: string; email: string; portalUrl: string | null; detail: string } | null>(null);
 
 // Adding a person (site/configure/people.md): the console creates the account
@@ -146,7 +160,10 @@ const adding = ref(false);
 const addForm = reactive({ email: "", displayName: "", canCreate: true, canReceive: true, isAdmin: false });
 const addError = ref("");
 const addBusy = ref(false);
-/** Open the "Add person" dialog with a fresh, empty form. */
+/**
+ * Open the "Add person" dialog with a fresh, empty form.
+ * Called by: Vue, on click of Add person.
+ */
 function openAdd() {
   Object.assign(addForm, { email: "", displayName: "", canCreate: true, canReceive: true, isAdmin: false });
   addError.value = "";
@@ -156,6 +173,7 @@ function openAdd() {
  * Create the account (`POST /api/admin/users`), then immediately open the
  * enroll-certificate dialog with the portal's address — the normal flow is
  * add → invite them in the portal → enroll their .crt here.
+ * Called by: Vue, on submit of the Add a person dialog.
  */
 async function submitAdd() {
   addError.value = "";
@@ -179,8 +197,10 @@ const enrollError = ref("");
 const enrollBusy = ref(false);
 /**
  * Open the enroll-certificate dialog for a user.
+ * Called by: submitAdd(); Vue, on click of Enroll certificate.
  * @param u user row
- * @param url the certificate portal's address, when the server knows it
+ * @param url the certificate portal's address, when the server knows it; left
+ *   out, the last known one is kept (only adding a person returns it)
  */
 function openEnroll(u: any, url?: string | null) {
   enrollFor.value = u;
@@ -188,7 +208,11 @@ function openEnroll(u: any, url?: string | null) {
   enrollPem.value = "";
   enrollError.value = "";
 }
-/** Read a chosen certificate file into the PEM textarea (never a key — the server rejects key material). */
+/**
+ * Read a chosen certificate file into the PEM textarea (never a key — the server rejects key material).
+ * Called by: Vue, on a file being chosen.
+ * @param ev the file input's change event
+ */
 async function pickCertFile(ev: Event) {
   const f = (ev.target as HTMLInputElement).files?.[0];
   if (f) enrollPem.value = await f.text();
@@ -197,6 +221,7 @@ async function pickCertFile(ev: Event) {
  * Enroll the pasted/chosen certificate (`POST /api/admin/users/:id/certs`).
  * The server validates it (our CA, CN = email, clientAuth, in date, not on
  * the CRL) — only the public certificate crosses the wire, never a key.
+ * Called by: Vue, on click of Enroll certificate in the dialog.
  */
 async function submitEnroll() {
   enrollError.value = "";
@@ -214,17 +239,24 @@ async function submitEnroll() {
     enrollBusy.value = false;
   }
 }
-/** Copy text to the clipboard, swallowing denial (e.g. no focus permission). */
+/**
+ * Copy text to the clipboard, swallowing denial (e.g. no focus permission).
+ * Not called at present.
+ */
 async function copy(text: string) {
   await navigator.clipboard?.writeText(text).catch(() => {});
   toast.add({ severity: "info", summary: "Copied", life: 1500 });
 }
-/** True when user row `u` is the signed-in admin (self-disable/remove/admin-toggle are blocked). */
+/**
+ * True when user row `u` is the signed-in admin (self-disable/remove/admin-toggle are blocked).
+ * Called by: the template, for each person's row.
+ */
 const isSelf = (u: any) => session.value?.signedIn && session.value.email === u.email;
 
 /**
  * Walk the audit hash chain server-side (`GET /api/admin/audit/verify`) and
  * show whether it is intact or where it first broke.
+ * Called by: Vue, on click of Check the chain.
  */
 async function runVerify() {
   verify.value = null;
@@ -234,10 +266,16 @@ async function runVerify() {
     toast.add({ severity: "error", summary: "Check failed", detail: (e as Error).message, life: 6000 });
   }
 }
-/** Compact per-user certificate summary, e.g. "Classical, active; PQ, revoked". */
+/**
+ * Compact per-user certificate summary, e.g. "Classical, active; PQ, revoked".
+ * Called by: the template, for each person's row.
+ */
 const certSummary = (certs: any[]) =>
   certs.length ? certs.map((c) => `${c.hierarchy === "pq" ? "PQ" : "Classical"}, ${c.state}`).join("; ") : "none";
-/** Audit detail is a JSONB blob; shown verbatim (keys may be reordered by Postgres). */
+/**
+ * Audit detail is a JSONB blob; shown verbatim (keys may be reordered by Postgres).
+ * Called by: the template, for each audit entry.
+ */
 const detailText = (d: unknown) => JSON.stringify(d);
 </script>
 

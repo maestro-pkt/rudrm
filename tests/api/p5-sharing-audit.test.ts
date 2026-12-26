@@ -1,13 +1,24 @@
-// site/verify/test-plan.md phase 5 - sharing + audit. text-basic.json gives Tier D
-// canShare (ranges) but not canShareWhole, and addresses bob for Tier D only.
+/**
+ * @module tests/api/p5-sharing-audit.test
+ * site/verify/test-plan.md phase 5 - sharing + audit. text-basic.json gives Tier D
+ * canShare (ranges) but not canShareWhole, and addresses bob for Tier D only.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { beforeAll, describe, expect, it } from "vitest";
 import { aesGcmDecrypt, fixture, http, lease, emails} from "../lib/drm.mjs";
 import { createContent, dockerAvailable, expectStatus, getJson, license, psql } from "./util";
 
+/** The fixture's text, one entry per segment. */
 const paragraphs = (fixture("text-basic.json").text as string).split("\n\n");
+/** The shared item. The tests build on each other: bob shares with carol, who re-shares. */
 let content: Awaited<ReturnType<typeof createContent>>;
 let segIds: string[]; // by segmentIndex
 
+/**
+ * Shares the item, on Tier D unless `body` says otherwise.
+ * Called by: P5-02, P5-03, P5-04, P5-08 and P5-09.
+ */
 const share = (who: "alice" | "bob" | "carol", body: Record<string, unknown>) =>
   http(who, "POST", "/api/share", { contentId: content.id, tier: "D", ...body });
 

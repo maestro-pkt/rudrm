@@ -1,13 +1,20 @@
-// Builds docs/presentation/rudrm.pptx: an animated walk through RUDRM,
-// ending with an assessment of its strengths and weaknesses.
-//
-//   cd docs/presentation && npm install && npm run build
-//
-// pptxgenjs lays out the slides; a post-processing pass then writes what it
-// can't: theme colors, slide transitions, and the animations (entrance, exit
-// and motion paths) as PowerPoint <p:timing> XML. Facts come from CLAUDE.md,
-// site/security/threat-model.md and site/verify/test-plan.md: update the slides when those
-// change, then rebuild.
+/**
+ * @module docs/presentation/build
+ *
+ * Builds docs/presentation/rudrm.pptx: an animated walk through RUDRM,
+ * ending with an assessment of its strengths and weaknesses.
+ *
+ *   cd docs/presentation && npm install && npm run build
+ *
+ * pptxgenjs lays out the slides; a post-processing pass then writes what it
+ * can't: theme colors, slide transitions, and the animations (entrance, exit
+ * and motion paths) as PowerPoint <p:timing> XML. Facts come from CLAUDE.md,
+ * site/security/threat-model.md and site/verify/test-plan.md: update the slides when those
+ * change, then rebuild.
+ *
+ * Environment: DECK_OUT, another output path; DECK_RAW, stop before post-processing; and the
+ * debug switches at DBG below. Positions and sizes are in inches, animation times in milliseconds.
+ */
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -20,19 +27,29 @@ import * as Lu from "react-icons/lu";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
+// pptxgenjs's own copy of JSZip, which isn't a dependency of ours and may not be hoisted.
 const JSZip = require(require.resolve("jszip", { paths: [require.resolve("pptxgenjs")] }));
 const OUT = process.env.DECK_OUT ?? join(HERE, "rudrm.pptx");
 // Debug switches: DECK_NO_ANIM=1, DECK_NO_TRANS=1, DECK_NO_THEME=1, DECK_ONLY=<slide numbers to animate>.
 const DBG = { anim: !process.env.DECK_NO_ANIM, trans: !process.env.DECK_NO_TRANS, theme: !process.env.DECK_NO_THEME, only: process.env.DECK_ONLY?.split(",").map(Number) };
+/**
+ * Absolute path of a file in assets/.
+ * Called by: crop().
+ *
+ * @param {string} f - the file's name.
+ * @returns {string}
+ */
 const asset = (f) => join(HERE, "assets", f);
 
 // ------------------------------------------------------------------ theme
 // Color carries meaning throughout: violet is post-quantum, blue classical,
 // amber a key, green verified or a strength, red revocation or a weakness.
+/** The palette as RRGGBB, for SVG, icons and the theme. Slides use COL instead. */
 const HEX = {
   ink: "221D3A", paper: "FFFFFF", night: "2A1F5C", mist: "F3F1FA",
   violet: "6A4BD8", amber: "E79A2E", green: "2F8F6B", red: "C8423B", blue: "4F79B5", muted: "6E6987",
 };
+/** The palette in the slots of a PowerPoint theme; written in by the post-processing pass. */
 const THEME = {
   name: "RUDRM",
   colors: {
@@ -41,6 +58,7 @@ const THEME = {
     hlink: HEX.violet, folHlink: HEX.night,
   },
 };
+/** Slide width and height (LAYOUT_WIDE). */
 const W = 13.333;
 const H = 7.5;
 
@@ -50,14 +68,24 @@ pres.title = "RUDRM: how it works, and how strong it is";
 pres.author = "RUDRM project";
 pres.theme = { headFontFace: "Cambria", bodyFontFace: "Calibri" };
 const C = pres.SchemeColor;
+/**
+ * The palette as references to theme colors, so recoloring the theme in PowerPoint recolors the
+ * deck.
+ */
 const COL = {
   ink: C.text1, paper: C.background1, night: C.text2, mist: C.background2,
   violet: C.accent1, amber: C.accent2, green: C.accent3, red: C.accent4, blue: C.accent5, muted: C.accent6,
 };
 const MONO = "Consolas";
 
-// The dark backdrop: a lattice of points, the structure ML-KEM and ML-DSA
-// are built on, with one short vector picked out in amber.
+/**
+ * Draws the dark backdrop: a lattice of points, the structure ML-KEM and ML-DSA are built on, with
+ * one short vector picked out in amber.
+ * Called by: the layouts below.
+ *
+ * @param {boolean} [withVector] - false leaves out the vector.
+ * @returns {Promise<string>} a PNG as pptxgenjs data.
+ */
 async function latticePng(withVector = true) {
   const dots = [];
   for (let y = 30; y < 1080; y += 54) for (let x = 30; x < 1920; x += 54) {
@@ -75,6 +103,16 @@ async function latticePng(withVector = true) {
   return "image/png;base64," + png.toString("base64");
 }
 
+/**
+ * Renders a Lucide icon to a PNG.
+ * Called by: icon().
+ *
+ * @param {string} name - its export name in react-icons/lu.
+ * @param {string} hex - RRGGBB.
+ * @param {number} [size] - pixels.
+ * @returns {Promise<string>} a PNG as pptxgenjs data.
+ * @throws {Error} there is no such icon.
+ */
 async function iconData(name, hex, size = 256) {
   const Comp = Lu[name];
   if (!Comp) throw new Error(`no icon ${name}`);
@@ -83,6 +121,17 @@ async function iconData(name, hex, size = 256) {
   return "image/png;base64," + png.toString("base64");
 }
 
+/**
+ * Cuts a rectangle, in pixels, out of an image in assets/.
+ * Called by: the slides that show screenshots.
+ *
+ * @param {string} file - name in assets/.
+ * @param {number} left
+ * @param {number} top
+ * @param {number} width
+ * @param {number} height
+ * @returns {Promise<string>} a PNG as pptxgenjs data.
+ */
 async function crop(file, left, top, width, height) {
   const png = await sharp(asset(file)).extract({ left, top, width, height }).png().toBuffer();
   return "image/png;base64," + png.toString("base64");
@@ -125,8 +174,20 @@ pres.defineSlideMaster({
 });
 
 // ------------------------------------------------------------------ helpers
+/** One entry per slide in order; the post-processing pass turns `steps` into animations. */
 const slides = [];
 let section = "";
+/**
+ * Adds a slide to the current section.
+ * Called by: every slide, and divider().
+ *
+ * @param {string} master - TITLE, DIVIDER, CONTENT or CLOSING.
+ * @param {string|null} title - null when the caller fills in the title placeholder.
+ * @param {string} notes - speaker notes.
+ * @param {string} [transition] - a key of TRANSITIONS.
+ * @returns {{s: object, steps: object[], n: number, transition: string}} the context every helper
+ *   takes: the pptxgenjs slide, its animation steps and the counter behind nm().
+ */
 function newSlide(master, title, notes, transition = "fade") {
   const s = pres.addSlide({ masterName: master, sectionTitle: section });
   const ctx = { s, steps: [], n: 0, transition };
@@ -135,19 +196,55 @@ function newSlide(master, title, notes, transition = "fade") {
   slides.push(ctx);
   return ctx;
 }
+/**
+ * Starts a section; later slides belong to it.
+ * Called by: the top level, before each part.
+ *
+ * @param {string} title - the section's name.
+ */
 function startSection(title) {
   section = title;
   pres.addSection({ title });
 }
+/**
+ * A shape name unique on the slide. Animations find their targets by it, so every shape gets one.
+ * Called by: the drawing helpers below.
+ *
+ * @param {object} ctx - from newSlide().
+ * @param {string} base - what the shape is.
+ * @returns {string}
+ */
 const nm = (ctx, base) => `${base}-${++ctx.n}`;
 
+/**
+ * Adds a text box in the deck's default style.
+ * Called by: most slides, and divider().
+ *
+ * @param {object} ctx - from newSlide().
+ * @param {string|object[]} str - text, or pptxgenjs text runs.
+ * @param {object} [o] - pptxgenjs options that override the defaults, plus `name`.
+ * @returns {string} the shape's name, for anim().
+ */
 function text(ctx, str, o = {}) {
   const { name, ...rest } = o;
   const id = name ?? nm(ctx, "text");
   ctx.s.addText(str, { isTextBox: true, margin: 0, fontSize: 15, color: COL.ink, valign: "top", fontFace: "Calibri", ...rest, objectName: id });
   return id;
 }
-/** A rounded panel; with `str`, the text sits inside it. */
+/**
+ * A rounded panel; with `str`, the text sits inside it.
+ * Called by: most slides, and picture().
+ *
+ * @param {object} ctx - from newSlide().
+ * @param {number} x
+ * @param {number} y
+ * @param {number} w
+ * @param {number} h
+ * @param {object} [o] - `fill`, `fillT` (transparency in percent), `line`, `lineW`, `r` (corner
+ *   radius), `name`, and any pptxgenjs text option.
+ * @param {string|object[]} [str] - text, or pptxgenjs text runs.
+ * @returns {string} the shape's name, for anim().
+ */
 function panel(ctx, x, y, w, h, o = {}, str = "") {
   const { name, fill = COL.mist, fillT, line, lineW = 1, r = 0.1, ...rest } = o;
   const id = name ?? nm(ctx, "panel");
@@ -160,9 +257,22 @@ function panel(ctx, x, y, w, h, o = {}, str = "") {
   });
   return id;
 }
+/**
+ * Draws an arrow from (x1,y1) to (x2,y2).
+ * Called by: the diagram slides.
+ *
+ * @param {object} ctx - from newSlide().
+ * @param {number} x1
+ * @param {number} y1
+ * @param {number} x2
+ * @param {number} y2
+ * @param {object} [o] - `color`, `width`, `dash`, `both` (a head at each end), `noHead`, `name`.
+ * @returns {string} the shape's name, for anim().
+ */
 function arrow(ctx, x1, y1, x2, y2, o = {}) {
   const id = o.name ?? nm(ctx, "arrow");
   ctx.s.addShape(pres.ShapeType.line, {
+    // A line shape is a box with a diagonal; the flips choose which one and its direction.
     x: Math.min(x1, x2), y: Math.min(y1, y2), w: Math.abs(x2 - x1), h: Math.abs(y2 - y1),
     flipH: x2 < x1, flipV: y2 < y1,
     line: { color: o.color ?? COL.muted, width: o.width ?? 1.75, endArrowType: o.noHead ? undefined : "triangle", beginArrowType: o.both ? "triangle" : undefined, dashType: o.dash },
@@ -170,19 +280,56 @@ function arrow(ctx, x1, y1, x2, y2, o = {}) {
   });
   return id;
 }
+/**
+ * Adds an icon.
+ * Called by: badge(), and slides that show a bare icon.
+ *
+ * @param {object} ctx - from newSlide().
+ * @param {string} name - a react-icons/lu export.
+ * @param {number} x
+ * @param {number} y
+ * @param {number} size
+ * @param {string} hex - RRGGBB.
+ * @returns {Promise<string>} the shape's name, for anim().
+ */
 async function icon(ctx, name, x, y, size, hex) {
   const id = nm(ctx, "icon");
   ctx.s.addImage({ data: await iconData(name, hex), x, y, w: size, h: size, objectName: id, altText: name.replace(/^Lu/, "") + " icon" });
   return id;
 }
-/** An icon in a filled circle: the deck's recurring marker. */
+/**
+ * An icon in a filled circle: the deck's recurring marker.
+ * Called by: many slides.
+ *
+ * @param {object} ctx - from newSlide().
+ * @param {string} name - a react-icons/lu export.
+ * @param {number} x
+ * @param {number} y
+ * @param {number} d - diameter.
+ * @param {string} [fill] - the circle, from COL.
+ * @param {string} [fg] - the icon, RRGGBB.
+ * @returns {Promise<string[]>} the names of circle and icon, to animate together.
+ */
 async function badge(ctx, name, x, y, d, fill = COL.violet, fg = HEX.paper) {
   const id = nm(ctx, "badge");
   ctx.s.addShape(pres.ShapeType.ellipse, { x, y, w: d, h: d, fill: { color: fill }, line: { type: "none" }, objectName: id });
   const ic = await icon(ctx, name, x + d * 0.24, y + d * 0.24, d * 0.52, fg);
   return [id, ic];
 }
-/** A screenshot on a framed panel, so white pages don't melt into the slide. */
+/**
+ * A screenshot on a framed panel, so white pages don't melt into the slide.
+ * Called by: the slides with screenshots.
+ *
+ * @param {object} ctx - from newSlide().
+ * @param {string} data - from crop().
+ * @param {number} x
+ * @param {number} y
+ * @param {number} w
+ * @param {number} h
+ * @param {string} alt - alternative text.
+ * @param {boolean} [frame] - false leaves out the panel.
+ * @returns {Promise<string[]>} the shapes' names, to animate together.
+ */
 async function picture(ctx, data, x, y, w, h, alt, frame = true) {
   const parts = [];
   if (frame) parts.push(panel(ctx, x - 0.1, y - 0.1, w + 0.2, h + 0.2, { fill: COL.paper, line: COL.muted, lineW: 0.75, r: 0.06 }));
@@ -192,13 +339,35 @@ async function picture(ctx, data, x, y, w, h, alt, frame = true) {
   return parts;
 }
 
-// Animation steps. on: "click" (wait for a click), "after" (after the
-// previous step), "with" (with it). fx: fade, wipeL/R/U/D, zoom, exit, move.
+/**
+ * Records an animation step; timingXml() writes it.
+ * Called by: every slide, and move().
+ *
+ * @param {object} ctx - from newSlide().
+ * @param {"click"|"after"|"with"} on - wait for a click, follow the previous step, or run with it.
+ * @param {string} fx - fade, wipeL, wipeR, wipeU, wipeD, zoom, exit or move.
+ * @param {string|Array} targets - shape names, nested as the helpers return them; all animate at
+ *   once.
+ * @param {object} [o] - `dur` and `delay` in ms, and `path` for a move.
+ */
 function anim(ctx, on, fx, targets, o = {}) {
   ctx.steps.push({ on, fx, targets: [targets].flat(Infinity), dur: o.dur ?? (fx === "move" ? 1400 : 500), delay: o.delay ?? 0, path: o.path });
 }
-/** Motion path moving a shape's top-left from (x1,y1) to (x2,y2), in inches. */
+/**
+ * Motion path moving a shape's top-left from (x1,y1) to (x2,y2), in inches.
+ * Called by: the slides where something travels.
+ *
+ * @param {object} ctx - from newSlide().
+ * @param {string} on - as for anim().
+ * @param {string|Array} target - as for anim().
+ * @param {number} x1
+ * @param {number} y1
+ * @param {number} x2
+ * @param {number} y2
+ * @param {object} [o] - as for anim().
+ */
 function move(ctx, on, target, x1, y1, x2, y2, o = {}) {
+  // PowerPoint's paths are relative to the shape and in fractions of the slide.
   const dx = ((x2 - x1) / W).toFixed(4);
   const dy = ((y2 - y1) / H).toFixed(4);
   anim(ctx, on, "move", target, { ...o, path: `M 0 0 L ${dx} ${dy} E` });
@@ -289,6 +458,7 @@ startSection("Introduction");
   const ctx = newSlide("CONTENT", "The parts and how they connect",
     "The server is a Nuxt 4 and Nitro application on Node 24, behind mutual TLS. It holds the policy engine, the key management, watermarking, the per-session font generator and the audit log. Postgres holds metadata and wrapped keys; the RustFS object store holds only ciphertext. On the endpoint side: the Chrome or Edge viewer, the MV3 extension for Tier E, one Rust rudrm-agent, and the Word and PowerPoint add-ins. The agent serves both the extension and the add-ins, so device keys, leases and capture exclusion are written once.");
   const L = 0.6, LW = 3.0;
+  /** One endpoint box in the left column. Called by: this slide. */
   const ep = (y, h, head, sub, fill = COL.mist) => panel(ctx, L, y, LW, h, { fill, align: "left", margin: 10 }, [
     { text: head, options: { bold: true, fontSize: 16, breakLine: true } },
     { text: sub, options: { fontSize: 13, color: COL.muted } },
@@ -339,6 +509,16 @@ startSection("Introduction");
 
 // ---- divider 1
 startSection("How it protects content");
+/**
+ * Adds the title slide of a part, with its number.
+ * Called by: the top level, before parts 1 to 3.
+ *
+ * @param {string} num
+ * @param {string} title
+ * @param {string} sub - the line below the title.
+ * @param {string} notes - speaker notes.
+ * @returns {object} the slide's context.
+ */
 function divider(num, title, sub, notes) {
   const ctx = newSlide("DIVIDER", null, notes, "push");
   const n = text(ctx, num, { x: 0.8, y: 1.55, w: 2, h: 1.5, fontFace: "Cambria", fontSize: 96, bold: true, color: COL.amber, valign: "bottom" });
@@ -385,6 +565,16 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
 {
   const ctx = newSlide("CONTENT", "Every request is tied to a person",
     "The project runs its own test PKI with two hierarchies: a classical ECDSA P-384 one for people's browser certificates, and a post-quantum ML-DSA-65 one for devices and the license-signing key. Every request goes through one middleware before any route runs. It checks the TLS client certificate, checks its serial against the CRL, looks up its fingerprint among enrolled certificates, and checks the person is active. Anything that fails gets a 401. And because the browser presents the certificate by itself, like a cookie, any change must come from this site's own pages, as JSON: a form on another website is refused. That hole was found and closed in December. A handful of public paths, like the landing page, work without a certificate but carry no content.");
+  /**
+   * Draws one CA hierarchy: root, intermediate, and a row of leaves.
+   * Called by: this slide, once per hierarchy.
+   *
+   * @param {number} x - left edge.
+   * @param {string} label - the root's name.
+   * @param {string} fill - from COL.
+   * @param {string[]} leaves - the leaf labels.
+   * @returns {string[]} the shapes' names.
+   */
   const tree = (x, label, fill, leaves) => {
     const root = panel(ctx, x, 1.6, 2.6, 0.6, { fill, color: COL.paper, fontSize: 15, bold: true }, label);
     const mid = panel(ctx, x, 2.6, 2.6, 0.5, { fill, fillT: 80, fontSize: 14 }, "Intermediate CA");
@@ -430,6 +620,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
   const docIcon = await icon(ctx, "LuFileText", 1.3, 3.45, 0.9, HEX.violet);
   anim(ctx, "after", "fade", [doc, docIcon], { delay: 200 });
   const segs = ["Paragraph 1", "Paragraph 2", "Image tile 1", "Image tile 2"];
+  /** Top of row i. Called by: this slide. */
   const sy = (i) => 1.85 + i * 0.8;
   const a0 = arrow(ctx, 3.0, 3.45, 3.55, 3.45);
   const segIds = segs.map((s, i) => panel(ctx, 3.65, sy(i), 2.1, 0.6, { fill: COL.paper, line: COL.muted, fontSize: 14 }, s));
@@ -530,6 +721,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
   const lifeW = arrow(ctx, 2.6, 2.05, 2.6, 6.3, { noHead: true, dash: "dash", width: 1 });
   const lifeS = arrow(ctx, 10.73, 2.05, 10.73, 6.3, { noHead: true, dash: "dash", width: 1 });
   anim(ctx, "after", "fade", [wl, sl, lifeW, lifeS], { delay: 200 });
+  /** One box of the lease exchange. Called by: this slide. */
   const step = (x, y, w, str, fill = COL.mist) => panel(ctx, x, y, w, 0.58, { fill, fontSize: 14, margin: 6 }, str);
   anim(ctx, "click", "fade", step(0.6, 2.3, 4.0, "Generate an ML-KEM-768 key pair"));
   const r1 = arrow(ctx, 2.6, 3.25, 10.73, 3.25, { color: COL.violet, width: 2 });
@@ -750,6 +942,7 @@ divider("2", "Endpoints and operations", "Managed devices, Office, the console, 
     ["LuFileLock", "Locked content control", "saving strips plaintext; renews at 80%"],
   ];
   // Second row runs right to left, so the flow snakes down from step 3.
+  /** Place of box i: three across, then three back below, right to left. Called by: this slide. */
   const pos = (i) => ({ x: 0.6 + (i < 3 ? i : 5 - i) * 4.15, y: i < 3 ? 1.55 : 3.75 });
   for (let i = 0; i < steps.length; i++) {
     const { x, y } = pos(i);
@@ -964,15 +1157,33 @@ for (const f of Object.keys(zip.files).filter((f) => DBG.theme && /^ppt\/theme\/
   zip.file(f, xml);
 }
 
+/** Transition XML by the name newSlide() takes. */
 const TRANSITIONS = {
   fade: '<p:transition spd="med"><p:fade/></p:transition>',
   push: '<p:transition spd="slow"><p:push dir="u"/></p:transition>',
 };
+/** Wipe direction in the filter string, and the presetSubtype PowerPoint's own UI uses for it. */
 const WIPE = { wipeL: ["left", 8], wipeR: ["right", 2], wipeU: ["up", 4], wipeD: ["down", 1] };
 
+/**
+ * Turns a slide's steps into its <p:timing> element. PowerPoint wants three levels: a group per
+ * click, in it sub-steps that follow each other, in those the effects that run together.
+ * Called by: the loop over the slides below.
+ *
+ * @param {object[]} steps - as anim() recorded them.
+ * @param {Map<string, {id: string, kind: string, dup: boolean}>} shapes - the slide's shapes by
+ *   name.
+ * @returns {string} the XML.
+ * @throws {Error} an unknown effect, or a target whose name is missing or not unique.
+ */
 function timingXml(steps, shapes) {
   let id = 2;
+  /**
+   * The next time-node id. Ids must be unique in a slide; 1 and 2 are the root and main sequence.
+   * Called by: this function and effect().
+   */
   const next = () => ++id;
+  // A shape animated more than once needs a different grpId each time, and a matching <p:bldP>.
   const grp = new Map(); // spid -> next grpId
   const builds = [];
   // Click groups, each a list of timed sub-steps.
@@ -989,14 +1200,30 @@ function timingXml(steps, shapes) {
     sub.effects.push({ ...st, inner });
     sub.len = Math.max(sub.len, inner + st.dur);
   }
+  /**
+   * The XML of one effect on one shape.
+   * Called by: the loop over the groups below.
+   *
+   * @param {object} st - the step.
+   * @param {string} spid - the shape's id in the slide.
+   * @param {string} kind - sp, pic or cxnSp; only sp takes a build entry.
+   * @param {string} nodeType - clickEffect, afterEffect or withEffect.
+   * @returns {string}
+   */
   const effect = (st, spid, kind, nodeType) => {
     const g = grp.get(spid) ?? 0;
     grp.set(spid, g + 1);
     if (kind === "sp") builds.push(`<p:bldP spid="${spid}" grpId="${g}" animBg="1"/>`);
     const cid = next();
     const tgt = `<p:tgtEl><p:spTgt spid="${spid}"/></p:tgtEl>`;
+    /**
+     * Sets a shape's visibility after d ms. An entrance must show the shape first, an exit hide it
+     * last.
+     */
     const vis = (val, d) => `<p:set><p:cBhvr><p:cTn id="${next()}" dur="1" fill="hold"><p:stCondLst><p:cond delay="${d}"/></p:stCondLst></p:cTn>${tgt}<p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="${val}"/></p:to></p:set>`;
+    /** Runs a transition filter, in or out. */
     const fx = (tr, filter) => `<p:animEffect transition="${tr}" filter="${filter}"><p:cBhvr><p:cTn id="${next()}" dur="${st.dur}"/>${tgt}</p:cBhvr></p:animEffect>`;
+    /** Grows width or height from 60 percent. */
     const scale = (attr) => `<p:anim calcmode="lin" valueType="num"><p:cBhvr additive="base"><p:cTn id="${next()}" dur="${st.dur}" fill="hold"/>${tgt}<p:attrNameLst><p:attrName>${attr}</p:attrName></p:attrNameLst></p:cBhvr><p:tavLst><p:tav tm="0"><p:val><p:strVal val="#${attr}*0.6"/></p:val></p:tav><p:tav tm="100000"><p:val><p:strVal val="#${attr}"/></p:val></p:tav></p:tavLst></p:anim>`;
     let preset, cls, subtype, body, extra = "";
     if (st.fx === "fade") { preset = 10; cls = "entr"; subtype = 0; body = vis("visible", 0) + fx("in", "fade"); }
@@ -1012,6 +1239,7 @@ function timingXml(steps, shapes) {
   let groupsXml = "";
   for (const g of groups) {
     const gid = next();
+    // An automatic group starts with the main sequence (time node 2) instead of on a click.
     const conds = g.auto
       ? '<p:cond delay="indefinite"/><p:cond evt="onBegin" delay="0"><p:tn val="2"/></p:cond>'
       : '<p:cond delay="indefinite"/>';
@@ -1043,7 +1271,8 @@ for (let i = 0; i < slides.length; i++) {
   let xml = await zip.file(f).async("string");
   const shapes = new Map();
   for (const m of xml.matchAll(/<p:(sp|pic|cxnSp)>\s*<p:nv\w+>\s*<p:cNvPr id="(\d+)" name="([^"]*)"/g)) {
-    // Placeholders share default names; only the deck's own names must be unique.
+    // Placeholders share default names; only the deck's own names must be unique. A repeat is
+    // marked, so that timingXml() refuses to animate it rather than pick one.
     if (shapes.has(m[3])) { shapes.set(m[3], { dup: true }); continue; }
     shapes.set(m[3], { id: m[2], kind: m[1] });
   }

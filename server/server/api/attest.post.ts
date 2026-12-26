@@ -6,9 +6,11 @@
 // What this proves: the caller holds the ML-DSA private key matching an
 // enrolled, non-revoked device cert, checked fresh (a single-use nonce,
 // not a cached/replayed signature). A device enrolled with a TPM key also
-// signs with it (utils/device-auth.ts). What this does NOT prove: that the
-// TPM is genuine (no EK chain or key attestation) or anything about its boot
-// state (no PCR quote).
+// signs with it (utils/device-auth.ts). Whether it also proves a genuine TPM
+// and a good boot depends on DEVICE_ATTESTATION: under "require",
+// authenticateDevice() refuses a device whose TPM wasn't verified when it
+// enrolled, or whose reported boot was rejected or isn't the current one
+// (devices an admin exempted aside). Under "off" or "report" it proves neither.
 // The returned attestationToken is what makes a browser session Tier E
 // (utils/tier-e.ts, threat model T-01).
 import { eq } from "drizzle-orm";
@@ -26,7 +28,14 @@ import { ATTESTATION_TTL_SECONDS, issueAttestationToken } from "../utils/tier-e"
  * when enrolled) and returns a 5-minute attestation token
  * (utils/tier-e.ts issueAttestationToken) bound to that device. No mTLS cert
  * (middleware/mtls.ts exact-path exemption) - this route IS the device auth.
- * Proves live key possession only; no TPM genuineness/boot claim. Audited.
+ * Proves live key possession; a genuine TPM and good boot only under
+ * DEVICE_ATTESTATION=require (see above). Audited ("device.attested").
+ *
+ * Called by: attest() in agent/src/attest.rs, when the extension asks rudrm-agent for a token to
+ * hand to the viewer, or for the agent's `attest` command.
+ * @returns `{ attested, deviceId, verifiedAt, attestationToken, attestationExpiresAt,
+ *   attestationTtlSeconds }`.
+ * @throws 400/401/404 from authenticateDevice() for any failed check.
  */
 export default defineEventHandler(async (event) => {
   const body = await readBody<DeviceSignedFields>(event);

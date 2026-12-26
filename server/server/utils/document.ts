@@ -16,21 +16,6 @@
  * with the words; the clear metadata says only "block N is text" or "block N
  * is an image of W x H".
  */
-// Documents (milestone 8): the console editor's HTML, text and images
-// together, turned into encrypted segments.
-//
-// The HTML is never stored or served. It's parsed here with an allowlist:
-// block tags become text blocks, a handful of inline tags become marks,
-// <img> with an embedded data: URL becomes an image block, and everything
-// else contributes only its text (script/style/embeds are dropped with their
-// contents). Images are decoded and re-encoded to PNG with sharp (which also
-// drops their metadata), then tiled like a standalone image. A linked image
-// (http: etc.) is refused: the server never fetches anything a creator names.
-//
-// A text block's plaintext is JSON {b, t, m}: block type, text, and marks
-// as [start, end, flag] over UTF-16 offsets of t. Formatting is encrypted
-// with the words; the clear metadata says only "block N is text" or "block N
-// is an image of W x H".
 import { parseFragment } from "parse5";
 import sharp from "sharp";
 import { segmentImage, type ImageTile } from "./segmenting";
@@ -50,12 +35,13 @@ export type DocBlock =
   | { kind: "text"; text: RichText }
   | { kind: "image"; width: number; height: number; tiles: ImageTile[] };
 
-// Size guards on one create request: every image is decoded, re-encoded,
-// tiled, encrypted and stored by this one call, so the counts/sizes bound
-// the work and storage a single document can demand. The editor mirrors
-// maxImages (app/pages/content/new.vue) so creators are stopped before
-// submitting; 30 is a product choice, not a protocol limit - raise both
-// together if documents need more pictures.
+/**
+ * Size guards on one create request: every image is decoded, re-encoded, tiled, encrypted and
+ * stored by this one call, so the counts/sizes bound the work and storage a single document can
+ * demand. The editor mirrors maxImages (app/pages/content/new.vue) so creators are stopped before
+ * submitting; 30 is a product choice, not a protocol limit - raise both together if documents need
+ * more pictures.
+ */
 export const DOC_LIMITS = {
   maxHtmlBytes: 40 * 1024 * 1024,
   maxImages: 30,
@@ -65,8 +51,10 @@ export const DOC_LIMITS = {
   maxBlockChars: 20_000,
 };
 
+// Elements dropped with everything inside them.
 const DROP = new Set(["script", "style", "template", "iframe", "object", "embed", "svg", "math", "noscript", "video", "audio", "canvas", "form", "input", "textarea", "select", "button", "link", "meta", "head", "title"]);
 const INLINE_MARK: Record<string, Mark> = { strong: "b", b: "b", em: "i", i: "i", u: "u", s: "s", strike: "s", del: "s", code: "c" };
+// The editor offers three levels; deeper headings from pasted HTML become the third.
 const HEADINGS: Record<string, BlockType> = { h1: "h1", h2: "h2", h3: "h3", h4: "h3", h5: "h3", h6: "h3" };
 const DATA_URL = /^data:image\/(png|jpeg|jpg|webp|gif);base64,([a-z0-9+/=\s]+)$/i;
 
@@ -75,12 +63,17 @@ export class DocumentError extends Error {}
 
 /** A parse5 node, narrowed to the fields the allowlist walk reads. */
 type Node = { nodeName: string; tagName?: string; value?: string; attrs?: { name: string; value: string }[]; childNodes?: Node[] };
+/**
+ * An attribute's value, if the element has it.
+ * Called by: the walk in segmentDocument().
+ */
 const attr = (n: Node, name: string) => n.attrs?.find((a) => a.name === name)?.value;
 
 /**
  * Turns editor HTML into blocks (async: images are decoded/re-encoded with
  * sharp and tiled). The HTML is never stored; only allowlisted block/inline
  * structure and data:-embedded images survive (see module note).
+ * Called by: api/content.post.ts, for a document item.
  * @param html - the creator's editor HTML (at most DOC_LIMITS.maxHtmlBytes).
  * @returns the blocks in reading order.
  * @throws DocumentError for oversize HTML/blocks/images, a linked image, or an undecodable image.
@@ -94,6 +87,10 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
   let cur: RichText | null = null;
   let curType: BlockType = "p";
 
+  /**
+   * Ends the current text block and keeps it unless it is blank.
+   * Called by: walk() at each block boundary and image, and once at the end.
+   */
   const flush = () => {
     if (cur && cur.t.trim()) {
       // trim, shifting marks to match
@@ -108,6 +105,13 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
     }
     cur = null;
   };
+  /**
+   * Adds text to the current block, starting one if needed, with a run for each active mark.
+   * Called by: walk().
+   * @param text - the text to add.
+   * @param marks - the inline marks around it.
+   * @param pre - keep whitespace as it is (code, and the newline of a <br>).
+   */
   const append = (text: string, marks: Mark[], pre: boolean) => {
     if (!text) return;
     if (!cur) cur = { b: curType, t: "", m: [] };
@@ -119,6 +123,14 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
     for (const f of marks) if (add.length) cur.m.push([start, start + add.length, f]);
   };
 
+  /**
+   * Visits one node: text is appended, block tags open and close a block, inline tags add a mark.
+   * Called by: itself, for each node in document order.
+   * @param n - the node.
+   * @param marks - the marks of the elements around it.
+   * @param pre - whether whitespace counts.
+   * @param listType - what an <li> without its own type becomes.
+   */
   const walk = (n: Node, marks: Mark[], pre: boolean, listType: BlockType | null) => {
     if (n.nodeName === "#text") return append(n.value ?? "", marks, pre);
     if (n.nodeName.startsWith("#")) return; // comments, doctype
@@ -130,6 +142,8 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
       const src = (attr(n, "src") ?? "").trim();
       const m = DATA_URL.exec(src);
       if (!m) throw new DocumentError("images must be uploaded into the document, not linked");
+      // An image inside a paragraph splits it: the text after it goes on as the same kind of
+      // block.
       const keep = cur?.b ?? curType;
       flush();
       blocks.push({ kind: "pending-image", data: m[2] });
@@ -155,6 +169,7 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
     } else if (tag === "blockquote") block = "quote";
     else if (tag === "pre" || (tag === "div" && /\bql-code-block\b/.test(attr(n, "class") ?? "") && !/container/.test(attr(n, "class") ?? ""))) block = "code";
     else if (tag === "p" || tag === "div" || tag === "section" || tag === "article" || tag === "header" || tag === "footer" || tag === "figure" || tag === "figcaption") {
+      // A paragraph inside a quote or code block stays part of it.
       block = curType === "quote" || curType === "code" ? curType : "p";
     }
 
@@ -199,7 +214,10 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
   return out;
 }
 
-/** Join touching or overlapping runs of the same mark. Exported for unit tests. */
+/**
+ * Joins touching or overlapping runs of the same mark, sorted by position. Exported for unit tests.
+ * Called by: flush() in segmentDocument().
+ */
 export function mergeMarks(m: [number, number, Mark][]): [number, number, Mark][] {
   const out: [number, number, Mark][] = [];
   for (const f of ["b", "i", "u", "s", "c"] as Mark[]) {

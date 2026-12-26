@@ -1,6 +1,11 @@
-// server/utils/tpm.ts: the TPM 2.0 structures behind key attestation and PCR
-// quotes (site/history/tpm-attestation-design.md). The inputs come from the
-// client, so every refusal here matters.
+/**
+ * @module tests/unit/tpm.test
+ * server/utils/tpm.ts: the TPM 2.0 structures behind key attestation and PCR
+ * quotes (site/history/tpm-attestation-design.md). The inputs come from the
+ * client, so every refusal here matters.
+ *
+ * Runs with `npm run test:unit` in tests/; it needs no running stack.
+ */
 import { createHash, randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
@@ -10,9 +15,16 @@ import {
 
 const { makeCredential, parseAk, verifyCertify, verifyQuote } = await import("../../server/server/utils/tpm.ts");
 
+/** The machine all tests here use. */
 const tpm = softwareTpm();
+/** The extraData expected in its statements. */
 const extra = randomBytes(32);
+/** A valid statement about the machine's device key. */
 const info = certifyInfo(nameOf(tpm.keyPublic), extra);
+/**
+ * Valid input for verifyCertify(); tests change one field.
+ * Called by: the "certify" tests.
+ */
 const good = () => ({
   akPublic: tpm.akPublic, attest: info, signature: tpmSignature(tpm.ak.privateKey, info),
   keyPublic: tpm.keyPublic, extraData: extra,
@@ -90,6 +102,10 @@ describe("quote", () => {
   const pcrs = [0, 2, 4, 7, 11, 12, 13, 14];
   const digest = createHash("sha256").update("pcrs").digest();
   const attest = quoteInfo(pcrs, digest, extra);
+  /**
+   * Valid input for verifyQuote().
+   * Called by: the "quote" tests.
+   */
   const quote = () => ({ akPublic: tpm.akPublic, attest, signature: tpmSignature(tpm.ak.privateKey, attest), extraData: extra });
 
   it("returns the SHA-256 PCRs and their digest", () => {

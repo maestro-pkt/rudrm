@@ -6,9 +6,6 @@
  * Admin status is read from the DB on every request so removing the flag
  * takes effect at once.
  */
-// Caller checks shared by the user-facing routes. mtls.ts has already
-// verified the cert and mapped it to an active user or device; these only
-// decide whether that caller may use a given route.
 import { eq } from "drizzle-orm";
 import { createError, type H3Event } from "h3";
 import { db } from "../db";
@@ -18,7 +15,13 @@ import type { MtlsContext } from "../middleware/mtls";
 /** The mtls context narrowed to a user owner (device certs excluded). */
 export type UserContext = Extract<MtlsContext, { ownerType: "user" }>;
 
-/** The calling user, or a 401 for no cert / a device cert. */
+/**
+ * The calling user, or a 401 for no cert / a device cert.
+ * Called by: requireAdmin() here and most user-facing routes (content, annotations, requests,
+ * revocation, segments, api/me).
+ * @param event - the current request.
+ * @throws 401 without a user identity.
+ */
 export function requireUser(event: H3Event): UserContext {
   const mtls = event.context.mtls as MtlsContext | undefined;
   if (!mtls || mtls.ownerType !== "user") {
@@ -29,6 +32,8 @@ export function requireUser(event: H3Event): UserContext {
 
 /**
  * Whether `userId` currently has the admin flag (async DB read).
+ * Called by: requireAdmin(), api/content/[id]/access.get.ts, and the license and share revoke
+ * routes.
  * @param userId - the user to check.
  * @returns true only if the row exists and isAdmin is set.
  */
@@ -41,6 +46,9 @@ export async function isAdmin(userId: string): Promise<boolean> {
  * The calling user if they're an admin, else 403. Read from the DB on every
  * request, like everything else mtls.ts maps, so removing the flag takes
  * effect at once.
+ * Called by: every /api/admin route.
+ * @param event - the current request.
+ * @throws 401 without a user certificate, 403 for a user who is not an admin.
  */
 export async function requireAdmin(event: H3Event): Promise<UserContext> {
   const caller = requireUser(event);

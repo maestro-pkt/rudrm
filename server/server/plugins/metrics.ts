@@ -9,6 +9,7 @@
 // are counted with their real status.
 import { metrics, mtlsReasonLabel, routeLabel } from "../utils/metrics";
 
+/** Registers the per-request hook. Called by: Nitro, once at server start. */
 export default defineNitroPlugin((nitroApp) => {
   metrics(); // create the registry at start-up, so /metrics answers before the first request
   nitroApp.hooks.hook("request", (event) => {
@@ -25,6 +26,8 @@ export default defineNitroPlugin((nitroApp) => {
       m.httpRequests.inc({ route, method, status: String(status) });
       m.httpDuration.observe({ route, method }, seconds);
       if (event.context.crossSiteBlocked) m.crossSiteBlocked.inc();
+      // The context flags are set by middleware/mtls.ts, cross-site.ts and rate-limit.ts as they
+      // refuse.
       if (status === 401 && !event.context.mtls && event.context.mtlsRejection) {
         m.mtlsRejections.inc({ reason: mtlsReasonLabel(event.context.mtlsRejection) });
       }

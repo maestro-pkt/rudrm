@@ -4,6 +4,7 @@
  * listener), OpenVue (PrimeVue fork) for the creator/admin console, the
  * pre-paint theme script, and static serving (required: server.mjs serves
  * .output itself, so /_nuxt/* - including the decrypt worker - must not 404).
+ * Read by nuxi, for `npm run dev` and `npm run build`.
  */
 import { fileURLToPath } from "node:url";
 

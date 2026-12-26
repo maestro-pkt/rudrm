@@ -6,7 +6,7 @@
 // (rudrm-agent takes it from the Windows certificate store), and the device,
 // which signs (purpose `clip-redeem\n<grantId>`) because rustls can't
 // present an ML-DSA client cert. The license is bound to both: cnf.x5t#S256
-// is the person's cert and cnf["dev#S256"] the device cert, and the grant
+// is the person's cert and cnf["dev#S256"] the device's key, and the grant
 // records which device redeemed it, so only that person on that machine can
 // lease keys for the clip afterwards.
 import { and, eq, gt, isNull } from "drizzle-orm";
@@ -20,10 +20,17 @@ import { CLIP_FLAG } from "../../utils/policy";
 import type { DeviceSignedFields } from "../../utils/device-auth";
 import { assertUuid } from "../../utils/ids";
 
+/** The body: the grant to spend, plus the device's signature. */
 interface RedeemRequest extends DeviceSignedFields {
   grantId: string;
 }
 
+/**
+ * Refuses the request.
+ * Called by: the handler below.
+ * @param statusCode - HTTP status.
+ * @param statusMessage - the reason.
+ */
 function fail(statusCode: number, statusMessage: string): never {
   throw createError({ statusCode, statusMessage });
 }
@@ -36,6 +43,13 @@ function fail(statusCode: number, statusMessage: string): never {
  * bound to both identities, and returns segment ciphertext (picture tiles
  * watermarked with the clipper's name, utils/clip-segments.ts). DEKs come
  * later per lease (POST /api/clip/lease). Audited.
+ *
+ * Called by: redeem() in agent/src/clip.rs, when the person inserts a clip from the add-in's pane.
+ * @returns issueClip()'s package: the signed license and the segments' ciphertext.
+ * @throws 400 no grantId, 403 someone else's grant or access since lost, 404 unknown grant, 409
+ *   spent or
+ *   expired; 401 from authenticateClipCaller(). The claim comes before the policy check, so a grant
+ *   refused by the latter is spent all the same.
  */
 export default defineEventHandler(async (event) => {
   const body = await readBody<RedeemRequest>(event);

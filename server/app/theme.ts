@@ -17,6 +17,10 @@
 import { definePreset } from "@openuxkit/themes";
 import Aura from "@openvue/themes/aura";
 
+/**
+ * The preset. `{primary.100}` and the like are references to other design tokens, resolved by
+ * OpenVue; the numeric scales run from light (0 or 50) to dark (950).
+ */
 const Roo = definePreset(Aura, {
   semantic: {
     primary: {
@@ -79,5 +83,9 @@ const Roo = definePreset(Aura, {
   },
 });
 
-// The class is set on <html> by the head script in nuxt.config.ts.
+/**
+ * The theme options OpenVue is set up with.
+ * The class is set on <html> by the head script in nuxt.config.ts.
+ * Called by: the Nuxt module (`importTheme` in nuxt.config.ts).
+ */
 export default { preset: Roo, options: { darkModeSelector: ".rudrm-dark" } };

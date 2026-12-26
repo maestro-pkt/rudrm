@@ -1,7 +1,7 @@
 //! The device service enrolls itself (site/history/fleet-enrollment-design.md).
 //!
 //! On a managed machine the service makes the device key (enroll.rs), asks the
-//! server to enrollits public halves (POST /api/enroll, server/utils/enrollment.ts),
+//! server to enroll its public halves (POST /api/enroll, server/utils/enrollment.ts),
 //! and then keeps asking now and then: an approved machine appears when an
 //! administrator decides, and a machine admitted by a company certificate has
 //! to show it again within the server's limit. The state is written to
@@ -26,17 +26,23 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// As many as the server takes beside the TPM's own certificate (MAX_CHAIN in utils/attestation.ts).
+///
+/// Called by: attestation(), as the limit for the certificates it sends.
 const MAX_INTERMEDIATES: usize = 9;
-/// How long a machine-certificate enrollment lasts before the server wants the
-/// certificate again is 90 days; asking every 30 leaves two missed tries of slack.
+/// How old the last verification may get before the service asks again. A machine-certificate
+/// enrollment lasts 90 days on the server; asking every 30 leaves two missed tries of slack.
 const REVERIFY_AFTER: Duration = Duration::from_secs(30 * 86_400);
+/// The state file's name, in `ProgramData\RUDRM`.
 const STATE_FILE: &str = "enrollment.json";
 
 /// What the server answered. The JSON is the server's: `{"status":"enrolled","deviceId":".."}`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "status", rename_all = "lowercase", rename_all_fields = "camelCase")]
+// The serde line below reads the case from the JSON's "status" field.
 pub enum Outcome {
+    /// The machine is a known device and may sign.
     Enrolled {
+        /// The id the server gave this machine.
         device_id: String,
         /// Whether the server accepted the machine certificate this time. Absent: not a machine-certificate device.
         #[serde(default)]
@@ -45,18 +51,26 @@ pub enum Outcome {
         #[serde(default)]
         attested: bool,
     },
+    /// An administrator has to approve it. `code` is what they compare, `reason` why it wasn't
+    /// automatic.
     Pending { code: String, reason: String },
-    /// The server refused this machine (bad evidence/machine cert).
+    /// An administrator rejected this machine, or retired its device.
     Rejected,
 }
 
 /// What a boot report is signed for (server/server/api/attest/boot.post.ts).
+///
+/// Called by: report_boot().
 pub fn boot_purpose(log: &[u8]) -> String {
     let hex: String = Sha256::digest(log).iter().map(|b| format!("{b:02x}")).collect();
     format!("boot\n{hex}")
 }
 
 /// The quoted PCR digest, if it is not the one the server last accepted.
+///
+/// `None` means there is nothing to report: no quote, or no change.
+///
+/// Called by: report_boot().
 pub fn to_report(quote: Option<&Quote>, reported: Option<[u8; 32]>) -> Option<[u8; 32]> {
     let attest = base64::engine::general_purpose::STANDARD.decode(&quote?.attest).ok()?;
     quoted_digest(&attest).ok().filter(|d| reported != Some(*d))
@@ -65,17 +79,26 @@ pub fn to_report(quote: Option<&Quote>, reported: Option<[u8; 32]>) -> Option<[u
 /// How often the service looks whether its boot PCRs moved.
 const BOOT_CHECK: Duration = Duration::from_secs(60);
 
+/// Sends the server this boot's log if the boot state changed since the last accepted report.
+/// `reported` remembers the digest that was accepted.
+///
+/// Called by: boot_loop(), every minute.
+///
+/// # Errors
+/// `Err` if signing, reading the log or the request fails; the next round tries again.
 async fn report_boot(cfg: &AgentConfig, signer: Arc<dyn DeviceSigner>, reported: &mut Option<[u8; 32]>) -> Result<(), String> {
     // Signing anything yields a quote; this signature is never sent.
     let probe = signer::sign(signer.clone(), "boot-state-probe-only".into(), String::new()).await?;
     let Some(digest) = to_report(probe.quote.as_ref(), *reported) else {
         return Ok(());
     };
+    // The first `?` is for a crashed worker thread, the second for boot_log()'s own error.
     let log = tokio::task::spawn_blocking(boot_log).await.map_err(|e| e.to_string())??;
     let api = DeviceApi::new(&cfg.server, &cfg.ca_bundle, signer, None)?;
     let mut fields = serde_json::Map::new();
     fields.insert("log".into(), base64::engine::general_purpose::STANDARD.encode(&log).into());
     let reply: Value = api.signed_post("/api/attest/boot", &boot_purpose(&log), fields).await?;
+    // Only after the server took it. A boot it judged bad counts too: it was received.
     *reported = Some(digest);
     if let Some(reasons) = reply["reasons"].as_array().filter(|r| !r.is_empty()) {
         log_to(&crate::device_service::data_dir(), &format!("the server rejected this boot: {}", Value::Array(reasons.clone())));
@@ -85,6 +108,8 @@ async fn report_boot(cfg: &AgentConfig, signer: Arc<dyn DeviceSigner>, reported:
 
 /// Tells the server how this machine booted, once per boot state. It fails until
 /// the server has this machine's attestation key, so a repeat is logged once.
+///
+/// Called by: service_body() in device_service.rs, as a background task on a managed machine.
 pub async fn boot_loop(cfg: AgentConfig, signer: SharedSigner) {
     let (mut reported, mut last_error) = (None, String::new());
     loop {
@@ -105,6 +130,8 @@ pub async fn boot_loop(cfg: AgentConfig, signer: SharedSigner) {
 }
 
 /// The text both keys sign after the nonce. `server/utils/enrollment.ts` `enrollPurpose` builds the same.
+///
+/// Called by: run_once().
 pub fn request_purpose(mldsa_spki_b64: &str, tpm_spki_b64: &str, name: &str, leaf_sha256_hex: &str) -> String {
     format!("enroll\n{}", purpose_digest(&format!("{mldsa_spki_b64}\n{tpm_spki_b64}\n{name}\n{leaf_sha256_hex}")))
 }
@@ -116,6 +143,8 @@ pub const PENDING_RECHECK: Duration = Duration::from_secs(5 * 60);
 
 /// Pending or failed: soon. Rejected: an administrator has to change their mind, so hourly.
 /// Enrolled: the check for a due verification is cheap, so daily.
+///
+/// Called by: step(), to say when run_loop() asks again.
 pub fn next_delay(last: &Result<Outcome, String>) -> Duration {
     match last {
         Ok(Outcome::Enrolled { .. }) => Duration::from_secs(24 * 60 * 60),
@@ -127,6 +156,8 @@ pub fn next_delay(last: &Result<Outcome, String>) -> Duration {
 /// When the machine certificate was last accepted. A server that says it was not
 /// (lapsed certificate, renamed PC) leaves the old time, so the check comes
 /// round again instead of waiting another 30 days.
+///
+/// Called by: step().
 pub fn verified_stamp(outcome: &Result<Outcome, String>, prior: Option<u64>, now: Option<u64>) -> Option<u64> {
     match outcome {
         Ok(Outcome::Enrolled { verified: Some(false), .. }) => prior,
@@ -136,12 +167,16 @@ pub fn verified_stamp(outcome: &Result<Outcome, String>, prior: Option<u64>, now
 
 /// Whether the last good verification is old enough to repeat. A clock that
 /// went backwards is not "due".
+///
+/// Called by: settled().
 pub fn due(verified_at: SystemTime, now: SystemTime) -> bool {
     now.duration_since(verified_at).is_ok_and(|age| age >= REVERIFY_AFTER)
 }
 
 /// The machine's name as the server accepts it: 1-64 of letters, digits, '.', '_' and '-',
 /// starting with a letter or digit.
+///
+/// Called by: run_loop(), with the computer's name.
 pub fn sanitize_name(raw: &str) -> String {
     let mapped: String = raw
         .chars()
@@ -153,6 +188,8 @@ pub fn sanitize_name(raw: &str) -> String {
 }
 
 /// `enrollment.json`: what the tray shows. Plain JSON, no secrets.
+///
+/// Written by step() and mark_checking(), read by read_state().
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct State {
@@ -171,12 +208,17 @@ pub struct State {
 }
 
 /// Nothing to ask the server until re-verification is due, unless it still lacks the TPM evidence.
+///
+/// Called by: step() and checking().
 pub fn settled(state: &State, now: SystemTime) -> bool {
     state.attested && state.verified_at.is_some_and(|v| !due(UNIX_EPOCH + Duration::from_secs(v), now))
 }
 
+/// Making the state from an answer.
 impl State {
     /// `verified_at` is only kept for an `Enrolled` outcome.
+    ///
+    /// Called by: step().
     pub fn from(outcome: &Result<Outcome, String>, verified_at: Option<u64>) -> Self {
         let (status, code, reason) = match outcome {
             Ok(Outcome::Enrolled { .. }) => ("enrolled", None, None),
@@ -193,6 +235,8 @@ impl State {
 /// What the file says from the service's start until the first answer, or `None` to leave
 /// it alone (nothing will be asked). Without this, an answer from before a reinstall
 /// would pass for the new one.
+///
+/// Called by: mark_checking().
 pub fn checking(prior: Option<State>, now: SystemTime) -> Option<State> {
     if prior.as_ref().is_some_and(|s| settled(s, now)) {
         return None;
@@ -203,6 +247,8 @@ pub fn checking(prior: Option<State>, now: SystemTime) -> Option<State> {
 
 /// Writes `checking` over the last run's answer. The service calls it before it reports
 /// itself running, because the installer reads the file as soon as it does.
+///
+/// Called by: service_body() in device_service.rs.
 pub fn mark_checking(dir: &Path) {
     let Some(parent) = dir.parent() else { return };
     // As in `step`: only while nobody else could have redirected the file.
@@ -217,6 +263,8 @@ pub fn mark_checking(dir: &Path) {
 
 /// Adds what only this PC knows to the server's reason for not admitting it: the server
 /// sees that no certificate came, not why.
+///
+/// Called by: run_once(), for a pending answer.
 pub fn explain(reason: &str, no_certificate: Option<&str>) -> String {
     match no_certificate {
         Some(why) => reason.replacen("no machine certificate", &format!("no machine certificate ({why})"), 1),
@@ -225,7 +273,13 @@ pub fn explain(reason: &str, no_certificate: Option<&str>) -> String {
 }
 
 /// Replaces the file whole: the tray never reads half of it.
+///
+/// Called by: step() and mark_checking().
+///
+/// # Errors
+/// `Err` if the file can't be written or renamed into place.
 pub fn write_state(file: &Path, state: &State) -> Result<(), String> {
+    // Written beside the real file and then renamed over it, which happens in one step.
     let tmp = file.with_extension("json.tmp");
     std::fs::write(&tmp, serde_json::to_string_pretty(state).map_err(|e| e.to_string())?)
         .and_then(|()| std::fs::rename(&tmp, file))
@@ -233,6 +287,8 @@ pub fn write_state(file: &Path, state: &State) -> Result<(), String> {
 }
 
 /// The one line the tray shows about enrollment.
+///
+/// Called by: read_state_text().
 pub fn status_text(state: Option<&State>) -> String {
     let Some(s) = state else { return "Not enrolled".into() };
     match s.status.as_str() {
@@ -251,11 +307,17 @@ pub fn status_text(state: Option<&State>) -> String {
 }
 
 /// The state file the service wrote, for the tray (a user process: the file is world-readable).
+///
+/// Called by: show_menu() in tray.rs, not_enrolled_message() in device_service.rs, and the native
+/// host's `device-status` message (main.rs).
 pub fn read_state_text() -> String {
     let dir = crate::device_service::data_dir();
     status_text(dir.parent().and_then(|p| read_state(&p.join(STATE_FILE))).as_ref())
 }
 
+/// The state in `file`; None if it is missing or isn't valid JSON.
+///
+/// Called by: read_state_text(), step() and mark_checking().
 fn read_state(file: &Path) -> Option<State> {
     serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()
 }
@@ -263,7 +325,13 @@ fn read_state(file: &Path) -> Option<State> {
 /// The `attestation` object for this request: a challenge only this TPM can open,
 /// and its statement that the signing key is its own. Any failure only means the
 /// request goes without, which the server records as not verified.
+///
+/// Called by: run_once(), when the machine has a TPM key.
+///
+/// # Errors
+/// `Err` with the reason, which run_once() sends along for the administrator to see.
 async fn attestation(client: &reqwest::Client, base: &str, signed: &[u8]) -> Result<Value, String> {
+    // TPM calls block, so they run on a worker thread and not on the event loop.
     let (attestor, ek_chain, ak_public) = tokio::task::spawn_blocking(|| {
         let attestor = Attestor::open(AK_KEY, SIGN_KEY, true)?;
         let mut ek_chain = vec![attestor.ek_cert()?];
@@ -284,6 +352,7 @@ async fn attestation(client: &reqwest::Client, base: &str, signed: &[u8]) -> Res
         .json()
         .await
         .map_err(|e| format!("parsing the challenge: {e}"))?;
+    // Instead of a challenge the server may say why it won't make one.
     if let Some(reason) = reply["reason"].as_str() {
         return Err(reason.to_string());
     }
@@ -294,6 +363,12 @@ async fn attestation(client: &reqwest::Client, base: &str, signed: &[u8]) -> Res
 
 /// One exchange: nonce, both signatures, the server's answer. HTTPS trusts only
 /// `cfg.ca_bundle`, the way every other agent call without a user does.
+///
+/// Called by: step().
+///
+/// # Errors
+/// `Err` if the CA bundle can't be read, a signature fails, or the server can't be reached or
+/// refuses.
 pub async fn run_once(cfg: &AgentConfig, keys: &MachineKeys, name: &str) -> Result<Outcome, String> {
     let ca_pem = std::fs::read(&cfg.ca_bundle).map_err(|e| format!("reading CA bundle: {e}"))?;
     crate::attest::install_tls_provider();
@@ -330,6 +405,7 @@ pub async fn run_once(cfg: &AgentConfig, keys: &MachineKeys, name: &str) -> Resu
         }
         None => (None, Some("no company CA name is set on this PC".to_string())),
     };
+    // The certificate's hash is part of what is signed, so the certificate can't be swapped.
     let leaf = machine.as_ref().map(|m| m.leaf_sha256_hex.as_str()).unwrap_or("");
     let input = signing_input(&nonce, &request_purpose(&mldsa, tpm.as_deref().unwrap_or(""), name, leaf));
     let signature = keys.0.sign(input.as_bytes());
@@ -374,6 +450,10 @@ pub async fn run_once(cfg: &AgentConfig, keys: &MachineKeys, name: &str) -> Resu
 }
 
 /// Runs for as long as the service does.
+///
+/// Asks to be enrolled, waits as long as the answer calls for, and asks again.
+///
+/// Called by: service_body() in device_service.rs, as a background task on a managed machine.
 pub async fn run_loop(cfg: AgentConfig, dir: PathBuf, signer: SharedSigner) {
     let name = sanitize_name(&std::env::var("COMPUTERNAME").unwrap_or_default());
     let state_file = dir.parent().map(|p| p.join(STATE_FILE));
@@ -384,6 +464,10 @@ pub async fn run_loop(cfg: AgentConfig, dir: PathBuf, signer: SharedSigner) {
     }
 }
 
+/// One round of run_loop(): make or load the keys if needed, ask the server, write the state
+/// file, and start signing once enrolled. Returns how long to wait before the next round.
+///
+/// Called by: run_loop().
 async fn step(
     cfg: &AgentConfig,
     dir: &Path,
@@ -392,6 +476,7 @@ async fn step(
     name: &str,
     state_file: Option<&Path>,
 ) -> Duration {
+    // A poisoned lock (a writer panicked) still holds a whole value, so use it.
     let have_signer = signer.read().unwrap_or_else(|e| e.into_inner()).is_ok();
     // Already enrolled and verified recently: nothing to ask until it is due.
     if have_signer {
@@ -400,6 +485,7 @@ async fn step(
         }
     }
     // Files under ProgramData\RUDRM are only written while nobody else could have redirected them.
+    // Writes the state file, if that is safe.
     let say = |state: &State| {
         if let Some(file) = state_file {
             if file.parent().is_some_and(|p| crate::enroll::system_owned(p).is_ok()) {
@@ -412,6 +498,8 @@ async fn step(
 
     if keys.is_none() {
         let d = dir.to_path_buf();
+        // Making TPM keys can take half a minute, so it runs on a worker thread. The last
+        // and_then merges "the thread crashed" with "making the keys failed".
         let made = tokio::task::spawn_blocking(move || crate::enroll::load_or_create_keys(&d))
             .await
             .map_err(|e| e.to_string())
@@ -430,6 +518,7 @@ async fn step(
 
     let outcome = run_once(cfg, &k, name).await;
     let now = SystemTime::now().duration_since(UNIX_EPOCH).ok().map(|d| d.as_secs());
+    // The earlier verification time, read before the file is overwritten.
     let prior = state_file.and_then(read_state).and_then(|s| s.verified_at);
     say(&State::from(&outcome, verified_stamp(&outcome, prior, now)));
     match &outcome {
@@ -446,6 +535,11 @@ async fn step(
 }
 
 /// Records the id the server gave this machine and starts signing with the key.
+///
+/// Called by: step(), after each answer that says "enrolled".
+///
+/// # Errors
+/// `Err` if the id can't be stored or the key can't be loaded.
 async fn adopt(dir: &Path, signer: &SharedSigner, device_id: &str) -> Result<(), String> {
     let d = dir.to_path_buf();
     let (id, signer) = (device_id.to_string(), signer.clone());
@@ -454,6 +548,7 @@ async fn adopt(dir: &Path, signer: &SharedSigner, device_id: &str) -> Result<(),
             crate::enroll::set_device_id(&d, &id)?;
         }
         let mut current = signer.write().unwrap_or_else(|e| e.into_inner());
+        // Only when there is no signer yet: a working one is never replaced.
         if current.is_err() {
             *current = Ok(Arc::new(EnrolledSigner::load(&d)?));
         }
@@ -463,11 +558,13 @@ async fn adopt(dir: &Path, signer: &SharedSigner, device_id: &str) -> Result<(),
     .map_err(|e| e.to_string())?
 }
 
+/// Pure functions and one temporary file; no server and no TPM.
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::{Duration, SystemTime};
 
+    /// Only a refused machine certificate keeps the old time.
     #[test]
     fn refused_certificate_keeps_the_old_verification_time() {
         let said = |v| Ok(Outcome::Enrolled { device_id: "d".into(), verified: v, attested: false });
@@ -479,6 +576,7 @@ mod tests {
         assert_eq!(parsed, Outcome::Enrolled { device_id: "d".into(), verified: Some(false), attested: false });
     }
 
+    /// Built the same way as on the server.
     #[test]
     fn request_purpose_matches_server() {
         // server/utils/enrollment.ts enrollPurpose(): "enroll\n" + purposeDigest(spki\ntpm\nname\nleaf)
@@ -488,6 +586,7 @@ mod tests {
         );
     }
 
+    /// The wait after each kind of answer.
     #[test]
     fn next_delay_by_outcome() {
         let min = |m: u64| Duration::from_secs(m * 60);
@@ -497,6 +596,7 @@ mod tests {
         assert_eq!(next_delay(&Ok(Outcome::Enrolled { device_id: "d".into(), verified: None, attested: false })), min(24 * 60));
     }
 
+    /// Due from day 30 on.
     #[test]
     fn reverify_due() {
         let now = SystemTime::now();
@@ -507,6 +607,7 @@ mod tests {
         assert!(!due(now + Duration::from_secs(3600), now));
     }
 
+    /// Bad characters, a bad start, an empty name and a long one.
     #[test]
     fn machine_name_is_made_safe_for_the_server() {
         // The server accepts 1-64 of letters, digits, '.', '_', '-', starting with a letter or digit.
@@ -517,6 +618,7 @@ mod tests {
         assert_eq!(sanitize_name(&"a".repeat(100)).len(), 64);
     }
 
+    /// The exact line the tray shows for every state.
     #[test]
     fn status_text_says_what_is_happening() {
         let pending = State::from(&Ok(Outcome::Pending { code: "AB12-CD34-EF56".into(), reason: "no machine certificate".into() }), None);
@@ -531,6 +633,7 @@ mod tests {
         assert_eq!(status_text(None), "Not enrolled");
     }
 
+    /// The old code and reason go, the verification time stays.
     #[test]
     fn a_restart_marks_an_old_answer_as_being_checked() {
         let now = UNIX_EPOCH + Duration::from_secs(100 * 86_400);
@@ -543,6 +646,7 @@ mod tests {
         assert!(checking(Some(old("enrolled", true, Some(99 * 86_400))), now).is_none(), "nothing will be asked");
     }
 
+    /// The local reason is added only where the server says no certificate came.
     #[test]
     fn the_reason_says_what_only_this_pc_knows() {
         assert_eq!(explain("TPM attestation: bad; no machine certificate", Some("none found")), "TPM attestation: bad; no machine certificate (none found)");
@@ -551,6 +655,7 @@ mod tests {
         assert_eq!(explain("machine certificate: revoked", None), "machine certificate: revoked");
     }
 
+    /// The file's field names are what the tray and the installer page read.
     #[test]
     fn state_file_is_plain_json_for_the_tray() {
         let dir = std::env::temp_dir().join(format!("rudrm-enroll-state-{}", std::process::id()));
@@ -569,6 +674,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// A reply without the field counts as "not recorded".
     #[test]
     fn a_reply_says_whether_the_attestation_was_recorded() {
         let parse = |t: &str| serde_json::from_str::<Outcome>(t).unwrap();
@@ -578,6 +684,7 @@ mod tests {
         assert!(State::from(&Ok(with), Some(1)).attested);
     }
 
+    /// All three conditions are needed.
     #[test]
     fn an_enrolled_machine_is_left_alone_only_when_attested_and_recently_verified() {
         let now = UNIX_EPOCH + Duration::from_secs(100 * 86_400);
@@ -591,11 +698,13 @@ mod tests {
         assert!(!old.attested);
     }
 
+    /// The hash is SHA-256 of the log, in lower-case hex.
     #[test]
     fn the_boot_report_is_signed_as_the_server_expects() {
         assert_eq!(boot_purpose(b"hello"), "boot\n2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
     }
 
+    /// The quotes here are only a tail with a digest, which is all to_report() reads.
     #[test]
     fn a_boot_is_reported_only_when_it_differs_from_the_last_one_accepted() {
         let quote = |digest: u8| crate::signer::Quote {

@@ -1,16 +1,30 @@
-// site/verify/test-plan.md phase 8 - the creator and admin APIs behind the
-// milestone 8 pages: My content, the policy editor (PATCH), per-item access,
-// share revocation, and the admin role. The pages themselves are checked in
-// a browser by tests/manual/creator-browser.mjs.
+/**
+ * @module tests/api/p8-creator-admin.test
+ * site/verify/test-plan.md phase 8 - the creator and admin APIs behind the
+ * milestone 8 pages: My content, the policy editor (PATCH), per-item access,
+ * share revocation, and the admin role. The pages themselves are checked in
+ * a browser by tests/manual/creator-browser.mjs.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { execFileSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { http, lease, openEvents, emails, CONTAINERS, PKI_USER_DOMAIN} from "../lib/drm.mjs";
 import { createContent, expectStatus, getJson, license, psql, s3RootEnv, sleep, withDevice } from "./util";
 
+/**
+ * Edits an item.
+ * Called by: P8-03, P8-04, P8-05, P8-06, P8-07 and other tests here.
+ */
 const patch = (who: "alice" | "bob" | "carol", id: string, body: unknown) =>
   http(who, "PATCH", `/api/content/${id}`, body);
 
-/** Wait for an SSE revoke for this license (events.next returns the first of a type). */
+/**
+ * Wait for an SSE revoke for this license (events.next returns the first of a type).
+ * Called by: P8-06, P8-07, P8-09 and P8-62.
+ *
+ * @returns false when none came within `ms`.
+ */
 async function revokeEvent(events: ReturnType<typeof openEvents>, licenseId: string, ms = 3000) {
   const until = Date.now() + ms;
   while (Date.now() < until) {
@@ -20,6 +34,10 @@ async function revokeEvent(events: ReturnType<typeof openEvents>, licenseId: str
   return false;
 }
 
+/**
+ * The item's segment ids in reading order, as this person sees them.
+ * Called by: beforeAll, P8-05 and P8-16.
+ */
 async function segIds(who: "alice" | "bob" | "carol", id: string): Promise<string[]> {
   const meta = await getJson(who, `/api/content/${id}`);
   return [...meta.segments].sort((a: any, b: any) => a.segmentIndex - b.segmentIndex).map((s: any) => s.id);
@@ -214,7 +232,9 @@ describe("P8 removing access revokes at once", () => {
 
 describe("P8 per-item access, share and license revocation", () => {
   let item: Awaited<ReturnType<typeof createContent>>;
+  /** Made by bob, so that alice acts on it as an administrator. */
   let bobsItem: Awaited<ReturnType<typeof createContent>>;
+  /** bob's share with carol: made in P8-10, revoked in P8-11. */
   let shareId: string;
 
   beforeAll(async () => {
@@ -277,8 +297,16 @@ describe("P8 per-item access, share and license revocation", () => {
 });
 
 describe("P8 admin", () => {
+  /**
+   * carol's user id.
+   * Called by: P8-16 and P8-17.
+   */
   const carolId = async () =>
     (await getJson("alice", "/api/admin/users")).find((u: any) => u.email === emails.carol()).id;
+  /**
+   * alice's user id.
+   * Called by: P8-17.
+   */
   const aliceId = async () =>
     (await getJson("alice", "/api/admin/users")).find((u: any) => u.email === emails.alice()).id;
 
@@ -355,6 +383,7 @@ describe("P8 admin", () => {
 describe("P8 delete content (DELETE /api/content/:id)", () => {
   let item: Awaited<ReturnType<typeof createContent>>;
   let bobLicense: string;
+  /** A segment that bob has leased before the item is deleted. */
   let bobSegment: string;
   let bobEvents: ReturnType<typeof openEvents>;
 

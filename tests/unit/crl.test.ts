@@ -1,6 +1,11 @@
-// Reading a CA's revocation list (utils/crl-parse.ts) and when one is accepted (utils/crl.ts).
-// openssl makes the CAs and the ordinary lists. Lists that openssl won't make are encoded here and
-// signed with the CA's key, so that only the fault under test can be the reason they are refused.
+/**
+ * @module tests/unit/crl.test
+ * Reading a CA's revocation list (utils/crl-parse.ts) and when one is accepted (utils/crl.ts).
+ * openssl makes the CAs and the ordinary lists. Lists that openssl won't make are encoded here and
+ * signed with the CA's key, so that only the fault under test can be the reason they are refused.
+ *
+ * Runs with `npm run test:unit` in tests/; it needs no running stack.
+ */
 import { execFileSync } from "node:child_process";
 import { createPrivateKey, randomBytes, sign, X509Certificate } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -11,18 +16,44 @@ import { decodeCrl, signedBy } from "../../server/server/utils/crl-parse.ts";
 import { currentRevokedSerials, isRevoked } from "../../server/server/utils/crl.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "rudrm-crl-"));
+/**
+ * A path in the test's directory.
+ * Called by: the helpers here.
+ */
 const at = (name: string) => join(dir, name);
+/**
+ * Runs openssl in that directory; returns its stdout.
+ * Called by: ca(), opensslList() and the "reading a list" tests.
+ */
 const openssl = (...args: string[]) =>
   execFileSync("openssl", args, { cwd: dir, encoding: "utf8", stdio: "pipe", maxBuffer: 1 << 28 });
+/** Numbers the lists that save() writes. */
 let files = 0;
-/** Writes a list under a name not used before, because crl.ts caches by path. */
+/**
+ * Writes a list under a name not used before, because crl.ts caches by path.
+ * Called by: accept() and the "which list is in use" tests.
+ */
 const save = (list: Buffer | string) => { const path = at(`list-${++files}.crl`); writeFileSync(path, list); return path; };
+/**
+ * Whether crl.ts takes this list as `ca`'s: returns the revoked serials, or throws.
+ * Called by: the tests in every block here.
+ */
 const accept = (list: Buffer | string, ca = "ca") => currentRevokedSerials(save(list), at(`${ca}.crt`));
 
+/** Key arguments: ECDSA P-384. */
 const EC = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-384"];
+/**
+ * A self-signed CA: <name>.crt and <name>.key.
+ * Called by: beforeAll and the "who signed it" tests.
+ */
 const ca = (name: string, cn: string, key = EC, ...more: string[]) => openssl("req", "-x509", ...key, "-nodes", "-keyout", `${name}.key`,
   "-out", `${name}.crt`, "-days", "5", "-subj", `/CN=${cn}`, "-addext", "keyUsage=critical,keyCertSign,cRLSign", ...more);
-/** A list from `openssl ca`, with these serials (hex, whole bytes) revoked. */
+/**
+ * A list from `openssl ca`, with these serials (hex, whole bytes) revoked.
+ * Called by: the tests in every block here.
+ *
+ * @param options - more arguments for `openssl ca`.
+ */
 const opensslList = (name: string, serials: string[], { reason = "", number = "10", options = [] as string[] } = {}) => {
   writeFileSync(at("index"), serials.map((s, i) => `R\t401231000000Z\t260101000000Z${reason && `,${reason}`}\t${s}\tunknown\t/CN=p${i}\n`).join(""));
   writeFileSync(at("number"), `${number}\n`);
@@ -31,6 +62,10 @@ const opensslList = (name: string, serials: string[], { reason = "", number = "1
 };
 
 // A small DER encoder, for lists that openssl won't make.
+/**
+ * One DER element: tag, length (long form from 128 bytes), contents.
+ * Called by: utc(), generalized(), entry(), numberExtension(), nameOf() and other tests here.
+ */
 const der = (tag: number, ...parts: Buffer[]) => {
   const body = Buffer.concat(parts);
   if (body.length < 128) return Buffer.concat([Buffer.from([tag, body.length]), body]);
@@ -38,20 +73,38 @@ const der = (tag: number, ...parts: Buffer[]) => {
   const length = Buffer.from(hex.length % 2 ? `0${hex}` : hex, "hex");
   return Buffer.concat([Buffer.from([tag, 0x80 | length.length]), length, body]);
 };
+/** Bytes from hex. */
 const hex = (s: string) => Buffer.from(s, "hex");
+/** A UTCTime (YYMMDDHHMMSSZ). */
 const utc = (s: string) => der(0x17, Buffer.from(s));
+/** A GeneralizedTime (YYYYMMDDHHMMSSZ). */
 const generalized = (s: string) => der(0x18, Buffer.from(s));
+/** A revokedCertificates entry: serial and date. */
 const entry = (serial: string) => der(0x30, der(0x02, hex(serial)), utc("260101000000Z"));
+/**
+ * The AlgorithmIdentifier of the signatures that make() makes, and below another, for a mismatch.
+ */
 const ECDSA_SHA384 = der(0x30, der(0x06, hex("2a8648ce3d040303")));
 const ECDSA_SHA256 = der(0x30, der(0x06, hex("2a8648ce3d040302")));
+/** The cRLNumber extension. */
 const numberExtension = (n: string) => der(0x30, der(0x06, hex("551d14")), der(0x04, der(0x02, hex(n))));
+/**
+ * A Name that is one CN, in the string type `tag`: the same text may be encoded in several ways.
+ */
 const nameOf = (tag: number, cn: string) => der(0x30, der(0x31, der(0x30, der(0x06, hex("550403")), der(tag, Buffer.from(cn)))));
 
+/** A list's fields, each already encoded, for make(). */
 type Parts = {
   version: Buffer; inner: Buffer; outer: Buffer; issuer: Buffer; thisUpdate: Buffer; nextUpdate: Buffer;
   revoked: Buffer; extensions: Buffer; after: Buffer;
 };
+/** Leaves a field out of make()'s list. */
 const none = Buffer.alloc(0);
+/**
+ * A list signed by the test CA, valid except for `change`.
+ * Called by: the "reading a list" tests, the "malformed lists" tests, the "who signed it" tests and
+ * the "which list is in use" tests.
+ */
 function make(change: Partial<Parts> = {}): Buffer {
   const p: Parts = {
     version: der(0x02, hex("01")), inner: ECDSA_SHA384, outer: ECDSA_SHA384, issuer: nameOf(0x0c, "Test CA"),
@@ -225,6 +278,7 @@ describe("which list is in use", () => {
 
   it("keeps the last good list when a forged, older, expired or damaged one replaces it", () => {
     const path = save(opensslList("ca", ["05"], { number: "10" }));
+    /** The serials in use now, past the cache. */
     const now = () => [...currentRevokedSerials(path, at("ca.crt"), Date.now(), true)];
     expect(now()).toEqual(["05"]);
     const bad = [

@@ -1,6 +1,11 @@
-// site/verify/test-plan.md P10-01 to P10-05: a device belongs to no one. Any enrolled
-// person can use it; the person is proven by their certificate, the machine
-// by its key.
+/**
+ * @module tests/api/p10-device-owners.test
+ * site/verify/test-plan.md P10-01 to P10-05: a device belongs to no one. Any enrolled
+ * person can use it; the person is proven by their certificate, the machine
+ * by its key.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { attestDevice, decodeToken, deviceKeyFor, deviceSigned, http, lease, tierEProver, emails} from "../lib/drm.mjs";

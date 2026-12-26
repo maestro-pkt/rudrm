@@ -16,6 +16,8 @@
   noVNC listens on 127.0.0.1 only, with no password: anyone who can open
   ports on this machine can use the browser, and with it the person's key.
 
+  Status shows the container, if there is one. Run it by hand; it needs Docker.
+
   Nothing on this machine is changed apart from Docker: the image, the
   container and its anonymous filesystem. Destroy removes the container
   (-RemoveImage also removes the image).
@@ -38,15 +40,23 @@ param(
   [switch]$RemoveImage,
   [switch]$NoOpen
 )
+# Loads the shared functions into this script.
 . (Join-Path $PSScriptRoot "common.ps1")
 $Image = "rudrm-linux-browser"
 
+# Name the container after the person or the key file. Docker allows only some characters.
 if (-not $Name) {
   $tag = if ($User) { $User } elseif ($CertPath) { [IO.Path]::GetFileNameWithoutExtension($CertPath) } elseif ($P12Path) { [IO.Path]::GetFileNameWithoutExtension($P12Path) } else { "" }
   if (-not $tag) { throw "Give -Name, or the keys (-User, -CertPath, -P12Path) so the name can be derived." }
   $Name = "rudrm-browser-" + ($tag.ToLower() -replace '[^a-z0-9_.-]', '-')
 }
 
+<#
+.SYNOPSIS
+  True when a container of this name exists, running or not.
+.NOTES
+  Called by: this script, before Create and Destroy.
+#>
 function Test-Container { (& docker ps -a --filter "name=^/$Name$" --format "{{.Names}}") -eq $Name }
 
 switch ($Action) {
@@ -69,6 +79,8 @@ try {
   Write-Host "Building image $Image (first time takes a few minutes)..."
   & docker build -q -t $Image (Join-Path $PSScriptRoot "linux") | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "docker build failed." }
+  # Made but not started yet, so that the keys can be copied in first. host-gateway is Docker's name
+  # for this machine's address. Chromium needs more shared memory than Docker's default 64 MB.
   & docker create --name $Name --hostname rudrm-linux `
     --add-host "drm.local:host-gateway" --shm-size 1g `
     -p "127.0.0.1:${Port}:6080" -e "START_URL=$Server" $Image | Out-Null
@@ -80,6 +92,7 @@ try {
   & docker start $Name | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "docker start failed." }
 } catch {
+  # Don't leave a half-made container behind.
   & docker rm -f $Name 2>$null | Out-Null
   throw
 } finally {

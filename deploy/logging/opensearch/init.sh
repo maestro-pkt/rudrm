@@ -11,15 +11,29 @@
 # saved-objects.ndjson - build that with build-saved-objects.py, never by
 # hand). Failure: c() fails the job with the response body visible; the
 # waits loop until OpenSearch/Dashboards report healthy (green/yellow).
+# The exception: where c's output goes through `cut`, only the start of the
+# response is shown and a failure doesn't stop the job, because a pipeline's
+# exit code is that of its last command.
+#
+# Run by: the opensearch-init service (compose profile opensearch), at every `up`.
+#
+# Terms: an index is OpenSearch's table. An index template gives new indices their field types. PUT
+# creates or replaces something at an address, POST adds, DELETE removes.
+
+# -e: stop at the first command that fails. -u: an unset variable is an error.
 set -eu
 OS=https://opensearch:9200
 OSD=http://opensearch-dashboards:5601
 AUTH="admin:${OPENSEARCH_ADMIN_PASSWORD}"
-# Prints the response even on failure (set -e would otherwise end the job silently).
+# Calls the API as admin. Prints the response even on failure (set -e would otherwise end the job
+# silently). curl -s hides progress; -k accepts the demo certificate, which no CA vouches for.
+# Called by: every step below that must succeed.
+# Arguments: curl's own. Returns: curl's exit code.
 c() { curl -sk --fail-with-body -u "$AUTH" "$@" && echo || { s=$?; echo; exit $s; }; }
 
 echo "waiting for OpenSearch"
 until curl -sk -u "$AUTH" "$OS/_cluster/health" | grep -q '"status":"\(green\|yellow\)"'; do sleep 3; done
+# --data-binary @file sends the file as it is.
 c -X PUT "$OS/_index_template/rudrm-audit" -H 'Content-Type: application/json' --data-binary @/init/template-audit.json
 c -X PUT "$OS/_index_template/rudrm-logs" -H 'Content-Type: application/json' --data-binary @/init/template-logs.json
 c -X PUT "$OS/_index_template/rudrm-metrics" -H 'Content-Type: application/json' --data-binary @/init/template-metrics.json

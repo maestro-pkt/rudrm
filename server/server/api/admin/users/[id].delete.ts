@@ -23,6 +23,11 @@ import { revokeUserLicenses } from "../../../utils/revoke";
  * needed), and live licenses revoked with SSE pushes (utils/revoke.ts).
  * 400 removing yourself, 404 unknown. CA-side revocation (disabling them in the
  * certificate portal) is the admin's other half. Audited.
+ *
+ * Called by: remove() in app/pages/admin.vue.
+ * @returns `{ id, status, revokedCerts, revokedLicenses, portalUrl }`; portalUrl is where the admin
+ *   does the CA half (PKI_PORTAL_URL, null when unset).
+ * @throws 401 without a user certificate, 403 for a non-admin, 400, 404 (see above).
  */
 export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);

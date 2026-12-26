@@ -2,15 +2,17 @@
 import { onMounted, onUnmounted, ref } from "vue";
 
 /**
+ * @module site/.vitepress/theme/DiagramZoom
  * Click-to-zoom for scenario diagrams.
  *
  * Each diagram is a <figure class="diagram-zoom"> containing an <img> and a
  * <figcaption>. Clicking the image (or its caption button) opens a modal with
- * the same SVG at its natural size so it can be panned and zoomed.
+ * the same picture, which can be panned and zoomed. The scenario pages include
+ * one <DiagramZoom /> each, which serves every figure on the page.
  *
  * Zoom: mouse wheel zooms toward the cursor; +/- and 0 keys zoom/reset; the
- * image drags to pan when zoomed in. The SVG is inline (fetched once), so it
- * stays crisp at any scale and follows the site light/dark theme.
+ * image drags to pan when zoomed in. It is an <img> with the figure's own
+ * source; an SVG stays crisp at any scale.
  *
  * Accessibility: the opener is a real <button>, Esc closes, focus moves into
  * the dialog and back, and the page scroll is locked while open.
@@ -25,17 +27,30 @@ const tx = ref(0);
 const ty = ref(0);
 const dragging = ref(false);
 
+/** Smallest and largest scale. */
 const MIN = 0.5;
 const MAX = 6;
 
 let lastX = 0;
 let lastY = 0;
+// What had the focus before, to give it back on closing.
 let returnFocus: HTMLElement | null = null;
 
+/**
+ * Keep a scale between MIN and MAX.
+ * Called by: onWheel(), onKeydown() and the zoom buttons.
+ * @param v - the scale asked for
+ */
 function clampScale(v: number) {
   return Math.min(MAX, Math.max(MIN, v));
 }
 
+/**
+ * Open the dialog with a figure's image, unzoomed.
+ * Called by: onFigureClick().
+ * @param figure - the clicked figure
+ * @param opener - what gets the focus back on closing
+ */
 function openDiagram(figure: HTMLElement, opener: HTMLElement) {
   const img = figure.querySelector("img");
   if (!img) return;
@@ -48,17 +63,27 @@ function openDiagram(figure: HTMLElement, opener: HTMLElement) {
   returnFocus = opener;
   open.value = true;
   document.documentElement.style.overflow = "hidden";
+  // The dialog exists only after Vue's next update.
   requestAnimationFrame(() => {
     document.querySelector<HTMLButtonElement>(".diagram-modal-close")?.focus();
   });
 }
 
+/**
+ * Close the dialog, and give back scrolling and focus.
+ * Called by: Vue, on click of the backdrop or the close button; onKeydown(), for Escape.
+ */
 function close() {
   open.value = false;
   document.documentElement.style.overflow = "";
   returnFocus?.focus();
 }
 
+/**
+ * Zoom in or out by a step.
+ * Called by: Vue, on wheel over the picture.
+ * @param e - the event
+ */
 function onWheel(e: WheelEvent) {
   e.preventDefault();
   const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
@@ -69,6 +94,11 @@ function onWheel(e: WheelEvent) {
   scale.value = next;
 }
 
+/**
+ * Start panning, if zoomed in. Capturing the pointer keeps the drag going outside the dialog.
+ * Called by: Vue, on pointerdown over the picture.
+ * @param e - the event
+ */
 function onPointerDown(e: PointerEvent) {
   if (scale.value <= 1) return;
   dragging.value = true;
@@ -77,6 +107,11 @@ function onPointerDown(e: PointerEvent) {
   (e.target as HTMLElement).setPointerCapture(e.pointerId);
 }
 
+/**
+ * Pan by how far the pointer went since the last event.
+ * Called by: Vue, on pointermove over the picture.
+ * @param e - the event
+ */
 function onPointerMove(e: PointerEvent) {
   if (!dragging.value) return;
   tx.value += e.clientX - lastX;
@@ -85,10 +120,19 @@ function onPointerMove(e: PointerEvent) {
   lastY = e.clientY;
 }
 
+/**
+ * Stop panning.
+ * Called by: Vue, on pointerup and pointercancel.
+ */
 function onPointerUp() {
   dragging.value = false;
 }
 
+/**
+ * Escape closes, + and - zoom, 0 resets.
+ * Called by: the browser, on keydown anywhere on the page; it does nothing while closed.
+ * @param e - the event
+ */
 function onKeydown(e: KeyboardEvent) {
   if (!open.value) return;
   if (e.key === "Escape") close();
@@ -101,6 +145,12 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
+/**
+ * Open the dialog for a click in a figure. One listener on the document, because the figures are
+ * plain Markdown HTML outside this component.
+ * Called by: the browser, on every click on the page.
+ * @param e - the event
+ */
 function onFigureClick(e: MouseEvent) {
   const target = e.target as HTMLElement;
   const figure = target.closest<HTMLElement>("figure.diagram-zoom");

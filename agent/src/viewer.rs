@@ -64,9 +64,8 @@ use base64::Engine;
 use ml_kem::{DecapsulationKey, MlKem768};
 use zeroize::Zeroizing;
 
-// Everything `run` needs, built by main.rs.
-/// Everything `run` needs, built by `main.rs`: server, content id, optional
-/// preselected user, signer, CA bundle, and the test-only switches.
+/// Everything `run` needs, built by `main.rs`: server, content id, optional preselected user,
+/// signer, CA bundle, and the test-only switches.
 pub struct ViewerOptions {
     /// Server base URL (`https://...`).
     pub server: String,
@@ -95,14 +94,23 @@ struct TierESession {
     deks: HashMap<String, Zeroizing<Vec<u8>>>,
 }
 
-// Fetch a required string from the page's message. `std::result::Result` is
-// written in full because a COM `Result` type is also in scope here. `'a`: the
-// returned text points into `msg`.
+/// A required string from the page's message. `'a`: the returned text points into `msg`.
+/// (`std::result::Result` is written in full because a COM `Result` type is also in scope here.)
+///
+/// Called by: TierESession::handle().
+///
+/// # Errors
+/// `Err` naming the field if it is missing or not a string.
 fn field<'a>(msg: &'a Value, name: &str) -> std::result::Result<&'a str, String> {
     msg.get(name).and_then(Value::as_str).ok_or_else(|| format!("{name} is required"))
 }
 
 /// An id from the page, before it becomes part of anything signed.
+///
+/// Called by: TierESession::lease_key().
+///
+/// # Errors
+/// `Err` naming the field if the value isn't a UUID.
 fn uuid(value: Option<&Value>, name: &str) -> std::result::Result<String, String> {
     value
         .and_then(Value::as_str)
@@ -111,8 +119,14 @@ fn uuid(value: Option<&Value>, name: &str) -> std::result::Result<String, String
         .ok_or_else(|| format!("{name} must be a UUID"))
 }
 
+/// The requests the page can make about keys.
 impl TierESession {
     /// A new key for a lease: what the device must sign, and the public JWK.
+    ///
+    /// Called by: the message handler in run(), for `tier-e-lease-key`.
+    ///
+    /// # Errors
+    /// `Err` if an id is missing or isn't a UUID.
     // Step 1 of a Tier E lease. Every id from the page is checked to be a UUID before
     // it goes into the text the device key will sign.
     fn lease_key(&mut self, msg: &Value) -> std::result::Result<(String, Value), String> {
@@ -133,11 +147,17 @@ impl TierESession {
         };
         let (dk, public) = new_kem();
         let purpose = lease_purpose("tier-e-lease", &license_id, &public, &segments, previous.as_deref());
+        // A new request replaces an unanswered one, whose key is wiped.
         self.pending = Some((license_id, dk));
         Ok((purpose, json!({ "kty": "AKP", "alg": "ML-KEM-768", "pub": public })))
     }
 
     /// The requests answered without the server: `tier-e-unwrap`, `decrypt`, `wipe`.
+    ///
+    /// Called by: the message handler in run().
+    ///
+    /// # Errors
+    /// `Err` if a field is missing, there is no key for the request, or decryption fails.
     fn handle(&mut self, kind: &str, msg: &Value) -> std::result::Result<Value, String> {
         match kind {
             "tier-e-unwrap" => {
@@ -150,6 +170,7 @@ impl TierESession {
                     .iter()
                     .map(|s| Ok((field(s, "segmentId")?.to_string(), field(s, "wrappedKey")?.to_string())))
                     .collect::<std::result::Result<Vec<_>, String>>()?;
+                // Replaces the previous lease's keys, which are wiped as they are dropped.
                 self.deks = unwrap_lease(&dk, field(msg, "kemCiphertext")?, field(msg, "leaseId")?, &wrapped)?;
                 Ok(json!({}))
             }
@@ -170,6 +191,8 @@ impl TierESession {
 }
 
 /// A bridge reply: the request's id, `ok`, and the result or the error.
+///
+/// Called by: the message handler in run().
 fn reply(id: Value, result: std::result::Result<Value, String>) -> String {
     let mut out = match result {
         Ok(mut fields) => {
@@ -191,6 +214,9 @@ thread_local! {
 
 /// A content id is a UUID; anything else is refused before it reaches a URL
 /// or a command line.
+///
+/// Called by: run() and uuid() here; main.rs, link.rs, enroll.rs, and device_service.rs (as
+/// `valid_uuid`).
 pub fn valid_content_id(id: &str) -> bool {
     id.len() == 36
         && id.chars().enumerate().all(|(i, c)| match i {
@@ -202,6 +228,8 @@ pub fn valid_content_id(id: &str) -> bool {
 /// A user email the viewer will preselect a certificate by: 1 to 254
 /// characters of `[A-Za-z0-9@._+-]`. Anything else is refused before it
 /// reaches a certificate-store lookup or a command line.
+///
+/// Called by: open_viewer() and spawn_viewer() in main.rs.
 pub fn valid_user(user: &str) -> bool {
     !user.is_empty()
         && user.len() <= 254
@@ -209,6 +237,8 @@ pub fn valid_user(user: &str) -> bool {
 }
 
 /// Debug build and the per-user test switch both on.
+///
+/// Called by: run(), and serve() in device_service.rs.
 pub fn test_automation_enabled() -> bool {
     if !cfg!(debug_assertions) {
         return false;
@@ -217,6 +247,8 @@ pub fn test_automation_enabled() -> bool {
     let name = HSTRING::from("EnableTestAutomation");
     let mut value: u32 = 0;
     let mut len = std::mem::size_of::<u32>() as u32;
+    // SAFETY: `value` is a 4-byte local, `len` says so, and the flags let Windows write nothing
+    // but a DWORD into it.
     let rc = unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
@@ -233,16 +265,22 @@ pub fn test_automation_enabled() -> bool {
 
 // COM returns strings the caller must free: copy into a Rust String, then
 // CoTaskMemFree.
+/// Called by: the event handlers in run().
 fn take_pwstr(p: PWSTR) -> String {
     if p.is_null() {
         return String::new();
     }
+    // SAFETY: WebView2 returned `p` as a NUL-terminated string, and it isn't null.
     let s = unsafe { p.to_string() }.unwrap_or_default();
+    // SAFETY: the caller owns such a string; it is freed once and not used again.
     unsafe { CoTaskMemFree(Some(p.0 as *const _)) };
     s
 }
 
 // "https://host:port/path" -> "https://host:port".
+/// The origin decides which page may talk to the agent.
+///
+/// Called by: run(), for the server and for the source of every message.
 fn origin_of(url: &str) -> String {
     // scheme://host[:port], no trailing slash
     let after = url.find("://").map(|i| i + 3).unwrap_or(0);
@@ -253,6 +291,12 @@ fn origin_of(url: &str) -> String {
 }
 
 // Keep the web view the size of the window; quit the loop when it closes.
+/// Handles the messages Windows sends to the viewer's window.
+///
+/// Called by: Windows, on the thread that runs run().
+///
+/// # Safety
+/// Only Windows may call it, with the arguments of a real window message.
 unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
         WM_SIZE => {
@@ -276,6 +320,11 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
 /// Opens the window and runs its message loop until it's closed. Must run on
 /// a thread that can be a COM single-threaded apartment; `rt` runs the
 /// attestation calls.
+///
+/// Called by: the `viewer` command in main.rs, on a thread of its own.
+///
+/// # Errors
+/// `Err`, worded for the person, if the window can't be opened with every protection in place.
 pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Result<(), String> {
     if !valid_content_id(&opts.content_id) {
         return Err("content id must be a UUID".into());
@@ -312,9 +361,12 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
 
     // COM setup for this thread ("single-threaded apartment"): all COM calls and
     // callbacks happen on it.
+    // SAFETY: the first COM call on this thread, which nothing else uses.
     unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok() }.map_err(|e| format!("COM: {e}"))?;
 
     // ---- the window, excluded from capture before it's ever shown
+    // SAFETY: `wc` and the strings outlive the calls, and window_proc has the signature Windows
+    // expects.
     let hwnd = unsafe {
         let instance = GetModuleHandleW(None).map_err(|e| e.to_string())?;
         let class = windows::core::w!("RudrmProtectedViewer");
@@ -354,6 +406,7 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
             Err(e) => return Err(format!("reading capture exclusion: {e}")),
         }
     };
+    // SAFETY: `hwnd` is the window made above, on this thread.
     unsafe {
         let _ = ShowWindow(hwnd, SW_SHOW);
     }
@@ -376,6 +429,8 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
     let environment: ICoreWebView2Environment = {
         let (tx, rx) = mpsc::channel();
         CreateCoreWebView2EnvironmentCompletedHandler::wait_for_async_operation(
+            // SAFETY: a COM call on the thread that initialized COM; `data_dir` is owned by this
+            // lambda.
             Box::new(move |handler| unsafe {
                 CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &data_dir, None, &handler)
                     .map_err(webview2_com::Error::WindowsError)
@@ -393,10 +448,14 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
     let controller: ICoreWebView2Controller = {
         // `cast` is COM QueryInterface: ask for a newer interface of the same object.
         let env10: ICoreWebView2Environment10 = environment.cast().map_err(|e| e.to_string())?;
+        // SAFETY: the calls down to the message loop are COM calls on objects this thread made,
+        // which is the only thread that uses them.
         let copts = unsafe { env10.CreateCoreWebView2ControllerOptions() }.map_err(|e| e.to_string())?;
+        // SAFETY: as above.
         unsafe { copts.SetIsInPrivateModeEnabled(true) }.map_err(|e| e.to_string())?;
         let (tx, rx) = mpsc::channel();
         CreateCoreWebView2ControllerCompletedHandler::wait_for_async_operation(
+            // SAFETY: as above; `hwnd` outlives the web view.
             Box::new(move |handler| unsafe {
                 env10
                     .CreateCoreWebView2ControllerWithOptions(hwnd, &copts, &handler)
@@ -412,6 +471,7 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
         rx.recv().map_err(|e| e.to_string())?.map_err(|e| e.to_string())?
     };
 
+    // SAFETY: as above; `rect` is a local.
     let webview = unsafe {
         let mut rect = RECT::default();
         let _ = GetClientRect(hwnd, &mut rect);
@@ -422,6 +482,7 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
     CONTROLLER.with(|c| *c.borrow_mut() = Some(controller.clone()));
 
     // Switch browser features off.
+    // SAFETY: as above.
     unsafe {
         let s = webview.Settings().map_err(|e| e.to_string())?;
         s.SetAreDevToolsEnabled(automation).map_err(|e| e.to_string())?;
@@ -434,6 +495,8 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
 
     // COM writes an event registration id here; we never unregister.
     let mut token = 0i64;
+    // SAFETY: as above. WebView2 calls these handlers on this thread, and each owns what it uses.
+    // A string it returns is freed by take_pwstr().
     unsafe {
         // Only this item's viewer page.
         // Three event handlers that refuse things: other URLs, new windows, downloads.
@@ -528,12 +591,15 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
     // below runs on this (UI) thread. Slow work runs on tokio, which can't touch the
     // web view, so it puts the reply on a channel and posts WM_APP to wake this
     // thread; the message loop at the bottom then delivers it.
+    // SAFETY: GetCurrentThreadId has no requirements.
     let ui_thread = unsafe { GetCurrentThreadId() };
     let (reply_tx, reply_rx) = mpsc::channel::<String>();
     // Copies for the lambda, which must own everything it uses.
     let att = (opts.server.clone(), opts.ca_bundle.clone(), opts.signer.clone());
     let api = Arc::new(DeviceApi::new(&opts.server, &opts.ca_bundle, opts.signer.clone(), None)?);
     let session = RefCell::new(TierESession::default());
+    // SAFETY: as above. PostThreadMessageW, which `send` uses on other threads, may be called
+    // from any thread.
     unsafe {
         let capture_state = capture_state.clone();
         webview
@@ -616,18 +682,21 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
     // (no window) means "replies are waiting".
     let mut msg = MSG::default();
     loop {
+        // SAFETY: `msg` is a local.
         let got: BOOL = unsafe { GetMessageW(&mut msg, None, 0, 0) };
         if got.0 <= 0 {
             break;
         }
         if msg.hwnd.is_invalid() && msg.message == WM_APP {
             while let Ok(reply) = reply_rx.try_recv() {
+                // SAFETY: a COM call on the web view's own thread.
                 unsafe {
                     let _ = webview.PostWebMessageAsJson(&HSTRING::from(reply.as_str()));
                 }
             }
             continue;
         }
+        // SAFETY: `msg` was filled in by GetMessageW.
         unsafe {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
@@ -635,6 +704,7 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
     }
     CONTROLLER.with(|c| {
         if let Some(c) = c.borrow_mut().take() {
+            // SAFETY: the controller is closed once: take() emptied the global.
             unsafe {
                 let _ = c.Close();
             }
@@ -653,6 +723,7 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
 }
 
 // Test helpers below stand in for the server and the page.
+/// No window and no WebView2: they test the keys and the string checks.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -660,10 +731,17 @@ mod tests {
     use base64::engine::general_purpose::STANDARD as B64;
     use base64::Engine;
 
+    /// A license id.
     const LIC: &str = "7c405506-a7d0-4b58-9a2a-f454813bea46";
+    /// A segment id.
     const SEG_A: &str = "0862fe97-ccae-4188-9d9b-53e28ac78d53";
+    /// Another segment id.
     const SEG_B: &str = "7f2b7c15-385b-4c33-9b46-ed0a08ced06a";
 
+    /// Runs one whole lease: asks the session for its key, plays the server, and hands back the
+    /// wrapped key.
+    ///
+    /// Called by: the tests below.
     fn lease(session: &mut TierESession, lease_id: &str, segment: &str, key: [u8; 32]) {
         let (_, kem) = session.lease_key(&json!({"licenseId": LIC, "segmentIds": [segment]})).unwrap();
         let (ct, wrapped) = server_lease(kem["pub"].as_str().unwrap(), lease_id, &[(segment, key)]);
@@ -673,11 +751,15 @@ mod tests {
             .unwrap();
     }
 
+    /// Encrypts "text" with `key` and asks the session to decrypt it as `segment`.
+    ///
+    /// Called by: tier_e_unwrap_replaces_and_zeroizes().
     fn decrypt(session: &mut TierESession, segment: &str, key: [u8; 32]) -> std::result::Result<Value, String> {
         let blob = B64.encode(server_encrypt(&key, b"text"));
         session.handle("decrypt", &json!({"segmentId": segment, "blob": blob}))
     }
 
+    /// The purpose covers the public key, both segments and the previous lease.
     #[test]
     fn tier_e_lease_key_signs_for_its_own_key() {
         let mut session = TierESession::default();
@@ -689,6 +771,7 @@ mod tests {
         assert_eq!(purpose, crate::lease_crypto::lease_purpose("tier-e-lease", LIC, public, &ids, Some(SEG_B)));
     }
 
+    /// Line breaks and commas in an id could change what gets signed.
     #[test]
     fn tier_e_refuses_ids_that_are_not_uuids() {
         let mut session = TierESession::default();
@@ -702,6 +785,7 @@ mod tests {
         }
     }
 
+    /// After a new lease the keys of the old one are gone.
     #[test]
     fn tier_e_unwrap_replaces_and_zeroizes() {
         let mut session = TierESession::default();
@@ -713,6 +797,7 @@ mod tests {
         assert_eq!(decrypt(&mut session, SEG_A, [1; 32]).unwrap_err(), "no key for segment");
     }
 
+    /// Neither the segment keys nor an unanswered lease key survives.
     #[test]
     fn tier_e_wipe_clears_session() {
         let mut session = TierESession::default();
@@ -723,6 +808,7 @@ mod tests {
         assert!(session.handle("tier-e-unwrap", &json!({"leaseId": "l", "kemCiphertext": "", "segments": []})).is_err());
     }
 
+    /// Paths, spaces and extra options are refused.
     #[test]
     fn content_ids_and_users_are_checked_before_use() {
         assert!(valid_content_id("7c405506-a7d0-4b58-9a2a-f454813bea46"));
@@ -734,6 +820,7 @@ mod tests {
         assert!(!valid_user(""));
     }
 
+    /// A host that only starts like the server's is a different origin.
     #[test]
     fn origin_is_scheme_host_port() {
         assert_eq!(origin_of("https://localhost:8443/viewer/x?y"), "https://localhost:8443");

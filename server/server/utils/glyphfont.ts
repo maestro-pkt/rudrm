@@ -29,23 +29,6 @@ import opentype from "opentype.js";
 import wawoff2 from "wawoff2";
 import { timed } from "./metrics.ts";
 
-// Per-session glyph-scrambled WOFF2 font (plan.md §5): same visual glyph
-// shapes as a real font, but remapped onto randomized-per-session Private
-// Use Area (PUA, U+E000-U+F8FF) code points. The client renders decrypted
-// plaintext through charMap before inserting it into the DOM, so what the
-// user *sees* is normal text (the custom font draws the right shapes at
-// those PUA positions) but what's actually in the DOM - and therefore
-// whatever a clipboard copy captures - is PUA gibberish that means nothing
-// to any other font or application. This is a presentation-layer control
-// only: it does not add confidentiality (the client already holds the
-// decrypted plaintext to render it at all), it just sabotages naive
-// select-and-copy / DOM-scraping.
-//
-// Base glyph shapes come from DejaVu Sans (`fonts-dejavu-core`, installed
-// via apt in the Dockerfile - Bitstream Vera / DejaVu license, redistribu-
-// table) rather than a font file bundled in this repo, so there's nothing
-// binary to commit and no licensing question for a vendored font asset.
-
 const BASE_FONT_PATH =
   process.env.BASE_FONT_PATH ?? "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
 
@@ -64,7 +47,10 @@ const CHARSET = Array.from(
 const PUA_START = 0xe000;
 
 let baseFont: opentype.Font | undefined;
-/** Loads (once) and caches the base DejaVu font the scrambled glyphs are copied from. */
+/**
+ * Loads (once) and caches the base DejaVu font the scrambled glyphs are copied from.
+ * Called by: generateSessionFontUntimed().
+ */
 function getBaseFont(): opentype.Font {
   if (!baseFont) {
     baseFont = opentype.parse(readFileSync(BASE_FONT_PATH));
@@ -72,23 +58,23 @@ function getBaseFont(): opentype.Font {
   return baseFont;
 }
 
-// Deterministic seeded shuffle (xorshift32 keyed off sha256(seed)) so the
-// *same* seed (we use the leaseId) always regenerates the identical font +
-// map - no server-side cache/state needed, and a renewed lease derived
-// from the same leaseId keeps rendering consistently across requests.
-// Exported for unit tests.
 /**
- * Deterministic seeded shuffle (xorshift32 keyed off sha256(seed)) so the
- * *same* seed (we use the leaseId) always regenerates the identical font +
- * map - no server-side cache/state needed, and a renewed lease derived
- * from the same leaseId keeps rendering consistently across requests.
- * Exported for unit tests.
+ * Deterministic seeded shuffle (xorshift32 keyed off sha256(seed)): the *same* seed (we use the
+ * leaseId) always regenerates the identical font + map, so nothing has to be stored for a lease;
+ * the cache below only saves work. Not cryptographically strong, and needn't be. Exported for unit
+ * tests.
+ * Called by: generateSessionFontUntimed().
  * @param length - number of indices to permute.
  * @param seed - the seed (a leaseId).
+ * @returns the indices 0 to length-1, shuffled.
  */
 export function seededPermutation(length: number, seed: string): number[] {
   const indices = Array.from({ length }, (_, i) => i);
   let state = createHash("sha256").update(seed).digest().readUInt32BE(0) || 1;
+  /**
+   * The next xorshift32 state. `>>> 0` keeps it unsigned; it is never 0, which would repeat
+   * forever.
+   */
   const next = () => {
     state ^= state << 13;
     state >>>= 0;
@@ -97,6 +83,7 @@ export function seededPermutation(length: number, seed: string): number[] {
     state >>>= 0;
     return state;
   };
+  // Fisher-Yates
   for (let i = indices.length - 1; i > 0; i--) {
     const j = next() % (i + 1);
     [indices[i], indices[j]] = [indices[j], indices[i]];
@@ -111,11 +98,16 @@ export interface SessionFont {
   charMap: Record<string, number>;
 }
 
-/** Builds the scrambled font for `seed` (async: WOFF2 compression): copies glyph shapes onto seeded PUA code points. Space keeps U+0020. */
+/**
+ * Builds the scrambled font for `seed` (async: WOFF2 compression): copies glyph shapes onto seeded
+ * PUA code points. Space keeps U+0020.
+ * Called by: generateSessionFont().
+ */
 async function generateSessionFontUntimed(seed: string): Promise<SessionFont> {
   const base = getBaseFont();
   const permutation = seededPermutation(CHARSET.length, seed);
 
+  // OpenType requires glyph 0 to be .notdef.
   const notdefGlyph = new opentype.Glyph({
     name: ".notdef",
     advanceWidth: 0,
@@ -158,15 +150,10 @@ async function generateSessionFontUntimed(seed: string): Promise<SessionFont> {
   return { woff2, charMap };
 }
 
-// Server-side helper matching what the client does before inserting text
-// into the DOM - used by server-side tests/verification, not by the
-// client at runtime (the client has its own copy of this logic in JS,
-// driven by the same charMap, since it can't import server code).
 /**
- * Server-side helper matching what the client does before inserting text
- * into the DOM - used by server-side tests/verification, not by the
- * client at runtime (the client has its own copy of this logic in JS,
- * driven by the same charMap, since it can't import server code).
+ * What the viewer does before inserting text into the DOM (scrambleText() in
+ * app/pages/viewer/[id].vue has its own copy of the logic, driven by the same charMap). Used only
+ * by unit tests here.
  * @param text - plaintext to scramble.
  * @param charMap - original char -> PUA code point for this session.
  * @returns the scrambled text (characters absent from the map pass through).
@@ -180,7 +167,6 @@ export function scrambleText(text: string, charMap: Record<string, number>): str
     .join("");
 }
 
-// Timed under rudrm_op_duration_seconds (utils/metrics.ts).
 // Cached by seed (leaseId): generation is a pure function of the seed, so
 // repeat calls (viewer reloads, renewals on the same lease) return the
 // identical font without recompressing WOFF2 every time (T-32). Bounded
@@ -189,8 +175,9 @@ const FONT_CACHE_MAX = 500;
 const fontCache = new Map<string, Promise<SessionFont>>();
 
 /**
- * The session font for `seed` (async, timed, LRU-cached by seed - see the
- * cache note above; failures are never cached).
+ * The session font for `seed` (async, timed as font_generate, LRU-cached by seed - see the cache
+ * note above; failures are never cached).
+ * Called by: api/lease/[id]/font.get.ts.
  * @param seed - the seed (a leaseId).
  */
 export function generateSessionFont(seed: string): Promise<SessionFont> {
@@ -203,6 +190,7 @@ export function generateSessionFont(seed: string): Promise<SessionFont> {
   const pending = timed("font_generate", () => generateSessionFontUntimed(seed));
   fontCache.set(seed, pending);
   if (fontCache.size > FONT_CACHE_MAX) {
+    // A Map iterates in insertion order, so its first key is the least recently used.
     const oldest = fontCache.keys().next().value;
     if (oldest !== undefined) fontCache.delete(oldest);
   }

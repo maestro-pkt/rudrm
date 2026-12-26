@@ -1,15 +1,24 @@
-// site/verify/test-plan.md P9-54: the audit log reaches the log store (OpenSearch, deploy/README.md
-// "Logs and audit events"). audit-shipper posts new audit_log rows to Vector, which writes them
-// to the rudrm-audit index with the audit id as the document id.
-// P9-63/P9-64: Vector scrapes the server's metrics into rudrm-metrics-*, and the alerting
-// monitors built from them (build-monitors.py) all run.
-// Skipped unless the opensearch compose profile is running. OpenSearch isn't published to the
-// host, so it's queried from inside its own container.
+/**
+ * @module tests/api/p9-log-shipping.test
+ * site/verify/test-plan.md P9-54: the audit log reaches the log store (OpenSearch,
+ * site/monitor). audit-shipper posts new audit_log rows to Vector, which writes them
+ * to the rudrm-audit index with the audit id as the document id.
+ * P9-63/P9-64: Vector scrapes the server's metrics into rudrm-metrics-*, and the alerting
+ * monitors built from them (build-monitors.py) all run.
+ * Skipped unless the opensearch compose profile is running. OpenSearch isn't published to the
+ * host, so it's queried from inside its own container.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { CONTAINERS, emails } from "../lib/drm.mjs";
 import { createContent, psql, sleep } from "./util";
 
+/**
+ * Whether this container is running.
+ * Called by: `enabled`, as this module loads.
+ */
 function running(name: string): boolean {
   try {
     return execFileSync("docker", ["ps", "--filter", `name=^${name}$`, "--format", "{{.Names}}"],
@@ -18,9 +27,19 @@ function running(name: string): boolean {
     return false;
   }
 }
+/** Whether the opensearch profile runs. */
 const enabled = running(CONTAINERS.opensearch) && running(CONTAINERS.auditShipper) && running(CONTAINERS.vector);
 
+/**
+ * A request to OpenSearch from inside its container; returns the parsed answer.
+ * Called by: waitForDoc(), P9-54, P9-63 and P9-64.
+ *
+ * @param path - with its query.
+ * @param body - sends a POST; without it, a GET.
+ */
 function os(path: string, body?: unknown): any {
+  // The shell gets the URL as $0 and the body as $1, so neither needs quoting, and the password
+  // stays in the container.
   const args = ["exec", CONTAINERS.opensearch, "sh", "-c",
     'if [ -n "$1" ]; then set -- "$0" -d "$1"; else set -- "$0"; fi; ' +
       'curl -sk -u "admin:$OPENSEARCH_INITIAL_ADMIN_PASSWORD" -H "Content-Type: application/json" "$@"',
@@ -28,6 +47,12 @@ function os(path: string, body?: unknown): any {
   return JSON.parse(execFileSync("docker", args, { encoding: "utf8" }));
 }
 
+/**
+ * Waits for an audit row to arrive.
+ * Called by: P9-54.
+ *
+ * @returns the document, or the last "not found" answer when time ran out.
+ */
 async function waitForDoc(id: number, timeoutMs = 30_000): Promise<any> {
   const until = Date.now() + timeoutMs;
   for (;;) {

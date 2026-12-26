@@ -15,6 +15,10 @@ import { checkUserCertificate } from "../../utils/user-certs";
  * stolen certificate can use this too, which is why it is limited; removing
  * the person revokes all of theirs. 400 unknown fields or a bad certificate,
  * 409 already enrolled or account disabled, 429 a second one within a day.
+ *
+ * Called by: add() in app/pages/certificate.vue.
+ * @returns `{ fingerprint, subject, notAfter }`.
+ * @throws 401 without a user certificate, 400, 409, 429 (see above).
  */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
@@ -23,7 +27,13 @@ export default defineEventHandler(async (event) => {
   if (unknown.length) throw createError({ statusCode: 400, statusMessage: `unknown field(s): ${unknown.join(", ")}` });
 
   const [user] = await db.select({ email: users.email }).from(users).where(eq(users.id, caller.userId)).limit(1);
+  /** The daily-limit refusal. Called by: both checks below. */
   const tooSoon = () => createError({ statusCode: 429, statusMessage: "you added a certificate in the last 24 hours" });
+  /**
+   * The person's own upload in the last 24 hours, if any, read from the audit log.
+   * Called by: the cheap check here, and again under the row lock.
+   * @param from - `db`, or the transaction holding the lock.
+   */
   const recent = (from: Pick<typeof db, "select">) => from.select({ id: auditLog.id }).from(auditLog)
     .where(and(eq(auditLog.eventType, "user.cert_replaced"), eq(auditLog.actorUserId, caller.userId),
       gt(auditLog.createdAt, sql`now() - interval '24 hours'`))).limit(1);

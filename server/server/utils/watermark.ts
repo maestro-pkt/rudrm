@@ -2,29 +2,22 @@
  * @module utils/watermark
  * Visible, per-viewer pixel watermark burned into image tiles (plan.md §5:
  * "The server burns in a visible per-viewer watermark"). Applied per-tile
- * at serve time (see api/segment/[id].get.ts), not at upload time, since
- * the label (who's viewing, when) is only known once a lease exists.
+ * at serve time (api/segment/[id].get.ts, and utils/clip-segments.ts for clips),
+ * not at upload time, since the label (who's viewing, when) is only known once a lease exists.
  *
  * NOT implemented: the invisible forensic/spread-spectrum watermark
  * plan.md also calls for (DCT-domain, survives screenshots). That needs a
  * real frequency-domain embedding algorithm - out of scope here, don't
  * assume it exists. This is the visible layer only. The pattern tiles per
  * tile and is not seamless across tile boundaries.
- * Visible, per-viewer pixel watermark burned into image tiles (plan.md §5:
  */
 import sharp from "sharp";
 import { timed } from "./metrics.ts";
 
-// Visible, per-viewer pixel watermark burned into image tiles (plan.md §5:
-// "The server burns in a visible per-viewer watermark"). Applied per-tile
-// at serve time (see api/segment/[id].get.ts), not at upload time, since
-// the label (who's viewing, when) is only known once a lease exists.
-//
-// NOT implemented: the invisible forensic/spread-spectrum watermark
-// plan.md also calls for (DCT-domain, survives screenshots). That needs a
-// real frequency-domain embedding algorithm - out of scope here, don't
-// assume it exists. This is the visible layer only.
-/** Burns the visible diagonal label into one PNG tile (async, sharp). */
+/**
+ * Burns the visible diagonal label into one PNG tile (async, sharp).
+ * Called by: applyVisibleWatermark().
+ */
 async function applyVisibleWatermarkUntimed(
   tilePng: Buffer,
   label: string,
@@ -38,23 +31,24 @@ async function applyVisibleWatermarkUntimed(
     .toBuffer();
 }
 
-/** Escapes &, <, > for interpolating the label into SVG text. */
+/**
+ * Escapes &, <, > for interpolating the label into SVG text.
+ * Called by: buildWatermarkSvg().
+ */
 function escapeXml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-// Diagonal, tiled watermark text within a single tile's bounds. This is
-// NOT seamless across tile boundaries (each tile tiles the pattern
-// independently rather than from a single whole-image origin) - good
-// enough to demonstrate the technique, not a polished rendering.
 /**
  * Diagonal, tiled watermark text within a single tile's bounds. This is
  * NOT seamless across tile boundaries (each tile tiles the pattern
  * independently rather than from a single whole-image origin) - good
  * enough to demonstrate the technique, not a polished rendering.
+ * Called by: applyVisibleWatermarkUntimed().
  * @param label - who/when text (XML-escaped inside).
  * @param width - tile width in pixels.
  * @param height - tile height in pixels.
+ * @returns an SVG the size of the tile, to composite over it.
  */
 function buildWatermarkSvg(label: string, width: number, height: number): string {
   const escaped = escapeXml(label);
@@ -74,6 +68,11 @@ function buildWatermarkSvg(label: string, width: number, height: number): string
 }
 
 // Timed under rudrm_op_duration_seconds (utils/metrics.ts).
-/** Burns the visible watermark into a tile (async, timed). */
+/**
+ * Burns the visible watermark into a tile (async, timed).
+ * Called by: api/segment/[id].get.ts, and watermarkClipTile() in utils/clip-segments.ts.
+ * @param args - the tile, the label, and the tile's width and height in pixels.
+ * @returns the marked tile, as PNG.
+ */
 export const applyVisibleWatermark = (...args: Parameters<typeof applyVisibleWatermarkUntimed>): ReturnType<typeof applyVisibleWatermarkUntimed> =>
   timed("watermark", () => applyVisibleWatermarkUntimed(...args));

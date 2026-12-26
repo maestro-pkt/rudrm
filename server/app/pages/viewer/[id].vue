@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /**
+ * @module pages/viewer/[id]
  * The viewer (`/viewer/:id`) — renders one protected item in Tier D (browser)
  * or Tier E (managed device), plan.md §4/§5. Decryption happens in a Web
- * Worker (Tier D) or inside rudrm-agent (Tier E); keys and plaintext never
- * sit in page memory beyond the key holder's cache, and the page blanks on
+ * Worker (Tier D) or inside rudrm-agent (Tier E). Keys never reach this
+ * page's own memory; plaintext does, to be drawn, and the page blanks on
  * blur/hide/revoke/expiry (see `pause`/`endView`).
  *
  * Access: signed-in users (mTLS) whom `GET /api/content/:id` reports as
@@ -18,17 +19,18 @@
  * Data flow (all browser-only — SSR has no client cert, so everything runs in
  * `onMounted`): `GET /api/session` (email + 7-digit user number for the
  * watermark), `GET /api/content/:id` (metadata + segments), Tier E attestation
- * via the host bridge (`window.chrome.webview` inside the protected viewer, or
- * the browser extension pinging the agent), `POST /api/license`, then a lease
+ * via the host bridge (`window.chrome.webview`, inside the protected viewer
+ * only), `POST /api/license`, then a lease
  * per viewing window (`requestLease` → `POST /api/lease` with an ML-KEM public
  * key from the key holder; the server re-validates everything and wraps the
  * segment DEKs to that key). Segment ciphertext comes from
  * `GET /api/segment/:id?leaseId=` (watermarked for images; `&clean=1` only
  * during an approved clean print), the per-lease scrambled font from
  * `GET /api/lease/:id/font`. Actions: `POST /api/clip` (Office grant),
- * `POST /api/share`, `POST /api/print-requests` (+ `/use` to spend an
- * approval, `?clean handled by the server`), and a long-lived `/api/events`
- * SSE subscription for revoke/print-decided pushes.
+ * `POST /api/share`, `POST /api/print-requests` (+ `/:id/use` to spend an
+ * approval), and a long-lived `/api/events` SSE subscription for
+ * revoke/print-decided pushes. The person's own annotations come from
+ * `GET /api/annotations` and are saved by utils/annotations/store.ts.
  *
  * Rendering/security notes:
  * - Text is drawn inside a *closed* shadow root through a per-lease scrambled
@@ -71,6 +73,7 @@ import { agentKeyHolder, workerKeyHolder, type KeyHolder } from "~/utils/key-hol
 // on the TLS layer triggers) - no JS auth code here, every same-origin
 // fetch() just works once the user has a cert the server recognizes.
 
+/** One encrypted piece of the item: a paragraph, a block of a document, or a tile of an image. */
 interface SegmentMeta {
   id: string;
   segmentIndex: number;
@@ -83,6 +86,10 @@ interface SegmentMeta {
   tileHeight: number | null;
 }
 
+/**
+ * The parts of `GET /api/content/:id` this page uses. `segments` holds only those the caller may
+ * see.
+ */
 interface ContentMeta {
   yourAllowedTiers?: string[];
   id: string;
@@ -100,6 +107,8 @@ const route = useRoute();
 const toast = useToast();
 const contentId = route.params.id as string;
 
+// managed-only: this PC can't show it; elsewhere: it opens in the protected
+// viewer instead; ended: revoked or expired. Only "ready" shows content.
 const status = ref<"loading" | "error" | "ready" | "managed-only" | "elsewhere" | "ended">("loading");
 // Why the view ended (revoked, expired, ...), shown in place of the content.
 const endedReason = ref("");
@@ -133,13 +142,13 @@ let userNumber = "";
 // Why the protected viewer didn't open, shown in a dialog (set only by a click, not by the automatic try on load).
 const protectedError = ref("");
 
-// Through the extension, or, without it, the rudrm:// link (no handler registered = nothing opens).
 /**
  * Ask the browser extension (or, when none answered, the `rudrm://` protocol
  * link) to open this item in rudrm-agent's protected viewer. The extension
  * never relays attestation tokens to the page — it only asks the agent to
  * launch its own window (T-20); without the extension the `rudrm://` link is
  * the fallback and the browser asks before launching anything.
+ * Called by: Vue, on click of Open protected viewer; onMounted, by itself.
  * @param fromClick true for a user click (failures get a dialog); false for
  *   the automatic try on page load (failures stay a polite status message
  *   so an E-or-D item can still fall back to Tier D in the browser)
@@ -159,8 +168,11 @@ async function openProtected(fromClick = true): Promise<boolean> {
   return r.ok;
 }
 
-/** Hand this item to the default browser as Tier D (from inside the protected viewer,
- *  when this device turns out not to be Tier-E-capable after all). */
+/**
+ * Hand this item to the default browser as Tier D (from inside the protected viewer,
+ * when this device turns out not to be Tier-E-capable after all).
+ * Called by: Vue, on click of Open in browser (Tier D).
+ */
 async function openInBrowser() {
   try {
     await openInBrowserViaBridge(contentId);
@@ -184,6 +196,7 @@ const canShare = computed(() => ({
   part: !!contentMeta.value && contentMeta.value.contentType !== "image" && !!viewPolicy.value?.canShare,
   whole: !!viewPolicy.value?.canShareWhole && contentMeta.value?.yourShareRange?.kind !== "range",
 }));
+/** One person in `GET /api/users/directory`. */
 type DirUser = { email: string; displayName: string };
 const shareOpen = ref(false);
 const shareBusy = ref(false);
@@ -209,6 +222,7 @@ const shareWhat = computed(() => {
  * whole-item shares send `{ kind: "whole" }`. Loads the people directory
  * lazily on first open. The server caps the share at the caller's own
  * effective access (range/tier/window), so the UI options are advisory.
+ * Called by: Vue, from the Share with menu.
  * @param whole true = entire item; false = current text selection
  */
 async function openShare(whole: boolean) {
@@ -243,6 +257,7 @@ async function openShare(whole: boolean) {
  * Partial failures keep the failed people selected and report each error;
  * full success closes the dialog. Failures are matched back by display-name
  * prefix, which is why the list is rebuilt from the error strings.
+ * Called by: Vue, on click of Share in the dialog.
  */
 async function sendShare() {
   shareBusy.value = true;
@@ -278,6 +293,7 @@ async function sendShare() {
 // Printing (2026-12-16): off unless the creator's rules for this tier say people may
 // ask. Each print is one approval by the creator, with a justification; "without
 // watermark" is a separate ask. Pressing Print spends the approval.
+/** One of the caller's own print requests for this item. */
 type PrintReq = { id: string; clean: boolean; status: "pending" | "approved" | "declined" | "used" };
 const canAskPrint = computed(() => !!viewPolicy.value?.canRequestPrint);
 const printReqs = ref<PrintReq[]>([]);
@@ -287,7 +303,11 @@ const printJustification = ref("");
 const printBusy = ref(false);
 const printError = ref("");
 const printMessage = ref("");
-// The newest open (pending or approved) request of a kind.
+/**
+ * The newest open (pending or approved) request of a kind.
+ * Called by: printItem().
+ * @param clean whether to look for the kind without watermark
+ */
 const openPrint = (clean: boolean) =>
   printReqs.value.find((r) => r.clean === clean && (r.status === "pending" || r.status === "approved"));
 // While set, the page shows un-watermarked content (clean print only).
@@ -299,6 +319,7 @@ const printing = ref(false);
  * No-op when the viewing tier doesn't allow print requests. Failures are
  * swallowed: the buttons simply stay as they were (maybe stale until the
  * next reload trigger).
+ * Called by: onMounted, sendPrintAsk(), printNow(), and the print-decided event.
  */
 async function loadPrintReqs() {
   if (!canAskPrint.value) return;
@@ -310,7 +331,11 @@ async function loadPrintReqs() {
   }
 }
 
-/** Open the print-request dialog for one kind (justification is required server-side). */
+/**
+ * Open the print-request dialog for one kind (justification is required server-side).
+ * Called by: Vue, from the Print menu.
+ * @param clean whether to ask for a print without watermark
+ */
 function openPrintAsk(clean: boolean) {
   printAskClean.value = clean;
   printJustification.value = "";
@@ -318,7 +343,10 @@ function openPrintAsk(clean: boolean) {
   printAskOpen.value = true;
 }
 
-/** Send the print request (`POST /api/print-requests`); the owner answers on the Requests page. */
+/**
+ * Send the print request (`POST /api/print-requests`); the owner answers on the Requests page.
+ * Called by: Vue, on click of Send request.
+ */
 async function sendPrintAsk() {
   printBusy.value = true;
   printError.value = "";
@@ -337,8 +365,6 @@ async function sendPrintAsk() {
   await loadPrintReqs();
 }
 
-// Spend the approval, show the print version (clean: fetched un-watermarked
-// just now), print, then put the normal view back.
 /**
  * Spend an approved print request and print once. The `/use` POST is atomic
  * (approved → used) on the server, so this can't print twice. For a clean
@@ -349,6 +375,7 @@ async function sendPrintAsk() {
  * unless `data-printing` is set; the normal watermarked view is restored
  * afterwards. The approval is spent before printing, so a failed print
  * dialog can't be retried with the same approval.
+ * Called by: startPrint() and printAfterChoice().
  * @param clean true = the watermarkless kind requested (`clean: true`)
  * @param withAnnotations print the person's own annotations, inserted space and margins too
  */
@@ -382,6 +409,11 @@ const printChoiceWith = ref(true);
 let printChosen = false;
 let printAnnotations = false;
 
+/**
+ * Print with an approval, asking first about the annotations if there are any.
+ * Called by: Vue, from the Print menu.
+ * @param clean which kind of approval to spend
+ */
 function startPrint(clean: boolean) {
   if (!annotator.value?.state.count) return printNow(clean);
   printChoiceClean.value = clean;
@@ -389,7 +421,11 @@ function startPrint(clean: boolean) {
   printChosen = false;
   printChoiceOpen.value = true;
 }
-/** Once the dialog is gone from the page, so it isn't printed. */
+/**
+ * Once the dialog is gone from the page, so it isn't printed.
+ * Called by: Vue, once the Print dialog has closed. `printChosen` says whether it was by Print or
+ * by Cancel.
+ */
 function printAfterChoice() {
   if (printChosen) printNow(printChoiceClean.value, printChoiceWith.value);
 }
@@ -407,11 +443,11 @@ const shareItems = computed(() => [
   { label: "Selected text", visible: canShare.value.part, command: () => openShare(false) },
   { label: "Entire document", visible: canShare.value.whole, command: () => openShare(true) },
 ]);
-// One entry per kind of print: ask, wait for the owner, or print with the approval.
 /**
  * Build one print-menu entry for a kind, reflecting its request state:
  * approved → "print now"; pending → disabled "(request sent)"; otherwise →
  * open the ask dialog. One entry per kind (watermarked / clean).
+ * Called by: the `printItems` computed.
  * @param clean whether this entry is the watermarkless kind
  * @param label base menu label
  */
@@ -434,9 +470,13 @@ const deleteAllBusy = ref(false);
 const deleteAllError = ref("");
 // Shown on the closing page: what became of the annotations.
 const endedAnnotations = ref("");
+// The layer whose key the current lease carries.
 let layerId: string | undefined;
 
-/** Fetch and decrypt the layer. The item is shown either way; without its layer, annotating is off. */
+/**
+ * Fetch and decrypt the layer. The item is shown either way; without its layer, annotating is off.
+ * Called by: onMounted, after the first lease.
+ */
 async function loadAnnotations() {
   const a = createAnnotator({
     leaseId: () => leaseId,
@@ -446,6 +486,7 @@ async function loadAnnotations() {
     readOnly: !viewPolicy.value?.canAnnotate,
   });
   try {
+    /** The encrypted layer as the server has it now; nulls when there is none. */
     const get = async () => {
       const res = await fetch(`/api/annotations?leaseId=${leaseId}`);
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).statusMessage ?? `HTTP ${res.status}`);
@@ -467,9 +508,13 @@ async function loadAnnotations() {
   }
 }
 
-/** The rendered blocks, in reading order, as annotations see them. */
+/**
+ * The rendered blocks, in reading order, as annotations see them.
+ * Called by: attachAnnotations().
+ */
 function annotationBlocks(): Block[] {
   if (!textBody || !contentMeta.value) return [];
+  /** One block from its segments and its element. */
   const block = (segs: SegmentMeta[], el: HTMLElement): Block => {
     const sorted = [...segs].sort((a, b) => a.segmentIndex - b.segmentIndex);
     return { ids: sorted.map((s) => s.id), el, picture: segs[0]!.kind === "image_tile", index: sorted[0]!.segmentIndex };
@@ -480,6 +525,10 @@ function annotationBlocks(): Block[] {
     block([contentMeta.value!.segments.find((s) => s.segmentIndex === Number(el.dataset.segmentIndex))!], el));
 }
 
+/**
+ * Delete the person's whole layer.
+ * Called by: Vue, on click of Delete all in the dialog.
+ */
 async function deleteAllAnnotations() {
   deleteAllBusy.value = true;
   deleteAllError.value = "";
@@ -515,6 +564,7 @@ const segmentById = new Map<string, SegmentMeta>();
  * yields gibberish) while the loaded font renders the real shapes. Unmapped
  * characters (e.g. space, kept printable so paragraphs still wrap) pass
  * through unchanged.
+ * Called by: renderSegment() and renderRichText().
  * @param text plaintext segment text (already UTF-16-decoded by the caller)
  */
 function scrambleText(text: string): string {
@@ -531,6 +581,7 @@ function scrambleText(text: string): string {
  * scrambled `<p>` appended to the shadow-root body; image tiles are drawn at
  * their stored `tileLeft`/`tileTop` on the page canvas. Documents use
  * `renderDocSegment` instead.
+ * Called by: renderAll(), for text and image items.
  * @param seg segment metadata (kind + position)
  * @param plaintext decrypted segment bytes handed over by the key holder
  */
@@ -558,6 +609,10 @@ async function renderSegment(seg: SegmentMeta, plaintext: Uint8Array) {
 // share a blockIndex, positioned relative to their image). Everything is
 // drawn inside the same closed shadow root as plain text, images on their
 // own canvas between the paragraphs.
+/**
+ * Styles of a document's blocks, for a <style> in the shadow root. The m- classes are text marks:
+ * bold, italic, underline, strikethrough, code.
+ */
 const DOC_STYLE = `
 .doc { font-family: RUDRMSession, sans-serif; line-height: 1.6; }
 .doc > * { white-space: pre-wrap; margin: 0 0 0.8em; }
@@ -576,6 +631,7 @@ const DOC_STYLE = `
 .doc canvas { display: block; max-width: 100%; height: auto; }
 `;
 
+/** A block of a document: its segments, and what they are drawn into. */
 type DocBlock = { index: number; segs: SegmentMeta[]; el?: HTMLElement; ctx?: CanvasRenderingContext2D | null };
 let docBlocks: DocBlock[] = [];
 
@@ -584,6 +640,7 @@ let docBlocks: DocBlock[] = [];
  * `blockIndex` (reading order), create one placeholder `<p>` per text block
  * and one canvas per image, and append the document stylesheet. Real block
  * elements replace the placeholders as segments decrypt (`renderRichText`).
+ * Called by: renderAll(), for documents.
  */
 function layoutDocument() {
   if (!shadow || !textBody || !contentMeta.value) return;
@@ -630,6 +687,7 @@ let sheet: Sheet | null = null;
  * (`utils/text-watermark.ts`), skipped for a clean print. A picture item's
  * canvas stays in the page and shows through a slot. Must be rebuilt on every
  * render because `clearRendering` empties the shadow root.
+ * Called by: renderAll().
  */
 function buildFrame() {
   textBody = null;
@@ -672,6 +730,7 @@ function buildFrame() {
  * marks) becomes a semantic element (h1/h2/h3/blockquote/pre/list div), with
  * the text split at every mark boundary so each span carries exactly the
  * marks covering it. Text is scrambled through the session font.
+ * Called by: renderDocSegment().
  * @param b document block being filled (its placeholder element is replaced)
  * @param plaintext decrypted block JSON bytes
  */
@@ -701,6 +760,7 @@ function renderRichText(b: DocBlock, plaintext: Uint8Array) {
  * Render one decrypted document segment into its block: rich-text blocks via
  * `renderRichText`; image tiles are drawn at `tileLeft`/`tileTop` on the
  * block's own canvas.
+ * Called by: renderAll(), for documents.
  * @param seg segment metadata
  * @param plaintext decrypted segment bytes
  */
@@ -723,6 +783,7 @@ let renderGen = 0;
  * (blur-refocus path — no re-fetch); otherwise each segment is fetched from
  * `/api/segment/:id?leaseId=` and decrypted. The generation counter aborts
  * the loop if a clear/re-render superseded this pass mid-flight.
+ * Called by: onMounted, resume(), and printNow() before and after printing.
  * @param fromCache true = reuse cached plaintext; false = fetch + decrypt
  */
 async function renderAll(fromCache: boolean) {
@@ -757,7 +818,10 @@ async function renderAll(fromCache: boolean) {
   if (gen === renderGen) attachAnnotations();
 }
 
-/** Put the person's annotations on the page just drawn. A print has them only if they chose so. */
+/**
+ * Put the person's annotations on the page just drawn. A print has them only if they chose so.
+ * Called by: renderAll(), and onMounted once the page is shown.
+ */
 function attachAnnotations() {
   if (!sheet || status.value !== "ready" || hidden.value) return;
   if (!printing.value || printAnnotations) annotator.value?.attach(sheet, annotationBlocks(), printing.value);
@@ -767,6 +831,7 @@ function attachAnnotations() {
  * Blank the rendered content (shadow root + canvas) and invalidate any
  * in-flight render. Called on blur/hide and when the view ends; keys are
  * wiped separately by `endView`.
+ * Called by: pause() and endView().
  */
 function clearRendering() {
   renderGen++;
@@ -781,10 +846,12 @@ function clearRendering() {
 
 // Blur (another window) and a hidden tab both blank the page; focus or the
 // tab showing again brings it back, from the key holder's cache.
+
 /**
  * Hide the content because the window lost focus or the tab went hidden.
  * Skipped while already hidden or while a print is running — the print
  * render needs the DOM intact under `window.print()`.
+ * Called by: the browser, on blur; onVisibilityChange().
  */
 function pause() {
   if (hidden.value || printing.value) return;
@@ -796,6 +863,7 @@ function pause() {
  * Bring content back on focus/visible. Background tabs throttle timers, so
  * the lease deadline is re-checked before anything is re-rendered from the
  * key holder's cache; an expired lease ends the view instead.
+ * Called by: the browser, on focus; onVisibilityChange().
  */
 function resume() {
   if (!hidden.value || document.hidden || status.value !== "ready") return;
@@ -808,18 +876,29 @@ function resume() {
   renderAll(true).catch((err) => console.error("re-render failed", err));
 }
 
-/** `visibilitychange` handler: hidden → pause; visible + focused → resume. */
+/**
+ * `visibilitychange` handler: hidden → pause; visible + focused → resume.
+ * Called by: the browser, on visibilitychange.
+ */
 function onVisibilityChange() {
   if (document.hidden) pause();
   else if (document.hasFocus()) resume();
 }
 
-/** Cancel copy/cut/drag/context-menu (deterrence only on Tier D; the scrambled DOM is the second layer). */
+/**
+ * Cancel copy/cut/drag/context-menu (deterrence only on Tier D; the scrambled DOM is the second layer).
+ * Called by: the browser, on those events anywhere on the page.
+ * @param e the event
+ */
 function blockEvent(e: Event) {
   e.preventDefault();
 }
 
-/** Block Ctrl/Cmd+C/S/P/X — the shortcuts that would copy, save, print, or cut the view. */
+/**
+ * Block Ctrl/Cmd+C/S/P/X — the shortcuts that would copy, save, print, or cut the view.
+ * Called by: the browser, on keydown.
+ * @param e the event
+ */
 function blockCopyShortcuts(e: KeyboardEvent) {
   const mod = e.ctrlKey || e.metaKey;
   if (mod && ["c", "s", "p", "x"].includes(e.key.toLowerCase())) {
@@ -827,10 +906,14 @@ function blockCopyShortcuts(e: KeyboardEvent) {
   }
 }
 
-// Paragraph indexes covered by the user's selection inside the closed
-// shadow root, or null for "nothing selected" (= clip the whole item).
-// ShadowRoot.getSelection() is Chromium-only, which matches the supported
-// browsers (Chrome/Edge); elsewhere this falls back to the whole item.
+/**
+ * Paragraph indexes covered by the user's selection inside the closed
+ * shadow root, or null for "nothing selected" (= clip the whole item).
+ * ShadowRoot.getSelection() is Chromium-only, which matches the supported
+ * browsers (Chrome/Edge); elsewhere this falls back to the whole item.
+ * Called by: openShare(), copyTo() and the annotator.
+ * @returns segment indexes (inclusive) and offsets in UTF-16 units
+ */
 function selectedSegmentRange(): { startIndex: number; endIndex: number; startOffset: number; endOffset: number } | null {
   const sel = (shadow as any)?.getSelection?.() as Selection | null | undefined;
   if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
@@ -866,18 +949,13 @@ function selectedSegmentRange(): { startIndex: number; endIndex: number; startOf
   return { startIndex: first.index, endIndex: last.index, startOffset: first.offset, endOffset: last.offset };
 }
 
-// plan.md §6 "Clip to Word / PowerPoint" step 1: ask for a signed clip
-// grant. Nothing leaves the page - the grant shows up in the Office
-// add-in's "Authorized clips" pane, which redeems it through rudrm-agent.
 /**
- * Request a clip grant for Office (`POST /api/clip`, signed, 10-minute
- * single-use). The selection range (if any) comes from
- * `selectedSegmentRange()`; rudrm-agent later redeems the grant with the
- * person's cert + device signature and trims the snippet before it reaches
- * Office. Nothing is decrypted or posted to Office from this page.
- * @param targetApp "word" | "ppt" — which add-in the grant is for
+ * What goes into the email: no content, only the title, a link and the marker.
+ * Called by: copyTo(), for Outlook.
+ * @param title the item's title
+ * @param origin this server's origin, for the link
+ * @param ref the reference from `POST /api/clip`; the Outlook add-in looks for the marker holding it
  */
-/** What goes into the email: no content, only the title, a link and the marker. */
 function emailPlaceholder(title: string, origin: string, ref: string): string {
   return [
     `[Protected content: requires the RUDRM Outlook add-in] ${title}`,
@@ -886,6 +964,20 @@ function emailPlaceholder(title: string, origin: string, ref: string): string {
   ].join("\n");
 }
 
+/**
+ * plan.md §6 "Clip to Word / PowerPoint" step 1: request a clip grant for
+ * Office (`POST /api/clip`). The selection range (if any) comes from
+ * `selectedSegmentRange()`. Nothing is decrypted or posted to Office from this
+ * page.
+ *
+ * Word and PowerPoint: the signed grant, good once and for 10 minutes, shows up
+ * in the add-in's "Authorized clips" pane, which redeems it through rudrm-agent
+ * with the person's cert + device signature; the agent trims the snippet before
+ * it reaches Office. Outlook: a reference is put on the
+ * clipboard, to paste into an email.
+ * Called by: Vue, from the Copy to menu.
+ * @param targetApp which add-in the grant is for
+ */
 async function copyTo(targetApp: "word" | "ppt" | "outlook") {
   const range = selectedSegmentRange();
   clipBusy.value = true;
@@ -925,7 +1017,13 @@ async function copyTo(targetApp: "word" | "ppt" | "outlook") {
 // server says no (revoked, window closed, access removed), when a revoke is
 // pushed over /api/events, or when the lease simply runs out, wipe it.
 
-/** A lease for every segment, keys handed to the key holder under a fresh ML-KEM key. */
+/**
+ * A lease for every segment, keys handed to the key holder under a fresh ML-KEM key.
+ * Called by: onMounted, renewLease(), and loadAnnotations() when the layer is newer than the lease.
+ * @param previousLeaseId the lease this one follows
+ * @returns the server's answer
+ * @throws Error with .status when the server, or the agent for it, refuses
+ */
 async function requestLease(previousLeaseId?: string) {
   const holder = keys!;
   // Every Tier E lease needs a fresh token from the licensed device, and the
@@ -951,7 +1049,10 @@ async function requestLease(previousLeaseId?: string) {
   return lease;
 }
 
-/** (Re)arm the renewal timer at 80% of the remaining lease life and the expiry timer at the deadline. */
+/**
+ * (Re)arm the renewal timer at 80% of the remaining lease life and the expiry timer at the deadline.
+ * Called by: requestLease().
+ */
 function scheduleLeaseTimers() {
   clearTimeout(renewTimer);
   clearTimeout(expiryTimer);
@@ -965,6 +1066,7 @@ function scheduleLeaseTimers() {
  * renewal count server-side). A 4xx means the server refused — access is
  * over, so end the view. A network/other failure is not a refusal: retry in
  * 5 s and let the expiry timer end the view if the lease truly runs out.
+ * Called by: its timer.
  */
 async function renewLease() {
   if (status.value !== "ready") return;
@@ -987,6 +1089,7 @@ async function renewLease() {
  * of *this* license ends the view immediately (instead of waiting for the
  * next renewal to notice), and print-decided updates the print menu/toast.
  * Subscribed before the first lease so a revoke can't slip in between.
+ * Called by: onMounted.
  */
 function subscribeToRevocations() {
   events = new EventSource("/api/events");
@@ -1010,7 +1113,11 @@ function subscribeToRevocations() {
   });
 }
 
-/** Blank the page, drop every key and plaintext, and stop. Final. */
+/**
+ * Blank the page, drop every key and plaintext, and stop. Final.
+ * Called by: resume() and the expiry timer, renewLease(), and the revoke event.
+ * @param reason what to tell the person
+ */
 function endView(reason: string) {
   if (status.value === "ended") return;
   status.value = "ended";
@@ -1029,12 +1136,16 @@ function endView(reason: string) {
   events?.close();
   events = null;
   removeListeners();
+  // First out of reach, so that a render still under way can't use it again.
   const holder = keys;
   keys = null;
   holder?.wipe();
 }
 
-/** Detach every document/window listener installed after a successful load. */
+/**
+ * Detach every document/window listener installed after a successful load.
+ * Called by: endView() and onUnmounted.
+ */
 function removeListeners() {
   document.removeEventListener("visibilitychange", onVisibilityChange);
   window.removeEventListener("blur", pause);
@@ -1450,12 +1561,12 @@ onUnmounted(() => {
   transform: rotate(-20deg);
 }
 
-/* Full-width bar in the RUDRM brand (console.css --pq-bar*): yellow with black
-   buttons in light mode, black with yellow buttons in dark. */
 .viewer-meta { font-family: var(--pq-sans); }
 .meta-list { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 0; }
 .meta-list dt { font-weight: 600; }
 .meta-list dd { margin: 0; }
+/* Full-width bar in the RUDRM brand (console.css --pq-bar*): yellow with black
+   buttons in light mode, black with yellow buttons in dark. */
 .viewer-toolbar {
   display: flex;
   flex-wrap: wrap;

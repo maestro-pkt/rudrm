@@ -1,11 +1,16 @@
-// Phase 1 unit tests: server/server/utils/audit.ts pure core (T-13).
-// The load-bearing invariant is the jsonb trap (audit.ts header): Postgres
-// reorders jsonb keys on SELECT, so canonicalJson must sort recursively or
-// verifyAuditChain false-positives on honest rows. Integration coverage:
-// P5-10/P8-19/P9-42 in tests/api/.
+/**
+ * @module tests/unit/audit.test
+ * Phase 1 unit tests: server/server/utils/audit.ts pure core (T-13).
+ * The load-bearing invariant is the jsonb trap (audit.ts header): Postgres
+ * reorders jsonb keys on SELECT, so canonicalJson must sort recursively or
+ * verifyAuditChain false-positives on honest rows. Integration coverage:
+ * P5-10/P8-19/P9-42 in tests/api/.
+ *
+ * Runs with `npm run test:unit` in tests/; it needs no running stack.
+ */
 import { describe, expect, it, vi } from "vitest";
 
-// Mock the DB/metrics edges before importing the util (see setup.ts). Static
+// Mock the DB/metrics edges before importing the util (vi.mock is hoisted). Static
 // imports would evaluate audit.ts (and its Pool) first, so import lazily.
 vi.mock("../../server/server/db/index.ts", () => ({ db: { transaction: async (fn: (t: unknown) => unknown) => fn({}), select: () => ({ from: () => ({ orderBy: async () => [] }) }) } }));
 vi.mock("../../server/server/utils/metrics.ts", () => ({

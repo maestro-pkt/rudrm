@@ -1,13 +1,22 @@
-// site/verify/test-plan.md P9-56 and P9-57: the passthrough proxy (deploy/proxy, compose profile
-// `proxy`). The rest of the suite also passes through it with DRM_SERVER=https://localhost:443,
-// which covers mTLS, the hybrid key exchange and live events end to end; these tests cover what
-// only the proxy changes: who the server thinks the caller is.
-// Skipped unless the proxy is running. Requests "from another machine" are made from inside
-// the nuxt-mtls container, whose address differs from the host's.
+/**
+ * @module tests/api/p9-proxy.test
+ * site/verify/test-plan.md P9-56 and P9-57: the passthrough proxy (deploy/proxy).
+ * The rest of the suite also passes through it with DRM_SERVER=https://localhost:443,
+ * which covers mTLS, the hybrid key exchange and live events end to end; these tests cover what
+ * only the proxy changes: who the server thinks the caller is.
+ * Skipped unless the proxy is running. Requests "from another machine" are made from inside
+ * the nuxt-mtls container, whose address differs from the host's.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { CONTAINERS, http } from "../lib/drm.mjs";
 
+/**
+ * Whether this container is running.
+ * Called by: `enabled`, as this module loads.
+ */
 function running(name: string): boolean {
   try {
     return execFileSync("docker", ["ps", "--filter", `name=^${name}$`, "--format", "{{.Names}}"],
@@ -16,16 +25,23 @@ function running(name: string): boolean {
     return false;
   }
 }
+/** Whether the proxy and the server both run. */
 const enabled = running(CONTAINERS.proxy) && running(CONTAINERS.nuxtMtls);
 
-// Runs a script with node inside nuxt-mtls and returns its stdout.
+/**
+ * Runs a script with node inside nuxt-mtls and returns its stdout.
+ * Called by: statuses(), shownFor() and P9-57.
+ */
 function inServerContainer(script: string): string {
   return execFileSync("docker", ["exec", CONTAINERS.nuxtMtls, "node", "--input-type=module", "-e", script],
     { encoding: "utf8", timeout: 60_000 });
 }
 
-// POSTs /api/attest/nonce `count` times from inside nuxt-mtls to `url` (no client cert, as a
-// device would), and prints the status codes. The body is irrelevant: the rate limit runs first.
+/**
+ * A script that POSTs /api/attest/nonce `count` times to `url` (no client cert, as a device would),
+ * and prints the status codes. The body is irrelevant: the rate limit runs first.
+ * Called by: statuses().
+ */
 const nonceBurst = (url: string, count: number) => `
   import https from "node:https";
   import { readFileSync } from "node:fs";
@@ -43,6 +59,10 @@ const nonceBurst = (url: string, count: number) => `
   console.log(JSON.stringify(out));
   agent.destroy();
 `;
+/**
+ * Runs nonceBurst() in the server's container.
+ * Called by: P9-56.
+ */
 const statuses = (url: string, count: number): (number | string)[] => JSON.parse(inServerContainer(nonceBurst(url, count)));
 
 describe.skipIf(!enabled)("P9 passthrough proxy", () => {
@@ -78,6 +98,7 @@ describe.skipIf(!enabled)("P9 passthrough proxy", () => {
     // Returns the CN of the certificate it shows for logs.localhost, or why there was none. (The
     // app's proxy-protocol port trusts only `proxy`, so "goes to the app" ends as a cut connection.)
     const image = execFileSync("docker", ["inspect", "-f", "{{.Config.Image}}", CONTAINERS.proxy], { encoding: "utf8" }).trim();
+    /** What that proxy shows when it is bound to `bind`. */
     const shownFor = (bind: string): string => {
       const name = `${CONTAINERS.proxy}-bind-test`;
       execFileSync("docker", ["run", "-d", "--rm", "--name", name, "--network", CONTAINERS.network,

@@ -1,3 +1,7 @@
+# Tells Grafana to load the dashboards in deploy/monitoring/grafana/dashboards/ (mounted at `path`)
+# at start and when they change. They can't be edited or deleted in the browser: change
+# deploy/monitoring/build-dashboards.py, which writes them.
+# Read by: the grafana service in deploy/docker-compose.yml.
 apiVersion: 1
 providers:
   - name: RUDRM

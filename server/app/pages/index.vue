@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /**
+ * @module pages/index
  * Landing page (`/`): the one public page. Shows a short sign-in explanation
  * when the visitor has no usable certificate, and the signed-in home
  * (identity, quick links, "open by content ID") otherwise.
@@ -24,12 +25,14 @@ const session = useSession();
 const contentId = ref("");
 const idError = ref("");
 
+/** The shape of a content ID. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Validate the pasted content ID and navigate to its viewer. A malformed ID
  * is rejected here with an inline error; a well-formed but inaccessible ID
  * is left for the viewer/server to refuse.
+ * Called by: Vue, on click of Open or Enter in the box.
  */
 function openContent() {
   const id = contentId.value.trim();

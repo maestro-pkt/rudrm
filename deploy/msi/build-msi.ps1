@@ -1,13 +1,16 @@
 <#
 .SYNOPSIS
   Builds deploy/msi/out/rudrm-<version>.msi (or rudrm-<organization>-<version>.msi
-  when -CaBundle is given) from Release builds of the agent and both Office add-ins.
+  when -CaBundle is given) from Release builds of the agent and the three Office add-ins.
 .DESCRIPTION
   Builds the Rust agent and the Word/PowerPoint/Outlook VSTO add-ins first (unless
   -NoBuild), generates the native-messaging host manifest for exactly the
   extension IDs this build trusts, then runs WiX. Feature selection at
   install time (ADDLOCAL=TierD,Office,TierE in the MSI) decides what a given
   machine gets; this script always packages everything.
+
+  Called by: setup.ps1, deploy/release.ps1, the CI workflow when started by hand, and people.
+  check-msi.ps1 inspects the result.
 .PARAMETER Version
   MSI version and file name suffix. Default 0.9.0.
 .PARAMETER ChromeExtensionId
@@ -40,12 +43,6 @@
   Needs cargo, Visual Studio 2026 MSBuild (Office workload) and WiX 7; the
   WiX EULA is accepted once by hand (wix eula accept wix7), not by this script.
 #>
-# Builds deploy/msi/out/rudrm-<version>.msi (rudrm-<organization>-<version>.msi with
-# -CaBundle) from Release builds of the agent and both add-ins. Builds them first unless
-# -NoBuild. Needs: cargo, Visual Studio 2026 MSBuild (Office workload), and WiX 7
-# (`dotnet tool install --global wix`).
-# WiX 7 asks you to accept its EULA once (`wix eula accept wix7`), which this
-# script deliberately doesn't do for you.
 param(
   [string]$Version = "0.9.0",
   # The IDs of OUR Chrome Web Store and Edge Add-ons listings (site/install/extension-publishing.md).
@@ -61,11 +58,15 @@ param(
   [string]$Server = "",
   [string]$CaBundle = ""
 )
+# PowerShell errors stop the script. Programs report errors by exit code instead, so $LASTEXITCODE
+# is checked after each; anything but 0 counts as true, and as a failure.
 $ErrorActionPreference = "Stop"
 $repo = Resolve-Path (Join-Path $PSScriptRoot "..\..")
 $msbuild = "C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe"
 $wix = Join-Path $env:USERPROFILE ".dotnet\tools\wix.exe"
 
+# Push-Location goes to a folder and Pop-Location back. "&" runs a program whose path is in a
+# variable.
 if (-not $NoBuild) {
   Push-Location (Join-Path $repo "agent"); cargo build --release --workspace; if ($LASTEXITCODE) { throw "cargo failed" }; Pop-Location
   foreach ($p in "Rudrm.Word\Rudrm.Word.csproj", "Rudrm.PowerPoint\Rudrm.PowerPoint.csproj", "Rudrm.Outlook\Rudrm.Outlook.csproj") {
@@ -81,11 +82,25 @@ foreach ($id in $ChromeExtensionId, $EdgeExtensionId) {
   if ($id -and $id -notmatch '^[a-p]{32}$') { throw "not an extension ID (32 letters a-p): $id" }
 }
 
-# The organization a bundled CA names the output file after: the root cert's O=, else any
-# cert's O=, else CN=. Split on commas (a value with an escaped comma would misparse; PKI
-# organization names in bundles do not contain one).
+<#
+.SYNOPSIS
+  Finds the organization that a build with a CA bundle is named after.
+.DESCRIPTION
+  The root certificate's O= (organization), else any certificate's O=, else CN= (common name). A
+  root is a certificate that signed itself: subject and issuer are the same. The names are split on
+  commas; one with an escaped comma would be read wrongly, but PKI organization names in bundles
+  have none.
+.PARAMETER path
+  The CA bundle, a PEM file: one or more certificates as Base64 text between marker lines.
+.OUTPUTS
+  The name as written in the certificate.
+.NOTES
+  Called by: this script, for the output file's name.
+#>
 function Get-BundleOrg($path) {
   $text = Get-Content -Raw -LiteralPath $path
+  # DER is the certificate in binary. The comma in (,$der) passes the bytes as one argument instead
+  # of as many.
   $certs = @([regex]::Matches($text, "-----BEGIN CERTIFICATE-----(.+?)-----END CERTIFICATE-----", "Singleline") | ForEach-Object {
     $der = [Convert]::FromBase64String(($_.Groups[1].Value -replace "\s", ""))
     New-Object Security.Cryptography.X509Certificates.X509Certificate2 (,$der)
@@ -111,6 +126,7 @@ if ($Server -and $Server -notmatch '^https://[A-Za-z0-9.\-]+(:[0-9]{1,5})?/?$') 
 if ($CaBundle) {
   if (-not (Test-Path -LiteralPath $CaBundle -PathType Leaf)) { throw "CA bundle not found: $CaBundle" }
   $bundledCa = (Resolve-Path -LiteralPath $CaBundle).Path
+  # "Acme Corp." becomes "acme-corp".
   $safeOrg = ((Get-BundleOrg $bundledCa).Trim().ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-')
   if (-not $safeOrg) { throw "CA bundle organization is empty after sanitizing" }
   $msiName = "rudrm-$safeOrg-$Version.msi"
@@ -124,6 +140,7 @@ Copy-Item (Join-Path $repo "NOTICE") (Join-Path $out "NOTICE") -Force
 # The setup wizard's license page renders RTF: render LICENSE as RTF (paragraphs kept, source
 # line wraps joined) so the page shows the Apache text instead of WiXUI's lorem ipsum.
 $licenseText = Get-Content -Raw -LiteralPath (Join-Path $repo "LICENSE")
+# A blank line ends a paragraph. In RTF, backslashes and braces are commands, so escape them.
 $paras = foreach ($p in ($licenseText -split "`r?`n`r?`n")) {
   (($p -replace '\s+', ' ').Trim() -replace '[^\x00-\x7F]', '?').Replace('\', '\\').Replace('{', '\{').Replace('}', '\}')
 }
@@ -141,6 +158,8 @@ $template = Get-Content -Raw (Join-Path $PSScriptRoot "com.rudrm.agent.json.temp
 $msi = Join-Path $out $msiName
 # No managed custom action to build: CABUNDLE is validated by rudrm-setup.ps1 (deferred PowerShell),
 # and the last page is filled in by a native DLL (agent/setup-page).
+# Each -d gives a value to $(var.<name>) in the .wxs files. A backtick at the end of a line
+# continues the command on the next.
 & $wix build (Join-Path $PSScriptRoot "Rudrm.wxs") (Join-Path $PSScriptRoot "Dialogs.wxs") -ext WixToolset.UI.wixext -arch x64 -o $msi `
   -d "Version=$Version" `
   -d "DefaultServer=$Server" `

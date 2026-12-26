@@ -6,7 +6,13 @@
 #
 # The Docker socket is root on the host. Fine for a dev laptop; in production read the log
 # files instead (file source) or use your platform's collector (e.g. the kubernetes_logs source).
+#
+# Read by: the vector service in deploy/docker-compose.yml, started by vector-entrypoint.sh.
+# Vector's model: sources take events in, transforms change them, sinks send them out, and `inputs`
+# names where each gets its events. The `source: |` programs are VRL, Vector's own language: `.` is
+# the event, `.name` a field of it, `a ?? b` means b if a failed, and `abort` drops the event.
 
+# Vector's own control API is not used.
 api:
   enabled: false
 
@@ -59,6 +65,7 @@ sources:
       timeout_ms: 1000
 
 transforms:
+  # Audit events: puts the time in the field OpenSearch expects and drops what the HTTP source added.
   audit:
     type: remap
     inputs: [audit_in]
@@ -74,6 +81,7 @@ transforms:
       # field from the document again), so a replay overwrites instead of duplicating.
       .doc_id = to_string(.id) ?? null
 
+  # Container logs: a plain text line becomes service, level (guessed from its words) and message.
   logs:
     type: remap
     inputs: [docker]
@@ -91,13 +99,14 @@ transforms:
       }
       . = {"kind": "log", "service": svc, "level": level, "stream": .stream, "message": msg, "timestamp": .timestamp}
 
-  # One document per sample. Counters stay cumulative (the alerting monitors take max - min
+  # One document per sample. Counters stay cumulative (the alerting monitors take last - first
   # per series over their window); histograms keep only count and sum, so averages, not
   # percentiles. Labels are lifted to fields because a flat_object can't be aggregated.
   metrics_as_logs:
     type: metric_to_log
     inputs: [server_metrics, vector_metrics]
 
+  # Drops the metrics nobody uses, and turns the rest into flat documents.
   metrics_log:
     type: remap
     inputs: [metrics_as_logs]
@@ -143,6 +152,8 @@ transforms:
       }
       . = doc
 
+# All three write in bulk to OpenSearch, which understands the Elasticsearch protocol. The user is
+# `vector`, which can only add documents (opensearch/init.sh).
 sinks:
 
   opensearch_audit:
@@ -160,12 +171,15 @@ sinks:
     auth: { strategy: basic, user: vector, password: "SECRET[env.opensearch_password]" }
     # Dev only: OpenSearch runs on its demo certificate, whose keys ship with OpenSearch, so
     # checking it would prove nothing. In production give OpenSearch a real certificate naming
-    # its host and use tls: { ca_file: <your CA> } with both checks on (deploy/README.md).
+    # its host and use tls: { ca_file: <your CA> } with both checks on
+    # (site/monitor/logs-and-audit.md).
     tls: { verify_certificate: false, verify_hostname: false }
     healthcheck: { enabled: false }
     # Block, never drop: back-pressure reaches the shipper, which waits; Postgres keeps the rows.
     buffer: { type: memory, max_events: 20000, when_full: block }
 
+  # A new index each day (%Y.%m.%d), so that old logs can be deleted by the day. When the buffer is
+  # full, new events are dropped rather than holding everything up.
   opensearch_logs:
     type: elasticsearch
     inputs: [logs]
@@ -178,6 +192,7 @@ sinks:
     healthcheck: { enabled: false }
     buffer: { type: memory, max_events: 20000, when_full: drop_newest }
 
+  # The same for metrics.
   opensearch_metrics:
     type: elasticsearch
     inputs: [metrics_log]

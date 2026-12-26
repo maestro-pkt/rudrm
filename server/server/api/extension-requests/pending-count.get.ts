@@ -10,6 +10,10 @@ import { requireUser } from "../../utils/auth";
  * @module api/extension-requests/pending-count.get
  * GET /api/extension-requests/pending-count - open extension + print
  * requests on items the caller made, for the Requests nav badge. User cert.
+ *
+ * Called by: refreshPendingRequests() in app/composables/useDrmEvents.ts.
+ * @returns `{ pending }`.
+ * @throws 401 without a user certificate.
  */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);

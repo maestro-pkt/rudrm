@@ -7,7 +7,9 @@ import { purgeExpiredLayers } from "../utils/annotations";
 
 const HOUR = 3600e3;
 
+/** Starts the clean-up timers. Called by: Nitro, once at server start. */
 export default defineNitroPlugin((nitroApp) => {
+  /** One clean-up; logs instead of throwing. Called by: both timers below. */
   const run = () =>
     purgeExpiredLayers()
       .then((n) => n && console.log(`annotations: deleted ${n} layer(s) past their date`))
@@ -15,6 +17,7 @@ export default defineNitroPlugin((nitroApp) => {
       .catch((e) => console.error("annotations: couldn't delete layers past their date:", (e as Error).message));
   const first = setTimeout(run, 10_000);
   const hourly = setInterval(run, HOUR);
+  // Neither timer may keep the process alive when it is asked to stop.
   first.unref();
   hourly.unref();
   nitroApp.hooks.hook("close", () => {

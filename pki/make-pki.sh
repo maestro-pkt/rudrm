@@ -3,6 +3,23 @@
 # and licenses. Certificates for browsers, the web server and people are not made here: they come
 # from the RUDRM PKI, which for testing is its testkit, written to <out>/web
 # (deploy/docker-compose.pki.yml, site/install/pki.md). This script makes no classical CA.
+#
+# Run by: a person, setup.ps1 (step 5), tests/lib/test-stack.mjs and the test-pki job in
+# .forgejo/workflows/ci.yml. Exits 0 when done; any other code means an openssl call failed.
+#
+# Terms: a CA (certificate authority) is a key that signs certificates. The root CA signs the
+# intermediate CA, and that signs everything else, so the root key is rarely needed. A CSR is a
+# request holding a public key and a name; a CRL is the CA's signed list of revoked certificates;
+# OCSP is a service that answers "is this certificate revoked?" for one certificate at a time.
+# ML-DSA is the post-quantum signature algorithm; 87 is stronger, and slower, than 65.
+#
+# Files written, under out/:
+#   pq/ca/            root.key, root.crt
+#   pq/intermediate/  the intermediate CA, its CRL, and the OCSP responder's certificate
+#   pq/ca-bundle.pem  both CA certificates
+#   pq/server/ pq/license/ pq/devices/   the certificates issued below
+#   ek-ca/            TPM makers' certificates
+#
 # Run inside the openssl:3.5+ Alpine image (alpine/openssl):
 #
 #   docker run --rm -v "$(pwd):/pki" -e HOME=/tmp --entrypoint sh \
@@ -18,9 +35,13 @@
 #   PKI_SERVER_NAME  name in the CRL and OCSP addresses (default drm.local)
 #   PKI_SAMPLES      1 (default) builds the sample device-01; 0 doesn't
 set -eu
+# "set -e" stops the script at the first command that fails, "set -u" at the first variable that
+# has no value (a typo, usually).
 # Failure modes: set -eu aborts at the first failed openssl call, leaving a partial directory -
 # delete it and re-run. Rebuilding invalidates device certificates and license signatures.
 
+# HERE is this script's own folder, wherever it is called from. ${NAME:-value} means: the variable
+# NAME, or this value when it is unset or empty.
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="$HERE/${PKI_OUT_DIR:-out}"
 CNF="$HERE/openssl-ca.cnf"
@@ -49,17 +70,28 @@ fi
 # helpers
 # ---------------------------------------------------------------------------
 
-# Seed a CA database: empty index, serial/CRL number starting at 1000 (so
+# init_ca_db: make the files in which `openssl ca` keeps a CA's records.
+# Empty index (the list of issued certificates), serial/CRL number starting at 1000 (so
 # real serials never collide with the low numbers openssl checks elsewhere).
+# Called by: this script, once for the root and once for the intermediate.
+# Arguments: $1 = the CA's directory.
 init_ca_db() {
   dir="$1"
   mkdir -p "$dir/newcerts"
+  # ":" does nothing, so this line only creates the file, or empties it.
   : > "$dir/index.txt"
   echo 1000 > "$dir/serial"
   echo 1000 > "$dir/crlnumber"
 }
 
 # sign_with_ca <signer_dir> <signer_key> <signer_cert> <md> <csr> <out_cert> <extensions> <days> <extfile|->
+#
+# Signs a request with a CA. An extension is an extra field in a certificate, such as what its key
+# may be used for. <md> is the hash name the config file wants (ML-DSA itself uses none);
+# <extensions> names a section of openssl-ca.cnf; <extfile> gives them in a file instead.
+# -batch answers yes to openssl's questions.
+# Called by: this script, for every certificate below except the root.
+# Outputs: writes <out_cert>, and a record in <signer_dir>.
 #
 # `-extensions NAME` and `-extfile FILE` are mutually exclusive in how
 # openssl ca resolves them: with -extfile, NAME would be looked up as a
@@ -81,19 +113,27 @@ sign_with_ca() {
   fi
 }
 
+# revoke_with_ca <signer_dir> <signer_key> <signer_cert> <md> <cert>
+#
+# Marks a certificate as revoked in the CA's records. It counts only once a new CRL is made.
+# Not called at present.
 revoke_with_ca() {
   signer_dir="$1"; signer_key="$2"; signer_cert="$3"; md="$4"; cert="$5"
   CA_DIR="$signer_dir" CA_KEY="$signer_key" CA_CERT="$signer_cert" DEFAULT_MD="$md" \
     openssl ca -config "$CNF" -revoke "$cert"
 }
 
+# gencrl_with_ca <signer_dir> <signer_key> <signer_cert> <md> <out_crl>
+#
+# Writes the CA's CRL from its records.
+# Called by: this script, for the intermediate CA.
 gencrl_with_ca() {
   signer_dir="$1"; signer_key="$2"; signer_cert="$3"; md="$4"; out_crl="$5"
   CA_DIR="$signer_dir" CA_KEY="$signer_key" CA_CERT="$signer_cert" DEFAULT_MD="$md" \
     openssl ca -config "$CNF" -gencrl -out "$out_crl"
 }
 
-# needed because the CA config's $ENV:: vars are evaluated for the whole
+# These are needed because the CA config's $ENV:: vars are evaluated for the whole
 # file at load time, even by `openssl req` calls that never touch [ca].
 export CA_DIR="$OUT" CA_KEY="$OUT" CA_CERT="$OUT" DEFAULT_MD="sha384"
 
@@ -104,7 +144,9 @@ mkdir -p "$PQ/ca" "$PQ/intermediate" "$PQ/server" "$PQ/devices" "$PQ/license"
 init_ca_db "$PQ/ca"
 init_ca_db "$PQ/intermediate"
 
-# root CA
+# Root CA: a new key, and a certificate signed by that same key (-x509 makes a certificate at once
+# instead of a request). 7300 days is 20 years. "critical" means that software which doesn't
+# understand the field must refuse the certificate; CA:true lets it sign other certificates.
 openssl genpkey -algorithm ML-DSA-87 -out "$PQ/ca/root.key"
 openssl req -x509 -new -key "$PQ/ca/root.key" -days 7300 \
   -subj "/O=$ORG/CN=$CA PQ Root CA" \
@@ -112,7 +154,8 @@ openssl req -x509 -new -key "$PQ/ca/root.key" -days 7300 \
   -addext "keyUsage=critical,keyCertSign,cRLSign" \
   -out "$PQ/ca/root.crt"
 
-# intermediate CA, signed by root
+# Intermediate CA, signed by root: a key, a request, then the root's signature. The same three
+# steps repeat for every certificate below. "-" as the last argument: no extension file.
 openssl genpkey -algorithm ML-DSA-65 -out "$PQ/intermediate/intermediate.key"
 openssl req -new -key "$PQ/intermediate/intermediate.key" \
   -subj "/O=$ORG/CN=$CA PQ Intermediate CA" \
@@ -121,12 +164,16 @@ sign_with_ca "$PQ/ca" "$PQ/ca/root.key" "$PQ/ca/root.crt" sha384 \
   "$PQ/intermediate/intermediate.csr" "$PQ/intermediate/intermediate.crt" \
   v3_intermediate_ca 5475 -
 
+# What a program needs to check any certificate issued here: both CA certificates in one file.
 cat "$PQ/intermediate/intermediate.crt" "$PQ/ca/root.crt" > "$PQ/ca-bundle.pem"
 
 # PQ service/server cert - reserved for a future PQ-only listener (e.g. the
 # rudrm-agent-facing endpoint, if split from the browser-facing one). The
-# Nuxt https entry itself presents the classical server cert above, since
+# Nuxt https entry itself presents a classical certificate from the RUDRM PKI, since
 # browsers validate TLS leaf signatures classically even over hybrid-PQ KEX.
+#
+# The .ext file: not a CA, for server use only, where to ask about revocation, and the
+# names and address it is valid for (subjectAltName). <<EOF ... EOF writes the lines between.
 openssl genpkey -algorithm ML-DSA-65 -out "$PQ/server/server.key"
 openssl req -new -key "$PQ/server/server.key" \
   -subj "/O=$ORG/CN=rudrm-agent-svc.local" \
@@ -156,7 +203,7 @@ sign_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
   "$PQ/license/license-signing.csr" "$PQ/license/license-signing.crt" \
   signing_cert 1825 -
 
-# one sample enrolled device identity (stands in for a rudrm-agent install)
+# One sample enrolled device identity (stands in for a rudrm-agent install).
 if [ "$SAMPLES" = 1 ]; then
 openssl genpkey -algorithm ML-DSA-65 -out "$PQ/devices/device-01.key"
 openssl req -new -key "$PQ/devices/device-01.key" \
@@ -167,12 +214,13 @@ sign_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
   "$PQ/devices/device-01.csr" "$PQ/devices/device-01.crt" device_cert 825 -
 fi
 
-# CRL (empty - nothing revoked on this hierarchy yet, but the responder/
-# middleware code path should exercise both hierarchies identically)
+# CRL (empty - nothing revoked on this hierarchy yet, but the server and the OCSP
+# responder expect one to exist).
 gencrl_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
   "$PQ/intermediate/intermediate.crt" sha384 "$PQ/intermediate/intermediate.crl"
 
-# OCSP responder cert for the PQ intermediate
+# OCSP responder cert for the PQ intermediate. extendedKeyUsage = OCSPSigning is what lets the
+# responder answer for the CA without holding the CA's own key.
 openssl genpkey -algorithm ML-DSA-65 -out "$PQ/intermediate/ocsp.key"
 openssl req -new -key "$PQ/intermediate/ocsp.key" \
   -subj "/O=$ORG/CN=$CA PQ OCSP Responder" \
@@ -195,6 +243,7 @@ sign_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
 chmod -R a+r "$OUT"
 echo "== done: $OUT =="
 
+# "\$" below prints a dollar sign, so that the reader's shell fills in the value, not this one.
 P="pki/${PKI_OUT_DIR:-out}"
 cat <<MSG
 

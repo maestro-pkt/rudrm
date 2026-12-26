@@ -3,6 +3,9 @@
 // site/history/rich-clip-design.md). The file holds the watermarked PNG, lives in a folder only
 // the signed-in user can open, and is overwritten and deleted as soon as PowerPoint has taken
 // it - and anything left by a crash is swept at the next start.
+//
+// An ACL (access control list) is Windows' list of who may do what with a file or folder; each
+// entry is an access rule. A new folder normally inherits its parent's rules.
 using System;
 using System.IO;
 using System.Security.AccessControl;
@@ -20,10 +23,13 @@ namespace Rudrm.Office
     /// <c>%LOCALAPPDATA%\RUDRM\tmp</c>, is overwritten with zeros and deleted as
     /// soon as PowerPoint has taken it, and any crash leftover is swept at the
     /// next add-in start. Word never needs this (FlatOpc embeds from memory).
+    /// Called by: PutPicture() in PowerPoint's ClipManager, PowerPoint's ThisAddIn, CoreTests and
+    /// Rudrm.Office.Smoke.
     /// </remarks>
     public static class PictureTempFile
     {
         /// <summary>The per-user folder picture temp files live in.</summary>
+        /// <remarks>Called by: Sweep(), EnsureFolder(), CoreTests and Rudrm.Office.Smoke.</remarks>
         public static string Folder
         {
             get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RUDRM", "tmp"); }
@@ -34,9 +40,13 @@ namespace Rudrm.Office
         /// <param name="png">The watermarked picture bytes.</param>
         /// <param name="use">Runs with the temp file's path (typically one AddPicture call).</param>
         /// <returns>Whatever <paramref name="use"/> returns.</returns>
+        /// <typeparam name="T">What <paramref name="use"/> returns.</typeparam>
+        /// <remarks>Called by: PutPicture() in PowerPoint's ClipManager, CoreTests and
+        /// Rudrm.Office.Smoke.</remarks>
         public static T Use<T>(byte[] png, Func<string, T> use)
         {
             var dir = EnsureFolder();
+            // A random name, so two pictures never share a file.
             var path = Path.Combine(dir, Guid.NewGuid().ToString("N") + ".png");
             try
             {
@@ -47,6 +57,8 @@ namespace Rudrm.Office
         }
 
         /// <summary>Remove leftovers of an earlier crash. Called when the add-in starts.</summary>
+        /// <remarks>Called by: ThisAddIn_Startup() in the PowerPoint add-in, CoreTests and
+        /// Rudrm.Office.Smoke.</remarks>
         public static void Sweep()
         {
             try
@@ -58,6 +70,12 @@ namespace Rudrm.Office
             catch (UnauthorizedAccessException) { }
         }
 
+        /// <summary>
+        /// Overwrites a file with zeros and deletes it. A file that can't be opened or deleted is
+        /// left for the next Sweep(); no error reaches the caller.
+        /// </summary>
+        /// <param name="path">The file; it may already be gone.</param>
+        /// <remarks>Called by: Use() and Sweep().</remarks>
         private static void Erase(string path)
         {
             try
@@ -67,6 +85,7 @@ namespace Rudrm.Office
                 using (var fs = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.None))
                 {
                     fs.Write(new byte[length], 0, (int)length);
+                    // "true" makes Windows write the zeros to the disk now, not only to its cache.
                     fs.Flush(true);
                 }
             }
@@ -78,14 +97,19 @@ namespace Rudrm.Office
         }
 
         /// <summary>The folder, with an ACL that gives only the current user access (no inheritance).</summary>
+        /// <returns>The folder's path.</returns>
+        /// <remarks>Called by: Use().</remarks>
         private static string EnsureFolder()
         {
             var dir = Folder;
             var me = WindowsIdentity.GetCurrent().User;
             var sec = new DirectorySecurity();
+            // Protected from inheriting (true), and the inherited rules are dropped, not copied
+            // (false).
             sec.SetAccessRuleProtection(true, false);
             sec.AddAccessRule(new FileSystemAccessRule(me, FileSystemRights.FullControl,
                 InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+            // Set every time, so a folder that already existed gets the strict rules too.
             if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
             new DirectoryInfo(dir).SetAccessControl(sec);
             return dir;

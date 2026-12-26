@@ -10,6 +10,10 @@ import { requireAdmin } from "../../../utils/auth";
  * GET /api/admin/audit/verify - recomputes every audit hash and link
  * (utils/audit.ts verifyAuditChain) and reports ok/brokenAtId. Admin cert
  * only (requireAdmin). Read-only; O(n) over the whole log by design.
+ *
+ * Called by: runVerify() in app/pages/admin.vue.
+ * @returns verifyAuditChain()'s result.
+ * @throws 401 without a user certificate, 403 for a non-admin.
  */
 export default defineEventHandler(async (event) => {
   await requireAdmin(event);

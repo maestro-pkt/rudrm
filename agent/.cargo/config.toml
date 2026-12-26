@@ -1,4 +1,9 @@
+# Settings cargo reads for every build started in agent/, for both the agent and the
+# installer page's DLL (setup-page).
+#
 # Link the C runtime statically: a clean Windows has no vcruntime140.dll, and
 # the MSI doesn't carry the redistributable (rudrm-agent.exe didn't start).
+# Only for this target: 64-bit Windows, built with Microsoft's linker. rustflags are passed
+# to the compiler as they are; `-C target-feature=+crt-static` asks for the static runtime.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]

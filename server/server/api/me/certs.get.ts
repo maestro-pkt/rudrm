@@ -9,6 +9,10 @@ import { certState } from "../../utils/cert-standing";
  * @module api/me/certs.get
  * GET /api/me/certs - the signed-in person's enrolled certificates, saying
  * which one this request came in with. Nobody else's.
+ *
+ * Called by: load() in app/pages/certificate.vue.
+ * @returns the certificates, latest expiry first; `current` marks this request's.
+ * @throws 401 without a user certificate.
  */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);

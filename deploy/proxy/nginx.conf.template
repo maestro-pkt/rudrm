@@ -12,7 +12,10 @@
 #     PROXY_BIND the name goes to the app like every other. The nginx image fills in
 #     ${PROXY_BIND} (and nothing else) from the container's environment at start.
 # *.localhost resolves to 127.0.0.1 in Chrome and Edge, so dev needs no hosts-file entries.
-# In production use your own names (one per service) and certificates; see deploy/README.md.
+# In production use your own names (one per service) and certificates; see site/install/front-door.md.
+#
+# Read by: the proxy service in deploy/docker-compose.yml. Two parts: `stream` handles connections as
+# plain bytes (the front door), `http` handles web requests (the admin tools).
 
 worker_processes 1;
 events { worker_connections 1024; }
@@ -21,16 +24,20 @@ stream {
   # Docker's DNS, so nginx starts even when a backend (e.g. OpenSearch Dashboards) isn't running.
   resolver 127.0.0.11 valid=30s ipv6=off;
 
+  # Choose where a connection goes. ssl_preread_server_name is the name the client asked for, read from
+  # its first TLS message, which isn't encrypted.
   map "${PROXY_BIND}/$ssl_preread_server_name" $rudrm_backend {
     "127.0.0.1/logs.localhost"       127.0.0.1:8446;
     "127.0.0.1/logs.rudrm.internal"  127.0.0.1:8446;
     default                     nuxt-mtls:8445;
   }
 
+  # One log line per connection.
   log_format passthrough '$remote_addr [$time_local] sni="$ssl_preread_server_name" -> $rudrm_backend '
                          '$status sent=$bytes_sent received=$bytes_received ${session_time}s';
   access_log /dev/stdout passthrough;
 
+  # The published port.
   server {
     listen 443;
     ssl_preread on;
@@ -53,11 +60,14 @@ http {
     ssl_certificate     /certs/admin.crt;
     ssl_certificate_key /certs/admin.key;
     ssl_protocols TLSv1.3;
+    # Take the visitor's address from the PROXY protocol line, but only when nginx itself sent it.
     set_real_ip_from 127.0.0.1;
     real_ip_header proxy_protocol;
     client_max_body_size 20m;   # saved-object imports
 
     location / {
+      # In a variable, so that nginx looks the name up at each request; written directly, nginx wouldn't
+      # start while Dashboards isn't running.
       set $dashboards http://opensearch-dashboards:5601;
       proxy_pass $dashboards;
       proxy_set_header Host $host;

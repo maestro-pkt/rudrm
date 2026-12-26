@@ -23,6 +23,7 @@ import { putObject } from "../utils/s3";
 import { canBeAddressed } from "../utils/recipients";
 import { validateMetadata } from "../utils/metadata";
 
+/** One tier's rights as sent; a missing flag takes the default applied at the insert below. */
 interface PolicyRightsInput {
   tier: Tier;
   canView?: boolean;
@@ -35,12 +36,14 @@ interface PolicyRightsInput {
   canAnnotate?: boolean;
 }
 
+/** One person to address: their tiers (a subset of the item's) and optional lease length. */
 interface RecipientInput {
   email: string;
   allowedTiers: Tier[];
   leaseTtlOverrideSeconds?: number;
 }
 
+/** The POST body. Exactly one of text, html and imageBase64 is read, chosen by contentType. */
 interface ContentCreateInput {
   title: string;
   contentType: "text" | "image" | "document";
@@ -59,6 +62,11 @@ interface ContentCreateInput {
   recipients?: RecipientInput[];
 }
 
+/**
+ * Refuses the request with a 400.
+ * Called by: the handler below.
+ * @param message - what is wrong, shown to the person.
+ */
 function badRequest(message: string): never {
   throw createError({ statusCode: 400, statusMessage: message });
 }
@@ -71,6 +79,11 @@ function badRequest(message: string): never {
  * tier subsets, image caps, per-creator quota) happens before any DB/S3
  * write; rows + audit then commit in one transaction (objects uploaded
  * first, so a failure leaves at most unreferenced ciphertext). 413 over quota.
+ *
+ * Called by: create() in app/pages/content/new.vue; also the test helpers and tests/manual scripts.
+ * @returns `{ id, title, contentType, status, segments, recipients }`: segments as id/index/kind/size,
+ *   recipients as a count.
+ * @throws 401, 403, 413 (see above); 400 with the first problem found.
  */
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
@@ -180,6 +193,7 @@ export default defineEventHandler(async (event) => {
 
   // Segment before writing any DB rows - a bad image shouldn't leave a
   // half-created content item behind.
+  /** A segment before encryption. blockIndex is set for documents, tile for pictures. */
   type PlainSegment = {
     kind: "text_paragraph" | "image_tile" | "rich_text";
     buffer: Buffer;
@@ -227,6 +241,7 @@ export default defineEventHandler(async (event) => {
       buffer: t.buffer,
       tile: { left: t.left, top: t.top, width: t.width, height: t.height },
     }));
+    // The tiles cover the picture edge to edge, so the furthest corner is its size.
     imageWidth = Math.max(...tiles.map((t) => t.left + t.width));
     imageHeight = Math.max(...tiles.map((t) => t.top + t.height));
   }

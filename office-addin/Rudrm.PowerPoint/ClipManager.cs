@@ -30,6 +30,11 @@
 //   capture   WDA_EXCLUDEFROMCAPTURE on every visible window of POWERPNT.EXE
 //             while any region anywhere shows plaintext: the slide show and
 //             presenter view are separate windows, so the guard re-applies it.
+//
+// Words used here: a "lease" is the server's short-lived permission to show a clip, taken by
+// rudrm-agent and renewed while the clip shows. A "tag" is a name and value PowerPoint keeps with
+// a shape, unseen by the user. PowerPoint is driven through COM, so any call it refuses throws a
+// COMException, all calls are made on its UI thread, and yes/no values are "MsoTriState".
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -63,6 +68,7 @@ namespace Rudrm.PowerPointAddIn
     /// repurposed in DrmRibbon. Capture exclusion covers every visible window
     /// of POWERPNT.EXE (slide show and presenter view included) and is
     /// re-applied by the guard as windows come and go.
+    /// Called by: ThisAddIn (events), DrmRibbon, PendingClipsPane, and TestAutomation.
     /// </remarks>
     internal sealed class ClipManager : IDisposable
     {
@@ -75,23 +81,36 @@ namespace Rudrm.PowerPointAddIn
         // files hold only the box), at the same place and size.
         /// <summary>Shape tag naming the clip license on a picture slot shape.</summary>
         public const string PicTag = "RUDRM-PIC";
+        // Which of the clip's pictures the slot is for (from 0), and the hash of the picture in it
+        // now (empty for the placeholder box).
         private const string PicIndexTag = "RUDRM-PICIDX";
         private const string PicHashTag = "RUDRM-PICHASH";
         private const string PicsPendingTag = "RUDRM-PICS"; // on a text region still waiting for its slots
         /// <summary>What a picture slot shows when its clip is not (or no longer) leased.</summary>
         public const string PicPlaceholderText = "[Protected picture: requires RUDRM add-in]";
+        /// <summary>
+        /// Never renew more often than this, in milliseconds, whatever the agent answers.
+        /// </summary>
         private const int MinRenewMs = 5000;
+        /// <summary>How often the guard checks the regions, in milliseconds.</summary>
         private const int GuardMs = 1000;
 
+        /// <summary>One clip of an open presentation, and what its regions show now.</summary>
+        /// <remarks>Called by: ClipManager only.</remarks>
         private sealed class LiveClip
         {
+            // The key-free package as stored in the presentation.
             public ClipPackage Package;
             public List<ClipBlock> Paragraphs; // null = showing the placeholder
+            // The clip's pictures in order; empty while the placeholder shows.
             public List<StitchedPicture> Pictures = new List<StitchedPicture>();
+            // Fires when the lease is due for renewal; then why the clip isn't shown, for the pane.
             public Timer RenewTimer;
             public string LastError;
         }
 
+        /// <summary>An open presentation that holds clips, and those clips by license id.</summary>
+        /// <remarks>Called by: ClipManager only.</remarks>
         private sealed class PresState
         {
             public PowerPoint.Presentation Pres;
@@ -99,6 +118,9 @@ namespace Rudrm.PowerPointAddIn
             public readonly BusyLimit Busy = new BusyLimit();
         }
 
+        // PowerPoint, the pipe client, a hidden control that belongs to PowerPoint's UI thread, the
+        // guard's timer, and the open presentations with clips. _inOwnSave is true while
+        // SaveStripped() runs, so that the guard waits and the save event it causes is let through.
         private readonly PowerPoint.Application _app;
         private readonly AgentClient _agent;
         private readonly Control _ui;
@@ -109,15 +131,19 @@ namespace Rudrm.PowerPointAddIn
         private string _captureError;
 
         /// <summary>Raised whenever clip state changes, so the ribbon and panes can refresh.</summary>
+        /// <remarks>Called by: Changed() raises it; ThisAddIn and PendingClipsPane
+        /// listen.</remarks>
         public event Action StateChanged;
 
         /// <summary>Creates the manager, its UI marshaller, and the 1 s text guard.</summary>
         /// <param name="app">The PowerPoint application (POWERPNT.EXE).</param>
         /// <param name="agent">The named-pipe client to rudrm-agent.</param>
+        /// <remarks>Called by: ThisAddIn_Startup().</remarks>
         public ClipManager(PowerPoint.Application app, AgentClient agent)
         {
             _app = app;
             _agent = agent;
+            // Agent calls run on other threads; their results come back through this control.
             _ui = new Control();
             _ui.CreateControl();
             _autoRecoverAtStart = AutoRecoverOn();
@@ -127,6 +153,7 @@ namespace Rudrm.PowerPointAddIn
         }
 
         /// <summary>The agent client (used by the pane to refresh grants).</summary>
+        /// <remarks>Called by: PendingClipsPane.RefreshPending().</remarks>
         public AgentClient Agent { get { return _agent; } }
 
         // ------------------------------------------------------------ queries
@@ -134,6 +161,7 @@ namespace Rudrm.PowerPointAddIn
         /// <summary>True when any region in the presentation currently shows plaintext.</summary>
         /// <param name="pres">The presentation to check.</param>
         /// <returns>True if at least one clip is rendered (not a placeholder).</returns>
+        /// <remarks>Called by: DrmRibbon.OnExport() and GetExportVisible().</remarks>
         public bool HasVisiblePlaintext(PowerPoint.Presentation pres)
         {
             var st = Find(pres);
@@ -142,12 +170,16 @@ namespace Rudrm.PowerPointAddIn
 
         /// <summary>True when the presentation holds any clip, shown or placeholder.</summary>
         /// <param name="pres">The presentation to check.</param>
+        /// <remarks>Called by: OnBeforeSave(), OnBeforeClose(), DrmRibbon.OnSaveAs() and
+        /// GetSaveAsVisible(), and the save handler in ThisAddIn.</remarks>
         public bool HasClips(PowerPoint.Presentation pres)
         {
             var st = Find(pres);
             return st != null && st.Clips.Count > 0;
         }
 
+        /// <summary>True when any open presentation shows plaintext.</summary>
+        /// <remarks>Called by: UpdateCapture().</remarks>
         private bool AnyPlaintextAnywhere()
         {
             return _pres.Any(p => p.Clips.Values.Any(c => c.Paragraphs != null));
@@ -156,6 +188,7 @@ namespace Rudrm.PowerPointAddIn
         /// <summary>Selected shapes, text inside one, or whole slides that hold a region.</summary>
         /// <param name="sel">The current selection, or null.</param>
         /// <returns>True when copy/cut etc. must be blocked for this selection.</returns>
+        /// <remarks>Called by: DrmRibbon.OnCopyCut().</remarks>
         public bool SelectionTouchesProtected(PowerPoint.Selection sel)
         {
             if (sel == null) return false;
@@ -192,6 +225,7 @@ namespace Rudrm.PowerPointAddIn
         /// <summary>plan.md §7: regions are read-only. Typing into one is stopped
         /// by dropping the text selection as soon as it lands there.</summary>
         /// <param name="sel">The new selection (WindowSelectionChange).</param>
+        /// <remarks>Called by: the WindowSelectionChange handler in ThisAddIn.</remarks>
         public void OnSelectionChange(PowerPoint.Selection sel)
         {
             if (sel == null || sel.Type != PowerPoint.PpSelectionType.ppSelectionText) return;
@@ -209,6 +243,8 @@ namespace Rudrm.PowerPointAddIn
 
         /// <summary>Pick up clips stored in a presentation (on open / at startup).</summary>
         /// <param name="pres">The presentation that just opened.</param>
+        /// <remarks>Called by: ThisAddIn, for presentations that are opened, new, or already open
+        /// at startup.</remarks>
         public void Attach(PowerPoint.Presentation pres)
         {
             Dictionary<string, ClipPackage> stored;
@@ -229,6 +265,7 @@ namespace Rudrm.PowerPointAddIn
 
         /// <summary>Forget a presentation's clips and close their leases in the agent.</summary>
         /// <param name="pres">The presentation being closed.</param>
+        /// <remarks>Called by: OnBeforeClose() and Dispose().</remarks>
         public void Detach(PowerPoint.Presentation pres)
         {
             var st = Find(pres);
@@ -236,6 +273,8 @@ namespace Rudrm.PowerPointAddIn
             foreach (var kv in st.Clips)
             {
                 StopTimer(kv.Value);
+                // Not awaited: PowerPoint shouldn't wait for the agent, and a lease that isn't
+                // closed runs out.
                 var licenseId = kv.Key;
                 Task.Run(() => { try { _agent.Close(licenseId); } catch (AgentException) { } });
             }
@@ -247,6 +286,9 @@ namespace Rudrm.PowerPointAddIn
         /// <summary>Redeem a pending grant and put it on the current slide.</summary>
         /// <param name="grant">The viewer's pending grant to spend.</param>
         /// <returns>Completes once the placeholder region is inserted and opening.</returns>
+        /// <exception cref="InvalidOperationException">No slide is open.</exception>
+        /// <remarks>Called by: PendingClipsPane.InsertSelected(), and
+        /// TestAutomation.InsertGrant().</remarks>
         public Task InsertAsync(PendingGrant grant)
         {
             PowerPoint.Presentation pres;
@@ -267,6 +309,9 @@ namespace Rudrm.PowerPointAddIn
                 if (t.IsFaulted) throw Unwrap(t.Exception);
                 var pkg = t.Result;
                 ClipStore.Add(pres, pkg);
+                // A box across most of the slide, a quarter of the way down. Its picture slots are
+                // added by the first Render(), when the pictures are known; PicsPendingTag marks it
+                // as waiting.
                 var w = pres.PageSetup.SlideWidth;
                 var sh = slide.Shapes.AddTextbox(Mso.MsoTextOrientation.msoTextOrientationHorizontal,
                     w * 0.08f, pres.PageSetup.SlideHeight * 0.25f, w * 0.84f, 100f);
@@ -284,6 +329,7 @@ namespace Rudrm.PowerPointAddIn
 
         /// <summary>Re-run the lease (and so every server-side check) now.</summary>
         /// <param name="pres">The presentation whose clips to revalidate.</param>
+        /// <remarks>Called by: DrmRibbon.OnRevalidate(), and TestAutomation.Revalidate().</remarks>
         public void Revalidate(PowerPoint.Presentation pres)
         {
             var st = Find(pres);
@@ -293,6 +339,14 @@ namespace Rudrm.PowerPointAddIn
 
         // ------------------------------------------------- lease + rendering
 
+        /// <summary>
+        /// Asks the agent for a lease and the plaintext, then shows the clip, or hides it when
+        /// refused.
+        /// </summary>
+        /// <param name="st">The presentation.</param>
+        /// <param name="licenseId">The clip.</param>
+        /// <remarks>Called by: Attach(), InsertAsync(), Revalidate(), and the clip's renewal
+        /// timer.</remarks>
         private void OpenAsync(PresState st, string licenseId)
         {
             LiveClip clip;
@@ -311,6 +365,14 @@ namespace Rudrm.PowerPointAddIn
             }));
         }
 
+        /// <summary>
+        /// Writes an opened clip into its regions and picture slots, and sets the timer for the
+        /// next renewal.
+        /// </summary>
+        /// <param name="st">The presentation.</param>
+        /// <param name="licenseId">The clip.</param>
+        /// <param name="opened">What the agent returned.</param>
+        /// <remarks>Called by: OpenAsync().</remarks>
         private void Render(PresState st, string licenseId, OpenedClip opened)
         {
             var clip = st.Clips[licenseId];
@@ -339,6 +401,13 @@ namespace Rudrm.PowerPointAddIn
             Changed();
         }
 
+        /// <summary>
+        /// Hides a clip: placeholders in its regions and picture slots, no more renewals.
+        /// </summary>
+        /// <param name="st">The presentation.</param>
+        /// <param name="licenseId">The clip.</param>
+        /// <param name="reason">Why, for the placeholder's text and the pane.</param>
+        /// <remarks>Called by: OpenAsync(), Render(), and HideAll().</remarks>
         private void Revert(PresState st, string licenseId, string reason)
         {
             var clip = st.Clips[licenseId];
@@ -352,6 +421,11 @@ namespace Rudrm.PowerPointAddIn
             Changed();
         }
 
+        /// <summary>Hides every clip of a presentation that shows.</summary>
+        /// <param name="st">The presentation.</param>
+        /// <param name="reason">Why, for the placeholder's text.</param>
+        /// <remarks>Called by: Guard() and SaveStripped(), when AutoSave can't be kept
+        /// off.</remarks>
         private void HideAll(PresState st, string reason)
         {
             foreach (var id in st.Clips.Where(c => c.Value.Paragraphs != null).Select(c => c.Key).ToList())
@@ -364,6 +438,7 @@ namespace Rudrm.PowerPointAddIn
         /// PowerPoint has no way for an add-in to turn AutoRecover off: it reads the setting only when it
         /// starts. So say so, unless it was off at start (site/install/office-addins.md has the policy).
         /// </summary>
+        /// <remarks>Called by: PendingClipsPane.RefreshInDoc().</remarks>
         public string Notice
         {
             get
@@ -374,6 +449,11 @@ namespace Rudrm.PowerPointAddIn
             }
         }
 
+        /// <summary>
+        /// Reads from the registry whether PowerPoint's AutoRecover is on. A policy (set by an
+        /// administrator) comes before the person's own choice.
+        /// </summary>
+        /// <remarks>Called by: the constructor.</remarks>
         private static bool AutoRecoverOn()
         {
             foreach (var root in new[] { @"Software\Policies\Microsoft\Office\", @"Software\Microsoft\Office\" })
@@ -390,6 +470,7 @@ namespace Rudrm.PowerPointAddIn
         /// <summary>Every GuardMs: put back any region whose text was edited or
         /// undone, and keep capture exclusion on new windows (slide show,
         /// presenter view, dialogs).</summary>
+        /// <remarks>Called by: the guard timer, every GuardMs.</remarks>
         private void Guard()
         {
             if (_inOwnSave) return;
@@ -425,6 +506,7 @@ namespace Rudrm.PowerPointAddIn
         /// <summary>A tagged region in a presentation that doesn't hold its clip
         /// (dragged or duplicated into another window) gets the placeholder, so
         /// plaintext never sits where no save strip or lease covers it.</summary>
+        /// <remarks>Called by: Guard().</remarks>
         private void BlankStrays()
         {
             PowerPoint.Presentations all;
@@ -458,6 +540,10 @@ namespace Rudrm.PowerPointAddIn
         /// license, so it shows, renews, reverts and is stripped on save together
         /// with the first.
         /// </summary>
+        /// <param name="licenseId">The clip to repeat.</param>
+        /// <exception cref="InvalidOperationException">No slide is open, or the clip isn't in this
+        /// presentation.</exception>
+        /// <remarks>Called by: PendingClipsPane.InsertSelected().</remarks>
         public void InsertCopy(string licenseId)
         {
             PowerPoint.Presentation pres;
@@ -501,11 +587,13 @@ namespace Rudrm.PowerPointAddIn
         /// <summary>PresentationBeforeSave: never let PowerPoint save plaintext.</summary>
         /// <param name="pres">The presentation being saved.</param>
         /// <param name="cancel">Set true to cancel PowerPoint's save; ours runs right after.</param>
+        /// <remarks>Called by: the PresentationBeforeSave handler in ThisAddIn.</remarks>
         public void OnBeforeSave(PowerPoint.Presentation pres, ref bool cancel)
         {
             if (_inOwnSave || !HasClips(pres)) return;
             cancel = true;
             var showDialog = string.IsNullOrEmpty(pres.Path);
+            // Right after the event, not inside it: the save being canceled hasn't ended yet.
             _ui.BeginInvoke(new Action(() => AddInLog.Guard("save", () => SaveStripped(pres, showDialog, null))));
         }
 
@@ -518,6 +606,8 @@ namespace Rudrm.PowerPointAddIn
         /// Synchronous on purpose, and the Save As dialog is shown before
         /// stripping: nothing is ever left stripped behind a modal dialog that
         /// could save plaintext mid-window.
+        /// Called by: OnBeforeSave(), OnBeforeClose(), DrmRibbon.OnSaveAs(), and
+        /// TestAutomation.SaveAs().
         /// </remarks>
         /// <param name="pres">The presentation to save.</param>
         /// <param name="showDialog">Pick the file with a dialog first (ignored when <paramref name="path"/> is set).</param>
@@ -571,6 +661,7 @@ namespace Rudrm.PowerPointAddIn
         /// <summary>PresentationBeforeClose: ask first, save the stripped way.</summary>
         /// <param name="pres">The presentation being closed.</param>
         /// <param name="cancel">Set true to keep the presentation open.</param>
+        /// <remarks>Called by: the PresentationBeforeClose handler in ThisAddIn.</remarks>
         public void OnBeforeClose(PowerPoint.Presentation pres, ref bool cancel)
         {
             if (!HasClips(pres))
@@ -602,12 +693,19 @@ namespace Rudrm.PowerPointAddIn
 
         /// <summary>Tell the user an operation is blocked while plaintext shows.</summary>
         /// <param name="what">The blocked operation's name.</param>
+        /// <remarks>Called by: DrmRibbon.OnCopyCut() and OnExport().</remarks>
         public static void Blocked(string what)
         {
             MessageBox.Show(what + " is blocked while this presentation shows RUDRM protected content.",
                 "RUDRM", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
+        /// <summary>
+        /// Writes the placeholder into every region and slot, without forgetting what the clips
+        /// hold.
+        /// </summary>
+        /// <param name="st">The presentation.</param>
+        /// <remarks>Called by: SaveStripped() and OnBeforeClose().</remarks>
         private void StripAll(PresState st)
         {
             foreach (var kv in st.Clips)
@@ -617,6 +715,9 @@ namespace Rudrm.PowerPointAddIn
             }
         }
 
+        /// <summary>Writes back what each clip should show, after a save.</summary>
+        /// <param name="st">The presentation.</param>
+        /// <remarks>Called by: SaveStripped().</remarks>
         private void RestoreAll(PresState st)
         {
             foreach (var kv in st.Clips)
@@ -634,9 +735,13 @@ namespace Rudrm.PowerPointAddIn
         /// <summary>One pane line per clip in the presentation (plus any capture error).</summary>
         /// <param name="pres">The presentation to describe.</param>
         /// <returns>One entry per clip license; empty when it has none.</returns>
+        /// <remarks>Called by: PendingClipsPane.InFile() and RefreshInDoc(), and
+        /// TestAutomation.Status().</remarks>
         public IEnumerable<InDocClip> Describe(PowerPoint.Presentation pres)
         {
             var st = Find(pres);
+            // "yield return" hands out one entry at a time as the caller asks; "yield break" ends
+            // the list.
             if (st == null) yield break;
             foreach (var kv in st.Clips)
             {
@@ -650,12 +755,19 @@ namespace Rudrm.PowerPointAddIn
         }
 
         /// <summary>Go to the slide holding a clip's regions and select them (the pane's list).</summary>
+        /// <param name="pres">The presentation.</param>
+        /// <param name="licenseId">The clip to go to.</param>
+        /// <exception cref="InvalidOperationException">The presentation has no region for that
+        /// clip.</exception>
+        /// <remarks>Called by: PendingClipsPane.RevealSelected(), and
+        /// TestAutomation.RevealClip().</remarks>
         public void Reveal(PowerPoint.Presentation pres, string licenseId)
         {
             foreach (PowerPoint.Slide slide in pres.Slides)
             {
                 var indices = new List<int>();
                 var i = 0;
+                // A shape inside a group can't be selected by itself here, so the whole group is.
                 foreach (PowerPoint.Shape top in slide.Shapes)
                 {
                     i++;
@@ -672,6 +784,9 @@ namespace Rudrm.PowerPointAddIn
 
         /// <summary>What a region should hold now: the clip's blocks laid out, or its placeholder.
         /// Blocks are separated by \r (a slide paragraph); a newline inside a block is \v.</summary>
+        /// <param name="clip">The clip.</param>
+        /// <returns>The text, with its formatting.</returns>
+        /// <remarks>Called by: Guard(), InsertCopy(), and RestoreAll().</remarks>
         private static LaidOut Expected(LiveClip clip)
         {
             return clip.Paragraphs != null
@@ -679,12 +794,23 @@ namespace Rudrm.PowerPointAddIn
                 : new LaidOut { Text = Placeholder(clip.Package, clip.LastError) };
         }
 
+        /// <summary>The text shown in place of a clip.</summary>
+        /// <param name="pkg">The clip's package, for its title.</param>
+        /// <param name="reason">Why it isn't shown, or null to leave that out.</param>
+        /// <returns>The text.</returns>
+        /// <remarks>Called by: every method that writes a placeholder.</remarks>
         private static string Placeholder(ClipPackage pkg, string reason)
         {
             var s = PlaceholderText + " " + pkg.Title;
             return reason == null ? s : s + " - " + reason;
         }
 
+        /// <summary>
+        /// Makes two texts comparable: one kind of line ending, and none at the end, which
+        /// PowerPoint may add or drop.
+        /// </summary>
+        /// <param name="s">The text; null counts as empty.</param>
+        /// <remarks>Called by: Guard().</remarks>
         private static string Normalize(string s)
         {
             return (s ?? "").Replace("\r\n", "\r").Replace("\n", "\r").TrimEnd('\r');
@@ -695,6 +821,13 @@ namespace Rudrm.PowerPointAddIn
         // whatever an earlier render left behind.
         private const float BaseFontSize = 18f;
 
+        /// <summary>Replaces one region's text and formatting.</summary>
+        /// <param name="pres">The presentation.</param>
+        /// <param name="sh">The region.</param>
+        /// <param name="text">The new text.</param>
+        /// <param name="runs">Character formatting for it, or null for none.</param>
+        /// <remarks>Called by: Attach(), InsertAsync(), InsertCopy(), Render(), Revert(),
+        /// StripAll(), RestoreAll(), Guard(), and BlankStrays().</remarks>
         private static void WriteRegion(PowerPoint.Presentation pres, PowerPoint.Shape sh, string text, IList<FormatRun> runs = null)
         {
             var wasSaved = pres.Saved;
@@ -706,6 +839,7 @@ namespace Rudrm.PowerPointAddIn
                 tr.Font.Bold = Mso.MsoTriState.msoFalse;
                 tr.Font.Italic = Mso.MsoTriState.msoFalse;
                 tr.Font.Underline = Mso.MsoTriState.msoFalse;
+                // "+mn-lt" means the theme's body font, whatever that is.
                 tr.Font.Name = "+mn-lt";
                 tr.Font.Size = BaseFontSize;
                 if (runs != null)
@@ -728,6 +862,8 @@ namespace Rudrm.PowerPointAddIn
 
         /// <summary>A region moves and resizes like any text box; its text wraps
         /// and shrinks to fit whatever size the user gives it.</summary>
+        /// <param name="sh">The region.</param>
+        /// <remarks>Called by: InsertAsync() and InsertCopy().</remarks>
         private static void FormatRegion(PowerPoint.Shape sh)
         {
             sh.TextFrame.WordWrap = Mso.MsoTriState.msoTrue;
@@ -737,6 +873,9 @@ namespace Rudrm.PowerPointAddIn
             try { ((dynamic)sh).Locked = Mso.MsoTriState.msoFalse; } catch (Exception) { }
         }
 
+        /// <summary>True when a shape is one of our text regions or picture slots.</summary>
+        /// <param name="sh">Any shape.</param>
+        /// <remarks>Called by: OnSelectionChange(), ContainsOurs(), and AllRegions().</remarks>
         private static bool IsOurs(PowerPoint.Shape sh)
         {
             try { return !string.IsNullOrEmpty(sh.Tags[TagName]) || !string.IsNullOrEmpty(sh.Tags[PicTag]); }
@@ -745,14 +884,25 @@ namespace Rudrm.PowerPointAddIn
 
         // ------------------------------------------------------------ pictures
 
+        /// <summary>Reads one tag.</summary>
+        /// <param name="sh">Any shape.</param>
+        /// <param name="name">The tag's name.</param>
+        /// <returns>Its value; empty when the shape doesn't have it.</returns>
+        /// <remarks>Called by: the three helpers below, Reveal(), and AddPendingSlots().</remarks>
         private static string Tag(PowerPoint.Shape sh, string name)
         {
             try { return sh.Tags[name] ?? ""; }
             catch (COMException) { return ""; }
         }
 
+        /// <summary>A picture slot's license id; empty for any other shape.</summary>
+        /// <remarks>Called by: Reveal(), BlankStrays(), and PicSlots().</remarks>
         private static string SlotLicense(PowerPoint.Shape sh) { return Tag(sh, PicTag); }
+        /// <summary>The hash of the picture in a slot; empty for the placeholder box.</summary>
+        /// <remarks>Called by: BlankStrays() and WritePictures().</remarks>
         private static string SlotHash(PowerPoint.Shape sh) { return Tag(sh, PicHashTag); }
+        /// <summary>Which of the clip's pictures a slot is for, from 0.</summary>
+        /// <remarks>Called by: BlankStrays() and WritePictures().</remarks>
         private static int SlotIndex(PowerPoint.Shape sh)
         {
             int i;
@@ -760,6 +910,9 @@ namespace Rudrm.PowerPointAddIn
         }
 
         /// <summary>Every picture slot (picture or placeholder) of this license, or of any when null.</summary>
+        /// <param name="pres">The presentation.</param>
+        /// <param name="licenseId">The clip, or null for every clip.</param>
+        /// <remarks>Called by: BlankStrays() and WritePictures().</remarks>
         private static List<PowerPoint.Shape> PicSlots(PowerPoint.Presentation pres, string licenseId)
         {
             var found = new List<PowerPoint.Shape>();
@@ -777,6 +930,13 @@ namespace Rudrm.PowerPointAddIn
             return found;
         }
 
+        /// <summary>
+        /// The slide a shape is on. A shape in a group has the group as its parent, so look up to
+        /// three levels up.
+        /// </summary>
+        /// <param name="sh">The shape.</param>
+        /// <exception cref="InvalidOperationException">No slide found.</exception>
+        /// <remarks>Called by: WritePictures(), AddPendingSlots(), and PutPlaceholder().</remarks>
         private static PowerPoint.Slide SlideOf(PowerPoint.Shape sh)
         {
             object p = sh.Parent;
@@ -791,6 +951,10 @@ namespace Rudrm.PowerPointAddIn
 
         /// <summary>Make every slot of the license show picture i (or its placeholder when
         /// <paramref name="pics"/> is null or has no picture i). Only touches slots that are wrong.</summary>
+        /// <param name="pres">The presentation.</param>
+        /// <param name="licenseId">The clip.</param>
+        /// <remarks>Called by: Guard(), InsertCopy(), Render(), Revert(), StripAll(), and
+        /// RestoreAll().</remarks>
         private static void WritePictures(PowerPoint.Presentation pres, string licenseId, IList<StitchedPicture> pics)
         {
             var wasSaved = pres.Saved;
@@ -815,6 +979,10 @@ namespace Rudrm.PowerPointAddIn
         }
 
         /// <summary>For each text region still marked as waiting, add its picture slots below it.</summary>
+        /// <param name="pres">The presentation.</param>
+        /// <param name="licenseId">The clip.</param>
+        /// <param name="pics">The clip's pictures, in order.</param>
+        /// <remarks>Called by: InsertCopy() and Render().</remarks>
         private static void AddPendingSlots(PowerPoint.Presentation pres, string licenseId, IList<StitchedPicture> pics)
         {
             var wasSaved = pres.Saved;
@@ -844,10 +1012,16 @@ namespace Rudrm.PowerPointAddIn
 
         /// <summary>Replace <paramref name="old"/> (or add, when null) with the picture, embedded.
         /// The PNG touches the disk for an instant (PictureTempFile).</summary>
+        /// <returns>The new shape, tagged as a slot.</returns>
+        /// <exception cref="InvalidOperationException">PowerPoint linked the picture instead of
+        /// embedding it.</exception>
+        /// <remarks>Called by: WritePictures() and AddPendingSlots().</remarks>
         private static PowerPoint.Shape PutPicture(PowerPoint.Presentation pres, PowerPoint.Slide slide, PowerPoint.Shape old,
             string licenseId, int index, StitchedPicture pic, float left, float top, float width, float height)
         {
             if (old != null) old.Delete();
+            // The two values after the path mean: don't link to the file, do save with the
+            // document.
             var sh = PictureTempFile.Use(pic.Png, path => slide.Shapes.AddPicture(path,
                 Mso.MsoTriState.msoFalse, Mso.MsoTriState.msoTrue, left, top, width, height));
             if (sh.Type != Mso.MsoShapeType.msoPicture)
@@ -860,6 +1034,13 @@ namespace Rudrm.PowerPointAddIn
             return sh;
         }
 
+        /// <summary>Replaces a picture slot with a gray box of the same place and size.</summary>
+        /// <param name="pres">Not used.</param>
+        /// <param name="old">The slot to replace.</param>
+        /// <param name="licenseId">The clip.</param>
+        /// <param name="index">Which of the clip's pictures the slot is for.</param>
+        /// <returns>The box, tagged as a slot.</returns>
+        /// <remarks>Called by: BlankStrays() and WritePictures().</remarks>
         private static PowerPoint.Shape PutPlaceholder(PowerPoint.Presentation pres, PowerPoint.Shape old, string licenseId, int index)
         {
             var slide = SlideOf(old);
@@ -875,6 +1056,14 @@ namespace Rudrm.PowerPointAddIn
             return sh;
         }
 
+        /// <summary>
+        /// Marks a shape as a picture slot, so it is found again, also after a save.
+        /// </summary>
+        /// <param name="sh">The shape.</param>
+        /// <param name="licenseId">The clip.</param>
+        /// <param name="index">Which of the clip's pictures it is for, from 0.</param>
+        /// <param name="hash">The hash of the picture in it, or empty for the placeholder.</param>
+        /// <remarks>Called by: PutPicture() and PutPlaceholder().</remarks>
         private static void TagSlot(PowerPoint.Shape sh, string licenseId, int index, string hash)
         {
             sh.Tags.Add(PicTag, licenseId);
@@ -883,11 +1072,17 @@ namespace Rudrm.PowerPointAddIn
             sh.Name = "RUDRM picture " + (index + 1);
         }
 
+        /// <summary>True when a shape, or any shape grouped in it, is ours.</summary>
+        /// <param name="sh">Any shape.</param>
+        /// <remarks>Called by: SelectionTouchesProtected().</remarks>
         private static bool ContainsOurs(PowerPoint.Shape sh)
         {
             return Flatten(sh).Any(IsOurs);
         }
 
+        /// <summary>A shape, followed by the shapes in it when it is a group.</summary>
+        /// <param name="sh">Any shape.</param>
+        /// <remarks>Called by: every method that searches the slides.</remarks>
         private static IEnumerable<PowerPoint.Shape> Flatten(PowerPoint.Shape sh)
         {
             yield return sh;
@@ -896,6 +1091,8 @@ namespace Rudrm.PowerPointAddIn
         }
 
         /// <summary>Every tagged shape with a text frame, any license.</summary>
+        /// <param name="pres">The presentation.</param>
+        /// <remarks>Called by: BlankStrays().</remarks>
         private static List<PowerPoint.Shape> AllRegions(PowerPoint.Presentation pres)
         {
             var found = new List<PowerPoint.Shape>();
@@ -911,6 +1108,10 @@ namespace Rudrm.PowerPointAddIn
         }
 
         /// <summary>Every shape tagged with this license, on every slide, inside groups too.</summary>
+        /// <param name="pres">The presentation.</param>
+        /// <param name="licenseId">The clip.</param>
+        /// <remarks>Called by: every method that writes, checks or counts a clip's
+        /// regions.</remarks>
         private static List<PowerPoint.Shape> Regions(PowerPoint.Presentation pres, string licenseId)
         {
             var found = new List<PowerPoint.Shape>();
@@ -929,6 +1130,11 @@ namespace Rudrm.PowerPointAddIn
             return found;
         }
 
+        /// <summary>
+        /// Excludes PowerPoint's windows from screen capture while any clip shows, allows it again
+        /// when none does, and remembers a failure for the pane.
+        /// </summary>
+        /// <remarks>Called by: Guard(), Detach(), InsertCopy(), Render(), and Revert().</remarks>
         private void UpdateCapture()
         {
             var failures = CaptureExclusion.SetProcessWindows(AnyPlaintextAnywhere());
@@ -941,9 +1147,17 @@ namespace Rudrm.PowerPointAddIn
             }
         }
 
+        /// <summary>
+        /// Turns off AutoSave, which would upload the open presentation every few seconds.
+        /// </summary>
+        /// <param name="pres">The presentation.</param>
+        /// <exception cref="InvalidOperationException">AutoSave stays on.</exception>
+        /// <remarks>Called by: Render(), Guard(), and SaveStripped().</remarks>
         private static void DisableAutoSave(PowerPoint.Presentation pres)
         {
-            // AutoSaveOn is newer than the Office 15 PIA, so late-bound. An Office without it has no AutoSave.
+            // AutoSaveOn is newer than the Office 15 PIA (the .NET description of Office's objects this
+            // is compiled against), so late-bound: "dynamic" looks the name up at run time. An Office
+            // without it has no AutoSave.
             dynamic d = pres;
             try { if (!(bool)d.AutoSaveOn) return; }
             catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { return; }
@@ -951,6 +1165,9 @@ namespace Rudrm.PowerPointAddIn
             if ((bool)d.AutoSaveOn) throw new InvalidOperationException("AutoSave can't be turned off for this presentation");
         }
 
+        /// <summary>Stops and discards a clip's renewal timer, if it has one.</summary>
+        /// <param name="clip">The clip.</param>
+        /// <remarks>Called by: Detach(), OpenAsync(), and Revert().</remarks>
         private static void StopTimer(LiveClip clip)
         {
             if (clip.RenewTimer == null) return;
@@ -959,6 +1176,10 @@ namespace Rudrm.PowerPointAddIn
             clip.RenewTimer = null;
         }
 
+        /// <summary>What we know about an open presentation.</summary>
+        /// <param name="pres">The presentation, in any wrapper.</param>
+        /// <returns>Its state, or null when it holds no clips.</returns>
+        /// <remarks>Called by: most methods here.</remarks>
         private PresState Find(PowerPoint.Presentation pres)
         {
             return _pres.FirstOrDefault(p => SameComObject(p.Pres, pres));
@@ -972,10 +1193,12 @@ namespace Rudrm.PowerPointAddIn
         /// <param name="a">First COM object.</param>
         /// <param name="b">Second COM object.</param>
         /// <returns>True when both wrap the same COM object.</returns>
+        /// <remarks>Called by: Find(), and ThisAddIn.ShowPendingPane().</remarks>
         public static bool SameComObject(object a, object b)
         {
             if (ReferenceEquals(a, b)) return true;
             if (a == null || b == null) return false;
+            // Each GetIUnknownForObject adds a reference to the object, so each needs a Release.
             var pa = Marshal.GetIUnknownForObject(a);
             var pb = Marshal.GetIUnknownForObject(b);
             try { return pa == pb; }
@@ -986,6 +1209,9 @@ namespace Rudrm.PowerPointAddIn
             }
         }
 
+        /// <summary>The presentation's state, made now if it has none.</summary>
+        /// <param name="pres">The presentation.</param>
+        /// <remarks>Called by: Attach() and InsertAsync().</remarks>
         private PresState GetOrAdd(PowerPoint.Presentation pres)
         {
             var st = Find(pres);
@@ -995,6 +1221,12 @@ namespace Rudrm.PowerPointAddIn
             return st;
         }
 
+        /// <summary>
+        /// Runs something on PowerPoint's UI thread, and shows and logs an error it throws.
+        /// </summary>
+        /// <param name="action">What to run.</param>
+        /// <remarks>Called by: InsertAsync() and OpenAsync(), when the agent has
+        /// answered.</remarks>
         private void OnUi(Action action)
         {
             _ui.BeginInvoke(new Action(() =>
@@ -1008,11 +1240,18 @@ namespace Rudrm.PowerPointAddIn
             }));
         }
 
+        /// <summary>
+        /// The real error inside the AggregateException a failed Task wraps it in.
+        /// </summary>
+        /// <param name="e">The task's exception.</param>
+        /// <remarks>Called by: InsertAsync() and OpenAsync().</remarks>
         private static Exception Unwrap(AggregateException e)
         {
             return e.Flatten().InnerExceptions.FirstOrDefault() ?? e;
         }
 
+        /// <summary>Raises <see cref="StateChanged"/>.</summary>
+        /// <remarks>Called by: every method that changes what is shown.</remarks>
         private void Changed()
         {
             var handler = StateChanged;
@@ -1020,6 +1259,7 @@ namespace Rudrm.PowerPointAddIn
         }
 
         /// <summary>Stop the guard, detach every presentation, clear capture exclusion.</summary>
+        /// <remarks>Called by: ThisAddIn_Shutdown().</remarks>
         public void Dispose()
         {
             _guard.Stop();

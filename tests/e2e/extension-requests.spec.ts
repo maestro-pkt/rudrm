@@ -1,8 +1,14 @@
-// Extension requests in a real Chrome/Edge (test plan P5-29 to P5-31). alice
-// makes an item for bob and closes its window; bob asks for more time from
-// Shared with me; alice's Requests badge appears without a reload (SSE); she
-// approves on the Requests page; bob's inbox shows the item open again without
-// a reload, and the viewer renders it. Ported from tests/manual/extension-browser.mjs.
+/**
+ * @module tests/e2e/extension-requests.spec
+ *
+ * Extension requests in a real Chrome/Edge (test plan P5-29 to P5-31). alice
+ * makes an item for bob and closes its window; bob asks for more time from
+ * Shared with me; alice's Requests badge appears without a reload (SSE); she
+ * approves on the Requests page; bob's inbox shows the item open again without
+ * a reload, and the viewer renders it. Ported from tests/manual/extension-browser.mjs.
+ *
+ * Runs with `npm run test:e2e` in tests/. Needs docker on PATH.
+ */
 import { fixture, http, emails} from "../lib/drm.mjs";
 import { expect, psql, shot, test } from "./fixtures";
 

@@ -1,5 +1,6 @@
 /**
- * @module server.mjs (entry point)
+ * @module server
+ * The entry point of a built server (`npm run start`; the nuxt-mtls service).
  * Custom HTTPS entry (plan.md §10). Wraps the Nitro `node-listener` build
  * output with Node's https server so we control mTLS + the hybrid-PQ TLS
  * group, instead of taking whatever Nitro's own node-server preset would do.
@@ -51,6 +52,11 @@ const { handler } = await import("./.output/server/index.mjs");
 // PQ) - see CLAUDE.md "mTLS enforcement". It can't say which issuers are for
 // people, and it can't take one away from a client that sends its own chain:
 // server/middleware/mtls.ts checks the issuer of every request.
+/**
+ * Reads the certificate, key and CA lists into the main listener's full TLS options.
+ * Called by: createServer() below, and watchTls() after a file has changed.
+ * @returns {import("node:https").ServerOptions} the options.
+ */
 const readTlsOptions = () => ({
   cert: readFileSync(tlsFiles.cert),
   key: readFileSync(tlsFiles.key),
@@ -78,7 +84,7 @@ server.listen(port, host, () => {
   console.log(`RUDRM listening on https://${host}:${port}`);
 });
 
-// Second listener for a TCP passthrough proxy (deploy/proxy, compose profile `proxy`).
+// Second listener for a TCP passthrough proxy (deploy/proxy, compose service `proxy`).
 // The proxy doesn't decrypt anything: TLS, mTLS and the hybrid key exchange still end here.
 // It only prefixes each connection with a PROXY protocol v1 line naming the real client, so
 // per-address rate limits (middleware/rate-limit.ts, for callers without a certificate) see
@@ -90,9 +96,20 @@ if (proxyPort > 0) {
   const net = await import("node:net");
   const { lookup } = await import("node:dns/promises");
   const trustedNames = (process.env.PROXY_PROTOCOL_TRUSTED ?? "").split(",").map((t) => t.trim()).filter(Boolean);
-  // Strips the IPv4-mapped IPv6 prefix so trusted/proxied addresses compare equal.
+  /**
+   * Strips the IPv4-mapped IPv6 prefix so trusted/proxied addresses compare equal.
+   * Called by: isTrusted().
+   * @param {string | undefined} a - an IP address.
+   * @returns {string} the plain address; "" for none.
+   */
   const plain = (a) => (a ?? "").replace(/^::ffff:/, "");
-  // Whether `addr` matches a PROXY_PROTOCOL_TRUSTED entry (IP exact, or hostname resolving to it). (async DNS)
+  /**
+   * Whether `addr` matches a PROXY_PROTOCOL_TRUSTED entry (IP exact, or hostname resolving to it).
+   * Looked up for every connection (async DNS): the proxy's container address can change.
+   * Called by: the proxy listener below, for each connection.
+   * @param {string | undefined} addr - the connection's remote address.
+   * @returns {Promise<boolean>}
+   */
   async function isTrusted(addr) {
     for (const name of trustedNames) {
       if (net.isIP(name)) { if (plain(name) === plain(addr)) return true; continue; }
@@ -110,18 +127,27 @@ if (proxyPort > 0) {
 
   net.createServer((raw) => {
     raw.pause();
+    /** Drops the connection without an answer. */
     const fail = () => raw.destroy();
+    // A connection has 5 seconds to send its header.
     const timer = setTimeout(fail, 5000);
     raw.on("error", fail);
     isTrusted(raw.remoteAddress).then((ok) => {
       if (!ok) { clearTimeout(timer); console.warn(`proxy listener: refused ${raw.remoteAddress} (not in PROXY_PROTOCOL_TRUSTED)`); return fail(); }
       let buf = Buffer.alloc(0);
+      /**
+       * Collects bytes up to the end of the header line, then hands the connection to the HTTPS
+       * server.
+       * Called by: the raw socket, until the header line is complete.
+       * @param {Buffer} chunk - the bytes received.
+       */
       const onData = (chunk) => {
         buf = Buffer.concat([buf, chunk]);
         const end = buf.indexOf("\r\n");
         if (end < 0) { if (buf.length > 107) { clearTimeout(timer); fail(); } return; } // v1 lines are at most 107 bytes
         raw.off("data", onData);
         clearTimeout(timer);
+        // PROXY <TCP4|TCP6> <client address> <proxy address> <client port> <proxy port>
         const parts = buf.subarray(0, end).toString("latin1").split(" ");
         if (parts[0] !== "PROXY") return fail();
         let client = raw.remoteAddress; // "PROXY UNKNOWN": keep the proxy's own address
@@ -133,6 +159,8 @@ if (proxyPort > 0) {
         clients.set(key, client);
         raw.once("close", () => clients.delete(key));
         raw.pause();
+        // What follows the header is the start of the TLS handshake: put it back for the
+        // TLS layer.
         raw.unshift(buf.subarray(end + 2));
         server.emit("connection", raw); // the HTTPS server does the TLS handshake as usual
       };
@@ -147,11 +175,12 @@ if (proxyPort > 0) {
 // Prometheus metrics (server/utils/metrics.ts) on their own plain-HTTP port,
 // not on the mTLS listener: a scraper has no person's certificate, and the
 // metrics carry no personal or content data. Keep this port off the public
-// network (compose publishes it on 127.0.0.1 only). METRICS_PORT=0 turns it off.
+// network (only docker-compose.debug.yml publishes it, on 127.0.0.1). METRICS_PORT=0 turns it off.
 const metricsPort = Number(process.env.METRICS_PORT ?? 9464);
 if (metricsPort > 0) {
   const { createServer: createHttpServer } = await import("node:http");
   createHttpServer(async (req, res) => {
+    // Set by the app, which is bundled separately (utils/metrics.ts).
     const m = globalThis.__rudrmMetrics;
     if (req.method !== "GET" || req.url !== "/metrics") return res.writeHead(404).end();
     if (!m) return res.writeHead(503).end("metrics not ready\n");

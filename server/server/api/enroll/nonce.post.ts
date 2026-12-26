@@ -11,6 +11,9 @@ import { isMlDsa65Spki, keyFingerprint } from "../../utils/device-keys";
  * single-use 60 s nonce bound to the SHA-256 of the key that will sign it
  * (utils/attestation-nonces.ts enroll pool). No credentials yet (mtls.ts
  * exemption); a nonce reveals nothing. 400 bad key, 429 at pool cap.
+ *
+ * Called by: run_once() in agent/src/enroll_client.rs.
+ * @returns `{ nonce }`.
  */
 export default defineEventHandler(async (event) => {
   const body = await readBody<{ mlDsaSpki?: string }>(event);

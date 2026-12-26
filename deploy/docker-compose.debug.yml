@@ -11,6 +11,10 @@
 # Metrics      127.0.0.1:9464/metrics (the server's Prometheus-format endpoint; Vector scrapes it)
 # Prometheus   127.0.0.1:9090 (monitoring profile only; Grafana is loopback-published already)
 # OpenSearch   127.0.0.1:9200 (opensearch profile; https, admin / OPENSEARCH_ADMIN_PASSWORD)
+#
+# Run by: developers, for manual checks. Compose merges this file into docker-compose.yml: each
+# service below keeps everything it has there and gains `ports`, written as host address:host
+# port:container port. 127.0.0.1 means only this computer can connect.
 services:
   postgres:
     ports: ["127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"]

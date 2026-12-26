@@ -9,12 +9,9 @@ import { licenseVerifyKey, signWithLicenseKey } from "./license-signer";
  * ASCII bytes of the first two parts. Licenses are bound to the requesting
  * cert (cnf.x5t#S256) and clip licenses also to the redeeming device
  * (cnf["dev#S256"]); signing/verification keys live in utils/license-signer.ts.
- * Called by api/license.post.ts, api/clip.post.ts and utils/tier-e.ts.
+ * Used by api/license.post.ts, api/clip.post.ts, utils/clip-issue.ts and utils/tier-e.ts.
  */
-// JWS-style compact license (plan.md §2: "ML-DSA-65 signatures (JWS-style
-// compact form with alg: ML-DSA-65)"). Format: base64url(header) +
-// "." + base64url(payload) + "." + base64url(signature), where the
-// signing input is the UTF-8 bytes of the first two parts joined by ".".
+
 /** A signed license's claims: who may do what, bound to one cert (and, for clips, one device), with its validity window. */
 export interface LicensePayload {
   licenseId: string;
@@ -62,6 +59,7 @@ export interface ClipGrantPayload {
 
 /**
  * Signs a compact token of the given `typ` (async: the signer may be in a KMS).
+ * Called by: signLicense(), signClipGrant() and signAttestation().
  * @param typ - the header typ distinguishing license / clip-grant / attestation.
  * @param payload - the JSON claims.
  * @returns header.payload.signature, base64url parts.
@@ -74,12 +72,20 @@ async function signCompact(typ: string, payload: unknown): Promise<string> {
   return `${headerB64}.${payloadB64}.${signature}`;
 }
 
-/** Signs a license token (typ DRM-LICENSE). Async. */
+/**
+ * Signs a license token (typ DRM-LICENSE). Async.
+ * Called by: api/license.post.ts, and issueClip() in utils/clip-issue.ts.
+ * @param payload - the claims.
+ */
 export function signLicense(payload: LicensePayload): Promise<string> {
   return signCompact("DRM-LICENSE", payload);
 }
 
-/** Signs a single-use clip grant (typ DRM-CLIP-GRANT). Async. */
+/**
+ * Signs a single-use clip grant (typ DRM-CLIP-GRANT). Async.
+ * Called by: api/clip.post.ts.
+ * @param payload - the claims.
+ */
 export function signClipGrant(payload: ClipGrantPayload): Promise<string> {
   return signCompact("DRM-CLIP-GRANT", payload);
 }
@@ -97,15 +103,21 @@ export interface AttestationPayload {
   exp: string;
 }
 
-/** Signs an attestation token (typ DRM-ATTESTATION). Async. */
+/**
+ * Signs an attestation token (typ DRM-ATTESTATION). Async.
+ * Called by: issueAttestationToken() in utils/tier-e.ts.
+ * @param payload - the claims.
+ */
 export function signAttestation(payload: AttestationPayload): Promise<string> {
   return signCompact("DRM-ATTESTATION", payload);
 }
 
 /**
  * Verifies the signature and the header's typ; returns the payload.
+ * Called by: requireDeviceAttestation() in utils/tier-e.ts.
  * @param token - the compact token string.
  * @param typ - the expected header typ.
+ * @returns the claims, unchecked beyond the signature: the caller checks the expiry.
  * @throws on a malformed token, wrong alg/typ, or a bad signature.
  */
 export function verifyCompact<T>(token: string, typ: string): T {
@@ -123,7 +135,9 @@ export function verifyCompact<T>(token: string, typ: string): T {
 
 /**
  * Verifies a license token's ML-DSA-65 signature (alg only; no typ check - see verifyCompact).
+ * Called only by unit tests: the server looks a license up in its table instead.
  * @param token - the compact token string.
+ * @returns the claims.
  * @throws on a malformed token, unsupported alg, or a bad signature.
  */
 export function verifyLicenseToken(token: string): LicensePayload {

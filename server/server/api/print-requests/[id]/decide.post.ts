@@ -11,6 +11,12 @@ import { requireUser } from "../../../utils/auth";
 import { publish } from "../../../utils/events";
 import { assertUuid } from "../../../utils/ids";
 
+/**
+ * Refuses the request.
+ * Called by: the handler below.
+ * @param statusCode - HTTP status.
+ * @param statusMessage - the reason, shown to the person.
+ */
 function fail(statusCode: number, statusMessage: string): never {
   throw createError({ statusCode, statusMessage });
 }
@@ -20,6 +26,11 @@ function fail(statusCode: number, statusMessage: string): never {
  * POST /api/print-requests/:id/decide {decision: approve|decline} - the
  * item's creator answers (user cert; non-creator 404). Requester told over
  * SSE. An approval is spent by exactly one print (POST .../use). Audited.
+ *
+ * Called by: decide() in app/pages/requests.vue.
+ * @returns `{ requestId, status }`.
+ * @throws 401 without a user certificate, 400 bad decision, 403 item not active, 404 (see above),
+ *   409 answered already.
  */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);

@@ -17,6 +17,10 @@ import { revokeLicense } from "../../../utils/revoke";
  * POST /api/license/:id/revoke - immediate revocation: next lease 401s and
  * open clients wipe via the SSE push (utils/revoke.ts revokeLicense).
  * Allowed: the content's creator or an admin (403 otherwise, 404 unknown).
+ *
+ * Called by: revokeLicense() in app/pages/content/[id].vue.
+ * @returns `{ licenseId, revoked: true }`, also when it was revoked already.
+ * @throws 401 without a user certificate, 403, 404 (see above).
  */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);

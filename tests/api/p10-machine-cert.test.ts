@@ -1,7 +1,12 @@
-// site/verify/test-plan.md P10-20 to P10-26: a machine with a valid company machine
-// certificate is enrolled at once, and has to show one again every
-// DEVICE_REVERIFY_DAYS (90). pki/test-machine-ca.sh makes a throwaway company CA
-// whose certificate and CRL the server reads from DEVICE_ENROLL_CA_DIR.
+/**
+ * @module tests/api/p10-machine-cert.test
+ * site/verify/test-plan.md P10-20 to P10-26: a machine with a valid company machine
+ * certificate is enrolled at once, and has to show one again every
+ * DEVICE_REVERIFY_DAYS (90). pki/test-machine-ca.sh makes a throwaway company CA
+ * whose certificate and CRL the server reads from DEVICE_ENROLL_CA_DIR.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { generateKeyPairSync, createPrivateKey } from "node:crypto";
 import { readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -9,22 +14,44 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { decodeToken, deviceSigned, enrollRequest, http, PKI_OUT } from "../lib/drm.mjs";
 import { createContent, expectStatus, license, machinePki, psql } from "./util";
 
+/** Makes this run's machine names unique. */
 const stamp = Date.now();
+/** What the server reads (DEVICE_ENROLL_CA_DIR): the company CA's certificate and CRL. */
 const caDir = join(PKI_OUT, "enroll-ca");
+/** The company CA's keys and the machines' certificates; the server never reads it. */
 const testDir = join(PKI_OUT, "enroll-test");
 
+/**
+ * A new machine's key pairs: ML-DSA-65, and P-256 as its TPM would hold.
+ * Called by: enrollWith(), P10-23, P10-24, P10-26, P10-27 and other tests here.
+ */
 const keys = () => ({
   mlDsa: generateKeyPairSync("ml-dsa-65"),
   tpm: generateKeyPairSync("ec", { namedCurve: "P-256" }),
 });
-/** A certificate from the test CA, ready for enrollRequest. */
+/**
+ * A certificate from the test CA, ready for enrollRequest.
+ * Called by: enrollWith(), P10-23, P10-24, P10-25, P10-26 and other tests here.
+ *
+ * @param name - the DNS name it was issued for.
+ */
 function machine(name: string) {
   return {
     chainPem: [readFileSync(join(testDir, `${name}.crt`), "utf8")],
     key: createPrivateKey(readFileSync(join(testDir, `${name}.key`))),
   };
 }
+/**
+ * This run's DNS name for a machine.
+ * Called by: enrollWith(), P10-26, P10-28, P10-29 and the "P10-22 queued with a reason" tests.
+ */
 const dns = (label: string) => `${label}-${stamp}.corp.test`;
+/**
+ * The devices that have proven this machine identity, oldest first: one psql line each.
+ * Called by: P10-20, P10-23, P10-24 and P10-29.
+ *
+ * @param cols - the columns wanted.
+ */
 const deviceRow = (identity: string, cols = "id, status, method, machine_identity") =>
   psql(`select ${cols} from devices where machine_identity = '${identity}' order by enrolled_at`);
 
@@ -42,6 +69,15 @@ describe("P10 machine certificates", () => {
     rmSync(testDir, { recursive: true, force: true });
   });
 
+  /**
+   * Issues a certificate and enrolls a new machine with it.
+   * Called by: P10-20, P10-21, P10-23, P10-24, P10-25 and other tests here.
+   *
+   * @param label - names the device and the machine.
+   * @param flags - test-machine-ca.sh's, for a certificate with a fault.
+   * @param opts - more fields for enrollRequest().
+   * @returns the response, the machine's keys and its DNS name.
+   */
   async function enrollWith(label: string, flags: string[] = [], opts: Record<string, unknown> = {}) {
     const name = dns(label);
     machinePki("issue", name, ...flags);
@@ -140,6 +176,7 @@ describe("P10 machine certificates", () => {
   it("P10-25 a device has to prove its machine certificate again after 90 days", async () => {
     const { res, k, name } = await enrollWith("reverify");
     const deviceId = (res.data as any).deviceId as string;
+    /** Attests as the machine; returns the response unchecked. */
     const attest = async () =>
       http("none", "POST", "/api/attest", await deviceSigned(deviceId, k.mlDsa.privateKey, "", k.tpm.privateKey));
     expectStatus(await attest(), 200);

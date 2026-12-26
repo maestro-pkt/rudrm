@@ -1,3 +1,7 @@
+/**
+ * @module tests/playwright.config
+ * Playwright's configuration for the browser specs in e2e/: `npm run test:e2e` in tests/.
+ */
 import { defineConfig } from "@playwright/test";
 
 // Playwright reads this config (and lib/drm.mjs) before globalSetup runs, and static

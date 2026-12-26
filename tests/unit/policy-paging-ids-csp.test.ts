@@ -1,6 +1,11 @@
-// Phase 1 unit tests: policy.ts + paging.ts + ids.ts + csp.ts pure cores.
-// Integration: P2 (bad window/ttl/tier), P8 paging (P8-60), P9 uuid (F-1),
-// P4-10 (CSP header).
+/**
+ * @module tests/unit/policy-paging-ids-csp.test
+ * Phase 1 unit tests: policy.ts + paging.ts + ids.ts + csp.ts pure cores.
+ * Integration: P2 (bad window/ttl/tier), P8 paging (P8-60), P9 uuid (F-1),
+ * P4-10 (CSP header).
+ *
+ * Runs with `npm run test:unit` in tests/; it needs no running stack.
+ */
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../../server/server/db/index.ts", () => ({ db: { select: () => ({ from: () => ({ where: async () => [{ n: 0 }] }) }) } }));
@@ -11,6 +16,7 @@ const { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, pageParams } = await import("../../ser
 const { isUuid, assertUuid, assertUuids } = await import("../../server/server/utils/ids.ts");
 const { contentSecurityPolicy, inlineScriptHashes } = await import("../../server/server/utils/csp.ts");
 
+/** A valid policy; each test changes one field. */
 const base = {
   notBefore: new Date("2026-01-01T00:00:00Z"),
   notAfter: new Date("2026-01-02T00:00:00Z"),
@@ -74,6 +80,7 @@ describe("paging pageParams", () => {
   // getQuery() needs a real h3 event (it reads event.node.req.url through
   // h3's own parsing); a bare fake object returns no query. Build one via
   // h3's test helpers if available, else skip the parsing cases honestly.
+  /** A fake request event with this query. Not called at present. */
   const ev = (query: Record<string, string>) =>
     ({ node: { req: { url: `/?${new URLSearchParams(query)}`, headers: {}, method: "GET" } } }) as never;
 

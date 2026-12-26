@@ -1,11 +1,17 @@
-// Drives Admin -> Devices in a real Chrome/Edge as alice (site/verify/test-plan.md P10-35):
-// a queued machine shows its code, is approved with the tick box, and moves to the
-// enrolled devices. Needs the `playwright` package (see creator-browser.mjs).
-// Prerequisites: the mTLS stack up and seeded (alice must be an admin); the
-// enrollment queue is fed by enrollRequest() below with fresh ML-DSA-65 + P-256
-// TPM-like keys, so no real device/TPM is needed - the server only sees a
-// correctly signed enrollment that lands in `pending` (no machine cert).
-//   node tests/manual/device-admin-browser.mjs [--channel chrome|msedge] [--out dir] [--headed]
+/**
+ * @module tests/manual/device-admin-browser
+ *
+ * Drives Admin -> Devices in a real Chrome/Edge as alice (site/verify/test-plan.md P10-35):
+ * a queued machine shows its code, is approved with the tick box, and moves to the
+ * enrolled devices. Needs the `playwright` package (see creator-browser.mjs).
+ * Prerequisites: the mTLS stack up and seeded (alice must be an admin); the
+ * enrollment queue is fed by enrollRequest() below with fresh ML-DSA-65 + P-256
+ * TPM-like keys, so no real device/TPM is needed - the server only sees a
+ * correctly signed enrollment that lands in `pending` (no machine cert).
+ *   node tests/manual/device-admin-browser.mjs [--channel chrome|msedge] [--out dir] [--headed]
+ *
+ * tests/e2e/device-admin.spec.ts is the Playwright Test version of this check.
+ */
 import { generateKeyPairSync } from "node:crypto";
 import { createRequire } from "node:module";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -14,6 +20,7 @@ import { fileURLToPath } from "node:url";
 import { enrollRequest, SERVER, PKI_OUT} from "../lib/drm.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+/** Loads `playwright` from PLAYWRIGHT_HOME when that is set: ES modules ignore NODE_PATH. */
 const requireFrom = createRequire(
   process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
 );
@@ -21,7 +28,13 @@ const { chromium } = requireFrom("playwright");
 
 
 const args = process.argv.slice(2);
-/** --name value from argv, or the default. */
+/**
+ * --name value from argv, or the default.
+ * Called by: this script's own settings, below.
+ * @param {string} n - flag name without the dashes
+ * @param {string} [d] - value when the flag is absent
+ * @returns {string | undefined}
+ */
 const flag = (n, d) => { const i = args.indexOf(`--${n}`); return i >= 0 ? args[i + 1] : d; };
 const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `rudrm-devadmin-${Date.now()}`)));
 mkdirSync(out, { recursive: true });

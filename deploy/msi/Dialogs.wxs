@@ -9,12 +9,21 @@
   SummaryDlg, after the install: was a TPM found, and did the server enroll this
   PC or is it waiting, and why. RudrmSummary (agent/setup-page) waits for the
   device service's answer and sets the three properties it shows.
+
+  Built into the MSI with Rudrm.wxs, whose header explains the words and conditions used here.
+  In a Dialog, a Control is one item on the page: X, Y, Width and Height place it, and Property
+  names the value it edits. A Publish says what pressing a button does: NewDialog goes to another
+  page, SpawnDialog opens a small one on top, EndDialog closes it. With several, those whose
+  Condition is true run in the Order given. !(loc.X) is text from WiX in the user's language, and
+  [X] shows a property's value.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Fragment>
     <UI Id="RudrmUI">
+      <!-- WiX's ready-made pages: welcome, license, feature tree, summary, progress and finish. -->
       <ui:WixUI Id="WixUI_FeatureTree" />
 
+      <!-- The setup page. -->
       <Dialog Id="ServerDlg" Width="370" Height="352" Title="RUDRM setup">
         <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.InstallDirDlgBannerBitmap)" />
         <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
@@ -40,6 +49,7 @@
           <Publish Event="NewDialog" Value="CustomizeDlg" />
         </Control>
         <Control Id="Next" Type="PushButton" X="236" Y="325" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
+          <!-- A bad address, then a missing CA file, opens a message; only good answers go on. -->
           <Publish Event="SpawnDialog" Value="InvalidServerDlg" Order="1" Condition="NOT (SERVER &lt;&lt; &quot;https://&quot;)" />
           <Publish Event="SpawnDialog" Value="NeedCaDlg" Order="2" Condition="(SERVER &lt;&lt; &quot;https://&quot;) AND NOT CABUNDLE AND (&amp;Office=3 OR &amp;TierE=3)" />
           <Publish Event="NewDialog" Value="VerifyReadyDlg" Order="3" Condition="(SERVER &lt;&lt; &quot;https://&quot;) AND (CABUNDLE OR NOT (&amp;Office=3 OR &amp;TierE=3))" />
@@ -49,6 +59,7 @@
         </Control>
       </Dialog>
 
+      <!-- The two messages of the setup page's Next button. -->
       <Dialog Id="InvalidServerDlg" Width="260" Height="85" Title="RUDRM setup">
         <Control Id="Text" Type="Text" X="48" Y="15" Width="194" Height="30" NoPrefix="yes" Text="The server address must start with https:// (for example https://drm.example.com)." />
         <Control Id="Ok" Type="PushButton" X="102" Y="57" Width="56" Height="17" Default="yes" Cancel="yes" Text="!(loc.WixUIOK)">
@@ -62,6 +73,7 @@
         </Control>
       </Dialog>
 
+      <!-- The result page: whether this PC can open protected content. -->
       <Dialog Id="SummaryDlg" Width="370" Height="270" Title="RUDRM setup">
         <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.InstallDirDlgBannerBitmap)" />
         <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
@@ -90,6 +102,9 @@
       <Publish Dialog="CustomizeDlg" Control="Next" Event="NewDialog" Value="ServerDlg" Order="4" Condition="NOT Installed" />
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="ServerDlg" Order="4" Condition="NOT Installed" />
     </UI>
+    <!-- RudrmSummary is a function in a DLL packed inside the MSI. Return="ignore": the install is done
+         by then, so nothing it does may fail it. RudrmEnrolls tells it whether the device service is
+         on this PC: Office being installed now, or there already and not being removed. -->
     <Binary Id="SetupPage" SourceFile="$(var.SetupPageDll)" />
     <CustomAction Id="RudrmSummary" BinaryRef="SetupPage" DllEntry="RudrmSummary" Execute="immediate" Return="ignore" />
     <SetProperty Id="RudrmEnrolls" Value="1" Before="RudrmSummary" Sequence="ui" Condition="&amp;Office=3 OR (!Office=3 AND NOT &amp;Office=2)" />

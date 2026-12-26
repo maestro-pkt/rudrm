@@ -25,6 +25,11 @@
 // Known gap (not paper over): Word's undo stack
 // is cleared after each render so Ctrl+Z can't fetch old placeholder or
 // plaintext states back, which also drops the user's own undo history.
+//
+// Words used here: a "lease" is the server's short-lived permission to show a clip, taken by
+// rudrm-agent and renewed while the clip shows. A "content control" is Word's named box around
+// a piece of text. Word is driven through COM, so any call Word refuses throws a COMException,
+// and all calls to Word are made on its UI thread.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -52,26 +57,40 @@ namespace Rudrm.WordAddIn
     /// while plaintext shows (SettingHold). Known gap: the undo
     /// stack is cleared after each render so Ctrl+Z can't fetch old states
     /// back, which also drops the user's own undo history.
+    /// Called by: ThisAddIn (events), DrmRibbon, PendingClipsPane, TestAutomation, and
+    /// Rudrm.Word.Live.
     /// </remarks>
     internal sealed class ClipManager : IDisposable
     {
         /// <summary>Content-control tag prefix; the rest of the tag is the license id.</summary>
+        /// <remarks>Called by: this class, and Rudrm.Word.Live.</remarks>
         public const string TagPrefix = "rudrm:";
         /// <summary>What a region shows when its clip is not (or no longer) leased.</summary>
         public const string PlaceholderText = "[Protected content: requires RUDRM add-in]";
+        /// <summary>
+        /// Never renew more often than this, in milliseconds, whatever the agent answers.
+        /// </summary>
         private const int MinRenewMs = 5000;
+        /// <summary>How often to check Word's settings, in milliseconds.</summary>
         private const int SettingsMs = 5000;
 
+        /// <summary>One clip of an open document, and what its regions show now.</summary>
+        /// <remarks>Called by: ClipManager only.</remarks>
         private sealed class LiveClip
         {
+            // The key-free package as stored in the document.
             public ClipPackage Package;
             public List<ClipBlock> Paragraphs; // null = showing the placeholder
             public bool HidePending; // the placeholder isn't written yet: Word refused, or it is being done
+            /// <summary>True while plaintext is, or may still be, on the page.</summary>
             public bool Showing { get { return Paragraphs != null || HidePending; } }
+            // Fires when the lease is due for renewal; then why the clip isn't shown, for the pane.
             public Timer RenewTimer;
             public string LastError;
         }
 
+        /// <summary>An open document that holds clips, and those clips by license id.</summary>
+        /// <remarks>Called by: ClipManager only.</remarks>
         private sealed class DocState
         {
             public Word.Document Doc;
@@ -79,20 +98,26 @@ namespace Rudrm.WordAddIn
             public readonly BusyLimit Busy = new BusyLimit();
         }
 
+        // Word, the pipe client, and a hidden control that belongs to Word's UI thread.
         private readonly Word.Application _app;
         private readonly AgentClient _agent;
         private readonly Control _ui;
+        // The open documents with clips, the two Word settings held off while a clip shows, and the
+        // timer that checks them. _inOwnSave is true while SaveStripped() runs, so that the save
+        // event it causes is let through.
         private readonly List<DocState> _docs = new List<DocState>();
         private readonly SettingHold[] _holds;
         private readonly Timer _settings;
         private bool _inOwnSave;
 
         /// <summary>Raised whenever clip state changes, so the ribbon and panes can refresh.</summary>
+        /// <remarks>Called by: Changed() raises it; ThisAddIn, PendingClipsPane listen.</remarks>
         public event Action StateChanged;
 
         /// <summary>Creates the manager and its UI-thread marshaller.</summary>
         /// <param name="app">The Word application (WINWORD.EXE).</param>
         /// <param name="agent">The named-pipe client to rudrm-agent.</param>
+        /// <remarks>Called by: ThisAddIn_Startup(), and Rudrm.Word.Live.</remarks>
         public ClipManager(Word.Application app, AgentClient agent)
         {
             _app = app;
@@ -112,6 +137,8 @@ namespace Rudrm.WordAddIn
         }
 
         /// <summary>What the person should know while Word's own settings are changed; null otherwise.</summary>
+        /// <remarks>Called by: PendingClipsPane.RefreshInDoc(), SecureSettings(),
+        /// ReleaseSettings(), and Rudrm.Word.Live.</remarks>
         public string Notice
         {
             get
@@ -123,6 +150,8 @@ namespace Rudrm.WordAddIn
         }
 
         /// <summary>Everything that would copy plaintext to disk or let it be dragged out, off. Throws if something stays on.</summary>
+        /// <param name="doc">The document that shows, or is about to show, plaintext.</param>
+        /// <remarks>Called by: Render(), CheckSettings(), and SaveStripped().</remarks>
         private void SecureSettings(Word.Document doc)
         {
             var before = Notice;
@@ -130,9 +159,12 @@ namespace Rudrm.WordAddIn
             // Each on its own, so one that fails doesn't leave the others on.
             foreach (var step in _holds.Select(h => (Action)h.Hold).Concat(new Action[] { () => DisableAutoSave(doc) }))
             {
+                // Keep the first error, but let a later one replace a "busy" error: busy may be
+                // tolerated for a while (BusyLimit), so it must not cover up a real failure.
                 try { step(); }
                 catch (Exception e) { if (failed == null || BusyLimit.IsBusy(failed)) failed = e; }
             }
+            // Throws the kept exception again with its original stack trace.
             if (failed != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed).Throw();
             if (before == null) _app.StatusBar = Notice;
         }
@@ -142,6 +174,7 @@ namespace Rudrm.WordAddIn
         /// (or hides it), and gives the person's values back when nothing shows any more - also those
         /// a crashed Word left behind.
         /// </summary>
+        /// <remarks>Called by: the settings timer, every SettingsMs.</remarks>
         private void CheckSettings()
         {
             if (_inOwnSave) return;
@@ -159,6 +192,10 @@ namespace Rudrm.WordAddIn
             if (shown.Count == 0) ReleaseSettings();
         }
 
+        /// <summary>
+        /// Gives the person's own setting values back, once no document shows a clip.
+        /// </summary>
+        /// <remarks>Called by: CheckSettings() and Dispose().</remarks>
         private void ReleaseSettings()
         {
             var held = Notice != null;
@@ -172,18 +209,28 @@ namespace Rudrm.WordAddIn
             if (held) Changed();
         }
 
+        /// <summary>Hides every clip of a document that shows.</summary>
+        /// <param name="st">The document.</param>
+        /// <param name="reason">Why, for the placeholder's text.</param>
+        /// <remarks>Called by: CheckSettings() and SaveStripped(), when the settings can't be kept
+        /// off.</remarks>
         private void HideAll(DocState st, string reason)
         {
             foreach (var id in st.Clips.Where(c => c.Value.Showing).Select(c => c.Key).ToList()) TryRevert(st, id, reason);
         }
 
         /// <summary>Hides one clip; if Word refuses, CheckSettings tries again.</summary>
+        /// <param name="st">The document.</param>
+        /// <param name="licenseId">The clip.</param>
+        /// <param name="reason">Why, for the placeholder's text.</param>
+        /// <remarks>Called by: CheckSettings() and HideAll().</remarks>
         private void TryRevert(DocState st, string licenseId, string reason)
         {
             AddInLog.Guard("hide", () => Revert(st, licenseId, reason));
         }
 
         /// <summary>The agent client (used by the pane to refresh grants).</summary>
+        /// <remarks>Called by: PendingClipsPane.RefreshPending().</remarks>
         public AgentClient Agent { get { return _agent; } }
 
         // ------------------------------------------------------------ queries
@@ -191,6 +238,8 @@ namespace Rudrm.WordAddIn
         /// <summary>True when any region in the document currently shows plaintext.</summary>
         /// <param name="doc">The document to check.</param>
         /// <returns>True if at least one clip is rendered (not a placeholder).</returns>
+        /// <remarks>Called by: DrmRibbon.OnExport() and GetExportVisible(), OnBeforePrint(), the
+        /// print handler in ThisAddIn, and Rudrm.Word.Live.</remarks>
         public bool HasVisiblePlaintext(Word.Document doc)
         {
             var st = Find(doc);
@@ -199,6 +248,8 @@ namespace Rudrm.WordAddIn
 
         /// <summary>True when the document holds any clip, shown or placeholder.</summary>
         /// <param name="doc">The document to check.</param>
+        /// <remarks>Called by: OnBeforeSave(), OnBeforeClose(), and the save handler in
+        /// ThisAddIn.</remarks>
         public bool HasClips(Word.Document doc)
         {
             var st = Find(doc);
@@ -211,6 +262,9 @@ namespace Rudrm.WordAddIn
         /// allowed otherwise.
         /// </summary>
         /// <param name="sel">The current selection, or null.</param>
+        /// <returns>True when Copy, Cut or the right-click menu must be blocked.</returns>
+        /// <remarks>Called by: DrmRibbon.OnCopyCut(), the right-click handler in ThisAddIn,
+        /// InsertAsync() and InsertCopy().</remarks>
         public bool SelectionTouchesProtected(Word.Selection sel)
         {
             if (sel == null) return false;
@@ -224,6 +278,8 @@ namespace Rudrm.WordAddIn
                 if (!IsOurs(cc)) continue;
                 // Include the control's own start/end markers.
                 int ccStart = cc.Range.Start - 1, ccEnd = cc.Range.End + 1;
+                // Two ranges overlap when each starts before the other ends. The second test is for
+                // a plain cursor (start equals end) on or inside the control's edges.
                 if (start < ccEnd && ccStart < end) return true;
                 if (start == end && start >= ccStart && start <= ccEnd) return true;
             }
@@ -235,7 +291,10 @@ namespace Rudrm.WordAddIn
         /// <summary>Pick up clips stored in a document (on open / at startup).</summary>
         /// <param name="doc">The document that just opened.</param>
         /// <remarks>Every stored region is forced to its placeholder first - a
-        /// saved file only ever holds placeholders, but make sure - then leased.</remarks>
+        /// saved file only ever holds placeholders, but make sure - then leased.
+        /// Called by: ThisAddIn, for DocumentOpen, NewDocument and documents already open at
+        /// startup; Rudrm.Word.Live.
+        /// </remarks>
         public void Attach(Word.Document doc)
         {
             Dictionary<string, ClipPackage> stored;
@@ -257,6 +316,7 @@ namespace Rudrm.WordAddIn
 
         /// <summary>Forget a document's clips and close their leases in the agent.</summary>
         /// <param name="doc">The document being closed.</param>
+        /// <remarks>Called by: OnBeforeClose() and Dispose().</remarks>
         public void Detach(Word.Document doc)
         {
             var st = Find(doc);
@@ -264,6 +324,8 @@ namespace Rudrm.WordAddIn
             foreach (var kv in st.Clips)
             {
                 StopTimer(kv.Value);
+                // Not awaited: Word shouldn't wait for the agent, and a lease that isn't closed
+                // runs out.
                 var licenseId = kv.Key;
                 Task.Run(() => { try { _agent.Close(licenseId); } catch (AgentException) { } });
             }
@@ -274,6 +336,10 @@ namespace Rudrm.WordAddIn
         /// <summary>Redeem a pending grant and insert it at the selection.</summary>
         /// <param name="grant">The viewer's pending grant to spend.</param>
         /// <returns>Completes once the placeholder region is inserted and opening.</returns>
+        /// <exception cref="InvalidOperationException">The cursor is inside protected
+        /// content.</exception>
+        /// <remarks>Called by: PendingClipsPane.InsertSelected(), and
+        /// TestAutomation.InsertGrant().</remarks>
         public Task InsertAsync(PendingGrant grant)
         {
             var doc = _app.ActiveDocument;
@@ -282,6 +348,8 @@ namespace Rudrm.WordAddIn
             {
                 throw new InvalidOperationException("Put the cursor outside protected content first.");
             }
+            // Remember the place now: the cursor may have moved when the agent answers. "Collapse"
+            // shrinks the range to its end, so a selection isn't replaced.
             var anchor = sel.Range;
             anchor.Collapse(Word.WdCollapseDirection.wdCollapseEnd);
 
@@ -308,6 +376,10 @@ namespace Rudrm.WordAddIn
         /// together with the first. Copies stay inside this document; another
         /// document needs its own grant from the viewer.
         /// </summary>
+        /// <param name="licenseId">The clip to repeat.</param>
+        /// <exception cref="InvalidOperationException">The clip isn't in this document, or the
+        /// cursor is inside protected content.</exception>
+        /// <remarks>Called by: PendingClipsPane.InsertSelected().</remarks>
         public void InsertCopy(string licenseId)
         {
             var doc = _app.ActiveDocument;
@@ -335,6 +407,8 @@ namespace Rudrm.WordAddIn
 
         /// <summary>Re-run the lease (and so every server-side check) now.</summary>
         /// <param name="doc">The document whose clips to revalidate.</param>
+        /// <remarks>Called by: DrmRibbon.OnRevalidate(), TestAutomation.Revalidate(), and
+        /// Rudrm.Word.Live.</remarks>
         public void Revalidate(Word.Document doc)
         {
             var st = Find(doc);
@@ -344,6 +418,14 @@ namespace Rudrm.WordAddIn
 
         // ------------------------------------------------- lease + rendering
 
+        /// <summary>
+        /// Asks the agent for a lease and the plaintext, then shows the clip, or hides it when
+        /// refused.
+        /// </summary>
+        /// <param name="st">The document.</param>
+        /// <param name="licenseId">The clip.</param>
+        /// <remarks>Called by: Attach(), InsertAsync(), Revalidate(), and the clip's renewal
+        /// timer.</remarks>
         private void OpenAsync(DocState st, string licenseId)
         {
             LiveClip clip;
@@ -362,9 +444,17 @@ namespace Rudrm.WordAddIn
             }));
         }
 
+        /// <summary>
+        /// Writes an opened clip into its regions and sets the timer for the next renewal.
+        /// </summary>
+        /// <param name="st">The document.</param>
+        /// <param name="licenseId">The clip.</param>
+        /// <param name="opened">What the agent returned.</param>
+        /// <remarks>Called by: OpenAsync().</remarks>
         private void Render(DocState st, string licenseId, OpenedClip opened)
         {
             var clip = st.Clips[licenseId];
+            // First make sure nothing would copy the text to disk; only then write it.
             try { SecureSettings(st.Doc); }
             catch (Exception e)
             {
@@ -402,12 +492,18 @@ namespace Rudrm.WordAddIn
 
         /// <summary>plan.md §7: "On expiry, revocation or a failed renewal, it
         /// reverts regions to the placeholder."</summary>
+        /// <param name="st">The document.</param>
+        /// <param name="licenseId">The clip.</param>
+        /// <param name="reason">Why, for the placeholder's text and the pane.</param>
+        /// <remarks>Called by: OpenAsync(), Render(), and TryRevert().</remarks>
         private void Revert(DocState st, string licenseId, string reason)
         {
             var clip = st.Clips[licenseId];
             StopTimer(clip);
             clip.Paragraphs = null;
             clip.LastError = reason;
+            // If Word refuses the writing below, HidePending stays true and CheckSettings() tries
+            // again.
             clip.HidePending = true;
             foreach (var cc in Controls(st.Doc, licenseId)) WriteRegion(st.Doc, cc, Placeholder(clip.Package, reason));
             clip.HidePending = false;
@@ -422,6 +518,7 @@ namespace Rudrm.WordAddIn
         /// <param name="doc">The document being saved.</param>
         /// <param name="saveAsUi">Whether Word would have shown Save As.</param>
         /// <param name="cancel">Set true to cancel Word's save; ours runs right after.</param>
+        /// <remarks>Called by: the DocumentBeforeSave handler in ThisAddIn.</remarks>
         public void OnBeforeSave(Word.Document doc, ref bool saveAsUi, ref bool cancel)
         {
             if (_inOwnSave || !HasClips(doc)) return;
@@ -435,6 +532,7 @@ namespace Rudrm.WordAddIn
         /// <summary>Strip, save (Save or the Save As dialog), restore - synchronously.</summary>
         /// <param name="doc">The document to save.</param>
         /// <param name="showDialog">Show the Save As dialog (as Word would have).</param>
+        /// <remarks>Called by: OnBeforeSave() and OnBeforeClose().</remarks>
         public void SaveStripped(Word.Document doc, bool showDialog)
         {
             SaveStripped(doc, showDialog, null);
@@ -451,6 +549,7 @@ namespace Rudrm.WordAddIn
         /// Synchronous on purpose: a posted restore could run inside a modal
         /// Save As / compatibility dialog before the save, leaving plaintext in
         /// the strip window. All three steps happen in this one call.
+        /// Called by: the overload above, and TestAutomation.SaveAs().
         /// </remarks>
         /// <param name="doc">The document to save.</param>
         /// <param name="showDialog">Show the Save As dialog (ignored when <paramref name="path"/> is set).</param>
@@ -460,6 +559,7 @@ namespace Rudrm.WordAddIn
             var st = Find(doc);
             if (st == null) return;
             var screen = _app.ScreenUpdating;
+            // Stops Word from repainting, so the placeholders don't flash by.
             _app.ScreenUpdating = false;
             _inOwnSave = true;
             var savedNow = false;
@@ -501,6 +601,7 @@ namespace Rudrm.WordAddIn
         /// ask here instead and save the stripped way.</summary>
         /// <param name="doc">The document being closed.</param>
         /// <param name="cancel">Set true to keep the document open.</param>
+        /// <remarks>Called by: the DocumentBeforeClose handler in ThisAddIn.</remarks>
         public void OnBeforeClose(Word.Document doc, ref bool cancel)
         {
             if (!HasClips(doc))
@@ -528,6 +629,8 @@ namespace Rudrm.WordAddIn
                     }
                 }
             }
+            // Take the plaintext out before Word closes, and mark the document saved so that Word
+            // doesn't ask again.
             var st = Find(doc);
             if (st != null) StripAll(st);
             doc.Saved = true;
@@ -537,6 +640,7 @@ namespace Rudrm.WordAddIn
         /// <summary>DocumentBeforePrint: printing anything showing plaintext is blocked.</summary>
         /// <param name="doc">The document being printed.</param>
         /// <param name="cancel">Set true to cancel the print.</param>
+        /// <remarks>Called by: the DocumentBeforePrint handler in ThisAddIn.</remarks>
         public void OnBeforePrint(Word.Document doc, ref bool cancel)
         {
             if (HasVisiblePlaintext(doc))
@@ -548,12 +652,18 @@ namespace Rudrm.WordAddIn
 
         /// <summary>Tell the user an operation is blocked while plaintext shows.</summary>
         /// <param name="what">The blocked operation's name.</param>
+        /// <remarks>Called by: OnBeforePrint(), and DrmRibbon.OnCopyCut() and OnExport().</remarks>
         public static void Blocked(string what)
         {
             MessageBox.Show(what + " is blocked while this document shows RUDRM protected content.",
                 "RUDRM", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
+        /// <summary>
+        /// Writes the placeholder into every region, without forgetting what the clips hold.
+        /// </summary>
+        /// <param name="st">The document.</param>
+        /// <remarks>Called by: SaveStripped() and OnBeforeClose().</remarks>
         private void StripAll(DocState st)
         {
             foreach (var kv in st.Clips)
@@ -562,6 +672,9 @@ namespace Rudrm.WordAddIn
             }
         }
 
+        /// <summary>Writes back what each clip should show, after a save.</summary>
+        /// <param name="st">The document.</param>
+        /// <remarks>Called by: SaveStripped().</remarks>
         private void RestoreAll(DocState st)
         {
             foreach (var kv in st.Clips)
@@ -576,9 +689,13 @@ namespace Rudrm.WordAddIn
         /// <summary>One pane line per clip in the document (title, copies, shown/placeholder).</summary>
         /// <param name="doc">The document to describe.</param>
         /// <returns>One entry per clip license; empty when the document has none.</returns>
+        /// <remarks>Called by: PendingClipsPane.InFile() and RefreshInDoc(), and
+        /// TestAutomation.Status().</remarks>
         public IEnumerable<InDocClip> Describe(Word.Document doc)
         {
             var st = Find(doc);
+            // "yield return" hands out one entry at a time as the caller asks; "yield break" ends
+            // the list.
             if (st == null) yield break;
             foreach (var kv in st.Clips)
             {
@@ -591,6 +708,12 @@ namespace Rudrm.WordAddIn
         }
 
         /// <summary>Scroll to a clip's region and select it (the pane's list of protected regions).</summary>
+        /// <param name="doc">The document.</param>
+        /// <param name="licenseId">The clip to go to.</param>
+        /// <exception cref="InvalidOperationException">The document has no region for that
+        /// clip.</exception>
+        /// <remarks>Called by: PendingClipsPane.RevealSelected(), and
+        /// TestAutomation.RevealClip().</remarks>
         public void Reveal(Word.Document doc, string licenseId)
         {
             var cc = Controls(doc, licenseId).FirstOrDefault();
@@ -598,6 +721,11 @@ namespace Rudrm.WordAddIn
             cc.Range.Select();
         }
 
+        /// <summary>The text shown in place of a clip.</summary>
+        /// <param name="pkg">The clip's package, for its title.</param>
+        /// <param name="reason">Why it isn't shown, or null to leave that out.</param>
+        /// <returns>The text.</returns>
+        /// <remarks>Called by: every method that writes a placeholder.</remarks>
         private static string Placeholder(ClipPackage pkg, string reason)
         {
             var s = PlaceholderText + " " + pkg.Title;
@@ -612,6 +740,10 @@ namespace Rudrm.WordAddIn
         /// found in the first real run in Word). So headings and lists are formatting and
         /// a text prefix (RichLayout), not paragraph styles.
         /// </summary>
+        /// <param name="doc">The document.</param>
+        /// <param name="cc">The region.</param>
+        /// <param name="clip">The clip it belongs to.</param>
+        /// <remarks>Called by: InsertCopy() and RestoreAll().</remarks>
         private static void WriteClip(Word.Document doc, Word.ContentControl cc, LiveClip clip)
         {
             if (clip.Paragraphs == null)
@@ -623,6 +755,18 @@ namespace Rudrm.WordAddIn
             WriteRegion(doc, cc, layout.Text, layout.Runs, layout.Pictures);
         }
 
+        /// <summary>
+        /// Replaces one region's content: unlock, write, format, insert pictures, lock again.
+        /// </summary>
+        /// <param name="doc">The document.</param>
+        /// <param name="cc">The region.</param>
+        /// <param name="text">The new text.</param>
+        /// <param name="runs">Character formatting for it, or null for none.</param>
+        /// <param name="pictures">Pictures and their places in the text, or null for none.</param>
+        /// <exception cref="InvalidOperationException">A picture ended up as a link instead of
+        /// embedded.</exception>
+        /// <remarks>Called by: Attach(), InsertAsync(), Render(), Revert(), StripAll(), and
+        /// WriteClip().</remarks>
         private static void WriteRegion(Word.Document doc, Word.ContentControl cc, string text, IList<FormatRun> runs = null, IList<PicturePlacement> pictures = null)
         {
             var wasSaved = doc.Saved;
@@ -675,21 +819,41 @@ namespace Rudrm.WordAddIn
             }
         }
 
+        /// <summary>
+        /// Empties Word's undo list, so Ctrl+Z can't bring plaintext back. Word may refuse; then
+        /// nothing happens.
+        /// </summary>
+        /// <param name="doc">The document.</param>
+        /// <remarks>Called by: InsertCopy(), Render(), Revert(), and RestoreAll().</remarks>
         private static void ClearUndo(Word.Document doc)
         {
             try { doc.UndoClear(); } catch (COMException) { }
         }
 
+        /// <summary>True when a content control is one of our regions.</summary>
+        /// <param name="cc">Any content control.</param>
+        /// <remarks>Called by: SelectionTouchesProtected().</remarks>
         private static bool IsOurs(Word.ContentControl cc)
         {
             return cc.Tag != null && cc.Tag.StartsWith(TagPrefix, StringComparison.Ordinal);
         }
 
+        /// <summary>Every region of a clip in a document: one, plus one for each copy.</summary>
+        /// <param name="doc">The document.</param>
+        /// <param name="licenseId">The clip.</param>
+        /// <remarks>Called by: every method that writes, counts or finds a clip's
+        /// regions.</remarks>
         private static IEnumerable<Word.ContentControl> Controls(Word.Document doc, string licenseId)
         {
             foreach (Word.ContentControl cc in doc.SelectContentControlsByTag(TagPrefix + licenseId)) yield return cc;
         }
 
+        /// <summary>
+        /// Excludes the document's windows from screen capture while it shows plaintext, and allows
+        /// it again when it doesn't.
+        /// </summary>
+        /// <param name="st">The document.</param>
+        /// <remarks>Called by: InsertCopy(), Render(), and Revert().</remarks>
         private void UpdateCapture(DocState st)
         {
             var protect = st.Clips.Values.Any(c => c.Showing);
@@ -702,15 +866,24 @@ namespace Rudrm.WordAddIn
                 }
                 catch (Exception e) when (e is COMException || e is System.ComponentModel.Win32Exception)
                 {
-                    // Recorded on the clip so the pane shows it; content stays visible.
+                    // Recorded on the clip; content stays visible. (Describe() only shows LastError for
+                    // a clip that is hidden.)
                     foreach (var c in st.Clips.Values) c.LastError = "capture exclusion failed: " + e.Message;
                 }
             }
         }
 
+        /// <summary>
+        /// Turns off AutoSave, which would upload the open document every few seconds.
+        /// </summary>
+        /// <param name="doc">The document.</param>
+        /// <exception cref="InvalidOperationException">AutoSave stays on.</exception>
+        /// <remarks>Called by: SecureSettings().</remarks>
         private static void DisableAutoSave(Word.Document doc)
         {
-            // AutoSaveOn is newer than the Office 15 PIA, so late-bound. An Office without it has no AutoSave.
+            // AutoSaveOn is newer than the Office 15 PIA (the .NET description of Office's objects this
+            // is compiled against), so late-bound: "dynamic" looks the name up at run time. An Office
+            // without it has no AutoSave.
             dynamic d = doc;
             try { if (!(bool)d.AutoSaveOn) return; }
             catch (Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { return; }
@@ -718,6 +891,9 @@ namespace Rudrm.WordAddIn
             if ((bool)d.AutoSaveOn) throw new InvalidOperationException("AutoSave can't be turned off for this document");
         }
 
+        /// <summary>Stops and discards a clip's renewal timer, if it has one.</summary>
+        /// <param name="clip">The clip.</param>
+        /// <remarks>Called by: Detach(), OpenAsync(), and Revert().</remarks>
         private static void StopTimer(LiveClip clip)
         {
             if (clip.RenewTimer == null) return;
@@ -726,6 +902,10 @@ namespace Rudrm.WordAddIn
             clip.RenewTimer = null;
         }
 
+        /// <summary>What we know about an open document.</summary>
+        /// <param name="doc">The document, in any wrapper.</param>
+        /// <returns>Its state, or null when it holds no clips.</returns>
+        /// <remarks>Called by: most methods here.</remarks>
         private DocState Find(Word.Document doc)
         {
             return _docs.FirstOrDefault(d => SameComObject(d.Doc, doc));
@@ -741,10 +921,12 @@ namespace Rudrm.WordAddIn
         /// <param name="a">First COM object.</param>
         /// <param name="b">Second COM object.</param>
         /// <returns>True when both wrap the same COM object.</returns>
+        /// <remarks>Called by: Find(), and ThisAddIn.ShowPendingPane().</remarks>
         public static bool SameComObject(object a, object b)
         {
             if (ReferenceEquals(a, b)) return true;
             if (a == null || b == null) return false;
+            // Each GetIUnknownForObject adds a reference to the object, so each needs a Release.
             var pa = Marshal.GetIUnknownForObject(a);
             var pb = Marshal.GetIUnknownForObject(b);
             try { return pa == pb; }
@@ -755,6 +937,9 @@ namespace Rudrm.WordAddIn
             }
         }
 
+        /// <summary>The document's state, made now if it has none.</summary>
+        /// <param name="doc">The document.</param>
+        /// <remarks>Called by: Attach() and InsertAsync().</remarks>
         private DocState GetOrAdd(Word.Document doc)
         {
             var st = Find(doc);
@@ -764,6 +949,12 @@ namespace Rudrm.WordAddIn
             return st;
         }
 
+        /// <summary>
+        /// Runs something on Word's UI thread, and shows and logs an error it throws.
+        /// </summary>
+        /// <param name="action">What to run.</param>
+        /// <remarks>Called by: InsertAsync() and OpenAsync(), when the agent has
+        /// answered.</remarks>
         private void OnUi(Action action)
         {
             _ui.BeginInvoke(new Action(() =>
@@ -777,11 +968,18 @@ namespace Rudrm.WordAddIn
             }));
         }
 
+        /// <summary>
+        /// The real error inside the AggregateException a failed Task wraps it in.
+        /// </summary>
+        /// <param name="e">The task's exception.</param>
+        /// <remarks>Called by: InsertAsync() and OpenAsync().</remarks>
         private static Exception Unwrap(AggregateException e)
         {
             return e.Flatten().InnerExceptions.FirstOrDefault() ?? e;
         }
 
+        /// <summary>Raises <see cref="StateChanged"/>.</summary>
+        /// <remarks>Called by: every method that changes what is shown.</remarks>
         private void Changed()
         {
             var handler = StateChanged;
@@ -789,6 +987,7 @@ namespace Rudrm.WordAddIn
         }
 
         /// <summary>Detach every document and dispose the UI marshaller.</summary>
+        /// <remarks>Called by: ThisAddIn_Shutdown().</remarks>
         public void Dispose()
         {
             _settings.Dispose();

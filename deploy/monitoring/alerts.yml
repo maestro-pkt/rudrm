@@ -2,9 +2,16 @@
 # Grafana (Alerting -> Alert rules, http://127.0.0.1:3300) and on the dashboards; Prometheus's own
 # /alerts page needs docker-compose.debug.yml (port 9090 is not published by default).
 # Thresholds are starting points for a small deployment; tune them on real traffic.
+#
+# Read by: Prometheus (monitoring/prometheus.yml, rule_files), which runs every `expr` each 15 s.
+# How to read a rule: `expr` is a PromQL query, and the alert fires for each result it returns, once
+# that has lasted for `for` (without it, at once). In PromQL, [5m] looks back 5 minutes, rate() is the
+# rise per second of a counter, increase() its whole rise, and `sum by (x)` adds up per value of x.
+# histogram_quantile(0.95, ...) is the 95th percentile: 95% of requests were faster.
 groups:
   - name: rudrm
     rules:
+      # `up` is Prometheus's own metric: 1 when the last scrape worked.
       - alert: RudrmDown
         expr: up{job="rudrm"} == 0
         for: 1m
@@ -64,7 +71,8 @@ groups:
         annotations:
           summary: Audit appends are failing - audited actions are being refused (threat model T-13)
 
-      # Log shipping (deploy/logging/). Silent when the opensearch profile isn't running.
+      # Log shipping (deploy/logging/). These use Vector's own metrics, from the `vector` job in
+      # prometheus.yml, and stay silent while Prometheus has none (see the note there).
       - alert: RudrmAuditNotShipped
         expr: >
           sum(increase(rudrm_audit_events_total[15m]))

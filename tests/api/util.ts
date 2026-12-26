@@ -1,32 +1,72 @@
+/**
+ * @module tests/api/util
+ * Helpers shared by the API tests: status assertions, content and license requests, SQL in the
+ * stack's Postgres, and the test PKI's commands. The transport and crypto are in ../lib/drm.mjs.
+ */
 import { testkit } from "../lib/testkit.mjs";
 import { execFileSync } from "node:child_process";
 import { expect } from "vitest";
 import { join } from "node:path";
 import { attestDevice, CONTAINERS, errorText, fixture, http, PKI_OUT, REPO, tierEProver } from "../lib/drm.mjs";
 
+/** The sample identities, as http() in lib/drm.mjs takes them; "none" sends no certificate. */
 export type Who = "alice" | "bob" | "carol" | "mallory" | "device-01" | "none";
 
+/**
+ * Whether the timed checks run too: vitest.slow.config.ts sets DRM_SLOW.
+ * Used by: the P3 and P6 tests.
+ */
 export const SLOW = process.env.DRM_SLOW === "1";
 
-/** Assert an HTTP status, and (optionally) that the error message contains `message`. */
+/**
+ * Assert an HTTP status, and (optionally) that the error message contains `message`.
+ * Called by: nearly every API test, and the helpers below.
+ *
+ * @param res - http()'s result; its error text goes into the failure message.
+ * @param status - the status wanted.
+ * @param message - a part of the server's error text.
+ */
 export function expectStatus(res: { status: number; data: unknown }, status: number, message?: string) {
   expect(res.status, `HTTP ${res.status}: ${errorText(res)}`).toBe(status);
   if (message) expect(errorText(res)).toContain(message);
 }
 
-/** POST /api/content with a tests/manual/fixtures body; returns the created item. */
+/**
+ * POST /api/content with a tests/manual/fixtures body; returns the created item.
+ * Called by: the API tests that need an item.
+ *
+ * @param who - the creator.
+ * @param name - fixture file, e.g. "text-basic.json".
+ * @param overrides - top-level fields to replace.
+ */
 export async function createContent(who: Who, name: string, overrides: Record<string, unknown> = {}) {
   const res = await http(who, "POST", "/api/content", fixture(name, overrides));
   expectStatus(res, 200);
   return res.data as { id: string; status: string; segments: { id: string; segmentIndex: number; kind: string }[] };
 }
 
+/**
+ * GET `path`, assert 200 and return the body.
+ * Called by: deviceId() and most API tests.
+ *
+ * @param who - the caller.
+ * @param path - with its query.
+ */
 export async function getJson(who: Who, path: string) {
   const res = await http(who, "GET", path);
   expectStatus(res, 200);
   return res.data as any;
 }
 
+/**
+ * POST /api/license. Returns the response unchecked, because refusals are tested too.
+ * Called by: the API tests that open content.
+ *
+ * @param who - the person who opens it.
+ * @param contentId - the item.
+ * @param tier - "D" (browser) or "E" (managed device).
+ * @param attestation - a device's attestation token; Tier E needs one.
+ */
 export async function license(who: Who, contentId: string, tier: "D" | "E" = "D", attestation?: string) {
   return http(who, "POST", "/api/license", { contentId, tier, attestation });
 }
@@ -34,6 +74,10 @@ export async function license(who: Who, contentId: string, tier: "D" | "E" = "D"
 /**
  * Runs fn with an attestation token from device-01 (for a Tier E license) and a
  * prover (for its leases). Devices belong to no one, so any caller can use it.
+ * Called by: the P3, P8 and P9 tests of Tier E.
+ *
+ * @param _who - unused.
+ * @param fn - gets the token and the prover; its result is returned.
  */
 export async function withDevice<T>(
   _who: Who,
@@ -43,21 +87,35 @@ export async function withDevice<T>(
   return fn(await attestDevice(dev), tierEProver(dev));
 }
 
+/** device-01's id never changes during a run, so one lookup per test file is enough. */
 let deviceIdCache: string | undefined;
-/** device-01's devices.id, from its own /api/whoami (test plan P1-08). */
+/**
+ * device-01's devices.id, from its own /api/whoami (test plan P1-08).
+ * Called by: withDevice() and the device and clip tests.
+ */
 export async function deviceId(): Promise<string> {
   if (!deviceIdCache) deviceIdCache = (await getJson("device-01", "/api/whoami")).deviceId;
   return deviceIdCache!;
 }
 
-/** Run SQL in the compose Postgres container (docker must be on PATH). */
+/**
+ * Run SQL in the compose Postgres container (docker must be on PATH).
+ * Rows come back one per line, columns split by `|`.
+ * Called by: the API tests, and restore() in issuers.ts.
+ *
+ * @param sql - run as the database's owner.
+ * @throws when psql or docker fails.
+ */
 export function psql(sql: string): string {
   return execFileSync("docker", ["exec", CONTAINERS.postgres, "psql", "-U", "drm", "-d", "drm", "-tAc", sql], {
     encoding: "utf8",
   }).trim();
 }
 
-/** Best-effort SQL for cleanup paths: never throws (a failed drop must not mask the real failure). */
+/**
+ * Best-effort SQL for cleanup paths: never throws (a failed drop must not mask the real failure).
+ * Called by: p9-audit-atomic.test.ts.
+ */
 export function psqlQuiet(sql: string): void {
   try {
     psql(sql);
@@ -66,6 +124,11 @@ export function psqlQuiet(sql: string): void {
   }
 }
 
+/**
+ * Whether the docker CLI works here. (`docker ps` succeeds whether or not the container it is asked
+ * for exists.)
+ * Called by: the tests that run containers, to skip themselves (P1, P2, P3, P5, P9, P17).
+ */
 export function dockerAvailable(): boolean {
   try {
     execFileSync("docker", ["ps", "--filter", `name=${CONTAINERS.postgres}`, "-q"], { stdio: "pipe" });
@@ -75,16 +138,36 @@ export function dockerAvailable(): boolean {
   }
 }
 
+/**
+ * Waits `ms` milliseconds.
+ * Called by: the tests that poll or let time pass.
+ */
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Add or revoke a person in the test PKI's browser-facing half (testkit). */
+/**
+ * Add or revoke a person in the test PKI's browser-facing half (testkit).
+ * The files go to `web/users/<email>.crt` and `.key`; revoking also publishes a new CRL and deletes
+ * the key.
+ * Called by: the P8 people, P9 rate-limit and P9 revocation tests.
+ *
+ * @returns what testkit printed.
+ * @throws when testkit refuses, e.g. a second revocation.
+ */
 export function userPki(command: "add" | "revoke", email: string): string {
   return testkit(join(PKI_OUT, "web"), "user", command, email);
 }
 
-/** Run pki/test-machine-ca.sh (a throwaway company CA) in the alpine/openssl container. */
+/**
+ * Run pki/test-machine-ca.sh (a throwaway company CA) in the alpine/openssl container.
+ * Called by: the P10 machine-certificate and P13 tests.
+ *
+ * @param args - the script's own: `init`, `issue <name> [flags]`, `revoke <name>`, `crl
+ *   [--expired]`.
+ * @returns what it printed.
+ */
 export function machinePki(...args: string[]): string {
   const pkiDir = join(REPO, "pki");
+  // The script takes its output directory relative to pki/, which is what the container mounts.
   const outDir = PKI_OUT.startsWith(join(pkiDir)) ? PKI_OUT.slice(pkiDir.length + 1) : "out";
   return execFileSync(
     "docker",
@@ -93,16 +176,28 @@ export function machinePki(...args: string[]): string {
   );
 }
 
-/** One environment variable of a running container: how tests learn a stack's own passwords. */
+/**
+ * One environment variable of a running container: how tests learn a stack's own passwords.
+ * Called by: s3RootEnv() and p9-credentials.test.ts.
+ *
+ * @param container - its name, from CONTAINERS.
+ * @param name - the variable's.
+ */
 export function containerEnv(container: string, name: string): string {
   return execFileSync("docker", ["exec", container, "printenv", name], { encoding: "utf8" }).trim();
 }
 
-/** `docker run` arguments that sign amazon/aws-cli in to RustFS with this key. */
+/**
+ * `docker run` arguments that sign amazon/aws-cli in to RustFS with this key.
+ * Called by: s3RootEnv() and p9-credentials.test.ts.
+ */
 export const s3Env = (key: string, secret: string) => [
   "-e", `AWS_ACCESS_KEY_ID=${key}`, "-e", `AWS_SECRET_ACCESS_KEY=${secret}`, "-e", "AWS_DEFAULT_REGION=us-east-1",
 ];
 
-/** The same, as RustFS's root account. */
+/**
+ * `docker run` arguments that sign amazon/aws-cli in to RustFS as its root account.
+ * Called by: the P2 and P8 tests that look at stored blobs.
+ */
 export const s3RootEnv = () =>
   s3Env(containerEnv(CONTAINERS.rustfs, "RUSTFS_ACCESS_KEY"), containerEnv(CONTAINERS.rustfs, "RUSTFS_SECRET_KEY"));

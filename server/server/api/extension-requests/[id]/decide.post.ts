@@ -22,9 +22,17 @@ import { accessWindowEnd } from "../../../utils/extensions";
 import { assertUuid } from "../../../utils/ids";
 import { revokeLicense } from "../../../utils/revoke";
 
+/** An approval must end at least this far ahead (one minute)... */
 const MIN_MS = 60_000;
+/** ...and at most this far (a year). */
 const MAX_MS = 365 * 24 * 3600_000;
 
+/**
+ * Refuses the request.
+ * Called by: the handler below.
+ * @param statusCode - HTTP status.
+ * @param statusMessage - the reason, shown to the person.
+ */
 function fail(statusCode: number, statusMessage: string): never {
   throw createError({ statusCode, statusMessage });
 }
@@ -36,6 +44,12 @@ function fail(statusCode: number, statusMessage: string): never {
  * confirm nothing). Approve moves only that path's end (recipient extension
  * or that share's notAfter); "end" closes it now and revokes live licenses
  * if access is over. Requester told over SSE. Audited.
+ *
+ * Called by: decide() in app/pages/requests.vue.
+ * @returns `{ requestId, status, extendedUntil, revokedLicenses }`.
+ * @throws 401 without a user certificate; 400 bad decision or date; 403 item not active; 404
+ *   unknown or not theirs;
+ *   409 answered already, or the access it extends is gone.
  */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);

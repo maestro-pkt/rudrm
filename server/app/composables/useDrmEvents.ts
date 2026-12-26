@@ -1,23 +1,29 @@
 /**
  * @module composables/useDrmEvents
- * One /api/events subscription for the console pages (the layout opens it;
- * the viewer has its own, with layout: false). Pages watch these counters to
+ * One /api/events subscription for the pages. The layout opens it for a
+ * signed-in person, on the viewer page too, which adds a stream of its own for
+ * revocations (subscribeToRevocations() in pages/viewer/[id].vue). Pages watch these counters to
  * reload when something they show changed:
  *   requests - a new extension request on one of my items (Requests badge)
  *   decided  - an owner answered one of my extension requests (inbox)
- * plus print-request/print-decided counters and toasts.
- * One /api/events subscription for the console pages (the layout opens it;
+ *   printRequests - a print was asked of me, or one I asked for was answered
+ * An answered print request also shows a toast.
  */
 /** The shared event counters pages watch (extension + print requests/decisions). */
 export type DrmEventCounters = { requests: number; decided: number; printRequests: number };
 
-/** The shared counters state (one per page load). */
+/**
+ * The shared counters state (one per page load).
+ * Called by: connectDrmEvents(), pages/inbox.vue and pages/requests.vue.
+ * @returns the shared counters
+ */
 export function useDrmEvents() {
   return useState<DrmEventCounters>("rudrm-events", () => ({ requests: 0, decided: 0, printRequests: 0 }));
 }
 
 /**
  * Pending extension requests on the caller's items, for the nav badge.
+ * Called by: refreshPendingRequests() and layouts/default.vue.
  * @returns the shared count state.
  */
 export function usePendingRequests() {
@@ -27,6 +33,8 @@ export function usePendingRequests() {
 /**
  * Refetches the pending-requests badge count (async). Failures (signed out,
  * server away) leave the badge as-is rather than erroring the page.
+ * Called by: connectDrmEvents(), layouts/default.vue on sign-in, and pages/requests.vue after it
+ * loads.
  */
 export async function refreshPendingRequests() {
   const pending = usePendingRequests();
@@ -37,10 +45,12 @@ export async function refreshPendingRequests() {
   }
 }
 
+/** The open stream: at module level, so moving between pages never opens a second one. */
 let source: EventSource | null = null;
 
 /**
  * Open the stream once per page load. Browser only.
+ * Called by: layouts/default.vue, once the session says someone is signed in.
  * @param toast - PrimeVue toast service for decision notifications.
  */
 export function connectDrmEvents(toast: ReturnType<typeof useToast>) {

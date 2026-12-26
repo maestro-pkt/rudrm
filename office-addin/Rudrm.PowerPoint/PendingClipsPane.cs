@@ -2,6 +2,9 @@
 // DRM clips' pane". Lists the signed-in person's unredeemed PowerPoint grants (via
 // rudrm-agent) and inserts the chosen one on the current slide. Built in code, no
 // designer file.
+//
+// This is WinForms: controls are placed with Dock (which side they stick to), and only the
+// thread that made them may touch them. BeginInvoke queues work for that thread.
 using System;
 using System.Drawing;
 using System.Linq;
@@ -19,9 +22,12 @@ namespace Rudrm.PowerPointAddIn
     /// Inserting a viewer grant redeems it (single-use, 10-minute window);
     /// inserting an in-file clip adds another copy of the same license - no new
     /// grant. Built in code, no designer file.
+    /// Called by: ThisAddIn.ShowPendingPane().
     /// </remarks>
     internal sealed class PendingClipsPane : UserControl
     {
+        // The clip manager, then the controls from the constructor: both lists, the status line,
+        // the red notice (Notice in ClipManager) and the buttons.
         private readonly ClipManager _clips;
         private readonly ListBox _list = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false };
         private readonly ListBox _inDoc = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false };
@@ -36,6 +42,7 @@ namespace Rudrm.PowerPointAddIn
 
         /// <summary>Builds the pane around the shared clip manager.</summary>
         /// <param name="clips">The add-in's clip manager (agent access + presentation state).</param>
+        /// <remarks>Called by: ThisAddIn.ShowPendingPane().</remarks>
         public PendingClipsPane(ClipManager clips)
         {
             _clips = clips;
@@ -55,6 +62,8 @@ namespace Rudrm.PowerPointAddIn
             Controls.Add(_status);
             Controls.Add(_notice);
 
+            // "+=" adds a handler to an event; "(s, e) =>" is a small function given the sender and
+            // the event's details. StateChanged can come while the pane is gone, hence IsDisposed.
             _refresh.Click += (s, e) => RefreshPending();
             _insert.Click += (s, e) => InsertSelected();
             _list.DoubleClick += (s, e) => InsertSelected();
@@ -62,7 +71,9 @@ namespace Rudrm.PowerPointAddIn
             _clips.StateChanged += () => { if (!IsDisposed) BeginInvoke(new Action(RefreshInDoc)); };
         }
 
-        /// <inheritdoc />
+        /// <summary>Fills the lists as soon as the pane exists.</summary>
+        /// <param name="e">Not used.</param>
+        /// <remarks>Called by: Windows Forms, when the pane's window is made.</remarks>
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
@@ -73,6 +84,8 @@ namespace Rudrm.PowerPointAddIn
         /// Ask rudrm-agent (off the UI thread) for the signed-in person's
         /// PowerPoint grants and who that person is, then rebuild both lists.
         /// </summary>
+        /// <remarks>Called by: the Refresh button, OnHandleCreated(), InsertSelected(), and
+        /// ThisAddIn.ShowPendingPane().</remarks>
         public void RefreshPending()
         {
             _status.Text = "Asking rudrm-agent...";
@@ -110,12 +123,17 @@ namespace Rudrm.PowerPointAddIn
             })));
         }
 
+        /// <summary>The clips already in the open presentation.</summary>
+        /// <returns>The clips; empty when no presentation is open.</returns>
+        /// <remarks>Called by: RefreshPending().</remarks>
         private System.Collections.Generic.List<InDocClip> InFile()
         {
             try { return _clips.Describe(Globals.ThisAddIn.Application.ActivePresentation).ToList(); }
             catch (System.Runtime.InteropServices.COMException) { return new System.Collections.Generic.List<InDocClip>(); }
         }
 
+        /// <summary>Rebuilds the lower list and shows or hides the notice.</summary>
+        /// <remarks>Called by: ClipManager.StateChanged, and RefreshPending().</remarks>
         private void RefreshInDoc()
         {
             _inDoc.Items.Clear();
@@ -128,6 +146,8 @@ namespace Rudrm.PowerPointAddIn
             catch (System.Runtime.InteropServices.COMException) { }
         }
 
+        /// <summary>Goes to the region chosen in the lower list.</summary>
+        /// <remarks>Called by: Windows Forms, when the lower list's selection changes.</remarks>
         private void RevealSelected()
         {
             var item = _inDoc.SelectedItem as InDocClip;
@@ -136,6 +156,11 @@ namespace Rudrm.PowerPointAddIn
             catch (Exception e) { _status.Text = e.Message; }
         }
 
+        /// <summary>
+        /// Inserts what is chosen in the upper list: another copy of a clip in this file, or a new
+        /// clip from the viewer, which spends its grant.
+        /// </summary>
+        /// <remarks>Called by: the insert button, and a double click in the upper list.</remarks>
         private void InsertSelected()
         {
             var inFile = _list.SelectedItem as InDocClip;

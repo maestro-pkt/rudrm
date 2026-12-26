@@ -13,17 +13,12 @@ import { db } from "../db/index.ts";
 import { certs, users } from "../db/schema.ts";
 import { certStanding } from "./cert-standing.ts";
 
-// Who content can be sent to (threat model T-06): the one rule behind the
-// recipient picker (GET /api/users/directory), addressing at creation and on
-// edit, and shares. Before this the directory listed mallory, whose only cert
-// is on the CRL, and POST /api/content checked neither status nor canReceive.
-// A person counts only if they're active, allowed to receive, and hold a
-// user cert that's enrolled, unexpired, and not revoked (DB or CRL), i.e.
-// one they could actually sign in with.
 /**
  * Whether `userId` holds a user cert they could actually sign in with:
  * enrolled, unexpired, not revoked in the DB or on the CRL (async DB+CRL read).
+ * Called by: canBeAddressed() here and api/users/directory.get.ts.
  * @param userId - the person to check.
+ * @param reader - `db`, or the caller's transaction.
  */
 export async function hasUsableCert(userId: string, reader: Pick<typeof db, "select"> = db): Promise<boolean> {
   const now = new Date();
@@ -36,6 +31,7 @@ export async function hasUsableCert(userId: string, reader: Pick<typeof db, "sel
 
 /**
  * Whether `user` may be addressed/shared to at all: active, canReceive, and a usable cert (async).
+ * Called by: api/content.post.ts, api/content/[id].patch.ts and api/share.post.ts.
  * @param user - the user row (already loaded by the caller).
  * @param reader - `db`, or the caller's transaction.
  */

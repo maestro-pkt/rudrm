@@ -10,26 +10,40 @@
   actions. This catches a broken .wxs edit at build time instead of on a
   customer's machine; it proves nothing about actually installing (the VM
   test plan does that).
+
+  Called by: the CI workflow when started by hand, after build-msi.ps1, and people.
 .PARAMETER Msi
   Path to the .msi. Default: the newest out\rudrm-*.msi beside this script.
 .EXAMPLE
   .\deploy\msi\check-msi.ps1
   .\deploy\msi\check-msi.ps1 -Msi out\rudrm-1.0.1.msi
 .NOTES
-  Fails (non-zero, after reporting every failure it reaches) on the first
-  wrong invariant family; read-only, no elevation needed.
+  Prints PASS or FAIL for every check, and exits with 1 if any failed. Read-only, no
+  elevation needed.
 #>
-# Inspects a built RUDRM MSI's tables (no install). Fails on the first thing wrong.
-#   .\check-msi.ps1 [-Msi out\rudrm-<version>.msi]
 param([string]$Msi)
 $ErrorActionPreference = "Stop"
 if (-not $Msi) { $Msi = (Get-ChildItem (Join-Path $PSScriptRoot "out\rudrm-*.msi") | Sort-Object LastWriteTime | Select-Object -Last 1).FullName }
+# Windows Installer's own scripting interface. An MSI is a small database that it can query with
+# SQL.
 $installer = New-Object -ComObject WindowsInstaller.Installer
 $db = $installer.GetType().InvokeMember("OpenDatabase", "InvokeMethod", $null, $installer, @($Msi, 0))
 
-# Rows runs one SQL query against the MSI tables and returns each record as
-# a string array. InvokeMember is used throughout: the WindowsInstaller COM
-# API has no typed PowerShell surface. Mode 0 opens the database read-only.
+<#
+.SYNOPSIS
+  Runs one SQL query against the MSI's tables.
+.DESCRIPTION
+  InvokeMember, which calls a method by its name, is used throughout: the WindowsInstaller COM API
+  has no typed PowerShell surface.
+.PARAMETER sql
+  The query. Names go between backticks.
+.PARAMETER cols
+  How many columns the query asks for.
+.OUTPUTS
+  One string array per record. The comma before a returned array keeps PowerShell from unrolling it.
+.NOTES
+  Called by: this script, for every table it checks.
+#>
 function Rows($sql, [int]$cols) {
   # A table the MSI doesn't have (no launch conditions, say) reads as no rows.
   try { $view = $db.GetType().InvokeMember("OpenView", "InvokeMethod", $null, $db, @($sql)) } catch { return ,@() }
@@ -45,7 +59,20 @@ function Rows($sql, [int]$cols) {
   $view.GetType().InvokeMember("Close", "InvokeMethod", $null, $view, $null) | Out-Null
   ,$out
 }
+# How many checks failed; the last lines turn it into the exit code.
 $failures = 0
+<#
+.SYNOPSIS
+  Prints PASS or FAIL for one check and counts the failures.
+.PARAMETER name
+  What must be true.
+.PARAMETER ok
+  Whether it is.
+.PARAMETER detail
+  What was found instead, shown on a failure.
+.NOTES
+  Called by: this script, for every check.
+#>
 function Check($name, $ok, $detail = "") {
   if ($ok) { Write-Host "PASS  $name" } else { Write-Host "FAIL  $name  $detail"; $script:failures++ }
 }
@@ -62,6 +89,16 @@ Check "TierE is under Office" ($features["TierE"] -eq "Office")
 $owner = @{}
 foreach ($r in (Rows 'SELECT `Feature_`, `Component_` FROM `FeatureComponents`' 2)) { $owner[$r[1]] = $r[0] }
 $regs = Rows 'SELECT `Root`, `Key`, `Name`, `Value`, `Component_` FROM `Registry`' 5
+<#
+.SYNOPSIS
+  The feature or features that write a registry key, separated by commas.
+.PARAMETER keyLike
+  The key, where * matches anything.
+.PARAMETER name
+  Only this value of the key. Without it, any value.
+.NOTES
+  Called by: the checks below.
+#>
 function RegOwner($keyLike, $name = $null) {
   ($regs | Where-Object { $_[1] -like $keyLike -and ($null -eq $name -or $_[2] -eq $name) } | ForEach-Object { $owner[$_[4]] } | Select-Object -Unique) -join ","
 }
@@ -98,6 +135,7 @@ foreach ($p in "SERVER", "CABUNDLE", "TRUSTCA", "MACHINECERTISSUER", "DEVICEID",
 $launchRows = Rows 'SELECT `Condition`, `Description` FROM `LaunchCondition`' 2
 $launch = ($launchRows | ForEach-Object { $_[0] }) -join " | "
 Check "no launch condition stops the setup UI before the setup page" ($launch -notmatch 'SERVER') $launch
+# Actions whose names start with Need stop the install with a message (see Rudrm.wxs).
 $seqAll = Rows 'SELECT `Action`, `Condition` FROM `InstallExecuteSequence`' 2
 $needServer = @($seqAll | Where-Object { $_[0] -eq "NeedServer" } | ForEach-Object { $_[1] })
 Check "a silent install needs an https:// SERVER (execute sequence only)" ($needServer.Count -eq 1 -and $needServer[0] -match 'https://' -and $needServer[0] -match 'NOT Installed') ($needServer -join "")
@@ -147,7 +185,8 @@ Check "the page is filled in, then shown, after the install" ($uiSeq["ExecuteAct
 $summaryText = ((Rows "SELECT `Text` FROM `Control` WHERE `Dialog_`='SummaryDlg'" 1) | ForEach-Object { $_[0] }) -join " "
 Check "SummaryDlg shows the TPM, the enrollment status and the reason" ($summaryText -match '\[RudrmTpm\]' -and $summaryText -match '\[RudrmStatus\]' -and $summaryText -match '\[RudrmDetail\]') $summaryText
 
-# The wizard pictures are the RUDRM ones (art\), byte for byte, not the stock WiX ones
+# The wizard pictures are the RUDRM ones (art\), byte for byte, not the stock WiX ones.
+# They are binary data, so this reads the records itself instead of through Rows.
 foreach ($art in "Dialog", "Banner") {
   $view = $db.GetType().InvokeMember("OpenView", "InvokeMethod", $null, $db, @("SELECT ``Data`` FROM ``Binary`` WHERE ``Name``='WixUI_Bmp_$art'"))
   $view.GetType().InvokeMember("Execute", "InvokeMethod", $null, $view, $null) | Out-Null

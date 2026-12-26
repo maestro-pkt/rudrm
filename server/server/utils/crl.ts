@@ -1,7 +1,8 @@
 /**
  * @module utils/crl
- * CRL checks and reload for client-cert revocation (middleware/mtls.ts,
- * utils/recipients.ts); utils/crl-parse.ts decodes the file. The file is
+ * CRL checks and reload for client-cert revocation (utils/trust.ts and
+ * utils/cert-standing.ts, for sign-in, enrollment, the recipient rule and the
+ * certificate lists); utils/crl-parse.ts decodes the file. The file is
  * rechecked at most every CRL_RECHECK_MS (2 s by default) and reloaded when it
  * changes, so a newly issued CRL takes effect within seconds without a restart
  * (T-08); older CRL numbers are rejected and
@@ -13,9 +14,6 @@ import { X509Certificate } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { decodeCrl, signedBy } from "./crl-parse.ts";
 
-// `currentRevokedSerials()` rereads a CRL file whenever it changes on disk
-// (threat model T-08), so a re-issued CRL - e.g. after a revocation at the CA
-// - takes effect within CRL_RECHECK_MS without a restart.
 /** The set of revoked certificate serials (uppercase hex) for one hierarchy. */
 export type RevokedSet = Set<string>;
 
@@ -31,6 +29,7 @@ type ParsedCrl = { serials: RevokedSet; crlNumber?: bigint; nextUpdate?: number 
  * an unsigned swap for an empty one would un-revoke everyone. Not used for the
  * PQ hierarchy: the container's openssl can't read ML-DSA keys, and that CRL
  * is only ever written by make-pki.sh on this host.
+ * Called by: currentRevokedSerials().
  * @param crlPath - the CRL file to read.
  * @param issuerCert - when set, the CA cert the CRL must be signed by; also requires a CRL number and an unpassed nextUpdate.
  * @returns the parsed CRL (serials, optional number/nextUpdate).
@@ -50,7 +49,12 @@ function readCrl(crlPath: string, issuerCert?: string): ParsedCrl {
   return { serials, crlNumber, nextUpdate };
 }
 
-/** For signature algorithms that `signedBy` doesn't know, such as RSA-PSS. */
+/**
+ * For signature algorithms that `signedBy` doesn't know, such as RSA-PSS.
+ * Called by: readCrl().
+ * @param der - the CRL.
+ * @param issuerCert - path of the CA certificate.
+ */
 function opensslVerifies(der: Buffer, issuerCert: string): boolean {
   // `openssl crl -verify` exits 0 even when the signature is wrong; only its text says.
   const v = spawnSync("openssl", ["crl", "-inform", "DER", "-CAfile", issuerCert, "-verify", "-noout"], { input: der, encoding: "utf8" });
@@ -59,6 +63,8 @@ function opensslVerifies(der: Buffer, issuerCert: string): boolean {
 
 /**
  * Whether `serialNumber` is in `revoked` (comparison is case-insensitive).
+ * Called by: revocationOf() in utils/trust.ts, certStanding() in utils/cert-standing.ts and
+ * issuedBy() in middleware/mtls.ts.
  * @param serialNumber - the certificate serial (hex).
  * @param revoked - the current revoked set.
  */
@@ -66,7 +72,9 @@ export function isRevoked(serialNumber: string, revoked: RevokedSet): boolean {
   return revoked.has(serialNumber.toUpperCase());
 }
 
+/** How long a loaded CRL is used without looking at the file again (CRL_RECHECK_MS). */
 const CRL_RECHECK_MS = Number(process.env.CRL_RECHECK_MS ?? 2000);
+/** The list in use for each CRL file, with the state of the file it was read from. */
 const cache = new Map<
   string,
   { checkedAt: number; mtimeMs: number; size: number; serials: RevokedSet; crlNumber?: bigint; nextUpdate?: number }
@@ -80,9 +88,12 @@ const cache = new Map<
  * number is lower than the one in use - an old CRL put back), the last good set
  * is kept and the reload is retried on the next check. With `issuerCert`, once
  * that set is past its nextUpdate it is no longer served and this throws.
+ * Called by: revocationOf() in utils/trust.ts (verified, per issuer) and pqRevokedSerials() in
+ * utils/cert-standing.ts (unverified).
  * @param crlPath - the CRL file to read.
  * @param issuerCert - when set, CRLs must verify against it and an expired cached set fails closed.
  * @param now - current time in ms (injectable for tests).
+ * @param recheck - look at the file now, even within CRL_RECHECK_MS.
  * @returns the current revoked serial set.
  * @throws when there is no good cached set (or it has expired under issuerCert) and a reload fails.
  */
@@ -91,6 +102,8 @@ export function currentRevokedSerials(crlPath: string, issuerCert?: string, now 
   if (hit && !recheck && now - hit.checkedAt < CRL_RECHECK_MS) return hit.serials;
   const expired = Boolean(issuerCert && hit?.nextUpdate !== undefined && now > hit.nextUpdate);
   try {
+    // Before the read: if the file is replaced in between, the older stamp makes the next check
+    // reload it.
     const st = statSync(crlPath);
     if (hit && st.mtimeMs === hit.mtimeMs && st.size === hit.size) {
       if (expired) throw new Error(`${crlPath} is past its nextUpdate; issue a new CRL`);

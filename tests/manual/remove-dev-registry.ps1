@@ -2,17 +2,6 @@
 .SYNOPSIS
   Removes the per-user registry entries set up for RUDRM testing on a dev machine.
 
-.PARAMETER None
-  This script takes no parameters; it honors -WhatIf (via CmdletBinding
-  SupportsShouldProcess) to preview the removals.
-
-  Side effects: deletes the HKCU keys/values listed below — per-user only,
-  no elevation, nothing under HKLM. The HKCU\Software\RUDRM key itself is
-  removed only if it is left empty, so other values are preserved.
-  Rollback: re-run the registration steps in extension/README.md (it
-  rewrites the NativeMessagingHosts keys and EnableTestAutomation=1) —
-  there is no undo in this script and nothing is backed up first.
-
 .DESCRIPTION
   Deletes, from HKCU only (no admin rights needed):
     HKCU\Software\RUDRM\EnableTestAutomation                         (value; the RUDRM key goes too if left empty)
@@ -25,11 +14,22 @@
 .EXAMPLE
   .\tests\manual\remove-dev-registry.ps1 -WhatIf   # show what would go
   .\tests\manual\remove-dev-registry.ps1           # remove it
+.NOTES
+  Takes no parameters of its own; -WhatIf previews the removals.
+  Per-user only, no elevation, nothing under HKLM. The HKCU\Software\RUDRM
+  key itself is removed only if it is left empty, so other values are kept.
+  To undo, repeat the registration steps in extension/README.md: nothing is
+  backed up first.
 #>
+# SupportsShouldProcess adds the standard -WhatIf and -Confirm switches. Each removal below asks
+# $PSCmdlet.ShouldProcess(...) first, which answers "no" (and prints the plan) under -WhatIf.
 [CmdletBinding(SupportsShouldProcess)]
 param()
+# Turn every error into an exception, so that the script stops instead of carrying on.
 $ErrorActionPreference = 'Stop'
 
+# A native-messaging host is the program a browser extension may start. Chrome and Edge each look it
+# up in their own registry key. HKCU: is the current user's part of the registry, as a drive.
 $hosts = @(
   'HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.rudrm.agent',
   'HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\com.rudrm.agent'
@@ -46,6 +46,7 @@ foreach ($key in $hosts) {
 }
 
 $rudrm = 'HKCU:\Software\RUDRM'
+# A registry key is like a folder and a value like a file in it: here only one value goes.
 $prop = Get-ItemProperty -Path $rudrm -Name EnableTestAutomation -ErrorAction SilentlyContinue
 if ($prop) {
   if ($PSCmdlet.ShouldProcess("$rudrm\EnableTestAutomation", 'Remove value')) {

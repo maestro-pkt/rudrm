@@ -28,24 +28,43 @@ import type { Tier } from "./policy.ts";
 
 const DAY = 24 * 3600e3;
 
-/** Days a layer is kept after its author last opened the item. A bad setting falls back to 90 rather than deleting early. */
+/**
+ * Days a layer is kept after its author last opened the item. A bad setting falls back to 90 rather
+ * than deleting early.
+ * Called by: cutoff() and keptUntil().
+ * @param setting - the raw setting; a parameter so unit tests can pass one.
+ */
 export function retentionDays(setting = process.env.ANNOTATION_RETENTION_DAYS): number {
   const n = Number(setting || 90);
   return Number.isFinite(n) && n > 0 ? n : 90;
 }
 
-/** When a layer last used at `lastAccessedAt` is deleted. */
+/**
+ * When a layer last used at `lastAccessedAt` is deleted.
+ * Called by: layersKeptUntil(), saveChanges() and issueLease() in utils/lease-core.ts.
+ */
 export function keptUntil(lastAccessedAt: Date): Date {
   return new Date(lastAccessedAt.getTime() + retentionDays() * DAY);
 }
 
-/** Layers last used at or before this are past their date. */
+/**
+ * Layers last used at or before this are past their date.
+ * Called by: every query here that must skip or purge expired layers.
+ */
 const cutoff = () => new Date(Date.now() - retentionDays() * DAY);
 
+/**
+ * The WHERE clause for one person's layer on one item.
+ * Called by: findLayer(), saveChanges() and deleteLayer().
+ */
 const mine = (contentId: string, userId: string) =>
   and(eq(annotationLayers.contentId, contentId), eq(annotationLayers.userId, userId));
 
-/** The person's layer on an item, unless it is past its date (async DB read). */
+/**
+ * The person's layer on an item, unless it is past its date (async DB read).
+ * Called by: saveChanges(), issueLease() in utils/lease-core.ts and api/annotations/index.get.ts.
+ * @returns the layer row, or undefined.
+ */
 export async function findLayer(contentId: string, userId: string) {
   const [row] = await db
     .select()
@@ -55,7 +74,10 @@ export async function findLayer(contentId: string, userId: string) {
   return row;
 }
 
-/** Until when a person's layers on these items are kept: contentId -> date (async DB read). */
+/**
+ * Until when a person's layers on these items are kept: contentId -> date (async DB read).
+ * Called by: api/content/received.get.ts and api/shares/inbox.get.ts.
+ */
 export async function layersKeptUntil(userId: string, contentIds: string[]): Promise<Map<string, Date>> {
   if (!contentIds.length) return new Map();
   const rows = await db
@@ -73,6 +95,10 @@ export async function layersKeptUntil(userId: string, contentIds: string[]): Pro
  * The layer as one blob under its own key, for a viewer whose lease carries
  * that key. Leaves out annotations on segments outside the lease: someone who
  * now holds only a part of the item doesn't get their old notes on the rest.
+ * Called by: api/annotations/index.get.ts.
+ * @param layer - the caller's own layer.
+ * @param segmentIds - the segments of the caller's lease.
+ * @returns iv || authTag || ciphertext of a JSON list of { id, rev, data }.
  */
 export async function readLayer(layer: typeof annotationLayers.$inferSelect, segmentIds: string[]): Promise<Buffer> {
   const rows = await db.select().from(annotations).where(eq(annotations.layerId, layer.id)).orderBy(annotations.seq);
@@ -96,7 +122,10 @@ export interface Changes {
 
 /**
  * Checks a save's body before any DB work.
+ * Called by: api/annotations/index.post.ts.
  * @param segmentIds - the lease's segments: annotations may only be about these.
+ * @param body - the untrusted request body.
+ * @returns the changes, with ids in lower case.
  * @throws 400 for anything malformed.
  */
 export function parseChanges(body: unknown, segmentIds: string[]): Changes {
@@ -128,6 +157,11 @@ export function parseChanges(body: unknown, segmentIds: string[]): Changes {
  * Saves changes to a person's layer, making it on the first one (async, one
  * transaction). The last change to an annotation wins; a deletion of a
  * revision that has since changed is ignored, so an edit beats a deletion.
+ * Called by: api/annotations/index.post.ts.
+ * @param contentId - the item.
+ * @param userId - the author.
+ * @param tier - the tier of the caller's license, whose rules apply.
+ * @param changes - the checked changes (parseChanges).
  * @returns the new revisions and how long the layer is kept, or null dates if there is no layer.
  * @throws 404 item deleted, 403 annotating is off for this tier, 413 the layer is full.
  */
@@ -164,6 +198,8 @@ export async function saveChanges(contentId: string, userId: string, tier: Tier,
 
     const revs: Record<string, number> = {};
     if (changes.put.length) {
+      // Another request may have made the layer first (onConflictDoNothing); then its key
+      // counts, not ours.
       const dek = layer.wrappedDek === freshWrapped ? fresh : await unwrapKey(layer.wrappedDek);
       const saved = await tx
         .insert(annotations)
@@ -196,7 +232,10 @@ export async function saveChanges(contentId: string, userId: string, tier: Tier,
   });
 }
 
-/** Deletes a person's layer, audited (async). Returns whether there was one. */
+/**
+ * Deletes a person's layer, audited (async). Returns whether there was one.
+ * Called by: api/annotations/[contentId].delete.ts.
+ */
 export async function deleteLayer(contentId: string, userId: string): Promise<boolean> {
   return db.transaction(async (tx) => {
     const gone = await tx.delete(annotationLayers).where(mine(contentId, userId)).returning({ id: annotationLayers.id });
@@ -205,12 +244,18 @@ export async function deleteLayer(contentId: string, userId: string): Promise<bo
   });
 }
 
-/** Deletes everyone's layers on an item, in the caller's transaction. Returns how many. */
+/**
+ * Deletes everyone's layers on an item, in the caller's transaction. Returns how many.
+ * Called by: api/content/[id].delete.ts.
+ */
 export async function deleteItemLayers(contentId: string, tx: Tx): Promise<number> {
   return (await tx.delete(annotationLayers).where(eq(annotationLayers.contentId, contentId)).returning({ id: annotationLayers.id })).length;
 }
 
-/** Deletes every layer past its date, audited as one count (async). Safe to run in several servers at once. */
+/**
+ * Deletes every layer past its date, audited as one count (async). Safe to run in several servers at once.
+ * Called by: plugins/annotation-retention.ts, at start and every hour.
+ */
 export async function purgeExpiredLayers(): Promise<number> {
   return db.transaction(async (tx) => {
     const gone = await tx.delete(annotationLayers).where(lte(annotationLayers.lastAccessedAt, cutoff())).returning({ id: annotationLayers.id });

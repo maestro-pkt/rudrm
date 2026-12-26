@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /**
+ * @module pages/content/new
  * "Protect something new" (`/content/new`): the create flow — a linear
  * stepper (Content → Rules → People → Check) ending in one
  * `POST /api/content` that encrypts, segments, stores, and addresses the item.
@@ -32,6 +33,7 @@ const busy = ref(false);
 const error = ref("");
 
 // What the editor holds, counted the way the server will split it.
+// DOMParser runs no scripts and loads no images, and exists only in the browser.
 const stats = computed(() => {
   if (!import.meta.client || !html.value) return { blocks: 0, images: 0, linked: 0, bytes: 0 };
   const doc = new DOMParser().parseFromString(html.value, "text/html");
@@ -45,7 +47,9 @@ const stats = computed(() => {
     bytes: new Blob([html.value]).size,
   };
 });
+/** Largest document, in MB of HTML with its images as base64. */
 const MAX_MB = 40;
+// What to fix before the next step, in the order a person meets it.
 const contentProblems = computed(() => {
   const out: string[] = [];
   if (!title.value.trim()) out.push("Give it a title.");
@@ -56,6 +60,7 @@ const contentProblems = computed(() => {
   return out;
 });
 const problems = computed(() => rulesProblems(rules.value, recipients.value));
+// "3 paragraphs and 1 image", for the editor's hint and the last step.
 const describe = computed(() => {
   const s = stats.value;
   const parts = [];
@@ -69,6 +74,7 @@ const describe = computed(() => {
  * metadata (blank rows dropped), and the rules/addressing body from
  * `rulesBody`. On success, toast and navigate to the item page; on failure,
  * surface the server's error inline and in a toast.
+ * Called by: Vue, on click of Encrypt and create.
  */
 async function create() {
   busy.value = true;

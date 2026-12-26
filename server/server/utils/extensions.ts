@@ -22,10 +22,12 @@ import { db } from "../db/index.ts";
 import { content, extensionRequests } from "../db/schema.ts";
 import type { EffectiveAccess } from "./access.ts";
 
+/** One content-table row. */
 type ContentRow = typeof content.$inferSelect;
 
 /**
  * The latest approved *recipient* extension for this person on this item, if any (async DB read).
+ * Called by: accessWindowEnd().
  * @param contentId - the item.
  * @param userId - the person who asked.
  * @returns the furthest approved end date, or null.
@@ -48,6 +50,7 @@ export async function approvedExtensionUntil(contentId: string, userId: string):
 
 /**
  * Whether the creator approved an extension of this share (async DB read).
+ * Called by: accessWindowEnd().
  * @param shareId - the share in question.
  */
 async function shareIsExtended(shareId: string): Promise<boolean> {
@@ -70,6 +73,7 @@ async function shareIsExtended(shareId: string): Promise<boolean> {
  * moved later only by an extension for the *same* access path. `ext` is that
  * path's approved extension end (recipient: approvedExtensionUntil; share:
  * the share's own extended notAfter, when approved) or null.
+ * Called by: accessWindowEnd().
  * @param notAfter - the item's own end.
  * @param ext - the same-path approved extension end, or null.
  * @returns the later of the two (never earlier than notAfter).
@@ -84,6 +88,8 @@ export function windowEndFromExtension(notAfter: Date, ext: Date | null): Date {
  * extension approved for that same path - a recipient extension for addressed
  * access, the share's own (extended) notAfter for an extended share. Never
  * earlier than the item's own end. No access: the item's end.
+ * Called by: api/license.post.ts, issueLease() in utils/lease-core.ts, and the extension-request
+ * routes.
  * @param contentRow - the item (its notAfter is the baseline).
  * @param userId - the person whose extension (if any) applies.
  * @param access - their effective access path, or null.
@@ -100,6 +106,7 @@ export async function accessWindowEnd(contentRow: ContentRow, userId: string, ac
 
 /**
  * Approved recipient extensions for one person across several items: contentId -> until (async).
+ * Called by: api/content/received.get.ts.
  * @param userId - the person who asked.
  * @param contentIds - items to look up (empty short-circuits to an empty map).
  */
@@ -124,6 +131,7 @@ export async function approvedExtensionsFor(userId: string, contentIds: string[]
 
 /**
  * Shares with an approved extension: the creator granted them directly (async).
+ * Called by: liveShares() in utils/access.ts.
  * @param contentId - the item whose shares to check.
  * @param reader - `db`, or the caller's transaction.
  */
@@ -143,7 +151,9 @@ export async function extendedShareIds(contentId: string, reader: Pick<typeof db
 
 /**
  * The latest request (any status) per content item / share, for the inbox (async DB read).
+ * Called by: api/content/received.get.ts and api/shares/inbox.get.ts.
  * @param userId - the requester whose requests to fetch.
+ * @returns the newest request by content id (addressed access) and by share id.
  */
 export async function latestRequestsBy(userId: string) {
   const rows = await db

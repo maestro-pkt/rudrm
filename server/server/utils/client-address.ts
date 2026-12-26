@@ -8,13 +8,11 @@ import type { H3Event } from "h3";
  * connection remote address:port). Only server.mjs writes that map, and only
  * for trusted proxy connections, so a client cannot choose its own address.
  */
-// The caller's network address. Behind the passthrough proxy (deploy/proxy) every connection
-// comes from the proxy, so server.mjs records the real client from the proxy's PROXY protocol
-// line, keyed by the connection's remote address and port. Only server.mjs writes that map, and
-// only for connections from PROXY_PROTOCOL_TRUSTED, so a client can't choose its own address.
+
 /**
  * The real client address for this request (proxied value if recorded, else
  * the socket's remote address, else "?").
+ * Called by: middleware/rate-limit.ts, for callers without a certificate.
  * @param event - the current request; only its socket is read.
  * @returns the client address string.
  */

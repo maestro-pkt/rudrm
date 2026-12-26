@@ -8,6 +8,9 @@
 // "1. ", a quote is italic, code is Consolas. PowerPoint uses the same so both look alike
 // and the text a region should hold (compared against what is on the slide) is the same
 // function in both.
+//
+// "UTF-16 offset" means a position counted in C# chars. "\v" (vertical tab) is how Word and
+// PowerPoint store a manual line break, "\r" how they store the end of a paragraph.
 
 using System;
 using System.Collections.Generic;
@@ -17,6 +20,8 @@ using System.Text;
 namespace Rudrm.Office
 {
     /// <summary>A formatting flag over [Start, End) UTF-16 offsets of a block's text.</summary>
+    /// <remarks>Called by: OpenedClip.From() makes them, RichLayout reads them; CoreTests,
+    /// EmailClipTests and Rudrm.Office.Smoke.</remarks>
     public struct ClipMark
     {
         /// <summary>Start offset (inclusive) in the block's text.</summary>
@@ -31,6 +36,8 @@ namespace Rudrm.Office
     /// One block of a clip as the agent returns it: type, text and character
     /// marks for text, or the stitched picture for a picture block.
     /// </summary>
+    /// <remarks>Called by: OpenedClip.From() makes them; both ClipManager classes,
+    /// ProtectedClipForm and RichLayout read them.</remarks>
     public sealed class ClipBlock
     {
         /// <summary>The segment index: reading order among text and pictures.</summary>
@@ -46,6 +53,7 @@ namespace Rudrm.Office
     }
 
     /// <summary>The marker a picture block takes up in the laid-out text (U+FFFC, object replacement).</summary>
+    /// <remarks>Called by: RichLayout.Build(), CoreTests and Rudrm.Office.Smoke.</remarks>
     public static class PictureMarker
     {
         /// <summary>U+FFFC: one placeholder character per picture in the laid-out text.</summary>
@@ -53,6 +61,8 @@ namespace Rudrm.Office
     }
 
     /// <summary>A picture placed at [Offset, Offset + 1) of the laid-out text.</summary>
+    /// <remarks>Called by: RichLayout.Build() makes them; WriteRegion() in Word's ClipManager and
+    /// ProtectedClipForm.Render() read them.</remarks>
     public struct PicturePlacement
     {
         /// <summary>Offset of the picture's marker character in the laid-out text.</summary>
@@ -62,6 +72,8 @@ namespace Rudrm.Office
     }
 
     /// <summary>Formatting for [Start, Start + Length) of the laid-out text.</summary>
+    /// <remarks>Called by: RichLayout.Build() makes them; WriteRegion() in both ClipManager classes
+    /// and ProtectedClipForm.Format() apply them.</remarks>
     public struct FormatRun
     {
         /// <summary>Offset in the laid-out text where the run starts.</summary>
@@ -83,6 +95,8 @@ namespace Rudrm.Office
     }
 
     /// <summary>The laid-out clip: one string, the formatting runs over it, and its pictures.</summary>
+    /// <remarks>Called by: RichLayout.Build() returns it; both ClipManager classes and
+    /// ProtectedClipForm use it.</remarks>
     public sealed class LaidOut
     {
         /// <summary>The blocks joined into one string (separators and list prefixes included).</summary>
@@ -105,6 +119,7 @@ namespace Rudrm.Office
     /// larger, a list item gets a "• " or "1. " prefix, a quote is italic,
     /// code is Consolas. PowerPoint uses the same, so both look alike and the
     /// text a region should hold is the same function in both.
+    /// Called by: both ClipManager classes, ProtectedClipForm, CoreTests and Rudrm.Office.Smoke.
     /// </remarks>
     public static class RichLayout
     {
@@ -117,6 +132,8 @@ namespace Rudrm.Office
         /// <param name="blockSeparator">Inserted between blocks.</param>
         /// <param name="lineBreak">Replacement for newlines inside a block's text.</param>
         /// <returns>The joined text, its formatting runs, and picture placements.</returns>
+        /// <remarks>Called by: Render() and the write and restore methods of both ClipManager
+        /// classes, ProtectedClipForm.Render(), CoreTests and Rudrm.Office.Smoke.</remarks>
         public static LaidOut Build(IList<ClipBlock> blocks, string blockSeparator, string lineBreak)
         {
             var text = new StringBuilder();
@@ -178,6 +195,10 @@ namespace Rudrm.Office
             return new LaidOut { Text = text.ToString(), Runs = runs, Pictures = pictures };
         }
 
+        /// <summary>The formatting of a whole block of this type.</summary>
+        /// <param name="type">The block's type, as in <see cref="ClipBlock.Type"/>.</param>
+        /// <returns>A run with no position yet; an unknown type gets no formatting.</returns>
+        /// <remarks>Called by: Build().</remarks>
         private static FormatRun BlockStyle(string type)
         {
             switch (type)
@@ -198,9 +219,13 @@ namespace Rudrm.Office
         /// </summary>
         /// <param name="blocks">The clip's blocks to fingerprint.</param>
         /// <returns>A string equal exactly when text, types, marks and pictures all match.</returns>
+        /// <remarks>Called by: Render() in Word's ClipManager, CoreTests and
+        /// Rudrm.Office.Smoke.</remarks>
         public static string Signature(IList<ClipBlock> blocks)
         {
             var sb = new StringBuilder();
+            // \u0001 and \u0002 are control characters that don't occur in a clip's text, so two
+            // different clips can't run together into the same string.
             foreach (var b in blocks)
             {
                 if (b.Type == "picture")

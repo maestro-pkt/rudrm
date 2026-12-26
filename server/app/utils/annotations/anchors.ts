@@ -13,7 +13,10 @@
  * selectedSegmentRange() in pages/viewer/[id].vue counts its characters.
  * Inserted space is an empty element; notes sit in nested shadow roots, which
  * Range.toString() and textContent don't see.
+ *
+ * Used by utils/annotations/annotator.ts and render.ts.
  */
+/** A rectangle in sheet pixels. */
 export interface Box { x: number; y: number; w: number; h: number }
 /** One rendered line of a block: its box and its first and last (exclusive) character offsets. */
 export interface Line extends Box { start: number; end: number }
@@ -31,9 +34,14 @@ export interface Block {
 /** Inserted space: before the line starting at `o`, or at the end of the block (`o` = its length). */
 export interface SpaceAt { id: string; s: string; o: number; lines: number }
 
+/** The class of an inserted space. Styled in utils/annotations/sheet.ts. */
 export const SPACE_CLASS = "ann-space";
 
-/** The block's text nodes, in order. Inserted elements hold none. */
+/**
+ * The block's text nodes, in order. Inserted elements hold none.
+ * Called by: textLength(), Measure.rects() and insertSpaces().
+ * @param el - the block's element
+ */
 function textNodes(el: HTMLElement): Text[] {
   const out: Text[] = [];
   const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -41,11 +49,23 @@ function textNodes(el: HTMLElement): Text[] {
   return out;
 }
 
+/**
+ * The block's length in UTF-16 units.
+ * Called by: Measure.lines() and insertSpaces().
+ * @param el - the block's element
+ */
 export function textLength(el: HTMLElement): number {
   return textNodes(el).reduce((n, t) => n + t.data.length, 0);
 }
 
-/** The DOM position of a character offset. */
+/**
+ * The DOM position of a character offset.
+ * Called by: insertSpaces().
+ * @param nodes - the block's text nodes, in order
+ * @param offset - characters from the block's start
+ * @returns the text node and the offset in it: its end for an offset past the last character, null
+ *   if there is no text
+ */
 function domPoint(nodes: Text[], offset: number): [Text, number] | null {
   let left = offset;
   for (const t of nodes) {
@@ -56,27 +76,51 @@ function domPoint(nodes: Text[], offset: number): [Text, number] | null {
   return last ? [last, last.data.length] : null;
 }
 
-/** Measures the sheet. Make a new one after anything that moves text: it caches lines. */
+/**
+ * Measures the sheet. Make a new one after anything that moves text: it caches lines.
+ * Called by: layout() in annotator.ts makes one per layout; Renderer draws with it.
+ */
 export class Measure {
   private readonly cache = new Map<HTMLElement, Line[]>();
   /** @param scale the sheet's scale now: it changes with the window, as the sheet's place does with scrolling */
   constructor(private readonly sheet: HTMLElement, private readonly scale: () => number) {}
 
+  /**
+   * Window coordinates to sheet coordinates, undoing scroll and scale.
+   * Called by: box() and the pointer handlers in annotator.ts.
+   * @param clientX - from an event or a client rectangle
+   * @param clientY - likewise
+   */
   toSheet(clientX: number, clientY: number): { x: number; y: number } {
     const o = this.sheet.getBoundingClientRect();
     const k = this.scale();
     return { x: (clientX - o.left) / k, y: (clientY - o.top) / k };
   }
 
+  /**
+   * A client rectangle as a sheet box.
+   * Called by: of() and rects().
+   */
   private box(r: DOMRect): Box {
     return { ...this.toSheet(r.left, r.top), w: r.width / this.scale(), h: r.height / this.scale() };
   }
 
+  /**
+   * An element's box.
+   * Called by: lines() and nearest(); layout() in annotator.ts; Renderer.
+   * @param el - any element on the sheet
+   */
   of(el: Element): Box {
     return this.box(el.getBoundingClientRect());
   }
 
-  /** The boxes of characters [from, to), one per line. */
+  /**
+   * The boxes of characters [from, to), one per line.
+   * Called by: lines(); textRange() in render.ts.
+   * @param el - the block's element
+   * @param from - first character
+   * @param to - the character after the last; Infinity for the rest of the block
+   */
   rects(el: HTMLElement, from: number, to: number): Box[] {
     const raw: Box[] = [];
     let at = 0;
@@ -91,6 +135,8 @@ export class Measure {
       r.setEnd(t, b);
       for (const c of r.getClientRects()) if (c.width > 0) raw.push(this.box(c));
     }
+    // Join the pieces of a line (one per text node): those whose middles are less than half a line
+    // apart in height.
     const out: Box[] = [];
     for (const r of raw) {
       const last = out[out.length - 1];
@@ -106,7 +152,14 @@ export class Measure {
     return out;
   }
 
-  /** The block's lines, top to bottom. A picture is one line. */
+  /**
+   * The block's lines, top to bottom. A picture is one line.
+   * Finds each line's end by binary search over the characters' heights, as the DOM doesn't say
+   * where lines break.
+   * Called by: lineAt() and nearest().
+   * @param b - the block
+   * @returns at least one line, even for an empty block
+   */
   lines(b: Block): Line[] {
     let lines = this.cache.get(b.el);
     if (lines) return lines;
@@ -144,18 +197,30 @@ export class Measure {
     return lines;
   }
 
-  /** The line holding a character offset (the last one for an offset past the end). */
+  /**
+   * The line holding a character offset (the last one for an offset past the end).
+   * Called by: Renderer in render.ts, to place notes, callouts and drawings.
+   * @param b - the block
+   * @param offset - the character
+   */
   lineAt(b: Block, offset: number): Line {
     const lines = this.lines(b);
     return lines.find((l) => offset < l.end) ?? lines[lines.length - 1]!;
   }
 
-  /** The block and line nearest a height on the sheet. */
+  /**
+   * The block and line nearest a height on the sheet.
+   * Called by: annotator.ts, to anchor what is made by clicking or drawing.
+   * @param blocks - the blocks to look through
+   * @param y - the height, in sheet pixels
+   * @returns null only when there are no blocks
+   */
   nearest(blocks: Block[], y: number): { block: Block; line: Line } | null {
     let best: { block: Block; line: Line } | null = null;
     let gap = Infinity;
     for (const block of blocks) {
       const o = this.of(block.el);
+      // Farther than the best so far: don't measure its lines, which is slow.
       if (Math.max(o.y - y, y - o.y - o.h) >= gap) continue;
       for (const line of this.lines(block)) {
         const d = Math.max(line.y - y, y - line.y - line.h, 0);
@@ -169,7 +234,11 @@ export class Measure {
   }
 }
 
-/** Remove every inserted space and rejoin the text it split. */
+/**
+ * Remove every inserted space and rejoin the text it split.
+ * Called by: layout() in annotator.ts, before each layout.
+ * @param root - the sheet's body
+ */
 export function clearSpaces(root: HTMLElement) {
   for (const el of root.querySelectorAll(`.${SPACE_CLASS}`)) {
     const parent = el.parentNode!;
@@ -182,7 +251,10 @@ export function clearSpaces(root: HTMLElement) {
  * Open inserted space. Each is an empty block of whole line-heights (the `lh`
  * unit), so the Morse watermark, which repeats once per line, stays under its
  * lines and runs through the space.
+ * Called by: layout() in annotator.ts.
  * @returns the element made for each, by annotation id
+ * @param blocks - the blocks on the page
+ * @param spaces - the spaces to open
  */
 export function insertSpaces(blocks: Block[], spaces: SpaceAt[]): Map<string, HTMLElement> {
   const made = new Map<string, HTMLElement>();

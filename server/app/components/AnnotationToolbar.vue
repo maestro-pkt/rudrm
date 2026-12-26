@@ -1,9 +1,13 @@
 <script setup lang="ts">
 /**
+ * @module components/AnnotationToolbar
  * AnnotationToolbar: the viewer's second row, shown while annotating. Only
  * buttons: everything happens in the annotator it is given
  * (utils/annotations/annotator.ts). Buttons keep the text selection, because
- * the text tools act on it.
+ * the text tools act on it (hence mousedown.prevent on the bar).
+ *
+ * Used by pages/viewer/[id].vue while the annotator is open. It emits
+ * `deleteAll`; the page asks for confirmation and does the deletion.
  */
 import type { Annotator, Tool } from "~/utils/annotations/annotator";
 import { ANNOTATION_COLORS } from "../../shared/annotations";
@@ -12,6 +16,7 @@ const props = defineProps<{ annotator: Annotator }>();
 const emit = defineEmits<{ deleteAll: [] }>();
 const s = props.annotator.state;
 
+/** The tool buttons in order. `path` is the icon, drawn in a 20 by 20 viewBox. */
 const TOOLS: { tool: Tool; label: string; title: string; path: string }[] = [
   { tool: "select", label: "Select", title: "Select, move or edit an annotation (Esc)", path: "M5 3l12 8-5.5 1L9 18z" },
   { tool: "highlight", label: "Highlight", title: "Highlight the text you select", path: "M4 17h12M6 13l7-8 3 3-7 7H6z" },
@@ -26,6 +31,7 @@ const TOOLS: { tool: Tool; label: string; title: string; path: string }[] = [
   { tool: "box", label: "Box", title: "Draw a box", path: "M3 5h14v10H3z" },
   { tool: "eraser", label: "Eraser", title: "Remove whatever you touch", path: "M8 16l-5-5 7-7 6 6-6 6zM7 7l6 6M8 16h9" },
 ];
+/** The save state in words. "Saved" only once there is something to save. */
 const status = computed(() => ({
   saved: s.count ? "Saved" : "",
   saving: "Saving…",
@@ -111,5 +117,6 @@ svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-
 .color[data-color="purple"] { --c: light-dark(#8657c8, #b998ef); }
 .status { margin: 0; font-size: 0.85rem; color: var(--pq-steel); }
 .status[data-status="failed"], .status[data-status="retrying"] { color: var(--pq-danger); }
+/* Screen controls only: never on a printout. */
 @media print { .ann-bar { display: none; } }
 </style>

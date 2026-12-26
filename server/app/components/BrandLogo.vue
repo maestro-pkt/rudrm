@@ -1,11 +1,15 @@
 <script setup lang="ts">
 /**
+ * @module components/BrandLogo
  * BrandLogo: the RUDRM symbol as an inline SVG in `currentColor`.
  *
  * No props, no state, no `/api` calls, and identical server/client markup —
  * it is safe on public pages (landing, layout header) that must render before
  * any certificate is presented. See the inline note below for why the SVG is
  * inlined rather than loaded as a separate asset file.
+ *
+ * Used by layouts/default.vue (header) and pages/index.vue. Its height is 1.6em, so it follows the
+ * font size of whatever it sits in.
  */
 // The RUDRM symbol (docs/brand/logo/tall-symbol-black.svg, cropped to its ink)
 // in currentColor, so it follows the theme. Inline, not a file: only "/",

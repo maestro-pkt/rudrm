@@ -1,12 +1,18 @@
-// The viewer's lease life in a real Chrome/Edge (threat model T-07, test plan
-// P9-20 to P9-24): a pushed revoke blanks the page at once; the lease renews
-// itself while the item is open; when the window closes, or the server refuses a
-// renewal, the page blanks and the Worker drops its keys.
-//
-// Same setup as viewer-browser.mjs (PLAYWRIGHT_HOME, the stack up and seeded).
-// Takes about 2.5 minutes: the expiry and refusal checks wait out real leases.
-//
-//   node tests/manual/viewer-lifecycle.mjs [--channel chrome|msedge] [--out dir]
+/**
+ * @module tests/manual/viewer-lifecycle
+ *
+ * The viewer's lease life in a real Chrome/Edge (threat model T-07, test plan
+ * P9-20 to P9-24): a pushed revoke blanks the page at once; the lease renews
+ * itself while the item is open; when the window closes, or the server refuses a
+ * renewal, the page blanks and the Worker drops its keys.
+ *
+ * Same setup as viewer-browser.mjs (PLAYWRIGHT_HOME, the stack up and seeded).
+ * Takes about 2.5 minutes: the expiry and refusal checks wait out real leases.
+ *
+ *   node tests/manual/viewer-lifecycle.mjs [--channel chrome|msedge] [--out dir]
+ *
+ * tests/e2e/viewer-lifecycle.spec.ts is the Playwright Test version of this check.
+ */
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
@@ -15,6 +21,7 @@ import { fileURLToPath } from "node:url";
 import { fixture, http, SERVER, CONTAINERS, PKI_OUT} from "../lib/drm.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+/** Loads `playwright` from PLAYWRIGHT_HOME when that is set: ES modules ignore NODE_PATH. */
 const requireFrom = createRequire(
   process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
 );
@@ -22,7 +29,13 @@ const { chromium } = requireFrom("playwright");
 
 
 const args = process.argv.slice(2);
-/** --name value from argv, or the default. */
+/**
+ * --name value from argv, or the default.
+ * Called by: this script's own settings, below.
+ * @param {string} name - flag name without the dashes
+ * @param {string} [dflt] - value when the flag is absent
+ * @returns {string | undefined}
+ */
 const flag = (name, dflt) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : dflt;
@@ -31,21 +44,42 @@ const channel = flag("channel", "chrome");
 const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `rudrm-lifecycle-${Date.now()}`)));
 mkdirSync(out, { recursive: true });
 
-/** Run one SQL statement in the dev Postgres container (used to force a refusal/expiry). */
+/**
+ * Run one SQL statement in the dev Postgres container (used to force a refusal/expiry).
+ * Called by: the checks in this script.
+ * @param {string} sql - one statement
+ * @returns {string}
+ */
 const psql = (sql) => execFileSync("docker", ["exec", CONTAINERS.postgres, "psql", "-U", "drm", "-d", "drm", "-tAc", sql], { encoding: "utf8" }).trim();
 const results = [];
-/** Append one formatted PASS/FAIL line for the final report. */
+/**
+ * Append one formatted PASS/FAIL line for the final report.
+ * Called by: the checks below.
+ * @param {string} id - the test plan row and what it says
+ * @param {boolean} ok - whether it passed
+ * @param {string} [detail] - what was seen
+ */
 const check = (id, ok, detail = "") => results.push(`${id.padEnd(52)} ${ok ? "PASS" : "FAIL"}  ${detail}`);
 
-/** Create a text item as alice from the text-basic fixture plus overrides; returns its id (throws on HTTP error). */
+/**
+ * Create a text item as alice from the text-basic fixture plus overrides; returns its id (throws on HTTP error).
+ * Called by: the checks in this script.
+ * @param {object} overrides - fields that replace the fixture's
+ * @returns {Promise<string>}
+ */
 async function create(overrides) {
   const r = await http("alice", "POST", "/api/content", fixture("text-basic.json", overrides));
   if (r.status !== 200) throw new Error(`create: HTTP ${r.status} ${JSON.stringify(r.data)}`);
   return r.data.id;
 }
 
-/** What's left on the page: rendered paragraphs in the shadow root can't be
- * read from outside (it's closed), so look at the host's size and the canvas. */
+/**
+ * What's left on the page: rendered paragraphs in the shadow root can't be
+ * read from outside (it's closed), so look at the host's size and the canvas.
+ * Called by: the checks below.
+ * @param {import("playwright").Page} page
+ * @returns {Promise<{ended: boolean, reason: string, surfaceVisible: boolean}>}
+ */
 async function pageState(page) {
   return page.evaluate(() => ({
     ended: !!document.querySelector("[role=alert] h1")?.textContent?.includes("This item is closed"),

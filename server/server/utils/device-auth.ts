@@ -18,27 +18,11 @@
  * the post-quantum half, the TPM for a key that can't leave the machine.
  * DEVICE_REQUIRE_TPM=1 refuses devices without one.
  *
- * Called by api/attest.post.ts, api/attest/boot.post.ts,
- * utils/clip-caller.ts and utils/enrollment.ts's helpers. The nonce is
- * consumed before verifying, so a bad signature still burns it.
+ * Used by api/attest.post.ts, api/attest/boot.post.ts, utils/clip-caller.ts,
+ * utils/lease-core.ts (browser Tier E leases) and utils/enrollment.ts (the
+ * signing input and digests). The nonce is consumed before verifying, so a bad
+ * signature still burns it.
  */
-// Application-layer device authentication (CLAUDE.md "Tier E device
-// attestation"): rustls can't present an ML-DSA client cert, so rudrm-agent
-// proves possession of its enrolled device key by signing a single-use,
-// server-issued nonce (POST /api/attest/nonce) plus a purpose string that
-// names exactly what the request is for. Binding the purpose into the
-// signed bytes means a signature captured for one action (say, redeeming
-// grant A) can't be replayed as another (redeeming grant B, or leasing),
-// on top of the nonce itself being single-use.
-//
-// Signed bytes: UTF-8 of `${nonce}` when purpose is empty (plain
-// attestation - unchanged from milestone 6's wire format), otherwise
-// `${nonce}\n${purpose}`.
-//
-// A device enrolled with a TPM key (devices.tpm_public_key_spki_der) also
-// signs the same bytes with it (ECDSA P-256, SHA-256, r||s): ML-DSA-65 for
-// the post-quantum half, the TPM for a key that can't leave the machine.
-// DEVICE_REQUIRE_TPM=1 refuses devices without one.
 import { createHash, createPublicKey, verify } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { createError } from "h3";
@@ -75,10 +59,11 @@ export interface AuthenticatedDevice {
 
 /**
  * Verifies a TPM ECDSA P-256 signature (IEEE P1363 r||s over SHA-256).
+ * Called by: authenticateDevice().
  * @param spkiDerBase64 - the device's enrolled TPM public key (base64 SPKI DER).
  * @param data - the bytes that were signed.
  * @param signature - the claimed signature (non-strings are refused).
- * @returns whether it verifies; false (never throws) for a missing/malformed signature.
+ * @returns whether it verifies; false for a missing or malformed signature.
  */
 function tpmSignatureVerifies(spkiDerBase64: string, data: Buffer, signature: unknown): boolean {
   if (typeof signature !== "string") return false;
@@ -88,6 +73,7 @@ function tpmSignatureVerifies(spkiDerBase64: string, data: Buffer, signature: un
 
 /**
  * The bytes a device signs: the nonce alone, or nonce + purpose (see module note).
+ * Called by: authenticateDevice() and checkQuote() here, and handleEnroll() in utils/enrollment.ts.
  * @param nonce - the single-use server-issued nonce.
  * @param purpose - the action being bound into the signature ("" for plain attestation).
  * @returns the UTF-8 bytes to sign.
@@ -96,11 +82,10 @@ export function deviceSigningInput(nonce: string, purpose: string): Buffer {
   return Buffer.from(purpose ? `${nonce}\n${purpose}` : nonce, "utf8");
 }
 
-// Hash of a value too large/structured to put in the purpose line
-// verbatim (e.g. a KEM public key + segment list).
 /**
- * base64url SHA-256 hex-free digest of a value too large/structured to put
- * in the purpose line verbatim (e.g. a KEM public key + segment list).
+ * base64url SHA-256 of a value too large or structured to put in the purpose line verbatim (e.g. a
+ * KEM public key + segment list).
+ * Called by: leaseRequestDigest() here and enrollPurpose() in utils/enrollment.ts.
  * @param value - the value to digest.
  * @returns the digest string for embedding in a purpose.
  */
@@ -110,6 +95,7 @@ export function purposeDigest(value: string): string {
 
 /**
  * What a lease is for: the key it's wrapped to, the segments, the lease it renews.
+ * Called by: tierELeasePurpose() here and the clip-lease purpose in api/clip/lease.post.ts.
  * @param b - the lease fields being bound into the signature.
  * @returns the purpose digest.
  */
@@ -117,11 +103,10 @@ export function leaseRequestDigest(b: { clientKemPub: { pub: string }; segmentId
   return purposeDigest(`${b.clientKemPub.pub}\n${b.segmentIds.join(",")}\n${b.previousLeaseId ?? ""}`);
 }
 
-// What a device signs for one browser Tier E lease. rudrm-agent builds the
-// identical string (agent/src/device_api.rs) - change both together.
 /**
  * What a device signs for one browser Tier E lease (license + lease digest).
  * rudrm-agent builds the identical string (agent/src/device_api.rs) - change both together.
+ * Called by: issueLease() in utils/lease-core.ts.
  * @param b - licenseId plus the leaseRequestDigest fields.
  * @returns the tier-e-lease purpose string.
  */
@@ -134,6 +119,7 @@ const BOOT_PCRS = "0,2,4,7,11,12,13,14";
 
 /**
  * The request's PCR quote, checked against the device's stored attestation key.
+ * Called by: authenticateDevice() here, and api/attest/boot.post.ts for the boot report.
  * @param device - the authenticated device row (its stored AK does the verifying).
  * @param fields - the request fields carrying `quote` (attest + signature, base64).
  * @param purpose - bound into the quote as extraData via the signing input, so a quote can't be replayed for another report.
@@ -141,6 +127,7 @@ const BOOT_PCRS = "0,2,4,7,11,12,13,14";
  * @throws 401 when the device has no AK, the quote is missing/unverifiable, or it doesn't cover BOOT_PCRS.
  */
 export function checkQuote(device: typeof devices.$inferSelect, fields: Partial<DeviceSignedFields>, purpose: string) {
+  /** A 401 with this message. */
   const refused = (statusMessage: string) => createError({ statusCode: 401, statusMessage });
   const { attest, signature } = fields.quote ?? {};
   if (!device.akPublic || typeof attest !== "string" || typeof signature !== "string" || !fields.nonce) {
@@ -166,7 +153,10 @@ export function checkQuote(device: typeof devices.$inferSelect, fields: Partial<
  * Checks, in order: fields present (400), enrolled + active (404/401),
  * hardware allowed, machine-cert re-verification due, then consumes the
  * nonce BEFORE verifying (a bad signature still burns it), then ML-DSA and,
- * when enrolled, the TPM signature.
+ * when enrolled, the TPM signature, and under DEVICE_ATTESTATION=require a
+ * quote of the boot the device last reported.
+ * Called by: api/attest.post.ts, api/attest/boot.post.ts, authenticateClipCaller() in
+ * utils/clip-caller.ts and issueLease() in utils/lease-core.ts.
  * @param fields - deviceId/nonce/signature (+ tpmSignature, quote) from the request body.
  * @param purpose - the exact action string the device must have signed.
  * @param opts.bootReport - allow a boot report from a device whose last report failed (default false).

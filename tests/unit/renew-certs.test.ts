@@ -1,4 +1,9 @@
-// deploy/renew-certs.sh, with docker and the PKI's pki.sh replaced by stubs that record their calls.
+/**
+ * @module tests/unit/renew-certs.test
+ * deploy/renew-certs.sh, with docker and the PKI's pki.sh replaced by stubs that record their calls.
+ *
+ * Runs with `npm run test:unit` in tests/; it needs no running stack.
+ */
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,18 +12,29 @@ import { describe, expect, it } from "vitest";
 
 const SCRIPT = join(import.meta.dirname, "..", "..", "deploy", "renew-certs.sh");
 
-/** @param running - which key servers `docker compose ps` reports; @param changes - whether the certs job reissues. */
+/**
+ * Runs the script against the stubs.
+ * Called by: the "renew-certs.sh" tests.
+ *
+ * @param options.running - which key servers `docker compose ps` reports.
+ * @param options.changes - whether the certs job reissues.
+ * @param options.fail - whether pki.sh fails.
+ * @returns its status and output, the recorded calls in order, and both certificate directories.
+ */
 function renew({ running = "", changes = false, fail = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "rudrm-renew-"));
   const calls = join(dir, "calls");
   mkdirSync(join(dir, "pki", "scripts"), { recursive: true });
   mkdirSync(join(dir, "tls"));
   mkdirSync(join(dir, "proxy"));
+  /** Writes an executable shell script. */
   const stub = (path: string, body: string) => {
     writeFileSync(path, `#!/bin/sh\n${body}\n`);
     chmodSync(path, 0o755);
   };
   stub(join(dir, "pki", "scripts", "pki.sh"), `echo "pki $*" >>${calls}; ${fail ? "exit 1" : ":"}`);
+  // `hash` stands for the checksum of the key servers' certificates: it changes when the job
+  // reissues them.
   stub(join(dir, "docker"), `echo "docker $*" >>${calls}
 case "$*" in
   "compose ps --status running --services") printf '%s\\n' ${running || "''"} ;;

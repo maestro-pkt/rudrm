@@ -13,12 +13,13 @@ import { printRequests } from "../db/schema";
 
 /** How long after a clean print is used its un-watermarked tiles may be fetched (2 minutes). */
 export const CLEAN_WINDOW_MS = 2 * 60_000;
-/** Maximum justification length (characters). */
+/** Maximum justification length (characters); checked by api/print-requests/index.post.ts. */
 export const MAX_JUSTIFICATION = 500;
 
 /**
  * Whether `userId` may currently fetch clean tiles for `contentId`: they spent
  * an approved clean-print request within CLEAN_WINDOW_MS (async DB read).
+ * Called by: api/segment/[id].get.ts, for ?clean=1.
  * @param contentId - the item.
  * @param userId - the person who used the approval.
  */

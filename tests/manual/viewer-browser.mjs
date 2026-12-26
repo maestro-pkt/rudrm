@@ -1,21 +1,27 @@
-// Drives the Tier D viewer (server/app/pages/viewer/[id].vue) in a real
-// Chrome/Edge, presenting a test-PKI client certificate through
-// Playwright's `clientCertificates` context option - the piece milestone 4
-// could never run because a browser's native cert picker blocks page load.
-//
-// Needs the `playwright` npm package (library only; it drives the installed
-// Chrome, no browser download): `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i
-// playwright` in some folder, then point PLAYWRIGHT_HOME at that folder
-// (ESM ignores NODE_PATH, so the script resolves it from there itself).
-//
-//   node tests/manual/viewer-browser.mjs <contentId> [--who alice] [--channel chrome|msedge] [--out dir]
-//
-// Prerequisites: stack up and seeded, and a viewer item (text, image or
-// document) already created - pass its id as the positional argument; the
-// expected fixtures live in tests/manual/fixtures/. Headless; screenshots
-// go to --out. Verifies: font-scrambled DOM (no plaintext), copy blocked,
-// canvas tiles at their offsets, blur/refocus re-render, Tier E-in-browser
-// refusal, clip/share/print menu gating - the rows are annotated inline.
+/**
+ * @module tests/manual/viewer-browser
+ *
+ * Drives the Tier D viewer (server/app/pages/viewer/[id].vue) in a real
+ * Chrome/Edge, presenting a test-PKI client certificate through
+ * Playwright's `clientCertificates` context option - the piece milestone 4
+ * could never run because a browser's native cert picker blocks page load.
+ *
+ * Needs the `playwright` npm package (library only; it drives the installed
+ * Chrome, no browser download): `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i
+ * playwright` in some folder, then point PLAYWRIGHT_HOME at that folder
+ * (ESM ignores NODE_PATH, so the script resolves it from there itself).
+ *
+ *   node tests/manual/viewer-browser.mjs <contentId> [--who alice] [--channel chrome|msedge] [--out dir]
+ *
+ * Prerequisites: stack up and seeded, and a viewer item (text, image or
+ * document) already created - pass its id as the positional argument; the
+ * expected fixtures live in tests/manual/fixtures/. Headless; screenshots
+ * go to --out. Verifies: font-scrambled DOM (no plaintext), copy blocked,
+ * canvas tiles at their offsets, blur/refocus re-render, Tier E-in-browser
+ * refusal, clip/share/print menu gating - the rows are annotated inline.
+ *
+ * tests/e2e/viewer.spec.ts is the Playwright Test version of this check.
+ */
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -23,6 +29,7 @@ import { fileURLToPath } from "node:url";
 import { PKI_OUT, SERVER, textLeft } from "../lib/drm.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+/** Loads `playwright` from PLAYWRIGHT_HOME when that is set: ES modules ignore NODE_PATH. */
 const requireFrom = createRequire(
   process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
 );
@@ -32,7 +39,13 @@ const { chromium } = requireFrom("playwright");
 
 const args = process.argv.slice(2);
 const contentId = args[0];
-/** --name value from argv (after the positional contentId), or the default. */
+/**
+ * --name value from argv (after the positional contentId), or the default.
+ * Called by: this script's own settings, below.
+ * @param {string} name - flag name without the dashes
+ * @param {string} [dflt] - value when the flag is absent
+ * @returns {string | undefined}
+ */
 const flag = (name, dflt) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : dflt;
@@ -47,7 +60,13 @@ if (!contentId) {
 mkdirSync(out, { recursive: true });
 
 const results = [];
-/** Append one formatted PASS/FAIL line; the report is printed at the end (checks do not abort the run). */
+/**
+ * Append one formatted PASS/FAIL line; the report is printed at the end (checks do not abort the run).
+ * Called by: the checks below.
+ * @param {string} id - the test plan row and what it says
+ * @param {boolean} ok - whether it passed
+ * @param {string} detail - what was seen
+ */
 const check = (id, ok, detail) => results.push(`${id.padEnd(34)} ${ok ? "PASS" : "FAIL"}  ${detail}`);
 
 const browser = await chromium.launch({ channel, headless: true });
@@ -87,14 +106,19 @@ try {
     const licensed = consoleErrors.some((e) => e.includes("/api/license"));
     check("P9 E-only item: 'needs a managed device' page", true, `screenshot ${join(out, "viewer.png")}`);
     check("P9 E-only item: no license or lease requested", !licensed && !consoleErrors.some((e) => e.includes("/api/lease")), consoleErrors.join(" | "));
+    // Not an error: skips the checks that don't apply to this item. The catch below ignores it.
     throw { done: true };
   }
   check("P4 page renders (license+lease+decrypt)", true, `screenshot ${join(out, "viewer.png")}`);
 
   // P4-09: the page blanks when the window loses focus or the tab is hidden,
-  // and comes back by itself when it's in front again. The text lives in a
-  // closed shadow root, so "drawn" means its host has height, or the canvas
-  // has pixels.
+  // and comes back by itself when it's in front again.
+  /**
+   * Read what is drawn. The text lives in a closed shadow root, so "drawn" means its
+   * host has height, or the canvas has pixels.
+   * Called by: until(), and the P4-09 checks.
+   * @returns {Promise<{text: number, px: number}>} the host's height, and a sampled pixel count
+   */
   const drawn = () => page.evaluate(() => {
     const host = document.querySelector(".viewer-surface > div");
     const c = document.querySelector(".viewer-surface canvas");
@@ -105,9 +129,16 @@ try {
     }
     return { text: host ? host.getBoundingClientRect().height : 0, px };
   });
+  /** Whether a reading shows any content. Called by: until() and the P4-09 checks. */
   const isDrawn = (r) => r.text > 0 || r.px > 0;
-  // Wait for blank (want false), or for the whole page to be back (want true:
-  // as tall, or as many pixels, as before).
+  /**
+   * Wait for blank (want false), or for the whole page to be back (want true:
+   * as tall, or as many pixels, as before).
+   * Called by: the P4-09 checks. Compares with `before`, the first reading, declared below.
+   * @param {boolean} want - whether content should be drawn
+   * @param {number} [ms] - how long to try
+   * @returns {Promise<{text: number, px: number}>} the last reading, wanted or not
+   */
   const until = async (want, ms = 5000) => {
     const end = Date.now() + ms;
     const done = (r) => (want ? r.text >= before.text && r.px >= before.px && isDrawn(r) : !isDrawn(r));
@@ -126,8 +157,11 @@ try {
     refocused.text >= before.text && refocused.px >= before.px,
     `before ${JSON.stringify(before)}, blurred ${JSON.stringify(blurred)}, back ${JSON.stringify(refocused)}`);
 
-  // Headless Chrome never hides a background tab, so play the browser's part:
-  // report the tab hidden, fire visibilitychange, then visible again.
+  /**
+   * Headless Chrome never hides a background tab, so play the browser's part: report the tab
+   * hidden (or visible again) and fire visibilitychange. Called by: the tab switch check.
+   * @param {boolean} h - whether the tab is hidden
+   */
   const setHidden = (h) => page.evaluate((hide) => {
     Object.defineProperty(document, "hidden", { configurable: true, get: () => hide });
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hide ? "hidden" : "visible") });
@@ -251,8 +285,15 @@ try {
 console.log(results.join("\n"));
 console.log(`artifacts: ${out}`);
 
-// Toolbar menus: the actions sit under "Copy to…", "Share with…" and "Print…".
-// True if the menu item is off (or the whole menu button is).
+/**
+ * Toolbar menus: the actions sit under "Copy to…", "Share with…" and "Print…".
+ * True if the menu item is off (or the whole menu button is).
+ * Called by: the clip checks above.
+ * @param {import("playwright").Page} page
+ * @param {string} menu - the menu button's name
+ * @param {string} item - the item's name
+ * @returns {Promise<boolean>}
+ */
 async function menuItemDisabled(page, menu, item) {
   const top = page.getByRole("button", { name: menu });
   if (await top.isDisabled()) return true;
@@ -262,6 +303,12 @@ async function menuItemDisabled(page, menu, item) {
   return off;
 }
 
+/**
+ * Open a toolbar menu and choose an item. Called by: the clip checks above.
+ * @param {import("playwright").Page} page
+ * @param {string} menu - the menu button's name
+ * @param {string} item - the item's name
+ */
 async function clickMenuItem(page, menu, item) {
   await page.getByRole("button", { name: menu }).click();
   await page.getByRole("menuitem", { name: item }).click();

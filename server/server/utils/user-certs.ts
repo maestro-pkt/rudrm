@@ -3,8 +3,9 @@
  * Enrolling a person's certificate from the PKI. The server holds no CA key:
  * it only checks that what is uploaded really is a client certificate from a
  * user CA of the trust directory, for this person, and still good. A private
- * key in the upload is refused, never stored. Called by
- * api/admin/users/[id]/certs.post.ts and api/me/certs.post.ts; the CA and CRL
+ * key in the upload is refused, never stored. Used by
+ * api/admin/users/[id]/certs.post.ts, api/me/certs.post.ts and
+ * utils/demo-enroll.ts; the CA and CRL
  * are reread per enrollment so a fresh revocation or issuer is seen at once.
  */
 import { X509Certificate } from "node:crypto";
@@ -13,12 +14,19 @@ import { db } from "../db/index.ts";
 import { certs } from "../db/schema.ts";
 import { issuerOf, issuers, revocationOf } from "./trust.ts";
 
+// id-kp-clientAuth. Node's `keyUsage` lists the extended usages.
 const CLIENT_AUTH = "1.3.6.1.5.5.7.3.2";
 
-/** The email shape a person record must match (also enforced in api/admin/users). */
+/**
+ * The email shape a person record must match (also used by api/admin/users/index.post.ts and
+ * utils/demo-enroll.ts).
+ */
 export const EMAIL_RE = /^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})+$/;
 
-/** The facts an accepted certificate enrolls: fingerprint, serial, subject, validity window, public key. */
+/**
+ * The facts an accepted certificate enrolls: issuer, fingerprint, serial, subject, validity window,
+ * public key.
+ */
 export type CertInfo = {
   issuer: string;
   fingerprintSha256: string;
@@ -32,7 +40,10 @@ export type CertInfo = {
 /** Certificate check outcome: the enrollment facts, or the HTTP status + reason to answer with. */
 export type CertCheckResult = { ok: true; info: CertInfo } | { ok: false; status: 400 | 409; reason: string };
 
-/** The CN of a DN string (Node renders multi-line "CN=..."), if present. */
+/**
+ * The CN of a DN string (Node renders multi-line "CN=..."), if present.
+ * Called by: checkUserCertificate().
+ */
 function commonName(subject: string): string | undefined {
   return subject.split("\n").find((l) => l.startsWith("CN="))?.slice(3);
 }
@@ -41,11 +52,13 @@ function commonName(subject: string): string | undefined {
  * Checks an uploaded user certificate (async: reads the issuer cert + CRL,
  * checks the certs table for duplicates): exactly one PEM cert, no private
  * key, issued by our CA for this email, clientAuth, in date, not revoked.
+ * Called by: api/admin/users/[id]/certs.post.ts, api/me/certs.post.ts and demoEnroll().
  * @param pem - the uploaded PEM text.
  * @param email - the person it must be for (its CN).
  * @returns the enrollment info, or { status, reason } (400 shape, 409 duplicate).
  */
 export async function checkUserCertificate(pem: string, email: string): Promise<CertCheckResult> {
+  /** A refusal with status 400. */
   const bad = (reason: string): CertCheckResult => ({ ok: false, status: 400, reason });
   if (typeof pem !== "string" || !pem.trim()) return bad("certificate is required");
   if (/PRIVATE KEY/.test(pem)) return bad("that file holds a private key; upload only the .crt (the key stays with the person)");

@@ -12,6 +12,7 @@ import type { TLSSocket, PeerCertificate } from "node:tls";
  * (utils/auth.ts on top of it). Exemptions are exact: device-signed paths
  * (attestation/enrollment, authenticated in utils/device-auth.ts) and public
  * paths (/, /favicon.ico, /api/session, /_nuxt/*) carry no data or keys.
+ * Routes and utils import the MtlsContext type from here.
  */
 import { defineEventHandler, createError } from "h3";
 import { eq } from "drizzle-orm";
@@ -22,6 +23,7 @@ import { demoEnroll } from "../utils/demo-enroll";
 import { issuerOf, revocationOf } from "../utils/trust";
 import { pqRevokedSerials } from "../utils/cert-standing";
 
+/** The PKI folder: PKI_OUT in the containers, the checkout's pki/out in development. */
 const PKI_OUT = process.env.PKI_OUT ?? join(process.cwd(), "..", "pki", "out");
 
 /** The identity mtls.ts established for a request: hierarchy + cert fingerprint, with userId (browser) or deviceId (agent). */
@@ -42,7 +44,9 @@ type Issued = { ok: true; hierarchy: "classical" | "pq" } | { ok: false; reason:
  * carry any name), that it is one for people or the PQ one, and that the cert
  * isn't on that issuer's CRL. The TLS layer's chain check doesn't say either:
  * any CA under the same root passes it, and it never consults a CRL.
+ * Called by: checkClientCert().
  * @param peer - the peer certificate from the TLS socket.
+ * @returns the hierarchy, or the reason for refusal.
  */
 function issuedBy(peer: PeerCertificate): Issued {
   const cert = new X509Certificate(peer.raw);
@@ -68,7 +72,7 @@ function issuedBy(peer: PeerCertificate): Issued {
 // (utils/device-auth.ts: a single-use nonce signed with the device's ML-DSA
 // key, verified against its enrolled public key) and must never be relaxed
 // further than that. Exact paths, not a prefix. The clip routes
-// (/api/clip/{pending,redeem,lease}) are device-signed too, but since
+// (/api/clip/{pending,redeem,read,lease}) are device-signed too, but since
 // 2026-12-10 they also need the person's own (ECDSA) client cert, which
 // rudrm-agent takes from the Windows certificate store: mTLS says who, the
 // device signature says which machine.
@@ -81,7 +85,10 @@ const DEVICE_SIGNED_PATHS = new Set([
   "/api/enroll/challenge",
 ]);
 
-/** Whether `url` (query stripped, trailing slashes trimmed) is an exact device-signed path. */
+/**
+ * Whether `url` (query stripped, trailing slashes trimmed) is an exact device-signed path.
+ * Called by: the middleware below.
+ */
 function isDeviceSignedPath(url: string): boolean {
   return DEVICE_SIGNED_PATHS.has((url.split("?")[0] ?? "").replace(/\/+$/, ""));
 }
@@ -94,7 +101,10 @@ function isDeviceSignedPath(url: string): boolean {
 const PUBLIC_PATHS = new Set(["/", "/favicon.ico", "/api/session"]);
 const PUBLIC_PREFIXES = ["/_nuxt/"];
 
-/** Whether `path` needs no certificate at all (landing page, its assets, /api/session). */
+/**
+ * Whether `path` needs no certificate at all (landing page, its assets, /api/session).
+ * Called by: the middleware below.
+ */
 function isPublicPath(path: string): boolean {
   return PUBLIC_PATHS.has(path) || PUBLIC_PREFIXES.some((p) => path.startsWith(p));
 }
@@ -107,7 +117,10 @@ export type CertCheck = { ok: true; context: MtlsContext } | { ok: false; reason
  * Checks: a peer cert was presented and chains (TLS layer, rejectUnauthorized
  * off in server.mjs so this can answer), a users or PQ issuer, serial not on
  * that issuer's CRL, and fingerprint enrolled for an active owner.
+ * For a public demo it may enroll the person first (utils/demo-enroll.ts).
+ * Called by: the middleware below.
  * @param socket - the request's TLS socket.
+ * @returns the identity, or the reason for refusal.
  */
 export async function checkClientCert(socket: TLSSocket): Promise<CertCheck> {
   const cert = socket.getPeerCertificate?.(true);
@@ -127,6 +140,7 @@ export async function checkClientCert(socket: TLSSocket): Promise<CertCheck> {
   const { hierarchy } = issued;
 
   const fingerprint = cert.fingerprint256.replace(/:/g, "").toUpperCase();
+  /** The certs row for this certificate, if any. Called by: the two lookups below. */
   const enrolled = () => db.select().from(certs).where(eq(certs.fingerprintSha256, fingerprint)).limit(1);
   let [certRow] = await enrolled();
   if (!certRow && hierarchy === "classical") {
@@ -143,7 +157,11 @@ export async function checkClientCert(socket: TLSSocket): Promise<CertCheck> {
   return { ok: true, context: { hierarchy, fingerprint, ownerType: "device", deviceId: certRow.ownerId } };
 }
 
-/** Middleware: authenticates the client cert (401 on failure), except device-signed/public paths and Nuxt's internal error render (see module note). */
+/**
+ * Middleware: authenticates the client cert (401 on failure), except device-signed/public paths and
+ * Nuxt's internal error render (see module note).
+ * Called by: Nitro, for each request.
+ */
 export default defineEventHandler(async (event) => {
   const path = (event.node.req.url ?? "").split("?")[0] ?? "";
   if (isDeviceSignedPath(path)) {

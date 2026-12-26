@@ -51,15 +51,18 @@ export type DrmEvent = RevokeEvent | ExtensionRequestEvent | ExtensionDecidedEve
 /** A subscriber callback for one user's events. */
 type Listener = (event: DrmEvent) => void;
 
+/** Open listeners by user id; a user with none has no entry. */
 const subscribers = new Map<string, Set<Listener>>();
 
-// Bounded SSE connections per user (T-32): one viewer + layout tabs need a
-// handful; an unbounded count is a memory/DoS vector. 0 = unlimited.
-/** Maximum simultaneous SSE connections per user (0 = unlimited). */
+/**
+ * Maximum simultaneous SSE connections per user (0 = unlimited). One viewer plus layout tabs need a
+ * handful; without a bound the count is a memory/DoS vector (T-32).
+ */
 export const SSE_MAX_PER_USER = Number(process.env.SSE_MAX_PER_USER ?? 5);
 
 /**
  * How many SSE connections `userId` currently holds.
+ * Called by: subscribe().
  * @param userId - the user to count.
  */
 export function connectionCount(userId: string): number {
@@ -68,6 +71,7 @@ export function connectionCount(userId: string): number {
 
 /**
  * Subscribes `listener` to `userId`'s events.
+ * Called by: api/events.get.ts, for each open stream.
  * @param userId - whose events to receive.
  * @param listener - called with each published event.
  * @returns an unsubscribe function, or null when the per-user cap is reached (caller answers 429).
@@ -88,6 +92,8 @@ export function subscribe(userId: string, listener: Listener): (() => void) | nu
 
 /**
  * Delivers `event` to every current subscriber of `userId` (no-op if none).
+ * Called by: revokeLicense() in utils/revoke.ts, and the extension-request and print-request
+ * routes.
  * @param userId - the recipient user.
  * @param event - the push payload.
  */

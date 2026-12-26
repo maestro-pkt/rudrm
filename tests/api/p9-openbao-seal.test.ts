@@ -1,6 +1,11 @@
-// OpenBao unseals itself with a key kept outside the data directory, and keeps no root token
-// (deploy/openbao, site/install/key-backends.md "OpenBao's own keys"). Runs OpenBao's services
-// alone in a throwaway Compose project, because the suite's own stack uses the file KEK.
+/**
+ * @module tests/api/p9-openbao-seal.test
+ * OpenBao unseals itself with a key kept outside the data directory, and keeps no root token
+ * (deploy/openbao, site/install/key-backends.md "OpenBao's own keys"). Runs OpenBao's services
+ * alone in a throwaway Compose project, because the suite's own stack uses the file KEK.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack. It needs docker.
+ */
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,18 +14,34 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CONTAINERS, PKI_OUT, REPO } from "../lib/drm.mjs";
 import { dockerAvailable } from "./util";
 
+/** The throwaway Compose project's name. */
 const PROJECT = "rudrm-test-bao";
+/** Where the compose files are. */
 const DEPLOY = join(REPO, "deploy");
+/** The OpenBao image that docker-compose.yml pins. */
 const IMAGE = /image: (\S*openbao\/openbao:\S+)/.exec(readFileSync(join(DEPLOY, "docker-compose.yml"), "utf8"))![1];
 /** The suite's own server image: it holds the code under test. */
 const SERVER_IMAGE = CONTAINERS.nuxtMtls.replace(/-1$/, "");
+/** Holds every test's directory, removed at the end. */
 const root = mkdtempSync(join(tmpdir(), "rudrm-bao-"));
+/** The running test's own directory: data/ and keys/. */
 let dir = "";
+/** Numbers those directories. */
 let runs = 0;
 /** Set only where Postgres runs too: OpenBao then manages the server's database password. */
 let dbPassword = "";
 
+/**
+ * A path in the test's directory.
+ * Called by: the helpers and tests throughout this file.
+ */
 const at = (...p: string[]) => join(dir, ...p);
+/**
+ * Runs docker with the settings of the throwaway project. Never throws: callers look at `status`.
+ * Called by: compose(), asServer(), inDir(), oldStore(), psql() and server().
+ *
+ * @param input - its stdin.
+ */
 const run = (args: string[], input?: string) =>
   spawnSync("docker", args, {
     encoding: "utf8", input, cwd: DEPLOY, timeout: 120_000,
@@ -30,9 +51,16 @@ const run = (args: string[], input?: string) =>
       OPENBAO_DB_PASSWORD: dbPassword,
     },
   });
+/**
+ * `docker compose` on the throwaway project, with the openbao profile.
+ * Called by: start(), oldStore(), afterEach, P9-122, P9-124 and P9-126.
+ */
 const compose = (...args: string[]) =>
   run(["compose", "-p", PROJECT, "--env-file", "local-openbao.env", "--profile", "openbao", ...args]);
-/** Starts OpenBao, runs its init job to the end and returns what the jobs said. */
+/**
+ * Starts OpenBao, runs its init job to the end and returns what the jobs said.
+ * Called by: again(), P9-122, P9-123, P9-124, P9-125 and P9-126.
+ */
 function start(): { ok: boolean; log: string } {
   compose("rm", "-fs", "openbao-keys", "openbao-init");
   const up = compose("up", "-d", "--wait", "openbao");
@@ -40,7 +68,13 @@ function start(): { ok: boolean; log: string } {
   const log = compose("logs", "--no-log-prefix", "openbao-keys", "openbao-init").stdout;
   return { ok: init.status === 0, log };
 }
-/** Runs `bao` as the RUDRM server: over the network, with its certificate. */
+/**
+ * Runs `bao` as the RUDRM server: over the network, with its certificate.
+ * Called by: encrypt(), decrypt(), creds(), P9-122 and P9-123.
+ *
+ * @param script - shell commands; BAO_TOKEN is already the server's.
+ * @returns everything it printed.
+ */
 function asServer(script: string): string {
   const r = run(["run", "--rm", "--network", `${PROJECT}_default`, "-v", `${at("data", "openbao_certs")}:/certs:ro`,
     "-e", "BAO_ADDR=https://openbao:8200", "-e", "BAO_CACERT=/certs/ca-bundle.pem",
@@ -49,13 +83,31 @@ function asServer(script: string): string {
     `export BAO_TOKEN=$(bao write -field=token auth/cert/login name=rudrm-server); ${script}`]);
   return (r.stdout + r.stderr).trim();
 }
+/**
+ * "hello", encrypted with the KEK.
+ * Called by: P9-122.
+ */
 const encrypt = () => asServer("bao write -field=ciphertext transit/encrypt/rudrm-kek plaintext=aGVsbG8=");
+/**
+ * A ciphertext's plaintext in base64, or the error.
+ * Called by: P9-122 and P9-123.
+ */
 const decrypt = (c: string) => asServer(`bao write -field=plaintext transit/decrypt/rudrm-kek ciphertext=${c}`);
-/** Files the containers wrote may belong to other users, so a container reads and deletes them. */
+/**
+ * Files the containers wrote may belong to other users, so a container reads and deletes them.
+ * Called by: again(), afterEach, P9-123 and P9-125.
+ *
+ * @param script - shell commands, with the test's directory at /d.
+ */
 const inDir = (script: string) =>
   run(["run", "--rm", "-v", `${dir}:/d`, "--entrypoint", "sh", "alpine/openssl:latest", "-c", script]);
 
-/** A store as RUDRM made it before 2026-12-23: Shamir seal, init.json in the data directory. */
+/**
+ * A store as RUDRM made it before 2026-12-23: Shamir seal, init.json in the data directory.
+ * Called by: P9-123 and P9-125.
+ *
+ * @returns a ciphertext made with its KEK, to open after the move.
+ */
 function oldStore(): string {
   for (const d of ["openbao_data", "openbao_init"]) mkdirSync(at("data", d), { recursive: true });
   const hcl = readFileSync(join(DEPLOY, "openbao", "openbao.hcl"), "utf8").replace(/\r/g, "").replace(/^seal "static" \{[^}]*\}\n/m, "");
@@ -92,6 +144,7 @@ describe.skipIf(!dockerAvailable())("P9 OpenBao's own keys", () => {
     expect(c).toMatch(/^vault:v1:/);
     expect(compose("restart", "openbao").status).toBe(0);
     expect(compose("up", "-d", "--wait", "--no-deps", "openbao").status).toBe(0);
+    // A synchronous wait of 4 seconds, for OpenBao to be ready to serve after its unseal.
     execFileSync(process.execPath, ["-e", "setTimeout(()=>{},4000)"]);
     expect(decrypt(c)).toBe("aGVsbG8=");
     // Making a root token is refused on the network listener.
@@ -131,6 +184,10 @@ describe.skipIf(!dockerAvailable())("P9 OpenBao's own keys", () => {
     expect(moved.ok, moved.log).toBe(true);
     expect(moved.log).toContain("set aside a different recovery.key");
     expect(moved.log).toContain("replaced the recovery key");
+    /**
+     * Starts it once more with a configuration that counts as changed, which needs the recovery
+     * key.
+     */
     const again = () => { inDir("echo changed > /d/data/openbao_state/configured"); return start(); };
     expect(again().log).toContain("made a temporary root token from recovery.key");
     const oldKey = /"unseal_keys_b64": \[\s*"([^"]+)"/.exec(old)![1];
@@ -141,6 +198,10 @@ describe.skipIf(!dockerAvailable())("P9 OpenBao's own keys", () => {
   it("P9-126 the server signs in to Postgres with a password OpenBao changes, and can't edit the audit log", () => {
     dbPassword = "test-rotator";
     expect(compose("up", "-d", "--wait", "postgres").status).toBe(0);
+    /**
+     * Runs SQL as a role over the network, where its password is needed; returns output or the
+     * error.
+     */
     const psql = (sql: string, user = "drm", password = "drm") => {
       const r = run(["exec", "-i", "-e", `PGPASSWORD=${password}`, `${PROJECT}-postgres-1`, "sh", "-c",
         `psql -XAtq -v ON_ERROR_STOP=1 -h "$(hostname -i)" -U ${user} -d drm`], sql);
@@ -152,6 +213,11 @@ describe.skipIf(!dockerAvailable())("P9 OpenBao's own keys", () => {
     expect(first.ok, first.log).toBe(true);
     expect(first.log).toContain("changes the server's database password daily");
 
+    /**
+     * The server's current database password, which OpenBao gives to the server alone.
+     *
+     * @param sh - shell commands to run first.
+     */
     const creds = (sh = "") => asServer(`${sh} bao read -field=password database/static-creds/rudrm-app`).split("\n").pop()!;
     const before = creds();
     expect(psql("insert into audit_log(x) values (1) returning id", "rudrm_app", before)).toBe("1");
@@ -162,8 +228,11 @@ describe.skipIf(!dockerAvailable())("P9 OpenBao's own keys", () => {
     expect(psql("select * from users", "rudrm_rotator", dbPassword)).toMatch(/permission denied/);
     expect(psql("alter role drm password 'x'", "rudrm_rotator", dbPassword)).toMatch(/permission denied/);
 
-    // The server's own connection code: an open connection outlives a change, a new one gets the
-    // new password, and a password Postgres no longer knows is replaced.
+    /**
+     * The server's own connection code: an open connection outlives a change, a new one gets the
+     * new password, and a password Postgres no longer knows is replaced.
+     * @param code - runs with `db`, `rotate()` and `me()` (account and connection) in scope.
+     */
     const server = (code: string) => {
       const r = run(["run", "--rm", "-i", "--network", `${PROJECT}_default`, "-v", `${at("data", "openbao_certs")}:/openbao-certs:ro`,
         "-e", "DATABASE_URL=postgresql://rudrm_app@postgres:5432/drm", "-e", "OPENBAO_ADDR=https://openbao:8200",

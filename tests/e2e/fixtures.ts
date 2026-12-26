@@ -1,23 +1,57 @@
+/**
+ * @module tests/e2e/fixtures
+ *
+ * Shared fixtures for the Playwright specs in this directory: a page signed in with a
+ * test-PKI client certificate (`as`), the `problems` collector, and small helpers for the
+ * database, screenshots and in-page fetch. Every spec here imports `test` and `expect` from
+ * this file rather than from @playwright/test. playwright.config.ts has already provisioned
+ * the stack and set the environment that lib/drm.mjs reads when this file loads.
+ */
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { test as base, expect, type Page, type TestInfo } from "@playwright/test";
 import { CONTAINERS, PKI_OUT, SERVER } from "../lib/drm.mjs";
 
+/** Playwright's `expect`, re-exported so that specs need one import. */
 export { expect };
+/**
+ * Origin of the server under test (scheme, host and port, no trailing slash).
+ * Used by: `as` below and csrf.spec.ts.
+ */
 export const ORIGIN: string = SERVER.origin;
 
-/** A query against the test Postgres container (what the API tests do with psql in api/util.ts). */
+/**
+ * A query against the test Postgres container (what the API tests do with psql in api/util.ts).
+ * Called by: the specs that move dates, read licenses or check rows (annotations, csrf,
+ * extension-requests, viewer-lifecycle).
+ * @param sql - one statement, run as the owner role `drm`
+ * @returns trimmed, unaligned, tuples-only output
+ * @throws if docker or psql exits non-zero
+ */
 export const psql = (sql: string): string =>
   execFileSync("docker", ["exec", CONTAINERS.postgres, "psql", "-U", "drm", "-d", "drm", "-tAc", sql], { encoding: "utf8" }).trim();
 
-/** Save a full-page screenshot into the test's output folder (and the HTML report). */
+/**
+ * Save a full-page screenshot into the test's output folder (and the HTML report).
+ * Called by: the specs, at the points a person would want to look at.
+ * @param page - page to capture
+ * @param testInfo - the running test, which owns the output folder
+ * @param name - file name without extension, and the attachment's name
+ */
 export async function shot(page: Page, testInfo: TestInfo, name: string) {
   const path = testInfo.outputPath(`${name}.png`);
   await page.screenshot({ path, fullPage: true });
   await testInfo.attach(name, { path, contentType: "image/png" });
 }
 
-/** fetch() from inside the page, so the browser's own certificate is used. */
+/**
+ * fetch() from inside the page, so the browser's own certificate is used.
+ * Called by: creator.spec.ts and annotations.spec.ts.
+ * @param page - a page already on the server's origin (the request is same-origin)
+ * @param path - path to request
+ * @param init - method and JSON body; leave out for a GET
+ * @returns the status, and the parsed JSON or null
+ */
 export const api = (page: Page, path: string, init?: { method: string; body?: unknown }) =>
   page.evaluate(
     async ([p, i]) => {
@@ -27,6 +61,7 @@ export const api = (page: Page, path: string, init?: { method: string; body?: un
     [path, init] as const,
   );
 
+/** What `as` accepts besides the person. */
 type Options = {
   /** Regexes for console errors and HTTP errors that are expected and shouldn't count as problems. */
   allow?: RegExp[];
@@ -36,6 +71,7 @@ type Options = {
   quiet?: boolean;
 };
 
+/** Playwright's `test` with this suite's two fixtures, `as` and `problems`. */
 export const test = base.extend<{
   /**
    * A page in a fresh browser context presenting `who`'s test-PKI certificate
@@ -44,6 +80,7 @@ export const test = base.extend<{
    * errors and HTTP 4xx/5xx land in `problems`.
    */
   as: (who: string | null, options?: Options) => Promise<Page>;
+  /** What went wrong in the pages of this test. Specs assert it is empty at the end. */
   problems: string[];
 }>({
   problems: async ({}, use) => {

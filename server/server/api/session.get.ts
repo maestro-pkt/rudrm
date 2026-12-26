@@ -15,6 +15,12 @@ import { issuers } from "../utils/trust";
  * connection's cert says we are, and why not if it failed; reports only the
  * caller's own identity, never content. The landing page's sign-in state.
  * `outdated`: this certificate's CA is being replaced (utils/rekey.ts).
+ *
+ * Called by: useSession() in app/composables/useSession.ts, onMounted in app/pages/viewer/[id].vue, and
+ * DeviceApi::signed_in() in agent/src/device_api.rs.
+ * @returns `{ signedIn: false, reason }`, or `{ signedIn: true, outdated, email, userNumber,
+ *   displayName,
+ *   isAdmin, canCreate }`. Never throws for a missing or refused certificate.
  */
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;

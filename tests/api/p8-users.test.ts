@@ -1,20 +1,36 @@
-// site/verify/test-plan.md phase 8, P8-50 to P8-58 - user numbers, adding a person,
-// enrolling a certificate issued outside the server by the PKI, and
-// removing a person. Certificates are issued for real by the script, in the
-// alpine/openssl container, against the test PKI (site/configure/people.md).
+/**
+ * @module tests/api/p8-users.test
+ * site/verify/test-plan.md phase 8, P8-50 to P8-58 - user numbers, adding a person,
+ * enrolling a certificate issued outside the server by the PKI, and
+ * removing a person. Certificates are issued for real by the PKI's testkit, in
+ * its container, from the test PKI's users CA (site/configure/people.md).
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { http, PKI_OUT, emails, PKI_USER_DOMAIN} from "../lib/drm.mjs";
 import { createContent, expectStatus, getJson, license, psql, userPki } from "./util";
 
+/** Makes this run's addresses unique. */
 const stamp = Date.now().toString(36);
 const dave = `dave.${stamp}@${PKI_USER_DOMAIN}`; // added, enrolled, then removed
 const erin = `erin.${stamp}@${PKI_USER_DOMAIN}`; // revoked at the CA before enrollment
-const as = (email: string) => email as any; // http() takes a who; an email loads users/<email>.crt
+/**
+ * An email as an identity: http() then loads users/<email>.crt. The cast gets it past the Who type.
+ * Called by: P8-53, P8-56 and P8-57.
+ */
+const as = (email: string) => email as any;
+/**
+ * A person's certificate as PEM.
+ * Called by: P8-54, P8-55, P8-56 and P8-57.
+ */
 const crt = (name: string) => readFileSync(join(PKI_OUT, "web", "users", `${name}.crt`), "utf8");
 
+/** dave's user id, once P8-51 has added him. */
 let daveId = "";
+/** erin's. */
 let erinId = "";
 
 describe("P8 user numbers", () => {
@@ -78,6 +94,7 @@ describe("P8 adding and removing people", () => {
   });
 
   it("P8-54 enrollment refuses keys, other people's and foreign certificates", async () => {
+    /** Enrolls something as dave's certificate. */
     const post = (certificate: unknown, who = "alice") =>
       http(who as any, "POST", `/api/admin/users/${daveId}/certs`, { certificate });
     expectStatus(await post(crt(dave), "bob"), 403);

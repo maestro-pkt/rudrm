@@ -10,6 +10,7 @@ import { appendAudit } from "../../utils/audit.ts";
 import { evaluateBootLog } from "../../utils/boot-log.ts";
 import { authenticateDevice, checkQuote, type DeviceSignedFields } from "../../utils/device-auth.ts";
 
+/** Longest accepted `log` in base64 characters (about 1.1 MB decoded), checked before decoding. */
 const MAX_LOG_BASE64 = 1_500_000;
 
 /**
@@ -26,6 +27,9 @@ const MAX_LOG_BASE64 = 1_500_000;
  * unreadable log; auth failures come from authenticateDevice. Side effects:
  * devices.bootPcrDigest/bootProblems/bootReportedAt update in one tx, and
  * a "device.boot_rejected" audit row only on a verdict change.
+ *
+ * Called by: report_boot() in agent/src/enroll_client.rs, from the device service's boot_loop().
+ * @returns `{ recorded: true, reasons }`; no reasons means the boot passed.
  */
 export default defineEventHandler(async (event) => {
   const body = await readBody<DeviceSignedFields & { log?: unknown }>(event);
@@ -33,6 +37,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: "log: base64 of at most 1 MiB is required" });
   }
   const log = Buffer.from(body.log, "base64");
+  // agent/src/enroll_client.rs's boot_purpose() builds the identical string - change both together.
   const purpose = `boot\n${createHash("sha256").update(log).digest("hex")}`;
   const { device } = await authenticateDevice(body, purpose, { bootReport: true });
   const quote = checkQuote(device, body, purpose);

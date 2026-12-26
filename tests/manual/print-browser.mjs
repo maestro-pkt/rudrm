@@ -1,16 +1,23 @@
-// Print requests in a real Chrome/Edge (2026-12-16): bob asks from the viewer
-// (justification dialog), alice approves on Requests (a clean print asks
-// "are you sure?"), bob is notified and the Print button appears.
-// Prerequisites: stack up and seeded; `playwright` via PLAYWRIGHT_HOME (see
-// viewer-browser.mjs). Does NOT drive an actual print (P12-25 stays manual) -
-// it verifies the request/approve/notify/button flow only.
-//   PLAYWRIGHT_HOME=<dir with playwright> node tests/manual/print-browser.mjs [--channel msedge] [--headed]
+/**
+ * @module tests/manual/print-browser
+ *
+ * Print requests in a real Chrome/Edge: bob asks from the viewer
+ * (justification dialog), alice approves on Requests (a clean print asks
+ * "are you sure?"), bob is notified and the Print button appears.
+ * Prerequisites: stack up and seeded; `playwright` via PLAYWRIGHT_HOME (see
+ * viewer-browser.mjs). Does NOT drive an actual print (P12-25 stays manual) -
+ * it verifies the request/approve/notify/button flow only.
+ *   PLAYWRIGHT_HOME=<dir with playwright> node tests/manual/print-browser.mjs [--channel msedge] [--headed]
+ *
+ * tests/e2e/print.spec.ts is the Playwright Test version of this check.
+ */
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { http, fixture, SERVER, PKI_OUT} from "../lib/drm.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+/** `playwright` from PLAYWRIGHT_HOME when that is set: ES modules ignore NODE_PATH. */
 const { chromium } = createRequire(
   process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
 )("playwright");
@@ -18,7 +25,12 @@ const { chromium } = createRequire(
 
 const args = process.argv.slice(2);
 const channel = args.includes("--channel") ? args[args.indexOf("--channel") + 1] : "chrome";
-/** Print one check (id padded for alignment); a failure sets a non-zero exit code. */
+/**
+ * Print one check (id padded for alignment); a failure sets a non-zero exit code.
+ * Called by: the steps below.
+ * @param {string} id - the test plan row and what it says
+ * @param {boolean} cond - whether it passed
+ */
 const ok = (id, cond) => { console.log(`${id.padEnd(50)} ${cond ? "PASS" : "FAIL"}`); if (!cond) process.exitCode = 1; };
 
 const TITLE = `Print check ${Date.now()}`;
@@ -29,7 +41,12 @@ const res = await http("alice", "POST", "/api/content", fixture("text-basic.json
 const itemId = res.data.id;
 
 const browser = await chromium.launch({ channel, headless: !args.includes("--headed") });
-/** Fresh page as `who` (test-PKI cert via clientCertificates). */
+/**
+ * Fresh page as `who` (test-PKI cert via clientCertificates).
+ * Called by: the steps below, for bob and for alice.
+ * @param {string} who - a person with a certificate in PKI_OUT/web/users
+ * @returns {Promise<import("playwright").Page>}
+ */
 const as = async (who) => (await browser.newContext({
   ignoreHTTPSErrors: true, viewport: { width: 1280, height: 900 },
   clientCertificates: [{ origin: SERVER, certPath: join(PKI_OUT, "web", "users", `${who}.crt`), keyPath: join(PKI_OUT, "web", "users", `${who}.key`) }],

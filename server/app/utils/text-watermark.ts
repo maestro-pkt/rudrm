@@ -24,6 +24,8 @@
  *   would never wrap (user's choice 2026-12-09; see glyphfont.ts). Every
  *   other printable ASCII character is still PUA, so word boundaries are
  *   visible but a copy still yields gibberish.
+ *
+ * Used by buildFrame() in pages/viewer/[id].vue.
  */
 // Text watermark (Tier D and the protected viewer): the viewer's 7-digit user
 // number, written vertically down both sides of the text, and the same number
@@ -35,12 +37,17 @@
 // page (DevTools on a Tier D browser) can remove it. Image tiles keep their
 // server-side burned-in watermark (server/utils/watermark.ts).
 
+/** International Morse: every digit is five symbols. */
 const MORSE_DIGITS: Record<string, string> = {
   "0": "-----", "1": ".----", "2": "..---", "3": "...--", "4": "....-",
   "5": ".....", "6": "-....", "7": "--...", "8": "---..", "9": "----.",
 };
 
-/** ".---- ..--- ..." for a string of digits (anything else is dropped). */
+/**
+ * ".---- ..--- ..." for a string of digits (anything else is dropped).
+ * Not called at present: morseStrip() draws from MORSE_DIGITS itself.
+ * @param digits - the number
+ */
 export function toMorse(digits: string): string {
   return [...digits].map((d) => MORSE_DIGITS[d]).filter(Boolean).join(" ");
 }
@@ -49,7 +56,12 @@ export function toMorse(digits: string): string {
 // between digits 3, between repeats 7. One unit is UNIT px wide.
 const UNIT = 3;
 
-/** An SVG strip with the number in Morse, as a data: URL, plus its width in px. */
+/**
+ * An SVG strip with the number in Morse, as a data: URL, plus its width in px.
+ * Called by: watermarkStyle(), once per theme.
+ * @param userNumber - the viewer's number
+ * @param color - a CSS color for the marks
+ */
 export function morseStrip(userNumber: string, color: string): { url: string; width: number } {
   const rects: string[] = [];
   let x = 0;
@@ -60,7 +72,7 @@ export function morseStrip(userNumber: string, color: string): { url: string; wi
       // y and height in a 0-100 viewBox stretched to one line box: the strip
       // sits at the bottom of each line, in the gap above the next one.
       rects.push(`<rect x="${x}" y="93" width="${w}" height="4"/>`);
-      x += w + (j < 4 ? UNIT : 0);
+      x += w + (j < 4 ? UNIT : 0); // j is 4 on a digit's last symbol
     });
     x += (i < digits.length - 1 ? 3 : 7) * UNIT;
   });
@@ -75,7 +87,11 @@ export function morseStrip(userNumber: string, color: string): { url: string; wi
 const INK = { light: "17, 17, 17", dark: "242, 242, 238" };
 const LINE = 1.9; // unitless line-height of watermarked text; the Morse tile is one line box tall
 
-/** CSS for the frame and the Morse lines, for a <style> inside the shadow root. */
+/**
+ * CSS for the frame and the Morse lines, for a <style> inside the shadow root.
+ * Called by: buildFrame() in pages/viewer/[id].vue.
+ * @param userNumber - the viewer's number
+ */
 export function watermarkStyle(userNumber: string): string {
   const light = morseStrip(userNumber, `rgba(${INK.light}, 0.38)`);
   const dark = morseStrip(userNumber, `rgba(${INK.dark}, 0.38)`);
@@ -104,7 +120,11 @@ export function watermarkStyle(userNumber: string): string {
 `;
 }
 
-/** The text of one side column: the number, repeated past any page height. */
+/**
+ * The text of one side column: the number, repeated past any page height.
+ * Called by: buildFrame() in pages/viewer/[id].vue, for each side.
+ * @param userNumber - the viewer's number
+ */
 export function sideText(userNumber: string): string {
   return Array.from({ length: 80 }, () => userNumber).join("  ·  ");
 }

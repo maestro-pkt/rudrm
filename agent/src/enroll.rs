@@ -13,7 +13,8 @@
 //! (enroll_client.rs). This file only makes and loads the keys, and protects
 //! the folders they live in.
 
-// Setup that runs as administrator. Much of this file is about not being tricked:
+// This runs as SYSTEM, in the device service (enroll_client.rs and device_service.rs call it).
+// Much of this file is about not being tricked:
 // the key folder lives under ProgramData, where ordinary users can create things
 // (folders, links) before we get there.
 use crate::device_key::DeviceKey;
@@ -22,28 +23,39 @@ use crate::tpm::{tpm_state, TpmAlg, TpmKey, TpmState};
 use serde_json::json;
 use std::path::Path;
 
-/// The key folder: SYSTEM and Administrators only, owned by Administrators.
-// SDDL: O: = owner, D:P = a protected (non-inherited) permission list,
-// BA = Administrators, SY = SYSTEM, BU = Users, FA = full access.
-/// The key-folder DACL: SYSTEM and Administrators, full access, inherited.
+/// Permissions of the key folder: SYSTEM and Administrators only, owned by Administrators, and
+/// inherited by what is made inside it.
+// SDDL: O: = owner, D:P = a protected (non-inherited) permission list, OICI = files and folders
+// inside inherit it, BA = Administrators, SY = SYSTEM, BU = Users, FA = full access.
 pub const KEY_DIR_SDDL: &str = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
 /// `ProgramData\RUDRM` above it (the MSI sets the same): whoever controls it
 /// could swap the key folder or the CA bundle. Users may read.
+// 0x1200a9 = read and execute.
 const PARENT_DIR_SDDL: &str = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)";
 
 /// Both halves of the device key; no TPM half on a machine without a TPM 2.0.
 pub type MachineKeys = (DeviceKey, Option<TpmKey>);
 
+/// Access right: read an object's owner and permissions.
 const READ_CONTROL: u32 = 0x0002_0000;
+/// Access right: change its permissions.
 const WRITE_DAC: u32 = 0x0004_0000;
+/// Access right: change its owner.
 const WRITE_OWNER: u32 = 0x0008_0000;
 
 /// Opens a file or folder itself, never what a link points to.
+///
+/// Called by: system_owned() and protect_dir().
+///
+/// # Errors
+/// `Err` if it can't be opened, or is a link.
 fn open_no_follow(path: &Path, access: u32) -> Result<std::fs::File, String> {
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
     // A "reparse point" is a symlink or junction. These flags open the link itself,
     // so we can see it is one and refuse.
+    /// FILE_FLAG_BACKUP_SEMANTICS (needed to open a folder) | FILE_FLAG_OPEN_REPARSE_POINT.
     const BACKUP_SEMANTICS_OPEN_REPARSE_POINT: u32 = 0x0200_0000 | 0x0020_0000;
+    /// Set in the attributes of every link.
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
     let file = std::fs::OpenOptions::new()
         .access_mode(access)
@@ -58,6 +70,13 @@ fn open_no_follow(path: &Path, access: u32) -> Result<std::fs::File, String> {
 }
 
 /// Refuses anything a user could have put there or could change.
+///
+/// Called by: load_keys() and set_device_id(); EnrolledSigner::load() and log_to()
+/// (device_service.rs); mark_checking() and step() (enroll_client.rs).
+///
+/// # Errors
+/// `Err` if the path can't be opened, is a link, or belongs to anyone but SYSTEM or
+/// Administrators.
 pub fn system_owned(path: &Path) -> Result<(), String> {
     if !crate::service_signer::owned_by_the_system(&open_no_follow(path, READ_CONTROL)?) {
         return Err(format!("{} is not owned by SYSTEM or Administrators; remove it and enrollagain", path.display()));
@@ -66,15 +85,24 @@ pub fn system_owned(path: &Path) -> Result<(), String> {
 }
 
 /// A file with one name only: not a hard link to something else.
+///
+/// Called by: log_to() in device_service.rs.
 pub fn single_link(file: &std::fs::File) -> bool {
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the handle is open while `file` is borrowed, and `info` is a local the call writes
+    // to.
     unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }.is_ok() && info.nNumberOfLinks == 1
 }
 
 /// Writes a file that wasn't there: never through one someone else left.
+///
+/// Called by: make_keys(), make_software_key() and set_device_id().
+///
+/// # Errors
+/// `Err` if the file already exists or can't be written.
 fn write_new(file: &Path, contents: &[u8]) -> Result<(), String> {
     use std::io::Write;
     std::fs::OpenOptions::new()
@@ -85,17 +113,17 @@ fn write_new(file: &Path, contents: &[u8]) -> Result<(), String> {
         .map_err(|e| format!("writing {}: {e}", file.display()))
 }
 
-// The keys of this machine: loaded if they exist (after checking nobody could have
-// planted them), otherwise made. A failed creation leaves nothing behind.
 /// This machine's device keys: loaded if already made, made if not.
 ///
-/// Creation makes the two TPM keys, seals a fresh ML-DSA seed under the RSA
-/// sealing key, proves it unseals, and only then writes anything; a failure
-/// leaves nothing behind.
+/// With a TPM 2.0, creation makes the two TPM keys, seals a fresh ML-DSA seed under the RSA
+/// sealing key, proves it unseals, and only then writes it. Without one, the seed is encrypted by
+/// Windows instead. A failure leaves nothing behind.
+///
+/// Called by: step() in enroll_client.rs.
 ///
 /// # Errors
-/// `Err` if the files fail ownership/link checks, or key creation/sealing fails.
-/// A TPM that is there but doesn't work is an error, never a reason to do without it.
+/// `Err` if the files fail ownership/link checks, or key creation/sealing fails. A TPM that is
+/// there but doesn't work is an error, never a reason to do without it.
 pub fn load_or_create_keys(data_dir: &Path) -> Result<MachineKeys, String> {
     if data_dir.join(SEED_FILE).exists() || data_dir.join(SOFTWARE_SEED_FILE).exists() {
         return load_keys(data_dir);
@@ -122,6 +150,8 @@ pub fn load_or_create_keys(data_dir: &Path) -> Result<MachineKeys, String> {
 
 /// The keys made earlier. A TPM-sealed seed wins: with one there, nothing else is used.
 ///
+/// Called by: load_or_create_keys(), and EnrolledSigner::load() in device_service.rs.
+///
 /// # Errors
 /// `Err` if a user could have planted the files, or the seed can't be opened.
 pub fn load_keys(data_dir: &Path) -> Result<MachineKeys, String> {
@@ -142,13 +172,24 @@ pub fn load_keys(data_dir: &Path) -> Result<MachineKeys, String> {
 }
 
 /// Windows' own encryption for the calling account (SYSTEM, in the service).
+///
+/// `protect`: true encrypts, false decrypts. DPAPI is Windows' data protection API: Windows keeps
+/// the key, one per account.
+///
+/// Called by: make_software_key() and load_keys().
+///
+/// # Errors
+/// `Err` if Windows refuses, for example because another account encrypted the data.
 fn dpapi(data: &[u8], protect: bool) -> Result<zeroize::Zeroizing<Vec<u8>>, String> {
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::{LocalFree, HLOCAL};
     use windows::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
     use zeroize::Zeroize;
+    // The C struct wants a mutable pointer, but the call only reads through it.
     let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr().cast_mut() };
     let mut output = CRYPT_INTEGER_BLOB::default();
+    // SAFETY: `input` points into `data`, which outlives the calls. On success `output` is a
+    // buffer Windows allocated; it is copied, wiped and freed exactly once.
     unsafe {
         if protect {
             CryptProtectData(&input, PCWSTR::null(), None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut output)
@@ -165,6 +206,11 @@ fn dpapi(data: &[u8], protect: bool) -> Result<zeroize::Zeroizing<Vec<u8>>, Stri
 }
 
 /// The two folders the keys live in, taken over from whoever made them.
+///
+/// Called by: make_keys() and make_software_key().
+///
+/// # Errors
+/// `Err` if either folder is a link or can't be taken over.
 fn protect_dirs(data_dir: &Path) -> Result<(), String> {
     // Parent first: once it's protected, the folder under it can't be swapped.
     if let Some(parent) = data_dir.parent() {
@@ -174,10 +220,15 @@ fn protect_dirs(data_dir: &Path) -> Result<(), String> {
 }
 
 /// Adds a hint to permission errors.
+///
+/// Called by: protect_dirs() and make_keys().
 fn elevated(e: String) -> String {
     format!("{e}. The device service has to run as SYSTEM")
 }
 
+/// Makes the key of a machine without a TPM 2.0: the ML-DSA seed only, encrypted by Windows.
+///
+/// Called by: load_or_create_keys().
 fn make_software_key(data_dir: &Path, seed_file: &Path) -> Result<MachineKeys, String> {
     protect_dirs(data_dir)?;
     let (key, seed) = DeviceKey::generate()?;
@@ -186,6 +237,9 @@ fn make_software_key(data_dir: &Path, seed_file: &Path) -> Result<MachineKeys, S
 }
 
 // Folders, then the two TPM keys, then the ML-DSA seed sealed to the TPM.
+/// Makes the keys of a machine with a TPM 2.0.
+///
+/// Called by: load_or_create_keys(), which cleans up if this fails halfway.
 fn make_keys(data_dir: &Path, seed_file: &Path) -> Result<MachineKeys, String> {
     protect_dirs(data_dir)?;
     let sign = TpmKey::open_or_create(SIGN_KEY, TpmAlg::EcdsaP256, true).map_err(elevated)?;
@@ -200,8 +254,9 @@ fn make_keys(data_dir: &Path, seed_file: &Path) -> Result<MachineKeys, String> {
     Ok((key, Some(sign)))
 }
 
-// Once the server has enrolled this machine: record the id it assigned.
 /// Records the device id the server assigned at enrollment in `device.json`.
+///
+/// Called by: adopt() in enroll_client.rs, once the server has enrolled this machine.
 ///
 /// # Errors
 /// `Err` if `id` is not a UUID, the directory is not SYSTEM-owned, or the
@@ -224,11 +279,11 @@ pub fn set_device_id(data_dir: &Path, id: &str) -> Result<(), String> {
     write_new(&file, json!({ "deviceId": id }).to_string().as_bytes())
 }
 
-/// Takes the folder over: owner and DACL, on a handle to the folder itself.
-// Set owner and permissions through an open handle (not the path), so the folder
-// can't be swapped between the check and the change.
-/// Sets owner and DACL on `dir` through a handle opened on the folder itself,
-/// so the folder cannot be swapped between checking and changing it.
+/// Takes the folder over, creating it if needed: sets its owner and DACL (permission list)
+/// through a handle opened on the folder itself, not its path, so the folder cannot be swapped
+/// between checking and changing it.
+///
+/// Called by: protect_dirs(), and a test in device_service.rs.
 ///
 /// # Errors
 /// `Err` if the folder cannot be opened or its security cannot be set.
@@ -249,6 +304,8 @@ pub fn protect_dir(dir: &Path, sddl: &str) -> Result<(), String> {
     let handle = open_no_follow(dir, READ_CONTROL | WRITE_DAC | WRITE_OWNER)?;
     let failed = |e: windows::core::Error| format!("protecting {}: {}", dir.display(), e.message());
     let sddl = HSTRING::from(sddl);
+    // SAFETY: `sddl` outlives the conversion. `owner` and `dacl` point into `sd`, which is freed
+    // once, after their last use.
     unsafe {
         let mut sd = PSECURITY_DESCRIPTOR::default();
         ConvertStringSecurityDescriptorToSecurityDescriptorW(PCWSTR(sddl.as_ptr()), SDDL_REVISION_1, &mut sd, None).map_err(failed)?;
@@ -276,11 +333,15 @@ pub fn protect_dir(dir: &Path, sddl: &str) -> Result<(), String> {
     }
 }
 
+/// They run unelevated: the folders they make are not trusted, which is what they check.
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::path::PathBuf;
 
+    /// A new empty folder for one test.
+    ///
+    /// Called by: the tests below.
     fn temp_dir(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("rudrm-enroll-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -288,6 +349,7 @@ mod tests {
         dir
     }
 
+    /// The id is checked before any file is touched.
     #[test]
     fn set_device_id_refuses_non_uuid_before_touching_disk() {
         let dir = temp_dir("badid");
@@ -298,6 +360,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// No id file is written into a folder a user controls.
     #[test]
     fn set_device_id_refuses_a_folder_nobody_protected() {
         // A user-owned temp folder is not SYSTEM/Administrators-owned (we are
@@ -310,6 +373,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// The stored bytes hide the seed, open again, and don't open when changed.
     #[test]
     fn a_software_seed_is_stored_encrypted_and_opens_again() {
         let seed = [7u8; 32];
@@ -321,6 +385,7 @@ mod tests {
         assert!(dpapi(&changed, false).is_err());
     }
 
+    /// The first content stays.
     #[test]
     fn write_new_refuses_to_overwrite() {
         let dir = temp_dir("writenew");
@@ -331,6 +396,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// The other half, a hard-linked file, is tested in device_service.rs.
     #[test]
     fn single_link_distinguishes_plain_file() {
         let dir = temp_dir("linkcheck");

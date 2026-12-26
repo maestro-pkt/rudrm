@@ -17,18 +17,29 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 
-/** Verifies a chain: on success, the machine's identity (its leaf's first DNS name). */
+/**
+ * The outcome of checkMachineCert(): the machine's identity (its leaf's first DNS name), or why it
+ * was refused. `badSignature`: the leaf's key didn't sign the request.
+ */
 export type MachineCertResult =
   | { ok: true; identity: string }
   | { ok: false; reason: string; badSignature?: true };
 
+/**
+ * A refusal with its reason.
+ * Called by: checkMachineCert().
+ */
 const fail = (reason: string): MachineCertResult => ({ ok: false, reason: `machine certificate: ${reason}` });
 
-/** DER bytes -> PEM (64-column base64), for handing a parsed cert to openssl. */
+/**
+ * DER bytes -> PEM (64-column base64), for handing a parsed cert to openssl.
+ * Called by: checkMachineCert() here and checkEkChain() in utils/ek-cert.ts.
+ */
 export const toPem =(der: Buffer) => `-----BEGIN CERTIFICATE-----\n${der.toString("base64").match(/.{1,64}/g)!.join("\n")}\n-----END CERTIFICATE-----\n`;
 
 /**
  * The leaf's first DNS name, lowercased; undefined if it has none we can use.
+ * Called by: checkMachineCert(), once the chain has verified.
  * @param leaf - the parsed certificate.
  */
 function identityOf(leaf: X509Certificate): string | undefined {
@@ -40,7 +51,9 @@ function identityOf(leaf: X509Certificate): string | undefined {
 }
 
 /**
- * TLS signature encodings: DER ECDSA (P-256/SHA-256, P-384/SHA-384) or RSA-PSS/SHA-256 with a 32-byte salt.
+ * TLS signature encodings: DER ECDSA (P-256/SHA-256, P-384/SHA-384) or RSA-PSS/SHA-256 with a
+ * 32-byte salt.
+ * Called by: checkMachineCert().
  * @param leaf - the certificate whose key claimed to sign.
  * @param signed - the bytes that were signed.
  * @param signature - the claimed signature.
@@ -65,6 +78,8 @@ function signatureVerifies(leaf: X509Certificate, signed: Buffer, signature: Buf
 
 /**
  * Concatenates every file in `dir` with one of `exts` (sorted), read fresh each call (async).
+ * Called by: companyCertsConfigured() and checkMachineCert() here, and checkEkChain() in
+ * utils/ek-cert.ts.
  * @param dir - directory to read.
  * @param exts - filename suffixes to include (e.g. [".crt", ".pem"]).
  */
@@ -73,7 +88,10 @@ export async function readAll(dir: string, exts: string[]): Promise<string> {
   return (await Promise.all(names.map((n) => readFile(join(dir, n), "utf8")))).join("\n");
 }
 
-/** Whether this server accepts company machine certificates at all (a CA is in DEVICE_ENROLL_CA_DIR). */
+/**
+ * Whether this server accepts company machine certificates at all (a CA is in DEVICE_ENROLL_CA_DIR).
+ * Called by: handleEnroll() in utils/enrollment.ts, to word the reason a PC waits.
+ */
 export async function companyCertsConfigured(): Promise<boolean> {
   const dir = process.env.DEVICE_ENROLL_CA_DIR;
   return !!dir && (await readAll(dir, [".crt", ".pem"]).catch(() => "")).trim() !== "";
@@ -82,6 +100,7 @@ export async function companyCertsConfigured(): Promise<boolean> {
 /**
  * Verifies a company machine certificate (async: proof-of-key first, then
  * `openssl verify -crl_check` against the configured CAs/CRLs).
+ * Called by: handleEnroll() in utils/enrollment.ts.
  * @param chainDer - DER certificates, leaf first (client-supplied).
  * @param signed - the bytes the leaf key must have signed (the enrollment request).
  * @param signature - the leaf key's signature over `signed`.
@@ -118,12 +137,16 @@ export async function checkMachineCert(chainDer: Buffer[], signed: Buffer, signa
   try {
     await Promise.all([
       writeFile(join(work, "leaf.pem"), toPem(first)),
+      // openssl refuses an empty -untrusted file, so without intermediates the leaf stands
+      // in.
       writeFile(join(work, "untrusted.pem"), chainDer.slice(1).map(toPem).join("") || toPem(first)),
       writeFile(join(work, "cas.pem"), cas),
       writeFile(join(work, "crls.pem"), crls),
     ]);
     try {
       await run("openssl", [
+        // Without -no-CApath and -no-CAstore, openssl would also trust the system's own
+        // CAs.
         "verify", "-crl_check", "-purpose", "sslclient", "-no-CApath", "-no-CAstore",
         "-CAfile", join(work, "cas.pem"), "-untrusted", join(work, "untrusted.pem"),
         "-CRLfile", join(work, "crls.pem"), join(work, "leaf.pem"),

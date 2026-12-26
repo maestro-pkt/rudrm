@@ -1,8 +1,10 @@
 # The project file: what package.json is to Node. `cargo build` compiles,
 # `cargo test` runs the tests; Cargo.lock pins exact versions.
+# A workspace builds several packages together: this one and the installer page's DLL.
 [workspace]
 members = ["setup-page"]   # the installer's last page (deploy/msi)
 
+# The agent program itself. "edition" is the version of the Rust language rules.
 [package]
 name = "rudrm-agent"
 version = "0.1.0"
@@ -13,7 +15,8 @@ edition = "2021"
 # zeroize: wipes secrets from memory. reqwest: HTTP client. rustls: TLS.
 # tokio: async runtime. serde: converts structs to and from JSON. clap: command
 # line. aes-gcm / hkdf / sha2: symmetric crypto. getrandom: secure random bytes.
-# x509-cert: certificate parsing.
+# x509-cert: certificate parsing. signature: the common sign/verify interface.
+# pem: reads PEM files. base64: binary data as text.
 [dependencies]
 ml-dsa = { version = "0.1.2", features = ["pkcs8", "zeroize"] }
 zeroize = "1"
@@ -37,7 +40,7 @@ x509-cert = { version = "0.3", default-features = false, features = ["std"] }
 
 # Windows only. windows: Microsoft's bindings to the Win32 API (each feature is
 # a group of headers). rustls-cng: TLS with a key held by Windows.
-# webview2-com: the Edge-based web view. windows-service: being a service.
+# windows-service: being a service. webview2-com: the Edge-based web view.
 [target.'cfg(windows)'.dependencies]
 rustls-cng = { version = "0.8", default-features = false, features = ["aws-lc-rs", "logging", "tls12"] }
 webview2-com = "0.39"
@@ -65,6 +68,6 @@ windows = { version = "0.62", features = [
   "Win32_System_Diagnostics_ToolHelp",
 ] }
 
-# Used by the tests only.
+# Used by the tests only: a second ECDSA implementation, to check what the TPM signs.
 [dev-dependencies]
 p256 = { version = "0.14", features = ["ecdsa", "pkcs8"] }

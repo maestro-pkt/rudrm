@@ -18,8 +18,15 @@ import { getEffectiveAccess } from "../../utils/access";
 import { accessWindowEnd } from "../../utils/extensions";
 import { assertUuid } from "../../utils/ids";
 
+/** Longest message to the creator, in characters. */
 const MAX_MESSAGE = 500;
 
+/**
+ * Refuses the request.
+ * Called by: the handler below.
+ * @param statusCode - HTTP status.
+ * @param statusMessage - the reason, shown to the person.
+ */
 function fail(statusCode: number, statusMessage: string): never {
   throw createError({ statusCode, statusMessage });
 }
@@ -31,6 +38,12 @@ function fail(statusCode: number, statusMessage: string): never {
  * expired). User cert. Only time-ended access qualifies; one open request
  * per person/item (unique index catches races). Creator told over SSE;
  * nothing granted until decided. Audited.
+ *
+ * Called by: sendAsk() in app/pages/inbox.vue.
+ * @returns `{ requestId, kind, status, createdAt }`.
+ * @throws 401 without a user certificate; 400 bad body or own item; 403 not addressed, share
+ *   revoked or item not active;
+ *   404 unknown item or share; 409 access not timed out, or already asked.
  */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);

@@ -1,11 +1,17 @@
-// A share's range is validated before any policy check, like POST /api/clip
-// (found by the automated review of the initial commit). Before, a range of
-// an unknown kind skipped both rights checks and failed only at the database
-// enum, as a 500; fractional indices did the same.
+/**
+ * @module tests/api/p9-share-range.test
+ * A share's range is validated before any policy check, like POST /api/clip
+ * (found by the automated review of the initial commit). Before, a range of
+ * an unknown kind skipped both rights checks and failed only at the database
+ * enum, as a 500; fractional indices did the same.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { beforeAll, describe, it } from "vitest";
 import { http, emails} from "../lib/drm.mjs";
 import { createContent, expectStatus } from "./util";
 
+/** alice's item, which bob may share in part. */
 let contentId = "";
 
 describe("P9 share range validation", () => {

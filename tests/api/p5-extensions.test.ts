@@ -1,16 +1,29 @@
-// site/verify/test-plan.md phase 5, P5-20 to P5-28: extension requests (2026-12-12).
-// Someone whose access timed out asks the item's creator for more time; an
-// approval gives only that person a later end (server/utils/extensions.ts).
-// The window is closed by moving content/share dates into the past in
-// Postgres, so no test waits for real time to pass.
+/**
+ * @module tests/api/p5-extensions.test
+ * site/verify/test-plan.md phase 5, P5-20 to P5-28: extension requests (2026-12-12).
+ * Someone whose access timed out asks the item's creator for more time; an
+ * approval gives only that person a later end (server/utils/extensions.ts).
+ * The window is closed by moving content/share dates into the past in
+ * Postgres, so no test waits for real time to pass.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { http, lease, openEvents, emails} from "../lib/drm.mjs";
 import { createContent, expectStatus, getJson, license, psql } from "./util";
 
+/** alice's item, whose window P5-21 closes. */
 let item: Awaited<ReturnType<typeof createContent>>;
+/** bob's share of its first two paragraphs with carol. */
 let shareId: string;
+/** bob's extension request, made in P5-21. */
 let bobReq: string;
+/** carol's, for her share. */
 let carolReq: string;
+/**
+ * An end date for approvals.
+ * Called by: P5-22, P5-23, P5-25 and P5-32.
+ */
 const inAnHour = () => new Date(Date.now() + 3600e3).toISOString();
 
 describe("P5 extension requests", () => {

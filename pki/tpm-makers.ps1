@@ -24,6 +24,8 @@ The PKI folder under pki/. Default: PKI_OUT_DIR, or "out".
 .\pki\tpm-makers.ps1
 #>
 param([ValidatePattern('^[A-Za-z0-9._-]+$')][string]$Out = $(if ($env:PKI_OUT_DIR) { $env:PKI_OUT_DIR } else { 'out' }))
+# Any PowerShell error ends the script. Programs such as docker report errors by exit code instead,
+# so $LASTEXITCODE is checked after them.
 $ErrorActionPreference = 'Stop'
 
 # Microsoft's own link to the current file: https://learn.microsoft.com/windows-server/security/guarded-fabric-shielded-vm/guarded-fabric-install-trusted-tpm-root-certificates
@@ -31,11 +33,13 @@ $source = 'https://go.microsoft.com/fwlink/?linkid=2097925'
 $pki = Join-Path $PSScriptRoot $Out
 if (-not (Test-Path $pki -PathType Container)) { throw "There is no $pki. Build the PKI first." }
 
+# A new temporary folder for the download; "finally" below deletes it whatever happens.
 $work = Join-Path ([IO.Path]::GetTempPath()) "rudrm-tpm-makers-$([Guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory $work | Out-Null
 try {
   $cab = Join-Path $work 'TrustedTpm.cab'
   Invoke-WebRequest $source -OutFile $cab -TimeoutSec 120
+  # Windows PowerShell (before version 6) has no $IsWindows, but it only runs on Windows.
   if ($IsWindows -or $PSVersionTable.PSVersion.Major -lt 6) {
     $signature = Get-AuthenticodeSignature $cab
     if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|, )O=Microsoft Corporation(,|$)') {
@@ -44,6 +48,10 @@ try {
   }
   # The Microsoft folder is left out: those sign attestation identities, not TPMs, and are most of the file.
   # A few STMicroelectronics certificates have a malformed serial number that OpenSSL refuses; they are skipped.
+  # The shell script the container runs. A .cab is Microsoft's archive format. Each certificate is
+  # read as PEM (text) or else as DER (binary) and written as PEM. A count below 100 is treated as a
+  # failure, and the result is renamed into place only when complete, so the server never reads half
+  # a file. The files get the owner of the PKI folder instead of root.
   $convert = @'
 set -e
 apk add -q --no-progress cabextract openssl

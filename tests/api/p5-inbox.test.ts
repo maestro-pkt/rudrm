@@ -1,13 +1,19 @@
-// site/verify/test-plan.md phase 5: what a recipient can find and open.
-// P5-13: someone holding a snippet share is shown only the segments it
-// covers, so the viewer leases just those (before, it leased all of them and
-// got "segment is outside the shared range"). P5-14: items addressed to you
-// are listed in the inbox (before, only shares were; addressed items opened
-// only from their ID).
+/**
+ * @module tests/api/p5-inbox.test
+ * site/verify/test-plan.md phase 5: what a recipient can find and open.
+ * P5-13: someone holding a snippet share is shown only the segments it
+ * covers, so the viewer leases just those (before, it leased all of them and
+ * got "segment is outside the shared range"). P5-14: items addressed to you
+ * are listed in the inbox (before, only shares were; addressed items opened
+ * only from their ID).
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { beforeAll, describe, expect, it } from "vitest";
 import { http, lease, emails} from "../lib/drm.mjs";
 import { createContent, expectStatus, getJson, license } from "./util";
 
+/** alice's item: addressed to bob, who shares paragraphs 2 and 3 with carol. */
 let item: Awaited<ReturnType<typeof createContent>>;
 
 describe("P5 recipient view", () => {

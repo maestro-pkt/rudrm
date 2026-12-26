@@ -1,14 +1,20 @@
-// Browser check for extension requests (site/verify/test-plan.md P5-29 to P5-31),
-// in real Chrome/Edge through Playwright's clientCertificates, like
-// creator-browser.mjs. Needs the stack up and seeded, and docker on PATH (the
-// window is closed by moving the item's dates in Postgres).
-//
-//   node tests/manual/extension-browser.mjs [--channel chrome|msedge] [--headed] [--out <dir>]
-//
-// alice makes an item for bob and closes its window; bob asks for more time
-// from Shared with me; alice's Requests badge appears without a reload (SSE);
-// alice approves on the Requests page; bob's inbox shows the item open again
-// without a reload, and the viewer renders it.
+/**
+ * @module tests/manual/extension-browser
+ *
+ * Browser check for extension requests (site/verify/test-plan.md P5-29 to P5-31),
+ * in real Chrome/Edge through Playwright's clientCertificates, like
+ * creator-browser.mjs. Needs the stack up and seeded, and docker on PATH (the
+ * window is closed by moving the item's dates in Postgres).
+ *
+ *   node tests/manual/extension-browser.mjs [--channel chrome|msedge] [--headed] [--out <dir>]
+ *
+ * alice makes an item for bob and closes its window; bob asks for more time
+ * from Shared with me; alice's Requests badge appears without a reload (SSE);
+ * alice approves on the Requests page; bob's inbox shows the item open again
+ * without a reload, and the viewer renders it.
+ *
+ * tests/e2e/extension-requests.spec.ts is the Playwright Test version of this check.
+ */
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
@@ -17,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { CONTAINERS, emails, PKI_OUT, SERVER } from "../lib/drm.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+/** Loads `playwright` from PLAYWRIGHT_HOME when that is set: ES modules ignore NODE_PATH. */
 const requireFrom = createRequire(
   process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
 );
@@ -25,7 +32,13 @@ const { chromium } = requireFrom("playwright");
 
 
 const args = process.argv.slice(2);
-/** --name value from argv, or the default. */
+/**
+ * --name value from argv, or the default.
+ * Called by: this script's own settings, below.
+ * @param {string} name - flag name without the dashes
+ * @param {string} [dflt] - value when the flag is absent
+ * @returns {string | undefined}
+ */
 const flag = (name, dflt) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : dflt;
@@ -35,19 +48,36 @@ const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `rudrm-extensio
 mkdirSync(out, { recursive: true });
 
 const results = [];
-/** Record/print one check (does not throw - the flow's later steps are the evidence). */
+/**
+ * Record/print one check (does not throw - the flow's later steps are the evidence).
+ * Called by: the steps below.
+ * @param {string} id - the test plan row and what it says
+ * @param {boolean} ok - whether it passed
+ * @param {string} [detail] - what was seen
+ */
 const check = (id, ok, detail = "") => {
   results.push({ id, ok, detail });
   console.log(`${ok ? "PASS" : "FAIL"} ${id}${detail ? ` - ${detail}` : ""}`);
 };
 const problems = [];
+/** Save a full-page screenshot as `<name>.png` in the output folder. Called by: the steps below. */
 const shot = (page, name) => page.screenshot({ path: join(out, `${name}.png`), fullPage: true });
-/** Run one SQL statement in the dev Postgres container (used to close the item's window). */
+/**
+ * Run one SQL statement in the dev Postgres container (used to close the item's window).
+ * Called by: the checks in this script.
+ * @param {string} sql - one statement
+ * @returns {string}
+ */
 const psql = (sql) =>
   execFileSync("docker", ["exec", CONTAINERS.postgres, "psql", "-U", "drm", "-d", "drm", "-tAc", sql], { encoding: "utf8" }).trim();
 
 const browser = await chromium.launch({ channel, headless: !args.includes("--headed") });
-/** Fresh context + page as `who` (test-PKI cert via clientCertificates); console/page errors collected in `problems`. */
+/**
+ * Fresh context + page as `who` (test-PKI cert via clientCertificates); console/page errors collected in `problems`.
+ * Called by: the steps below, once for each person.
+ * @param {string} who - a person with a certificate in PKI_OUT/web/users
+ * @returns {Promise<import("playwright").Page>}
+ */
 async function as(who) {
   const context = await browser.newContext({
     ignoreHTTPSErrors: true,
@@ -63,7 +93,14 @@ async function as(who) {
   page.on("pageerror", (e) => problems.push(`[${who}] page error: ${e}`));
   return page;
 }
-/** fetch() inside the page (same-origin, cert presented by the browser), as JSON. */
+/**
+ * fetch() inside the page (same-origin, cert presented by the browser), as JSON.
+ * Called by: the steps below, to check in the API what the page did.
+ * @param {import("playwright").Page} page - a page on the server's origin
+ * @param {string} path - path to request
+ * @param {{method: string, body?: unknown}} [init] - leave out for a GET
+ * @returns {Promise<{status: number, data: any}>}
+ */
 const api = (page, path, init) =>
   page.evaluate(async ([p, i]) => {
     const r = await fetch(p, i && { method: i.method, headers: { "content-type": "application/json" }, body: JSON.stringify(i.body) });

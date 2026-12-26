@@ -7,7 +7,10 @@
   the Forgejo container registry and uploads the files to release v<version>.
   Everything is built before anything is uploaded, and the cheap checks
   (token present, clean and pushed tree, release not already there) run
-  first. A release is never overwritten.
+  first. A release is never overwritten: delete it in Forgejo, or pick a new version.
+  Forgejo's host, owner and repo come from `git remote get-url origin`
+  (https://<host>/<owner>/<repo>.git), so the image is <host>/<owner>/<repo>:<version>.
+  Run by: a maintainer, by hand on Windows (site/install/msi-build.md).
 .PARAMETER Version
   Release version, exactly three numeric parts (e.g. 1.0.1). The image tag
   is the bare version; the Forgejo release is v<version>.
@@ -30,23 +33,6 @@
   Needs docker, cargo, Visual Studio 2026 MSBuild (Office workload) and WiX 7.
   Requires PowerShell 7 (the multipart upload uses -Form).
 #>
-# Builds every release artifact, then publishes them to this repo's Forgejo project:
-#   - the server container (server/Dockerfile, target `prod`) -> the Forgejo container registry
-#   - the Windows installer rudrm-<version>.msi (deploy/msi/build-msi.ps1)  -> release v<version>
-#   - the browser extension store package and SHA256SUMS.txt                -> the same release
-#
-# Forgejo host, owner and repo come from `git remote get-url origin`
-# (https://<host>/<owner>/<repo>.git), so the image is <host>/<owner>/<repo>:<version>.
-#
-#   $env:FORGEJO_TOKEN = "<access token>"   # scopes: write:repository, write:package
-#   .\deploy\release.ps1 -Version 1.0.1 [-ChromeExtensionId ... -EdgeExtensionId ...]
-#   .\deploy\release.ps1 -Version 1.0.1 -NoUpload     # build only, touch nothing remote
-#
-# Everything is built before anything is uploaded, and the checks that can fail cheaply
-# (token, clean and pushed tree, release not there yet) run first. A release is never
-# overwritten: delete it in Forgejo, or pick a new version.
-# Needs: docker, cargo, Visual Studio 2026 MSBuild (Office workload) and WiX 7
-# (see deploy/msi/build-msi.ps1), and PowerShell 7 (multipart upload with -Form).
 #Requires -Version 7
 param(
   [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
@@ -59,18 +45,29 @@ param(
   # The MSI and image are built from the working tree, so a dirty tree is refused by default.
   [switch]$AllowDirty
 )
+# Make a failing cmdlet end the script. Programs (git, docker) need the check in Run below.
 $ErrorActionPreference = "Stop"
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $tag = "v$Version"
 
-# Run one external step and fail on its exit code: native commands do not
-# throw under $ErrorActionPreference, so skipping this would publish a
-# half-built release after a failed docker/cargo/wix step.
+<#
+.SYNOPSIS
+  Runs one external step and fails on its exit code.
+.DESCRIPTION
+  Native commands do not throw under $ErrorActionPreference, so skipping this would publish a
+  half-built release after a failed docker step.
+  Called by: the docker build and push steps below.
+.PARAMETER what
+  The step's name, for the error message.
+.PARAMETER cmd
+  The command, in braces.
+#>
 function Run([string]$what, [scriptblock]$cmd) {
   & $cmd
   if ($LASTEXITCODE) { throw "$what failed (exit $LASTEXITCODE)" }
 }
 
+# Work out the Forgejo addresses from the origin URL. -match fills $Matches with the bracketed parts.
 $origin = (git -C $repo remote get-url origin).Trim()
 if ($origin -notmatch '^https://([^/]+)/([^/]+)/([^/]+?)(\.git)?$') { throw "origin is not an https Forgejo URL: $origin" }
 $hostName, $owner, $name = $Matches[1], $Matches[2], $Matches[3]
@@ -80,6 +77,8 @@ if (-not $User) { $User = $owner }
 $headers = @{ Authorization = "token $env:FORGEJO_TOKEN" }
 $sha = (git -C $repo rev-parse HEAD).Trim()
 
+# The checks that need nothing built. The lookup of the release is meant to fail with 404 (not found);
+# any other error is a real one.
 if (-not $NoUpload) {
   if (-not $env:FORGEJO_TOKEN) { throw "set FORGEJO_TOKEN (scopes write:repository, write:package)" }
   if (-not $AllowDirty -and (git -C $repo status --porcelain)) { throw "working tree is not clean (the artifacts are built from it); commit, or pass -AllowDirty" }
@@ -97,6 +96,7 @@ if (-not $NoUpload) {
 # ---- build ------------------------------------------------------------------------------
 Run "docker build" { docker build --target prod -t "${image}:$Version" -t "${image}:latest" (Join-Path $repo "server") }
 
+# The MSI. @msiArgs ("splatting") passes the table's entries as named parameters.
 $msiArgs = @{ Version = $Version }
 if ($ChromeExtensionId) { $msiArgs.ChromeExtensionId = $ChromeExtensionId }
 if ($EdgeExtensionId) { $msiArgs.EdgeExtensionId = $EdgeExtensionId }
@@ -109,6 +109,8 @@ $extVersion = (Get-Content -Raw (Join-Path $repo "extension\manifest.json") | Co
 $ext = Join-Path $repo "extension\out\rudrm-extension-$extVersion.zip"
 if (-not (Test-Path $ext)) { throw "extension package not found: $ext" }
 
+# Checksums in the format `sha256sum -c` reads: hash, two spaces, name. Written without a byte-order
+# mark and with Unix line endings, which that tool needs.
 $sums = Join-Path $repo "deploy\msi\out\SHA256SUMS-$Version.txt"
 $assets = @($msi, $ext)
 $lines = foreach ($f in $assets) { "{0}  {1}" -f (Get-FileHash $f -Algorithm SHA256).Hash.ToLowerInvariant(), (Split-Path $f -Leaf) }
@@ -127,11 +129,13 @@ if ($NoUpload) {
 }
 
 # ---- publish ----------------------------------------------------------------------------
+# The token goes in through the pipe, not as an argument, where other processes could see it.
 $env:FORGEJO_TOKEN | docker login $hostName -u $User --password-stdin
 if ($LASTEXITCODE) { throw "docker login failed" }
 Run "docker push $Version" { docker push "${image}:$Version" }
 Run "docker push latest" { docker push "${image}:latest" }
 
+# Create the release, which also makes the git tag, on exactly the commit that was built.
 $body = @{
   tag_name         = $tag
   target_commitish = $sha

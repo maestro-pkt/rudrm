@@ -14,6 +14,11 @@ const LATE_SAVE_MS = 2 * 60e3;
  * and is encrypted here, like POST /api/content. An empty save only answers
  * how long the annotations are kept. 403 when the tier's rules don't allow
  * annotating, 404 once the item is deleted.
+ *
+ * Called by: send() in app/utils/annotations/store.ts (AnnotationStore), as the person edits.
+ * @returns saveChanges()'s answer.
+ * @throws 401/403/404 from requireLiveLease() as for a segment, 400 for a malformed body,
+ *   413 for too many annotations, and the 403/404 above.
  */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);

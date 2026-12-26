@@ -24,6 +24,7 @@
 
 // "Display affinity" is a per-window Windows flag; WDA_EXCLUDEFROMCAPTURE makes
 // screenshots and recorders see nothing where the window is.
+/// Everything that needs the Windows API. On any other system this file is empty.
 #[cfg(windows)]
 mod windows_impl {
     use windows::core::BOOL;
@@ -33,7 +34,10 @@ mod windows_impl {
         SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
     };
 
-/// A window's on-screen rectangle (pixels): left, top, width, height.
+    /// A window's on-screen rectangle (pixels): left, top, width, height.
+    ///
+    /// handle_protect_window() in main.rs fills one in from a browser message; so do
+    /// the tests.
     pub struct Bounds {
         /// Left edge, screen pixels.
         pub x: i32,
@@ -46,21 +50,37 @@ mod windows_impl {
     }
 
     // What the enumeration callback needs, and where it puts the answer.
+    /// What find_window_by_bounds() and its callback share.
     struct SearchState {
+        /// The rectangle looked for.
         target: RECT,
+        /// How many pixels each edge may be off.
         tolerance: i32,
+        /// The match, once there is one. An HWND is Windows' handle to a window.
         found: Option<HWND>,
     }
 
     // A C callback (`extern "system"` = WINAPI calling convention), called once per
     // window. LPARAM is the usual "void* user data": cast back to our struct.
     // Returning false stops the enumeration.
+    /// Compares one window with the target rectangle.
+    ///
+    /// Called by: Windows, once per top-level window, during EnumWindows() in
+    /// find_window_by_bounds().
+    ///
+    /// # Safety
+    /// `lparam` must be a pointer to a `SearchState` that nobody else is using.
     unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        // SAFETY: find_window_by_bounds() passes a pointer to its own local, which lives until
+        // EnumWindows returns.
         let state = unsafe { &mut *(lparam.0 as *mut SearchState) };
+        // SAFETY: `hwnd` comes from Windows; if the window has gone meanwhile, the call just says
+        // "no".
         if unsafe { !IsWindowVisible(hwnd).as_bool() } {
             return true.into();
         }
         let mut rect = RECT::default();
+        // SAFETY: `rect` is a local the call writes to.
         if unsafe { GetWindowRect(hwnd, &mut rect) }.is_err() {
             return true.into();
         }
@@ -76,17 +96,14 @@ mod windows_impl {
         true.into()
     }
 
-    /// Finds a visible top-level window whose screen rect matches the
-    /// given bounds within `tolerance` pixels (browser chrome/DPI
-    /// rounding means an exact match is unreliable).
-    // `Option<HWND>` instead of a NULL handle.
-/// Finds a visible top-level window whose screen rectangle matches
-/// `bounds` within `tolerance` pixels.
-///
-/// Matching by bounds is what a browser extension client can offer (it has
-/// no native window handle); DPI scaling and browser chrome mean an exact
-/// match is unreliable, hence the tolerance. Returns `None` if no visible
-/// top-level window matches.
+    /// Finds a visible top-level window whose screen rectangle matches `bounds` within
+    /// `tolerance` pixels.
+    ///
+    /// Matching by bounds is all a browser extension can offer (it has no native window handle);
+    /// DPI scaling and browser chrome make an exact match unreliable, hence the tolerance.
+    /// Returns `None` (rather than a NULL handle) if no visible top-level window matches.
+    ///
+    /// Called by: handle_protect_window() in main.rs.
     pub fn find_window_by_bounds(bounds: &Bounds, tolerance: i32) -> Option<HWND> {
         let target = RECT {
             left: bounds.x,
@@ -95,6 +112,8 @@ mod windows_impl {
             bottom: bounds.y + bounds.height,
         };
         let mut state = SearchState { target, tolerance, found: None };
+        // SAFETY: `state` outlives the call, and EnumWindows runs the callback on this thread
+        // only.
         unsafe {
             // `&mut state as *mut _ as isize`: reference -> raw pointer -> integer, to
             // squeeze it through LPARAM.
@@ -103,43 +122,56 @@ mod windows_impl {
         state.found
     }
 
-/// Excludes `hwnd` from screen capture and recording (`WDA_EXCLUDEFROMCAPTURE`).
-///
-/// Windows only applies this to the calling process's own windows (same
-/// session is not enough), so it works for the agent's own protected-viewer
-/// window, not for a browser launched by someone else.
-///
-/// # Errors
-/// `Err` if the window cannot be accessed or the affinity cannot be set.
+    /// Excludes `hwnd` from screen capture and recording (`WDA_EXCLUDEFROMCAPTURE`).
+    ///
+    /// Windows only applies this to the calling process's own windows (same
+    /// session is not enough), so it works for the agent's own protected-viewer
+    /// window, not for a browser launched by someone else.
+    ///
+    /// Called by: run() in viewer.rs, before its window is first shown; handle_protect_window()
+    /// in main.rs.
+    ///
+    /// # Errors
+    /// `Err` if the window cannot be accessed or the affinity cannot be set.
     pub fn protect(hwnd: HWND) -> windows::core::Result<()> {
+        // SAFETY: no pointers are passed; a bad handle only gives an error.
         unsafe { SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) }
     }
 
-/// Restores `hwnd` to normal capture (`WDA_NONE`).
-///
-/// # Errors
-/// `Err` if the window cannot be accessed or the affinity cannot be set.
+    /// Restores `hwnd` to normal capture (`WDA_NONE`).
+    ///
+    /// Called by: handle_protect_window() in main.rs.
+    ///
+    /// # Errors
+    /// `Err` if the window cannot be accessed or the affinity cannot be set.
     pub fn unprotect(hwnd: HWND) -> windows::core::Result<()> {
+        // SAFETY: as in protect().
         unsafe { SetWindowDisplayAffinity(hwnd, WDA_NONE) }
     }
 
-/// Reads back the window's current display affinity, so a caller can verify
-/// that `protect` actually took effect before showing anything.
-///
-/// # Errors
-/// `Err` if the window cannot be accessed.
+    /// Reads back the window's current display affinity, so a caller can verify
+    /// that `protect` actually took effect before showing anything.
+    ///
+    /// Called by: run() in viewer.rs, right after protect().
+    ///
+    /// # Errors
+    /// `Err` if the window cannot be accessed.
     pub fn current_affinity(hwnd: HWND) -> windows::core::Result<u32> {
         let mut affinity = 0u32;
+        // SAFETY: `affinity` is a local the call writes to.
         unsafe { GetWindowDisplayAffinity(hwnd, &mut affinity)? };
         Ok(affinity)
     }
 
-/// Returns the window's on-screen rectangle.
-///
-/// # Errors
-/// `Err` if the window cannot be accessed.
+    /// Returns the window's on-screen rectangle.
+    ///
+    /// Called by: the test below only.
+    ///
+    /// # Errors
+    /// `Err` if the window cannot be accessed.
     pub fn window_rect(hwnd: HWND) -> windows::core::Result<RECT> {
         let mut rect = RECT::default();
+        // SAFETY: `rect` is a local the call writes to.
         unsafe { GetWindowRect(hwnd, &mut rect)? };
         Ok(rect)
     }
@@ -149,6 +181,7 @@ mod windows_impl {
 #[cfg(windows)]
 pub use windows_impl::*;
 
+/// Opens a real window, so it needs a Windows desktop session.
 #[cfg(test)]
 #[cfg(windows)]
 mod tests {
@@ -161,17 +194,25 @@ mod tests {
     };
     use windows::core::PCWSTR;
 
+    /// Text as Windows' wide (UTF-16) APIs want it, with the closing NUL.
+    ///
+    /// Called by: the test below.
     fn to_wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
     // The smallest possible window procedure, for the test's own window.
+    /// Called by: Windows, for each message sent to the test's window.
+    ///
+    /// # Safety
+    /// Only Windows may call it, with the arguments of a real window message.
     unsafe extern "system" fn wndproc(
         hwnd: HWND,
         msg: u32,
         wparam: windows::Win32::Foundation::WPARAM,
         lparam: windows::Win32::Foundation::LPARAM,
     ) -> windows::Win32::Foundation::LRESULT {
+        // SAFETY: the arguments are passed on exactly as Windows gave them.
         unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
     }
 
@@ -181,8 +222,11 @@ mod tests {
     // extension can only report bounds, never an HWND), then exercise
     // protect/unprotect through that *found* handle - not the original -
     // to prove the matching, not just the API call, actually works.
+    /// Finds the test's own window by its position, then protects and unprotects it.
     #[test]
     fn find_by_bounds_then_protect_roundtrip() {
+        // SAFETY: the strings and `wc` outlive the calls that use them, and the window belongs to
+        // this thread.
         unsafe {
             let class_name = to_wide("RudrmAgentCaptureTestWindow");
             let hinstance = GetModuleHandleW(PCWSTR::null()).unwrap();

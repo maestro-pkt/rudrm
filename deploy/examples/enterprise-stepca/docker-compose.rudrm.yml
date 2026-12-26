@@ -2,6 +2,9 @@
 # company CA (site/install/example-enterprise-pki.md):
 #   docker compose -f docker-compose.yml -f examples/enterprise-stepca/docker-compose.rudrm.yml ...
 # Relative paths here are relative to deploy/, the first file.
+#
+# ${NAME:-value} is the setting NAME, or value when it isn't set. $$ is a plain $ for the container's
+# shell. `extra_hosts` lets the container reach the host, where the example CA publishes its ports.
 services:
   # RUDRM reads revocations from a CRL file. A company CA publishes its CRL on
   # a URL, so something has to fetch it. This does, every CRL_SYNC_SECONDS; the

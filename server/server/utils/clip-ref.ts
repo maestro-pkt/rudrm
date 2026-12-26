@@ -9,13 +9,22 @@ import { createError } from "h3";
 import { isUuid } from "./ids";
 import type { ClipGrantPayload } from "./license-token";
 
+/** What a clip covers: the whole item, or a run of segments with optional character offsets. */
 export type ClipRange = ClipGrantPayload["range"];
 
+/**
+ * Throws a 400 with this message.
+ * Called by: cleanRange() and parseClipRef().
+ */
 function fail(statusMessage: string): never {
   throw createError({ statusCode: 400, statusMessage });
 }
 
-/** Validates a requested range and keeps only the known fields; throws 400. */
+/**
+ * Validates a requested range and keeps only the known fields; throws 400.
+ * Called by: api/clip.post.ts, and parseClipRef() here.
+ * @param range - untrusted, whatever its type says.
+ */
 export function cleanRange(range: ClipRange): ClipRange {
   if (range.kind === "whole") return { kind: "whole" };
   if (range.kind !== "range") fail("range.kind must be 'whole' or 'range'");
@@ -32,14 +41,25 @@ export function cleanRange(range: ClipRange): ClipRange {
   return { kind: "range", startIndex, endIndex, startOffset: so, endOffset: eo };
 }
 
+/**
+ * The text form of a clip (see the module note); parseClipRef() reads it back.
+ * Called by: api/clip.post.ts, for a clip to Outlook.
+ * @param contentId - the item.
+ * @param range - a range from cleanRange().
+ */
 export function formatClipRef(contentId: string, range: ClipRange): string {
   if (range.kind === "whole") return `${contentId}:whole`;
   const at = (index: number, offset?: number) => (offset === undefined ? `${index}` : `${index}+${offset}`);
   return `${contentId}:${at(range.startIndex, range.startOffset)}-${at(range.endIndex, range.endOffset)}`;
 }
 
-/** The inverse of formatClipRef; throws 400 on anything else. */
+/**
+ * The inverse of formatClipRef; throws 400 on anything else.
+ * Called by: api/clip/read.post.ts.
+ * @param ref - untrusted text from an email.
+ */
 export function parseClipRef(ref: unknown): { contentId: string; range: ClipRange } {
+  // The digit limits keep every number a safe integer; cleanRange() does the real checks.
   const m = typeof ref === "string" ? /^([^:]+):(?:whole|(\d{1,9})(?:\+(\d{1,7}))?-(\d{1,9})(?:\+(\d{1,7}))?)$/.exec(ref) : null;
   if (!m || !isUuid(m[1])) fail("not a clip reference");
   const [, contentId, start, startOffset, end, endOffset] = m;

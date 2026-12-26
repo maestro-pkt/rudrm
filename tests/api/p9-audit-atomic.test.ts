@@ -1,10 +1,16 @@
-// Threat model T-13: a change and its audit entry commit together. A
-// temporary trigger makes the audit insert fail for one marked request; the
-// change it would have recorded must not exist afterwards.
+/**
+ * @module tests/api/p9-audit-atomic.test
+ * Threat model T-13: a change and its audit entry commit together. A
+ * temporary trigger makes the audit insert fail for one marked request; the
+ * change it would have recorded must not exist afterwards.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { afterAll, describe, expect, it } from "vitest";
 import { http, PKI_USER_DOMAIN} from "../lib/drm.mjs";
 import { psql, psqlQuiet } from "./util";
 
+/** The person whose audit entry the trigger refuses. */
 const victim = `audit-fail.${Date.now().toString(36)}@${PKI_USER_DOMAIN}`;
 
 describe("P9 audit entries are atomic with their change", () => {
@@ -16,6 +22,7 @@ describe("P9 audit entries are atomic with their change", () => {
   it("P9-42 when the audit insert fails, the change rolls back (no unaudited person)", async () => {
     // Defensive: a previous interrupted run may have left the trigger behind.
     psqlQuiet("drop trigger if exists p9_audit_fail on audit_log");
+    // It fails for this one address only, so nothing else that is audited meanwhile is affected.
     psql(`create or replace function p9_audit_fail() returns trigger language plpgsql as $$
       begin
         if new.detail->>'email' = '${victim}' then raise exception 'P9-42 forced audit failure'; end if;

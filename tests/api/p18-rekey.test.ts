@@ -1,17 +1,35 @@
-// While a user CA is being replaced: who is told, and who is left (site/maintain/change-ca.md).
+/**
+ * @module tests/api/p18-rekey.test
+ * While a user CA is being replaced: who is told, and who is left (site/maintain/change-ca.md).
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { http, PKI_USER_DOMAIN } from "../lib/drm.mjs";
 import { addIssuers } from "./issuers.ts";
 import { expectStatus, getJson } from "./util.ts";
 
+/** Her address, this run's own. */
 const email = `heidi.${randomBytes(4).toString("hex")}@${PKI_USER_DOMAIN}`;
+/** The extra CAs; see addIssuers(). */
 let extra: Awaited<ReturnType<typeof addIssuers>>;
+/** heidi's user id. */
 let id: string;
+/** heidi's certificate from the CA that is being replaced. */
 let old: { cert: string; key: string };
+/** The one from the new CA. */
 let next: typeof old;
 
+/**
+ * /api/session, where `outdated` says the certificate's CA is on its way out.
+ * Called by: P18-01, P18-02 and P18-03.
+ */
 const session = (who: typeof old) => getJson(who, "/api/session");
+/**
+ * The administrator's count of who has left Users CA A.
+ * Called by: P18-02 and P18-03.
+ */
 const moving = async () => (await getJson("alice", "/api/admin/rekey")).find((m: any) => m.issuer === "users-a");
 
 beforeAll(async () => {
@@ -37,6 +55,7 @@ describe("P18 changing the user CA", () => {
 
   it("P18-02 tells a person on the retiring CA, and lists them for admins only", async () => {
     extra.list("users-a:retiring", "users-b", "services");
+    // The server rereads the list within a few seconds.
     await new Promise((r) => setTimeout(r, 3000));
     expect((await session(old)).outdated).toBe(true);
     expect((await moving()).waiting).toContain(email);

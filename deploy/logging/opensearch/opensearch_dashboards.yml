@@ -1,15 +1,21 @@
 # OpenSearch Dashboards for the dev stack (compose profile "opensearch"). Security plugin on,
 # with OpenSearch's demo certificates and demo internal users: sign in as admin with
 # OPENSEARCH_ADMIN_PASSWORD. Published on 127.0.0.1 only.
+# Read by: the opensearch-dashboards service in deploy/docker-compose.yml, which mounts this file.
+
+# Listen on every address in the container, or the published port couldn't reach it.
 server.host: "0.0.0.0"
 server.name: rudrm
 opensearch.hosts: ["https://opensearch:9200"]
+# The demo certificate can't be checked, so it isn't. Not for production.
 opensearch.ssl.verificationMode: none
 # The demo config's internal user for Dashboards itself (dev only).
 opensearch.username: kibanaserver
 opensearch.password: kibanaserver
+# The browser's headers that are passed on to OpenSearch: the login, and the chosen tenant (space).
 opensearch.requestHeadersAllowlist: [authorization, securitytenant]
 # One shared space, so the provisioned dashboard is what everyone sees.
 opensearch_security.multitenancy.enabled: false
 opensearch_security.readonly_mode.roles: [kibana_read_only]
+# The session cookie may travel over plain HTTP, which http://127.0.0.1:5601 is.
 opensearch_security.cookie.secure: false

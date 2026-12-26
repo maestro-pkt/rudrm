@@ -14,6 +14,7 @@ import { signLicense } from "../utils/license-token";
 import type { Tier } from "../utils/policy";
 import { requireDeviceAttestation } from "../utils/tier-e";
 
+/** The body. */
 interface LicenseRequest {
   contentId: string;
   tier: Tier;
@@ -23,11 +24,15 @@ interface LicenseRequest {
 
 /**
  * @module api/license.post
- * POST /api/license {contentId, tier, deviceAttestation?} - issues a
+ * POST /api/license {contentId, tier, attestation?} - issues a
  * ML-DSA-signed, cert-bound license (never contains keys). User cert;
  * effective tier from utils/access.ts, window via utils/extensions.ts,
  * View right and Tier E device proof enforced (403s). License capped at
- * the access window (share expiry included). Audited ("license.issued").
+ * the access window (share expiry included). Audited ("license.granted").
+ *
+ * Called by: onMounted in app/pages/viewer/[id].vue.
+ * @returns `{ licenseId, license, expiresAt }`; license is the signed token.
+ * @throws 401 without a user certificate, 400 bad body, 403 (see above), 404 unknown item.
  */
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;

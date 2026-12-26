@@ -12,5 +12,9 @@ import { licenseSigningCertPem } from "../../utils/license-signer";
  * licenses/clip grants/attestation tokens (utils/license-signer.ts), so
  * clients can verify tokens. Still needs a client cert (every /api route);
  * where the private key lives (file/KMS) is not reported.
+ *
+ * Called by: the API tests (tests/lib/drm.mjs, tests/api/p9-kms.test.ts); no page or agent call at
+ * present.
+ * @returns `{ certPem }`.
  */
 export default defineEventHandler(() => ({ certPem: licenseSigningCertPem() }));

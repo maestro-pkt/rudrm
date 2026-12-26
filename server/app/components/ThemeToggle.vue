@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /**
+ * @module components/ThemeToggle
  * ThemeToggle: light/dark switch shown in the console header (see
  * `layouts/default.vue`).
  *
@@ -20,6 +21,7 @@
  * Storage failure (blocked/private mode) is swallowed on purpose: the class
  * flip already happened, so the choice simply lasts until the next page load,
  * when the head script falls back to the OS preference again.
+ * Called by: Vue, on click of the button.
  */
 function toggle() {
   const dark = document.documentElement.classList.toggle("rudrm-dark");
@@ -60,6 +62,8 @@ function toggle() {
 }
 .theme-toggle:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
 svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* Only the icon of the current theme shows. :global() opts out of scoping, because the class
+   is on <html>, outside this component. */
 .sun, :global(html.rudrm-dark .theme-toggle .moon) { display: none; }
 :global(html.rudrm-dark .theme-toggle .sun) { display: block; }
 </style>

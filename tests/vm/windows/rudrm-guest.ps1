@@ -10,6 +10,9 @@
 #   into CurrentUser\My (key not exportable), deletes the .p12 and its
 #   password, and puts a RUDRM shortcut on the desktop.
 # Everything is logged to C:\RUDRM\setup.log.
+#
+# SYSTEM is Windows' own most powerful account. HKLM is the part of the registry (Windows'
+# settings database) for the whole computer; CurrentUser\My is a person's own certificate store.
 param([ValidateSet("machine", "user")] [string]$Stage = "machine")
 $ErrorActionPreference = "Stop"
 $Dest = "C:\RUDRM"
@@ -24,21 +27,26 @@ try {
     # non-elevated token and must read and delete the .p12. The .p12 is
     # password-protected and gone after the first sign-in.
 
+    # "Root" holds the CAs Windows trusts; "CA" holds intermediates, which only help to build a
+    # chain.
     Import-Certificate -FilePath (Join-Path $Dest "root.crt") -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
     Import-Certificate -FilePath (Join-Path $Dest "intermediate.crt") -CertStoreLocation Cert:\LocalMachine\CA | Out-Null
     Get-Content (Join-Path $Dest "root.crt"), (Join-Path $Dest "intermediate.crt") | Set-Content (Join-Path $Dest "ca-bundle.pem") -Encoding ascii
 
+    # The hosts file maps names to addresses before DNS is asked.
     $hosts = "$env:windir\System32\drivers\etc\hosts"
     $line = "$($cfg.hostIp) $($cfg.hostName)"
     if (-not (Select-String -Path $hosts -Pattern ([regex]::Escape($cfg.hostName)) -Quiet)) {
       Add-Content -Path $hosts -Value "`r`n$line" -Encoding ascii
     }
 
+    # The value is JSON: for this address, use a certificate issued by the test PKI's Users CA.
     $edge = "HKLM:\SOFTWARE\Policies\Microsoft\Edge\AutoSelectCertificateForUrls"
     New-Item -Force -Path $edge | Out-Null
     $rule = @{ pattern = $cfg.serverOrigin; filter = @{ ISSUER = @{ CN = "TEST ONLY RUDRM Users CA (users-g1-p384)" } } } | ConvertTo-Json -Compress -Depth 4
     New-ItemProperty -Force -Path $edge -Name "1" -Value $rule -PropertyType String | Out-Null
 
+    # Only there with -Msi. /qn installs without any window, /l*v writes a full log.
     $msi = Get-ChildItem -Path $Dest -Filter "*.msi" | Select-Object -First 1
     if ($msi) {
       $log = Join-Path $Dest "msi-install.log"
@@ -48,6 +56,7 @@ try {
       if ($p.ExitCode -ne 0) { throw "MSI install failed with exit code $($p.ExitCode) (log: $log; setup reason, if any: C:\ProgramData\RUDRM\msi-setup.log)" }
     }
 
+    # Windows runs a RunOnce command at the next sign-in, once, as the person who signs in.
     $cmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$Dest\rudrm-guest.ps1`" -Stage user"
     New-ItemProperty -Force -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce" -Name "RUDRM-user" -Value $cmd | Out-Null
     Write-Output "machine stage done"

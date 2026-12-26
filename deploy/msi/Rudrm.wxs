@@ -14,10 +14,31 @@
     - optional agent settings (SERVER, CABUNDLE, DEVICEID, DEVICEKEY) in
       HKLM\SOFTWARE\RUDRM\Agent. Group Policy (deploy/policy) overrides them.
 
-  Not done here, on purpose: enrolling the device (its key and cert come
-  from the PKI), trusting the add-ins' signing certificate (push a real
-  code-signing cert to Trusted Publishers by policy), and force-installing
-  the extension (deploy/policy sets ExtensionInstallForcelist).
+  Browser policy, and the CA in Windows' store, are written by rudrm-setup.ps1, which this
+  package runs. When the build was given store IDs, that policy also force-installs the extension.
+
+  Not done here, on purpose: enrolling the device (the device service does that with the
+  server) and trusting the add-ins' signing certificate (push a real code-signing cert to
+  Trusted Publishers by policy).
+
+  Checked by check-msi.ps1. The setup pages are in Dialogs.wxs.
+
+  WiX turns this XML into an MSI, a database that Windows Installer carries out. The words used:
+    Package       the product. A new Version with the same UpgradeCode replaces an older one.
+    Property      a named value, set by default, on the command line (SERVER=...) or on a page.
+                  "Secure" ones are passed on to the part that runs as SYSTEM. Only names in
+                  capitals can be set from outside.
+    Component     the smallest thing installed or removed as one: files, registry values, a service.
+                  KeyPath marks the item that tells Windows Installer whether it is there.
+    Feature       what a person can choose; a list of components.
+    CustomAction  a program run during setup. "deferred" runs while files are being changed,
+                  "rollback" only if the install then fails, and Impersonate="no" means as SYSTEM.
+    Sequence      the order of the steps. The UI sequence shows pages; the execute sequence does the
+                  work, and is the only one in a silent install.
+  In conditions, &amp;Office=3 means "the feature Office is about to be installed" and =2 "about to
+  be removed"; !Office is its state now. "Installed" means this version is already on the PC.
+  &lt;&lt; means "starts with". $(var.X) and the "if" lines are settled at build time, from the -d
+  values that build-msi.ps1 passes.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="RUDRM endpoint"
@@ -26,7 +47,9 @@
            UpgradeCode="A47BBE16-56C9-47F0-BD73-9E9E6279C340"
            Scope="perMachine"
            Compressed="yes">
+    <!-- Upgrading removes the old version; going back to an older one is refused. -->
     <MajorUpgrade DowngradeErrorMessage="A newer version of RUDRM is already installed." />
+    <!-- One file to hand out: everything is packed inside the .msi. -->
     <MediaTemplate EmbedCab="yes" />
     <UIRef Id="RudrmUI" />
     <!-- The wizard's license page: build-msi.ps1 renders the repo LICENSE as RTF. Without this
@@ -45,12 +68,14 @@
          SERVER=/CABUNDLE= still overrides); without them this stays the generic installer. -->
     <?if $(var.DefaultServer) != ""?><Property Id="SERVER" Value="$(var.DefaultServer)" Secure="yes" /><?else?><Property Id="SERVER" Secure="yes" /><?endif?>
     <Property Id="CABUNDLE" Secure="yes" />
+    <!-- "1" adds the CA to Windows' trusted roots; the next one, "1", writes browser policy for Tier E. -->
     <Property Id="TRUSTCA" Secure="yes" />
     <Property Id="WRITEBROWSERPOLICY" Value="1" Secure="yes" />
     <!-- Every install writes a verbose Windows Installer log without /l being passed, so a
          failure is never silent: interactive installs show the reason, silent ones leave the
          log (and the exit code) behind. Explicit /l*v still names its own file. -->
     <Property Id="MsiLogging" Value="voicewarmupx" />
+    <!-- The company CA whose machine certificates let a PC enroll without approval. -->
     <Property Id="MACHINECERTISSUER" Secure="yes" />
     <!-- Test machines without a TPM only; never offered on a setup page. -->
     <Property Id="DEVICEID" Secure="yes" />
@@ -67,11 +92,14 @@
     <Property Id="EXISTING_DEVICEKEY"><RegistrySearch Id="ExistingDeviceKey" Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="DeviceKey" Type="raw" Bitness="always64" /></Property>
     <!-- The setup script records the roots it trusted here; their presence means TRUSTCA was on. -->
     <Property Id="EXISTING_TRUSTED"><RegistrySearch Id="ExistingTrusted" Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="TrustedRoots" Type="raw" Bitness="always64" /></Property>
+    <!-- The features the old version had, from the marker values at the end of this file. -->
     <Property Id="HAS_TIERD"><RegistrySearch Id="HasTierD" Root="HKLM" Key="SOFTWARE\RUDRM\Agent\Features" Name="TierD" Type="raw" Bitness="always64" /></Property>
     <Property Id="HAS_OFFICE"><RegistrySearch Id="HasOffice" Root="HKLM" Key="SOFTWARE\RUDRM\Agent\Features" Name="Office" Type="raw" Bitness="always64" /></Property>
     <Property Id="HAS_TIERE"><RegistrySearch Id="HasTierE" Root="HKLM" Key="SOFTWARE\RUDRM\Agent\Features" Name="TierE" Type="raw" Bitness="always64" /></Property>
+    <!-- The version of the WebView2 Runtime, or empty: the protected viewer is drawn with it. -->
     <Property Id="WEBVIEW2"><RegistrySearch Id="WebView2" Root="HKLM" Key="SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" Name="pv" Type="raw" /></Property>
 
+    <!-- Fill in what was not given from what the old version had recorded. -->
     <SetProperty Id="SERVER" Value="[EXISTING_SERVER]" Before="LaunchConditions" Sequence="both" Condition="NOT SERVER AND EXISTING_SERVER" />
     <SetProperty Id="CABUNDLE" Value="[EXISTING_CABUNDLE]" Before="LaunchConditions" Sequence="both" Condition="NOT CABUNDLE AND EXISTING_CABUNDLE" />
     <SetProperty Id="MACHINECERTISSUER" Value="[EXISTING_MACHINECERTISSUER]" Before="LaunchConditions" Sequence="both" Condition="NOT MACHINECERTISSUER AND EXISTING_MACHINECERTISSUER" />
@@ -85,6 +113,7 @@
          CommonAppDataFolder exists. An install-time CABUNDLE= or a recorded one still wins. -->
     <?if $(var.BundledCaFile) != ""?><SetProperty Id="CABUNDLE" Action="SetBundledCaBundle" Value="[CommonAppDataFolder]RUDRM\ca-bundle.pem" After="CostInitialize" Sequence="both" Condition="NOT CABUNDLE AND NOT EXISTING_CABUNDLE" /><?endif?>
 
+    <!-- An action with an Error stops setup with that text; the sequence below says when. -->
     <CustomAction Id="NeedServer" Error="RUDRM needs the address of your RUDRM server, starting with https:// (SERVER=https://drm.example.com)." />
     <CustomAction Id="NeedCaBundle" Error="The RUDRM CA bundle is required for the Office add-ins and Tier E (CABUNDLE=C:\path\ca-bundle.pem)." />
     <CustomAction Id="NeedCaBundleOnReinstall" Error="This install has no CA bundle recorded, and a reinstall of the same version doesn't run setup, so passing CABUNDLE now does nothing. Uninstall RUDRM, then install again with CABUNDLE=C:\path\ca-bundle.pem." />
@@ -93,6 +122,7 @@
          runtime or an embedded config on clean Windows 11 and fails the whole install with a bare
          1603 before any reason can be shown. rudrm-setup.ps1 re-validates it (deferred, in-box
          PowerShell); its failure reason lands in C:\ProgramData\RUDRM\msi-setup.log and the MSI log. -->
+    <!-- A deferred script can't ask about features, so these two tell it what is being installed. -->
     <SetProperty Id="RUDRM_TIERE" Value="1" After="CostFinalize" Sequence="execute" Condition="&amp;TierE=3" />
     <SetProperty Id="RUDRM_OFFICE" Value="1" After="CostFinalize" Sequence="execute" Condition="&amp;Office=3" />
     <!-- Execute sequence only: a hand install is stopped by the setup page, a silent one here. A launch
@@ -126,6 +156,7 @@
       <Custom Action="RudrmUnconfigure" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>
 
+    <!-- Folders. A StandardDirectory is one Windows already has. -->
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="RUDRM">
         <Directory Id="ExtensionFolder" Name="extension" />
@@ -142,6 +173,7 @@
       </Directory>
     </StandardDirectory>
 
+    <!-- The features are nested: Office needs Tier D's settings, and Tier E needs Office's agent. -->
     <Feature Id="TierD" Title="View in Chrome or Edge (Tier D)" Description="Settings and the RUDRM CA. Nothing else to install: people only need their own certificate." Level="1" Display="expand" AllowAbsent="no">
       <ComponentRef Id="DataFolder" />
       <?if $(var.BundledCaFile) != ""?><ComponentRef Id="BundledCaFile" /><?endif?>
@@ -171,7 +203,10 @@
 
   <Fragment>
     <!-- Also the parent: a user may have created it first, and whoever controls
-         it could swap the key folder or the CA bundle in it. Users may read. -->
+         it could swap the key folder or the CA bundle in it. Users may read.
+         The Sddl text is Windows' notation for permissions. O:BA: owned by Administrators. D:PAI: take
+         nothing over from the parent folder. Each (A;OICI;...) allows one group, here and on everything
+         inside: FA is full access and 0x1200a9 read; SY is SYSTEM, BA Administrators, BU Users. -->
     <Component Id="DataFolder" Directory="RudrmData" Bitness="always64" Guid="7CF02DDB-AB2E-4393-8A0D-145000408C39">
       <CreateFolder>
         <PermissionEx Sddl="O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)" />
@@ -207,7 +242,6 @@
         <!-- The add-ins refuse a pipe served by any other program (office-addin AgentServer.cs). -->
         <RegistryValue Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" />
       </Component>
-      <!-- Each setting is written only when given on the command line. -->
     </ComponentGroup>
   </Fragment>
 
@@ -246,6 +280,8 @@
           <RegistryValue Name="Manifest" Type="string" Value="[WordFolder]Rudrm.WordAddIn.vsto|vstolocal" />
         </RegistryKey>
       </Component>
+      <!-- The add-in itself, its manifest, the library the three add-ins share, and Microsoft's helper
+           library. One file per component is the usual rule: it makes repair and removal exact. -->
       <Component Id="WordDllC" Bitness="always64">
         <File Id="WordDll" Source="$(var.WordDir)\Rudrm.WordAddIn.dll" KeyPath="yes" />
       </Component>
@@ -328,6 +364,7 @@
     </ComponentGroup>
   </Fragment>
   <Fragment>
+    <!-- Each setting is written only when it has a value (the Condition). -->
     <ComponentGroup Id="SettingsAndMarkers" Directory="INSTALLFOLDER">
       <Component Id="SettingServer" Bitness="always64" Condition="SERVER">
         <RegistryValue Root="HKLM" Key="SOFTWARE\RUDRM\Agent" Name="Server" Type="string" Value="[SERVER]" KeyPath="yes" />
@@ -353,6 +390,8 @@
       <Component Id="MarkerTierD" Bitness="always64"><RegistryValue Root="HKLM" Key="SOFTWARE\RUDRM\Agent\Features" Name="TierD" Type="integer" Value="1" KeyPath="yes" /></Component>
       <Component Id="MarkerOffice" Bitness="always64"><RegistryValue Root="HKLM" Key="SOFTWARE\RUDRM\Agent\Features" Name="Office" Type="integer" Value="1" KeyPath="yes" /></Component>
       <Component Id="MarkerTierE" Bitness="always64"><RegistryValue Root="HKLM" Key="SOFTWARE\RUDRM\Agent\Features" Name="TierE" Type="integer" Value="1" KeyPath="yes" /></Component>
+      <!-- Native messaging: how a browser extension may start a program. The browser finds the manifest
+           through these registry values, and the manifest names the program and the extensions allowed. -->
       <Component Id="NativeHost" Bitness="always64">
         <!-- "path" in it is relative (rudrm-agent.exe), which Chrome allows on Windows. -->
         <File Id="NativeHostManifest" Source="$(var.HostManifest)" KeyPath="yes" />

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /**
+ * @module components/LandingPage
  * LandingPage: the marketing About page, rendered at `/about` for signed-in
  * users (see `pages/about.vue`). Purely presentational — no props, no state,
  * no `/api` calls, and no client certificate is needed for the content itself
@@ -23,6 +24,7 @@ import rules from "~/assets/landing/rules.jpg";
 import inbox from "~/assets/landing/inbox.jpg";
 import landing from "~/assets/landing.json";
 
+/** Screenshot names in landing.json, mapped to the hashed URLs the bundler gives them. */
 const shotsByFile: Record<string, string> = { "viewer.jpg": viewer, "create.jpg": create, "rules.jpg": rules, "inbox.jpg": inbox };
 const { reasons, useCases, compare, limits } = landing;
 const hero = landing.hero;
@@ -133,6 +135,7 @@ thead th.us { box-shadow: inset 0 -4px 0 var(--pq-brand); }
 .limits h2 { margin-top: 0; }
 .limits p { max-width: 70ch; line-height: 1.6; }
 
+/* For screen readers only: out of sight, but still read aloud (display: none would not be). */
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 @media (max-width: 820px) {

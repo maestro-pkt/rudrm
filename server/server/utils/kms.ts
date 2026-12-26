@@ -30,29 +30,6 @@ import { timed } from "./metrics.ts";
 import { kmipConfigured, kmipDecrypt, kmipEncrypt } from "./kmip.ts";
 import { checkKeyName, openbaoConfigured, openbaoDecrypt, openbaoEncrypt } from "./openbao.ts";
 
-// Envelope key wrapping (plan.md §2): every segment's DEK is wrapped by a KEK
-// before it is stored in segments.wrapped_dek. wrapKey/unwrapKey are the
-// interface boundary; the backend is chosen by KMS_PROVIDER:
-//
-//   file (default)  a 32-byte KEK in KMS_KEK_PATH, generated on first use.
-//                   Dev only: the KEK sits on the server's disk.
-//   kmip            a non-exportable AES-256 key in a KMIP server (Eviden KMS
-//                   in the `kms` compose profile; any KMIP 2.1 server with the
-//                   JSON binding), id KMIP_KEK_ID. The server sends the DEK and
-//                   gets it back wrapped; the KEK never reaches this process.
-//   openbao         a non-exportable aes256-gcm96 key in OpenBao's Transit engine
-//                   (`openbao` compose profile), name OPENBAO_KEK_KEY. Same idea,
-//                   over OpenBao's REST API (utils/openbao.ts).
-//
-// Wire formats in segments.wrapped_dek:
-//   file:  base64(iv(12) || tag(16) || ciphertext)           (no prefix, as before)
-//   kmip:  "kmip:" + keyId + ":" + base64(iv || tag || ciphertext)
-//   openbao: "openbao:" + keyName + ":" + OpenBao's "vault:v<n>:<base64>" (it carries the key version)
-// Unwrapping goes by the stored format, not by KMS_PROVIDER, so content
-// wrapped before a switch still opens while the old backend is reachable,
-// and a KEK rotation in the KMS keeps old ids working. `npm run kms:rewrap`
-// moves every DEK to the current provider.
-
 /** The KMS backends this module can dispatch to. */
 export const KMS_PROVIDERS = ["file", "kmip", "openbao"] as const;
 /** One KMS backend name. */
@@ -60,6 +37,7 @@ export type KmsProvider = (typeof KMS_PROVIDERS)[number];
 
 /**
  * Validates a provider name from the environment (case-insensitive, trimmed).
+ * Called by: kmsProvider() here and licenseSignerProvider() in utils/license-signer.ts.
  * @param value - the raw env value.
  * @param envName - which env var it came from (for the error message).
  * @throws when the value is not one of KMS_PROVIDERS.
@@ -72,7 +50,11 @@ export function parseProvider(value: string, envName: string): KmsProvider {
   return p as KmsProvider;
 }
 
-/** The configured KMS provider (KMS_PROVIDER, default "file"). */
+/**
+ * The configured KMS provider (KMS_PROVIDER, default "file").
+ * Called by: wrapKeyUntimed() and unwrapFile() here, licenseSignerProvider() and
+ * server/db/rewrap-keys.ts.
+ */
 export function kmsProvider(): KmsProvider {
   return parseProvider(process.env.KMS_PROVIDER || "file", "KMS_PROVIDER");
 }
@@ -84,6 +66,7 @@ let cachedKek: Buffer | undefined;
  * Loads (or, only for the file provider, creates) the file KEK: cached after
  * first read; a fresh one is written with mode 0600. Only the file provider
  * may create one - under kmip a missing file KEK is an error, never invented.
+ * Called by: wrapFile() and unwrapFile().
  * @param create - whether a missing KEK file may be generated.
  */
 function fileKek(create: boolean): Buffer {
@@ -103,6 +86,7 @@ function fileKek(create: boolean): Buffer {
 
 /**
  * The KMIP KEK id (KMIP_KEK_ID, default "rudrm-kek"), restricted to id-safe characters.
+ * Called by: wrapKmip().
  * @throws when the env value holds other characters.
  */
 function kmipKekId(): string {
@@ -111,7 +95,10 @@ function kmipKekId(): string {
   return id;
 }
 
-/** Wraps a DEK under the file KEK: base64(iv || tag || ciphertext), fresh IV per call. */
+/**
+ * Wraps a DEK under the file KEK: base64(iv || tag || ciphertext), fresh IV per call.
+ * Called by: wrapKeyUntimed().
+ */
 function wrapFile(dek: Buffer): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", fileKek(true), iv);
@@ -119,7 +106,10 @@ function wrapFile(dek: Buffer): string {
   return Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString("base64");
 }
 
-/** Unwraps a file-wrapped DEK; refuses to invent a KEK unless the file provider is current. */
+/**
+ * Unwraps a file-wrapped DEK; refuses to invent a KEK unless the file provider is current.
+ * Called by: unwrapKeyUntimed().
+ */
 function unwrapFile(wrapped: string): Buffer {
   const buf = Buffer.from(wrapped, "base64");
   const decipher = createDecipheriv("aes-256-gcm", fileKek(kmsProvider() === "file"), buf.subarray(0, 12), { authTagLength: 16 });
@@ -127,7 +117,10 @@ function unwrapFile(wrapped: string): Buffer {
   return Buffer.concat([decipher.update(buf.subarray(28)), decipher.final()]);
 }
 
-/** Wraps a DEK with the KMIP KEK (async): "kmip:<keyId>:<base64(iv||tag||ct)>". */
+/**
+ * Wraps a DEK with the KMIP KEK (async): "kmip:<keyId>:<base64(iv||tag||ct)>".
+ * Called by: wrapKeyUntimed().
+ */
 async function wrapKmip(dek: Buffer): Promise<string> {
   const keyId = kmipKekId();
   const { iv, tag, ciphertext } = await kmipEncrypt(keyId, dek);
@@ -135,7 +128,10 @@ async function wrapKmip(dek: Buffer): Promise<string> {
   return `kmip:${keyId}:${Buffer.concat([iv, tag, ciphertext]).toString("base64")}`;
 }
 
-/** Unwraps a KMIP-wrapped DEK (async), dispatching on the stored key id, not the current provider. */
+/**
+ * Unwraps a KMIP-wrapped DEK (async), dispatching on the stored key id, not the current provider.
+ * Called by: unwrapKeyUntimed().
+ */
 async function unwrapKmip(wrapped: string): Promise<Buffer> {
   const m = /^kmip:([A-Za-z0-9._-]+):([A-Za-z0-9+/=]+)$/.exec(wrapped);
   if (!m) throw new Error("malformed kmip-wrapped DEK");
@@ -144,13 +140,19 @@ async function unwrapKmip(wrapped: string): Promise<Buffer> {
   return kmipDecrypt(m[1], buf.subarray(0, 12), buf.subarray(12, 28), buf.subarray(28));
 }
 
-/** Wraps a DEK with the OpenBao Transit key (async): "openbao:<key>:vault:v<n>:...". */
+/**
+ * Wraps a DEK with the OpenBao Transit key (async): "openbao:<key>:vault:v<n>:...".
+ * Called by: wrapKeyUntimed().
+ */
 async function wrapOpenbao(dek: Buffer): Promise<string> {
   const key = checkKeyName(process.env.OPENBAO_KEK_KEY || "rudrm-kek", "OPENBAO_KEK_KEY");
   return `openbao:${key}:${await openbaoEncrypt(key, dek)}`;
 }
 
-/** Unwraps an OpenBao-wrapped DEK (async), dispatching on the stored key name/version. */
+/**
+ * Unwraps an OpenBao-wrapped DEK (async), dispatching on the stored key name/version.
+ * Called by: unwrapKeyUntimed().
+ */
 async function unwrapOpenbao(wrapped: string): Promise<Buffer> {
   const m = /^openbao:([A-Za-z0-9._-]+):(vault:v\d+:[A-Za-z0-9+/=]+)$/.exec(wrapped);
   if (!m) throw new Error("malformed openbao-wrapped DEK");
@@ -160,6 +162,7 @@ async function unwrapOpenbao(wrapped: string): Promise<Buffer> {
 
 /**
  * Which backend wrapped this stored DEK (by prefix; unprefixed means file).
+ * Called by: unwrapKeyUntimed() here and server/db/rewrap-keys.ts.
  * @param wrapped - the stored segments.wrapped_dek value.
  */
 export function wrappedWith(wrapped: string): KmsProvider {
@@ -168,20 +171,40 @@ export function wrappedWith(wrapped: string): KmsProvider {
   return "file";
 }
 
-/** Wraps a DEK with the currently configured provider (async). */
+/**
+ * Wraps a DEK with the currently configured provider (async).
+ * Called by: wrapKey().
+ */
 async function wrapKeyUntimed(dek: Buffer): Promise<string> {
   const p = kmsProvider();
   return p === "kmip" ? wrapKmip(dek) : p === "openbao" ? wrapOpenbao(dek) : wrapFile(dek);
 }
 
-/** Unwraps a DEK by its stored format, whatever the current provider is (async). */
+/**
+ * Unwraps a DEK by its stored format, whatever the current provider is (async).
+ * Called by: unwrapKey().
+ */
 async function unwrapKeyUntimed(wrapped: string): Promise<Buffer> {
   const p = wrappedWith(wrapped);
   return p === "kmip" ? unwrapKmip(wrapped) : p === "openbao" ? unwrapOpenbao(wrapped) : unwrapFile(wrapped);
 }
 
 // Timed under rudrm_op_duration_seconds (utils/metrics.ts).
-/** Wraps a DEK under the configured KEK provider (async, timed). */
+/**
+ * Wraps a DEK under the configured KEK provider (async, timed).
+ * Called by: api/content.post.ts, saveChanges() in utils/annotations.ts and
+ * server/db/rewrap-keys.ts.
+ * @param dek - the 32-byte data key.
+ * @returns the value to store in wrapped_dek.
+ */
 export const wrapKey = (dek: Buffer): Promise<string> => timed("kms_wrap", () => wrapKeyUntimed(dek));
-/** Unwraps a DEK by its stored format (async, timed). */
+/**
+ * Unwraps a DEK by its stored format (async, timed).
+ * Called by: issueLease(), utils/annotations.ts, watermarkClipTile(), api/segment/[id].get.ts and
+ * server/db/rewrap-keys.ts.
+ * @param wrapped - a stored wrapped_dek.
+ * @returns the data key.
+ * @throws when the stored value is malformed, its backend isn't configured or reachable, or the tag
+ *   doesn't verify.
+ */
 export const unwrapKey = (wrapped: string): Promise<Buffer> => timed("kms_unwrap", () => unwrapKeyUntimed(wrapped));

@@ -4,7 +4,7 @@
 // (utils/clip-caller.ts; the purpose binds the license, KEM key, segment
 // list and previous lease - see clipLeasePurpose), the license must be bound
 // to that cert and redeemed by that device, and the segments can't go
-// outside the clipped range or include images.
+// outside the clipped range.
 import { eq } from "drizzle-orm";
 import { createError, defineEventHandler, readBody } from "h3";
 import { db } from "../../db";
@@ -13,9 +13,15 @@ import { authenticateClipCaller } from "../../utils/clip-caller";
 import { leaseRequestDigest, type DeviceSignedFields } from "../../utils/device-auth";
 import { issueLease, validateLeaseFields, type LeaseRequestFields } from "../../utils/lease-core";
 
+/** The body: a browser lease's fields plus the device's signature over them. */
 type ClipLeaseRequest = DeviceSignedFields & LeaseRequestFields;
 
-// rudrm-agent's device_api.rs builds the identical string - change both together.
+/**
+ * The string the device signs for this request (after the nonce). rudrm-agent's lease_purpose()
+ * (agent/src/lease_crypto.rs) builds the identical one - change both together.
+ * Called by: the handler below.
+ * @param body - the request, already through validateLeaseFields().
+ */
 const clipLeasePurpose = (body: LeaseRequestFields) => `clip-lease\n${body.licenseId}\n${leaseRequestDigest(body)}`;
 
 /**
@@ -26,6 +32,11 @@ const clipLeasePurpose = (body: LeaseRequestFields) => `clip-lease\n${body.licen
  * checks as a browser lease (utils/lease-core.ts), plus the license must be
  * device-bound by that device and segments stay inside the clipped range.
  * Returns the grant's trim offsets on every lease (from the grant row).
+ *
+ * Called by: open() in agent/src/clip.rs, each time a clip is shown or renewed.
+ * @returns issueLease()'s answer plus `trim`: the snippet's text offsets, or null for whole segments.
+ * @throws 404 no clip for this license, 403 redeemed by another device; the rest from
+ *   authenticateClipCaller() and issueLease().
  */
 export default defineEventHandler(async (event) => {
   const body = await readBody<ClipLeaseRequest>(event);

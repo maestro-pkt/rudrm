@@ -21,6 +21,9 @@ import { assertUuid } from "../../../../utils/ids";
  * Errors: 401/403 from requireAdmin; 400 from assertUuid for a malformed
  * :id; 409 unless the device is active and either unverified or on a
  * rejected boot (an empty update means the guard didn't match).
+ *
+ * Called by: exempt() in app/components/DeviceAdmin.vue.
+ * @returns `{ deviceId }`.
  */
 export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);

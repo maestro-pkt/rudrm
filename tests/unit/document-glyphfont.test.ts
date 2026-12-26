@@ -1,7 +1,12 @@
-// Phase 1 unit tests: document.ts text path (allowlist, marks, limits) and
-// glyphfont.ts scramble core. Image/segmentation stays integration
-// (p8-documents, word/ppt-pictures) - it needs sharp + the full pipeline.
-// Integration: P8-40..47 (documents), P4-17 (session font map).
+/**
+ * @module tests/unit/document-glyphfont.test
+ * Phase 1 unit tests: document.ts text path (allowlist, marks, limits) and
+ * glyphfont.ts scramble core. Image/segmentation stays integration
+ * (p8-documents, word/ppt-pictures) - it needs sharp + the full pipeline.
+ * Integration: P8-40..47 (documents), P4-17 (session font map).
+ *
+ * Runs with `npm run test:unit` in tests/; it needs no running stack.
+ */
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../../server/server/db/index.ts", () => ({ db: {} }));
@@ -13,6 +18,10 @@ vi.mock("../../server/server/utils/metrics.ts", () => ({
 const { segmentDocument, mergeMarks, DocumentError, DOC_LIMITS } = await import("../../server/server/utils/document.ts");
 const { seededPermutation, scrambleText } = await import("../../server/server/utils/glyphfont.ts");
 
+/**
+ * Segments a document.
+ * Called by: the "document allowlist (text path)" tests.
+ */
 const texts = (html: string) => segmentDocument(html);
 
 describe("document allowlist (text path)", () => {

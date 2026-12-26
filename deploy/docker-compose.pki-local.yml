@@ -10,14 +10,21 @@
 # The OCSP responder for the post-quantum test PKI (plan.md section 9/10). It needs the CA's
 # index.txt, which only exists in a test PKI. Nothing queries it per request (the server reads the
 # CRLs, site/maintain/revocation-crl.md).
+#
+# OCSP (Online Certificate Status Protocol) answers "is this one certificate revoked?". A CRL is
+# the whole list of revoked certificates instead.
 services:
   ocsp-pq:
     image: alpine/openssl:latest
     entrypoint: ['openssl']
     working_dir: /pki
+    # ${PKI_DIR:?text}: Compose stops with that text when PKI_DIR isn't set. :ro mounts read-only.
     volumes:
       - ${PKI_DIR:?no PKI chosen - copy local.env or enterprise.env to deploy/.env}:/pki:ro
     # :8889, not published (docker-compose.pki-local.debug.yml does, on 127.0.0.1).
+    # Arguments of `openssl ocsp`: the port to listen on; -text prints each request; -index is the
+    # CA's list of issued and revoked certificates; -CA the CA it answers for; -rkey and -rsigner the
+    # key and certificate that sign the answers.
     command:
       - ocsp
       - -port

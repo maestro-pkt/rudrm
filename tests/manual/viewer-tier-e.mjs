@@ -1,30 +1,36 @@
-// Tier E end to end (threat model T-17, T-19, T-20; test plan P9-25 to P9-33 and
-// P9-86 to P9-88).
-//
-// Tier E content is shown only in rudrm-agent's protected viewer: the agent's own
-// window, excluded from screen capture, hosting the viewer page in WebView2.
-// In Edge, the RUDRM extension can only open that window. This script checks
-// both halves:
-//   - Edge with the unpacked extension (the agent registered as its native
-//     host): an E-only item isn't shown in the browser and the protected
-//     viewer opens; an E-or-D item is Tier D in the browser.
-//   - The protected viewer itself, driven over the DevTools protocol, which
-//     only a debug build with HKCU\Software\RUDRM\EnableTestAutomation = 1
-//     allows (--debug-port): Tier E with the agent's token, capture blocked
-//     (a screen capture of the window shows the magenta backdrop behind it),
-//     renewal, device revocation, and navigation pinned to the item.
-//
-// Needs, beyond viewer-browser.mjs's setup (PLAYWRIGHT_HOME, stack up and seeded):
-//   - rudrm-agent built in release *and* debug (cargo build; cargo build --release),
-//     each with a rudrm-agent-config.json for device-01 beside it; the release one
-//     also with com.rudrm.agent.json, registered under HKCU (extension/README.md);
-//   - alice's client certificate in her Windows store (the protected viewer
-//     picks it from there; Playwright doesn't present it);
-//   - HKCU\Software\RUDRM\EnableTestAutomation = 1.
-// This runs as alice, with device-01. Headed:
-// windows open on the desktop. About 3 minutes.
-//
-//   node tests/manual/viewer-tier-e.mjs [--out dir]
+/**
+ * @module tests/manual/viewer-tier-e
+ *
+ * Tier E end to end (threat model T-17, T-19, T-20; test plan P9-25 to P9-33 and
+ * P9-86 to P9-88).
+ *
+ * Tier E content is shown only in rudrm-agent's protected viewer: the agent's own
+ * window, excluded from screen capture, hosting the viewer page in WebView2.
+ * In Edge, the RUDRM extension can only open that window. This script checks
+ * both halves:
+ *   - Edge with the unpacked extension (the agent registered as its native
+ *     host): an E-only item isn't shown in the browser and the protected
+ *     viewer opens; an E-or-D item is Tier D in the browser.
+ *   - The protected viewer itself, driven over the DevTools protocol, which
+ *     only a debug build with HKCU\Software\RUDRM\EnableTestAutomation = 1
+ *     allows (--debug-port): Tier E with the agent's token, capture blocked
+ *     (a screen capture of the window shows the magenta backdrop behind it),
+ *     renewal, device revocation, and navigation pinned to the item.
+ *
+ * Needs, beyond viewer-browser.mjs's setup (PLAYWRIGHT_HOME, stack up and seeded):
+ *   - rudrm-agent built in release *and* debug (cargo build; cargo build --release),
+ *     each with a rudrm-agent-config.json for device-01 beside it; the release one
+ *     also with com.rudrm.agent.json, registered under HKCU (extension/README.md);
+ *   - alice's client certificate in her Windows store (the protected viewer
+ *     picks it from there; Playwright doesn't present it);
+ *   - HKCU\Software\RUDRM\EnableTestAutomation = 1.
+ * This runs as alice, with device-01. Headed:
+ * windows open on the desktop. About 3 minutes.
+ *
+ *   node tests/manual/viewer-tier-e.mjs [--out dir]
+ *
+ * Windows only. tests/e2e has no version of this check: it needs the agent, Edge and a desktop.
+ */
 import { createRequire } from "node:module";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -34,19 +40,31 @@ import { emails, fixture, http, SERVER, CONTAINERS, PKI_OUT} from "../lib/drm.mj
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
+/** Loads `playwright` from PLAYWRIGHT_HOME when that is set: ES modules ignore NODE_PATH. */
 const requireFrom = createRequire(
   process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
 );
 const { chromium } = requireFrom("playwright");
 
+/** The unpacked RUDRM extension. */
 const EXTENSION = join(ROOT, "extension");
+/** The debug agent, the only build that accepts --debug-port. */
 const AGENT_DEBUG = join(ROOT, "agent", "target", "debug", "rudrm-agent.exe");
+/** The release agent: the extension's native host, and the build that must refuse --debug-port. */
 const AGENT_RELEASE = join(ROOT, "agent", "target", "release", "rudrm-agent.exe");
+/** Opens the magenta backdrop and captures a window's rectangle. */
 const CAPTURE = join(HERE, "capture-window.ps1");
 
+/** Title of the protected viewer's window, which is how it is found. */
 const WINDOW_TITLE = "RUDRM protected viewer";
 const args = process.argv.slice(2);
-/** --name value from argv, or the default. */
+/**
+ * --name value from argv, or the default.
+ * Called by: the --out setting below.
+ * @param {string} name - flag name without the dashes
+ * @param {string} [dflt] - value when the flag is absent
+ * @returns {string | undefined}
+ */
 const flag = (name, dflt) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : dflt;
@@ -54,36 +72,80 @@ const flag = (name, dflt) => {
 const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `rudrm-tier-e-${Date.now()}`)));
 mkdirSync(out, { recursive: true });
 
-/** Run one SQL statement in the dev Postgres container. */
+/**
+ * Run one SQL statement in the dev Postgres container.
+ * Called by: the checks below, and licenses().
+ * @param {string} sql - one statement
+ * @returns {string}
+ */
 const psql = (sql) => execFileSync("docker", ["exec", CONTAINERS.postgres, "psql", "-U", "drm", "-d", "drm", "-tAc", sql], { encoding: "utf8" }).trim();
-/** Run a .ps1 file with powershell.exe (capture-window.ps1) and return trimmed stdout. */
+/**
+ * Run a .ps1 file with powershell.exe (capture-window.ps1) and return trimmed stdout.
+ * Called by: the P9-29 checks.
+ * @param {string} script - the .ps1 file
+ * @param {...string} a - its arguments
+ * @returns {string}
+ */
 const ps = (script, ...a) => execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, ...a], { encoding: "utf8" }).trim();
-/** Promise-based sleep for the lease-timing waits. */
+/**
+ * Promise-based sleep for the lease-timing waits.
+ * Called by: openProtected() and the checks below.
+ * @param {number} ms
+ */
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
-/** Append one formatted PASS/FAIL line for the final report. */
+/**
+ * Append one formatted PASS/FAIL line for the final report.
+ * Called by: the checks below.
+ * @param {string} id - the test plan row and what it says
+ * @param {boolean} ok - whether it passed
+ * @param {string} [detail] - what was seen
+ */
 const check = (id, ok, detail = "") => results.push(`${id.padEnd(60)} ${ok ? "PASS" : "FAIL"}  ${detail}`);
 
-/** Create a text item as alice from the text-basic fixture plus overrides; returns its id (throws on HTTP error). */
+/**
+ * Create a text item as alice from the text-basic fixture plus overrides; returns its id (throws on HTTP error).
+ * Called by: the setup below, for the two items used here.
+ * @param {object} overrides - fields that replace the fixture's
+ * @returns {Promise<string>}
+ */
 async function create(overrides) {
   const r = await http("alice", "POST", "/api/content", fixture("text-basic.json", overrides));
   if (r.status !== 200) throw new Error(`create: HTTP ${r.status} ${JSON.stringify(r.data)}`);
   return r.data.id;
 }
+/** An item that only alice, who makes it, can open, and only on Tier E. */
 const E_ONLY = { allowedTiers: ["E"], policies: [{ tier: "E", canView: true }], recipients: [] };
-/** Tiers of every license issued for an item, oldest first, space-separated ("" if none) - proves browser vs viewer issuance. */
+/**
+ * Tiers of every license issued for an item, oldest first, space-separated ("" if none) - proves browser vs viewer issuance.
+ * Called by: the P9-26 and P9-27 checks.
+ * @param {string} id - the item
+ * @returns {string}
+ */
 const licenses = (id) => psql(`select coalesce(string_agg(tier::text, ' ' order by issued_at), '') from licenses where content_id = '${id}'`);
 // The agent restricts its own process, so its command line can't be read and
 // Stop-Process is refused. Viewers this run started are those with the viewer's
 // window title whose process id wasn't there before; they are ended through a
 // terminate-only handle.
+/** Run one PowerShell command and return its output. Called by: agentPids() and killViewers(). */
 const powershell = (command) => execFileSync("powershell", ["-NoProfile", "-Command", command], { encoding: "utf8" }).trim();
-/** PIDs of rudrm-agent processes matching a PowerShell Where-Object filter (default: all). */
+/**
+ * PIDs of rudrm-agent processes matching a PowerShell Where-Object filter (default: all).
+ * Called by: `before` and newViewers().
+ * @param {string} [filter] - condition on `$_`, the process
+ * @returns {number[]}
+ */
 const agentPids = (filter = "$true") =>
   powershell(`Get-Process rudrm-agent -ErrorAction SilentlyContinue | Where-Object { ${filter} } | ForEach-Object Id; exit 0`).split(/\s+/).filter(Boolean).map(Number);
+/** Agents that were running already, which killViewers() must leave alone. */
 const before = new Set(agentPids());
+/** Process ids of the viewers that this run opened. Called by: killViewers() and the P9-26 check. */
 const newViewers = () => agentPids(`$_.MainWindowTitle -eq '${WINDOW_TITLE}'`).filter((pid) => !before.has(pid));
-/** Terminate the viewer processes this run started, via a terminate-only handle (see note above). */
+/**
+ * Terminate the viewer processes this run started, via a terminate-only handle (see the note on
+ * the agent's process above).
+ * Called by: the P9-26 check and the final cleanup.
+ */
 function killViewers() {
   const pids = newViewers();
   if (!pids.length) return;
@@ -93,7 +155,13 @@ function killViewers() {
   );
 }
 
-/** Send one message over the protected viewer's bridge, as the page would. */
+/**
+ * Send one message over the protected viewer's bridge, as the page would.
+ * Called by: the P9-87 and P9-88 checks.
+ * @param {import("playwright").Page} page - the protected viewer's page
+ * @param {object} message - as the viewer sends it, without an id
+ * @returns {Promise<any>} the agent's reply
+ */
 const bridge = (page, message) =>
   page.evaluate(
     (m) =>
@@ -111,6 +179,12 @@ const bridge = (page, message) =>
     message,
   );
 
+/**
+ * What the viewer page shows, and which tier, capture state and key holder it reports.
+ * Called by: the checks below.
+ * @param {import("playwright").Page} page
+ * @returns {Promise<{tier: string, capture: string, keys: string, alert: string, shown: boolean, url: string}>}
+ */
 async function viewerState(page) {
   return page.evaluate(() => {
     const root = document.querySelector(".viewer-root");
@@ -125,6 +199,11 @@ async function viewerState(page) {
     };
   });
 }
+/**
+ * Wait until the viewer page has come to any result: content, a notice or an error.
+ * Called by: the checks below, after each load.
+ * @param {import("playwright").Page} page
+ */
 async function settle(page) {
   await Promise.race([
     page.locator(".viewer-toolbar").waitFor({ state: "visible", timeout: 30000 }),
@@ -135,7 +214,15 @@ async function settle(page) {
   await page.waitForTimeout(300);
 }
 
-/** Start the debug agent's protected viewer and attach to it over CDP. */
+/**
+ * Start the debug agent's protected viewer and attach to it over CDP.
+ * Called by: the protected viewer's checks below.
+ * @param {string} contentId - the item to open
+ * @param {number} port - DevTools port, a different one for each viewer
+ * @param {string[]} [extra] - more arguments for the agent
+ * @returns {Promise<{child: import("node:child_process").ChildProcess, browser: import("playwright").Browser, page: import("playwright").Page}>}
+ * @throws {Error} when the agent exits, or no viewer page appears
+ */
 async function openProtected(contentId, port, extra = []) {
   const child = spawn(AGENT_DEBUG, ["viewer", "--content", contentId, "--user", emails.alice(), "--debug-port", String(port), ...extra], { stdio: ["ignore", "ignore", "pipe"] });
   let stderr = "";
@@ -208,6 +295,10 @@ try {
     check("P9-27 browser, E-or-D: Tier D, with 'Open in protected viewer'", s2.shown && s2.tier === "D" && s2.keys === "worker" && button && licenses(both) === "D", `tier ${s2.tier}, keys ${s2.keys}, button ${button}; licenses ${licenses(both)}`);
 
     // P11-01..03: the bridge answers the configured server's origin only.
+    /**
+     * Post a message to the page as the viewer does, and return the extension's reply, or null
+     * when none came in 3 seconds. Called by: the P11-01 to P11-03 checks.
+     */
     const ask = (page, msg) =>
       page.evaluate(
         (m) =>
@@ -246,6 +337,7 @@ try {
       channel: "msedge", headless: false, ignoreHTTPSErrors: true, clientCertificates: cert,
     });
     try {
+      /** The only form of link the page may offer. */
       const link = (id) => `rudrm://open?content=${id}`;
       const a = await plain.newPage();
       await a.goto(`${SERVER}/viewer/${both}`);

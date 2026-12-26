@@ -1,15 +1,29 @@
-// site/verify/test-plan.md P10-10 to P10-15: a new machine asks to be enrolled
-// (POST /api/enroll). With no verified TPM or machine certificate it waits in the approval queue.
+/**
+ * @module tests/api/p10-enroll.test
+ * site/verify/test-plan.md P10-10 to P10-15: a new machine asks to be enrolled
+ * (POST /api/enroll). With no verified TPM or machine certificate it waits in the approval queue.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { generateKeyPairSync } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { enrollRequest, http } from "../lib/drm.mjs";
 import { expectStatus, psql } from "./util";
 
+/** Makes this run's device names unique. */
 const stamp = Date.now();
+/**
+ * A new machine's key pairs: ML-DSA-65, and P-256 as its TPM would hold.
+ * Called by: P10-10, P10-11, P10-12, P10-13, P10-14 and other tests here.
+ */
 const keys = () => ({
   mlDsa: generateKeyPairSync("ml-dsa-65"),
   tpm: generateKeyPairSync("ec", { namedCurve: "P-256" }),
 });
+/**
+ * The machine's key_fingerprint, computed by Postgres from the ML-DSA public key.
+ * Called by: P10-10, P10-11, P10-12, P10-13, P10-14 and P10-16.
+ */
 const fingerprint = (k: ReturnType<typeof keys>) =>
   psql(`select upper(encode(sha256(decode('${k.mlDsa.publicKey.export({ type: "spki", format: "der" }).toString("base64")}','base64')),'hex'))`);
 

@@ -1,5 +1,10 @@
-// site/verify/test-plan.md phase 9 - fixes from the milestone 9 threat-model review
-// (site/security/threat-model.md). Each test is named after its finding ID.
+/**
+ * @module tests/api/p9-hardening.test
+ * site/verify/test-plan.md phase 9 - fixes from the milestone 9 threat-model review
+ * (site/security/threat-model.md). Each test is named after its finding ID.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { sign } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { attestDevice, decodeToken, deviceKeyFor, deviceSigned, fixture, http, lease, tierEProver, emails} from "../lib/drm.mjs";

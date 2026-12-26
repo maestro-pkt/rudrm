@@ -1,5 +1,10 @@
-// Several user CAs at once, against the running stack. The test PKI's trust directory gets two more
-// user CAs and a services CA while the server runs, and is put back afterwards.
+/**
+ * @module tests/api/p15-issuers.test
+ * Several user CAs at once, against the running stack. The test PKI's trust directory gets two more
+ * user CAs and a services CA while the server runs, and is put back afterwards.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import https from "node:https";
@@ -9,14 +14,24 @@ import { http, PKI_USER_DOMAIN, SERVER } from "../lib/drm.mjs";
 import { addIssuers, trust } from "./issuers.ts";
 import { expectStatus, psql } from "./util.ts";
 
+/** Marks this run's people, so the database can be asked about them alone. */
 const run = randomBytes(4).toString("hex");
+/**
+ * This run's address for a person.
+ * Called by: addPerson(), beforeAll and P15-02.
+ */
 const email = (name: string) => `${name}.${run}@${PKI_USER_DOMAIN}`;
+/** A client certificate and its key, as PEM. */
 type Identity = { cert: string; key: string };
+/** The extra CAs; see addIssuers(). */
 let extra: Awaited<ReturnType<typeof addIssuers>>;
 let dana: Identity; // from Users CA A
 let erin: Identity; // from Users CA B, with the same serial
 
-/** A new connection each time, so that the server's current CA list is used. */
+/**
+ * GET /api/whoami over a new connection each time, so that the server's current CA list is used.
+ * Called by: eventually().
+ */
 const whoami = (as: Identity) => new Promise<{ status: number; body: string }>((resolve, reject) => {
   const url = new URL("/api/whoami", SERVER);
   const req = https.request(url, { agent: false, cert: as.cert, key: as.key, ecdhCurve: "X25519MLKEM768",
@@ -27,7 +42,13 @@ const whoami = (as: Identity) => new Promise<{ status: number; body: string }>((
   req.on("error", reject);
   req.end();
 });
-/** The server rereads files within a few seconds. */
+/**
+ * Waits up to 10 seconds for this answer, because the server rereads its files only every few
+ * seconds.
+ * Called by: P15-01, P15-02, P15-03, P15-04 and P15-05.
+ *
+ * @param message - a part of the body.
+ */
 const eventually = async (as: Identity, status: number, message = "") => {
   let last = await whoami(as);
   for (let i = 0; i < 40 && !(last.status === status && last.body.includes(message)); i++) {
@@ -37,7 +58,14 @@ const eventually = async (as: Identity, status: number, message = "") => {
   expect(last.body).toContain(message);
   expect(last.status, last.body).toBe(status);
 };
+/** Ids of the people added, to remove at the end. */
 const added: string[] = [];
+/**
+ * Adds a person as the administrator.
+ * Called by: P15-01 and P15-02.
+ *
+ * @returns the user id.
+ */
 const addPerson = async (name: string) => {
   const res = await http("alice", "POST", "/api/admin/users", { email: email(name), displayName: name });
   expectStatus(res, 200);
@@ -45,6 +73,10 @@ const addPerson = async (name: string) => {
   added.push(id);
   return id;
 };
+/**
+ * Enrolls a certificate for a person, as the administrator.
+ * Called by: P15-01 and P15-02.
+ */
 const enroll = (id: string, certificate: string) => http("alice", "POST", `/api/admin/users/${id}/certs`, { certificate });
 
 beforeAll(async () => {
@@ -85,12 +117,14 @@ describe("P15 more than one issuer", () => {
   it("P15-04 an expired CRL over a good one is not taken", async () => {
     extra.pki.crl("users-b", [], true);
     extra.publish("users-b.crl");
+    // Long enough for the server to have read the new file and refused it.
     await new Promise((r) => setTimeout(r, 3000));
     await eventually(erin, 200);
   });
 
   it("P15-05 a removed CA is refused at once, on an open connection too", async () => {
     const agent = new https.Agent({ keepAlive: true, maxSockets: 1 });
+    /** A request over the agent's one kept-alive connection. */
     const open = () => new Promise<number>((resolve, reject) => {
       https.get(new URL("/api/whoami", SERVER), { agent, cert: erin.cert, key: erin.key, ecdhCurve: "X25519MLKEM768",
         ca: readFileSync(join(trust, "root.crt")) }, (res) => res.resume().on("end", () => resolve(res.statusCode!)))

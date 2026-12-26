@@ -1,17 +1,23 @@
+/**
+ * @module tests/vitest.unit.config
+ * The unit suite's Vitest configuration: `npm run test:unit` in tests/, and `npm run test:unit:cov`
+ * for coverage, which deploy/ci/coverage-badge.mjs reads.
+ *
+ * Server unit tests: pure logic in server/server/utils with the DB, KMS and PKI edges mocked, and a
+ * few other parts that need no server (the browser extension, renew-certs.sh, the TLS reload). No
+ * stack, no Docker, no globalSetup. The live-stack contract stays in api/ (npm test); these pin the
+ * invariants that are painful to reach over HTTP (hash-chain canonicalization, window math,
+ * document allowlist, token tamper).
+ */
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "..");
+/** Not used at present: the coverage globs below are relative to the repo root. */
 const SERVER_UTILS = resolve(REPO, "server", "server", "utils").replaceAll("\\", "/");
 
-// Server unit tests (throwaway/improve-test-coverage.md Phase 1): pure logic
-// in server/server/utils/** with the DB, KMS and PKI edges mocked. No stack,
-// no Docker, no globalSetup - `npm run test:unit` here. The live-stack
-// contract stays in api/ (npm test); these pin the invariants that are
-// painful to reach over HTTP (hash-chain canonicalization, window math,
-// document allowlist, token tamper).
 export default defineConfig({
   // Root = repo root so v8 coverage can instrument server/server/utils/**;
   // test discovery stays scoped to tests/unit via include below.

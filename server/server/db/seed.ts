@@ -6,6 +6,9 @@
  * SEED_ADMIN_CERT names a person's certificate (PEM, readable by the server) to make the first
  * administrator: their email is the certificate's CN. Then no sample identities are seeded, even
  * if the PKI has them. A PKI built with PKI_SAMPLES=0 has none, so it needs SEED_ADMIN_CERT.
+ *
+ * Called by: setup.ps1, migrateAndSeed() in tests/lib/test-stack.mjs, and people by hand. Exits 1 on
+ * any error.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { X509Certificate } from "node:crypto";
@@ -17,11 +20,14 @@ import { insertUserWithNumber } from "../utils/user-number.ts";
 import { keyFingerprint } from "../utils/device-keys.ts";
 import { issuerOf } from "../utils/trust.ts";
 
+/** The PKI folder: PKI_OUT in the containers, the checkout's pki/out otherwise. */
 const PKI_OUT = process.env.PKI_OUT ?? join(process.cwd(), "..", "pki", "out");
 
 /**
  * Reads a certificate file into the facts a certs row needs (fingerprint, serial, subject, validity, SPKI).
+ * Called by: seedAdmin() and main().
  * @param path - the .crt file to read.
+ * @returns the columns certs needs besides owner, hierarchy and issuer.
  */
 function certInfo(path: string) {
   const cert = new X509Certificate(readFileSync(path));
@@ -37,7 +43,9 @@ function certInfo(path: string) {
 
 /**
  * The trust directory's id for the CA that signed a person's certificate.
+ * Called by: seedAdmin() and main().
  * @param path - the .crt file.
+ * @returns the generation id in generations.json.
  * @throws when no users issuer signed it.
  */
 function userIssuer(path: string): string {
@@ -49,6 +57,7 @@ function userIssuer(path: string): string {
 /**
  * Inserts/updates one certs row by fingerprint (async), first dropping stale
  * rows with the same issuer+serial from an earlier PKI build.
+ * Called by: seedAdmin() and main().
  * @param ownerType - "user" or "device".
  * @param ownerId - the users/devices row id.
  * @param hierarchy - "classical" or "pq".
@@ -88,6 +97,7 @@ async function upsertCert(
 /**
  * Makes the SEED_ADMIN_CERT person the first administrator (async): creates
  * the user from the cert CN if absent, sets isAdmin, enrolls the cert.
+ * Called by: main(), when SEED_ADMIN_CERT is set.
  * @param certPath - PEM certificate readable by the server; CN must be an email.
  * @throws when the CN isn't an email address.
  */
@@ -106,7 +116,11 @@ async function seedAdmin(certPath: string) {
   console.log(`seeded administrator ${email} (cert ${info.fingerprintSha256.slice(0, 16)}...)`);
 }
 
-/** Seeds the sample identities (alice/bob/carol/mallory, device-01) or, when SEED_ADMIN_CERT is set, only that administrator. Async; run via npm run db:seed. */
+/**
+ * Seeds the sample identities (alice/bob/carol/mallory, device-01) or, when SEED_ADMIN_CERT is set,
+ * only that administrator. Async.
+ * Called by: this script, at the bottom.
+ */
 async function main() {
   // A real deployment: never enroll the sample people beside its administrator (their .p12
   // password is public, and alice would become an administrator again on every seed).

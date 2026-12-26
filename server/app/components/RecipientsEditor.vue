@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /**
+ * @module components/RecipientsEditor
  * RecipientsEditor: the addressing table — who an item is sent to, on which
  * tiers, with an optional per-person lease-TTL override. Bound two-way
  * (`v-model`) to `RecipientRow[]` owned by the create page
@@ -21,6 +22,7 @@
 const rows = defineModel<RecipientRow[]>({ required: true });
 const props = defineProps<{ itemTiers: Tier[]; defaultTtl: number }>();
 
+/** One person in GET /api/users/directory. */
 type DirUser = { id: string; email: string; displayName: string; userNumber?: string };
 const directory = ref<DirUser[]>([]);
 const loadError = ref("");
@@ -44,6 +46,7 @@ const available = computed(() => directory.value.filter((u) => !rows.value.some(
 /**
  * Address the picked person with all of the item's tiers and no TTL override
  * (`ttlMinutes: null` = fall back to the item default on the server).
+ * Called by: Vue, on click of Add.
  */
 function add() {
   if (!pick.value) return;
@@ -53,13 +56,18 @@ function add() {
   ];
   pick.value = null;
 }
-/** Remove the recipient row for `email` (identity is the email address). */
+/**
+ * Remove the recipient row for `email` (identity is the email address).
+ * Called by: Vue, on click of Remove.
+ * @param email - the person's address
+ */
 function remove(email: string) {
   rows.value = rows.value.filter((r) => r.email !== email);
 }
 /**
  * Add/remove tier `t` in one recipient's allowed tiers, kept in `TIER_ORDER`
  * order for a stable stored list (same convention as `RulesEditor`).
+ * Called by: Vue, on a tier checkbox changing.
  * @param r recipient row to edit
  * @param t tier being toggled
  * @param on true to allow, false to remove

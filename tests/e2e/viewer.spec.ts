@@ -1,26 +1,45 @@
-// The Tier D viewer (server/app/pages/viewer/[id].vue) in a real Chrome/Edge
-// (site/verify/test-plan.md phase 4 and the viewer rows of phases 7 to 9).
-// Ported from tests/manual/viewer-browser.mjs, which took a content ID; this
-// makes one item of each kind itself. Needs the stack up and seeded.
+/**
+ * @module tests/e2e/viewer.spec
+ *
+ * The Tier D viewer (server/app/pages/viewer/[id].vue) in a real Chrome/Edge
+ * (site/verify/test-plan.md phase 4 and the viewer rows of phases 7 to 9).
+ * Ported from tests/manual/viewer-browser.mjs, which took a content ID; this
+ * makes one item of each kind itself. Needs the stack up and seeded.
+ *
+ * Runs with `npm run test:e2e` in tests/.
+ */
 import { fixture, http, makePng, textLeft } from "../lib/drm.mjs";
 import { expect, shot, test } from "./fixtures";
 import type { Page } from "@playwright/test";
 
+/**
+ * Create an item as alice.
+ * Called by: each test in this file.
+ * @param body - the complete POST /api/content body, usually from `fixture()`
+ * @returns the item's id
+ */
 async function create(body: Record<string, unknown>) {
   const res = await http("alice", "POST", "/api/content", body);
   expect(res.status, `create: HTTP ${res.status} ${JSON.stringify(res.data)}`).toBe(200);
   return res.data.id as string;
 }
 
-/** Open the viewer and wait for the page to render (license, lease and decrypt done). */
+/**
+ * Open the viewer and wait for the page to render (license, lease and decrypt done).
+ * Called by: each test in this file except the Tier E-only one, which never gets a toolbar.
+ */
 async function openViewer(page: Page, id: string) {
   await page.goto(`/viewer/${id}`);
   await expect(page.locator(".viewer-toolbar")).toBeVisible({ timeout: 30_000 });
   await page.waitForTimeout(500);
 }
 
-// The text lives in a closed shadow root, so "drawn" means its host has height,
-// or the canvas has pixels.
+/**
+ * The text lives in a closed shadow root, so "drawn" means its host has height,
+ * or the canvas has pixels.
+ * Called by: checkBlanking().
+ * @returns the text host's height in CSS pixels, and a sampled count of non-transparent canvas pixels
+ */
 const drawn = (page: Page) =>
   page.evaluate(() => {
     const host = document.querySelector(".viewer-surface > div");
@@ -28,20 +47,31 @@ const drawn = (page: Page) =>
     let px = 0;
     if (c && c.width && c.height) {
       const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+      // Alpha bytes only, of every 16th pixel: enough to tell drawn from blank.
       for (let i = 3; i < d.length; i += 64) if (d[i]) px++;
     }
     return { text: host ? host.getBoundingClientRect().height : 0, px };
   });
+/** One reading of the surface by `drawn`. */
 type Drawn = Awaited<ReturnType<typeof drawn>>;
+/** Whether a reading shows any content. Called by: checkBlanking(). */
 const isDrawn = (r: Drawn) => r.text > 0 || r.px > 0;
 
 /**
  * P4-09: the page blanks when the window loses focus or the tab is hidden,
  * and comes back by itself when it's in front again.
+ * Called by: the text, image and document tests.
+ * @param page - a viewer page that has finished rendering
  */
 async function checkBlanking(page: Page) {
-  // Wait for blank (want false), or for the whole page to be back (want true:
-  // as tall, or as many pixels, as before).
+  /**
+   * Poll until the surface is blank (`want` false), or the whole page is back (`want` true: as
+   * tall, or as many pixels, as `before`).
+   * @param want - whether content should be drawn
+   * @param before - the reading to get back to
+   * @param ms - how long to try
+   * @returns the last reading, whether or not it is the wanted one, so the caller's message can show it
+   */
   const until = async (want: boolean, before: Drawn, ms = 5000) => {
     const end = Date.now() + ms;
     const done = (r: Drawn) => (want ? r.text >= before.text && r.px >= before.px && isDrawn(r) : !isDrawn(r));
@@ -65,8 +95,10 @@ async function checkBlanking(page: Page) {
   expect(refocused.text, "focus brings it back").toBeGreaterThanOrEqual(before.text);
   expect(refocused.px).toBeGreaterThanOrEqual(before.px);
 
-  // Headless Chrome never hides a background tab, so play the browser's part:
-  // report the tab hidden, fire visibilitychange, then visible again.
+  /**
+   * Headless Chrome never hides a background tab, so play the browser's part: report the tab
+   * hidden (or visible) and fire visibilitychange.
+   */
   const setHidden = (hide: boolean) =>
     page.evaluate((h) => {
       Object.defineProperty(document, "hidden", { configurable: true, get: () => h });
@@ -78,6 +110,7 @@ async function checkBlanking(page: Page) {
   await setHidden(false);
   const returned = await until(true, before);
   await page.evaluate(() => {
+    // The own properties shadowed the prototype's getters: deleting them restores the real ones.
     delete (document as any).hidden;
     delete (document as any).visibilityState;
   });
@@ -86,8 +119,13 @@ async function checkBlanking(page: Page) {
   expect(returned.px).toBeGreaterThanOrEqual(before.px);
 }
 
-// Toolbar menus: the actions sit under "Copy to…", "Share with…" and "Print…".
-// True if the menu item is off (or the whole menu button is).
+/**
+ * Toolbar menus: the actions sit under "Copy to…", "Share with…" and "Print…".
+ * True if the menu item is off (or the whole menu button is).
+ * Called by: the text, image and document tests.
+ * @param menu - the menu button's name
+ * @param item - the item's name
+ */
 async function menuItemDisabled(page: Page, menu: string, item: string) {
   const top = page.getByRole("button", { name: menu });
   if (await top.isDisabled()) return true;
@@ -97,11 +135,16 @@ async function menuItemDisabled(page: Page, menu: string, item: string) {
   return off;
 }
 
+/** Open a toolbar menu and choose an item. Called by: the tests that copy to Office. */
 async function clickMenuItem(page: Page, menu: string, item: string) {
   await page.getByRole("button", { name: menu }).click();
   await page.getByRole("menuitem", { name: item }).click();
 }
 
+/**
+ * The item's metadata as the signed-in person's browser gets it.
+ * Called by: the image and document tests, to compare the page with the item's policy and tiles.
+ */
 const meta = (page: Page, id: string) => page.evaluate(async (i) => (await fetch(`/api/content/${i}`)).json(), id);
 
 test.describe("Tier D viewer", () => {
@@ -246,8 +289,8 @@ test.describe("Tier D viewer", () => {
     const domText = await page.evaluate(() => document.documentElement.innerText);
     expect(domText, "P8 document: no plaintext in page DOM text").not.toMatch(/Quarterly|Revenue|paragraph/i);
 
-    // A document's text can be clipped (images stay behind): the buttons follow
-    // the viewing tier's policy, as for plain text.
+    // A document's text and pictures can be clipped: the buttons follow the viewing
+    // tier's policy, as for plain text.
     const item = await meta(page, id);
     const policy = (item.policies ?? []).find((p: { tier: string }) => p.tier === "D") ?? {};
     const wordOff = await menuItemDisabled(page, "Copy to…", "Word");

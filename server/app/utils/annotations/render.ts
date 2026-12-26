@@ -10,14 +10,23 @@
  * invisible to the offsets that clips and shares count, and the drawings move
  * with their block when a print breaks across pages. All text is set with
  * textContent or a textarea's value.
+ *
+ * Used by utils/annotations/annotator.ts, for every layout.
  */
 import type { Annotation, AnnotationColor, AnnotationShape, Place } from "../../../shared/annotations";
 import type { Block, Box, Measure } from "./anchors";
 
 const SVG = "http://www.w3.org/2000/svg";
+/** Widest a callout's label gets, in sheet pixels. */
 export const LABEL_WIDTH = 190;
+/** How far a callout's label leans, in degrees. */
 const TILT = -4;
 
+/**
+ * Styles inside each host's shadow root. --c is an annotation's line and text color, --m its tint.
+ * pointer-events is off, so presses reach the text; only what can be dragged or typed in turns it
+ * on. The same colors are in AnnotationToolbar.vue.
+ */
 const CSS = `
 :host { position: absolute; top: 0; left: 0; width: 0; height: 0; user-select: none; pointer-events: none;
   text-align: left; text-indent: 0; white-space: normal; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -53,7 +62,12 @@ textarea { display: block; width: 100%; box-sizing: border-box; margin: 0; paddi
 .label.editing, .note.editing, .space.editing { outline: 2px solid var(--c); outline-offset: 2px; border-radius: 4px; }
 `;
 
+// One style sheet that all hosts adopt: there can be two hosts for every block.
 let shared: CSSStyleSheet | undefined;
+/**
+ * The shared style sheet, made on first use.
+ * Called by: Renderer.host().
+ */
 function styleSheet(): CSSStyleSheet {
   if (!shared) {
     shared = new CSSStyleSheet();
@@ -65,6 +79,7 @@ function styleSheet(): CSSStyleSheet {
 /** What a drawn annotation covers, for clicking and erasing. */
 export interface Drawn { boxes: Box[]; points?: number[] }
 
+/** Everything one pass needs to know, put together by layout() in annotator.ts. */
 export interface Scene {
   blocks: Block[];
   m: Measure;
@@ -73,16 +88,26 @@ export interface Scene {
   /** The whole sheet's width and its margins. */
   width: number;
   margins: { l: number; r: number };
+  /** The gaps opened for `space` annotations, by id. */
   spaces: Map<string, HTMLElement>;
   /** Editing marks (outlines, grips) are shown. */
   tools: boolean;
   selected: string | null;
+  /** The annotation being typed in, and its text so far. */
   editing: { id: string; text: string } | null;
+  /** Something was typed. */
   onInput: (area: HTMLTextAreaElement) => void;
+  /** The editor lost focus. */
   onLeave: () => void;
 }
 
-/** A repeatable random number per annotation, so its wobble doesn't change when it is drawn again. */
+/**
+ * A repeatable random number per annotation, so its wobble doesn't change when it is drawn again.
+ * An FNV-1a hash of the id seeds it.
+ * Called by: Renderer.tint() and Renderer.mark().
+ * @param id - the annotation
+ * @returns a function giving the next number between -amount and amount
+ */
 function wobble(id: string) {
   let h = 2166136261;
   for (const ch of id) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
@@ -92,9 +117,14 @@ function wobble(id: string) {
   };
 }
 
+/** A coordinate with one decimal, to keep paths short. */
 const f = (n: number) => Math.round(n * 10) / 10;
 
-/** A smooth line through points: quadratic curves between their midpoints. */
+/**
+ * A smooth line through points: quadratic curves between their midpoints.
+ * Called by: shapePath().
+ * @param p - x and y of each point, at least two points
+ */
 export function penPath(p: number[]): string {
   if (p.length < 6) return `M${f(p[0]!)} ${f(p[1]!)} L${f(p[2]!)} ${f(p[3]!)}`;
   let d = `M${f(p[0]!)} ${f(p[1]!)}`;
@@ -104,7 +134,14 @@ export function penPath(p: number[]): string {
   return `${d} L${f(p[p.length - 2]!)} ${f(p[p.length - 1]!)}`;
 }
 
-/** An arrow with a slight bend and an open head, as Neat draws them. */
+/**
+ * An arrow with a slight bend and an open head, as Neat draws them.
+ * Called by: shapePath(); Renderer.callout().
+ * @param x0 - the tail
+ * @param y0 - the tail
+ * @param x1 - the point
+ * @param y1 - the point
+ */
 export function arrowPath(x0: number, y0: number, x1: number, y1: number): string {
   const [dx, dy] = [x1 - x0, y1 - y0];
   const len = Math.hypot(dx, dy) || 1;
@@ -112,11 +149,18 @@ export function arrowPath(x0: number, y0: number, x1: number, y1: number): strin
   const [cx, cy] = [(x0 + x1) / 2 - (dy / len) * bend, (y0 + y1) / 2 + (dx / len) * bend];
   const a = Math.atan2(y1 - cy, x1 - cx);
   const h = Math.min(9, len / 2);
+  /** The end of one side of the head, at an angle to the line. */
   const wing = (t: number) => `${f(x1 - h * Math.cos(a + t))} ${f(y1 - h * Math.sin(a + t))}`;
   return `M${f(x0)} ${f(y0)} Q${f(cx)} ${f(cy)} ${f(x1)} ${f(y1)} M${wing(0.6)} L${f(x1)} ${f(y1)} L${wing(-0.6)}`;
 }
 
-/** The outline of a drawn shape from its points. */
+/**
+ * The outline of a drawn shape from its points.
+ * Called by: Renderer.ink(); onPointerDown() in annotator.ts, for the preview.
+ * @param shape - the kind of drawing
+ * @param p - x and y of each point; all but a pen line have two points, the ends of the drag
+ * @returns an SVG path
+ */
 export function shapePath(shape: AnnotationShape, p: number[]): string {
   const [x0, y0, x1, y1] = p as [number, number, number, number];
   if (shape === "pen") return penPath(p);
@@ -125,11 +169,19 @@ export function shapePath(shape: AnnotationShape, p: number[]): string {
   // Corners that overshoot a little, and a circle that doesn't quite meet.
   if (shape === "box") return `M${f(l - 1)} ${f(t + 1)} L${f(r + 1)} ${f(t - 1)} L${f(r)} ${f(b + 1)} L${f(l + 1)} ${f(b)} L${f(l)} ${f(t - 2)}`;
   const [cx, cy, rx, ry] = [(l + r) / 2, (t + b) / 2, (r - l) / 2, (b - t) / 2];
+  // A point on the ellipse at an angle; k moves it in or out.
   const at = (deg: number, k = 1) => `${f(cx + rx * k * Math.cos((deg * Math.PI) / 180))} ${f(cy + ry * k * Math.sin((deg * Math.PI) / 180))}`;
   return `M${at(-70)} A${f(rx)} ${f(ry)} 0 1 1 ${at(-110)} Q${at(-85, 1.06)} ${at(-55, 1.05)}`;
 }
 
-/** Where a line from the box's middle toward (x, y) leaves the box, `gap` farther out. */
+/**
+ * Where a line from the box's middle toward (x, y) leaves the box, `gap` farther out.
+ * Called by: Renderer.callout(), for both ends of the arrow.
+ * @param b - the box
+ * @param x - what to aim at
+ * @param y - what to aim at
+ * @param gap - space to leave outside the box
+ */
 function edge(b: Box, x: number, y: number, gap: number): [number, number] {
   const [cx, cy] = [b.x + b.w / 2, b.y + b.h / 2];
   const [dx, dy] = [x - cx, y - cy];
@@ -139,9 +191,22 @@ function edge(b: Box, x: number, y: number, gap: number): [number, number] {
   return [cx + dx * k, cy + dy * k];
 }
 
+/**
+ * The block showing a segment, or undefined when it isn't on the page.
+ * Called by: textRange() and Renderer; annotator.ts.
+ * @param blocks - the blocks on the page
+ * @param s - the segment id
+ */
 export const blockOf = (blocks: Block[], s: string) => blocks.find((b) => b.ids.includes(s));
 
-/** The boxes of the text between two places, by block. */
+/**
+ * The boxes of the text between two places, by block.
+ * Called by: Renderer.mark() and Renderer.callout().
+ * @param scene - the blocks and the measure
+ * @param from - the first character
+ * @param to - the character after the last
+ * @returns empty when either end isn't on the page
+ */
 export function textRange(scene: Pick<Scene, "blocks" | "m">, from: Place, to: Place): { block: Block; boxes: Box[] }[] {
   const a = blockOf(scene.blocks, from.s);
   const b = blockOf(scene.blocks, to.s);
@@ -155,19 +220,35 @@ export function textRange(scene: Pick<Scene, "blocks" | "m">, from: Place, to: P
     .filter((x) => x.boxes.length);
 }
 
-/** Draws one pass. Make a new one each time; `clear` removes the last pass's drawings. */
+/**
+ * Draws one pass. Make a new one each time; `clear` removes the last pass's drawings.
+ * Called by: layout() in annotator.ts.
+ */
 export class Renderer {
   private readonly hosts = new Map<string, { root: ShadowRoot; g: SVGGElement; x: number; y: number }>();
   readonly drawn = new Map<string, Drawn>();
   /** The open editor, to focus once everything is drawn. */
   area: HTMLTextAreaElement | null = null;
 
+  /** @param scene - what to draw on */
   constructor(private readonly scene: Scene) {}
 
+  /**
+   * Remove every drawing of the last pass.
+   * Called by: layout() in annotator.ts.
+   * @param body - the sheet's body
+   */
   static clear(body: HTMLElement) {
     for (const h of body.querySelectorAll(".ann-host")) h.remove();
   }
 
+  /**
+   * The drawing layer of a block, made on first use.
+   * Called by: path() and text().
+   * @param block - the block to draw on
+   * @param layer - under its text, or over it
+   * @returns its shadow root, the group to add paths to, and where it is on the sheet
+   */
   private host(block: Block, layer: "under" | "over") {
     const key = `${block.index}|${layer}`;
     let h = this.hosts.get(key);
@@ -180,6 +261,7 @@ export class Renderer {
       const { x, y } = this.scene.m.of(el);
       const svg = document.createElementNS(SVG, "svg");
       const g = document.createElementNS(SVG, "g");
+      // So paths can use sheet coordinates whichever block they hang on.
       g.setAttribute("transform", `translate(${-x} ${-y})`);
       svg.append(g);
       root.append(svg);
@@ -189,6 +271,13 @@ export class Renderer {
     return h;
   }
 
+  /**
+   * Add a path.
+   * Called by: every method that draws a line or tint.
+   * @param d - the path, in sheet coordinates
+   * @param cls - more classes, such as "tint"
+   * @param width - the line's width
+   */
   private path(block: Block, layer: "under" | "over", color: AnnotationColor, d: string, cls = "", width = 1.5) {
     const p = document.createElementNS(SVG, "path");
     p.setAttribute("class", `c-${color} ${cls}`);
@@ -198,7 +287,15 @@ export class Renderer {
     return p;
   }
 
-  /** Text, or its editor while the person is typing. Returns the element and moves it with `put`. */
+  /**
+   * Text, or its editor while the person is typing. Returns the element and moves it with `put`.
+   * Called by: callout(), space() and notes().
+   * @param block - the block to hang it on
+   * @param id - the annotation
+   * @param color - its color
+   * @param cls - "label", "note" or "space"
+   * @param value - its text
+   */
   private text(block: Block, id: string, color: AnnotationColor, cls: string, value: string) {
     const h = this.host(block, "over");
     const el = document.createElement("div");
@@ -225,6 +322,11 @@ export class Renderer {
     };
   }
 
+  /**
+   * A wobbly filled patch behind each box.
+   * Called by: mark() and callout().
+   * @param boxes - the text's boxes, one per line
+   */
   private tint(block: Block, id: string, color: AnnotationColor, boxes: Box[]) {
     const w = wobble(id);
     for (const b of boxes) {
@@ -234,11 +336,20 @@ export class Renderer {
     }
   }
 
+  /**
+   * The dashed outline of what is selected.
+   * Called by: mark() and ink().
+   * @param b - what to go around
+   */
   private ring(block: Block, color: AnnotationColor, b: Box) {
     this.path(block, "over", color, `M${f(b.x - 5)} ${f(b.y - 5)} h${f(b.w + 10)} v${f(b.h + 10)} h${f(-b.w - 10)} Z`, "ring");
   }
 
-  /** Draw everything. An annotation whose segment isn't on the page is skipped. */
+  /**
+   * Draw everything. An annotation whose segment isn't on the page is skipped.
+   * Called by: layout() in annotator.ts.
+   * @param items - the annotations by id
+   */
   draw(items: Iterable<[string, Annotation]>) {
     const notes: { id: string; a: Extract<Annotation, { k: "note" }>; block: Block; y: number; mid: number }[] = [];
     for (const [id, a] of items) {
@@ -253,9 +364,14 @@ export class Renderer {
         notes.push({ id, a, block, y: line.y + a.dy, mid: line.y + line.h / 2 });
       }
     }
+    // Last and sorted, because each note's place depends on the one above it.
     for (const side of ["l", "r"] as const) this.notes(side, notes.filter((n) => n.a.side === side).sort((p, q) => p.y - q.y));
   }
 
+  /**
+   * A highlight or underline.
+   * Called by: draw().
+   */
   private mark(id: string, a: Extract<Annotation, { k: "mark" }>) {
     const boxes: Box[] = [];
     for (const part of textRange(this.scene, a.from, a.to)) {
@@ -274,6 +390,10 @@ export class Renderer {
     if (boxes.length) this.drawn.set(id, { boxes });
   }
 
+  /**
+   * A label with an arrow to a point (`at`), or to the first line of the text it is about.
+   * Called by: draw().
+   */
   private callout(id: string, a: Extract<Annotation, { k: "callout" }>) {
     let block: Block | undefined;
     let target: Box | undefined;
@@ -300,6 +420,10 @@ export class Renderer {
     this.drawn.set(id, { boxes: [box] });
   }
 
+  /**
+   * A drawing: pen line, arrow, circle or box.
+   * Called by: draw().
+   */
   private ink(id: string, a: Extract<Annotation, { k: "ink" }>) {
     const block = blockOf(this.scene.blocks, a.at.s);
     if (!block) return;
@@ -312,12 +436,17 @@ export class Renderer {
     const [l, t] = [Math.min(...xs), Math.min(...ys)];
     const box = { x: l, y: t, w: Math.max(...xs) - l, h: Math.max(...ys) - t };
     if (this.scene.selected === id && this.scene.tools) this.ring(block, a.color, box);
-    // A circle or box is touched on its outline, like a pen line.
+    // A circle or box is touched on its outline, like a pen line. For a circle
+    // that is roughly the diamond through its four sides.
     const corners = [l, t, l + box.w, t, l + box.w, t + box.h, l, t + box.h, l, t];
     const mid = [l, t + box.h / 2, l + box.w / 2, t, l + box.w, t + box.h / 2, l + box.w / 2, t + box.h, l, t + box.h / 2];
     this.drawn.set(id, { boxes: [box], points: a.shape === "box" ? corners : a.shape === "circle" ? mid : p });
   }
 
+  /**
+   * The text in an inserted space, which fills the gap insertSpaces() opened.
+   * Called by: draw().
+   */
   private space(id: string, a: Extract<Annotation, { k: "space" }>) {
     const gap = this.scene.spaces.get(id);
     const block = blockOf(this.scene.blocks, a.at.s);
@@ -335,7 +464,12 @@ export class Renderer {
     this.drawn.set(id, { boxes: [box] });
   }
 
-  /** One side's margin notes, top to bottom, each pushed below the one before it. */
+  /**
+   * One side's margin notes, top to bottom, each pushed below the one before it.
+   * Called by: draw(), once per side.
+   * @param side - which margin
+   * @param list - its notes, sorted by the height they want (`y`); `mid` is their line's middle
+   */
   private notes(side: "l" | "r", list: { id: string; a: Extract<Annotation, { k: "note" }>; block: Block; y: number; mid: number }[]) {
     const { margins, width, column } = this.scene;
     let free = -Infinity;

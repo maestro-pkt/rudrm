@@ -1,8 +1,13 @@
-// site/verify/test-plan.md P9-58 to P9-62: the key backend (server/utils/kms.ts, license-signer.ts,
-// kmip.ts, openbao.ts; site/install/key-backends.md). P9-58 runs with any backend. The rest
-// need nuxt-mtls on a key server, and are skipped otherwise; they test whichever one it uses:
-//   $env:KMS_PROVIDER="kmip";    docker compose --profile kms up -d       (Eviden KMS)
-//   $env:KMS_PROVIDER="openbao"; docker compose --profile openbao up -d   (OpenBao)
+/**
+ * @module tests/api/p9-kms.test
+ * site/verify/test-plan.md P9-58 to P9-62: the key backend (server/utils/kms.ts, license-signer.ts,
+ * kmip.ts, openbao.ts; site/install/key-backends.md). P9-58 runs with any backend. The rest
+ * need nuxt-mtls on a key server, and are skipped otherwise; they test whichever one it uses:
+ *   $env:KMS_PROVIDER="kmip";    docker compose --profile kms up -d       (Eviden KMS)
+ *   $env:KMS_PROVIDER="openbao"; docker compose --profile openbao up -d   (OpenBao)
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { execFileSync } from "node:child_process";
 import { X509Certificate, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -11,6 +16,10 @@ import { describe, expect, it } from "vitest";
 import { aesGcmDecrypt, CONTAINERS, decodeToken, http, lease, licenseSignerCert, PKI_OUT } from "../lib/drm.mjs";
 import { createContent, expectStatus, license, psql } from "./util";
 
+/**
+ * Whether this container is running.
+ * Called by: this module as it loads, to choose what to skip.
+ */
 function container(name: string): boolean {
   try {
     return execFileSync("docker", ["ps", "--filter", `name=^${name}$`, "--format", "{{.Names}}"],
@@ -19,6 +28,10 @@ function container(name: string): boolean {
     return false;
   }
 }
+/**
+ * A variable of the server's container, or "" when it isn't set.
+ * Called by: this module as it loads.
+ */
 function serverEnv(name: string): string {
   try {
     return execFileSync("docker", ["exec", CONTAINERS.nuxtMtls, "printenv", name], { encoding: "utf8" }).trim();
@@ -26,22 +39,33 @@ function serverEnv(name: string): string {
     return "";
   }
 }
+/** The server's KMS_PROVIDER. */
 const provider = container(CONTAINERS.nuxtMtls) ? serverEnv("KMS_PROVIDER") : "";
+/** The key server in use, or "" for the file KEK. */
 const backend = provider === "kmip" && container(CONTAINERS.kms) ? "kmip"
   : provider === "openbao" && container(CONTAINERS.openbao) ? "openbao" : "";
 const kmip = backend === "kmip";
 const keyServer = backend !== "";
-// How a DEK wrapped by the current key server is stored.
+/** How a DEK wrapped by the current key server is stored. */
 const wrappedRe = backend === "kmip" ? /^kmip:rudrm-kek:[A-Za-z0-9+/=]+$/ : /^openbao:rudrm-kek:vault:v\d+:[A-Za-z0-9+/=]+$/;
 
-// Runs an ES module with node inside nuxt-mtls (cwd /app, so it can import the server's own
-// utils and their dependencies) and returns its stdout.
+/**
+ * Runs an ES module with node inside nuxt-mtls (cwd /app, so it can import the server's own utils
+ * and their dependencies) and returns its stdout.
+ * Called by: P9-60 and P9-61.
+ *
+ * @param env - variables for this one process.
+ */
 function inServer(script: string, env: Record<string, string> = {}): string {
   const e = Object.entries(env).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
   return execFileSync("docker", ["exec", ...e, CONTAINERS.nuxtMtls, "node", "--input-type=module", "-e", script],
     { encoding: "utf8", timeout: 60_000 });
 }
 
+/**
+ * Opens an item as the viewer does; returns every segment's text.
+ * Called by: P9-59 and P9-62.
+ */
 async function viewAll(who: "alice" | "bob", contentId: string) {
   const lic = await license(who, contentId);
   expectStatus(lic, 200);
@@ -182,9 +206,11 @@ describe("P9 key backend", () => {
   it.skipIf(!keyServer)("P9-62 npm run kms:rewrap moves an item between backends and it still opens", async () => {
     const item = await createContent("alice", "text-basic.json");
     const before = await viewAll("alice", item.id);
+    /** Rewraps the item's DEKs for `provider`; returns what the script printed. */
     const run = (provider: string) =>
       execFileSync("docker", ["exec", "-e", `KMS_PROVIDER=${provider}`, CONTAINERS.nuxtMtls, "npm", "run", "-s",
         "kms:rewrap", "--", "--content", item.id], { encoding: "utf8", timeout: 60_000 });
+    /** The item's wrapped DEKs, as stored. */
     const dekOf = () => psql(`select wrapped_dek from segments where content_id = '${item.id}'`).split("\n");
 
     expect(run("file")).toMatch(/now wrapped by file/);

@@ -1,10 +1,14 @@
-// Regenerates the landing page's screenshots (server/app/assets/landing/*.jpg)
-// from the live mTLS stack: creates one demo item as alice for bob, then
-// photographs the console and the viewer. Needs the stack up and seeded, and
-// `playwright` (see viewer-browser.mjs for PLAYWRIGHT_HOME).
-// Side effect: writes/commits-ready JPEGs into server/app/assets/landing/ and
-// leaves one demo content item in the dev DB - re-running creates another.
-//   node tests/manual/landing-screenshots.mjs [--channel chrome|msedge]
+/**
+ * @module tests/manual/landing-screenshots
+ *
+ * Regenerates the landing page's screenshots (server/app/assets/landing/*.jpg)
+ * from the live mTLS stack: creates one demo item as alice for bob, then
+ * photographs the console and the viewer. Needs the stack up and seeded, and
+ * `playwright` (see viewer-browser.mjs for PLAYWRIGHT_HOME).
+ * Side effect: writes commit-ready JPEGs into server/app/assets/landing/ and
+ * leaves one demo content item in the dev DB - re-running creates another.
+ *   node tests/manual/landing-screenshots.mjs [--channel chrome|msedge]
+ */
 import { createRequire } from "node:module";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -12,17 +16,21 @@ import { fileURLToPath } from "node:url";
 import { CONTAINERS, emails, PKI_OUT, SERVER } from "../lib/drm.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+/** Loads `playwright` from PLAYWRIGHT_HOME when that is set: ES modules ignore NODE_PATH. */
 const requireFrom = createRequire(
   process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
 );
 const { chromium } = requireFrom("playwright");
 
 
+/** Where the landing page's pictures are. LandingPage.vue shows the .jpg files from here. */
 const OUT = resolve(HERE, "..", "..", "server", "app", "assets", "landing");
 const channel = process.argv.includes("--channel") ? process.argv[process.argv.indexOf("--channel") + 1] : "chrome";
 mkdirSync(OUT, { recursive: true });
 
+/** Title of the demo item, also used to find it in bob's inbox. */
 const TITLE = "Board pack: Q3 outlook";
+/** The demo item's text. Fictional. */
 const PARAS = [
   "Revenue for the quarter came in at 4.2 million, 12 percent above plan, driven by the two enterprise renewals signed in August.",
   "Margins were flat. The cost of the new data center lands in Q4, so we expect a one-off dip before the savings begin.",
@@ -32,7 +40,12 @@ const PARAS = [
 const png = `data:image/png;base64,${readFileSync(join(HERE, "fixtures", "test-image.png")).toString("base64")}`;
 
 const browser = await chromium.launch({ channel, headless: true });
-/** Fresh page as `who` (test-PKI cert via clientCertificates); alice gets a taller viewport for the full-height shot. */
+/**
+ * Fresh page as `who` (test-PKI cert via clientCertificates); alice gets a taller viewport for the full-height shot.
+ * Called by: the two halves of the script below.
+ * @param {string} who - a person with a certificate in PKI_OUT/web/users
+ * @returns {Promise<import("playwright").Page>}
+ */
 const as = async (who) => {
   const context = await browser.newContext({
     ignoreHTTPSErrors: true,
@@ -45,7 +58,13 @@ const as = async (who) => {
   });
   return context.newPage();
 };
-/** Scroll to top and save a JPEG (quality 82) as <name>.jpg in the landing assets. */
+/**
+ * Scroll to top and save a JPEG (quality 82) as <name>.jpg in the landing assets.
+ * Called by: the steps below.
+ * @param {import("playwright").Page} page
+ * @param {string} name - file name without extension
+ * @returns {Promise<Buffer>}
+ */
 const shot = async (page, name) => { await page.evaluate(() => scrollTo(0, 0)); return page.screenshot({ path: join(OUT, `${name}.jpg`), type: "jpeg", quality: 82 }); };
 
 try {

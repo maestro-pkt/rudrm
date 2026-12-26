@@ -13,6 +13,10 @@ import { metrics } from "../utils/metrics";
  * viewers wipe keys at once), extension/print requests and decisions.
  * User cert required (401); per-user connection cap answers 429 before the
  * stream opens. Subscribes before creating the stream so no push is missed.
+ *
+ * Called by: connectDrmEvents() in app/composables/useDrmEvents.ts (every signed-in page) and
+ * subscribeToRevocations() in app/pages/viewer/[id].vue.
+ * @returns the open stream: a "ready" event, then one event per push, named by its type.
  */
 export default defineEventHandler((event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;

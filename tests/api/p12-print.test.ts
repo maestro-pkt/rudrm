@@ -1,15 +1,29 @@
-// Print requests (2026-12-16): a viewer asks the creator for ONE print, with a
-// justification, optionally without watermarks. The creator decides, the
-// requester is told over /api/events, an approval is spent by one print, and
-// un-watermarked image tiles come only inside the window after a clean print
-// was used.
+/**
+ * @module tests/api/p12-print.test
+ * Print requests (2026-12-16): a viewer asks the creator for ONE print, with a
+ * justification, optionally without watermarks. The creator decides, the
+ * requester is told over /api/events, an approval is spent by one print, and
+ * un-watermarked image tiles come only inside the window after a clean print
+ * was used.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { beforeAll, describe, expect, it } from "vitest";
 import { aesGcmDecrypt, http, lease, openEvents } from "../lib/drm.mjs";
 import { createContent, expectStatus, getJson, license } from "./util";
 
+/** A text item that may be printed on request. */
 let item: Awaited<ReturnType<typeof createContent>>;
+/** The same, as an image. */
 let image: Awaited<ReturnType<typeof createContent>>;
+/** Tier D may view and may ask to print. */
 const rules = [{ tier: "D", canView: true, canRequestPrint: true }];
+/**
+ * A print request.
+ * Called by: P12-01, P12-02, P12-03, P12-06 and P12-07.
+ *
+ * @param clean - ask for a print without watermarks.
+ */
 const ask = (who: "bob" | "carol", contentId: string, clean = false, justification = "For the Monday review") =>
   http(who, "POST", "/api/print-requests", { contentId, justification, clean });
 
@@ -56,6 +70,7 @@ describe("P12 print requests", () => {
     expect((await getJson("carol", `/api/print-requests?contentId=${item.id}`)).outgoing).toHaveLength(0);
   });
 
+  // From here on the tests build on each other: bob has one open request of each kind.
   it("P12-04 only the creator decides; the requester is told; an answer is final", async () => {
     const mine = (await getJson("bob", `/api/print-requests?contentId=${item.id}`)).outgoing.find((r: any) => !r.clean);
     expectStatus(await http("bob", "POST", `/api/print-requests/${mine.id}/decide`, { decision: "approve" }), 404);
@@ -101,6 +116,7 @@ describe("P12 print requests", () => {
     const ids = m.segments.map((s: any) => s.id);
     const lic = (await license("bob", image.id, "D")).data.licenseId;
     const l = await lease("bob", lic, ids);
+    /** The first tile, watermarked or not. */
     const tile = (clean: boolean) =>
       http("bob", "GET", `/api/segment/${ids[0]}?leaseId=${l.leaseId}${clean ? "&clean=1" : ""}`, undefined, { raw: true });
     expectStatus(await tile(true), 403, "no approved clean print");

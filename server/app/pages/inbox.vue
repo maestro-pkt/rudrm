@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /**
+ * @module pages/inbox
  * "Shared with me" (`/inbox`): everything the signed-in user can open —
  * items addressed to them by their creators, and shares passed on by other
  * recipients (with the sharer's context note).
@@ -23,13 +24,16 @@
 // silently disappears. An item or share that timed out offers "Request
 // extension", which asks the item's creator for more time (2026-12-12;
 // POST /api/extension-requests, answered on the Requests page).
+/** The caller's latest extension request on a row, or null. */
 type ExtReq = { id: string; status: "pending" | "approved" | "declined" | "ended"; createdAt: string } | null;
+/** One row of `GET /api/content/received`. */
 type Received = {
   contentId: string; title: string; contentType: string; allowedTiers: Tier[];
   notBefore: string; notAfter: string; addressedAt: string; fromName: string; fromEmail: string;
   status: "active" | "not yet" | "closed" | "revoked" | "draft";
   extendedUntil: string | null; extensionRequest: ExtReq; canRequestExtension: boolean; annotationsKeptUntil: string | null;
 };
+/** One row of `GET /api/shares/inbox`. */
 type Share = {
   shareId: string; contentId: string; title: string; contentType: string; tier: Tier;
   sourceRangeKind: "whole" | "range"; sourceRangeStart: number | null; sourceRangeEnd: number | null;
@@ -41,6 +45,10 @@ const sharedList = usePagedList<Share>("/api/shares/inbox");
 const received = sentList.rows;
 const rows = sharedList.rows;
 const error = computed(() => sentList.error.value || sharedList.error.value);
+/**
+ * Reload both lists.
+ * Called by: Vue, on mount and when a request is answered; sendAsk().
+ */
 const load = () => Promise.all([sentList.reload(), sharedList.reload()]);
 onMounted(load);
 // The owner answered one of my requests (pushed over /api/events by the layout).
@@ -55,6 +63,7 @@ const askBusy = ref(false);
 const notice = ref("");
 /**
  * Open the "Request extension" dialog for one ended item or share.
+ * Called by: Vue, on click of Request extension.
  * @param target row being asked about; `shareId` present means the access
  *   came via a share (the extension then extends only that share), absent
  *   means addressed access (the extension extends only this person's window)
@@ -69,6 +78,7 @@ function openAsk(target: { title: string; ownerName: string; contentId: string; 
  * picks any new end date on the Requests page; approval extends only this
  * person's path (addressed window or that share), never the item globally.
  * Reloads both lists afterwards so the row shows its "requested" state.
+ * Called by: Vue, on submit of the dialog.
  */
 async function sendAsk() {
   if (!asking.value) return;
@@ -91,15 +101,20 @@ async function sendAsk() {
 /**
  * Short label for a row's extension-request state; empty when there is none
  * (an approved extension shows via the row's `extendedUntil` instead).
+ * Called by: the template, for each ended row.
  * @param r the row's extension request, if any
  */
 const reqLabel = (r: ExtReq) =>
   !r ? "" : r.status === "pending" ? "Extension requested" : r.status === "declined" ? "Extension declined" : r.status === "ended" ? "Extension ended" : "";
-/** Human tier list, e.g. "Tier D (deterrence) or Tier E (enforced)". */
+/**
+ * Human tier list, e.g. "Tier D (deterrence) or Tier E (enforced)".
+ * Called by: the template, for each item sent to the caller.
+ */
 const tiers = (t: Tier[]) => t.map((x) => TIER_NAMES[x]).join(" or ");
 /**
  * What portion of an item a share covers, in the item's own vocabulary:
  * "All of it", or 1-based paragraph/tile numbers.
+ * Called by: the template, for each share.
  * @param s share row from `GET /api/shares/inbox`
  */
 const what = (s: Share) => {
@@ -107,6 +122,10 @@ const what = (s: Share) => {
   if (s.sourceRangeKind === "whole") return "All of it";
   return s.sourceRangeStart === s.sourceRangeEnd ? `${w} ${s.sourceRangeStart! + 1}` : `${w}s ${s.sourceRangeStart! + 1}-${s.sourceRangeEnd! + 1}`;
 };
+/**
+ * The `.pq-state` color for a row's status (assets/console.css).
+ * Called by: the template, for each row.
+ */
 const stateKey = (s: string) => (s === "active" ? "live" : s === "closed" || s === "not yet" ? "expired" : s);
 </script>
 

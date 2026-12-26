@@ -7,19 +7,14 @@ import type { Tier } from "./policy";
 /**
  * @module utils/access
  * The single place that decides whether a person may access a content item,
- * and through which path. Called by api/license.post.ts, utils/lease-core.ts
- * and api/clip.post.ts (via getEffectiveAccess) and several metadata routes;
- * adding a fourth access path means extending this module, not the routes.
+ * and through which path. Used by api/license.post.ts, utils/lease-core.ts,
+ * the clip and share routes and several metadata routes; adding a fourth
+ * access path means extending this module, not the routes.
  * Invariants: a creator-deleted tombstone grants access to nobody; creator
  * and addressed-recipient access outrank shares (first match wins); a share
  * is capped by its own tier, range and expiry (never broader than its source).
  */
-// addressed recipient, or share recipient - unified so license.post.ts,
-// lease.post.ts, and content/[id].get.ts don't each re-implement (and
-// drift on) the same three-way check. A caller with more than one path
-// (e.g. addressed *and* shared) gets whichever this finds first, in that
-// order - creator/recipient access is unconditional, so it's checked
-// before any share.
+
 /** Which of the three access paths applied: the item's creator, an addressed recipient, or a share recipient. */
 export type AccessVia = "creator" | "recipient" | "share";
 
@@ -45,6 +40,7 @@ export interface EffectiveAccess {
   shareId?: string;
 }
 
+/** One shares-table row. */
 type ShareRow = typeof shares.$inferSelect;
 /** The database, or a transaction whose locks the reads must sit behind. */
 type Reader = Pick<typeof db, "select">;
@@ -58,8 +54,11 @@ type Reader = Pick<typeof db, "select">;
  * creator extended, so two people sharing with each other can't keep access
  * alive (threat model T-46). The creator's own shares don't need the sharing
  * right: it is about what others may pass on.
+ * Called by: getEffectiveAccess() here and reconcileContentAccess() in utils/revoke.ts.
  * @param contentRow - the item.
  * @param reader - `db`, or the caller's transaction.
+ * @returns `standing` shares grant access, newest first; `fallen` ones no longer do and are for
+ *   revoking.
  */
 export async function liveShares(
   contentRow: typeof content.$inferSelect,
@@ -77,6 +76,10 @@ export async function liveShares(
   const rights = await reader.select().from(policies).where(eq(policies.contentId, contentRow.id));
   const recipients = await reader.select().from(contentRecipients).where(eq(contentRecipients.contentId, contentRow.id));
 
+  /**
+   * Whether a share still stands, given the shares already found standing.
+   * Called by: the passes at the end of liveShares().
+   */
   const stands = (s: ShareRow): boolean => {
     if (!contentRow.allowedTiers.includes(s.tier)) return false;
     if (extended.has(s.id) || s.sharedBy === contentRow.createdBy) return true;
@@ -98,7 +101,12 @@ export async function liveShares(
   return { standing, fallen };
 }
 
-/** Whether `held` spans `s`: same tier, at least its range, and no earlier end. */
+/**
+ * Whether `held` spans `s`: same tier, at least its range, and no earlier end.
+ * Called by: liveShares().
+ * @param held - the share its sharer holds.
+ * @param s - the share made from it.
+ */
 function covers(held: ShareRow, s: ShareRow): boolean {
   if (held.tier !== s.tier || s.notAfter > held.notAfter) return false;
   if (held.sourceRangeKind === "whole") return true;
@@ -114,7 +122,8 @@ function covers(held: ShareRow, s: ShareRow): boolean {
  * and shares tables). Returns null when there is no live path - including
  * always for a tombstone. Callers must re-run this on every license/lease,
  * never cache a previous answer, so addressing edits take effect promptly.
- *
+ * Called by: issueLease() in utils/lease-core.ts, reconcileContentAccess() in utils/revoke.ts, and
+ * the license, clip, share, content, extension-request and print-request routes.
  * @param contentRow - the content row being accessed (already loaded by the caller).
  * @param userId - the authenticated user (from the client cert), never a client-supplied id.
  * @param reader - `db`, or the caller's transaction.

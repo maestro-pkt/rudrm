@@ -1,24 +1,28 @@
 #!/usr/bin/env node
-// Manual test client for RUDRM - used by site/verify/test-plan.md.
-//
-// Makes real mTLS requests with the test PKI identities and does the same
-// client-side crypto a real viewer does (ML-KEM-768 decapsulation,
-// HKDF-SHA-384, AES-256-GCM), so the API can be exercised end-to-end without
-// a browser. Not an automated test suite - it prints what happened and the
-// tester compares it with the expected results in the test plan.
-//
-// Needs Node >= 24.7 (bundled OpenSSL 3.5: ML-KEM, ML-DSA, X25519MLKEM768).
-// The transport and crypto live in tests/lib/drm.mjs, shared with the
-// Vitest suite in tests/api.
-//
-//   node tests/manual/drm-client.mjs help
-//
-// Environment (see tests/lib/drm.mjs - TODO #103):
-//   DRM_MANAGED=1  suites provision a dedicated test stack (pki/out-test on :18443);
-//                  this CLI talks to whatever DRM_SERVER/PKI_OUT name, e.g.
-//                  DRM_MANAGED=1 DRM_SERVER=https://localhost:18443 PKI_OUT=../pki/out-test
-//   DRM_SERVER  default https://localhost:8443 (dev direct) or :18443 when DRM_MANAGED=1
-//   PKI_OUT     default <repo>/pki/out (or pki/out-test when DRM_MANAGED=1)
+/**
+ * @module tests/manual/drm-client
+ *
+ * Manual test client for RUDRM - used by site/verify/test-plan.md.
+ *
+ * Makes real mTLS requests with the test PKI identities and does the same
+ * client-side crypto a real viewer does (ML-KEM-768 decapsulation,
+ * HKDF-SHA-384, AES-256-GCM), so the API can be exercised end-to-end without
+ * a browser. Not an automated test suite - it prints what happened and the
+ * tester compares it with the expected results in the test plan.
+ *
+ * Needs Node >= 24.7 (bundled OpenSSL 3.5: ML-KEM, ML-DSA, X25519MLKEM768).
+ * The transport and crypto live in tests/lib/drm.mjs, shared with the
+ * Vitest suite in tests/api.
+ *
+ *   node tests/manual/drm-client.mjs help
+ *
+ * Environment (see tests/lib/drm.mjs - TODO #103):
+ *   DRM_MANAGED=1  suites provision a dedicated test stack (pki/out-test on :18443);
+ *                  this CLI talks to whatever DRM_SERVER/PKI_OUT name, e.g.
+ *                  DRM_MANAGED=1 DRM_SERVER=https://localhost:18443 PKI_OUT=../pki/out-test
+ *   DRM_SERVER  default https://localhost:8443 (dev direct) or :18443 when DRM_MANAGED=1
+ *   PKI_OUT     default <repo>/pki/out (or pki/out-test when DRM_MANAGED=1)
+ */
 import { request } from "node:https";
 import { sign, verify } from "node:crypto";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
@@ -45,17 +49,22 @@ import {
   makePng,
 } from "../lib/drm.mjs";
 
+/** The running Node's version, checked before anything needs ML-KEM or ML-DSA. */
 const [major, minor] = process.versions.node.split(".").map(Number);
 if (major < 24 || (major === 24 && minor < 7)) {
   console.error(`Node ${process.versions.node} is too old - need >= 24.7 for ML-KEM/ML-DSA (see site/verify/test-plan.md)`);
   process.exit(2);
 }
 
-// ---------------------------------------------------------------- identities
-
 // ------------------------------------------------------------------ transport
 
-/** Return res.data, or print the HTTP error and exit 1 (manual-flow steps must not continue on a failed call). */
+/**
+ * Return res.data, or print the HTTP error and exit 1 (manual-flow steps must not continue on a failed call).
+ * Called by: tierEDevice(), cmdLicense() and cmdView().
+ * @param {{status: number, data: any}} res - an answer from http()
+ * @param {string} what - the step's name, for the message
+ * @returns {Promise<any>} the answer's data
+ */
 async function must(res, what) {
   if (res.status >= 400) {
     console.log(`${what}: HTTP ${res.status} ${errorText(res)}`);
@@ -64,15 +73,16 @@ async function must(res, what) {
   return res.data;
 }
 
-// ------------------------------------------------------------------ templates
-
-// --------------------------------------------------------------------- crypto
-
 // ------------------------------------------------------------------- commands
 
-// Git Bash rewrites a leading-slash argument like /api/whoami into
-// C:/Program Files/Git/api/whoami. Accept api/whoami, /api/whoami, or the
-// mangled form.
+/**
+ * Git Bash rewrites a leading-slash argument like /api/whoami into
+ * C:/Program Files/Git/api/whoami. Accept api/whoami, /api/whoami, or the
+ * mangled form.
+ * Called by: cmdCall().
+ * @param {string} p - the path as typed
+ * @returns {string} the path with a leading slash
+ */
 function normalizePath(p) {
   const mangled = /^[A-Za-z]:[\\/]/.test(p);
   if (mangled) {
@@ -82,7 +92,14 @@ function normalizePath(p) {
   return p.startsWith("/") ? p : `/${p}`;
 }
 
-/** `call` command: any method/path/body as `who`; prints the response and sets the exit code from the status. */
+/**
+ * `call` command: any method/path/body as `who`; prints the response and sets the exit code from the status.
+ * Called by: the command switch at the end of this file, like every cmd* function here.
+ * @param {string} who - identity, as in HELP
+ * @param {string} method - HTTP method, any case
+ * @param {string} rawPath - path as typed (see normalizePath)
+ * @param {string} [bodyArg] - JSON, or @file.json; may hold templates such as `${now+1h}`
+ */
 async function cmdCall(who, method, rawPath, bodyArg) {
   const path = normalizePath(rawPath);
   const res = await http(who, method.toUpperCase(), path, readBodyArg(bodyArg));
@@ -95,6 +112,9 @@ async function cmdCall(who, method, rawPath, bodyArg) {
  * Tier E needs the caller's own device (threat model T-01): an attestation
  * token for the license, and a proof for every lease. device-01 is alice's, so
  * this works as alice; for anyone else the server says why not.
+ * Called by: cmdLicense() and cmdView().
+ * @param {string} tier - "E" or "D"
+ * @returns {Promise<{attestation?: string, prove?: Function}>} empty for Tier D
  */
 async function tierEDevice(tier) {
   if (tier !== "E") return {};
@@ -104,7 +124,12 @@ async function tierEDevice(tier) {
   return { attestation: token, prove: tierEProver(dev) };
 }
 
-/** `license` command: issue a license, verify its ML-DSA signature, and prove a tier-flipped forgery fails. */
+/**
+ * `license` command: issue a license, verify its ML-DSA signature, and prove a tier-flipped forgery fails.
+ * @param {string} who - identity, as in HELP
+ * @param {string} contentId - the item
+ * @param {string} [tier] - "D" or "E"
+ */
 async function cmdLicense(who, contentId, tier = "D") {
   const { attestation, prove } = await tierEDevice(tier);
   const lic = await must(await http(who, "POST", "/api/license", { contentId, tier, attestation }), "license");
@@ -123,7 +148,12 @@ async function cmdLicense(who, contentId, tier = "D") {
   process.exitCode = ok && !forgedOk ? 0 : 1;
 }
 
-/** Split argv into `--flag value` / bare `--flag` (=true) flags and positionals. `--flag` followed by `--other` is bare. */
+/**
+ * Split argv into `--flag value` / bare `--flag` (=true) flags and positionals. `--flag` followed by `--other` is bare.
+ * Called by: the commands that take options.
+ * @param {string[]} args
+ * @returns {{flags: Record<string, string | true>, positional: string[]}}
+ */
 function parseFlags(args) {
   const flags = {};
   const positional = [];
@@ -138,7 +168,15 @@ function parseFlags(args) {
   return { flags, positional };
 }
 
-/** Fetch + decrypt each chosen segment with the lease's DEKs; text is printed, image tiles saved under saveDir. */
+/**
+ * Fetch + decrypt each chosen segment with the lease's DEKs; text is printed, image tiles saved under saveDir.
+ * Called by: cmdView(), and again after its --wait.
+ * @param {string} who - identity, as in HELP
+ * @param {object} meta - the item's metadata (not used at present)
+ * @param {object[]} chosen - segments to fetch, from the metadata
+ * @param {object} l - a lease from lease(), with its unwrapped `deks`
+ * @param {string} saveDir - folder for image tiles, made when the first one arrives
+ */
 async function fetchSegments(who, meta, chosen, l, saveDir) {
   for (const seg of chosen) {
     const res = await http(who, "GET", `/api/segment/${seg.id}?leaseId=${l.leaseId}`, undefined, { raw: true });
@@ -158,7 +196,12 @@ async function fetchSegments(who, meta, chosen, l, saveDir) {
   }
 }
 
-/** `view` command: metadata -> license -> lease -> segments (flags: --tier, --segments idx,idx, --save dir, --renew, --wait s). */
+/**
+ * `view` command: metadata -> license -> lease -> segments (flags: --tier, --segments idx,idx, --save dir, --renew, --wait s).
+ * @param {string} who - identity, as in HELP
+ * @param {string} contentId - the item
+ * @param {string[]} rest - the flags
+ */
 async function cmdView(who, contentId, rest) {
   const { flags } = parseFlags(rest);
   const tier = flags.tier ?? "D";
@@ -206,7 +249,12 @@ async function cmdView(who, contentId, rest) {
   }
 }
 
-/** `lease` command: lease the given segment ids on an existing license, print the outcome. */
+/**
+ * `lease` command: lease the given segment ids on an existing license, print the outcome.
+ * @param {string} who - identity, as in HELP
+ * @param {string} licenseId - the license, which may be someone else's (the theft test)
+ * @param {string} segmentIdsCsv - comma-separated segment ids
+ */
 async function cmdLease(who, licenseId, segmentIdsCsv) {
   const l = await lease(who, licenseId, String(segmentIdsCsv ?? "").split(",").filter(Boolean));
   if (l.error) {
@@ -217,7 +265,10 @@ async function cmdLease(who, licenseId, segmentIdsCsv) {
   }
 }
 
-/** `events` command: stream /api/events to stdout until Ctrl+C (raw https, not http(), because it never ends). */
+/**
+ * `events` command: stream /api/events to stdout until Ctrl+C (raw https, not http(), because it never ends).
+ * @param {string} who - identity, as in HELP
+ */
 async function cmdEvents(who) {
   console.error(`[${who}] listening on /api/events - Ctrl+C to stop`);
   const req = request(
@@ -240,7 +291,11 @@ async function cmdEvents(who) {
   req.end();
 }
 
-/** `attest` command: one cert-less attestation (flags: --device, --wrong-key, --delay s, --replay). */
+/**
+ * `attest` command: one cert-less attestation (flags: --device, --wrong-key, --delay s, --replay).
+ * @param {string} deviceId - the device's id in the database
+ * @param {string[]} rest - the flags
+ */
 async function cmdAttest(deviceId, rest) {
   const { flags } = parseFlags(rest);
   const device = flags.device ?? "device-01";
@@ -266,12 +321,23 @@ async function cmdAttest(deviceId, rest) {
 
 // ---------------------------------------------------------- clip (milestone 7)
 
-/** Device signing key from --device/--wrong-key flags (default device-01). */
+/**
+ * Device signing key from --device/--wrong-key flags (default device-01).
+ * Called by: cmdPending(), cmdRedeem() and cmdClipLease().
+ * @param {Record<string, string | true>} flags - from parseFlags()
+ * @returns {import("node:crypto").KeyObject} the device's ML-DSA key, or a random one for --wrong-key
+ */
 function deviceKey(flags) {
   return deviceKeyFor({ device: flags.device, wrongKey: !!flags["wrong-key"] });
 }
 
-/** `clip` command: request a clip grant (flags: --tier, --range a-b), verify its ML-DSA signature. */
+/**
+ * `clip` command: request a clip grant (flags: --tier, --range a-b), verify its ML-DSA signature.
+ * @param {string} who - identity, as in HELP
+ * @param {string} contentId - the item
+ * @param {string} [targetApp] - "word" or "ppt"
+ * @param {string[]} [rest] - the flags
+ */
 async function cmdClip(who, contentId, targetApp = "word", rest = []) {
   const { flags } = parseFlags(rest);
   let range;
@@ -292,7 +358,12 @@ async function cmdClip(who, contentId, targetApp = "word", rest = []) {
   process.exitCode = ok ? 0 : 1;
 }
 
-/** `pending` command: list the cert holder's redeemable clip grants, device-signed. */
+/**
+ * `pending` command: list the cert holder's redeemable clip grants, device-signed.
+ * @param {string} deviceId - the device's id in the database
+ * @param {string} [targetApp] - "word" or "ppt"
+ * @param {string[]} [rest] - the flags
+ */
 async function cmdPending(deviceId, targetApp = "word", rest = []) {
   const { flags } = parseFlags(rest);
   const fields = await deviceSigned(deviceId, deviceKey(flags), `clip-pending\n${targetApp}`);
@@ -300,10 +371,14 @@ async function cmdPending(deviceId, targetApp = "word", rest = []) {
   console.log(`pending: HTTP ${res.status} ${JSON.stringify(res.data, null, 2)}`);
 }
 
-// What rudrm-agent does for the Office add-in, without Rust: redeem the
-// grant (device-signed), lease the clip's keys, decrypt the ciphertext the
-// redeem returned.
-/** `redeem` command (see note above): --replay proves single-use, --lease-outside probes the range bound. */
+/**
+ * `redeem` command: what rudrm-agent does for the Office add-in, without Rust. Redeem the
+ * grant (device-signed), lease the clip's keys, and decrypt the ciphertext the redeem returned.
+ * --replay proves single use; --lease-outside probes the range bound.
+ * @param {string} deviceId - the device's id in the database
+ * @param {string} grantId - the grant, from the `clip` or `pending` command
+ * @param {string[]} [rest] - the flags
+ */
 async function cmdRedeem(deviceId, grantId, rest = []) {
   const { flags } = parseFlags(rest);
   const key = deviceKey(flags);
@@ -348,14 +423,24 @@ async function cmdRedeem(deviceId, grantId, rest = []) {
   }
 }
 
-/** `clip-lease` command: lease segment ids on a clip license, device-signed. */
+/**
+ * `clip-lease` command: lease segment ids on a clip license, device-signed.
+ * @param {string} deviceId - the device's id in the database
+ * @param {string} licenseId - a clip license, from `redeem`
+ * @param {string} segmentIdsCsv - comma-separated segment ids
+ * @param {string[]} [rest] - the flags
+ */
 async function cmdClipLease(deviceId, licenseId, segmentIdsCsv, rest = []) {
   const { flags } = parseFlags(rest);
   const l = await clipLease(deviceId, deviceKey(flags), licenseId, segmentIdsCsv.split(","), undefined, flags.who ?? "alice");
   console.log(`clip lease on license ${licenseId}: ${l.error ?? `granted ${l.leaseId}, expires ${l.expiresAt}`}`);
 }
 
-/** `native` command: one native-messaging round trip to rudrm-agent (see inline note). */
+/**
+ * `native` command: one native-messaging round trip to rudrm-agent.
+ * @param {string} exe - path to rudrm-agent
+ * @param {string} json - the message
+ */
 async function cmdNative(exe, json) {
   // Speaks Chrome's native-messaging framing (4-byte little-endian length +
   // UTF-8 JSON) to rudrm-agent exactly as the browser would launch it.
@@ -369,6 +454,7 @@ async function cmdNative(exe, json) {
   let buf = Buffer.alloc(0);
   child.stdout.on("data", (c) => {
     buf = Buffer.concat([buf, c]);
+    // A chunk may hold part of a message or several, so take whole messages only.
     while (buf.length >= 4 && buf.length >= 4 + buf.readUInt32LE(0)) {
       const n = buf.readUInt32LE(0);
       console.log(`reply (${n} bytes): ${buf.subarray(4, 4 + n).toString("utf8")}`);
@@ -379,12 +465,18 @@ async function cmdNative(exe, json) {
   child.on("exit", (code) => console.error(`rudrm-agent exited with ${code}`));
 }
 
-/** `make-image` command: write a synthetic gradient PNG (lib makePng) for upload fixtures. */
+/**
+ * `make-image` command: write a synthetic gradient PNG (lib makePng) for upload fixtures.
+ * @param {string} out - file to write
+ * @param {number | string} [width]
+ * @param {number | string} [height]
+ */
 function cmdMakeImage(out, width = 1200, height = 800) {
   writeFileSync(resolve(out), makePng(width, height));
   console.log(`wrote ${width}x${height} PNG to ${resolve(out)}`);
 }
 
+/** Usage text, printed for `help` and for any unknown command. */
 const HELP = `RUDRM manual test client (site/verify/test-plan.md)
 
   call    <who> <METHOD> <path> [json | @file.json]   raw API request, prints status + body

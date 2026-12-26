@@ -1,4 +1,13 @@
-/* RUDRM brand: yellow #FFD400 and black #111111 (docs/brand/theme.md). */
+/* RUDRM brand: yellow #FFD400 and black #111111 (docs/brand/logo/theme.md).
+
+   Loaded on every page of the documentation site by theme/index.ts, after
+   VitePress's own styles. The --vp-* names are VitePress's CSS variables: the
+   default theme reads its colors from them, so setting them here changes it
+   everywhere without copying its rules. */
+
+/* Light theme. brand-1 is for links and other text, so it is a dark yellow that
+   can be read on white; brand-3 is the brand yellow itself, for areas. "soft"
+   is a see-through tint for backgrounds. */
 :root {
   --vp-c-brand-1: #8a6f00;
   --vp-c-brand-2: #a88600;
@@ -12,6 +21,8 @@
   --vp-button-brand-active-text: #111111;
   --vp-home-hero-name-color: #111111;
 }
+/* Dark theme: VitePress puts class="dark" on <html>. The brand yellow is readable on black,
+   so text uses it too. */
 .dark {
   --vp-c-brand-1: #ffd400;
   --vp-c-brand-2: #ffe14d;
@@ -19,8 +30,13 @@
   --vp-c-brand-soft: rgba(255, 212, 0, 0.16);
   --vp-home-hero-name-color: #ffd400;
 }
+/* The site's name in the top bar. */
 .VPNavBar .VPNavBarTitle .title { font-weight: 800; letter-spacing: 0.01em; }
 
+/* Diagrams drawn from mermaid code. Mermaid measures its labels when it draws them, so the
+   page must show them in the same font and spacing (config.ts sets the same font), or the
+   text no longer fits its box. !important wins over the styles inside the SVG and those of
+   the page text (.vp-doc). */
 .mermaid, .mermaid svg, .mermaid .nodeLabel, .mermaid .edgeLabel { font-family: Arial, Helvetica, sans-serif !important; }
 .vp-doc .mermaid p, .vp-doc .mermaid span, .vp-doc .mermaid div { margin: 0 !important; line-height: 1.25 !important; }
 

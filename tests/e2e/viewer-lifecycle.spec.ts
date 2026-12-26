@@ -1,20 +1,33 @@
-// The viewer's lease life in a real Chrome/Edge (threat model T-07, test plan
-// P9-20 to P9-24): a pushed revoke blanks the page at once; the lease renews
-// itself while the item is open; when the window closes, or the server refuses
-// a renewal, the page blanks and the Worker drops its keys. Ported from
-// tests/manual/viewer-lifecycle.mjs. Slow (about 4 minutes in all): the expiry
-// and refusal checks wait out real leases, so they run with `npm run test:e2e:slow`.
+/**
+ * @module tests/e2e/viewer-lifecycle.spec
+ *
+ * The viewer's lease life in a real Chrome/Edge (threat model T-07, test plan
+ * P9-20 to P9-24): a pushed revoke blanks the page at once; the lease renews
+ * itself while the item is open; when the window closes, or the server refuses
+ * a renewal, the page blanks and the Worker drops its keys. Ported from
+ * tests/manual/viewer-lifecycle.mjs. Slow (about 4 minutes in all): the expiry
+ * and refusal checks wait out real leases, so they run with `npm run test:e2e:slow`.
+ */
 import type { Page } from "@playwright/test";
 import { fixture, http } from "../lib/drm.mjs";
 import { expect, psql, shot, test } from "./fixtures";
 
+/**
+ * Create a text item as alice, from the text-basic fixture.
+ * Called by: each test in this file.
+ * @param overrides - fields that replace the fixture's
+ * @returns the item's id
+ */
 async function create(overrides: Record<string, unknown>) {
   const r = await http("alice", "POST", "/api/content", fixture("text-basic.json", overrides));
   expect(r.status, `create: HTTP ${r.status} ${JSON.stringify(r.data)}`).toBe(200);
   return r.data.id as string;
 }
 
-/** What's left on the page: the rendered paragraphs sit in a closed shadow root, so look at the notice and the surface. */
+/**
+ * What's left on the page: the rendered paragraphs sit in a closed shadow root, so look at the notice and the surface.
+ * Called by: each test in this file, after the view should have ended (or not).
+ */
 const pageState = (page: Page) =>
   page.evaluate(() => ({
     ended: !!document.querySelector("[role=alert] h1")?.textContent?.includes("This item is closed"),
@@ -23,9 +36,17 @@ const pageState = (page: Page) =>
       getComputedStyle(document.querySelector(".viewer-surface")!).display !== "none",
   }));
 
+/**
+ * Wait for the notice that replaces the content when a view ends.
+ * Called by: each test in this file.
+ */
 const closed = (page: Page, timeout: number) =>
   expect(page.getByRole("heading", { name: "This item is closed" })).toBeVisible({ timeout });
 
+/**
+ * Open the viewer and wait for the toolbar, which shows once the item is decrypted.
+ * Called by: each test in this file.
+ */
 async function open(page: Page, id: string) {
   await page.goto(`/viewer/${id}`);
   await expect(page.locator(".viewer-toolbar")).toBeVisible({ timeout: 30_000 });

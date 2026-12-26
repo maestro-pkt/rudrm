@@ -11,7 +11,8 @@
 # A batch only counts as shipped once Vector answers 200, which it does only after OpenSearch
 # has stored it (end-to-end acknowledgements); until then it is retried. The last shipped id is
 # kept in /state so a restart doesn't resend everything. Resending is harmless anyway:
-# OpenSearch uses the audit id as the document id. To re-ship everything, write 0 to /state/last-id. Status messages go to stderr.
+# OpenSearch uses the audit id as the document id. To re-ship everything, write 0 to /state/last-id.
+# Status messages go to stderr.
 #
 # Inputs/outputs/failure: reads audit_log + users (subject to the
 # AUDIT_SHIP_TOKEN secret for the Vector call), writes only /state/last-id
@@ -20,6 +21,12 @@
 # which the document id makes idempotent - a crash before the 200 loses
 # nothing, because the cursor never moved. Query failures retry after
 # SHIP_INTERVAL (default 2 s) without advancing anything.
+#
+# Run by: the audit-shipper service (compose profile opensearch); it runs until stopped.
+# Environment: AUDIT_SHIP_TOKEN (required), the PG* variables psql reads its connection from, and
+# SHIP_INTERVAL, SHIP_URL and SHIP_BATCH (rows per request), which have defaults.
+
+# -e: stop at the first command that fails. -u: an unset variable is an error.
 set -eu
 
 STATE=/state/last-id
@@ -32,12 +39,18 @@ mkdir -p "$(dirname "$STATE")"
 last=$(cat "$STATE" 2>/dev/null || echo 0)
 echo "audit-shipper: starting after id $last" >&2
 
+# Wait for the database. psql options: -X ignore any .psqlrc, -A plain output, -t rows only (no
+# header), -q quiet, -c run this command.
 until psql -XAtqc "select 1" >/dev/null 2>&1; do sleep 2; done
 
 # chain_ok's coalesce: the first row has no predecessor, so it must chain
 # to the all-zeroes genesis hash - without coalesce its comparison would be
 # NULL and row 1 would always look like a break. (Comment lives here, not
 # in the SQL below: psql would send '#' lines to Postgres as query text.)
+#
+# -v passes values that the SQL uses as :last and :batch; ON_ERROR_STOP makes psql exit non-zero on an
+# SQL error. ->> reads a field of a JSON column as text. The joins find the emails; a "left" join keeps
+# the audit row when there is no such person.
 while :; do
   out=$(psql -XAtq -v ON_ERROR_STOP=1 -v last="$last" -v batch="$BATCH" <<'SQL'
 select json_build_object(

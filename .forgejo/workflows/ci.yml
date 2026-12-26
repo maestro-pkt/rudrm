@@ -5,25 +5,34 @@
 # (tests/lib/test-stack.mjs) with Docker Compose on the runner. Labels:
 #   ubuntu-latest   - unit + API + e2e (fast), and the test PKI for the agent
 #   windows-latest  - cargo test, Office Core tests + smoke layout checks; the MSI on manual dispatch
-# Push + manual dispatch. The `slow` suites (timed waits) stay manual:
-# `npm run test:slow` / `test:e2e:slow` on demand via workflow_dispatch.
+# Runs on every push, and when started by hand from the Actions page (workflow_dispatch), which also
+# builds the MSI. The `slow` suites (timed waits) aren't in CI: run `npm run test:slow` and
+# `npm run test:e2e:slow` in tests/ by hand.
+#
+# A job is a list of steps on one runner; jobs run at the same time unless one `needs` another.
+# `uses` runs a ready-made action, `run` runs commands (Bash on Ubuntu, PowerShell on Windows).
+# `if: always()` runs a step even after an earlier one failed. An artifact is a file or folder
+# that a job uploads, to download from the run's page or in another job.
 
 name: ci
 
 on:
   push:
   workflow_dispatch:
+    # Asked for when the workflow is started by hand.
     inputs:
       msi_version:
         description: Version of the MSI the Windows job builds (x.y.z)
         default: '0.9.0'
 
 jobs:
+  # Everything that runs on Linux: unit tests, then API and browser tests against a real stack.
   ubuntu:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      # Shows the runner's versions, so that a missing tool is clear at once.
       - name: Toolchain
         run: |
           node --version
@@ -45,6 +54,8 @@ jobs:
       # a committed snapshot of the same script's output; see that file's header.
       - name: Coverage badge (server unit)
         run: node deploy/ci/coverage-badge.mjs --output tests/coverage/server-unit.svg
+      # The repository secret goes in as an environment variable, never as text in the command. umask 077
+      # makes the new file readable by this account only.
       - name: Key for the encrypted server/.env (not in git; the test stack needs it)
         env:
           DOTENV_PRIVATE_KEY: ${{ secrets.DOTENV_PRIVATE_KEY }}
@@ -82,6 +93,7 @@ jobs:
           grep -l '/\.output/' coverage/integration/*.json | xargs -r cp -t coverage/server-only/
           tests/node_modules/.bin/c8 report --allowExternal --temp-directory coverage/server-only --reporter=text-summary --reporter=json-summary --reports-dir coverage/server-integration
           node deploy/ci/coverage-badge.mjs --label "server integration coverage" --only-prefix "/app/server/" --input coverage/server-integration/coverage-summary.json --output tests/coverage/server-integration.svg
+      # Kept also when tests fail: the browser report is how to see why.
       - name: Upload coverage + reports
         if: always()
         # Forgejo's version: actions/upload-artifact@v4 refuses to run anywhere but GitHub.
@@ -111,6 +123,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  # What needs Windows: the agent, the Office add-ins' shared library and, by hand, the MSI.
   windows:
     needs: test-pki
     runs-on: windows-latest
@@ -121,6 +134,7 @@ jobs:
         with:
           name: test-pki
           path: pki/out
+      # The tests read the certificates downloaded above.
       - name: Agent unit tests (cargo)
         working-directory: agent
         run: cargo test --workspace
@@ -128,6 +142,7 @@ jobs:
       # coverage/office-core/coverage.cobertura.xml for the badge step below.
       - name: Office Core unit tests
         run: dotnet test office-addin/Rudrm.Office.Tests/Rudrm.Office.Tests.csproj --nologo /p:CollectCoverage=true /p:CoverletOutputFormat=cobertura "/p:CoverletOutput=$PWD/coverage/office-core/"
+      # Runs the smoke program's two checks that need neither Office nor a server.
       - name: Office smoke layout checks (offline)
         run: |
           # PowerShell only reports the last command's exit code, so check each one.
@@ -186,6 +201,8 @@ jobs:
           </Project>
           "@
           }
+      # Builds, then inspects the result without installing it. The version goes in as an environment
+      # variable and is checked first, so that typed text can't run as a command.
       - name: Build the MSI
         if: github.event_name == 'workflow_dispatch'
         env:

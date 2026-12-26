@@ -1,9 +1,9 @@
 // POST /api/clip - plan.md §6 "Clip to Word / PowerPoint", steps 1-2.
 // The viewer (user mTLS cert) asks to clip a range (or the whole item)
-// into Word or PowerPoint. Runs the policy check, then issues an
-// ML-DSA-signed, single-use ClipGrant. No keys or plaintext move here -
-// the grant is redeemed later by rudrm-agent (POST /api/clip/redeem), which
-// is what actually receives the encrypted segments.
+// into Word, PowerPoint or an email. Runs the policy check, then issues an
+// ML-DSA-signed, single-use ClipGrant (for an email, a public reference instead). No keys or
+// plaintext move here - the grant is redeemed later by rudrm-agent (POST
+// /api/clip/redeem), which is what actually receives the encrypted segments.
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, eq, gte, lte, max } from "drizzle-orm";
 import { createError, defineEventHandler, readBody } from "h3";
@@ -24,6 +24,10 @@ import { CLIP_FLAG, type Tier } from "../utils/policy";
 // clip's lifetime after redemption comes from its license + leases.
 const REDEEM_WINDOW_MS = 10 * 60 * 1000;
 
+/**
+ * The body. targetApp is really a CLIP_FLAG key: "outlook" is accepted too, and takes the reference
+ * path.
+ */
 interface ClipRequest {
   contentId: string;
   tier: Tier;
@@ -31,6 +35,12 @@ interface ClipRequest {
   range?: ClipGrantPayload["range"];
 }
 
+/**
+ * Refuses the request.
+ * Called by: the handler below.
+ * @param statusCode - HTTP status.
+ * @param statusMessage - the reason, shown to the person.
+ */
 function fail(statusCode: number, statusMessage: string): never {
   throw createError({ statusCode, statusMessage });
 }
@@ -43,7 +53,12 @@ function fail(statusCode: number, statusMessage: string): never {
  * issues a single-use ML-DSA ClipGrant (10 min; utils/license-token.ts) and
  * stores its row. No keys/plaintext move here - rudrm-agent redeems it via
  * POST /api/clip/redeem. For "outlook" it returns a reference instead of a
- * grant. Audited ("clip.requested").
+ * grant. Audited ("clip.granted").
+ *
+ * Called by: copyTo() in app/pages/viewer/[id].vue.
+ * @returns `{ grantId, grant, expiresAt }`, or `{ ref }` for "outlook".
+ * @throws 401 without a user certificate; 400 bad body or range; 403 when status, window, tier, policy
+ *   or share range forbid it; 404 unknown item; 409 item with no segments.
  */
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;

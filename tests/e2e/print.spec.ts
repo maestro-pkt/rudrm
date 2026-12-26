@@ -1,7 +1,14 @@
-// Print requests in a real Chrome/Edge (2026-12-16): bob asks from the viewer
-// (justification dialog), alice approves on Requests (a clean print asks
-// "are you sure?"), bob is notified and the Print button appears.
-// Ported from tests/manual/print-browser.mjs (P12-20 to P12-24).
+/**
+ * @module tests/e2e/print.spec
+ *
+ * Print requests in a real Chrome/Edge: bob asks from the viewer
+ * (justification dialog), alice approves on Requests (a clean print asks
+ * "are you sure?"), bob is notified and the Print button appears.
+ * Ported from tests/manual/print-browser.mjs (P12-20 to P12-24).
+ *
+ * Runs with `npm run test:e2e` in tests/. No page is printed here: annotations.spec.ts covers
+ * window.print(), and the real print preview stays a manual check (P12-25).
+ */
 import { fixture, http } from "../lib/drm.mjs";
 import { expect, test } from "./fixtures";
 

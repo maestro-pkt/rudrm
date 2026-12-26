@@ -3,7 +3,6 @@
  * Offset paging for list routes: ?limit=<1-100, default 25>&offset=<n>.
  * Routes answer { rows, total } so the page can show a paginator
  * (app/composables/usePagedList.ts). Invalid values are a 400, not a clamp.
- * Offset paging for list routes: ?limit=<1-100, default 25>&offset=<n>.
  */
 import { count, type SQL } from "drizzle-orm";
 import { createError, getQuery, type H3Event } from "h3";
@@ -17,6 +16,7 @@ export const MAX_PAGE_SIZE = 100;
 
 /**
  * Reads ?limit/?offset from the query, with defaults.
+ * Called by: api/content/index.get.ts, api/content/received.get.ts and api/shares/inbox.get.ts.
  * @param event - the current request.
  * @throws 400 when limit is not an integer 1-100 or offset is not an integer >= 0.
  */
@@ -35,6 +35,7 @@ export function pageParams(event: H3Event): { limit: number; offset: number } {
 
 /**
  * Row count for a table under a filter; `from` must carry the joins the filter needs. (async)
+ * Called by: api/content/index.get.ts.
  * @param from - the Drizzle from/join expression.
  * @param where - the filter SQL, or undefined for all rows.
  */

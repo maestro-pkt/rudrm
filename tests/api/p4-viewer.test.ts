@@ -1,11 +1,20 @@
-// site/verify/test-plan.md phase 4 - the server side of the Tier D viewer's page
-// protection (P4-10). The viewer's rendering itself is a browser check:
-// tests/manual/viewer-browser.mjs.
+/**
+ * @module tests/api/p4-viewer.test
+ * site/verify/test-plan.md phase 4 - the server side of the Tier D viewer's page
+ * protection (P4-10). The viewer's rendering itself is a browser check:
+ * tests/manual/viewer-browser.mjs.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { createHash, randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { http, lease } from "../lib/drm.mjs";
 import { createContent, expectStatus, license } from "./util";
 
+/**
+ * A Content-Security-Policy as a map from directive to its values.
+ * Called by: P4-10.
+ */
 function directives(csp: string): Map<string, string[]> {
   return new Map(
     csp.split(";").map((d) => d.trim()).filter(Boolean).map((d) => {
@@ -15,7 +24,11 @@ function directives(csp: string): Map<string, string[]> {
   );
 }
 
-/** Same rule as the browser: inline scripts that execute, i.e. no src and a JS/module/importmap type. */
+/**
+ * Same rule as the browser: inline scripts that execute, i.e. no src and a JS/module/importmap
+ * type.
+ * Called by: P4-10.
+ */
 function executableInlineScripts(html: string): string[] {
   const out: string[] = [];
   for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
@@ -27,6 +40,10 @@ function executableInlineScripts(html: string): string[] {
   return out;
 }
 
+/**
+ * A script's hash source, as a CSP writes it.
+ * Called by: P4-10.
+ */
 const sha = (s: string) => `'sha256-${createHash("sha256").update(s, "utf8").digest("base64")}'`;
 
 describe("P4 viewer page protection", () => {

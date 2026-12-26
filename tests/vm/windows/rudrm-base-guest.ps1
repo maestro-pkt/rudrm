@@ -14,6 +14,10 @@
 #     host share \\VBoxSvr\DRM as S: at every sign-in;
 #   - puts a RUDRM shortcut on the public desktop.
 # Logged to C:\RUDRM\setup.log.
+#
+# SYSTEM is Windows' own most powerful account. HKLM and HKU below are parts of the registry,
+# Windows' settings database: the whole computer's, and each user's. A SID is a fixed id for an
+# account or group.
 $ErrorActionPreference = "Stop"
 $Dest = "C:\RUDRM"
 New-Item -ItemType Directory -Force -Path $Dest | Out-Null
@@ -23,15 +27,18 @@ try {
   if ($PSScriptRoot -ne $Dest) { Copy-Item -Path (Join-Path $PSScriptRoot "*") -Destination $Dest -Recurse -Force }
   $cfg = Get-Content (Join-Path $Dest "config.json") -Raw | ConvertFrom-Json
 
+  # "Root" holds the CAs Windows trusts; "CA" holds intermediates, which only help to build a chain.
   Import-Certificate -FilePath (Join-Path $Dest "root.crt") -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
   Import-Certificate -FilePath (Join-Path $Dest "intermediate.crt") -CertStoreLocation Cert:\LocalMachine\CA | Out-Null
   Get-Content (Join-Path $Dest "root.crt"), (Join-Path $Dest "intermediate.crt") | Set-Content (Join-Path $Dest "ca-bundle.pem") -Encoding ascii
 
+  # The hosts file maps names to addresses before DNS is asked.
   $hosts = "$env:windir\System32\drivers\etc\hosts"
   if (-not (Select-String -Path $hosts -Pattern ([regex]::Escape($cfg.hostName)) -Quiet)) {
     Add-Content -Path $hosts -Value "`r`n$($cfg.hostIp) $($cfg.hostName)" -Encoding ascii
   }
 
+  # The value is JSON: for this address, use a certificate issued by the test PKI's Users CA.
   $edge = "HKLM:\SOFTWARE\Policies\Microsoft\Edge\AutoSelectCertificateForUrls"
   New-Item -Force -Path $edge | Out-Null
   $rule = @{ pattern = $cfg.serverOrigin; filter = @{ ISSUER = @{ CN = "TEST ONLY RUDRM Users CA (users-g1-p384)" } } } | ConvertTo-Json -Compress -Depth 4
@@ -54,6 +61,8 @@ try {
   # ignore this and restore the last NumLock state.
   reg add "HKU\.DEFAULT\Control Panel\Keyboard" /v InitialKeyboardIndicators /t REG_SZ /d 2 /f | Out-Null
   reg load HKU\RudrmDefault "$env:SystemDrive\Users\Default\NTUSER.DAT" | Out-Null
+  # The default hive is a file: load it, change it, unload it. The unload fails while anything still
+  # holds it open, so collect garbage first.
   try { reg add "HKU\RudrmDefault\Control Panel\Keyboard" /v InitialKeyboardIndicators /t REG_SZ /d 2 /f | Out-Null }
   finally { [gc]::Collect(); reg unload HKU\RudrmDefault | Out-Null }
   reg add "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power" /v HiberbootEnabled /t REG_DWORD /d 0 /f | Out-Null
@@ -67,6 +76,7 @@ try {
     Set-Service -Name $svc -StartupType Automatic -ErrorAction Continue
     Start-Service -Name $svc -ErrorAction Continue
   }
+  # Windows runs everything under this Run key at each sign-in, as the person who signs in.
   New-ItemProperty -Force -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Name "RUDRM-share" -PropertyType String `
     -Value 'cmd.exe /c if not exist S:\ net use S: \\VBoxSvr\DRM /persistent:no' | Out-Null
 

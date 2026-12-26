@@ -1,5 +1,10 @@
-// site/verify/test-plan.md phase 3 - licenses + leases. P3-13/P3-14 wait out real
-// timers (70 s / 95 s) and only run with `npm run test:slow`.
+/**
+ * @module tests/api/p3-licenses-leases.test
+ * site/verify/test-plan.md phase 3 - licenses + leases. P3-13/P3-14 wait out real
+ * timers (70 s / 95 s) and only run with `npm run test:slow`.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { verify } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -7,8 +12,11 @@ import {
 } from "../lib/drm.mjs";
 import { createContent, dockerAvailable, expectStatus, getJson, license, psql, sleep, SLOW, withDevice } from "./util";
 
+/** The fixture's text, one entry per segment. */
 const paragraphs = (fixture("text-basic.json").text as string).split("\n\n");
+/** Shared text item, addressed to bob on Tier D. */
 let content: Awaited<ReturnType<typeof createContent>>;
+/** Its metadata as bob sees it. */
 let meta: any;
 
 beforeAll(async () => {
@@ -16,7 +24,13 @@ beforeAll(async () => {
   meta = await getJson("bob", `/api/content/${content.id}`);
 });
 
-/** license -> lease -> fetch -> decrypt, as the viewer does. Returns plaintexts by index. */
+/**
+ * license -> lease -> fetch -> decrypt, as the viewer does. Returns plaintexts by index.
+ * Called by: P3-05, P3-15 and P3-16.
+ *
+ * @param attestation - a device's token, for Tier E.
+ * @param prove - the device's prover, for Tier E's lease.
+ */
 async function view(who: "alice" | "bob", contentId: string, tier: "D" | "E" = "D", attestation?: string, prove?: Parameters<typeof lease>[4]) {
   const lic = await license(who, contentId, tier, attestation);
   expectStatus(lic, 200);
@@ -76,8 +90,11 @@ describe("P3 leases", () => {
   });
 
   describe("theft, bad segments, revocation (one bob license)", () => {
+    /** bob's license, which P3-11 revokes. */
     let lic: string;
+    /** The id of the first segment. */
     let seg0: string;
+    /** bob's live events, open for the whole block. */
     let events: ReturnType<typeof openEvents>;
 
     beforeAll(async () => {

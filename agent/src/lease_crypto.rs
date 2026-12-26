@@ -20,16 +20,14 @@ use sha2::Sha384;
 use std::collections::HashMap;
 use zeroize::Zeroizing;
 
-/// A fresh ephemeral ML-KEM-768 key, one per lease, and its public half as
-/// the JWK `pub` value (server/utils/pqc.ts MlKemJwk). The key zeroizes on drop.
-// Returns a pair: (private key, public key as base64url text).
-// `expect` = crash with this message if the OS random generator fails.
-/// A fresh ephemeral ML-KEM-768 key pair for one lease; returns the private
-/// half (zeroizing on drop) and the public half as base64url JWK `pub`.
+/// A fresh ephemeral ML-KEM-768 key pair for one lease; returns the private half (zeroizing on
+/// drop) and the public half as base64url, the JWK `pub` value (server/utils/pqc.ts MlKemJwk).
+///
+/// Called by: open() in clip.rs, and TierESession::lease_key() in viewer.rs.
 ///
 /// # Panics
-/// Panics if the OS random source fails; there is no safe fallback for a
-/// lease key, so this does not paper over it.
+/// Panics if the OS random source fails; there is no safe fallback for a lease key, so this does
+/// not paper over it.
 pub fn new_kem() -> (DecapsulationKey<MlKem768>, String) {
     let mut seed = Zeroizing::new([0u8; 64]);
     getrandom::fill(seed.as_mut_slice()).expect("the system random source");
@@ -40,24 +38,26 @@ pub fn new_kem() -> (DecapsulationKey<MlKem768>, String) {
 
 /// What is signed for a lease (`prefix`: clip-lease or tier-e-lease). Matches
 /// `leaseRequestDigest` in server/server/utils/device-auth.ts.
+///
+/// Called by: open() in clip.rs, and TierESession::lease_key() in viewer.rs.
 pub fn lease_purpose(prefix: &str, license_id: &str, pub_b64url: &str, segment_ids: &[String], previous: Option<&str>) -> String {
     let digest = purpose_digest(&format!("{pub_b64url}\n{}\n{}", segment_ids.join(","), previous.unwrap_or("")));
     format!("{prefix}\n{license_id}\n{digest}")
 }
 
-/// The segment keys of a lease, from (segmentId, wrappedKey) pairs.
-// Steps 2-4 above. Input: (segmentId, wrappedKey) string pairs. Output: a map
-// (std::unordered_map / dict) segmentId -> DEK; each DEK is wiped when the map is
-// destroyed.
-/// Recovers a lease's segment keys: decapsulate the shared secret, HKDF it
-/// (salt empty, info bound to `lease_id`), and unwrap each segment key.
+/// Recovers a lease's segment keys: decapsulate the shared secret, HKDF it (salt empty, info
+/// bound to `lease_id`), and unwrap each segment key. `wrapped` holds (segmentId, wrappedKey)
+/// pairs; the result maps segmentId to its key, and each key is wiped when the map is dropped.
 ///
-/// The contract mirrors `server/utils/pqc.ts` exactly; changing one side
-/// without the other breaks every lease.
+/// The contract mirrors `server/utils/pqc.ts` exactly; changing one side without the other breaks
+/// every lease.
+///
+/// Called by: open() in clip.rs, and TierESession::handle() in viewer.rs.
 ///
 /// # Errors
-/// `Err` if the KEM ciphertext or a wrapped key is malformed, or a segment
-/// key does not unwrap (wrong lease, tampered bytes).
+/// `Err` if the KEM ciphertext or a wrapped key is malformed, or a segment key does not unwrap
+/// (wrong lease, tampered bytes).
+// These are steps 2 to 4 at the top of this file.
 pub fn unwrap_lease(
     dk: &DecapsulationKey<MlKem768>,
     kem_ct_b64: &str,
@@ -67,6 +67,8 @@ pub fn unwrap_lease(
     let kem_ct = B64.decode(kem_ct_b64).map_err(|e| format!("kemCiphertext: {e}"))?;
     let kem_ct = Ciphertext::<MlKem768>::try_from(kem_ct.as_slice())
         .map_err(|_| format!("kemCiphertext: wrong length {}", kem_ct.len()))?;
+    // Decapsulation never says "wrong key": it then gives a different secret, and the AES-GCM
+    // check below fails.
     let mut shared = dk.decapsulate(&kem_ct);
     // HKDF-SHA-384, empty salt, info = leaseId - pqc.ts `deriveLeaseWrapKey`.
     let mut wrap_key = Zeroizing::new([0u8; 32]);
@@ -84,16 +86,17 @@ pub fn unwrap_lease(
         .collect()
 }
 
-/// AES-256-GCM over this repo's wire layout, iv(12) || tag(16) || ciphertext
-/// (the `aead` API wants ciphertext || tag).
-// AES-GCM both decrypts and verifies: any modified byte makes it fail.
-/// Decrypts one segment: AES-256-GCM over this repo's `iv || tag || ciphertext`
-/// wire layout (the `aead` crate wants `ciphertext || tag`).
+/// Decrypts one segment: AES-256-GCM over this repo's `iv || tag || ciphertext` wire layout (the
+/// `aead` crate wants `ciphertext || tag`).
+///
+/// Called by: unwrap_lease() for the keys, open() in clip.rs and TierESession::handle() in
+/// viewer.rs for the content.
 ///
 /// # Errors
-/// `Err` if the blob is too short, the key is not 32 bytes, or the GCM tag
-/// does not verify (any modified byte fails).
+/// `Err` if the blob is too short, the key is not 32 bytes, or the GCM tag does not verify.
+// AES-GCM both decrypts and verifies: any modified byte makes it fail.
 pub fn decrypt_segment(key: &[u8], blob: &[u8]) -> Result<Vec<u8>, String> {
+    // 12 bytes of IV and 16 of tag.
     if blob.len() < 28 {
         return Err("AES-GCM blob too short".into());
     }
@@ -110,11 +113,14 @@ pub fn decrypt_segment(key: &[u8], blob: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 // The two helpers below play the server's part, so tests can run without one.
+/// `pub(crate)` lets the tests in viewer.rs use the two helpers.
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
 
     /// iv || tag || ciphertext, as the server writes it.
+    ///
+    /// Called by: server_lease(), and tests here and in viewer.rs.
     pub(crate) fn server_encrypt(key: &[u8], plain: &[u8]) -> Vec<u8> {
         let mut iv = [0u8; 12];
         getrandom::fill(&mut iv).unwrap();
@@ -125,6 +131,8 @@ pub(crate) mod tests {
     }
 
     /// What the server does for a lease to `pub_b64url`: (kemCiphertext, wrapped keys).
+    ///
+    /// Called by: tests here and in viewer.rs.
     pub(crate) fn server_lease(pub_b64url: &str, lease_id: &str, deks: &[(&str, [u8; 32])]) -> (String, Vec<(String, String)>) {
         let bytes = B64URL.decode(pub_b64url).unwrap();
         let ek = EncapsulationKey::<MlKem768>::new(&bytes.as_slice().try_into().unwrap()).unwrap();
@@ -150,6 +158,7 @@ pub(crate) mod tests {
         );
     }
 
+    /// The keys the "server" wrapped come out, but only with the right lease id.
     #[test]
     fn unwrap_round_trip() {
         let (dk, public) = new_kem();
@@ -161,6 +170,7 @@ pub(crate) mod tests {
         assert!(unwrap_lease(&dk, &kem_ct, "lease-2", &wrapped).is_err());
     }
 
+    /// One flipped bit, or a missing end, is an error.
     #[test]
     fn a_tampered_blob_is_refused() {
         let blob = server_encrypt(&[7; 32], b"hello");

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 /**
+ * @module pages/requests
  * Requests (`/requests`): the owner's inbox for two kinds of asks on items
  * they made — extensions (someone whose access timed out wants more time) and
  * prints (one print, optionally without watermark, with a justification) —
  * plus the requests the signed-in user themselves sent.
  *
  * Access: signed-in users (mTLS); the server scopes both lists to the caller
- * (incoming = on items they own or shared onward; outgoing = sent by them).
+ * (incoming = on items they made; outgoing = sent by them).
  * Only the item's creator can decide; the UI cannot approve what the server
  * would refuse.
  *
@@ -32,6 +33,7 @@
 // requests I sent. Both kinds share these lists; they only ask for different things. Approving
 // gives only that person a later end date (server/utils/extensions.ts); the
 // item's window stays the same for everyone else.
+/** One request of either kind, as load() merges them from the two lists. */
 type Req = {
   type: "extension" | "print";
   clean?: boolean; // print only: without watermark
@@ -50,6 +52,7 @@ const notice = ref("");
  * Load both request kinds and merge them (newest first), tagging each row
  * with its `type` and normalizing the message field (prints call it
  * `justification`). Also refreshes the nav badge count.
+ * Called by: Vue, on mount and when an event counter changes; decide().
  */
 async function load() {
   try {
@@ -57,8 +60,10 @@ async function load() {
       api<{ incoming: any[]; outgoing: any[] }>("/api/extension-requests"),
       api<{ incoming: any[]; outgoing: any[] }>("/api/print-requests"),
     ]);
+    /** Mark the rows with their kind, and put a print's justification in `message`. */
     const tag = (rows: any[], type: Req["type"]): Req[] =>
       rows.map((r) => ({ ...r, type, message: type === "print" ? r.justification : r.message }));
+    /** Extensions and prints in one list, newest first. ISO dates sort as text. */
     const merge = (a: any[], b: any[]) =>
       [...tag(a, "extension"), ...tag(b, "print")].sort((x, y) => y.createdAt.localeCompare(x.createdAt));
     data.value = { incoming: merge(ext.incoming, prints.incoming), outgoing: merge(ext.outgoing, prints.outgoing) };
@@ -79,7 +84,11 @@ const approving = ref<Req | null>(null);
 const until = ref<Date>(new Date());
 const busy = ref(false);
 const dlgError = ref("");
-/** Open the approve dialog for an extension request (defaults to +7 days). */
+/**
+ * Open the approve dialog for an extension request (defaults to +7 days).
+ * Called by: startApprove().
+ * @param r request being approved
+ */
 function openApprove(r: Req) {
   approving.value = r;
   until.value = new Date(Date.now() + 7 * 24 * 3600e3);
@@ -91,6 +100,7 @@ const confirmingClean = ref<Req | null>(null);
  * Route an approval by kind: extensions open the date dialog, clean prints
  * open the extra "are you sure?" confirmation (the printout is untraceable),
  * and ordinary prints decide immediately.
+ * Called by: Vue, on click of Approve.
  * @param r request being approved
  */
 function startApprove(r: Req) {
@@ -102,6 +112,7 @@ function startApprove(r: Req) {
  * Send one decision to the matching endpoint and reload the lists.
  * Extensions: approve carries the dialog's `until`. Prints: approve/decline
  * only (no "end"). The requester is notified by the server over SSE.
+ * Called by: startApprove(); Vue, on click of Decline or End now, and from both dialogs.
  * @param r request being decided
  * @param decision "approve" | "decline" | "end" (end = cut a live extension now)
  */
@@ -135,23 +146,36 @@ async function decide(r: Req, decision: "approve" | "decline" | "end") {
     busy.value = false;
   }
 }
-/** Short kind label for a row, e.g. "Extension" or "Print without watermark". */
+/**
+ * Short kind label for a row, e.g. "Extension" or "Print without watermark".
+ * Called by: decide() and the template.
+ */
 const kind = (r: Req) =>
   r.type === "extension" ? "Extension" : r.clean ? "Print without watermark" : "Print";
-/** Display text for a request's status ("used" prints read "approved, printed"). */
+/**
+ * Display text for a request's status ("used" prints read "approved, printed").
+ * Called by: the template, for answered and sent requests.
+ */
 const answerText = (r: Req) => (r.status === "pending" ? "waiting" : r.status === "used" ? "approved, printed" : r.status);
 /**
  * How the requester got access: directly addressed by me, or passed on via a
  * share (naming the sharer and, for snippet shares, the part range).
+ * Called by: the template, for each waiting extension request.
  * @param r extension request row
  */
 const how = (r: Req) =>
   r.kind === "recipient"
     ? "you sent it to them"
     : `passed on by ${r.share?.sharedByEmail ?? "someone"}${r.share?.range ? `, part ${r.share.range.start + 1}-${r.share.range.end + 1}` : ""}`;
-/** Maps a request status to the `.pq-state` color key used across the console. */
+/**
+ * Maps a request status to the `.pq-state` color key used across the console.
+ * Called by: the template, for answered and sent requests.
+ */
 const stateKey = (s: string) => (s === "approved" || s === "used" ? "live" : s === "declined" ? "revoked" : s === "pending" ? "" : "expired");
-/** True while an approved extension is still in the future (shows "End now"). */
+/**
+ * True while an approved extension is still in the future (shows "End now").
+ * Called by: the template, for each answered request.
+ */
 const stillExtended = (r: Req) => r.type === "extension" && r.status === "approved" && r.extendedUntil && new Date(r.extendedUntil) > new Date();
 </script>
 

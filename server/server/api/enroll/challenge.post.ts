@@ -10,5 +10,7 @@ import { createChallenge } from "../../utils/attestation";
  * EK cert + attestation key and gets a MakeCredential secret only that TPM
  * can open (utils/attestation.ts createChallenge). Unauthenticated (enroll
  * exemption). 400 bad body, 429 at challenge cap; refused EK/AK answers {reason}.
+ *
+ * Called by: attestation() in agent/src/enroll_client.rs, before POST /api/enroll.
  */
 export default defineEventHandler(async (event) => createChallenge(await readBody(event)));

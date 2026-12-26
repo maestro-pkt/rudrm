@@ -15,6 +15,10 @@ import { revokeDeviceLicenses } from "../../../../utils/revoke";
  * no longer attest or lease) and every license it holds is revoked now
  * (utils/revoke.ts revokeDeviceLicenses, with SSE pushes). Admin cert only.
  * 404 unknown id, 409 already retired. Audited ("device.retired").
+ *
+ * Called by: retire() in app/components/DeviceAdmin.vue.
+ * @returns `{ revokedLicenses }`, the ids revoked.
+ * @throws 401 without a user certificate, 403 for a non-admin, 404, 409 (see above).
  */
 export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);
@@ -28,5 +32,6 @@ export default defineEventHandler(async (event) => {
     await tx.insert(revocations).values({ targetType: "device", targetId: id, revokedBy: caller.userId, reason });
     await appendAudit("device.retired", caller.userId, null, { deviceId: id, name: device.name }, tx);
   });
+  // After the commit: the device is already refused, so nothing new can be issued to it meanwhile.
   return { revokedLicenses: await revokeDeviceLicenses(id, caller.userId, reason) };
 });

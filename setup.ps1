@@ -32,6 +32,9 @@
   instance on one machine (each instance needs its own name and its own data directory).
   Every other setting is a question, or a line in deploy/.env: see "Settings setup.ps1 doesn't ask
   about" in site/install/quick-start.md.
+
+  Called by: people, by hand, and itself after a clone or pull. Exits 0 when done, and 1 when
+  stopped or failed, also when only the MSI could not be built.
 .PARAMETER SkipCheckout
   Don't offer a git pull. The script passes this to itself after a clone or pull.
 .EXAMPLE
@@ -41,6 +44,7 @@
 #>
 param([switch]$SkipCheckout)
 
+# Any PowerShell error stops the script and lands in the trap below, which explains and exits.
 $ErrorActionPreference = 'Stop'
 $onWindows = $env:OS -eq 'Windows_NT'
 trap {
@@ -51,12 +55,46 @@ trap {
 
 # --- Helpers ---------------------------------------------------------------------------------
 
+<#
+.SYNOPSIS
+  Prints the heading of a step.
+.NOTES
+  Called by: the main script.
+#>
 function Write-Step($text) { Write-Host "`n== $text ==" -ForegroundColor Cyan }
+<#
+.SYNOPSIS
+  Prints an explanation in gray.
+.NOTES
+  Called by: the main script.
+#>
 function Write-Note($text) { Write-Host "   $text" -ForegroundColor DarkGray }
+<#
+.SYNOPSIS
+  Prints a warning. The script goes on.
+.NOTES
+  Called by: Read-Answer, Read-Path and the main script.
+#>
 function Write-Problem($text) { Write-Host "!! $text" -ForegroundColor Yellow }
 
-# One question; Enter takes the default. Gives up after five bad answers, so running out of
-# piped input ends the script instead of looping.
+<#
+.SYNOPSIS
+  Asks one question; Enter takes the default.
+.DESCRIPTION
+  Gives up after five bad answers, so running out of piped input ends the script instead of looping.
+.PARAMETER Question
+  The text to show.
+.PARAMETER Default
+  The answer when the person only presses Enter.
+.PARAMETER Pattern
+  A regular expression the answer must match. Without one, any answer that isn't empty is good.
+.PARAMETER Hint
+  Shown after a bad answer.
+.OUTPUTS
+  The answer.
+.NOTES
+  Called by: Read-YesNo, Read-Choice, Read-Path and the main script.
+#>
 function Read-Answer([string]$Question, [string]$Default = '', [string]$Pattern = '', [string]$Hint = 'That is not valid.') {
   $prompt = if ($Default) { "$Question [$Default]" } else { $Question }
   for ($i = 0; $i -lt 5; $i++) {
@@ -68,12 +106,37 @@ function Read-Answer([string]$Question, [string]$Default = '', [string]$Pattern 
   throw "No valid answer to: $Question"
 }
 
+<#
+.SYNOPSIS
+  Asks a yes or no question.
+.PARAMETER Question
+  The text to show.
+.PARAMETER Default
+  $true for yes when the person only presses Enter.
+.OUTPUTS
+  $true for yes.
+.NOTES
+  Called by: the main script.
+#>
 function Read-YesNo([string]$Question, [bool]$Default) {
   $answer = Read-Answer "$Question (y/n)" $(if ($Default) { 'y' } else { 'n' }) '^(?i)(y|yes|n|no)$' 'Answer y or n.'
   return $answer -match '^(?i)y'
 }
 
-# $Options: array of @(value, description). Returns the value.
+<#
+.SYNOPSIS
+  Shows a numbered list and asks for a number.
+.PARAMETER Question
+  The text to show.
+.PARAMETER Options
+  An array of @(value, description), at most nine.
+.PARAMETER Default
+  The value of the option that Enter picks; the first one if it isn't in the list.
+.OUTPUTS
+  The value of the chosen option.
+.NOTES
+  Called by: the main script.
+#>
 function Read-Choice([string]$Question, [object[]]$Options, [string]$Default) {
   Write-Host $Question
   $number = 1
@@ -85,14 +148,40 @@ function Read-Choice([string]$Question, [object[]]$Options, [string]$Default) {
   return $Options[[int]$picked - 1][0]
 }
 
+<#
+.SYNOPSIS
+  Stops the script if the last program failed.
+.DESCRIPTION
+  Programs such as git and docker don't raise PowerShell errors. They leave an exit code in
+  $LASTEXITCODE, where 0 means success, so this must follow each of them at once.
+.PARAMETER What
+  What was being done, for the message.
+.NOTES
+  Called by: Get-PortalCertificate and the main script.
+#>
 function Assert-Native([string]$What) {
   if ($LASTEXITCODE -ne 0) { throw "$What failed (exit code $LASTEXITCODE). The output above says why." }
 }
 
+<#
+.SYNOPSIS
+  True when a program of this name can be run.
+.NOTES
+  Called by: the main script.
+#>
 function Test-Command([string]$Name) { return [bool](Get-Command $Name -ErrorAction SilentlyContinue) }
 
-# Letters and digits only: safe in an .env file, a URL and a shell. The fixed prefix supplies the
-# character classes OpenSearch insists on.
+<#
+.SYNOPSIS
+  Makes a random password.
+.DESCRIPTION
+  Letters and digits only: safe in an .env file, a URL and a shell. The fixed prefix supplies the
+  character classes OpenSearch insists on.
+.PARAMETER Length
+  The number of random characters after the prefix.
+.NOTES
+  Called by: the main script, for the passwords in deploy/.env.
+#>
 function New-Secret([int]$Length = 24) {
   $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'
   $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
@@ -106,6 +195,16 @@ function New-Secret([int]$Length = 24) {
   return 'Kx7-' + (-join $chars)
 }
 
+<#
+.SYNOPSIS
+  Reads the KEY=value lines of an .env file, without quotes around the values.
+.PARAMETER Path
+  The file. If it doesn't exist, the result is empty.
+.OUTPUTS
+  A hashtable of the values by name.
+.NOTES
+  Called by: the main script, for deploy/.env and the PKI's own .env.
+#>
 function Read-EnvFile([string]$Path) {
   $values = @{}
   if (Test-Path -LiteralPath $Path) {
@@ -116,8 +215,19 @@ function Read-EnvFile([string]$Path) {
   return $values
 }
 
-# Sets KEY=value lines in place (also a commented-out "#KEY=" line), so the file keeps its
-# explanations and any setting this script doesn't know about.
+<#
+.SYNOPSIS
+  Sets KEY=value lines in an .env file.
+.DESCRIPTION
+  In place (also a commented-out "#KEY=" line), so the file keeps its explanations and any setting
+  this script doesn't know about. A new key goes at the end.
+.PARAMETER Path
+  The file. It must exist.
+.PARAMETER Values
+  The values by name.
+.NOTES
+  Called by: the main script, for deploy/.env.
+#>
 function Set-EnvFile([string]$Path, [Collections.IDictionary]$Values) {
   $lines = [Collections.Generic.List[string]]::new()
   $lines.AddRange([string[]][IO.File]::ReadAllLines($Path))
@@ -130,6 +240,14 @@ function Set-EnvFile([string]$Path, [Collections.IDictionary]$Values) {
   [IO.File]::WriteAllText($Path, (($lines -join "`n") + "`n"), (New-Object Text.UTF8Encoding $false))
 }
 
+<#
+.SYNOPSIS
+  True when something on this computer answers on a TCP port within two seconds.
+.PARAMETER Port
+  The port number.
+.NOTES
+  Called by: the main script, to find a free port and to check the server at the end.
+#>
 function Test-TcpPort([int]$Port) {
   $client = New-Object Net.Sockets.TcpClient
   try { return $client.ConnectAsync('127.0.0.1', $Port).Wait(2000) -and $client.Connected } catch { return $false } finally { $client.Dispose() }
@@ -146,6 +264,7 @@ if (-not (Test-Path (Join-Path $PSScriptRoot 'deploy/docker-compose.yml'))) {
   $url = Read-Answer 'Git URL of the RUDRM repository' '' '^(https://|ssh://|git@|file://|/|[A-Za-z]:[\\/])\S+$' 'Enter an https://, ssh:// or git@ address.'
   $target = Read-Answer 'Folder to put it in' (Join-Path (Get-Location).Path 'rudrm')
   $target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($target)
+  # "--" ends git's options, so that an address starting with "-" can't be taken for one.
   git clone -- $url $target
   Assert-Native 'git clone'
   $next = Join-Path $target 'setup.ps1'
@@ -208,14 +327,30 @@ if ("$($current['COMPOSE_FILE'])" -match 'enterprise' -or ($current['PKI_DIR'] -
 }
 
 $project = if ($env:COMPOSE_PROJECT_NAME) { $env:COMPOSE_PROJECT_NAME } elseif ($current['COMPOSE_PROJECT_NAME']) { $current['COMPOSE_PROJECT_NAME'] } else { 'drm' }
-# Container state lives in one host directory (DRM_DATA_DIR, default ./data next to the Compose
-# files), one subdirectory per service.
+<#
+.SYNOPSIS
+  Turns a path from deploy/.env into a full one.
+.PARAMETER Path
+  The path; a relative one starts at deploy/, as it does for Compose.
+.NOTES
+  Called by: the main script.
+#>
 function Resolve-DeployPath([string]$Path) {   # as Compose reads it: relative to deploy/
   if (-not [IO.Path]::IsPathRooted($Path)) { $Path = Join-Path $deploy $Path }
   return $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
 }
+# Container state lives in one host directory (DRM_DATA_DIR, default ./data next to the Compose
+# files), one subdirectory per service.
 $dataDirSetting = if ($env:DRM_DATA_DIR) { $env:DRM_DATA_DIR } elseif ($current['DRM_DATA_DIR']) { $current['DRM_DATA_DIR'] } else { './data' }
 $dataDir = Resolve-DeployPath $dataDirSetting
+<#
+.SYNOPSIS
+  True when a service already has data.
+.PARAMETER Name
+  Its folder in the data folder.
+.NOTES
+  Called by: the main script, for OpenSearch and Grafana.
+#>
 function Test-DataPopulated([string]$Name) {
   $dir = Join-Path $dataDir $Name
   return (Test-Path -LiteralPath $dir) -and @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue).Count -gt 0
@@ -259,10 +394,25 @@ if ($pkiHere) { $source = 'pki' }
 $demoDomain = ''
 $trustDir = if ($source -eq 'test') { 'web' } else { 'trust' }
 $trust = Join-Path $pki $trustDir
+# The last file make-pki.sh needs for signing licenses; if it is there, the hierarchy was built.
 $pqComplete = Test-Path (Join-Path $pki 'pq/license/license-signing.crt')
 $buildPki = -not $pqComplete
 $email = '[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})+'
 
+<#
+.SYNOPSIS
+  Asks for a path until the files that should be there are there.
+.PARAMETER Question
+  The text to show.
+.PARAMETER Default
+  The answer when the person only presses Enter. Offered once.
+.PARAMETER Holding
+  Files the folder must contain. An empty name means the path itself must be a file.
+.OUTPUTS
+  The full path.
+.NOTES
+  Called by: the main script.
+#>
 function Read-Path([string]$Question, [string]$Default, [string[]]$Holding) {
   while ($true) {
     $path = Read-Answer $Question $Default '^\S.*$' 'Enter a path.'
@@ -274,7 +424,18 @@ function Read-Path([string]$Question, [string]$Default, [string[]]$Holding) {
   }
 }
 
-# Runs a command of the PKI on this computer. Its output is shown; $LASTEXITCODE says how it went.
+<#
+.SYNOPSIS
+  Runs a command of the PKI on this computer.
+.DESCRIPTION
+  Its output is shown; $LASTEXITCODE says how it went. Out-Host prints the output, so that it
+  doesn't become part of the calling function's result. @Arguments passes each item of the array as
+  an argument of its own.
+.PARAMETER Arguments
+  The command and its arguments.
+.NOTES
+  Called by: Get-PortalCertificate, and the main script to issue the server's certificates.
+#>
 function Invoke-Pki([string[]]$Arguments) {
   $ours = $env:COMPOSE_PROJECT_NAME   # RUDRM's, which would beat the name in the PKI's own .env
   $env:COMPOSE_PROJECT_NAME = $null
@@ -284,7 +445,20 @@ function Invoke-Pki([string[]]$Arguments) {
   } finally { $env:COMPOSE_PROJECT_NAME = $ours }
 }
 
-# The .crt that the portal of the PKI on this computer issued someone. Invites them if there is none.
+<#
+.SYNOPSIS
+  Gets the .crt that the portal of the PKI on this computer issued someone.
+.DESCRIPTION
+  Invites them if there is none, and then waits for them to make it.
+.PARAMETER Who
+  Their email address.
+.PARAMETER Folder
+  Where to put the file.
+.OUTPUTS
+  The file's path.
+.NOTES
+  Called by: the main script, for each administrator.
+#>
 function Get-PortalCertificate([string]$Who, [string]$Folder) {
   $file = Join-Path $Folder "$Who.crt"
   Write-Host "Looking for the certificate of $Who in the portal."
@@ -329,6 +503,7 @@ if ($source -eq 'test') {
     $portalUrl = "$($pkiEnv['PKI_PORTAL_URL'])".TrimEnd('/')
     if (-not $portalUrl) { throw "$pkiRepo/.env doesn't set PKI_PORTAL_URL. Set up the PKI's portal first: administrators get their certificates from it." }
     $rootCert = New-Object Security.Cryptography.X509Certificates.X509Certificate2 $rootFile
+    # The fingerprint: the SHA-256 hash of the certificate, in hex.
     $sha256 = [Security.Cryptography.SHA256]::Create()
     $pkiRoot = [BitConverter]::ToString($sha256.ComputeHash($rootCert.RawData)).Replace('-', ':')
     Write-Host "The PKI is $pkiUrl, with the root $($rootCert.GetNameInfo('SimpleName', $false))"
@@ -388,6 +563,7 @@ $provider = Read-Choice 'Where should the content-encryption and license-signing
   @('kmip', 'Eviden KMS: the same over KMIP. BSL 1.1, free in production up to 2 vCPUs'),
   @('file', 'A key file on this server. For trials only')
 ) $(if ($current['KMS_PROVIDER']) { $current['KMS_PROVIDER'] } else { 'openbao' })
+# The Compose profile (a group of optional services) that each key backend needs.
 $keyProfile = @{ openbao = 'openbao'; kmip = 'kms'; file = '' }
 
 # --- 4. Settings -----------------------------------------------------------------------------
@@ -427,6 +603,7 @@ if ($usesOpenbao) {
   for ($i = 0; ; $i++) {
     $keysDirSetting = (Read-Answer 'Folder for OpenBao''s keys' $keysDirSetting '^[^=\s][^=\r\n]*$' 'Enter a folder path (no = sign), or Enter for the default.').TrimEnd('/', '\')
     $keysDir = Resolve-DeployPath $keysDirSetting
+    # Compare with a slash at the end, or "data2" would seem to lie inside "data".
     $a = $keysDir.Replace('\', '/').TrimEnd('/') + '/'; $b = $dataDir.Replace('\', '/').TrimEnd('/') + '/'
     if (-not $a.StartsWith($b, [StringComparison]::OrdinalIgnoreCase) -and -not $b.StartsWith($a, [StringComparison]::OrdinalIgnoreCase)) { break }
     if ($i -ge 4) { throw 'The keys folder must be outside the data folder.' }
@@ -496,6 +673,7 @@ if ($buildMsi) {
   $userFiles = @{}
   foreach ($a in $addins) { $userFiles[$a] = Join-Path $repo "office-addin\Rudrm.$a\Rudrm.$a.csproj.user" }
   $unsigned = @($addins | Where-Object { -not (Test-Path $userFiles[$_]) })
+  # A thumbprint is the 40-digit fingerprint by which Windows names a certificate.
   $thumbprint = ''
   if ($unsigned.Count) {
     Write-Note 'The Office add-ins need a code-signing certificate. Self-signed works, but Office then asks each person to trust it.'
@@ -568,6 +746,7 @@ if ($existing) {
     Where-Object { $_ -in 'openbao', 'kms' -and $_ -ne $keyProfile[$provider] } | Select-Object -Unique)
 }
 $serverTls = if ($source -eq 'test') { "../pki/$pkiName/web/server" } else { $tls.Replace('\', '/') }
+# Everything the answers decide in deploy/.env. Set-EnvFile writes it at the end of this part.
 $settings = [ordered]@{
   PKI_DIR                = "../pki/$pkiName"
   CLASSICAL_TRUST_DIR    = "../pki/$pkiName/$trustDir"
@@ -596,6 +775,9 @@ if ($usesOpenbao) {
   if ($onWindows) {
     New-Item -ItemType Directory -Force -Path $private | Out-Null
     $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    # icacls sets permissions. /inheritance:r drops those of the parent folder; (OI)(CI)F is full
+    # control here and on everything inside. S-1-5-18 is SYSTEM and S-1-5-32-544 the Administrators
+    # group: fixed ids, because the names differ per Windows language.
     icacls $private /inheritance:r /grant:r "*${me}:(OI)(CI)F" '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
     Assert-Native "Restricting access to $private"
   } elseif (-not (Test-Path -LiteralPath $private)) {
@@ -639,6 +821,8 @@ if (-not $onWindows) {
   Assert-Native "Setting the owners of the data folders in $dataDir"
 }
 
+# Docker Compose looks for its files in the current folder. "finally" at the end goes back, also
+# after an error.
 Push-Location $deploy
 try {
   # --- 5. Build and start ----------------------------------------------------------------------
@@ -742,6 +926,8 @@ https.get({ host: "proxy", port: 443, servername: host, headers: { host }, path:
 }).on("timeout", () => process.exit(1)).on("error", (e) => { console.log(e.message); process.exit(1); });
 '@
   Write-Host 'Waiting for the app to build itself (1-3 minutes, longer on a slow disk)' -NoNewline
+  # Each round pipes the program above into Node in the server's container ("-" reads it from
+  # there).
   $deadline = (Get-Date).AddMinutes(20)
   while ($true) {
     $said = $probe | docker compose exec -T -e "RUDRM_HOST=$domain" nuxt-mtls node --input-type=module -
@@ -833,6 +1019,7 @@ if ($buildMsi) {
     Assert-Native 'wix eula accept'
     if ($thumbprint -eq 'NEW') {
       $subject = "CN=$org RUDRM add-in signing (self-signed)"
+      # Use the self-signed certificate of an earlier run while it is valid for another month.
       $signer = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert | Where-Object { $_.Subject -eq $subject -and $_.NotAfter -gt (Get-Date).AddMonths(1) } | Select-Object -First 1
       if (-not $signer) { $signer = New-SelfSignedCertificate -Type CodeSigningCert -Subject $subject -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(3) }
       $thumbprint = $signer.Thumbprint
@@ -863,6 +1050,7 @@ if ($buildMsi) {
 
 # --- Finish ------------------------------------------------------------------------------------
 
+# Whether this computer can turn the server's name into an address; if not, the steps below say so.
 $resolves = $false
 try { $resolves = @([Net.Dns]::GetHostAddresses($domain)).Count -gt 0 } catch { }
 

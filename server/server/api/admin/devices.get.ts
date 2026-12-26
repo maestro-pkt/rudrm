@@ -10,12 +10,15 @@ import { shortCode } from "../../utils/enrollment";
 /**
  * @module api/admin/devices.get
  * GET /api/admin/devices — queued enrollment requests (with read-out codes)
- * plus enrolled devices, newest first. Admin cert only. Read-only; shows
+ * (oldest first) plus enrolled devices (newest first). Admin cert only. Read-only; shows
  * full key fingerprints beside the short code (the code is for reading aloud).
  *
  * Auth & errors: requireAdmin() (utils/auth.ts) 401/403s a non-admin, the
  * mTLS middleware having already resolved an enrolled user cert. No body,
  * no side effects — neither table is written.
+ *
+ * Called by: load() in app/components/DeviceAdmin.vue.
+ * @returns `{ attestation, pending, devices }`: the DEVICE_ATTESTATION mode and the two lists.
  */
 export default defineEventHandler(async (event) => {
   await requireAdmin(event);

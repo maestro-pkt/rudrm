@@ -40,6 +40,13 @@ const KINDS: Record<string, string> = {
   pen: "Drawing", arrow: "Arrow", circle: "Circle", box: "Box",
 };
 
+/**
+ * The annotation tools for one open item: the current tool and its state, drawing on the pages,
+ * the list beside them, and saving.
+ * Called by: pages/viewer/[id].vue, as it is set up.
+ * @param opts - how to reach the viewer's lease, selection and list.
+ * @returns the reactive state and the actions that the viewer and AnnotationToolbar use.
+ */
 export function createAnnotator(opts: AnnotatorOptions) {
   const state = reactive({
     /** On a page: false while it is loading or blanked. */
@@ -365,6 +372,7 @@ export function createAnnotator(opts: AnnotatorOptions) {
         el.setPointerCapture(e.pointerId);
       }
       let went = false;
+      /** Pass each position on, from the first move of 3 pixels. */
       const onMove = (ev: PointerEvent) => {
         if (ev.pointerId !== e.pointerId || !scene) return;
         // A pen reports more positions than frames: use them all.
@@ -375,12 +383,14 @@ export function createAnnotator(opts: AnnotatorOptions) {
           move(x, y, x - start.x, y - start.y);
         }
       };
+      /** The pointer was let go, or taken away. */
       const done = (ev: PointerEvent) => {
         if (ev.pointerId !== e.pointerId) return;
         stop();
         // Cancelled means the browser took over (scrolling by touch): a tap tool does nothing.
         if (ev.type === "pointerup" || capture) up(went);
       };
+      /** Stop following. */
       const stop = () => {
         cancelTrack = null;
         window.removeEventListener("pointermove", onMove);
@@ -414,6 +424,7 @@ export function createAnnotator(opts: AnnotatorOptions) {
     }
     if (tool === "eraser") {
       const gone: Change[] = [];
+      /** Remove what is under the pointer; the whole stroke is one step for undo. */
       const erase = (x: number, y: number) => {
         const id = hit(x, y);
         if (!id) return;

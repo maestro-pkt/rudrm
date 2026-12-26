@@ -28,8 +28,11 @@ param(
   [string]$Labels = "windows-latest",
   [string]$Name = "$env:COMPUTERNAME-rudrm"
 )
+# Make a failing cmdlet end the script. Programs such as act_runner.exe don't raise errors: their exit
+# code is in $LASTEXITCODE, which is checked after each call.
 $ErrorActionPreference = "Stop"
 
+# Settings. The version is pinned so that a runner can't silently pick up a new release.
 $ActRunnerVersion = $env:ACT_RUNNER_VERSION
 if (-not $ActRunnerVersion) { $ActRunnerVersion = "0.2.13" }
 $InstallDir = "C:\act_runner"
@@ -44,9 +47,11 @@ foreach ($tool in @("cargo", "dotnet")) {
     throw "$tool not found on PATH. Install it first (see deploy/ci/README.md), then re-run."
   }
 }
+# '&' runs a program. Node itself compares its version, and exits 1 if it is older than 24.7.
 & node -e "const [a,b]=process.versions.node.split('.').map(Number); if(!(a>24||(a===24&&b>=7))) process.exit(1)" 2>$null
 if ($LASTEXITCODE -ne 0) { throw "Node >= 24.7 required on this runner." }
 
+# -Force makes it fine for the folder to exist; Out-Null hides the output.
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 if (-not (Test-Path $Exe)) {
   Write-Host "downloading act_runner v$ActRunnerVersion..."
@@ -61,6 +66,7 @@ try {
     & $Exe register --no-interactive --instance $Instance --token $Token --name $Name --labels $Labels
     if ($LASTEXITCODE -ne 0) { throw "act_runner register failed ($LASTEXITCODE)" }
   }
+  # SilentlyContinue: a missing service gives $null here instead of an error.
   $svc = Get-Service -Name "act_runner" -ErrorAction SilentlyContinue
   if (-not $svc) {
     & $Exe install --name $Name --workdir (Join-Path $InstallDir "work")
@@ -69,4 +75,5 @@ try {
   Start-Service act_runner
   Write-Host "act_runner '$Name' registered for label(s) '$Labels' and running."
 }
+# Runs even after an error, so the caller's folder is always restored.
 finally { Pop-Location }

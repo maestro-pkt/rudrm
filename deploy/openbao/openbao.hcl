@@ -1,6 +1,9 @@
 # OpenBao server for the `openbao` compose profile. On the network: TLS 1.3 only, and every client must
 # present a certificate from the CA of this link; the RUDRM server then logs in with it (cert auth
 # method, role rudrm-server, set up by openbao-init.sh).
+# Read by: the openbao service in deploy/docker-compose.yml, at start.
+
+# No web pages. The other two are the addresses it gives out for itself.
 ui           = false
 api_addr     = "https://openbao:8200"
 cluster_addr = "https://openbao:8201"
@@ -26,6 +29,8 @@ listener "tcp" {
   disable_unauthed_generate_root_endpoints = false
 }
 
+# The network listener. The certificates come from kms/make-kms-certs.sh; tls_client_ca_file is the CA
+# a client's certificate has to come from.
 listener "tcp" {
   address                            = "0.0.0.0:8200"
   tls_cert_file                      = "/certs/openbao.crt"

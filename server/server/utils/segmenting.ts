@@ -4,7 +4,6 @@
  * blank-line paragraphs, images into a 512px tile grid (edge tiles clipped).
  * Called by api/content.post.ts and utils/document.ts. Pixel/tile caps bound
  * the work one upload can demand (T-31).
- * Bounds on one standalone image (threat model T-31): the same spirit as
  */
 import sharp from "sharp";
 
@@ -17,10 +16,9 @@ export const IMAGE_LIMITS = {
   maxTiles: Number(process.env.CONTENT_IMAGE_MAX_TILES ?? 1000),
 };
 
-// Text: one segment per paragraph (blank-line-separated), matching
-// plan.md's "segment (text paragraph / image tile)" unit.
 /**
  * Splits text into trimmed, non-empty paragraphs on blank lines.
+ * Called by: api/content.post.ts, for a text item.
  * @param text - the plaintext.
  * @returns one entry per paragraph, in order.
  */
@@ -31,7 +29,10 @@ export function segmentText(text: string): string[] {
     .filter((p) => p.length > 0);
 }
 
-/** One image tile: grid index, position/size in the original image, and the tile bytes (re-encoded by sharp). */
+/**
+ * One image tile: grid index, position/size in the original image, and the tile bytes (encoded by
+ * sharp in the format of the source image).
+ */
 export interface ImageTile {
   index: number;
   left: number;
@@ -41,13 +42,11 @@ export interface ImageTile {
   buffer: Buffer;
 }
 
-// Image: fixed-size grid tiles (last row/column clipped to the image
-// bounds). 512px keeps tile blobs small enough for per-tile lease/decrypt
-// later (milestone 4's canvas rendering) without being so small that tile
-// count explodes on large images.
 /**
- * Tiles an image on a fixed grid (async: sharp extracts each tile; the last
- * row/column is clipped to the image bounds).
+ * Tiles an image on a fixed grid (async: sharp extracts each tile; the last row/column is clipped
+ * to the image bounds). 512px keeps tile blobs small enough for per-tile lease and decryption
+ * without the tile count exploding on large images.
+ * Called by: api/content.post.ts, for an image item, and segmentDocument() in utils/document.ts.
  * @param image - the encoded image bytes.
  * @param tileSize - tile edge in pixels (default 512).
  * @param limits - pixel/tile caps (the IMAGE_LIMITS shape); 0 disables a cap.

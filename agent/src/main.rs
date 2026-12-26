@@ -4,13 +4,15 @@
 //! primer below for who talks to whom):
 //! - `viewer`: the protected window that hosts Tier E content (T-20),
 //! - `pipe-server`: the per-user named pipe the Word/PowerPoint add-ins use,
+//! - `open-link`: opens the viewer for a `rudrm://` link (Windows runs it),
 //! - `device-service`: the SYSTEM service that alone holds the device key,
 //! - `native-host`: the browser extension's native-messaging host,
-//! - `attest` / `user`: one-shot commands (attestation, registered-user choice).
+//! - `attest` / `user` / `pipe-call`: one-shot commands (attestation,
+//!   registered-user choice, testing the pipe).
 //!
 //! Trust boundaries, in one place: the SYSTEM service holds the TPM-sealed
 //! device key and signs only for the installed exe as `viewer`/`pipe-server`;
-//! the pipe server accepts only genuine Microsoft-signed Word/PowerPoint;
+//! the pipe server accepts only genuine Microsoft-signed Word/PowerPoint/Outlook;
 //! `SetWindowDisplayAffinity` only works on the calling process's own windows,
 //! which is why capture exclusion lives in the agent's own viewer window and
 //! in the add-ins, never in a service reaching into a user session.
@@ -87,12 +89,13 @@
 //   main.rs            command line; dispatches to one of the modes below
 //   -- the modes (each is its own process) --
 //   viewer.rs          protected viewer window (WebView2, no screen capture)
-//   pipe.rs            named-pipe server the Word/PowerPoint add-ins talk to
+//   pipe.rs            named-pipe server the Office add-ins talk to
 //   device_service.rs  SYSTEM service that holds the device's private key
 //   enroll.rs          making and loading that key on a machine
-//   enroll_client.rs    the service asks the server to enroll this machine
+//   enroll_client.rs   the service asks the server to enroll this machine
 //   native_msg.rs      wire format for talking to the browser extension
 //   tray.rs            tray icon of the pipe server
+//   link.rs            checks a rudrm:// link before the viewer opens it
 //   -- talking to the server --
 //   attest.rs          "prove this is an enrolled device"
 //   device_api.rs      HTTPS calls signed by the device
@@ -102,13 +105,15 @@
 //   signer.rs          "something that can sign as this device" interface
 //   device_key.rs      the ML-DSA key itself (post-quantum signature)
 //   tpm.rs             keys inside the TPM chip
+//   attestation.rs     proof that those keys are in a genuine TPM, and of how the PC booted
+//   machine_cert.rs    the company's certificate for this PC, shown when enrolling
 //   service_signer.rs  signs by asking device_service.rs over its pipe
 //   user_cert.rs       the person's certificate in the Windows store
 //   user_setting.rs    which person was chosen (registry)
 //   config.rs          where the settings come from
 //   -- protecting ourselves --
 //   harden.rs          stops other programs reading this process's memory
-//   authenticode.rs    "is this really Microsoft's Word?"
+//   authenticode.rs    "is this really Microsoft's Word?" (or PowerPoint, or Outlook)
 //   capture.rs         excluding a window from screen capture
 //
 // `mod name;` pulls in name.rs as a module (roughly #include + a namespace).
@@ -165,6 +170,7 @@ use std::path::PathBuf;
 // `--help` prints; plain `//` comments are not.
 #[derive(Parser)]
 #[command(name = "rudrm-agent")]
+// Used by main(), which parses the command line into this.
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -178,6 +184,8 @@ enum Command {
     /// Run the attestation handshake once against the server and print the result.
     /// Without --device-id/--device-key, the settings (and the device
     /// service) say which key, like the other subcommands.
+    // Fields without a `///` have no help text. `#[arg(long)]` makes one a `--device-id` style
+    // option; without it a field is a positional argument.
     Attest {
         #[arg(long)]
         device_id: Option<String>,
@@ -312,6 +320,10 @@ enum UserAction {
 
 // `#[tokio::main]` creates the event loop and runs `async fn main` on it (what
 // Node does for you implicitly).
+/// The program's entry point: runs the subcommand and exits with code 1 if it fails.
+///
+/// Called by: Windows, for every way the agent is started: the service manager, the sign-in Run
+/// entry, the browser, a `rudrm://` link, or a person in a terminal.
 #[tokio::main]
 async fn main() {
     // Parse argv, after rewriting the browser's special launch form (bottom of file).
@@ -489,6 +501,11 @@ async fn main() {
 ///
 /// Returns Ok(settings) or Err(human-readable message); this crate uses plain
 /// strings as its error type almost everywhere.
+///
+/// Called by: main(), for every subcommand that talks to the server.
+///
+/// # Errors
+/// `Err` if a value is missing everywhere, or a named settings file can't be read.
 fn resolve_settings(
     device_id: Option<String>,
     device_key: Option<PathBuf>,
@@ -517,8 +534,10 @@ fn resolve_settings(
     })
 }
 
-// The request/response loop with the browser extension: one JSON message in on
-// stdin, one out on stdout, until the browser closes the pipe.
+/// The request/response loop with the browser extension: one JSON message in on stdin, one out on
+/// stdout, until the browser closes the pipe.
+///
+/// Called by: main(), for `native-host`.
 async fn run_native_host(settings: &config::AgentConfig) {
     loop {
         let msg = match native_msg::read_message(io::stdin()) {
@@ -549,9 +568,11 @@ async fn run_native_host(settings: &config::AgentConfig) {
     }
 }
 
-// Dispatch on the message's "type". Today the extension sends only `ping` (not
-// handled here, so it gets the "unknown" error) and `open-viewer`; the other
-// types are left from an earlier design.
+/// Answers one message by its "type". Today the extension sends only `device-status` and
+/// `open-viewer` (it answers `ping` itself). `attest` is for testing by hand, and the window
+/// types are left from an earlier design.
+///
+/// Called by: run_native_host().
 async fn handle_message(msg: &Value, settings: &config::AgentConfig) -> Value {
     // msg?.type ?? "" in JavaScript.
     let msg_type = msg.get("type").and_then(|v| v.as_str()).unwrap_or("");
@@ -584,10 +605,10 @@ async fn handle_message(msg: &Value, settings: &config::AgentConfig) -> Value {
                 "attestationExpiresAt": res.attestation_expires_at,
             }),
             Err(e) => json!({"type": "attest-result", "ok": false, "error": e}),
+        },
         // Left over from before the protected viewer: these fail on a real browser
         // window, because Windows lets a process protect only its OWN windows (see
         // capture.rs and threat model T-20).
-        },
         #[cfg(windows)]
         "protect-window" => handle_protect_window(msg, true),
         #[cfg(windows)]
@@ -597,6 +618,8 @@ async fn handle_message(msg: &Value, settings: &config::AgentConfig) -> Value {
 }
 
 /// The command line `open-viewer` starts the viewer with.
+///
+/// Called by: spawn_viewer(), and a test.
 #[cfg(windows)]
 fn viewer_args(content: &str, user: Option<&str>) -> Vec<String> {
     let mut args = vec!["viewer".to_string(), "--content".into(), content.into(), "--show-errors".into()];
@@ -606,6 +629,9 @@ fn viewer_args(content: &str, user: Option<&str>) -> Vec<String> {
     args
 }
 
+/// Shows an error in a message box and waits until it is closed.
+///
+/// Called by: main(), for `open-link` and for `viewer --show-errors`, which have no console.
 #[cfg(windows)]
 fn error_box(message: &str) {
     use windows::core::{w, HSTRING};
@@ -619,6 +645,8 @@ fn error_box(message: &str) {
 /// Start `rudrm-agent viewer` for an item, detached from the browser that
 /// launched this native host (T-20). Only a UUID and an email-shaped user
 /// name reach the command line.
+///
+/// Called by: handle_message(), for `open-viewer`.
 #[cfg(windows)]
 fn open_viewer(msg: &Value) -> Value {
     let content = msg.get("contentId").and_then(Value::as_str).unwrap_or("");
@@ -638,11 +666,21 @@ fn open_viewer(msg: &Value) -> Value {
 }
 
 /// Start the viewer process, detached; shared by `open-viewer` and `rudrm://`.
+///
+/// Returns the new process's id.
+///
+/// Called by: open_viewer(), and main() for `open-link`.
+///
+/// # Errors
+/// `Err` if Windows can't start the program.
 #[cfg(windows)]
 fn spawn_viewer(content: &str, user: Option<&str>) -> Result<u32, String> {
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
+    /// Process creation flag: no console window.
     const DETACHED_PROCESS: u32 = 0x0000_0008;
+    /// Process creation flag: leave the parent's job object (a group of processes that Windows
+    /// can end together).
     const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     // Whose certificate: the caller's choice, else RUDRM_AGENT_USER, else the registered user.
@@ -668,9 +706,11 @@ fn spawn_viewer(content: &str, user: Option<&str>) -> Result<u32, String> {
         .map_err(|e| e.to_string())
 }
 
+/// Finds the top-level window at the given screen rectangle and sets or clears its "excluded from
+/// capture" flag (capture.rs).
+///
+/// Called by: handle_message(), for `protect-window` and `unprotect-window`.
 #[cfg(windows)]
-// Find the top-level window at the given screen rectangle and set or clear its
-// "excluded from capture" flag (capture.rs).
 fn handle_protect_window(msg: &Value, protect: bool) -> Value {
     let Some(bounds) = msg.get("bounds") else {
         return json!({"type": "protect-window-result", "ok": false, "error": "missing bounds"});
@@ -683,6 +723,7 @@ fn handle_protect_window(msg: &Value, protect: bool) -> Value {
     };
 
     let b = capture::Bounds { x, y, width, height };
+    // Each edge may be 4 pixels off.
     match capture::find_window_by_bounds(&b, 4) {
         Some(hwnd) => {
             let result = if protect { capture::protect(hwnd) } else { capture::unprotect(hwnd) };
@@ -695,8 +736,13 @@ fn handle_protect_window(msg: &Value, protect: bool) -> Value {
     }
 }
 
+/// A tiny test client for pipe.rs: sends one line, prints the answer.
+///
+/// Called by: main(), for `pipe-call`.
+///
+/// # Errors
+/// `Err` if the pipe server isn't running or closes without answering.
 #[cfg(windows)]
-// A tiny test client for pipe.rs: send one line, print one line.
 async fn pipe_call(json: &str) -> Result<(), String> {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let name = pipe::pipe_name();
@@ -727,6 +773,8 @@ async fn pipe_call(json: &str) -> Result<(), String> {
 /// Found in milestone 9: the old code expected `native-host <origin>` and
 /// would have refused every real browser launch. Rewrite that form into
 /// `native-host <origin>`; anything else passes through unchanged.
+///
+/// Called by: main(), before the command line is parsed, and the tests below.
 // `OsString` is a string in the OS's own encoding, which need not be valid
 // UTF-8; that is why argv uses it.
 fn chrome_launch_args(args: Vec<std::ffi::OsString>) -> Vec<std::ffi::OsString> {
@@ -743,10 +791,12 @@ fn chrome_launch_args(args: Vec<std::ffi::OsString>) -> Vec<std::ffi::OsString> 
 
 // Unit tests live beside the code. This block is compiled only by `cargo test`;
 // `#[test]` marks each test function.
+/// How the browser and Windows start the agent.
 #[cfg(test)]
 mod launch_tests {
     use super::*;
 
+    /// The whole link arrives as one argument.
     #[test]
     fn rudrm_link_becomes_open_link() {
         let os = |v: &[&str]| v.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
@@ -757,6 +807,7 @@ mod launch_tests {
         let _ = cli;
     }
 
+    /// With and without the window argument that Chrome adds on Windows.
     #[test]
     fn chrome_style_launch_becomes_native_host() {
         let os = |v: &[&str]| v.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
@@ -770,6 +821,7 @@ mod launch_tests {
     }
 }
 
+/// The command line the agent starts its own viewer with.
 #[cfg(all(test, windows))]
 mod viewer_args_tests {
     use super::*;

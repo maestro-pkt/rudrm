@@ -9,16 +9,22 @@
 name: rudrm-pki-tools
 
 services:
+  # Runs once and exits (`run --rm`, which also removes the container). Called by setup.ps1,
+  # tests/lib/testkit.mjs, and people by hand.
   testkit:
     image: rudrm-pki/testkit:7f3a39327843
+    # A Git URL as build context: repository#commit:folder. Docker fetches exactly that commit.
     build:
       context: ${PKI_SOURCE:-https://git.thegoobs.com/pest/pki.git#7f3a39327843b4b2e1442c6dc26a9ba48d9432a3:images/pki}
       target: testkit
+    # Runs as your own user id, so that the files it writes belong to you, and with as little power
+    # as possible: no network, a read-only file system, no Linux capabilities, and no way to gain more.
     user: '${PKI_UID:-1000}:${PKI_GID:-1000}'
     network_mode: none
     read_only: true
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
+    # The one place it can write besides /out: a folder in memory, open to any user (mode 1777).
     tmpfs: ['/tmp:mode=1777']
     environment: {HOME: /tmp}
     volumes:

@@ -9,6 +9,10 @@
 // Nothing here is secret on its own: segment ciphertext without keys, and
 // an ML-DSA-signed license bound to one device cert. Keys only ever come
 // from a fresh lease, which only that device's agent can get.
+//
+// A CustomXMLPart is a piece of XML that Office keeps inside the document file without showing
+// it. XNamespace, XElement and XDocument are .NET's "LINQ to XML" classes for reading and
+// building XML; Ns + "clip" is the name "clip" in our namespace.
 using System.Collections.Generic;
 using System.Linq;
 using System.Xml.Linq;
@@ -26,16 +30,19 @@ namespace Rudrm.WordAddIn
     /// Nothing here is secret on its own: segment ciphertext without keys, and
     /// an ML-DSA-signed license bound to one device cert. Keys only ever come
     /// from a fresh lease, which only that device's agent can get.
+    /// Called by: ClipManager, and Rudrm.Word.Live.
     /// </remarks>
     internal static class ClipStore
     {
         /// <summary>The CustomXMLPart namespace holding all clip packages.</summary>
         public const string Namespace = "urn:rudrm:clips:v1";
+        /// <summary>The same namespace in the form LINQ to XML needs.</summary>
         private static readonly XNamespace Ns = Namespace;
 
         /// <summary>All stored clip packages in the document, keyed by license id.</summary>
         /// <param name="doc">The document to read.</param>
         /// <returns>An empty dictionary when the document holds no clips.</returns>
+        /// <remarks>Called by: ClipManager.Attach().</remarks>
         public static Dictionary<string, ClipPackage> Load(Word.Document doc)
         {
             var result = new Dictionary<string, ClipPackage>();
@@ -52,6 +59,8 @@ namespace Rudrm.WordAddIn
         /// <summary>Store (or replace) one clip package in the document.</summary>
         /// <param name="doc">The document to write to.</param>
         /// <param name="pkg">The key-free package to store.</param>
+        /// <remarks>Called by: ClipManager.InsertAsync(), and AddClip() in
+        /// Rudrm.Word.Live.</remarks>
         public static void Add(Word.Document doc, ClipPackage pkg)
         {
             var part = FindPart(doc);
@@ -63,6 +72,10 @@ namespace Rudrm.WordAddIn
             doc.CustomXMLParts.Add(xml.ToString(SaveOptions.DisableFormatting));
         }
 
+        /// <summary>Finds the document's clip part.</summary>
+        /// <param name="doc">The document to look in.</param>
+        /// <returns>The part, or null when there is none yet.</returns>
+        /// <remarks>Called by: Load() and Add().</remarks>
         private static Mso.CustomXMLPart FindPart(Word.Document doc)
         {
             foreach (Mso.CustomXMLPart p in doc.CustomXMLParts.SelectByNamespace(Namespace)) return p;

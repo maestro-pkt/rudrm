@@ -1,15 +1,33 @@
-// A public demo adds people by their certificate (DEMO_ENROLL_DOMAIN; site/configure/settings.md).
+/**
+ * @module tests/api/p18-demo-enroll.test
+ * A public demo adds people by their certificate (DEMO_ENROLL_DOMAIN; site/configure/settings.md).
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { http, PKI_USER_DOMAIN } from "../lib/drm.mjs";
 import { addIssuers } from "./issuers.ts";
 import { expectStatus, psql } from "./util.ts";
 
+/** Marks this run's people. */
 const run = randomBytes(4).toString("hex");
 const DEMO = "demo.rudrm.test"; // as docker-compose.test.yml sets it
+/** The extra CAs; see addIssuers(). */
 let extra: Awaited<ReturnType<typeof addIssuers>>;
+/** The next serial: each certificate gets its own. */
 let serial = 800;
+/**
+ * A new certificate for the address `cn`.
+ * Called by: P18-01, P18-02 and P18-03.
+ *
+ * @param signer - the CA's id.
+ */
 const issue = (cn: string, signer = "users-b") => extra.pki.leaf(`demo-${serial}`, cn, signer, serial++);
+/**
+ * Makes a request that needs a signed-in person; returns the status.
+ * Called by: P18-01 and P18-03.
+ */
 const session = async (who: { cert: string; key: string }) => (await http(who, "GET", "/api/me/certs")).status;
 
 beforeAll(async () => {

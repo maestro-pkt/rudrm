@@ -6,18 +6,28 @@
  * (the notice) and api/admin/rekey.get.ts (who is left).
  */
 
+/** The fields of a trust-directory issuer (utils/trust.ts Issuer) that matter here. */
 type Ca = { id: string; role: string; state: string };
 
-/** How many hold a certificate of both, and who holds one of the outgoing CA only. */
+/**
+ * One outgoing CA's progress: how many of its holders also have a certificate of a current CA, and
+ * the email addresses of those who don't yet.
+ */
 export type Move = { issuer: string; moved: number; waiting: string[] };
 
-/** Whether certificates of `issuer` are a person's and on their way out. */
+/**
+ * Whether certificates of `issuer` are a person's and on their way out.
+ * Called by: movement() here and api/session.get.ts.
+ * @param issuer - a certs row's issuer id.
+ * @param cas - the trust directory's issuers.
+ */
 export function outgoing(issuer: string, cas: Ca[]): boolean {
   return cas.some((ca) => ca.id === issuer && ca.role === "users" && ca.state === "retiring");
 }
 
 /**
  * One entry for each outgoing user CA.
+ * Called by: api/admin/rekey.get.ts.
  * @param people - each with the issuers of the certificates they can sign in with here.
  * @param cas - the trust directory's issuers.
  */

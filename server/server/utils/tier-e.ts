@@ -13,9 +13,11 @@
  * signature over the lease request, its KEM key included
  * (utils/device-auth.ts tierELeasePurpose, checked in utils/lease-core.ts).
  *
- * What this still doesn't prove: that a TPM-enrolled device's TPM is genuine
- * or its boot state good: no key attestation or PCR quote (threat model T-15).
- * Tier E is proven, not declared (threat model T-01; plan.md §6: "A Tier D
+ * What the token itself doesn't say: that the device's TPM is genuine or its
+ * boot state good (threat model T-15). authenticateDevice() (utils/device-auth.ts)
+ * requires those, before a token is issued and at every lease, only of devices an
+ * administrator hasn't exempted, and only under
+ * DEVICE_ATTESTATION=require.
  */
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
@@ -30,6 +32,7 @@ export const ATTESTATION_TTL_SECONDS = 300;
 
 /**
  * Mints a signed attestation token for an authenticated device (async signing).
+ * Called by: api/attest.post.ts.
  * @param auth - the authenticated device (+ fingerprint, key storage) from utils/device-auth.ts.
  * @param now - issuance time (injectable for tests).
  * @returns the token and its expiry.
@@ -50,7 +53,10 @@ export async function issueAttestationToken(
   return { token, expiresAt: exp };
 }
 
-/** Throws the standard 403 for a Tier E refusal. */
+/**
+ * Throws the standard 403 for a Tier E refusal.
+ * Called by: requireDeviceAttestation().
+ */
 function refuse(message: string): never {
   throw createError({ statusCode: 403, statusMessage: message });
 }
@@ -59,8 +65,10 @@ function refuse(message: string): never {
  * The attested device, or a 403 saying why not.
  * Verifies the token, its expiry, the expected device (if given), and that the
  * device is still enrolled/active with the same key (async DB read).
+ * Called by: api/license.post.ts, for a Tier E license.
  * @param token - the attestation token from POST /api/attest.
  * @param deviceId - when set, the token must name this device.
+ * @returns the device's id and the token's id (jti).
  * @throws 403 (h3) for a missing/invalid/expired token or a device that no longer qualifies.
  */
 export async function requireDeviceAttestation(token: unknown, deviceId?: string | null) {
@@ -73,6 +81,7 @@ export async function requireDeviceAttestation(token: unknown, deviceId?: string
   } catch {
     refuse("attestation token is not valid");
   }
+  // Negated so that an unreadable date (NaN) counts as expired.
   if (!(new Date(p.exp).getTime() > Date.now())) refuse("attestation token has expired; attest again");
   if (deviceId && p.deviceId !== deviceId) refuse("this license was issued to a different device");
 

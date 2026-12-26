@@ -1,7 +1,12 @@
-// site/verify/test-plan.md phase 6 (API-level attestation) and phase 7 (clip grants,
-// API level): device-signed requests built exactly as rudrm-agent builds them.
-// The agent binary, its pipe and the Office add-ins have their own checks
-// (cargo test, tests/manual/{word,ppt}-phase7.ps1).
+/**
+ * @module tests/api/p6-p7-device-clip.test
+ * site/verify/test-plan.md phase 6 (API-level attestation) and phase 7 (clip grants,
+ * API level): device-signed requests built exactly as rudrm-agent builds them.
+ * The agent binary, its pipe and the Office add-ins have their own checks
+ * (cargo test, tests/manual/{word,ppt}-phase7.ps1).
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { sign, verify } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
@@ -9,6 +14,14 @@ import {
 } from "../lib/drm.mjs";
 import { createContent, deviceId, expectStatus, getJson, psql, SLOW, sleep } from "./util";
 
+/**
+ * Attests step by step, unlike attestDevice(), so that a test can use the wrong key or let the
+ * nonce age.
+ * Called by: P6-01, P6-02, P6-03 and P6-04.
+ *
+ * @param options.delayMs - wait between nonce and signature.
+ * @returns the request's body and response, or `nonceRes` when no nonce was given.
+ */
 async function attest(devId: string, { wrongKey = false, delayMs = 0 } = {}) {
   const n = await http("none", "POST", "/api/attest/nonce", { deviceId: devId });
   if (n.status !== 200) return { nonceRes: n };
@@ -44,16 +57,27 @@ describe("P6 attestation (no client cert, device-signed nonce)", () => {
 });
 
 describe("P7 clip grants (API level)", () => {
+  /** The fixture's text, one entry per segment. */
   const paragraphs = (fixture("text-clip.json").text as string).split("\n\n");
+  /** bob's item, which Tier E may clip to Word. */
   let clip: Awaited<ReturnType<typeof createContent>>;
   let dev: string;
+  /** Its segment ids, by segmentIndex. */
   let segByIndex: string[];
 
+  /**
+   * Asks for a clip grant, for Word on Tier E unless `body` says otherwise.
+   * Called by: P7-01, P7-02, P7-03, P7-08, P7-12 and other tests here.
+   */
   const requestClip = (who: "alice" | "bob" | "carol", body: Record<string, unknown>) =>
     http(who, "POST", "/api/clip", { contentId: clip.id, tier: "E", targetApp: "word", ...body });
 
-  // rudrm-agent sends the person's cert (from the Windows store) and signs
-  // with the device key: who, and which machine.
+  /**
+   * The grants waiting for this person in this app, as rudrm-agent asks for them. It sends the
+   * person's certificate (from the Windows store) and signs with the device key: who, and which
+   * machine.
+   * Called by: P7-04, P7-05, P7-07, P7-60 and P7-61.
+   */
   async function pending(app = "word", who: "alice" | "bob" | "carol" = "alice") {
     const fields = await deviceSigned(dev, deviceKeyFor(), `clip-pending\n${app}`);
     const res = await http(who, "POST", "/api/clip/pending", { ...fields, targetApp: app });
@@ -61,6 +85,13 @@ describe("P7 clip grants (API level)", () => {
     return res.data.grants as any[];
   }
 
+  /**
+   * Redeems a grant as rudrm-agent does.
+   * Called by: P7-05, P7-06, P7-08, P7-60, P7-61 and P7-62.
+   *
+   * @param opts.wrongKey - sign with a key that isn't the device's.
+   * @param opts.who - whose certificate goes with it; alice's by default.
+   */
   async function redeem(grantId: string, opts: { wrongKey?: boolean; who?: "alice" | "bob" | "carol" | "none" | "device-01" } = {}) {
     const fields = await deviceSigned(dev, deviceKeyFor(opts), `clip-redeem\n${grantId}`);
     return http(opts.who ?? "alice", "POST", "/api/clip/redeem", { ...fields, grantId });
@@ -82,7 +113,9 @@ describe("P7 clip grants (API level)", () => {
   });
 
   describe("one grant, redeemed by alice's device", () => {
+    /** The grant these tests follow, made in P7-03. */
     let grantId: string;
+    /** What P7-06 got for it. */
     let redeemed: any;
 
     it("P7-03 a grant is ML-DSA signed and carries app, range, nonce, cert binding, short expiry", async () => {

@@ -7,11 +7,17 @@
  *
  * A transform does the scaling, not `zoom`: zoom lays the text out again at
  * the new size, and rounding could then break a line somewhere else.
+ *
+ * Used by buildFrame() in pages/viewer/[id].vue; the annotator draws on it.
  */
 
 /** Width of the text itself, in sheet pixels. Changing it moves every saved drawing. */
 export const TEXT_WIDTH = 736;
 
+/**
+ * The sheet's styles, for a <style> in the shadow root. --ml and --mr are the margin widths, set by
+ * setMargins().
+ */
 export const SHEET_STYLE = `
 .fit { position: relative; }
 .sheet { position: relative; display: grid; grid-template-columns: var(--ml, 0px) max-content var(--mr, 0px);
@@ -47,8 +53,11 @@ export const SHEET_STYLE = `
 }
 `;
 
+/** What buildSheet() returns. */
 export interface Sheet {
+  /** The sheet itself, margins included: the element that is scaled. */
   el: HTMLElement;
+  /** The content column. */
   body: HTMLElement;
   /** Current scale: screen pixels per sheet pixel. */
   readonly scale: number;
@@ -56,15 +65,21 @@ export interface Sheet {
   setMargins(left: number, right: number): void;
   /** Fit to the window. Also done by itself whenever the window or the sheet changes size. */
   fit(): void;
+  /** Stop watching sizes. The elements stay until the shadow root is emptied. */
   destroy(): void;
 }
 
 /**
  * Build the sheet around `frame` (the watermarked content) and keep it fitted.
+ * Called by: buildFrame() in pages/viewer/[id].vue, on every render.
  * @param host the shadow host, whose width is what's available
  * @param opts.shrink false for a picture item: it keeps its real size, as before, and scrolls
+ * @param root its shadow root, which the sheet is added to
+ * @param frame the watermark frame, the grid's middle column
+ * @param body the content in the frame, handed back as `body`
  */
 export function buildSheet(host: HTMLElement, root: ShadowRoot, frame: HTMLElement, body: HTMLElement, opts: { shrink: boolean }): Sheet {
+  /** A div with a class. */
   const div = (cls: string) => {
     const d = document.createElement("div");
     d.className = cls;
@@ -82,6 +97,8 @@ export function buildSheet(host: HTMLElement, root: ShadowRoot, frame: HTMLEleme
   root.append(style, fitBox);
 
   let scale = 1;
+  // The transform doesn't change the space the sheet takes in the page, so the
+  // box around it is given the scaled size.
   const fit = () => {
     const room = host.clientWidth;
     const w = el.offsetWidth;

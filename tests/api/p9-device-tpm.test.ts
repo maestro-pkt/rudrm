@@ -1,24 +1,43 @@
-// site/verify/test-plan.md P9-70 to P9-73: a device enrolled with a TPM key signs
-// everything twice (ML-DSA-65, and ECDSA P-256 as the TPM would), and the
-// server requires both. device-01 is a software device; the test gives it a
-// TPM key for its own duration.
+/**
+ * @module tests/api/p9-device-tpm.test
+ * site/verify/test-plan.md P9-70 to P9-73: a device enrolled with a TPM key signs
+ * everything twice (ML-DSA-65, and ECDSA P-256 as the TPM would), and the
+ * server requires both. device-01 is a software device; the test gives it a
+ * TPM key for its own duration.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { generateKeyPairSync } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { decodeToken, deviceKeyFor, deviceSigned, http, retryRateLimit } from "../lib/drm.mjs";
 import { createContent, deviceId, expectStatus, psql } from "./util";
 
+/** Stands in for the key in device-01's TPM. */
 const tpm = generateKeyPairSync("ec", { namedCurve: "P-256" });
 const tpmSpki = tpm.publicKey.export({ type: "spki", format: "der" }).toString("base64");
 
 describe("P9 TPM-backed device signatures", () => {
   let dev: string;
+  /**
+   * Gives device-01 a TPM key, or (null) makes it a software device again.
+   * Called by: beforeAll, afterAll and P9-73.
+   */
   const setTpmKey = (value: string | null) =>
     psql(`update devices set tpm_public_key_spki_der = ${value ? `'${value}'` : "null"} where id = '${dev}'`);
-  // Every certificate-less test shares one rate-limit bucket, so a long suite run can fill it.
+  /**
+   * Attests as device-01. Retries a 429: every certificate-less test shares one rate-limit bucket,
+   * so a long suite run can fill it.
+   * Called by: P9-70, P9-71, P9-72 and P9-73.
+   *
+   * @param tpmKey - also signs with this key.
+   */
   const attest = async (tpmKey?: typeof tpm.privateKey, purpose = "") =>
     retryRateLimit(async () => http("none", "POST", "/api/attest", await deviceSigned(dev, deviceKeyFor(), purpose, tpmKey)));
+  /**
+   * Attests with a right ML-DSA signature and a TPM signature over `tpmPurpose`.
+   * Called by: P9-72.
+   */
   const attestPlainPurpose = async (tpmPurpose: string) => {
-    // The ML-DSA signature is right; the TPM signed something else.
     return retryRateLimit(async () =>
       http("none", "POST", "/api/attest", await deviceSigned(dev, deviceKeyFor(), "", tpm.privateKey, tpmPurpose)));
   };
@@ -56,6 +75,7 @@ describe("P9 TPM-backed device signatures", () => {
     const grant = await http("alice", "POST", "/api/clip", { contentId: clip.id, tier: "E", targetApp: "word" });
     expectStatus(grant, 200);
     const { grantId } = grant.data as { grantId: string };
+    /** Redeems the grant, with or without the TPM's signature. */
     const redeem = async (tpmKey?: typeof tpm.privateKey) => {
       const fields = await deviceSigned(dev, deviceKeyFor(), `clip-redeem\n${grantId}`, tpmKey);
       return http("alice", "POST", "/api/clip/redeem", { ...fields, grantId });

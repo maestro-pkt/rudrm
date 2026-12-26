@@ -5,13 +5,18 @@
  * A recipient's (or a Share's) tiers/TTL must never exceed the item's own
  * superset (addressing is distinct from sharing). Validators throw plain
  * Errors on the first violation; callers turn them into a 400.
- * The endpoint tiers: E (enforced, managed device) and D (deterrence, any browser).
  */
+
+/** The endpoint tiers: E (enforced, managed device) and D (deterrence, any browser). */
 export const TIERS = ["E", "D"] as const;
 /** One endpoint tier. */
 export type Tier = (typeof TIERS)[number];
 
-/** Whether `value` is a tier ("E" or "D"). */
+/**
+ * Whether `value` is a tier ("E" or "D").
+ * Called by: the validators here, api/content.post.ts and api/content/[id].patch.ts.
+ * @param value - untrusted input.
+ */
 export function isTier(value: unknown): value is Tier {
   return value === "E" || value === "D";
 }
@@ -31,13 +36,10 @@ export interface PolicyWindow {
   allowedTiers: Tier[];
 }
 
-// Window/TTL/tier validation shared by content creation and (later) policy
-// edits. Throws on the first violation - callers should catch and turn it
-// into a 400.
 /**
- * Window/TTL/tier validation shared by content creation and (later) policy
- * edits. Throws on the first violation - callers should catch and turn it
- * into a 400.
+ * Window/TTL/tier validation shared by content creation and policy edits. Throws on the first
+ * violation - callers catch it and turn it into a 400.
+ * Called by: api/content.post.ts and api/content/[id].patch.ts.
  * @param input - the merged window/TTL/tier fields to check.
  * @throws Error when dates are invalid/out of order, TTL outside 60-3600 s, grace negative, or tiers empty/invalid.
  */
@@ -63,11 +65,10 @@ export function validatePolicyWindow(input: PolicyWindow): void {
   }
 }
 
-// A recipient's (or a Share's) tiers/TTL must never exceed the item's own
-// superset - see CLAUDE.md "Addressing is distinct from sharing".
 /**
  * A recipient's (or a Share's) tiers/TTL must never exceed the item's own
  * superset - see CLAUDE.md "Addressing is distinct from sharing".
+ * Called by: api/content.post.ts and api/content/[id].patch.ts, for each recipient.
  * @param tiers - the tiers being granted.
  * @param itemAllowedTiers - the item's tier superset.
  * @param label - names the grant in error messages (e.g. a recipient email).
@@ -86,6 +87,7 @@ export function validateSubsetTiers(tiers: Tier[], itemAllowedTiers: Tier[], lab
 
 /**
  * A per-recipient lease TTL override: undefined falls back to the item default.
+ * Called by: api/content.post.ts, for each recipient.
  * @param seconds - the requested override, or undefined.
  * @param itemDefault - the item's default lease TTL (seconds).
  * @returns the effective TTL in seconds.

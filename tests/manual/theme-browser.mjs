@@ -1,8 +1,12 @@
-// Light/dark mode in a real Chrome/Edge (P9-102): follows the OS, the toggle
-// wins and is remembered, and screenshots of each page in both modes.
-// PLAYWRIGHT_HOME as in viewer-browser.mjs.
-//
-//   node tests/manual/theme-browser.mjs [--who alice] [--channel chrome|msedge] [--out dir] [--content id]
+/**
+ * @module tests/manual/theme-browser
+ *
+ * Light/dark mode in a real Chrome/Edge (P9-102): follows the OS, the toggle
+ * wins and is remembered, and screenshots of each page in both modes.
+ * PLAYWRIGHT_HOME as in viewer-browser.mjs.
+ *
+ *   node tests/manual/theme-browser.mjs [--who alice] [--channel chrome|msedge] [--out dir] [--content id]
+ */
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -10,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { PKI_OUT, SERVER } from "../lib/drm.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+/** Loads `playwright` from PLAYWRIGHT_HOME when that is set: ES modules ignore NODE_PATH. */
 const requireFrom = createRequire(
   process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
 );
@@ -18,7 +23,13 @@ const { chromium } = requireFrom("playwright");
 
 
 const args = process.argv.slice(2);
-/** --name value from argv, or the default. */
+/**
+ * --name value from argv, or the default.
+ * Called by: this script's own settings, below.
+ * @param {string} name - flag name without the dashes
+ * @param {string} [dflt] - value when the flag is absent
+ * @returns {string | undefined}
+ */
 const flag = (name, dflt) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : dflt;
@@ -29,7 +40,13 @@ const contentId = flag("content");
 mkdirSync(out, { recursive: true });
 
 let failed = false;
-/** Print one check; any failure flips the final exit code. */
+/**
+ * Print one check; any failure flips the final exit code.
+ * Called by: the checks below.
+ * @param {string} name - what is checked
+ * @param {boolean} ok - whether it passed
+ * @param {string} [detail] - what was seen
+ */
 const check = (name, ok, detail = "") => {
   failed ||= !ok;
   console.log(`${name.padEnd(40)} ${ok ? "PASS" : "FAIL"}  ${detail}`);
@@ -75,6 +92,12 @@ try {
 
   const pages = ["/", "/content", "/content/new", "/inbox", "/requests", "/admin"];
   if (contentId) pages.push(`/content/${contentId}`, `/viewer/${contentId}`);
+  /**
+   * Screenshot every page in `pages`, in the mode that is on now.
+   * Called by: the light and the dark pass below.
+   * @param {string} mode - prefix of the file names
+   * @returns {Promise<void>}
+   */
   const shoot = async (mode) => {
     for (const path of pages) {
       await open(path);

@@ -1,4 +1,5 @@
-# Shared by windows-vm.ps1 and linux-browser.ps1 (dot-sourced). Builds a
+# Shared by windows-vm.ps1, windows-base-vm.ps1 and linux-browser.ps1, which dot-source it
+# (". file" runs it as part of the calling script, so its functions and variables stay). Builds a
 # throwaway folder holding one person's keys in the form both test machines
 # import: a .p12 (key + certificate + intermediate) with a fresh random
 # password, and the root and Users CA certificates.
@@ -11,10 +12,21 @@
 # Needs Docker (OpenSSL runs in the alpine/openssl image, as for the PKI).
 
 $ErrorActionPreference = "Stop"
+# The repository, the test PKI's output (made by testkit), and the image that runs OpenSSL.
 $script:Repo = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $script:PkiOut = Join-Path $script:Repo "pki\out\web"
 $script:OpenSslImage = "alpine/openssl:latest"
 
+<#
+.SYNOPSIS
+  Makes a random password.
+.PARAMETER Bytes
+  How many random bytes; the text is about a third longer.
+.OUTPUTS
+  Letters, digits, "-" and "_".
+.NOTES
+  Called by: Resolve-UserKeys, and windows-vm.ps1 for the guest password.
+#>
 function New-RandomSecret([int]$Bytes = 18) {
   $b = [byte[]]::new($Bytes)
   # RandomNumberGenerator::Fill(Span) is .NET Core/5+ only (fails in Windows
@@ -25,9 +37,32 @@ function New-RandomSecret([int]$Bytes = 18) {
   [Convert]::ToBase64String($b).TrimEnd("=").Replace("+", "-").Replace("/", "_")
 }
 
+<#
+.SYNOPSIS
+  Turns one person's keys, given in any of three ways, into the folder a test machine imports.
+.DESCRIPTION
+  A .p12 file holds a certificate and its private key, protected by a password. The passwords go to
+  the container in environment variables, not on the command line, where other programs could read
+  them.
+.PARAMETER User
+  A name in pki/out/web/users.
+.PARAMETER CertPath
+  A certificate file (PEM); needs -KeyPath.
+.PARAMETER KeyPath
+  Its private key (PEM).
+.PARAMETER P12Path
+  An existing .p12; needs -P12Password.
+.PARAMETER P12Password
+  Its password.
+.OUTPUTS
+  An object: Dir (the folder; the caller must delete it), Subject and Expires of the certificate.
+.NOTES
+  Called by: windows-vm.ps1 and linux-browser.ps1.
+#>
 function Resolve-UserKeys {
   param([string]$User, [string]$CertPath, [string]$KeyPath, [string]$P12Path, [string]$P12Password)
 
+  # Turn each way into true or false and keep the true ones: there must be exactly one.
   $sources = @([bool]$User, [bool]($CertPath -or $KeyPath), [bool]$P12Path) | Where-Object { $_ }
   if (@($sources).Count -ne 1) {
     throw "Give the keys one way: -User <name>, or -CertPath with -KeyPath, or -P12Path with -P12Password."
@@ -52,6 +87,7 @@ function Resolve-UserKeys {
 
   $stage = Join-Path ([IO.Path]::GetTempPath()) ("rudrm-keys-" + [guid]::NewGuid().ToString("N"))
   New-Item -ItemType Directory -Path $stage | Out-Null
+  # "in" holds the unprotected keys and is deleted below, also after a failure.
   $in = Join-Path $stage "in"
   New-Item -ItemType Directory -Path $in | Out-Null
   Copy-Item (Join-Path $script:PkiOut "root.crt") (Join-Path $stage "root.crt")

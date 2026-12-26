@@ -1,10 +1,12 @@
 <script setup lang="ts">
 /**
+ * @module pages/certificate
  * `/certificate`: your own certificates, and adding the replacement for one
  * that is about to expire or has a new issuer. Signed-in people only.
  *
  * Data flow: `GET /api/me/certs` lists them; `POST /api/me/certs` takes the
  * new public certificate (.crt). No key and no .p12 ever goes to this server.
+ * The server checks the certificate and takes one per person in 24 hours.
  */
 const toast = useToast();
 const session = useSession();
@@ -14,6 +16,10 @@ const pem = ref("");
 const error = ref("");
 const busy = ref(false);
 
+/**
+ * Load the caller's certificates (`GET /api/me/certs`).
+ * Called by: Vue, on mount; add(), after a certificate is added.
+ */
 async function load() {
   try {
     certs.value = await api("/api/me/certs");
@@ -23,11 +29,20 @@ async function load() {
 }
 onMounted(load);
 
-/** Read a chosen certificate file into the text box. */
+/**
+ * Read a chosen certificate file into the text box.
+ * Called by: Vue, on a file being chosen.
+ * @param ev - the file input's change event
+ */
 async function pickFile(ev: Event) {
   const f = (ev.target as HTMLInputElement).files?.[0];
   if (f) pem.value = await f.text();
 }
+/**
+ * Send the certificate in the text box (`POST /api/me/certs`) and list it. A refusal is shown under
+ * the box, which keeps its text.
+ * Called by: Vue, on click of Add certificate.
+ */
 async function add() {
   error.value = "";
   busy.value = true;

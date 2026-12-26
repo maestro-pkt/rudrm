@@ -1,8 +1,13 @@
-// Phase 1 unit tests: extensions.ts window math (T-22), device-auth.ts
-// purpose binding (T-01/T-30), license-token.ts tamper/type checks (P3-01).
-// The DB-backed halves (approvedExtensionUntil, authenticateDevice's device
-// lookup) stay integration (p5-extensions, p9-device-tpm, p3-licenses) -
-// here we pin the pure cores those routes compose.
+/**
+ * @module tests/unit/extensions-deviceauth-license.test
+ * Phase 1 unit tests: extensions.ts window math (T-22), device-auth.ts
+ * purpose binding (T-01/T-30), license-token.ts tamper/type checks (P3-01).
+ * The DB-backed halves (approvedExtensionUntil, authenticateDevice's device
+ * lookup) stay integration (p5-extensions, p9-device-tpm, p3-licenses) -
+ * here we pin the pure cores those routes compose.
+ *
+ * Runs with `npm run test:unit` in tests/; it needs no running stack.
+ */
 import { generateKeyPairSync, sign as nodeSign, verify as nodeVerify } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 
@@ -19,6 +24,7 @@ vi.mock("../../server/server/utils/metrics.ts", () => ({
 // the ".../license-signer.ts" path from tests/unit does not intercept it
 // (verified 2026-12-21: foreign-signature test passed against the real
 // file signer). vi.mock with a resolver-relative path:
+/** The mocked license-signing key. */
 const testKeys = generateKeyPairSync("ml-dsa-65");
 vi.mock("../../server/server/utils/license-signer", () => ({
   licenseVerifyKey: () => testKeys.publicKey,
@@ -88,6 +94,7 @@ describe("device-auth purpose binding (replay across actions must fail)", () => 
   });
 });
 
+/** A valid license's contents. */
 const licensePayload: LicensePayload = {
   licenseId: "lic-1",
   contentId: "content-1",

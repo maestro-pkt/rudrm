@@ -1,7 +1,13 @@
+/**
+ * @module extension/content-bridge
+ * The content script between the viewer page and background.js. The page's side is
+ * extensionCall() in server/app/utils/drm-extension.ts; tests/unit/extension.test.ts covers it.
+ */
 // Runs on https://*/viewer/* (manifest.json). Relays the viewer page's two
 // requests to the background worker and nothing else. The worker decides
 // whether this page's origin is the configured RUDRM server; for any other
 // origin it answers `ignored` and this script says nothing to the page.
+// Any other type, "device-status" included, is dropped here.
 //
 // Page -> extension: window.postMessage({source: "rudrm-page", id, type, contentId?})
 // Extension -> page: window.postMessage({source: "rudrm-extension", id, ok, error?, version?})
@@ -16,6 +22,8 @@
  * Forward one viewer-page request to the background worker and relay the
  * reply back. Ignored replies (wrong origin per the worker) produce no
  * postMessage at all, so other sites' viewer-shaped pages learn nothing.
+ * Called by: the browser, for every message posted to the page's window. That includes this
+ * script's own replies, which the `source` check drops.
  */
 window.addEventListener("message", (event) => {
   if (event.source !== window || event.origin !== location.origin) return;

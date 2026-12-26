@@ -19,6 +19,10 @@ import { checkUserCertificate } from "../../../../utils/user-certs";
  * a user CA, this email, clientAuth, in date, not on the CRL, not enrolled,
  * never a private key). 400 unknown fields/shape, 404 unknown user, 409
  * disabled user or duplicate. Audited.
+ *
+ * Called by: submitEnroll() in app/pages/admin.vue.
+ * @returns `{ userId, fingerprint, serial, subject, notAfter }` of the enrolled certificate.
+ * @throws 401 without a user certificate, 403 for a non-admin, 400, 404, 409 (see above).
  */
 export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);

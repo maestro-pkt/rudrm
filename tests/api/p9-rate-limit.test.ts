@@ -1,23 +1,31 @@
-// Threat model T-16: rate limits on the routes that issue rights or keys
-// (server/middleware/rate-limit.ts). A token bucket per client certificate
-// and route group, 60 at once by default. A throwaway person drains their own
-// "share" bucket; nobody else is affected.
-//
-// T-31/T-32 guards (content/segment/font groups, quota, SSE cap, no-store)
-// are asserted live only when the stack runs with small limits
-// (DRM_GUARDS=1: CONTENT_RATE_BURST=3, CONTENT_QUOTA_MAX_ITEMS=2,
-// SSE_MAX_PER_USER=2 - see throwaway/improve-test-coverage.md). The default
-// test stack raises those limits so the suite itself is not throttled; the
-// group/budget mapping is pinned unconditionally in
-// tests/unit/rate-content-sse.test.ts.
+/**
+ * @module tests/api/p9-rate-limit.test
+ * Threat model T-16: rate limits on the routes that issue rights or keys
+ * (server/middleware/rate-limit.ts). A token bucket per client certificate
+ * and route group, 60 at once by default. A throwaway person drains their own
+ * "share" bucket; nobody else is affected.
+ *
+ * T-31/T-32 guards (content/segment/font groups, quota, SSE cap, no-store)
+ * are asserted live only when the stack runs with small limits
+ * (DRM_GUARDS=1: CONTENT_RATE_BURST=3, CONTENT_QUOTA_MAX_ITEMS=2,
+ * SSE_MAX_PER_USER=2, from deploy/test-guards.env). The default
+ * test stack raises those limits so the suite itself is not throttled; the
+ * group/budget mapping is pinned unconditionally in
+ * tests/unit/rate-content-sse.test.ts.
+ *
+ * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
+ */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fixture, http, openEvents, PKI_OUT, PKI_USER_DOMAIN } from "../lib/drm.mjs";
 import { expectStatus, userPki } from "./util";
 
+/** The person whose buckets the tests drain. */
 const gina = `gina.${Date.now().toString(36)}@${PKI_USER_DOMAIN}`;
+/** Her user id. */
 let ginaId = "";
+/** Whether the stack runs with the small limits. */
 const GUARDS = process.env.DRM_GUARDS === "1";
 
 describe("P9 rate limits", () => {
