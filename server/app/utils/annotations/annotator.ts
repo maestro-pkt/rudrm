@@ -171,8 +171,9 @@ export function createAnnotator(opts: AnnotatorOptions) {
       store.draft(id, undefined);
       if (before) store.record([{ id, before }]);
       else for (const c of also) store.draft(c.id, c.before);
-      if (state.selected === id) state.selected = null;
     } else if (now && now !== before) store.record([...also, { id, before, after: now }]);
+    // So the next color picked is for the next annotation, not this one.
+    if (state.selected === id) state.selected = null;
     schedule();
   }
 
@@ -689,10 +690,11 @@ export function createAnnotator(opts: AnnotatorOptions) {
       setMargin(side, margins()[side] ? 0 : MARGIN);
     },
     remove() {
+      const id = state.selected;
       if (editing) endEdit();
-      if (!state.selected || !store.items.has(state.selected)) return;
-      store.change([{ id: state.selected }]);
       state.selected = null;
+      if (id && store.items.has(id)) store.change([{ id }]);
+      else schedule();
     },
     undo() {
       if (editing) endEdit();

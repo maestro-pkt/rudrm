@@ -430,6 +430,8 @@ export const annotationLayers = pgTable("annotation_layers", {
 export const annotations = pgTable("annotations", {
   id: uuid().notNull(),
   layerId: uuid("layer_id").notNull().references(() => annotationLayers.id, { onDelete: "cascade" }),
+  // Order they were made in, kept through edits: later ones are drawn on top.
+  seq: bigserial({ mode: "number" }).notNull(),
   rev: integer().notNull().default(1),
   ciphertext: text().notNull(), // base64 of iv || tag || ciphertext, under the layer's DEK
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),

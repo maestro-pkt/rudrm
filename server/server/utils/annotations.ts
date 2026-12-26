@@ -75,7 +75,7 @@ export async function layersKeptUntil(userId: string, contentIds: string[]): Pro
  * now holds only a part of the item doesn't get their old notes on the rest.
  */
 export async function readLayer(layer: typeof annotationLayers.$inferSelect, segmentIds: string[]): Promise<Buffer> {
-  const rows = await db.select().from(annotations).where(eq(annotations.layerId, layer.id));
+  const rows = await db.select().from(annotations).where(eq(annotations.layerId, layer.id)).orderBy(annotations.seq);
   const dek = await unwrapKey(layer.wrappedDek);
   const visible = new Set(segmentIds);
   const items: { id: string; rev: number; data: Annotation }[] = [];

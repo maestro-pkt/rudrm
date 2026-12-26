@@ -114,6 +114,8 @@ export class AnnotationStore {
   }
 
   private async send(b: ReturnType<AnnotationStore["batch"]>) {
+    // Assumed until the answer says otherwise: if the answer gets lost, deleting it must still reach the server.
+    for (const { id } of b.put) if (!this.revs.has(id)) this.revs.set(id, 1);
     const body = JSON.stringify({ leaseId: this.opts.leaseId(), put: b.put, remove: b.remove });
     const res = await fetch("/api/annotations", {
       method: "POST",

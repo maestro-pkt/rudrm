@@ -10,6 +10,7 @@ CREATE TABLE "annotation_layers" (
 CREATE TABLE "annotations" (
 	"id" uuid NOT NULL,
 	"layer_id" uuid NOT NULL,
+	"seq" bigserial NOT NULL,
 	"rev" integer DEFAULT 1 NOT NULL,
 	"ciphertext" text NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,

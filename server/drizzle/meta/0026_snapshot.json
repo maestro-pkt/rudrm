@@ -1,5 +1,5 @@
 {
-  "id": "377e28e8-8e04-49eb-83b4-1f03bfb3d85f",
+  "id": "f52a2be2-3b42-4470-bc9f-9624ca2bbb46",
   "prevId": "0b4a73fe-b2d2-45ed-8de5-8e01b8bc1cc9",
   "version": "7",
   "dialect": "postgresql",
@@ -133,6 +133,12 @@
         "layer_id": {
           "name": "layer_id",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seq": {
+          "name": "seq",
+          "type": "bigserial",
           "primaryKey": false,
           "notNull": true
         },

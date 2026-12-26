@@ -98,6 +98,7 @@ test("P19-20 to P19-24 mark up a text, and find it again", async ({ as, problems
     await selectIn(bob, 1);
     await expect.poll(() => count(bob, ".tint")).toBe(2);
     await tool(bob, "blue").click();
+    await expect.poll(() => count(bob, ".tint.c-amber"), "a new color is for what comes next").toBe(2);
     await tool(bob, "Underline").click();
     await selectIn(bob, 2);
     await expect.poll(() => count(bob, "path.c-blue")).toBe(1);
@@ -243,6 +244,31 @@ test("P19-26 and P19-27 leaving the window, and access ending, in the middle of 
     await expect.poll(() => texts(bob)).toEqual(["Half a sent", "Last words"]);
   });
   expect(problems).toEqual([]);
+});
+
+test("P19-28 offline: it says so, keeps trying, and a deletion isn't lost with an answer", async ({ as }) => {
+  const id = await make();
+  const bob = await as("bob", { quiet: true });
+  await open(bob, id);
+  await bob.getByRole("button", { name: "Annotate" }).click();
+  // The first save reaches the server, but its answer is lost; then the network is gone.
+  let saves = 0;
+  await bob.route("**/api/annotations", async (r) => {
+    if (++saves === 1) await r.fetch();
+    await r.abort();
+  });
+  await selectIn(bob, 0);
+  await tool(bob, "Right note").click();
+  await write(bob, "Gone again");
+  await expect(bob.locator(".ann-bar [role=status]")).toHaveText(/Trying again/);
+  expect(psql(`select count(*) from annotations a join annotation_layers l on l.id = a.layer_id where l.content_id = '${id}'`)).toBe("2"); // it and its margin
+  await bob.keyboard.press("Control+z");
+  await expect.poll(() => texts(bob)).toEqual([]);
+  await bob.unroute("**/api/annotations");
+  await expect(bob.locator(".ann-bar [role=status]")).not.toHaveText(/Saving|Trying/, { timeout: 15_000 });
+  await bob.reload();
+  await rendered(bob);
+  expect(await texts(bob)).toEqual([]);
 });
 
 test("P19-28 draw, move and erase", async ({ as, problems }, testInfo) => {
