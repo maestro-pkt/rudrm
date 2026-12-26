@@ -6,8 +6,9 @@ FROM node:24-bookworm-slim AS base
 # ships with Node >=24.7 — do not downgrade this base image.
 WORKDIR /app
 
-# the openssl CLI (not just Node's bundled libssl) is used at runtime to
-# parse CRLs in server/server/utils/crl.ts - node:crypto has no CRL parser.
+# the openssl CLI (not just Node's bundled libssl) is used at runtime to verify
+# machine certificates (server/server/utils/machine-cert.ts), and CRLs signed with
+# an algorithm that server/server/utils/crl-parse.ts doesn't know, such as RSA-PSS.
 # Debian's apt openssl build is unrelated to the PKI's own openssl:3.5
 # requirement (that's about ML-DSA/ML-KEM support when *generating* certs,
 # not about reading a CRL file), so no version pin is needed here.

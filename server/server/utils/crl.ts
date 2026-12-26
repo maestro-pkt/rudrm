@@ -1,18 +1,18 @@
 /**
  * @module utils/crl
- * CRL parsing and reload for client-cert revocation (middleware/mtls.ts,
- * utils/recipients.ts). node:crypto has no CRL parser, so this shells out to
- * the openssl CLI. The file is rechecked at most every CRL_RECHECK_MS (2 s by
- * default) and reloaded when it changes, so a newly issued CRL takes effect
- * within seconds without a restart (T-08); older CRL numbers are rejected and
+ * CRL checks and reload for client-cert revocation (middleware/mtls.ts,
+ * utils/recipients.ts); utils/crl-parse.ts decodes the file. The file is
+ * rechecked at most every CRL_RECHECK_MS (2 s by default) and reloaded when it
+ * changes, so a newly issued CRL takes effect within seconds without a restart
+ * (T-08); older CRL numbers are rejected and
  * a failed reload keeps the last good set, unless it has passed nextUpdate
  * (then it fails closed). With an issuer cert the CRL must verify and be in date.
  */
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
+import { X509Certificate } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
+import { decodeCrl, signedBy } from "./crl-parse.ts";
 
-// node:crypto has no CRL parser, so this shells out to the openssl CLI
-// (installed via apt in the Dockerfile) rather than hand-rolling ASN.1.
 // `currentRevokedSerials()` rereads a CRL file whenever it changes on disk
 // (threat model T-08), so a re-issued CRL - e.g. after a revocation at the CA
 // - takes effect within CRL_RECHECK_MS without a restart.
@@ -23,8 +23,7 @@ export type RevokedSet = Set<string>;
 type ParsedCrl = { serials: RevokedSet; crlNumber?: bigint; nextUpdate?: number };
 
 /**
- * Reads the file once and gives the same bytes to every openssl run, so what
- * was verified is what gets parsed.
+ * Reads the file once, so what was verified is what gets used.
  *
  * With `issuerCert` (the CA that issues the leaf certificates), the CRL must be
  * signed by it and not be past its nextUpdate, or this throws. A CRL arrives
@@ -38,37 +37,24 @@ type ParsedCrl = { serials: RevokedSet; crlNumber?: bigint; nextUpdate?: number 
  * @throws when the file is unreadable/unparseable, unsigned/expired (with issuerCert), or lacks a CRL number (with issuerCert).
  */
 function readCrl(crlPath: string, issuerCert?: string): ParsedCrl {
-  const input = readFileSync(crlPath);
-  const openssl = (args: string[]) =>
-    execFileSync("openssl", ["crl", ...args], { input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
+  const crl = decodeCrl(readFileSync(crlPath));
+  const { serials, crlNumber, nextUpdate } = crl;
   if (issuerCert) {
-    // `openssl crl -verify` exits 0 even when the signature is wrong; only its text says.
-    const v = spawnSync("openssl", ["crl", "-CAfile", issuerCert, "-verify", "-noout"], { input, encoding: "utf8" });
-    if (v.status !== 0 || !/^verify OK$/m.test(`${v.stdout}\n${v.stderr}`)) {
-      throw new Error(`${crlPath} is not signed by ${issuerCert}: ${`${v.stdout}${v.stderr}`.trim().split("\n")[0]}`);
+    const signed = signedBy(crl, new X509Certificate(readFileSync(issuerCert))) ?? opensslVerifies(crl.der, issuerCert);
+    if (!signed) throw new Error(`${crlPath} is not signed by ${issuerCert}`);
+    if (nextUpdate === undefined || nextUpdate < Date.now()) {
+      throw new Error(`${crlPath} is past its nextUpdate (or has none); issue a new CRL`);
     }
+    if (crlNumber === undefined) throw new Error(`${crlPath} has no CRL number, so an old one can't be told from a new one`);
   }
-  const text = openssl(["-noout", "-text"]);
+  return { serials, crlNumber, nextUpdate };
+}
 
-  const serials: RevokedSet = new Set();
-  const re = /Serial Number:\s*([0-9A-Fa-f]+)/g;
-  let match: RegExpExecArray | null;
-  // eslint-disable-next-line no-cond-assign
-  while ((match = re.exec(text))) {
-    serials.add(match[1]!.toUpperCase());
-  }
-  const number = /CRL Number:\s*([0-9]+)/.exec(text);
-  const next = /Next Update:\s*(.+)/.exec(text);
-  const nextUpdate = next ? Date.parse(next[1]!.trim().replace(/\s+/g, " ")) : NaN;
-  if (issuerCert && (Number.isNaN(nextUpdate) || nextUpdate < Date.now())) {
-    throw new Error(`${crlPath} is past its nextUpdate (or has none); issue a new CRL`);
-  }
-  if (issuerCert && !number) throw new Error(`${crlPath} has no CRL number, so an old one can't be told from a new one`);
-  return {
-    serials,
-    crlNumber: number ? BigInt(number[1]!) : undefined,
-    nextUpdate: Number.isNaN(nextUpdate) ? undefined : nextUpdate,
-  };
+/** For signature algorithms that `signedBy` doesn't know, such as RSA-PSS. */
+function opensslVerifies(der: Buffer, issuerCert: string): boolean {
+  // `openssl crl -verify` exits 0 even when the signature is wrong; only its text says.
+  const v = spawnSync("openssl", ["crl", "-inform", "DER", "-CAfile", issuerCert, "-verify", "-noout"], { input: der, encoding: "utf8" });
+  return v.status === 0 && /^verify OK$/m.test(`${v.stdout}\n${v.stderr}`);
 }
 
 /**

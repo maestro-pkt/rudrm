@@ -182,8 +182,8 @@ There's still no lint config. Playwright browser tests are scripted by hand (`te
 `server/server.mjs` sets `requestCert: true, rejectUnauthorized: false` on the HTTPS server, then
 `server/server/middleware/mtls.ts` (a Nitro middleware - runs on *every* request) does the real
 enforcement: checks `socket.authorized`, finds which issuer signed the cert and checks the serial
-against that issuer's CRL (reread whenever the file changes, via the `openssl` CLI - `node:crypto`
-has no CRL parser), looks up the cert's SHA-256 fingerprint in the
+against that issuer's CRL (reread whenever the file changes; `utils/crl-parse.ts` decodes it, as
+`node:crypto` has no CRL parser, and the RUDRM PKI's portal has the same file), looks up the cert's SHA-256 fingerprint in the
 `certs` table, and 401s on anything that doesn't fully check out. **`rejectUnauthorized` is
 deliberately not `true`** even though `plan.md` originally said it should be: with it `true`,
 Node drops the connection for any missing/invalid client cert before the request reaches app
