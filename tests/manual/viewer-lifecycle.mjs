@@ -94,7 +94,7 @@ try {
   const context = await browser.newContext({
     ignoreHTTPSErrors: true,
     clientCertificates: [{
-      origin: SERVER,
+      origin: SERVER.origin,
       certPath: join(PKI_OUT, "web", "users", "bob.crt"),
       keyPath: join(PKI_OUT, "web", "users", "bob.key"),
     }],
@@ -104,7 +104,7 @@ try {
   {
     const id = await create({ title: "Lifecycle: revoke" });
     const page = await context.newPage();
-    await page.goto(`${SERVER}/viewer/${id}`);
+    await page.goto(`${SERVER.origin}/viewer/${id}`);
     await page.locator(".viewer-toolbar").waitFor({ state: "visible", timeout: 30000 });
     await page.screenshot({ path: join(out, "20-open.png") });
     const lic = psql(`select id from licenses where content_id = '${id}' and revoked_at is null order by issued_at desc limit 1`);
@@ -141,7 +141,7 @@ try {
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", (e) => errors.push(String(e)));
-    await page.goto(`${SERVER}/viewer/${id}`);
+    await page.goto(`${SERVER.origin}/viewer/${id}`);
     await page.locator(".viewer-toolbar").waitFor({ state: "visible", timeout: 30000 });
     const lic = psql(`select id from licenses where content_id = '${id}' order by issued_at desc limit 1`);
     // A 60 s lease renews at 48 s.
@@ -164,7 +164,7 @@ try {
   {
     const id = await create({ title: "Lifecycle: View turned off", leaseTtlDefaultSeconds: 60 });
     const page = await context.newPage();
-    await page.goto(`${SERVER}/viewer/${id}`);
+    await page.goto(`${SERVER.origin}/viewer/${id}`);
     await page.locator(".viewer-toolbar").waitFor({ state: "visible", timeout: 30000 });
     psql(`update policies set can_view = false where content_id = '${id}' and tier = 'D'`);
     await page.getByRole("heading", { name: "This item is closed" }).waitFor({ timeout: 70_000 });

@@ -169,8 +169,8 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
     } else if (tag === "blockquote") block = "quote";
     else if (tag === "pre" || (tag === "div" && /\bql-code-block\b/.test(attr(n, "class") ?? "") && !/container/.test(attr(n, "class") ?? ""))) block = "code";
     else if (tag === "p" || tag === "div" || tag === "section" || tag === "article" || tag === "header" || tag === "footer" || tag === "figure" || tag === "figcaption") {
-      // A paragraph inside a quote or code block stays part of it.
-      block = curType === "quote" || curType === "code" ? curType : "p";
+      // A paragraph inside a quote, code block or list item stays part of it.
+      block = curType === "quote" || curType === "code" || curType === "bullet" || curType === "ordered" ? curType : "p";
     }
 
     if (!block) return kids(); // span, a, font, ... : text only

@@ -180,7 +180,7 @@ openssl req -new -key "$PQ/server/server.key" \
   -out "$PQ/server/server.csr"
 cat > "$PQ/server/server.ext" <<EOF
 basicConstraints = CA:FALSE
-keyUsage = critical,digitalSignature,keyEncipherment
+keyUsage = critical,digitalSignature
 extendedKeyUsage = serverAuth
 subjectKeyIdentifier = hash
 authorityKeyIdentifier = keyid,issuer

@@ -396,6 +396,9 @@ namespace Rudrm.WordAddIn
             }
             var anchor = sel.Range;
             anchor.Collapse(Word.WdCollapseDirection.wdCollapseEnd);
+            // A copy of a clip that shows is more plaintext: the window must be hidden from capture.
+            var captureError = clip.Paragraphs == null ? null : SetCapture(doc, true);
+            if (captureError != null) HideAll(st, captureError); // the copy then gets the placeholder
             var cc = doc.ContentControls.Add(Word.WdContentControlType.wdContentControlRichText, anchor);
             cc.Tag = TagPrefix + licenseId;
             cc.Title = "RUDRM: " + clip.Package.Title;
@@ -459,6 +462,13 @@ namespace Rudrm.WordAddIn
             catch (Exception e)
             {
                 Revert(st, licenseId, e.Message);
+                return;
+            }
+            // Nor before the window is hidden from screen capture.
+            var captureError = SetCapture(st.Doc, true);
+            if (captureError != null)
+            {
+                Revert(st, licenseId, captureError);
                 return;
             }
             // Text, block types and formatting all count: a renewal that only changes a mark re-renders.
@@ -850,27 +860,46 @@ namespace Rudrm.WordAddIn
 
         /// <summary>
         /// Excludes the document's windows from screen capture while it shows plaintext, and allows
-        /// it again when it doesn't.
+        /// it again when it doesn't. If a window showing plaintext can't be excluded, the clips are
+        /// hidden.
         /// </summary>
         /// <param name="st">The document.</param>
-        /// <remarks>Called by: InsertCopy(), Render(), and Revert().</remarks>
+        /// <remarks>Called by: InsertCopy(), Render(), Revert(), and RestoreAll().</remarks>
         private void UpdateCapture(DocState st)
         {
             var protect = st.Clips.Values.Any(c => c.Showing);
-            foreach (Word.Window w in st.Doc.Windows)
+            var error = SetCapture(st.Doc, protect);
+            if (error == null) return;
+            AddInLog.Write(error);
+            // Each Revert() comes back here, with one clip fewer showing.
+            if (protect) HideAll(st, error);
+        }
+
+        /// <summary>Sets or clears capture exclusion on every window of a document.</summary>
+        /// <param name="doc">The document.</param>
+        /// <param name="protect">True to exclude the windows from screen capture.</param>
+        /// <returns>Null when every window took it, else why one didn't.</returns>
+        /// <remarks>Called by: UpdateCapture(), InsertCopy(), and Render().</remarks>
+        private static string SetCapture(Word.Document doc, bool protect)
+        {
+            string error = null;
+            try
             {
-                try
+                foreach (Word.Window w in doc.Windows)
                 {
-                    var hwnd = new IntPtr(w.Hwnd);
-                    if (protect) CaptureExclusion.Protect(hwnd); else CaptureExclusion.Unprotect(hwnd);
-                }
-                catch (Exception e) when (e is COMException || e is System.ComponentModel.Win32Exception)
-                {
-                    // Recorded on the clip; content stays visible. (Describe() only shows LastError for
-                    // a clip that is hidden.)
-                    foreach (var c in st.Clips.Values) c.LastError = "capture exclusion failed: " + e.Message;
+                    try
+                    {
+                        var hwnd = new IntPtr(w.Hwnd);
+                        if (protect) CaptureExclusion.Protect(hwnd); else CaptureExclusion.Unprotect(hwnd);
+                    }
+                    catch (Exception e) when (e is COMException || e is System.ComponentModel.Win32Exception || e is ArgumentException)
+                    {
+                        error = "capture exclusion failed: " + e.Message; // still try the other windows
+                    }
                 }
             }
+            catch (COMException e) { error = "capture exclusion failed: " + e.Message; }
+            return error;
         }
 
         /// <summary>

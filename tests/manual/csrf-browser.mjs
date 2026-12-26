@@ -62,7 +62,7 @@ const fields = { contentId, sharedToEmail: emails.carol(), tier: "E", contextNot
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 const page = `<!doctype html><title>Nothing to see</title>
 <iframe name="sink" id="sink"></iframe>
-<form id="f" method="POST" action="${SERVER}/api/share" target="sink">
+<form id="f" method="POST" action="${SERVER.origin}/api/share" target="sink">
 ${Object.entries(fields).map(([k, v]) => `  <input type="hidden" name="${k}" value="${esc(v)}">`).join("\n")}
 </form>
 <script>document.getElementById("f").submit()</script>`;
@@ -76,7 +76,7 @@ try {
   const context = await browser.newContext({
     ignoreHTTPSErrors: true,
     clientCertificates: [{
-      origin: SERVER,
+      origin: SERVER.origin,
       certPath: join(PKI_OUT, "web", "users", "bob.crt"),
       keyPath: join(PKI_OUT, "web", "users", "bob.key"),
     }],

@@ -83,7 +83,7 @@ async function as(who) {
     ignoreHTTPSErrors: true,
     viewport: { width: 1280, height: 900 },
     clientCertificates: [{
-      origin: SERVER,
+      origin: SERVER.origin,
       certPath: join(PKI_OUT, "web", "users", `${who}.crt`),
       keyPath: join(PKI_OUT, "web", "users", `${who}.key`),
     }],
@@ -110,7 +110,7 @@ const api = (page, path, init) =>
 const title = `Extension check ${new Date().toISOString().slice(0, 16)}`;
 try {
   const alice = await as("alice");
-  await alice.goto(`${SERVER}/content`);
+  await alice.goto(`${SERVER.origin}/content`);
   const now = Date.now();
   const made = await api(alice, "/api/content", {
     method: "POST",
@@ -134,7 +134,7 @@ try {
 
   // bob asks.
   const bob = await as("bob");
-  await bob.goto(`${SERVER}/inbox`);
+  await bob.goto(`${SERVER.origin}/inbox`);
   const row = bob.locator("tr", { hasText: title });
   await row.getByTestId("request-extension").click();
   await bob.locator("#ext-msg").fill("Please, one more hour.");
@@ -167,7 +167,7 @@ try {
   await row.getByText("extended for you").waitFor();
   await shot(bob, "6-bob-extended");
   const viewer = await bob.context().newPage();
-  await viewer.goto(`${SERVER}/viewer/${id}`);
+  await viewer.goto(`${SERVER.origin}/viewer/${id}`);
   await viewer.waitForFunction(() => document.querySelector("[data-testid=status], .status")?.textContent?.length !== 0, null, { timeout: 15_000 }).catch(() => {});
   await viewer.waitForTimeout(3000);
   const errorShown = await viewer.getByText(/outside its access window|isn't available/i).count();

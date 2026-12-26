@@ -12,9 +12,6 @@
 //      protected viewer: the agent's own window, excluded from screen
 //      capture, hosting the viewer page in WebView2 (threat model T-20).
 //
-// content-bridge.js currently forwards only "ping" and "open-viewer", so a
-// "device-status" request is answered here but none arrives from a page.
-//
 // It no longer relays attestation tokens or tries to protect the browser
 // window. Windows only lets a process exclude its own windows from capture,
 // so the agent can't protect a browser window (T-20), and a token handed

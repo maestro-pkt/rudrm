@@ -518,6 +518,7 @@ namespace Rudrm.PowerPointAddIn
                 {
                     string tag;
                     try { tag = sh.Tags[TagName]; } catch (COMException) { continue; }
+                    if (string.IsNullOrEmpty(tag)) continue; // a picture slot: the loop below sees to it
                     if (st != null && st.Clips.ContainsKey(tag)) continue;
                     if (sh.TextFrame.TextRange.Text.StartsWith(PlaceholderText)) continue;
                     AddInLog.Write("region " + tag + " found outside its presentation; blanked");

@@ -61,7 +61,11 @@ node -e "const [a,b]=process.versions.node.split('.').map(Number); if(!(a>24||(a
 # Register only once: .runner holds the credentials act_runner generated;
 # re-registering would mint a second runner under the same name.
 mkdir -p /etc/act_runner
-if [[ ! -f /etc/act_runner/.runner ]]; then
+# register writes .runner where it is run from, and the service reads it from here.
+cd /etc/act_runner
+# The service is started with this file, so it has to exist. An edited one is left alone.
+[[ -f config.yaml ]] || act_runner generate-config > config.yaml
+if [[ ! -f .runner ]]; then
   act_runner register --no-interactive \
     --instance "$INSTANCE" --token "$TOKEN" --name "$NAME" --labels "$LABEL"
 fi

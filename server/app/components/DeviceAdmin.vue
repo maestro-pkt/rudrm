@@ -56,6 +56,7 @@ const shownDevices = computed(() => (data.value?.devices ?? []).filter((d) => sh
 async function load() {
   try {
     data.value = await api("/api/admin/devices");
+    error.value = "";
   } catch (e) {
     error.value = (e as Error).message;
   }

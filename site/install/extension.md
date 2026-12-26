@@ -16,12 +16,14 @@ Chrome 137+ ignores `--load-extension`, so Chrome isn't scripted. Loading it by 
 
 ## How the viewer page uses it
 
-A content script (`content-bridge.js`, on `https://*/viewer/*`) relays two messages from the
+A content script (`content-bridge.js`, on `https://*/viewer/*`) relays three messages from the
 page (`server/app/utils/drm-extension.ts`, via `window.postMessage`) — but only when the page's
 origin equals the configured server (see [How it finds the server](#how-it-finds-the-server-2026-12-14)
 below). It answers only:
 
 - `ping` — tells the page the extension is installed.
+- `device-status` — asks rudrm-agent whether this PC can open Tier E items (enrolled device, TPM).
+  A PC that isn't ready gets what it would without the extension.
 - `open-viewer {contentId}` — asks rudrm-agent, over native messaging, to open the protected
   viewer for that item, detached from the browser. No user is sent: the agent opens it as the
   registered user.
@@ -46,9 +48,9 @@ before every lease (`server/server/utils/tier-e.ts`).
   entry for `content-bridge.js`, the managed-storage schema, and a `key` that fixes the
   dev/unpacked extension ID.
 - `content-bridge.js`: runs on viewer pages, checks the page origin against the managed
-  `server`, and forwards only `ping` and `open-viewer` to the service worker.
-- `background.js`: the service worker. Answers `ping` and relays `open-viewer` (contentId only)
-  to the native host `com.rudrm.agent` with `chrome.runtime.connectNative`.
+  `server`, and forwards only `ping`, `device-status` and `open-viewer` to the service worker.
+- `background.js`: the service worker. Answers `ping`, and relays `device-status` and `open-viewer`
+  (contentId only) to the native host `com.rudrm.agent` with `chrome.runtime.connectNative`.
 - `com.rudrm.agent.json`: the native-messaging host manifest. It allows the extension ID
   and names `rudrm-agent.exe` by a relative path, so it works from the folder rudrm-agent is
   installed in.

@@ -64,7 +64,7 @@ fn open_no_follow(path: &Path, access: u32) -> Result<std::fs::File, String> {
         .map_err(|e| format!("opening {}: {e}", path.display()))?;
     let attributes = file.metadata().map_err(|e| format!("reading {}: {e}", path.display()))?.file_attributes();
     if attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-        return Err(format!("{} is a link; remove it and enrollagain", path.display()));
+        return Err(format!("{} is a link; remove it and enroll again", path.display()));
     }
     Ok(file)
 }
@@ -79,7 +79,7 @@ fn open_no_follow(path: &Path, access: u32) -> Result<std::fs::File, String> {
 /// Administrators.
 pub fn system_owned(path: &Path) -> Result<(), String> {
     if !crate::service_signer::owned_by_the_system(&open_no_follow(path, READ_CONTROL)?) {
-        return Err(format!("{} is not owned by SYSTEM or Administrators; remove it and enrollagain", path.display()));
+        return Err(format!("{} is not owned by SYSTEM or Administrators; remove it and enroll again", path.display()));
     }
     Ok(())
 }

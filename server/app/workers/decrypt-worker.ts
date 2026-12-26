@@ -86,12 +86,21 @@ export function toSubtleGcmInput(blob: Uint8Array): { iv: Uint8Array; data: Uint
 }
 
 /**
- * Handle one message from the page (see InMessage). A failed decryption rejects here, which the
- * page isn't told about.
+ * Handle one message from the page (see InMessage). A failure goes back as an "error" message,
+ * which ends the page's wait for that request.
  * Called by: the browser, for each message workerKeyHolder() posts.
  */
 self.onmessage = async (e: MessageEvent<InMessage>) => {
-  const msg = e.data;
+  try {
+    await handle(e.data);
+  } catch (err) {
+    const { segmentId } = e.data as { segmentId?: string };
+    self.postMessage({ type: "error", segmentId, message: (err as Error).message || "decryption failed" });
+  }
+};
+
+/** What each message does. Called by: onmessage. */
+async function handle(msg: InMessage) {
 
   if (msg.type === "init") {
     clientKeys = ml_kem768.keygen();
@@ -180,4 +189,4 @@ self.onmessage = async (e: MessageEvent<InMessage>) => {
     }
     return;
   }
-};
+}

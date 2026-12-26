@@ -89,8 +89,10 @@ function onWheel(e: WheelEvent) {
   const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
   const next = clampScale(scale.value * factor);
   // Zoom toward the cursor: keep the point under the cursor fixed.
-  tx.value = e.clientX - (e.clientX - tx.value) * (next / scale.value);
-  ty.value = e.clientY - (e.clientY - ty.value) * (next / scale.value);
+  // The picture is centred in the stage, so measure from where its corner is now, not the window's.
+  const box = (e.currentTarget as HTMLElement).querySelector("img")!.getBoundingClientRect();
+  tx.value += (e.clientX - box.left) * (1 - next / scale.value);
+  ty.value += (e.clientY - box.top) * (1 - next / scale.value);
   scale.value = next;
 }
 

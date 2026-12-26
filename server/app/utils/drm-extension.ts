@@ -217,8 +217,8 @@ export async function extensionPresent(): Promise<boolean> {
  * can't (pending approval, rejected, no TPM - the agent's own enrollment status text),
  * via the extension. Null when the extension/agent didn't answer at all - callers then
  * cannot tell "no extension" from "agent down" and must not claim either.
- * extension/content-bridge.js doesn't pass "device-status" on, so with that version the
- * answer is always null, after the full 5 seconds.
+ * An extension older than this one drops "device-status", so its answer is null, after the
+ * full 5 seconds.
  * Called by: pages/viewer/[id].vue, on mount, once extensionPresent() is true.
  */
 export async function deviceStatusViaExtension(): Promise<{ ready: boolean; status: string; tpm: boolean } | null> {

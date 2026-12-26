@@ -206,4 +206,23 @@ describe("P9 switching a right off", () => {
     expect(await done).toBe(0);
     expectStatus(res, 403, "sharing the whole item is not permitted");
   });
+
+  it("P9-117 a refused redemption leaves the grant unspent; a share cut back since the grant refuses it", async () => {
+    const item = await makeItem();
+    const shareId = await share("bob", "carol", item.id, WHOLE);
+    const grant = await http("carol", "POST", "/api/clip", { contentId: item.id, tier: "D", targetApp: "word", range: WHOLE });
+    expectStatus(grant, 200);
+    const { grantId } = grant.data;
+    const redeem = async () =>
+      http("carol", "POST", "/api/clip/redeem", { ...(await deviceSigned(dev, deviceKeyFor(), `clip-redeem\n${grantId}`)), grantId });
+
+    psql(`update shares set source_range_kind = 'range', source_range_start = 0, source_range_end = 0 where id = '${shareId}'`);
+    expectStatus(await redeem(), 403, "outside the shared range");
+    psql(`update shares set source_range_kind = 'whole', source_range_start = null, source_range_end = null where id = '${shareId}'`);
+    psql(`update policies set can_clip_word = false where content_id = '${item.id}'`);
+    expectStatus(await redeem(), 403, "no longer allows clipping");
+    psql(`update policies set can_clip_word = true where content_id = '${item.id}'`);
+    expectStatus(await redeem(), 200);
+    expectStatus(await redeem(), 409);
+  });
 });

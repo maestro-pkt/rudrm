@@ -27,8 +27,7 @@ scrape_configs:
       - targets: ["localhost:9090"]
 
   # The log collector (deploy/logging/vector.yaml): events in, out and dropped per component.
-  # Down at present even with the opensearch profile: vector.yaml has no exporter on port 9598, and
-  # sends Vector's own metrics to OpenSearch instead.
+  # Up only with the opensearch profile, which is what runs Vector.
   - job_name: vector
     static_configs:
       - targets: ["vector:9598"]

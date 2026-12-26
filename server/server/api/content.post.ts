@@ -22,6 +22,7 @@ import { DocumentError, segmentDocument } from "../utils/document";
 import { putObject } from "../utils/s3";
 import { canBeAddressed } from "../utils/recipients";
 import { validateMetadata } from "../utils/metadata";
+import { emailIs } from "../utils/user-email";
 
 /** One tier's rights as sent; a missing flag takes the default applied at the insert below. */
 interface PolicyRightsInput {
@@ -173,7 +174,7 @@ export default defineEventHandler(async (event) => {
     leaseTtlOverrideSeconds: number;
   }[] = [];
   for (const r of body.recipients ?? []) {
-    const [userRow] = await db.select().from(users).where(eq(users.email, r.email)).limit(1);
+    const [userRow] = await db.select().from(users).where(emailIs(r.email)).limit(1);
     if (!userRow) badRequest(`no such recipient: ${r.email}`);
     if (!(await canBeAddressed(userRow))) badRequest(`${r.email} can't receive content`);
     // Both validators throw plain Errors; anything outside this try is a 500.

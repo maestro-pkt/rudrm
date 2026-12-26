@@ -19,6 +19,7 @@ import { assertUuid } from "../../utils/ids";
 import { isTier, validatePolicyWindow, validateSubsetTiers, type Tier } from "../../utils/policy";
 import { reconcileContentAccess } from "../../utils/revoke";
 import { canBeAddressed } from "../../utils/recipients";
+import { emailIs } from "../../utils/user-email";
 
 /** One tier's rights; a missing flag takes the default applied at the insert below. */
 interface PolicyInput {
@@ -154,7 +155,7 @@ export default defineEventHandler(async (event) => {
       if (!email) bad("recipient email is required");
       if (seen.has(email)) bad(`recipient ${email} given twice`);
       seen.add(email);
-      const [u] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+      const [u] = await db.select().from(users).where(emailIs(email)).limit(1);
       if (!u) bad(`no such recipient: ${email}`);
       if (u.id === caller.userId) bad("you can't address content to yourself; the creator always has access");
       // Someone already addressed may stay on the list even if they can no longer receive new content.

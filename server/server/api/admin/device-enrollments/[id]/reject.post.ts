@@ -21,7 +21,9 @@ export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");
   return db.transaction(async (tx) => {
-    const [req] = await tx.select().from(deviceEnrollments).where(eq(deviceEnrollments.id, id)).limit(1);
+    // Locked until commit: an approve and a reject of the same request take turns, and the second
+    // one finds it already decided.
+    const [req] = await tx.select().from(deviceEnrollments).where(eq(deviceEnrollments.id, id)).limit(1).for("update");
     if (!req) throw createError({ statusCode: 404, statusMessage: "no such request" });
     if (req.status !== "pending") throw createError({ statusCode: 409, statusMessage: `this request was already ${req.status}` });
     await tx.update(deviceEnrollments)

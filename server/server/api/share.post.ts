@@ -14,6 +14,7 @@ import { getEffectiveAccess } from "../utils/access";
 import { appendAudit } from "../utils/audit";
 import { assertUuid } from "../utils/ids";
 import { canBeAddressed } from "../utils/recipients";
+import { emailIs } from "../utils/user-email";
 import type { Tier } from "../utils/policy";
 
 /** What is shared: everything, or segments startIndex to endIndex, both included. */
@@ -145,7 +146,7 @@ export default defineEventHandler(async (event) => {
     const [recipientUser] = await tx
       .select()
       .from(users)
-      .where(eq(users.email, body.sharedToEmail))
+      .where(emailIs(body.sharedToEmail))
       .limit(1);
     if (!recipientUser) badRequest(`no such user: ${body.sharedToEmail}`);
     if (!(await canBeAddressed(recipientUser, tx))) forbidden(`${body.sharedToEmail} is not allowed to receive shares`);

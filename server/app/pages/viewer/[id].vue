@@ -265,19 +265,24 @@ async function sendShare() {
   const failed: string[] = [];
   let sent = 0;
   for (const person of shareTo.value) {
-    const res = await fetch("/api/share", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contentId,
-        sharedToEmail: person.email,
-        tier: viewTier.value,
-        contextNote: shareNote.value.trim() || undefined,
-        range: shareRange.value,
-      }),
-    });
-    if (res.ok) sent++;
-    else failed.push(`${person.displayName}: ${(await res.json().catch(() => ({}))).statusMessage ?? `HTTP ${res.status}`}`);
+    try {
+      const res = await fetch("/api/share", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contentId,
+          sharedToEmail: person.email,
+          tier: viewTier.value,
+          contextNote: shareNote.value.trim() || undefined,
+          range: shareRange.value,
+        }),
+      });
+      if (res.ok) sent++;
+      else failed.push(`${person.displayName}: ${(await res.json().catch(() => ({}))).statusMessage ?? `HTTP ${res.status}`}`);
+    } catch (err) {
+      // No answer at all, such as a dropped connection.
+      failed.push(`${person.displayName}: ${(err as Error).message}`);
+    }
   }
   shareBusy.value = false;
   if (failed.length) {
@@ -350,12 +355,19 @@ function openPrintAsk(clean: boolean) {
 async function sendPrintAsk() {
   printBusy.value = true;
   printError.value = "";
-  const res = await fetch("/api/print-requests", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ contentId, justification: printJustification.value, clean: printAskClean.value }),
-  });
-  printBusy.value = false;
+  let res: Response;
+  try {
+    res = await fetch("/api/print-requests", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contentId, justification: printJustification.value, clean: printAskClean.value }),
+    });
+  } catch (err) {
+    printError.value = (err as Error).message;
+    return;
+  } finally {
+    printBusy.value = false;
+  }
   if (!res.ok) {
     printError.value = (await res.json().catch(() => ({}))).statusMessage ?? `HTTP ${res.status}`;
     return;
@@ -1104,11 +1116,7 @@ function subscribeToRevocations() {
     printMessage.value = data.status === "approved"
       ? `${what} approved. Press the button to print once.`
       : `${what} was declined by the owner.`;
-    toast.add({
-      severity: data.status === "approved" ? "success" : "warn",
-      summary: data.status === "approved" ? `${what} approved` : `${what} declined`,
-      life: 8000,
-    });
+    // No toast here: the layout's (composables/useDrmEvents.ts) shows on this page too.
     loadPrintReqs();
   });
 }

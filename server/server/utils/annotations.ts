@@ -166,6 +166,20 @@ export function parseChanges(body: unknown, segmentIds: string[]): Changes {
  * @throws 404 item deleted, 403 annotating is off for this tier, 413 the layer is full.
  */
 export async function saveChanges(contentId: string, userId: string, tier: Tier, changes: Changes) {
+  // A layer deleted while this runs (by its author, or the purge) would drop the changes; the
+  // second try makes a new one.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const saved = await trySave(contentId, userId, tier, changes);
+    if (saved.layerId || !changes.put.length) return saved;
+  }
+  throw createError({ statusCode: 409, statusMessage: "your annotations were deleted while saving: try again" });
+}
+
+/**
+ * One attempt of saveChanges(). `layerId` comes back null when there is no layer to save into.
+ * Called by: saveChanges().
+ */
+async function trySave(contentId: string, userId: string, tier: Tier, changes: Changes) {
   // Outside the transaction: the KMS may be slow. Unused if the layer exists by then.
   const fresh = randomBytes(32);
   const layerBefore = await findLayer(contentId, userId);

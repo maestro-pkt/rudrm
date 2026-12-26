@@ -47,6 +47,11 @@ describe("document allowlist (text path)", () => {
     expect(b.text.t.slice(ital[0], ital[1])).toBe("ital");
   });
 
+  it("a paragraph inside a list item stays part of the list", async () => {
+    const blocks = await texts(`<ul><li><p>one</p></li></ul><ol><li><p>two</p></li></ol>`);
+    expect(blocks.map((b) => (b.kind === "text" ? b.text.b : b.kind))).toEqual(["bullet", "ordered"]);
+  });
+
   it("headings, lists and quotes become typed blocks", async () => {
     const blocks = await texts(`<h1>Title</h1><ul><li>one</li><li>two</li></ul><blockquote>quoted</blockquote><ol><li data-list="bullet">quill bullet</li></ol>`);
     const kinds = blocks.map((b) => (b.kind === "text" ? b.text.b : b.kind));

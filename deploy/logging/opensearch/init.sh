@@ -9,11 +9,8 @@
 # VECTOR_OPENSEARCH_PASSWORD (the write-only vector user created below); no
 # arguments. Inputs are the files under /init (templates, monitors/*.json,
 # saved-objects.ndjson - build that with build-saved-objects.py, never by
-# hand). Failure: c() fails the job with the response body visible; the
+# hand). Failure: c() and c_short() fail the job with the response body visible; the
 # waits loop until OpenSearch/Dashboards report healthy (green/yellow).
-# The exception: where c's output goes through `cut`, only the start of the
-# response is shown and a failure doesn't stop the job, because a pipeline's
-# exit code is that of its last command.
 #
 # Run by: the opensearch-init service (compose profile opensearch), at every `up`.
 #
@@ -30,6 +27,10 @@ AUTH="admin:${OPENSEARCH_ADMIN_PASSWORD}"
 # Called by: every step below that must succeed.
 # Arguments: curl's own. Returns: curl's exit code.
 c() { curl -sk --fail-with-body -u "$AUTH" "$@" && echo || { s=$?; echo; exit $s; }; }
+# The same, showing only the start of each line of the response. Not `c ... | cut`: a pipeline's
+# exit code is that of its last command, so a failure would go unnoticed.
+# Called by: the ISM policy and the monitors below.
+c_short() { r=$(c "$@") || { s=$?; printf '%s\n' "$r"; exit $s; }; printf '%s\n' "$r" | cut -c1-80; }
 
 echo "waiting for OpenSearch"
 until curl -sk -u "$AUTH" "$OS/_cluster/health" | grep -q '"status":"\(green\|yellow\)"'; do sleep 3; done
@@ -46,12 +47,12 @@ curl -sk -u "$AUTH" -X PUT "$OS/rudrm-metrics-$(date -u +%Y.%m.%d)" >/dev/null |
 # site/monitor/metrics.md.) The ism_template attaches it to every new rudrm-metrics-* index.
 # PUT on an existing policy needs its seq_no/primary_term, so delete it first.
 curl -sk -u "$AUTH" -X DELETE "$OS/_plugins/_ism/policies/rudrm-metrics-7d" >/dev/null || true
-c -X PUT "$OS/_plugins/_ism/policies/rudrm-metrics-7d" -H 'Content-Type: application/json' -d '{"policy": {
+c_short -X PUT "$OS/_plugins/_ism/policies/rudrm-metrics-7d" -H 'Content-Type: application/json' -d '{"policy": {
   "description": "Delete RUDRM metrics after 7 days", "default_state": "hot",
   "states": [
     { "name": "hot", "actions": [], "transitions": [{ "state_name": "delete", "conditions": { "min_index_age": "7d" } }] },
     { "name": "delete", "actions": [{ "delete": {} }], "transitions": [] } ],
-  "ism_template": [{ "index_patterns": ["rudrm-metrics-*"], "priority": 100 }] } }' | cut -c1-80
+  "ism_template": [{ "index_patterns": ["rudrm-metrics-*"], "priority": 100 }] } }'
 # Indices created before the policy existed (today's, above) get it attached by hand.
 curl -sk -u "$AUTH" -X POST "$OS/_plugins/_ism/add/rudrm-metrics-*" -H 'Content-Type: application/json' \
   -d '{"policy_id": "rudrm-metrics-7d"}' >/dev/null || true
@@ -79,7 +80,7 @@ for f in /init/monitors/*.json; do
     curl -sk -u "$AUTH" -X DELETE "$OS/_plugins/_alerting/monitors/$id" >/dev/null
   done
   printf 'monitor %s: ' "$name"
-  c -X POST "$OS/_plugins/_alerting/monitors" -H 'Content-Type: application/json' --data-binary @"$f" | cut -c1-80
+  c_short -X POST "$OS/_plugins/_alerting/monitors" -H 'Content-Type: application/json' --data-binary @"$f"
 done
 
 echo "waiting for OpenSearch Dashboards"

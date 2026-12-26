@@ -851,8 +851,9 @@ export function decodePng(buf) {
       const c = y && i >= channels ? out[(y - 1) * stride + i - channels] : 0;
       // PNG filter reconstruction: f is the row's filter byte (0 None, 1 Sub,
       // 2 Up, 3 Average, 4 Paeth); a, b and c are the bytes to the left, above, and above left.
-      const pr = Math.abs(b - c) < Math.abs(a - c) && Math.abs(b - c) <= Math.abs(a + b - 2 * c) ? b
-        : Math.abs(a - c) <= Math.abs(a + b - 2 * c) ? a : c;
+      // Paeth takes whichever of the three is nearest a + b - c, preferring a, then b.
+      const pa = Math.abs(b - c), pb = Math.abs(a - c), pc = Math.abs(a + b - 2 * c);
+      const pr = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
       out[y * stride + i] = (x + (f === 0 ? 0 : f === 1 ? a : f === 2 ? b : f === 3 ? (a + b) >> 1 : pr)) & 255;
     }
   }

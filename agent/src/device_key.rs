@@ -45,25 +45,29 @@ pub struct DeviceKey {
 // Returns a tuple. The middle item is a slice pointing INTO `buf` (no copy); the
 // compiler makes sure it can't outlive `buf`. Out-of-range indexing panics
 // rather than reading stray memory.
-fn read_tlv(buf: &[u8]) -> (u8, &[u8], usize) {
-    let tag = buf[0];
-    let mut i = 1usize;
+fn read_tlv(buf: &[u8]) -> Result<(u8, &[u8], usize), String> {
+    // `get` returns None for anything past the end, where indexing would panic.
+    let cut_off = || "the key file is cut off or damaged".to_string();
+    let tag = *buf.first().ok_or_else(cut_off)?;
+    let first = *buf.get(1).ok_or_else(cut_off)?;
+    let mut i = 2usize;
     let len: usize;
     // Short form: the byte is the length. Long form: its low 7 bits say how many
     // big-endian length bytes follow.
-    if buf[1] < 0x80 {
-        len = buf[1] as usize;
-        i += 1;
+    if first < 0x80 {
+        len = first as usize;
     } else {
-        let n = (buf[1] & 0x7f) as usize;
-        let mut l = 0usize;
-        for k in 0..n {
-            l = (l << 8) | buf[2 + k] as usize;
+        let n = (first & 0x7f) as usize;
+        // Four length bytes are far more than any key needs, and can't overflow.
+        if n > 4 {
+            return Err(cut_off());
         }
-        len = l;
-        i += 1 + n;
+        let bytes = buf.get(i..i + n).ok_or_else(cut_off)?;
+        len = bytes.iter().fold(0usize, |l, &b| (l << 8) | b as usize);
+        i += n;
     }
-    (tag, &buf[i..i + len], i + len)
+    let end = i.checked_add(len).ok_or_else(cut_off)?;
+    Ok((tag, buf.get(i..end).ok_or_else(cut_off)?, end))
 }
 
 /// SubjectPublicKeyInfo header for an ML-DSA-65 key; the 1952-byte public key
@@ -115,8 +119,8 @@ impl DeviceKey {
     /// Called by: FileSigner::load() in signer.rs, and tests.
     ///
     /// # Errors
-    /// `Err` if the file cannot be read, is not the expected PKCS#8 shape, or
-    /// the seed is not 32 bytes. A file cut off in the middle panics instead (read_tlv()).
+    /// `Err` if the file cannot be read, is not the expected PKCS#8 shape (cut off
+    /// included), or the seed is not 32 bytes.
     pub fn load_from_pkcs8_pem(path: &Path) -> Result<Self, String> {
         let pem_str = Zeroizing::new(fs::read_to_string(path).map_err(|e| format!("reading {path:?}: {e}"))?);
         let parsed = pem::parse(pem_str.as_str()).map_err(|e| format!("parsing PEM: {e}"))?;
@@ -125,25 +129,25 @@ impl DeviceKey {
         // PKCS8 PrivateKeyInfo ::= SEQUENCE { version INTEGER,
         //   algorithm AlgorithmIdentifier, privateKey OCTET STRING }
         // 0x30 = SEQUENCE, 0x04 = OCTET STRING. `_` discards a tuple element.
-        let (tag0, pki_body, _) = read_tlv(der_bytes);
+        let (tag0, pki_body, _) = read_tlv(der_bytes)?;
         if tag0 != 0x30 {
             return Err("expected outer SEQUENCE".into());
         }
-        let (_, _version, used1) = read_tlv(pki_body);
+        let (_, _version, used1) = read_tlv(pki_body)?;
         let rest1 = &pki_body[used1..];
-        let (_, _alg_id, used2) = read_tlv(rest1);
+        let (_, _alg_id, used2) = read_tlv(rest1)?;
         let rest2 = &rest1[used2..];
-        let (tag_pk, private_key_octets, _) = read_tlv(rest2);
+        let (tag_pk, private_key_octets, _) = read_tlv(rest2)?;
         if tag_pk != 0x04 {
             return Err("expected privateKey OCTET STRING".into());
         }
 
         // privateKey content: SEQUENCE { seed OCTET STRING(32), expandedKey OCTET STRING }
-        let (tag_seq, seq_body, _) = read_tlv(private_key_octets);
+        let (tag_seq, seq_body, _) = read_tlv(private_key_octets)?;
         if tag_seq != 0x30 {
             return Err("expected inner SEQUENCE".into());
         }
-        let (tag_seed, seed_bytes, _) = read_tlv(seq_body);
+        let (tag_seed, seed_bytes, _) = read_tlv(seq_body)?;
         if tag_seed != 0x04 {
             return Err("expected seed OCTET STRING".into());
         }
@@ -202,5 +206,16 @@ mod tests {
         let (key, seed) = DeviceKey::generate().unwrap();
         assert_eq!(DeviceKey::from_seed(&seed).public_spki_der(), key.public_spki_der());
         assert_ne!(DeviceKey::generate().unwrap().0.public_spki_der(), key.public_spki_der());
+    }
+
+    /// A key file cut off at any point is an error, never a panic.
+    #[test]
+    fn truncated_der_is_refused() {
+        let der = [0x30, 0x82, 0x00, 0x05, 0x02, 0x01, 0x00, 0x04, 0x00];
+        assert!(read_tlv(&der).is_ok());
+        for len in 0..der.len() {
+            assert!(read_tlv(&der[..len]).is_err(), "{len} bytes");
+        }
+        assert!(read_tlv(&[0x30, 0x89, 1, 1, 1, 1, 1, 1, 1, 1, 1]).is_err());
     }
 }

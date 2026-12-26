@@ -50,7 +50,8 @@ export default defineConfig({
   resolve: {
     alias: {
       // Server sources import each other with explicit .ts / extensionless
-      // paths; Vitest resolves both. Nothing to alias - this is documentation.
+      // paths; Vitest resolves both. The app utilities use Nuxt's "~".
+      "~": resolve(REPO, "server", "app").replaceAll("\\", "/"),
     },
   },
 });

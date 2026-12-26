@@ -37,6 +37,15 @@ export interface PolicyWindow {
 }
 
 /**
+ * Whether a value from a request body is a whole number from `min` to `max`. A string such as
+ * "abc" compares as neither below nor above, so a range check alone lets it through.
+ * Called by: validatePolicyWindow() and validateLeaseTtlOverride().
+ */
+function isWholeIn(value: unknown, min: number, max: number): boolean {
+  return Number.isInteger(value) && (value as number) >= min && (value as number) <= max;
+}
+
+/**
  * Window/TTL/tier validation shared by content creation and policy edits. Throws on the first
  * violation - callers catch it and turn it into a 400.
  * Called by: api/content.post.ts and api/content/[id].patch.ts.
@@ -54,11 +63,12 @@ export function validatePolicyWindow(input: PolicyWindow): void {
     throw new Error("notAfter must be after notBefore");
   }
   // plan.md §3: leaseTtl default 10 min, range 1-60 min.
-  if (input.leaseTtlDefaultSeconds < 60 || input.leaseTtlDefaultSeconds > 3600) {
+  if (!isWholeIn(input.leaseTtlDefaultSeconds, 60, 3600)) {
     throw new Error("leaseTtlDefaultSeconds must be between 60 and 3600 (1-60 minutes)");
   }
-  if (input.maxOfflineGraceSeconds < 0) {
-    throw new Error("maxOfflineGraceSeconds must be >= 0");
+  // The column is a 32-bit integer.
+  if (!isWholeIn(input.maxOfflineGraceSeconds, 0, 2_147_483_647)) {
+    throw new Error("maxOfflineGraceSeconds must be a whole number >= 0");
   }
   if (input.allowedTiers.length === 0 || !input.allowedTiers.every(isTier)) {
     throw new Error("allowedTiers must be a non-empty subset of [E, D]");
@@ -98,7 +108,7 @@ export function validateLeaseTtlOverride(
   itemDefault: number,
 ): number {
   if (seconds === undefined) return itemDefault;
-  if (seconds < 60 || seconds > 3600) {
+  if (!isWholeIn(seconds, 60, 3600)) {
     throw new Error("leaseTtlOverrideSeconds must be between 60 and 3600 (1-60 minutes)");
   }
   return seconds;

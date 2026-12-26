@@ -81,7 +81,7 @@ if ($Apply) {
 # -Apply writes the typed values directly and skips this serialization.
 # Prepares text for a quoted .reg value: a double quote gets a backslash in front. (Backslashes
 # themselves come out unchanged.)
-$esc = { param($s) $s.Replace('\', '\').Replace('"', '\"') }
+$esc = { param($s) $s.Replace('\', '\\').Replace('"', '\"') }
 $lines = @("Windows Registry Editor Version 5.00", "")
 foreach ($group in $values | Group-Object Key) {
   $lines += "[HKEY_LOCAL_MACHINE\$($group.Name)]"

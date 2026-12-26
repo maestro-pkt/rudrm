@@ -131,7 +131,7 @@ function disable(u: any) {
 function remove(u: any) {
   confirm.require({
     header: `Remove ${u.displayName}?`,
-    message: "They're signed out for good: account disabled with every role off, their certificates revoked, every license they hold revoked now. Their content and the audit history stay. Afterwards, revoke the certificate at the CA too (the command is shown next).",
+    message: "They're signed out for good: account disabled with every role off, their certificates revoked, every license they hold revoked now. Their content and the audit history stay. Afterwards, disable them in the certificate portal too, which revokes their certificates at the CA.",
     acceptProps: { label: "Remove", severity: "danger" },
     rejectProps: { label: "Cancel", severity: "secondary", text: true },
     accept: async () => {

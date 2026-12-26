@@ -242,7 +242,7 @@ enum Command {
     PipeServer {
         #[arg(long)]
         config: Option<PathBuf>,
-        /// Accept pipe clients other than WINWORD.EXE / POWERPNT.EXE.
+        /// Accept pipe clients other than WINWORD.EXE, POWERPNT.EXE and OUTLOOK.EXE.
         /// For manual testing with `pipe-call` only.
         #[arg(long)]
         allow_any_client: bool,

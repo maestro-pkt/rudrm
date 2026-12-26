@@ -51,7 +51,7 @@ const as = async (who) => {
     ignoreHTTPSErrors: true,
     viewport: { width: 1280, height: who === "alice" ? 1180 : 800 },
     clientCertificates: [{
-      origin: SERVER,
+      origin: SERVER.origin,
       certPath: join(PKI_OUT, "web", "users", `${who}.crt`),
       keyPath: join(PKI_OUT, "web", "users", `${who}.key`),
     }],
@@ -69,7 +69,7 @@ const shot = async (page, name) => { await page.evaluate(() => scrollTo(0, 0)); 
 
 try {
   const alice = await as("alice");
-  await alice.goto(`${SERVER}/content/new`);
+  await alice.goto(`${SERVER.origin}/content/new`);
   await alice.getByLabel("Title").fill(TITLE);
   const editor = alice.locator(".ql-editor");
   await editor.click();
@@ -86,7 +86,7 @@ try {
   await shot(alice, "rules");
 
   // The demo item itself, made through the API so its rules are known.
-  const made = await alice.evaluate(async ([title, paras, png, meta]) => {
+  const made = await alice.evaluate(async ([title, paras, png, meta, bobEmail]) => {
     const html = paras.map((p) => `<p>${p}</p>`).join("") + `<p><img src="${png}"></p>`;
     const r = await fetch("/api/content", {
       method: "POST",
@@ -100,18 +100,18 @@ try {
           { tier: "D", canView: true, canShare: true, canShareWhole: false },
           { tier: "E", canView: true, canShare: true, canShareWhole: true, canClipWord: true, canClipPpt: true },
         ],
-        recipients: [{ email: emails.bob(), allowedTiers: ["D"] }],
+        recipients: [{ email: bobEmail, allowedTiers: ["D"] }],
       }),
     });
     return { status: r.status, data: await r.json() };
-  }, [TITLE, PARAS, png, [{ tag: "Author", value: "Priya Raman" }, { tag: "Reference", value: "BP-2026-Q3" }, { tag: "Handling", value: "Board only" }]]);
+  }, [TITLE, PARAS, png, [{ tag: "Author", value: "Priya Raman" }, { tag: "Reference", value: "BP-2026-Q3" }, { tag: "Handling", value: "Board only" }], emails.bob()]);
   if (made.status !== 200) throw new Error(`create failed: ${JSON.stringify(made)}`);
 
   const bob = await as("bob");
-  await bob.goto(`${SERVER}/inbox`);
+  await bob.goto(`${SERVER.origin}/inbox`);
   await bob.getByText(TITLE).first().waitFor();
   await shot(bob, "inbox");
-  await bob.goto(`${SERVER}/viewer/${made.data.id}`);
+  await bob.goto(`${SERVER.origin}/viewer/${made.data.id}`);
   await bob.locator(".viewer-toolbar").waitFor();
   await bob.getByRole("button", { name: "Metadata" }).click();
   await bob.waitForTimeout(2500);

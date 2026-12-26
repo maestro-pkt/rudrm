@@ -84,7 +84,7 @@ export default defineEventHandler(async (event) => {
   return {
     licenses: licenseRows.map((l) => ({
       ...l,
-      kind: l.clipTarget ? `clip (${l.clipTarget === "ppt" ? "PowerPoint" : "Word"})` : "viewer",
+      kind: l.clipTarget ? `clip (${{ word: "Word", ppt: "PowerPoint", outlook: "Outlook" }[l.clipTarget]})` : "viewer",
       state: state(l.revokedAt, l.expiresAt, now),
     })),
     shares: shareRows.map((s) => ({ ...s, state: state(s.revokedAt, s.notAfter, now) })),

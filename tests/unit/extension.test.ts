@@ -232,7 +232,7 @@ describe("extension content-bridge: page-message filters", () => {
     return { dispatch, sent, posted, reply: (r: unknown) => replyCallback?.(r), window: fakeWindow };
   }
 
-  it("forwards ping/open-viewer from this page+origin only, answers the same id", () => {
+  it("forwards ping from this page+origin only, answers the same id", () => {
     const b = loadBridge();
     b.dispatch({ data: { source: "rudrm-page", id: "1", type: "ping" } });
     expect(b.sent).toEqual([{ type: "ping", contentId: undefined }]);
@@ -241,6 +241,14 @@ describe("extension content-bridge: page-message filters", () => {
       msg: { source: "rudrm-extension", id: "1", ok: true, error: undefined, version: "0.1.0" },
       origin: SERVER,
     }]);
+  });
+
+  it("forwards device-status and relays what the worker says about the device", () => {
+    const b = loadBridge();
+    b.dispatch({ data: { source: "rudrm-page", id: "2", type: "device-status" } });
+    expect(b.sent).toEqual([{ type: "device-status", contentId: undefined }]);
+    b.reply({ ok: true, deviceReady: false, deviceStatus: "not enrolled", deviceTpm: true });
+    expect(b.posted[0]?.msg).toMatchObject({ id: "2", ok: true, deviceReady: false, deviceStatus: "not enrolled", deviceTpm: true });
   });
 
   it("ignores other sources, other origins, other types, and malformed data", () => {

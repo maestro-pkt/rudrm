@@ -62,88 +62,86 @@ export interface KeyHolder {
 }
 
 /**
- * The Worker's next message of a type. Listen before posting the request, or the answer can be
- * missed.
- * Called by: workerKeyHolder(). It waits for ever if the Worker reports an error instead.
- * @param w - the Worker
- * @param type - the message type to wait for
- * @returns the message's data
- */
-function waitForMessage(w: Worker, type: string): Promise<any> {
-  return new Promise((resolve) => {
-    /** Take the first message of the type, once. */
-    const handler = (e: MessageEvent) => {
-      if (e.data?.type === type) {
-        w.removeEventListener("message", handler);
-        resolve(e.data);
-      }
-    };
-    w.addEventListener("message", handler);
-  });
-}
-
-/**
- * The Tier D holder: passes each call to the decrypt Worker as a message.
+ * The Tier D holder: passes each call to the decrypt Worker as a message. Every call rejects,
+ * rather than waiting for ever, when the Worker reports an error or fails altogether.
  * Called by: pages/viewer/[id].vue, on mount.
  * @param worker - a new decrypt-worker.ts; wipe() terminates it
  */
 export function workerKeyHolder(worker: Worker): KeyHolder {
+  // Set once the Worker fails altogether, such as when its script doesn't load.
+  let failed: Error | null = null;
+  worker.addEventListener("error", () => {
+    failed = new Error("the decryption worker failed");
+  });
+
   /**
-   * Post a request and wait for that segment's plaintext.
-   * Called by: decrypt() and cached().
-   * @param segmentId - the segment
-   * @param timeoutMs - give up with null after this; null waits for ever
-   * @param post - sends the request, once the listener is in place
+   * Post a request and wait for its answer. The listeners are added before posting, so the answer
+   * can't be missed.
+   * Called by: every method below.
+   * @param post - sends the request
+   * @param type - the answer's message type
+   * @param segmentId - for a segment's plaintext, which one; other segments may be under way
+   * @param timeoutMs - give up with null after this; without it, wait for the answer
+   * @returns the answer's data, or null after the time limit
+   * @throws when the Worker reports an error for this request, or has failed
    */
-  const plaintextOf = (segmentId: string, timeoutMs: number | null, post: () => void) =>
-    new Promise<Uint8Array | null>((resolve) => {
-      /** Take this segment's plaintext; other segments may be under way. */
-      const handler = (e: MessageEvent) => {
-        if (e.data?.type === "segment-plaintext" && e.data.segmentId === segmentId) done(new Uint8Array(e.data.plaintext));
+  const ask = (post: () => void, type: string, segmentId?: string, timeoutMs?: number) =>
+    new Promise<any>((resolve, reject) => {
+      if (failed) return reject(failed);
+      /** Take this request's answer, or its error. */
+      const onMessage = (e: MessageEvent) => {
+        if (e.data?.segmentId !== segmentId) return;
+        if (e.data?.type === type) done(() => resolve(e.data));
+        else if (e.data?.type === "error") done(() => reject(new Error(e.data.message)));
       };
-      /** Stop listening and answer. */
-      const done = (value: Uint8Array | null) => {
+      /** The Worker itself failed, so no answer is coming. */
+      const onError = () => done(() => reject(new Error("the decryption worker failed")));
+      /** Stop listening, then settle. */
+      const done = (settle: () => void) => {
         clearTimeout(timer);
-        worker.removeEventListener("message", handler);
-        resolve(value);
+        worker.removeEventListener("message", onMessage);
+        worker.removeEventListener("error", onError);
+        settle();
       };
-      const timer = timeoutMs === null ? undefined : setTimeout(() => done(null), timeoutMs);
-      worker.addEventListener("message", handler);
+      const timer = timeoutMs === undefined ? undefined : setTimeout(() => done(() => resolve(null)), timeoutMs);
+      worker.addEventListener("message", onMessage);
+      worker.addEventListener("error", onError);
       post();
     });
 
   return {
     kind: "worker",
     async leaseRequest() {
-      const pubkey = waitForMessage(worker, "pubkey");
-      worker.postMessage({ type: "init" });
-      return { clientKemPub: (await pubkey).jwk };
+      const pubkey = await ask(() => worker.postMessage({ type: "init" }), "pubkey");
+      return { clientKemPub: pubkey.jwk };
     },
     async acceptLease(lease) {
-      const ack = waitForMessage(worker, "lease-ready-ack");
-      worker.postMessage({
+      await ask(() => worker.postMessage({
         type: "lease-ready",
         leaseId: lease.leaseId,
         kemCiphertextB64: lease.kemCiphertext,
         segments: leaseKeys(lease).map((s) => ({ segmentId: s.segmentId, wrappedKeyB64: s.wrappedKey })),
-      });
-      await ack;
+      }), "lease-ready-ack");
     },
     async decrypt(segmentId, blob) {
       // A copy, because the buffer is transferred and so lost to this side; and
       // `blob` may be a view on a larger buffer.
       const ciphertext = blob.slice().buffer;
-      return (await plaintextOf(segmentId, null, () =>
-        worker.postMessage({ type: "decrypt-segment", segmentId, kind: "", ciphertext }, [ciphertext]),
-      ))!;
+      const answer = await ask(
+        () => worker.postMessage({ type: "decrypt-segment", segmentId, kind: "", ciphertext }, [ciphertext]),
+        "segment-plaintext", segmentId,
+      );
+      return new Uint8Array(answer.plaintext);
     },
     // The Worker says nothing when it has no copy, so no answer in 500 ms means none.
-    cached: (segmentId) => plaintextOf(segmentId, 500, () => worker.postMessage({ type: "get-cached", segmentId })),
+    async cached(segmentId) {
+      const answer = await ask(() => worker.postMessage({ type: "get-cached", segmentId }), "segment-plaintext", segmentId, 500)
+        .catch(() => null);
+      return answer && new Uint8Array(answer.plaintext);
+    },
     async wipe() {
-      const ack = waitForMessage(worker, "wipe-ack");
-      worker.postMessage({ type: "wipe" });
-      // Terminate after the ack, or regardless after a moment.
-      await Promise.race([ack, new Promise((resolve) => setTimeout(resolve, 500))]);
+      // Terminate after the ack, or regardless after a moment or a failure.
+      await ask(() => worker.postMessage({ type: "wipe" }), "wipe-ack", undefined, 500).catch(() => {});
       worker.terminate();
     },
   };

@@ -147,4 +147,18 @@ describe("P10 approving and retiring devices", () => {
     expect(((await enrollRequest({ ...q.k, name: q.name })).data as any).status).toBe("rejected");
     expect(psql(`select count(*) from audit_log where event_type = 'device.retired' and detail->>'deviceId' = '${id}'`)).toBe("1");
   });
+
+  it("P10-35 an approval and a rejection at once: one wins, the other gets a 409", async () => {
+    for (let i = 0; i < 5; i++) {
+      const q = await queue(`race${i}`);
+      const [a, r] = await Promise.all([
+        http("alice", "POST", `/api/admin/device-enrollments/${q.id}/approve`, {}),
+        http("alice", "POST", `/api/admin/device-enrollments/${q.id}/reject`, {}),
+      ]);
+      expect([a.status, r.status].sort()).toEqual([200, 409]);
+      // The request's status and the devices agree with whoever won.
+      expect(psql(`select status || '|' || (select count(*) from devices where name = '${q.name}') from device_enrollments where id = '${q.id}'`))
+        .toBe(a.status === 200 ? "approved|1" : "rejected|0");
+    }
+  });
 });

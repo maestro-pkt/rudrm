@@ -60,6 +60,20 @@ describe("policy validatePolicyWindow", () => {
   });
 });
 
+describe("policy numbers from a request body", () => {
+  const base = { notBefore: new Date("2026-01-01T00:00:00Z"), notAfter: new Date("2027-01-01T00:00:00Z"), allowedTiers: ["D" as const], leaseTtlDefaultSeconds: 300, maxOfflineGraceSeconds: 0 };
+
+  it("refuses anything that isn't a whole number in range", () => {
+    for (const bad of ["abc", "300", 300.5, NaN, null]) {
+      expect(() => validatePolicyWindow({ ...base, leaseTtlDefaultSeconds: bad as number })).toThrow(/between 60 and 3600/);
+      expect(() => validateLeaseTtlOverride(bad as number, 600)).toThrow(/between 60 and 3600/);
+    }
+    for (const bad of ["abc", 1.5, NaN, null, 2 ** 31]) {
+      expect(() => validatePolicyWindow({ ...base, maxOfflineGraceSeconds: bad as number })).toThrow(/maxOfflineGraceSeconds/);
+    }
+  });
+});
+
 describe("policy validateSubsetTiers / validateLeaseTtlOverride", () => {
   it("a recipient tier outside the item superset fails with the label (P2-03)", () => {
     expect(() => validateSubsetTiers(["D"], ["D"], "recipient bob")).not.toThrow();

@@ -249,7 +249,7 @@ async function openProtected(contentId, port, extra = []) {
 const device = psql("select id from devices where name like '%device-01%' limit 1");
 if (!device) throw new Error("no device-01: re-seed the DB");
 const cert = [{
-  origin: SERVER,
+  origin: SERVER.origin,
   certPath: join(PKI_OUT, "web", "users", "alice.crt"),
   keyPath: join(PKI_OUT, "web", "users", "alice.key"),
 }];
@@ -275,7 +275,7 @@ try {
     check("P9-25 the extension loads with its fixed ID", !!sw?.url().includes("jhkemedbachcidmohmgpdjemkocgofnk"), sw?.url() ?? "no service worker");
 
     const p1 = await ctx.newPage();
-    await p1.goto(`${SERVER}/viewer/${eOnly}`);
+    await p1.goto(`${SERVER.origin}/viewer/${eOnly}`);
     await settle(p1);
     await p1.waitForTimeout(4000); // the native host starts the viewer
     const s1 = await viewerState(p1);
@@ -288,7 +288,7 @@ try {
     check("P9-26 browser, E-only: no Tier D license (the opened viewer may hold an E one)", !/D/.test(lic1), lic1 || "none");
 
     const p2 = await ctx.newPage();
-    await p2.goto(`${SERVER}/viewer/${both}`);
+    await p2.goto(`${SERVER.origin}/viewer/${both}`);
     await settle(p2);
     const s2 = await viewerState(p2);
     const button = await p2.getByRole("button", { name: "Open in protected viewer" }).isVisible();
@@ -340,13 +340,13 @@ try {
       /** The only form of link the page may offer. */
       const link = (id) => `rudrm://open?content=${id}`;
       const a = await plain.newPage();
-      await a.goto(`${SERVER}/viewer/${both}`);
+      await a.goto(`${SERVER.origin}/viewer/${both}`);
       await settle(a);
       const hrefB = await a.getByRole("link", { name: "Open in protected viewer" }).getAttribute("href").catch(() => null);
       const sB = await viewerState(a);
       check("P11-04 no extension, E-or-D: Tier D shown, link is rudrm://open?content=<id> and nothing else", sB.shown && hrefB === link(both), `${hrefB} shown ${sB.shown}`);
       const b = await plain.newPage();
-      await b.goto(`${SERVER}/viewer/${eOnly}`);
+      await b.goto(`${SERVER.origin}/viewer/${eOnly}`);
       await settle(b);
       const hrefE = await b.getByRole("link", { name: "Open protected viewer" }).getAttribute("href").catch(() => null);
       const sE = await viewerState(b);
@@ -395,7 +395,7 @@ try {
       const licE = psql(`select id from licenses where content_id = '${eOnly}' order by issued_at desc limit 1`);
 
       // Navigation is pinned to this item's viewer page.
-      await page.evaluate((u) => { location.href = u; }, `${SERVER}/content`).catch(() => {});
+      await page.evaluate((u) => { location.href = u; }, `${SERVER.origin}/content`).catch(() => {});
       await page.waitForTimeout(1500);
       const url = page.url();
       check("P9-32 navigation away from the item is refused", url.includes(`/viewer/${eOnly}`), url);

@@ -41,4 +41,11 @@ describe("P9 share range validation", () => {
     });
     expectStatus(r, 200);
   });
+
+  it("P9-44 an address is matched whatever its letters' case", async () => {
+    const r = await http("alice", "POST", "/api/share", {
+      contentId, sharedToEmail: ` ${emails.carol().toUpperCase()} `, tier: "D", range: { kind: "range", startIndex: 0, endIndex: 0 },
+    });
+    expectStatus(r, 200);
+  });
 });

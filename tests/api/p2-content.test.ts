@@ -47,7 +47,7 @@ describe("P2 text content", () => {
       "leaseTtlDefaultSeconds must be between 60 and 3600");
   });
 
-  it("P2-09 a recipient's lease TTL override outside 60-3600 is a 400, not a 500", async () => {
+  it("P2-05b a recipient's lease TTL override outside 60-3600 is a 400, not a 500", async () => {
     for (const leaseTtlOverrideSeconds of [59, 3601]) {
       const body = fixture("text-basic.json");
       body.recipients = [{ email: emails.bob(), allowedTiers: ["D"], leaseTtlOverrideSeconds }];

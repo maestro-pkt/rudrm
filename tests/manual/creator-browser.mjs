@@ -84,7 +84,7 @@ async function as(who, { allow = [] } = {}) {
     ignoreHTTPSErrors: true,
     viewport: { width: 1280, height: 900 },
     clientCertificates: [{
-      origin: SERVER,
+      origin: SERVER.origin,
       certPath: join(PKI_OUT, "web", "users", `${who}.crt`),
       keyPath: join(PKI_OUT, "web", "users", `${who}.key`),
     }],
@@ -116,7 +116,7 @@ const title = `Browser check ${new Date().toISOString().slice(0, 16)}`;
 try {
   // ---------------------------------------------------------------- alice
   const alice = await as("alice");
-  await alice.goto(`${SERVER}/content`);
+  await alice.goto(`${SERVER.origin}/content`);
   await alice.getByRole("heading", { name: "My content" }).waitFor();
   await alice.getByRole("link", { name: "Admin" }).waitFor();
   await alice.getByRole("table").waitFor();
@@ -178,7 +178,7 @@ try {
 
   // ---------------------------------------------------------------- bob
   const bob = await as("bob", { allow: [/403/, /admin role required/] });
-  await bob.goto(`${SERVER}/`);
+  await bob.goto(`${SERVER.origin}/`);
   const lic = await api(bob, "/api/license", { method: "POST", body: { contentId: itemId, tier: "D" } });
   check("P8-23 bob (addressed) gets a license", lic.status === 200);
 
@@ -192,7 +192,7 @@ try {
 
   // Sharing happens in the viewer: highlight text, "Share selection…". The text
   // sits in a closed shadow root, so triple-click the second paragraph by position.
-  await bob.goto(`${SERVER}/viewer/${itemId}`);
+  await bob.goto(`${SERVER.origin}/viewer/${itemId}`);
   const surface = bob.locator(".viewer-surface");
   await surface.waitFor();
   await bob.getByRole("button", { name: "Share with…" }).click();
@@ -215,14 +215,14 @@ try {
   await bob.getByText(/Shared your selection with 1 person/).waitFor();
   check("P8-25 a recipient shares part of it", true);
 
-  await bob.goto(`${SERVER}/admin`);
+  await bob.goto(`${SERVER.origin}/admin`);
   await bob.getByText("admin role required").first().waitFor();
   const bobNav = await bob.getByRole("navigation", { name: "Main" }).innerText();
   check("P8-26 non-admin: no Admin link, admin page refuses", !bobNav.includes("Admin"));
 
   // ---------------------------------------------------------------- carol
   const carol = await as("carol");
-  await carol.goto(`${SERVER}/inbox`);
+  await carol.goto(`${SERVER.origin}/inbox`);
   const row = carol.getByRole("row", { name: new RegExp(title) }).first();
   await row.waitFor();
   const rowText = await row.innerText();
@@ -230,7 +230,7 @@ try {
   check("P8-27 the share shows in carol's inbox with its note", /part 2/.test(rowText) && /active/.test(rowText) && rowText.includes("the one I meant"));
 
   // ---------------------------------------------------------------- admin
-  await alice.goto(`${SERVER}/admin`);
+  await alice.goto(`${SERVER.origin}/admin`);
   await alice.getByRole("cell", { name: new RegExp(emails.carol().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }).waitFor();
   await shot(alice, "07-admin-people");
   await alice.getByRole("tab", { name: "Audit log" }).click();
@@ -276,11 +276,11 @@ try {
   await gusRow.getByText("Classical, valid").waitFor();
   await shot(alice, "11-enrolled");
   const gus = await as(newEmail);
-  await gus.goto(`${SERVER}/content`);
+  await gus.goto(`${SERVER.origin}/content`);
   await gus.getByRole("heading", { name: "My content" }).waitFor();
   check("P8-32 enroll the issued .crt; the person signs in with it", true);
 
-  await alice.goto(`${SERVER}/content/new`);
+  await alice.goto(`${SERVER.origin}/content/new`);
   await alice.getByLabel("Title").fill("Picker check (not created)");
   await alice.locator(".ql-editor").click();
   await alice.keyboard.type("Only to reach the people step.");
@@ -293,7 +293,7 @@ try {
   await alice.keyboard.press("Escape");
   check("P8-33 the new person is in step 3's picker (found by user number)", true);
 
-  await alice.goto(`${SERVER}/admin`);
+  await alice.goto(`${SERVER.origin}/admin`);
   await alice.getByTestId(`remove-${newEmail}`).click();
   await alice.getByRole("button", { name: "Remove", exact: true }).click();
   const banner = alice.getByRole("status").filter({ hasText: "removed." });
@@ -306,7 +306,7 @@ try {
     removedText.includes("certificate portal") && !gone.data.some((d) => d.email === newEmail), removedText);
 
   // ---------------------------------------------------------------- revoke item
-  await alice.goto(`${SERVER}/content/${itemId}`);
+  await alice.goto(`${SERVER.origin}/content/${itemId}`);
   await alice.getByRole("button", { name: "Revoke item…" }).click();
   await alice.getByRole("button", { name: "Revoke item", exact: true }).click();
   await alice.getByRole("img", { name: "State: Revoked" }).waitFor();

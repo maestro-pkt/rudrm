@@ -156,6 +156,13 @@ transforms:
 # `vector`, which can only add documents (opensearch/init.sh).
 sinks:
 
+  # Vector's own counters again, for Prometheus to scrape (the `vector` job in
+  # ../monitoring/prometheus.yml), compose network only. The log-shipping alerts use them.
+  prometheus_out:
+    type: prometheus_exporter
+    inputs: [vector_metrics]
+    address: 0.0.0.0:9598
+
   opensearch_audit:
     type: elasticsearch
     inputs: [audit]

@@ -3,13 +3,13 @@
 // can't sign in until the PKI issues them a certificate and an admin
 // enrolls it (POST /api/admin/users/:id/certs): the server holds no CA key.
 // See site/configure/people.md.
-import { eq } from "drizzle-orm";
 import { createError, defineEventHandler, readBody } from "h3";
 import { db } from "../../../db";
 import { users } from "../../../db/schema";
 import { appendAudit } from "../../../utils/audit";
 import { requireAdmin } from "../../../utils/auth";
 import { EMAIL_RE } from "../../../utils/user-certs";
+import { emailIs } from "../../../utils/user-email";
 import { insertUserWithNumber } from "../../../utils/user-number";
 
 /** The POST body, untyped until checked. */
@@ -60,7 +60,7 @@ export default defineEventHandler(async (event) => {
     if (body[k] !== undefined && typeof body[k] !== "boolean") bad(`${k} must be a boolean`);
   }
 
-  const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
+  const [existing] = await db.select({ id: users.id }).from(users).where(emailIs(email)).limit(1);
   if (existing) throw createError({ statusCode: 409, statusMessage: `${email} already exists` });
 
   const row = await db.transaction(async (tx) => {
