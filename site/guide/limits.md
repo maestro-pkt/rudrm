@@ -34,6 +34,7 @@ Read this before you protect something valuable.
 | An approved print | Paper, or a file if the person picks a PDF printer. Neither can be revoked | Approve rarely; avoid "without watermark" |
 | An unattended, unlocked PC | An open item stays readable: the viewer has no idle timeout | A Windows lock policy |
 | The title and tags | They are not encrypted, and a recipient sees them before the opening date | Keep secrets out of them |
+| [Annotations](/scenarios/annotate) | Only their author sees them, but that is enforced by the server, not by encryption the author holds: whoever runs it can unwrap the key. Database backups keep deleted ones until the backup expires | Treat them like the item itself |
 | Server operators | The server handles plaintext and can unwrap keys. An administrator who can also issue certificates can act as a recipient; the audit log records it | Separate the two roles; keep keys in a KMS or HSM |
 | Tier E over Remote Desktop or in a virtual machine | Not tested | Don't rely on it |
 

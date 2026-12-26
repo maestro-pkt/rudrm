@@ -826,6 +826,29 @@ declined/used`. Tests: `tests/api/p12-print.test.ts` (P12-01 to P12-07),
 `tests/manual/print-browser.mjs` (P12-20 to P12-24); `creator-browser.mjs` covers the viewer share.
 Not covered: the actual print preview (P12-25 by hand). Diagram 17.
 
+### Annotations (2026-12-25)
+
+A viewer's private notes and drawings on an item. Server: `utils/annotations.ts` (tables
+`annotation_layers`, `annotations`; migration 0026), `api/annotations/*`, `utils/live-lease.ts` (the
+lease check they share with segments and the font), `plugins/annotation-retention.ts` (hourly purge,
+`ANNOTATION_RETENTION_DAYS`, default 90). `utils/lease-core.ts` sends the layer's key with a browser
+lease and restarts the 90 days. The format and its validation are in `shared/annotations.ts`.
+Client, in `app/utils/annotations/`: `sheet.ts` (the page), `anchors.ts` (places), `render.ts`,
+`store.ts` (saving, undo), `annotator.ts` (tools); the viewer page only attaches it after a render
+and detaches it before a clear.
+
+- **Never change `TEXT_WIDTH`, the text's font size or its line height** without a migration: saved
+  drawings are positioned for the line breaks they give. The sheet is scaled with a transform, not
+  re-wrapped.
+- **Nothing may add text to a segment's element.** `selectedSegmentRange()` counts its characters for
+  clips and shares. Notes are in nested closed shadow roots; inserted space is an empty element.
+- Inserted space is whole line-heights (`lh`), or the Morse watermark drifts off its lines.
+- `db/rewrap-keys.ts` must move every table that has a `wrapped_dek`.
+- Any code that deletes an item must delete its layers (`deleteItemLayers`).
+
+Tests: `tests/api/p19-annotations.test.ts`, `tests/unit/annotations.test.ts`,
+`tests/e2e/annotations.spec.ts`. By hand: Tier E on Windows, and a real print preview.
+
 ### Monitoring (2026-12-12)
 
 `server/utils/metrics.ts` (prom-client) keeps one registry on `globalThis`; `server.mjs` serves it

@@ -244,6 +244,12 @@ Other bundled components:
   Microsoft Edge WebView2 loader, redistributed under the Microsoft
     WebView2 SDK license terms.
 
+The RUDRM server's viewer (not part of this installer) also contains:
+  Shantell Sans, Copyright 2022 The Shantell Sans Project Authors
+    (https://github.com/arrowtype/shantell-sans) - OFL-1.1
+  The look of annotations (colors, tilt and arrows) follows Neat
+    Annotations (https://github.com/syabro/neat-annotations) - MIT
+
 The crate list was generated from agent/Cargo.lock. Regenerate after
 changing agent dependencies:
   cargo metadata --offline --locked --format-version 1 \
