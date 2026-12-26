@@ -13,7 +13,7 @@ flowchart TB
   subgraph endpoint["Reader's machine"]
     browser["Chrome / Edge<br/>Vue viewer<br/>Tier D: decrypts in a Web Worker"]
     ext["Browser extension<br/>(opens the protected viewer)"]
-    office["Word / PowerPoint add-ins<br/>(C#, VSTO)"]
+    office["Word / PowerPoint / Outlook add-ins<br/>(C#, VSTO)"]
     agent["rudrm-agent (Rust)<br/>protected viewer, named pipe"]
     service["RudrmDevice service<br/>holds the device key (TPM)"]
   end
@@ -50,7 +50,7 @@ flowchart TB
 | Extension | JavaScript (MV3) | Asks the agent to open its own viewer window. It never carries keys or tokens. |
 | Agent | Rust | A window excluded from screen capture, and the bridge to Office. |
 | Device service | Rust, runs as SYSTEM | Holds the machine's key and signs on the agent's behalf. |
-| Office add-ins | C# (.NET Framework 4.8) | Show clips inside locked regions and strip them before saving. |
+| Office add-ins | C# (.NET Framework 4.8) | Word and PowerPoint: show clips inside locked regions and strip them before saving. Outlook: shows protected clips in a pane, read-only (not yet run in real Outlook). |
 
 ## Two tiers
 
@@ -138,7 +138,7 @@ erDiagram
   licenses ||--o{ leases : "keys delivered by"
 ```
 
-Also: `devices` and `device_enrollments` (machines), `clip_grants`, `extension_requests`, `print_requests`, `revocations`, and `audit_log`. Each audit row carries the hash of the one before it, so an edit breaks the chain.
+Also: `devices` and `device_enrollments` (machines), `clip_grants`, `extension_requests`, `print_requests`, `annotation_layers` and `annotations`, `revocations`, and `audit_log`. Each audit row carries the hash of the one before it, so an edit breaks the chain.
 
 ## Where the code is
 
@@ -152,7 +152,7 @@ Also: `devices` and `device_enrollments` (machines), `clip_grants`, `extension_r
 | `server/server/db/`, `server/drizzle/` | Schema, seed data, migrations. |
 | `agent/` | The Rust agent and device service ([install](/install/agent)). |
 | `extension/` | The browser extension ([install](/install/extension)). |
-| `office-addin/` | The Word and PowerPoint add-ins ([install](/install/office-addins)). |
+| `office-addin/` | The Word, PowerPoint and Outlook add-ins ([install](/install/office-addins)). |
 | `pki/` | The test certificate authorities ([build](/install/pki)). |
 | `deploy/` | Docker Compose, logging, policy templates, the Windows installer. |
 | `tests/` | Unit, API and browser tests ([how to run](/verify/automated-tests)). |

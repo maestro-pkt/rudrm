@@ -9,9 +9,9 @@ choosing how to install. There are three setups:
 | Production, hardware | A physical HSM for keys, TPM-bound device keys, your organization's CA. | [HSM, TPM, enterprise PKI](/install/production-hardware) |
 | Production, simulated | SoftHSM instead of the HSM, a PKI you run yourself. | [SoftHSM, file keys, local PKI](/install/production-simulated) |
 
-> **Read this first.** The server code is written for the development setup. The production setups
-> need code changes that **haven't been made**, except the key backend: the KEK and the
-> license-signing key can live in a KMIP or OpenBao server ([Key backends](/install/key-backends)).
+> **Read this first.** Only the development setup has been run end to end. The key backend (KMIP or
+> OpenBao, see [Key backends](/install/key-backends)) and trusted issuers from configuration are
+> built, but the production setups still need some code changes that **haven't been made**.
 > [What each setup still needs](/install/production-gaps) lists the gaps. The open items in the
 > [threat model](/security/threat-model) (T-11 KEK file, T-12 single process, T-15 device key file)
 > are the same gaps seen from the security side. Don't call a deployment "production" until you've
@@ -24,7 +24,7 @@ flowchart LR
   subgraph pc["Each managed Windows PC (one MSI)"]
     ext["Browser extension<br/>Chrome / Edge<br/>opens Tier E items in the protected viewer"]
     agent["rudrm-agent<br/>Tier E attestation, protected viewer,<br/>Office pipe"]
-    addins["Office add-ins<br/>Word and PowerPoint clips"]
+    addins["Office add-ins<br/>Word, PowerPoint and Outlook clips"]
   end
 
   subgraph host["Server side"]

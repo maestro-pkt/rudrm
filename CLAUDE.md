@@ -115,7 +115,7 @@ Run from `deploy/`. **Choose a PKI first** (2026-12-19): `docker-compose.yml` ha
   `nuxt-mtls:9464` directly (15 s), keeping histogram buckets OpenSearch lacks, so Grafana has
   percentiles and Postgres metrics. `setup.ps1` asks about `opensearch` and `monitoring`
   separately. Test: `p9-monitoring.test.ts` P9-98 (skipped unless the profile runs).
-- `docker compose down` / `docker compose down` — stop and remove containers (the contents of the data directory persist across this; reset one service by deleting its subdirectory, e.g. `postgres_data`).
+- `docker compose down` — stop and remove containers (the contents of the data directory persist across this; reset one service by deleting its subdirectory, e.g. `postgres_data`).
 
 Run from `agent/` (needs a Rust toolchain + MSVC linker - installed this machine via `winget
 install Rustlang.Rustup`; the MSVC linker already existed here from a prior VS Build Tools 2019
@@ -166,7 +166,7 @@ helper, not an automated suite. `nitro.serveStatic: true` in `nuxt.config.ts` is
 **Tests**: run from `tests/` (its own package; the suites preconfigure their own `rudrm-test` stack):
 
 - `npm test` - Vitest API integration suite (plan.md §13), `tests/api/*.test.ts`.
-  It covers the scriptable rows of `site/verify/test-plan.md` across phases 0–14 (phase 4: the CSP header, P4-10, and the session font map, P4-17); each test
+  It covers the scriptable rows of `site/verify/test-plan.md` across phases 0–19 (phase 4: the CSP header, P4-10, and the session font map, P4-17); each test
   is named after its row ID.
 - `npm run test:slow` - adds the timed checks (P3-13, P3-14, P6-04), about 4 minutes.
 - `npm run test:unit` - Vitest unit tests (`tests/unit/*.test.ts`), no stack needed: pure cores of `server/server/utils/**` (audit hash, policy, document allowlist, device-auth purposes, license-token tamper, rate groups T-31/T-32, extension gate). `npm run test:unit:cov` reports utility coverage (~23% statements unit-only; the rest is integration-covered).
@@ -278,7 +278,7 @@ DEK → `decryptSegment` → byte-identical plaintext.
 
 `server/utils/pqc.ts` wraps `node:crypto`'s ML-DSA/ML-KEM surface. **Key type strings are
 lowercase-hyphenated** (`"ml-dsa-65"`, `"ml-kem-768"`) - `"ML-DSA-65"`, `"mldsa65"` etc. all throw
-`ERR_INVALID_ARG_VALUE`. Verified directly against the Node build in this repo (26.14.0); don't
+`ERR_INVALID_ARG_VALUE`. Verified directly against Node 26.14.0 (the server image is `node:24-bookworm-slim`); don't
 trust other naming from memory or training data, re-check if the Node version changes.
 `sign()`/`verify()` take `null` for the digest (ML-DSA has no separate digest step, like EdDSA).
 ML-KEM is `crypto.encapsulate(publicKey) -> {sharedKey, ciphertext}` and
@@ -302,7 +302,7 @@ requested tier. Effective tiers come from `getEffectiveAccess()` — `content.al
 (creator), the caller's `content_recipients` row (recipient), or their `shares` row, with
 per-path extensions applied via `accessWindowEnd()` — requesting a tier outside that set is a 403. **Tier E needs
 proof** (milestone 9, threat model T-01): the request must carry an attestation token from
-`/api/attest` for a device the caller owns (`utils/tier-e.ts`), and every browser Tier E lease
+`/api/attest` for an active enrolled device (`utils/tier-e.ts`), and every browser Tier E lease
 needs that same device's signature over the lease request (`licenses.attested_device_id`), not
 a token. Tests get one with
 `withDevice(who, fn)` in `tests/api/util.ts`, which lends device-01 to bob or carol.
@@ -363,7 +363,7 @@ loading real glyph shapes from DejaVu Sans (`fonts-dejavu-core`, apt-installed i
 - nothing binary is vendored into this repo) and remapping printable ASCII onto a
 leaseId-seeded-random permutation of Private Use Area code points, via `opentype.js` +
 `wawoff2`. `GET /api/lease/:id/font` serves it + the char map. This is deterministic from
-`leaseId` (no cache needed - verified by decompressing the WOFF2 back and confirming the PUA
+`leaseId`, with an LRU cache of 500 only to save work (verified by decompressing the WOFF2 back and confirming the PUA
 code points resolve to real, non-`.notdef` glyph outlines). The security property this buys is
 presentation-layer only: it doesn't hide plaintext from the client (which already has it to
 render at all), it just makes naive clipboard/DOM-scraping copy useless, since the DOM only ever
@@ -476,8 +476,8 @@ code was written** - both confirmed by actually running things, not assumed from
 Because of (1), **device attestation is application-layer, not TLS-layer** - a deliberate,
 forced deviation from how every other mTLS-authenticated route in this repo works. `POST
 /api/attest/nonce` and `POST /api/attest` are explicit exemptions in
-`server/middleware/mtls.ts` (`isAttestationPath()` matches that exact path set — plus
-`/api/attest/boot` and `/api/enroll*` for boot reports and fleet enrollment — and skips the
+`server/middleware/mtls.ts` (`isDeviceSignedPath()` matches the exact set `DEVICE_SIGNED_PATHS`:
+those two, `/api/attest/boot`, and `/api/enroll`, `/api/enroll/nonce`, `/api/enroll/challenge` — and skips the
 hard "client certificate required" check every other route gets). They authenticate the device
 themselves against the enrolled key in the `devices` row (`devices.mldsaSpkiDer`; fleet
 devices have **no certificate** — `certs.publicKeySpkiDer` is the user/legacy device-01 path
@@ -553,7 +553,7 @@ the capture contains whatever else is on the desktop.
 
 Milestone 7 changed two things in this area: `attest.post.ts` now goes through
 `server/utils/device-auth.ts` (same wire format, shared with the clip routes), and the
-`mtls.ts` exemption is an **exact path set** (`/api/attest`, `/api/attest/nonce`) rather than
+`mtls.ts` exemption is an **exact path set** (`DEVICE_SIGNED_PATHS`) rather than
 an `/api/attest` prefix. The clip routes were exempt too until 2026-12-10; they now need the
 person's cert as well (see "Clip grants" below). The named-pipe API is built now (see below).
 
@@ -653,7 +653,7 @@ plan.md, both following from milestone 6's findings:
 own `expiresAt`. Same rule as `access.ts`: don't fork a second copy of these checks.
 
 The agent's `pipe-server` (`agent/src/pipe.rs`) serves `\\.\pipe\rudrm-agent.<USERNAME>`
-(owner-only DACL, remote clients rejected, client image must be WINWORD/POWERPNT unless
+(owner-only DACL, remote clients rejected, client image must be WINWORD/POWERPNT/OUTLOOK unless
 `--allow-any-client`). `open` generates an ephemeral ML-KEM-768 key (`ml-kem` 0.3 crate),
 decapsulates, HKDFs, decrypts, and drops every key before returning plaintext - **Rust ML-KEM
 interop with Node/OpenSSL worked first time, verified live**. The Word add-in
@@ -761,7 +761,7 @@ Chrome; `viewer-browser.mjs` renders documents too.
   the PKI portal and is enrolled with `POST /api/admin/users/:id/certs`
   (`utils/user-certs.ts`: our CA, CN = email, clientAuth, in date, not on the CRL - reread per
   call - no key in the upload). **Remove…** (`DELETE /api/admin/users/:id`) disables, roles off,
-  revokes their certs and devices in the DB and their licenses. The People list hides disabled
+  revokes their certs in the DB and their licenses (enrolled devices stay: retire those separately). The People list hides disabled
   people behind a toggle, and cert state counts the CRL. Tests: `p8-users.test.ts` (P8-50 to
   P8-58), `creator-browser.mjs` (P8-31 to P8-34). Pages that show dates must render them
   client-only (`<ClientOnly>`): SSR runs in UTC in the container and hydration mismatched.
@@ -1010,13 +1010,13 @@ exclusion to browser windows.
   whenever a flow is built or changes.**
 - `docs/` — `brand/`, `presentation/` (builds `rudrm.pptx`, the animated 25-slide overview;
   `npm install && npm run build` there; facts come from this file, the threat model and the
-  test plan, so rebuild it when they change), `competitor-profiles/`, `sbom/`, and
-  `monitoring.md` (superseded by `site/monitor/`). Operator guidance lives in `site/`, not here.
+  test plan, so rebuild it when they change), `competitor-profiles/`, `research/`,
+  `badges/` and `sbom/`. Operator guidance lives in `site/`, not here.
 
 Object store: plan.md originally called this MinIO; it's **RustFS** instead (S3-compatible,
 same client API) because MinIO pulled both `minio/mc` and `quay.io/minio/mc` from their
-registries in 2026. If you need an S3 CLI against RustFS in Compose, use `amazon/aws-cli` with
-`--endpoint-url`, not `minio/mc`.
+registries in 2026. For an S3 CLI against RustFS, Compose uses `rustfs/rc` and the tests use `amazon/aws-cli`
+with `--endpoint-url`; don't use `minio/mc`.
 
 ## Key design decisions to preserve
 
@@ -1097,7 +1097,7 @@ content-pipeline + license/lease/share + attestation path.
    verified live (scripted), viewer Copy to Word/PowerPoint buttons verified in Chrome/Edge;
    PowerPoint verified live (scripted); Office UI blocking checks by hand not done.
 8. ~~Creator & admin console (OpenVue pages, admin role, documents).~~ **Done** - see that section.
-9. Hardening - **in progress**: `site/security/threat-model.md` (46 findings T-01…T-46 at last
+9. Hardening - **in progress**: `site/security/threat-model.md` (49 findings T-01…T-49 at last
    count — read the table itself, don't trust a restated range; read it before security work);
    fixes tested in `tests/api/p9-hardening.test.ts` and siblings.
    Since milestone 9: the server accepts **only** the hybrid `X25519MLKEM768` key exchange
@@ -1112,7 +1112,7 @@ content-pipeline + license/lease/share + attestation path.
 
 ## Verification
 
-`site/verify/test-plan.md` is the live manual plan (phases 0–14, per-row status);
+`site/verify/test-plan.md` is the live manual plan (phases 0–19, per-row status);
 `tests/api/*.test.ts` is the automated Vitest suite (each test named after its plan row);
 `tests/manual/*.mjs` are the headed-browser scripts. Concrete checks per area: PKI chain
 verification via `openssl verify`/`openssl s_client -groups X25519MLKEM768`, lease/license

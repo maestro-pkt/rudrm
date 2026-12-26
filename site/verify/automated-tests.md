@@ -2,7 +2,9 @@
 
 | Folder | What | How it runs |
 |---|---|---|
-| `api/` | **Vitest** API integration tests: the scriptable rows of [manual test plan](/verify/test-plan) phases 0–14 (`p1-*`…`p14-*`, incl. hardening `p9-*` with T-numbers, fleet `p10-*`, print `p12-*`, TPM attestation `p13-*`, Outlook `p14-*`; in phase 4 only the CSP check, P4-10, and the session font map, P4-17 — the rest is browser-only), against a self-configured test stack | `npm test` here |
+| `api/` | **Vitest** API integration tests: the scriptable rows of [manual test plan](/verify/test-plan) phases 0–19 (`p1-*`…`p19-*`, incl. hardening `p9-*` with T-numbers, fleet `p10-*`, print `p12-*`, TPM attestation `p13-*`, Outlook `p14-*`; in phase 4 only the CSP check, P4-10, and the session font map, P4-17 — the rest is browser-only), against a self-configured test stack | `npm test` here |
+| `unit/` | **Vitest** unit tests of the server's pure logic, the decryption worker and the extension. No stack, no Docker | `npm run test:unit` here |
+| `e2e/` | **Playwright** browser specs: viewer, viewer lifecycle, creator, annotations, print, extension requests, device admin, cross-site refusal, landing page | `npm run test:e2e` here |
 | `lib/drm.mjs` | Shared client: real mTLS requests with the test PKI identities, plus the same client-side crypto the viewer and rudrm-agent do (ML-KEM-768, HKDF-SHA-384, AES-256-GCM, ML-DSA device signatures) | imported by `api/` and `manual/drm-client.mjs` |
 | `manual/drm-client.mjs` | CLI for exploring the API by hand, and for the rows still done by hand | `node tests/manual/drm-client.mjs help` |
 | `manual/viewer-browser.mjs` | Tier D viewer in a real Chrome/Edge (Playwright, client cert); text, image or document items | see [manual test plan](/verify/test-plan) P4-00 |
@@ -21,8 +23,8 @@
 
 ## Running the Vitest suite
 
-Needs Node >= 24.7 (ML-KEM/ML-DSA), the test PKI built (`pki/make-pki.sh` and `testkit`), and Docker. The
-suites **provision their own `rudrm-test` stack** — no manually started stack is needed:
+Needs Node >= 24.7 (ML-KEM/ML-DSA) and Docker. The suites **provision their own `rudrm-test`
+stack and test PKI** (`pki/out-test`), so nothing has to be built or started first:
 
 ```sh
 cd tests && npm install
@@ -31,7 +33,8 @@ npm run test:slow   # + the timed checks P3-13, P3-14, P6-04: ~4 min
 npm run test:unit   # pure unit tests, no stack
 ```
 
-`api/global-setup.ts` stops early with a clear message if the PKI or Docker is missing. A few
+With `DRM_MANAGED=1` the suite uses a stack you started yourself, and `api/global-setup.ts` stops
+early with a clear message if its PKI or server is missing. A few
 tests call `docker` (openssl chain checks, the S3 at-rest check, psql for the renewal and
 audit-tamper checks) and are skipped when docker isn't available. Under heavy memory pressure
 `docker ps` itself can fail, and those tests then skip rather than fail: check that a run
@@ -41,7 +44,7 @@ compose profile is up, and P9-59 to P9-62
 `openbao` (profile `openbao`); they test whichever it is.
 `licenseSignerKey()` in `lib/drm.mjs` fetches the signing certificate from the server
 (`GET /api/license/signer`), because with the KMS it isn't the one in `pki/out`.
-`DRM_SERVER=https://localhost:443 npm test` runs the whole suite through the passthrough proxy. The tamper test
+`DRM_MANAGED=1 DRM_SERVER=https://localhost:443 npm test` runs the whole suite through the passthrough proxy. The tamper test
 always restores the row it changes.
 
 Every test creates its own content from `manual/fixtures/`, so the suite can run repeatedly

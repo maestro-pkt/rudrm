@@ -696,7 +696,7 @@ Device enrollment, added 2026-12-13 — **superseded by fleet enrollment (2026-1
 
 | ID                | Check                                                                                                                                                                                                                                                              |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| P9-75 to P9-79    | **Superseded — do not run.** These rows enrolled a device *certificate* via `pki/device-pki.sh` / `device-pki.ps1`, `POST /api/admin/devices` and `rudrm-agent enroll --set-device-id`; all of those paths were deleted by fleet enrollment. Devices now have no certificate and enroll certless via `POST /api/enroll` (ML-DSA + TPM signatures; machine-certificate admission or admin queue in Admin → Devices). The replacement rows are **P10-01…P10-35** in phase 10 below (`p10-enroll.test.ts`, `p10-device-tpm.test.ts`); P9-70…P9-73 (TPM signature requirements) live in `p9-device-tpm.test.ts` |
+| P9-75 to P9-79    | **Superseded — do not run.** These rows enrolled a device *certificate* via `pki/device-pki.sh` / `device-pki.ps1`, `POST /api/admin/devices` and `rudrm-agent enroll --set-device-id`; all of those paths were deleted by fleet enrollment. Devices now have no certificate and enroll certless via `POST /api/enroll` (ML-DSA + TPM signatures; machine-certificate admission or admin queue in Admin → Devices). The replacement rows are **P10-01…P10-35** in phase 10 below (`p10-*.test.ts`); P9-70…P9-73 (TPM signature requirements) live in `p9-device-tpm.test.ts` |
 
 Tier E lease proofs, added 2026-12-13 (`p9-tier-e-lease.test.ts`):
 
@@ -811,7 +811,7 @@ VM). Until they are run, the agent's side of the machine-certificate path is unv
 
 ## Phase 11 - Single installer
 
-Design: `docs/superpowers/specs/2026-12-14-single-installer-design.md`; how to install:
+Design: `site/history/single-installer-design.md`; how to install:
 [Windows install guide](/install/windows-msi). Rows marked **VM** need the Windows test VM (`tests/vm/README.md`); never
 install the MSI on the dev machine.
 

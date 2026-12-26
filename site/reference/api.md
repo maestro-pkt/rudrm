@@ -39,7 +39,7 @@ Rate limits are per certificate (per address on device-signed routes).
 
 | Routes | Burst | Per minute |
 |---|---|---|
-| license, lease, share, clip, attest, enroll, revoke, print and extension requests, content delete | 60 | 120 |
+| license, lease, share, clip, attest, enroll, revoke, print and extension requests, annotations, `POST /api/me/certs`, content delete | 60 | 120 |
 | `POST /api/content` | 10 | 20 |
 | `GET /api/segment/:id` | 600 | 6000 |
 | `GET /api/lease/:id/font` | 10 | 60 |
@@ -68,7 +68,9 @@ Errors use the normal HTTP status with the reason in `statusMessage`.
 
 | Route | Who | Returns |
 |---|---|---|
-| `GET /api/session` | Anyone | `{ signedIn: true, email, userNumber, displayName, isAdmin, canCreate }`, or `signedIn: false` with the reason. |
+| `GET /api/session` | Anyone | `{ signedIn: true, outdated, email, userNumber, displayName, isAdmin, canCreate }`, or `signedIn: false` with the reason. `outdated` is true when your certificate's CA is being replaced. |
+| `GET /api/me/certs` | User | Your own certificates: `[{ subject, fingerprint, notAfter, state, current }]`. `current` marks the one this request used. |
+| `POST /api/me/certs` | User | `{ certificate }` (PEM, no private key): adds your replacement certificate, with the same checks as an admin's enrollment. Returns `{ fingerprint, subject, notAfter }`. 409 if it is already enrolled or your account is disabled; 429 if you added one in the last 24 hours. |
 | `GET /api/whoami` | User or enrolled device certificate | The certificate context: `hierarchy`, `fingerprint`, `ownerType`, `userId` or `deviceId`. A diagnostic. |
 | `GET /api/users/directory` | User | `[{ id, email, displayName, userNumber }]`: people who can receive content, not including you. |
 | `GET /api/events` | User | A server-sent event stream. 429 if you have too many open. |
@@ -115,16 +117,12 @@ Creates an item: validates it, splits it into segments, encrypts each one and st
 | `leaseTtlDefaultSeconds` | no | 60 to 3600. Default 600. |
 | `maxOfflineGraceSeconds` | no | Default 0. |
 | `policies[]` | no | Per tier: `canView` (default true), `canClipWord`, `canClipPpt`, `canClipOutlook`, `canShare`, `canShareWhole`, `canRequestPrint` (default false), `canAnnotate` (default true). A tier with no policy row cannot be viewed. |
-| `recipients[]` | no | `email`, `allowedTiers` (subset of the item's), `leaseTtlOverrideSeconds`. |
+| `recipients[]` | no | `email`, `allowedTiers` (subset of the item's), `leaseTtlOverrideSeconds` (60 to 3600). |
 | `metadata[]` | no | `{ tag, value }` notes. |
 
 Returns `{ id, title, contentType, status, segments: [{ id, segmentIndex, kind, sizeBytes }], recipients }`.
 
 Errors: 400 for invalid input; 403 without create permission; 413 over your item quota (`CONTENT_QUOTA_MAX_ITEMS`, default 1000).
-
-::: warning Known defect
-A recipient `leaseTtlOverrideSeconds` outside 60–3600 answers 400.
-:::
 
 ### Reading and changing items
 
@@ -318,8 +316,9 @@ All need an admin's user certificate; anyone else gets 403.
 | `GET /api/admin/users` | Everyone, with their certificates. |
 | `POST /api/admin/users` | `{ email, displayName, canCreate?, canReceive?, isAdmin? }`. Returns the person and `portalUrl` (`PKI_PORTAL_URL`, or null), where their certificate is issued. 409 if the email exists. |
 | `PATCH /api/admin/users/:id` | `{ status?, canCreate?, canReceive?, isAdmin? }`. You cannot disable or demote yourself. |
-| `DELETE /api/admin/users/:id` | Disables, removes roles, revokes certificates, devices and licenses. |
+| `DELETE /api/admin/users/:id` | Disables, removes roles, revokes certificates and licenses. Returns `{ id, status, revokedCerts, revokedLicenses, portalUrl }`. |
 | `POST /api/admin/users/:id/certs` | `{ certificate }` (PEM, no private key). It must be from our CA, name the person's email, be in date and not revoked. |
+| `GET /api/admin/rekey` | For each user CA being replaced, `{ issuer, moved, waiting }`: how many active people have added a certificate from the new one, and the email addresses of those who haven't. Empty when none is. |
 
 ### Devices
 

@@ -10,7 +10,7 @@ On the item page she edits the window, tier rights, or the recipients table and 
 
 ## Behind the scenes
 
-**Validate like creation.** `PATCH /api/content/:id` (`server/server/api/content/[id].patch.ts:1-20`) is creator-only, refuses revoked items (409), and validates the merged result with the creation rules: window/TTL ranges, no unknown fields, recipients' tiers within the item's superset. `policies` and `recipients`, when given, replace the whole set. The write and its audit row commit in one transaction.
+**Validate like creation.** `PATCH /api/content/:id` (`server/server/api/content/[id].patch.ts`) is creator-only, refuses revoked items (409), and validates the merged result with the creation rules: window/TTL ranges, no unknown fields, recipients' tiers within the item's superset. `policies` and `recipients`, when given, replace the whole set. The write and its audit row commit in one transaction.
 
 **Reconcile after commit.** Every policy, addressing, or status change then calls `reconcileContentAccess` (`server/server/utils/revoke.ts`) — the single place revocation happens, so routes never revoke by hand:
 

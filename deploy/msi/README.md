@@ -32,9 +32,9 @@ deploy/msi/build-msi.ps1 -Version <x.y.z> `
 - `DEVICEID`/`DEVICEKEY` (a PEM path) exist for test machines without the device
   service's own key: helpers then read that file themselves, so anyone who can run them can
   copy the key. Leave them unset on real machines.
-- The MSI does not enroll the device (the service enrolls itself), install the browser
-  extension (that is `ExtensionInstallForcelist` policy), or Authenticode-sign
-  `rudrm-agent.exe` or the MSI. Signed add-ins for production need a real code-signing
+- The MSI does not enroll the device (the service enrolls itself), contain the browser
+  extension (with a store ID built in, it writes the `ExtensionInstallForcelist` policy and the
+  browser fetches it), or Authenticode-sign `rudrm-agent.exe` or the MSI. Signed add-ins for production need a real code-signing
   certificate pushed to Trusted Publishers by policy.
 - Wizard art: `art/dialog.bmp` (welcome/finish), `art/banner.bmp` (all other pages), in the
   brand colors from `docs/brand/logo/theme.md`. To change them, edit the SVG beside each,

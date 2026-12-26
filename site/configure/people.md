@@ -57,12 +57,12 @@ step 3, **People**, of **New item**, and in **Share with**. The picker also find
 
 1. In **Admin**, then **People**, select **Remove…** on their row and confirm. At once:
    - the account is disabled, with every role off;
-   - their user certificates and their devices are revoked in the database, so their next request
-     gets a 401 and their devices can't attest;
+   - their user certificates are revoked in the database, so their next request gets a 401;
    - every license they hold is revoked, and any viewer they have open is wiped (the SSE revoke
      push).
 
-   Their content, the shares they made, and their audit history stay.
+   Their content, the shares they made, and their audit history stay. So do enrolled PCs: to shut one
+   out too, [retire it](/configure/devices).
 
 2. In the certificate portal, disable the same email address. That revokes their certificates at the
    CA, which publishes a new revocation list. With the test PKI:

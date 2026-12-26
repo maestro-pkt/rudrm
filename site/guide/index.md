@@ -5,7 +5,7 @@
 A digital-rights-management system for text and images, with post-quantum cryptography and mutual-TLS
 authentication against your own PKI (a throwaway test PKI for development, your company CA for real use). A creator restricts who may view, copy, and share an item; readers can ask for more time, share a part, clip, or ask to print within those rules, and the creator decides each ask.
 Readers view it in Chrome or Edge, and can clip it into Word or PowerPoint where an add-in keeps
-protecting it. There is no audio or video support.
+protecting it. An Outlook add-in for reading protected clips is built, but not yet run in real Outlook. There is no audio or video support.
 
 This repository is the working implementation. `CLAUDE.md` records the live design decisions
 (invited reading before changing a subsystem), and the pages here are the operator sources.

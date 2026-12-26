@@ -60,7 +60,7 @@ To add an administrator later, run setup again and name them, or use [the consol
 
 ### Settings setup.ps1 doesn't ask about
 
-One environment variable changes what the script does. Set it before you start:
+Two environment variables change what the script does. Set them before you start:
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -260,6 +260,7 @@ Only these ports are published to the host:
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 127.0.0.1:443  | The front door: an nginx that passes TLS straight through to the mTLS app ([Single front door](/install/front-door)). `PROXY_BIND` and `PROXY_HOST_PORT` change the address and port. |
 | 127.0.0.1:5601 | OpenSearch Dashboards (logs, audit, metrics, alerts), with the `opensearch` profile                                                                                                   |
+| 127.0.0.1:3300 | Grafana, with the `monitoring` profile |
 
 The mTLS app (8443) and the dev UI (3000) are not published: everything reaches the app through the front door. Everything else talks over the compose network. For a direct check from the host, `docker-compose.debug.yml` publishes 8443 and 3000 on 127.0.0.1.
 

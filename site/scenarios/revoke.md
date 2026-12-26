@@ -10,7 +10,7 @@ On the item page she revokes Bob's license (creator or admin only), or deletes t
 
 ## Behind the scenes
 
-**Commit, then push.** `POST /api/license/:id/revoke` checks the caller is the item's creator or an admin (403 otherwise, 404 for unknown ids so they confirm nothing), then calls `revokeLicense` (`server/server/utils/revoke.ts:27-55`): in one transaction it sets `licenses.revokedAt` (conditional on still being live, so a concurrent revoke loses cleanly), inserts the `revocations` row, and appends the `license.revoked` audit entry. Only **after** that commit does `publish()` push `{type: "revoke"}` over `/api/events` — no viewer wipes for an uncommitted change (threat model T-13).
+**Commit, then push.** `POST /api/license/:id/revoke` checks the caller is the item's creator or an admin (403 otherwise, 404 for unknown ids so they confirm nothing), then calls `revokeLicense` (`server/server/utils/revoke.ts`): in one transaction it sets `licenses.revokedAt` (conditional on still being live, so a concurrent revoke loses cleanly), inserts the `revocations` row, and appends the `license.revoked` audit entry. Only **after** that commit does `publish()` push `{type: "revoke"}` over `/api/events` — no viewer wipes for an uncommitted change (threat model T-13).
 
 **The viewer wipes.** Bob's page holds an SSE subscription (cap 5 per user, T-32). On `revoke` it ends the view, has the Worker drop its keys (`wipe` message) before terminating it, and blanks the rendering. Tier E in the agent does the same through its key holder.
 

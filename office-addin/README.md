@@ -1,7 +1,8 @@
 # office-addin
 
-plan.md §7 (milestone 7): the Word and PowerPoint add-ins, plus an Office-independent core
-they share. **Both are verified in their Office app by script; the UI blocking checks are still by hand.**
+plan.md §7 (milestone 7): the Word, PowerPoint and Outlook add-ins, plus an Office-independent
+core they share. **Word and PowerPoint are verified in their Office app by script; the UI blocking
+checks are still by hand. Outlook has not yet been run in real Outlook.**
 
 ```mermaid
 flowchart LR
@@ -12,12 +13,14 @@ flowchart LR
   subgraph vs["Builds with Visual Studio 2026 MSBuild<br/>+ the Office/SharePoint workload"]
     word["Rudrm.Word<br/>VSTO Word add-in<br/>(assembly/namespace Rudrm.WordAddIn)"]
     ppt["Rudrm.PowerPoint<br/>VSTO PowerPoint add-in<br/>(Rudrm.PowerPointAddIn)"]
+    outlook["Rudrm.Outlook<br/>VSTO Outlook add-in<br/>(Rudrm.OutlookAddIn)"]
   end
   agent(["rudrm-agent pipe-server"])
 
   smoke --> core
   word --> core
   ppt --> core
+  outlook --> core
   core -- "named pipe rudrm-agent.#lt;USERNAME#gt;" --> agent
 ```
 

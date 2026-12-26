@@ -22,7 +22,7 @@ She runs the installer and starts the machine. Nothing else is asked of her: the
 ## What Alice gets back
 
 - Tray: `Waiting for approval` with a code, then `Enrolled` or `Rejected by an administrator`.
-- Tier E items show the managed-only page. There is no path from a refused or never-enrolled PC to a Tier E lease: `authenticateDevice` requires an active device row (`server/server/utils/device-auth.ts:188-198`).
+- Tier E items show the managed-only page. There is no path from a refused or never-enrolled PC to a Tier E lease: `authenticateDevice` requires an active device row (`server/server/utils/device-auth.ts`).
 - **Tier D is untouched.** Her person certificate still signs in by mTLS, and addressed Tier D items open in the browser as usual — that is the subject of the next sub-scenario ([Bob sends Alice content](/scenarios/no-tpm#bob-sends-alice-content-to-view-on-this-pc)).
 
 ## The three views
@@ -52,8 +52,8 @@ Activity — the decision path:
 
 Bob creates an item addressed to Alice, allowed on Tier D only (or E+D, where she picks D). On this PC the item opens **in the browser tab** through the ordinary Tier D flow:
 
-1. `POST /api/license` with tier D succeeds — no device proof is required for Tier D (`server/server/api/license.post.ts:72-85`). The license is bound to Alice's person certificate.
-2. The Worker makes a fresh ML-KEM-768 key pair; `POST /api/lease` re-checks access, window, and the tier's View right, then wraps the segment DEKs to that key with an HKDF key bound to the new leaseId. Tier D leases are capped at 300 s (`server/server/utils/lease-core.ts:159-165, 200-246`).
+1. `POST /api/license` with tier D succeeds — no device proof is required for Tier D (`server/server/api/license.post.ts`). The license is bound to Alice's person certificate.
+2. The Worker makes a fresh ML-KEM-768 key pair; `POST /api/lease` re-checks access, window, and the tier's View right, then wraps the segment DEKs to that key with an HKDF key bound to the new leaseId. Tier D leases are capped at 300 s (`server/server/utils/lease-core.ts`).
 3. Segments come from `GET /api/segment/:id?leaseId=`; text renders through the per-lease scrambled font inside a closed shadow root, images are drawn on canvas with the viewer's watermark burned in. Copy/cut and browser shortcuts are blocked in the page, and blur/hide clears the rendering.
 
 What Alice **cannot** do here is everything that needs the device: there is no Tier E view and no protected viewer (the agent has no enrolled key to attest with), and Office clips need the pipe server talking to an enrolled device service — a request that cannot be signed is refused. Screenshots are not blocked on Tier D; that is the honest limit of deterrence ([Honest limits](/guide/limits)).

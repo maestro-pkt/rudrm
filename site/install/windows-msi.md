@@ -12,7 +12,7 @@ running it by hand. Pick what the person needs:
 | Choice | Feature                      | What the person can do                              | What gets installed                                                                                 |
 | ------ | ---------------------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | **A**  | `TierD`                      | View Tier D content in Chrome or Edge               | Settings (server address) and the RUDRM CA. Nothing else                                            |
-| **B**  | `TierD` + `Office`           | A, plus copy clips into Word and PowerPoint         | The agent, the device service, both add-ins                                                         |
+| **B**  | `TierD` + `Office`           | A, plus copy clips into Word and PowerPoint, and read them in Outlook | The agent, the device service, the Word, PowerPoint and Outlook add-ins |
 | **C**  | `TierD` + `Office` + `TierE` | B, plus open Tier E content in the protected viewer | The browser host registration, the `rudrm://` link handler, and (when set up) the browser extension |
 
 **Pictures in PowerPoint.** PowerPoint can only insert a picture from a file, so the `Office`

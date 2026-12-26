@@ -10,7 +10,7 @@ within those rules, with the creator deciding each ask. It protects text, images
 or video) with post-quantum cryptography. People sign in with certificates, not passwords.
 
 Readers use Chrome or Edge, and can clip into Word or PowerPoint where an add-in keeps protecting
-the content.
+the content. An Outlook add-in for reading protected clips is built, but not yet run in real Outlook.
 
 ## How this was built
 
@@ -128,7 +128,7 @@ server/         Web app and API (Nuxt 4)
   server/         api/, middleware/, utils/, db/
 agent/          rudrm-agent and device service (Rust)
 extension/      Browser extension (Manifest V3)
-office-addin/   Word and PowerPoint add-ins (C#)
+office-addin/   Word, PowerPoint and Outlook add-ins (C#)
 pki/            Test certificate authorities
 deploy/         Docker Compose, logging, policy templates, Windows installer
 tests/          Unit, API and browser tests

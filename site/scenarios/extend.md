@@ -10,7 +10,7 @@ His addressed item's window has passed (or a share to him expired). He opens **S
 
 ## Behind the scenes
 
-**Only time-ended access qualifies.** `POST /api/extension-requests` (`server/server/api/extension-requests/index.post.ts:27-80`) refuses everything else: revoked shares (&quot;this share was revoked, not timed out&quot;), removed recipients, inactive items, and access that is still live (&quot;hasn't timed out&quot;, 409). One open request per person and item (a partial unique index catches races). The creator is pushed an SSE `extension-request` event; the nav badge counts pending requests live.
+**Only time-ended access qualifies.** `POST /api/extension-requests` (`server/server/api/extension-requests/index.post.ts`) refuses everything else: revoked shares (&quot;this share was revoked, not timed out&quot;), removed recipients, inactive items, and access that is still live (&quot;hasn't timed out&quot;, 409). One open request per person and item (a partial unique index catches races). The creator is pushed an SSE `extension-request` event; the nav badge counts pending requests live.
 
 **Per-path approval.** The creator decides (`[id]/decide.post.ts`): approve with a date (1 minute to 1 year out), decline, or later **End now**. An approval moves only the requested path (`server/server/utils/extensions.ts`): a *recipient* approval extends Bob's addressed access only; a *share* approval moves only that share's `notAfter` — which may then run past the item's window. This per-path rule (T-22) replaced an earlier version where any approval extended every path Bob had. Decisions are conditional on the expected status (a second answer is a 409) and audited (`extension.requested/approved/declined/ended`).
 

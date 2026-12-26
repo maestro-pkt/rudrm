@@ -35,8 +35,8 @@ flowchart LR
 | ------------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | ~~KEK in the HSM (T-11)~~ **Built for KMIP**      | `server/server/utils/kms.ts`, `kmip.ts`                                     | `KMS_PROVIDER=kmip`: a KMIP server wraps the DEKs; put it in front of the HSM. `npm run kms:rewrap` moves existing content. See [Key backends](/install/key-backends). A direct PKCS#11 backend isn't built.                                                                                   |
 | ~~License signing in the HSM~~ **Built for KMIP** | `server/server/utils/license-signer.ts`                                     | The KMS signs (ML-DSA-65); the server verifies against `LICENSE_SIGNING_CERT`. Your HSM must do ML-DSA for the key to be in hardware.                                                                                                                                                                          |
-| Trusted issuers by config                         | `server/server/middleware/mtls.ts` (`hierarchyFor()`), `server.mjs` (`ca:`) | The issuer CNs of the test PKI are hard-coded. Read a list of trusted issuing CAs, matched by key ID or fingerprint, from configuration.                                                                                                                                                                       |
-| Revocation from the CA                            | `server/server/utils/crl.ts`                                                | Reads CRL files from `PKI_OUT`. Fetch from each issuer's CDP on a schedule, and/or query OCSP.                                                                                                                                                                                                                 |
+| ~~Trusted issuers by config~~ **Built** | `server/server/utils/trust.ts`, `server.mjs` (`ca:`) | The trusted issuing CAs come from `generations.json` in the trust directory (`CLASSICAL_TRUST_DIR` in Compose, `CLASSICAL_PKI_DIR` for the server), next to their certificates and CRLs. |
+| Revocation from the CA | `server/server/utils/crl.ts` | Reads CRL files from the trust directory again whenever they change. `trust-sync` or a scheduled job has to copy them there: the server doesn't fetch from a CDP or query OCSP. |
 | TPM key attestation (T-15) | `agent/src/attestation.rs`, `server/utils/{attestation,ek-cert,boot-log}.ts` | Built. Set `DEVICE_ATTESTATION` (`report`, then `require`) and fill `DEVICE_EK_CA_DIR` with your TPM makers' certificates ([Enroll a device](/configure/devices)). Not yet run with the installed service on a fleet PC. |
 | Signed agent binaries                             | `deploy/msi`                                                                | The MSI installs the `RudrmDevice` service and the per-user pipe server, but neither the exe nor the MSI is Authenticode-signed. Sign both with the organization's certificate.                                                                                                                                |
 
@@ -54,7 +54,9 @@ and runs everything on one flat network. Instead:
    | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
    | `DATABASE_URL`                                               | Postgres with its own user and `sslmode=require`                                                                        |
    | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | A private bucket; turn on versioning and server-side encryption                                                         |
-   | `PKI_OUT`                                                    | Directory holding the server cert/key and CA bundles, in the layout `server.mjs` expects (until step 2's config change) |
+   | `PKI_OUT` | Directory holding the post-quantum CA files (`pq/`) |
+   | `CLASSICAL_PKI_DIR` | The trust directory: `generations.json`, `ca-bundle.pem`, and each issuing CA's certificate and CRL |
+   | `SERVER_TLS_DIR` | Directory holding `server.crt` and `server.key` |
    | `PORT` / `HOST`                                              | 8443 / 0.0.0.0                                                                                                          |
    | `RATE_LIMIT_BURST`, `RATE_LIMIT_PER_MIN`                     | Defaults 60 / 120 per cert and route group                                                                              |
    | `KMS_PROVIDER`                                               | `kmip` ([Key backends](/install/key-backends))                                                          |
@@ -65,9 +67,9 @@ and runs everything on one flat network. Instead:
    Don't set `TLS_ALLOW_CLASSICAL_KEX`. It's for debugging only.
 
 3. **Schema:** `npm run db:migrate` as a release step, before the new version starts.
-4. **First admin:** `db:seed` loads the _test_ people, so don't run it in production. Insert the
-   first admin user and their certificate fingerprint once, by SQL or a one-off script that
-   calls `insertUserWithNumber()`. Add everyone else under Admin → People.
+4. **First admin:** run `npm run db:seed` once with `SEED_ADMIN_CERT` naming the person's certificate
+   (PEM, no key). Without that variable it loads the _test_ people, so never run it that way in
+   production. Add everyone else under Admin → People.
 5. **Single replica**, restarted by the orchestrator on failure. Health check: a TCP check on
    8443, or the log line `RUDRM listening`.
 
@@ -88,8 +90,8 @@ and runs everything on one flat network. Instead:
 
 | Task                           | How                                                                                                                                                                                                                                                        |
 | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Add a person                   | The enterprise CA issues the cert (auto-enrollment). The admin adds the person and enrolls the cert under Admin → People, or the mapping does it on first use (step 2).                                                                                      |
-| Remove a person                | Admin → People → Remove (disables them, revokes their certs, devices and licenses in the database). Also revoke the cert at the CA.                                                                                                                        |
+| Add a person                   | The enterprise CA issues the cert (auto-enrollment). The admin adds the person and enrolls the cert under Admin → People.                                                                                      |
+| Remove a person                | Admin → People → Remove (disables them, revokes their certs and licenses in the database). Also revoke the cert at the CA, and retire their PC under Admin → Devices if it should be shut out.                                                                                                                        |
 | Lost or stolen PC              | Retire the device under Admin → Devices. It can no longer attest or lease, and its licenses are revoked at once. If it had a company machine certificate, revoke that at your CA too.                                                                                                                                          |
 | Rotate the license-signing key | Create a new key in the KMS, issue its cert from the PQ CA, set `KMIP_LICENSE_KEY_ID` and `LICENSE_SIGNING_CERT`, restart. The server verifies against the current cert only, so licenses signed by the old key stop verifying and clients fetch new ones. |
 | Rotate the KEK                 | Create a new key in the KMS and set `KMIP_KEK_ID`. Old DEKs keep opening (each records its key id); `npm run kms:rewrap -- --all` moves them, then retire the old key.                                                                                     |

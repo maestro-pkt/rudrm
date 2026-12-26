@@ -91,6 +91,6 @@ unknown"; add `--ssl-no-revoke`. Browsers don't have this problem.
   nonces live in one process's memory. That needs a shared broker (e.g. Redis) first.
 
 Tests: `p9-proxy.test.ts` (P9-56, P9-57). The whole API suite also runs through the proxy:
-`DRM_SERVER=https://localhost:443 npm test` from `tests/`.
+`DRM_MANAGED=1 DRM_SERVER=https://localhost:443 npm test` from `tests/`.
 
 ---

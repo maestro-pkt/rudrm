@@ -15,7 +15,7 @@ quote and key attestation are optional server checks. See [What's not here](#wha
 | --- | --- | --- | --- |
 | `device-service` (`RudrmDevice`) | SYSTEM service | The MSI, at boot | Holds the device key, signs, enrolls the PC |
 | `viewer` | The signed-in person | The browser extension | Shows Tier E content in a capture-excluded window |
-| `pipe-server` | The signed-in person | Sign-in (MSI Run entry) | Serves Word and PowerPoint |
+| `pipe-server` | The signed-in person | Sign-in (MSI Run entry) | Serves Word, PowerPoint and Outlook |
 | `native-host` | The signed-in person | Chrome or Edge | Relays the extension's `open-viewer` request |
 | `attest` | You | A shell | One attestation, for testing |
 
@@ -103,8 +103,8 @@ E licenses and leases need that token, from the same device (`server/server/util
 
 ## Configuration
 
-Every subcommand except `attest` reads its settings (`DeviceId`, `DeviceKey`, `Server`,
-`CaBundle`) through `config::resolve` in `src/config.rs`:
+Every subcommand reads its settings (`DeviceId`, `DeviceKey`, `Server`, `CaBundle`) through
+`config::resolve` in `src/config.rs`. For `attest` and `native-host`, a flag on the command line wins.
 
 1. A file named by `--config` or `RUDRM_AGENT_CONFIG`. If one is given, only that file is used.
 2. Otherwise each setting comes from the first place that has it:
@@ -247,7 +247,7 @@ is documented in `src/pipe.rs`. The ops are `hello`, `pending`, `redeem`, `open`
 Outlook reader's redeem+lease in one call) and `close`.
 
 - **Who may connect:** the pipe's DACL allows only the current user and SYSTEM, remote clients
-  are rejected, and the client process must be Word or PowerPoint signed by Microsoft
+  are rejected, and the client process must be Word, PowerPoint or Outlook signed by Microsoft
   (`src/authenticode.rs`, no revocation lookup). `--allow-any-client` lifts the last check for
   testing with `pipe-call`; such a pipe server can't use the device service, so it needs a
   `DeviceKey` file.
@@ -330,6 +330,6 @@ Tier E content in its own window instead of protecting the browser's.
 - **rustls can't present an ML-DSA client certificate.** `reqwest::Identity::from_pem` on the
   device key and certificate fails with "failed to parse private key as RSA, ECDSA, or EdDSA".
   So device authentication signs a nonce at the application layer instead of using mTLS. On the
-  server that means the exact-path exemptions in `server/server/middleware/mtls.ts` (`/api/attest`,
-  `/api/attest/nonce`) and the `certs.publicKeySpkiDer` column. The clip routes need the
+  server that means the exact-path exemptions in `server/server/middleware/mtls.ts`
+  (`DEVICE_SIGNED_PATHS`: the attest and enroll routes) and the device's stored public key. The clip routes need the
   person's ECDSA cert over mTLS as well as the device signature (since 2026-12-10).

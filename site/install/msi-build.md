@@ -1,7 +1,7 @@
 # Build the MSI
 
-`build-msi.ps1` builds `out\rudrm-<version>.msi` from Release builds of rudrm-agent and the Word and
-PowerPoint add-ins (`-NoBuild` to skip rebuilding). It needs WiX 7 (`dotnet tool install --global
+`build-msi.ps1` builds `out\rudrm-<version>.msi` from Release builds of rudrm-agent and the Word,
+PowerPoint and Outlook add-ins (`-NoBuild` to skip rebuilding). It needs WiX 7 (`dotnet tool install --global
 wix`). WiX 7 refuses to build until you accept its Open Source Maintenance Fee EULA
 (`wix eula accept wix7`, once per machine); the script doesn't do that for you. On the dev machine
 it was accepted on 2026-12-08, at the user's request.
@@ -17,7 +17,7 @@ It installs into `Program Files\RUDRM`, per machine:
 - `com.rudrm.agent.json`, the native messaging host manifest, registered for Chrome and Edge
   under `HKLM\SOFTWARE\{Google\Chrome,Microsoft\Edge}\NativeMessagingHosts\com.rudrm.agent`. Its
   `path` is relative (`rudrm-agent.exe`). It allows only the helper extension's fixed ID.
-- The Word and PowerPoint add-ins (`Word\`, `PowerPoint\`), registered for all users under
+- The Word, PowerPoint and Outlook add-ins (`Word\`, `PowerPoint\`, `Outlook\`), registered for all users under
   `HKLM\SOFTWARE\Microsoft\Office\<app>\Addins`, with `LoadBehavior` 3.
 - Optional agent defaults in `HKLM\SOFTWARE\RUDRM\Agent`, from properties:
 
@@ -88,7 +88,9 @@ unset on real machines.
   the dev machine that's a self-signed certificate, so each user gets Office's trust prompt. For
   production, sign with a real code-signing certificate and push it to Trusted Publishers by
   policy.
-- **Install the browser extension.** That's `ExtensionInstallForcelist`, in `deploy/policy`.
+- **Contain the browser extension.** If it was built with a store extension ID and Tier E is chosen,
+  it writes the `ExtensionInstallForcelist` policy (unless `WRITEBROWSERPOLICY=0`), and the browser
+  installs the extension from the store. Otherwise use the templates in `deploy/policy`.
 - **Authenticode-sign** `rudrm-agent.exe` or the MSI.
 
 **Verified (2026-12-08):**
@@ -101,7 +103,7 @@ unset on real machines.
 **Not verified:** installing it. Installing changes the machine (HKLM, Program Files, Office), so
 do it on a test machine or VM. Then check:
 
-- the add-ins load in Word and PowerPoint;
+- the add-ins load in Word, PowerPoint and Outlook;
 - `chrome://extensions` shows the helper talking to the agent;
 - the Run entry starts the pipe server at sign-in;
 - uninstall removes it all.

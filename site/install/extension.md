@@ -52,7 +52,7 @@ before every lease (`server/server/utils/tier-e.ts`).
 - `com.rudrm.agent.json`: the native-messaging host manifest. It allows the extension ID
   and names `rudrm-agent.exe` by a relative path, so it works from the folder rudrm-agent is
   installed in.
-- `offscreen/` (if present): an unused stub from milestone 6, when Tier E decryption was planned
+- `offscreen/`: an unused stub from milestone 6, when Tier E decryption was planned
   for an offscreen document. Tier E keys never live in the browser at all — the protected
   viewer holds them in rudrm-agent (`key-holder.ts`); the in-page Worker is Tier D only.
 

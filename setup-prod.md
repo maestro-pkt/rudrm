@@ -7,16 +7,13 @@ setup, so follow these steps by hand.
 ## Read first
 
 - **RUDRM has had no independent security review.**
-- **The CRL reader has a size limit.** It fails on a revocation list with roughly 10,000 or more
-  entries (`server/server/utils/crl.ts`; tested with 12,000). If your issuing CA's CRL is that large,
-  that code must be fixed first, or issue RUDRM's users from a CA with a smaller list.
 - **Delta and partitioned CRLs aren't read.** Only one full CRL per issuing CA counts, so a revocation
   takes effect when the next full CRL is published.
 - **Certificates are enrolled one at a time.** Every renewal changes the certificate, and the new
   `.crt` must be added in RUDRM. Long-lived certificates, or a plan for renewals, matter with
   auto-enrollment.
-- The Compose files build the server on the host from the source tree. There is no prebuilt image, and
-  the server runs as a single instance.
+- The Compose files build the server on the host from the source tree (`deploy/release.ps1` can publish
+  an image, but none of them uses it), and the server runs as a single instance.
 - Tier E (capture blocking, device attestation, Office add-ins) is Windows only.
 
 More: [PKI for production](site/install/production-pki.md) and
@@ -345,4 +342,4 @@ Then set `COMPOSE_FILE=docker-compose.yml,docker-compose.prod.yml` and
 | A certificate renews | The person adds the new `.crt` under **My certificate** while the old one works; otherwise an administrator enrolls it |
 | A CA is replaced | Add it to `ca-bundle.pem`, `generations.json` and the CRL sync before it issues anything |
 | Server certificate renews | Replace `tls/server.crt` and `server.key` |
-| Always | Watch CRL expiry and size; back up `data/`, and the keys separately |
+| Always | Watch CRL expiry; back up `data/`, and the keys separately |

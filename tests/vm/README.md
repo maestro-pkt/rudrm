@@ -2,8 +2,8 @@
 
 Two scripts that stand up a disposable machine holding one person's RUDRM keys, already
 installed, and tear it down again. Both reach the server running on this machine as
-`https://drm.local:8443`, so start the stack first (`docker compose up -d` in
-`deploy/`).
+`https://drm.local:8443`, so start the stack first, with that port published (in `deploy/`:
+`docker compose -f docker-compose.yml -f docker-compose.debug.yml up -d`).
 
 | Script              | Machine                                                                    | Use it for                                                             |
 | ------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -88,8 +88,8 @@ a random password, which is also kept in `%LOCALAPPDATA%\RUDRM-test-vms\rudrm-wi
 
 - **Edge must be 131 or later** for the X25519MLKEM768 key exchange, which is the only one the
   server accepts. An older ISO's Edge updates itself once the VM is online.
-- **Tier E needs more than the MSI.** It also needs an enrolled device key
-  (`site/configure/people.md`), and the browser extension pushed by policy
+- **Tier E needs more than the MSI.** It also needs an enrolled device
+  (`site/configure/devices.md`), and the browser extension pushed by policy
   (`deploy/msi/README.md`). The script doesn't do either. The device service's checks are
   `tests/manual/agent-service.ps1` (test plan P9-65 to P9-69).
 

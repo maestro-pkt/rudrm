@@ -112,9 +112,9 @@ shortcut. Harden it:
   Luna, Entrust nShield, and Utimaco firmware, or a cloud KMS with ML-DSA signing. Don't run
   production issuance with `openssl ca` and an on-disk key.
 - **License-signing key**: the server signs every license with it, so it's the highest-value
-  key in the system. Move it into the same HSM/KMS and sign through its API. Swap the loader
-  in `license-token.ts` for the KMS call, like `kms.ts`'s `wrapKey`/`unwrapKey` boundary for
-  content keys. (Plan.md §2's file-backed dev KEK has the same production requirement.)
+  key in the system. Move it into the same HSM/KMS as the KEK: with `KMS_PROVIDER` (or
+  `LICENSE_SIGNER`) set to `kmip` or `openbao`, the server signs through the key server and never
+  holds the key ([Key backends](/install/key-backends)).
 - **Devices** (Windows `rudrm-agent` only): no certificate. The device service makes its keys in
   the **TPM**, never exported (plan.md §6), and the server enrolls them. A PC with a
   verified TPM (`DEVICE_ATTESTATION`) or a company machine certificate is admitted at once; an
