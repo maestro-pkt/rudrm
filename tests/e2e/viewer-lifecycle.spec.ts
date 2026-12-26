@@ -97,13 +97,12 @@ test.describe("viewer lease lifecycle", { tag: "@slow" }, () => {
 
   test("P9-24 a refused renewal ends the view", async ({ as }) => {
     test.setTimeout(120_000);
-    // Turning View off doesn't revoke the license (nothing is pushed); the next lease is refused (T-02).
+    // Editing the item would push a revoke (P9-111). A push can be missed, so View is turned off
+    // behind the server's back here: only the next lease can tell the page (T-02).
     const id = await create({ title: "Lifecycle: View turned off", leaseTtlDefaultSeconds: 60 });
     const page = await as("bob", { quiet: true });
     await open(page, id);
-    const policies = fixture("text-basic.json").policies.map((p: { tier: string }) => (p.tier === "D" ? { ...p, canView: false } : p));
-    const r = await http("alice", "PATCH", `/api/content/${id}`, { policies });
-    expect(r.status, `patch: ${JSON.stringify(r.data)}`).toBe(200);
+    psql(`update policies set can_view = false where content_id = '${id}' and tier = 'D'`);
     await closed(page, 70_000);
     const s = await pageState(page);
     expect(s.ended).toBe(true);

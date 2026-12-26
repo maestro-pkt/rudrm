@@ -597,7 +597,7 @@ Viewer lease life (T-07), scripted in Chrome by `node tests/manual/viewer-lifecy
 | P9-21 | After that, refocusing the page re-renders nothing and sends no requests                                  |
 | P9-22 | With a 60 s lease, the page renews by itself (a second lease row, `renewal_count` 1) and stays open       |
 | P9-23 | When the item's window closes, the page closes itself ("has expired"), with no page errors                |
-| P9-24 | alice turns View off for tier D (no revoke is pushed); the next renewal is refused and the page closes    |
+| P9-24 | View is turned off in the database, so nothing is pushed; the next renewal is refused, the page closes    |
 
 Tier E end to end (T-17, T-19, T-20), scripted by `node tests/manual/viewer-tier-e.mjs` (about
 3 minutes, headed: windows open on the desktop, and a full-screen magenta backdrop flashes up for

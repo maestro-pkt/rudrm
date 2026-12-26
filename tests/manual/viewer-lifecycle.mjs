@@ -124,16 +124,15 @@ try {
     await page.close();
   }
 
-  // ---- P9-24: a refused renewal ends the view. Turning View off doesn't
-  // revoke the license (nothing is pushed); the next lease is refused (T-02).
+  // ---- P9-24: a refused renewal ends the view. Editing the item
+  // would push a revoke (P9-111). A push can be missed, so View is turned off in
+  // the database: only the next lease can tell the page (T-02).
   {
     const id = await create({ title: "Lifecycle: View turned off", leaseTtlDefaultSeconds: 60 });
     const page = await context.newPage();
     await page.goto(`${SERVER}/viewer/${id}`);
     await page.locator(".viewer-toolbar").waitFor({ state: "visible", timeout: 30000 });
-    const policies = fixture("text-basic.json").policies.map((p) => (p.tier === "D" ? { ...p, canView: false } : p));
-    const r = await http("alice", "PATCH", `/api/content/${id}`, { policies });
-    if (r.status !== 200) throw new Error(`patch: HTTP ${r.status} ${JSON.stringify(r.data)}`);
+    psql(`update policies set can_view = false where content_id = '${id}' and tier = 'D'`);
     await page.getByRole("heading", { name: "This item is closed" }).waitFor({ timeout: 70_000 });
     const s = await pageState(page);
     check("P9-24 a refused renewal ends the view", s.ended && !s.surfaceVisible && /viewing isn't allowed/.test(s.reason), `"${s.reason}"`);
