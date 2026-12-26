@@ -12,11 +12,22 @@ or video) with post-quantum cryptography. People sign in with certificates, not 
 Readers use Chrome or Edge, and can clip into Word or PowerPoint where an add-in keeps protecting
 the content.
 
-## Built with AI assistance
+## How this was built
 
-AI was used to develop both RUDRM and the RUDRM PKI, the certificate authority built for it. I have
-more than 30 years of experience building software systems, large and small. I guided and evaluated
-what the AI produced. Neither project has had an independent security review.
+AI wrote much of RUDRM and the RUDRM PKI. The judgment about what to build, and
+what to accept, was mine.
+
+I have been building software systems, large and small, for more than 30 years.
+I brought that experience to these two: I directed the work, questioned the
+results and decided what stayed. For the PKI, each phase started from a plan I
+approved, with an exit test to meet. The PKI documentation records the
+[threats and accepted risks](https://pki-docs.rudrm.org/threat-model.html) and
+[what was tested, including the caveats](https://pki-docs.rudrm.org/proofs.html), so
+you don't have to take my word for it.
+
+Neither project has had an independent security review. Weigh that before you
+trust either one with anything that matters. If you can review them, I'd welcome
+it.
 
 What RUDRM is built from: the [software bill of materials](site/security/sbom.md).
 
