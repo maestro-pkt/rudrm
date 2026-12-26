@@ -46,6 +46,7 @@ export interface Rights {
   canShare: boolean;
   canShareWhole: boolean;
   canRequestPrint: boolean;
+  canAnnotate: boolean;
 }
 export const RIGHT_LABELS: [keyof Rights, string][] = [
   ["canView", "View"],
@@ -55,6 +56,7 @@ export const RIGHT_LABELS: [keyof Rights, string][] = [
   ["canShare", "Share a part"],
   ["canShareWhole", "Share all of it"],
   ["canRequestPrint", "Ask to print"],
+  ["canAnnotate", "Annotate"],
 ];
 
 export interface RulesForm {
@@ -73,7 +75,8 @@ export interface RecipientRow {
   ttlMinutes: number | null; // null: the item's default
 }
 
-const noRights = (): Rights => ({ canView: true, canClipWord: false, canClipPpt: false, canClipOutlook: false, canShare: false, canShareWhole: false, canRequestPrint: false });
+/** What a new item allows: viewing, and annotating, which is private to the viewer. */
+const startRights = (): Rights => ({ canView: true, canClipWord: false, canClipPpt: false, canClipOutlook: false, canShare: false, canShareWhole: false, canRequestPrint: false, canAnnotate: true });
 
 export function defaultRules(): RulesForm {
   const now = new Date();
@@ -84,16 +87,16 @@ export function defaultRules(): RulesForm {
     leaseTtlMinutes: 10,
     offlineGraceMinutes: 0,
     allowedTiers: ["E", "D"],
-    rights: { E: noRights(), D: noRights() },
+    rights: { E: startRights(), D: startRights() },
   };
 }
 
 export function rulesFromMeta(meta: any): RulesForm {
-  const rights = { E: noRights(), D: noRights() } as Record<Tier, Rights>;
+  const rights = { E: startRights(), D: startRights() } as Record<Tier, Rights>;
   for (const p of meta.policies ?? []) {
     rights[p.tier as Tier] = {
       canView: p.canView, canClipWord: p.canClipWord, canClipPpt: p.canClipPpt, canClipOutlook: p.canClipOutlook,
-      canShare: p.canShare, canShareWhole: p.canShareWhole, canRequestPrint: !!p.canRequestPrint,
+      canShare: p.canShare, canShareWhole: p.canShareWhole, canRequestPrint: !!p.canRequestPrint, canAnnotate: p.canAnnotate ?? true,
     };
   }
   return {

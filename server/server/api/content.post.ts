@@ -32,6 +32,7 @@ interface PolicyRightsInput {
   canShare?: boolean;
   canShareWhole?: boolean;
   canRequestPrint?: boolean;
+  canAnnotate?: boolean;
 }
 
 interface RecipientInput {
@@ -273,6 +274,7 @@ export default defineEventHandler(async (event) => {
           canShare: p.canShare ?? false,
           canShareWhole: p.canShareWhole ?? false,
           canRequestPrint: p.canRequestPrint ?? false,
+          canAnnotate: p.canAnnotate ?? true,
         })),
       );
     }

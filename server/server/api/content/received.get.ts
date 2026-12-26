@@ -9,6 +9,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { defineEventHandler } from "h3";
 import { db } from "../../db";
 import { content, contentRecipients, users } from "../../db/schema";
+import { layersKeptUntil } from "../../utils/annotations";
 import { requireUser } from "../../utils/auth";
 import { pageParams } from "../../utils/paging";
 import { approvedExtensionsFor, latestRequestsBy } from "../../utils/extensions";
@@ -50,6 +51,7 @@ export default defineEventHandler(async (event) => {
   // (utils/extensions.ts); the latest request lets the inbox show "asked".
   const ext = await approvedExtensionsFor(caller.userId, rows.map((r) => r.contentId));
   const { byContent } = await latestRequestsBy(caller.userId);
+  const kept = await layersKeptUntil(caller.userId, rows.map((r) => r.contentId));
   const now = new Date();
   const page = rows.map(({ contentStatus, ...r }) => {
     const extendedUntil = ext.get(r.contentId);
@@ -60,6 +62,7 @@ export default defineEventHandler(async (event) => {
       ...r,
       canRequestExtension: closed && req?.status !== "pending",
       extendedUntil: extendedUntil && extendedUntil > r.notAfter ? extendedUntil : null,
+      annotationsKeptUntil: kept.get(r.contentId) ?? null,
       extensionRequest: req ? { id: req.id, status: req.status, createdAt: req.createdAt } : null,
       status:
         contentStatus === "revoked" ? "revoked"

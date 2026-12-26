@@ -9,6 +9,7 @@ import { createError, defineEventHandler } from "h3";
 import { db } from "../../db";
 import { content, shares, users } from "../../db/schema";
 import type { MtlsContext } from "../../middleware/mtls";
+import { layersKeptUntil } from "../../utils/annotations";
 import { pageParams } from "../../utils/paging";
 import { latestRequestsBy } from "../../utils/extensions";
 
@@ -57,11 +58,13 @@ export default defineEventHandler(async (event) => {
 
   // The latest extension request per share, so the inbox can say "asked".
   const { byShare } = await latestRequestsBy(mtls.userId);
+  const kept = await layersKeptUntil(mtls.userId, rows.map((r) => r.contentId));
   const now = new Date();
   const page = rows.map(({ contentStatus, ...r }) => {
     const req = byShare.get(r.shareId);
     return {
       ...r,
+      annotationsKeptUntil: kept.get(r.contentId) ?? null,
       extensionRequest: req ? { id: req.id, status: req.status, createdAt: req.createdAt } : null,
       // Only a share that ran out on an active item can be asked to be extended.
       canRequestExtension: !r.revokedAt && now > r.notAfter && contentStatus === "active" && req?.status !== "pending",
