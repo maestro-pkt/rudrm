@@ -32,7 +32,13 @@ export interface LeaseResponse {
   leaseId: string;
   kemCiphertext: string;
   segments: { segmentId: string; wrappedKey: string }[];
+  /** The person's own annotation layer on the item, if there is one. */
+  annotations?: { layerId: string; wrappedKey: string; keptUntil: string };
 }
+
+/** Every key in a lease. To a holder, the annotation layer is one more id to decrypt. */
+const leaseKeys = ({ segments, annotations: a }: LeaseResponse) =>
+  a ? [...segments, { segmentId: a.layerId, wrappedKey: a.wrappedKey }] : segments;
 
 export interface KeyHolder {
   readonly kind: "worker" | "agent";
@@ -88,7 +94,7 @@ export function workerKeyHolder(worker: Worker): KeyHolder {
         type: "lease-ready",
         leaseId: lease.leaseId,
         kemCiphertextB64: lease.kemCiphertext,
-        segments: lease.segments.map((s) => ({ segmentId: s.segmentId, wrappedKeyB64: s.wrappedKey })),
+        segments: leaseKeys(lease).map((s) => ({ segmentId: s.segmentId, wrappedKeyB64: s.wrappedKey })),
       });
       await ack;
     },
@@ -126,8 +132,8 @@ export function agentKeyHolder(): KeyHolder {
       return { clientKemPub: r.clientKemPub as MlKemJwk, deviceProof: r.deviceProof as DeviceProof };
     },
     async acceptLease(lease) {
-      const { leaseId, kemCiphertext, segments } = lease;
-      await agentBridge("tier-e-unwrap", { leaseId, kemCiphertext, segments });
+      const { leaseId, kemCiphertext } = lease;
+      await agentBridge("tier-e-unwrap", { leaseId, kemCiphertext, segments: leaseKeys(lease) });
     },
     async decrypt(segmentId, blob) {
       const r = await agentBridge("decrypt", { segmentId, blob: toBase64(blob) });

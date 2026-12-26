@@ -125,9 +125,9 @@ test.describe("Tier D viewer", () => {
 
     // Clip the first paragraph only: drag-select inside it, then Copy to Word.
     const box = (await page.locator(".viewer-surface > div").first().boundingBox())!;
-    await page.mouse.move(textLeft(box) + 5, box.y + 12);
+    await page.mouse.move(textLeft(box) + 5, box.y + 26);
     await page.mouse.down();
-    await page.mouse.move(textLeft(box) + 200, box.y + 12, { steps: 5 });
+    await page.mouse.move(textLeft(box) + 200, box.y + 26, { steps: 5 });
     await page.mouse.up();
     await clickMenuItem(page, "Copy to…", "Word");
     const msg = page.locator(".clip-message");

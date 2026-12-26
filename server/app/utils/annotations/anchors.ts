@@ -58,18 +58,18 @@ function domPoint(nodes: Text[], offset: number): [Text, number] | null {
 
 /** Measures the sheet. Make a new one after anything that moves text: it caches lines. */
 export class Measure {
-  private readonly origin: DOMRect;
   private readonly cache = new Map<HTMLElement, Line[]>();
-  constructor(sheet: HTMLElement, private readonly scale: number) {
-    this.origin = sheet.getBoundingClientRect();
-  }
+  /** @param scale the sheet's scale now: it changes with the window, as the sheet's place does with scrolling */
+  constructor(private readonly sheet: HTMLElement, private readonly scale: () => number) {}
 
   toSheet(clientX: number, clientY: number): { x: number; y: number } {
-    return { x: (clientX - this.origin.left) / this.scale, y: (clientY - this.origin.top) / this.scale };
+    const o = this.sheet.getBoundingClientRect();
+    const k = this.scale();
+    return { x: (clientX - o.left) / k, y: (clientY - o.top) / k };
   }
 
   private box(r: DOMRect): Box {
-    return { ...this.toSheet(r.left, r.top), w: r.width / this.scale, h: r.height / this.scale };
+    return { ...this.toSheet(r.left, r.top), w: r.width / this.scale(), h: r.height / this.scale() };
   }
 
   of(el: Element): Box {

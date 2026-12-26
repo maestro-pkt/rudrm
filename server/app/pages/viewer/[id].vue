@@ -53,6 +53,8 @@
 
 import { attestDevice, deviceStatusViaExtension, extensionPresent, hostInfo, inProtectedViewer, launchProtectedViewerLink, openInBrowserViaBridge, openProtectedViewer, protectedViewerLink } from "~/utils/drm-extension";
 import { sideText, watermarkStyle } from "~/utils/text-watermark";
+import type { Block } from "~/utils/annotations/anchors";
+import { createAnnotator, type Annotator } from "~/utils/annotations/annotator";
 import { buildSheet, type Sheet } from "~/utils/annotations/sheet";
 import { agentKeyHolder, workerKeyHolder, type KeyHolder } from "~/utils/key-holder";
 // Viewer for both tiers (plan.md §4/§5). Tier E (threat model T-19, T-20)
@@ -89,7 +91,7 @@ interface ContentMeta {
   imageWidth: number | null;
   imageHeight: number | null;
   metadata?: { tag: string; value: string }[];
-  policies: { tier: string; canView: boolean; canClipWord: boolean; canClipPpt: boolean; canClipOutlook: boolean; canShare: boolean; canShareWhole: boolean; canRequestPrint: boolean }[];
+  policies: { tier: string; canView: boolean; canClipWord: boolean; canClipPpt: boolean; canClipOutlook: boolean; canShare: boolean; canShareWhole: boolean; canRequestPrint: boolean; canAnnotate: boolean }[];
   yourShareRange?: { kind: "whole" } | { kind: "range"; startIndex: number; endIndex: number };
   segments: SegmentMeta[];
 }
@@ -348,8 +350,9 @@ async function sendPrintAsk() {
  * afterwards. The approval is spent before printing, so a failed print
  * dialog can't be retried with the same approval.
  * @param clean true = the watermarkless kind requested (`clean: true`)
+ * @param withAnnotations print the person's own annotations, inserted space and margins too
  */
-async function printNow(clean: boolean) {
+async function printNow(clean: boolean, withAnnotations = false) {
   const req = printReqs.value.find((r) => r.clean === clean && r.status === "approved");
   if (!req || printing.value) return;
   printing.value = true;
@@ -358,6 +361,7 @@ async function printNow(clean: boolean) {
     const res = await fetch(`/api/print-requests/${req.id}/use`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).statusMessage ?? `HTTP ${res.status}`);
     cleanPrint.value = clean;
+    printAnnotations = withAnnotations;
     await renderAll(false);
     await nextTick();
     window.print();
@@ -369,6 +373,25 @@ async function printNow(clean: boolean) {
     if (status.value === "ready") renderAll(false).catch((e) => console.error("re-render failed", e));
     await loadPrintReqs();
   }
+}
+
+// With annotations on the page, printing asks first whether to include them.
+const printChoiceOpen = ref(false);
+const printChoiceClean = ref(false);
+const printChoiceWith = ref(true);
+let printChosen = false;
+let printAnnotations = false;
+
+function startPrint(clean: boolean) {
+  if (!annotator.value?.state.count) return printNow(clean);
+  printChoiceClean.value = clean;
+  printChoiceWith.value = true;
+  printChosen = false;
+  printChoiceOpen.value = true;
+}
+/** Once the dialog is gone from the page, so it isn't printed. */
+function printAfterChoice() {
+  if (printChosen) printNow(printChoiceClean.value, printChoiceWith.value);
 }
 
 // Toolbar menus: Copy to…, Share with…, Print… (one popup each; the actions are the functions above).
@@ -394,11 +417,81 @@ const shareItems = computed(() => [
  */
 function printItem(clean: boolean, label: string) {
   const status = openPrint(clean)?.status;
-  if (status === "approved") return { label: `${label}: print now`, disabled: printing.value, command: () => printNow(clean) };
+  if (status === "approved") return { label: `${label}: print now`, disabled: printing.value, command: () => startPrint(clean) };
   if (status === "pending") return { label: `${label} (request sent)`, disabled: true };
   return { label: `${label}…`, command: () => openPrintAsk(clean) };
 }
 const printItems = computed(() => [printItem(false, "Protected document"), printItem(true, "Without watermark")]);
+
+// ----------------------------------------------------------- annotations
+// The person's own layer over the item (utils/annotations/annotator.ts), under
+// a key that came with the lease. Attached to the page after each render.
+const annotator = shallowRef<Annotator | null>(null);
+const annotationList = ref<HTMLDivElement | null>(null);
+const annotationMessage = ref("");
+const deleteAllOpen = ref(false);
+const deleteAllBusy = ref(false);
+const deleteAllError = ref("");
+// Shown on the closing page: what became of the annotations.
+const endedAnnotations = ref("");
+let layerId: string | undefined;
+
+/** Fetch and decrypt the layer. The item is shown either way; without its layer, annotating is off. */
+async function loadAnnotations() {
+  const a = createAnnotator({
+    leaseId: () => leaseId,
+    selection: selectedSegmentRange,
+    clearSelection: () => (shadow as any)?.getSelection?.()?.removeAllRanges(),
+    list: () => annotationList.value,
+    readOnly: !viewPolicy.value?.canAnnotate,
+  });
+  try {
+    const get = async () => {
+      const res = await fetch(`/api/annotations?leaseId=${leaseId}`);
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).statusMessage ?? `HTTP ${res.status}`);
+      return (await res.json()) as { layerId: string | null; blob: string | null };
+    };
+    let layer = await get();
+    // Made in another window since this lease was granted: a new lease has its key.
+    if (layer.layerId && layer.layerId !== layerId) {
+      await requestLease(leaseId);
+      layer = await get();
+    }
+    if (layer.layerId && layer.blob && keys) {
+      const blob = Uint8Array.from(atob(layer.blob), (c) => c.charCodeAt(0));
+      a.load(JSON.parse(new TextDecoder().decode(await keys.decrypt(layer.layerId, blob))));
+    }
+    annotator.value = a;
+  } catch (err) {
+    annotationMessage.value = `Your annotations couldn't be loaded: ${(err as Error).message}. Reload the page to try again.`;
+  }
+}
+
+/** The rendered blocks, in reading order, as annotations see them. */
+function annotationBlocks(): Block[] {
+  if (!textBody || !contentMeta.value) return [];
+  const block = (segs: SegmentMeta[], el: HTMLElement): Block => {
+    const sorted = [...segs].sort((a, b) => a.segmentIndex - b.segmentIndex);
+    return { ids: sorted.map((s) => s.id), el, picture: segs[0]!.kind === "image_tile", index: sorted[0]!.segmentIndex };
+  };
+  if (contentMeta.value.contentType === "document") return docBlocks.map((b) => block(b.segs, b.el!));
+  if (contentMeta.value.contentType === "image") return [block(contentMeta.value.segments, textBody.querySelector<HTMLElement>(".pic")!)];
+  return [...textBody.querySelectorAll<HTMLElement>("[data-segment-index]")].map((el) =>
+    block([contentMeta.value!.segments.find((s) => s.segmentIndex === Number(el.dataset.segmentIndex))!], el));
+}
+
+async function deleteAllAnnotations() {
+  deleteAllBusy.value = true;
+  deleteAllError.value = "";
+  try {
+    await annotator.value?.deleteAll(contentId);
+    deleteAllOpen.value = false;
+  } catch (err) {
+    deleteAllError.value = `Not deleted: ${(err as Error).message}`;
+  } finally {
+    deleteAllBusy.value = false;
+  }
+}
 
 const textHost = ref<HTMLDivElement | null>(null);
 const canvas = ref<HTMLCanvasElement | null>(null);
@@ -635,6 +728,7 @@ let renderGen = 0;
 async function renderAll(fromCache: boolean) {
   if (!contentMeta.value) return;
   const gen = ++renderGen;
+  annotator.value?.detach();
   if (shadow) shadow.innerHTML = "";
   const ctx = canvas.value?.getContext("2d");
   ctx?.clearRect(0, 0, canvas.value!.width, canvas.value!.height);
@@ -660,6 +754,13 @@ async function renderAll(fromCache: boolean) {
     if (gen !== renderGen) return;
     await render(seg, plaintext);
   }
+  if (gen === renderGen) attachAnnotations();
+}
+
+/** Put the person's annotations on the page just drawn. A print has them only if they chose so. */
+function attachAnnotations() {
+  if (!sheet || status.value !== "ready" || hidden.value) return;
+  if (!printing.value || printAnnotations) annotator.value?.attach(sheet, annotationBlocks(), printing.value);
 }
 
 /**
@@ -669,6 +770,8 @@ async function renderAll(fromCache: boolean) {
  */
 function clearRendering() {
   renderGen++;
+  // Keeps a note being typed, and saves.
+  annotator.value?.detach();
   sheet?.destroy();
   sheet = null;
   if (shadow) shadow.innerHTML = "";
@@ -842,6 +945,7 @@ async function requestLease(previousLeaseId?: string) {
   const lease = await res.json();
   await holder.acceptLease(lease);
   leaseId = lease.leaseId;
+  layerId = lease.annotations?.layerId;
   leaseExpiresAt = new Date(lease.expiresAt).getTime();
   scheduleLeaseTimers();
   return lease;
@@ -911,6 +1015,14 @@ function endView(reason: string) {
   if (status.value === "ended") return;
   status.value = "ended";
   endedReason.value = reason;
+  // Their last changes go out now; the server takes them for two minutes more.
+  annotator.value?.finish().then(
+    (until) => {
+      if (until) endedAnnotations.value = `Your annotations are kept until ${fmtDate(until)}, in case you get access again.`;
+    },
+    () => { endedAnnotations.value = "Your last changes to your annotations couldn't be saved."; },
+  );
+  annotator.value = null;
   clearRendering();
   clearTimeout(renewTimer);
   clearTimeout(expiryTimer);
@@ -1061,9 +1173,12 @@ onMounted(async () => {
 
     watermarkLabel.value = `Tier ${viewTier.value} · ${userNumber ? `user no. ${userNumber} · ` : ""}viewed via lease ${leaseId.slice(0, 8)}`;
 
+    await loadAnnotations();
     await renderAll(false);
     if (status.value === "ended") return; // revoked while loading
     status.value = "ready";
+    await nextTick();
+    attachAnnotations(); // only now is there a layout to measure
 
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("blur", pause);
@@ -1080,6 +1195,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  annotator.value?.finish().catch(() => {});
   keys?.wipe();
   events?.close();
   clearTimeout(renewTimer);
@@ -1096,6 +1212,7 @@ onUnmounted(() => {
       <h1>This item is closed</h1>
       <p>{{ endedReason }}</p>
       <p>Nothing from it is left on this page. Ask the sender if you need it again.</p>
+      <p v-if="endedAnnotations">{{ endedAnnotations }}</p>
     </div>
     <div v-else-if="status === 'elsewhere'" class="managed-only" role="status">
       <h1>This item opens in the protected viewer</h1>
@@ -1138,6 +1255,10 @@ onUnmounted(() => {
               </button>
               <Menu ref="printMenu" popup :model="printItems" />
             </template>
+            <button v-if="annotator && (!annotator.state.readOnly || annotator.state.count)" :aria-pressed="annotator.state.open" :disabled="!annotator.state.attached"
+              title="Highlight, draw and write notes that only you can see" @mousedown.prevent @click="annotator.toggleOpen()">
+              Annotate
+            </button>
             <a v-if="protectedLink" :href="protectedLink" class="protected-link" @click.prevent="openProtected()"
               title="Tier E: the agent's own window, hidden from screen capture">Open in protected viewer</a>
             <button v-else-if="!protectedViewer && contentMeta?.yourAllowedTiers?.includes('E')" :disabled="!canOpenProtected" @click="openProtected()"
@@ -1153,11 +1274,15 @@ onUnmounted(() => {
       <span v-if="clipMessage" class="clip-message">{{ clipMessage }}</span>
       <span v-if="shareMessage" class="clip-message">{{ shareMessage }}</span>
       <span v-if="printMessage" class="clip-message">{{ printMessage }}</span>
+      <span v-if="annotationMessage" class="clip-message">{{ annotationMessage }}</span>
       <span v-if="protectedMessage" class="clip-message">{{ protectedMessage }}</span>
       <span v-if="viewTier === 'E'" class="tier-badge" :title="captureState">
         Protected viewer{{ captureState === "protected" ? ", capture blocked" : `, ${captureState}` }}
       </span>
     </div>
+    <AnnotationToolbar v-if="status === 'ready' && annotator?.state.open" :annotator="annotator" @delete-all="deleteAllError = ''; deleteAllOpen = true" />
+    <!-- Notes can quote the item, so the list is drawn in a closed shadow root too. -->
+    <div v-show="status === 'ready' && annotator?.state.listed" ref="annotationList" class="annotation-list" role="region" aria-label="Your annotations"></div>
     <Accordion v-if="status === 'ready' && contentMeta?.metadata?.length" class="viewer-meta">
       <AccordionPanel value="metadata">
         <AccordionHeader>Metadata</AccordionHeader>
@@ -1210,6 +1335,25 @@ onUnmounted(() => {
         <Button label="Send request" :disabled="!printJustification.trim()" :loading="printBusy" @click="sendPrintAsk" />
       </template>
     </Dialog>
+    <Dialog v-model:visible="printChoiceOpen" modal header="Print" :style="{ width: '28rem' }" @after-hide="printAfterChoice">
+      <div class="print-choice">
+        <Checkbox v-model="printChoiceWith" input-id="print-with" binary />
+        <label for="print-with">Include my annotations</label>
+      </div>
+      <p>Your approval is used up by this print, whichever you choose.</p>
+      <template #footer>
+        <Button label="Cancel" severity="secondary" text @click="printChoiceOpen = false" />
+        <Button label="Print" @click="printChosen = true; printChoiceOpen = false" />
+      </template>
+    </Dialog>
+    <Dialog v-model:visible="deleteAllOpen" modal header="Delete all your annotations?" :style="{ width: '28rem' }">
+      <p>Everything you added to this item is deleted for good. This can't be undone.</p>
+      <p v-if="deleteAllError" role="alert">{{ deleteAllError }}</p>
+      <template #footer>
+        <Button label="Cancel" severity="secondary" text @click="deleteAllOpen = false" />
+        <Button label="Delete all" severity="danger" :loading="deleteAllBusy" @click="deleteAllAnnotations" />
+      </template>
+    </Dialog>
     <Dialog :visible="!!protectedError" modal header="Protected viewer" :style="{ width: '28rem' }"
             @update:visible="protectedError = ''">
       <p role="alert">{{ protectedError }}</p>
@@ -1245,6 +1389,23 @@ onUnmounted(() => {
 .viewer-surface canvas {
   display: block;
 }
+
+/* Beside the content while it is open. */
+.annotation-list {
+  position: fixed;
+  right: 1.5rem;
+  bottom: 1.5rem;
+  z-index: 6;
+  width: 18rem;
+  max-height: 50vh;
+  overflow: auto;
+  background: var(--pq-paper);
+  border: 1px solid var(--pq-line);
+  border-radius: 6px;
+  font: 0.9rem/1.4 var(--pq-sans);
+}
+.print-choice { display: flex; align-items: center; gap: 0.6rem; }
+.viewer-toolbar button[aria-pressed="true"] { background: transparent; color: var(--pq-bar-ink); }
 
 .managed-only {
   max-width: 36rem;
@@ -1408,6 +1569,7 @@ onUnmounted(() => {
 
   /* The toolbar can be teleported outside .viewer-root (protected viewer). */
   .viewer-toolbar,
+  .annotation-list,
   .viewer-root[data-printing] .viewer-statusline,
   .viewer-root[data-printing] .extension-notice {
     display: none;
