@@ -28,13 +28,13 @@ type Received = {
   contentId: string; title: string; contentType: string; allowedTiers: Tier[];
   notBefore: string; notAfter: string; addressedAt: string; fromName: string; fromEmail: string;
   status: "active" | "not yet" | "closed" | "revoked" | "draft";
-  extendedUntil: string | null; extensionRequest: ExtReq; canRequestExtension: boolean;
+  extendedUntil: string | null; extensionRequest: ExtReq; canRequestExtension: boolean; annotationsKeptUntil: string | null;
 };
 type Share = {
   shareId: string; contentId: string; title: string; contentType: string; tier: Tier;
   sourceRangeKind: "whole" | "range"; sourceRangeStart: number | null; sourceRangeEnd: number | null;
   contextNote: string | null; notAfter: string; createdAt: string; status: "active" | "expired" | "revoked";
-  ownerName: string; ownerEmail: string; extensionRequest: ExtReq; canRequestExtension: boolean;
+  ownerName: string; ownerEmail: string; extensionRequest: ExtReq; canRequestExtension: boolean; annotationsKeptUntil: string | null;
 };
 const sentList = usePagedList<Received>("/api/content/received");
 const sharedList = usePagedList<Share>("/api/shares/inbox");
@@ -145,6 +145,7 @@ const stateKey = (s: string) => (s === "active" ? "live" : s === "closed" || s =
                 <NuxtLink :to="`/viewer/${data.contentId}`" target="_blank"><Button label="Open" size="small" /></NuxtLink>
               </div>
               <div v-else class="acts ext">
+                <span v-if="data.annotationsKeptUntil && data.status !== 'revoked'" class="pq-muted small" data-testid="annotations-kept">Your annotations are kept until {{ fmtDate(data.annotationsKeptUntil) }}</span>
                 <span v-if="reqLabel(data.extensionRequest)" class="pq-muted small">{{ reqLabel(data.extensionRequest) }}</span>
                 <Button v-if="data.canRequestExtension" label="Request extension" size="small" severity="secondary"
                         data-testid="request-extension"
@@ -180,6 +181,7 @@ const stateKey = (s: string) => (s === "active" ? "live" : s === "closed" || s =
                 <NuxtLink :to="`/viewer/${data.contentId}`" target="_blank"><Button label="Open" size="small" /></NuxtLink>
               </div>
               <div v-else class="acts ext">
+                <span v-if="data.annotationsKeptUntil && data.status !== 'revoked'" class="pq-muted small" data-testid="annotations-kept">Your annotations are kept until {{ fmtDate(data.annotationsKeptUntil) }}</span>
                 <span v-if="reqLabel(data.extensionRequest)" class="pq-muted small">{{ reqLabel(data.extensionRequest) }}</span>
                 <Button v-if="data.canRequestExtension" label="Request extension" size="small" severity="secondary"
                         data-testid="request-extension"

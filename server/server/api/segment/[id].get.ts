@@ -6,11 +6,12 @@
 import { eq } from "drizzle-orm";
 import { createError, defineEventHandler, getQuery, getRouterParam, send, setResponseHeader } from "h3";
 import { db } from "../../db";
-import { leases, licenses, segments, users } from "../../db/schema";
-import type { MtlsContext } from "../../middleware/mtls";
+import { segments, users } from "../../db/schema";
 import { aesGcmDecrypt, aesGcmEncrypt } from "../../utils/aes-gcm";
+import { requireUser } from "../../utils/auth";
 import { assertUuid } from "../../utils/ids";
 import { unwrapKey } from "../../utils/kms";
+import { requireLiveLease } from "../../utils/live-lease";
 import { getObject } from "../../utils/s3";
 import { cleanPrintOpen } from "../../utils/print-requests";
 import { applyVisibleWatermark } from "../../utils/watermark";
@@ -24,36 +25,13 @@ import { applyVisibleWatermark } from "../../utils/watermark";
  * same DEK (fresh IV). ?clean=1 (approved clean print, 2-min window) skips it.
  */
 export default defineEventHandler(async (event) => {
-  const mtls = event.context.mtls as MtlsContext | undefined;
-  if (!mtls || mtls.ownerType !== "user") {
-    throw createError({ statusCode: 401, statusMessage: "a user client certificate is required" });
-  }
-
+  const mtls = requireUser(event);
   const segmentId = assertUuid(getRouterParam(event, "id"), "id");
   const leaseId = assertUuid(getQuery(event).leaseId, "leaseId");
 
-  const [leaseRow] = await db.select().from(leases).where(eq(leases.id, leaseId)).limit(1);
-  if (!leaseRow) throw createError({ statusCode: 404, statusMessage: "lease not found" });
-  if (leaseRow.revokedAt) throw createError({ statusCode: 401, statusMessage: "lease revoked" });
-
-  const now = new Date();
-  if (now > leaseRow.expiresAt) {
-    throw createError({ statusCode: 401, statusMessage: "lease expired" });
-  }
-
-  const leaseSegmentIds = leaseRow.segmentIds as string[];
-  if (!leaseSegmentIds.includes(segmentId)) {
+  const { license: licenseRow, segmentIds } = await requireLiveLease(mtls, leaseId);
+  if (!segmentIds.includes(segmentId)) {
     throw createError({ statusCode: 403, statusMessage: "segment not covered by this lease" });
-  }
-
-  const [licenseRow] = await db.select().from(licenses).where(eq(licenses.id, leaseRow.licenseId)).limit(1);
-  if (!licenseRow || licenseRow.revokedAt) {
-    throw createError({ statusCode: 401, statusMessage: "license revoked" });
-  }
-  // Same channel binding as /api/lease: this lease's key material was
-  // encapsulated for a specific cert - don't serve ciphertext to anyone else.
-  if (licenseRow.userId !== mtls.userId || licenseRow.certFingerprint !== mtls.fingerprint) {
-    throw createError({ statusCode: 403, statusMessage: "lease does not belong to you" });
   }
 
   const [segRow] = await db.select().from(segments).where(eq(segments.id, segmentId)).limit(1);
@@ -78,7 +56,7 @@ export default defineEventHandler(async (event) => {
     // encryptions, only the (key, IV) pair must be unique), so no new key
     // delivery round-trip is needed for this.
     const [userRow] = await db.select().from(users).where(eq(users.id, mtls.userId)).limit(1);
-    const label = `${userRow?.email ?? mtls.userId} · ${now.toISOString()} · lease:${leaseId.slice(0, 8)}`;
+    const label = `${userRow?.email ?? mtls.userId} · ${new Date().toISOString()} · lease:${leaseId.slice(0, 8)}`;
     const dek = await unwrapKey(segRow.wrappedDek);
     const plaintext = aesGcmDecrypt(dek, blob);
     const watermarked = await applyVisibleWatermark(

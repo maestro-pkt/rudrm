@@ -19,6 +19,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { createError, defineEventHandler, getRouterParam } from "h3";
 import { db } from "../../db";
 import { content, segments } from "../../db/schema";
+import { deleteItemLayers } from "../../utils/annotations";
 import { appendAudit } from "../../utils/audit";
 import { requireUser } from "../../utils/auth";
 import { assertUuid } from "../../utils/ids";
@@ -58,7 +59,9 @@ export default defineEventHandler(async (event) => {
       // A concurrent delete won the race: it wrote the audit row, so this
       // one only finishes the cleanup below.
       if (!updated) return;
-      await appendAudit("content.deleted", caller.userId, id, { segmentCount: keys.length }, tx);
+      // Everyone's annotations go with the item, for good (utils/annotations.ts).
+      const annotationLayers = await deleteItemLayers(id, tx);
+      await appendAudit("content.deleted", caller.userId, id, { segmentCount: keys.length, annotationLayers }, tx);
     });
   }
 

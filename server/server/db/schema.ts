@@ -14,10 +14,12 @@ import {
   bigserial,
   boolean,
   check,
+  index,
   integer,
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -258,6 +260,9 @@ export const policies = pgTable("policies", {
   canShareWhole: boolean("can_share_whole").notNull().default(false),
   // Printing is off by default; with this on, a viewer may ask the creator for a one-time print.
   canRequestPrint: boolean("can_request_print").notNull().default(false),
+  // On by default, unlike the rights above: annotations are private to whoever makes them
+  // and let nothing out. Off makes existing ones read-only (utils/annotations.ts).
+  canAnnotate: boolean("can_annotate").notNull().default(true),
 }, (table) => [
   uniqueIndex("policies_content_tier_idx").on(table.contentId, table.tier),
 ]);
@@ -402,6 +407,36 @@ export const extensionRequests = pgTable("extension_requests", {
   uniqueIndex("extension_requests_pending_idx")
     .on(table.contentId, table.requestedBy)
     .where(sql`status = 'pending'`),
+]);
+
+// --- annotations ---------------------------------------------------------------
+
+/** One person's private annotations on one item: the layer's KMS-wrapped key and when it was last used (utils/annotations.ts). */
+export const annotationLayers = pgTable("annotation_layers", {
+  id: uuid().defaultRandom().primaryKey(),
+  contentId: uuid("content_id").notNull().references(() => content.id),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  // DEK wrapped by the KMS KEK, like segments.wrapped_dek (db/rewrap-keys.ts moves both).
+  wrappedDek: text("wrapped_dek").notNull(),
+  // The author's latest lease on the item: the layer is deleted ANNOTATION_RETENTION_DAYS after it.
+  lastAccessedAt: timestamp("last_accessed_at", { withTimezone: true }).defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("annotation_layers_content_user_idx").on(table.contentId, table.userId),
+  index("annotation_layers_last_accessed_idx").on(table.lastAccessedAt),
+]);
+
+/** One annotation: encrypted JSON (shared/annotations.ts), position included. The id is the client's, unique within the layer. */
+export const annotations = pgTable("annotations", {
+  id: uuid().notNull(),
+  layerId: uuid("layer_id").notNull().references(() => annotationLayers.id, { onDelete: "cascade" }),
+  // Order they were made in, kept through edits: later ones are drawn on top.
+  seq: bigserial({ mode: "number" }).notNull(),
+  rev: integer().notNull().default(1),
+  ciphertext: text().notNull(), // base64 of iv || tag || ciphertext, under the layer's DEK
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.layerId, table.id] }),
 ]);
 
 // --- revocation / audit -------------------------------------------------------

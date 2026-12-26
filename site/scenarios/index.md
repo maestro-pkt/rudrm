@@ -1,6 +1,6 @@
 # Scenarios: what happens behind the scenes
 
-Each scenario starts with the action a person takes, then follows it through the server and the other RUDRM components, and ends with what the person sees back. The diagrams are generated with [Archify](https://github.com/tt-a1i/archify) color conventions: teal is key material, amber is a credential or license, rose is a refusal or revocation, and quiet gray is ordinary control flow. For every scenario there are three views:
+Each scenario starts with the action a person takes, then follows it through the server and the other RUDRM components, and ends with what the person sees back. The diagrams are generated with [Archify](https://github.com/tt-a1i/archify) color conventions: teal is key material, amber is a credential or license, rose is a refusal or revocation, and quiet gray is ordinary control flow. Scenarios 1 to 15 each have three views:
 
 - **Architecture** — which parts exist and who is allowed to talk to whom.
 - **Sequence** — the actual calls, in order, including what the server checks on the way.
@@ -10,7 +10,7 @@ Each scenario starts with the action a person takes, then follows it through the
 
 Click any diagram to open it larger: scroll to zoom, drag to pan, Esc (or ✕) to close.
 
-The fine-grained step-by-step for every route is still in [Message flows](/guide/message-flows); these pages tell the same story as fifteen walks a reader can follow end to end.
+The fine-grained step-by-step for every route is still in [Message flows](/guide/message-flows); these pages tell the same story as walks a reader can follow end to end.
 
 ## The map
 
@@ -31,8 +31,9 @@ The fine-grained step-by-step for every route is still in [Message flows](/guide
 | 13 | [Cross-site and abuse refusals](/scenarios/csrf) | Why does an ambient certificate need JSON-only, same-origin gates? |
 | 14 | [Key-backend switch](/scenarios/kms) | How do DEKs move backends without stranding content? |
 | 15 | [Offline and degraded paths](/scenarios/offline) | What recovers locally, what defers, and what ends the view? |
+| 16 | [Annotate an item](/scenarios/annotate) | Who can see Bob's notes, and what happens to them when his access ends? |
 
-## Two facts that unlock all fifteen
+## Two facts that unlock them all
 
 1. **A person and a machine are proved separately.** The person by a classical client certificate (browsers cannot present ML-DSA certificates). The machine by its own ML-DSA-65 key plus a TPM-held ECDSA P-256 key, signing in the request body because the agent's TLS stack cannot present an ML-DSA certificate either. A device belongs to no one: any enrolled person may use any enrolled device, and the content must still be addressed to them.
 

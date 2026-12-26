@@ -80,12 +80,12 @@ export function watermarkStyle(userNumber: string): string {
   const light = morseStrip(userNumber, `rgba(${INK.light}, 0.38)`);
   const dark = morseStrip(userNumber, `rgba(${INK.dark}, 0.38)`);
   return `
-.wm { position: relative; padding: 0 2.4rem; }
+.wm { padding: 0 36px; }
 /* Spaces stay real spaces (glyphfont.ts), so lines wrap between words.
    A single over-long "word" (a URL) may still break inside itself. */
 .wm-body { overflow-wrap: break-word; }
-.wm-side { position: absolute; top: 0; bottom: 0; width: 1.4rem; overflow: hidden; writing-mode: vertical-rl;
-  font: 600 0.72rem/1.4rem ui-monospace, Consolas, monospace; letter-spacing: 0.35em; white-space: nowrap;
+.wm-side { position: absolute; top: 0; bottom: 0; width: 21px; overflow: hidden; writing-mode: vertical-rl;
+  font: 600 11px/21px ui-monospace, Consolas, monospace; letter-spacing: 0.35em; white-space: nowrap;
   color: rgba(var(--pq-ink-rgb, ${INK.light}), 0.32); user-select: none; pointer-events: none; }
 .wm-left { left: 0; transform: rotate(180deg); }
 .wm-right { right: 0; }

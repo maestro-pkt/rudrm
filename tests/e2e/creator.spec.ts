@@ -9,7 +9,7 @@
 // Needs the stack up and seeded, and docker on PATH.
 import { join } from 'node:path';
 import { testkit } from '../lib/testkit.mjs';
-import { FIXTURES, PKI_OUT, emails, PKI_USER_DOMAIN} from '../lib/drm.mjs';
+import { FIXTURES, PKI_OUT, emails, PKI_USER_DOMAIN, textLeft } from '../lib/drm.mjs';
 import { api, expect, shot, test } from './fixtures';
 
 const userPki = (command: 'add' | 'revoke', email: string) =>
@@ -164,7 +164,7 @@ test('P8-20 to P8-34 the console, from creating an item to removing a person', a
     ).toBe(0);
     await bob.keyboard.press('Escape');
     const box = (await surface.boundingBox())!;
-    await bob.mouse.click(box.x + 120, box.y + 68, { clickCount: 3 }); // second paragraph
+    await bob.mouse.click(textLeft(box) + 120, box.y + 68, { clickCount: 3 }); // second paragraph
     await bob.getByRole('button', { name: 'Share with…' }).click();
     await bob.getByRole('menuitem', { name: 'Selected text' }).click();
     const dialog = bob.getByRole('dialog', { name: 'Share' });

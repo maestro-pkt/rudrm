@@ -114,7 +114,7 @@ Creates an item: validates it, splits it into segments, encrypts each one and st
 | `allowedTiers` | yes | Non-empty subset of `["E","D"]`. |
 | `leaseTtlDefaultSeconds` | no | 60 to 3600. Default 600. |
 | `maxOfflineGraceSeconds` | no | Default 0. |
-| `policies[]` | no | Per tier: `canView` (default true), `canClipWord`, `canClipPpt`, `canClipOutlook`, `canShare`, `canShareWhole`, `canRequestPrint` (default false). A tier with no policy row cannot be viewed. |
+| `policies[]` | no | Per tier: `canView` (default true), `canClipWord`, `canClipPpt`, `canClipOutlook`, `canShare`, `canShareWhole`, `canRequestPrint` (default false), `canAnnotate` (default true). A tier with no policy row cannot be viewed. |
 | `recipients[]` | no | `email`, `allowedTiers` (subset of the item's), `leaseTtlOverrideSeconds`. |
 | `metadata[]` | no | `{ tag, value }` notes. |
 
@@ -131,10 +131,10 @@ A recipient `leaseTtlOverrideSeconds` outside 60–3600 answers 400.
 | Route | Who | Notes |
 |---|---|---|
 | `GET /api/content` | User | Items you created. Paged. Each row has segment, recipient, live license and live share counts. |
-| `GET /api/content/received` | User | Items addressed to you, with status (`active`, `not yet`, `closed`, `revoked`, `draft`) and whether you can ask for an extension. Paged. |
+| `GET /api/content/received` | User | Items addressed to you, with status (`active`, `not yet`, `closed`, `revoked`, `draft`) whether you can ask for an extension, and until when your annotations are kept (`annotationsKeptUntil`). Paged. |
 | `GET /api/content/:id` | Anyone with access to the item | Metadata, policies, your tiers and the segment list. Never plaintext or keys. Snippet-share holders see only their segments. |
 | `PATCH /api/content/:id` | Creator | Edit `title`, window, lease TTL, tiers, `policies`, `recipients`, or `status` (`active`, `revoked`). Access, shares and clips that no longer fit, or whose right was turned off, are revoked. Returns `{ id, changed, status, revokedLicenses, revokedShares }`. 409 if already revoked. |
-| `DELETE /api/content/:id` | Creator | Removes the encrypted blobs and revokes everything; the row stays for the audit log. Returns `{ id, deleted, revokedLicenses, revokedShares, blobsRemoved }`. 502 if blob removal failed: repeat the call. |
+| `DELETE /api/content/:id` | Creator | Removes the encrypted blobs and everyone's annotations, and revokes everything; the row stays for the audit log. Returns `{ id, deleted, revokedLicenses, revokedShares, blobsRemoved }`. 502 if blob removal failed: repeat the call. |
 | `GET /api/content/:id/access` | Creator or admin | Who holds licenses and shares, and whether each is live, expired or revoked. |
 
 **Paging:** `?limit=1..100` (default 25) and `?offset=0..`. The reply is `{ rows, total }`.
@@ -182,9 +182,12 @@ Returns:
   "leaseId": "…",
   "kemCiphertext": "base64",
   "expiresAt": "…",
-  "segments": [{ "segmentId": "…", "wrappedKey": "base64" }]
+  "segments": [{ "segmentId": "…", "wrappedKey": "base64" }],
+  "annotations": { "layerId": "…", "wrappedKey": "base64", "keptUntil": "…" }
 }
 ```
+
+`annotations` is there only on a browser lease, and only if you have [annotations](#annotations) on the item.
 
 To open the keys: decapsulate `kemCiphertext` with your ML-KEM private key, derive an AES-256-GCM key with HKDF-SHA-384 (info: the lease id), then decrypt each `wrappedKey`. `tests/lib/drm.mjs` does this.
 
@@ -201,6 +204,24 @@ Errors: 401 lease or license revoked or expired; 403 segment not in the lease, o
 ### `GET /api/lease/:id/font`
 
 Returns `{ fontWoff2Base64, charMap }`: the scrambled font for this lease. The page shows text in scrambled code points that only this font draws correctly.
+
+## Annotations
+
+Your own notes and drawings on an item. No route returns anyone else's, not even to the creator or an administrator.
+
+| Route | Who | Notes |
+|---|---|---|
+| `GET /api/annotations?leaseId=…` | Lease holder | `{ layerId, blob }`. `blob` is base64 of `iv \|\| tag \|\| ciphertext` under the layer key from the lease: a JSON array of `{ id, rev, data }`. Both are `null` if you have none. Leaves out annotations on segments outside the lease. |
+| `POST /api/annotations` | Lease holder, where the tier has `canAnnotate` | `{ leaseId, put: [{ id, data }], remove: [{ id, rev }] }`. Returns `{ layerId, revs, keptUntil }`. You choose each `id` (a UUID). The last `put` wins. A `remove` with an old `rev` is ignored, so an edit beats a deletion. |
+| `DELETE /api/annotations/:contentId` | The author | Deletes all of yours on the item. Needs no lease. Returns `{ deleted }`. |
+
+`data` is one of the kinds in `server/shared/annotations.ts`: `mark`, `callout`, `note`, `ink`, `space` or `margins`. Places in it are a segment id and a character offset.
+
+Saving is accepted for 2 minutes after the lease ends or the license is revoked. Reading is not.
+
+Limits: 500 changes and 1 MB per call, 64 KB per annotation, and 5,000 annotations or 5 MB per item.
+
+Errors: 400 malformed, or about a segment outside the lease; 401 lease or license over; 403 not yours, or annotating is off; 404 unknown lease, or the item is deleted; 413 too many annotations.
 
 ## Sharing
 

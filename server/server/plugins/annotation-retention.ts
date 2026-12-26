@@ -1,0 +1,24 @@
+/**
+ * @module plugins/annotation-retention
+ * Deletes annotation layers past their date (utils/annotations.ts): shortly
+ * after start-up, then every hour.
+ */
+import { purgeExpiredLayers } from "../utils/annotations";
+
+const HOUR = 3600e3;
+
+export default defineNitroPlugin((nitroApp) => {
+  const run = () =>
+    purgeExpiredLayers()
+      .then((n) => n && console.log(`annotations: deleted ${n} layer(s) past their date`))
+      // The database may not be up yet, or be migrating: the next run gets them.
+      .catch((e) => console.error("annotations: couldn't delete layers past their date:", (e as Error).message));
+  const first = setTimeout(run, 10_000);
+  const hourly = setInterval(run, HOUR);
+  first.unref();
+  hourly.unref();
+  nitroApp.hooks.hook("close", () => {
+    clearTimeout(first);
+    clearInterval(hourly);
+  });
+});

@@ -194,6 +194,7 @@ export default withMermaid(
             { text: '13 · Cross-site refusals', link: '/scenarios/csrf' },
             { text: '14 · Key-backend switch', link: '/scenarios/kms' },
             { text: '15 · Offline / degraded', link: '/scenarios/offline' },
+            { text: '16 · Annotate an item', link: '/scenarios/annotate' },
             { text: 'More scenarios (index)', link: '/scenarios/more' },
           ],
         },

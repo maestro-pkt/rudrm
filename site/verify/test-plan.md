@@ -919,6 +919,28 @@ Automated: `tests/api/p17-key-link.test.ts` and `tests/unit/renew-certs.test.ts`
 | P17-02 | Neither leaves the link CA's key behind |
 | P17-03 | Good certificates are kept; ones an earlier release made are replaced |
 
+## Phase 19 - Annotations
+
+**What it proves:** a person's notes and drawings are private to them, come back on the same words,
+survive the end of their access, and go with the item. API rows are `tests/api/p19-annotations.test.ts`,
+browser rows `tests/e2e/annotations.spec.ts`. See [Annotate an item](/scenarios/annotate).
+
+| ID | Check | How |
+| --- | --- | --- |
+| P19-01, P19-02 | Saved annotations come back under a new lease, for their author only; nothing readable is stored or logged | `npm test` |
+| P19-03, P19-04 | The last change wins and an edit beats a deletion; malformed ones are refused | `npm test` |
+| P19-05, P19-06 | They survive the window closing, can't be read then, and return after an extension; late saves work for 2 minutes only | `npm test` |
+| P19-07, P19-08 | **Annotate** off makes them read-only; someone cut back to a part gets only the annotations on it | `npm test` |
+| P19-09 to P19-11 | Deleted with the item; `kms:rewrap` moves their key; opening restarts the 90 days, after which they are purged | `npm test` |
+| P19-20 to P19-24 | Every text tool, undo, a reload and another window size; nobody else sees them | `npm run test:e2e` |
+| P19-25 | A clip covers the same text with annotations and inserted space in it | `npm run test:e2e` |
+| P19-26, P19-27 | Leaving the window, or a revoke, in the middle of a note keeps what was typed | `npm run test:e2e` |
+| P19-28 to P19-30 | Saving while offline; drawing, moving, erasing and **Delete all**, on text and pictures; read-only; printing with and without them | `npm run test:e2e` |
+| P19-31 | **Windows:** a Tier E item in the protected viewer: annotate, close, reopen | By hand |
+| P19-32 | A real print preview of a long item with drawings, on paper sizes A4 and Letter | By hand |
+
+**Results, 2026-12-25.** P19-01 to P19-30 pass in Chromium on Linux. P19-31 and P19-32 have **not been run**.
+
 ## Reset and cleanup
 
 - **Fresh data, same PKI:** from `deploy/`, run `docker compose down`, delete the

@@ -13,10 +13,11 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { createError } from "h3";
 import { db } from "../db/index.ts";
-import { clipGrants, content, leases, licenses, policies, segments } from "../db/schema.ts";
+import { annotationLayers, clipGrants, content, leases, licenses, policies, segments } from "../db/schema.ts";
 import { aesGcmEncrypt } from "./aes-gcm.ts";
 import { accessWindowEnd } from "./extensions.ts";
 import { getEffectiveAccess } from "./access.ts";
+import { findLayer, keptUntil } from "./annotations.ts";
 import { appendAudit } from "./audit.ts";
 import { assertUuid, assertUuids } from "./ids.ts";
 import { authenticateDevice, tierELeasePurpose, type DeviceSignedFields } from "./device-auth.ts";
@@ -219,10 +220,15 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
   // Unwrap the DEKs before anything is written: if the KMS is unreachable
   // the request fails without leaving a lease row behind.
   const deks = await Promise.all(segmentRows.map((seg) => unwrapKey(seg.wrappedDek)));
+  // The person's own annotations, for the viewer only: a clip has none.
+  const layer = caller.channel === "browser" ? await findLayer(contentRow.id, caller.userId) : undefined;
+  const layerDek = layer && (await unwrapKey(layer.wrappedDek));
 
   // The superseded lease, the new lease row and its audit entry commit
   // together (threat model T-13).
   const leaseRow = await db.transaction(async (tx) => {
+    // Opening the item is what keeps the layer (utils/annotations.ts).
+    if (layer) await tx.update(annotationLayers).set({ lastAccessedAt: now }).where(eq(annotationLayers.id, layer.id));
     if (supersedes) await tx.update(leases).set({ revokedAt: now }).where(eq(leases.id, supersedes));
     const [row] = await tx
       .insert(leases)
@@ -259,5 +265,8 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
     kemCiphertext: kemCiphertext.toString("base64"),
     expiresAt: leaseExpiresAt,
     segments: wrappedSegments,
+    ...(layer && layerDek
+      ? { annotations: { layerId: layer.id, wrappedKey: aesGcmEncrypt(wrapKey, layerDek).toString("base64"), keptUntil: keptUntil(now) } }
+      : {}),
   };
 }

@@ -183,6 +183,13 @@
       "when": 1798130460362,
       "tag": "0025_cert_issuer",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798248269232,
+      "tag": "0026_annotations",
+      "breakpoints": true
     }
   ]
 }

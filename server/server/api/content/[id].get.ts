@@ -106,6 +106,7 @@ export default defineEventHandler(async (event) => {
       canShare: p.canShare,
       canShareWhole: p.canShareWhole,
       canRequestPrint: p.canRequestPrint,
+      canAnnotate: p.canAnnotate,
     })),
     // Addressing is the creator's business; recipients don't see each other.
     recipients: isCreator ? recipientRows : undefined,

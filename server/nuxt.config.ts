@@ -38,7 +38,7 @@ export default defineNuxtConfig({
     // The module leaves Editor (Quill) out by default; "New item" uses it.
     components: { exclude: ["Chart"] },
   },
-  css: ["~/assets/console.css"],
+  css: ["~/assets/console.css", "@fontsource/shantell-sans/400.css"], // the font of annotations
   nitro: {
     preset: "node-listener",
     // node-listener leaves static serving off (it assumes the host serves

@@ -22,7 +22,7 @@ import { clientAddress } from "../utils/client-address";
 //
 // Groups and defaults (env-overridable, 0 disables a group):
 //   rights groups (license/lease/share/clip/attest/enroll/revoke/print/
-//     extension): RATE_LIMIT_BURST=60, RATE_LIMIT_PER_MIN=120 (unchanged).
+//     extension/annotation): RATE_LIMIT_BURST=60, RATE_LIMIT_PER_MIN=120 (unchanged).
 //   content (POST /api/content): CONTENT_RATE_BURST=10, _PER_MIN=20.
 //   segment (GET /api/segment/:id): SEGMENT_RATE_BURST=600, _PER_MIN=6000.
 //   font    (GET /api/lease/:id/font): FONT_RATE_BURST=10, _PER_MIN=60.
@@ -61,6 +61,7 @@ export function limitsFor(method: string, path: string): { group: string; limits
     if (p === "/api/attest" || p === "/api/attest/nonce" || p === "/api/attest/boot") return { group: "attest", limits: RIGHTS };
     if (p === "/api/enroll" || p === "/api/enroll/nonce" || p === "/api/enroll/challenge") return { group: "enroll", limits: RIGHTS };
     if (/^\/api\/(license|share)\/[^/]+\/revoke$/.test(p)) return { group: "revoke", limits: RIGHTS };
+    if (p === "/api/annotations") return { group: "annotation", limits: RIGHTS };
     if (p === "/api/print-requests" || p.startsWith("/api/print-requests/")) return { group: "print", limits: RIGHTS };
     if (p === "/api/extension-requests" || p.startsWith("/api/extension-requests/")) return { group: "extension", limits: RIGHTS };
     return undefined;
@@ -68,9 +69,11 @@ export function limitsFor(method: string, path: string): { group: string; limits
   if (method === "DELETE") {
     // Deleting an item revokes its licenses and shares, like the revoke routes.
     if (/^\/api\/content\/[^/]+$/.test(p)) return { group: "revoke", limits: RIGHTS };
+    if (/^\/api\/annotations\/[^/]+$/.test(p)) return { group: "annotation", limits: RIGHTS };
     return undefined;
   }
   if (method === "GET") {
+    if (p === "/api/annotations") return { group: "annotation", limits: RIGHTS };
     // Expensive per-request work (T-32): segment fetch unwraps + watermarks,
     // font regenerates. Cert-keyed only (handled by caller identity below).
     if (/^\/api\/segment\/[^/]+$/.test(p)) return { group: "segment", limits: SEGMENT };
