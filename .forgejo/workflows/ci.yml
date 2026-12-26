@@ -4,7 +4,7 @@
 # No hosted runners. The test suites start their own `rudrm-test` stack
 # (tests/lib/test-stack.mjs) with Docker Compose on the runner. Labels:
 #   ubuntu-latest   - unit + API + e2e (fast), and the test PKI for the agent
-#   windows-latest  - cargo test, Office Core tests + smoke layout checks
+#   windows-latest  - cargo test, Office Core tests + smoke layout checks; the MSI on manual dispatch
 # Push + manual dispatch. The `slow` suites (timed waits) stay manual:
 # `npm run test:slow` / `test:e2e:slow` on demand via workflow_dispatch.
 
@@ -13,6 +13,10 @@ name: ci
 on:
   push:
   workflow_dispatch:
+    inputs:
+      msi_version:
+        description: Version of the MSI the Windows job builds (x.y.z)
+        default: '0.9.0'
 
 jobs:
   ubuntu:
@@ -110,7 +114,7 @@ jobs:
   windows:
     needs: test-pki
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: https://code.forgejo.org/forgejo/download-artifact@v4
@@ -159,3 +163,45 @@ jobs:
             coverage/agent/
             coverage/office-core/
           if-no-files-found: ignore
+      # Manual dispatch only: it needs more on the runner than the tests do (deploy/ci/README.md).
+      # VSTO won't build without signed manifests, so the add-ins are signed with a self-signed
+      # certificate that stays in the runner user's store, as setup.ps1 does.
+      - name: Add-in signing certificate
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $subject = 'CN=RUDRM CI add-in signing (self-signed)'
+          $signer = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert | Where-Object { $_.Subject -eq $subject -and $_.NotAfter -gt (Get-Date).AddMonths(1) } | Select-Object -First 1
+          if (-not $signer) { $signer = New-SelfSignedCertificate -Type CodeSigningCert -Subject $subject -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(3) }
+          foreach ($app in 'Word', 'PowerPoint', 'Outlook') {
+            Set-Content "office-addin/Rudrm.$app/Rudrm.$app.csproj.user" @"
+          <?xml version="1.0" encoding="utf-8"?>
+          <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+            <PropertyGroup>
+              <ManifestCertificateThumbprint>$($signer.Thumbprint)</ManifestCertificateThumbprint>
+              <ManifestKeyFile></ManifestKeyFile>
+              <GenerateManifests>true</GenerateManifests>
+              <SignManifests>true</SignManifests>
+            </PropertyGroup>
+          </Project>
+          "@
+          }
+      - name: Build the MSI
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          MSI_VERSION: ${{ inputs.msi_version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:MSI_VERSION -notmatch '^\d+\.\d+\.\d+$') { throw "msi_version must be x.y.z: $env:MSI_VERSION" }
+          deploy/msi/build-msi.ps1 -Version $env:MSI_VERSION
+          deploy/msi/check-msi.ps1 -Msi "deploy/msi/out/rudrm-$env:MSI_VERSION.msi"
+      - name: Upload the MSI
+        if: github.event_name == 'workflow_dispatch'
+        uses: https://code.forgejo.org/forgejo/upload-artifact@v4
+        with:
+          name: rudrm-msi
+          path: |
+            deploy/msi/out/*.msi
+            deploy/msi/out/LICENSE
+            deploy/msi/out/NOTICE
+          if-no-files-found: error

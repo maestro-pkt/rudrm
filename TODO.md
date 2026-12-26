@@ -5,13 +5,15 @@ TODO:
   - [x] how would it work for the windows pieces?
   - [x] On linux and mac systems could an equivilent agent be created to safely manage Tier E access to content?
     - [ ] What about on Android and iOs?
-  - [ ] how would test failures be visible?
+  - [x] how would test failures be visible?
 
 - [x] store linux vms on D:
 
 - [x] clean up leaked forgejo token
 - [ ] set up push from forgejo to github
-- [ ] make github create the static landing page/docs site.
+- ~~[ ] make github create the static landing page/docs site.~~
+
+---
 
 - [x] we own rudrm.org, so set it up behind traefik and add a cloudflare tunnel for it.
 
@@ -30,6 +32,9 @@ Develop a plan that:
 
 - [x] add a "try RUDRM" link to the main page on rudrm.org. that link should take the user to a page that explains our demo setup, it explains why mTLS is necessary, explains that we have set up a sample pki infrastructure to let people try RUDRM out. Show them diagrams of the infrastructure and give them a guided tour (with screenshots) of what to type in each page.
 - [x] make sure the SBOM is available as part of the rudrm.org documentation
+
+---
+
 - [x] Add AI guided caveat to README.md and the rudrm.org and pki-docs.rudrm.org. Explain that I have 30+ years of development experience building large and small software systems. I guided and evaluated what the AI produced; but AI was used in the development of both RUDRM and our local PKI infrastructure.
 
 - [ ] check licenses of bundled software
@@ -48,8 +53,43 @@ Develop a plan that:
 - [x] A new use case for rudrm is community theater and the script licensing companies. The major companies (MTI and concord) license works, sell scripts, etc and for the newer big shows like Frozen Broadway they require that the scripts be returned. RUDRM would be a great way to license the work and as cast, crew, stage managers, etc come and go for the theater and the company to manage the back and forth.
   - [ ] One thing missing from RUDRM for this to be useful is being able to annotate/markup the protected content.
 
+- [x] The next big feature that we need to design is allowing a viewer user to annotate, draw, document, highlight, callout on top of the protected content or in the margins. The user should also be able to add additional space on the left/right of the content for additional comments (similar to ms word's review; but on both sides); also the user should be able to insert some blank space for annotations/notes above/below lines in the protected content. I like how this library looks: https://neat-annotations.syabro.com/. The user's annotated layer should be able to be saved and viewed over and over again. The annotations should survive a viewing window expiring because the user could request additional time. Keep annotations for 90 days after last access or until the protected content is deleted from rudrm.
+
+- [ ] Add an invisible watermark to the protected content.
+
 - [x] would anything from this article (https://blog.openziti.io/effortless-docker-management-with-private-web-access) help improve the security of our pki application?
 - [x] evaluate the security of this project. how content is protected and controled.
+
+- [x] are there any fonts or web/javascript techniques that the human eye can understand but a screenshot or a photo from a phone camera wouldn't capture right?
+
+```
+No font can do it. A screenshot is an exact copy of the pixels, so anything you can read in a single still frame, it captures. The techniques that work all exploit time: your eye blends and tracks changes, but a still image can't.
+
+┌─────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────────────────────────┬───────────────────────┬──────────────────────────────────────────┬───────────────────────────────────┐
+│                      Technique                      │                                 How it works                                  │      Screenshot       │               Phone photo                │               Video               │
+├─────────────────────────────────────────────────────┼───────────────────────────────────────────────────────────────────────────────┼───────────────────────┼──────────────────────────────────────────┼───────────────────────────────────┤
+│ Motion-defined text                                 │ Letters are random dots moving one way against a background of identical dots │ Pure noise            │ Noise, or a faint smear with longer      │ Readable on playback              │
+│                                                     │  moving another                                                               │                       │ exposure                                 │                                   │
+├─────────────────────────────────────────────────────┼───────────────────────────────────────────────────────────────────────────────┼───────────────────────┼──────────────────────────────────────────┼───────────────────────────────────┤
+│ Frame splitting                                     │ The text is split into complementary noisy frames that alternate quickly, and │ One scrambled frame   │ Often readable if the exposure spans     │ Frame averaging recovers it       │
+│                                                     │  your eye averages them                                                       │                       │ several frames                           │                                   │
+├─────────────────────────────────────────────────────┼───────────────────────────────────────────────────────────────────────────────┼───────────────────────┼──────────────────────────────────────────┼───────────────────────────────────┤
+│ Sliding slit / partial reveal                       │ Only thin strips of the text show at any instant                              │ A few fragments       │ Fragments, unless the exposure is long   │ Recoverable                       │
+├─────────────────────────────────────────────────────┼───────────────────────────────────────────────────────────────────────────────┼───────────────────────┼──────────────────────────────────────────┼───────────────────────────────────┤
+│ Hardware video DRM (EME with Widevine L1, PlayReady │ The OS or GPU keeps the frame out of screen capture                           │ Black, on supported   │ Captured normally                        │ Screen recording is black, a      │
+│  or FairPlay)                                       │                                                                               │ setups                │                                          │ camera works                      │
+└─────────────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────────┴───────────────────────┴──────────────────────────────────────────┴───────────────────────────────────┘
+
+Motion-defined text is the best against stills. No single frame contains any information. It's about 50 lines of <canvas> JavaScript, but it only suits short, large strings such as a code or a word.
+
+The limits:
+- A determined person still gets it. Filming the screen with a second phone, or recording and processing the frames, beats every JavaScript method. These deter casual copying and aren't a security boundary.
+- The text is still in the page. Dev tools can read whatever string your script draws, unless the server sends pre-rendered frames.
+- Accessibility suffers. Screen readers get nothing (or, if you add a text alternative, the secret leaks). Flicker can trigger seizures in photosensitive people, so avoid large flashing areas, especially in the 3–30 Hz range.
+- "Anti-OCR" fonts such as ZXX only hinder software reading the image, and modern vision models mostly read them anyway.
+
+If this is about showing something like a .p12 password in the portal, I'd skip these. A click-to-reveal that hides itself again protects about as well in practice and stays readable for everyone. I can build a small motion-text demo page if you'd like to see the effect.
+```
 
 ---
 
@@ -146,6 +186,7 @@ Opened in the RUDRM protected viewer. Look for its window." That message isn't t
 - [x] the protected viewer shouldn't show all of the app's options (my content, new item, shared with me, requests, admin) because those belong in the browser. Move the other buttons up to the top row of the toolbar.
 
 - [ ] Copy failed: a clip can carry at most 10 pictures; this has X
+- [ ] Add the userid to the top/bottom of the page so the userid forms a ring around the content.
 
 ## agent
 

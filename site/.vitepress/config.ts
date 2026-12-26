@@ -238,6 +238,7 @@ export default withMermaid(
               text: 'Classic Outlook clips: design',
               link: '/history/outlook-clip-design',
             },
+            { text: 'Android and iOS: design note', link: '/history/mobile-design' },
           ],
         },
       ],

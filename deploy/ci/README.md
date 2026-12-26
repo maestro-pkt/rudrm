@@ -5,7 +5,7 @@ CI is `.forgejo/workflows/ci.yml` and runs on every push, on two self-hosted run
 | Label | Runner | Runs |
 |---|---|---|
 | `ubuntu-latest` | Container with its own Docker daemon | unit + coverage, API, browser tests; builds the test PKI for the Windows job |
-| `windows-latest` | Windows 11 VM | `cargo test`, Office tests and smoke checks |
+| `windows-latest` | Windows 11 VM | `cargo test`, Office tests and smoke checks; the MSI on manual dispatch |
 
 Their configuration is in the home server's Compose repo (`docker2`), not here: `compose/apps/forgejo-runner.yml`,
 `compose/apps/windows-runner.yml`, `config/forgejo-runner/`, `config/windows-runner/` and `scripts/forgejo-runners.sh`.
@@ -26,6 +26,16 @@ Its `docs/setup.md` has the install steps.
 
 - Rust (MSVC), Visual Studio Build Tools with the C++ workload and CMake, the .NET SDK, git and Node.
 - UAC on, and the runner **not** elevated: three agent tests check that a normal user is refused access.
+
+**Windows, for the MSI** (manual dispatch only; the paths are the ones `deploy/msi/build-msi.ps1` uses)
+
+- Visual Studio 2026 **Community** (or higher) with the "Office/SharePoint development" workload. Build Tools can't
+  build the VSTO add-ins.
+- WiX 7, installed as the runner's user, with its EULA accepted once by hand:
+  `dotnet tool install --global wix`, `wix extension add -g WixToolset.UI.wixext/7.0.1`, `wix eula accept wix7`.
+
+The MSI is the generic one (no server or CA bundle built in, no store extension IDs), in the `rudrm-msi` artifact. It
+isn't Authenticode-signed, and its add-ins are signed with the runner's own self-signed certificate.
 
 ## Secret
 
