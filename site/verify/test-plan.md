@@ -482,6 +482,8 @@ Grants: `$c clip alice $CLIP ppt`. Scripted rows: `pwsh tests/manual/ppt-phase7.
 | P7-50 | **Authorized clips**: choose the "In this file: …" entry and insert it on another slide                       | A second region with the same text, no new grant needed; the list shows "(2 copies)". Revoke: both revert together. Save: both stripped |
 | P7-51 | With two presentations open, drag a region from one into the other                                            | In the other presentation it turns into the placeholder within a second                                                                 |
 | P7-52 | Click a clip in **Protected regions in this presentation** from a different slide                               | PowerPoint goes to that slide and selects (highlights) the region's shapes                                                            |
+| P7-53 | Word: show a text clip, then save the document (scripted: `word-phase7.ps1`). | The clip shows "Shown to" and your 7-digit number at its top and bottom; the saved file holds neither. Not yet run. |
+| P7-54 | PowerPoint: the same (scripted: `ppt-phase7.ps1`). | As P7-53. Not yet run. |
 
 ## Phase 8 - Creator & admin console (browser)
 
@@ -868,7 +870,7 @@ tests/manual/print-browser.mjs [--channel msedge]`. Diagram 17 in `message-flows
 
 ## Phase 14 - Protected clips in email
 
-Automated: `tests/api/p14-outlook.test.ts` (P14-01 to P14-08, server rules), `tests/e2e/viewer.spec.ts`
+Automated: `tests/api/p14-outlook.test.ts` (P14-01 to P14-09, server rules), `tests/e2e/viewer.spec.ts`
 (P14-10, what Copy to Outlook puts on the clipboard), `office-addin/Rudrm.Office.Tests` (markers and
 the window), `cargo test` (pipe client and signing rules).
 
@@ -882,6 +884,7 @@ By hand in classic Outlook with an agent running, **none run yet**:
 | P14-23 | Open the message as someone without access. | The window shows the reason, no content. |
 | P14-24 | Leave the window open, remove the reader's access, wait for the renewal. | The window blanks with the reason. |
 | P14-25 | Stop the agent, choose the button. | The window says the agent can't be reached. |
+| P14-26 | Open a protected email clip and read the window. | "Shown to" and the reader's (not the sender's) 7-digit number are at the top and bottom of the text. Not yet run. |
 
 ## Phase 15 - More than one issuer
 

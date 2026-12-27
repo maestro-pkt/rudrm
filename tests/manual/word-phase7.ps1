@@ -124,6 +124,14 @@ try {
         elseif (-not $stillShown) { "FAIL: plaintext not restored after save ($saved)" }
         else { "PASS ($saved; package in $($pkg.Filename); still shown after save)" }
 
+    # P7-53: the shown text names the viewer; the saved file must not (the line is part of the clip)
+    $shownLine = $doc.Content.Text -match 'Shown to \d{7}'
+    $savedLine = Get-ChildItem $unzipped -Recurse -File | Select-String -Pattern 'Shown to \d{7}' -List
+    $results["P7-53 viewer line"] =
+        if (-not $shownLine) { "FAIL: no viewer line in the shown clip" }
+        elseif ($savedLine) { "FAIL: viewer line saved in $($savedLine.Path -join ', ')" }
+        else { "PASS" }
+
     # P7-25: close + reopen
     # 0 = wdDoNotSaveChanges: close without asking.
     $doc.Close(0)

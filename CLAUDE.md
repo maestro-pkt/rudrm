@@ -637,6 +637,10 @@ in-process (new HTTPS client, empty lease chain), so the pipe stays up. **Snippe
 the viewer sends UTF-16 offsets into the first/last selected segment; `clip_grants.range_start_offset`
 /`range_end_offset` (migration 0009) store them, `/api/clip/lease` returns them as `trim` from the
 grant row on every lease, and `clip.rs` `apply_trim` cuts the decrypted text before it reaches Office.
+**Viewer line** (2026-12-27, `site/history/clip-text-mark-design.md`): `/api/clip/lease` returns the
+caller's `userNumber`, and `clip.rs` `add_viewer_lines` writes "Shown to <number>" into the text (so
+block and picture indexes become `2n+1`). The add-ins don't add it; no number means no clip, so
+upgrade the server before the agent. Deterrence only (T-14).
 The agent still decrypts whole segments (each is one AES-GCM piece). Before 2026-12-10 the routes were device-only
 and Office always acted as the device's owner (alice for device-01). Two forced deviations from
 plan.md, both following from milestone 6's findings:

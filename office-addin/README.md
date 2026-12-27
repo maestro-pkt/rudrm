@@ -224,3 +224,11 @@ rudrm-agent pipe-server --config <rudrm-agent-config.json> --allow-any-client --
 node tests/manual/drm-client.mjs clip alice <contentId> word
 office-addin/Rudrm.Office.Smoke/bin/Debug/net48/Rudrm.Office.Smoke.exe word
 ```
+
+## The viewer line in clipped text
+
+rudrm-agent adds "Shown to" and the viewer's 7-digit user number above a clip's text, before every
+fifth block and after it, so the add-ins show it without any code of their own. It never splits a
+numbered list, and a clip with only pictures gets none (the pictures are already watermarked). The
+number comes with each lease: **upgrade the server before the MSI**, because a new agent refuses to
+show a clip without it.
