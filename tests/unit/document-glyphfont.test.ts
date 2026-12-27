@@ -109,3 +109,58 @@ describe("glyphfont seededPermutation / scrambleText (P4-17 pure core)", () => {
     expect(scrambleText("", map)).toBe("");
   });
 });
+
+describe("document formatting (Tiptap's HTML)", () => {
+  const rt = async (html: string) => (await texts(html) as any[]).map((b) => b.text);
+
+  it("keeps color, highlight, size and font as valued marks, and drops what it can't draw", async () => {
+    const [b] = await rt('<p><span style="color: rgb(192, 57, 43); font-size: 20px; font-family: serif">ab</span>'
+      + '<mark style="background-color: #ffe08a">cd</mark><sub>e</sub><sup>f</sup><a href="https://x.test">g</a>'
+      + '<span style="color: #000000; font-size: 900px; font-family: Wingdings; position: fixed">h</span></p>');
+    expect(b.t).toBe("abcdefgh");
+    expect(b.m).toEqual(expect.arrayContaining([
+      [0, 2, "k:#c0392b"], [0, 2, "z:20"], [0, 2, "f:serif"], [2, 4, "h:#ffe08a"], [4, 5, "sub"], [5, 6, "sup"], [6, 7, "a"],
+    ]));
+    expect(b.m).toHaveLength(7); // nothing for "h": near-black text stays the reader's ink
+    expect(JSON.stringify(b)).not.toContain("x.test");
+  });
+
+  it("keeps alignment, line spacing, indent and list depth; refuses other values", async () => {
+    const out = await rt('<p style="text-align: center; line-height: 2" data-indent="2">a</p>'
+      + '<h2 style="text-align: evil; line-height: 9" data-indent="99">b</h2>'
+      + "<ul><li><p>c</p><ul><li><p>d</p></li></ul></li></ul>");
+    expect(out.map((b) => b.a)).toEqual([{ al: "center", lh: 2, in: 2 }, undefined, undefined, { in: 1 }]);
+  });
+
+  it("keeps task items and their ticks", async () => {
+    const out = await rt('<ul data-type="taskList">'
+      + '<li data-type="taskItem" data-checked="true"><label><input type="checkbox" checked><span></span></label><div><p>done it</p></div></li>'
+      + '<li data-type="taskItem" data-checked="false"><label><input type="checkbox"><span></span></label><div><p>to do</p></div></li></ul>');
+    expect(out.map((b) => [b.b, b.t])).toEqual([["done", "done it"], ["task", "to do"]]);
+  });
+
+  it("makes each table cell a block that knows its place, and marks where rows start", async () => {
+    const out = await rt('<table><colgroup><col></colgroup><tbody>'
+      + '<tr><th colspan="2" colwidth="120,80"><p>head</p></th></tr>'
+      + '<tr><td><p>a</p><p>more</p></td><td><p>b</p></td></tr></tbody></table><p>after</p>'
+      + "<table><tbody><tr><td><p>x</p></td></tr></tbody></table>");
+    expect(out.map((b) => [b.b, b.t, b.a?.cell])).toEqual([
+      ["row", "head", [1, 0, 0, 2, 1, 1, 200]],
+      ["row", "a", [1, 1, 0, 1, 1, 0, 0]],
+      ["p", "more", [1, 1, 0, 1, 1, 0, 0]],
+      ["cell", "b", [1, 1, 1, 1, 1, 0, 0]],
+      ["p", "after", undefined],
+      ["row", "x", [2, 0, 0, 1, 1, 0, 0]],
+    ]);
+  });
+
+  it("refuses a picture inside a table", async () => {
+    await expect(texts('<table><tbody><tr><td><img src="data:image/png;base64,AAAA"></td></tr></tbody></table>'))
+      .rejects.toThrow(/table/);
+  });
+
+  it("puts a page break on the block after it", async () => {
+    const out = await rt("<p>a</p><div data-page-break></div><p>b</p>");
+    expect(out.map((b) => b.a)).toEqual([undefined, { brk: 1 }]);
+  });
+});

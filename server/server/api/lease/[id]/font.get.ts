@@ -3,9 +3,9 @@
 // decrypted plaintext before inserting it into the DOM. Deterministically
 // derived from leaseId, so no server-side cache is needed and repeated
 // calls for the same lease return byte-identical output.
-import { defineEventHandler, getRouterParam } from "h3";
+import { defineEventHandler, getRouterParam, getQuery } from "h3";
 import { requireUser } from "../../../utils/auth";
-import { generateSessionFont } from "../../../utils/glyphfont";
+import { generateSessionFont, isFontFamily } from "../../../utils/glyphfont";
 import { assertUuid } from "../../../utils/ids";
 import { requireLiveLease } from "../../../utils/live-lease";
 
@@ -22,7 +22,8 @@ export default defineEventHandler(async (event) => {
   const leaseId = assertUuid(getRouterParam(event, "id"), "id");
   await requireLiveLease(requireUser(event), leaseId);
 
-  const { woff2, charMap } = await generateSessionFont(leaseId);
+  const family = getQuery(event).family; // a document's serif or mono text; the same map for each
+  const { woff2, charMap } = await generateSessionFont(leaseId, isFontFamily(family) ? family : "sans");
 
   return {
     fontWoff2Base64: woff2.toString("base64"),

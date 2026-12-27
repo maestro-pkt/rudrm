@@ -28,8 +28,11 @@ namespace Rudrm.Office
         public int Start;
         /// <summary>End offset (exclusive) in the block's text.</summary>
         public int End;
-        /// <summary>One flag char: b bold, i italic, u underline, s strike, c code (mono).</summary>
-        public char Flag; // b i u s c
+        /// <summary>One flag char: b bold, i italic, u underline, s strike, c code (mono), _ subscript,
+        /// ^ superscript, a link; with a value, k color, h highlight, z size in pixels, f font.</summary>
+        public char Flag;
+        /// <summary>The value of a k, h, z or f mark, else null.</summary>
+        public string Value;
     }
 
     /// <summary>
@@ -92,6 +95,16 @@ namespace Rudrm.Office
         public bool Mono;
         /// <summary>Multiply the region's base font size by this; 0 = leave the size alone.</summary>
         public float SizeFactor;
+        /// <summary>Draw this range as subscript.</summary>
+        public bool Subscript;
+        /// <summary>Draw this range as superscript.</summary>
+        public bool Superscript;
+        /// <summary>Text color as "#rrggbb"; null = leave it alone.</summary>
+        public string Color;
+        /// <summary>Highlight color as "#rrggbb"; null = none.</summary>
+        public string Highlight;
+        /// <summary>Font family; null = leave it alone (Mono has its own).</summary>
+        public string Font;
     }
 
     /// <summary>The laid-out clip: one string, the formatting runs over it, and its pictures.</summary>
@@ -143,7 +156,8 @@ namespace Rudrm.Office
             for (var i = 0; i < blocks.Count; i++)
             {
                 var b = blocks[i];
-                if (i > 0) text.Append(blockSeparator);
+                // A table can't go in a clip: its rows are lines, their cells apart by tabs.
+                if (i > 0) text.Append(b.Type == "cell" ? "\t" : blockSeparator);
                 if (b.Type == "picture")
                 {
                     pictures.Add(new PicturePlacement { Offset = text.Length, Picture = b.Picture });
@@ -153,7 +167,8 @@ namespace Rudrm.Office
                 }
                 ordered = b.Type == "ordered" ? ordered + 1 : 0;
 
-                var prefix = b.Type == "bullet" ? "\u2022 "
+                var prefix = b.Type == "task" ? "\u2610 " : b.Type == "done" ? "\u2611 "
+                    : b.Type == "bullet" ? "\u2022 "
                     : b.Type == "ordered" ? ordered.ToString(CultureInfo.InvariantCulture) + ". "
                     : "";
                 // "\r\n" first so it is one break, not two. Each replacement keeps the length of
@@ -187,12 +202,44 @@ namespace Rudrm.Office
                         case 'u': run.Underline = true; break;
                         case 's': run.Strike = true; break;
                         case 'c': run.Mono = true; break;
+                        case '_': run.Subscript = true; break;
+                        case '^': run.Superscript = true; break;
+                        case 'a': run.Underline = true; break; // the address isn't kept
+                        case 'k': run.Color = Hex(m.Value); break;
+                        case 'h': run.Highlight = Hex(m.Value); break;
+                        case 'z':
+                            int px;
+                            // The editor's text is 15px; sizes follow the region's own base size.
+                            if (int.TryParse(m.Value, out px) && px >= 8 && px <= 72) run.SizeFactor = px / 15f;
+                            break;
+                        case 'f':
+                            if (m.Value == "mono") run.Mono = true;
+                            else if (m.Value == "serif") run.Font = "Cambria";
+                            break;
                         default: continue;
                     }
                     runs.Add(run);
                 }
             }
             return new LaidOut { Text = text.ToString(), Runs = runs, Pictures = pictures };
+        }
+
+        /// <summary>The value if it is "#rrggbb", else null. Called by: Build().</summary>
+        private static string Hex(string value)
+        {
+            int rgb;
+            return value != null && value.Length == 7 && value[0] == '#'
+                && int.TryParse(value.Substring(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out rgb) ? value : null;
+        }
+
+        /// <summary>A "#rrggbb" color as the number Word and PowerPoint use (red in the low byte).</summary>
+        /// <param name="color">A value of <see cref="FormatRun.Color"/> or Highlight.</param>
+        /// <returns>The Office RGB value.</returns>
+        /// <remarks>Called by: WriteRegion() in both ClipManager classes.</remarks>
+        public static int OfficeColor(string color)
+        {
+            var rgb = int.Parse(color.Substring(1), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            return ((rgb & 0xFF) << 16) | (rgb & 0xFF00) | (rgb >> 16);
         }
 
         /// <summary>The formatting of a whole block of this type.</summary>
@@ -235,7 +282,7 @@ namespace Rudrm.Office
                     continue;
                 }
                 sb.Append(b.Type).Append('\u0001').Append(b.Text).Append('\u0001');
-                foreach (var m in b.Marks) sb.Append(m.Start).Append(',').Append(m.End).Append(m.Flag).Append(';');
+                foreach (var m in b.Marks) sb.Append(m.Start).Append(',').Append(m.End).Append(m.Flag).Append(m.Value).Append(';');
                 sb.Append('\u0002');
             }
             return sb.ToString();

@@ -97,6 +97,30 @@ namespace Rudrm.Office.Tests
             Assert.AreEqual("b", nl.Text.Substring(nl.Runs[0].Start, nl.Runs[0].Length));
         }
 
+        /// <summary>Colors, sizes, fonts and table rows from a document reach the runs.</summary>
+        [TestMethod]
+        public void ValuedMarksAndTableCellsAreLaidOut()
+        {
+            var l = RichLayout.Build(new[]
+            {
+                new ClipBlock { Type = "row", Text = "north", Marks = {
+                    new ClipMark { Start = 0, End = 5, Flag = 'k', Value = "#c0392b" },
+                    new ClipMark { Start = 0, End = 5, Flag = 'z', Value = "30" },
+                    new ClipMark { Start = 0, End = 5, Flag = 'f', Value = "serif" } } },
+                new ClipBlock { Type = "cell", Text = "south", Marks = {
+                    new ClipMark { Start = 0, End = 5, Flag = '^' },
+                    new ClipMark { Start = 0, End = 5, Flag = 'h', Value = "nonsense" } } },
+                new ClipBlock { Type = "done", Text = "shipped" },
+            }, "\v", "\v");
+            Assert.AreEqual("north\tsouth\v\u2611 shipped", l.Text);
+            Assert.AreEqual("#c0392b", l.Runs[0].Color);
+            Assert.AreEqual(2f, l.Runs[1].SizeFactor);
+            Assert.AreEqual("Cambria", l.Runs[2].Font);
+            Assert.IsTrue(l.Runs[3].Superscript);
+            Assert.IsNull(l.Runs[4].Highlight);
+            Assert.AreEqual(0x2B39C0, RichLayout.OfficeColor("#c0392b"));
+        }
+
         /// <summary>Changing only a mark changes the layout signature (renewal must re-render).</summary>
         [TestMethod]
         public void SignatureChangesWhenOnlyAMarkChanges()

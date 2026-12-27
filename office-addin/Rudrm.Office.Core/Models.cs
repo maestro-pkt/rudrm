@@ -211,12 +211,20 @@ namespace Rudrm.Office
                     {
                         var parts = m as System.Collections.IList;
                         var flag = parts != null && parts.Count == 3 ? Convert.ToString(parts[2], CultureInfo.InvariantCulture) : null;
-                        if (flag == null || flag.Length != 1) continue;
+                        if (string.IsNullOrEmpty(flag)) continue;
+                        // "k:#c0392b" is the flag k with a value; the two-letter words get a char of their own.
+                        var colon = flag.IndexOf(':');
+                        var value = colon > 0 ? flag.Substring(colon + 1) : null;
+                        var name = colon > 0 ? flag.Substring(0, colon) : flag;
+                        if (name == "sub") name = "_";
+                        else if (name == "sup") name = "^";
+                        if (name.Length != 1) continue;
                         block.Marks.Add(new ClipMark
                         {
                             Start = Convert.ToInt32(parts[0], CultureInfo.InvariantCulture),
                             End = Convert.ToInt32(parts[1], CultureInfo.InvariantCulture),
-                            Flag = flag[0],
+                            Flag = name[0],
+                            Value = value,
                         });
                     }
                 }

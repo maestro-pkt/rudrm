@@ -790,6 +790,11 @@ namespace Rudrm.WordAddIn
                         if (r.Strike) f.StrikeThrough = 1;
                         if (r.Mono) f.Name = "Consolas";
                         if (r.SizeFactor > 0 && baseSize > 0) f.Size = baseSize * r.SizeFactor;
+                        if (r.Font != null) f.Name = r.Font;
+                        if (r.Subscript) f.Subscript = 1;
+                        if (r.Superscript) f.Superscript = 1;
+                        if (r.Color != null) f.Color = (Word.WdColor)RichLayout.OfficeColor(r.Color);
+                        if (r.Highlight != null) f.Shading.BackgroundPatternColor = (Word.WdColor)RichLayout.OfficeColor(r.Highlight);
                     }
                 }
                 // Pictures last, last offset first so earlier offsets stay valid (a picture

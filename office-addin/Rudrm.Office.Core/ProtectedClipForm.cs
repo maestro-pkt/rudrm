@@ -305,8 +305,15 @@ namespace Rudrm.Office
                 if (covering.Any(r => r.Strike)) style |= FontStyle.Strikeout;
                 var factor = covering.Max(r => r.SizeFactor);
                 box.Select(start + from, edges[i + 1] - from);
-                box.SelectionFont = new Font(covering.Any(r => r.Mono) ? "Consolas" : box.Font.FontFamily.Name,
+                var family = covering.Select(r => r.Font).FirstOrDefault(f => f != null);
+                box.SelectionFont = new Font(covering.Any(r => r.Mono) ? "Consolas" : family ?? box.Font.FontFamily.Name,
                     box.Font.Size * (factor > 0 ? factor : 1f), style);
+                if (covering.Any(r => r.Subscript)) box.SelectionCharOffset = -(int)(box.Font.Size / 3);
+                if (covering.Any(r => r.Superscript)) box.SelectionCharOffset = (int)(box.Font.Size / 2);
+                var color = covering.Select(r => r.Color).FirstOrDefault(c => c != null);
+                if (color != null) box.SelectionColor = ColorTranslator.FromHtml(color);
+                var back = covering.Select(r => r.Highlight).FirstOrDefault(c => c != null);
+                if (back != null) box.SelectionBackColor = ColorTranslator.FromHtml(back);
             }
         }
 

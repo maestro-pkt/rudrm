@@ -25,12 +25,21 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 // @ts-expect-error - no published types for opentype.js
+import { dirname, join } from "node:path";
 import opentype from "opentype.js";
 import wawoff2 from "wawoff2";
 import { timed } from "./metrics.ts";
 
 const BASE_FONT_PATH =
   process.env.BASE_FONT_PATH ?? "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
+
+/** The font families a document can use; all three ship beside BASE_FONT_PATH (fonts-dejavu-core). */
+const FAMILY_FILES = { sans: "", serif: "DejaVuSerif.ttf", mono: "DejaVuSansMono.ttf" };
+export type FontFamily = keyof typeof FAMILY_FILES;
+export const isFontFamily = (v: unknown): v is FontFamily => typeof v === "string" && Object.hasOwn(FAMILY_FILES, v);
+/** The file of a family. Called by: getBaseFont() and api/fonts/[family].get.ts. */
+export const fontPath = (family: FontFamily) =>
+  family === "sans" ? BASE_FONT_PATH : join(dirname(BASE_FONT_PATH), FAMILY_FILES[family]);
 
 // Printable ASCII minus control chars - covers plain English paragraph
 // text, which is all the content pipeline's test data uses. Non-ASCII
@@ -46,16 +55,15 @@ const CHARSET = Array.from(
 );
 const PUA_START = 0xe000;
 
-let baseFont: opentype.Font | undefined;
+const baseFonts = new Map<FontFamily, opentype.Font>();
 /**
  * Loads (once) and caches the base DejaVu font the scrambled glyphs are copied from.
  * Called by: generateSessionFontUntimed().
  */
-function getBaseFont(): opentype.Font {
-  if (!baseFont) {
-    baseFont = opentype.parse(readFileSync(BASE_FONT_PATH));
-  }
-  return baseFont;
+function getBaseFont(family: FontFamily): opentype.Font {
+  let font = baseFonts.get(family);
+  if (!font) baseFonts.set(family, (font = opentype.parse(readFileSync(fontPath(family)))));
+  return font;
 }
 
 /**
@@ -103,8 +111,8 @@ export interface SessionFont {
  * PUA code points. Space keeps U+0020.
  * Called by: generateSessionFont().
  */
-async function generateSessionFontUntimed(seed: string): Promise<SessionFont> {
-  const base = getBaseFont();
+async function generateSessionFontUntimed(seed: string, family: FontFamily): Promise<SessionFont> {
+  const base = getBaseFont(family);
   const permutation = seededPermutation(CHARSET.length, seed);
 
   // OpenType requires glyph 0 to be .notdef.
@@ -180,21 +188,23 @@ const fontCache = new Map<string, Promise<SessionFont>>();
  * Called by: api/lease/[id]/font.get.ts.
  * @param seed - the seed (a leaseId).
  */
-export function generateSessionFont(seed: string): Promise<SessionFont> {
-  const hit = fontCache.get(seed);
+export function generateSessionFont(seed: string, family: FontFamily = "sans"): Promise<SessionFont> {
+  // The character map depends on the seed alone, so every family of a lease shares it.
+  const key = family === "sans" ? seed : `${seed}/${family}`;
+  const hit = fontCache.get(key);
   if (hit) {
-    fontCache.delete(seed);
-    fontCache.set(seed, hit); // LRU touch
+    fontCache.delete(key);
+    fontCache.set(key, hit); // LRU touch
     return hit;
   }
-  const pending = timed("font_generate", () => generateSessionFontUntimed(seed));
-  fontCache.set(seed, pending);
+  const pending = timed("font_generate", () => generateSessionFontUntimed(seed, family));
+  fontCache.set(key, pending);
   if (fontCache.size > FONT_CACHE_MAX) {
     // A Map iterates in insertion order, so its first key is the least recently used.
     const oldest = fontCache.keys().next().value;
     if (oldest !== undefined) fontCache.delete(oldest);
   }
   // Never cache a failure.
-  pending.catch(() => fontCache.delete(seed));
+  pending.catch(() => fontCache.delete(key));
   return pending;
 }

@@ -12,6 +12,14 @@ import { EditorContent, useEditor, type Editor } from "@tiptap/vue-3";
 import StarterKit from "@tiptap/starter-kit";
 import Image from "@tiptap/extension-image";
 import FileHandler from "@tiptap/extension-file-handler";
+import { TextStyleKit } from "@tiptap/extension-text-style";
+import Highlight from "@tiptap/extension-highlight";
+import Subscript from "@tiptap/extension-subscript";
+import Superscript from "@tiptap/extension-superscript";
+import TextAlign from "@tiptap/extension-text-align";
+import { TaskItem, TaskList } from "@tiptap/extension-list";
+import { TableKit } from "@tiptap/extension-table";
+import { BlockStyle, PageBreak } from "~/utils/editor-extensions";
 
 const model = defineModel<string>({ required: true });
 defineProps<{ labelledby: string }>();
@@ -23,7 +31,17 @@ const editor = useEditor({
   content: model.value,
   injectCSS: false,
   extensions: [
-    StarterKit.configure({ heading: { levels: [1, 2, 3] }, link: false, horizontalRule: false }),
+    StarterKit.configure({ heading: { levels: [1, 2, 3] }, horizontalRule: false, link: { openOnClick: false } }),
+    TextStyleKit.configure({ lineHeight: false }),
+    Highlight.configure({ multicolor: true }),
+    Subscript,
+    Superscript,
+    TextAlign.configure({ types: ["paragraph", "heading"] }),
+    TaskList,
+    TaskItem.configure({ nested: true }),
+    TableKit.configure({ table: { resizable: true } }),
+    BlockStyle,
+    PageBreak,
     Image.configure({ allowBase64: true }),
     FileHandler.configure({
       allowedMimeTypes: IMAGE_TYPES,
@@ -63,6 +81,26 @@ function setStyle(event: Event) {
   (level ? chain.setHeading({ level }) : chain.setParagraph()).run();
 }
 
+const FONTS = [["", "Sans"], ["'RUDRM Serif', serif", "Serif"], ["'RUDRM Mono', monospace", "Mono"]];
+const SIZES = ["", "11px", "13px", "15px", "18px", "24px", "32px", "48px"];
+const SPACINGS = ["", "1.15", "1.5", "2", "2.5"];
+const textStyle = computed(() => editor.value?.getAttributes("textStyle") ?? {});
+const spacing = computed(() => (editor.value?.getAttributes("paragraph").lineSpacing || editor.value?.getAttributes("heading").lineSpacing) ?? "");
+/** The chosen value of a toolbar list or color box. Called by: the handlers in the template. */
+const picked = (event: Event) => (event.target as HTMLInputElement).value;
+/** Called by: the font and size lists; an empty value goes back to the default. */
+function setTextStyle(key: "fontFamily" | "fontSize", value: string) {
+  editor.value!.chain().focus().setMark("textStyle", { [key]: value || null }).removeEmptyTextStyle().run();
+}
+const linking = ref(false);
+const linkAddress = ref("");
+/** Puts the typed address on the selection, or takes the link off. Called by: the link form. */
+function applyLink() {
+  const chain = editor.value!.chain().focus().extendMarkRange("link");
+  (linkAddress.value.trim() ? chain.setLink({ href: linkAddress.value.trim() }) : chain.unsetLink()).run();
+  linking.value = false;
+}
+
 /** The toolbar's buttons, grouped: icon or letter, name, what it marks as active, what it does. */
 const GROUPS = [
   [
@@ -71,18 +109,39 @@ const GROUPS = [
     { text: "U", name: "Underline", key: "Ctrl+U", is: "underline", run: (e: Editor) => e.chain().focus().toggleUnderline().run() },
     { text: "S", name: "Strikethrough", is: "strike", run: (e: Editor) => e.chain().focus().toggleStrike().run() },
     { text: "<>", name: "Inline code", is: "code", run: (e: Editor) => e.chain().focus().toggleCode().run() },
+    { text: "x₂", name: "Subscript", is: "subscript", run: (e: Editor) => e.chain().focus().toggleSubscript().run() },
+    { text: "x²", name: "Superscript", is: "superscript", run: (e: Editor) => e.chain().focus().toggleSuperscript().run() },
+    { text: "Link", name: "Link", is: "link", run: (e: Editor) => { linkAddress.value = e.getAttributes("link").href ?? ""; linking.value = !linking.value; } },
+  ],
+  [
+    ...["left", "center", "right", "justify"].map((al) => ({
+      text: { left: "⇤", center: "↔", right: "⇥", justify: "≡" }[al]!, name: `Align ${al}`, is: { textAlign: al },
+      run: (e: Editor) => e.chain().focus().setTextAlign(al).run(),
+    })),
+    { text: "⇽", name: "Indent less", run: (e: Editor) => e.chain().focus().indentBy(-1).run() },
+    { text: "⇾", name: "Indent more", run: (e: Editor) => e.chain().focus().indentBy(1).run() },
   ],
   [
     { text: "• List", name: "Bulleted list", is: "bulletList", run: (e: Editor) => e.chain().focus().toggleBulletList().run() },
     { text: "1. List", name: "Numbered list", is: "orderedList", run: (e: Editor) => e.chain().focus().toggleOrderedList().run() },
+    { text: "☑ List", name: "Task list", is: "taskList", run: (e: Editor) => e.chain().focus().toggleTaskList().run() },
     { text: "Quote", name: "Quote", is: "blockquote", run: (e: Editor) => e.chain().focus().toggleBlockquote().run() },
     { text: "Code", name: "Code block", is: "codeBlock", run: (e: Editor) => e.chain().focus().toggleCodeBlock().run() },
   ],
   [
     { text: "Image", name: "Add an image", run: () => picker.value?.click() },
+    { text: "Table", name: "Add a table", run: (e: Editor) => e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
+    { text: "Page break", name: "Page break", run: (e: Editor) => e.chain().focus().setPageBreak().run() },
+    { text: "Undo", name: "Undo", run: (e: Editor) => e.chain().focus().undo().run() },
+    { text: "Redo", name: "Redo", run: (e: Editor) => e.chain().focus().redo().run() },
     { text: "Clear", name: "Clear formatting", run: (e: Editor) => e.chain().focus().unsetAllMarks().clearNodes().run() },
   ],
 ];
+const TABLE_ACTIONS = [
+  ["+ Row", "Add a row below", "addRowAfter"], ["− Row", "Delete the row", "deleteRow"],
+  ["+ Column", "Add a column to the right", "addColumnAfter"], ["− Column", "Delete the column", "deleteColumn"],
+  ["Merge", "Merge or split cells", "mergeOrSplit"], ["− Table", "Delete the table", "deleteTable"],
+] as const;
 </script>
 
 <template>
@@ -91,11 +150,34 @@ const GROUPS = [
       <select aria-label="Paragraph style" title="Paragraph style" :value="style" :disabled="!editor" @change="setStyle">
         <option v-for="[value, label] in STYLES" :key="value" :value="value">{{ label }}</option>
       </select>
+      <select aria-label="Font" title="Font" :value="textStyle.fontFamily ?? ''" :disabled="!editor" @change="setTextStyle('fontFamily', picked($event))">
+        <option v-for="[value, label] in FONTS" :key="label" :value="value">{{ label }}</option>
+      </select>
+      <select aria-label="Font size" title="Font size" :value="textStyle.fontSize ?? ''" :disabled="!editor" @change="setTextStyle('fontSize', picked($event))">
+        <option v-for="size in SIZES" :key="size" :value="size">{{ size ? size.replace("px", "") : "Size" }}</option>
+      </select>
+      <select aria-label="Line spacing" title="Line spacing" :value="spacing" :disabled="!editor" @change="editor!.chain().focus().setLineSpacing(picked($event) || null).run()">
+        <option v-for="s in SPACINGS" :key="s" :value="s">{{ s || "Spacing" }}</option>
+      </select>
+      <label class="swatch" title="Text color">A
+        <input type="color" aria-label="Text color" :disabled="!editor" @input="editor!.chain().focus().setColor(picked($event)).run()">
+      </label>
+      <label class="swatch" title="Highlight color">▮
+        <input type="color" aria-label="Highlight color" value="#ffe08a" :disabled="!editor" @input="editor!.chain().focus().setHighlight({ color: picked($event) }).run()">
+      </label>
       <span v-for="(group, i) in GROUPS" :key="i" class="group">
-        <button v-for="b in group" :key="b.name" type="button" :data-mark="b.is" :aria-label="b.name"
+        <button v-for="b in group" :key="b.name" type="button" :data-mark="typeof b.is === 'string' ? b.is : undefined" :aria-label="b.name"
                 :title="b.key ? `${b.name} (${b.key})` : b.name" :disabled="!editor"
-                :aria-pressed="b.is ? !!editor?.isActive(b.is) : undefined" @click="editor && b.run(editor)">{{ b.text }}</button>
+                :aria-pressed="b.is ? !!editor?.isActive(b.is as string) : undefined" @click="editor && b.run(editor)">{{ b.text }}</button>
       </span>
+      <span v-if="editor?.isActive('table')" class="group">
+        <button v-for="[text, name, command] in TABLE_ACTIONS" :key="command" type="button" :aria-label="name" :title="name"
+                @click="editor.chain().focus()[command]().run()">{{ text }}</button>
+      </span>
+      <form v-if="linking" class="group" @submit.prevent="applyLink">
+        <input v-model="linkAddress" type="url" class="link" aria-label="Link address" placeholder="https://…">
+        <button type="submit" title="Set the link (empty removes it)">Set</button>
+      </form>
       <input ref="picker" type="file" :accept="IMAGE_TYPES.join(',')" multiple hidden @change="onPicked">
     </div>
     <EditorContent :editor="editor" class="page" :aria-labelledby="labelledby" role="group" />
@@ -121,8 +203,30 @@ button[data-mark="bold"] { font-weight: 700; }
 button[data-mark="italic"] { font-style: italic; }
 button[data-mark="underline"] { text-decoration: underline; }
 button[data-mark="strike"] { text-decoration: line-through; }
+.swatch { display: inline-flex; align-items: center; gap: 0.2rem; font-size: 0.875rem; }
+.swatch input { width: 1.6rem; height: 1.6rem; padding: 0; border: 0; background: none; }
+.link { min-width: 16rem; }
+/* The same glyphs the viewer scrambles (api/fonts/[family].get.ts), so lines break alike. */
+@font-face { font-family: "RUDRM Sans"; src: url("/api/fonts/sans"); }
+@font-face { font-family: "RUDRM Serif"; src: url("/api/fonts/serif"); }
+@font-face { font-family: "RUDRM Mono"; src: url("/api/fonts/mono"); }
+.page :deep(table) { border-collapse: collapse; table-layout: fixed; width: 100%; }
+.page :deep(td), .page :deep(th) { border: 1px solid var(--pq-line); padding: 0.3em 0.5em; vertical-align: top; position: relative; }
+.page :deep(th) { background: var(--pq-wash); text-align: left; }
+.page :deep(.selectedCell) { background: var(--pq-wash); }
+.page :deep(.column-resize-handle) { position: absolute; right: -2px; top: 0; bottom: 0; width: 4px; background: var(--pq-amber); pointer-events: none; }
+.page :deep(.ProseMirror.resize-cursor) { cursor: col-resize; }
+.page :deep(ul[data-type="taskList"]) { list-style: none; padding-left: 0.5em; }
+.page :deep(ul[data-type="taskList"] li) { display: flex; gap: 0.5em; }
+.page :deep(ul[data-type="taskList"] li > div) { flex: 1; }
+.page :deep(sub), .page :deep(sup) { line-height: 0; }
+.page :deep([data-indent="1"]) { margin-left: 2em; } .page :deep([data-indent="2"]) { margin-left: 4em; }
+.page :deep([data-indent="3"]) { margin-left: 6em; } .page :deep([data-indent="4"]) { margin-left: 8em; }
+.page :deep([data-indent="5"]) { margin-left: 10em; } .page :deep([data-indent="6"]) { margin-left: 12em; }
+.page :deep([data-indent="7"]) { margin-left: 14em; } .page :deep([data-indent="8"]) { margin-left: 16em; }
+.page :deep([data-page-break]) { border-top: 2px dashed var(--pq-line); margin: 1em 0; }
 .page :deep(.ProseMirror) {
-  min-height: 22rem; padding: 0.75rem 1rem; font-family: var(--pq-sans); font-size: 15px; line-height: 1.6;
+  min-height: 22rem; padding: 0.75rem 1rem; font-family: "RUDRM Sans", var(--pq-sans); font-size: 15px; line-height: 1.6;
   white-space: pre-wrap; overflow-wrap: break-word; position: relative;
 }
 .page :deep(.ProseMirror img) { max-width: 100%; }

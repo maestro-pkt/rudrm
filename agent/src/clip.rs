@@ -434,7 +434,8 @@ fn add_viewer_lines(paragraphs: &mut Vec<Paragraph>, pictures: &mut [Picture], u
     let mut out: Vec<Paragraph> = Vec::with_capacity(paragraphs.len() * 2 + 1);
     let mut since = BLOCKS_PER_VIEWER_LINE; // so the first block gets one
     for mut block in paragraphs.drain(..) {
-        if since >= BLOCKS_PER_VIEWER_LINE {
+        // A table row is laid out as one line: a mark due inside one waits for the next block.
+        if since >= BLOCKS_PER_VIEWER_LINE && block.kind != "cell" {
             match out.last_mut() {
                 Some(item) if item.kind == "ordered" && block.kind == "ordered" => append(item, "\n", &text),
                 _ => out.push(line(2 * block.index)),
@@ -483,7 +484,7 @@ fn segment_block(index: u32, kind: &str, plain: Vec<u8>) -> Result<Paragraph, St
                 .flatten()
                 .filter_map(|m| {
                     let m = m.as_array()?;
-                    let flag = m.get(2)?.as_str().filter(|f| MARK_FLAGS.contains(f))?;
+                    let flag = m.get(2)?.as_str().filter(|f| known_mark(f))?;
                     Some((m.first()?.as_u64()? as usize, m.get(1)?.as_u64()? as usize, flag.to_owned()))
                 })
                 .collect();
@@ -494,9 +495,24 @@ fn segment_block(index: u32, kind: &str, plain: Vec<u8>) -> Result<Paragraph, St
 }
 
 /// The block types the add-ins can format.
-const BLOCK_TYPES: [&str; 8] = ["p", "h1", "h2", "h3", "bullet", "ordered", "quote", "code"];
-/// The text formatting flags: bold, italic, underline, strikethrough, code.
-const MARK_FLAGS: [&str; 5] = ["b", "i", "u", "s", "c"];
+const BLOCK_TYPES: [&str; 12] = ["p", "h1", "h2", "h3", "bullet", "ordered", "task", "done", "quote", "code", "row", "cell"];
+/// The text formatting flags without a value: bold, italic, underline, strikethrough, code,
+/// subscript, superscript, link.
+const MARK_FLAGS: [&str; 8] = ["b", "i", "u", "s", "c", "sub", "sup", "a"];
+
+/// A flag, or a well-formed valued one: color `k:#rrggbb`, highlight `h:#rrggbb`, size `z:<px>`,
+/// font `f:serif|mono` (server/utils/document.ts).
+///
+/// Called by: segment_block().
+fn known_mark(flag: &str) -> bool {
+    match flag.split_once(':') {
+        None => MARK_FLAGS.contains(&flag),
+        Some(("k" | "h", v)) => v.len() == 7 && v.starts_with('#') && v[1..].bytes().all(|b| b.is_ascii_hexdigit()),
+        Some(("z", v)) => v.parse::<u8>().is_ok_and(|n| (8..=72).contains(&n)),
+        Some(("f", v)) => v == "serif" || v == "mono",
+        _ => false,
+    }
+}
 
 /// Opens a clip reference found in an email: the server decides whether this
 /// person may read it and answers with the same package a redeemed grant gives.
@@ -603,6 +619,24 @@ mod tests {
         let marked: Vec<usize> = p.iter().enumerate().filter(|(_, b)| b.text.ends_with("\nShown to 4821093")).map(|(i, _)| i).collect();
         assert_eq!(marked, [5, 10]); // items 4 and 9, after the first line
         assert_eq!((p[5].text.as_str(), p[5].marks.clone()), ("t4\nShown to 4821093", vec![(3, 19, "i".to_string())]));
+    }
+
+    #[test]
+    fn viewer_lines_never_split_a_table_row() {
+        let mut p = blocks(&["p", "p", "p", "p", "row", "cell", "cell", "p"]);
+        add_viewer_lines(&mut p, &mut [], Some("4821093")).unwrap();
+        let kinds: Vec<&str> = p.iter().map(|b| b.kind.as_str()).collect();
+        assert_eq!(kinds, ["p", "p", "p", "p", "p", "row", "cell", "cell", "p", "p", "p"]);
+        assert_eq!(lines(&p), [0, 14, 16]); // the due line waits for the row to end
+    }
+
+    #[test]
+    fn segment_block_keeps_valued_marks_that_are_well_formed() {
+        let rt = br##"{"b":"task","t":"abc","m":[[0,1,"sub"],[0,1,"sup"],[0,1,"a"],[0,1,"k:#c0392b"],[0,1,"h:#ffe08a"],[0,1,"z:24"],[0,1,"f:mono"],[0,1,"k:red"],[0,1,"z:x"],[0,1,"f:wingdings"],[0,1,"q:1"]]}"##.to_vec();
+        let p = segment_block(0, "rich_text", rt).unwrap();
+        assert_eq!(p.kind, "task");
+        assert_eq!(p.marks.iter().map(|m| m.2.as_str()).collect::<Vec<_>>(),
+            ["sub", "sup", "a", "k:#c0392b", "h:#ffe08a", "z:24", "f:mono"]);
     }
 
     #[test]

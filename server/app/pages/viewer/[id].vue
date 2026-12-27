@@ -628,11 +628,25 @@ const DOC_STYLE = `
 .doc .m-b { font-weight: 700; } .doc .m-i { font-style: italic; } .doc .m-u { text-decoration: underline; }
 .doc .m-s { text-decoration: line-through; } .doc .m-u.m-s { text-decoration: underline line-through; }
 .doc .m-c { background: rgba(var(--pq-ink-rgb), 0.06); }
+.doc .m-sub, .doc .m-sup { font-size: 0.72em; line-height: 0; }
+.doc .m-sub { vertical-align: sub; } .doc .m-sup { vertical-align: super; }
+/* A link is shown, never followed: its address isn't kept. */
+.doc .m-a { color: light-dark(#1d5fbf, #8ab4f8); text-decoration: underline; }
+.doc .task::before { content: "\\2610"; position: absolute; left: 0.2em; }
+.doc .done::before { content: "\\2611"; position: absolute; left: 0.2em; }
+.doc .table { display: grid; margin: 0 0 0.8em; white-space: normal; overflow-x: auto; }
+.doc .td { border: 1px solid var(--pq-line); margin: 0 -1px -1px 0; padding: 0.3em 0.5em; min-width: 0; }
+.doc .td.th { background: rgba(var(--pq-ink-rgb), 0.05); font-weight: 700; }
+.doc .td > * { white-space: pre-wrap; margin: 0; }
 .doc canvas { display: block; max-width: 100%; height: auto; }
 `;
 
 /** A block of a document: its segments, and what they are drawn into. */
-type DocBlock = { index: number; segs: SegmentMeta[]; el?: HTMLElement; ctx?: CanvasRenderingContext2D | null };
+type DocBlock = { index: number; segs: SegmentMeta[]; el?: HTMLElement; ctx?: CanvasRenderingContext2D | null; cell?: TableCell };
+/** [table, row, column, column span, row span, header, width] - server/utils/document.ts BlockAttrs. */
+type TableCell = [number, number, number, number, number, number, number];
+/** A text block's decrypted JSON (server/utils/document.ts RichText). */
+type RichText = { b: string; t: string; m: [number, number, string][]; a?: { al?: string; lh?: number; in?: number; brk?: 1; cell?: TableCell } };
 let docBlocks: DocBlock[] = [];
 
 /**
@@ -734,11 +748,12 @@ function buildFrame() {
  * @param b document block being filled (its placeholder element is replaced)
  * @param plaintext decrypted block JSON bytes
  */
-function renderRichText(b: DocBlock, plaintext: Uint8Array) {
-  const rt = JSON.parse(new TextDecoder().decode(plaintext)) as { b: string; t: string; m: [number, number, string][] };
-  const tag = { h1: "h1", h2: "h2", h3: "h3", quote: "blockquote", code: "pre" }[rt.b] ?? (rt.b === "bullet" || rt.b === "ordered" ? "div" : "p");
+async function renderRichText(b: DocBlock, plaintext: Uint8Array) {
+  const rt = JSON.parse(new TextDecoder().decode(plaintext)) as RichText;
+  await Promise.all([...new Set(rt.m.flatMap(([, , f]) => (f.startsWith("f:") ? [f.slice(2)] : [])))].map(loadFamily));
+  const tag = { h1: "h1", h2: "h2", h3: "h3", quote: "blockquote", code: "pre" }[rt.b] ?? (["bullet", "ordered", "task", "done"].includes(rt.b) ? "div" : "p");
   const el = document.createElement(tag);
-  if (rt.b === "bullet" || rt.b === "ordered") el.className = `li ${rt.b}`;
+  if (["bullet", "ordered", "task", "done"].includes(rt.b)) el.className = `li ${rt.b}`;
   el.dataset.segmentIndex = String(b.segs[0].segmentIndex);
   el.style.userSelect = "text";
   // Split the text at every mark boundary; each piece gets the marks covering it.
@@ -748,12 +763,87 @@ function renderRichText(b: DocBlock, plaintext: Uint8Array) {
     if (e <= s) continue;
     const span = document.createElement("span");
     span.textContent = scrambleText(rt.t.slice(s, e));
-    const on = rt.m.filter(([ms, me]) => ms <= s && me >= e).map(([, , f]) => `m-${f}`);
-    if (on.length) span.className = on.join(" ");
+    for (const [ms, me, f] of rt.m) if (ms <= s && me >= e) applyMark(span, f);
     el.appendChild(span);
   }
+  const a = rt.a ?? {};
+  if (a.al) el.style.textAlign = a.al;
+  if (a.lh) {
+    el.style.lineHeight = String(a.lh);
+    // the Morse strip under each line is one line box tall (utils/text-watermark.ts)
+    el.style.backgroundSize = `auto ${a.lh}em`;
+  }
+  if (a.in) el.style.marginLeft = `${a.in * 2}em`;
+  if (a.cell) b.cell = a.cell;
   b.el!.replaceWith(el);
   b.el = el;
+}
+
+/** One mark's look on a span of a document block. Called by: renderRichText(). */
+function applyMark(span: HTMLSpanElement, flag: string) {
+  const [name, value] = flag.split(":");
+  if (value === undefined) span.classList.add(`m-${name}`);
+  // Colors are the author's; in the dark theme they are lightened to stay readable.
+  else if (name === "k") span.style.color = `light-dark(${value}, color-mix(in srgb, ${value} 60%, white))`;
+  else if (name === "h") span.style.backgroundColor = `color-mix(in srgb, ${value} 55%, transparent)`;
+  else if (name === "z") span.style.fontSize = `${Number(value)}px`;
+  else if (name === "f") span.style.fontFamily = value === "mono" ? "RUDRMMono, monospace" : "RUDRMSerif, serif";
+}
+
+/** The families loaded for this lease, besides the sans every page has. */
+const families = new Map<string, Promise<void>>();
+/**
+ * Loads a document's serif or mono session font once per lease. A failure leaves that text in a
+ * fallback font, where its scrambled characters show as boxes.
+ * Called by: renderRichText().
+ */
+function loadFamily(family: string): Promise<void> {
+  const key = `${leaseId}/${family}`;
+  let loading = families.get(key);
+  if (!loading) {
+    families.set(key, (loading = (async () => {
+      const res = await fetch(`/api/lease/${leaseId}/font?family=${encodeURIComponent(family)}`);
+      if (!res.ok) throw new Error(`font fetch failed: ${res.status}`);
+      const face = new FontFace(family === "mono" ? "RUDRMMono" : "RUDRMSerif", `url(data:font/woff2;base64,${(await res.json()).fontWoff2Base64})`);
+      document.fonts.add(await face.load());
+    })().catch((e) => { families.delete(key); console.warn("[rudrm]", e); })));
+  }
+  return loading;
+}
+
+/**
+ * Puts the cells of each table into a grid. A snippet-share holder has only some of them: the
+ * others' places stay empty.
+ * Called by: renderAll(), after a document's segments are drawn.
+ */
+function buildTables() {
+  let table: HTMLElement | null = null;
+  let number = 0;
+  const cells = new Map<string, HTMLElement>();
+  const widths: number[] = [];
+  for (const b of docBlocks) {
+    if (!b.cell) { table = null; continue; }
+    const [n, row, col, cs, rs, head, width] = b.cell;
+    if (!table || n !== number) {
+      table = document.createElement("div");
+      table.className = "table";
+      number = n;
+      cells.clear();
+      widths.length = 0;
+      b.el!.before(table);
+    }
+    let cell = cells.get(`${row},${col}`);
+    if (!cell) {
+      cell = document.createElement("div");
+      cell.className = head ? "td th" : "td";
+      cell.style.gridArea = `${row + 1} / ${col + 1} / span ${rs} / span ${cs}`;
+      cells.set(`${row},${col}`, cell);
+      table.append(cell);
+      for (let i = 0; i < cs; i++) widths[col + i] ||= width / cs;
+      table.style.gridTemplateColumns = Array.from(widths, (w) => (w ? `minmax(0, ${w}fr)` : "minmax(0, 120fr)")).join(" ");
+    }
+    cell.append(b.el!);
+  }
 }
 
 /**
@@ -815,7 +905,9 @@ async function renderAll(fromCache: boolean) {
     if (gen !== renderGen) return;
     await render(seg, plaintext);
   }
-  if (gen === renderGen) attachAnnotations();
+  if (gen !== renderGen) return;
+  if (isDoc) buildTables();
+  attachAnnotations();
 }
 
 /**

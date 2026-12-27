@@ -842,6 +842,9 @@ namespace Rudrm.PowerPointAddIn
                 // "+mn-lt" means the theme's body font, whatever that is.
                 tr.Font.Name = "+mn-lt";
                 tr.Font.Size = BaseFontSize;
+                tr.Font.Subscript = Mso.MsoTriState.msoFalse;
+                tr.Font.Superscript = Mso.MsoTriState.msoFalse;
+                tr.Font.Color.ObjectThemeColor = Mso.MsoThemeColorIndex.msoThemeColorText1;
                 if (runs != null)
                 {
                     foreach (var r in runs)
@@ -852,6 +855,11 @@ namespace Rudrm.PowerPointAddIn
                         if (r.Underline) f.Underline = Mso.MsoTriState.msoTrue;
                         if (r.Mono) f.Name = "Consolas";
                         if (r.SizeFactor > 0) f.Size = BaseFontSize * r.SizeFactor;
+                        if (r.Font != null) f.Name = r.Font;
+                        if (r.Subscript) f.Subscript = Mso.MsoTriState.msoTrue;
+                        if (r.Superscript) f.Superscript = Mso.MsoTriState.msoTrue;
+                        // PowerPoint's object model here has no text highlight; it is left out.
+                        if (r.Color != null) f.Color.RGB = RichLayout.OfficeColor(r.Color);
                         // Strike-through isn't on the classic Font object; TextFrame2 has it.
                         if (r.Strike) sh.TextFrame2.TextRange.Characters[r.Start + 1, r.Length].Font.Strike = Mso.MsoTextStrike.msoSingleStrike;
                     }

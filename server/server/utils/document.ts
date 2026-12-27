@@ -20,15 +20,36 @@ import { parseFragment } from "parse5";
 import sharp from "sharp";
 import { segmentImage, type ImageTile } from "./segmenting";
 
-/** A document block's kind: heading levels, list items, quote/code, or a plain paragraph. */
-export type BlockType = "p" | "h1" | "h2" | "h3" | "bullet" | "ordered" | "quote" | "code";
-/** Inline formatting over the text: bold, italic, underline, strikethrough, code. */
-export type Mark = "b" | "i" | "u" | "s" | "c";
+/**
+ * A document block's kind: heading levels, list and task items, quote/code, or a plain paragraph.
+ * A paragraph that opens a table row or a further cell of it is "row" or "cell", so that a clip
+ * (which can't hold a table) lays a row out as one line.
+ */
+export type BlockType = "p" | "h1" | "h2" | "h3" | "bullet" | "ordered" | "task" | "done" | "quote" | "code" | "row" | "cell";
+/**
+ * A block's settings: alignment, line spacing, indent steps, a page break before it, and its table
+ * cell as [table number, row, column, column span, row span, header, width in pixels or 0].
+ */
+export interface BlockAttrs {
+  al?: "center" | "right" | "justify";
+  lh?: number;
+  in?: number;
+  brk?: 1;
+  cell?: [number, number, number, number, number, number, number];
+}
+/**
+ * Inline formatting over the text: "b" bold, "i" italic, "u" underline, "s" strikethrough, "c" code,
+ * "sub", "sup", "a" link (shown, never followed), and with a value "k:#rrggbb" color,
+ * "h:#rrggbb" highlight, "z:<px>" size, "f:serif|mono" font. A flag is one string so that an older
+ * agent or add-in passes over what it doesn't know.
+ */
+export type Mark = string;
 /** One text block's encrypted plaintext JSON: block type, text, and mark runs ([start, end, flag] over UTF-16 offsets). */
 export interface RichText {
   b: BlockType;
   t: string;
   m: [number, number, Mark][];
+  a?: BlockAttrs;
 }
 /** One document block in reading order: either a rich-text block or an image's tiles. */
 export type DocBlock =
@@ -53,10 +74,66 @@ export const DOC_LIMITS = {
 
 // Elements dropped with everything inside them.
 const DROP = new Set(["script", "style", "template", "iframe", "object", "embed", "svg", "math", "noscript", "video", "audio", "canvas", "form", "input", "textarea", "select", "button", "link", "meta", "head", "title"]);
-const INLINE_MARK: Record<string, Mark> = { strong: "b", b: "b", em: "i", i: "i", u: "u", s: "s", strike: "s", del: "s", code: "c" };
+const INLINE_MARK: Record<string, Mark> = { strong: "b", b: "b", em: "i", i: "i", u: "u", s: "s", strike: "s", del: "s", code: "c", sub: "sub", sup: "sup", a: "a" };
 // The editor offers three levels; deeper headings from pasted HTML become the third.
 const HEADINGS: Record<string, BlockType> = { h1: "h1", h2: "h2", h3: "h3", h4: "h3", h5: "h3", h6: "h3" };
 const DATA_URL = /^data:image\/(png|jpeg|jpg|webp|gif);base64,([a-z0-9+/=\s]+)$/i;
+
+/** The declarations of an element's style attribute. Called by: inlineMarks() and blockAttrs(). */
+function styles(n: Node): Record<string, string> {
+  return Object.fromEntries((attr(n, "style") ?? "").split(";").map((d) => {
+    const i = d.indexOf(":");
+    return [d.slice(0, i).trim().toLowerCase(), d.slice(i + 1).trim().toLowerCase()];
+  }));
+}
+
+/** "#rrggbb" for a hex or rgb() color, else null. Called by: inlineMarks(). */
+function color(v: string | undefined): string | null {
+  if (!v) return null;
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v)?.[1];
+  if (hex) return `#${hex.length === 3 ? [...hex].map((c) => c + c).join("") : hex}`.toLowerCase();
+  const rgb = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i.exec(v);
+  if (!rgb) return null;
+  const parts = rgb.slice(1).map(Number);
+  return parts.every((x) => x <= 255) ? `#${parts.map((x) => x.toString(16).padStart(2, "0")).join("")}` : null;
+}
+
+/** The valued marks an element's style, or its tag, puts on its text. Called by: the walk. */
+function inlineMarks(n: Node, tag: string): Mark[] {
+  const css = styles(n);
+  const out: Mark[] = [];
+  const ink = color(css.color);
+  // Near black and near white are the reader's own ink or paper: kept, they would vanish in one theme.
+  const channels = ink ? [1, 3, 5].map((i) => parseInt(ink.slice(i, i + 2), 16)) : [];
+  if (ink && !channels.every((c) => c < 0x40) && !channels.every((c) => c > 0xe0)) out.push(`k:${ink}`);
+  if (tag === "mark" || css["background-color"]) {
+    const back = color(css["background-color"] ?? attr(n, "data-color")) ?? (tag === "mark" ? "#ffe08a" : null);
+    if (back && back !== "#ffffff") out.push(`h:${back}`);
+  }
+  const size = /^(\d{1,3}(?:\.\d+)?)(px|pt)$/.exec(css["font-size"] ?? "");
+  if (size) {
+    const px = Math.round(Number(size[1]) * (size[2] === "pt" ? 4 / 3 : 1));
+    if (px >= 8 && px <= 72) out.push(`z:${px}`);
+  }
+  const family = css["font-family"] ?? "";
+  if (family.includes("mono")) out.push("f:mono");
+  else if (/(^|[^-])\bserif\b/.test(family)) out.push("f:serif");
+  return out;
+}
+
+const LINE_SPACINGS = [1.15, 1.5, 2, 2.5];
+/** The alignment, line spacing and indent an element sets on its block. Called by: the walk. */
+function blockAttrs(n: Node): BlockAttrs {
+  const css = styles(n);
+  const a: BlockAttrs = {};
+  const al = css["text-align"];
+  if (al === "center" || al === "right" || al === "justify") a.al = al;
+  const lh = Number(css["line-height"]);
+  if (LINE_SPACINGS.includes(lh)) a.lh = lh;
+  const indent = Number(attr(n, "data-indent"));
+  if (Number.isInteger(indent) && indent > 0 && indent <= 8) a.in = indent;
+  return a;
+}
 
 /** Thrown for any document the allowlist rejects (linked image, oversize, bad image, ...); routes answer 400. */
 export class DocumentError extends Error {}
@@ -86,10 +163,16 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
   const blocks: (DocBlock | { kind: "pending-image"; data: string })[] = [];
   let cur: RichText | null = null;
   let curType: BlockType = "p";
+  let curAttrs: BlockAttrs = {};
+  let pageBreak = false;
+  let listDepth = 0;
+  let tables = 0;
+  // The table cell being walked: `row` is shared by its row's cells, and `empty` until one has a block.
+  let cell: { at: NonNullable<BlockAttrs["cell"]>; row: { empty: boolean }; empty: boolean } | null = null;
 
   /**
-   * Ends the current text block and keeps it unless it is blank.
-   * Called by: walk() at each block boundary and image, and once at the end.
+   * Ends the block being collected, if it holds any text.
+   * Called by: the walk, at every block boundary.
    */
   const flush = () => {
     if (cur && cur.t.trim()) {
@@ -100,7 +183,16 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
         .map(([s, e, f]) => [Math.max(0, s - lead), Math.min(t.length, e - lead), f] as [number, number, Mark])
         .filter(([s, e]) => e > s);
       if (t.length > DOC_LIMITS.maxBlockChars) throw new DocumentError(`a paragraph is over ${DOC_LIMITS.maxBlockChars} characters`);
-      blocks.push({ kind: "text", text: { b: cur.b, t, m: mergeMarks(m) } });
+      let b = cur.b;
+      const a: BlockAttrs = { ...cur.a };
+      if (cell) {
+        if (cell.empty && b === "p") b = cell.row.empty ? "row" : "cell";
+        cell.empty = cell.row.empty = false;
+        a.cell = cell.at;
+      }
+      if (pageBreak) a.brk = 1;
+      pageBreak = false;
+      blocks.push({ kind: "text", text: { b, t, m: mergeMarks(m), ...(Object.keys(a).length ? { a } : {}) } });
       if (blocks.length > DOC_LIMITS.maxBlocks) throw new DocumentError(`the document has over ${DOC_LIMITS.maxBlocks} blocks`);
     }
     cur = null;
@@ -114,13 +206,43 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
    */
   const append = (text: string, marks: Mark[], pre: boolean) => {
     if (!text) return;
-    if (!cur) cur = { b: curType, t: "", m: [] };
+    if (!cur) cur = { b: curType, t: "", m: [], a: curAttrs };
     const s = pre ? text : text.replace(/\s+/g, " ");
     // don't start a block, or double a space, with collapsed whitespace
     const add = !pre && (cur.t === "" || cur.t.endsWith(" ") || cur.t.endsWith("\n")) ? s.replace(/^ /, "") : s;
     const start = cur.t.length;
     cur.t += add;
     for (const f of marks) if (add.length) cur.m.push([start, start + add.length, f]);
+  };
+
+  /**
+   * Walks a table: every block in a cell carries the cell's place, spans taken into account.
+   * Called by: walk().
+   */
+  const table = (n: Node, marks: Mark[]) => {
+    flush();
+    const number = ++tables;
+    const rows: Node[] = [];
+    const find = (x: Node) => x.childNodes?.forEach((c) => (c.tagName === "tr" ? rows.push(c) : c.tagName !== "table" && find(c)));
+    find(n);
+    const taken = new Set<string>();
+    rows.forEach((tr, r) => {
+      const row = { empty: true };
+      let c = 0;
+      for (const td of tr.childNodes ?? []) {
+        if (td.tagName !== "td" && td.tagName !== "th") continue;
+        while (taken.has(`${r},${c}`)) c++;
+        const span = (name: string) => Math.min(100, Math.max(1, Number(attr(td, name)) || 1));
+        const [cs, rs] = [span("colspan"), span("rowspan")];
+        const width = (attr(td, "colwidth") ?? "").split(",").reduce((sum, w) => sum + (Number(w) || 0), 0);
+        for (let i = 0; i < rs; i++) for (let j = 0; j < cs; j++) taken.add(`${r + i},${c + j}`);
+        cell = { at: [number, r, c, cs, rs, td.tagName === "th" ? 1 : 0, Math.min(2000, Math.round(width))], row, empty: true };
+        td.childNodes?.forEach((x) => walk(x, marks, false, null));
+        flush();
+        cell = null;
+        c += cs;
+      }
+    });
   };
 
   /**
@@ -136,12 +258,12 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
     if (n.nodeName.startsWith("#")) return; // comments, doctype
     const tag = (n.tagName ?? n.nodeName).toLowerCase();
     if (DROP.has(tag)) return;
-    const kids = () => n.childNodes?.forEach((c) => walk(c, marks, pre, listType));
 
     if (tag === "img") {
       const src = (attr(n, "src") ?? "").trim();
       const m = DATA_URL.exec(src);
       if (!m) throw new DocumentError("images must be uploaded into the document, not linked");
+      if (cell) throw new DocumentError("a picture can't go in a table");
       // An image inside a paragraph splits it: the text after it goes on as the same kind of
       // block.
       const keep = cur?.b ?? curType;
@@ -151,23 +273,36 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
       return;
     }
     if (tag === "br") return append("\n", marks, true);
-    if (INLINE_MARK[tag]) {
-      // <pre><code> is just a code block (Tiptap's HTML), not inline code inside one.
-      const mk = INLINE_MARK[tag];
-      if (mk === "c" && curType === "code") return kids();
-      return n.childNodes?.forEach((c) => walk(c, marks.includes(mk) ? marks : [...marks, mk], pre, listType));
+    if (attr(n, "data-page-break") !== undefined) {
+      flush();
+      pageBreak = true;
+      return;
+    }
+    if (tag === "table") {
+      if (cell) throw new DocumentError("a table can't go in a table");
+      return table(n, marks);
     }
     if (tag === "ol" || tag === "ul") {
       const lt: BlockType = tag === "ol" ? "ordered" : "bullet";
-      return n.childNodes?.forEach((c) => walk(c, marks, pre, lt));
+      listDepth++;
+      n.childNodes?.forEach((c) => walk(c, marks, pre, lt));
+      listDepth--;
+      return;
     }
+
+    // Inline marks: the tag's own, then whatever its style adds.
+    const own = [...(INLINE_MARK[tag] ? [INLINE_MARK[tag]] : []), ...inlineMarks(n, tag)]
+      // <pre><code> is just a code block (Tiptap's HTML), not inline code inside one.
+      .filter((mk) => !(mk === "c" && curType === "code"));
+    const inner = [...marks, ...own.filter((mk) => !marks.includes(mk))];
 
     let block: BlockType | null = null;
     if (HEADINGS[tag]) block = HEADINGS[tag];
     else if (tag === "li") {
       // Quill 2 (the editor before Tiptap) wrote every list as <ol><li data-list="bullet|ordered">
       const dl = attr(n, "data-list");
-      block = dl === "bullet" ? "bullet" : dl === "ordered" ? "ordered" : listType ?? "bullet";
+      block = attr(n, "data-type") === "taskItem" ? (attr(n, "data-checked") === "true" ? "done" : "task")
+        : dl === "bullet" ? "bullet" : dl === "ordered" ? "ordered" : listType ?? "bullet";
     } else if (tag === "blockquote") block = "quote";
     else if (tag === "pre" || (tag === "div" && /\bql-code-block\b/.test(attr(n, "class") ?? "") && !/container/.test(attr(n, "class") ?? ""))) block = "code";
     else if (tag === "p" || tag === "div" || tag === "section" || tag === "article" || tag === "header" || tag === "footer" || tag === "figure" || tag === "figcaption") {
@@ -175,13 +310,16 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
       block = curType === "p" || curType.startsWith("h") ? "p" : curType;
     }
 
-    if (!block) return kids(); // span, a, font, ... : text only
+    if (!block) return n.childNodes?.forEach((c) => walk(c, inner, pre, listType)); // span, a, ... : marks only
     flush();
-    const outer = curType;
+    const [outerType, outerAttrs] = [curType, curAttrs];
     curType = block;
-    n.childNodes?.forEach((c) => walk(c, marks, pre || block === "code", listType));
+    const depth: BlockAttrs = tag === "li" && listDepth > 1 ? { in: Math.min(8, listDepth - 1) } : {};
+    // A paragraph inside a list item keeps the item's indent.
+    curAttrs = { ...(block === outerType ? outerAttrs : {}), ...depth, ...blockAttrs(n) };
+    n.childNodes?.forEach((c) => walk(c, inner, pre || block === "code", listType));
     flush();
-    curType = outer;
+    [curType, curAttrs] = [outerType, outerAttrs];
   };
   root.childNodes?.forEach((c) => walk(c, [], false, null));
   flush();
@@ -222,7 +360,7 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
  */
 export function mergeMarks(m: [number, number, Mark][]): [number, number, Mark][] {
   const out: [number, number, Mark][] = [];
-  for (const f of ["b", "i", "u", "s", "c"] as Mark[]) {
+  for (const f of new Set(["b", "i", "u", "s", "c", ...m.map((x) => x[2])])) {
     const runs = m.filter((x) => x[2] === f).sort((a, b) => a[0] - b[0]);
     for (const r of runs) {
       const last = out.length && out[out.length - 1][2] === f ? out[out.length - 1] : null;
