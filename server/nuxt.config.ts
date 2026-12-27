@@ -47,5 +47,8 @@ export default defineNuxtConfig({
     // handler, so without this every /_nuxt/*.js chunk - including the
     // decrypt worker - falls through to the Vue router and 404s.
     serveStatic: true,
+    // Nitro's default is es2019, which predates BigInt (utils/crl-parse.ts).
+    // es2024 is the newest edition its esbuild (0.25) accepts.
+    esbuild: { options: { target: "es2024" } },
   },
 });

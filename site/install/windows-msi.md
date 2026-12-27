@@ -161,8 +161,8 @@ If a PC has the agent but no extension, Tier E still works through the link.
 ### Installing the extension by hand (self-hosted, without a store listing)
 
 The installer writes the extension policy only when it was built with store IDs
-(`build-msi.ps1 -ChromeExtensionId ... -EdgeExtensionId ...`; `deploy/release.ps1` defaults the
-Edge store ID). Without that build, force-install the packed `.crx` with the browser's
+(`build-msi.ps1 -ChromeExtensionId ... -EdgeExtensionId ...`; the Edge one defaults to the RUDRM
+store listing). Without that build, force-install the packed `.crx` with the browser's
 `ExtensionInstallForcelist` policy from a location you host. Without the extension the viewer
 shows a notice and the **Open in protected viewer** link still works.
 

@@ -49,7 +49,7 @@ param(
   # Empty until a listing exists: the MSI then force-installs nothing for that browser, and
   # Tier E opens through rudrm:// links.
   [string]$ChromeExtensionId = "",
-  [string]$EdgeExtensionId = "",
+  [string]$EdgeExtensionId = "haladcckmbghcakifkgfmkkldpfpjbei",   # our Edge Add-ons listing
   # The development extension ID (its public key is in the repo) is NOT allowed to call the agent in a build
   # for customers; add it only for a test machine that loads the unpacked extension.
   [switch]$IncludeDevExtensionId,
@@ -69,8 +69,9 @@ $wix = Join-Path $env:USERPROFILE ".dotnet\tools\wix.exe"
 # variable.
 if (-not $NoBuild) {
   Push-Location (Join-Path $repo "agent"); cargo build --release --workspace; if ($LASTEXITCODE) { throw "cargo failed" }; Pop-Location
+  # .NET 11's ProjectData step (editor support) needs a task host Visual Studio's MSBuild may lack.
   foreach ($p in "Rudrm.Word\Rudrm.Word.csproj", "Rudrm.PowerPoint\Rudrm.PowerPoint.csproj", "Rudrm.Outlook\Rudrm.Outlook.csproj") {
-    & $msbuild (Join-Path $repo "office-addin\$p") -restore -p:Configuration=Release -v:minimal -nologo
+    & $msbuild (Join-Path $repo "office-addin\$p") -restore -p:Configuration=Release -v:minimal -nologo -p:EnableProjectDataOnBuild=false
     if ($LASTEXITCODE) { throw "MSBuild failed: $p" }
   }
 }

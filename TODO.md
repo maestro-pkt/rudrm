@@ -169,6 +169,9 @@ Fair Use Rights Management (FURM)
 
 Opened in the RUDRM protected viewer. Look for its window." That message isn't true because the document supports Tier D and Tier E. The message should be more up front and say something about this device supporting Tier E which is more secure and allows more functionality. However click here to view the document with Tier D.
 
+- [ ] in /content/new add a select all button for the Tier-D and Tier-E privileges.
+- [ ] notifications of devices waiting for approval isn't bubbling up like requests do.
+
 ## viewer
 
 - [x] wrap the viewing area in the browser with some kind of border, in light mode a thin strip of yellow all the way around and on dark mode a thin strip of black

@@ -62,7 +62,7 @@ param(
   [string]$GuestUser = "tester",
   # Default: a random password, shown once and kept in the work folder.
   [string]$GuestPassword,
-  [string]$ServerOrigin = "https://drm.local:8443",
+  [string]$ServerOrigin = "https://drm.local",
   [switch]$Headless
 )
 # Loads the shared functions and paths into this script. VBoxManage is VirtualBox's command line.

@@ -1,9 +1,10 @@
 # Test machines
 
 Two scripts that stand up a disposable machine holding one person's RUDRM keys, already
-installed, and tear it down again. Both reach the server running on this machine as
-`https://drm.local:8443`, so start the stack first, with that port published (in `deploy/`:
-`docker compose -f docker-compose.yml -f docker-compose.debug.yml up -d`).
+installed, and tear it down again. Both reach the server running on this machine. The
+Windows scripts use `https://drm.local`, the front door (in `deploy/`: `docker compose up -d`). The
+Linux one uses `https://drm.local:8443`, so it needs that port published
+(`docker compose -f docker-compose.yml -f docker-compose.debug.yml up -d`).
 
 | Script              | Machine                                                                    | Use it for                                                             |
 | ------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -108,7 +109,7 @@ a random password, which is also kept in `%LOCALAPPDATA%\RUDRM-test-vms\rudrm-wi
   shows `machine stage done`, and the root and intermediate are in `LocalMachine\Root` and `\CA`.
 - At the tester's sign-in the user stage imported `CN=goober@rudrm.test` into `CurrentUser\My`
   with its private key, deleted the .p12 and its password, and wrote the desktop shortcut.
-- Edge 158 opened `https://drm.local:8443/` with no certificate prompt and showed "Signed in as
+- Edge 158 opened `https://drm.local:8443/` (the address then) with no certificate prompt and showed "Signed in as
   Goober".
 - `VBoxManage guestcontrol run` hung against this guest, so the checks were made by typing into
   it (`controlvm keyboardputstring`) and reading `controlvm screenshotpng`.

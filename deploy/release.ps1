@@ -16,7 +16,7 @@
   is the bare version; the Forgejo release is v<version>.
 .PARAMETER ChromeExtensionId
 .PARAMETER EdgeExtensionId
-  Our store listing IDs, passed to build-msi.ps1. Edge defaults to our Edge
+  Our store listing IDs, passed to build-msi.ps1, which defaults Edge to our Edge
   Add-ons listing; Chrome is empty until a listing exists.
 .PARAMETER User
   Registry login name when it is not the repo owner (default $env:FORGEJO_USER).
@@ -38,7 +38,7 @@ param(
   [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
   # Our Chrome Web Store / Edge Add-ons IDs, passed to build-msi.ps1 (Chrome: no listing yet).
   [string]$ChromeExtensionId = "",
-  [string]$EdgeExtensionId = "haladcckmbghcakifkgfmkkldpfpjbei",
+  [string]$EdgeExtensionId = "",
   # Registry login name when it isn't the repo owner.
   [string]$User = $env:FORGEJO_USER,
   [switch]$NoUpload,

@@ -38,7 +38,7 @@
   Using the base: when the log says "base setup done", shut Windows down, then
   clone it (a full clone, so the base stays untouched):
     VBoxManage clonevm rudrm-win11-base --name rudrm-bob --register --mode machine
-  In the clone, sign in as admUser and install the MSI (SERVER=https://drm.local:8443
+  In the clone, sign in as admUser and install the MSI (SERVER=https://drm.local
   CABUNDLE=C:\RUDRM\ca-bundle.pem, see site\install\windows-msi.md), then sign in as
   "user" and import that person's certificate (from testkit or the portal, the .p12
   that tests\vm\windows-vm.ps1 makes) into the user's certificate store.
@@ -67,7 +67,7 @@ param(
   [int]$MemoryMB = 4096,
   [int]$Cpus = 2,
   [int]$DiskGB = 64,
-  [string]$ServerOrigin = "https://drm.local:8443",
+  [string]$ServerOrigin = "https://drm.local",
   [switch]$Headless
 )
 # Loads the shared functions and paths into this script. VBoxManage is VirtualBox's command line.

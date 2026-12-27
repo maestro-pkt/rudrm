@@ -35,6 +35,8 @@
 
   Called by: people, by hand, and itself after a clone or pull. Exits 0 when done, and 1 when
   stopped or failed, also when only the MSI could not be built.
+.PARAMETER MsiOnly
+  Only build the Windows installer, for the instance already set up in this checkout.
 .PARAMETER SkipCheckout
   Don't offer a git pull. The script passes this to itself after a clone or pull.
 .EXAMPLE
@@ -42,7 +44,7 @@
 .EXAMPLE
   pwsh ./setup.ps1
 #>
-param([switch]$SkipCheckout)
+param([switch]$SkipCheckout, [switch]$MsiOnly)
 
 # Any PowerShell error stops the script and lands in the trap below, which explains and exits.
 $ErrorActionPreference = 'Stop'
@@ -258,6 +260,84 @@ function Test-TcpPort([int]$Port) {
 Write-Host 'RUDRM setup' -ForegroundColor Cyan
 Write-Host 'Press Enter to accept the value in [brackets]. Ctrl+C stops at any time.'
 
+$versionPattern = '^(\d{1,2}|1\d\d|2[0-4]\d|25[0-5])\.(\d{1,2}|1\d\d|2[0-4]\d|25[0-5])\.\d{1,4}$'
+
+# The add-ins' manifests must be signed. The certificate is named in a gitignored file per project.
+function Get-UnsignedAddins {
+  foreach ($a in 'Word', 'PowerPoint', 'Outlook') {
+    $file = Join-Path $PSScriptRoot "office-addin\Rudrm.$a\Rudrm.$a.csproj.user"
+    if (-not (Test-Path $file)) { $file }
+  }
+}
+
+# A thumbprint is the 40-digit fingerprint by which Windows names a certificate.
+function Read-SigningThumbprint {
+  if (-not @(Get-UnsignedAddins).Count) { return '' }
+  Write-Note 'The Office add-ins need a code-signing certificate. Self-signed works, but Office then asks each person to trust it.'
+  $answer = (Read-Answer 'Thumbprint of a code-signing certificate in your personal store, or "new" for a self-signed one' 'new' '^(new|[0-9A-Fa-f]{40})$' 'Enter 40 hex digits, or new.').ToUpperInvariant()
+  if ($answer -ne 'NEW' -and -not (Test-Path "Cert:\CurrentUser\My\$answer")) { throw "No certificate $answer in Cert:\CurrentUser\My." }
+  return $answer
+}
+
+# Signs the add-ins' projects where needed, builds the MSI and returns its file.
+function Build-Msi([string]$thumbprint, [string]$org, [string]$msiVersion, [string]$url, [string]$caBundle) {
+  $unsigned = @(Get-UnsignedAddins)
+  if ($thumbprint -eq 'NEW') {
+    $subject = "CN=$org RUDRM add-in signing (self-signed)"
+    # Use the self-signed certificate of an earlier run while it is valid for another month.
+    $signer = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert | Where-Object { $_.Subject -eq $subject -and $_.NotAfter -gt (Get-Date).AddMonths(1) } | Select-Object -First 1
+    if (-not $signer) { $signer = New-SelfSignedCertificate -Type CodeSigningCert -Subject $subject -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(3) }
+    $thumbprint = $signer.Thumbprint
+  }
+  foreach ($file in $unsigned) {
+    [IO.File]::WriteAllText($file, @"
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <ManifestCertificateThumbprint>$thumbprint</ManifestCertificateThumbprint>
+    <ManifestKeyFile></ManifestKeyFile>
+    <GenerateManifests>true</GenerateManifests>
+    <SignManifests>true</SignManifests>
+  </PropertyGroup>
+</Project>
+"@)
+  }
+  $started = Get-Date
+  & (Join-Path $PSScriptRoot 'deploy/msi/build-msi.ps1') -Version $msiVersion -Server $url -CaBundle $caBundle | Out-Host
+  $msi = Get-ChildItem (Join-Path $PSScriptRoot 'deploy/msi/out') -Filter "*-$msiVersion.msi" | Where-Object { $_.LastWriteTime -ge $started } | Select-Object -First 1
+  if (-not $msi) { throw 'build-msi.ps1 finished without producing an MSI.' }
+  return $msi
+}
+
+# --- MSI only --------------------------------------------------------------------------------
+
+if ($MsiOnly) {
+  if (-not $onWindows) { throw 'The MSI can only be built on Windows.' }
+  $envFile = Join-Path $PSScriptRoot 'deploy/.env'
+  if (-not (Test-Path -LiteralPath $envFile)) { throw 'No deploy/.env: run setup.ps1 without -MsiOnly first.' }
+  $current = Read-EnvFile $envFile
+  $trustDir = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "deploy/$($current['CLASSICAL_TRUST_DIR'])"))
+  $serverCrt = @((Join-Path $trustDir 'server/server.crt'), (Join-Path $PSScriptRoot 'deploy/tls/server.crt')) |
+    Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+  if (-not $serverCrt) { throw 'No web server certificate yet: run setup.ps1 without -MsiOnly first.' }
+  $cert = New-Object Security.Cryptography.X509Certificates.X509Certificate2 $serverCrt
+  $port = $current['PROXY_HOST_PORT']
+  # A test PKI's certificate is named drm.local whatever people type, so the chosen name is in deploy/.env.
+  $name = if ((Split-Path $trustDir -Leaf) -eq 'web') { if ($current['TESTKIT_SERVER_NAME']) { $current['TESTKIT_SERVER_NAME'] } else { 'localhost' } } else { $cert.GetNameInfo('SimpleName', $false) }
+  $url = "https://$name$(if ($port -and $port -ne '443') { ":$port" })"
+  Write-Step "Build the Windows installer for $url"
+  Write-Note 'WiX 7 is under the Open Source Maintenance Fee EULA: https://wixtoolset.org/osmf/ (companies may owe a fee).'
+  if (-not (Read-YesNo 'Do you accept that EULA?' $false)) { throw 'WiX will not build without it.' }
+  $msiVersion = Read-Answer 'MSI version (raise it for every build you hand out, or Windows will not upgrade)' '1.0.0' $versionPattern 'Enter three numbers, such as 1.0.0.'
+  $wix = Join-Path $env:USERPROFILE '.dotnet\tools\wix.exe'
+  & $wix eula accept wix7 | Out-Null
+  Assert-Native 'wix eula accept'
+  $org = $name
+  $msi = Build-Msi (Read-SigningThumbprint) $org $msiVersion $url (Join-Path $trustDir 'ca-bundle.pem')
+  Write-Host "Built $($msi.FullName)"
+  exit 0
+}
+
 if (-not (Test-Path (Join-Path $PSScriptRoot 'deploy/docker-compose.yml'))) {
   Write-Step 'Get the code'
   if (-not (Test-Command git)) { throw 'Git is not installed: https://git-scm.com/downloads' }
@@ -315,7 +395,7 @@ foreach ($name in 'PKI_DIR', 'COMPOSE_FILE', 'COMPOSE_PATH_SEPARATOR', 'COMPOSE_
   'OPENSEARCH_ADMIN_PASSWORD', 'VECTOR_OPENSEARCH_PASSWORD', 'AUDIT_SHIP_TOKEN',
   'POSTGRES_PASSWORD', 'AUDIT_DB_PASSWORD', 'METRICS_DB_PASSWORD', 'RUSTFS_ROOT_PASSWORD', 'S3_SECRET_KEY',
   'OPENBAO_DB_PASSWORD', 'SERVER_DATABASE_URL', 'CLASSICAL_TRUST_DIR', 'SERVER_TLS_DIR', 'PROXY_TLS_DIR', 'PKI_URL',
-  'PKI_ROOT_SHA256', 'PKI_PORTAL_URL', 'PKI_REPO', 'DEMO_ENROLL_DOMAIN', 'TESTKIT_DIR') {
+  'PKI_ROOT_SHA256', 'PKI_PORTAL_URL', 'PKI_REPO', 'DEMO_ENROLL_DOMAIN', 'TESTKIT_DIR', 'TESTKIT_SERVER_NAME') {
   if (Test-Path "Env:$name") {
     Write-Problem "$name is set in this shell and would override deploy/.env; ignoring it. Remove it from your profile if it comes back."
     Remove-Item "Env:$name"
@@ -489,8 +569,14 @@ if ($pqComplete) {
 }
 
 if ($source -eq 'test') {
-  # testkit's server certificate is for localhost, 127.0.0.1 and drm.local.
-  $domain = 'localhost'
+  # testkit's server certificate is for localhost, 127.0.0.1, drm.local and the name given here. Once
+  # it exists the name is fixed: a new one needs a new PKI (reset.ps1).
+  $domain = if ($current['TESTKIT_SERVER_NAME']) { $current['TESTKIT_SERVER_NAME'] } else { 'localhost' }
+  if (Test-Path -LiteralPath (Join-Path $pki 'web/server/server.crt')) {
+    Write-Host "The test server certificate already exists, for $domain. To use another name, run reset.ps1 first."
+  } else {
+    $domain = Read-Answer 'Name people will open this server by, such as drm.example.com' $domain '^(?-i)(localhost|([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*)$' 'Enter localhost or a DNS name in lower case, without https:// or a port.'
+  }
   if (-not $pqComplete) { $org = 'RUDRM Test' }
   Write-Note 'The administrators get test certificates with a password everybody knows.'
   $admin = Read-Answer 'Administrator email' 'alice@rudrm.test' "^$email$" 'Enter an email address.'
@@ -550,6 +636,8 @@ Write-Note 'Administrators add everyone else in the console. An existing person 
 $more = Read-Answer 'Other administrators: emails separated by commas, or Enter for none' '' "^($email(\s*,\s*$email)*)?$" 'Enter email addresses separated by commas, or nothing.'
 $admins = @($admin)
 foreach ($who in $more.Split(',').Trim()) { if ($who -and $admins -notcontains $who) { $admins += $who } }
+$certNames = @{}
+foreach ($who in $admins) { $certNames[$who] = $who }
 $adminCerts = [ordered]@{}
 if ($pkiHere) {
   $fetched = Join-Path ([IO.Path]::GetTempPath()) "rudrm-setup-$([Guid]::NewGuid().ToString('N'))"
@@ -675,19 +763,8 @@ if ($buildMsi) {
   }
 }
 if ($buildMsi) {
-  $msiVersion = Read-Answer 'MSI version (raise it for every build you hand out, or Windows will not upgrade)' '1.0.0' '^(\d{1,2}|1\d\d|2[0-4]\d|25[0-5])\.(\d{1,2}|1\d\d|2[0-4]\d|25[0-5])\.\d{1,4}$' 'Enter three numbers, such as 1.0.0.'
-  # The add-ins' manifests must be signed. The certificate is named in a gitignored file per project.
-  $addins = 'Word', 'PowerPoint', 'Outlook'
-  $userFiles = @{}
-  foreach ($a in $addins) { $userFiles[$a] = Join-Path $repo "office-addin\Rudrm.$a\Rudrm.$a.csproj.user" }
-  $unsigned = @($addins | Where-Object { -not (Test-Path $userFiles[$_]) })
-  # A thumbprint is the 40-digit fingerprint by which Windows names a certificate.
-  $thumbprint = ''
-  if ($unsigned.Count) {
-    Write-Note 'The Office add-ins need a code-signing certificate. Self-signed works, but Office then asks each person to trust it.'
-    $thumbprint = (Read-Answer 'Thumbprint of a code-signing certificate in your personal store, or "new" for a self-signed one' 'new' '^(new|[0-9A-Fa-f]{40})$' 'Enter 40 hex digits, or new.').ToUpperInvariant()
-    if ($thumbprint -ne 'NEW' -and -not (Test-Path "Cert:\CurrentUser\My\$thumbprint")) { throw "No certificate $thumbprint in Cert:\CurrentUser\My." }
-  }
+  $msiVersion = Read-Answer 'MSI version (raise it for every build you hand out, or Windows will not upgrade)' '1.0.0' $versionPattern 'Enter three numbers, such as 1.0.0.'
+  $thumbprint = Read-SigningThumbprint
 }
 
 # --- Summary ---------------------------------------------------------------------------------
@@ -757,6 +834,7 @@ $serverTls = if ($source -eq 'test') { "../pki/$pkiName/web/server" } else { $tl
 # Everything the answers decide in deploy/.env. Set-EnvFile writes it at the end of this part.
 $settings = [ordered]@{
   PKI_DIR                = "../pki/$pkiName"
+  TESTKIT_SERVER_NAME    = $(if ($source -eq 'test') { $domain } else { '' })
   CLASSICAL_TRUST_DIR    = "../pki/$pkiName/$trustDir"
   SERVER_TLS_DIR         = $serverTls
   PROXY_TLS_DIR          = $serverTls
@@ -892,12 +970,24 @@ try {
     if (-not (Test-Path (Join-Path $trust 'server/server.crt'))) {
       docker compose -f docker-compose.pki.yml run --rm --build testkit
       Assert-Native 'testkit'
-    }
-    foreach ($who in $admins) {
-      if (-not (Test-Path (Join-Path $trust "users/$who.p12"))) {
-        docker compose -f docker-compose.pki.yml run --rm testkit testkit user add $who
-        Assert-Native "testkit user add $who"
+      # A testkit that predates the server name ignores it: say so now, not at the first sign-in.
+      $sans = (New-Object Security.Cryptography.X509Certificates.X509Certificate2 (Join-Path $trust 'server/server.crt')).Extensions['2.5.29.17'].Format($false)
+      if ($sans -notmatch "(DNS Name=|DNS:)$([regex]::Escape($domain))(,|$)") {
+        throw "The testkit that was built doesn't put $domain in the server certificate (its names: $sans). It needs the RUDRM PKI version with TESTKIT_SERVER_NAME: set PKI_SOURCE to that checkout's images/pki, or move the pinned commit in deploy/docker-compose.pki.yml. Then run reset.ps1 and setup.ps1."
       }
+    }
+    # testkit names its sample people's files by first name (alice.p12) and everyone it adds later
+    # by email. state/users/issued has one "serial email filename" line for each certificate.
+    $issued = Join-Path $trust 'state/users/issued'
+    foreach ($who in $admins) {
+      if (Test-Path (Join-Path $trust "users/$who.p12")) { continue }
+      $held = Get-Content -LiteralPath $issued -ErrorAction SilentlyContinue |
+        ForEach-Object { , ($_ -split ' ') } |
+        Where-Object { $_[1] -eq $who -and (Test-Path (Join-Path $trust "users/$($_[2]).p12")) } |
+        Select-Object -Last 1
+      if ($held) { $certNames[$who] = $held[2]; continue }
+      docker compose -f docker-compose.pki.yml run --rm testkit testkit user add $who
+      Assert-Native "testkit user add $who"
     }
     Remove-Item Env:TESTKIT_DIR
   } else {
@@ -920,7 +1010,7 @@ try {
   $probe = @'
 import https from "node:https";
 import { readFileSync } from "node:fs";
-const { RUDRM_HOST: host, RUDRM_WHO: who } = process.env;
+const { RUDRM_HOST: host, RUDRM_WHO: who, RUDRM_EMAIL: email } = process.env;
 const id = who ? { cert: readFileSync(`/trust/users/${who}.crt`), key: readFileSync(`/trust/users/${who}.key`) } : {};
 https.get({ host: "proxy", port: 443, servername: host, headers: { host }, path: "/api/session", timeout: 10000,
   ca: readFileSync("/trust/ca-bundle.pem"), ecdhCurve: "X25519MLKEM768", ...id }, (res) => {
@@ -929,7 +1019,7 @@ https.get({ host: "proxy", port: 443, servername: host, headers: { host }, path:
     console.log(body);
     let session = {};
     try { session = JSON.parse(body); } catch {}
-    process.exit(res.statusCode === 200 && (!who || (session.signedIn && session.isAdmin && session.email === who)) ? 0 : 1);
+    process.exit(res.statusCode === 200 && (!who || (session.signedIn && session.isAdmin && session.email === email)) ? 0 : 1);
   });
 }).on("timeout", () => process.exit(1)).on("error", (e) => { console.log(e.message); process.exit(1); });
 '@
@@ -955,7 +1045,7 @@ https.get({ host: "proxy", port: 443, servername: host, headers: { host }, path:
   docker compose run --rm -T migrate
   Assert-Native 'Applying database migrations'
   foreach ($who in $admins) {
-    $seedCert = if ($source -eq 'test') { "/trust/users/$who.crt" } else { "/pki/admins/$who.crt" }
+    $seedCert = if ($source -eq 'test') { "/trust/users/$($certNames[$who]).crt" } else { "/pki/admins/$who.crt" }
     docker compose exec -T -e "SEED_ADMIN_CERT=$seedCert" nuxt-mtls npm run db:seed
     Assert-Native 'db:seed'
   }
@@ -1005,7 +1095,7 @@ process.exit(0);
   Write-Step 'Check it works'
   # Signing in needs a person's key, and only the test PKI's are here. Yours never leave their browsers.
   foreach ($who in $(if ($source -eq 'test') { $admins } else { @() })) {
-    $said = $probe | docker compose exec -T -e "RUDRM_HOST=$domain" -e "RUDRM_WHO=$who" nuxt-mtls node --input-type=module -
+    $said = $probe | docker compose exec -T -e "RUDRM_HOST=$domain" -e "RUDRM_WHO=$($certNames[$who])" -e "RUDRM_EMAIL=$who" nuxt-mtls node --input-type=module -
     if ($LASTEXITCODE -ne 0) { throw "Signing in as $who failed: $said" }
     Write-Host "Signed in through the front door as $who (administrator)."
   }
@@ -1025,30 +1115,7 @@ if ($buildMsi) {
   try {
     & $wix eula accept wix7
     Assert-Native 'wix eula accept'
-    if ($thumbprint -eq 'NEW') {
-      $subject = "CN=$org RUDRM add-in signing (self-signed)"
-      # Use the self-signed certificate of an earlier run while it is valid for another month.
-      $signer = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert | Where-Object { $_.Subject -eq $subject -and $_.NotAfter -gt (Get-Date).AddMonths(1) } | Select-Object -First 1
-      if (-not $signer) { $signer = New-SelfSignedCertificate -Type CodeSigningCert -Subject $subject -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(3) }
-      $thumbprint = $signer.Thumbprint
-    }
-    foreach ($a in $unsigned) {
-      [IO.File]::WriteAllText($userFiles[$a], @"
-<?xml version="1.0" encoding="utf-8"?>
-<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
-  <PropertyGroup>
-    <ManifestCertificateThumbprint>$thumbprint</ManifestCertificateThumbprint>
-    <ManifestKeyFile></ManifestKeyFile>
-    <GenerateManifests>true</GenerateManifests>
-    <SignManifests>true</SignManifests>
-  </PropertyGroup>
-</Project>
-"@)
-    }
-    $started = Get-Date
-    & (Join-Path $deploy 'msi/build-msi.ps1') -Version $msiVersion -Server $url -CaBundle (Join-Path $trust 'ca-bundle.pem') | Out-Host
-    $msi = Get-ChildItem (Join-Path $deploy 'msi/out') -Filter "*-$msiVersion.msi" | Where-Object { $_.LastWriteTime -ge $started } | Select-Object -First 1
-    if (-not $msi) { throw 'build-msi.ps1 finished without producing an MSI.' }
+    $msi = Build-Msi $thumbprint $org $msiVersion $url (Join-Path $trust 'ca-bundle.pem')
   } catch {
     # The server is up and unaffected, so finish the instructions before failing.
     $msiError = "$_"
@@ -1070,7 +1137,7 @@ if ($onWindows -and $source -eq 'test') {
     try {
       Write-Host 'Windows asks you to confirm the root certificate.'
       Import-Certificate -FilePath $rootCrt -CertStoreLocation Cert:\CurrentUser\Root | Out-Null
-      Import-PfxCertificate -FilePath (Join-Path $trust "users/$admin.p12") -CertStoreLocation Cert:\CurrentUser\My -Password (ConvertTo-SecureString 'drm-dev' -AsPlainText -Force) | Out-Null
+      Import-PfxCertificate -FilePath (Join-Path $trust "users/$($certNames[$admin]).p12") -CertStoreLocation Cert:\CurrentUser\My -Password (ConvertTo-SecureString 'drm-dev' -AsPlainText -Force) | Out-Null
       Write-Host 'Done. Restart the browser.'
     } catch { Write-Problem "Not imported: $_" }
   }
@@ -1079,7 +1146,7 @@ if ($onWindows -and $source -eq 'test') {
 Write-Step 'RUDRM is running'
 Write-Host "   Address         $url"
 Write-Host "   Administrators  $($admins -join ', ')"
-if ($source -eq 'test') { Write-Host "   Certificates    $(Join-Path $trust 'users') (<email>.p12, password drm-dev)" }
+if ($source -eq 'test') { Write-Host "   Certificates    $(Join-Path $trust 'users') ($(@($admins | ForEach-Object { "$($certNames[$_]).p12" }) -join ', '), password drm-dev)" }
 Write-Host "   Root to trust   $rootCrt"
 if ($logs) { Write-Host '   Dashboards      http://127.0.0.1:5601 (admin / OPENSEARCH_ADMIN_PASSWORD in deploy/.env)' }
 if ($monitoring) { Write-Host '   Grafana         http://127.0.0.1:3300 (admin / GRAFANA_ADMIN_PASSWORD in deploy/.env)' }

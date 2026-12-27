@@ -63,6 +63,18 @@ instance that still has the old built-in classical CA is not upgraded by setup: 
 [Move to the RUDRM PKI](/maintain/move-to-rudrm-pki). For a company CA, follow
 [the enterprise example](/install/example-enterprise-pki).
 
+To start over from nothing, run `reset.ps1` the same way as `setup.ps1`. It lists what it will remove
+(containers, `deploy/.env`, the data and key folders, the PKI in `pki/out*`) and waits for you to type
+`reset`. **The database, the uploaded content and all keys are lost for good.** It leaves your code,
+Docker images, imported certificates and any folder outside the checkout.
+
+To rebuild only the Windows installer for an instance that is already set up, add `-MsiOnly`. It
+leaves the server and its settings alone.
+
+With the test PKI, setup asks what name people will open the server by (`localhost` unless you say
+otherwise). The name is fixed once the certificate is made; to change it, run `reset.ps1` first. Other
+computers must resolve the name to this one.
+
 To add an administrator later, run setup again and name them, or use [the console](/configure/people).
 
 ### Settings setup.ps1 doesn't ask about
