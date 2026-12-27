@@ -391,12 +391,15 @@ fn add_tile(pictures: &mut Vec<(Option<i64>, Picture)>, seg: &PackageSegment, pn
 /// How many text blocks go between two viewer lines, so that cropping a photo of the screen
 /// is unlikely to remove them all.
 const BLOCKS_PER_VIEWER_LINE: usize = 5;
+/// The longest one-paragraph clip (UTF-16 units) that gets its mark on the same line.
+const INLINE_VIEWER_MARK_MAX: usize = 200;
 
 /// Writes "Shown to <user number>" into a clip's text: before the first block, before every
 /// fifth one after it, and after the last. It is deterrence only - someone who means to can
-/// crop or erase it. A line never splits a numbered list (the add-ins would restart it at 1);
-/// it waits for the next gap. A clip with no text gets none: its pictures are already
-/// watermarked by the server.
+/// crop or erase it. A line of its own would restart a numbered list at 1, so inside one the
+/// mark goes on a new line within the item before the gap. One short paragraph with no picture
+/// is usually pasted mid-sentence, so it gets "[Shown to <number>]" after its text instead. A
+/// clip with no text gets none: its pictures are already watermarked by the server.
 ///
 /// To make room, every block and picture index `n` becomes `2n + 1`, and a line before block
 /// `n` takes `2n`.
@@ -413,15 +416,29 @@ fn add_viewer_lines(paragraphs: &mut Vec<Paragraph>, pictures: &mut [Picture], u
         return Ok(());
     }
     let text = format!("Shown to {number}");
-    // Italic over the whole line; offsets are UTF-16 units, and the line is ASCII.
+    // Italic over the whole mark; offsets are UTF-16 units, and the mark is ASCII.
     let line = |index| Paragraph { index, kind: "p".into(), marks: vec![(0, text.len(), "i".into())], text: text.clone() };
+    let append = |block: &mut Paragraph, separator: &str, mark: &str| {
+        let start = block.text.encode_utf16().count() + separator.len();
+        block.text = format!("{}{separator}{mark}", block.text);
+        block.marks.push((start, start + mark.len(), "i".into()));
+    };
+
+    if let ([only], true) = (paragraphs.as_mut_slice(), pictures.is_empty()) {
+        if only.kind == "p" && !only.text.contains('\n') && only.text.encode_utf16().count() <= INLINE_VIEWER_MARK_MAX {
+            append(only, " ", &format!("[{text}]"));
+            return Ok(());
+        }
+    }
 
     let mut out: Vec<Paragraph> = Vec::with_capacity(paragraphs.len() * 2 + 1);
     let mut since = BLOCKS_PER_VIEWER_LINE; // so the first block gets one
     for mut block in paragraphs.drain(..) {
-        let inside_list = block.kind == "ordered" && out.last().is_some_and(|b| b.kind == "ordered");
-        if since >= BLOCKS_PER_VIEWER_LINE && !inside_list {
-            out.push(line(2 * block.index));
+        if since >= BLOCKS_PER_VIEWER_LINE {
+            match out.last_mut() {
+                Some(item) if item.kind == "ordered" && block.kind == "ordered" => append(item, "\n", &text),
+                _ => out.push(line(2 * block.index)),
+            }
             since = 0;
         }
         block.index = 2 * block.index + 1;
@@ -579,9 +596,26 @@ mod tests {
 
     #[test]
     fn viewer_lines_never_split_a_numbered_list() {
-        let mut p = blocks(&["p", "p", "p", "p", "ordered", "ordered", "ordered", "p"]);
+        let mut p = blocks(&["ordered"; 12]);
         add_viewer_lines(&mut p, &mut [], Some("4821093")).unwrap();
-        assert_eq!(lines(&p), [0, 14, 16]);
+        // Lines of their own only outside the list; inside, the mark ends every fifth item.
+        assert_eq!(lines(&p), [0, 24]);
+        let marked: Vec<usize> = p.iter().enumerate().filter(|(_, b)| b.text.ends_with("\nShown to 4821093")).map(|(i, _)| i).collect();
+        assert_eq!(marked, [5, 10]); // items 4 and 9, after the first line
+        assert_eq!((p[5].text.as_str(), p[5].marks.clone()), ("t4\nShown to 4821093", vec![(3, 19, "i".to_string())]));
+    }
+
+    #[test]
+    fn viewer_mark_stays_inline_for_one_short_paragraph() {
+        let mut p = blocks(&["p"]);
+        p[0].text = "40 mg".into();
+        add_viewer_lines(&mut p, &mut [], Some("4821093")).unwrap();
+        assert_eq!(p.len(), 1);
+        assert_eq!((p[0].text.as_str(), p[0].marks.clone()), ("40 mg [Shown to 4821093]", vec![(6, 24, "i".to_string())]));
+        let mut long = blocks(&["p"]);
+        long[0].text = "a".repeat(201);
+        add_viewer_lines(&mut long, &mut [], Some("4821093")).unwrap();
+        assert_eq!(lines(&long), [0, 2]);
     }
 
     #[test]
@@ -599,7 +633,7 @@ mod tests {
         p[1].text = "abcdef".into();
         apply_trim(&mut p, Trim { start_index: 1, start_offset: 2, end_index: 1, end_offset: 4 });
         add_viewer_lines(&mut p, &mut [], Some("4821093")).unwrap();
-        assert_eq!(p.iter().map(|b| b.text.as_str()).collect::<Vec<_>>(), ["Shown to 4821093", "cd", "Shown to 4821093"]);
+        assert_eq!(p.iter().map(|b| b.text.as_str()).collect::<Vec<_>>(), ["cd [Shown to 4821093]"]);
     }
 
     #[test]

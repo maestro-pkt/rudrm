@@ -6,7 +6,7 @@ The Word, PowerPoint and Outlook add-ins, plus an Office-independent core they s
 
 1. In the viewer they choose **Copy to Word…** or **Copy to PowerPoint…** (only shown when the content's rules allow it).
 2. In Word or PowerPoint, the **RUDRM** tab lists that clip under **Authorized clips**. They insert it.
-3. The text and pictures appear in a protected region (in PowerPoint, shapes you can move and resize). It can't be copied, printed or emailed, it is hidden from screen capture, and it renews while the person's access lasts. Clicking a clip under **Protected regions in this document** scrolls to it and highlights it.
+3. The text and pictures appear in a protected region (in PowerPoint, shapes you can move and resize). It can't be copied, printed or emailed, it is hidden from screen capture, and it renews while the person's access lasts. The text carries a visible "Shown to" mark with the viewer's user number. Clicking a clip under **Protected regions in this document** scrolls to it and highlights it.
 4. If access ends, or the clip can't be renewed, the region reverts to a placeholder. A saved file never contains the content.
 
 The sections below say how that works, what is verified, and where it differs between Word and PowerPoint.

@@ -14,4 +14,7 @@ After rebuilding the test PKI you must re-seed and restart, because certificate 
 
 ## Windows clients
 
+Upgrade the server before the MSI: an agent newer than the server shows no Office or email clips,
+because it needs the viewer number the server sends for the "Shown to" line.
+
 A new MSI upgrades the old one in place. The setup script runs on first install and upgrade only, and records only what it added. See [Install on a Windows PC](/install/windows-msi).

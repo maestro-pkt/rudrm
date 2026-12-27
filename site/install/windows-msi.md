@@ -112,6 +112,8 @@ account can read. A drive letter mapped for your own sign-in is refused. An inst
 | `MACHINECERTISSUER`     | none                     | Common name of your company CA, so PCs enroll with their machine certificate and nobody approves them ([Enroll a device](/configure/devices)) |
 | `DEVICEID`, `DEVICEKEY` | none                     | **Test machines without a TPM only.** Never shown in setup                                                                                           |
 
+Upgrade the server first: a newer agent shows no clips against an older server.
+
 **Upgrades** keep what is installed and what was configured: run the new MSI over the old one with
 no properties and it keeps the same features, server, CA, whether the CA is trusted, the machine
 certificate issuer and the test-machine device settings. (If the old CA file is gone, the copy

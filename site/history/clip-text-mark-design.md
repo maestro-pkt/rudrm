@@ -41,11 +41,14 @@ reader's own number.
 of type `p`, text `Shown to NNNNNNN`, marked italic:
 
 - before the first text block, after the last, and before every fifth block between;
-- never between two `ordered` blocks, because that would restart the list's numbering;
+- never as a paragraph between two `ordered` blocks, because that would restart the list's numbering;
+  there the mark goes on a new line inside the item before the gap;
+- for a clip that is one `p` block of at most 200 characters with no line break and no picture, as
+  `[Shown to NNNNNNN]` after the text, so a phrase inserted mid-sentence does not break the sentence;
 - not in a clip with no text (its pictures are already marked).
 
 The add-ins order blocks and pictures by `index` and refuse duplicates, so the agent doubles every
-index and gives each inserted line the free odd number beside it.
+index (`2n+1`) and gives each inserted line a free even number.
 
 **If the server sends no valid number** (not seven digits), `open` fails and the clip stays a
 placeholder: no mark, no text.
@@ -61,6 +64,8 @@ removed from the file on save, and restored on reopen.
 - Someone who controls the PC and tampers with the agent can leave the line out.
 - A tight crop between two lines, or retyping, removes it.
 - A single very long paragraph is marked only above and below.
+- A region sized before the upgrade now holds more text: PowerPoint shrinks it to fit, and Word
+  documents can repaginate.
 
 ## Proof
 
