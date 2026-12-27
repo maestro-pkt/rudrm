@@ -31,6 +31,13 @@ function toggleTier(t: Tier, on: boolean) {
   on ? set.add(t) : set.delete(t);
   rules.value.allowedTiers = TIER_ORDER.filter((x) => set.has(x));
 }
+
+const allRights = (t: Tier) => RIGHT_LABELS.every(([k]) => rules.value.rights[t][k]);
+/** Tick every right for one device, or untick them all if they are already ticked. */
+function setAll(t: Tier) {
+  const on = !allRights(t);
+  for (const [k] of RIGHT_LABELS) rules.value.rights[t][k] = on;
+}
 </script>
 
 <template>
@@ -75,14 +82,18 @@ function toggleTier(t: Tier, on: boolean) {
       <table class="rights">
         <thead>
           <tr>
-            <th scope="col">Device</th>
-            <th v-for="[k, label] in RIGHT_LABELS" :key="k" scope="col">{{ label }}</th>
+            <th scope="col">Action</th>
+            <th v-for="t in rules.allowedTiers" :key="t" scope="col">
+              <span>{{ TIER_NAMES[t] }}</span>
+              <Button :label="allRights(t) ? 'Clear all' : 'Select all'" size="small" text
+                      :aria-label="`${allRights(t) ? 'Clear all' : 'Select all'}, ${TIER_NAMES[t]}`" @click="setAll(t)" />
+            </th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="t in rules.allowedTiers" :key="t">
-            <th scope="row">{{ TIER_NAMES[t] }}</th>
-            <td v-for="[k, label] in RIGHT_LABELS" :key="k">
+          <tr v-for="[k, label] in RIGHT_LABELS" :key="k">
+            <th scope="row">{{ label }}</th>
+            <td v-for="t in rules.allowedTiers" :key="t">
               <Checkbox v-model="rules.rights[t][k]" binary
                         :aria-label="`${label}, ${TIER_NAMES[t]}`" />
             </td>
@@ -99,7 +110,8 @@ function toggleTier(t: Tier, on: boolean) {
 .tier { display: flex; gap: 0.75rem; align-items: flex-start; }
 .tier label { display: flex; flex-direction: column; cursor: pointer; }
 .rights-wrap { overflow-x: auto; }
-.rights { border-collapse: collapse; min-width: 40rem; }
+.rights { border-collapse: collapse; }
+.rights thead th span { display: block; }
 .rights th, .rights td { padding: 0.5rem 0.75rem; text-align: center; border-bottom: 1px solid var(--pq-line); }
 .rights thead th { font-size: 0.85rem; font-weight: 600; color: var(--pq-steel); }
 .rights tbody th { text-align: left; font-weight: 600; }

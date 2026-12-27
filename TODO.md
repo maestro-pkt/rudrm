@@ -171,16 +171,29 @@ Fair Use Rights Management (FURM)
 
 Opened in the RUDRM protected viewer. Look for its window." That message isn't true because the document supports Tier D and Tier E. The message should be more up front and say something about this device supporting Tier E which is more secure and allows more functionality. However click here to view the document with Tier D.
 
+1. In the main app toolbar, make new item first, then my content, etc...
+2. notifications are not bubbling up to the top toolbar. In the /admin menu, the url doesnt change when people, devices, revocations, audit log tabs are selected and none of those tabs or the main admin tab in the main toolbar show how many new items there are.
+
+In /content/new, switch the editor to use TipTap.
+
+- Is it possible to mimic the docx editor in the "See what you can build." section on tiptap.dev using only the features/components that are free?
+  -- page layouts (like the docx editor)
+  -- collab editing (https://www.google.com/search?q=tiptap+collaborative+editing+self-host+tutorial&sca_esv=e1affd90b3af16bf&sxsrf=AKL5yDhPJfgrhBjJDXYs7RldZ8so719LnQ%3A1798393302287&ei=1k0xa62SEYL_ptQPztmtgQg&biw=1546&bih=1981&uact=5&oq=tiptap+collaborative+editing+self-host+tutorial&gs_lp=Egxnd3Mtd2l6LXNlcnAiL3RpcHRhcCBjb2xsYWJvcmF0aXZlIGVkaXRpbmcgc2VsZi1ob3N0IHR1dG9yaWFsMgUQIRigATIFECEYoAEyBRAhGKABMgUQIRigATIFECEYoAFIqxVQjgdYnRNwAXgBkAEAmAGSAaABrgaqAQM3LjK4AQPIAQD4AQGYAgqgAtsGwgIKEAAYRxjWBBiwA8ICFxAuGNwGGLgGGNoGGNgCGMgDGLAD2AEBwgIFECEYqwLCAgUQIRifBZgDAIgGAZAGCboGBAgBGBmSBwM4LjKgB7AqsgcDNy4yuAfRBsIHBzAuOC4xLjHIBxqACAE&sclient=gws-wiz-serp)
+  -- collab review (https://www.google.com/search?q=creating+the+tiptap+review+functionality+in+free+version+and+my+server&sca_esv=e1affd90b3af16bf&sxsrf=AKL5yDgJ7F4kDYeEv9dC92Z10fV4d0-AoQ%3A1798393585206&ei=8U4xa52ZDI6V5OMP4b22oQQ&biw=1546&bih=1981&uact=5&oq=creating+the+tiptap+review+functionality+in+free+version+and+my+server&gs_lp=Egxnd3Mtd2l6LXNlcnAiRmNyZWF0aW5nIHRoZSB0aXB0YXAgcmV2aWV3IGZ1bmN0aW9uYWxpdHkgaW4gZnJlZSB2ZXJzaW9uIGFuZCBteSBzZXJ2ZXJI_eUBULcNWOniAXAFeAGQAQCYAWqgAaIgqgEENTAuMrgBA8gBAPgBAZgCLaAC5xvCAgoQABhHGNYEGLADwgIOEAAY5AIY1gQYsAPYAQHCAhcQLhjcBhi4BhjaBhjYAhjIAxiwA9gBAcICBRAAGO8FwgIIEAAYiQUYogTCAggQABiABBiiBMICChAhGAoYoAEYwwTCAggQIRigARjDBMICBRAhGKABwgIFECEYnwXCAgUQIRirApgDAIgGAZAGDboGBggBEAEYCZIHBDM5LjagB4i2AbIHBDM0Lja4B9MbwgcHNy4yNS4xM8gHZ4AIAQ&sclient=gws-wiz-serp)
+
+?? -- collab annotations (adapt our annotations to support multiple users?)
+
 - [ ] in /content/new add a select all button for the Tier-D and Tier-E privileges.
 - [ ] notifications of devices waiting for approval isn't bubbling up like requests do.
 - [ ] when creating new content, if the user doesn't share the content with anyone, add a warning to confirm that was their intention.
 - [ ] nofity when new content has been shared with me and if there is content that I haven't looked at.
+- [ ] benchmarks for common actions.
 
 ## viewer
 
 - [x] wrap the viewing area in the browser with some kind of border, in light mode a thin strip of yellow all the way around and on dark mode a thin strip of black
 
-- [ ] in viewer, a citation function (tier D and E) always available by snippet or entire document
+- ~~[ ] in viewer, a citation function (tier D and E) always available by snippet or entire document~~ - annotations instead
 
 - [x] The image watermark isn't legible.
 

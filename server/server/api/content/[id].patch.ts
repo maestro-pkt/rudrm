@@ -16,6 +16,7 @@ import { content, contentRecipients, policies, users } from "../../db/schema";
 import { appendAudit } from "../../utils/audit";
 import { requireUser } from "../../utils/auth";
 import { assertUuid } from "../../utils/ids";
+import { publish } from "../../utils/events";
 import { isTier, validatePolicyWindow, validateSubsetTiers, type Tier } from "../../utils/policy";
 import { reconcileContentAccess } from "../../utils/revoke";
 import { canBeAddressed } from "../../utils/recipients";
@@ -253,6 +254,13 @@ export default defineEventHandler(async (event) => {
       recipientCount: recipients.length,
     }, tx);
   });
+
+  // Only the people this edit added hear about it.
+  if (next.status === "active") {
+    for (const r of recipients) {
+      if (!existing.some((x) => x.userId === r.userId)) publish(r.userId, { type: "new-content", contentId: id });
+    }
+  }
 
   const reason = next.status === "revoked" ? "content revoked" : "access removed by a policy edit";
   const { revokedLicenses, revokedShares } = await reconcileContentAccess(id, caller.userId, reason);

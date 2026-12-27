@@ -32,6 +32,7 @@ type Received = {
   notBefore: string; notAfter: string; addressedAt: string; fromName: string; fromEmail: string;
   status: "active" | "not yet" | "closed" | "revoked" | "draft";
   extendedUntil: string | null; extensionRequest: ExtReq; canRequestExtension: boolean; annotationsKeptUntil: string | null;
+  unopened: boolean;
 };
 /** One row of `GET /api/shares/inbox`. */
 type Share = {
@@ -39,6 +40,7 @@ type Share = {
   sourceRangeKind: "whole" | "range"; sourceRangeStart: number | null; sourceRangeEnd: number | null;
   contextNote: string | null; notAfter: string; createdAt: string; status: "active" | "expired" | "revoked";
   ownerName: string; ownerEmail: string; extensionRequest: ExtReq; canRequestExtension: boolean; annotationsKeptUntil: string | null;
+  unopened: boolean;
 };
 const sentList = usePagedList<Received>("/api/content/received");
 const sharedList = usePagedList<Share>("/api/shares/inbox");
@@ -53,7 +55,10 @@ const load = () => Promise.all([sentList.reload(), sharedList.reload()]);
 onMounted(load);
 // The owner answered one of my requests (pushed over /api/events by the layout).
 const events = useDrmEvents();
-watch(() => events.value.decided, load);
+watch(() => [events.value.decided, events.value.inbox], load);
+// Opening an item happens in another tab: clear its "New" tag on return.
+onMounted(() => window.addEventListener("focus", load));
+onUnmounted(() => window.removeEventListener("focus", load));
 
 // "Request extension" dialog.
 const asking = ref<{ title: string; ownerName: string; contentId: string; shareId?: string } | null>(null);
@@ -146,6 +151,7 @@ const stateKey = (s: string) => (s === "active" ? "live" : s === "closed" || s =
           <Column header="Item">
             <template #body="{ data }">
               <strong>{{ data.title }}</strong>
+              <span v-if="data.unopened" class="new" data-testid="new-tag">New</span>
               <div class="pq-muted small">from {{ data.fromName }} ({{ data.fromEmail }}), on {{ tiers(data.allowedTiers) }}</div>
             </template>
           </Column>
@@ -184,6 +190,7 @@ const stateKey = (s: string) => (s === "active" ? "live" : s === "closed" || s =
           <Column header="Item">
             <template #body="{ data }">
               <strong>{{ data.title }}</strong>
+              <span v-if="data.unopened" class="new" data-testid="new-tag">New</span>
               <div class="pq-muted small">{{ what(data) }}, on {{ TIER_NAMES[data.tier as Tier] }}</div>
             </template>
           </Column>
@@ -239,6 +246,7 @@ const stateKey = (s: string) => (s === "active" ? "live" : s === "closed" || s =
 .hd { display: flex; align-items: center; justify-content: space-between; }
 h2 { margin: 1.6rem 0 0.6rem; }
 .small { font-size: 0.85rem; }
+.new { margin-left: 0.5rem; padding: 0 0.45rem; border: 1px solid currentColor; border-radius: 1rem; font-size: 0.75rem; }
 .note { white-space: pre-line; }
 .acts { display: flex; gap: 0.25rem; }
 .acts.ext { align-items: center; gap: 0.6rem; flex-wrap: wrap; }

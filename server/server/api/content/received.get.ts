@@ -13,6 +13,7 @@ import { layersKeptUntil } from "../../utils/annotations";
 import { requireUser } from "../../utils/auth";
 import { pageParams } from "../../utils/paging";
 import { approvedExtensionsFor, latestRequestsBy } from "../../utils/extensions";
+import { unopenedContentIds } from "../../utils/unopened";
 
 /**
  * @module api/content/received.get
@@ -57,6 +58,7 @@ export default defineEventHandler(async (event) => {
   const ext = await approvedExtensionsFor(caller.userId, rows.map((r) => r.contentId));
   const { byContent } = await latestRequestsBy(caller.userId);
   const kept = await layersKeptUntil(caller.userId, rows.map((r) => r.contentId));
+  const unopened = await unopenedContentIds(caller.userId);
   const now = new Date();
   const page = rows.map(({ contentStatus, ...r }) => {
     const extendedUntil = ext.get(r.contentId);
@@ -65,6 +67,7 @@ export default defineEventHandler(async (event) => {
     const closed = contentStatus === "active" && now > end;
     return {
       ...r,
+      unopened: unopened.has(r.contentId),
       canRequestExtension: closed && req?.status !== "pending",
       extendedUntil: extendedUntil && extendedUntil > r.notAfter ? extendedUntil : null,
       annotationsKeptUntil: kept.get(r.contentId) ?? null,

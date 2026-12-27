@@ -773,6 +773,7 @@ Chrome; `viewer-browser.mjs` renders documents too.
   P8-58), `creator-browser.mjs` (P8-31 to P8-34). Pages that show dates must render them
   client-only (`<ClientOnly>`): SSR runs in UTC in the container and hydration mismatched.
 - **Paged lists** (2026-12-17): `GET /api/content`, `/api/content/received` and `/api/shares/inbox` take `?limit` (1-100, default 25) and `?offset` and answer `{ rows, total }` (`utils/paging.ts`); pages use `composables/usePagedList.ts` with a lazy DataTable (no client-side column sort). Admin people/revocations lists are not paged yet. P8-60.
+- **New and unopened** (2026-12-27): `utils/unopened.ts` - openable now and no license of theirs for it, so nothing extra is stored. It drives the **Shared with me** badge (`GET /api/content/unopened-count`) and the **New** tags; addressing and sharing push a `new-content` event. The create page keeps its step in `?step=`. P5-34, P5-35, P8-65 to P8-68.
 - **Inbox** (2026-12-09): "Shared with me" lists items addressed to you (`GET /api/content/received`)
   as well as shares (`GET /api/shares/inbox`). A snippet-share holder's `GET /api/content/:id` lists
   only the shared segments, so the viewer leases just those (before, it got "segment is outside

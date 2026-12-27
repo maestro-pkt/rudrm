@@ -308,6 +308,8 @@ tests/manual/extension-browser.mjs [--channel msedge]`.
 | P5-31 | Browser: alice → **Requests** → **Approve…** → **Approve**                                                     | The request moves to Answered as approved and the badge goes; bob's inbox row shows **Open** and "extended for you to …" without a reload; the viewer renders the item                                                          |
 | P5-32 | Vitest: carol's share times out while the item's window is open; alice approves an extension, then **End now** | The share's end is now, not the item's end; carol's next license is 403                                                                                                                                                         |
 | P5-33 | Vitest: bob is addressed on an item and also holds a share of it; both have timed out                          | bob's share-kind request is 409 "addressed to you"; an approved share extension on record doesn't reopen his addressed access (403), a recipient extension does (200)                                                           |
+| P5-34 | Vitest: alice addresses an item to carol and also shares it; carol takes a license | **Shared with me** counts it once and flags it `unopened` in both lists until the license; no certificate is 401 | 
+| P5-35 | Vitest: carol listens on `/api/events`; alice adds carol to an item, then saves the same list again | One `new-content` event, for the first save only |
 
 The plan.md §13 Playwright check "the share flow reaches bob's inbox with the context note"
 can't run in a browser yet: there's no inbox or picker UI. P5-04/P5-05 cover the same flow at
@@ -573,6 +575,15 @@ By hand (delete): in **My content**, **Delete** on one of alice's items (or **De
 its page — also offered on an already-revoked item) and confirm. The item leaves alice's list
 and bob's **Shared with me**, bob's open copy blanks, and the item's URL reports not found. A
 record of the deletion stays in the audit log. Scripted as P8-61 to P8-64.
+
+**New item steps and notices** (`tests/e2e/create-flow.spec.ts`):
+
+| ID | Action | Expected |
+|---|---|---|
+| P8-65 | **New item** → Rules | Devices are columns and actions are rows; **Select all** / **Clear all** ticks or clears one device's column |
+| P8-66 | Move through the steps, use Back and Forward, open `?step=check` directly | The address names the step, the draft is kept, an unreachable step returns to `content` |
+| P8-67 | **Encrypt and create** with nobody added | "Only you will be able to open this. Create it anyway?" |
+| P8-68 | bob has the site open while alice creates an item for him | A toast, a count on **Shared with me** and a **New** tag on the row |
 
 ## Phase 9 - Hardening (in progress)
 

@@ -1,10 +1,9 @@
 // POST /api/content - milestone 2 (plan.md §10): upload, segment, envelope-
 // encrypt, and address content in one call. Requires a user client cert
 // (not a device cert) - see server/middleware/mtls.ts.
-import { parsePage } from "../../shared/page";
 import { drafts } from "../db/schema";
 import { draftEveryone, findDraft } from "../utils/drafts";
-import { publish } from "../utils/events";
+import { parsePage } from "../../shared/page";
 import { randomUUID } from "node:crypto";
 import { createError, defineEventHandler, readBody } from "h3";
 import { and, count, eq, ne } from "drizzle-orm";
@@ -23,6 +22,7 @@ import {
 } from "../utils/policy";
 import { segmentImage, segmentText } from "../utils/segmenting";
 import { DocumentError, segmentDocument } from "../utils/document";
+import { publish } from "../utils/events";
 import { putObject } from "../utils/s3";
 import { canBeAddressed } from "../utils/recipients";
 import { validateMetadata } from "../utils/metadata";
@@ -361,6 +361,8 @@ export default defineEventHandler(async (event) => {
   });
 
   if (draft) for (const p of draftReaders) publish(p, { type: "draft", draftId: draft.id, gone: true });
+  for (const r of recipientInputs) publish(r.userId, { type: "new-content", contentId });
+
   return {
     id: contentRow.id,
     title: contentRow.title,

@@ -46,6 +46,12 @@ export interface PrintDecidedEvent {
   clean: boolean;
 }
 /** Every event api/events.get.ts can push to a user. */
+/** SSE push to a recipient: an item was just addressed or shared to them. */
+export interface NewContentEvent {
+  type: "new-content";
+  contentId: string;
+}
+
 /** SSE push to everyone on a draft (api/drafts): a Yjs update and/or a caret, or it is gone for them. */
 export interface DraftEvent {
   type: "draft";
@@ -59,7 +65,7 @@ export interface DraftEvent {
   comments?: true;
   gone?: true;
 }
-export type DrmEvent = DraftEvent | RevokeEvent | ExtensionRequestEvent | ExtensionDecidedEvent | PrintRequestEvent | PrintDecidedEvent;
+export type DrmEvent = DraftEvent | NewContentEvent | RevokeEvent | ExtensionRequestEvent | ExtensionDecidedEvent | PrintRequestEvent | PrintDecidedEvent;
 
 /** A subscriber callback for one user's events. */
 type Listener = (event: DrmEvent) => void;

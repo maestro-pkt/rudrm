@@ -10,7 +10,7 @@
  * An answered print request also shows a toast.
  */
 /** The shared event counters pages watch (extension + print requests/decisions). */
-export type DrmEventCounters = { requests: number; decided: number; printRequests: number };
+export type DrmEventCounters = { requests: number; decided: number; printRequests: number; inbox: number };
 
 /**
  * The shared counters state (one per page load).
@@ -18,7 +18,7 @@ export type DrmEventCounters = { requests: number; decided: number; printRequest
  * @returns the shared counters
  */
 export function useDrmEvents() {
-  return useState<DrmEventCounters>("rudrm-events", () => ({ requests: 0, decided: 0, printRequests: 0 }));
+  return useState<DrmEventCounters>("rudrm-events", () => ({ requests: 0, decided: 0, printRequests: 0, inbox: 0 }));
 }
 
 /**
@@ -53,6 +53,22 @@ export const draftListeners = new Set<(e: DraftPush | "reconnected") => void>();
 /** The open stream: at module level, so moving between pages never opens a second one. */
 let source: EventSource | null = null;
 
+/** How many items shared with me I haven't opened: the badge on "Shared with me". */
+export function useUnopened() {
+  return useState<number>("pq-unopened", () => 0);
+}
+
+/**
+ * Refetch that count. A failure keeps the old number: the badge is only a hint.
+ * Called by: connectDrmEvents() and layouts/default.vue.
+ */
+export async function refreshUnopened() {
+  const unopened = useUnopened();
+  try {
+    unopened.value = (await api<{ count: number }>("/api/content/unopened-count")).count;
+  } catch { /* keep the last count */ }
+}
+
 /**
  * Open the stream once per page load. Browser only.
  * Called by: layouts/default.vue, once the session says someone is signed in.
@@ -72,6 +88,11 @@ export function connectDrmEvents(toast: ReturnType<typeof useToast>) {
   source.addEventListener("extension-request", () => {
     counters.value.requests++;
     refreshPendingRequests();
+  });
+  source.addEventListener("new-content", () => {
+    counters.value.inbox++;
+    void refreshUnopened();
+    toast.add({ severity: "info", summary: "New item shared with you", detail: "It is listed under Shared with me.", life: 8000 });
   });
   source.addEventListener("extension-decided", () => {
     counters.value.decided++;

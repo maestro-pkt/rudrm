@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { diagramsToPictures } from "~/utils/mermaid-picture";
 import type { PageInput } from "../../../shared/page";
 /**
  * @module pages/content/new
@@ -24,8 +23,16 @@ import type { PageInput } from "../../../shared/page";
 // document: text and images together, written in the editor. Images are
 // uploaded into it (embedded as base64), never linked.
 const toast = useToast();
+const confirm = useConfirm();
+const route = useRoute();
+const router = useRouter();
 
-const step = ref("1");
+// The step is in the URL (?step=), so Back and Forward move between steps.
+const STEPS = ["content", "rules", "people", "check"];
+const step = computed({
+  get: () => (STEPS.includes(route.query.step as string) ? (route.query.step as string) : "content"),
+  set: (v) => void router.push({ query: { ...route.query, step: v } }),
+});
 const title = ref("");
 const html = ref("");
 const page = ref<PageInput | null>({ size: "a4", landscape: false, margin: "normal", header: "", footer: "" });
@@ -77,12 +84,35 @@ const describe = computed(() => {
   return parts.join(" and ") || "empty";
 });
 
+// The draft lives only in this page. A reload, a typed URL or Forward after an edit can
+// name a step that isn't reachable yet: go back to the first one that needs work.
+function clampStep() {
+  const back = step.value === "content" ? null : contentProblems.value.length ? "content"
+    : step.value !== "rules" && problems.value.length ? "rules" : null;
+  if (back) void router.replace({ query: { ...route.query, step: back } });
+}
+onMounted(clampStep);
+watch(step, clampStep);
+
+/** Create, after a warning when nobody else was added. Called by: Vue, on Encrypt and create. */
+function confirmCreate() {
+  if (recipients.value.length) return create();
+  confirm.require({
+    header: "Nobody added",
+    message: "Only you will be able to open this. Create it anyway?",
+    icon: "pi pi-users",
+    acceptProps: { label: "Create anyway" },
+    rejectProps: { label: "Go back", severity: "secondary", text: true },
+    accept: () => void create(),
+  });
+}
+
 /**
  * Submit the new document: one `POST /api/content` with title, HTML,
  * metadata (blank rows dropped), and the rules/addressing body from
  * `rulesBody`. On success, toast and navigate to the item page; on failure,
  * surface the server's error inline and in a toast.
- * Called by: Vue, on click of Encrypt and create.
+ * Called by: confirmCreate().
  */
 async function create() {
   busy.value = true;
@@ -120,13 +150,13 @@ async function create() {
 
     <Stepper v-model:value="step" linear>
       <StepList>
-        <Step value="1">Content</Step>
-        <Step value="2">Rules</Step>
-        <Step value="3">People</Step>
-        <Step value="4">Check and create</Step>
+        <Step value="content">Content</Step>
+        <Step value="rules">Rules</Step>
+        <Step value="people">People</Step>
+        <Step value="check">Check and create</Step>
       </StepList>
       <StepPanels>
-        <StepPanel value="1">
+        <StepPanel value="content">
           <div class="pq-band">
             <DraftBar :draft="draft" :error="draftError" @start="startDraft" @deleted="forget(); navigateTo('/content')" />
             <div class="pq-field">
@@ -146,34 +176,34 @@ async function create() {
             <ul v-if="contentProblems.length" class="problems pq-error"><li v-for="p in contentProblems" :key="p">{{ p }}</li></ul>
             <MetadataEditor v-model="metadata" />
             <div class="pq-actions">
-              <Button label="Next: rules" :disabled="contentProblems.length > 0 || !mayProtect" @click="step = '2'" />
+              <Button label="Next: rules" :disabled="contentProblems.length > 0 || !mayProtect" @click="step = 'rules'" />
             </div>
           </div>
         </StepPanel>
 
-        <StepPanel value="2">
+        <StepPanel value="rules">
           <div class="pq-band">
             <RulesEditor v-model="rules" content-type="document" />
             <ul v-if="problems.length" class="problems pq-error"><li v-for="p in problems" :key="p">{{ p }}</li></ul>
             <div class="pq-actions">
-              <Button label="Back" severity="secondary" text @click="step = '1'" />
-              <Button label="Next: people" :disabled="problems.length > 0" @click="step = '3'" />
+              <Button label="Back" severity="secondary" text @click="step = 'content'" />
+              <Button label="Next: people" :disabled="problems.length > 0" @click="step = 'people'" />
             </div>
           </div>
         </StepPanel>
 
-        <StepPanel value="3">
+        <StepPanel value="people">
           <div class="pq-band">
             <RecipientsEditor v-model="recipients" :item-tiers="rules.allowedTiers" :default-ttl="rules.leaseTtlMinutes" />
             <ul v-if="problems.length" class="problems pq-error"><li v-for="p in problems" :key="p">{{ p }}</li></ul>
             <div class="pq-actions">
-              <Button label="Back" severity="secondary" text @click="step = '2'" />
-              <Button label="Next: check" :disabled="problems.length > 0" @click="step = '4'" />
+              <Button label="Back" severity="secondary" text @click="step = 'rules'" />
+              <Button label="Next: check" :disabled="problems.length > 0" @click="step = 'check'" />
             </div>
           </div>
         </StepPanel>
 
-        <StepPanel value="4">
+        <StepPanel value="check">
           <div class="pq-band">
             <dl class="summary">
               <dt>Title</dt><dd>{{ title }}</dd>
@@ -188,8 +218,8 @@ async function create() {
               Not created: {{ error }}
             </Message>
             <div class="pq-actions">
-              <Button label="Back" severity="secondary" text :disabled="busy" @click="step = '3'" />
-              <Button label="Encrypt and create" :loading="busy" @click="create" />
+              <Button label="Back" severity="secondary" text :disabled="busy" @click="step = 'people'" />
+              <Button label="Encrypt and create" :loading="busy" @click="confirmCreate" />
             </div>
           </div>
         </StepPanel>

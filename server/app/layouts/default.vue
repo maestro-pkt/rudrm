@@ -53,10 +53,16 @@ watch(
   (signedIn) => {
     if (!signedIn) return;
     refreshPendingRequests();
+    refreshUnopened();
     connectDrmEvents(toast);
   },
   { immediate: true },
 );
+const unopened = useUnopened();
+// The viewer opens in another tab: recount when this one is looked at again.
+const recount = () => { if (session.value?.signedIn) void refreshUnopened(); };
+onMounted(() => window.addEventListener("focus", recount));
+onUnmounted(() => window.removeEventListener("focus", recount));
 /**
  * Whether nav link `to` points at the current route, for `aria-current`.
  * "/content" also matches item pages (`/content/<id>`) but not the create
@@ -78,6 +84,8 @@ const isCurrent = (to: string) =>
           {{ l.label }}
           <span v-if="l.to === '/requests' && pending > 0" class="badge" data-testid="requests-badge"
                 :aria-label="`${pending} waiting`">{{ pending }}</span>
+          <span v-if="l.to === '/inbox' && unopened > 0" class="badge" data-testid="inbox-badge"
+                :aria-label="`${unopened} not opened`">{{ unopened }}</span>
         </NuxtLink>
       </nav>
       <!-- The viewer page teleports its toolbar in here, so this must exist whichever page is

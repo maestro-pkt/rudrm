@@ -56,7 +56,7 @@ export interface Rights {
   canRequestPrint: boolean;
   canAnnotate: boolean;
 }
-/** The columns of the rights table in RulesEditor.vue, in order. */
+/** The rows of the rights table in RulesEditor.vue, in order. */
 export const RIGHT_LABELS: [keyof Rights, string][] = [
   ["canView", "View"],
   ["canClipWord", "Copy to Word"],

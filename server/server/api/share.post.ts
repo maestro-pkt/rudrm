@@ -10,6 +10,7 @@ import { createError, defineEventHandler, readBody } from "h3";
 import { db } from "../db";
 import { content, policies, segments, shares, users } from "../db/schema";
 import type { MtlsContext } from "../middleware/mtls";
+import { publish } from "../utils/events";
 import { getEffectiveAccess } from "../utils/access";
 import { appendAudit } from "../utils/audit";
 import { assertUuid } from "../utils/ids";
@@ -182,6 +183,8 @@ export default defineEventHandler(async (event) => {
     }, tx);
     return { shareRow: row, recipientUser, range };
   });
+
+  publish(recipientUser.id, { type: "new-content", contentId: body.contentId });
 
   return {
     shareId: shareRow.id,

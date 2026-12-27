@@ -12,6 +12,7 @@ import type { MtlsContext } from "../../middleware/mtls";
 import { layersKeptUntil } from "../../utils/annotations";
 import { pageParams } from "../../utils/paging";
 import { latestRequestsBy } from "../../utils/extensions";
+import { unopenedContentIds } from "../../utils/unopened";
 
 /**
  * @module api/shares/inbox.get
@@ -62,6 +63,7 @@ export default defineEventHandler(async (event) => {
 
   // The latest extension request per share, so the inbox can say "asked".
   const { byShare } = await latestRequestsBy(mtls.userId);
+  const unopened = await unopenedContentIds(mtls.userId);
   const kept = await layersKeptUntil(mtls.userId, rows.map((r) => r.contentId));
   const now = new Date();
   const page = rows.map(({ contentStatus, ...r }) => {
@@ -71,6 +73,7 @@ export default defineEventHandler(async (event) => {
       annotationsKeptUntil: kept.get(r.contentId) ?? null,
       extensionRequest: req ? { id: req.id, status: req.status, createdAt: req.createdAt } : null,
       // Only a share that ran out on an active item can be asked to be extended.
+      unopened: unopened.has(r.contentId),
       canRequestExtension: !r.revokedAt && now > r.notAfter && contentStatus === "active" && req?.status !== "pending",
       status: r.revokedAt ? "revoked" : now > r.notAfter ? "expired" : "active",
     };
