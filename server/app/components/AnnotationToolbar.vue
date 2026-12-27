@@ -50,7 +50,7 @@ const status = computed(() => ({
         </button>
       </div>
       <div class="group" role="group" aria-label="Color">
-        <button v-for="c in ANNOTATION_COLORS" :key="c" type="button" class="color" :data-color="c" :title="c" :aria-label="c"
+        <button v-for="c in ANNOTATION_COLORS" :key="c" type="button" class="color" :data-color="c" :title="c === 'mono' ? 'black and white' : c" :aria-label="c === 'mono' ? 'black and white' : c"
                 :aria-pressed="s.color === c" @click="annotator.setColor(c)" />
       </div>
       <div class="group">
@@ -115,6 +115,7 @@ svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-
 .color[data-color="green"] { --c: light-dark(#2f8f5b, #67c792); }
 .color[data-color="red"] { --c: light-dark(#c45a38, #ee8a6e); }
 .color[data-color="purple"] { --c: light-dark(#8657c8, #b998ef); }
+.color[data-color="mono"] { --c: light-dark(#000, #fff); }
 .status { margin: 0; font-size: 0.85rem; color: var(--pq-steel); }
 .status[data-status="failed"], .status[data-status="retrying"] { color: var(--pq-danger); }
 /* Screen controls only: never on a printout. */

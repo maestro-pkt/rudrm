@@ -935,7 +935,7 @@ browser rows `tests/e2e/annotations.spec.ts`. See [Annotate an item](/scenarios/
 | P19-05, P19-06 | They survive the window closing, can't be read then, and return after an extension; late saves work for 2 minutes only | `npm test` |
 | P19-07, P19-08 | **Annotate** off makes them read-only; someone cut back to a part gets only the annotations on it | `npm test` |
 | P19-09 to P19-11 | Deleted with the item; `kms:rewrap` moves their key; opening restarts the 90 days, after which they are purged | `npm test` |
-| P19-20 to P19-24 | Every text tool, undo, a reload and another window size; nobody else sees them | `npm run test:e2e` |
+| P19-20 to P19-24 | Every text tool, undo, a reload and another window size; nobody else sees them. A black and white margin bubble follows the theme | `npm run test:e2e` |
 | P19-25 | A clip covers the same text with annotations and inserted space in it | `npm run test:e2e` |
 | P19-26, P19-27 | Leaving the window, or a revoke, in the middle of a note keeps what was typed | `npm run test:e2e` |
 | P19-28 to P19-30 | Saving while offline; drawing, moving, erasing and **Delete all**, on text and pictures; read-only; printing with and without them | `npm run test:e2e` |

@@ -8,7 +8,7 @@
  * lengths are sheet pixels (app/utils/annotations/sheet.ts). On a picture the
  * offset is 0 and points are measured from the picture's top left.
  */
-export const ANNOTATION_COLORS = ["amber", "blue", "green", "red", "purple"] as const;
+export const ANNOTATION_COLORS = ["amber", "blue", "green", "red", "purple", "mono"] as const;
 /** What a drawing can be: a freehand line or one of three figures. */
 export const ANNOTATION_SHAPES = ["pen", "arrow", "circle", "box"] as const;
 /** One of ANNOTATION_COLORS. */

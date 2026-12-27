@@ -238,6 +238,27 @@ test("P19-20 to P19-24 mark up a text, and find it again", async ({ as, problems
   expect(problems).toEqual([]);
 });
 
+test("P19-20 a black and white bubble in a margin", async ({ as, problems }) => {
+  const id = await make("text-basic.json");
+  const bob = await as("bob");
+  await open(bob, id);
+  await bob.getByRole("button", { name: "Annotate" }).click();
+  await tool(bob, "black and white").click();
+  await selectIn(bob, 1);
+  await tool(bob, "Right note").click();
+  await write(bob, "Plain note");
+  await saved(bob);
+  const look = () => bob.evaluate(() => {
+    const css = getComputedStyle((window as any).all(".note")[0]);
+    return [css.color, css.backgroundColor];
+  });
+  await bob.emulateMedia({ colorScheme: "light" });
+  await expect.poll(look, "black on white").toEqual(["rgb(0, 0, 0)", "rgb(255, 255, 255)"]);
+  await bob.evaluate(() => document.documentElement.classList.add("rudrm-dark"));
+  await expect.poll(look, "white on black in the dark theme").toEqual(["rgb(255, 255, 255)", "rgb(0, 0, 0)"]);
+  expect(problems).toEqual([]);
+});
+
 test("P19-25 clips and shares cover the same text with annotations and space in it", async ({ as, problems }) => {
   const id = await make();
   const bob = await as("bob");

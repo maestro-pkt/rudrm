@@ -37,7 +37,8 @@ const CSS = `
 .c-green { --c: light-dark(#2f8f5b, #67c792); }
 .c-red { --c: light-dark(#c45a38, #ee8a6e); }
 .c-purple { --c: light-dark(#8657c8, #b998ef); }
-.c-blue, .c-green, .c-red, .c-purple { --m: color-mix(in oklch, var(--c) 24%, transparent); }
+.c-mono { --c: light-dark(#000, #fff); }
+.c-blue, .c-green, .c-red, .c-purple, .c-mono { --m: color-mix(in oklch, var(--c) 24%, transparent); }
 svg { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: visible; }
 path, ellipse { fill: none; stroke: var(--c); stroke-linecap: round; stroke-linejoin: round; opacity: 0.9; }
 .tint { fill: var(--m); stroke: none; opacity: 1; }
@@ -49,6 +50,8 @@ path, ellipse { fill: none; stroke: var(--c); stroke-linecap: round; stroke-line
 /* On a picture, whose colors can be anything. */
 .label.on-picture { padding: 1px 6px; border-radius: 4px; background: color-mix(in srgb, var(--pq-paper) 82%, transparent); }
 .note { padding: 5px 8px; border-left: 2px solid var(--c); background: var(--m); border-radius: 3px; }
+/* Black and white: a solid bubble, not a tint of its color. */
+.note.c-mono { background: light-dark(#fff, #000); border: 1px solid var(--c); }
 .space { padding: 2px 6px; font-size: 16px; line-height: 28.5px; }
 .space.edges { outline: 1px dashed color-mix(in oklch, var(--c) 60%, transparent); outline-offset: -2px; border-radius: 4px; }
 .grip { position: absolute; left: calc(50% - 20px); bottom: 2px; width: 40px; height: 4px; border-radius: 2px;
