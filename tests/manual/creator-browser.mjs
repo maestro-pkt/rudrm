@@ -125,8 +125,8 @@ try {
 
   await alice.getByRole("link", { name: "New item" }).click();
   await alice.getByLabel("Title").fill(title);
-  // The editor: two paragraphs, an image through Quill's image button, a third paragraph.
-  const editor = alice.locator(".ql-editor");
+  // The editor: two paragraphs, an image through the editor's Image button, a third paragraph.
+  const editor = alice.locator(".ProseMirror");
   await editor.click();
   await alice.keyboard.type("First paragraph of the browser check.");
   await alice.keyboard.press("Enter");
@@ -282,7 +282,7 @@ try {
 
   await alice.goto(`${SERVER}/content/new`);
   await alice.getByLabel("Title").fill("Picker check (not created)");
-  await alice.locator(".ql-editor").click();
+  await alice.locator(".ProseMirror").click();
   await alice.keyboard.type("Only to reach the people step.");
   await alice.getByRole("button", { name: "Next: rules" }).click();
   await alice.getByRole("button", { name: "Next: people" }).click();

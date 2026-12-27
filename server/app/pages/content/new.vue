@@ -9,7 +9,7 @@
  * policy validation on submit. This page is client-side validation only
  * (counts, limits, addressing rules) so obvious mistakes fail before upload.
  *
- * Data flow: the document is edited in the Quill `<Editor>`; images are
+ * Data flow: the document is edited in the Tiptap editor (components/DocumentEditor.vue); images are
  * embedded as data URLs and never linked (the server refuses linked images
  * and never fetches a URL). `stats`/`contentProblems` count blocks/images the
  * way the server will split them, so the client-side limits (30 images,
@@ -38,7 +38,7 @@ const stats = computed(() => {
   if (!import.meta.client || !html.value) return { blocks: 0, images: 0, linked: 0, bytes: 0 };
   const doc = new DOMParser().parseFromString(html.value, "text/html");
   const imgs = [...doc.querySelectorAll("img")];
-  const textBlocks = [...doc.body.querySelectorAll("p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, .ql-code-block")]
+  const textBlocks = [...doc.body.querySelectorAll("p, h1, h2, h3, h4, h5, h6, pre")]
     .filter((el) => el.textContent?.trim()).length;
   return {
     blocks: textBlocks,
@@ -124,37 +124,9 @@ async function create() {
             </div>
             <div class="pq-field gap">
               <label id="body-label">Content</label>
-              <Editor v-model="html" editor-style="min-height: 22rem" aria-labelledby="body-label" class="editor">
-                <template #toolbar>
-                  <span class="ql-formats">
-                    <select class="ql-header" aria-label="Paragraph style">
-                      <option value="1">Heading 1</option>
-                      <option value="2">Heading 2</option>
-                      <option value="3">Heading 3</option>
-                      <option selected>Normal</option>
-                    </select>
-                  </span>
-                  <span class="ql-formats">
-                    <button class="ql-bold" aria-label="Bold"></button>
-                    <button class="ql-italic" aria-label="Italic"></button>
-                    <button class="ql-underline" aria-label="Underline"></button>
-                    <button class="ql-strike" aria-label="Strikethrough"></button>
-                    <button class="ql-code" aria-label="Inline code"></button>
-                  </span>
-                  <span class="ql-formats">
-                    <button class="ql-list" value="bullet" aria-label="Bulleted list"></button>
-                    <button class="ql-list" value="ordered" aria-label="Numbered list"></button>
-                    <button class="ql-blockquote" aria-label="Quote"></button>
-                    <button class="ql-code-block" aria-label="Code block"></button>
-                  </span>
-                  <span class="ql-formats">
-                    <button class="ql-image" aria-label="Add an image"></button>
-                    <button class="ql-clean" aria-label="Clear formatting"></button>
-                  </span>
-                </template>
-              </Editor>
+              <DocumentEditor v-model="html" labelledby="body-label" />
               <small>
-                Write or paste text, and add pictures with the image button. Each paragraph and each
+                Write or paste text, and add pictures with the Image button. Each paragraph and each
                 image is encrypted on its own, so you can share single parts later. Now: {{ describe }}.
               </small>
             </div>
@@ -219,8 +191,6 @@ async function create() {
 .summary { display: grid; grid-template-columns: max-content 1fr; gap: 0.5rem 1.5rem; margin: 0; }
 .summary dt { font-weight: 600; }
 .summary dd { margin: 0; }
-.editor :deep(.ql-editor) { font-family: var(--pq-sans); font-size: 15px; line-height: 1.6; }
-.editor :deep(.ql-editor img) { max-width: 100%; }
 :deep(.p-stepper) { background: transparent; }
 :deep(.p-steppanels) { padding: 1rem 0 0; background: transparent; }
 :deep(.p-steppanel) { background: transparent; }

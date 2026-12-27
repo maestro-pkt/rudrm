@@ -25,6 +25,18 @@ const { seededPermutation, scrambleText } = await import("../../server/server/ut
 const texts = (html: string) => segmentDocument(html);
 
 describe("document allowlist (text path)", () => {
+  it("doesn't mark a whole code block as inline code", async () => {
+    const [block] = await texts("<pre><code>let a = 1;</code></pre>") as any[];
+    expect(block.text).toEqual({ b: "code", t: "let a = 1;", m: [] });
+  });
+
+  it("keeps a list item's type when its text is wrapped in a paragraph (Tiptap's HTML)", async () => {
+    const blocks = await texts(
+      "<ul><li><p>one</p></li><li><p>two</p><ol><li><p>nested</p></li></ol></li></ul><p>after</p>");
+    expect(blocks.map((b: any) => [b.text.b, b.text.t])).toEqual(
+      [["bullet", "one"], ["bullet", "two"], ["ordered", "nested"], ["p", "after"]]);
+  });
+
   it("keeps paragraph text, drops script/style contents entirely", async () => {
     const blocks = await texts(`<p>Hello <script>alert(1)</script>world</p><style>.x{}</style><p>Second</p>`);
     expect(blocks.map((b) => (b.kind === "text" ? b.text.t : b.kind))).toEqual(["Hello world", "Second"]);

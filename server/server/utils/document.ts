@@ -152,7 +152,9 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
     }
     if (tag === "br") return append("\n", marks, true);
     if (INLINE_MARK[tag]) {
+      // <pre><code> is just a code block (Tiptap's HTML), not inline code inside one.
       const mk = INLINE_MARK[tag];
+      if (mk === "c" && curType === "code") return kids();
       return n.childNodes?.forEach((c) => walk(c, marks.includes(mk) ? marks : [...marks, mk], pre, listType));
     }
     if (tag === "ol" || tag === "ul") {
@@ -163,14 +165,14 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
     let block: BlockType | null = null;
     if (HEADINGS[tag]) block = HEADINGS[tag];
     else if (tag === "li") {
-      // Quill 2 writes every list as <ol><li data-list="bullet|ordered">
+      // Quill 2 (the editor before Tiptap) wrote every list as <ol><li data-list="bullet|ordered">
       const dl = attr(n, "data-list");
       block = dl === "bullet" ? "bullet" : dl === "ordered" ? "ordered" : listType ?? "bullet";
     } else if (tag === "blockquote") block = "quote";
     else if (tag === "pre" || (tag === "div" && /\bql-code-block\b/.test(attr(n, "class") ?? "") && !/container/.test(attr(n, "class") ?? ""))) block = "code";
     else if (tag === "p" || tag === "div" || tag === "section" || tag === "article" || tag === "header" || tag === "footer" || tag === "figure" || tag === "figcaption") {
-      // A paragraph inside a quote or code block stays part of it.
-      block = curType === "quote" || curType === "code" ? curType : "p";
+      // A paragraph inside a quote, code block or list item stays part of it.
+      block = curType === "p" || curType.startsWith("h") ? "p" : curType;
     }
 
     if (!block) return kids(); // span, a, font, ... : text only

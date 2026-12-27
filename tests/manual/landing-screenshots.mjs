@@ -71,7 +71,7 @@ try {
   const alice = await as("alice");
   await alice.goto(`${SERVER}/content/new`);
   await alice.getByLabel("Title").fill(TITLE);
-  const editor = alice.locator(".ql-editor");
+  const editor = alice.locator(".ProseMirror");
   await editor.click();
   for (const p of PARAS) { await alice.keyboard.type(p); await alice.keyboard.press("Enter"); }
   await alice.getByRole("button", { name: "Metadata" }).click();

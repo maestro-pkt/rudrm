@@ -735,7 +735,8 @@ Chrome; `viewer-browser.mjs` renders documents too.
   tier or whose right (View, a clip's app) is off (T-46; `p9-rights-off.test.ts`),
   each with an SSE push and an audit row. Don't revoke by hand elsewhere.
 - **Documents** (`contentType: "document"`, text and images together): the creator writes in the
-  OpenVue `<Editor>` (Quill); images are embedded as data: URLs. `server/utils/document.ts`
+  Tiptap editor (`app/components/DocumentEditor.vue`,
+  MIT parts only, `injectCSS` off for the CSP); images are embedded as data: URLs. `server/utils/document.ts`
   parses the HTML with parse5 against an allowlist (scripts/handlers dropped, linked images
   refused - the server never fetches a URL), splits it into blocks, and stores each text block
   as a `rich_text` segment (plaintext JSON `{b, t, m}`: block type, text, marks) and each image,
