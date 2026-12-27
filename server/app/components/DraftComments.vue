@@ -8,7 +8,7 @@ import type { Editor } from "@tiptap/vue-3";
 import { draftListeners, type DraftPush } from "~/composables/useDrmEvents";
 import type { DraftSession } from "~/utils/draft-sync";
 
-const props = defineProps<{ draft: DraftSession; editor: Editor }>();
+const props = defineProps<{ draft: DraftSession; editor: Editor; controls: HTMLElement | null }>();
 const toast = useToast();
 
 type Remark = { id: string; threadId: string; author: string; text: string; resolved: boolean; mine: boolean; createdAt: string };
@@ -76,10 +76,12 @@ async function remove(r: Remark) {
 
 <template>
   <div class="comments">
+    <Teleport v-if="controls" :to="controls">
     <form @submit.prevent="start">
       <InputText v-model="fresh" maxlength="2000" aria-label="New comment" placeholder="Select some words, then comment on them" fluid />
       <Button type="submit" label="Comment on selection" severity="secondary" outlined :disabled="!selected || !fresh.trim()" />
     </form>
+    </Teleport>
     <ul v-if="threads.length" aria-label="Comments">
       <li v-for="t in threads" :key="t.id" :class="{ resolved: t.resolved }">
         <p v-for="r in t.list" :key="r.id">

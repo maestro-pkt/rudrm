@@ -20,6 +20,13 @@ async function protect(page: Page): Promise<string> {
   return (await (await made).json()).id;
 }
 
+/** Presses a ribbon button, going to its tab first. */
+async function ribbon(on: import("@playwright/test").Locator | import("@playwright/test").Page, name: string) {
+  const tab = ["Add a table", "Add an image", "Diagram", "Link", "Footnote", "Page break"].includes(name) ? "Insert" : "Home";
+  await on.getByRole("tab", { name: tab, exact: true }).click();
+  await on.getByRole("button", { name, exact: true }).click();
+}
+
 test("P21-01 formatting, lists, code and a picture survive Protect", async ({ as, problems }) => {
   const alice = await as("alice");
   await alice.goto("/content/new");
@@ -27,11 +34,11 @@ test("P21-01 formatting, lists, code and a picture survive Protect", async ({ as
   await editor.waitFor(); // the page has hydrated: typing before that is lost
   await alice.getByLabel("Title").fill(`Editor check ${Date.now()}`);
   const bar = alice.getByRole("toolbar", { name: "Formatting" });
-  const press = (name: string) => bar.getByRole("button", { name, exact: true }).click();
+  const press = (name: string) => ribbon(bar, name);
   const line = async (text: string) => { await alice.keyboard.type(text); await alice.keyboard.press("Enter"); };
 
   await editor.click();
-  await bar.getByRole("combobox", { name: "Paragraph style" }).selectOption("2"); // puts the cursor back itself
+  await bar.getByRole("button", { name: "Heading 2", exact: true }).click();
   await expect(editor).toBeFocused();
   await line("A heading");
   await press("Bold");
@@ -76,7 +83,7 @@ test("P21-02 colors, size, font, alignment, tables, tasks and links reach the vi
   const editor = bob.locator(".ProseMirror");
   await editor.waitFor();
   const bar = bob.getByRole("toolbar", { name: "Formatting" });
-  const press = (name: string) => bar.getByRole("button", { name, exact: true }).click();
+  const press = (name: string) => ribbon(bar, name);
   const choose = (name: string, label: string) => bar.getByRole("combobox", { name, exact: true }).selectOption({ label });
   await bob.getByLabel("Title").fill(`Formats ${Date.now()}`);
   await editor.click();
@@ -137,6 +144,7 @@ test("P21-03 pages: editor and viewer break in the same places, with header, foo
   const editor = alice.locator(".ProseMirror");
   await editor.waitFor();
   await alice.getByLabel("Title").fill(`Pages ${Date.now()}`);
+  await alice.getByRole("tab", { name: "Layout" }).click();
   await alice.getByLabel("Header").fill("Quarterly report");
   await alice.getByLabel("Footer").fill("Internal");
   await editor.click();
@@ -144,7 +152,7 @@ test("P21-03 pages: editor and viewer break in the same places, with header, foo
     await alice.keyboard.insertText(`Paragraph ${i}. ` + "The quick brown fox jumps over the lazy dog. ".repeat(i % 3 + 1));
     await alice.keyboard.press("Enter");
   }
-  await alice.getByRole("button", { name: "Page break" }).click();
+  await ribbon(alice, "Page break");
   await alice.keyboard.insertText("After the break.");
 
   /** Which page each paragraph starts on, its lines, and how many pages there are. */
@@ -220,7 +228,7 @@ test("P21-05 footnotes sit at the foot of their page, scrambled, adding nothing 
   await alice.getByLabel("Title").fill(`Notes ${Date.now()}`);
   await editor.click();
   const addNote = async (text: string) => {
-    await alice.getByRole("button", { name: "Footnote", exact: true }).click();
+    await ribbon(alice, "Footnote");
     await alice.getByLabel("Footnote text").fill(text);
     await alice.getByRole("button", { name: "Add", exact: true }).click();
     await expect(editor).toBeFocused(); // Tiptap gives the focus back a frame later
@@ -284,14 +292,14 @@ test("P21-06 a tab indent, inline code, a link and a diagram reach the viewer", 
   await alice.keyboard.press("Enter");
   await alice.keyboard.type("linked words");
   await alice.keyboard.press("Shift+Home");
-  await alice.getByRole("button", { name: "Link", exact: true }).click();
+  await ribbon(alice, "Link");
   await alice.locator('input[name="hyperlink-url"]').fill("https://example.com/page");
   await alice.keyboard.press("Enter");
   await expect(editor.locator('a[href="https://example.com/page"]')).toHaveText("linked words");
   await editor.locator("p").last().click();
   await alice.keyboard.press("End");
   await alice.keyboard.press("Enter");
-  await alice.getByRole("button", { name: "Diagram", exact: true }).click();
+  await ribbon(alice, "Diagram");
   await expect(editor.locator("svg.pele")).toBeVisible();
 
   const sent = alice.waitForRequest((r) => r.url().endsWith("/api/content") && r.method() === "POST");
@@ -308,5 +316,30 @@ test("P21-06 a tab indent, inline code, a link and a diagram reach the viewer", 
   });
   await expect.poll(seen).toEqual({ canvas: true, link: true, indent: true, code: true, plain: false });
   await alice.screenshot({ path: test.info().outputPath("p21-06-viewer.png") });
+  expect(problems).toEqual([]);
+});
+
+test("P21-07 the toolbar is a ribbon: tabs, groups, keyboard, and a Table tab inside a table", async ({ as, problems }) => {
+  const alice = await as("alice");
+  await alice.goto("/content/new");
+  const editor = alice.locator(".ProseMirror");
+  await editor.waitFor();
+  const tabs = alice.getByRole("tablist", { name: "Ribbon" });
+  const tab = (name: string) => tabs.getByRole("tab", { name, exact: true });
+  await expect(tabs.getByRole("tab")).toHaveText(["Home", "Insert", "Layout"]); // no Review without a draft, no Table outside one
+  await expect(tab("Home")).toHaveAttribute("aria-selected", "true");
+  await expect(alice.getByRole("button", { name: "Bold" })).toBeVisible();
+  await expect(alice.getByRole("group", { name: "Font", exact: true })).toBeVisible();
+  await expect(alice.getByRole("button", { name: "Add a table" })).toBeHidden();
+  await tab("Home").press("ArrowRight");
+  await expect(tab("Insert")).toBeFocused();
+  await alice.getByRole("button", { name: "Add a table" }).click();
+  await tab("Table").click();
+  await alice.getByRole("button", { name: "Add a row below" }).click();
+  await expect(editor.locator("tr")).toHaveCount(4);
+  await alice.getByRole("button", { name: "Delete the table" }).click();
+  await expect(tab("Table")).toHaveCount(0);
+  await expect(tab("Home")).toHaveAttribute("aria-selected", "true");
+  await alice.screenshot({ path: test.info().outputPath("p21-07-ribbon.png") });
   expect(problems).toEqual([]);
 });

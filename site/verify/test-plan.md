@@ -980,6 +980,7 @@ of the drafting (comments, suggestions, deleted words) reaches the protected ite
 | P21-03, P21-04 | Editor and viewer break pages in the same places; a block taller than a page shows the item as one column | `npm run test:e2e` |
 | P21-05 | Footnotes sit at the foot of their page, scrambled | `npm run test:e2e` |
 | P21-06 | A tab indent, inline code, a link and a diagram (as a picture) reach the viewer | `npm run test:e2e` |
+| P21-07 | The toolbar is a ribbon: tabs with labeled groups, arrow keys between tabs, a Table tab only inside a table | `npm run test:e2e` |
 | P21-20 | By hand: clip a formatted document with footnotes into real Word and PowerPoint | Not yet run |
 | P21-21 | By hand: print preview of a paged item with an approved print request | Not yet run |
 

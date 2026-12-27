@@ -23,6 +23,7 @@
     "@docs.plus/extension-inline-code": "^2.4.0",
     "@docs.plus/extension-mermaid": "^2.4.0",
     "@dotenvx/dotenvx": "^2.38.2",
+    "@fluentui/svg-icons": "^1.1.348",
     "@fontsource/shantell-sans": "^6.0.0",
     "@noble/post-quantum": "^0.7.1",
     "@openuxkit/themes": "^1.4.1",

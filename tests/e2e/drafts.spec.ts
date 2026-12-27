@@ -81,6 +81,7 @@ test("P20-12 a comment on selected words shows to the other writer, is resolved,
 
   await a.click();
   await alice.keyboard.press("Control+A");
+  await alice.getByRole("tab", { name: "Review" }).click();
   await alice.getByLabel("New comment").fill("Is this right?");
   await alice.getByRole("button", { name: "Comment on selection" }).click();
   await expect(a.locator("[data-comment]")).toHaveText("Check this figure");
@@ -124,6 +125,7 @@ test("P20-13 suggestions show to the other writer, block Protect until decided, 
   await bob.getByRole("link", { name: title }).click();
   const b = bob.locator(".ProseMirror");
   await expect(b).toContainText("secretword");
+  await bob.getByRole("tab", { name: "Review" }).click();
   await bob.getByRole("button", { name: "Suggest changes" }).click();
   await b.click();
   await bob.keyboard.press("Control+End");
@@ -139,6 +141,7 @@ test("P20-13 suggestions show to the other writer, block Protect until decided, 
   await expect(list.getByRole("listitem"), "one deletion and one insertion, not one per key").toHaveCount(2);
   await expect(alice.getByRole("button", { name: "Next: rules" })).toBeDisabled();
 
+  await alice.getByRole("tab", { name: "Review" }).click();
   await alice.getByRole("button", { name: "Accept all" }).click();
   await expect(b.locator("[data-change-id]")).toHaveCount(0);
   await expect(b).toContainText("Keep this. public");

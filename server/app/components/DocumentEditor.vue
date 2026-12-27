@@ -23,7 +23,7 @@ import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import type { DraftSession } from "~/utils/draft-sync";
 import { Comment } from "~/utils/comment-mark";
-import { Hyperlink, openCreateHyperlink } from "@docs.plus/extension-hyperlink";
+import { Hyperlink } from "@docs.plus/extension-hyperlink";
 import { Indent } from "@docs.plus/extension-indent";
 import { InlineCode } from "@docs.plus/extension-inline-code";
 import { Mermaid } from "@docs.plus/extension-mermaid";
@@ -32,7 +32,8 @@ import "@docs.plus/extension-mermaid/styles.css";
 import { TrackChangesExtension } from "tiptap-track-changes";
 import { BlockStyle, Footnote, PageBreak, Pages } from "~/utils/editor-extensions";
 import { PAGE_STYLE } from "~/utils/paginate";
-import { PAGE_TEXT_MAX, type PageInput } from "../../shared/page";
+import { IMAGE_TYPES } from "~/utils/image-types";
+import type { PageInput } from "../../shared/page";
 
 const model = defineModel<string>({ required: true });
 /**
@@ -48,8 +49,7 @@ useHead({ style: [{ innerHTML: PAGE_STYLE }] });
 // Without pages the marks are still numbered.
 
 
-const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
-const picker = ref<HTMLInputElement | null>(null);
+const ribbon = ref<{ review: HTMLElement | null } | null>(null);
 
 const editor = useEditor({
   content: props.draft ? undefined : model.value,
@@ -97,13 +97,6 @@ const editor = useEditor({
 
 watch(page, () => editor.value?.commands.repaginate(), { deep: true });
 
-/** Called by: the page size list; no size means no pages. */
-function setPageSize(size: string) {
-  page.value = size
-    ? { landscape: false, margin: "normal", header: "", footer: "", ...page.value, size: size as PageInput["size"] }
-    : null;
-}
-
 /** Puts picture files into the document. Called by: the toolbar's file picker, paste and drop. */
 async function addImages(e: Editor, files: File[], at?: number) {
   for (const file of files) {
@@ -117,159 +110,19 @@ async function addImages(e: Editor, files: File[], at?: number) {
   }
 }
 
-/** Called by: the file picker's change event. */
-function onPicked(event: Event) {
-  const input = event.target as HTMLInputElement;
-  if (editor.value && input.files) void addImages(editor.value, [...input.files]);
-  input.value = ""; // so that the same file can be picked again
-}
-
-const STYLES = [["0", "Normal"], ["1", "Heading 1"], ["2", "Heading 2"], ["3", "Heading 3"]];
-const style = computed(() => String([1, 2, 3].find((level) => editor.value?.isActive("heading", { level })) ?? 0));
-/** Called by: the paragraph style list. */
-function setStyle(event: Event) {
-  const level = Number((event.target as HTMLSelectElement).value) as 0 | 1 | 2 | 3;
-  const chain = editor.value!.chain().focus();
-  (level ? chain.setHeading({ level }) : chain.setParagraph()).run();
-}
-
-const FONTS = [["", "Sans"], ["'RUDRM Serif', serif", "Serif"], ["'RUDRM Mono', monospace", "Mono"]];
-const SIZES = ["", "11px", "13px", "15px", "18px", "24px", "32px", "48px"];
-const SPACINGS = ["", "1.15", "1.5", "2", "2.5"];
-const textStyle = computed(() => editor.value?.getAttributes("textStyle") ?? {});
-const spacing = computed(() => (editor.value?.getAttributes("paragraph").lineSpacing || editor.value?.getAttributes("heading").lineSpacing) ?? "");
-/** The chosen value of a toolbar list or color box. Called by: the handlers in the template. */
-const picked = (event: Event) => (event.target as HTMLInputElement).value;
-/** Called by: the font and size lists; an empty value goes back to the default. */
-function setTextStyle(key: "fontFamily" | "fontSize", value: string) {
-  editor.value!.chain().focus().setMark("textStyle", { [key]: value || null }).removeEmptyTextStyle().run();
-}
-const noting = ref(false);
-const noteText = ref("");
-/** Adds a footnote at the cursor, or changes the selected one (empty removes it). Called by: its form. */
-function applyFootnote() {
-  const e = editor.value!;
-  const text = noteText.value.trim();
-  const chain = e.chain().focus();
-  if (e.isActive("footnote")) (text ? chain.updateAttributes("footnote", { text }) : chain.deleteSelection()).run();
-  else if (text) chain.insertContentAt(e.state.selection.to, { type: "footnote", attrs: { text } }).run();
-  noting.value = false;
-}
-
-/** The toolbar's buttons, grouped: icon or letter, name, what it marks as active, what it does. */
-const GROUPS = [
-  [
-    { text: "B", name: "Bold", key: "Ctrl+B", is: "bold", run: (e: Editor) => e.chain().focus().toggleBold().run() },
-    { text: "I", name: "Italic", key: "Ctrl+I", is: "italic", run: (e: Editor) => e.chain().focus().toggleItalic().run() },
-    { text: "U", name: "Underline", key: "Ctrl+U", is: "underline", run: (e: Editor) => e.chain().focus().toggleUnderline().run() },
-    { text: "S", name: "Strikethrough", is: "strike", run: (e: Editor) => e.chain().focus().toggleStrike().run() },
-    { text: "<>", name: "Inline code", is: "inlineCode", run: (e: Editor) => e.chain().focus().toggleInlineCode().run() },
-    { text: "x₂", name: "Subscript", is: "subscript", run: (e: Editor) => e.chain().focus().toggleSubscript().run() },
-    { text: "x²", name: "Superscript", is: "superscript", run: (e: Editor) => e.chain().focus().toggleSuperscript().run() },
-    { text: "Link", name: "Link", is: "hyperlink", run: (e: Editor) => { openCreateHyperlink(e); } },
-  ],
-  [
-    ...["left", "center", "right", "justify"].map((al) => ({
-      text: { left: "⇤", center: "↔", right: "⇥", justify: "≡" }[al]!, name: `Align ${al}`, is: { textAlign: al },
-      run: (e: Editor) => e.chain().focus().setTextAlign(al).run(),
-    })),
-    { text: "⇽", name: "Indent less", run: (e: Editor) => e.chain().focus().indentBy(-1).run() },
-    { text: "⇾", name: "Indent more", run: (e: Editor) => e.chain().focus().indentBy(1).run() },
-  ],
-  [
-    { text: "• List", name: "Bulleted list", is: "bulletList", run: (e: Editor) => e.chain().focus().toggleBulletList().run() },
-    { text: "1. List", name: "Numbered list", is: "orderedList", run: (e: Editor) => e.chain().focus().toggleOrderedList().run() },
-    { text: "☑ List", name: "Task list", is: "taskList", run: (e: Editor) => e.chain().focus().toggleTaskList().run() },
-    { text: "Quote", name: "Quote", is: "blockquote", run: (e: Editor) => e.chain().focus().toggleBlockquote().run() },
-    { text: "Code", name: "Code block", is: "codeBlock", run: (e: Editor) => e.chain().focus().toggleCodeBlock().run() },
-  ],
-  [
-    { text: "Image", name: "Add an image", run: () => picker.value?.click() },
-    { text: "Table", name: "Add a table", run: (e: Editor) => e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
-    { text: "Footnote", name: "Footnote", run: (e: Editor) => { noteText.value = e.getAttributes("footnote").text ?? ""; noting.value = !noting.value; } },
-    { text: "Diagram", name: "Diagram", run: (e: Editor) => e.chain().focus().insertMermaid("flowchart LR\n  A[Start] --> B[End]").run() },
-    { text: "Page break", name: "Page break", run: (e: Editor) => e.chain().focus().setPageBreak().run() },
-    { text: "Undo", name: "Undo", run: (e: Editor) => e.chain().focus().undo().run() },
-    { text: "Redo", name: "Redo", run: (e: Editor) => e.chain().focus().redo().run() },
-    { text: "Clear", name: "Clear formatting", run: (e: Editor) => e.chain().focus().unsetAllMarks().clearNodes().run() },
-  ],
-];
-const TABLE_ACTIONS = [
-  ["+ Row", "Add a row below", "addRowAfter"], ["− Row", "Delete the row", "deleteRow"],
-  ["+ Column", "Add a column to the right", "addColumnAfter"], ["− Column", "Delete the column", "deleteColumn"],
-  ["Merge", "Merge or split cells", "mergeOrSplit"], ["− Table", "Delete the table", "deleteTable"],
-] as const;
 </script>
 
 <template>
   <div class="doc-editor">
-    <div class="bar" role="toolbar" aria-label="Formatting" @mousedown="($event.target as HTMLElement).tagName === 'BUTTON' && $event.preventDefault()">
-      <select aria-label="Paragraph style" title="Paragraph style" :value="style" :disabled="!editor" @change="setStyle">
-        <option v-for="[value, label] in STYLES" :key="value" :value="value">{{ label }}</option>
-      </select>
-      <select aria-label="Font" title="Font" :value="textStyle.fontFamily ?? ''" :disabled="!editor" @change="setTextStyle('fontFamily', picked($event))">
-        <option v-for="[value, label] in FONTS" :key="label" :value="value">{{ label }}</option>
-      </select>
-      <select aria-label="Font size" title="Font size" :value="textStyle.fontSize ?? ''" :disabled="!editor" @change="setTextStyle('fontSize', picked($event))">
-        <option v-for="size in SIZES" :key="size" :value="size">{{ size ? size.replace("px", "") : "Size" }}</option>
-      </select>
-      <select aria-label="Line spacing" title="Line spacing" :value="spacing" :disabled="!editor" @change="editor!.chain().focus().setLineSpacing(picked($event) || null).run()">
-        <option v-for="s in SPACINGS" :key="s" :value="s">{{ s || "Spacing" }}</option>
-      </select>
-      <label class="swatch" title="Text color">A
-        <input type="color" aria-label="Text color" :disabled="!editor" @input="editor!.chain().focus().setColor(picked($event)).run()">
-      </label>
-      <label class="swatch" title="Highlight color">▮
-        <input type="color" aria-label="Highlight color" value="#ffe08a" :disabled="!editor" @input="editor!.chain().focus().setHighlight({ color: picked($event) }).run()">
-      </label>
-      <span v-for="(group, i) in GROUPS" :key="i" class="group">
-        <button v-for="b in group" :key="b.name" type="button" :data-mark="typeof b.is === 'string' ? b.is : undefined" :aria-label="b.name"
-                :title="b.key ? `${b.name} (${b.key})` : b.name" :disabled="!editor"
-                :aria-pressed="b.is ? !!editor?.isActive(b.is as string) : undefined" @click="editor && b.run(editor)">{{ b.text }}</button>
-      </span>
-      <span v-if="editor?.isActive('table')" class="group">
-        <button v-for="[text, name, command] in TABLE_ACTIONS" :key="command" type="button" :aria-label="name" :title="name"
-                @click="editor.chain().focus()[command]().run()">{{ text }}</button>
-      </span>
-      <form v-if="noting" class="group" @submit.prevent="applyFootnote">
-        <input v-model="noteText" maxlength="1000" class="link" aria-label="Footnote text" placeholder="Footnote">
-        <button type="submit" title="Add the footnote (empty removes a selected one)">Add</button>
-      </form>
-      <input ref="picker" type="file" :accept="IMAGE_TYPES.join(',')" multiple hidden @change="onPicked">
-    </div>
-    <div class="bar setup" role="group" aria-label="Page setup">
-      <select aria-label="Page size" title="Page size" :value="page?.size ?? ''" @change="setPageSize(picked($event))">
-        <option value="">No pages</option>
-        <option value="a4">A4</option>
-        <option value="letter">Letter</option>
-      </select>
-      <template v-if="page">
-        <select v-model="page.landscape" aria-label="Orientation" title="Orientation">
-          <option :value="false">Portrait</option>
-          <option :value="true">Landscape</option>
-        </select>
-        <select v-model="page.margin" aria-label="Margins" title="Margins">
-          <option value="normal">Normal margins</option>
-          <option value="narrow">Narrow margins</option>
-          <option value="wide">Wide margins</option>
-        </select>
-        <input v-model="page.header" :maxlength="PAGE_TEXT_MAX" aria-label="Header" title="Header on every page" placeholder="Header">
-        <input v-model="page.footer" :maxlength="PAGE_TEXT_MAX" aria-label="Footer" title="Footer on every page" placeholder="Footer">
-      </template>
-    </div>
+    <EditorRibbon ref="ribbon" v-model:page="page" :editor="editor" :draft="!!draft" @images="editor && addImages(editor, $event)" />
     <EditorContent :editor="editor" class="page" :aria-labelledby="labelledby" role="group" />
-    <DraftSuggestions v-if="draft && editor" :editor="editor" />
-    <DraftComments v-if="draft && editor" :draft="draft" :editor="editor" />
+    <DraftSuggestions v-if="draft && editor" :editor="editor" :controls="ribbon?.review ?? null" />
+    <DraftComments v-if="draft && editor" :draft="draft" :editor="editor" :controls="ribbon?.review ?? null" />
   </div>
 </template>
 
 <style scoped>
 .doc-editor { border: 1px solid var(--pq-line); border-radius: 6px; background: var(--pq-paper); }
-.bar {
-  position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem;
-  padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--pq-line); background: var(--pq-paper);
-}
-.group { display: flex; gap: 0.2rem; }
 .page :deep(ins[data-change-id]) { color: #1e8449; text-decoration: underline; }
 .page :deep(del[data-change-id]) { color: #c0392b; text-decoration: line-through; }
 .page :deep([data-format-change]) { border-bottom: 2px dotted #8e44ad; }
@@ -278,25 +131,8 @@ const TABLE_ACTIONS = [
 .page :deep([data-footnote].ProseMirror-selectednode) { outline: 2px solid var(--pq-gold); }
 .page :deep(.collaboration-carets__caret) { border-left: 2px solid; margin: 0 -1px; position: relative; pointer-events: none; }
 .page :deep(.collaboration-carets__label) { position: absolute; left: -1px; bottom: 100%; padding: 0 4px; border-radius: 3px 3px 3px 0; color: #fff; font: 600 11px/1.5 sans-serif; white-space: nowrap; user-select: none; }
-.setup { position: static; }
-.setup input { height: 2rem; border: 1px solid var(--pq-line); border-radius: 4px; background: none; color: inherit; font: inherit; font-size: 0.875rem; padding: 0 0.5rem; }
 .page { overflow-x: auto; }
 .page :deep(.ProseMirror.pg-flow) { margin: 0 auto; line-height: 1.9; }
-button, select {
-  min-width: 2rem; height: 2rem; border: 1px solid transparent; border-radius: 4px; background: none;
-  color: inherit; font: inherit; font-size: 0.875rem; cursor: pointer;
-}
-select { border-color: var(--pq-line); }
-option { background: var(--pq-paper); }
-button:hover:not(:disabled) { background: var(--pq-wash); }
-button[aria-pressed="true"] { border-color: currentColor; background: var(--pq-wash); }
-button[data-mark="bold"] { font-weight: 700; }
-button[data-mark="italic"] { font-style: italic; }
-button[data-mark="underline"] { text-decoration: underline; }
-button[data-mark="strike"] { text-decoration: line-through; }
-.swatch { display: inline-flex; align-items: center; gap: 0.2rem; font-size: 0.875rem; }
-.swatch input { width: 1.6rem; height: 1.6rem; padding: 0; border: 0; background: none; }
-.link { min-width: 16rem; }
 /* The same glyphs the viewer scrambles (api/fonts/[family].get.ts), so lines break alike. */
 @font-face { font-family: "RUDRM Sans"; src: url("/api/fonts/sans"); }
 @font-face { font-family: "RUDRM Serif"; src: url("/api/fonts/serif"); }

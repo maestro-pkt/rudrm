@@ -9,7 +9,7 @@
 import type { Editor } from "@tiptap/vue-3";
 import { getTrackedChanges } from "tiptap-track-changes";
 
-const props = defineProps<{ editor: Editor }>();
+const props = defineProps<{ editor: Editor; controls: HTMLElement | null }>();
 const suggesting = ref(false);
 
 /**
@@ -45,6 +45,7 @@ function toggle() {
 
 <template>
   <div class="suggestions">
+    <Teleport v-if="controls" :to="controls">
     <div class="row">
       <Button label="Suggest changes" :severity="suggesting ? undefined : 'secondary'" :outlined="!suggesting" :aria-pressed="suggesting" @click="toggle" />
       <template v-if="changes.length">
@@ -52,6 +53,7 @@ function toggle() {
         <Button label="Reject all" text size="small" @click="editor.commands.rejectAll()" />
       </template>
     </div>
+    </Teleport>
     <ul v-if="changes.length" aria-label="Suggested changes">
       <li v-for="(c, i) in changes" :key="i" class="row">
         <span><strong>{{ c.author }}</strong>: {{ VERBS[c.type] ?? "reformat" }} “{{ c.text }}”</span>

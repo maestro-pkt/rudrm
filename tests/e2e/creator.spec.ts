@@ -66,6 +66,7 @@ test('P8-20 to P8-34 the console, from creating an item to removing a person', a
     await alice.keyboard.type('shared later');
     await alice.keyboard.press('Control+b');
     await alice.keyboard.press('Enter');
+    await alice.getByRole('tab', { name: 'Insert' }).click();
     const chooser = alice.waitForEvent('filechooser');
     await alice.getByRole('button', { name: 'Add an image' }).click();
     await (await chooser).setFiles(join(FIXTURES, 'test-image.png'));
