@@ -19,10 +19,16 @@ import Superscript from "@tiptap/extension-superscript";
 import TextAlign from "@tiptap/extension-text-align";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { TableKit } from "@tiptap/extension-table";
-import { BlockStyle, PageBreak } from "~/utils/editor-extensions";
+import { BlockStyle, PageBreak, Pages } from "~/utils/editor-extensions";
+import { PAGE_STYLE } from "~/utils/paginate";
+import { PAGE_TEXT_MAX, type PageInput } from "../../shared/page";
 
 const model = defineModel<string>({ required: true });
 defineProps<{ labelledby: string }>();
+/** The page setup with header and footer; null = one continuous column. */
+const page = defineModel<PageInput | null>("page", { required: true });
+// As an element, not a <style> block: scoped CSS would not reach ProseMirror's own DOM.
+useHead({ style: [{ innerHTML: PAGE_STYLE }] });
 
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 const picker = ref<HTMLInputElement | null>(null);
@@ -42,6 +48,7 @@ const editor = useEditor({
     TableKit.configure({ table: { resizable: true } }),
     BlockStyle,
     PageBreak,
+    Pages.configure({ current: () => page.value }),
     Image.configure({ allowBase64: true }),
     FileHandler.configure({
       allowedMimeTypes: IMAGE_TYPES,
@@ -51,6 +58,15 @@ const editor = useEditor({
   ],
   onUpdate: ({ editor: e }) => { model.value = e.isEmpty ? "" : e.getHTML(); },
 });
+
+watch(page, () => editor.value?.commands.repaginate(), { deep: true });
+
+/** Called by: the page size list; no size means no pages. */
+function setPageSize(size: string) {
+  page.value = size
+    ? { landscape: false, margin: "normal", header: "", footer: "", ...page.value, size: size as PageInput["size"] }
+    : null;
+}
 
 /** Puts picture files into the document. Called by: the toolbar's file picker, paste and drop. */
 async function addImages(e: Editor, files: File[], at?: number) {
@@ -180,6 +196,26 @@ const TABLE_ACTIONS = [
       </form>
       <input ref="picker" type="file" :accept="IMAGE_TYPES.join(',')" multiple hidden @change="onPicked">
     </div>
+    <div class="bar setup" role="group" aria-label="Page setup">
+      <select aria-label="Page size" title="Page size" :value="page?.size ?? ''" @change="setPageSize(picked($event))">
+        <option value="">No pages</option>
+        <option value="a4">A4</option>
+        <option value="letter">Letter</option>
+      </select>
+      <template v-if="page">
+        <select v-model="page.landscape" aria-label="Orientation" title="Orientation">
+          <option :value="false">Portrait</option>
+          <option :value="true">Landscape</option>
+        </select>
+        <select v-model="page.margin" aria-label="Margins" title="Margins">
+          <option value="normal">Normal margins</option>
+          <option value="narrow">Narrow margins</option>
+          <option value="wide">Wide margins</option>
+        </select>
+        <input v-model="page.header" :maxlength="PAGE_TEXT_MAX" aria-label="Header" title="Header on every page" placeholder="Header">
+        <input v-model="page.footer" :maxlength="PAGE_TEXT_MAX" aria-label="Footer" title="Footer on every page" placeholder="Footer">
+      </template>
+    </div>
     <EditorContent :editor="editor" class="page" :aria-labelledby="labelledby" role="group" />
   </div>
 </template>
@@ -191,6 +227,10 @@ const TABLE_ACTIONS = [
   padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--pq-line); background: var(--pq-paper);
 }
 .group { display: flex; gap: 0.2rem; }
+.setup { position: static; }
+.setup input { height: 2rem; border: 1px solid var(--pq-line); border-radius: 4px; background: none; color: inherit; font: inherit; font-size: 0.875rem; padding: 0 0.5rem; }
+.page { overflow-x: auto; }
+.page :deep(.ProseMirror.pg-flow) { margin: 0 auto; line-height: 1.9; }
 button, select {
   min-width: 2rem; height: 2rem; border: 1px solid transparent; border-radius: 4px; background: none;
   color: inherit; font: inherit; font-size: 0.875rem; cursor: pointer;
@@ -224,7 +264,8 @@ button[data-mark="strike"] { text-decoration: line-through; }
 .page :deep([data-indent="3"]) { margin-left: 6em; } .page :deep([data-indent="4"]) { margin-left: 8em; }
 .page :deep([data-indent="5"]) { margin-left: 10em; } .page :deep([data-indent="6"]) { margin-left: 12em; }
 .page :deep([data-indent="7"]) { margin-left: 14em; } .page :deep([data-indent="8"]) { margin-left: 16em; }
-.page :deep([data-page-break]) { border-top: 2px dashed var(--pq-line); margin: 1em 0; }
+/* Drawn as a shadow, which takes no room: the viewer has no line there. */
+.page :deep([data-page-break]) { box-shadow: 0 0 0 1px var(--pq-line); margin: 1em 0; }
 .page :deep(.ProseMirror) {
   min-height: 22rem; padding: 0.75rem 1rem; font-family: "RUDRM Sans", var(--pq-sans); font-size: 15px; line-height: 1.6;
   white-space: pre-wrap; overflow-wrap: break-word; position: relative;

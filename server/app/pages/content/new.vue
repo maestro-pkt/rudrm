@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { PageInput } from "../../../shared/page";
 /**
  * @module pages/content/new
  * "Protect something new" (`/content/new`): the create flow — a linear
@@ -26,6 +27,7 @@ const toast = useToast();
 const step = ref("1");
 const title = ref("");
 const html = ref("");
+const page = ref<PageInput | null>({ size: "a4", landscape: false, margin: "normal", header: "", footer: "" });
 const rules = ref<RulesForm>(defaultRules());
 const metadata = ref<{ tag: string; value: string }[]>([]);
 const recipients = ref<RecipientRow[]>([]);
@@ -84,6 +86,7 @@ async function create() {
       title: title.value.trim(),
       contentType: "document",
       html: html.value,
+      page: page.value ?? undefined,
       metadata: metadata.value.filter((m) => m.tag.trim()),
       ...rulesBody(rules.value, recipients.value),
     };
@@ -124,7 +127,7 @@ async function create() {
             </div>
             <div class="pq-field gap">
               <label id="body-label">Content</label>
-              <DocumentEditor v-model="html" labelledby="body-label" />
+              <DocumentEditor v-model="html" v-model:page="page" labelledby="body-label" />
               <small>
                 Write or paste text, and add pictures with the Image button. Each paragraph and each
                 image is encrypted on its own, so you can share single parts later. Now: {{ describe }}.

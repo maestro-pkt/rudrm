@@ -27,6 +27,8 @@ export const SHEET_STYLE = `
 /* One stacking context for text, highlights (below the text) and notes (above it). */
 .wm-body { position: relative; isolation: isolate; }
 .wm-body.text { width: ${TEXT_WIDTH}px; }
+/* A document with pages is as wide as its page (utils/paginate.ts), set on the element. */
+.wm-body.text.paged { overflow: visible; }
 .wm-body [data-segment-index], .wm-body .pic { position: relative; }
 .wm-body p, .wm-body .li, .wm-body blockquote { line-height: 1.9; }
 .wm-body .pic { width: max-content; max-width: 100%; }

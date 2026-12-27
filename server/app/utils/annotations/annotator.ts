@@ -33,6 +33,8 @@ export interface AnnotatorOptions {
   /** Where the list of annotations is drawn. */
   list: () => HTMLElement | null;
   readOnly: boolean;
+  /** Called before a layout measures the page, so that pages can move first. */
+  beforeMeasure?: () => void;
 }
 
 const KINDS: Record<string, string> = {
@@ -116,6 +118,7 @@ export function createAnnotator(opts: AnnotatorOptions) {
     sheet.el.classList.toggle("drawing", tools && (SHAPES.includes(state.tool) || state.tool === "eraser"));
     sheet.el.classList.toggle("placing", tools && ["callout", "note-l", "note-r", "space"].includes(state.tool));
     const spaces = insertSpaces(blocks, shown.flatMap(([id, a]): SpaceAt[] => (a.k === "space" ? [{ id, ...a.at, lines: a.lines }] : [])));
+    opts.beforeMeasure?.(); // the viewer re-pages around the inserted space
     sheet.fit();
     const m = new Measure(sheet.el, () => sheet?.scale ?? 1);
     scene = {

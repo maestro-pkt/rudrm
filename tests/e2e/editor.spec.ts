@@ -4,8 +4,21 @@
  * P8-21): what is typed and formatted there is what gets protected and viewed.
  */
 import { join } from "node:path";
+import type { Page } from "@playwright/test";
 import { FIXTURES } from "../lib/drm.mjs";
 import { api, expect, test } from "./fixtures";
+
+/** Goes through the other steps and creates the item. Returns its id. */
+async function protect(page: Page): Promise<string> {
+  for (const next of ["Next: rules", "Next: people", "Next: check"]) await page.getByRole("button", { name: next }).click();
+  const made = page.waitForResponse((r) => r.url().endsWith("/api/content") && r.request().method() === "POST");
+  await page.getByRole("button", { name: "Encrypt and create" }).click();
+  // Nobody is addressed here, which the page may ask about.
+  const anyway = page.getByRole("button", { name: "Create anyway" });
+  await anyway.or(page.getByText("is encrypted and stored")).first().waitFor();
+  if (await anyway.isVisible()) await anyway.click();
+  return (await (await made).json()).id;
+}
 
 test("P8-21 formatting, lists, code and a picture survive Protect", async ({ as, problems }) => {
   const alice = await as("alice");
@@ -39,13 +52,7 @@ test("P8-21 formatting, lists, code and a picture survive Protect", async ({ as,
 
   await expect(editor.locator("h2")).toHaveText("A heading");
   await expect(editor.locator("pre code")).toHaveText("let a = 1;");
-  await alice.getByRole("button", { name: "Next: rules" }).click();
-  await alice.getByRole("button", { name: "Next: people" }).click();
-  await alice.getByRole("button", { name: "Next: check" }).click();
-  const made = alice.waitForResponse((r) => r.url().endsWith("/api/content") && r.request().method() === "POST");
-  await alice.getByRole("button", { name: "Encrypt and create" }).click();
-  await alice.getByRole("button", { name: "Create anyway" }).click(); // nobody added
-  const { id } = await (await made).json();
+  const id = await protect(alice);
 
   const meta = await api(alice, `/api/content/${id}`);
   expect(meta.data.segments.filter((s: { kind: string }) => s.kind === "rich_text")).toHaveLength(5);
@@ -89,13 +96,7 @@ test("P8-23 colors, size, font, alignment, tables, tasks and links reach the vie
   await bob.keyboard.press("Tab");
   await bob.keyboard.type("south");
   expect(await bar.locator("button:not([title]), select:not([title])").count(), "controls without a tooltip").toBe(0);
-  await bob.getByRole("button", { name: "Next: rules" }).click();
-  await bob.getByRole("button", { name: "Next: people" }).click();
-  await bob.getByRole("button", { name: "Next: check" }).click();
-  const made = bob.waitForResponse((r) => r.url().endsWith("/api/content") && r.request().method() === "POST");
-  await bob.getByRole("button", { name: "Encrypt and create" }).click();
-  await bob.getByRole("button", { name: "Create anyway" }).click(); // nobody added
-  const { id } = await (await made).json();
+  const id = await protect(bob);
 
   await bob.addInitScript(() => {
     const w = window as any;
@@ -121,5 +122,60 @@ test("P8-23 colors, size, font, alignment, tables, tasks and links reach the vie
   });
   await expect.poll(look).toEqual({ align: "center", size: "24px", font: "RUDRMMono", sup: true, colored: true, mono: true, task: 1, cells: 2, sideBySide: true });
   await bob.screenshot({ path: test.info().outputPath("p8-23-viewer.png"), fullPage: true });
+  expect(problems).toEqual([]);
+});
+
+test("P8-24 pages: editor and viewer break in the same places, with header, footer and page break", async ({ as, problems }) => {
+  const alice = await as("alice");
+  await alice.addInitScript(() => {
+    const w = window as any;
+    w.roots = [];
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (init) { const r = attach.call(this, init); w.roots.push(r); return r; };
+  });
+  await alice.goto("/content/new");
+  const editor = alice.locator(".ProseMirror");
+  await editor.waitFor();
+  await alice.getByLabel("Title").fill(`Pages ${Date.now()}`);
+  await alice.getByLabel("Header").fill("Quarterly report");
+  await alice.getByLabel("Footer").fill("Internal");
+  await editor.click();
+  for (let i = 1; i <= 50; i++) {
+    await alice.keyboard.insertText(`Paragraph ${i}. ` + "The quick brown fox jumps over the lazy dog. ".repeat(i % 3 + 1));
+    await alice.keyboard.press("Enter");
+  }
+  await alice.getByRole("button", { name: "Page break" }).click();
+  await alice.keyboard.insertText("After the break.");
+
+  /** Which page each paragraph starts on, its lines, and how many pages there are. */
+  const layout = (inViewer: boolean) => alice.evaluate((viewer) => {
+    const flow = viewer
+      ? (window as any).roots.map((r: ShadowRoot) => r.querySelector(".pg-flow")).find(Boolean)
+      : document.querySelector(".ProseMirror.pg-flow");
+    if (!flow) return null;
+    const step = 1123 + 24;
+    const paragraphs = [...flow.querySelectorAll(":scope > p")].filter((p: any) => p.textContent.trim());
+    return {
+      pages: flow.querySelectorAll(".pg-gap").length + 1,
+      on: paragraphs.map((p: any) => Math.floor(p.offsetTop / step) + 1),
+      lines: paragraphs.map((p: any) => Math.round(p.offsetHeight / 28.5)),
+    };
+  }, inViewer);
+  await expect.poll(async () => (await layout(false))?.on.length).toBe(51);
+  await alice.waitForTimeout(300);
+  const written = (await layout(false))!;
+  expect(written.pages, "the text is longer than a page").toBeGreaterThanOrEqual(3);
+  expect(written.on.at(-1), "the page break starts a page").toBe(written.on.at(-2)! + 1);
+
+  const id = await protect(alice);
+  await alice.goto(`/viewer/${id}`);
+  await expect.poll(() => layout(true)).toEqual(written);
+  const margins = await alice.evaluate(() => {
+    const root = (window as any).roots.find((r: ShadowRoot) => r.querySelector(".pg-flow"));
+    return { header: root.querySelector(".pg-first span").textContent, plain: root.textContent.includes("Quarterly") };
+  });
+  expect(margins.header).toHaveLength("Quarterly report".length);
+  expect(margins.plain, "the header is scrambled like the text").toBe(false);
+  await alice.screenshot({ path: test.info().outputPath("p8-24-viewer.png") });
   expect(problems).toEqual([]);
 });

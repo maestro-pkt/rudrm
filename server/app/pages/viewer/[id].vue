@@ -55,6 +55,8 @@
 
 import { attestDevice, deviceStatusViaExtension, extensionPresent, hostInfo, inProtectedViewer, launchProtectedViewerLink, openInBrowserViaBridge, openProtectedViewer, protectedViewerLink } from "~/utils/drm-extension";
 import { sideText, watermarkStyle } from "~/utils/text-watermark";
+import { PAGE_STYLE, paginate } from "~/utils/paginate";
+import { pageGeometry, type PageSetup, type PageText } from "../../../shared/page";
 import type { Block } from "~/utils/annotations/anchors";
 import { createAnnotator, type Annotator } from "~/utils/annotations/annotator";
 import { buildSheet, type Sheet } from "~/utils/annotations/sheet";
@@ -77,7 +79,7 @@ import { agentKeyHolder, workerKeyHolder, type KeyHolder } from "~/utils/key-hol
 interface SegmentMeta {
   id: string;
   segmentIndex: number;
-  kind: "text_paragraph" | "image_tile" | "rich_text";
+  kind: "text_paragraph" | "image_tile" | "rich_text" | "page_text";
   sizeBytes: number;
   blockIndex: number | null;
   tileLeft: number | null;
@@ -91,6 +93,8 @@ interface SegmentMeta {
  * see.
  */
 interface ContentMeta {
+  /** Null for a document without pages, and for text and pictures. */
+  pageSetup?: PageSetup | null;
   yourAllowedTiers?: string[];
   id: string;
   title: string;
@@ -484,6 +488,7 @@ async function loadAnnotations() {
     clearSelection: () => (shadow as any)?.getSelection?.()?.removeAllRanges(),
     list: () => annotationList.value,
     readOnly: !viewPolicy.value?.canAnnotate,
+    beforeMeasure: repage,
   });
   try {
     /** The encrypted layer as the server has it now; nulls when there is none. */
@@ -635,6 +640,7 @@ const DOC_STYLE = `
 .doc .task::before { content: "\\2610"; position: absolute; left: 0.2em; }
 .doc .done::before { content: "\\2611"; position: absolute; left: 0.2em; }
 .doc .table { display: grid; margin: 0 0 0.8em; white-space: normal; overflow-x: auto; }
+.doc.pg-flow .table { display: grid; }
 .doc .td { border: 1px solid var(--pq-line); margin: 0 -1px -1px 0; padding: 0.3em 0.5em; min-width: 0; }
 .doc .td.th { background: rgba(var(--pq-ink-rgb), 0.05); font-weight: 700; }
 .doc .td > * { white-space: pre-wrap; margin: 0; }
@@ -660,6 +666,7 @@ function layoutDocument() {
   if (!shadow || !textBody || !contentMeta.value) return;
   const byBlock = new Map<number, SegmentMeta[]>();
   for (const seg of contentMeta.value.segments) {
+    if (seg.kind === "page_text") continue; // the header and footer (repage)
     const k = seg.blockIndex ?? seg.segmentIndex;
     byBlock.set(k, [...(byBlock.get(k) ?? []), seg]);
   }
@@ -685,7 +692,33 @@ function layoutDocument() {
     root.appendChild(b.el);
   }
   shadow.append(style);
+  const g = geometry.value;
+  if (!g) {
+    textBody.append(root);
+    return;
+  }
+  // A paged document: the blocks are the flow's own children, after the element paginate() fills.
+  textBody.classList.add("paged");
+  textBody.style.width = `${g.width}px`;
+  style.textContent += PAGE_STYLE;
+  root.classList.add("pg-flow");
+  pages = document.createElement("div");
+  root.prepend(pages);
+  flow = root;
   textBody.append(root);
+}
+
+const geometry = computed(() => (contentMeta.value?.pageSetup ? pageGeometry(contentMeta.value.pageSetup) : null));
+let flow: HTMLElement | null = null;
+let pages: HTMLElement | null = null;
+let pageText: PageText = { header: "", footer: "" };
+/** Breaks a paged document into pages again. Called by: renderAll() and the annotator's layout. */
+function repage() {
+  const g = geometry.value;
+  if (!g || !flow?.isConnected || !pages) return;
+  const shown = { header: scrambleText(pageText.header), footer: scrambleText(pageText.footer) };
+  // Between pages the number runs across again, so each page sits in its own ring.
+  paginate(flow, pages, g, shown, userNumber && !cleanPrint.value ? scrambleText(sideText(userNumber).slice(0, 600)) : "");
 }
 
 // Everything sits on a sheet of fixed width (utils/annotations/sheet.ts). Around
@@ -777,6 +810,11 @@ async function renderRichText(b: DocBlock, plaintext: Uint8Array) {
   if (a.cell) b.cell = a.cell;
   b.el!.replaceWith(el);
   b.el = el;
+  if (a.brk) {
+    const brk = document.createElement("div");
+    brk.dataset.pageBreak = ""; // paginate() gives it the height that reaches the next page
+    el.before(brk);
+  }
 }
 
 /** One mark's look on a span of a document block. Called by: renderRichText(). */
@@ -903,10 +941,16 @@ async function renderAll(fromCache: boolean) {
       plaintext = await holder.decrypt(seg.id, new Uint8Array(ciphertext));
     }
     if (gen !== renderGen) return;
-    await render(seg, plaintext);
+    if (seg.kind === "page_text") pageText = JSON.parse(new TextDecoder().decode(plaintext)) as PageText;
+    else await render(seg, plaintext);
   }
   if (gen !== renderGen) return;
-  if (isDoc) buildTables();
+  if (isDoc) {
+    buildTables();
+    await document.fonts.ready; // the session fonts decide where lines wrap
+    if (gen !== renderGen) return;
+    repage();
+  }
   attachAnnotations();
 }
 

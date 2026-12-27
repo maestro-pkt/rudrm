@@ -190,6 +190,13 @@
       "when": 1798248269232,
       "tag": "0026_annotations",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1798398641437,
+      "tag": "0027_page_setup",
+      "breakpoints": true
     }
   ]
 }

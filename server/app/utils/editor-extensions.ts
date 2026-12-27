@@ -4,6 +4,10 @@
  * on a block, and a page break. server/utils/document.ts reads the HTML they produce.
  */
 import { Extension, Node } from "@tiptap/core";
+import { Plugin } from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { paginate } from "./paginate";
+import { pageGeometry, type PageInput } from "../../shared/page";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -13,6 +17,7 @@ declare module "@tiptap/core" {
       setLineSpacing: (spacing: string | null) => ReturnType;
     };
     pageBreak: { setPageBreak: () => ReturnType };
+    pages: { repaginate: () => ReturnType };
   }
 }
 
@@ -56,6 +61,55 @@ export const PageBreak = Node.create({
   parseHTML: () => [{ tag: "div[data-page-break]" }],
   renderHTML: () => ["div", { "data-page-break": "" }],
   addCommands() {
-    return { setPageBreak: () => ({ commands }) => commands.insertContent({ type: this.name }) };
+    // With a paragraph after it for the cursor: a break left selected would be typed over.
+    return { setPageBreak: () => ({ commands }) => commands.insertContent([{ type: this.name }, { type: "paragraph" }]) };
+  },
+});
+
+/**
+ * Pages in the editor (utils/paginate.ts): a widget at the top of the document holds the page
+ * gaps. `current` is the page setup to draw, or null for no pages; call
+ * `editor.commands.repaginate()` when it changes.
+ */
+export const Pages = Extension.create<{ current: () => PageInput | null }>({
+  name: "pages",
+  addOptions: () => ({ current: () => null }),
+  addStorage: () => ({ repage: () => {} }),
+  addCommands() {
+    return { repaginate: () => () => (this.storage.repage(), true) };
+  },
+  addProseMirrorPlugins() {
+    const { options, storage } = this;
+    const pages = document.createElement("div");
+    pages.contentEditable = "false";
+    return [new Plugin({
+      props: {
+        decorations: (state) => DecorationSet.create(state.doc, [Decoration.widget(0, pages, { side: -1, key: "pages" })]),
+      },
+      view: (view) => {
+        let frame = 0;
+        const draw = () => {
+          frame = 0;
+          const page = options.current();
+          const flow = view.dom as HTMLElement;
+          flow.classList.toggle("pg-flow", !!page);
+          if (page) paginate(flow, pages, pageGeometry(page), page);
+          else {
+            pages.replaceChildren();
+            flow.style.width = flow.style.padding = flow.style.minHeight = "";
+          }
+        };
+        const later = () => { frame ||= requestAnimationFrame(draw); };
+        storage.repage = later;
+        // A picture's height is only known once it has loaded.
+        view.dom.addEventListener("load", later, true);
+        document.fonts.ready.then(later);
+        later();
+        return {
+          update: later,
+          destroy: () => { cancelAnimationFrame(frame); view.dom.removeEventListener("load", later, true); },
+        };
+      },
+    })];
   },
 });

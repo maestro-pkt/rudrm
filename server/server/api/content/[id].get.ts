@@ -97,6 +97,7 @@ export default defineEventHandler(async (event) => {
     imageWidth: contentRow.imageWidth,
     imageHeight: contentRow.imageHeight,
     metadata: contentRow.metadata,
+    pageSetup: contentRow.pageSetup,
     isCreator,
     accessVia: access.via,
     yourAllowedTiers: access.allowedTiers,

@@ -1,6 +1,7 @@
 // POST /api/content - milestone 2 (plan.md §10): upload, segment, envelope-
 // encrypt, and address content in one call. Requires a user client cert
 // (not a device cert) - see server/middleware/mtls.ts.
+import { parsePage } from "../../shared/page";
 import { randomUUID } from "node:crypto";
 import { createError, defineEventHandler, readBody } from "h3";
 import { and, count, eq, ne } from "drizzle-orm";
@@ -51,6 +52,8 @@ interface ContentCreateInput {
   /** contentType "document": the console editor's HTML, images embedded as data: URLs. */
   html?: string;
   imageBase64?: string;
+  /** contentType "document": page size, margins, header and footer (shared/page.ts). */
+  page?: unknown;
   notBefore: string;
   notAfter: string;
   leaseTtlDefaultSeconds?: number;
@@ -195,12 +198,18 @@ export default defineEventHandler(async (event) => {
   // half-created content item behind.
   /** A segment before encryption. blockIndex is set for documents, tile for pictures. */
   type PlainSegment = {
-    kind: "text_paragraph" | "image_tile" | "rich_text";
+    kind: "text_paragraph" | "image_tile" | "rich_text" | "page_text";
     buffer: Buffer;
     blockIndex?: number;
     tile?: { left: number; top: number; width: number; height: number };
   };
   let plainSegments: PlainSegment[];
+  let page: Exclude<ReturnType<typeof parsePage>, string> | undefined;
+  if (body.contentType === "document" && body.page !== undefined) {
+    const parsed = parsePage(body.page);
+    if (typeof parsed === "string") badRequest(parsed);
+    page = parsed;
+  }
   let imageWidth: number | undefined;
   let imageHeight: number | undefined;
   if (body.contentType === "text") {
@@ -227,6 +236,10 @@ export default defineEventHandler(async (event) => {
             tile: { left: t.left, top: t.top, width: t.width, height: t.height },
           })),
     );
+    // Last, so that it is outside every selection's segment range.
+    if (page && (page.text.header || page.text.footer)) {
+      plainSegments.push({ kind: "page_text", buffer: Buffer.from(JSON.stringify(page.text), "utf8") });
+    }
   } else {
     const image = Buffer.from(body.imageBase64!, "base64");
     let tiles;
@@ -264,6 +277,7 @@ export default defineEventHandler(async (event) => {
         id: contentId,
         title: body.title,
         metadata,
+        pageSetup: page?.setup,
         contentType: body.contentType,
         createdBy: mtls.userId,
         notBefore,

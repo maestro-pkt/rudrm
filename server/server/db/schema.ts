@@ -41,7 +41,7 @@ export const contentStatusEnum = pgEnum("content_status", ["draft", "active", "r
 // rich_text: one block of a document; its plaintext is JSON {b, t, m} (block
 // type, text, marks), so formatting is encrypted along with the words.
 /** Segment kinds: a text paragraph, an image tile, or one rich-text document block. */
-export const segmentKindEnum = pgEnum("segment_kind", ["text_paragraph", "image_tile", "rich_text"]);
+export const segmentKindEnum = pgEnum("segment_kind", ["text_paragraph", "image_tile", "rich_text", "page_text"]);
 /** Who a cert row belongs to: a person or a device. */
 export const certOwnerTypeEnum = pgEnum("cert_owner_type", ["user", "device"]);
 /** Which CA hierarchy issued a cert: classical (ECDSA) or PQ (ML-DSA). */
@@ -202,6 +202,8 @@ export const certs = pgTable("certs", {
 
 /** Content items: creator, window/TTL defaults, tier superset, type/size, tombstone (deleted_at). */
 export const content = pgTable("content", {
+  // A document's page size and margins (shared/page.ts); null = one continuous column.
+  pageSetup: jsonb("page_setup"),
   id: uuid().defaultRandom().primaryKey(),
   title: text().notNull(),
   contentType: contentTypeEnum("content_type").notNull(),

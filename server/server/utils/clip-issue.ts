@@ -6,7 +6,7 @@
  * with its ciphertext. The routes check access and the per-app flag themselves.
  */
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, gte, lte } from "drizzle-orm";
+import { and, asc, eq, gte, lte, ne } from "drizzle-orm";
 import { createError } from "h3";
 import { db } from "../db";
 import { clipGrants, content, licenses, policies, segments, users } from "../db/schema";
@@ -73,7 +73,8 @@ export async function issueClip(c: IssueClip) {
   const segmentRows = await db
     .select()
     .from(segments)
-    .where(and(eq(segments.contentId, c.contentRow.id), rangeFilter))
+    // The header and footer stay with the pages; a clip is the text.
+    .where(and(eq(segments.contentId, c.contentRow.id), rangeFilter, ne(segments.kind, "page_text")))
     .orderBy(asc(segments.segmentIndex));
   assertClipFits(segmentRows);
   const [person] = await db.select({ email: users.email }).from(users).where(eq(users.id, c.userId)).limit(1);
