@@ -35,35 +35,60 @@ git clone https://git.thegoobs.com/pest/rudrm.git
 
 ```sh
 cd pki
-git config core.hooksPath .githooks      # secret scanning, once per clone
+# secret scanning, once per clone
+git config core.hooksPath .githooks
 
 mkdir -p data-test
-docker compose -f compose.test.yml run --rm testkit      # a throwaway PKI in data-test/
+# a throwaway PKI in data-test/
+docker compose -f compose.test.yml run --rm testkit
 ```
 
 On Linux, if your user ID isn't 1000, put `PKI_UID=$(id -u) PKI_GID=$(id -g)` before that command.
 
 ```sh
-node --test --test-concurrency=3 "tests/*.test.mjs"      # all tests (they build the images)
-node --test tests/lifecycle.test.mjs                     # one file
+# all tests (they build the images)
+node --test --test-concurrency=3 "tests/*.test.mjs"
+# one file
+node --test tests/lifecycle.test.mjs
 docker build --target tools -t rudrm-pki/tools:dev images/pki
-docker build -t rudrm-pki/portal:dev portal              # the portal
-node ceremony-ui/server.mjs                              # the ceremony in a browser (Linux)
-(cd docs && npm ci && npm run dev)                       # the documentation site
+# the portal
+docker build -t rudrm-pki/portal:dev portal
+# the ceremony in a browser (Linux)
+node ceremony-ui/server.mjs
+# the documentation site
+(cd docs && npm ci && npm run dev)
 ```
 
 The [practice run](https://pki-docs.rudrm.org/guide/tutorial.html) walks through the whole system.
 
 ## RUDRM with the test PKI
 
-The quick way is `pwsh ./setup.ps1`, choosing **A test PKI**. By hand, from the `rudrm` folder:
+There are two ways to do this. Pick one:
+
+- **[Option 1: `setup.ps1`](#option-1-setupps1-the-quick-way)**, the quick way. It does most of the work for you.
+- **[Option 2: manual commands](#option-2-manual-commands)**, if you want to run each step yourself.
+
+Don't do both.
+
+### Option 1: `setup.ps1` (the quick way)
+
+From the `rudrm` folder, run this and choose **A test PKI**:
+
+```sh
+pwsh ./setup.ps1
+```
+
+### Option 2: manual commands
+
+From the `rudrm` folder:
 
 **1. Certificates.** The post-quantum hierarchy, then `testkit`:
 
 ```sh
 cd pki
-docker run --rm -v "$(pwd):/pki" -e HOME=/tmp --entrypoint sh alpine/openssl:latest /pki/make-pki.sh
+# first, so that it is yours: the next container runs as root
 mkdir -p out/web
+docker run --rm -v "$(pwd):/pki" -e HOME=/tmp --entrypoint sh alpine/openssl:latest /pki/make-pki.sh
 cd ../deploy
 PKI_UID=$(id -u) PKI_GID=$(id -g) docker compose -f docker-compose.pki.yml run --rm --build testkit
 cd ..
@@ -75,7 +100,8 @@ In PowerShell, use `${PWD}` for `$(pwd)` and leave out `PKI_UID` and `PKI_GID`.
 instead, set `PKI_SOURCE` to its `images/pki` folder:
 
 ```sh
-export PKI_SOURCE=$HOME/dev/pki/images/pki      # PowerShell: $env:PKI_SOURCE = "..."
+# PowerShell: $env:PKI_SOURCE = "..."
+export PKI_SOURCE=$HOME/dev/pki/images/pki
 ```
 
 **2. Settings.** `server/.env` in git is encrypted with the maintainers' key. If you don't have that
@@ -84,8 +110,12 @@ key, replace it with a plain one and keep git from committing it:
 ```sh
 git update-index --skip-worktree server/.env
 cp server/.env.example server/.env
-touch server/.env.keys                          # Compose requires the file; empty is fine
+# Compose requires the file; empty is fine
+touch server/.env.keys
 cp deploy/local.env deploy/.env
+# Does something only in WSL with the checkout on a Windows drive, where postgres cannot run:
+# keep the data in your Linux home instead.
+case "$PWD" in /mnt/*) sed -i "s|^DRM_DATA_DIR=.*|DRM_DATA_DIR=$HOME/rudrm-data|" deploy/.env ;; esac
 ```
 
 If you have the maintainers' `server/.env.keys`, skip the first three commands.
@@ -94,8 +124,11 @@ If you have the maintainers' `server/.env.keys`, skip the first three commands.
 
 ```sh
 cd deploy
+# rustfs runs as its own user, which must own its folders.
+docker compose run --rm --no-deps --user 0 --entrypoint chown rustfs -R 10001:10001 /data /logs
 docker compose up -d --build
-docker compose logs -f nuxt-mtls                # wait for "RUDRM listening", then Ctrl+C
+# wait for "RUDRM listening", then Ctrl+C
+docker compose logs -f nuxt-mtls
 docker compose run --rm migrate
 docker compose exec -T nuxt-mtls npm run db:seed
 ```
@@ -139,13 +172,18 @@ Then in RUDRM: **Admin → People → Add person…**, and enroll `pki/out/web/u
 The tests start their own `rudrm-test` stack and PKI, so nothing needs to be running.
 
 ```sh
-mkdir -p pki/out-test deploy/data-test          # Linux, first run
+# Linux, first run
+mkdir -p pki/out-test deploy/data-test
 cd tests
 npm install
-npm run test:unit                               # no Docker needed
-npm test                                        # API tests
-npm run test:e2e                                # browser tests (Chrome or Edge)
-npm run test:down                               # stop the test stack
+# no Docker needed
+npm run test:unit
+# API tests
+npm test
+# browser tests (Chrome or Edge)
+npm run test:e2e
+# stop the test stack
+npm run test:down
 ```
 
 - If ports 18443 or 14443 are taken, set `TEST_APP_PORT` and `TEST_PROXY_PORT`.

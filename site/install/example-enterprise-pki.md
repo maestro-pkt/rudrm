@@ -115,7 +115,8 @@ $env:PKI_DIR = "../pki/out-enterprise"
 $env:CLASSICAL_TRUST_DIR = "../pki/out-enterprise/web"
 $env:SERVER_TLS_DIR = "../pki/out-enterprise/web/server"
 $env:PROXY_TLS_DIR = "../pki/out-enterprise/web/server"
-$env:PROXY_HOST_PORT = "443"   # any free port
+# any free port
+$env:PROXY_HOST_PORT = "443"
 $f = "-p", "drm-ent", "-f", "docker-compose.yml", "-f", "examples/enterprise-stepca/docker-compose.rudrm.yml"
 docker compose @f up -d --build nuxt-mtls crl-sync
 docker compose @f run --rm migrate
@@ -198,9 +199,12 @@ as in [People and devices](/configure/people).
 ## Clean up
 
 ```powershell
-docker compose @f down                       # from deploy/; its data stays in DRM_DATA_DIR
-docker compose --profile tools down          # from deploy/examples/enterprise-stepca/
-Remove-Item -Recurse -Force .\data           # the step-ca example's state (its DRM_DATA_DIR)
+# from deploy/; its data stays in DRM_DATA_DIR
+docker compose @f down
+# from deploy/examples/enterprise-stepca/
+docker compose --profile tools down
+# the step-ca example's state (its DRM_DATA_DIR)
+Remove-Item -Recurse -Force .\data
 Remove-Item -Recurse -Force .\pki\out-enterprise
 ```
 

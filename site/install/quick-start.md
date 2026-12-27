@@ -11,7 +11,14 @@ This page sets up the server with the test PKI, on one computer. It is enough to
 For a team, or content that matters, use a running RUDRM PKI and read
 [How a deployment fits together](/guide/deployment-overview) and [PKI for production](/install/production-pki).
 
-## Guided setup
+## Two ways to install
+
+- **[Option 1: guided setup](#option-1-guided-setup-the-quick-way)** with `setup.ps1`, the quick way. It does most of the work for you.
+- **[Option 2: manual commands](#option-2-manual-commands)**, if you want to run each step yourself.
+
+Do one or the other, not both.
+
+## Option 1: guided setup (the quick way)
 
 `setup.ps1` in the repository root does everything on this page for you. It asks where certificates
 come from, then for the administrators, key storage (OpenBao, Eviden KMS or a file), port, logging and
@@ -64,7 +71,7 @@ Two environment variables change what the script does. Set them before you start
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `COMPOSE_PROJECT_NAME` | `drm` | Names the containers. To run a second instance on one machine, set a new name and a new `DRM_DATA_DIR`, with its own empty data and another port. The script saves it in `deploy/.env`, so you set it once. |
+| `COMPOSE_PROJECT_NAME` | `drm` | Names the containers. If another checkout has the name, the script asks you for a different one. To run a second instance on one machine, set a new name and a new `DRM_DATA_DIR`, with its own empty data and another port. The script saves it in `deploy/.env`, so you set it once. |
 | `DRM_DATA_DIR` | `./data` | Folder holding all container state, one subdirectory per service (`postgres_data`, `rustfs_data`, the key-server data, caches): back it up as a folder, and delete one subdirectory (stack stopped) to reset that service. The script asks where it is, with this as the default. |
 
 ```powershell
@@ -94,7 +101,10 @@ user then cannot write theirs: give Grafana's and Prometheus's to theirs before 
 (`sudo chown -R 472:472 deploy/data/grafana_data`, `sudo chown -R 65534:65534 deploy/data/prometheus_data`),
 and check a service's log for "permission denied" if one refuses to start.
 
-The rest of this page is the same installation by hand, with the test PKI and its sample people.
+## Option 2: manual commands
+
+The rest of this page is the same installation by hand, with the test PKI and its sample people. Skip
+it if you used `setup.ps1`.
 
 ## What you need
 
@@ -128,8 +138,9 @@ From the repository root:
 
 ```sh [Linux / macOS]
 cd pki
-docker run --rm -v "$(pwd):/pki" -e HOME=/tmp --entrypoint sh alpine/openssl:latest /pki/make-pki.sh
+# first, so that it is yours: the next container runs as root
 mkdir -p out/web
+docker run --rm -v "$(pwd):/pki" -e HOME=/tmp --entrypoint sh alpine/openssl:latest /pki/make-pki.sh
 cd ../deploy
 PKI_UID=$(id -u) PKI_GID=$(id -g) docker compose -f docker-compose.pki.yml run --rm --build testkit
 cd ..
@@ -168,14 +179,17 @@ not have it and cannot read that file. For a new deployment you make your own:
 
 ```sh [Linux / macOS]
 cd server
-cp .env.example .env     # replaces the encrypted file from git with plain values
-touch .env.keys          # Compose requires the file to exist; empty is fine
+# replaces the encrypted file from git with plain values
+cp .env.example .env
+# Compose requires the file to exist; empty is fine
+touch .env.keys
 cd ..
 ```
 
 ```powershell [Windows PowerShell]
 cd server
-Copy-Item .env.example .env     # replaces the encrypted file from git with plain values
+# replaces the encrypted file from git with plain values
+Copy-Item .env.example .env
 New-Item .env.keys -ItemType File
 cd ..
 ```
@@ -219,6 +233,8 @@ in [Server settings](/configure/settings).
 Still in `deploy/`:
 
 ```sh
+# rustfs runs as its own user, which must own its folders.
+docker compose run --rm --no-deps --user 0 --entrypoint chown rustfs -R 10001:10001 /data /logs
 # Build the image and start the front door (nginx, the only published port), the mTLS app,
 # the dev UI, Postgres, RustFS and the test PKI's OCSP responder
 docker compose up -d --build

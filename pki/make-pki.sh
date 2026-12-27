@@ -244,11 +244,22 @@ chmod -R a+r "$OUT"
 echo "== done: $OUT =="
 
 # "\$" below prints a dollar sign, so that the reader's shell fills in the value, not this one.
-P="pki/${PKI_OUT_DIR:-out}"
-cat <<MSG
+# Only for the test PKI: a real one, or one built elsewhere, has no use for testkit.
+if [ "${PKI_OUT_DIR:-out}" = out ] && [ "$SAMPLES" = 1 ]; then
+  cat <<MSG
 
-NEXT STEP, for testing: the web server's certificate and the sample people, from the repository root:
-  Linux:    mkdir -p $P/web && PKI_UID=\$(id -u) PKI_GID=\$(id -g) TESTKIT_DIR=../$P/web docker compose -f deploy/docker-compose.pki.yml run --rm --build testkit
-  Windows:  New-Item -ItemType Directory -Force $P/web; \$env:TESTKIT_DIR="../$P/web"; docker compose -f deploy/docker-compose.pki.yml run --rm --build testkit
-For real use, certificates come from a running RUDRM PKI (site/install/pki.md).
+NEXT, for the web server's certificate and the sample people: testkit. If you are following a guide
+or setup.ps1, carry on with it, which does this; don't run it twice. Otherwise, from pki/:
+
+  Linux, WSL, macOS and Git Bash:
+    mkdir -p out/web && cd ../deploy
+    PKI_UID=\$(id -u) PKI_GID=\$(id -g) docker compose -f docker-compose.pki.yml run --rm --build testkit
+
+  PowerShell:
+    New-Item -ItemType Directory -Force out/web; cd ../deploy
+    docker compose -f docker-compose.pki.yml run --rm --build testkit
+
+If mkdir says "Permission denied", out/ belongs to root. On Linux: sudo chown \$(id -u):\$(id -g) out
+On a Windows drive under WSL, where chown does nothing, make out\\web in Windows instead.
 MSG
+fi

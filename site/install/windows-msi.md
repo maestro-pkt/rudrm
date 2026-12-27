@@ -128,7 +128,8 @@ reinstall needs no new enrollment, and it leaves any policy or root someone else
 On the PC, in an elevated PowerShell:
 
 ```powershell
-Get-Service RudrmDevice            # Tier E and Office only: Status should be Running
+# Tier E and Office only: Status should be Running
+Get-Service RudrmDevice
 Get-ItemProperty HKLM:\SOFTWARE\RUDRM\Agent | Select Server, CaBundle
 ```
 

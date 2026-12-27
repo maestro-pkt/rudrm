@@ -52,8 +52,10 @@ ONLY RUDRM Root CA". Click **Yes**. `CurrentUser\Root` avoids an admin prompt; u
 
 ```sh
 # one-time: install the NSS tools
-sudo apt install libnss3-tools        # Debian/Ubuntu
-sudo dnf install nss-tools            # Fedora/RHEL
+# Debian/Ubuntu
+sudo apt install libnss3-tools
+# Fedora/RHEL
+sudo dnf install nss-tools
 
 # create the DB if no Chromium-based browser has run yet (harmless if it already exists)
 mkdir -p ~/.pki/nssdb && certutil -d sql:$HOME/.pki/nssdb -N --empty-password 2>/dev/null
@@ -119,7 +121,8 @@ On Windows (PowerShell; use `cp local.env .env` in `sh` on Linux):
 
 ```powershell
 cd deploy
-Copy-Item local.env .env     # picks the test PKI
+# picks the test PKI
+Copy-Item local.env .env
 docker compose up -d --build nuxt-mtls ocsp-pq
 docker compose run --rm migrate
 docker compose exec nuxt-mtls npm run db:seed

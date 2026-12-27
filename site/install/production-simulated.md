@@ -10,7 +10,8 @@ changes. It doesn't give you hardware protection. Record that in your risk regis
 SoftHSM2 is a PKCS#11 token that stores keys encrypted on disk.
 
 ```sh
-apt install softhsm2                                  # in the server image
+# in the server image
+apt install softhsm2
 softhsm2-util --init-token --free --label rudrm --so-pin <so-pin> --pin <user-pin>
 # AES-256 KEK, non-extractable:
 pkcs11-tool --module /usr/lib/softhsm/libsofthsm2.so --login --pin <user-pin> \

@@ -111,7 +111,8 @@ disk. Open only port 443.
 
 ```sh
 sudo mkdir -p /srv/rudrm && sudo chown "$USER" /srv/rudrm && cd /srv/rudrm
-git clone https://git.thegoobs.com/pest/rudrm.git app      # check out the release you have reviewed
+# check out the release you have reviewed
+git clone https://git.thegoobs.com/pest/rudrm.git app
 mkdir -p trust/issuers trust/admins tls pki
 chmod 700 tls pki
 ```
@@ -147,7 +148,8 @@ Check a person's certificate against what you have:
 
 ```sh
 openssl verify -CAfile trust/ca-bundle.pem -purpose sslclient trust/admins/admin.crt
-openssl x509 -in trust/admins/admin.crt -noout -subject      # CN must be the email
+# CN must be the email
+openssl x509 -in trust/admins/admin.crt -noout -subject
 ```
 
 ## 3. Keep the CRL current
@@ -165,7 +167,8 @@ curl -fsS --max-time 60 "$1" -o "$tmp.raw"
 openssl crl -inform DER -in "$tmp.raw" -out "$tmp" 2>/dev/null ||
   openssl crl -inform PEM -in "$tmp.raw" -out "$tmp"
 chmod 644 "$tmp"
-mv "$tmp" "$2"      # one rename, so the server never reads half a file
+# one rename, so the server never reads half a file
+mv "$tmp" "$2"
 ```
 
 ```sh
@@ -272,8 +275,10 @@ logs and alerting, add `opensearch` to `COMPOSE_PROFILES` and set new values for
 
 ```sh
 cd /srv/rudrm/app/deploy
-docker compose up -d --build proxy nuxt-mtls      # not the plain-HTTP development server
-docker compose logs -f nuxt-mtls                  # wait for "RUDRM listening", then Ctrl+C
+# not the plain-HTTP development server
+docker compose up -d --build proxy nuxt-mtls
+# wait for "RUDRM listening", then Ctrl+C
+docker compose logs -f nuxt-mtls
 docker compose run --rm migrate
 docker compose exec -T -e SEED_ADMIN_CERT=/trust/admins/admin.crt nuxt-mtls npm run db:seed
 ```

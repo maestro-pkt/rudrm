@@ -181,7 +181,8 @@ why the add-in uses `Mso =` for `Microsoft.Office.Core`.
 ## Building
 
 ```sh
-dotnet build office-addin/Rudrm.Office.Smoke        # Core + smoke test
+# Core + smoke test
+dotnet build office-addin/Rudrm.Office.Smoke
 "C:/Program Files/Microsoft Visual Studio/18/Community/MSBuild/Current/Bin/MSBuild.exe" \
   office-addin/Rudrm.Word/Rudrm.Word.csproj -restore -p:Configuration=Debug
 ```
@@ -230,7 +231,8 @@ Smoke test, without Word (`--squat-test`, with no agent running, checks that ano
 the pipe name gets nothing):
 
 ```sh
-rudrm-agent pipe-server --config <rudrm-agent-config.json> --allow-any-client --user alice@rudrm.test   # separate terminal
+# separate terminal
+rudrm-agent pipe-server --config <rudrm-agent-config.json> --allow-any-client --user alice@rudrm.test
 node tests/manual/drm-client.mjs clip alice <contentId> word
 office-addin/Rudrm.Office.Smoke/bin/Debug/net48/Rudrm.Office.Smoke.exe word
 ```

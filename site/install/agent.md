@@ -239,7 +239,8 @@ analysis, not tried).
 ```sh
 cargo run -- pipe-server --config <rudrm-agent-config.json> [--allow-any-client]
 cargo run -- pipe-call '{"op":"pending","targetApp":"word"}'
-cargo run -- pipe-call '{"op":"read","ref":"<contentId>:whole"}'   # an email's reference (Outlook)
+# an email's reference (Outlook)
+cargo run -- pipe-call '{"op":"read","ref":"<contentId>:whole"}'
 ```
 
 `pipe-server` serves `\\.\pipe\rudrm-agent.<USERNAME>`, one JSON request per line. The protocol

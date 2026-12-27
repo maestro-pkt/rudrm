@@ -74,7 +74,8 @@ Stop-Service RudrmDevice
 Remove-Item C:\ProgramData\RUDRM\device\seed.sealed -Force
 Remove-Item C:\ProgramData\RUDRM\enrollment.json, C:\ProgramData\RUDRM\enrolment.json -Force -ErrorAction SilentlyContinue
 Start-Service RudrmDevice
-Get-Content C:\ProgramData\RUDRM\enrollment.json   # expect status "pending" + a code
+# expect status "pending" + a code
+Get-Content C:\ProgramData\RUDRM\enrollment.json
 ```
 
 2. Approve that code under Admin → Devices on the server. If it still errors, the detail is in C:\ProgramData\RUDRM\device\service.log.

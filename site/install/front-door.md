@@ -17,7 +17,8 @@ hosts-file entries.
 
 ```powershell
 cd deploy
-docker compose up -d                       # the front door is part of the default stack; add --profile opensearch for the admin route
+# the front door is part of the default stack; add --profile opensearch for the admin route
+docker compose up -d
 # https://localhost/            the app (the certificate prompt appears here)
 # https://logs.localhost/       OpenSearch Dashboards
 ```

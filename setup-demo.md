@@ -60,12 +60,14 @@ cd "$(dirname "$0")"
 umask 077
 mkdir -p lego portal-tls drm-tls
 
-lego() {   # lego <host name>
+# lego <host name>
+lego() {
   docker run --rm --user "$(id -u):$(id -g)" --env-file lego.env -v "$PWD/lego:/lego-data" \
     -e LEGO_PATH=/lego-data -e LEGO_DNS=cloudflare -e LEGO_DOMAINS="$1" \
     -e LEGO_EMAIL=you@your-domain.com -e LEGO_ACCEPT_TOS=true goacme/lego:v5 run
 }
-put() {    # put <from> <to>: replace only when changed, in one rename
+# put <from> <to>: replace only when changed, in one rename
+put() {
   cmp -s "$1" "$2" || { cp "$1" "$2.new" && mv "$2.new" "$2"; }
 }
 

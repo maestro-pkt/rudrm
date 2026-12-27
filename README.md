@@ -44,9 +44,24 @@ What RUDRM is built from: the [software bill of materials](site/security/sbom.md
 This starts the server on one machine with a test certificate authority. The full guide, with the
 choices explained, is [site/install/quick-start.md](site/install/quick-start.md).
 
-**Guided:** `.\setup.ps1` (on Linux, `pwsh ./setup.ps1`) asks for your server name and settings, then
-builds the certificates, key server, server and Windows installer, and checks that sign-in works. The
-steps below are the same by hand, with sample people.
+There are two ways to do this. Pick one:
+
+- **Option 1: `setup.ps1`**, the quick way. It does most of the work for you.
+- **Option 2: manual commands**, if you want to run each step yourself.
+
+### Option 1: `setup.ps1` (the quick way)
+
+It asks for your server name and settings, then builds the certificates, key server, server and
+Windows installer, and checks that sign-in works.
+
+```sh
+# on Linux: pwsh ./setup.ps1
+.\setup.ps1
+```
+
+### Option 2: manual commands
+
+The same by hand, with sample people.
 
 You need Git and Docker with Compose. Running tests from the host also needs Node 24.7 or newer.
 
@@ -71,9 +86,11 @@ key, so replace it with a plain one:
 ```powershell
 cd server
 Copy-Item .env.example .env
-New-Item .env.keys -ItemType File   # Compose needs the file; empty is fine
+# Compose needs the file; empty is fine
+New-Item .env.keys -ItemType File
 cd ../deploy
-Copy-Item local.env .env            # picks the test PKI
+# picks the test PKI
+Copy-Item local.env .env
 ```
 
 **Never commit your plain `server/.env`** (it replaced the encrypted one in git): from the
@@ -83,10 +100,14 @@ for you.
 **3. Start it** (still in `deploy/`):
 
 ```powershell
+# rustfs runs as its own user, which must own its folders.
+docker compose run --rm --no-deps --user 0 --entrypoint chown rustfs -R 10001:10001 /data /logs
 docker compose up -d --build
-docker compose logs -f nuxt-mtls    # wait for "RUDRM listening" (1-3 minutes), then Ctrl+C
+# wait for "RUDRM listening" (1-3 minutes), then Ctrl+C
+docker compose logs -f nuxt-mtls
 docker compose run --rm migrate
-docker compose exec -T nuxt-mtls npm run db:seed   # sample people: alice, bob, carol, mallory
+# sample people: alice, bob, carol, mallory
+docker compose exec -T nuxt-mtls npm run db:seed
 ```
 
 **4. Sign in.** Add the server name to your `hosts` file, trust `pki/out/web/root.crt`,
@@ -147,8 +168,10 @@ differs from the original plan and what is missing — read it before changing a
 ```sh
 cd tests
 npm install
-npm run test:unit   # no server needed
-npm test            # API tests against their own test stack
+# no server needed
+npm run test:unit
+# API tests against their own test stack
+npm test
 ```
 
 A server change needs a test, and a changed flow needs its diagram updated.

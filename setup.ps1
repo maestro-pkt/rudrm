@@ -360,11 +360,19 @@ $existing = Test-Path -LiteralPath (Join-Path $dataDir 'postgres_data/PG_VERSION
 # Two checkouts share containers and data when their Compose project name is the same.
 $deployPath = (Resolve-Path $deploy).Path.Replace('\', '/')
 $listed = (docker compose ls --all --format json) -join "`n" | ConvertFrom-Json
-foreach ($stack in @($listed | Where-Object { $_.Name -eq $project })) {
-  $first = "$($stack.ConfigFiles)".Split(',')[0].Replace('\', '/')
-  if (-not $first.StartsWith("$deployPath/", [StringComparison]::OrdinalIgnoreCase)) {
-    throw "Another checkout already runs as Compose project '$project': $first. Run setup there, or set the COMPOSE_PROJECT_NAME environment variable to a new name for this one."
+while ($true) {
+  $taken = @($listed | Where-Object { $_.Name -eq $project } | ForEach-Object { "$($_.ConfigFiles)".Split(',')[0].Replace('\', '/') } |
+    Where-Object { -not $_.StartsWith("$deployPath/", [StringComparison]::OrdinalIgnoreCase) })[0]
+  if (-not $taken) { break }
+  # WSL calls S:\ /mnt/s. A second name would give this one checkout two instances on the same data.
+  if ($onWindows -and ($taken -replace '^/mnt/([a-z])/', '$1:/').StartsWith("$deployPath/", [StringComparison]::OrdinalIgnoreCase)) {
+    throw "This checkout already runs as Compose project '$project', started from WSL. Run 'docker compose down' in its deploy folder in WSL first."
   }
+  Write-Problem "The Compose project name '$project' is taken by another checkout: $taken"
+  $name = Read-Answer "A different name for this instance, or 'abort'" '' '^[a-z0-9][a-z0-9_-]*$' 'Use letters, digits, - and _, starting with a letter or digit.'
+  if ($name -eq 'abort') { throw "Stopped: the project name '$project' is taken." }
+  # Saved in deploy/.env further down, and read by every docker compose command until then.
+  $project = $env:COMPOSE_PROJECT_NAME = $name.ToLowerInvariant()
 }
 if ($existing) {
   Write-Host "Found an existing instance (Compose project '$project'). Its database and content are kept."

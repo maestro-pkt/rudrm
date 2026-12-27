@@ -39,9 +39,11 @@ Build the test PKI first (needed before anything mTLS-related will work) — see
 
 ```sh
 cd pki
+# first, so that it is yours: the next container runs as root
+mkdir -p out/web
 MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd):/pki" -e HOME=/tmp --entrypoint sh \
   alpine/openssl:latest /pki/make-pki.sh
-mkdir -p out/web && cd ../deploy && docker compose -f docker-compose.pki.yml run --rm --build testkit
+cd ../deploy && docker compose -f docker-compose.pki.yml run --rm --build testkit
 ```
 
 Run from `server/`:

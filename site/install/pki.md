@@ -49,13 +49,19 @@ file. Set `PKI_SOURCE` to a checkout's `images/pki` directory to build from ther
 
 ## The test PKI
 
-Two commands, from the repository root:
+There are two ways to do this. Pick one:
+
+- **Option 1:** [`setup.ps1`](/install/quick-start), the quick way. Choose **A test PKI**; it does most of the work for you.
+- **Option 2:** manual commands, below.
+
+For option 2, from the repository root:
 
 ```sh
 cd pki
+# first, so that it is yours: the next container runs as root
+mkdir -p out/web
 MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd):/pki" -e HOME=/tmp --entrypoint sh \
   alpine/openssl:latest /pki/make-pki.sh
-mkdir -p out/web
 cd ../deploy
 docker compose -f docker-compose.pki.yml run --rm --build testkit
 ```
