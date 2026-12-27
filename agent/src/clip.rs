@@ -152,6 +152,9 @@ pub struct Paragraph {
     pub kind: String,
     /// `(start, end, flag)` runs over UTF-16 offsets; flag in `b i u s c`.
     pub marks: Vec<(usize, usize, String)>,
+    /// Footnotes as `(offset, text)`; add_footnotes() writes them into `text`.
+    #[serde(skip)]
+    pub notes: Vec<(usize, String)>,
 }
 
 // The server's reply to a lease request. `default`: a missing field is None.
@@ -226,6 +229,8 @@ fn apply_trim(paragraphs: &mut Vec<Paragraph>, trim: Trim) {
                 (e > s).then_some((s, e, f))
             })
             .collect();
+        // A footnote goes along if its place is in what is kept.
+        p.notes = std::mem::take(&mut p.notes).into_iter().filter(|(at, _)| *at > a && *at <= b || a == 0 && *at == 0).map(|(at, n)| (at - a, n)).collect();
     };
     // Trim the first and last paragraphs, then drop those outside the range
     // (`retain` = keep where true).
@@ -353,6 +358,7 @@ pub async fn open(api: &DeviceApi, state: &ClipState, pkg: &ClipPackage) -> Resu
         apply_trim(&mut paragraphs, t);
     }
     // After the cut, so a snippet's offsets still count the original paragraphs.
+    add_footnotes(&mut paragraphs);
     add_viewer_lines(&mut paragraphs, &mut pictures, lease.user_number.as_deref())?;
     state.last_lease.lock().unwrap().insert(pkg.license_id.clone(), lease.lease_id.clone());
     Ok(OpenedClip {
@@ -363,6 +369,36 @@ pub async fn open(api: &DeviceApi, state: &ClipState, pkg: &ClipPackage) -> Resu
         paragraphs,
         pictures,
     })
+}
+
+/// Writes each footnote into its paragraph, in brackets at its place, moving the marks after it.
+///
+/// Called by: open(), after the snippet cut.
+fn add_footnotes(paragraphs: &mut [Paragraph]) {
+    for p in paragraphs {
+        let mut notes = std::mem::take(&mut p.notes);
+        notes.sort_by_key(|(at, _)| *at);
+        // From the last to the first, so that earlier offsets still hold.
+        for (at, note) in notes.into_iter().rev() {
+            let mut units: Vec<u16> = p.text.encode_utf16().collect();
+            let mut at = at.min(units.len());
+            if at > 0 && at < units.len() && (0xDC00..0xE000).contains(&units[at]) {
+                at -= 1;
+            }
+            let added: Vec<u16> = format!(" [{note}]").encode_utf16().collect();
+            let len = added.len();
+            units.splice(at..at, added);
+            p.text = String::from_utf16_lossy(&units);
+            for (start, end, _) in &mut p.marks {
+                if *start >= at {
+                    *start += len;
+                }
+                if *end > at {
+                    *end += len;
+                }
+            }
+        }
+    }
 }
 
 /// Put a decrypted tile into its picture (tiles of one block share a picture; segments
@@ -417,7 +453,7 @@ fn add_viewer_lines(paragraphs: &mut Vec<Paragraph>, pictures: &mut [Picture], u
     }
     let text = format!("Shown to {number}");
     // Italic over the whole mark; offsets are UTF-16 units, and the mark is ASCII.
-    let line = |index| Paragraph { index, kind: "p".into(), marks: vec![(0, text.len(), "i".into())], text: text.clone() };
+    let line = |index| Paragraph { index, kind: "p".into(), marks: vec![(0, text.len(), "i".into())], text: text.clone(), notes: Vec::new() };
     let append = |block: &mut Paragraph, separator: &str, mark: &str| {
         let start = block.text.encode_utf16().count() + separator.len();
         block.text = format!("{}{separator}{mark}", block.text);
@@ -470,7 +506,7 @@ fn add_viewer_lines(paragraphs: &mut Vec<Paragraph>, pictures: &mut [Picture], u
 fn segment_block(index: u32, kind: &str, plain: Vec<u8>) -> Result<Paragraph, String> {
     let text = String::from_utf8(plain).map_err(|_| "not UTF-8 text".to_string())?;
     match kind {
-        "text_paragraph" => Ok(Paragraph { index, text, kind: "p".into(), marks: Vec::new() }),
+        "text_paragraph" => Ok(Paragraph { index, text, kind: "p".into(), marks: Vec::new(), notes: Vec::new() }),
         "rich_text" => {
             let v: Value = serde_json::from_str(&text).map_err(|_| "rich_text block is not JSON".to_string())?;
             let t = v.get("t").and_then(Value::as_str).ok_or_else(|| "rich_text block has no text".to_string())?;
@@ -488,7 +524,15 @@ fn segment_block(index: u32, kind: &str, plain: Vec<u8>) -> Result<Paragraph, St
                     Some((m.first()?.as_u64()? as usize, m.get(1)?.as_u64()? as usize, flag.to_owned()))
                 })
                 .collect();
-            Ok(Paragraph { index, text: t.to_owned(), kind: block.to_owned(), marks })
+            // Footnotes: `[offset, text]`.
+            let notes = v
+                .get("n")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|n| Some((n.get(0)?.as_u64()? as usize, n.get(1)?.as_str()?.to_owned())))
+                .collect();
+            Ok(Paragraph { index, text: t.to_owned(), kind: block.to_owned(), marks, notes })
         }
         other => Err(format!("a {other} segment can't be clipped")),
     }
@@ -592,8 +636,23 @@ mod tests {
     /// Text blocks 0.. of the given kinds.
     fn blocks(kinds: &[&str]) -> Vec<Paragraph> {
         kinds.iter().enumerate()
-            .map(|(i, k)| Paragraph { index: i as u32, text: format!("t{i}"), kind: k.to_string(), marks: Vec::new() })
+            .map(|(i, k)| Paragraph { index: i as u32, text: format!("t{i}"), kind: k.to_string(), marks: Vec::new(), notes: Vec::new() })
             .collect()
+    }
+
+    #[test]
+    fn footnotes_are_written_in_at_their_places_after_the_trim() {
+        let rich = r#"{"b":"p","t":"Fact and more.","m":[[5,8,"b"]],"n":[[4,"A"],[13,"B"]]}"#;
+        let mut p = vec![segment_block(0, "rich_text", rich.as_bytes().to_vec()).unwrap()];
+        add_footnotes(&mut p);
+        assert_eq!(p[0].text, "Fact [A] and more [B].");
+        assert_eq!(p[0].marks, vec![(9, 12, "b".into())]);
+
+        // a snippet keeps only the notes inside it
+        let mut s = vec![segment_block(0, "rich_text", rich.as_bytes().to_vec()).unwrap()];
+        apply_trim(&mut s, Trim { start_index: 0, start_offset: 5, end_index: 0, end_offset: 14 });
+        add_footnotes(&mut s);
+        assert_eq!(s[0].text, "and more [B].");
     }
 
     /// The indexes of the inserted lines.
@@ -775,7 +834,7 @@ mod tests {
     #[test]
     fn apply_trim_keeps_only_the_selection() {
         let ps = |v: &[(u32, &str)]| {
-            v.iter().map(|(i, t)| Paragraph { index: *i, text: t.to_string(), kind: "p".into(), marks: Vec::new() }).collect::<Vec<_>>()
+            v.iter().map(|(i, t)| Paragraph { index: *i, text: t.to_string(), kind: "p".into(), marks: Vec::new(), notes: Vec::new() }).collect::<Vec<_>>()
         };
         let texts = |v: &Vec<Paragraph>| v.iter().map(|p| p.text.clone()).collect::<Vec<_>>();
         // Inside one paragraph.
@@ -802,17 +861,18 @@ mod tests {
             text: "Revenue rose 12% this quarter.".into(),
             kind: "h2".into(),
             marks: vec![(8, 16, "b".into()), (22, 29, "i".into())],
+            notes: Vec::new(),
         }];
         apply_trim(&mut v, Trim { start_index: 2, start_offset: 8, end_index: 2, end_offset: 21 });
         assert_eq!(v[0].text, "rose 12% this");
         assert_eq!(v[0].kind, "h2");
         assert_eq!(v[0].marks, [(0, 8, "b".to_string())]); // italic fell outside the cut
         // A mark crossing the cut is clipped; offsets past the end clamp.
-        let mut w = vec![Paragraph { index: 0, text: "abcdef".into(), kind: "p".into(), marks: vec![(1, 5, "u".into())] }];
+        let mut w = vec![Paragraph { index: 0, text: "abcdef".into(), kind: "p".into(), marks: vec![(1, 5, "u".into())], notes: Vec::new() }];
         apply_trim(&mut w, Trim { start_index: 0, start_offset: 3, end_index: 0, end_offset: 99 });
         assert_eq!((w[0].text.as_str(), w[0].marks.clone()), ("def", vec![(0, 2, "u".to_string())]));
         // Marks are UTF-16 offsets: after an emoji (2 units) the next mark starts at 2.
-        let mut e = vec![Paragraph { index: 0, text: "😀bc".into(), kind: "p".into(), marks: vec![(2, 4, "b".into())] }];
+        let mut e = vec![Paragraph { index: 0, text: "😀bc".into(), kind: "p".into(), marks: vec![(2, 4, "b".into())], notes: Vec::new() }];
         apply_trim(&mut e, Trim { start_index: 0, start_offset: 2, end_index: 0, end_offset: 99 });
         assert_eq!((e[0].text.as_str(), e[0].marks.clone()), ("bc", vec![(0, 2, "b".to_string())]));
     }

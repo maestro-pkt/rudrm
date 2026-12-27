@@ -7,6 +7,7 @@
  * tiptap-pagination-plus (MIT, Romik Makavana); that plugin itself only works inside an editor.
  */
 import { PAGE_GAP, type PageGeometry, type PageText } from "../../shared/page";
+import { footnoteList, FOOTNOTE_STYLE } from "./footnotes";
 
 /**
  * The look of a paged document, for both DOMs (the editor's HTML and the viewer's blocks). The
@@ -33,6 +34,8 @@ export const PAGE_STYLE = `
 /* The element holding the pages takes no room of its own, whatever the document styles say. */
 .pg-flow > .pg-pages { margin: 0; padding: 0; }
 .pg-flow > [data-page-break] { margin: 0 !important; }
+/* ProseMirror's caret helper after a footnote; not a picture, and our CSP keeps out the sheet that hides it. */
+.pg-flow img.ProseMirror-separator, img.ProseMirror-separator { display: inline; width: 0; height: 0; margin: 0; border: 0; }
 .pg-spacer { float: left; clear: both; width: 0; height: 0; }
 .pg-gap { float: left; clear: both; position: relative; z-index: 2; background: var(--pq-paper);
   user-select: none; white-space: nowrap; overflow: hidden; }
@@ -40,12 +43,13 @@ export const PAGE_STYLE = `
 .pg-margin span { position: absolute; left: var(--pg-margin); right: var(--pg-margin); top: 50%;
   transform: translateY(-50%); text-align: center; overflow: hidden; text-overflow: ellipsis; }
 .pg-margin small { position: absolute; right: var(--pg-margin); bottom: 6px; font: 11px sans-serif; }
-.pg-band { height: ${PAGE_GAP}px; line-height: ${PAGE_GAP}px; background: var(--pq-wash); font: 11px/${PAGE_GAP}px sans-serif;
+.pg-band { box-sizing: border-box; height: ${PAGE_GAP}px; line-height: ${PAGE_GAP}px; background: var(--pq-wash); font: 11px/${PAGE_GAP}px sans-serif;
   letter-spacing: 0.3em; border-top: 1px solid var(--pq-line); border-bottom: 1px solid var(--pq-line); opacity: 0.8; }
 .pg-first, .pg-last { position: absolute; left: 0; right: 0; user-select: none; }
 .pg-first { top: 0; } .pg-last { bottom: 0; }
+.pg-last-notes { position: absolute; left: var(--pg-margin); right: var(--pg-margin); bottom: var(--pg-margin); }
 @media print { .pg-band { break-before: page; visibility: hidden; height: 0; border: 0; } }
-`;
+${FOOTNOTE_STYLE}`;
 
 /** One margin strip with its header or footer. Called by: paginate(). */
 function margin(height: number, text: string, cls: string, number = ""): HTMLElement {
@@ -84,16 +88,22 @@ export function paginate(flow: HTMLElement, pages: HTMLElement, g: PageGeometry,
   flow.style.setProperty("--pg-margin", `${g.margin}px`);
   const breaks = [...flow.querySelectorAll<HTMLElement>("[data-page-break]")];
 
+  const marks = [...flow.querySelectorAll<HTMLElement>("[data-footnote]")];
+  /** Each page's footnotes, and the height they take from its text. */
+  let notes: string[][] = [];
+  const reserve: number[] = [];
+  const list = (page: number) => footnoteList(notes[page]!, 1 + notes.slice(0, page).reduce((sum, p) => sum + (p?.length ?? 0), 0));
+
   /** The pages for `n` of them: the floats between, and the first header and last footer. */
   const build = (n: number) => {
-    const key = `${n}/${g.width}x${g.height}/${g.margin}/${text.header}/${text.footer}/${band}`;
+    const key = `${n}/${g.width}x${g.height}/${g.margin}/${text.header}/${text.footer}/${band}/${JSON.stringify([notes, reserve])}`;
     if (drawn.get(pages) === key && pages.childElementCount) return;
     drawn.set(pages, key);
     const out: HTMLElement[] = [margin(g.margin, text.header, "pg-first")];
     for (let i = 1; i < n; i++) {
       const spacer = document.createElement("div");
       spacer.className = "pg-spacer";
-      spacer.style.marginTop = `${g.contentHeight}px`;
+      spacer.style.marginTop = `${g.contentHeight - (reserve[i - 1] ?? 0)}px`;
       const gap = document.createElement("div");
       gap.className = "pg-gap";
       gap.style.width = `${g.width}px`;
@@ -101,11 +111,51 @@ export function paginate(flow: HTMLElement, pages: HTMLElement, g: PageGeometry,
       const strip = document.createElement("div");
       strip.className = "pg-band";
       strip.textContent = band;
+      if (reserve[i - 1]) {
+        const box = notes[i - 1] ? list(i - 1) : document.createElement("div");
+        box.style.height = `${reserve[i - 1]}px`;
+        gap.append(box);
+      }
       gap.append(margin(g.margin, text.footer, "pg-foot", `${i} / ${n}`), strip, margin(g.margin, text.header, "pg-head"));
       out.push(spacer, gap);
     }
     out.push(margin(g.margin, text.footer, "pg-last", `${n} / ${n}`));
+    if (notes[n - 1]) {
+      const box = list(n - 1);
+      box.classList.add("pg-last-notes");
+      out.push(box);
+    }
     pages.replaceChildren(...out);
+  };
+
+  /**
+   * Gives each page the notes whose marks are on it, and room for them. The room never shrinks,
+   * so that a mark pushed to the next page by its own note can't swing back and forth.
+   * @returns whether anything changed, and the pages need building again
+   */
+  const placeNotes = (n: number): boolean => {
+    if (!marks.length) return false;
+    const next: string[][] = [];
+    for (const mark of marks) {
+      let top = 0;
+      for (let el: HTMLElement | null = mark; el && el !== flow; el = el.offsetParent as HTMLElement | null) top += el.offsetTop;
+      const page = Math.min(n - 1, Math.max(0, Math.floor((top - g.margin) / step)));
+      (next[page] ??= []).push(mark.dataset.footnote!);
+    }
+    let changed = JSON.stringify(next) !== JSON.stringify(notes);
+    notes = next;
+    next.forEach((_, page) => {
+      const box = list(page);
+      box.style.width = `${g.contentWidth}px`;
+      pages.append(box); // measured where it will be drawn, so in the same font
+      const height = Math.min(Math.ceil(box.offsetHeight) + 8, Math.floor(g.contentHeight / 2));
+      box.remove();
+      if (height > (reserve[page] ?? 0)) {
+        reserve[page] = height;
+        changed = true;
+      }
+    });
+    return changed;
   };
 
   /** How far down the blocks reach, from the first page's top margin. */
@@ -127,7 +177,7 @@ export function paginate(flow: HTMLElement, pages: HTMLElement, g: PageGeometry,
   const limit = tooTall ? 1 : 2 * Math.ceil(reach() / g.contentHeight) + breaks.length + 1;
 
   let n = 1;
-  while (!tooTall) {
+  for (let tries = 0; !tooTall && tries < limit + 4 * marks.length + 8; tries++) {
     for (const b of breaks) b.style.height = "0px";
     build(n);
     // A page break pushes what follows to the next page's top.
@@ -135,7 +185,11 @@ export function paginate(flow: HTMLElement, pages: HTMLElement, g: PageGeometry,
       const into = (b.offsetTop - g.margin) % step;
       if (into > 0) b.style.height = `${step - into}px`;
     }
-    const needed = Math.max(1, Math.floor((reach() - 1) / step) + 1);
+    const moved = placeNotes(n);
+    const bottom = reach();
+    let needed = Math.max(1, Math.floor((bottom - 1) / step) + 1);
+    if (bottom - (needed - 1) * step > g.contentHeight - (reserve[needed - 1] ?? 0)) needed++;
+    if (needed <= n && moved) continue;
     if (needed <= n) {
       flow.style.minHeight = `${n * g.contentHeight + (n - 1) * (2 * g.margin + PAGE_GAP) + 2 * g.margin}px`;
       return n;
@@ -143,8 +197,11 @@ export function paginate(flow: HTMLElement, pages: HTMLElement, g: PageGeometry,
     if (needed > limit) break;
     n = needed;
   }
+  // one long page, with every note at its end
   for (const b of breaks) b.style.height = "0px";
+  notes = marks.length ? [marks.map((m) => m.dataset.footnote!)] : [];
+  reserve.length = 0;
   build(1);
-  flow.style.minHeight = `${g.height}px`;
+  flow.style.minHeight = `${g.height + (notes[0] ? list(0).childElementCount * 30 : 0)}px`;
   return 1;
 }

@@ -205,3 +205,61 @@ test("P8-25 a table taller than a page doesn't send the viewer adding pages for 
   expect(await gaps(), "it is shown as one column instead").toBe(0);
   expect(problems).toEqual([]);
 });
+
+test("P8-26 footnotes sit at the foot of their page, scrambled, adding nothing to the paragraph", async ({ as, problems }) => {
+  const alice = await as("alice");
+  await alice.addInitScript(() => {
+    const w = window as any;
+    w.roots = [];
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (init) { const r = attach.call(this, init); w.roots.push(r); return r; };
+  });
+  await alice.goto("/content/new");
+  const editor = alice.locator(".ProseMirror");
+  await editor.waitFor();
+  await alice.getByLabel("Title").fill(`Notes ${Date.now()}`);
+  await editor.click();
+  const addNote = async (text: string) => {
+    await alice.getByRole("button", { name: "Footnote", exact: true }).click();
+    await alice.getByLabel("Footnote text").fill(text);
+    await alice.getByRole("button", { name: "Add", exact: true }).click();
+  };
+  for (let i = 1; i <= 30; i++) {
+    await alice.keyboard.insertText(`Paragraph ${i}. ` + "The quick brown fox jumps over the lazy dog. ".repeat(i % 3 + 1));
+    if (i === 2) await addNote("First source");
+    if (i === 28) await addNote("Second source");
+    await alice.keyboard.press("Enter");
+  }
+
+  /** The notes drawn on each page, and where every paragraph starts. */
+  const layout = (inViewer: boolean) => alice.evaluate((viewer) => {
+    const flow = viewer
+      ? (window as any).roots.map((r: ShadowRoot) => r.querySelector(".pg-flow")).find(Boolean)
+      : document.querySelector(".ProseMirror.pg-flow");
+    if (!flow) return null;
+    const notes = [...flow.querySelectorAll(".pg-notes")];
+    return {
+      pages: flow.querySelectorAll(".pg-gap").length + 1,
+      notes: notes.map((n: any) => [...n.children].map((p: any) => `${p.dataset.number}:${p.textContent.length}`)),
+      tops: [...flow.querySelectorAll(":scope > p")].filter((p: any) => p.textContent.trim()).map((p: any) => p.offsetTop),
+    };
+  }, inViewer);
+  await expect.poll(async () => (await layout(false))?.notes.flat()).toEqual(["1:12", "2:13"]);
+  await alice.waitForTimeout(300);
+  const written = (await layout(false))!;
+  expect(written.pages).toBeGreaterThanOrEqual(2);
+  expect(written.notes, "each on its own page").toHaveLength(2);
+
+  const id = await protect(alice);
+  await alice.goto(`/viewer/${id}`);
+  await expect.poll(() => layout(true)).toEqual(written);
+  const seen = await alice.evaluate(() => {
+    const root = (window as any).roots.find((r: ShadowRoot) => r.querySelector(".pg-flow"));
+    const marked = root.querySelector("[data-footnote]").parentElement;
+    return { plain: root.textContent.includes("source"), paragraph: marked.textContent.length };
+  });
+  expect(seen.plain, "notes are scrambled like the text").toBe(false);
+  expect(seen.paragraph).toBe(("Paragraph 2. " + "The quick brown fox jumps over the lazy dog. ".repeat(3)).trim().length);
+  await alice.screenshot({ path: test.info().outputPath("p8-26-viewer.png"), fullPage: true });
+  expect(problems).toEqual([]);
+});

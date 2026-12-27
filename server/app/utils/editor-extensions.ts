@@ -113,3 +113,17 @@ export const Pages = Extension.create<{ current: () => PageInput | null }>({
     })];
   },
 });
+
+/** A footnote's mark: an empty inline element that carries the note (utils/footnotes.ts). */
+export const Footnote = Node.create({
+  name: "footnote",
+  group: "inline",
+  inline: true,
+  atom: true,
+  addAttributes: () => ({
+    text: { default: "", parseHTML: (el) => el.getAttribute("data-footnote"), renderHTML: (a) => ({ "data-footnote": a.text, title: a.text }) },
+  }),
+  // before Superscript, which would take any <sup>
+  parseHTML: () => [{ tag: "sup[data-footnote]", priority: 100 }],
+  renderHTML: ({ HTMLAttributes }) => ["sup", HTMLAttributes],
+});

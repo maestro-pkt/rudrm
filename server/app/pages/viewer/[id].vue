@@ -56,6 +56,7 @@
 import { attestDevice, deviceStatusViaExtension, extensionPresent, hostInfo, inProtectedViewer, launchProtectedViewerLink, openInBrowserViaBridge, openProtectedViewer, protectedViewerLink } from "~/utils/drm-extension";
 import { sideText, watermarkStyle } from "~/utils/text-watermark";
 import { PAGE_STYLE, paginate } from "~/utils/paginate";
+import { footnoteList, FOOTNOTE_STYLE } from "~/utils/footnotes";
 import { pageGeometry, type PageSetup, type PageText } from "../../../shared/page";
 import type { Block } from "~/utils/annotations/anchors";
 import { createAnnotator, type Annotator } from "~/utils/annotations/annotator";
@@ -652,7 +653,7 @@ type DocBlock = { index: number; segs: SegmentMeta[]; el?: HTMLElement; ctx?: Ca
 /** [table, row, column, column span, row span, header, width] - server/utils/document.ts BlockAttrs. */
 type TableCell = [number, number, number, number, number, number, number];
 /** A text block's decrypted JSON (server/utils/document.ts RichText). */
-type RichText = { b: string; t: string; m: [number, number, string][]; a?: { al?: string; lh?: number; in?: number; brk?: 1; cell?: TableCell } };
+type RichText = { b: string; t: string; m: [number, number, string][]; n?: [number, string][]; a?: { al?: string; lh?: number; in?: number; brk?: 1; cell?: TableCell } };
 let docBlocks: DocBlock[] = [];
 
 /**
@@ -694,6 +695,7 @@ function layoutDocument() {
   shadow.append(style);
   const g = geometry.value;
   if (!g) {
+    style.textContent += FOOTNOTE_STYLE;
     textBody.append(root);
     return;
   }
@@ -790,7 +792,16 @@ async function renderRichText(b: DocBlock, plaintext: Uint8Array) {
   el.dataset.segmentIndex = String(b.segs[0].segmentIndex);
   el.style.userSelect = "text";
   // Split the text at every mark boundary; each piece gets the marks covering it.
-  const cuts = [...new Set([0, rt.t.length, ...rt.m.flatMap(([s, e]) => [s, e])])].sort((x, y) => x - y);
+  const cuts = [...new Set([0, rt.t.length, ...rt.m.flatMap(([s, e]) => [s, e]), ...(rt.n ?? []).map(([at]) => at)])].sort((x, y) => x - y);
+  /** The footnote marks at one place; they hold no text of their own. */
+  const marksAt = (at: number) => {
+    for (const [, note] of (rt.n ?? []).filter(([where]) => where === at)) {
+      const sup = document.createElement("sup");
+      sup.dataset.footnote = scrambleText(note);
+      el.appendChild(sup);
+    }
+  };
+  marksAt(0);
   for (let i = 0; i < cuts.length - 1; i++) {
     const [s, e] = [cuts[i], cuts[i + 1]];
     if (e <= s) continue;
@@ -798,6 +809,7 @@ async function renderRichText(b: DocBlock, plaintext: Uint8Array) {
     span.textContent = scrambleText(rt.t.slice(s, e));
     for (const [ms, me, f] of rt.m) if (ms <= s && me >= e) applyMark(span, f);
     el.appendChild(span);
+    marksAt(e);
   }
   const a = rt.a ?? {};
   if (a.al) el.style.textAlign = a.al;
@@ -815,6 +827,15 @@ async function renderRichText(b: DocBlock, plaintext: Uint8Array) {
     brk.dataset.pageBreak = ""; // paginate() gives it the height that reaches the next page
     el.before(brk);
   }
+}
+
+/** Puts an unpaged document's footnotes after its last block. Called by: renderAll(). */
+function listFootnotes() {
+  const root = shadow?.querySelector(".doc");
+  const marks = [...(root?.querySelectorAll<HTMLElement>("[data-footnote]") ?? [])];
+  root?.querySelector(":scope > .pg-notes")?.remove();
+  if (marks.length) root!.append(footnoteList(marks.map((m) => m.dataset.footnote!), 1));
+  root?.classList.toggle("has-footnotes", !!marks.length);
 }
 
 /** One mark's look on a span of a document block. Called by: renderRichText(). */
@@ -947,6 +968,8 @@ async function renderAll(fromCache: boolean) {
   if (gen !== renderGen) return;
   if (isDoc) {
     buildTables();
+    // without pages, the footnotes come at the end; with them, paginate() places them
+    if (!geometry.value) listFootnotes();
     await document.fonts.ready; // the session fonts decide where lines wrap
     if (gen !== renderGen) return;
     repage();

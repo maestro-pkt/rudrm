@@ -50,6 +50,8 @@ export interface RichText {
   t: string;
   m: [number, number, Mark][];
   a?: BlockAttrs;
+  /** Footnotes: where in `t` (UTF-16) each one is marked, and what it says. */
+  n?: [number, string][];
 }
 /** One document block in reading order: either a rich-text block or an image's tiles. */
 export type DocBlock =
@@ -66,6 +68,8 @@ export type DocBlock =
 export const DOC_LIMITS = {
   /** Cells covered by all tables together, spans included. */
   maxTableArea: 20_000,
+  maxFootnotes: 200,
+  maxFootnoteChars: 1000,
   /** Formatting runs collected for one paragraph. */
   maxBlockMarks: 5_000,
   maxHtmlBytes: 40 * 1024 * 1024,
@@ -171,6 +175,7 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
   let pageBreak = false;
   let listDepth = 0;
   let tables = 0;
+  let footnotes = 0;
   let gridArea = 0; // over every table: spans multiply, so they are counted before they are filled
   // The table cell being walked: `row` is shared by its row's cells, and `empty` until one has a block.
   let cell: { at: NonNullable<BlockAttrs["cell"]>; row: { empty: boolean }; empty: boolean } | null = null;
@@ -187,6 +192,7 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
       const m = cur.m
         .map(([s, e, f]) => [Math.max(0, s - lead), Math.min(t.length, e - lead), f] as [number, number, Mark])
         .filter(([s, e]) => e > s);
+      const n = cur.n?.map(([at, note]) => [Math.min(t.length, Math.max(0, at - lead)), note] as [number, string]);
       if (t.length > DOC_LIMITS.maxBlockChars) throw new DocumentError(`a paragraph is over ${DOC_LIMITS.maxBlockChars} characters`);
       let b = cur.b;
       const a: BlockAttrs = { ...cur.a };
@@ -197,7 +203,7 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
       }
       if (pageBreak) a.brk = 1;
       pageBreak = false;
-      blocks.push({ kind: "text", text: { b, t, m: mergeMarks(m), ...(Object.keys(a).length ? { a } : {}) } });
+      blocks.push({ kind: "text", text: { b, t, m: mergeMarks(m), ...(Object.keys(a).length ? { a } : {}), ...(n ? { n } : {}) } });
       if (blocks.length > DOC_LIMITS.maxBlocks) throw new DocumentError(`the document has over ${DOC_LIMITS.maxBlocks} blocks`);
     }
     cur = null;
@@ -282,6 +288,15 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
       return;
     }
     if (tag === "br") return append("\n", marks, true);
+    const note = attr(n, "data-footnote")?.trim();
+    if (note !== undefined) {
+      if (!note) return;
+      if (note.length > DOC_LIMITS.maxFootnoteChars) throw new DocumentError(`a footnote is over ${DOC_LIMITS.maxFootnoteChars} characters`);
+      if (++footnotes > DOC_LIMITS.maxFootnotes) throw new DocumentError(`the document has over ${DOC_LIMITS.maxFootnotes} footnotes`);
+      cur ??= { b: curType, t: "", m: [], a: curAttrs };
+      (cur.n ??= []).push([cur.t.length, note]);
+      return;
+    }
     if (attr(n, "data-page-break") !== undefined) {
       flush();
       pageBreak = true;

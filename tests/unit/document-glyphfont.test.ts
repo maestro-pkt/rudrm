@@ -189,3 +189,17 @@ describe("document limits on formatting (T-31)", () => {
     await expect(texts(html)).rejects.toThrow(/formatting/);
   });
 });
+
+describe("footnotes", () => {
+  const note = (t: string) => `<sup data-footnote="${t}"></sup>`;
+
+  it("keeps each note with its paragraph, at its place, outside the text", async () => {
+    const [b] = await texts(`<p>  Fact${note("Source A")} and more${note("Source B")}.</p>`) as any[];
+    expect(b.text).toEqual({ b: "p", t: "Fact and more.", m: [], n: [[4, "Source A"], [13, "Source B"]] });
+  });
+
+  it("refuses an over-long note or too many of them", async () => {
+    await expect(texts(`<p>x${note("n".repeat(1001))}</p>`)).rejects.toThrow(/footnote/);
+    await expect(texts(`<p>x${note("n").repeat(201)}</p>`)).rejects.toThrow(/footnote/);
+  });
+});

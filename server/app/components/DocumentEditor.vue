@@ -22,7 +22,7 @@ import { TableKit } from "@tiptap/extension-table";
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import type { DraftSession } from "~/utils/draft-sync";
-import { BlockStyle, PageBreak, Pages } from "~/utils/editor-extensions";
+import { BlockStyle, Footnote, PageBreak, Pages } from "~/utils/editor-extensions";
 import { PAGE_STYLE } from "~/utils/paginate";
 import { PAGE_TEXT_MAX, type PageInput } from "../../shared/page";
 
@@ -37,6 +37,8 @@ const CARETS = ["#c0392b", "#2e86c1", "#1e8449", "#8e44ad", "#b9770e", "#117a65"
 const page = defineModel<PageInput | null>("page", { required: true });
 // As an element, not a <style> block: scoped CSS would not reach ProseMirror's own DOM.
 useHead({ style: [{ innerHTML: PAGE_STYLE }] });
+// Without pages the marks are still numbered.
+
 
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 const picker = ref<HTMLInputElement | null>(null);
@@ -61,6 +63,7 @@ const editor = useEditor({
     TableKit.configure({ table: { resizable: true } }),
     BlockStyle,
     PageBreak,
+    Footnote,
     Pages.configure({ current: () => page.value }),
     Image.configure({ allowBase64: true }),
     FileHandler.configure({
@@ -128,6 +131,18 @@ function setTextStyle(key: "fontFamily" | "fontSize", value: string) {
 }
 const linking = ref(false);
 const linkAddress = ref("");
+const noting = ref(false);
+const noteText = ref("");
+/** Adds a footnote at the cursor, or changes the selected one (empty removes it). Called by: its form. */
+function applyFootnote() {
+  const e = editor.value!;
+  const text = noteText.value.trim();
+  const chain = e.chain().focus();
+  if (e.isActive("footnote")) (text ? chain.updateAttributes("footnote", { text }) : chain.deleteSelection()).run();
+  else if (text) chain.insertContentAt(e.state.selection.to, { type: "footnote", attrs: { text } }).run();
+  noting.value = false;
+}
+
 /** Puts the typed address on the selection, or takes the link off. Called by: the link form. */
 function applyLink() {
   const chain = editor.value!.chain().focus().extendMarkRange("link");
@@ -165,6 +180,7 @@ const GROUPS = [
   [
     { text: "Image", name: "Add an image", run: () => picker.value?.click() },
     { text: "Table", name: "Add a table", run: (e: Editor) => e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
+    { text: "Footnote", name: "Footnote", run: (e: Editor) => { noteText.value = e.getAttributes("footnote").text ?? ""; noting.value = !noting.value; } },
     { text: "Page break", name: "Page break", run: (e: Editor) => e.chain().focus().setPageBreak().run() },
     { text: "Undo", name: "Undo", run: (e: Editor) => e.chain().focus().undo().run() },
     { text: "Redo", name: "Redo", run: (e: Editor) => e.chain().focus().redo().run() },
@@ -212,6 +228,10 @@ const TABLE_ACTIONS = [
         <input v-model="linkAddress" type="url" class="link" aria-label="Link address" placeholder="https://…">
         <button type="submit" title="Set the link (empty removes it)">Set</button>
       </form>
+      <form v-if="noting" class="group" @submit.prevent="applyFootnote">
+        <input v-model="noteText" maxlength="1000" class="link" aria-label="Footnote text" placeholder="Footnote">
+        <button type="submit" title="Add the footnote (empty removes a selected one)">Add</button>
+      </form>
       <input ref="picker" type="file" :accept="IMAGE_TYPES.join(',')" multiple hidden @change="onPicked">
     </div>
     <div class="bar setup" role="group" aria-label="Page setup">
@@ -245,6 +265,8 @@ const TABLE_ACTIONS = [
   padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--pq-line); background: var(--pq-paper);
 }
 .group { display: flex; gap: 0.2rem; }
+.page :deep(.ProseMirror) { counter-reset: footnote; }
+.page :deep([data-footnote].ProseMirror-selectednode) { outline: 2px solid var(--pq-gold); }
 .page :deep(.collaboration-carets__caret) { border-left: 2px solid; margin: 0 -1px; position: relative; pointer-events: none; }
 .page :deep(.collaboration-carets__label) { position: absolute; left: -1px; bottom: 100%; padding: 0 4px; border-radius: 3px 3px 3px 0; color: #fff; font: 600 11px/1.5 sans-serif; white-space: nowrap; user-select: none; }
 .setup { position: static; }
