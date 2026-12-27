@@ -13,6 +13,8 @@ TODO:
 - [ ] set up push from forgejo to github
 - ~~[ ] make github create the static landing page/docs site.~~
 
+- [ ] study the research papers in the research directory and brainstorm if there are concepts that would benefit rudrm
+
 ---
 
 - [x] we own rudrm.org, so set it up behind traefik and add a cloudflare tunnel for it.
@@ -171,6 +173,8 @@ Opened in the RUDRM protected viewer. Look for its window." That message isn't t
 
 - [ ] in /content/new add a select all button for the Tier-D and Tier-E privileges.
 - [ ] notifications of devices waiting for approval isn't bubbling up like requests do.
+- [ ] when creating new content, if the user doesn't share the content with anyone, add a warning to confirm that was their intention.
+- [ ] nofity when new content has been shared with me and if there is content that I haven't looked at.
 
 ## viewer
 
@@ -189,7 +193,8 @@ Opened in the RUDRM protected viewer. Look for its window." That message isn't t
 - [x] the protected viewer shouldn't show all of the app's options (my content, new item, shared with me, requests, admin) because those belong in the browser. Move the other buttons up to the top row of the toolbar.
 
 - [ ] Copy failed: a clip can carry at most 10 pictures; this has X
-- [ ] Add the userid to the top/bottom of the page so the userid forms a ring around the content.
+- [x] Add the userid "watermark" to the top/bottom of the page so the userid forms a ring around the content.
+- [x] move the annotation menu below the metadata and the browser extension warning.
 
 ## agent
 
