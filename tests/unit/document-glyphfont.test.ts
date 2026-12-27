@@ -208,3 +208,15 @@ describe("footnotes", () => {
     await expect(texts(`<p>x${note("n").repeat(201)}</p>`)).rejects.toThrow(/footnote/);
   });
 });
+
+describe("suggested changes (T-49)", () => {
+  it.each([
+    '<p>a <ins data-change-id="1">new</ins></p>',
+    '<p>a <del data-change-id="1">old</del></p>',
+    '<p><span data-format-change="true" data-change-id="1"><strong>a</strong></span></p>',
+    '<p data-tracked="[{&quot;id&quot;:&quot;1&quot;}]">a</p>',
+    '<table><tbody><tr><td><p><del data-change-id="1">x</del></p></td></tr></tbody></table>',
+  ])("refuses a document with an unresolved one: %s", async (html) => {
+    await expect(texts(html)).rejects.toThrow(/suggest/);
+  });
+});

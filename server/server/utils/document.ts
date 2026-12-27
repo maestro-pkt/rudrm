@@ -144,6 +144,9 @@ function blockAttrs(n: Node): BlockAttrs {
 }
 
 /** Thrown for any document the allowlist rejects (linked image, oversize, bad image, ...); routes answer 400. */
+/** What tiptap-track-changes leaves on an unresolved suggestion. */
+const SUGGESTION_ATTRS = new Set(["data-change-id", "data-format-change", "data-tracked"]);
+
 export class DocumentError extends Error {}
 
 /** A parse5 node, narrowed to the fields the allowlist walk reads. */
@@ -168,6 +171,12 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
     throw new DocumentError(`the document is over ${DOC_LIMITS.maxHtmlBytes / 1024 / 1024} MB`);
   }
   const root = parseFragment(html) as unknown as Node;
+  // Before anything else: the text a suggestion deletes must not end up in the protected item.
+  for (const stack = [root]; stack.length;) {
+    const node = stack.pop()!;
+    if (node.attrs?.some((x) => SUGGESTION_ATTRS.has(x.name))) throw new DocumentError("accept or reject every suggested change first");
+    for (const child of node.childNodes ?? []) stack.push(child);
+  }
   const blocks: (DocBlock | { kind: "pending-image"; data: string })[] = [];
   let cur: RichText | null = null;
   let curType: BlockType = "p";

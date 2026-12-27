@@ -35,6 +35,7 @@ const busy = ref(false);
 const error = ref("");
 const session = useSession();
 const writer = computed(() => (session.value?.signedIn ? session.value.displayName : ""));
+const writerId = computed(() => (session.value?.signedIn ? session.value.email : ""));
 const { draft, draftId, seed, loading, mayProtect, draftError, startDraft, forget } = useDraft(title, html, page);
 
 // What the editor holds, counted the way the server will split it.
@@ -59,6 +60,7 @@ const contentProblems = computed(() => {
   const out: string[] = [];
   if (!title.value.trim()) out.push("Give it a title.");
   if (stats.value.blocks + stats.value.images === 0) out.push("Write something, or add an image.");
+  if (/<[^>]+ data-(change-id|format-change|tracked)=/.test(html.value)) out.push("Accept or reject every suggested change first.");
   if (stats.value.linked) out.push("Some images are links to other sites. Linked images can't be protected: download them and add them with the image button.");
   if (stats.value.images > 30) out.push(`Too many images: this document has ${stats.value.images}, but a document can hold at most 30 images. Remove ${stats.value.images - 30} and try again.`);
   if (stats.value.bytes > MAX_MB * 1024 * 1024) out.push(`The document is over ${MAX_MB} MB. Use smaller images.`);
@@ -134,7 +136,7 @@ async function create() {
             <div class="pq-field gap">
               <label id="body-label">Content</label>
               <p v-if="draftId && !draft" class="pq-muted">{{ loading ? "Opening the draft…" : "The draft could not be opened." }}</p>
-              <DocumentEditor v-else :key="draftId" v-model="html" v-model:page="page" :draft="draft" :seed="seed" :writer="writer" labelledby="body-label" />
+              <DocumentEditor v-else :key="draftId" v-model="html" v-model:page="page" :draft="draft" :seed="seed" :writer="writer" :writer-id="writerId" labelledby="body-label" />
               <small>
                 Write or paste text, and add pictures with the Image button. Each paragraph and each
                 image is encrypted on its own, so you can share single parts later. Now: {{ describe }}.

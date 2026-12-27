@@ -3,7 +3,15 @@
  * Two people co-writing a draft in a real browser, then its owner protecting it
  * (site/verify/test-plan.md phase 20). Runs with `npm run test:e2e` in tests/.
  */
+import type { Locator } from "@playwright/test";
 import { api, expect, test } from "./fixtures";
+
+/** The words under one kind of suggestion, without the other writer's caret label inside them. */
+const marked = (editor: Locator, tag: string) => editor.locator(`${tag}[data-change-id]`).evaluateAll((els) => els.map((el) => {
+  const copy = el.cloneNode(true) as Element;
+  copy.querySelectorAll(".collaboration-carets__caret").forEach((c) => c.remove());
+  return copy.textContent!.replace(/\u2060/g, "");
+}));
 
 test("P20-10 and P20-11 two people write one draft, and only its owner protects it", async ({ as, problems }) => {
   const title = `Co-written ${Date.now()}`;
@@ -93,5 +101,48 @@ test("P20-12 a comment on selected words shows to the other writer, is resolved,
   await alice.getByRole("button", { name: "Create anyway" }).click();
   expect((await made).postDataJSON().html).not.toContain("Is this right?");
   await alice.waitForURL(/\/content\/[0-9a-f-]{36}$/);
+  expect(problems.filter((p) => !p.includes("404"))).toEqual([]);
+});
+
+test("P20-13 suggestions show to the other writer, block Protect until decided, and deleted words stay out", async ({ as, problems }) => {
+  const title = `Suggested ${Date.now()}`;
+  const alice = await as("alice");
+  const bob = await as("bob");
+  await alice.goto("/content/new");
+  const a = alice.locator(".ProseMirror");
+  await a.waitFor();
+  await alice.getByLabel("Title").fill(title);
+  await a.click();
+  await alice.keyboard.type("Keep this. secretword");
+  await alice.getByRole("button", { name: "Co-write as a draft" }).click();
+  await alice.getByRole("combobox", { name: "Person to invite" }).click();
+  await alice.getByRole("option", { name: /^Bob/ }).click();
+  await alice.getByRole("button", { name: "Invite" }).click();
+  await expect(alice.getByRole("list", { name: "Co-writers" })).toContainText("Bob");
+
+  await bob.goto("/content");
+  await bob.getByRole("link", { name: title }).click();
+  const b = bob.locator(".ProseMirror");
+  await expect(b).toContainText("secretword");
+  await bob.getByRole("button", { name: "Suggest changes" }).click();
+  await b.click();
+  await bob.keyboard.press("Control+End");
+  await bob.waitForTimeout(300);
+  for (let i = 0; i < "secretword".length; i++) await bob.keyboard.press("Backspace");
+  await bob.keyboard.type("public");
+
+  // nothing is gone or plain until someone decides
+  await expect.poll(async () => (await marked(a, "del")).join("")).toBe("secretword");
+  await expect.poll(async () => (await marked(a, "ins")).join("")).toBe("public");
+  const list = alice.getByRole("list", { name: "Suggested changes" });
+  await expect(list).toContainText("Bob");
+  await expect(list.getByRole("listitem"), "one deletion and one insertion, not one per key").toHaveCount(2);
+  await expect(alice.getByRole("button", { name: "Next: rules" })).toBeDisabled();
+
+  await alice.getByRole("button", { name: "Accept all" }).click();
+  await expect(b.locator("[data-change-id]")).toHaveCount(0);
+  await expect(b).toContainText("Keep this. public");
+  await expect(b).not.toContainText("secretword");
+  await expect(alice.getByRole("button", { name: "Next: rules" })).toBeEnabled();
   expect(problems.filter((p) => !p.includes("404"))).toEqual([]);
 });

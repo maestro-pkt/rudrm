@@ -23,6 +23,7 @@ import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import type { DraftSession } from "~/utils/draft-sync";
 import { Comment } from "~/utils/comment-mark";
+import { TrackChangesExtension } from "tiptap-track-changes";
 import { BlockStyle, Footnote, PageBreak, Pages } from "~/utils/editor-extensions";
 import { PAGE_STYLE } from "~/utils/paginate";
 import { PAGE_TEXT_MAX, type PageInput } from "../../shared/page";
@@ -32,7 +33,7 @@ const model = defineModel<string>({ required: true });
  * `draft`: a co-written document, whose text the editor shares; `seed` fills one just started;
  * `writer` is the name on this person's caret. A change of draft needs a new editor (`:key`).
  */
-const props = defineProps<{ labelledby: string; draft?: DraftSession | null; seed?: string; writer?: string }>();
+const props = defineProps<{ labelledby: string; draft?: DraftSession | null; seed?: string; writer?: string; writerId?: string }>();
 const CARETS = ["#c0392b", "#2e86c1", "#1e8449", "#8e44ad", "#b9770e", "#117a65"];
 /** The page setup with header and footer; null = one continuous column. */
 const page = defineModel<PageInput | null>("page", { required: true });
@@ -51,6 +52,7 @@ const editor = useEditor({
     // A shared document has its own undo, which takes back only your own changes.
     StarterKit.configure({ heading: { levels: [1, 2, 3] }, horizontalRule: false, link: { openOnClick: false }, ...(props.draft ? { undoRedo: false } : {}) }),
     ...(props.draft ? [
+      TrackChangesExtension.configure({ author: { id: props.writerId ?? "", name: props.writer ?? "", color: CARETS[props.draft.doc.clientID % CARETS.length]! } }),
       Collaboration.configure({ document: props.draft.doc }),
       CollaborationCaret.configure({ provider: props.draft, user: { name: props.writer ?? "", color: CARETS[props.draft.doc.clientID % CARETS.length] } }),
     ] : []),
@@ -257,6 +259,7 @@ const TABLE_ACTIONS = [
       </template>
     </div>
     <EditorContent :editor="editor" class="page" :aria-labelledby="labelledby" role="group" />
+    <DraftSuggestions v-if="draft && editor" :editor="editor" />
     <DraftComments v-if="draft && editor" :draft="draft" :editor="editor" />
   </div>
 </template>
@@ -268,6 +271,9 @@ const TABLE_ACTIONS = [
   padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--pq-line); background: var(--pq-paper);
 }
 .group { display: flex; gap: 0.2rem; }
+.page :deep(ins[data-change-id]) { color: #1e8449; text-decoration: underline; }
+.page :deep(del[data-change-id]) { color: #c0392b; text-decoration: line-through; }
+.page :deep([data-format-change]) { border-bottom: 2px dotted #8e44ad; }
 .page :deep([data-comment]) { background: color-mix(in srgb, var(--pq-gold) 35%, transparent); }
 .page :deep(.ProseMirror) { counter-reset: footnote; }
 .page :deep([data-footnote].ProseMirror-selectednode) { outline: 2px solid var(--pq-gold); }
