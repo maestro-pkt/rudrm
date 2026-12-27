@@ -3,7 +3,7 @@
 // (not a device cert) - see server/middleware/mtls.ts.
 import { parsePage } from "../../shared/page";
 import { drafts } from "../db/schema";
-import { draftPeople, findDraft } from "../utils/drafts";
+import { draftEveryone, findDraft } from "../utils/drafts";
 import { publish } from "../utils/events";
 import { randomUUID } from "node:crypto";
 import { createError, defineEventHandler, readBody } from "h3";
@@ -200,7 +200,7 @@ export default defineEventHandler(async (event) => {
   }
 
   const draft = body.draftId ? await findDraft(body.draftId, mtls.userId, true) : undefined;
-  const draftReaders = draft ? await draftPeople(draft.id, draft.ownerId) : [];
+  const draftReaders = draft ? await draftEveryone(draft.id, draft.ownerId) : [];
 
   // Segment before writing any DB rows - a bad image shouldn't leave a
   // half-created content item behind.

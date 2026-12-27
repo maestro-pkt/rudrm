@@ -60,6 +60,15 @@ export async function draftPeople(id: string, ownerId: string): Promise<string[]
   return rows.filter((_, i) => allowed[i]).map((u) => u.id);
 }
 
+/**
+ * The owner and everyone ever invited and not removed, allowed in or not: who hears that a draft
+ * is gone. That push carries only its id, and a page left open should close.
+ */
+export async function draftEveryone(id: string, ownerId: string): Promise<string[]> {
+  const rows = await db.select({ userId: draftMembers.userId }).from(draftMembers).where(eq(draftMembers.draftId, id));
+  return [ownerId, ...rows.map((r) => r.userId)];
+}
+
 /** The members with their names, for the draft page. */
 export async function draftMembersOf(id: string) {
   return db.select({ userId: users.id, email: users.email, displayName: users.displayName })
