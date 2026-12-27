@@ -5,7 +5,7 @@
  */
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { FIXTURES } from "../lib/drm.mjs";
+import { FIXTURES, fixture, http } from "../lib/drm.mjs";
 import { api, expect, test } from "./fixtures";
 
 /** Goes through the other steps and creates the item. Returns its id. */
@@ -177,5 +177,31 @@ test("P8-24 pages: editor and viewer break in the same places, with header, foot
   expect(margins.header).toHaveLength("Quarterly report".length);
   expect(margins.plain, "the header is scrambled like the text").toBe(false);
   await alice.screenshot({ path: test.info().outputPath("p8-24-viewer.png") });
+  expect(problems).toEqual([]);
+});
+
+test("P8-25 a table taller than a page doesn't send the viewer adding pages for ever", async ({ as, problems }) => {
+  const rows = Array.from({ length: 60 }, (_, i) => `<tr><td><p>row ${i}</p></td><td><p>cell</p></td></tr>`).join("");
+  const made = await http("alice", "POST", "/api/content", fixture("text-basic.json", {
+    title: `Tall table ${Date.now()}`, contentType: "document", text: undefined, recipients: [],
+    html: `<p>before</p><table><tbody>${rows}</tbody></table><p>after</p>`,
+    page: { size: "a4", landscape: false, margin: "normal", header: "", footer: "" },
+  }));
+  expect(made.status).toBe(200);
+  const alice = await as("alice");
+  await alice.addInitScript(() => {
+    const w = window as any;
+    w.roots = [];
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (init) { const r = attach.call(this, init); w.roots.push(r); return r; };
+  });
+  await alice.goto(`/viewer/${(made.data as any).id}`);
+  const gaps = () => alice.evaluate(() => {
+    const flow = (window as any).roots.map((r: ShadowRoot) => r.querySelector(".pg-flow")).find(Boolean);
+    return flow?.querySelector(".table") ? flow.querySelectorAll(".pg-gap").length : -1;
+  });
+  await expect.poll(gaps).toBeGreaterThanOrEqual(0);
+  await alice.waitForTimeout(500);
+  expect(await gaps(), "it is shown as one column instead").toBe(0);
   expect(problems).toEqual([]);
 });

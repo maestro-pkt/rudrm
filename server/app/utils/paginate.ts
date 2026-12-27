@@ -108,8 +108,26 @@ export function paginate(flow: HTMLElement, pages: HTMLElement, g: PageGeometry,
     pages.replaceChildren(...out);
   };
 
+  /** How far down the blocks reach, from the first page's top margin. */
+  const reach = () => {
+    let bottom = 0;
+    for (const el of flow.children as HTMLCollectionOf<HTMLElement>) {
+      if (el !== pages) bottom = Math.max(bottom, el.offsetTop + el.offsetHeight - g.margin);
+    }
+    return bottom;
+  };
+
+  // A table or picture can't be split. One taller than a page would be pushed past every gap, so
+  // such a document is shown as one long page instead; the same is the answer to any other layout
+  // that keeps asking for more pages.
+  for (const b of breaks) b.style.height = "0px";
+  build(1);
+  const tooTall = [...flow.children as HTMLCollectionOf<HTMLElement>]
+    .some((el) => el.matches(".table, .tableWrapper, table, .pic, img") && el.offsetHeight > g.contentHeight);
+  const limit = tooTall ? 1 : 2 * Math.ceil(reach() / g.contentHeight) + breaks.length + 1;
+
   let n = 1;
-  for (let tries = 0; tries < 500; tries++) {
+  while (!tooTall) {
     for (const b of breaks) b.style.height = "0px";
     build(n);
     // A page break pushes what follows to the next page's top.
@@ -117,14 +135,16 @@ export function paginate(flow: HTMLElement, pages: HTMLElement, g: PageGeometry,
       const into = (b.offsetTop - g.margin) % step;
       if (into > 0) b.style.height = `${step - into}px`;
     }
-    let bottom = 0;
-    for (const el of flow.children as HTMLCollectionOf<HTMLElement>) {
-      if (el !== pages) bottom = Math.max(bottom, el.offsetTop + el.offsetHeight - g.margin);
+    const needed = Math.max(1, Math.floor((reach() - 1) / step) + 1);
+    if (needed <= n) {
+      flow.style.minHeight = `${n * g.contentHeight + (n - 1) * (2 * g.margin + PAGE_GAP) + 2 * g.margin}px`;
+      return n;
     }
-    const needed = Math.max(1, Math.floor((bottom - 1) / step) + 1);
-    if (needed <= n) break;
+    if (needed > limit) break;
     n = needed;
   }
-  flow.style.minHeight = `${n * g.contentHeight + (n - 1) * (2 * g.margin + PAGE_GAP) + 2 * g.margin}px`;
-  return n;
+  for (const b of breaks) b.style.height = "0px";
+  build(1);
+  flow.style.minHeight = `${g.height}px`;
+  return 1;
 }
