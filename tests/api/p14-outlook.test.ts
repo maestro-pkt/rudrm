@@ -128,4 +128,12 @@ describe("P14 protected clips in email", () => {
     }
     expectStatus(await read("alice", `${id}:whole`, `${id}:0-0`), 401, "signature does not verify");
   });
+
+  it("P14-09 the lease names the reader, not the sender, by user number", async () => {
+    const res = await read("alice", `${id}:0-0`);
+    expectStatus(res, 200);
+    const l = await clipLease(dev, deviceKeyFor(), res.data.licenseId, [res.data.segments[0].segmentId]);
+    expect(l.userNumber).toBe(psql(`select user_number from users where email = '${emails.alice()}'`));
+    expect(l.userNumber).toMatch(/^[1-9][0-9]{6}$/);
+  });
 });

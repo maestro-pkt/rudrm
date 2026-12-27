@@ -8,7 +8,7 @@
 import { eq } from "drizzle-orm";
 import { createError, defineEventHandler, readBody } from "h3";
 import { db } from "../../db";
-import { clipGrants } from "../../db/schema";
+import { clipGrants, users } from "../../db/schema";
 import { authenticateClipCaller } from "../../utils/clip-caller";
 import { leaseRequestDigest, type DeviceSignedFields } from "../../utils/device-auth";
 import { issueLease, validateLeaseFields, type LeaseRequestFields } from "../../utils/lease-core";
@@ -31,10 +31,12 @@ const clipLeasePurpose = (body: LeaseRequestFields) => `clip-lease\n${body.licen
  * device signature binding license/KEM/segments/previous lease), the same
  * checks as a browser lease (utils/lease-core.ts), plus the license must be
  * device-bound by that device and segments stay inside the clipped range.
- * Returns the grant's trim offsets on every lease (from the grant row).
+ * Returns the grant's trim offsets on every lease (from the grant row), and the caller's user
+ * number, which rudrm-agent writes into the clipped text.
  *
  * Called by: open() in agent/src/clip.rs, each time a clip is shown or renewed.
- * @returns issueLease()'s answer plus `trim`: the snippet's text offsets, or null for whole segments.
+ * @returns issueLease()'s answer plus `trim`: the snippet's text offsets, or null for whole segments, and
+ *   `userNumber`: the authenticated caller's 7-digit number.
  * @throws 404 no clip for this license, 403 redeemed by another device; the rest from
  *   authenticateClipCaller() and issueLease().
  */
@@ -63,5 +65,7 @@ export default defineEventHandler(async (event) => {
     grant.rangeKind === "range" && grant.rangeStartOffset !== null && grant.rangeEndOffset !== null
       ? { startIndex: grant.rangeStart!, startOffset: grant.rangeStartOffset, endIndex: grant.rangeEnd!, endOffset: grant.rangeEndOffset }
       : null;
-  return { ...lease, trim };
+  // The viewer's number, never anything from the body: it names who is looking.
+  const [viewer] = await db.select({ userNumber: users.userNumber }).from(users).where(eq(users.id, user.userId)).limit(1);
+  return { ...lease, trim, userNumber: viewer?.userNumber };
 });

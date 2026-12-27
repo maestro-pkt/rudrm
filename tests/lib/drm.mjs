@@ -756,7 +756,7 @@ export async function clipLease(deviceId, key, licenseId, segmentIds, previousLe
     ...fields, licenseId, clientKemPub: jwk, segmentIds, previousLeaseId,
   });
   if (res.status >= 400) return { status: res.status, error: `HTTP ${res.status} ${errorText(res)}` };
-  return { status: res.status, trim: res.data.trim ?? null, ...unwrapLease(res.data, privateKey) };
+  return { status: res.status, trim: res.data.trim ?? null, userNumber: res.data.userNumber, ...unwrapLease(res.data, privateKey) };
 }
 
 // --------------------------------------------------------------------- images
