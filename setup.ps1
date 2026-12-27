@@ -970,11 +970,12 @@ try {
     if (-not (Test-Path (Join-Path $trust 'server/server.crt'))) {
       docker compose -f docker-compose.pki.yml run --rm --build testkit
       Assert-Native 'testkit'
-      # A testkit that predates the server name ignores it: say so now, not at the first sign-in.
-      $sans = (New-Object Security.Cryptography.X509Certificates.X509Certificate2 (Join-Path $trust 'server/server.crt')).Extensions['2.5.29.17'].Format($false)
-      if ($sans -notmatch "(DNS Name=|DNS:)$([regex]::Escape($domain))(,|$)") {
-        throw "The testkit that was built doesn't put $domain in the server certificate (its names: $sans). It needs the RUDRM PKI version with TESTKIT_SERVER_NAME: set PKI_SOURCE to that checkout's images/pki, or move the pinned commit in deploy/docker-compose.pki.yml. Then run reset.ps1 and setup.ps1."
-      }
+    }
+    # Checked on every run: a certificate from an earlier one may lack the name, because the testkit
+    # predated it or the name has changed. Say so now, not at the first sign-in.
+    $sans = (New-Object Security.Cryptography.X509Certificates.X509Certificate2 (Join-Path $trust 'server/server.crt')).Extensions['2.5.29.17'].Format($false)
+    if ($sans -notmatch "(DNS Name=|DNS:)$([regex]::Escape($domain))(,|$)") {
+      throw "The test server certificate doesn't name $domain (its names: $sans). Delete pki/$pkiName/web, which makes new test certificates on the next run. If it was only just made, the testkit is too old for TESTKIT_SERVER_NAME: first set PKI_SOURCE to a newer checkout's images/pki, or move the pinned commit in deploy/docker-compose.pki.yml."
     }
     # testkit names its sample people's files by first name (alice.p12) and everyone it adds later
     # by email. state/users/issued has one "serial email filename" line for each certificate.
