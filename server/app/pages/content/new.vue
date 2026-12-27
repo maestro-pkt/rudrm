@@ -148,15 +148,16 @@ async function create() {
       on the devices and dates you allow.
     </p>
 
-    <Stepper v-model:value="step" linear>
+    <!-- the circles print the value, so the stepper counts while ?step= keeps names -->
+    <Stepper :value="String(STEPS.indexOf(step) + 1)" linear @update:value="step = STEPS[Number($event) - 1]!">
       <StepList>
-        <Step value="content">Content</Step>
-        <Step value="rules">Rules</Step>
-        <Step value="people">People</Step>
-        <Step value="check">Check and create</Step>
+        <Step value="1">Content</Step>
+        <Step value="2">Rules</Step>
+        <Step value="3">People</Step>
+        <Step value="4">Check and create</Step>
       </StepList>
       <StepPanels>
-        <StepPanel value="content">
+        <StepPanel value="1">
           <div class="pq-band">
             <DraftBar :draft="draft" :error="draftError" @start="startDraft" @deleted="forget(); navigateTo('/content')" />
             <div class="pq-field">
@@ -181,7 +182,7 @@ async function create() {
           </div>
         </StepPanel>
 
-        <StepPanel value="rules">
+        <StepPanel value="2">
           <div class="pq-band">
             <RulesEditor v-model="rules" content-type="document" />
             <ul v-if="problems.length" class="problems pq-error"><li v-for="p in problems" :key="p">{{ p }}</li></ul>
@@ -192,7 +193,7 @@ async function create() {
           </div>
         </StepPanel>
 
-        <StepPanel value="people">
+        <StepPanel value="3">
           <div class="pq-band">
             <RecipientsEditor v-model="recipients" :item-tiers="rules.allowedTiers" :default-ttl="rules.leaseTtlMinutes" />
             <ul v-if="problems.length" class="problems pq-error"><li v-for="p in problems" :key="p">{{ p }}</li></ul>
@@ -203,7 +204,7 @@ async function create() {
           </div>
         </StepPanel>
 
-        <StepPanel value="check">
+        <StepPanel value="4">
           <div class="pq-band">
             <dl class="summary">
               <dt>Title</dt><dd>{{ title }}</dd>

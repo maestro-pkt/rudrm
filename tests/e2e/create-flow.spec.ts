@@ -66,3 +66,9 @@ test("P8-65 to P8-68 step URLs, rights by device, nobody-added warning, new-item
   await expect(bob.getByRole("row", { name: new RegExp(title) }).getByTestId("new-tag")).toBeVisible();
   expect(problems).toEqual([]);
 });
+
+test("P8-69 the step circles are numbered", async ({ as }) => {
+  const alice = await as("alice");
+  await alice.goto("/content/new");
+  await expect(alice.locator(".p-step-number")).toHaveText(["1", "2", "3", "4"]);
+});

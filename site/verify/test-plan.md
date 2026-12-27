@@ -584,6 +584,7 @@ record of the deletion stays in the audit log. Scripted as P8-61 to P8-64.
 | P8-66 | Move through the steps, use Back and Forward, open `?step=check` directly | The address names the step, the draft is kept, an unreachable step returns to `content` |
 | P8-67 | **Encrypt and create** with nobody added | "Only you will be able to open this. Create it anyway?" |
 | P8-68 | bob has the site open while alice creates an item for him | A toast, a count on **Shared with me** and a **New** tag on the row |
+| P8-69 | **New item**: the step circles are numbered 1 to 4 | `npm run test:e2e` |
 
 ## Phase 9 - Hardening (in progress)
 
