@@ -50,7 +50,7 @@ test('P8-20 to P8-34 the console, from creating an item to removing a person', a
     await alice.getByRole('link', { name: 'New item' }).click();
     await alice.getByLabel('Title').fill(title);
     // The editor: two paragraphs, an image through Quill's image button, a third paragraph.
-    const editor = alice.locator('.ql-editor');
+    const editor = alice.locator('.ProseMirror');
     // Wait for the editor to be the enabled, focused surface before typing:
     // under load the click can land before Quill attaches, silently eating
     // the keystrokes and leaving "Next: rules" disabled forever (seen
@@ -175,7 +175,7 @@ test('P8-20 to P8-34 the console, from creating an item to removing a person', a
     ).toBe(0);
     await bob.keyboard.press('Escape');
     const box = (await surface.boundingBox())!;
-    await bob.mouse.click(textLeft(box) + 120, box.y + 68, { clickCount: 3 }); // second paragraph
+    await bob.mouse.click(textLeft(box) + 120, box.y + 196, { clickCount: 3 }); // second paragraph, below the page margin
     await bob.getByRole('button', { name: 'Share with…' }).click();
     await bob.getByRole('menuitem', { name: 'Selected text' }).click();
     const dialog = bob.getByRole('dialog', { name: 'Share' });
@@ -289,7 +289,7 @@ test('P8-20 to P8-34 the console, from creating an item to removing a person', a
   await test.step("P8-33 the new person is in step 3's picker (found by user number)", async () => {
     await alice.goto('/content/new');
     await alice.getByLabel('Title').fill('Picker check (not created)');
-    const pickerEditor = alice.locator('.ql-editor');
+    const pickerEditor = alice.locator('.ProseMirror');
     await pickerEditor.waitFor({ state: 'visible' });
     await expect(pickerEditor).toBeEditable();
     await pickerEditor.click();

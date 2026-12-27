@@ -28,7 +28,9 @@ export default defineEventHandler((event) => {
   const method = event.node.req.method ?? "GET";
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") return;
   const path = (event.node.req.url ?? "").split("?")[0].replace(/\/+$/, "");
-  const limit = LIMITS[`${method} ${path}`] ?? DEFAULT_LIMIT;
+  // A draft update can carry a picture.
+  const draft = method === "POST" && /^\/api\/drafts\/[^/]+\/updates$/.test(path);
+  const limit = draft ? 48 * MB : LIMITS[`${method} ${path}`] ?? DEFAULT_LIMIT;
   const headers = event.node.req.headers;
   if (headers["transfer-encoding"]) {
     throw createError({ statusCode: 411, statusMessage: "send the body with a Content-Length" });

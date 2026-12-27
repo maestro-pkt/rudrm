@@ -45,6 +45,11 @@ export async function refreshPendingRequests() {
   }
 }
 
+/** A draft's update or caret, or that it is gone (server utils/events DraftEvent). */
+export type DraftPush = { draftId: string; client?: number; update?: string; awareness?: string; gone?: true };
+/** Who is following a draft (utils/draft-sync); "reconnected" means pushes may have been missed. */
+export const draftListeners = new Set<(e: DraftPush | "reconnected") => void>();
+
 /** The open stream: at module level, so moving between pages never opens a second one. */
 let source: EventSource | null = null;
 
@@ -57,6 +62,13 @@ export function connectDrmEvents(toast: ReturnType<typeof useToast>) {
   if (!import.meta.client || source) return;
   const counters = useDrmEvents();
   source = new EventSource("/api/events");
+  source.addEventListener("draft", (e) => {
+    const push = JSON.parse((e as MessageEvent).data) as DraftPush;
+    for (const listen of draftListeners) listen(push);
+  });
+  source.addEventListener("ready", () => {
+    for (const listen of draftListeners) listen("reconnected");
+  });
   source.addEventListener("extension-request", () => {
     counters.value.requests++;
     refreshPendingRequests();

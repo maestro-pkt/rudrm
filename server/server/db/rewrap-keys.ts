@@ -14,7 +14,7 @@
  */
 import { eq } from "drizzle-orm";
 import { db } from "./index.ts";
-import { annotationLayers, segments } from "./schema.ts";
+import { annotationLayers, drafts, segments } from "./schema.ts";
 import { kmsProvider, unwrapKey, wrapKey, wrappedWith } from "../utils/kms.ts";
 
 const args = process.argv.slice(2);
@@ -25,9 +25,10 @@ const target = kmsProvider();
 let moved = 0;
 let skipped = 0;
 // Segments and annotation layers keep their wrapped keys in columns of the same name.
-for (const table of [segments, annotationLayers] as const) {
+// Drafts belong to no item, so --content leaves them.
+for (const table of [segments, annotationLayers, ...(only ? [] : [drafts])] as const) {
   const query = db.select({ id: table.id, wrappedDek: table.wrappedDek }).from(table);
-  const rows = only ? await query.where(eq(table.contentId, only)) : await query;
+  const rows = only && "contentId" in table ? await query.where(eq(table.contentId, only)) : await query;
   for (const row of rows) {
     if (!all && wrappedWith(row.wrappedDek) === target) {
       skipped++;

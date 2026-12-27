@@ -33,6 +33,9 @@ const metadata = ref<{ tag: string; value: string }[]>([]);
 const recipients = ref<RecipientRow[]>([]);
 const busy = ref(false);
 const error = ref("");
+const session = useSession();
+const writer = computed(() => (session.value?.signedIn ? session.value.displayName : ""));
+const { draft, draftId, seed, loading, mayProtect, draftError, startDraft, forget } = useDraft(title, html, page);
 
 // What the editor holds, counted the way the server will split it.
 // DOMParser runs no scripts and loads no images, and exists only in the browser.
@@ -86,11 +89,13 @@ async function create() {
       title: title.value.trim(),
       contentType: "document",
       html: html.value,
+      draftId: draft.value?.id,
       page: page.value ?? undefined,
       metadata: metadata.value.filter((m) => m.tag.trim()),
       ...rulesBody(rules.value, recipients.value),
     };
     const res = await api<{ id: string }>("/api/content", { method: "POST", body });
+    forget(); // the draft is deleted with the create
     toast.add({ severity: "success", summary: "Protected", detail: `"${body.title}" is encrypted and stored.`, life: 5000 });
     await navigateTo(`/content/${res.id}`);
   } catch (e) {
@@ -120,6 +125,7 @@ async function create() {
       <StepPanels>
         <StepPanel value="1">
           <div class="pq-band">
+            <DraftBar :draft="draft" :error="draftError" @start="startDraft" @deleted="forget(); navigateTo('/content')" />
             <div class="pq-field">
               <label for="title">Title</label>
               <InputText id="title" v-model="title" placeholder="Q3 board pack, section 2" />
@@ -127,7 +133,8 @@ async function create() {
             </div>
             <div class="pq-field gap">
               <label id="body-label">Content</label>
-              <DocumentEditor v-model="html" v-model:page="page" labelledby="body-label" />
+              <p v-if="draftId && !draft" class="pq-muted">{{ loading ? "Opening the draft…" : "The draft could not be opened." }}</p>
+              <DocumentEditor v-else :key="draftId" v-model="html" v-model:page="page" :draft="draft" :seed="seed" :writer="writer" labelledby="body-label" />
               <small>
                 Write or paste text, and add pictures with the Image button. Each paragraph and each
                 image is encrypted on its own, so you can share single parts later. Now: {{ describe }}.
@@ -136,7 +143,7 @@ async function create() {
             <ul v-if="contentProblems.length" class="problems pq-error"><li v-for="p in contentProblems" :key="p">{{ p }}</li></ul>
             <MetadataEditor v-model="metadata" />
             <div class="pq-actions">
-              <Button label="Next: rules" :disabled="contentProblems.length > 0" @click="step = '2'" />
+              <Button label="Next: rules" :disabled="contentProblems.length > 0 || !mayProtect" @click="step = '2'" />
             </div>
           </div>
         </StepPanel>

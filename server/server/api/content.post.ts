@@ -2,6 +2,9 @@
 // encrypt, and address content in one call. Requires a user client cert
 // (not a device cert) - see server/middleware/mtls.ts.
 import { parsePage } from "../../shared/page";
+import { drafts } from "../db/schema";
+import { draftPeople, findDraft } from "../utils/drafts";
+import { publish } from "../utils/events";
 import { randomUUID } from "node:crypto";
 import { createError, defineEventHandler, readBody } from "h3";
 import { and, count, eq, ne } from "drizzle-orm";
@@ -54,6 +57,8 @@ interface ContentCreateInput {
   imageBase64?: string;
   /** contentType "document": page size, margins, header and footer (shared/page.ts). */
   page?: unknown;
+  /** The co-written draft this comes from: the caller's own, deleted with the create. */
+  draftId?: string;
   notBefore: string;
   notAfter: string;
   leaseTtlDefaultSeconds?: number;
@@ -194,6 +199,9 @@ export default defineEventHandler(async (event) => {
     });
   }
 
+  const draft = body.draftId ? await findDraft(body.draftId, mtls.userId, true) : undefined;
+  const draftReaders = draft ? await draftPeople(draft.id, draft.ownerId) : [];
+
   // Segment before writing any DB rows - a bad image shouldn't leave a
   // half-created content item behind.
   /** A segment before encryption. blockIndex is set for documents, tile for pictures. */
@@ -291,6 +299,8 @@ export default defineEventHandler(async (event) => {
       })
       .returning();
 
+    if (draft) await tx.delete(drafts).where(eq(drafts.id, draft.id)); // members go with it
+
     if (policyInputs.length > 0) {
       await tx.insert(policies).values(
         policyInputs.map((p) => ({
@@ -350,6 +360,7 @@ export default defineEventHandler(async (event) => {
     return { contentRow: row, segmentSummaries: summaries };
   });
 
+  if (draft) for (const p of draftReaders) publish(p, { type: "draft", draftId: draft.id, gone: true });
   return {
     id: contentRow.id,
     title: contentRow.title,

@@ -90,6 +90,8 @@ const stateKey = (s: string) => (s === "active" ? "live" : s === "revoked" ? "re
       <NuxtLink to="/content/new"><Button label="Protect something new" /></NuxtLink>
     </div>
 
+    <DraftList />
+
     <p v-if="error" class="pq-error">Couldn't load your content: {{ error }}</p>
     <p v-else-if="!items" class="pq-muted">Loading…</p>
     <div v-else-if="total === 0" class="pq-band pq-empty">

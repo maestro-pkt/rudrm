@@ -44,6 +44,8 @@ const RIGHTS: GroupLimits = { burst: BURST, perMin: PER_MIN };
 const CONTENT: GroupLimits = { burst: CONTENT_BURST, perMin: CONTENT_PER_MIN };
 const SEGMENT: GroupLimits = { burst: SEGMENT_BURST, perMin: SEGMENT_PER_MIN };
 const FONT: GroupLimits = { burst: FONT_BURST, perMin: FONT_PER_MIN };
+// Typing in a draft sends about three updates a second.
+const DRAFT: GroupLimits = { burst: 120, perMin: 600 };
 
 /**
  * Route group + limits for a request, or undefined when not limited.
@@ -59,6 +61,8 @@ export function limitsFor(method: string, path: string): { group: string; limits
     if (p === "/api/share") return { group: "share", limits: RIGHTS };
     if (p === "/api/me/certs") return { group: "me-certs", limits: RIGHTS };
     if (p === "/api/content") return { group: "content", limits: CONTENT };
+    if (p === "/api/drafts") return { group: "content", limits: CONTENT };
+    if (p.startsWith("/api/drafts/")) return { group: "draft", limits: DRAFT };
     if (p === "/api/clip" || p.startsWith("/api/clip/")) return { group: "clip", limits: RIGHTS };
     if (p === "/api/attest" || p === "/api/attest/nonce" || p === "/api/attest/boot") return { group: "attest", limits: RIGHTS };
     if (p === "/api/enroll" || p === "/api/enroll/nonce" || p === "/api/enroll/challenge") return { group: "enroll", limits: RIGHTS };

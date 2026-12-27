@@ -200,7 +200,7 @@ try {
   check("P8-25a no 'Entire document' where the item doesn't allow it", await bob.getByRole("menuitem", { name: "Entire document" }).count() === 0);
   await bob.keyboard.press("Escape");
   const box = await surface.boundingBox();
-  await bob.mouse.click(textLeft(box) + 120, box.y + 68, { clickCount: 3 }); // second paragraph
+  await bob.mouse.click(textLeft(box) + 120, box.y + 196, { clickCount: 3 }); // second paragraph
   await bob.getByRole("button", { name: "Share with…" }).click();
   await bob.getByRole("menuitem", { name: "Selected text" }).click();
   const dialog = bob.getByRole("dialog", { name: "Share" });

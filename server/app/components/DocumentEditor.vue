@@ -19,12 +19,20 @@ import Superscript from "@tiptap/extension-superscript";
 import TextAlign from "@tiptap/extension-text-align";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { TableKit } from "@tiptap/extension-table";
+import Collaboration from "@tiptap/extension-collaboration";
+import CollaborationCaret from "@tiptap/extension-collaboration-caret";
+import type { DraftSession } from "~/utils/draft-sync";
 import { BlockStyle, PageBreak, Pages } from "~/utils/editor-extensions";
 import { PAGE_STYLE } from "~/utils/paginate";
 import { PAGE_TEXT_MAX, type PageInput } from "../../shared/page";
 
 const model = defineModel<string>({ required: true });
-defineProps<{ labelledby: string }>();
+/**
+ * `draft`: a co-written document, whose text the editor shares; `seed` fills one just started;
+ * `writer` is the name on this person's caret. A change of draft needs a new editor (`:key`).
+ */
+const props = defineProps<{ labelledby: string; draft?: DraftSession | null; seed?: string; writer?: string }>();
+const CARETS = ["#c0392b", "#2e86c1", "#1e8449", "#8e44ad", "#b9770e", "#117a65"];
 /** The page setup with header and footer; null = one continuous column. */
 const page = defineModel<PageInput | null>("page", { required: true });
 // As an element, not a <style> block: scoped CSS would not reach ProseMirror's own DOM.
@@ -34,10 +42,15 @@ const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 const picker = ref<HTMLInputElement | null>(null);
 
 const editor = useEditor({
-  content: model.value,
+  content: props.draft ? undefined : model.value,
   injectCSS: false,
   extensions: [
-    StarterKit.configure({ heading: { levels: [1, 2, 3] }, horizontalRule: false, link: { openOnClick: false } }),
+    // A shared document has its own undo, which takes back only your own changes.
+    StarterKit.configure({ heading: { levels: [1, 2, 3] }, horizontalRule: false, link: { openOnClick: false }, ...(props.draft ? { undoRedo: false } : {}) }),
+    ...(props.draft ? [
+      Collaboration.configure({ document: props.draft.doc }),
+      CollaborationCaret.configure({ provider: props.draft, user: { name: props.writer ?? "", color: CARETS[props.draft.doc.clientID % CARETS.length] } }),
+    ] : []),
     TextStyleKit.configure({ lineHeight: false }),
     Highlight.configure({ multicolor: true }),
     Subscript,
@@ -56,6 +69,11 @@ const editor = useEditor({
       onDrop: (e, files, pos) => void addImages(e, files, pos),
     }),
   ],
+  onCreate: ({ editor: e }) => {
+    if (!props.draft) return;
+    if (props.seed && e.isEmpty) e.commands.setContent(props.seed);
+    model.value = e.isEmpty ? "" : e.getHTML();
+  },
   onUpdate: ({ editor: e }) => { model.value = e.isEmpty ? "" : e.getHTML(); },
 });
 
@@ -227,6 +245,8 @@ const TABLE_ACTIONS = [
   padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--pq-line); background: var(--pq-paper);
 }
 .group { display: flex; gap: 0.2rem; }
+.page :deep(.collaboration-carets__caret) { border-left: 2px solid; margin: 0 -1px; position: relative; pointer-events: none; }
+.page :deep(.collaboration-carets__label) { position: absolute; left: -1px; bottom: 100%; padding: 0 4px; border-radius: 3px 3px 3px 0; color: #fff; font: 600 11px/1.5 sans-serif; white-space: nowrap; user-select: none; }
 .setup { position: static; }
 .setup input { height: 2rem; border: 1px solid var(--pq-line); border-radius: 4px; background: none; color: inherit; font: inherit; font-size: 0.875rem; padding: 0 0.5rem; }
 .page { overflow-x: auto; }

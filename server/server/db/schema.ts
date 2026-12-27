@@ -201,6 +201,26 @@ export const certs = pgTable("certs", {
 // --- content ---------------------------------------------------------------
 
 /** Content items: creator, window/TTL defaults, tier superset, type/size, tombstone (deleted_at). */
+/**
+ * A draft co-written before Protect (utils/drafts.ts). `state` is the merged Yjs update, encrypted
+ * with `wrappedDek`, base64; "" until the first change. Deleted by Protect.
+ */
+export const drafts = pgTable("drafts", {
+  id: uuid().defaultRandom().primaryKey(),
+  ownerId: uuid("owner_id").notNull().references(() => users.id),
+  title: text().notNull(),
+  state: text().notNull(),
+  wrappedDek: text("wrapped_dek").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Who the owner invited to a draft. */
+export const draftMembers = pgTable("draft_members", {
+  draftId: uuid("draft_id").notNull().references(() => drafts.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id),
+}, (t) => [primaryKey({ columns: [t.draftId, t.userId] })]);
+
 export const content = pgTable("content", {
   // A document's page size and margins (shared/page.ts); null = one continuous column.
   pageSetup: jsonb("page_setup"),
