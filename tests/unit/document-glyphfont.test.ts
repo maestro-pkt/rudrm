@@ -220,3 +220,13 @@ describe("suggested changes (T-49)", () => {
     await expect(texts(html)).rejects.toThrow(/suggest/);
   });
 });
+
+describe("tab indents", () => {
+  it("keeps the tabs a paragraph starts with, and moves marks with the rest of the trim", async () => {
+    const [b] = await texts("<p>  \t\t<strong>in</strong>dented  </p>") as any[];
+    expect(b.text).toEqual({ b: "p", t: "\t\tindented", m: [[2, 4, "b"]] });
+  });
+  it("still drops a paragraph of nothing but tabs", async () => {
+    expect(await texts("<p>\t</p><p>x</p>")).toHaveLength(1);
+  });
+});

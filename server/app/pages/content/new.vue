@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { diagramsToPictures } from "~/utils/mermaid-picture";
 import type { PageInput } from "../../../shared/page";
 /**
  * @module pages/content/new
@@ -90,7 +91,7 @@ async function create() {
     const body = {
       title: title.value.trim(),
       contentType: "document",
-      html: html.value,
+      html: await diagramsToPictures(html.value),
       draftId: draft.value?.id,
       page: page.value ?? undefined,
       metadata: metadata.value.filter((m) => m.tag.trim()),

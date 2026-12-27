@@ -195,9 +195,9 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
    */
   const flush = () => {
     if (cur && cur.t.trim()) {
-      // trim, shifting marks to match
-      const lead = cur.t.length - cur.t.trimStart().length;
-      const t = cur.t.trim();
+      // trim, shifting marks to match; leading tabs are the writer's indent and stay
+      const lead = cur.t.length - cur.t.replace(/^[^\S\t]+/, "").length;
+      const t = cur.t.slice(lead).trimEnd();
       const m = cur.m
         .map(([s, e, f]) => [Math.max(0, s - lead), Math.min(t.length, e - lead), f] as [number, number, Mark])
         .filter(([s, e]) => e > s);
@@ -227,7 +227,8 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
   const append = (text: string, marks: Mark[], pre: boolean) => {
     if (!text) return;
     if (!cur) cur = { b: curType, t: "", m: [], a: curAttrs };
-    const s = pre ? text : text.replace(/\s+/g, " ");
+    // Tabs are the writer's indent; a line break and what surrounds it is only source layout.
+    const s = pre ? text : text.replace(/\s*[\r\n]\s*/g, " ").replace(/[^\S\t]+/g, " ");
     // don't start a block, or double a space, with collapsed whitespace
     const add = !pre && (cur.t === "" || cur.t.endsWith(" ") || cur.t.endsWith("\n")) ? s.replace(/^ /, "") : s;
     const start = cur.t.length;

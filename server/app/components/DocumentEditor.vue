@@ -23,6 +23,12 @@ import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import type { DraftSession } from "~/utils/draft-sync";
 import { Comment } from "~/utils/comment-mark";
+import { Hyperlink, openCreateHyperlink } from "@docs.plus/extension-hyperlink";
+import { Indent } from "@docs.plus/extension-indent";
+import { InlineCode } from "@docs.plus/extension-inline-code";
+import { Mermaid } from "@docs.plus/extension-mermaid";
+import "@docs.plus/extension-hyperlink/styles.css";
+import "@docs.plus/extension-mermaid/styles.css";
 import { TrackChangesExtension } from "tiptap-track-changes";
 import { BlockStyle, Footnote, PageBreak, Pages } from "~/utils/editor-extensions";
 import { PAGE_STYLE } from "~/utils/paginate";
@@ -50,7 +56,12 @@ const editor = useEditor({
   injectCSS: false,
   extensions: [
     // A shared document has its own undo, which takes back only your own changes.
-    StarterKit.configure({ heading: { levels: [1, 2, 3] }, horizontalRule: false, link: { openOnClick: false }, ...(props.draft ? { undoRedo: false } : {}) }),
+    StarterKit.configure({ heading: { levels: [1, 2, 3] }, horizontalRule: false, link: false, code: false, ...(props.draft ? { undoRedo: false } : {}) }),
+    Hyperlink,
+    InlineCode,
+    // A tab character at the start of a line, which the server keeps (utils/document.ts).
+    Indent.configure({ indentChars: "\t" }),
+    Mermaid,
     ...(props.draft ? [
       TrackChangesExtension.configure({ author: { id: props.writerId ?? "", name: props.writer ?? "", color: CARETS[props.draft.doc.clientID % CARETS.length]! } }),
       Collaboration.configure({ document: props.draft.doc }),
@@ -78,7 +89,7 @@ const editor = useEditor({
   ],
   onCreate: ({ editor: e }) => {
     if (!props.draft) return;
-    if (props.seed && e.isEmpty) e.commands.setContent(props.seed);
+    if (props.seed && e.isEmpty) e.commands.setContent(props.seed, { parseOptions: { preserveWhitespace: "full" } });
     model.value = e.isEmpty ? "" : e.getHTML();
   },
   onUpdate: ({ editor: e }) => { model.value = e.isEmpty ? "" : e.getHTML(); },
@@ -133,8 +144,6 @@ const picked = (event: Event) => (event.target as HTMLInputElement).value;
 function setTextStyle(key: "fontFamily" | "fontSize", value: string) {
   editor.value!.chain().focus().setMark("textStyle", { [key]: value || null }).removeEmptyTextStyle().run();
 }
-const linking = ref(false);
-const linkAddress = ref("");
 const noting = ref(false);
 const noteText = ref("");
 /** Adds a footnote at the cursor, or changes the selected one (empty removes it). Called by: its form. */
@@ -147,13 +156,6 @@ function applyFootnote() {
   noting.value = false;
 }
 
-/** Puts the typed address on the selection, or takes the link off. Called by: the link form. */
-function applyLink() {
-  const chain = editor.value!.chain().focus().extendMarkRange("link");
-  (linkAddress.value.trim() ? chain.setLink({ href: linkAddress.value.trim() }) : chain.unsetLink()).run();
-  linking.value = false;
-}
-
 /** The toolbar's buttons, grouped: icon or letter, name, what it marks as active, what it does. */
 const GROUPS = [
   [
@@ -161,10 +163,10 @@ const GROUPS = [
     { text: "I", name: "Italic", key: "Ctrl+I", is: "italic", run: (e: Editor) => e.chain().focus().toggleItalic().run() },
     { text: "U", name: "Underline", key: "Ctrl+U", is: "underline", run: (e: Editor) => e.chain().focus().toggleUnderline().run() },
     { text: "S", name: "Strikethrough", is: "strike", run: (e: Editor) => e.chain().focus().toggleStrike().run() },
-    { text: "<>", name: "Inline code", is: "code", run: (e: Editor) => e.chain().focus().toggleCode().run() },
+    { text: "<>", name: "Inline code", is: "inlineCode", run: (e: Editor) => e.chain().focus().toggleInlineCode().run() },
     { text: "x₂", name: "Subscript", is: "subscript", run: (e: Editor) => e.chain().focus().toggleSubscript().run() },
     { text: "x²", name: "Superscript", is: "superscript", run: (e: Editor) => e.chain().focus().toggleSuperscript().run() },
-    { text: "Link", name: "Link", is: "link", run: (e: Editor) => { linkAddress.value = e.getAttributes("link").href ?? ""; linking.value = !linking.value; } },
+    { text: "Link", name: "Link", is: "hyperlink", run: (e: Editor) => { openCreateHyperlink(e); } },
   ],
   [
     ...["left", "center", "right", "justify"].map((al) => ({
@@ -185,6 +187,7 @@ const GROUPS = [
     { text: "Image", name: "Add an image", run: () => picker.value?.click() },
     { text: "Table", name: "Add a table", run: (e: Editor) => e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
     { text: "Footnote", name: "Footnote", run: (e: Editor) => { noteText.value = e.getAttributes("footnote").text ?? ""; noting.value = !noting.value; } },
+    { text: "Diagram", name: "Diagram", run: (e: Editor) => e.chain().focus().insertMermaid("flowchart LR\n  A[Start] --> B[End]").run() },
     { text: "Page break", name: "Page break", run: (e: Editor) => e.chain().focus().setPageBreak().run() },
     { text: "Undo", name: "Undo", run: (e: Editor) => e.chain().focus().undo().run() },
     { text: "Redo", name: "Redo", run: (e: Editor) => e.chain().focus().redo().run() },
@@ -228,10 +231,6 @@ const TABLE_ACTIONS = [
         <button v-for="[text, name, command] in TABLE_ACTIONS" :key="command" type="button" :aria-label="name" :title="name"
                 @click="editor.chain().focus()[command]().run()">{{ text }}</button>
       </span>
-      <form v-if="linking" class="group" @submit.prevent="applyLink">
-        <input v-model="linkAddress" type="url" class="link" aria-label="Link address" placeholder="https://…">
-        <button type="submit" title="Set the link (empty removes it)">Set</button>
-      </form>
       <form v-if="noting" class="group" @submit.prevent="applyFootnote">
         <input v-model="noteText" maxlength="1000" class="link" aria-label="Footnote text" placeholder="Footnote">
         <button type="submit" title="Add the footnote (empty removes a selected one)">Add</button>

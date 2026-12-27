@@ -223,12 +223,14 @@ test("P8-26 footnotes sit at the foot of their page, scrambled, adding nothing t
     await alice.getByRole("button", { name: "Footnote", exact: true }).click();
     await alice.getByLabel("Footnote text").fill(text);
     await alice.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(editor).toBeFocused(); // Tiptap gives the focus back a frame later
   };
   for (let i = 1; i <= 30; i++) {
     await alice.keyboard.insertText(`Paragraph ${i}. ` + "The quick brown fox jumps over the lazy dog. ".repeat(i % 3 + 1));
     if (i === 2) await addNote("First source");
     if (i === 28) await addNote("Second source");
-    await alice.keyboard.press("Enter");
+    // no empty last paragraph: the server drops it, and it could start a page in the editor alone
+    if (i < 30) await alice.keyboard.press("Enter");
   }
 
   /** The notes drawn on each page, and where every paragraph starts. */
@@ -261,5 +263,50 @@ test("P8-26 footnotes sit at the foot of their page, scrambled, adding nothing t
   expect(seen.plain, "notes are scrambled like the text").toBe(false);
   expect(seen.paragraph).toBe(("Paragraph 2. " + "The quick brown fox jumps over the lazy dog. ".repeat(3)).trim().length);
   await alice.screenshot({ path: test.info().outputPath("p8-26-viewer.png"), fullPage: true });
+  expect(problems).toEqual([]);
+});
+
+test("P8-27 a tab indent, inline code, a link and a diagram reach the viewer", async ({ as, problems }) => {
+  const alice = await as("alice");
+  await alice.addInitScript(() => {
+    const w = window as any;
+    w.roots = [];
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (init) { const r = attach.call(this, init); w.roots.push(r); return r; };
+  });
+  await alice.goto("/content/new");
+  const editor = alice.locator(".ProseMirror");
+  await editor.waitFor();
+  await alice.getByLabel("Title").fill(`Extensions ${Date.now()}`);
+  await editor.click();
+  await alice.keyboard.press("Tab");
+  await alice.keyboard.type("Indented with `code` inside.");
+  await alice.keyboard.press("Enter");
+  await alice.keyboard.type("linked words");
+  await alice.keyboard.press("Shift+Home");
+  await alice.getByRole("button", { name: "Link", exact: true }).click();
+  await alice.locator('input[name="hyperlink-url"]').fill("https://example.com/page");
+  await alice.keyboard.press("Enter");
+  await expect(editor.locator('a[href="https://example.com/page"]')).toHaveText("linked words");
+  await editor.locator("p").last().click();
+  await alice.keyboard.press("End");
+  await alice.keyboard.press("Enter");
+  await alice.getByRole("button", { name: "Diagram", exact: true }).click();
+  await expect(editor.locator("svg.pele")).toBeVisible();
+
+  const sent = alice.waitForRequest((r) => r.url().endsWith("/api/content") && r.method() === "POST");
+  const id = await protect(alice);
+  const html: string = (await sent).postDataJSON().html;
+  expect(html).not.toContain("language-mermaid");
+  expect(html).toContain('<img src="data:image/png;base64,');
+
+  await alice.goto(`/viewer/${id}`);
+  const seen = () => alice.evaluate(() => {
+    const root = (window as any).roots.map((r: ShadowRoot) => r.querySelector(".doc")).find(Boolean);
+    if (!root) return null;
+    return { canvas: !!root.querySelector("canvas"), link: !!root.querySelector(".m-a"), indent: root.querySelector("p")?.textContent.startsWith("\t"), code: !!root.querySelector(".m-c"), plain: root.textContent.includes("linked") };
+  });
+  await expect.poll(seen).toEqual({ canvas: true, link: true, indent: true, code: true, plain: false });
+  await alice.screenshot({ path: test.info().outputPath("p8-27-viewer.png") });
   expect(problems).toEqual([]);
 });
