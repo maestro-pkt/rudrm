@@ -230,3 +230,12 @@ describe("tab indents", () => {
     expect(await texts("<p>\t</p><p>x</p>")).toHaveLength(1);
   });
 });
+
+describe("a long run of spaces", () => {
+  it("is collapsed in time proportional to its length", async () => {
+    const started = Date.now();
+    const [b] = await texts(`<p>a${" ".repeat(200_000)}b</p>`) as any[];
+    expect(b.text.t).toBe("a b");
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+});

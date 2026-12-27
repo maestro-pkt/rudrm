@@ -146,3 +146,22 @@ test("P20-13 suggestions show to the other writer, block Protect until decided, 
   await expect(alice.getByRole("button", { name: "Next: rules" })).toBeEnabled();
   expect(problems.filter((p) => !p.includes("404"))).toEqual([]);
 });
+
+test("P20-14 a suggestion on a diagram is not lost when diagrams become pictures", async ({ as }) => {
+  const alice = await as("alice");
+  await alice.goto("/content/new");
+  const editor = alice.locator(".ProseMirror");
+  await editor.waitFor();
+  await alice.getByLabel("Title").fill(`Diagram suggestion ${Date.now()}`);
+  await alice.getByRole("button", { name: "Co-write as a draft" }).click();
+  await alice.getByRole("button", { name: "Delete draft" }).waitFor();
+  await editor.click();
+  // as a paste would bring it: a code block that still carries a suggestion
+  await editor.evaluate((el) => {
+    const data = new DataTransfer();
+    data.setData("text/html", '<pre data-tracked="[{&quot;id&quot;:&quot;1&quot;}]"><code class="language-mermaid">flowchart LR\n A--&gt;B</code></pre>');
+    el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await expect(editor).toContainText("flowchart LR");
+  await expect(alice.getByRole("button", { name: "Next: rules" })).toBeDisabled();
+});

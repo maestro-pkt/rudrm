@@ -30,6 +30,11 @@ export async function diagramsToPictures(html: string): Promise<string> {
   const doc = new DOMParser().parseFromString(html, "text/html");
   const blocks = [...doc.querySelectorAll("pre > code.language-mermaid")];
   if (!blocks.length) return html;
+  // Replacing a block would take a suggestion on it along, past the server's refusal (T-51).
+  const suggested = "[data-change-id], [data-format-change], [data-tracked]";
+  if (blocks.some((code) => code.closest(suggested) || code.parentElement!.querySelector(suggested))) {
+    throw new Error("accept or reject every suggested change first");
+  }
   for (const [i, code] of blocks.entries()) {
     const source = code.textContent ?? "";
     try {

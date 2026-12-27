@@ -228,7 +228,8 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
     if (!text) return;
     if (!cur) cur = { b: curType, t: "", m: [], a: curAttrs };
     // Tabs are the writer's indent; a line break and what surrounds it is only source layout.
-    const s = pre ? text : text.replace(/\s*[\r\n]\s*/g, " ").replace(/[^\S\t]+/g, " ");
+    // Each run is matched once: a pattern that looks for the break from every space is quadratic.
+    const s = pre ? text : text.replace(/\s+/g, (run) => (/[\r\n]/.test(run) ? " " : run.replace(/[^\S\t]+/g, " ")));
     // don't start a block, or double a space, with collapsed whitespace
     const add = !pre && (cur.t === "" || cur.t.endsWith(" ") || cur.t.endsWith("\n")) ? s.replace(/^ /, "") : s;
     const start = cur.t.length;
