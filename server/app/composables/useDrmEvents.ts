@@ -46,7 +46,7 @@ export async function refreshPendingRequests() {
 }
 
 /** A draft's update or caret, or that it is gone (server utils/events DraftEvent). */
-export type DraftPush = { draftId: string; client?: number; update?: string; awareness?: string; reload?: true; gone?: true };
+export type DraftPush = { draftId: string; client?: number; update?: string; awareness?: string; reload?: true; comments?: true; gone?: true };
 /** Who is following a draft (utils/draft-sync); "reconnected" means pushes may have been missed. */
 export const draftListeners = new Set<(e: DraftPush | "reconnected") => void>();
 

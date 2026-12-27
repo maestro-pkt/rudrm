@@ -80,11 +80,31 @@ describe("P20 co-written drafts", () => {
     }
   });
 
+  it("P20-07 comments: members write and resolve, encrypted, and only the author or owner deletes", async () => {
+    expectStatus(await http("alice", "POST", `/api/drafts/${id}/members`, { email: emails.bob() }), 200);
+    const thread = crypto.randomUUID();
+    const url = `/api/drafts/${id}/comments`;
+    expectStatus(await http("bob", "POST", url, { threadId: thread, text: "plaintext-remark" }), 200);
+    expectStatus(await http("alice", "POST", url, { threadId: thread, text: "answer" }), 200);
+    expectStatus(await http("carol", "GET", url), 404);
+    expectStatus(await http("bob", "POST", url, { threadId: thread, text: "x".repeat(2001) }), 400);
+    const list = (await http("alice", "GET", url)).data as any[];
+    expect(list.map((c) => [c.threadId, c.text, c.resolved])).toEqual([[thread, "plaintext-remark", false], [thread, "answer", false]]);
+    expect(list[0].author).toContain("Bob");
+    expect(psql(`select string_agg(body, ' ') from draft_comments where draft_id = '${id}'`)).not.toContain("plaintext-");
+    expectStatus(await http("bob", "PATCH", `${url}/${thread}`, { resolved: true }), 200);
+    expect(((await http("alice", "GET", url)).data as any[]).every((c) => c.resolved)).toBe(true);
+    expectStatus(await http("bob", "DELETE", `${url}/${list[1].id}`), 403);
+    expectStatus(await http("alice", "DELETE", `${url}/${list[0].id}`), 200);
+    expect((await http("alice", "GET", url)).data).toHaveLength(1);
+  });
+
   it("P20-05 Protect takes the draft away, and only for its owner", async () => {
     expectStatus(await http("alice", "POST", `/api/drafts/${id}/members`, { email: emails.bob() }), 200);
     await expect(createContent("bob", "text-basic.json", { draftId: id })).rejects.toThrow();
     await createContent("alice", "text-basic.json", { draftId: id });
     expectStatus(await http("alice", "GET", `/api/drafts/${id}`), 404);
     expect(psql(`select count(*) from drafts where id = '${id}'`).trim()).toBe("0");
+    expect(psql(`select count(*) from draft_comments where draft_id = '${id}'`).trim(), "comments go with it").toBe("0");
   });
 });

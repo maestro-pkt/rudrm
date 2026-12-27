@@ -221,6 +221,18 @@ export const draftMembers = pgTable("draft_members", {
   userId: uuid("user_id").notNull().references(() => users.id),
 }, (t) => [primaryKey({ columns: [t.draftId, t.userId] })]);
 
+/** A remark on a draft (api/drafts/[id]/comments). `body` is encrypted with the draft's key. */
+export const draftComments = pgTable("draft_comments", {
+  id: uuid().defaultRandom().primaryKey(),
+  draftId: uuid("draft_id").notNull().references(() => drafts.id, { onDelete: "cascade" }),
+  // the mark in the document these belong to
+  threadId: uuid("thread_id").notNull(),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  body: text().notNull(),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const content = pgTable("content", {
   // A document's page size and margins (shared/page.ts); null = one continuous column.
   pageSetup: jsonb("page_setup"),

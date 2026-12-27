@@ -11,6 +11,7 @@ import { createError, type H3Event } from "h3";
 import { db } from "../db";
 import { draftMembers, drafts, users } from "../db/schema";
 import { aesGcmDecrypt, aesGcmEncrypt } from "./aes-gcm";
+import { publish } from "./events";
 import { unwrapKey, wrapKey } from "./kms";
 import { canBeAddressed, hasUsableCert } from "./recipients";
 import type { MtlsContext } from "../middleware/mtls";
@@ -20,6 +21,8 @@ export const DRAFT_LIMITS = {
   maxBytes: 48 * 1024 * 1024,
   maxMembers: 20,
   maxPerOwner: 50,
+  maxComments: 500,
+  maxCommentChars: 2000,
 };
 
 /** The signed-in person. Called by: every drafts route. */
@@ -86,6 +89,15 @@ async function draftKey(wrapped: string): Promise<Buffer> {
   }
   return key;
 }
+/** A comment's text, sealed with the draft's key as the draft itself is. */
+export const openText = async (row: { wrappedDek: string }, sealed: string) => (await openState({ ...row, state: sealed })).toString("utf8");
+export const sealText = (row: { wrappedDek: string }, text: string) => sealState(row.wrappedDek, Buffer.from(text, "utf8"));
+
+/** Tells everyone on the draft to read its comments again. */
+export async function commentsChanged(draft: { id: string; ownerId: string }) {
+  for (const p of await draftPeople(draft.id, draft.ownerId)) publish(p, { type: "draft", draftId: draft.id, comments: true });
+}
+
 /** A new draft's wrapped key. */
 export const newDraftKey = () => wrapKey(randomBytes(32));
 /** The merged update a row holds, or nothing for a new draft. */

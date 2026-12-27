@@ -55,6 +55,8 @@ export interface DraftEvent {
   awareness?: string;
   /** The update was too large to send: read the draft again. */
   reload?: true;
+  /** The comments changed: read them again. */
+  comments?: true;
   gone?: true;
 }
 export type DrmEvent = DraftEvent | RevokeEvent | ExtensionRequestEvent | ExtensionDecidedEvent | PrintRequestEvent | PrintDecidedEvent;

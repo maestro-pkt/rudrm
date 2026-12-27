@@ -54,3 +54,44 @@ test("P20-10 and P20-11 two people write one draft, and only its owner protects 
   expect((await api(alice, "/api/drafts")).data.map((d: any) => d.title)).not.toContain(title);
   expect(problems.filter((p) => !p.includes("404"))).toEqual([]);
 });
+
+test("P20-12 a comment on selected words shows to the other writer, is resolved, and never reaches the item", async ({ as, problems }) => {
+  const title = `Commented ${Date.now()}`;
+  const alice = await as("alice");
+  const bob = await as("bob");
+  await alice.goto("/content/new");
+  const a = alice.locator(".ProseMirror");
+  await a.waitFor();
+  await alice.getByLabel("Title").fill(title);
+  await a.click();
+  await alice.keyboard.type("Check this figure");
+  await alice.getByRole("button", { name: "Co-write as a draft" }).click();
+  await alice.getByRole("combobox", { name: "Person to invite" }).click();
+  await alice.getByRole("option", { name: /^Bob/ }).click();
+  await alice.getByRole("button", { name: "Invite" }).click();
+  await expect(alice.getByRole("list", { name: "Co-writers" })).toContainText("Bob");
+
+  await a.click();
+  await alice.keyboard.press("Control+A");
+  await alice.getByLabel("New comment").fill("Is this right?");
+  await alice.getByRole("button", { name: "Comment on selection" }).click();
+  await expect(a.locator("[data-comment]")).toHaveText("Check this figure");
+
+  await bob.goto("/content");
+  await bob.getByRole("link", { name: title }).click();
+  const threads = bob.getByRole("list", { name: "Comments" });
+  await expect(threads).toContainText("Is this right?");
+  await bob.getByLabel("Reply", { exact: true }).fill("Yes, checked.");
+  await bob.getByRole("button", { name: "Send reply" }).click();
+  await expect(alice.getByRole("list", { name: "Comments" })).toContainText("Yes, checked.");
+  await alice.getByRole("button", { name: "Resolve" }).click();
+  await expect(threads).toContainText("Resolved");
+
+  for (const next of ["Next: rules", "Next: people", "Next: check"]) await alice.getByRole("button", { name: next }).click();
+  const made = alice.waitForRequest((r) => r.url().endsWith("/api/content") && r.method() === "POST");
+  await alice.getByRole("button", { name: "Encrypt and create" }).click();
+  await alice.getByRole("button", { name: "Create anyway" }).click();
+  expect((await made).postDataJSON().html).not.toContain("Is this right?");
+  await alice.waitForURL(/\/content\/[0-9a-f-]{36}$/);
+  expect(problems.filter((p) => !p.includes("404"))).toEqual([]);
+});

@@ -191,6 +191,11 @@ describe("document limits on formatting (T-31)", () => {
 });
 
 describe("footnotes", () => {
+  it("drops a draft's comment marks", async () => {
+    const [b] = await texts('<p>a <span data-comment="t1">noted</span> word</p>') as any[];
+    expect(b.text).toEqual({ b: "p", t: "a noted word", m: [] });
+  });
+
   const note = (t: string) => `<sup data-footnote="${t}"></sup>`;
 
   it("keeps each note with its paragraph, at its place, outside the text", async () => {

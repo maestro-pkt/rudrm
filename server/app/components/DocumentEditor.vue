@@ -22,6 +22,7 @@ import { TableKit } from "@tiptap/extension-table";
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import type { DraftSession } from "~/utils/draft-sync";
+import { Comment } from "~/utils/comment-mark";
 import { BlockStyle, Footnote, PageBreak, Pages } from "~/utils/editor-extensions";
 import { PAGE_STYLE } from "~/utils/paginate";
 import { PAGE_TEXT_MAX, type PageInput } from "../../shared/page";
@@ -64,6 +65,7 @@ const editor = useEditor({
     BlockStyle,
     PageBreak,
     Footnote,
+    Comment,
     Pages.configure({ current: () => page.value }),
     Image.configure({ allowBase64: true }),
     FileHandler.configure({
@@ -255,6 +257,7 @@ const TABLE_ACTIONS = [
       </template>
     </div>
     <EditorContent :editor="editor" class="page" :aria-labelledby="labelledby" role="group" />
+    <DraftComments v-if="draft && editor" :draft="draft" :editor="editor" />
   </div>
 </template>
 
@@ -265,6 +268,7 @@ const TABLE_ACTIONS = [
   padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--pq-line); background: var(--pq-paper);
 }
 .group { display: flex; gap: 0.2rem; }
+.page :deep([data-comment]) { background: color-mix(in srgb, var(--pq-gold) 35%, transparent); }
 .page :deep(.ProseMirror) { counter-reset: footnote; }
 .page :deep([data-footnote].ProseMirror-selectednode) { outline: 2px solid var(--pq-gold); }
 .page :deep(.collaboration-carets__caret) { border-left: 2px solid; margin: 0 -1px; position: relative; pointer-events: none; }
