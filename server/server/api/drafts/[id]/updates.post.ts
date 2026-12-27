@@ -6,18 +6,21 @@
  * Access is read again on every call, so a removed member is out at once.
  * Called by: utils/draft-sync.ts.
  */
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { createError, defineEventHandler, getRouterParam, readBody } from "h3";
 import * as Y from "yjs";
 import { db } from "../../../db";
 import { drafts } from "../../../db/schema";
-import { DRAFT_LIMITS, draftPeople, draftUser, findDraft, openState, sealState } from "../../../utils/drafts";
+import { canSee, DRAFT_LIMITS, draftPeople, draftUser, findDraft, openState, sealState } from "../../../utils/drafts";
 import { publish } from "../../../utils/events";
+
+const LARGE_UPDATE = 256 * 1024;
 
 export default defineEventHandler(async (event) => {
   const userId = draftUser(event);
-  const row = await findDraft(getRouterParam(event, "id")!, userId);
+  // The body first: it can take a while to arrive, and access is what it is when we act.
   const body = await readBody(event);
+  const row = await findDraft(getRouterParam(event, "id")!, userId);
   const client = Number(body?.client) || 0;
   const update = typeof body?.update === "string" ? body.update : undefined;
   const awareness = typeof body?.awareness === "string" && body.awareness.length < 10_000 ? body.awareness : undefined;
@@ -35,7 +38,7 @@ export default defineEventHandler(async (event) => {
     }
     await db.transaction(async (tx) => {
       // one merge at a time, or a concurrent one would be lost
-      const [now] = await tx.select().from(drafts).where(eq(drafts.id, row.id)).for("update");
+      const [now] = await tx.select().from(drafts).where(and(eq(drafts.id, row.id), canSee(userId))).for("update");
       if (!now) throw createError({ statusCode: 404, statusMessage: "no such draft" });
       let state = now.state;
       if (bytes) {
@@ -48,7 +51,10 @@ export default defineEventHandler(async (event) => {
     });
   }
   if (update || awareness) {
-    for (const p of await draftPeople(row.id, row.ownerId)) publish(p, { type: "draft", draftId: row.id, client, update, awareness });
+    // A big update is not copied onto every stream: they are told to read the draft again.
+    const big = (update?.length ?? 0) > LARGE_UPDATE;
+    const push = { type: "draft" as const, draftId: row.id, client, awareness, ...(big ? { reload: true as const } : { update }) };
+    for (const p of await draftPeople(row.id, row.ownerId)) publish(p, push);
   }
   return { ok: true };
 });

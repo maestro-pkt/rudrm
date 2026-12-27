@@ -64,6 +64,22 @@ describe("P20 co-written drafts", () => {
     expect(Object.keys(mapOf(((await http("alice", "GET", `/api/drafts/${id}`)).data as any).state))).toHaveLength(2);
   });
 
+  it("P20-06 only someone who may receive content can be invited or stay in", async () => {
+    const bobId = psql(`select id from users where email = '${emails.bob()}'`).trim();
+    const receive = (yes: boolean) => psql(`update users set can_receive = ${yes} where id = '${bobId}'`);
+    const invite = () => http("alice", "POST", `/api/drafts/${id}/members`, { email: emails.bob() });
+    expectStatus(await invite(), 200);
+    receive(false);
+    try {
+      expectStatus(await http("bob", "GET", `/api/drafts/${id}`), 404);
+      expectStatus(await send("bob", id, { update: change("c", "z") }), 404);
+      expectStatus(await http("alice", "DELETE", `/api/drafts/${id}/members/${bobId}`), 200);
+      expectStatus(await invite(), 400);
+    } finally {
+      receive(true);
+    }
+  });
+
   it("P20-05 Protect takes the draft away, and only for its owner", async () => {
     expectStatus(await http("alice", "POST", `/api/drafts/${id}/members`, { email: emails.bob() }), 200);
     await expect(createContent("bob", "text-basic.json", { draftId: id })).rejects.toThrow();

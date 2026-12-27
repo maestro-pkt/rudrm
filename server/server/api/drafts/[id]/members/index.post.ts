@@ -8,13 +8,15 @@ import { db } from "../../../../db";
 import { draftMembers, users } from "../../../../db/schema";
 import { appendAudit } from "../../../../utils/audit";
 import { DRAFT_LIMITS, draftUser, findDraft } from "../../../../utils/drafts";
+import { canBeAddressed } from "../../../../utils/recipients";
 
 export default defineEventHandler(async (event) => {
   const userId = draftUser(event);
   const row = await findDraft(getRouterParam(event, "id")!, userId, true);
   const email = String((await readBody(event))?.email ?? "");
-  const [person] = await db.select({ id: users.id }).from(users).where(and(eq(users.email, email), eq(users.status, "active"))).limit(1);
-  if (!person || person.id === userId) throw createError({ statusCode: 400, statusMessage: `${email || "that"} is not someone you can invite` });
+  const [person] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+  // the same bar as being sent the protected item
+  if (!person || person.id === userId || !(await canBeAddressed(person))) throw createError({ statusCode: 400, statusMessage: `${email || "that"} is not someone you can invite` });
   const [{ n }] = await db.select({ n: count() }).from(draftMembers).where(eq(draftMembers.draftId, row.id));
   if (Number(n) >= DRAFT_LIMITS.maxMembers) throw createError({ statusCode: 413, statusMessage: `a draft has at most ${DRAFT_LIMITS.maxMembers} co-writers` });
   await db.transaction(async (tx) => {

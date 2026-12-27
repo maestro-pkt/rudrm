@@ -100,6 +100,7 @@ export async function openDraft(id: string, onGone: () => void, onError: (messag
     if (e.draftId !== id) return;
     if (e.gone) return onGone();
     if (e.client === doc.clientID) return;
+    if (e.reload) return void load().catch(() => {});
     if (e.update) Y.applyUpdate(doc, fromBase64(e.update), "remote");
     if (e.awareness) applyAwarenessUpdate(awareness, fromBase64(e.awareness), "remote");
   };

@@ -6,12 +6,13 @@
  * Its owner and members may read and change it; only the owner invites, removes and deletes.
  */
 import { randomBytes } from "node:crypto";
-import { and, eq, exists, or } from "drizzle-orm";
+import { and, eq, exists, inArray, or } from "drizzle-orm";
 import { createError, type H3Event } from "h3";
 import { db } from "../db";
 import { draftMembers, drafts, users } from "../db/schema";
 import { aesGcmDecrypt, aesGcmEncrypt } from "./aes-gcm";
 import { unwrapKey, wrapKey } from "./kms";
+import { canBeAddressed, hasUsableCert } from "./recipients";
 import type { MtlsContext } from "../middleware/mtls";
 
 export const DRAFT_LIMITS = {
@@ -31,7 +32,9 @@ export function draftUser(event: H3Event): string {
 /** The condition "this person owns or was invited to the draft". Called by: findDraft() and the list. */
 export const canSee = (userId: string) => or(
   eq(drafts.ownerId, userId),
-  exists(db.select().from(draftMembers).where(and(eq(draftMembers.draftId, drafts.id), eq(draftMembers.userId, userId)))),
+  // an invitation counts only while the person may still receive content
+  exists(db.select().from(draftMembers).innerJoin(users, eq(users.id, draftMembers.userId))
+    .where(and(eq(draftMembers.draftId, drafts.id), eq(draftMembers.userId, userId), eq(users.status, "active"), eq(users.canReceive, true)))),
 );
 
 /**
@@ -49,8 +52,12 @@ export async function findDraft(id: string, userId: string, ownerOnly = false) {
 
 /** Everyone who may see the draft: who an update is pushed to. */
 export async function draftPeople(id: string, ownerId: string): Promise<string[]> {
-  const rows = await db.select({ userId: draftMembers.userId }).from(draftMembers).where(eq(draftMembers.draftId, id));
-  return [ownerId, ...rows.map((r) => r.userId)];
+  // Asked at each push: an event stream opened before someone was disabled, or their certificate
+  // revoked, is still open.
+  const rows = await db.select().from(users)
+    .where(or(eq(users.id, ownerId), inArray(users.id, db.select({ id: draftMembers.userId }).from(draftMembers).where(eq(draftMembers.draftId, id)))));
+  const allowed = await Promise.all(rows.map((u) => (u.id === ownerId ? u.status === "active" && hasUsableCert(u.id) : canBeAddressed(u))));
+  return rows.filter((_, i) => allowed[i]).map((u) => u.id);
 }
 
 /** The members with their names, for the draft page. */

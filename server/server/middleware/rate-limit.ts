@@ -7,7 +7,7 @@
  * (utils/client-address.ts). Over-limit: 429 with Retry-After. In-memory per
  * process, like utils/events.ts; buckets are capped and refilled ones dropped.
  */
-import { createError, defineEventHandler, setResponseHeader } from "h3";
+import { createError, defineEventHandler, getRequestHeader, setResponseHeader } from "h3";
 import type { MtlsContext } from "./mtls";
 import { clientAddress } from "../utils/client-address";
 
@@ -52,8 +52,9 @@ const DRAFT: GroupLimits = { burst: 120, perMin: 600 };
  * Called by: the middleware below, and tests/unit/rate-content-sse.test.ts.
  * @param method - HTTP method.
  * @param path - request path (query already stripped by the caller).
+ * @param bytes - the declared body size, which decides the group of a draft update.
  */
-export function limitsFor(method: string, path: string): { group: string; limits: GroupLimits } | undefined {
+export function limitsFor(method: string, path: string, bytes?: number): { group: string; limits: GroupLimits } | undefined {
   const p = path.replace(/\/+$/, "");
   if (method === "POST") {
     if (p === "/api/license") return { group: "license", limits: RIGHTS };
@@ -62,7 +63,11 @@ export function limitsFor(method: string, path: string): { group: string; limits
     if (p === "/api/me/certs") return { group: "me-certs", limits: RIGHTS };
     if (p === "/api/content") return { group: "content", limits: CONTENT };
     if (p === "/api/drafts") return { group: "content", limits: CONTENT };
-    if (p.startsWith("/api/drafts/")) return { group: "draft", limits: DRAFT };
+    if (p.startsWith("/api/drafts/")) {
+      // Typing is cheap; a body with a picture in it (or of no declared size) is not.
+      const big = p.endsWith("/updates") && !(bytes! <= 256 * 1024);
+      return big ? { group: "content", limits: CONTENT } : { group: "draft", limits: DRAFT };
+    }
     if (p === "/api/clip" || p.startsWith("/api/clip/")) return { group: "clip", limits: RIGHTS };
     if (p === "/api/attest" || p === "/api/attest/nonce" || p === "/api/attest/boot") return { group: "attest", limits: RIGHTS };
     if (p === "/api/enroll" || p === "/api/enroll/nonce" || p === "/api/enroll/challenge") return { group: "enroll", limits: RIGHTS };
@@ -132,7 +137,8 @@ export function take(key: string, limits: GroupLimits = RIGHTS, now = Date.now()
 export default defineEventHandler((event) => {
   const method = event.node.req.method ?? "GET";
   const path = (event.node.req.url ?? "").split("?")[0];
-  const hit = limitsFor(method, path);
+  const declared = getRequestHeader(event, "content-length");
+  const hit = limitsFor(method, path, declared === undefined ? undefined : Number(declared));
   if (!hit) return;
   const mtls = event.context.mtls as MtlsContext | undefined;
   const who = mtls ? `cert:${mtls.fingerprint}` : `addr:${clientAddress(event)}`;

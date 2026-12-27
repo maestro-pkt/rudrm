@@ -19,6 +19,13 @@ const { limitsFor, take } = await import("../../server/server/middleware/rate-li
 const { IMAGE_LIMITS, segmentImage } = await import("../../server/server/utils/segmenting.ts");
 
 describe("rate-limit limitsFor (T-16/T-31/T-32)", () => {
+  it("a draft update that carries something big is charged like content", () => {
+    const path = "/api/drafts/abc/updates";
+    expect(limitsFor("POST", path, 2000)?.group).toBe("draft");
+    expect(limitsFor("POST", path, 300 * 1024)?.group).toBe("content");
+    expect(limitsFor("POST", path, undefined)?.group, "no declared size").toBe("content");
+  });
+
   it("rights POSTs keep the shared budget; content gets its own small one", () => {
     expect(limitsFor("POST", "/api/license")?.group).toBe("license");
     expect(limitsFor("POST", "/api/me/certs")?.group).toBe("me-certs");
