@@ -1793,6 +1793,19 @@
     </figure>
   </section>
 
+  <!-- DIAGRAM 20 - co-written drafts (2026-12-27) -->
+  <section class="flow">
+    <p class="flow-eyebrow">20 / drafts</p>
+    <h2>Writing a draft together</h2>
+    <ol>
+      <li>The creator starts a draft (<code>POST /api/drafts</code>) and invites people who may receive content.</li>
+      <li>Each writer's editor sends its changes, about every 300 ms, to <code>POST /api/drafts/:id/updates</code> over mTLS. The server checks membership, merges them and stores the result encrypted with the draft's key.</li>
+      <li>The server pushes each change and caret to the others on <code>/api/events</code>; a large change is announced, and they read the draft again.</li>
+      <li>Comments are separate encrypted rows; suggested changes are marks in the draft.</li>
+      <li>The owner presses Protect: <code>POST /api/content</code> with the draft id. The server refuses undecided suggestions, drops comment marks, creates the item and deletes the draft and its comments.</li>
+    </ol>
+  </section>
+
   <footer>
     Generated alongside the RUDRM build. Source: <code>docs/message-flows.html</code> in the repo
     — update both when the flows it describes change.

@@ -20,7 +20,7 @@ async function protect(page: Page): Promise<string> {
   return (await (await made).json()).id;
 }
 
-test("P8-21 formatting, lists, code and a picture survive Protect", async ({ as, problems }) => {
+test("P21-01 formatting, lists, code and a picture survive Protect", async ({ as, problems }) => {
   const alice = await as("alice");
   await alice.goto("/content/new");
   const editor = alice.locator(".ProseMirror");
@@ -70,7 +70,7 @@ test("P8-21 formatting, lists, code and a picture survive Protect", async ({ as,
   expect(problems).toEqual([]);
 });
 
-test("P8-23 colors, size, font, alignment, tables, tasks and links reach the viewer", async ({ as, problems }) => {
+test("P21-02 colors, size, font, alignment, tables, tasks and links reach the viewer", async ({ as, problems }) => {
   const bob = await as("alice");
   await bob.goto("/content/new");
   const editor = bob.locator(".ProseMirror");
@@ -125,7 +125,7 @@ test("P8-23 colors, size, font, alignment, tables, tasks and links reach the vie
   expect(problems).toEqual([]);
 });
 
-test("P8-24 pages: editor and viewer break in the same places, with header, footer and page break", async ({ as, problems }) => {
+test("P21-03 pages: editor and viewer break in the same places, with header, footer and page break", async ({ as, problems }) => {
   const alice = await as("alice");
   await alice.addInitScript(() => {
     const w = window as any;
@@ -176,11 +176,11 @@ test("P8-24 pages: editor and viewer break in the same places, with header, foot
   });
   expect(margins.header).toHaveLength("Quarterly report".length);
   expect(margins.plain, "the header is scrambled like the text").toBe(false);
-  await alice.screenshot({ path: test.info().outputPath("p8-24-viewer.png") });
+  await alice.screenshot({ path: test.info().outputPath("p21-03-viewer.png") });
   expect(problems).toEqual([]);
 });
 
-test("P8-25 a table taller than a page doesn't send the viewer adding pages for ever", async ({ as, problems }) => {
+test("P21-04 a table taller than a page doesn't send the viewer adding pages for ever", async ({ as, problems }) => {
   const rows = Array.from({ length: 60 }, (_, i) => `<tr><td><p>row ${i}</p></td><td><p>cell</p></td></tr>`).join("");
   const made = await http("alice", "POST", "/api/content", fixture("text-basic.json", {
     title: `Tall table ${Date.now()}`, contentType: "document", text: undefined, recipients: [],
@@ -206,7 +206,7 @@ test("P8-25 a table taller than a page doesn't send the viewer adding pages for 
   expect(problems).toEqual([]);
 });
 
-test("P8-26 footnotes sit at the foot of their page, scrambled, adding nothing to the paragraph", async ({ as, problems }) => {
+test("P21-05 footnotes sit at the foot of their page, scrambled, adding nothing to the paragraph", async ({ as, problems }) => {
   const alice = await as("alice");
   await alice.addInitScript(() => {
     const w = window as any;
@@ -262,11 +262,11 @@ test("P8-26 footnotes sit at the foot of their page, scrambled, adding nothing t
   });
   expect(seen.plain, "notes are scrambled like the text").toBe(false);
   expect(seen.paragraph).toBe(("Paragraph 2. " + "The quick brown fox jumps over the lazy dog. ".repeat(3)).trim().length);
-  await alice.screenshot({ path: test.info().outputPath("p8-26-viewer.png"), fullPage: true });
+  await alice.screenshot({ path: test.info().outputPath("p21-05-viewer.png"), fullPage: true });
   expect(problems).toEqual([]);
 });
 
-test("P8-27 a tab indent, inline code, a link and a diagram reach the viewer", async ({ as, problems }) => {
+test("P21-06 a tab indent, inline code, a link and a diagram reach the viewer", async ({ as, problems }) => {
   const alice = await as("alice");
   await alice.addInitScript(() => {
     const w = window as any;
@@ -307,6 +307,6 @@ test("P8-27 a tab indent, inline code, a link and a diagram reach the viewer", a
     return { canvas: !!root.querySelector("canvas"), link: !!root.querySelector(".m-a"), indent: root.querySelector("p")?.textContent.startsWith("\t"), code: !!root.querySelector(".m-c"), plain: root.textContent.includes("linked") };
   });
   await expect.poll(seen).toEqual({ canvas: true, link: true, indent: true, code: true, plain: false });
-  await alice.screenshot({ path: test.info().outputPath("p8-27-viewer.png") });
+  await alice.screenshot({ path: test.info().outputPath("p21-06-viewer.png") });
   expect(problems).toEqual([]);
 });

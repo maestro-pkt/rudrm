@@ -209,7 +209,7 @@ describe("footnotes", () => {
   });
 });
 
-describe("suggested changes (T-49)", () => {
+describe("suggested changes (T-51)", () => {
   it.each([
     '<p>a <ins data-change-id="1">new</ins></p>',
     '<p>a <del data-change-id="1">old</del></p>',

@@ -944,6 +944,34 @@ browser rows `tests/e2e/annotations.spec.ts`. See [Annotate an item](/scenarios/
 
 **Results, 2026-12-25.** P19-01 to P19-30 pass in Chromium on Linux. P19-31 and P19-32 have **not been run**.
 
+## Phase 20 - Co-written drafts
+
+**What it proves:** invited people write one draft together, only its owner protects it, and nothing
+of the drafting (comments, suggestions, deleted words) reaches the protected item. API rows are
+`tests/api/p20-drafts.test.ts`, browser rows `tests/e2e/drafts.spec.ts`.
+
+| ID | Check | How |
+| --- | --- | --- |
+| P20-01 to P20-04 | Only members see or change a draft; only the owner invites, removes and deletes; changes merge and are encrypted at rest; a bad update is refused | `npm test` |
+| P20-05 to P20-07 | Protect takes the draft and its comments away; only someone who may receive content can be invited or stay; comments are encrypted, and only their author or the owner deletes them | `npm test` |
+| P20-10, P20-11 | Two browsers write one draft and see each other's caret; only the owner can protect it | `npm run test:e2e` |
+| P20-12 | A comment reaches the other writer, is resolved, and is not in the protected item | `npm run test:e2e` |
+| P20-13 | Suggestions show to the other writer, block Protect until decided, and deleted words stay out | `npm run test:e2e` |
+
+## Phase 21 - The document editor
+
+**What it proves:** what is written in the editor looks the same in the viewer, scrambled there.
+`tests/e2e/editor.spec.ts`; the parser's limits are unit tests (`tests/unit/document-glyphfont.test.ts`).
+
+| ID | Check | How |
+| --- | --- | --- |
+| P21-01, P21-02 | Formatting, lists, code, pictures, colors, fonts, alignment, tables, tasks and links survive Protect | `npm run test:e2e` |
+| P21-03, P21-04 | Editor and viewer break pages in the same places; a block taller than a page shows the item as one column | `npm run test:e2e` |
+| P21-05 | Footnotes sit at the foot of their page, scrambled | `npm run test:e2e` |
+| P21-06 | A tab indent, inline code, a link and a diagram (as a picture) reach the viewer | `npm run test:e2e` |
+| P21-20 | By hand: clip a formatted document with footnotes into real Word and PowerPoint | Not yet run |
+| P21-21 | By hand: print preview of a paged item with an approved print request | Not yet run |
+
 ## Reset and cleanup
 
 - **Fresh data, same PKI:** from `deploy/`, run `docker compose down`, delete the

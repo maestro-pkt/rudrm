@@ -856,6 +856,26 @@ and detaches it before a clear.
 Tests: `tests/api/p19-annotations.test.ts`, `tests/unit/annotations.test.ts`,
 `tests/e2e/annotations.spec.ts`. By hand: Tier E on Windows, and a real print preview.
 
+### The document editor and co-written drafts (2026-12-27)
+
+`/content/new` uses Tiptap (MIT packages only, `injectCSS: false`), `components/DocumentEditor.vue`.
+`server/utils/document.ts` is still the only way into a protected item: anything new in the editor
+needs the parser, the viewer (`renderRichText`), the clip (`agent/src/clip.rs`,
+`Rudrm.Office.Core/RichLayout.cs`) and a row in test plan phase 21. Its limits are T-31's.
+
+- **Pages**: `shared/page.ts` (setup), `app/utils/paginate.ts` (one paginator for editor and viewer:
+  the two must agree on every size that decides where a line wraps). Page setup is on the content
+  row; header and footer are an encrypted `page_text` segment, never clipped. Items without a setup
+  keep the old single column, so saved annotations don't move.
+- **Footnotes** live in the paragraph's own JSON (`n`), so shares and clips carry them.
+- **Diagrams** are mermaid code blocks, turned into pictures in the browser at Protect
+  (`utils/mermaid-picture.ts`).
+- **Drafts** (`api/drafts/*`, `utils/drafts.ts`, `app/utils/draft-sync.ts`): Yjs over the normal
+  mTLS routes and `/api/events`, deliberately no WebSocket (an upgrade would skip the middleware).
+  The server can read a draft (T-50). Membership follows `canBeAddressed`'s rule and is re-read on
+  every write. Comments are rows; suggestions are marks, and the parser refuses undecided ones (T-51).
+- **Later, not built** (user, 2026-12-27): draw.io, self-hosted.
+
 ### Monitoring (2026-12-12)
 
 `server/utils/metrics.ts` (prom-client) keeps one registry on `globalThis`; `server.mjs` serves it
