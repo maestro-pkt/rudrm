@@ -353,8 +353,8 @@ round trip is needed. **Not implemented**: plan.md's invisible/forensic (DCT/spr
 watermark - this is the visible layer only, don't assume the other one exists. The per-tile
 watermark also isn't seamless across tile boundaries (each tile tiles the pattern independently).
 **Text** has a visible watermark since 2026-12-09, drawn client-side inside the closed shadow root
-(`app/utils/text-watermark.ts`): the viewer's 7-digit user number (from `/api/session`) down both
-sides, and the same number in Morse as an SVG `background-image` repeating once per line box
+(`app/utils/text-watermark.ts`): the viewer's 7-digit user number (from `/api/session`) in a ring
+around the text, and the same number in Morse as an SVG `background-image` repeating once per line box
 under every line (line-height 1.9 and the tile height must stay equal). Deterrence only - it's
 removable with DevTools on Tier D. The **space is not scrambled** (`glyphfont.ts` keeps it at U+0020,
 user's choice 2026-12-09): a PUA space isn't a line-break opportunity, so long paragraphs never

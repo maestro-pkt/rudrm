@@ -67,9 +67,9 @@ const status = computed(() => ({
     </template>
     <p v-else class="status">The owner has turned off annotating. You can still see yours.</p>
     <div class="group">
-      <button type="button" class="wide" :aria-pressed="!s.visible" @click="annotator.setVisible(!s.visible)">{{ s.visible ? "Hide" : "Show" }}</button>
-      <button type="button" class="wide" :aria-pressed="s.listed" @click="annotator.toggleList()">List ({{ s.count }})</button>
-      <button type="button" class="wide" :disabled="!s.count" @click="emit('deleteAll')">Delete all…</button>
+      <button type="button" class="wide" :aria-pressed="!s.visible" :title="s.visible ? 'Hide your annotations' : 'Show your annotations'" @click="annotator.setVisible(!s.visible)">{{ s.visible ? "Hide" : "Show" }}</button>
+      <button type="button" class="wide" :aria-pressed="s.listed" title="List all your annotations" @click="annotator.toggleList()">List ({{ s.count }})</button>
+      <button type="button" class="wide" :disabled="!s.count" title="Delete all your annotations on this item" @click="emit('deleteAll')">Delete all…</button>
     </div>
     <p class="status" role="status" :data-status="s.status">{{ status }}</p>
   </div>

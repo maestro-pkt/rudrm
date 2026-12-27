@@ -133,13 +133,29 @@ const write = async (page: Page, text: string, close = true) => {
 const segmentTexts = (page: Page) => page.evaluate(() => (window as any).all("[data-segment-index]").map((e: Element) => e.textContent) as string[]);
 
 test("P19-20 to P19-24 mark up a text, and find it again", async ({ as, problems }, testInfo) => {
-  const id = await make();
+  const id = await make("text-basic.json", {}, { metadata: [{ tag: "Project", value: "Falcon" }] });
   const bob = await as("bob");
   await open(bob, id);
   const plain = await segmentTexts(bob);
 
+  // P4-14: the user number rings the text, on all four sides of its frame.
+  const frame = await box(bob, ".wm");
+  const [left, right, top, bottom] = [await box(bob, ".wm-left"), await box(bob, ".wm-right"), await box(bob, ".wm-top"), await box(bob, ".wm-bottom")];
+  const text = await box(bob, ".wm-body");
+  expect(top.y, "top strip").toBeCloseTo(frame.y, 0);
+  expect(bottom.y + bottom.height, "bottom strip").toBeCloseTo(frame.y + frame.height, 0);
+  expect(top.y + top.height, "the top strip is clear of the text").toBeLessThanOrEqual(text.y);
+  expect(bottom.y, "the bottom strip is clear of the text").toBeGreaterThanOrEqual(text.y + text.height);
+  expect(top.x, "the ring closes at the corners").toBeCloseTo(left.x + left.width, 0);
+  expect(top.x + top.width, "the ring closes at the corners").toBeCloseTo(right.x, 0);
+
   await test.step("P19-20 highlight, underline, callout and margin notes on a selection", async () => {
     await bob.getByRole("button", { name: "Annotate" }).click();
+    const bar = bob.getByRole("toolbar", { name: "Annotation tools" });
+    await expect(bar).toBeVisible();
+    expect((await bar.boundingBox())!.y, "the annotation bar is below the metadata").toBeGreaterThanOrEqual(
+      await bob.locator(".viewer-meta").boundingBox().then((m) => m!.y + m!.height));
+    expect(await bar.locator("button:not([title])").allTextContents(), "buttons without a tooltip").toEqual([]);
     await selectIn(bob, 0);
     await tool(bob, "Highlight").click();
     await expect.poll(() => count(bob, ".tint")).toBe(1);

@@ -1,7 +1,7 @@
 /**
  * @module utils/text-watermark
  * Visible text watermark for Tier D and the agent's protected viewer: the
- * viewer's 7-digit user number down both sides of the text, and the same
+ * viewer's 7-digit user number in a ring around the text, and the same
  * number in Morse under every line, at a lighter shade of the text color.
  * Both are injected into the closed shadow root with the text, so a
  * screenshot or photo carries who it was shown to. Deterrence only — anyone
@@ -28,7 +28,7 @@
  * Used by buildFrame() in pages/viewer/[id].vue.
  */
 // Text watermark (Tier D and the protected viewer): the viewer's 7-digit user
-// number, written vertically down both sides of the text, and the same number
+// number, written in a ring around the text, and the same number
 // in Morse code in the gap under every line, a lighter shade of the text
 // color. Both are drawn inside the closed shadow root with the text, so a
 // screenshot or photo of the text carries who it was shown to.
@@ -96,7 +96,7 @@ export function watermarkStyle(userNumber: string): string {
   const light = morseStrip(userNumber, `rgba(${INK.light}, 0.38)`);
   const dark = morseStrip(userNumber, `rgba(${INK.dark}, 0.38)`);
   return `
-.wm { padding: 0 36px; }
+.wm { padding: 28px 36px; }
 /* Spaces stay real spaces (glyphfont.ts), so lines wrap between words.
    A single over-long "word" (a URL) may still break inside itself. */
 .wm-body { overflow-wrap: break-word; }
@@ -105,6 +105,10 @@ export function watermarkStyle(userNumber: string): string {
   color: rgba(var(--pq-ink-rgb, ${INK.light}), 0.32); user-select: none; pointer-events: none; }
 .wm-left { left: 0; transform: rotate(180deg); }
 .wm-right { right: 0; }
+/* The top and bottom strips close the ring between the two sides. */
+.wm-top, .wm-bottom { left: 21px; right: 21px; width: auto; height: 21px; writing-mode: horizontal-tb; }
+.wm-top { bottom: auto; }
+.wm-bottom { top: auto; transform: rotate(180deg); }
 .wm-body p, .wm-body .li, .wm-body blockquote {
   line-height: ${LINE};
   background-image: url("${light.url}");
@@ -121,7 +125,7 @@ export function watermarkStyle(userNumber: string): string {
 }
 
 /**
- * The text of one side column: the number, repeated past any page height.
+ * The text of one side of the ring: the number, repeated past any page height or width.
  * Called by: buildFrame() in pages/viewer/[id].vue, for each side.
  * @param userNumber - the viewer's number
  */

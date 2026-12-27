@@ -697,7 +697,7 @@
         already holds the DEK), composites a per-viewer label onto the pixels, then re-wraps it
         under the <em>same</em> key with a fresh IV — the client never needs a second key
         delivery for this. Text is watermarked by the page itself as it renders: the viewer's
-        7-digit user number down both sides and in Morse under every line, inside the closed
+        7-digit user number in a ring around the text and in Morse under every line, inside the closed
         shadow root. Only visible layers exist; <code>plan.md</code>'s invisible forensic
         watermark isn't implemented. On <code>blur</code>/<code>visibilitychange</code> the page
         clears the shadow root and canvas, then re-renders on <code>focus</code> or when the tab

@@ -704,7 +704,7 @@ function buildFrame() {
     const style = document.createElement("style");
     style.textContent = watermarkStyle(userNumber);
     shadow.append(style);
-    for (const side of ["wm-left", "wm-right"]) {
+    for (const side of ["wm-top", "wm-right", "wm-bottom", "wm-left"]) {
       const d = document.createElement("div");
       d.className = `wm-side ${side}`;
       d.setAttribute("aria-hidden", "true");
@@ -1391,7 +1391,6 @@ onUnmounted(() => {
         Protected viewer{{ captureState === "protected" ? ", capture blocked" : `, ${captureState}` }}
       </span>
     </div>
-    <AnnotationToolbar v-if="status === 'ready' && annotator?.state.open" :annotator="annotator" @delete-all="deleteAllError = ''; deleteAllOpen = true" />
     <!-- Notes can quote the item, so the list is drawn in a closed shadow root too. -->
     <div v-show="status === 'ready' && annotator?.state.listed" ref="annotationList" class="annotation-list" role="region" aria-label="Your annotations"></div>
     <Accordion v-if="status === 'ready' && contentMeta?.metadata?.length" class="viewer-meta">
@@ -1423,6 +1422,7 @@ onUnmounted(() => {
         agent tray menu shows it too).
         <button v-if="protectedViewer && contentMeta?.yourAllowedTiers?.includes('D')" type="button" class="open-browser-btn" @click="openInBrowser">Open in browser (Tier D)</button></Message>
     </div>
+    <AnnotationToolbar v-if="status === 'ready' && annotator?.state.open" :annotator="annotator" @delete-all="deleteAllError = ''; deleteAllOpen = true" />
 
     <div v-show="status === 'ready'" class="viewer-surface">
       <!-- The canvas is only shown for a picture item, through the sheet's slot. -->
