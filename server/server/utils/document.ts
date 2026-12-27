@@ -64,6 +64,10 @@ export type DocBlock =
  * more pictures.
  */
 export const DOC_LIMITS = {
+  /** Cells covered by all tables together, spans included. */
+  maxTableArea: 20_000,
+  /** Formatting runs collected for one paragraph. */
+  maxBlockMarks: 5_000,
   maxHtmlBytes: 40 * 1024 * 1024,
   maxImages: 30,
   maxImageBytes: 15 * 1024 * 1024,
@@ -167,6 +171,7 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
   let pageBreak = false;
   let listDepth = 0;
   let tables = 0;
+  let gridArea = 0; // over every table: spans multiply, so they are counted before they are filled
   // The table cell being walked: `row` is shared by its row's cells, and `empty` until one has a block.
   let cell: { at: NonNullable<BlockAttrs["cell"]>; row: { empty: boolean }; empty: boolean } | null = null;
 
@@ -212,7 +217,9 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
     const add = !pre && (cur.t === "" || cur.t.endsWith(" ") || cur.t.endsWith("\n")) ? s.replace(/^ /, "") : s;
     const start = cur.t.length;
     cur.t += add;
-    for (const f of marks) if (add.length) cur.m.push([start, start + add.length, f]);
+    if (!add.length) return;
+    if (cur.m.length + marks.length > DOC_LIMITS.maxBlockMarks) throw new DocumentError("a paragraph has too much formatting");
+    for (const f of marks) cur.m.push([start, start + add.length, f]);
   };
 
   /**
@@ -233,7 +240,9 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
         if (td.tagName !== "td" && td.tagName !== "th") continue;
         while (taken.has(`${r},${c}`)) c++;
         const span = (name: string) => Math.min(100, Math.max(1, Number(attr(td, name)) || 1));
-        const [cs, rs] = [span("colspan"), span("rowspan")];
+        const [cs, rs] = [span("colspan"), Math.min(span("rowspan"), rows.length - r)];
+        gridArea += cs * rs;
+        if (gridArea > DOC_LIMITS.maxTableArea) throw new DocumentError("the tables are too large");
         const width = (attr(td, "colwidth") ?? "").split(",").reduce((sum, w) => sum + (Number(w) || 0), 0);
         for (let i = 0; i < rs; i++) for (let j = 0; j < cs; j++) taken.add(`${r + i},${c + j}`);
         cell = { at: [number, r, c, cs, rs, td.tagName === "th" ? 1 : 0, Math.min(2000, Math.round(width))], row, empty: true };
@@ -294,7 +303,9 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
     const own = [...(INLINE_MARK[tag] ? [INLINE_MARK[tag]] : []), ...inlineMarks(n, tag)]
       // <pre><code> is just a code block (Tiptap's HTML), not inline code inside one.
       .filter((mk) => !(mk === "c" && curType === "code"));
-    const inner = [...marks, ...own.filter((mk) => !marks.includes(mk))];
+    // One color, highlight, size and font at a time: the inner one replaces the outer.
+    const replaced = new Set(own.filter((mk) => mk.includes(":")).map((mk) => mk.split(":")[0]));
+    const inner = [...marks.filter((mk) => !(mk.includes(":") && replaced.has(mk.split(":")[0]))), ...own.filter((mk) => !marks.includes(mk))];
 
     let block: BlockType | null = null;
     if (HEADINGS[tag]) block = HEADINGS[tag];
@@ -360,8 +371,14 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
  */
 export function mergeMarks(m: [number, number, Mark][]): [number, number, Mark][] {
   const out: [number, number, Mark][] = [];
-  for (const f of new Set(["b", "i", "u", "s", "c", ...m.map((x) => x[2])])) {
-    const runs = m.filter((x) => x[2] === f).sort((a, b) => a[0] - b[0]);
+  const byFlag = new Map<Mark, [number, number, Mark][]>(["b", "i", "u", "s", "c"].map((f) => [f, []]));
+  for (const run of m) {
+    const same = byFlag.get(run[2]);
+    if (same) same.push(run);
+    else byFlag.set(run[2], [run]);
+  }
+  for (const [f, all] of byFlag) {
+    const runs = all.sort((a, b) => a[0] - b[0]);
     for (const r of runs) {
       const last = out.length && out[out.length - 1][2] === f ? out[out.length - 1] : null;
       if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);

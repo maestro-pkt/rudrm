@@ -164,3 +164,28 @@ describe("document formatting (Tiptap's HTML)", () => {
     expect(out.map((b) => b.a)).toEqual([undefined, { brk: 1 }]);
   });
 });
+
+describe("document limits on formatting (T-31)", () => {
+  const cellHtml = '<td colspan="100" rowspan="100"><p>a</p></td>';
+
+  it("refuses tables whose spans add up to an enormous grid", async () => {
+    const started = Date.now();
+    await expect(texts(`<table><tbody>${`<tr>${cellHtml.repeat(50)}</tr>`.repeat(50)}</tbody></table>`)).rejects.toThrow(/table/);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  it("clamps a row span to the rows that are there", async () => {
+    const [cell] = await texts(`<table><tbody><tr>${cellHtml}</tr></tbody></table>`) as any[];
+    expect(cell.text.a.cell.slice(3, 5)).toEqual([100, 1]);
+  });
+
+  it("lets the inner color, size or font replace the outer one", async () => {
+    const [b] = await texts('<p><span style="color: #c0392b; font-size: 20px"><span style="color: #2e86c1; font-size: 30px">x</span></span></p>') as any[];
+    expect(b.text.m.map((m: any) => m[2]).sort()).toEqual(["k:#2e86c1", "z:30"]);
+  });
+
+  it("refuses a paragraph with far too many marked runs", async () => {
+    const html = `<p>${Array.from({ length: 6000 }, (_, i) => `<span style="color: #${(0x400000 + i).toString(16)}">x</span>`).join("")}</p>`;
+    await expect(texts(html)).rejects.toThrow(/formatting/);
+  });
+});
