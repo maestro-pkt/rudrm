@@ -173,6 +173,9 @@ struct LeaseResponse {
     /// server-side - the package in the document never decides it).
     #[serde(default)]
     trim: Option<Trim>,
+    /// The viewer's 7-digit user number, for the lines add_viewer_lines() writes into the text.
+    #[serde(default)]
+    user_number: Option<String>,
 }
 
 /// The part of the text a snippet clip shows: from `start_offset` in paragraph `start_index` up
@@ -343,12 +346,14 @@ pub async fn open(api: &DeviceApi, state: &ClipState, pkg: &ClipPackage) -> Resu
             paragraphs.push(segment_block(seg.index, &seg.kind, plain).map_err(|e| format!("segment {}: {e}", seg.index))?);
         }
     }
-    let pictures = pictures.into_iter().map(|(_, p)| p).collect();
+    let mut pictures: Vec<Picture> = pictures.into_iter().map(|(_, p)| p).collect();
 
     // Cut a snippet to size here, so the rest of the text never leaves this process.
     if let Some(t) = lease.trim {
         apply_trim(&mut paragraphs, t);
     }
+    // After the cut, so a snippet's offsets still count the original paragraphs.
+    add_viewer_lines(&mut paragraphs, &mut pictures, lease.user_number.as_deref())?;
     state.last_lease.lock().unwrap().insert(pkg.license_id.clone(), lease.lease_id.clone());
     Ok(OpenedClip {
         license_id: pkg.license_id.clone(),
@@ -380,6 +385,56 @@ fn add_tile(pictures: &mut Vec<(Option<i64>, Picture)>, seg: &PackageSegment, pn
         Some((_, p)) => p.tiles.push(tile),
         None => pictures.push((seg.block, Picture { index: seg.index, tiles: vec![tile] })),
     }
+    Ok(())
+}
+
+/// How many text blocks go between two viewer lines, so that cropping a photo of the screen
+/// is unlikely to remove them all.
+const BLOCKS_PER_VIEWER_LINE: usize = 5;
+
+/// Writes "Shown to <user number>" into a clip's text: before the first block, before every
+/// fifth one after it, and after the last. It is deterrence only - someone who means to can
+/// crop or erase it. A line never splits a numbered list (the add-ins would restart it at 1);
+/// it waits for the next gap. A clip with no text gets none: its pictures are already
+/// watermarked by the server.
+///
+/// To make room, every block and picture index `n` becomes `2n + 1`, and a line before block
+/// `n` takes `2n`.
+///
+/// Called by: open(), on every lease.
+///
+/// # Errors
+/// `Err` if the server sent no 7-digit number: a clip is not shown without its line.
+fn add_viewer_lines(paragraphs: &mut Vec<Paragraph>, pictures: &mut [Picture], user_number: Option<&str>) -> Result<(), String> {
+    let number = user_number
+        .filter(|n| n.len() == 7 && n.bytes().all(|b| b.is_ascii_digit()))
+        .ok_or("the server sent no viewer number; update the RUDRM server")?;
+    if paragraphs.is_empty() {
+        return Ok(());
+    }
+    let text = format!("Shown to {number}");
+    // Italic over the whole line; offsets are UTF-16 units, and the line is ASCII.
+    let line = |index| Paragraph { index, kind: "p".into(), marks: vec![(0, text.len(), "i".into())], text: text.clone() };
+
+    let mut out: Vec<Paragraph> = Vec::with_capacity(paragraphs.len() * 2 + 1);
+    let mut since = BLOCKS_PER_VIEWER_LINE; // so the first block gets one
+    for mut block in paragraphs.drain(..) {
+        let inside_list = block.kind == "ordered" && out.last().is_some_and(|b| b.kind == "ordered");
+        if since >= BLOCKS_PER_VIEWER_LINE && !inside_list {
+            out.push(line(2 * block.index));
+            since = 0;
+        }
+        block.index = 2 * block.index + 1;
+        out.push(block);
+        since += 1;
+    }
+    // `out` ends with a text block, whose index is now 2m + 1.
+    let end = out.last().map_or(0, |b| b.index + 1);
+    out.push(line(end));
+    for p in pictures {
+        p.index = 2 * p.index + 1;
+    }
+    *paragraphs = out;
     Ok(())
 }
 
@@ -500,6 +555,79 @@ fn parse_rfc3339_ms(s: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Text blocks 0.. of the given kinds.
+    fn blocks(kinds: &[&str]) -> Vec<Paragraph> {
+        kinds.iter().enumerate()
+            .map(|(i, k)| Paragraph { index: i as u32, text: format!("t{i}"), kind: k.to_string(), marks: Vec::new() })
+            .collect()
+    }
+
+    /// The indexes of the inserted lines.
+    fn lines(p: &[Paragraph]) -> Vec<u32> {
+        p.iter().filter(|b| b.text == "Shown to 4821093").map(|b| b.index).collect()
+    }
+
+    #[test]
+    fn viewer_lines_go_first_last_and_every_fifth() {
+        let mut p = blocks(&["p"; 7]);
+        add_viewer_lines(&mut p, &mut [], Some("4821093")).unwrap();
+        assert_eq!(lines(&p), [0, 10, 14]);
+        assert_eq!(p.iter().map(|b| b.index).collect::<Vec<_>>(), [0, 1, 3, 5, 7, 9, 10, 11, 13, 14]);
+        assert_eq!((p[0].kind.as_str(), p[0].marks.clone()), ("p", vec![(0, 16, "i".to_string())]));
+    }
+
+    #[test]
+    fn viewer_lines_never_split_a_numbered_list() {
+        let mut p = blocks(&["p", "p", "p", "p", "ordered", "ordered", "ordered", "p"]);
+        add_viewer_lines(&mut p, &mut [], Some("4821093")).unwrap();
+        assert_eq!(lines(&p), [0, 14, 16]);
+    }
+
+    #[test]
+    fn viewer_lines_keep_pictures_in_order() {
+        let mut p = blocks(&["p"]);
+        let mut pics = [Picture { index: 1, tiles: Vec::new() }];
+        add_viewer_lines(&mut p, &mut pics, Some("4821093")).unwrap();
+        assert_eq!(lines(&p), [0, 2]);
+        assert_eq!((p[1].index, pics[0].index), (1, 3));
+    }
+
+    #[test]
+    fn viewer_lines_go_on_after_a_snippet_is_trimmed() {
+        let mut p = blocks(&["p", "p", "p"]);
+        p[1].text = "abcdef".into();
+        apply_trim(&mut p, Trim { start_index: 1, start_offset: 2, end_index: 1, end_offset: 4 });
+        add_viewer_lines(&mut p, &mut [], Some("4821093")).unwrap();
+        assert_eq!(p.iter().map(|b| b.text.as_str()).collect::<Vec<_>>(), ["Shown to 4821093", "cd", "Shown to 4821093"]);
+    }
+
+    #[test]
+    fn viewer_lines_are_the_same_on_every_renewal() {
+        let run = || {
+            let mut p = blocks(&["p"; 12]);
+            add_viewer_lines(&mut p, &mut [], Some("4821093")).unwrap();
+            p.iter().map(|b| (b.index, b.text.clone())).collect::<Vec<_>>()
+        };
+        assert_eq!(run(), run());
+    }
+
+    #[test]
+    fn viewer_lines_skip_a_clip_without_text() {
+        let mut pics = [Picture { index: 0, tiles: Vec::new() }];
+        let mut p = Vec::new();
+        add_viewer_lines(&mut p, &mut pics, Some("4821093")).unwrap();
+        assert!(p.is_empty());
+        assert_eq!(pics[0].index, 0);
+    }
+
+    #[test]
+    fn viewer_lines_refuse_a_missing_or_bad_number() {
+        for bad in [None, Some(""), Some("123456"), Some("12345678"), Some("12a4567")] {
+            let err = add_viewer_lines(&mut blocks(&["p"]), &mut [], bad).unwrap_err();
+            assert_eq!(err, "the server sent no viewer number; update the RUDRM server");
+        }
+    }
 
     /// Plain and rich text come through; bad bytes and picture tiles are refused.
     #[test]
