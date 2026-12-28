@@ -155,6 +155,9 @@ services:
       # A public demo only: anyone with a certificate for an address in this domain
       # is added as a person the first time they sign in. Leave unset otherwise.
       DEMO_ENROLL_DOMAIN: ${DEMO_ENROLL_DOMAIN:-}
+      # Optional analytics on the pages of a public site (server/plugins/analytics.ts). Leave unset otherwise.
+      ANALYTICS_SCRIPT: ${ANALYTICS_SCRIPT:-}
+      ANALYTICS_ORIGINS: ${ANALYTICS_ORIGINS:-}
       PORT: '8443'
       # For the front-door proxy: a second TLS listener that expects a
       # PROXY protocol line from the proxy container and from nothing else. Not published.

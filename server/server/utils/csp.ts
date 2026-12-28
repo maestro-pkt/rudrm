@@ -17,13 +17,19 @@ import { createHash } from "node:crypto";
  * @returns the `Content-Security-Policy` header value.
  */
 export function contentSecurityPolicy(scriptHashes: string[] = []): string {
+  // Origins of an optional analytics script (plugins/analytics.ts), separated by spaces. Unset: none.
+  const extra = (process.env.ANALYTICS_ORIGINS ?? "")
+    .split(/\s+/)
+    .filter((origin) => /^(https|wss):\/\/[a-z0-9.-]+(:\d+)?$/i.test(origin))
+    .map((origin) => ` ${origin}`)
+    .join("");
   return [
     "default-src 'self'",
-    ["script-src 'self'", ...scriptHashes.map((h) => `'sha256-${h}'`)].join(" "),
+    ["script-src 'self'", ...scriptHashes.map((h) => `'sha256-${h}'`)].join(" ") + extra,
     "style-src 'self' 'unsafe-inline'", // the viewer injects scoped <style> for the session font
     "img-src 'self' blob: data:",
     "font-src 'self' data:", // the per-lease scrambled font is loaded from a data: URL
-    "connect-src 'self'",
+    `connect-src 'self'${extra}`,
     "worker-src 'self' blob:",
     "object-src 'none'",
     "frame-ancestors 'none'",
