@@ -39,9 +39,4 @@ if ($Down) {
 }
 
 node (Join-Path $PSScriptRoot "lib/test-stack.mjs")
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-Write-Host ""
-Write-Host "test stack up:  app    https://localhost:18443  (direct, debug-free)"
-Write-Host "                front  https://localhost:14443  (passthrough proxy)"
-Write-Host "run tests:      cd tests; npm test"
-Write-Host "stop:           .\tests\test-stack.ps1 -Down"
+exit $LASTEXITCODE
