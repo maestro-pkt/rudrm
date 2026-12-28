@@ -14,7 +14,7 @@ import { PAGE_TEXT_MAX, type PageInput } from "../../shared/page";
 
 const props = defineProps<{ editor: Editor | undefined; draft: boolean }>();
 const page = defineModel<PageInput | null>("page", { default: null });
-const emit = defineEmits<{ images: [files: File[]] }>();
+const emit = defineEmits<{ images: [files: File[]]; score: [file: File] }>();
 const review = ref<HTMLElement | null>(null);
 defineExpose({ review });
 
@@ -126,6 +126,13 @@ function applyFootnote() {
 }
 
 const picker = ref<HTMLInputElement | null>(null);
+const scorePicker = ref<HTMLInputElement | null>(null);
+/** Called by: the score picker's change event. */
+function onScore(event: Event) {
+  const input = event.target as HTMLInputElement;
+  if (input.files?.[0]) emit("score", input.files[0]);
+  input.value = "";
+}
 /** Called by: the file picker's change event. */
 function onPicked(event: Event) {
   const input = event.target as HTMLInputElement;
@@ -164,6 +171,7 @@ const INSERTS: { title: string; actions: Action[] }[] = [
   { title: "Tables", actions: [{ icon: "table", label: "Table", name: "Add a table", run: (e) => e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() }] },
   { title: "Illustrations", actions: [
     { icon: "image", label: "Picture", name: "Add an image", run: () => picker.value?.click() },
+    { icon: "music", label: "Music", name: "Add music from a score", run: () => scorePicker.value?.click() },
     { icon: "diagram", label: "Diagram", name: "Diagram", run: (e) => e.chain().focus().insertMermaid("flowchart LR\n  A[Start] --> B[End]").run() },
   ] },
   { title: "Links and notes", actions: [
@@ -353,6 +361,7 @@ function keepSelection(event: MouseEvent) {
     </div>
 
     <input ref="picker" type="file" :accept="IMAGE_TYPES.join(',')" multiple hidden @change="onPicked">
+    <input ref="scorePicker" type="file" accept=".mxl,.musicxml,.xml,.mei" hidden aria-label="Score file" @change="onScore">
   </div>
 </template>
 

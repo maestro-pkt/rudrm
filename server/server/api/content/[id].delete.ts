@@ -18,7 +18,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { createError, defineEventHandler, getRouterParam } from "h3";
 import { db } from "../../db";
-import { content, segments } from "../../db/schema";
+import { content, readingPositions, segments } from "../../db/schema";
 import { deleteItemLayers } from "../../utils/annotations";
 import { appendAudit } from "../../utils/audit";
 import { requireUser } from "../../utils/auth";
@@ -65,6 +65,7 @@ export default defineEventHandler(async (event) => {
       if (!updated) return;
       // Everyone's annotations go with the item, for good (utils/annotations.ts).
       const annotationLayers = await deleteItemLayers(id, tx);
+      await tx.delete(readingPositions).where(eq(readingPositions.contentId, id));
       await appendAudit("content.deleted", caller.userId, id, { segmentCount: keys.length, annotationLayers }, tx);
     });
   }

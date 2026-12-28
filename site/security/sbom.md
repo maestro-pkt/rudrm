@@ -23,6 +23,11 @@ The Office add-ins have no lockfile, so the scanner doesn't see them. Apart from
 | `MSTest.TestAdapter` | 3.6.4 |
 | `MSTest.TestFramework` | 3.6.4 |
 
+The two files were made before [Verovio](https://www.verovio.org/) was added (the server's
+`verovio` npm package, which engraves imported music). It is licensed under the **LGPL-3.0**, is
+used unmodified, and is served to authors' browsers as its own worker file. Make the files again to
+list it.
+
 The Compose files also run other projects' images, which are not listed component by component:
 PostgreSQL, nginx, OpenBao or Cosmian KMS, RustFS, OpenSearch and its Dashboards, Vector,
 Prometheus, Grafana, `postgres-exporter`, curl and OpenSSL. See `deploy/docker-compose*.yml` for

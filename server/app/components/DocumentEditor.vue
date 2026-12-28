@@ -113,11 +113,19 @@ async function addImages(e: Editor, files: File[], at?: number) {
   }
 }
 
+const scoreFile = ref<File | null>(null);
+/** Puts music into the document, a picture per line. Called by: ScoreDialog, on Insert. */
+function addMusic(pictures: string[]) {
+  editor.value?.chain().focus()
+    .insertContent(pictures.map((src, i) => ({ type: "image", attrs: { src, alt: `Line ${i + 1} of the music` } }))).run();
+}
+
 </script>
 
 <template>
   <div class="doc-editor">
-    <EditorRibbon ref="ribbon" v-model:page="page" :editor="editor" :draft="!!draft" @images="editor && addImages(editor, $event)" />
+    <EditorRibbon ref="ribbon" v-model:page="page" :editor="editor" :draft="!!draft" @images="editor && addImages(editor, $event)" @score="scoreFile = $event" />
+    <ScoreDialog v-model:file="scoreFile" @insert="addMusic" />
     <EditorContent :editor="editor" class="page" :aria-labelledby="labelledby" role="group" />
     <DraftSuggestions v-if="draft && editor" :editor="editor" :controls="ribbon?.review ?? null" />
     <DraftComments v-if="draft && editor" :draft="draft" :editor="editor" :controls="ribbon?.review ?? null" />

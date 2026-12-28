@@ -3,6 +3,7 @@
  * The document editor on /content/new in a real Chrome/Edge (site/verify/test-plan.md
  * P8-21): what is typed and formatted there is what gets protected and viewed.
  */
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { FIXTURES, fixture, http } from "../lib/drm.mjs";
@@ -52,7 +53,7 @@ test("P21-01 formatting, lists, code and a picture survive Protect", async ({ as
   await press("Code block");
   await alice.keyboard.type("let a = 1;");
   await alice.keyboard.press("ArrowDown"); // out of the code block
-  await alice.getByLabel("Formatting").locator('input[type="file"]').setInputFiles(join(FIXTURES, "test-image.png"));
+  await alice.getByLabel("Formatting").locator('input[type="file"][accept^="image"]').setInputFiles(join(FIXTURES, "test-image.png"));
   await expect(editor.locator("img")).toHaveCount(1);
   await alice.getByText("Now: 5 paragraphs and 1 image.").waitFor();
   expect(await bar.locator("button:not([title])").count(), "buttons without a tooltip").toBe(0);
@@ -500,4 +501,125 @@ test("P21-12 the viewer says which steps it has done, and keeps them when one fa
   const steps = alice.getByRole("list", { name: "Loading steps" }).getByRole("listitem");
   await expect(steps).toHaveText(["Item details received", "Requesting the license…"]);
   await expect(alice.locator(".viewer-root")).toContainText("Error: Failed to fetch (while requesting the license)");
+});
+
+test("P21-13 an item with many pictures says why it takes longer to prepare", async ({ as }) => {
+  const picture = `<img src="data:image/png;base64,${readFileSync(join(FIXTURES, "test-image.png")).toString("base64")}">`;
+  const alice = await as("alice");
+  // the first piece of content never comes, which leaves the list on screen
+  await alice.route("**/api/segment/**", (route) => route.abort());
+  const steps = alice.getByRole("list", { name: "Loading steps" }).getByRole("listitem");
+  const open = async (html: string) => {
+    const made = await http("alice", "POST", "/api/content", fixture("text-basic.json", {
+      title: `Pictures ${Date.now()}`, contentType: "document", text: undefined, recipients: [], html,
+    }));
+    expect(made.status).toBe(200);
+    await alice.goto(`/viewer/${(made.data as any).id}`);
+    await expect(alice.locator(".viewer-root")).toContainText("Error: Failed to fetch");
+  };
+
+  await open(picture.repeat(21));
+  await expect(steps.filter({ hasText: "This item has 21 pictures" })).toHaveText(
+    /^This item has 21 pictures \(\d+(\.\d)? MB\)\. Each is watermarked for you, so it takes longer to prepare\.$/);
+  await expect(steps.last()).toHaveText("Requesting content, picture 1 of 21…");
+
+  await open(picture);
+  await expect(steps.filter({ hasText: "This item has" })).toHaveCount(0);
+});
+
+/** A document of numbered paragraphs, and the viewer's shadow root kept for the test to read. */
+async function longDocument(as: (who: string) => Promise<Page>, count: number) {
+  const made = await http("alice", "POST", "/api/content", fixture("text-basic.json", {
+    title: `Long ${Date.now()}`, contentType: "document", text: undefined, recipients: [],
+    html: Array.from({ length: count }, (_, i) => `<p>paragraph ${i}</p>`).join(""),
+  }));
+  expect(made.status).toBe(200);
+  const alice = await as("alice");
+  await alice.addInitScript(() => {
+    const w = window as any;
+    w.roots = [];
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (init) { const r = attach.call(this, init); w.roots.push(r); return r; };
+  });
+  return { alice, url: `/viewer/${(made.data as any).id}` };
+}
+/** How many paragraphs are drawn. */
+const drawn = (page: Page) => page.evaluate(() => (window as any).roots
+  .reduce((n: number, r: ShadowRoot) => n + r.querySelectorAll("p[data-segment-index] span").length, 0));
+/** Where a paragraph is in the window. */
+const topOf = (page: Page, index: number) => page.evaluate((i) => (window as any).roots
+  .map((r: ShadowRoot) => r.querySelector(`[data-segment-index="${i}"]`)).find(Boolean)?.getBoundingClientRect().top as number | undefined, index);
+
+test("P21-16 a long document can be read before all of it has arrived", async ({ as }) => {
+  const { alice, url } = await longDocument(as, 200);
+  let release!: () => void;
+  const held = new Promise<void>((done) => (release = done));
+  let asked = 0;
+  await alice.route("**/api/segment/**", async (route) => {
+    if (++asked > 80) await held;
+    await route.continue();
+  });
+  await alice.goto(url);
+  await expect(alice.getByText(/Loading the rest of this item/)).toBeVisible();
+  expect(await drawn(alice)).toBeGreaterThan(30);
+  expect(await drawn(alice)).toBeLessThan(200);
+  release();
+  await expect.poll(() => drawn(alice)).toBe(200);
+  await expect(alice.getByText(/Loading the rest of this item/)).toBeHidden();
+});
+
+test("P21-17 being asked to slow down delays a document but doesn't fail it", async ({ as }) => {
+  const { alice, url } = await longDocument(as, 100);
+  let refused = 0;
+  await alice.route("**/api/segment/**", (route) => ++refused <= 3
+    ? route.fulfill({ status: 429, headers: { "retry-after": "1" }, body: "" })
+    : route.continue());
+  await alice.goto(url);
+  await expect.poll(() => drawn(alice)).toBe(100);
+});
+
+test("P21-18 an item opens again where it was left", async ({ as }) => {
+  const { alice, url } = await longDocument(as, 200);
+  await alice.goto(url);
+  await expect.poll(() => drawn(alice)).toBe(200);
+  const saved = alice.waitForResponse((r) => r.url().endsWith("/position") && r.request().method() === "PUT");
+  await alice.evaluate(() => (window as any).roots
+    .map((r: ShadowRoot) => r.querySelector(`[data-segment-index="150"]`)).find(Boolean).scrollIntoView());
+  expect((await saved).status()).toBe(200);
+  await alice.reload();
+  await expect.poll(() => drawn(alice)).toBe(200);
+  await expect.poll(async () => Math.abs((await topOf(alice, 150)) ?? 1e9)).toBeLessThan(200);
+});
+
+test("P21-19 a score is imported, cut to one part and two bars, and protected as pictures", async ({ as }) => {
+  const alice = await as("alice");
+  await alice.goto("/content/new");
+  await expect(alice.locator(".ProseMirror")).toBeVisible();
+  await alice.getByRole("tab", { name: "Insert" }).click();
+  await alice.getByLabel("Score file").setInputFiles(join(FIXTURES, "song.mxl"));
+  const dialog = alice.getByRole("dialog", { name: "Add music" });
+  const lines = dialog.getByRole("img", { name: /Line \d+ of the music/ });
+  // two parts and sixteen bars: several lines
+  await expect(lines.first()).toBeVisible({ timeout: 30_000 });
+  const all = await lines.count();
+  expect(all).toBeGreaterThan(1);
+  await dialog.getByLabel("Piano").uncheck();
+  await dialog.getByLabel("to").fill("2");
+  await expect(lines).toHaveCount(1);
+  await dialog.getByRole("button", { name: "Insert" }).click();
+  await expect(alice.locator(".ProseMirror img")).toHaveCount(1);
+
+  await alice.getByLabel("Title").fill(`Music ${Date.now()}`);
+  const id = await protect(alice);
+  await alice.addInitScript(() => {
+    const w = window as any;
+    w.roots = [];
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (init) { const r = attach.call(this, init); w.roots.push(r); return r; };
+  });
+  await alice.goto(`/viewer/${id}`);
+  // the line of music, drawn on a canvas at twice the text width; its words are not text anywhere
+  await expect.poll(() => alice.evaluate(() => (window as any).roots
+    .flatMap((r: ShadowRoot) => [...r.querySelectorAll("canvas")].map((c) => c.width)))).toEqual([1248]);
+  expect(await alice.evaluate(() => (window as any).roots.map((r: ShadowRoot) => r.textContent).join(""))).not.toContain("Snow");
 });

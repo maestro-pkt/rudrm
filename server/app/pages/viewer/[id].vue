@@ -131,6 +131,14 @@ function finish(line: string) {
   if (status.value === "loading") progress.value[progress.value.length - 1] = line;
 }
 const contentMeta = ref<ContentMeta | null>(null);
+// What is still loading once the start of a long item is on screen.
+const loadingRest = ref("");
+// The segment at the top of the window: saved as the reader scrolls, and gone back to.
+let place: number | null = null;
+let savedPlace: number | null = null;
+let placeTimer: ReturnType<typeof setTimeout> | undefined;
+// Segments decrypted during this view, so a re-render asks the key holder only for those.
+const decrypted = new Set<string>();
 const watermarkLabel = ref("");
 const hidden = ref(false);
 // "E" inside the protected viewer once rudrm-agent attests, else "D".
@@ -705,8 +713,10 @@ function layoutDocument() {
       b.el = document.createElement("p"); // replaced by the real block element once decrypted
       b.el.dataset.segmentIndex = String(b.segs[0].segmentIndex);
     }
+    b.el.hidden = true; // until its first piece arrives
     root.appendChild(b.el);
   }
+  style.textContent += ".doc [hidden] { display: none !important; }";
   shadow.append(style);
   const g = geometry.value;
   if (!g) {
@@ -893,12 +903,12 @@ function loadFamily(family: string): Promise<void> {
  * others' places stay empty.
  * Called by: renderAll(), after a document's segments are drawn.
  */
-function buildTables() {
+function buildTables(blocks: DocBlock[]) {
   let table: HTMLElement | null = null;
   let number = 0;
   const cells = new Map<string, HTMLElement>();
   const widths: number[] = [];
-  for (const b of docBlocks) {
+  for (const b of blocks) {
     if (!b.cell) { table = null; continue; }
     const [n, row, col, cs, rs, head, width] = b.cell;
     if (!table || n !== number) {
@@ -924,10 +934,10 @@ function buildTables() {
 }
 
 /** Puts the blocks of each column layout side by side, as the editor had them. Called by: renderAll(). */
-function buildColumns() {
+function buildColumns(blocks: DocBlock[]) {
   let group = 0;
   let columns: HTMLElement[] = [];
-  for (const b of docBlocks) {
+  for (const b of blocks) {
     const place = b.segs[0].place;
     if (!place) continue;
     const [n, column, count] = place;
@@ -957,25 +967,78 @@ async function renderDocSegment(seg: SegmentMeta, plaintext: Uint8Array) {
   if (seg.kind === "rich_text") return renderRichText(b, plaintext);
   const bitmap = await createImageBitmap(new Blob([plaintext], { type: "image/png" }));
   b.ctx?.drawImage(bitmap, seg.tileLeft ?? 0, seg.tileTop ?? 0);
+  b.el!.hidden = false;
 }
 
 // Each render or clear bumps this; a render that sees it change stops, so
 // a quick blur/focus/blur can't leave half a page drawn after a clear.
 let renderGen = 0;
 
+// What a long item shows first: up to the reader's place, and this many blocks after it.
+const FIRST_BLOCKS = 40;
+const SEGMENTS_AT_ONCE = 6;
+
+/**
+ * One segment's plaintext, from the key holder's cache or the server. A 429 is waited out, as a
+ * long item is more requests than the burst allows (server/middleware/rate-limit.ts).
+ * Called by: renderAll().
+ * @returns the plaintext, or null if a newer render or a clear has overtaken this one
+ */
+async function segmentPlaintext(seg: SegmentMeta, fromCache: boolean, gen: number): Promise<Uint8Array | null> {
+  const holder = keys!;
+  const kept = fromCache && decrypted.has(seg.id) ? await holder.cached(seg.id) : null;
+  if (kept) return kept;
+  for (;;) {
+    if (gen !== renderGen) return null;
+    const res = await fetch(`/api/segment/${seg.id}?leaseId=${leaseId}${cleanPrint.value ? "&clean=1" : ""}`);
+    if (res.status === 429) {
+      await new Promise((done) => setTimeout(done, (Number(res.headers.get("retry-after")) || 1) * 1000));
+      continue;
+    }
+    if (!res.ok) throw new Error(`segment fetch failed: ${res.status}`);
+    const ciphertext = await res.arrayBuffer();
+    if (gen !== renderGen) return null;
+    const plaintext = await holder.decrypt(seg.id, new Uint8Array(ciphertext));
+    decrypted.add(seg.id);
+    return plaintext;
+  }
+}
+
+/** How many of a document's blocks to show first, never splitting a table or a set of columns. */
+function firstBlocks(): number {
+  const at = docBlocks.findIndex((b) => b.segs.some((s) => s.segmentIndex === place));
+  let cut = Math.min(Math.max(at, 0) + FIRST_BLOCKS, docBlocks.length);
+  const together = (a: DocBlock, b: DocBlock) =>
+    (!!a.cell && a.cell[0] === b.cell?.[0]) || (!!a.segs[0].place && a.segs[0].place[0] === b.segs[0].place?.[0]);
+  while (cut < docBlocks.length && together(docBlocks[cut - 1]!, docBlocks[cut]!)) cut++;
+  return cut;
+}
+
+/** Tables, columns and pages for blocks that are all drawn. Called by: renderAll(), for documents. */
+async function arrange(blocks: DocBlock[], gen: number) {
+  buildTables(blocks);
+  buildColumns(blocks);
+  // without pages, the footnotes come at the end; with them, paginate() places them
+  if (!geometry.value) listFootnotes();
+  await document.fonts.ready; // the session fonts decide where lines wrap
+  if (gen === renderGen) repage();
+}
+
 /**
  * Draw every segment: clears the shadow root and canvas, rebuilds the
- * watermark frame (and document skeleton), then renders segments in order.
- * With `fromCache`, plaintext is taken from the key holder's in-memory cache
- * (blur-refocus path — no re-fetch); otherwise each segment is fetched from
- * `/api/segment/:id?leaseId=` and decrypted. The generation counter aborts
- * the loop if a clear/re-render superseded this pass mid-flight.
+ * document layout, then renders segments in order, fetching a few at once. A
+ * long item is shown (`onShown`, then the reader's place) as soon as it has
+ * been drawn that far, and the rest follows. `fromCache` reuses plaintext
+ * cached by the key holder (blur-refocus path — no re-fetch). The generation
+ * counter aborts the loop if a clear/re-render superseded this pass mid-flight.
  * Called by: onMounted, resume(), and printNow() before and after printing.
  * @param fromCache true = reuse cached plaintext; false = fetch + decrypt
+ * @param onShown makes the page visible, on first load
  */
-async function renderAll(fromCache: boolean) {
+async function renderAll(fromCache: boolean, onShown?: () => Promise<void>) {
   if (!contentMeta.value) return;
   const gen = ++renderGen;
+  loadingRest.value = "";
   annotator.value?.detach();
   if (shadow) shadow.innerHTML = "";
   const ctx = canvas.value?.getContext("2d");
@@ -985,38 +1048,98 @@ async function renderAll(fromCache: boolean) {
   if (isDoc) layoutDocument();
   const render = isDoc ? renderDocSegment : renderSegment;
 
-  const ordered = [...contentMeta.value.segments].sort((a, b) => a.segmentIndex - b.segmentIndex);
+  // the running header and footer first: the pages of the first part need them
+  const ordered = [...contentMeta.value.segments].sort((a, b) =>
+    Number(b.kind === "page_text") - Number(a.kind === "page_text") || a.segmentIndex - b.segmentIndex);
+  // How much to draw before showing the item: all of it, unless it is long.
+  const cut = isDoc ? firstBlocks() : 0;
+  let first = ordered.length;
+  if (isDoc && cut < docBlocks.length) first = ordered.findIndex((s) => s.kind !== "page_text" && (s.blockIndex ?? 0) >= docBlocks[cut]!.segs[0].blockIndex!);
+  else if (contentMeta.value.contentType === "text") first = Math.min(ordered.findIndex((s) => s.segmentIndex === place) + 1 + FIRST_BLOCKS, ordered.length);
+
+  // A picture is stored as tiles, one block each (a picture item has no blocks: one picture).
+  const tiles = ordered.filter((s) => s.kind === "image_tile");
+  const pictures = [...new Set(tiles.map((s) => s.blockIndex))];
+  const megabytes = tiles.reduce((sum, s) => sum + s.sizeBytes, 0) / (1024 * 1024);
+  // The server watermarks tiles one at a time, so many or big ones are worth explaining.
+  if (status.value === "loading" && (tiles.length > 20 || megabytes > 5)) {
+    const what = pictures.length === 1 ? "a large picture" : `${pictures.length} pictures`;
+    const each = pictures.length === 1 ? "It is" : "Each is";
+    // above the line finish() keeps replacing
+    progress.value.splice(-1, 0, `This item has ${what} (${Number(megabytes.toFixed(1))} MB). ${each} watermarked for you, so it takes longer to prepare.`);
+  }
+
+  const ahead = new Map<number, Promise<Uint8Array | null>>();
   for (const [at, seg] of ordered.entries()) {
-    const part = `part ${at + 1} of ${ordered.length}`;
-    // From the key holder's cache when it has the segment; otherwise fetch
-    // and decrypt it again under the current lease.
-    const holder = keys;
-    if (!holder) return;
-    let plaintext = fromCache ? await holder.cached(seg.id) : null;
-    if (!plaintext) {
-      finish(`Requesting content, ${part}…`);
-      const res = await fetch(`/api/segment/${seg.id}?leaseId=${leaseId}${cleanPrint.value ? "&clean=1" : ""}`);
-      if (!res.ok) throw new Error(`segment fetch failed: ${res.status}`);
-      const ciphertext = await res.arrayBuffer();
+    const part = seg.kind === "image_tile"
+      ? `picture ${pictures.indexOf(seg.blockIndex) + 1} of ${pictures.length}`
+      : `part ${at + 1} of ${ordered.length}`;
+    if (at === first) {
+      if (isDoc) await arrange(docBlocks.slice(0, cut), gen);
       if (gen !== renderGen) return;
-      finish(`Decrypting content, ${part}…`);
-      plaintext = await holder.decrypt(seg.id, new Uint8Array(ciphertext));
+      await onShown?.();
+      goToPlace();
     }
-    if (gen !== renderGen) return;
+    if (at >= first) loadingRest.value = `Loading the rest of this item… ${part}`;
+    else finish(`Requesting content, ${part}…`);
+    for (let k = at; k < Math.min(at + SEGMENTS_AT_ONCE, ordered.length); k++) {
+      if (ahead.has(k)) continue;
+      const fetched = segmentPlaintext(ordered[k]!, fromCache, gen);
+      fetched.catch(() => {}); // reported when its turn comes
+      ahead.set(k, fetched);
+    }
+    const plaintext = await ahead.get(at)!;
+    if (gen !== renderGen || !plaintext) return;
     if (seg.kind === "page_text") pageText = JSON.parse(new TextDecoder().decode(plaintext)) as PageText;
     else await render(seg, plaintext);
   }
   if (gen !== renderGen) return;
-  if (isDoc) {
-    buildTables();
-    buildColumns();
-    // without pages, the footnotes come at the end; with them, paginate() places them
-    if (!geometry.value) listFootnotes();
-    await document.fonts.ready; // the session fonts decide where lines wrap
-    if (gen !== renderGen) return;
-    repage();
+  if (isDoc) await arrange(docBlocks.slice(first < ordered.length ? cut : 0), gen);
+  if (gen !== renderGen) return;
+  loadingRest.value = "";
+  if (first >= ordered.length) {
+    await onShown?.();
+    goToPlace();
   }
   attachAnnotations();
+}
+
+/** The drawn blocks of a text or document item, with the segment each starts at. */
+function placedBlocks(): { index: number; el: HTMLElement }[] {
+  if (contentMeta.value?.contentType === "document") {
+    return docBlocks.filter((b) => b.el && !b.el.hidden).map((b) => ({ index: b.segs[0].segmentIndex, el: b.el! }));
+  }
+  return [...(textBody?.querySelectorAll<HTMLElement>("p[data-segment-index]") ?? [])]
+    .map((el) => ({ index: Number(el.dataset.segmentIndex), el }));
+}
+
+/** Scroll to where the reader was. Not while printing, and not for the top of an item. */
+function goToPlace() {
+  if (printing.value || status.value !== "ready" || place === null) return;
+  const blocks = placedBlocks();
+  const at = blocks.findIndex((b) => b.index >= place!);
+  if (at > 0) blocks[at]!.el.scrollIntoView({ block: "start" });
+}
+
+/** Note the block at the top of the window, and save it once scrolling stops. Called by: scrolling. */
+function onScroll() {
+  clearTimeout(placeTimer);
+  placeTimer = setTimeout(savePlace, 1000);
+}
+
+function savePlace() {
+  if (status.value !== "ready" || hidden.value || printing.value) return;
+  const top = placedBlocks().find((b) => b.el.getBoundingClientRect().bottom > 8);
+  if (!top) return;
+  place = top.index;
+  if (place === savedPlace) return;
+  savedPlace = place;
+  fetch(`/api/content/${contentId}/position`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ segmentIndex: place }),
+    keepalive: true,
+  }).catch(() => {}); // only a convenience: the next scroll tries again
 }
 
 /**
@@ -1351,6 +1474,8 @@ function removeListeners() {
   document.removeEventListener("visibilitychange", onVisibilityChange);
   window.removeEventListener("blur", pause);
   window.removeEventListener("focus", resume);
+  window.removeEventListener("scroll", onScroll, { capture: true });
+  clearTimeout(placeTimer);
   document.removeEventListener("copy", blockEvent);
   document.removeEventListener("cut", blockEvent);
   document.removeEventListener("dragstart", blockEvent);
@@ -1375,6 +1500,7 @@ onMounted(async () => {
     if (!metaRes.ok) throw new Error(`content fetch failed: ${metaRes.status}`);
     const meta: ContentMeta = await metaRes.json();
     contentMeta.value = meta;
+    place = savedPlace = (meta as ContentMeta & { position: number | null }).position;
     finish("Item details received");
     // Tier E only inside the protected viewer, once rudrm-agent attests. In a
     // browser, an item allowing E can be opened there through the extension;
@@ -1500,20 +1626,23 @@ onMounted(async () => {
     await loadAnnotations();
     finish("Annotations loaded");
     begin("Requesting content…");
-    await renderAll(false);
+    // A long item is shown before it has all loaded, and must be protected from then on.
+    await renderAll(false, async () => {
+      if (status.value !== "loading") return;
+      status.value = "ready";
+      await nextTick();
+      document.addEventListener("visibilitychange", onVisibilityChange);
+      window.addEventListener("blur", pause);
+      window.addEventListener("focus", resume);
+      window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+      document.addEventListener("copy", blockEvent);
+      document.addEventListener("cut", blockEvent);
+      document.addEventListener("dragstart", blockEvent);
+      document.addEventListener("contextmenu", blockEvent);
+      document.addEventListener("keydown", blockCopyShortcuts);
+    });
     if (status.value === "ended") return; // revoked while loading
-    status.value = "ready";
-    await nextTick();
     attachAnnotations(); // only now is there a layout to measure
-
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    window.addEventListener("blur", pause);
-    window.addEventListener("focus", resume);
-    document.addEventListener("copy", blockEvent);
-    document.addEventListener("cut", blockEvent);
-    document.addEventListener("dragstart", blockEvent);
-    document.addEventListener("contextmenu", blockEvent);
-    document.addEventListener("keydown", blockCopyShortcuts);
   } catch (err) {
     status.value = "error";
     const last = progress.value.at(-1)?.replace(/…$/, "");
@@ -1580,7 +1709,7 @@ onUnmounted(() => {
               <Menu ref="shareMenu" popup :model="shareItems" />
             </template>
             <template v-if="canAskPrint">
-              <button aria-haspopup="menu" :disabled="printing" title="Ask the owner for permission to print once"
+              <button aria-haspopup="menu" :disabled="printing || !!loadingRest" title="Ask the owner for permission to print once"
                 @click="printMenu.toggle($event)">
                 Print…
               </button>
@@ -1644,6 +1773,7 @@ onUnmounted(() => {
     </div>
     <AnnotationToolbar v-if="status === 'ready' && annotator?.state.open" :annotator="annotator" @delete-all="deleteAllError = ''; deleteAllOpen = true" />
 
+    <p v-if="status === 'ready' && loadingRest" class="loading-rest" role="status">{{ loadingRest }}</p>
     <div v-show="status === 'ready'" class="viewer-surface">
       <!-- The canvas is only shown for a picture item, through the sheet's slot. -->
       <div ref="textHost"><canvas ref="canvas"></canvas></div>
@@ -1717,6 +1847,18 @@ onUnmounted(() => {
 
 <style scoped>
 /* A slotted canvas would otherwise add the gap below an inline element. */
+.loading-rest {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 5;
+  margin: 0;
+  padding: 0.35rem 0.75rem;
+  border-radius: 4px;
+  background: #1f2430;
+  color: #fff;
+  font-size: 0.9rem;
+}
 .viewer-surface canvas {
   display: block;
 }

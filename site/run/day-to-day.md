@@ -28,3 +28,13 @@ fingerprint has changed.
 Use dev on a trusted machine only.
 
 ---
+
+## Adding music
+
+In a new item, **Insert, Music** takes a score exported from notation software: MusicXML (`.mxl` or
+`.musicxml`) or MEI. Choose the parts and bars, check the preview, and **Insert**. Bars are counted
+from the start of the file, so a pickup bar is bar 1.
+
+Each line of music becomes a picture, so it is encrypted and watermarked like any other, and a page
+can break between lines. The score file isn't stored. To change the parts or bars, delete the
+pictures and import again. Readers can't select, search or have the lyrics read aloud.

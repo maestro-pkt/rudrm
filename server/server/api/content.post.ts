@@ -275,11 +275,18 @@ export default defineEventHandler(async (event) => {
   // commit leaves at most unreferenced ciphertext in the object store, never
   // a half-created item or one without its audit entry.
   const contentId = randomUUID();
-  const encrypted = await Promise.all(plainSegments.map(async (seg, i) => {
-    const { blob, dek } = encryptSegment(seg.buffer);
-    return { ...seg, blob, wrappedDek: await wrapKey(dek), objectKey: `content/${contentId}/segments/${i}` };
-  }));
-  for (const e of encrypted) await putObject(e.objectKey, e.blob);
+  // A long script is thousands of segments: a batch at a time, so neither the key server nor the
+  // object store gets them all at once.
+  const encrypted: (PlainSegment & { blob: Buffer; wrappedDek: string; objectKey: string })[] = [];
+  for (let from = 0; from < plainSegments.length; from += 32) {
+    encrypted.push(...await Promise.all(plainSegments.slice(from, from + 32).map(async (seg, i) => {
+      const { blob, dek } = encryptSegment(seg.buffer);
+      const objectKey = `content/${contentId}/segments/${from + i}`;
+      const wrappedDek = await wrapKey(dek);
+      await putObject(objectKey, blob);
+      return { ...seg, blob, wrappedDek, objectKey };
+    })));
+  }
 
   const { contentRow, segmentSummaries } = await db.transaction(async (tx) => {
     const [row] = await tx
@@ -334,13 +341,13 @@ export default defineEventHandler(async (event) => {
     }
 
     const summaries: { id: string; segmentIndex: number; kind: string; sizeBytes: number }[] = [];
-    for (let i = 0; i < encrypted.length; i++) {
-      const { kind, blob, wrappedDek, objectKey, tile, blockIndex, place } = encrypted[i];
-      const [segRow] = await tx
+    // in slices: one statement has a limit on its parameters
+    for (let from = 0; from < encrypted.length; from += 500) {
+      const rows = await tx
         .insert(segments)
-        .values({
+        .values(encrypted.slice(from, from + 500).map(({ kind, blob, wrappedDek, objectKey, tile, blockIndex, place }, i) => ({
           contentId,
-          segmentIndex: i,
+          segmentIndex: from + i,
           kind,
           objectKey,
           wrappedDek,
@@ -351,9 +358,9 @@ export default defineEventHandler(async (event) => {
           tileHeight: tile?.height,
           blockIndex,
           place,
-        })
-        .returning();
-      summaries.push({ id: segRow.id, segmentIndex: i, kind, sizeBytes: blob.length });
+        })))
+        .returning({ id: segments.id, segmentIndex: segments.segmentIndex, kind: segments.kind, sizeBytes: segments.sizeBytes });
+      summaries.push(...rows.sort((a, b) => a.segmentIndex - b.segmentIndex));
     }
 
     await appendAudit("content.created", mtls.userId, contentId, {

@@ -7,9 +7,9 @@
 // window and rules, but only the segments their share covers; the lease
 // (lease.post.ts) enforces the same range when keys are asked for.
 import { createError, defineEventHandler, getRouterParam } from "h3";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "../../db";
-import { content, contentRecipients, policies, segments, users } from "../../db/schema";
+import { content, contentRecipients, policies, readingPositions, segments, users } from "../../db/schema";
 import type { MtlsContext } from "../../middleware/mtls";
 import { getEffectiveAccess } from "../../utils/access";
 import { assertUuid } from "../../utils/ids";
@@ -85,8 +85,15 @@ export default defineEventHandler(async (event) => {
       ? segmentRows.filter((s) => s.segmentIndex >= range.startIndex && s.segmentIndex <= range.endIndex)
       : segmentRows;
 
+  const [place] = await db
+    .select({ segmentIndex: readingPositions.segmentIndex })
+    .from(readingPositions)
+    .where(and(eq(readingPositions.contentId, id), eq(readingPositions.userId, mtls.userId)));
+
   return {
     id: contentRow.id,
+    // Where this reader was last (PUT .../position).
+    position: place?.segmentIndex ?? null,
     title: contentRow.title,
     contentType: contentRow.contentType,
     status: contentRow.status,

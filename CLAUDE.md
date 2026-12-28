@@ -871,6 +871,9 @@ needs the parser, the viewer (`renderRichText`), the clip (`agent/src/clip.rs`,
 - **Columns** (two or three, top level only): each block in one carries `segments.place`
   `[layout, column, count]`, layout only; clips paste the columns one after the other.
 - **Line numbers** are part of the page setup; `paginate()` draws them. Tables and columns aren't numbered.
+- **Music** (Insert, Music: MusicXML or MEI) is engraved by Verovio (LGPL-3.0, `workers/score-worker.ts`)
+  when inserted, one picture per line (`utils/score.ts`, `components/ScoreDialog.vue`); the score file
+  isn't kept, so nothing downstream knows about music.
 - **Footnotes** live in the paragraph's own JSON (`n`), so shares and clips carry them.
 - **Diagrams** are mermaid code blocks, turned into pictures in the browser at Protect
   (`utils/mermaid-picture.ts`).

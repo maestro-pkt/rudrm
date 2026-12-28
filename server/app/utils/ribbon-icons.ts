@@ -30,6 +30,7 @@ import table from "@fluentui/svg-icons/icons/table_24_regular.svg?raw";
 import image from "@fluentui/svg-icons/icons/image_24_regular.svg?raw";
 import link from "@fluentui/svg-icons/icons/link_24_regular.svg?raw";
 import diagram from "@fluentui/svg-icons/icons/flowchart_24_regular.svg?raw";
+import music from "@fluentui/svg-icons/icons/music_note_2_24_regular.svg?raw";
 import footnote from "@fluentui/svg-icons/icons/text_footnote_24_regular.svg?raw";
 import pageBreak from "@fluentui/svg-icons/icons/document_page_break_24_regular.svg?raw";
 import rowAdd from "@fluentui/svg-icons/icons/table_insert_row_24_regular.svg?raw";
@@ -42,6 +43,6 @@ import tableDelete from "@fluentui/svg-icons/icons/table_dismiss_24_regular.svg?
 export const ICONS = {
   bold, italic, underline, strike, code, subscript, superscript, clear, left, center, right, justify,
   outdent, indent, bullets, numbers, tasks, quote, codeBlock, textColor, highlight, undo, redo, table,
-  image, link, diagram, footnote, pageBreak, rowAdd, rowDelete, columnAdd, columnDelete, merge, tableDelete,
+  image, link, music, diagram, footnote, pageBreak, rowAdd, rowDelete, columnAdd, columnDelete, merge, tableDelete,
 };
 export type IconName = keyof typeof ICONS;

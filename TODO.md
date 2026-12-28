@@ -13,7 +13,11 @@ TODO:
 - [ ] set up push from forgejo to github
 - ~~[ ] make github create the static landing page/docs site.~~
 
-- [ ] study the research papers in the research directory and brainstorm if there are concepts that would benefit rudrm
+- [x] study the research papers in the research directory and brainstorm if there are concepts that would benefit rudrm
+
+- [ ] would rudrm still protect the sensitive content from companys that "middle" TLS connections looking for malware?
+- [ ] add user metrics and replay to all rudrm domains
+- [ ] docker2 swap umami out and add matemo in. because we want to log IP addresses.
 
 ---
 
@@ -174,6 +178,8 @@ Opened in the RUDRM protected viewer. Look for its window." That message isn't t
 1. In the main app toolbar, make new item first, then my content, etc...
 2. notifications are not bubbling up to the top toolbar. In the /admin menu, the url doesnt change when people, devices, revocations, audit log tabs are selected and none of those tabs or the main admin tab in the main toolbar show how many new items there are.
 
+## Content editor
+
 In /content/new, switch the editor to use TipTap.
 
 - Is it possible to mimic the docx editor in the "See what you can build." section on tiptap.dev using only the features/components that are free?
@@ -181,12 +187,27 @@ In /content/new, switch the editor to use TipTap.
   -- collab editing (https://www.google.com/search?q=tiptap+collaborative+editing+self-host+tutorial&sca_esv=e1affd90b3af16bf&sxsrf=AKL5yDhPJfgrhBjJDXYs7RldZ8so719LnQ%3A1798393302287&ei=1k0xa62SEYL_ptQPztmtgQg&biw=1546&bih=1981&uact=5&oq=tiptap+collaborative+editing+self-host+tutorial&gs_lp=Egxnd3Mtd2l6LXNlcnAiL3RpcHRhcCBjb2xsYWJvcmF0aXZlIGVkaXRpbmcgc2VsZi1ob3N0IHR1dG9yaWFsMgUQIRigATIFECEYoAEyBRAhGKABMgUQIRigATIFECEYoAFIqxVQjgdYnRNwAXgBkAEAmAGSAaABrgaqAQM3LjK4AQPIAQD4AQGYAgqgAtsGwgIKEAAYRxjWBBiwA8ICFxAuGNwGGLgGGNoGGNgCGMgDGLAD2AEBwgIFECEYqwLCAgUQIRifBZgDAIgGAZAGCboGBAgBGBmSBwM4LjKgB7AqsgcDNy4yuAfRBsIHBzAuOC4xLjHIBxqACAE&sclient=gws-wiz-serp)
   -- collab review (https://www.google.com/search?q=creating+the+tiptap+review+functionality+in+free+version+and+my+server&sca_esv=e1affd90b3af16bf&sxsrf=AKL5yDgJ7F4kDYeEv9dC92Z10fV4d0-AoQ%3A1798393585206&ei=8U4xa52ZDI6V5OMP4b22oQQ&biw=1546&bih=1981&uact=5&oq=creating+the+tiptap+review+functionality+in+free+version+and+my+server&gs_lp=Egxnd3Mtd2l6LXNlcnAiRmNyZWF0aW5nIHRoZSB0aXB0YXAgcmV2aWV3IGZ1bmN0aW9uYWxpdHkgaW4gZnJlZSB2ZXJzaW9uIGFuZCBteSBzZXJ2ZXJI_eUBULcNWOniAXAFeAGQAQCYAWqgAaIgqgEENTAuMrgBA8gBAPgBAZgCLaAC5xvCAgoQABhHGNYEGLADwgIOEAAY5AIY1gQYsAPYAQHCAhcQLhjcBhi4BhjaBhjYAhjIAxiwA9gBAcICBRAAGO8FwgIIEAAYiQUYogTCAggQABiABBiiBMICChAhGAoYoAEYwwTCAggQIRigARjDBMICBRAhGKABwgIFECEYnwXCAgUQIRirApgDAIgGAZAGDboGBggBEAEYCZIHBDM5LjagB4i2AbIHBDM0Lja4B9MbwgcHNy4yNS4xM8gHZ4AIAQ&sclient=gws-wiz-serp)
 
+@docs.plus/extension-hyperlink
+@docs.plus/extension-indent
+@docs.plus/extension-inline-code
+@docs.plus/extension-mermaid
+https://github.com/radans/tiptap-drawio-extension
+
+Look at the design at https://docen.office-open.com/document from https://github.com/DemoMacro/docen. The look that I want is the "ribbon" menu. docen is based on tiptap as well and MIT licensed so there can be significant reuse.
+
+request screen reader transcript
+
 ?? -- collab annotations (adapt our annotations to support multiple users?)
 
-- [ ] in /content/new add a select all button for the Tier-D and Tier-E privileges.
-- [ ] notifications of devices waiting for approval isn't bubbling up like requests do.
-- [ ] when creating new content, if the user doesn't share the content with anyone, add a warning to confirm that was their intention.
+- [ ] in the /content/new each step of the document creation should update the url (content, rules, people, check and create)
+- [ ] in /content/new in the rules phase, switch the axises of the what people can do by device. The Tier-D and Tier-E should be column headers and each feature should be rows.
+  - [ ] with a select all button for each column
+- [ ] when creating new content, if the user doesn't share the content with anyone in the people phase, add a warning to confirm that was their intention.
 - [ ] nofity when new content has been shared with me and if there is content that I haven't looked at.
+
+- [x] notifications of devices waiting for approval isn't bubbling up like requests do.
+- [ ] excalidraw - excaliself.com
+
 - [ ] benchmarks for common actions.
 
 ## viewer
@@ -208,6 +229,7 @@ In /content/new, switch the editor to use TipTap.
 - [ ] Copy failed: a clip can carry at most 10 pictures; this has X
 - [x] Add the userid "watermark" to the top/bottom of the page so the userid forms a ring around the content.
 - [x] move the annotation menu below the metadata and the browser extension warning.
+- [x] start reading again where we left off before.
 
 ## agent
 
@@ -285,7 +307,7 @@ seeded user mallory@thegoobs.com (cert 6CDB98FC2E9E3EC7...)
 seeded device alice-laptop (Tier E, device-01) (cert D8E5EC780AD6D524...)
 ```
 
-- [ ] does the msi installer bundle the msedge approved version of the extension or does it insert a policy that forces edge to download it from the store?
+- [x] does the msi installer bundle the msedge approved version of the extension or does it insert a policy that forces edge to download it from the store?
 - [ ] How should this work in an isolated air-gapped network?
 
 ---

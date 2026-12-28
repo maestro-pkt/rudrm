@@ -128,7 +128,7 @@ describe("P8 documents", () => {
     const before = psql("select count(*) from content");
     expectStatus(await create("<p>   </p><script>only()</script>"), 400, "the document is empty");
     expectStatus(await create('<img src="data:image/png;base64,bm90IGFuIGltYWdl">'), 400, "couldn't be read");
-    expectStatus(await create(`<p>x</p>${('<img src="' + png(4, 4) + '">').repeat(31)}`), 400, "over 30 images");
+    expectStatus(await create(`<p>x</p>${('<img src="' + png(4, 4) + '">').repeat(501)}`), 400, "over 500 images");
     expectStatus(await http("alice", "POST", "/api/content", { ...docBody(""), html: undefined }), 400, "html is required");
     expect(psql("select count(*) from content")).toBe(before);
   });

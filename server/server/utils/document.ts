@@ -76,10 +76,10 @@ export const DOC_LIMITS = {
   /** Formatting runs collected for one paragraph. */
   maxBlockMarks: 5_000,
   maxHtmlBytes: 40 * 1024 * 1024,
-  maxImages: 30,
+  maxImages: 500,
   maxImageBytes: 15 * 1024 * 1024,
   maxImagePixels: 40_000_000,
-  maxBlocks: 2000,
+  maxBlocks: 8000,
   maxBlockChars: 20_000,
 };
 

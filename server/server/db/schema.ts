@@ -464,6 +464,16 @@ export const extensionRequests = pgTable("extension_requests", {
 
 // --- annotations ---------------------------------------------------------------
 
+/** Where each reader was in an item when they last looked, so that it opens there again. */
+export const readingPositions = pgTable("reading_positions", {
+  contentId: uuid("content_id").notNull().references(() => content.id),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  segmentIndex: integer("segment_index").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.contentId, table.userId] }),
+]);
+
 /** One person's private annotations on one item: the layer's KMS-wrapped key and when it was last used (utils/annotations.ts). */
 export const annotationLayers = pgTable("annotation_layers", {
   id: uuid().defaultRandom().primaryKey(),

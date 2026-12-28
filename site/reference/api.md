@@ -133,6 +133,7 @@ Errors: 400 for invalid input; 403 without create permission; 413 over your item
 | `GET /api/content/:id` | Anyone with access to the item | Metadata, policies, your tiers and the segment list. Never plaintext or keys. Snippet-share holders see only their segments. |
 | `PATCH /api/content/:id` | Creator | Edit `title`, window, lease TTL, tiers, `policies`, `recipients`, or `status` (`active`, `revoked`). Access, shares and clips that no longer fit, or whose right was turned off, are revoked. Returns `{ id, changed, status, revokedLicenses, revokedShares }`. 409 if already revoked. |
 | `DELETE /api/content/:id` | Creator | Removes the encrypted blobs and everyone's annotations, and revokes everything; the row stays for the audit log. Returns `{ id, deleted, revokedLicenses, revokedShares, blobsRemoved }`. 502 if blob removal failed: repeat the call. |
+| `PUT /api/content/:id/position` | Anyone with access to the item | `{ segmentIndex }`: remembers where you are in the item, returned as `position` by `GET /api/content/:id`. The viewer saves it as you scroll and opens there next time. |
 | `GET /api/content/:id/access` | Creator or admin | Who holds licenses and shares, and whether each is live, expired or revoked. |
 
 **Paging:** `?limit=1..100` (default 25) and `?offset=0..`. The reply is `{ rows, total }`.

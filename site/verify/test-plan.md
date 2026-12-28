@@ -521,7 +521,7 @@ unless a row says otherwise. Admin rights come from `users.is_admin`, set by `np
 | P8-42 | Image tiles are watermarked PNGs of the right size                                                                                                                                                                                                    |
 | P8-43 | Nothing of the HTML is stored in the clear                                                                                                                                                                                                            |
 | P8-44 | Linked images (`https:`, `file:`) are refused; the server never fetches them                                                                                                                                                                          |
-| P8-45 | Empty documents, unreadable images and more than 30 images are refused before anything is stored                                                                                                                                                      |
+| P8-45 | Empty documents, unreadable images and more than 500 images are refused before anything is stored                                                                                                                                                      |
 | P8-46 | A document's text can be clipped to Office: the grant follows the tier's policy, a range covering only an image is refused ("no text to clip"), redeem hands out the text blocks only, in order, and the clip license can't lease an image tile's key |
 | P8-48 | An image item clips to Office as watermarked tiles; the browser lease route still refuses its clip license |
 | P8-47 | Anyone can create by default; an admin turning **Can create** off stops it (403), and `/api/session` says so                                                                                                                                          |
@@ -989,6 +989,13 @@ of the drafting (comments, suggestions, deleted words) reaches the protected ite
 | P21-10 | A document over one page shows your user number, not black squares, in the strip between pages | `npm run test:e2e` |
 | P21-11 | The editor's ribbon spans the whole browser window; the writing area below keeps its width, with no sideways scrolling | `npm run test:e2e` |
 | P21-12 | While a document loads, the viewer lists each step done and under way; if one fails the list stays and the error names that step | `npm run test:e2e` |
+| P21-13 | An item with more than 20 picture tiles, or over 5 MB of them, says while loading why it takes longer, and counts pictures; a small one says nothing of it | `npm run test:e2e` |
+| P21-14 | A document far over the old limits (2,100 paragraphs, 40 pictures) is accepted | `npm test` |
+| P21-15 | A reader's place is saved per person, only with access and only for a segment the item has; deleting the item forgets it | `npm test` |
+| P21-16 | A long document is readable before all of it has arrived, with the rest loading behind a progress line | `npm run test:e2e` |
+| P21-17 | A rate-limit refusal while loading is waited out, not shown as a failure | `npm run test:e2e` |
+| P21-18 | An item opens again where its reader left it | `npm run test:e2e` |
+| P21-19 | A compressed MusicXML score imports, can be cut to one part and two bars, and is protected as a picture with no lyric text in the viewer | `npm run test:e2e` |
 | P21-20 | By hand: clip a formatted document with footnotes into real Word and PowerPoint | Not yet run |
 | P21-21 | By hand: print preview of a paged item with an approved print request | Not yet run |
 

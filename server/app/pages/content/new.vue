@@ -13,7 +13,7 @@ import type { PageInput } from "../../../shared/page";
  * Data flow: the document is edited in the Tiptap editor (components/DocumentEditor.vue); images are
  * embedded as data URLs and never linked (the server refuses linked images
  * and never fetches a URL). `stats`/`contentProblems` count blocks/images the
- * way the server will split them, so the client-side limits (30 images,
+ * way the server will split them, so the client-side limits (500 images,
  * 40 MB) match what the server enforces. No data is fetched on mount — the
  * people picker is loaded by `RecipientsEditor` in its own `onMounted`.
  * Lifecycle: on success the page navigates to the new item's page.
@@ -70,7 +70,7 @@ const contentProblems = computed(() => {
   if (stats.value.blocks + stats.value.images === 0) out.push("Write something, or add an image.");
   if (/<[^>]+ data-(change-id|format-change|tracked)=/.test(html.value)) out.push("Accept or reject every suggested change first.");
   if (stats.value.linked) out.push("Some images are links to other sites. Linked images can't be protected: download them and add them with the image button.");
-  if (stats.value.images > 30) out.push(`Too many images: this document has ${stats.value.images}, but a document can hold at most 30 images. Remove ${stats.value.images - 30} and try again.`);
+  if (stats.value.images > 500) out.push(`Too many images: this document has ${stats.value.images}, but a document can hold at most 500 images. Remove ${stats.value.images - 500} and try again.`);
   if (stats.value.bytes > MAX_MB * 1024 * 1024) out.push(`The document is over ${MAX_MB} MB. Use smaller images.`);
   return out;
 });
