@@ -341,7 +341,7 @@ if ($MsiOnly) {
 if (-not (Test-Path (Join-Path $PSScriptRoot 'deploy/docker-compose.yml'))) {
   Write-Step 'Get the code'
   if (-not (Test-Command git)) { throw 'Git is not installed: https://git-scm.com/downloads' }
-  $url = Read-Answer 'Git URL of the RUDRM repository' '' '^(https://|ssh://|git@|file://|/|[A-Za-z]:[\\/])\S+$' 'Enter an https://, ssh:// or git@ address.'
+  $url = Read-Answer 'Git URL of the RUDRM repository' 'https://github.com/maestro-pkt/rudrm.git' '^(https://|ssh://|git@|file://|/|[A-Za-z]:[\\/])\S+$' 'Enter an https://, ssh:// or git@ address.'
   $target = Read-Answer 'Folder to put it in' (Join-Path (Get-Location).Path 'rudrm')
   $target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($target)
   # "--" ends git's options, so that an address starting with "-" can't be taken for one.

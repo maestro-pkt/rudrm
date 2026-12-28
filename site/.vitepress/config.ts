@@ -36,8 +36,7 @@ export default withMermaid(
       logo: { light: '/symbol-black.svg', dark: '/symbol-on-black.svg' },
       siteTitle: 'RUDRM',
       search: { provider: 'local' },
-      // PLACEHOLDER until the public repository exists (TODO.md). Also in site/index.md.
-      socialLinks: [{ icon: 'git', link: 'https://example.com/rudrm-source', ariaLabel: 'Source code' }],
+      socialLinks: [{ icon: 'git', link: 'https://github.com/maestro-pkt/rudrm', ariaLabel: 'Source code' }],
       // The top bar.
       nav: [
         { text: 'Try RUDRM', link: '/try' },

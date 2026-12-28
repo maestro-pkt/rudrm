@@ -30,7 +30,7 @@ None of this changes what works today.
    on Linux the old PKI folder belongs to root.
 
    ```sh
-   git clone <your RUDRM repository> rudrm-new && cd rudrm-new
+   git clone https://github.com/maestro-pkt/rudrm.git rudrm-new && cd rudrm-new
    sudo mkdir -p /srv/rudrm/trust /srv/rudrm/tls && sudo chown $(id -u):$(id -g) /srv/rudrm/trust /srv/rudrm/tls
    PKI_URL=http://pki.example.com:8080 PKI_ROOT_SHA256=<fingerprint> CLASSICAL_TRUST_DIR=/srv/rudrm/trust \
      PKI_UID=$(id -u) PKI_GID=$(id -g) \

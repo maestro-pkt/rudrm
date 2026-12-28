@@ -112,7 +112,7 @@ disk. Open only port 443.
 ```sh
 sudo mkdir -p /srv/rudrm && sudo chown "$USER" /srv/rudrm && cd /srv/rudrm
 # check out the release you have reviewed
-git clone https://git.thegoobs.com/pest/rudrm.git app
+git clone https://github.com/maestro-pkt/rudrm.git app
 mkdir -p trust/issuers trust/admins tls pki
 chmod 700 tls pki
 ```

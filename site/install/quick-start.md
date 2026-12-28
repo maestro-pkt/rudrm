@@ -24,7 +24,7 @@ Do one or the other, not both.
 come from, then for the administrators, key storage (OpenBao, Eviden KMS or a file), port, logging and
 Tier E rules, shows a summary, and then:
 
-1. clones the repository, or offers a `git pull` if you run it from a checkout;
+1. clones [the repository](https://github.com/maestro-pkt/rudrm), or offers a `git pull` if you run it from a checkout;
 2. builds the post-quantum hierarchy, and either makes the test PKI or fetches your PKI's CA
    certificates and revocation lists. With a PKI on the same computer, it also has the server's
    certificates issued and gets the administrators' from the portal;

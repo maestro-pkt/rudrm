@@ -17,10 +17,9 @@ hero:
     - theme: alt
       text: What RUDRM is
       link: /guide/
-    # PLACEHOLDER until the public repository exists (TODO.md). Also in .vitepress/config.ts.
     - theme: alt
       text: Source code
-      link: https://example.com/rudrm-source
+      link: https://github.com/maestro-pkt/rudrm
 features:
   - title: Install
     details: Run the server, build the PKI, pick a key backend, then put the agent, extension and Office add-ins on Windows PCs.

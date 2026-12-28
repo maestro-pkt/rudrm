@@ -295,7 +295,7 @@ Open the link, make the certificate, save the `.p12` and its password, and impor
 ## 10. Install RUDRM
 
 ```sh
-git clone https://git.thegoobs.com/pest/rudrm.git /srv/rudrm/app
+git clone https://github.com/maestro-pkt/rudrm.git /srv/rudrm/app
 cd /srv/rudrm/app
 COMPOSE_PROJECT_NAME=rudrm pwsh ./setup.ps1
 ```

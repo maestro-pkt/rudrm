@@ -7,7 +7,7 @@ authentication against your own PKI (a throwaway test PKI for development, your 
 Readers view it in Chrome or Edge, and can clip it into Word or PowerPoint where an add-in keeps
 protecting it. An Outlook add-in for reading protected clips is built, but not yet run in real Outlook. There is no audio or video support.
 
-This repository is the working implementation. `CLAUDE.md` records the live design decisions
+[This repository](https://github.com/maestro-pkt/rudrm) is the working implementation. `CLAUDE.md` records the live design decisions
 (invited reading before changing a subsystem), and the pages here are the operator sources.
 `plan.md` is the historical founding plan, bannered as superseded — do not treat it as
 current guidance.

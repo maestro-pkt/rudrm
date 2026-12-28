@@ -28,7 +28,7 @@ In Git Bash on Windows, set `MSYS_NO_PATHCONV=1` before running Linux containers
 
 ```sh
 git clone https://git.thegoobs.com/pest/pki.git
-git clone https://git.thegoobs.com/pest/rudrm.git
+git clone https://github.com/maestro-pkt/rudrm.git
 ```
 
 ## The PKI on its own

@@ -1,6 +1,8 @@
 # RUDRM
 
-[![Build Status](https://git.thegoobs.com/pest/rudrm/badges/workflows/ci.yml/badge.svg)](https://git.thegoobs.com/pest/rudrm/actions) [![Server Unit Coverage](docs/badges/server-unit.svg)](https://git.thegoobs.com/pest/rudrm/actions) [![Server Integration Coverage](docs/badges/server-integration.svg)](https://git.thegoobs.com/pest/rudrm/actions) [![Agent Coverage](docs/badges/agent.svg)](https://git.thegoobs.com/pest/rudrm/actions) [![Office Core Coverage](docs/badges/office-core.svg)](https://git.thegoobs.com/pest/rudrm/actions) [![Latest Release](https://git.thegoobs.com/pest/rudrm/badges/release.svg)](https://git.thegoobs.com/pest/rudrm/releases) [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Server Unit Coverage](docs/badges/server-unit.svg)](https://github.com/maestro-pkt/rudrm) [![Server Integration Coverage](docs/badges/server-integration.svg)](https://github.com/maestro-pkt/rudrm) [![Agent Coverage](docs/badges/agent.svg)](https://github.com/maestro-pkt/rudrm) [![Office Core Coverage](docs/badges/office-core.svg)](https://github.com/maestro-pkt/rudrm) [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
+The source is kept at <https://github.com/maestro-pkt/rudrm>.
 
 **RUDRM** (*roo-drum*): **R**easonable **U**se **D**igital **R**ights **M**anagement.
 
@@ -8,6 +10,11 @@ RUDRM lets the person who writes something decide who may read it, for how long,
 share, copy or print it — and lets readers ask for more time, share a part, clip, or ask to print
 within those rules, with the creator deciding each ask. It protects text, images and documents (no audio
 or video) with post-quantum cryptography. People sign in with certificates, not passwords.
+
+It also handles long documents such as a musical theatre script: scores imported from MusicXML or
+MEI (engraved with [Verovio](https://www.verovio.org/), LGPL-3.0), script styles, a contents list, and
+a **My part** view that shades one character's lines and cues. A long item opens before it has all
+loaded, and opens again where you left it.
 
 Readers use Chrome or Edge, and can clip into Word or PowerPoint where an add-in keeps protecting
 the content. An Outlook add-in for reading protected clips is built, but not yet run in real Outlook.

@@ -33,7 +33,7 @@ ends TLS removes the client certificate. TCP (TLS passthrough) forwarding is fin
 ```sh
 mkdir -p ~/rudrm-demo && cd ~/rudrm-demo
 git clone https://git.thegoobs.com/pest/pki.git pki
-git clone https://git.thegoobs.com/pest/rudrm.git rudrm
+git clone https://github.com/maestro-pkt/rudrm.git rudrm
 ```
 
 ## 2. Get the public certificates
