@@ -37,6 +37,19 @@ function setLine(key: "start" | "countBy" | "distance", value: string, min: numb
   page.value!.lines![key] = key === "distance" ? n : Math.round(n);
 }
 
+/** Whether the ribbon spans the window instead of the writing area: each person's choice, kept in this browser. */
+const WIDE_KEY = "rudrm-ribbon-wide";
+const wide = ref(false);
+// After mounting, so the first client render matches the server's. Blocked storage means the default.
+onMounted(() => {
+  try { wide.value = localStorage.getItem(WIDE_KEY) === "1"; } catch { /* the default */ }
+});
+/** Called by: the full width button. */
+function toggleWide() {
+  wide.value = !wide.value;
+  try { localStorage.setItem(WIDE_KEY, wide.value ? "1" : "0"); } catch { /* lasts until the page is left */ }
+}
+
 const inTable = computed(() => !!props.editor?.isActive("table"));
 const tabs = computed(() => ["Home", "Insert", "Layout", ...(props.draft ? ["Review"] : []), ...(inTable.value ? ["Table"] : [])]);
 const chosen = ref("Home");
@@ -202,7 +215,7 @@ function keepSelection(event: MouseEvent) {
 </script>
 
 <template>
-  <div class="ribbon" role="toolbar" aria-label="Formatting" @mousedown="keepSelection">
+  <div class="ribbon" :class="{ wide }" role="toolbar" aria-label="Formatting" @mousedown="keepSelection">
     <div class="strip">
       <span class="history">
         <button v-for="a in HISTORY" :key="a.name" type="button" :aria-label="a.name" :title="tooltip(a)" :disabled="!editor" @click="editor && a.run(editor)">
@@ -213,6 +226,9 @@ function keepSelection(event: MouseEvent) {
         <button v-for="t in tabs" :id="`ribbon-${t}`" :key="t" type="button" role="tab" :title="t" :aria-selected="tab === t" :aria-controls="`panel-${t}`"
                 :tabindex="tab === t ? 0 : -1" @click="chosen = t" @keydown.right.prevent="move($event, 1)" @keydown.left.prevent="move($event, -1)">{{ t }}</button>
       </div>
+      <button type="button" class="widen" aria-label="Full width ribbon" :aria-pressed="wide" :title="wide ? 'Fit the ribbon to the content' : 'Widen the ribbon to the full window'" @click="toggleWide">
+        <span class="icon" aria-hidden="true" v-html="ICONS[wide ? 'narrow' : 'widen']" />
+      </button>
     </div>
 
     <div v-show="tab === 'Home'" id="panel-Home" class="panel" role="tabpanel" aria-labelledby="ribbon-Home">
@@ -367,11 +383,13 @@ function keepSelection(event: MouseEvent) {
 </template>
 
 <style scoped>
-/* The ribbon spans the window while the writing area below keeps the page's width. 100vw includes
+.ribbon { position: sticky; top: 0; z-index: 1; background: var(--pq-paper); border: 1px solid var(--pq-line); border-radius: 6px;
+  box-sizing: border-box; box-shadow: 0 3px 6px rgba(0, 0, 0, 0.12); }
+/* Widened, it spans the window while the writing area below keeps the page's width. 100vw includes
    the scrollbar, so its half each side is clipped off the page and kept clear inside the ribbon. */
-:global(html:has(.ribbon)) { overflow-x: clip; }
-.ribbon { position: sticky; top: 0; z-index: 1; background: var(--pq-paper); border-block: 1px solid var(--pq-line);
-  width: 100vw; margin-left: calc(50% - 50vw); padding-inline: 10px; box-sizing: border-box; box-shadow: 0 3px 6px rgba(0, 0, 0, 0.12); }
+:global(html:has(.ribbon.wide)) { overflow-x: clip; }
+.ribbon.wide { width: 100vw; margin-left: calc(50% - 50vw); padding-inline: 10px; border-inline: 0; border-radius: 0; }
+.widen { margin-left: auto; }
 .strip { display: flex; align-items: center; gap: 0.75rem; padding: 0 0.6rem; background: var(--pq-wash); border-radius: 6px 6px 0 0; }
 [role="tablist"] { display: flex; }
 [role="tab"] { height: 2.4rem; padding: 0 0.9rem; border-radius: 0; border-width: 0 0 3px; }

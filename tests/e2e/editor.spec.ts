@@ -468,7 +468,7 @@ test("P21-10 the number strip between pages is drawn in the session font", async
   expect(problems).toEqual([]);
 });
 
-test("P21-11 the ribbon spans the window and the writing area keeps its width", async ({ as, problems }) => {
+test("P21-11 the ribbon fits the writing area, and widens to the window when asked", async ({ as, problems }) => {
   const alice = await as("alice");
   await alice.setViewportSize({ width: 1800, height: 900 });
   await alice.goto("/content/new");
@@ -478,10 +478,19 @@ test("P21-11 the ribbon spans the window and the writing area keeps its width", 
     const ribbon = box(".ribbon");
     // what is drawn near the window's edges: an ancestor that clipped the ribbon would show itself here
     const drawn = [4, window.innerWidth - 24].every((x) => !!document.elementFromPoint(x, ribbon.y + 20)?.closest(".ribbon"));
-    return { full: ribbon.width >= document.documentElement.clientWidth - 1, drawn, narrow: box(".doc-editor").width < 1200,
+    return { fits: Math.abs(ribbon.width - box(".doc-editor .page").width) <= 1, full: ribbon.width >= document.documentElement.clientWidth - 1, drawn, narrow: box(".doc-editor").width < 1200,
       sideways: window.scrollX + (document.documentElement.scrollWidth > document.documentElement.clientWidth ? 1 : 0) };
   });
-  await expect.poll(at).toEqual({ full: true, drawn: true, narrow: true, sideways: 0 });
+  const fitted = { fits: true, full: false, drawn: false, narrow: true, sideways: 0 };
+  const widened = { fits: false, full: true, drawn: true, narrow: true, sideways: 0 };
+  const toggle = alice.getByRole("button", { name: "Full width ribbon" });
+  await expect.poll(at).toEqual(fitted);
+  await alice.screenshot({ path: test.info().outputPath("ribbon-fitted.png") });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(at).toEqual(widened);
+  await alice.reload();
+  await expect.poll(at, "the choice is remembered").toEqual(widened);
   const gap = () => alice.evaluate(() => {
     const page = document.querySelector(".doc-editor .page")!;
     return { below: page.getBoundingClientRect().y - document.querySelector(".ribbon")!.getBoundingClientRect().bottom >= 8,
@@ -489,6 +498,11 @@ test("P21-11 the ribbon spans the window and the writing area keeps its width", 
   });
   expect(await gap()).toEqual({ below: true, edged: "1px" });
   await alice.screenshot({ path: test.info().outputPath("ribbon.png") });
+  await toggle.click();
+  await expect.poll(at).toEqual(fitted);
+  await alice.reload();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(at).toEqual(fitted);
   expect(problems).toEqual([]);
 });
 

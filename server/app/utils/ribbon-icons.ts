@@ -37,10 +37,13 @@ import rowAdd from "@fluentui/svg-icons/icons/table_insert_row_24_regular.svg?ra
 import rowDelete from "@fluentui/svg-icons/icons/table_delete_row_24_regular.svg?raw";
 import columnAdd from "@fluentui/svg-icons/icons/table_insert_column_24_regular.svg?raw";
 import columnDelete from "@fluentui/svg-icons/icons/table_delete_column_24_regular.svg?raw";
+import widen from "@fluentui/svg-icons/icons/arrow_maximize_20_regular.svg?raw";
+import narrow from "@fluentui/svg-icons/icons/arrow_minimize_20_regular.svg?raw";
 import merge from "@fluentui/svg-icons/icons/table_cells_merge_24_regular.svg?raw";
 import tableDelete from "@fluentui/svg-icons/icons/table_dismiss_24_regular.svg?raw";
 
 export const ICONS = {
+  widen, narrow,
   bold, italic, underline, strike, code, subscript, superscript, clear, left, center, right, justify,
   outdent, indent, bullets, numbers, tasks, quote, codeBlock, textColor, highlight, undo, redo, table,
   image, link, music, diagram, footnote, pageBreak, rowAdd, rowDelete, columnAdd, columnDelete, merge, tableDelete,

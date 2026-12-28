@@ -987,7 +987,7 @@ of the drafting (comments, suggestions, deleted words) reaches the protected ite
 | P21-08 | **Layout → Columns** puts two or three columns side by side, and **Line numbers** (continuous or restart each page; start at, count by, distance) numbers full-width lines in the margin, the same in the viewer. Columns and tables are not numbered; a column layout does not split across pages | `npm run test:e2e`, `npm run test:unit` |
 | P21-09 | On **Home**, open **More styles** and use Title, Subtitle, Heading 4 and 6, Intense quote; set a size of 17 pt; Protect and open the item. The viewer shows the same styles and size. | `npm run test:e2e`, `npm run test:unit` |
 | P21-10 | A document over one page shows your user number, not black squares, in the strip between pages | `npm run test:e2e` |
-| P21-11 | The editor's ribbon spans the whole browser window; the writing area below keeps its width, with no sideways scrolling | `npm run test:e2e` |
+| P21-11 | The editor's ribbon is as wide as the writing area. **Full width ribbon** (right end of the tabs) spreads it over the whole browser window and back, and the choice is remembered in that browser; the writing area keeps its width, with no sideways scrolling | `npm run test:e2e` |
 | P21-12 | While a document loads, the viewer lists each step done and under way; if one fails the list stays and the error names that step | `npm run test:e2e` |
 | P21-13 | An item with more than 20 picture tiles, or over 5 MB of them, says while loading why it takes longer, and counts pictures; a small one says nothing of it | `npm run test:e2e` |
 | P21-14 | A document far over the old limits (2,100 paragraphs, 40 pictures) is accepted | `npm test` |
