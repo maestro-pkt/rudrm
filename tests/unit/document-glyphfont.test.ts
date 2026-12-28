@@ -71,6 +71,11 @@ describe("document allowlist (text path)", () => {
     expect(blocks.map((b) => (b.kind === "text" ? b.text.b : b.kind))).toEqual(["title", "subtitle", "h4", "h5", "h6", "intense", "quote", "p"]);
   });
 
+  it("script styles are block types", async () => {
+    const blocks = await texts(["character", "dialogue", "direction", "lyric", "scene", "song"].map((s) => `<p data-style="${s}">x</p>`).join(""));
+    expect(blocks.map((b) => (b.kind === "text" ? b.text.b : b.kind))).toEqual(["character", "dialogue", "direction", "lyric", "scene", "song"]);
+  });
+
   it("keeps sizes up to 72 pt", async () => {
     const [b] = await texts('<p><span style="font-size: 96px">a</span><span style="font-size: 97px">b</span></p>') as any[];
     expect(b.text.m).toEqual([[0, 1, "z:96"]]);

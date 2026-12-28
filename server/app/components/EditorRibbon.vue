@@ -54,13 +54,14 @@ function move(event: KeyboardEvent, step: number) {
 const STYLES = [
   ["p", "Normal"], ["h1", "Heading 1"], ["h2", "Heading 2"], ["h3", "Heading 3"], ["title", "Title"], ["subtitle", "Subtitle"],
   ["h4", "Heading 4"], ["h5", "Heading 5"], ["h6", "Heading 6"], ["quote", "Quote"], ["intense", "Intense quote"],
+  ["scene", "Scene"], ["song", "Song"], ["character", "Character"], ["dialogue", "Dialogue"], ["direction", "Stage direction"], ["lyric", "Lyric"],
 ] as const;
 type StyleId = (typeof STYLES)[number][0];
 const current = computed<StyleId>(() => {
   const e = props.editor;
   if (e?.isActive("blockquote")) return e.getAttributes("blockquote").variant === "intense" ? "intense" : "quote";
   const level = ([1, 2, 3, 4, 5, 6] as const).find((l) => e?.isActive("heading", { level: l }));
-  return level ? `h${level}` : (e?.getAttributes("paragraph").variant as "title" | "subtitle" | null) ?? "p";
+  return level ? `h${level}` : (e?.getAttributes("paragraph").variant as StyleId | null) ?? "p";
 });
 const styleList = ref<HTMLElement>();
 const stylesOpen = ref(false);
@@ -86,7 +87,7 @@ function setStyle(id: StyleId) {
       if (e.isActive("taskList")) chain.liftListItem("taskItem");
       else if (e.isActive("bulletList") || e.isActive("orderedList")) chain.liftListItem("listItem");
     }
-    chain.setParagraph().updateAttributes("paragraph", { variant: id === "title" || id === "subtitle" ? id : null });
+    chain.setParagraph().updateAttributes("paragraph", { variant: id === "p" || id === "quote" || id === "intense" ? null : id });
     if (id === "quote" || id === "intense") chain.setBlockquote().updateAttributes("blockquote", { variant: id === "intense" ? id : null });
   }
   chain.run();
@@ -412,6 +413,8 @@ button:disabled { opacity: 0.45; cursor: default; }
 .list .h6 { font-weight: 700; color: var(--pq-steel); font-size: 0.8rem; }
 .list .quote { font-style: italic; }
 .list .intense { font-style: italic; font-weight: 700; }
+.list .scene, .list .song, .list .character { font-weight: 700; }
+.list .direction { font-style: italic; }
 .icon { display: inline-flex; }
 .icon :deep(svg) { fill: currentColor; }
 .swatch { display: inline-flex; align-items: center; gap: 0.2rem; padding-left: 0.3rem; }

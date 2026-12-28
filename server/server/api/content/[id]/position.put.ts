@@ -21,10 +21,14 @@ export default defineEventHandler(async (event) => {
 
   const [item] = await db.select().from(content).where(eq(content.id, id)).limit(1);
   if (!item || item.deletedAt) throw createError({ statusCode: 404, statusMessage: "not found" });
-  if (!(await getEffectiveAccess(item, caller.userId))) {
+  const access = await getEffectiveAccess(item, caller.userId);
+  if (!access) {
     throw createError({ statusCode: 403, statusMessage: "not addressed on this content" });
   }
-  const [segment] = Number.isInteger(segmentIndex) && segmentIndex >= 0 && segmentIndex < 2 ** 31
+  // A snippet holder gets the same answer outside their part as past the end of the item.
+  const shared = access.shareRange?.kind === "range" ? access.shareRange : undefined;
+  const [segment] = Number.isInteger(segmentIndex) && segmentIndex >= (shared?.startIndex ?? 0)
+      && segmentIndex <= (shared?.endIndex ?? 2 ** 31 - 1)
     ? await db.select({ id: segments.id }).from(segments)
         .where(and(eq(segments.contentId, id), eq(segments.segmentIndex, segmentIndex))).limit(1)
     : [];

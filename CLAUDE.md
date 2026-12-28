@@ -722,7 +722,8 @@ Chrome; `viewer-browser.mjs` renders documents too.
   who has access, revoke), `inbox`, `requests`, `admin` (people, revocations, audit log, devices). The
   viewer page uses `layout: false`. **Pages fetch from the browser only** (`onMounted` +
   `api()` in `composables/useSession.ts`): SSR has no client cert, so server-side fetches 401.
-- **Installing packages**: `node_modules` lives in the data directory (`DRM_DATA_DIR`, default
+- **Installing packages**: at start, `nuxt` and `nuxt-mtls` run `npm ci` when `package-lock.json` differs
+  from the one last installed. `node_modules` lives in the data directory (`DRM_DATA_DIR`, default
   `deploy/data`) in the containers, so run `docker
   compose run --rm --no-deps -T nuxt npm install <pkg>`, then stop `nuxt-mtls`, `docker compose run --rm
   --no-deps -T nuxt-mtls npm ci`, and start it (`npm ci` under a running server ends it; from `deploy/`), not `npm install` on the host. `nuxt-mtls` mounts the package files read-only.
@@ -874,6 +875,10 @@ needs the parser, the viewer (`renderRichText`), the clip (`agent/src/clip.rs`,
 - **Music** (Insert, Music: MusicXML or MEI) is engraved by Verovio (LGPL-3.0, `workers/score-worker.ts`)
   when inserted, one picture per line (`utils/score.ts`, `components/ScoreDialog.vue`); the score file
   isn't kept, so nothing downstream knows about music.
+- **Scripts**: six paragraph styles (scene, song, character, dialogue, direction, lyric), and in the viewer
+  a contents list and "My part" (`utils/script-tools.ts`), built from decrypted blocks in a second closed
+  shadow root; highlighting is by class only. New styles also go in `agent/src/clip.rs` `BLOCK_TYPES` and
+  `RichLayout.cs`.
 - **Footnotes** live in the paragraph's own JSON (`n`), so shares and clips carry them.
 - **Diagrams** are mermaid code blocks, turned into pictures in the browser at Protect
   (`utils/mermaid-picture.ts`).

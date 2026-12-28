@@ -32,3 +32,13 @@ test("P21-15 each reader's place is their own, and only for those with access", 
   expect((await http("alice", "DELETE", `/api/content/${id}`)).status).toBe(200);
   expect((await http("bob", "PUT", `/api/content/${id}/position`, { segmentIndex: 1 })).status).toBe(404);
 });
+
+test("P21-21 a snippet reader's place is limited to the shared part", async () => {
+  const made = await make({ html: "<p>one</p><p>two</p><p>three</p>", recipients: [{ email: "bob@rudrm.test", allowedTiers: ["D"] }] });
+  const id = (made.data as any).id;
+  const share = await http("bob", "POST", "/api/share", { contentId: id, sharedToEmail: "carol@rudrm.test", range: { kind: "range", startIndex: 1, endIndex: 1 }, tier: "D" });
+  expect(share.status).toBe(200);
+  const put = async (segmentIndex: number) => (await http("carol", "PUT", `/api/content/${id}/position`, { segmentIndex })).status;
+  expect(await put(1)).toBe(200);
+  for (const outside of [0, 2, 9]) expect(await put(outside)).toBe(400);
+});

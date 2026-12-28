@@ -25,6 +25,13 @@ export const STYLE_VARIANTS = `
 :is(.doc, .pg-flow, .ProseMirror) h6 { font-size: 0.85em; line-height: 1.6; color: var(--pq-steel); }
 :is(.doc, .pg-flow, .ProseMirror) [data-style="title"][data-style] { font-size: 2.2em; line-height: 1.25; }
 :is(.doc, .pg-flow, .ProseMirror) [data-style="subtitle"][data-style] { font-size: 1.25em; line-height: 1.6; color: var(--pq-steel); }
+/* A script. No text-transform: it would not change the viewer's scrambled text, so lines would wrap differently. */
+:is(.doc, .pg-flow, .ProseMirror) [data-style="scene"][data-style] { font-size: 1.4em; line-height: 1.35; font-weight: 700; }
+:is(.doc, .pg-flow, .ProseMirror) [data-style="song"][data-style] { font-size: 1.15em; font-weight: 700; text-align: center; }
+:is(.doc, .pg-flow, .ProseMirror) [data-style="character"][data-style] { margin-left: 8em; margin-bottom: 0; font-weight: 700; }
+:is(.doc, .pg-flow, .ProseMirror) [data-style="dialogue"][data-style] { margin-left: 3em; }
+:is(.doc, .pg-flow, .ProseMirror) [data-style="lyric"][data-style] { margin-left: 4em; margin-bottom: 0; }
+:is(.doc, .pg-flow, .ProseMirror) [data-style="direction"][data-style] { margin-left: 6em; font-style: italic; }
 :is(.doc, .pg-flow, .ProseMirror) [data-style="intense"][data-style] { margin-left: 0; margin-right: 0; border: solid var(--pq-brand);
   border-width: 1px 0; padding: 0.4em 2em; text-align: center; font-style: italic; }`;
 

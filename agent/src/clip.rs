@@ -138,7 +138,7 @@ pub struct OpenedClip {
     pub pictures: Vec<Picture>,
 }
 
-/// One block of the clip. `kind` is the document block type (`p title subtitle h1..h6 intense bullet ordered
+/// One block of the clip. `kind` is the document block type (`p title subtitle h1..h6 intense character dialogue direction lyric scene song bullet ordered
 /// quote code`; plain-text items are all `p`); `marks` are `(start, end, flag)` over UTF-16
 /// offsets of `text`, flag one of `b i u s c`.
 #[derive(Serialize, Debug)]
@@ -539,7 +539,8 @@ fn segment_block(index: u32, kind: &str, plain: Vec<u8>) -> Result<Paragraph, St
 }
 
 /// The block types the add-ins can format.
-const BLOCK_TYPES: [&str; 18] = ["p", "title", "subtitle", "h1", "h2", "h3", "h4", "h5", "h6", "intense",
+const BLOCK_TYPES: [&str; 24] = ["p", "title", "subtitle", "h1", "h2", "h3", "h4", "h5", "h6", "intense",
+    "character", "dialogue", "direction", "lyric", "scene", "song",
     "bullet", "ordered", "task", "done", "quote", "code", "row", "cell"];
 /// The text formatting flags without a value: bold, italic, underline, strikethrough, code,
 /// subscript, superscript, link.
@@ -701,7 +702,7 @@ mod tests {
 
     #[test]
     fn segment_block_keeps_every_block_type_and_the_largest_size() {
-        for kind in ["title", "subtitle", "h4", "h5", "h6", "intense"] {
+        for kind in ["title", "subtitle", "h4", "h5", "h6", "intense", "character", "dialogue", "direction", "lyric", "scene", "song"] {
             let rt = format!(r#"{{"b":"{kind}","t":"abc","m":[[0,1,"z:96"],[1,2,"z:97"]]}}"#).into_bytes();
             let p = segment_block(0, "rich_text", rt).unwrap();
             assert_eq!(p.kind, kind);

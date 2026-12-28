@@ -26,7 +26,22 @@ const BLOCKS = ["paragraph", "heading"];
 
 export const BlockStyle = Extension.create({
   name: "blockStyle",
-  // The title and subtitle paragraphs and the intense quote (the style list). Not kept by Enter.
+  // In a script, a character's name is followed by what they say, and lyrics by more lyrics. Enter on
+  // an empty line of either goes back to plain text, as in a list.
+  addKeyboardShortcuts() {
+    return {
+      Enter: ({ editor }) => {
+        const { $from, empty } = editor.state.selection;
+        const variant = $from.parent.type.name === "paragraph" ? $from.parent.attrs.variant : null;
+        if (!empty || (variant !== "character" && variant !== "lyric") || $from.parentOffset !== $from.parent.content.size) return false;
+        if (!$from.parent.content.size) return editor.commands.updateAttributes("paragraph", { variant: null });
+        return editor.chain().splitBlock()
+          .updateAttributes("paragraph", { variant: variant === "character" ? "dialogue" : "lyric" }).run();
+      },
+    };
+  },
+  // The title, subtitle and script paragraphs and the intense quote (the style list). Not kept by Enter,
+  // except as below.
   addGlobalAttributes: () => [{
     types: ["paragraph", "blockquote"],
     attributes: {

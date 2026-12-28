@@ -623,3 +623,56 @@ test("P21-19 a score is imported, cut to one part and two bars, and protected as
     .flatMap((r: ShadowRoot) => [...r.querySelectorAll("canvas")].map((c) => c.width)))).toEqual([1248]);
   expect(await alice.evaluate(() => (window as any).roots.map((r: ShadowRoot) => r.textContent).join(""))).not.toContain("Snow");
 });
+
+test("P21-20 script styles, and in the viewer a contents list and an actor's own part", async ({ as }) => {
+  const alice = await as("alice");
+  await alice.goto("/content/new");
+  const editor = alice.locator(".ProseMirror");
+  await expect(editor).toBeVisible();
+  await editor.click();
+  const style = async (name: string) => {
+    const bar = alice.getByRole("toolbar", { name: "Formatting" });
+    const button = bar.getByRole("button", { name, exact: true });
+    if (!(await button.isVisible())) await bar.getByRole("button", { name: "More styles" }).click();
+    await button.click();
+    await expect(editor).toBeFocused();
+  };
+  const line = async (text: string) => { await alice.keyboard.type(text); await alice.keyboard.press("Enter"); };
+  await style("Scene");
+  await line("Scene one");
+  await style("Character");
+  await line("ELSA:");
+  await line("Elsa speaks first.");
+  await style("Character");
+  await line("ANNA, OLAF:");
+  await line("Anna answers.");
+  await style("Character");
+  await line("ELSA (cont'd):");
+  await alice.keyboard.type("Elsa again.");
+  await expect(editor.locator('p[data-style="dialogue"]')).toHaveCount(3);
+
+  await alice.getByLabel("Title").fill(`Script ${Date.now()}`);
+  const id = await protect(alice);
+  await alice.addInitScript(() => {
+    const w = window as any;
+    w.roots = [];
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (init) { const r = attach.call(this, init); w.roots.push(r); return r; };
+  });
+  await alice.goto(`/viewer/${id}`);
+  const all = (selector: string) => alice.evaluate((s) => (window as any).roots
+    .flatMap((r: ShadowRoot) => [...r.querySelectorAll(s)].map((e) => e.getAttribute("data-segment-index") ?? e.textContent)), selector);
+  const press = (selector: string, at: number) => alice.evaluate(([s, i]) => (window as any).roots
+    .flatMap((r: ShadowRoot) => [...r.querySelectorAll<HTMLElement>(s as string)])[i as number].click(), [selector, at] as const);
+  // Contents: the scene. My part: Elsa, Anna and Olaf, each once.
+  await expect.poll(async () => (await all(".contents button")).length).toBe(1);
+  expect(await all(".part button")).toHaveLength(3);
+  // names are never readable text in the page
+  expect(await alice.evaluate(() => (window as any).roots.map((r: ShadowRoot) => r.textContent).join(""))).not.toContain("ELSA");
+  await press(".part button", 0);
+  // Elsa's two speeches with their names, and the line before the second as a cue
+  await expect.poll(() => all(".doc .mine")).toEqual(["1", "2", "5", "6"]);
+  expect(await all(".doc .cue")).toEqual(["4"]);
+  await press(".part button", 0);
+  await expect.poll(() => all(".doc .mine")).toEqual([]);
+});

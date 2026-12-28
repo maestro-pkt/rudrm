@@ -57,6 +57,7 @@ import { attestDevice, deviceStatusViaExtension, extensionPresent, hostInfo, inP
 import { sideText, watermarkStyle } from "~/utils/text-watermark";
 import { COLUMN_STYLE, PAGE_STYLE, STYLE_VARIANTS, paginate } from "~/utils/paginate";
 import { footnoteList, FOOTNOTE_STYLE } from "~/utils/footnotes";
+import { scriptTools } from "~/utils/script-tools";
 import { pageGeometry, type PageSetup, type PageText } from "../../../shared/page";
 import type { Block } from "~/utils/annotations/anchors";
 import { createAnnotator, type Annotator } from "~/utils/annotations/annotator";
@@ -131,6 +132,10 @@ function finish(line: string) {
   if (status.value === "loading") progress.value[progress.value.length - 1] = line;
 }
 const contentMeta = ref<ContentMeta | null>(null);
+// A script's contents list and "My part" (utils/script-tools.ts), in a shadow root of their own.
+const toolsHost = ref<HTMLElement | null>(null);
+let tools: ShadowRoot | null = null;
+let myPart: string | null = null;
 // What is still loading once the start of a long item is on screen.
 const loadingRest = ref("");
 // The segment at the top of the window: saved as the reader scrolls, and gone back to.
@@ -661,6 +666,8 @@ ${STYLE_VARIANTS}
 .doc .m-sub { vertical-align: sub; } .doc .m-sup { vertical-align: super; }
 /* A link is shown, never followed: its address isn't kept. */
 .doc .m-a { color: light-dark(#1d5fbf, #8ab4f8); text-decoration: underline; }
+.doc .mine { background-color: rgba(255, 212, 0, 0.35); }
+.doc .cue { background-color: rgba(255, 212, 0, 0.12); box-shadow: -4px 0 0 var(--pq-brand); }
 .doc .task::before { content: "\\2610"; position: absolute; left: 0.2em; }
 .doc .done::before { content: "\\2611"; position: absolute; left: 0.2em; }
 .doc .table { display: grid; margin: 0 0 0.8em; white-space: normal; overflow-x: auto; }
@@ -672,7 +679,9 @@ ${STYLE_VARIANTS}
 `;
 
 /** A block of a document: its segments, and what they are drawn into. */
-type DocBlock = { index: number; segs: SegmentMeta[]; el?: HTMLElement; ctx?: CanvasRenderingContext2D | null; cell?: TableCell };
+type DocBlock = { index: number; segs: SegmentMeta[]; el?: HTMLElement; ctx?: CanvasRenderingContext2D | null; cell?: TableCell;
+  /** A text block's words, once decrypted, for the contents list and "My part". */
+  text?: string };
 /** [table, row, column, column span, row span, header, width] - server/utils/document.ts BlockAttrs. */
 type TableCell = [number, number, number, number, number, number, number];
 /** A text block's decrypted JSON (server/utils/document.ts RichText). */
@@ -808,15 +817,17 @@ function buildFrame() {
  * @param b document block being filled (its placeholder element is replaced)
  * @param plaintext decrypted block JSON bytes
  */
+const PARAGRAPH_STYLES = ["title", "subtitle", "intense", "character", "dialogue", "direction", "lyric", "scene", "song"];
 async function renderRichText(b: DocBlock, plaintext: Uint8Array) {
   const rt = JSON.parse(new TextDecoder().decode(plaintext)) as RichText;
   await Promise.all([...new Set(rt.m.flatMap(([, , f]) => (f.startsWith("f:") ? [f.slice(2)] : [])))].map(loadFamily));
   // Title and subtitle are divs so that, like headings, they carry no Morse strip.
-  const tag = { title: "div", subtitle: "div", h1: "h1", h2: "h2", h3: "h3", h4: "h4", h5: "h5", h6: "h6", quote: "blockquote", intense: "blockquote", code: "pre" }[rt.b]
+  const tag = { title: "div", subtitle: "div", scene: "div", song: "div", h1: "h1", h2: "h2", h3: "h3", h4: "h4", h5: "h5", h6: "h6", quote: "blockquote", intense: "blockquote", code: "pre" }[rt.b]
     ?? (["bullet", "ordered", "task", "done"].includes(rt.b) ? "div" : "p");
   const el = document.createElement(tag);
   if (["bullet", "ordered", "task", "done"].includes(rt.b)) el.className = `li ${rt.b}`;
-  if (["title", "subtitle", "intense"].includes(rt.b)) el.dataset.style = rt.b;
+  if (PARAGRAPH_STYLES.includes(rt.b)) el.dataset.style = rt.b;
+  b.text = rt.t;
   el.dataset.segmentIndex = String(b.segs[0].segmentIndex);
   el.style.userSelect = "text";
   // Split the text at every mark boundary; each piece gets the marks covering it.
@@ -1040,6 +1051,7 @@ async function renderAll(fromCache: boolean, onShown?: () => Promise<void>) {
   const gen = ++renderGen;
   loadingRest.value = "";
   annotator.value?.detach();
+  if (tools) tools.innerHTML = "";
   if (shadow) shadow.innerHTML = "";
   const ctx = canvas.value?.getContext("2d");
   ctx?.clearRect(0, 0, canvas.value!.width, canvas.value!.height);
@@ -1100,6 +1112,11 @@ async function renderAll(fromCache: boolean, onShown?: () => Promise<void>) {
   if (first >= ordered.length) {
     await onShown?.();
     goToPlace();
+  }
+  if (isDoc && tools) {
+    const blocks = docBlocks.filter((b) => b.el && !b.el.hidden)
+      .map((b) => ({ el: b.el!, text: b.text ?? "", style: b.el!.dataset.style ?? (b.segs[0].kind === "image_tile" ? "pic" : b.el!.tagName.toLowerCase()) }));
+    scriptTools(tools, blocks, scrambleText, myPart, (part) => (myPart = part));
   }
   attachAnnotations();
 }
@@ -1163,6 +1180,7 @@ function clearRendering() {
   annotator.value?.detach();
   sheet?.destroy();
   sheet = null;
+  if (tools) tools.innerHTML = "";
   if (shadow) shadow.innerHTML = "";
   const ctx = canvas.value?.getContext("2d");
   ctx?.clearRect(0, 0, canvas.value!.width, canvas.value!.height);
@@ -1492,6 +1510,7 @@ onMounted(async () => {
   try {
     begin("Requesting item details…");
     if (textHost.value) shadow = textHost.value.attachShadow({ mode: "closed" });
+    if (toolsHost.value) tools = toolsHost.value.attachShadow({ mode: "closed" });
     const me = await fetch("/api/session").then((r) => r.json()).catch(() => ({}));
     userEmail = me?.email;
     userNumber = /^[1-9][0-9]{6}$/.test(me?.userNumber ?? "") ? me.userNumber : "";
@@ -1773,6 +1792,7 @@ onUnmounted(() => {
     </div>
     <AnnotationToolbar v-if="status === 'ready' && annotator?.state.open" :annotator="annotator" @delete-all="deleteAllError = ''; deleteAllOpen = true" />
 
+    <div v-show="status === 'ready' && !hidden" ref="toolsHost" class="script-tools"></div>
     <p v-if="status === 'ready' && loadingRest" class="loading-rest" role="status">{{ loadingRest }}</p>
     <div v-show="status === 'ready'" class="viewer-surface">
       <!-- The canvas is only shown for a picture item, through the sheet's slot. -->
@@ -1847,6 +1867,21 @@ onUnmounted(() => {
 
 <style scoped>
 /* A slotted canvas would otherwise add the gap below an inline element. */
+.script-tools {
+  position: fixed;
+  left: 1rem;
+  bottom: 1rem;
+  z-index: 5;
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-end;
+  font-size: 0.9rem;
+}
+@media print {
+  .script-tools {
+    display: none;
+  }
+}
 .loading-rest {
   position: fixed;
   right: 1rem;

@@ -38,3 +38,13 @@ from the start of the file, so a pickup bar is bar 1.
 Each line of music becomes a picture, so it is encrypted and watermarked like any other, and a page
 can break between lines. The score file isn't stored. To change the parts or bars, delete the
 pictures and import again. Readers can't select, search or have the lyrics read aloud.
+
+## Writing a script
+
+The style list has **Scene**, **Song**, **Character**, **Dialogue**, **Stage direction** and **Lyric**.
+Pressing Enter after a character's name starts their dialogue, and after a lyric another lyric.
+
+In the viewer, **Contents** jumps to a heading, scene or song. **My part** shades one character's
+speeches and marks the line before each as a cue. A name line such as `ELSA, ANNA:` counts for both.
+A speech ends at the next name, heading or plain paragraph; stage directions and music don't end it.
+In Word and PowerPoint clips the styles keep their weight and slant, not their indents.

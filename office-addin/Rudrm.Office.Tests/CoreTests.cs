@@ -72,7 +72,7 @@ namespace Rudrm.Office.Tests
         [TestMethod]
         public void TitleAndLowerHeadingBlocksAreFormatted()
         {
-            foreach (var type in new[] { "title", "subtitle", "h4", "h5", "h6", "intense" })
+            foreach (var type in new[] { "title", "subtitle", "h4", "h5", "h6", "intense", "character", "direction", "scene", "song" })
             {
                 var l = RichLayout.Build(new[] { new ClipBlock { Type = type, Text = "x" } }, "\v", "\v");
                 Assert.AreEqual(1, l.Runs.Count, type);

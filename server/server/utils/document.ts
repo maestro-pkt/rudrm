@@ -25,7 +25,9 @@ import { segmentImage, type ImageTile } from "./segmenting";
  * A paragraph that opens a table row or a further cell of it is "row" or "cell", so that a clip
  * (which can't hold a table) lays a row out as one line.
  */
-export type BlockType = "p" | "title" | "subtitle" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "intense" | "bullet" | "ordered" | "task" | "done" | "quote" | "code" | "row" | "cell";
+export type BlockType = "p" | "title" | "subtitle" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "intense" | "character" | "dialogue" | "direction" | "lyric" | "scene" | "song" | "bullet" | "ordered" | "task" | "done" | "quote" | "code" | "row" | "cell";
+/** The values of a paragraph's data-style that are block types: the title styles and a script's. */
+const PARAGRAPH_STYLES = new Set<string | undefined>(["title", "subtitle", "character", "dialogue", "direction", "lyric", "scene", "song"]);
 /**
  * A block's settings: alignment, line spacing, indent steps, a page break before it, and its table
  * cell as [table number, row, column, column span, row span, header, width in pixels or 0].
@@ -79,6 +81,9 @@ export const DOC_LIMITS = {
   maxImages: 500,
   maxImageBytes: 15 * 1024 * 1024,
   maxImagePixels: 40_000_000,
+  // All pictures together: the work one upload can demand, whatever its compressed size.
+  maxTotalPixels: 1_200_000_000,
+  maxTotalTiles: 5_000,
   maxBlocks: 8000,
   maxBlockChars: 20_000,
 };
@@ -374,7 +379,7 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
       // A paragraph inside a quote, code block or list item stays part of it.
       block = curType === "p" || curType.startsWith("h") ? "p" : curType;
       const style = attr(n, "data-style");
-      if (block === "p" && (style === "title" || style === "subtitle")) block = style;
+      if (block === "p" && PARAGRAPH_STYLES.has(style)) block = style as BlockType;
     }
 
     if (!block) return n.childNodes?.forEach((c) => walk(c, inner, pre, listType)); // span, a, ... : marks only
@@ -396,6 +401,8 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
   if (blocks.length === 0) throw new DocumentError("the document is empty");
 
   const out: DocBlock[] = [];
+  let pixels = 0;
+  let tileCount = 0;
   for (const b of blocks) {
     if (b.kind !== "pending-image") {
       out.push(b);
@@ -405,9 +412,17 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
     if (raw.length > DOC_LIMITS.maxImageBytes) throw new DocumentError(`an image is over ${DOC_LIMITS.maxImageBytes / 1024 / 1024} MB`);
     let png: Buffer;
     try {
+      // from the header, before the cost of decoding
+      const { width = 0, height = 0 } = await sharp(raw).metadata();
+      pixels += width * height;
+      tileCount += Math.ceil(width / 512) * Math.ceil(height / 512);
+      if (pixels > DOC_LIMITS.maxTotalPixels || tileCount > DOC_LIMITS.maxTotalTiles) {
+        throw new DocumentError("the pictures are too large together");
+      }
       // rotate() applies EXIF orientation; PNG output carries no EXIF/GPS.
       png = await sharp(raw, { limitInputPixels: DOC_LIMITS.maxImagePixels, animated: false }).rotate().png().toBuffer();
     } catch (e) {
+      if (e instanceof DocumentError) throw e;
       throw new DocumentError(`an image couldn't be read: ${(e as Error).message}`);
     }
     const tiles = await segmentImage(png);

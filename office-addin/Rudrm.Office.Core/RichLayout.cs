@@ -259,6 +259,10 @@ namespace Rudrm.Office
                 case "title": return new FormatRun { SizeFactor = 2.2f };
                 case "subtitle": return new FormatRun { Italic = true, SizeFactor = 1.25f };
                 case "intense": return new FormatRun { Bold = true, Italic = true };
+                case "character": return new FormatRun { Bold = true };
+                case "direction": return new FormatRun { Italic = true };
+                case "scene": return new FormatRun { Bold = true, SizeFactor = 1.35f };
+                case "song": return new FormatRun { Bold = true, SizeFactor = 1.15f };
                 case "quote": return new FormatRun { Italic = true };
                 case "code": return new FormatRun { Mono = true };
                 default: return new FormatRun();
