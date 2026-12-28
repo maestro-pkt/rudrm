@@ -1113,10 +1113,12 @@ async function renderAll(fromCache: boolean, onShown?: () => Promise<void>) {
     await onShown?.();
     goToPlace();
   }
+  if (gen !== renderGen) return; // cleared while onShown waited
   if (isDoc && tools) {
     const blocks = docBlocks.filter((b) => b.el && !b.el.hidden)
       .map((b) => ({ el: b.el!, text: b.text ?? "", style: b.el!.dataset.style ?? (b.segs[0].kind === "image_tile" ? "pic" : b.el!.tagName.toLowerCase()) }));
     scriptTools(tools, blocks, scrambleText, myPart, (part) => (myPart = part));
+    for (const b of docBlocks) b.text = undefined; // only needed to build the lists
   }
   attachAnnotations();
 }
@@ -1182,6 +1184,7 @@ function clearRendering() {
   sheet = null;
   if (tools) tools.innerHTML = "";
   if (shadow) shadow.innerHTML = "";
+  for (const b of docBlocks) b.text = undefined; // no words kept once the page is blank
   const ctx = canvas.value?.getContext("2d");
   ctx?.clearRect(0, 0, canvas.value!.width, canvas.value!.height);
 }
@@ -1472,6 +1475,7 @@ function endView(reason: string) {
     () => { endedAnnotations.value = "Your last changes to your annotations couldn't be saved."; },
   );
   annotator.value = null;
+  myPart = null; // a character's name is content too
   clearRendering();
   clearTimeout(renewTimer);
   clearTimeout(expiryTimer);
