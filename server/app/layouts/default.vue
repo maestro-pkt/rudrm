@@ -54,11 +54,13 @@ watch(
     if (!signedIn) return;
     refreshPendingRequests();
     refreshUnopened();
+    refreshDraftInvites();
     connectDrmEvents(toast);
   },
   { immediate: true },
 );
 const unopened = useUnopened();
+const invites = useDraftInvites();
 // The viewer opens in another tab: recount when this one is looked at again.
 const recount = () => { if (session.value?.signedIn) void refreshUnopened(); };
 onMounted(() => window.addEventListener("focus", recount));
@@ -84,6 +86,8 @@ const isCurrent = (to: string) =>
           {{ l.label }}
           <span v-if="l.to === '/requests' && pending > 0" class="badge" data-testid="requests-badge"
                 :aria-label="`${pending} waiting`">{{ pending }}</span>
+          <span v-if="l.to === '/content' && invites > 0" class="badge" data-testid="drafts-badge"
+                :aria-label="`${invites} draft invitations not opened`">{{ invites }}</span>
           <span v-if="l.to === '/inbox' && unopened > 0" class="badge" data-testid="inbox-badge"
                 :aria-label="`${unopened} not opened`">{{ unopened }}</span>
         </NuxtLink>

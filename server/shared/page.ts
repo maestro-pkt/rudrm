@@ -12,7 +12,19 @@ export const PAGE_GAP = 24;
 /** The longest header or footer. */
 export const PAGE_TEXT_MAX = 200;
 
+/** Word's line numbering: body lines counted in the left margin (app/utils/paginate.ts). */
+export interface LineNumbering {
+  restart: "continuous" | "page";
+  /** The first number after each restart. */
+  start: number;
+  /** Only every Nth line shows its number. */
+  countBy: number;
+  /** Gap between number and text in centimetres; 0 = automatic. */
+  distance: number;
+}
+
 export interface PageSetup {
+  lines?: LineNumbering;
   size: keyof typeof PAGE_SIZES;
   landscape: boolean;
   margin: keyof typeof PAGE_MARGINS;
@@ -38,7 +50,15 @@ export function parsePage(v: unknown): { setup: PageSetup; text: PageText } | st
   for (const [name, value] of Object.entries(text)) {
     if (typeof value !== "string" || value.length > PAGE_TEXT_MAX) return `page.${name} must be text of at most ${PAGE_TEXT_MAX} characters`;
   }
-  return { setup: { size: p.size!, landscape: p.landscape, margin: p.margin! }, text };
+  const setup: PageSetup = { size: p.size!, landscape: p.landscape, margin: p.margin! };
+  if (p.lines !== undefined) {
+    const l = p.lines as Partial<LineNumbering> | null;
+    const whole = (n: unknown, max: number) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= max;
+    if (!l || !["continuous", "page"].includes(l.restart ?? "") || !whole(l.start, 9999) || !whole(l.countBy, 100)
+      || typeof l.distance !== "number" || !(l.distance >= 0 && l.distance <= 2)) return "page.lines is not a line numbering";
+    setup.lines = { restart: l.restart!, start: l.start!, countBy: l.countBy!, distance: l.distance };
+  }
+  return { setup, text };
 }
 
 /** A page's measurements. Called by: app/utils/paginate.ts and the two places that use it. */
@@ -46,6 +66,6 @@ export function pageGeometry(s: PageSetup) {
   const [w, h] = PAGE_SIZES[s.size];
   const [width, height] = s.landscape ? [h, w] : [w, h];
   const margin = PAGE_MARGINS[s.margin];
-  return { width, height, margin, contentWidth: width - 2 * margin, contentHeight: height - 2 * margin };
+  return { width, height, margin, contentWidth: width - 2 * margin, contentHeight: height - 2 * margin, lines: s.lines };
 }
 export type PageGeometry = ReturnType<typeof pageGeometry>;

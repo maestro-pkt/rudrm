@@ -209,6 +209,8 @@ export default defineEventHandler(async (event) => {
     kind: "text_paragraph" | "image_tile" | "rich_text" | "page_text";
     buffer: Buffer;
     blockIndex?: number;
+    /** A document block's column (utils/document.ts ColumnPlace). */
+    place?: [number, number, number];
     tile?: { left: number; top: number; width: number; height: number };
   };
   let plainSegments: PlainSegment[];
@@ -236,11 +238,12 @@ export default defineEventHandler(async (event) => {
     }
     plainSegments = blocks.flatMap((b, blockIndex) =>
       b.kind === "text"
-        ? [{ kind: "rich_text" as const, buffer: Buffer.from(JSON.stringify(b.text), "utf8"), blockIndex }]
+        ? [{ kind: "rich_text" as const, buffer: Buffer.from(JSON.stringify(b.text), "utf8"), blockIndex, place: b.place }]
         : b.tiles.map((t) => ({
             kind: "image_tile" as const,
             buffer: t.buffer,
             blockIndex,
+            place: b.place,
             tile: { left: t.left, top: t.top, width: t.width, height: t.height },
           })),
     );
@@ -332,7 +335,7 @@ export default defineEventHandler(async (event) => {
 
     const summaries: { id: string; segmentIndex: number; kind: string; sizeBytes: number }[] = [];
     for (let i = 0; i < encrypted.length; i++) {
-      const { kind, blob, wrappedDek, objectKey, tile, blockIndex } = encrypted[i];
+      const { kind, blob, wrappedDek, objectKey, tile, blockIndex, place } = encrypted[i];
       const [segRow] = await tx
         .insert(segments)
         .values({
@@ -347,6 +350,7 @@ export default defineEventHandler(async (event) => {
           tileWidth: tile?.width,
           tileHeight: tile?.height,
           blockIndex,
+          place,
         })
         .returning();
       summaries.push({ id: segRow.id, segmentIndex: i, kind, sizeBytes: blob.length });

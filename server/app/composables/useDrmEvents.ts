@@ -69,6 +69,19 @@ export async function refreshUnopened() {
   } catch { /* keep the last count */ }
 }
 
+/** How many drafts I was invited to and haven't opened: the badge on "My content". */
+export function useDraftInvites() {
+  return useState<number>("pq-draft-invites", () => 0);
+}
+
+/** Refetch that count, as refreshUnopened does. Called by: connectDrmEvents(), the layout and useDraft. */
+export async function refreshDraftInvites() {
+  const invites = useDraftInvites();
+  try {
+    invites.value = (await api<{ count: number }>("/api/drafts/unopened-count")).count;
+  } catch { /* keep the last count */ }
+}
+
 /**
  * Open the stream once per page load. Browser only.
  * Called by: layouts/default.vue, once the session says someone is signed in.
@@ -81,6 +94,11 @@ export function connectDrmEvents(toast: ReturnType<typeof useToast>) {
   source.addEventListener("draft", (e) => {
     const push = JSON.parse((e as MessageEvent).data) as DraftPush;
     for (const listen of draftListeners) listen(push);
+    if (push.gone) void refreshDraftInvites(); // removed from one they hadn't opened
+  });
+  source.addEventListener("draft-invite", () => {
+    void refreshDraftInvites();
+    toast.add({ severity: "info", summary: "You were invited to co-write", detail: "It is under Drafts on My content.", life: 8000 });
   });
   source.addEventListener("ready", () => {
     for (const listen of draftListeners) listen("reconnected");

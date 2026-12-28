@@ -8,6 +8,7 @@ import { db } from "../../../../db";
 import { draftMembers, users } from "../../../../db/schema";
 import { appendAudit } from "../../../../utils/audit";
 import { DRAFT_LIMITS, draftUser, findDraft } from "../../../../utils/drafts";
+import { publish } from "../../../../utils/events";
 import { canBeAddressed } from "../../../../utils/recipients";
 
 export default defineEventHandler(async (event) => {
@@ -23,5 +24,6 @@ export default defineEventHandler(async (event) => {
     const added = await tx.insert(draftMembers).values({ draftId: row.id, userId: person.id }).onConflictDoNothing().returning();
     if (added.length) await appendAudit("draft.member_added", userId, null, { draftId: row.id, member: person.id }, tx);
   });
+  publish(person.id, { type: "draft-invite", draftId: row.id });
   return { userId: person.id };
 });

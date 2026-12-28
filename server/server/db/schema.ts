@@ -219,6 +219,8 @@ export const drafts = pgTable("drafts", {
 export const draftMembers = pgTable("draft_members", {
   draftId: uuid("draft_id").notNull().references(() => drafts.id, { onDelete: "cascade" }),
   userId: uuid("user_id").notNull().references(() => users.id),
+  // null until they first open the draft: the badge on My content
+  openedAt: timestamp("opened_at", { withTimezone: true }),
 }, (t) => [primaryKey({ columns: [t.draftId, t.userId] })]);
 
 /** A remark on a draft (api/drafts/[id]/comments). `body` is encrypted with the draft's key. */
@@ -284,6 +286,8 @@ export const segments = pgTable("segments", {
   // block is one segment; an image's tiles share one block (tile_left/top
   // are relative to that image). Null for plain text/image items.
   blockIndex: integer("block_index"),
+  // A document block in a column layout: [layout number, column, how many columns]. Layout only.
+  place: jsonb().$type<[number, number, number]>(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   uniqueIndex("segments_content_index_idx").on(table.contentId, table.segmentIndex),

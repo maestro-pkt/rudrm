@@ -18,6 +18,25 @@ const emit = defineEmits<{ images: [files: File[]] }>();
 const review = ref<HTMLElement | null>(null);
 defineExpose({ review });
 
+const COLUMN_NAMES = ["One", "Two", "Three"];
+/** The columns the cursor is in: 1 outside a column layout. */
+const columnCount = computed(() => {
+  const $from = props.editor?.state.selection.$from;
+  return $from?.depth && $from.node(1).type.name === "columns" ? $from.node(1).childCount : 1;
+});
+
+/** Called by: the Line numbers choice. */
+function setLines(restart: string) {
+  const { lines, ...rest } = page.value!;
+  page.value = restart ? { ...rest, lines: { start: 1, countBy: 1, distance: 0, ...lines, restart: restart as "continuous" | "page" } } : rest;
+}
+
+/** Called by: the line numbering fields. The value is kept inside what parsePage accepts. */
+function setLine(key: "start" | "countBy" | "distance", value: string, min: number, max: number) {
+  const n = Math.min(max, Math.max(min, Number(value) || min));
+  page.value!.lines![key] = key === "distance" ? n : Math.round(n);
+}
+
 const inTable = computed(() => !!props.editor?.isActive("table"));
 const tabs = computed(() => ["Home", "Insert", "Layout", ...(props.draft ? ["Review"] : []), ...(inTable.value ? ["Table"] : [])]);
 const chosen = ref("Home");
@@ -31,16 +50,52 @@ function move(event: KeyboardEvent, step: number) {
   (event.currentTarget as HTMLElement).parentElement!.querySelectorAll<HTMLElement>('[role="tab"]')[next]!.focus();
 }
 
-const STYLES = [[0, "Normal"], [1, "Heading 1"], [2, "Heading 2"], [3, "Heading 3"]] as const;
-const level = computed(() => [1, 2, 3].find((l) => props.editor?.isActive("heading", { level: l })) ?? 0);
-/** Called by: the style buttons. */
-function setStyle(l: 0 | 1 | 2 | 3) {
-  const chain = props.editor!.chain().focus();
-  (l ? chain.setHeading({ level: l }) : chain.setParagraph()).run();
+/** The style list, commonest first: the gallery shows the first row until it is opened. */
+const STYLES = [
+  ["p", "Normal"], ["h1", "Heading 1"], ["h2", "Heading 2"], ["h3", "Heading 3"], ["title", "Title"], ["subtitle", "Subtitle"],
+  ["h4", "Heading 4"], ["h5", "Heading 5"], ["h6", "Heading 6"], ["quote", "Quote"], ["intense", "Intense quote"],
+] as const;
+type StyleId = (typeof STYLES)[number][0];
+const current = computed<StyleId>(() => {
+  const e = props.editor;
+  if (e?.isActive("blockquote")) return e.getAttributes("blockquote").variant === "intense" ? "intense" : "quote";
+  const level = ([1, 2, 3, 4, 5, 6] as const).find((l) => e?.isActive("heading", { level: l }));
+  return level ? `h${level}` : (e?.getAttributes("paragraph").variant as "title" | "subtitle" | null) ?? "p";
+});
+const styleList = ref<HTMLElement>();
+const stylesOpen = ref(false);
+/** Closes the opened style list, back to its first row. Called by: setStyle(), Escape, a click outside. */
+function closeStyles() {
+  stylesOpen.value = false;
+  if (styleList.value) styleList.value.scrollTop = 0; // focusing a hidden style scrolls it into view
+}
+/** Called by: a pointerdown anywhere while the style list is open. */
+function outside(event: PointerEvent) {
+  if (!styleList.value?.parentElement?.contains(event.target as Element)) closeStyles();
+}
+watch(stylesOpen, (open) => document[open ? "addEventListener" : "removeEventListener"]("pointerdown", outside as EventListener));
+onBeforeUnmount(() => document.removeEventListener("pointerdown", outside));
+/** A block has one style: a quote is lifted first, and a list item becomes a paragraph for a quote or title. Called by: the style buttons. */
+function setStyle(id: StyleId) {
+  const e = props.editor!;
+  const chain = e.chain().focus();
+  if (e.isActive("blockquote")) chain.unsetBlockquote();
+  if (id[0] === "h") chain.setHeading({ level: Number(id[1]) as 1 });
+  else {
+    if (id !== "p") {
+      if (e.isActive("taskList")) chain.liftListItem("taskItem");
+      else if (e.isActive("bulletList") || e.isActive("orderedList")) chain.liftListItem("listItem");
+    }
+    chain.setParagraph().updateAttributes("paragraph", { variant: id === "title" || id === "subtitle" ? id : null });
+    if (id === "quote" || id === "intense") chain.setBlockquote().updateAttributes("blockquote", { variant: id === "intense" ? id : null });
+  }
+  chain.run();
+  closeStyles();
 }
 
 const FONTS = [["", "Sans"], ["'RUDRM Serif', serif", "Serif"], ["'RUDRM Mono', monospace", "Mono"]];
-const SIZES = ["", "11px", "13px", "15px", "18px", "24px", "32px", "48px"];
+/** Point sizes, stored as the nearest whole pixel (document.ts keeps px, 8 to 96). */
+const SIZES = [8, 9, 10, 11, 12, 14, 16, 17, 18, 20, 22, 24, 28, 36, 48, 72].map((pt) => ({ pt, px: `${Math.round((pt * 4) / 3)}px` }));
 const SPACINGS = ["", "1.15", "1.5", "2", "2.5"];
 const textStyle = computed(() => props.editor?.getAttributes("textStyle") ?? {});
 const spacing = computed(() => (props.editor?.getAttributes("paragraph").lineSpacing || props.editor?.getAttributes("heading").lineSpacing) ?? "");
@@ -100,7 +155,6 @@ const LISTS: Action[] = [
   { icon: "tasks", name: "Task list", is: "taskList", run: (e) => e.chain().focus().toggleTaskList().run() },
   { icon: "outdent", name: "Indent less", run: (e) => e.chain().focus().indentBy(-1).run() },
   { icon: "indent", name: "Indent more", run: (e) => e.chain().focus().indentBy(1).run() },
-  { icon: "quote", name: "Quote", is: "blockquote", run: (e) => e.chain().focus().toggleBlockquote().run() },
   { icon: "codeBlock", name: "Code block", is: "codeBlock", run: (e) => e.chain().focus().toggleCodeBlock().run() },
 ];
 const ALIGNMENTS: Action[] = (["left", "center", "right", "justify"] as const).map((al) => ({
@@ -160,7 +214,10 @@ function keepSelection(event: MouseEvent) {
               <option v-for="[value, label] in FONTS" :key="label" :value="value">{{ label }}</option>
             </select>
             <select aria-label="Font size" title="Font size" :value="textStyle.fontSize ?? ''" :disabled="!editor" @change="setTextStyle('fontSize', picked($event))">
-              <option v-for="size in SIZES" :key="size" :value="size">{{ size ? size.replace("px", "") : "Size" }}</option>
+              <option value="">Size</option>
+              <!-- A size from before the list, or pasted: shown in points rather than as nothing. -->
+              <option v-if="textStyle.fontSize && !SIZES.some((s) => s.px === textStyle.fontSize)" :value="textStyle.fontSize">{{ Math.round(parseFloat(textStyle.fontSize) * 7.5) / 10 }}</option>
+              <option v-for="s in SIZES" :key="s.pt" :value="s.px">{{ s.pt }}</option>
             </select>
             <label class="swatch" title="Text color"><span class="icon" aria-hidden="true" v-html="ICONS.textColor" />
               <input type="color" aria-label="Text color" :disabled="!editor" @input="editor!.chain().focus().setColor(picked($event)).run()">
@@ -195,9 +252,14 @@ function keepSelection(event: MouseEvent) {
         </div>
         <span class="caption">Paragraph</span>
       </div>
-      <div class="group" role="group" aria-label="Styles">
-        <div class="rows gallery">
-          <button v-for="[l, name] in STYLES" :key="l" type="button" :class="`h${l}`" :title="name" :disabled="!editor" :aria-pressed="!!editor && level === l" @click="setStyle(l)">{{ name }}</button>
+      <div class="group styles" role="group" aria-label="Styles" @keydown.esc="closeStyles">
+        <div class="gallery">
+          <div class="tiles" :class="{ open: stylesOpen }">
+            <div ref="styleList" class="list">
+              <button v-for="[id, name] in STYLES" :key="id" type="button" :class="id" :title="name" :disabled="!editor" :aria-pressed="!!editor && current === id" @click="setStyle(id)">{{ name }}</button>
+            </div>
+          </div>
+          <button type="button" class="more" aria-label="More styles" title="More styles" :aria-expanded="stylesOpen" :disabled="!editor" @click="stylesOpen ? closeStyles() : (stylesOpen = true)">&#9662;</button>
         </div>
         <span class="caption">Styles</span>
       </div>
@@ -243,6 +305,29 @@ function keepSelection(event: MouseEvent) {
         </div>
         <span class="caption">Page setup</span>
       </div>
+      <div class="group" role="group" aria-label="Columns">
+        <div class="rows row">
+          <button v-for="n in [1, 2, 3] as const" :key="n" type="button" :aria-label="`${COLUMN_NAMES[n - 1]} column${n > 1 ? 's' : ''}`"
+                  :title="n > 1 ? `${COLUMN_NAMES[n - 1]} columns side by side` : 'Back to one column'"
+                  :aria-pressed="columnCount === n" :disabled="!editor || inTable" @click="editor!.chain().focus().setColumns(n).run()">{{ COLUMN_NAMES[n - 1] }}</button>
+        </div>
+        <span class="caption">Columns</span>
+      </div>
+      <div v-if="page" class="group" role="group" aria-label="Line numbering">
+        <div class="rows">
+          <select aria-label="Line numbers" title="Line numbers" :value="page.lines?.restart ?? ''" @change="setLines(picked($event))">
+            <option value="">No line numbers</option>
+            <option value="continuous">Continuous</option>
+            <option value="page">Restart each page</option>
+          </select>
+          <div v-if="page.lines" class="row">
+            <label class="number">Start at <input type="number" min="1" max="9999" :value="page.lines.start" @change="setLine('start', picked($event), 1, 9999)"></label>
+            <label class="number">Count by <input type="number" min="1" max="100" :value="page.lines.countBy" @change="setLine('countBy', picked($event), 1, 100)"></label>
+            <label class="number" title="Gap from the text in centimetres; 0 is automatic">From text <input type="number" min="0" max="2" step="0.1" :value="page.lines.distance" @change="setLine('distance', picked($event), 0, 2)"></label>
+          </div>
+        </div>
+        <span class="caption">Line numbers</span>
+      </div>
       <div v-if="page" class="group" role="group" aria-label="Page text">
         <div class="rows">
           <input v-model="page.header" :maxlength="PAGE_TEXT_MAX" aria-label="Header" title="Header on every page" placeholder="Header">
@@ -272,7 +357,11 @@ function keepSelection(event: MouseEvent) {
 </template>
 
 <style scoped>
-.ribbon { position: sticky; top: 0; z-index: 1; background: var(--pq-paper); border-bottom: 1px solid var(--pq-line); border-radius: 6px 6px 0 0; }
+/* The ribbon spans the window while the writing area below keeps the page's width. 100vw includes
+   the scrollbar, so its half each side is clipped off the page and kept clear inside the ribbon. */
+:global(html:has(.ribbon)) { overflow-x: clip; }
+.ribbon { position: sticky; top: 0; z-index: 1; background: var(--pq-paper); border-block: 1px solid var(--pq-line);
+  width: 100vw; margin-left: calc(50% - 50vw); padding-inline: 10px; box-sizing: border-box; box-shadow: 0 3px 6px rgba(0, 0, 0, 0.12); }
 .strip { display: flex; align-items: center; gap: 0.75rem; padding: 0 0.6rem; background: var(--pq-wash); border-radius: 6px 6px 0 0; }
 [role="tablist"] { display: flex; }
 [role="tab"] { height: 2.4rem; padding: 0 0.9rem; border-radius: 0; border-width: 0 0 3px; }
@@ -289,17 +378,31 @@ button, select, input:not([type="color"]) {
 button { min-width: 2rem; padding: 0 0.3rem; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
 select, input:not([type="color"]) { border-color: var(--pq-line); }
 input:not([type="color"]) { padding: 0 0.5rem; min-width: 16rem; }
+.number { display: flex; align-items: center; gap: 0.25rem; font-size: 0.8rem; }
+.number input:not([type="color"]) { min-width: 0; width: 4.2rem; }
 select { cursor: pointer; }
 option { background: var(--pq-paper); }
 button:hover:not(:disabled) { background: var(--pq-wash); }
 button:disabled { opacity: 0.45; cursor: default; }
 .panel button[aria-pressed="true"] { background: color-mix(in srgb, var(--pq-brand) 30%, transparent); border-color: var(--pq-brand); }
 .large button { flex-direction: column; height: 4.2rem; min-width: 4rem; gap: 0.3rem; font-size: 0.75rem; }
-.gallery { flex-direction: row; align-items: center; }
-.gallery button { height: 3.4rem; min-width: 5.5rem; border-color: var(--pq-line); }
-.gallery .h1 { font-size: 1.15rem; font-weight: 700; }
-.gallery .h2 { font-size: 1rem; font-weight: 700; }
-.gallery .h3 { font-weight: 700; }
+/* The first row of styles, and the whole list dropped over the page when opened. */
+.styles { flex: 1 1 26rem; min-width: 0; }
+.gallery { display: flex; gap: 0.15rem; flex: 1; align-items: center; }
+.tiles { position: relative; flex: 1; min-width: 0; height: 3.4rem; }
+.list { display: flex; flex-wrap: wrap; gap: 0.15rem; height: 3.4rem; overflow: hidden; }
+.tiles.open .list { position: absolute; z-index: 20; top: 0; left: 0; right: 0; height: auto; max-height: 18rem; overflow: auto;
+  padding: 0.25rem; margin: -0.25rem; background: var(--pq-paper); border: 1px solid var(--pq-line); border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25); }
+.list button { height: 3.4rem; width: 6rem; border-color: var(--pq-line); line-height: 1.1; }
+.more { height: 3.4rem; border-color: var(--pq-line); }
+.list .title { font-size: 1.35rem; }
+.list .subtitle { color: var(--pq-steel); }
+.list .h1 { font-size: 1.15rem; font-weight: 700; }
+.list .h2 { font-size: 1rem; font-weight: 700; }
+.list .h3, .list .h4, .list .h5 { font-weight: 700; }
+.list .h6 { font-weight: 700; color: var(--pq-steel); font-size: 0.8rem; }
+.list .quote { font-style: italic; }
+.list .intense { font-style: italic; font-weight: 700; }
 .icon { display: inline-flex; }
 .icon :deep(svg) { fill: currentColor; }
 .swatch { display: inline-flex; align-items: center; gap: 0.2rem; padding-left: 0.3rem; }

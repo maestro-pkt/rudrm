@@ -168,3 +168,39 @@ test("P20-14 a suggestion on a diagram is not lost when diagrams become pictures
   await expect(editor).toContainText("flowchart LR");
   await expect(alice.getByRole("button", { name: "Next: rules" })).toBeDisabled();
 });
+
+test("P20-15 a double click on Co-write as a draft makes one draft", async ({ as }) => {
+  const alice = await as("alice");
+  await alice.goto("/content/new");
+  await alice.locator(".ProseMirror").waitFor();
+  let made = 0;
+  alice.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/api/drafts")) made++; });
+  await alice.getByRole("button", { name: "Co-write as a draft" }).dblclick();
+  await alice.getByRole("combobox", { name: "Person to invite" }).waitFor();
+  expect(made).toBe(1);
+});
+
+test("P20-16 an invitation shows on My content until the draft is opened", async ({ as, problems }) => {
+  const title = `Invited ${Date.now()}`;
+  const alice = await as("alice");
+  const bob = await as("bob");
+  await bob.goto("/content");
+  const waiting = async () => (await api(bob, "/api/drafts/unopened-count")).data.count as number;
+  const before = await waiting();
+  await alice.goto("/content/new");
+  await alice.locator(".ProseMirror").waitFor();
+  await alice.getByLabel("Title").fill(title);
+  await alice.getByRole("button", { name: "Co-write as a draft" }).click();
+  await alice.getByRole("combobox", { name: "Person to invite" }).click();
+  await alice.getByRole("option", { name: /^Bob/ }).click();
+  await alice.getByRole("button", { name: "Invite" }).click();
+
+  await expect(bob.getByTestId("drafts-badge")).toHaveText(String(before + 1));
+  const row = bob.getByRole("listitem").filter({ hasText: title });
+  await expect(row.getByTestId("new-tag")).toBeVisible();
+  await row.getByRole("link", { name: title }).click();
+  await bob.locator(".ProseMirror").waitFor();
+  await expect.poll(waiting).toBe(before);
+  if (before === 0) await expect(bob.getByTestId("drafts-badge")).toHaveCount(0);
+  expect(problems).toEqual([]);
+});

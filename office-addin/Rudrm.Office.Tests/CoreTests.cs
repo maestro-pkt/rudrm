@@ -68,6 +68,20 @@ namespace Rudrm.Office.Tests
             Assert.AreEqual("Title", l.Text.Substring(head.Start, head.Length));
         }
 
+        /// <summary>The title, subtitle, lower headings and intense quote are formatted, and 72 pt is kept.</summary>
+        [TestMethod]
+        public void TitleAndLowerHeadingBlocksAreFormatted()
+        {
+            foreach (var type in new[] { "title", "subtitle", "h4", "h5", "h6", "intense" })
+            {
+                var l = RichLayout.Build(new[] { new ClipBlock { Type = type, Text = "x" } }, "\v", "\v");
+                Assert.AreEqual(1, l.Runs.Count, type);
+                Assert.IsTrue(l.Runs[0].Bold || l.Runs[0].Italic || l.Runs[0].SizeFactor > 0, type);
+            }
+            var big = RichLayout.Build(new[] { new ClipBlock { Text = "x", Marks = { new ClipMark { Start = 0, End = 1, Flag = 'z', Value = "96" } } } }, "\v", "\v");
+            Assert.AreEqual(96 / 15f, big.Runs[0].SizeFactor);
+        }
+
         /// <summary>Out-of-range marks clamp, unknown flags drop; nothing throws.</summary>
         [TestMethod]
         public void OutOfRangeAndUnknownMarksClampedOrDroppedNeverThrown()

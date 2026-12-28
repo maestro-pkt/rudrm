@@ -55,7 +55,7 @@
 
 import { attestDevice, deviceStatusViaExtension, extensionPresent, hostInfo, inProtectedViewer, launchProtectedViewerLink, openInBrowserViaBridge, openProtectedViewer, protectedViewerLink } from "~/utils/drm-extension";
 import { sideText, watermarkStyle } from "~/utils/text-watermark";
-import { PAGE_STYLE, paginate } from "~/utils/paginate";
+import { COLUMN_STYLE, PAGE_STYLE, STYLE_VARIANTS, paginate } from "~/utils/paginate";
 import { footnoteList, FOOTNOTE_STYLE } from "~/utils/footnotes";
 import { pageGeometry, type PageSetup, type PageText } from "../../../shared/page";
 import type { Block } from "~/utils/annotations/anchors";
@@ -83,6 +83,8 @@ interface SegmentMeta {
   kind: "text_paragraph" | "image_tile" | "rich_text" | "page_text";
   sizeBytes: number;
   blockIndex: number | null;
+  /** A document block in a column layout: [layout number, column, how many columns]. */
+  place: [number, number, number] | null;
   tileLeft: number | null;
   tileTop: number | null;
   tileWidth: number | null;
@@ -118,6 +120,16 @@ const status = ref<"loading" | "error" | "ready" | "managed-only" | "elsewhere" 
 // Why the view ended (revoked, expired, ...), shown in place of the content.
 const endedReason = ref("");
 const errorMessage = ref("");
+// The loading steps, shown until the item is up and left on screen if one fails.
+const progress = ref<string[]>([]);
+/** Starts a step: "Requesting the license…". Called by: onMounted and renderAll, while loading. */
+function begin(line: string) {
+  if (status.value === "loading") progress.value.push(line);
+}
+/** Replaces the current step's line: its result, or how far it has got. Called by: the same. */
+function finish(line: string) {
+  if (status.value === "loading") progress.value[progress.value.length - 1] = line;
+}
 const contentMeta = ref<ContentMeta | null>(null);
 const watermarkLabel = ref("");
 const hidden = ref(false);
@@ -620,6 +632,9 @@ async function renderSegment(seg: SegmentMeta, plaintext: Uint8Array) {
  * bold, italic, underline, strikethrough, code.
  */
 const DOC_STYLE = `
+${COLUMN_STYLE}
+${STYLE_VARIANTS}
+.doc .pg-col > :not(.li) { margin: 0 0 0.8em; }
 .doc { font-family: RUDRMSession, sans-serif; line-height: 1.6; }
 .doc > * { white-space: pre-wrap; margin: 0 0 0.8em; }
 .doc h1 { font-size: 1.8em; line-height: 1.25; } .doc h2 { font-size: 1.4em; } .doc h3 { font-size: 1.15em; }
@@ -786,9 +801,12 @@ function buildFrame() {
 async function renderRichText(b: DocBlock, plaintext: Uint8Array) {
   const rt = JSON.parse(new TextDecoder().decode(plaintext)) as RichText;
   await Promise.all([...new Set(rt.m.flatMap(([, , f]) => (f.startsWith("f:") ? [f.slice(2)] : [])))].map(loadFamily));
-  const tag = { h1: "h1", h2: "h2", h3: "h3", quote: "blockquote", code: "pre" }[rt.b] ?? (["bullet", "ordered", "task", "done"].includes(rt.b) ? "div" : "p");
+  // Title and subtitle are divs so that, like headings, they carry no Morse strip.
+  const tag = { title: "div", subtitle: "div", h1: "h1", h2: "h2", h3: "h3", h4: "h4", h5: "h5", h6: "h6", quote: "blockquote", intense: "blockquote", code: "pre" }[rt.b]
+    ?? (["bullet", "ordered", "task", "done"].includes(rt.b) ? "div" : "p");
   const el = document.createElement(tag);
   if (["bullet", "ordered", "task", "done"].includes(rt.b)) el.className = `li ${rt.b}`;
+  if (["title", "subtitle", "intense"].includes(rt.b)) el.dataset.style = rt.b;
   el.dataset.segmentIndex = String(b.segs[0].segmentIndex);
   el.style.userSelect = "text";
   // Split the text at every mark boundary; each piece gets the marks covering it.
@@ -905,6 +923,26 @@ function buildTables() {
   }
 }
 
+/** Puts the blocks of each column layout side by side, as the editor had them. Called by: renderAll(). */
+function buildColumns() {
+  let group = 0;
+  let columns: HTMLElement[] = [];
+  for (const b of docBlocks) {
+    const place = b.segs[0].place;
+    if (!place) continue;
+    const [n, column, count] = place;
+    if (n !== group) {
+      group = n;
+      const layout = document.createElement("div");
+      layout.className = "pg-cols";
+      // count is 2 or 3 (server/utils/document.ts); a snippet may leave a column empty
+      columns = Array.from({ length: count }, () => layout.appendChild(Object.assign(document.createElement("div"), { className: "pg-col" })));
+      b.el!.before(layout);
+    }
+    columns[column]?.append(b.el!);
+  }
+}
+
 /**
  * Render one decrypted document segment into its block: rich-text blocks via
  * `renderRichText`; image tiles are drawn at `tileLeft`/`tileTop` on the
@@ -948,17 +986,20 @@ async function renderAll(fromCache: boolean) {
   const render = isDoc ? renderDocSegment : renderSegment;
 
   const ordered = [...contentMeta.value.segments].sort((a, b) => a.segmentIndex - b.segmentIndex);
-  for (const seg of ordered) {
+  for (const [at, seg] of ordered.entries()) {
+    const part = `part ${at + 1} of ${ordered.length}`;
     // From the key holder's cache when it has the segment; otherwise fetch
     // and decrypt it again under the current lease.
     const holder = keys;
     if (!holder) return;
     let plaintext = fromCache ? await holder.cached(seg.id) : null;
     if (!plaintext) {
+      finish(`Requesting content, ${part}…`);
       const res = await fetch(`/api/segment/${seg.id}?leaseId=${leaseId}${cleanPrint.value ? "&clean=1" : ""}`);
       if (!res.ok) throw new Error(`segment fetch failed: ${res.status}`);
       const ciphertext = await res.arrayBuffer();
       if (gen !== renderGen) return;
+      finish(`Decrypting content, ${part}…`);
       plaintext = await holder.decrypt(seg.id, new Uint8Array(ciphertext));
     }
     if (gen !== renderGen) return;
@@ -968,6 +1009,7 @@ async function renderAll(fromCache: boolean) {
   if (gen !== renderGen) return;
   if (isDoc) {
     buildTables();
+    buildColumns();
     // without pages, the footnotes come at the end; with them, paginate() places them
     if (!geometry.value) listFootnotes();
     await document.fonts.ready; // the session fonts decide where lines wrap
@@ -1323,6 +1365,7 @@ onMounted(async () => {
   // server and client hydrate the same markup first.
   protectedViewer.value = inProtectedViewer();
   try {
+    begin("Requesting item details…");
     if (textHost.value) shadow = textHost.value.attachShadow({ mode: "closed" });
     const me = await fetch("/api/session").then((r) => r.json()).catch(() => ({}));
     userEmail = me?.email;
@@ -1332,6 +1375,7 @@ onMounted(async () => {
     if (!metaRes.ok) throw new Error(`content fetch failed: ${metaRes.status}`);
     const meta: ContentMeta = await metaRes.json();
     contentMeta.value = meta;
+    finish("Item details received");
     // Tier E only inside the protected viewer, once rudrm-agent attests. In a
     // browser, an item allowing E can be opened there through the extension;
     // an E-only item isn't shown in the browser at all. plan.md §6: without a
@@ -1347,9 +1391,12 @@ onMounted(async () => {
       captureState.value = (await hostInfo()).capture;
       if (tiers.includes("E")) {
         try {
+          begin("Checking this device…");
           attestation = await attestDevice();
+          finish("Device confirmed");
           viewTier.value = "E";
         } catch (err) {
+          finish("This device was not confirmed");
           tierEReason.value = `${(err as Error).message[0].toUpperCase()}${(err as Error).message.slice(1)}.`;
           // Tier D is still allowed: say why Tier E isn't, on the Tier D page itself.
           if (tiers.includes("D")) deviceNotice.value = tierEReason.value;
@@ -1402,6 +1449,7 @@ onMounted(async () => {
       canvas.value.height = meta.imageHeight ?? 0;
     }
 
+    begin("Requesting the license…");
     const licenseRes = await fetch("/api/license", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1413,6 +1461,7 @@ onMounted(async () => {
     }
     const license = await licenseRes.json();
     licenseId = license.licenseId;
+    finish("License received");
 
     // Subscribed before the lease, so a revoke can't slip in between.
     subscribeToRevocations();
@@ -1427,8 +1476,11 @@ onMounted(async () => {
         ? agentKeyHolder()
         : workerKeyHolder(new Worker(new URL("../../workers/decrypt-worker.ts", import.meta.url), { type: "module" }));
     keyHolderKind.value = keys.kind;
+    begin("Requesting the content keys…");
     await requestLease();
+    finish("Content keys received");
 
+    begin("Loading the font…");
     const fontRes = await fetch(`/api/lease/${leaseId}/font`);
     if (fontRes.ok) {
       const fontData = await fontRes.json();
@@ -1440,10 +1492,14 @@ onMounted(async () => {
       await fontFace.load();
       document.fonts.add(fontFace);
     }
+    finish("Font loaded");
 
     watermarkLabel.value = `Tier ${viewTier.value} · ${userNumber ? `user no. ${userNumber} · ` : ""}viewed via lease ${leaseId.slice(0, 8)}`;
 
+    begin("Loading your annotations…");
     await loadAnnotations();
+    finish("Annotations loaded");
+    begin("Requesting content…");
     await renderAll(false);
     if (status.value === "ended") return; // revoked while loading
     status.value = "ready";
@@ -1460,7 +1516,8 @@ onMounted(async () => {
     document.addEventListener("keydown", blockCopyShortcuts);
   } catch (err) {
     status.value = "error";
-    errorMessage.value = (err as Error).message;
+    const last = progress.value.at(-1)?.replace(/…$/, "");
+    errorMessage.value = `${(err as Error).message}${last ? ` (while ${last[0]!.toLowerCase()}${last.slice(1)})` : ""}`;
   }
 });
 
@@ -1476,8 +1533,12 @@ onUnmounted(() => {
 
 <template>
   <div class="viewer-root" :data-tier="viewTier" :data-capture="captureState" :data-key-holder="keyHolderKind" :data-printing="printing || undefined">
-    <p v-if="status === 'loading'">Loading…</p>
-    <p v-else-if="status === 'error'">Error: {{ errorMessage }}</p>
+    <div v-if="status === 'loading' || status === 'error'" role="status">
+      <p>{{ status === "loading" ? "Loading…" : `Error: ${errorMessage}` }}</p>
+      <ol aria-label="Loading steps">
+        <li v-for="(line, i) in progress" :key="i">{{ line }}</li>
+      </ol>
+    </div>
     <div v-else-if="status === 'ended'" class="managed-only" role="alert">
       <h1>This item is closed</h1>
       <p>{{ endedReason }}</p>

@@ -6,8 +6,27 @@
  * it, so nothing has to be measured line by line. The technique is the one of
  * tiptap-pagination-plus (MIT, Romik Makavana); that plugin itself only works inside an editor.
  */
-import { PAGE_GAP, type PageGeometry, type PageText } from "../../shared/page";
+import { PAGE_GAP, type LineNumbering, type PageGeometry, type PageText } from "../../shared/page";
 import { footnoteList, FOOTNOTE_STYLE } from "./footnotes";
+
+/** A column layout, in the editor and in the viewer: both must give a column the same width. */
+export const COLUMN_STYLE = `
+.pg-cols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); column-gap: 2em; margin: 0 0 0.8em; }
+.pg-col { min-width: 0; }`;
+
+/**
+ * The styles the editor, the paged viewer and the unpaged viewer must size alike: headings 4 to 6,
+ * and the title, subtitle and intense quote (marked `data-style`). Two attribute selectors, so they
+ * win over the plain paragraph and quote rules whichever sheet comes later.
+ */
+export const STYLE_VARIANTS = `
+:is(.doc, .pg-flow, .ProseMirror) h4 { font-size: 1em; line-height: 1.6; }
+:is(.doc, .pg-flow, .ProseMirror) h5 { font-size: 0.9em; line-height: 1.6; }
+:is(.doc, .pg-flow, .ProseMirror) h6 { font-size: 0.85em; line-height: 1.6; color: var(--pq-steel); }
+:is(.doc, .pg-flow, .ProseMirror) [data-style="title"][data-style] { font-size: 2.2em; line-height: 1.25; }
+:is(.doc, .pg-flow, .ProseMirror) [data-style="subtitle"][data-style] { font-size: 1.25em; line-height: 1.6; color: var(--pq-steel); }
+:is(.doc, .pg-flow, .ProseMirror) [data-style="intense"][data-style] { margin-left: 0; margin-right: 0; border: solid var(--pq-brand);
+  border-width: 1px 0; padding: 0.4em 2em; text-align: center; font-style: italic; }`;
 
 /**
  * The look of a paged document, for both DOMs (the editor's HTML and the viewer's blocks). The
@@ -16,8 +35,10 @@ import { footnoteList, FOOTNOTE_STYLE } from "./footnotes";
 export const PAGE_STYLE = `
 .pg-flow { box-sizing: border-box; position: relative; font-size: 15px; line-height: 1.9; white-space: pre-wrap;
   overflow-wrap: break-word; font-kerning: none; font-variant-ligatures: none; }
-.pg-flow p, .pg-flow h1, .pg-flow h2, .pg-flow h3, .pg-flow blockquote, .pg-flow pre, .pg-flow .table,
-.pg-flow .tableWrapper, .pg-flow .pic, .pg-flow > img { margin: 0 0 0.8em; }
+.pg-flow p, .pg-flow h1, .pg-flow h2, .pg-flow h3, .pg-flow h4, .pg-flow h5, .pg-flow h6, .pg-flow [data-style],
+.pg-flow blockquote, .pg-flow pre, .pg-flow .table,
+.pg-flow .tableWrapper, .pg-flow .pic, .pg-flow .pg-cols, .pg-flow > img { margin: 0 0 0.8em; }
+${COLUMN_STYLE}
 .pg-flow h1 { font-size: 1.8em; line-height: 1.25; }
 .pg-flow h2 { font-size: 1.4em; line-height: 1.6; }
 .pg-flow h3 { font-size: 1.15em; line-height: 1.6; }
@@ -31,11 +52,14 @@ export const PAGE_STYLE = `
 .pg-flow .li { margin-bottom: 0.3em; }
 .pg-flow li p, .pg-flow td p, .pg-flow th p, .pg-flow .td > * { margin: 0; }
 .pg-flow img, .pg-flow canvas { display: block; max-width: 100%; width: auto; height: auto; max-height: var(--pg-content); }
+${STYLE_VARIANTS}
 /* The element holding the pages takes no room of its own, whatever the document styles say. */
 .pg-flow > .pg-pages { margin: 0; padding: 0; }
 .pg-flow > [data-page-break] { margin: 0 !important; }
 /* ProseMirror's caret helper after a footnote; not a picture, and our CSP keeps out the sheet that hides it. */
 .pg-flow img.ProseMirror-separator, img.ProseMirror-separator { display: inline; width: 0; height: 0; margin: 0; border: 0; }
+.pg-numbers > div { position: absolute; left: 0; text-align: right; font: 11px sans-serif; color: var(--pq-steel);
+  user-select: none; }
 .pg-spacer { float: left; clear: both; width: 0; height: 0; }
 .pg-gap { float: left; clear: both; position: relative; z-index: 2; background: var(--pq-paper);
   user-select: none; white-space: nowrap; overflow: hidden; }
@@ -43,7 +67,7 @@ export const PAGE_STYLE = `
 .pg-margin span { position: absolute; left: var(--pg-margin); right: var(--pg-margin); top: 50%;
   transform: translateY(-50%); text-align: center; overflow: hidden; text-overflow: ellipsis; }
 .pg-margin small { position: absolute; right: var(--pg-margin); bottom: 6px; font: 11px sans-serif; }
-.pg-band { box-sizing: border-box; height: ${PAGE_GAP}px; line-height: ${PAGE_GAP}px; background: var(--pq-wash); font: 11px/${PAGE_GAP}px sans-serif;
+.pg-band { box-sizing: border-box; height: ${PAGE_GAP}px; line-height: ${PAGE_GAP}px; background: var(--pq-wash); font-size: 11px;
   letter-spacing: 0.3em; border-top: 1px solid var(--pq-line); border-bottom: 1px solid var(--pq-line); opacity: 0.8; }
 .pg-first, .pg-last { position: absolute; left: 0; right: 0; user-select: none; }
 .pg-first { top: 0; } .pg-last { bottom: 0; }
@@ -69,6 +93,8 @@ function margin(height: number, text: string, cls: string, number = ""): HTMLEle
 
 /** What paginate() last drew in an element, so an unchanged page count redraws nothing. */
 const drawn = new WeakMap<HTMLElement, string>();
+/** Where text gets no line number. */
+const UNNUMBERED = ".pg-pages, .pg-notes, .table, table, .pg-cols, svg, [data-footnote], .collaboration-carets__caret";
 
 /**
  * Lays `flow` out in pages.
@@ -79,7 +105,7 @@ const drawn = new WeakMap<HTMLElement, string>();
  * @param band - what runs along the strip between two pages (the viewer's user number)
  * @returns how many pages there are
  */
-export function paginate(flow: HTMLElement, pages: HTMLElement, g: PageGeometry, text: PageText, band = ""): number {
+function layOut(flow: HTMLElement, pages: HTMLElement, g: PageGeometry, text: PageText, band = ""): number {
   pages.classList.add("pg-pages");
   const step = g.contentHeight + 2 * g.margin + PAGE_GAP;
   flow.style.width = `${g.width}px`;
@@ -173,7 +199,7 @@ export function paginate(flow: HTMLElement, pages: HTMLElement, g: PageGeometry,
   for (const b of breaks) b.style.height = "0px";
   build(1);
   const tooTall = [...flow.children as HTMLCollectionOf<HTMLElement>]
-    .some((el) => el.matches(".table, .tableWrapper, table, .pic, img") && el.offsetHeight > g.contentHeight);
+    .some((el) => el.matches(".table, .tableWrapper, table, .pg-cols, .pic, img") && el.offsetHeight > g.contentHeight);
   const limit = tooTall ? 1 : 2 * Math.ceil(reach() / g.contentHeight) + breaks.length + 1;
 
   let n = 1;
@@ -204,4 +230,58 @@ export function paginate(flow: HTMLElement, pages: HTMLElement, g: PageGeometry,
   build(1);
   flow.style.minHeight = `${g.height + (notes[0] ? list(0).childElementCount * 30 : 0)}px`;
   return 1;
+}
+
+/**
+ * Writes Word's line numbers in the left margin: one for each line of text outside tables and
+ * column layouts. A blank line has no text, so it is not counted. Called by: paginate().
+ */
+function numberLines(flow: HTMLElement, pages: HTMLElement, g: PageGeometry, how: LineNumbering) {
+  const box = flow.getBoundingClientRect();
+  const scale = box.width / flow.offsetWidth || 1; // the viewer's sheet is scaled
+  const texts = document.createTreeWalker(flow, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  const rects: { top: number; bottom: number }[] = [];
+  for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+    if (!node.textContent!.trim() || node.parentElement!.closest(UNNUMBERED)) continue;
+    range.selectNodeContents(node);
+    for (const r of range.getClientRects()) rects.push({ top: (r.top - box.top) / scale, bottom: (r.bottom - box.top) / scale });
+  }
+  rects.sort((a, b) => a.top - b.top);
+  const lines: { top: number; bottom: number }[] = [];
+  for (const r of rects) {
+    const last = lines[lines.length - 1];
+    // the same line if the middle of one is inside the other: superscripts and larger words
+    if (last && (r.top + r.bottom) / 2 < last.bottom) last.bottom = Math.max(last.bottom, r.bottom);
+    else lines.push({ ...r });
+  }
+  const step = g.contentHeight + 2 * g.margin + PAGE_GAP;
+  const gap = how.distance ? Math.round((how.distance * 96) / 2.54) : 12;
+  const holder = document.createElement("div");
+  holder.className = "pg-numbers";
+  let count = 0;
+  let page = 0;
+  for (const line of lines) {
+    const on = Math.floor((line.top - g.margin) / step);
+    if (how.restart === "page" && on !== page) count = 0;
+    page = on;
+    const number = how.start + count++;
+    if ((count - 1) % how.countBy) continue;
+    const mark = document.createElement("div");
+    mark.textContent = String(number);
+    mark.style.cssText = `top:${line.top}px;width:${Math.max(0, g.margin - gap)}px;line-height:${line.bottom - line.top}px`;
+    holder.append(mark);
+  }
+  pages.append(holder);
+}
+
+/**
+ * Lays `flow` out in pages (layOut) and numbers its lines if the page setup asks for it.
+ * @returns the number of pages.
+ */
+export function paginate(flow: HTMLElement, pages: HTMLElement, g: PageGeometry, text: PageText, band = ""): number {
+  pages.querySelector(":scope > .pg-numbers")?.remove();
+  const n = layOut(flow, pages, g, text, band);
+  if (g.lines) numberLines(flow, pages, g, g.lines);
+  return n;
 }

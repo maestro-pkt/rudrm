@@ -138,7 +138,7 @@ pub struct OpenedClip {
     pub pictures: Vec<Picture>,
 }
 
-/// One block of the clip. `kind` is the document block type (`p h1 h2 h3 bullet ordered
+/// One block of the clip. `kind` is the document block type (`p title subtitle h1..h6 intense bullet ordered
 /// quote code`; plain-text items are all `p`); `marks` are `(start, end, flag)` over UTF-16
 /// offsets of `text`, flag one of `b i u s c`.
 #[derive(Serialize, Debug)]
@@ -539,7 +539,8 @@ fn segment_block(index: u32, kind: &str, plain: Vec<u8>) -> Result<Paragraph, St
 }
 
 /// The block types the add-ins can format.
-const BLOCK_TYPES: [&str; 12] = ["p", "h1", "h2", "h3", "bullet", "ordered", "task", "done", "quote", "code", "row", "cell"];
+const BLOCK_TYPES: [&str; 18] = ["p", "title", "subtitle", "h1", "h2", "h3", "h4", "h5", "h6", "intense",
+    "bullet", "ordered", "task", "done", "quote", "code", "row", "cell"];
 /// The text formatting flags without a value: bold, italic, underline, strikethrough, code,
 /// subscript, superscript, link.
 const MARK_FLAGS: [&str; 8] = ["b", "i", "u", "s", "c", "sub", "sup", "a"];
@@ -552,7 +553,7 @@ fn known_mark(flag: &str) -> bool {
     match flag.split_once(':') {
         None => MARK_FLAGS.contains(&flag),
         Some(("k" | "h", v)) => v.len() == 7 && v.starts_with('#') && v[1..].bytes().all(|b| b.is_ascii_hexdigit()),
-        Some(("z", v)) => v.parse::<u8>().is_ok_and(|n| (8..=72).contains(&n)),
+        Some(("z", v)) => v.parse::<u8>().is_ok_and(|n| (8..=96).contains(&n)),
         Some(("f", v)) => v == "serif" || v == "mono",
         _ => false,
     }
@@ -696,6 +697,16 @@ mod tests {
         assert_eq!(p.kind, "task");
         assert_eq!(p.marks.iter().map(|m| m.2.as_str()).collect::<Vec<_>>(),
             ["sub", "sup", "a", "k:#c0392b", "h:#ffe08a", "z:24", "f:mono"]);
+    }
+
+    #[test]
+    fn segment_block_keeps_every_block_type_and_the_largest_size() {
+        for kind in ["title", "subtitle", "h4", "h5", "h6", "intense"] {
+            let rt = format!(r#"{{"b":"{kind}","t":"abc","m":[[0,1,"z:96"],[1,2,"z:97"]]}}"#).into_bytes();
+            let p = segment_block(0, "rich_text", rt).unwrap();
+            assert_eq!(p.kind, kind);
+            assert_eq!(p.marks.iter().map(|m| m.2.as_str()).collect::<Vec<_>>(), ["z:96"]);
+        }
     }
 
     #[test]

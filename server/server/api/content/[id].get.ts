@@ -70,6 +70,7 @@ export default defineEventHandler(async (event) => {
       tileWidth: segments.tileWidth,
       tileHeight: segments.tileHeight,
       blockIndex: segments.blockIndex,
+      place: segments.place,
     })
     .from(segments)
     .where(eq(segments.contentId, id))

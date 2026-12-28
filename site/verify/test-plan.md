@@ -969,6 +969,8 @@ of the drafting (comments, suggestions, deleted words) reaches the protected ite
 | P20-10, P20-11 | Two browsers write one draft and see each other's caret; only the owner can protect it | `npm run test:e2e` |
 | P20-12 | A comment reaches the other writer, is resolved, and is not in the protected item | `npm run test:e2e` |
 | P20-13 | Suggestions show to the other writer, block Protect until decided, and deleted words stay out | `npm run test:e2e` |
+| P20-15 | A double click on **Co-write as a draft** makes one draft | `npm run test:e2e` |
+| P20-16 | Someone invited to a draft sees a count on **My content** and a **New** tag on the draft until they open it | `npm run test:e2e` |
 
 ## Phase 21 - The document editor
 
@@ -982,6 +984,11 @@ of the drafting (comments, suggestions, deleted words) reaches the protected ite
 | P21-05 | Footnotes sit at the foot of their page, scrambled | `npm run test:e2e` |
 | P21-06 | A tab indent, inline code, a link and a diagram (as a picture) reach the viewer | `npm run test:e2e` |
 | P21-07 | The toolbar is a ribbon: tabs with labeled groups, arrow keys between tabs, a Table tab only inside a table | `npm run test:e2e` |
+| P21-08 | **Layout → Columns** puts two or three columns side by side, and **Line numbers** (continuous or restart each page; start at, count by, distance) numbers full-width lines in the margin, the same in the viewer. Columns and tables are not numbered; a column layout does not split across pages | `npm run test:e2e`, `npm run test:unit` |
+| P21-09 | On **Home**, open **More styles** and use Title, Subtitle, Heading 4 and 6, Intense quote; set a size of 17 pt; Protect and open the item. The viewer shows the same styles and size. | `npm run test:e2e`, `npm run test:unit` |
+| P21-10 | A document over one page shows your user number, not black squares, in the strip between pages | `npm run test:e2e` |
+| P21-11 | The editor's ribbon spans the whole browser window; the writing area below keeps its width, with no sideways scrolling | `npm run test:e2e` |
+| P21-12 | While a document loads, the viewer lists each step done and under way; if one fails the list stays and the error names that step | `npm run test:e2e` |
 | P21-20 | By hand: clip a formatted document with footnotes into real Word and PowerPoint | Not yet run |
 | P21-21 | By hand: print preview of a paged item with an approved print request | Not yet run |
 

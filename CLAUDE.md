@@ -868,6 +868,9 @@ needs the parser, the viewer (`renderRichText`), the clip (`agent/src/clip.rs`,
   the two must agree on every size that decides where a line wraps). Page setup is on the content
   row; header and footer are an encrypted `page_text` segment, never clipped. Items without a setup
   keep the old single column, so saved annotations don't move.
+- **Columns** (two or three, top level only): each block in one carries `segments.place`
+  `[layout, column, count]`, layout only; clips paste the columns one after the other.
+- **Line numbers** are part of the page setup; `paginate()` draws them. Tables and columns aren't numbered.
 - **Footnotes** live in the paragraph's own JSON (`n`), so shares and clips carry them.
 - **Diagrams** are mermaid code blocks, turned into pictures in the browser at Protect
   (`utils/mermaid-picture.ts`).

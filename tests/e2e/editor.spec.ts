@@ -89,7 +89,7 @@ test("P21-02 colors, size, font, alignment, tables, tasks and links reach the vi
   await editor.click();
   await press("Align center");
   await choose("Font", "Mono");
-  await choose("Font size", "24");
+  await choose("Font size", "18");
   await bar.getByLabel("Text color").fill("#c0392b");
   await press("Superscript");
   await bob.keyboard.type("styled");
@@ -342,4 +342,162 @@ test("P21-07 the toolbar is a ribbon: tabs, groups, keyboard, and a Table tab in
   await expect(tab("Home")).toHaveAttribute("aria-selected", "true");
   await alice.screenshot({ path: test.info().outputPath("p21-07-ribbon.png") });
   expect(problems).toEqual([]);
+});
+
+test("P21-08 columns and line numbers look the same in the editor and the viewer", async ({ as, problems }) => {
+  const alice = await as("alice");
+  await alice.goto("/content/new");
+  const editor = alice.locator(".ProseMirror");
+  await editor.waitFor();
+  await alice.getByLabel("Title").fill(`Columns ${Date.now()}`);
+  const tab = (name: string) => alice.getByRole("tablist", { name: "Ribbon" }).getByRole("tab", { name }).click();
+
+  await editor.click();
+  await alice.keyboard.type("above");
+  await alice.keyboard.press("Enter");
+  await alice.keyboard.type("west");
+  await tab("Layout");
+  await alice.getByRole("button", { name: "Two columns" }).click();
+  await editor.locator("[data-column]").nth(1).click();
+  await alice.keyboard.type("east");
+  await alice.keyboard.press("Enter");
+  await alice.keyboard.type("more east");
+  await expect(editor.locator("[data-column]")).toHaveCount(2);
+  await alice.getByRole("combobox", { name: "Line numbers" }).selectOption("continuous");
+  // "above" is the only numbered line: columns are not numbered
+  await expect(editor.locator(".pg-numbers > div")).toHaveText(["1"]);
+  // one column puts everything back in order, three leaves the text in the first
+  await editor.locator("[data-column]").first().click();
+  await alice.getByRole("button", { name: "One column" }).click();
+  // the empty line at the end is the one the editor keeps below a column layout
+  await expect(editor.locator("p")).toHaveText(["above", "west", "east", "more east", ""]);
+  await expect(editor.locator(".pg-numbers > div")).toHaveText(["1", "2", "3", "4"]);
+  await alice.getByRole("spinbutton", { name: "Start at" }).fill("5");
+  await alice.getByRole("spinbutton", { name: "Start at" }).blur();
+  await expect(editor.locator(".pg-numbers > div")).toHaveText(["5", "6", "7", "8"]);
+  await editor.getByText("east", { exact: true }).click();
+  await alice.getByRole("button", { name: "Two columns" }).click();
+  await expect(editor.locator("[data-column]").first()).toHaveText("east");
+
+  const made = await protect(alice);
+  await alice.addInitScript(() => {
+    const w = window as any;
+    w.roots = [];
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (init) { const r = attach.call(this, init); w.roots.push(r); return r; };
+  });
+  await alice.goto(`/viewer/${made}`);
+  const look = () => alice.evaluate(() => {
+    const root = (window as any).roots.find((r: ShadowRoot) => r.querySelector(".doc"));
+    const cols = [...(root?.querySelectorAll(".pg-col") ?? [])].map((c: any) => c.getBoundingClientRect());
+    return {
+      columns: cols.length, sideBySide: cols.length === 2 && cols[1].x > cols[0].right && cols[1].y === cols[0].y,
+      numbers: [...(root?.querySelectorAll(".pg-numbers > div") ?? [])].map((n: any) => n.textContent),
+    };
+  });
+  await expect.poll(look).toEqual({ columns: 2, sideBySide: true, numbers: ["5", "6", "7"] });
+  await alice.screenshot({ path: test.info().outputPath("columns-viewer.png"), fullPage: true });
+  expect(problems).toEqual([]);
+});
+
+test("P21-09 the style list and point sizes look the same in the viewer", async ({ as, problems }) => {
+  const alice = await as("alice");
+  await alice.goto("/content/new");
+  const editor = alice.locator(".ProseMirror");
+  const bar = alice.getByRole("toolbar", { name: "Formatting" });
+  const styles = bar.getByRole("group", { name: "Styles" });
+  const style = async (name: string, text: string) => {
+    await styles.getByRole("button", { name: "More styles" }).click();
+    await styles.getByRole("button", { name, exact: true }).click();
+    await expect(editor).toBeFocused();
+    await alice.keyboard.type(text);
+    await alice.keyboard.press("Enter");
+  };
+  await editor.click();
+  await style("Title", "A title");
+  await style("Subtitle", "A subtitle");
+  await style("Heading 4", "Fourth");
+  await style("Heading 6", "Sixth");
+  await style("Intense quote", "Quoted hard");
+  await style("Normal", "Sized");
+  await alice.keyboard.press("ArrowUp");
+  await alice.keyboard.press("Home");
+  await alice.keyboard.press("Shift+End");
+  await bar.getByRole("combobox", { name: "Font size" }).selectOption({ label: "17" });
+  await alice.getByLabel("Title", { exact: true }).fill(`Styles ${Date.now()}`);
+  const id = await protect(alice);
+  await alice.addInitScript(() => {
+    const w = window as unknown as { roots: ShadowRoot[] };
+    w.roots = [];
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (init) { const r = attach.call(this, init); w.roots.push(r); return r; };
+  });
+  await alice.goto(`/viewer/${id}`);
+  const look = () => alice.evaluate(() => {
+    const root = (window as unknown as { roots: ShadowRoot[] }).roots.find((r) => r.querySelector(".doc"));
+    return [...(root?.querySelectorAll<HTMLElement>("[data-segment-index]") ?? [])].map((el) => {
+      const size = el.querySelector<HTMLElement>("span")?.style.fontSize;
+      return `${el.tagName.toLowerCase()}${el.dataset.style ? `.${el.dataset.style}` : ""}${size ? ` ${size}` : ""}`;
+    });
+  });
+  await expect.poll(look).toEqual(["div.title", "div.subtitle", "h4", "h6", "blockquote.intense", "p 23px"]);
+  expect(problems).toEqual([]);
+});
+
+test("P21-10 the number strip between pages is drawn in the session font", async ({ as, problems }) => {
+  const made = await http("alice", "POST", "/api/content", fixture("text-basic.json", {
+    title: `Two pages ${Date.now()}`, contentType: "document", text: undefined, recipients: [],
+    html: Array.from({ length: 60 }, (_, i) => `<p>line ${i}</p>`).join(""),
+    page: { size: "a4", landscape: false, margin: "normal", header: "", footer: "" },
+  }));
+  expect(made.status).toBe(200);
+  const alice = await as("alice");
+  await alice.addInitScript(() => {
+    const w = window as any;
+    w.roots = [];
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (init) { const r = attach.call(this, init); w.roots.push(r); return r; };
+  });
+  await alice.goto(`/viewer/${(made.data as any).id}`);
+  const font = () => alice.evaluate(() => {
+    const band = (window as any).roots.map((r: ShadowRoot) => r.querySelector(".pg-band")).find(Boolean) as HTMLElement | undefined;
+    return band?.textContent ? getComputedStyle(band).fontFamily : "";
+  });
+  await expect.poll(font).toContain("RUDRMSession");
+  expect(problems).toEqual([]);
+});
+
+test("P21-11 the ribbon spans the window and the writing area keeps its width", async ({ as, problems }) => {
+  const alice = await as("alice");
+  await alice.setViewportSize({ width: 1800, height: 900 });
+  await alice.goto("/content/new");
+  await expect(alice.locator(".ProseMirror")).toBeVisible();
+  const at = () => alice.evaluate(() => {
+    const box = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+    const ribbon = box(".ribbon");
+    // what is drawn near the window's edges: an ancestor that clipped the ribbon would show itself here
+    const drawn = [4, window.innerWidth - 24].every((x) => !!document.elementFromPoint(x, ribbon.y + 20)?.closest(".ribbon"));
+    return { full: ribbon.width >= document.documentElement.clientWidth - 1, drawn, narrow: box(".doc-editor").width < 1200,
+      sideways: window.scrollX + (document.documentElement.scrollWidth > document.documentElement.clientWidth ? 1 : 0) };
+  });
+  await expect.poll(at).toEqual({ full: true, drawn: true, narrow: true, sideways: 0 });
+  const gap = () => alice.evaluate(() => {
+    const page = document.querySelector(".doc-editor .page")!;
+    return { below: page.getBoundingClientRect().y - document.querySelector(".ribbon")!.getBoundingClientRect().bottom >= 8,
+      edged: getComputedStyle(page).borderTopWidth };
+  });
+  expect(await gap()).toEqual({ below: true, edged: "1px" });
+  await alice.screenshot({ path: test.info().outputPath("ribbon.png") });
+  expect(problems).toEqual([]);
+});
+
+test("P21-12 the viewer says which steps it has done, and keeps them when one fails", async ({ as }) => {
+  const made = await http("alice", "POST", "/api/content", fixture("text-basic.json", { title: `Steps ${Date.now()}`, recipients: [] }));
+  expect(made.status).toBe(200);
+  const alice = await as("alice");
+  await alice.route("**/api/license", (route) => route.abort());
+  await alice.goto(`/viewer/${(made.data as any).id}`);
+  const steps = alice.getByRole("list", { name: "Loading steps" }).getByRole("listitem");
+  await expect(steps).toHaveText(["Item details received", "Requesting the license…"]);
+  await expect(alice.locator(".viewer-root")).toContainText("Error: Failed to fetch (while requesting the license)");
 });

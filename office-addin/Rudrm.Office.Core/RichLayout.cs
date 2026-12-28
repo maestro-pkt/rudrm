@@ -210,7 +210,7 @@ namespace Rudrm.Office
                         case 'z':
                             int px;
                             // The editor's text is 15px; sizes follow the region's own base size.
-                            if (int.TryParse(m.Value, out px) && px >= 8 && px <= 72) run.SizeFactor = px / 15f;
+                            if (int.TryParse(m.Value, out px) && px >= 8 && px <= 96) run.SizeFactor = px / 15f;
                             break;
                         case 'f':
                             if (m.Value == "mono") run.Mono = true;
@@ -253,6 +253,12 @@ namespace Rudrm.Office
                 case "h1": return new FormatRun { Bold = true, SizeFactor = 1.6f };
                 case "h2": return new FormatRun { Bold = true, SizeFactor = 1.35f };
                 case "h3": return new FormatRun { Bold = true, SizeFactor = 1.15f };
+                case "h4": return new FormatRun { Bold = true, Italic = true };
+                case "h5": return new FormatRun { Bold = true };
+                case "h6": return new FormatRun { Bold = true, Italic = true, SizeFactor = 0.85f };
+                case "title": return new FormatRun { SizeFactor = 2.2f };
+                case "subtitle": return new FormatRun { Italic = true, SizeFactor = 1.25f };
+                case "intense": return new FormatRun { Bold = true, Italic = true };
                 case "quote": return new FormatRun { Italic = true };
                 case "code": return new FormatRun { Mono = true };
                 default: return new FormatRun();

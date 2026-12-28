@@ -77,7 +77,21 @@ const readTlsOptions = () => ({
 const port = Number(process.env.PORT ?? 8443);
 const host = process.env.HOST ?? "0.0.0.0";
 
-const server = createServer(readTlsOptions(), handler);
+const server = createServer(readTlsOptions(), (req, res) => {
+  // A response that never finished: the client saw a network error ("Failed to fetch"), and
+  // nothing else records it.
+  res.once("close", () => {
+    if (!res.writableFinished && !req.url.startsWith("/api/events")) console.warn(`dropped: ${req.method} ${req.url.split("?")[0]} (body read: ${req.complete})`);
+  });
+  handler(req, res);
+});
+// Connections that fail before there is a request to answer.
+server.on("tlsClientError", (err) => console.warn(`tls error: ${err.code ?? err.message}`));
+server.on("clientError", (err, socket) => {
+  if (err.code !== "ECONNRESET") console.warn(`http error: ${err.code ?? err.message}`);
+  if (socket.writable) socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+  else socket.destroy();
+});
 // A renewed server certificate or a changed CA list takes effect without a restart.
 watchTls(server, readTlsOptions, Object.values(tlsFiles));
 server.listen(port, host, () => {

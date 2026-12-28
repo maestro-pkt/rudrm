@@ -65,6 +65,17 @@ describe("document allowlist (text path)", () => {
     expect(kinds).toEqual(["h1", "bullet", "bullet", "quote", "bullet"]);
   });
 
+  it("title, subtitle, headings 4 to 6 and the two quotes are block types", async () => {
+    const blocks = await texts(`<p data-style="title">t</p><p data-style="subtitle">s</p><h4>4</h4><h5>5</h5><h6>6</h6>`
+      + `<blockquote data-style="intense"><p>i</p></blockquote><blockquote><p data-style="title">q</p></blockquote><p data-style="nope">p</p>`);
+    expect(blocks.map((b) => (b.kind === "text" ? b.text.b : b.kind))).toEqual(["title", "subtitle", "h4", "h5", "h6", "intense", "quote", "p"]);
+  });
+
+  it("keeps sizes up to 72 pt", async () => {
+    const [b] = await texts('<p><span style="font-size: 96px">a</span><span style="font-size: 97px">b</span></p>') as any[];
+    expect(b.text.m).toEqual([[0, 1, "z:96"]]);
+  });
+
   it("refuses linked images (the server never fetches) and empty documents", async () => {
     await expect(texts(`<p>x</p><img src="https://evil.test/a.png">`)).rejects.toBeInstanceOf(DocumentError);
     await expect(texts(`<p>x</p><img src="https://evil.test/a.png">`)).rejects.toThrow(/must be uploaded/);
@@ -152,6 +163,35 @@ describe("document formatting (Tiptap's HTML)", () => {
       ["p", "after", undefined],
       ["row", "x", [2, 0, 0, 1, 1, 0, 0]],
     ]);
+  });
+
+  const columns = (...cols: string[]) => `<div data-columns="${cols.length}">${cols.map((c) => `<div data-column="">${c}</div>`).join("")}</div>`;
+
+  it("puts each block of a column layout in its column, and keeps its type", async () => {
+    const out = await texts(columns("<h2>left</h2><ul><li><p>point</p></li></ul>", "<p>right</p>") + "<p>after</p>" + columns("<p></p>", "<p>b</p>", "<p>c</p>")) as any[];
+    expect(out.map((b) => [b.text.b, b.text.t, b.place])).toEqual([
+      ["h2", "left", [1, 0, 2]],
+      ["bullet", "point", [1, 0, 2]],
+      ["p", "right", [1, 1, 2]],
+      ["p", "after", undefined],
+      ["p", "b", [2, 1, 3]],
+      ["p", "c", [2, 2, 3]],
+    ]);
+  });
+
+  it("keeps a picture in its column", async () => {
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const [, picture] = await texts(columns("<p>a</p>", `<img src="data:image/png;base64,${png}">`)) as any[];
+    expect([picture.kind, picture.place]).toEqual(["image", [1, 1, 2]]);
+  });
+
+  it.each([
+    ["columns in columns", columns(columns("<p>a</p>", "<p>b</p>"), "<p>c</p>")],
+    ["a table in a column", columns("<table><tbody><tr><td><p>a</p></td></tr></tbody></table>", "<p>b</p>")],
+    ["columns in a table", `<table><tbody><tr><td>${columns("<p>a</p>", "<p>b</p>")}</td></tr></tbody></table>`],
+    ["four columns", columns("<p>a</p>", "<p>b</p>", "<p>c</p>", "<p>d</p>")],
+  ])("refuses %s", async (_, html) => {
+    await expect(texts(html)).rejects.toThrow(/column/);
   });
 
   it("refuses a picture inside a table", async () => {

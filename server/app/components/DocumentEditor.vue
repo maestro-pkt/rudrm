@@ -30,7 +30,7 @@ import { Mermaid } from "@docs.plus/extension-mermaid";
 import "@docs.plus/extension-hyperlink/styles.css";
 import "@docs.plus/extension-mermaid/styles.css";
 import { TrackChangesExtension } from "tiptap-track-changes";
-import { BlockStyle, Footnote, PageBreak, Pages } from "~/utils/editor-extensions";
+import { BlockStyle, Column, Columns, Doc, Footnote, PageBreak, Pages } from "~/utils/editor-extensions";
 import { PAGE_STYLE } from "~/utils/paginate";
 import { IMAGE_TYPES } from "~/utils/image-types";
 import type { PageInput } from "../../shared/page";
@@ -56,7 +56,10 @@ const editor = useEditor({
   injectCSS: false,
   extensions: [
     // A shared document has its own undo, which takes back only your own changes.
-    StarterKit.configure({ heading: { levels: [1, 2, 3] }, horizontalRule: false, link: false, code: false, ...(props.draft ? { undoRedo: false } : {}) }),
+    StarterKit.configure({ document: false, heading: { levels: [1, 2, 3, 4, 5, 6] }, horizontalRule: false, link: false, code: false, ...(props.draft ? { undoRedo: false } : {}) }),
+    Doc,
+    Columns,
+    Column,
     Hyperlink,
     InlineCode,
     // A tab character at the start of a line, which the server keeps (utils/document.ts).
@@ -122,7 +125,6 @@ async function addImages(e: Editor, files: File[], at?: number) {
 </template>
 
 <style scoped>
-.doc-editor { border: 1px solid var(--pq-line); border-radius: 6px; background: var(--pq-paper); }
 .page :deep(ins[data-change-id]) { color: #1e8449; text-decoration: underline; }
 .page :deep(del[data-change-id]) { color: #c0392b; text-decoration: line-through; }
 .page :deep([data-format-change]) { border-bottom: 2px dotted #8e44ad; }
@@ -131,7 +133,7 @@ async function addImages(e: Editor, files: File[], at?: number) {
 .page :deep([data-footnote].ProseMirror-selectednode) { outline: 2px solid var(--pq-gold); }
 .page :deep(.collaboration-carets__caret) { border-left: 2px solid; margin: 0 -1px; position: relative; pointer-events: none; }
 .page :deep(.collaboration-carets__label) { position: absolute; left: -1px; bottom: 100%; padding: 0 4px; border-radius: 3px 3px 3px 0; color: #fff; font: 600 11px/1.5 sans-serif; white-space: nowrap; user-select: none; }
-.page { overflow-x: auto; }
+.page { overflow-x: auto; margin-top: 1.25rem; border: 1px solid var(--pq-steel); border-radius: 6px; background: var(--pq-paper); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15); }
 .page :deep(.ProseMirror.pg-flow) { margin: 0 auto; line-height: 1.9; }
 /* The same glyphs the viewer scrambles (api/fonts/[family].get.ts), so lines break alike. */
 @font-face { font-family: "RUDRM Sans"; src: url("/api/fonts/sans"); }

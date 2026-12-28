@@ -25,7 +25,7 @@ import { segmentImage, type ImageTile } from "./segmenting";
  * A paragraph that opens a table row or a further cell of it is "row" or "cell", so that a clip
  * (which can't hold a table) lays a row out as one line.
  */
-export type BlockType = "p" | "h1" | "h2" | "h3" | "bullet" | "ordered" | "task" | "done" | "quote" | "code" | "row" | "cell";
+export type BlockType = "p" | "title" | "subtitle" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "intense" | "bullet" | "ordered" | "task" | "done" | "quote" | "code" | "row" | "cell";
 /**
  * A block's settings: alignment, line spacing, indent steps, a page break before it, and its table
  * cell as [table number, row, column, column span, row span, header, width in pixels or 0].
@@ -54,9 +54,12 @@ export interface RichText {
   n?: [number, string][];
 }
 /** One document block in reading order: either a rich-text block or an image's tiles. */
+/** Where a block sits in a column layout: [layout number, column, how many columns]. */
+export type ColumnPlace = [number, number, number];
+
 export type DocBlock =
-  | { kind: "text"; text: RichText }
-  | { kind: "image"; width: number; height: number; tiles: ImageTile[] };
+  | { kind: "text"; text: RichText; place?: ColumnPlace }
+  | { kind: "image"; width: number; height: number; tiles: ImageTile[]; place?: ColumnPlace };
 
 /**
  * Size guards on one create request: every image is decoded, re-encoded, tiled, encrypted and
@@ -84,7 +87,7 @@ export const DOC_LIMITS = {
 const DROP = new Set(["script", "style", "template", "iframe", "object", "embed", "svg", "math", "noscript", "video", "audio", "canvas", "form", "input", "textarea", "select", "button", "link", "meta", "head", "title"]);
 const INLINE_MARK: Record<string, Mark> = { strong: "b", b: "b", em: "i", i: "i", u: "u", s: "s", strike: "s", del: "s", code: "c", sub: "sub", sup: "sup", a: "a" };
 // The editor offers three levels; deeper headings from pasted HTML become the third.
-const HEADINGS: Record<string, BlockType> = { h1: "h1", h2: "h2", h3: "h3", h4: "h3", h5: "h3", h6: "h3" };
+const HEADINGS: Record<string, BlockType> = { h1: "h1", h2: "h2", h3: "h3", h4: "h4", h5: "h5", h6: "h6" };
 const DATA_URL = /^data:image\/(png|jpeg|jpg|webp|gif);base64,([a-z0-9+/=\s]+)$/i;
 
 /** The declarations of an element's style attribute. Called by: inlineMarks() and blockAttrs(). */
@@ -121,7 +124,7 @@ function inlineMarks(n: Node, tag: string): Mark[] {
   const size = /^(\d{1,3}(?:\.\d+)?)(px|pt)$/.exec(css["font-size"] ?? "");
   if (size) {
     const px = Math.round(Number(size[1]) * (size[2] === "pt" ? 4 / 3 : 1));
-    if (px >= 8 && px <= 72) out.push(`z:${px}`);
+    if (px >= 8 && px <= 96) out.push(`z:${px}`);
   }
   const family = css["font-family"] ?? "";
   if (family.includes("mono")) out.push("f:mono");
@@ -177,7 +180,9 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
     if (node.attrs?.some((x) => SUGGESTION_ATTRS.has(x.name))) throw new DocumentError("accept or reject every suggested change first");
     for (const child of node.childNodes ?? []) stack.push(child);
   }
-  const blocks: (DocBlock | { kind: "pending-image"; data: string })[] = [];
+  const blocks: (DocBlock | { kind: "pending-image"; data: string; place?: ColumnPlace })[] = [];
+  let columnGroups = 0;
+  let inColumns = false;
   let cur: RichText | null = null;
   let curType: BlockType = "p";
   let curAttrs: BlockAttrs = {};
@@ -244,6 +249,7 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
    * Called by: walk().
    */
   const table = (n: Node, marks: Mark[]) => {
+    if (inColumns) throw new DocumentError("a table can't go in columns");
     flush();
     const number = ++tables;
     const rows: Node[] = [];
@@ -269,6 +275,26 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
         c += cs;
       }
     });
+  };
+
+  /**
+   * Walks a column layout: every block it makes, pictures too, is given its column.
+   * Called by: walk().
+   */
+  const columns = (n: Node, marks: Mark[]) => {
+    if (cell || inColumns) throw new DocumentError("columns can't go in a table or in other columns");
+    const cols = (n.childNodes ?? []).filter((c) => c.attrs && attr(c, "data-column") !== undefined);
+    if (cols.length < 2 || cols.length > 3) throw new DocumentError("a column layout has two or three columns");
+    flush();
+    const group = ++columnGroups;
+    inColumns = true;
+    cols.forEach((col, i) => {
+      const from = blocks.length;
+      col.childNodes?.forEach((x) => walk(x, marks, false, null));
+      flush();
+      for (const b of blocks.slice(from)) b.place = [group, i, cols.length];
+    });
+    inColumns = false;
   };
 
   /**
@@ -308,7 +334,9 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
       (cur.n ??= []).push([cur.t.length, note]);
       return;
     }
+    if (attr(n, "data-columns") !== undefined) return columns(n, marks);
     if (attr(n, "data-page-break") !== undefined) {
+      if (inColumns) throw new DocumentError("a page break can't go in columns");
       flush();
       pageBreak = true;
       return;
@@ -340,11 +368,13 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
       const dl = attr(n, "data-list");
       block = attr(n, "data-type") === "taskItem" ? (attr(n, "data-checked") === "true" ? "done" : "task")
         : dl === "bullet" ? "bullet" : dl === "ordered" ? "ordered" : listType ?? "bullet";
-    } else if (tag === "blockquote") block = "quote";
+    } else if (tag === "blockquote") block = attr(n, "data-style") === "intense" ? "intense" : "quote";
     else if (tag === "pre" || (tag === "div" && /\bql-code-block\b/.test(attr(n, "class") ?? "") && !/container/.test(attr(n, "class") ?? ""))) block = "code";
     else if (tag === "p" || tag === "div" || tag === "section" || tag === "article" || tag === "header" || tag === "footer" || tag === "figure" || tag === "figcaption") {
       // A paragraph inside a quote, code block or list item stays part of it.
       block = curType === "p" || curType.startsWith("h") ? "p" : curType;
+      const style = attr(n, "data-style");
+      if (block === "p" && (style === "title" || style === "subtitle")) block = style;
     }
 
     if (!block) return n.childNodes?.forEach((c) => walk(c, inner, pre, listType)); // span, a, ... : marks only
@@ -382,6 +412,7 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
     }
     const tiles = await segmentImage(png);
     out.push({
+      place: b.place,
       kind: "image",
       width: Math.max(...tiles.map((t) => t.left + t.width)),
       height: Math.max(...tiles.map((t) => t.top + t.height)),

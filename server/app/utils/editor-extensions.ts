@@ -4,7 +4,8 @@
  * on a block, and a page break. server/utils/document.ts reads the HTML they produce.
  */
 import { Extension, Node } from "@tiptap/core";
-import { Plugin } from "@tiptap/pm/state";
+import { Fragment } from "@tiptap/pm/model";
+import { Plugin, Selection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { paginate } from "./paginate";
 import { pageGeometry, type PageInput } from "../../shared/page";
@@ -25,7 +26,18 @@ const BLOCKS = ["paragraph", "heading"];
 
 export const BlockStyle = Extension.create({
   name: "blockStyle",
+  // The title and subtitle paragraphs and the intense quote (the style list). Not kept by Enter.
   addGlobalAttributes: () => [{
+    types: ["paragraph", "blockquote"],
+    attributes: {
+      variant: {
+        default: null,
+        keepOnSplit: false,
+        parseHTML: (el) => el.getAttribute("data-style"),
+        renderHTML: (a) => (a.variant ? { "data-style": a.variant } : {}),
+      },
+    },
+  }, {
     types: BLOCKS,
     attributes: {
       indent: {
@@ -126,4 +138,62 @@ export const Footnote = Node.create({
   // before Superscript, which would take any <sup>
   parseHTML: () => [{ tag: "sup[data-footnote]", priority: 100 }],
   renderHTML: ({ HTMLAttributes }) => ["sup", HTMLAttributes],
+});
+
+declare module "@tiptap/core" {
+  interface Commands<ReturnType> {
+    columns: {
+      /** 2 or 3 columns around the current blocks, or a change to the layout the cursor is in; 1 removes it. */
+      setColumns: (count: 1 | 2 | 3) => ReturnType;
+    };
+  }
+}
+
+/** The document: column layouts only sit at its top level, never inside one another or a table. */
+export const Doc = Node.create({ name: "doc", topNode: true, content: "(block | columns)+" });
+
+export const Column = Node.create({
+  name: "column",
+  content: "(paragraph | heading | bulletList | orderedList | taskList | blockquote | codeBlock | image)+",
+  isolating: true,
+  parseHTML: () => [{ tag: "div[data-column]" }],
+  renderHTML: () => ["div", { "data-column": "", class: "pg-col" }, 0],
+});
+
+/** Two or three side-by-side columns (server/utils/document.ts gives each block its column). */
+export const Columns = Node.create({
+  name: "columns",
+  group: "columns",
+  content: "column{2,3}",
+  isolating: true,
+  defining: true,
+  parseHTML: () => [{ tag: "div[data-columns]" }],
+  renderHTML: ({ node }) => ["div", { "data-columns": node.childCount, class: "pg-cols" }, 0],
+  addCommands() {
+    return {
+      setColumns: (count) => ({ state, tr }) => {
+        const { $from, $to, from, to } = state.selection;
+        const { column, columns } = state.schema.nodes;
+        const layout = $from.depth && $from.node(1).type === columns ? $from.node(1) : null;
+        const start = $from.depth ? $from.before(1) : from;
+        if (layout) {
+          const cols = [...layout.content.content];
+          const blocks = (some: typeof cols) => Fragment.from(some.flatMap((c) => c.content.content));
+          while (cols.length < count) cols.push(column!.createAndFill()!);
+          // Fewer columns: what was in the ones that go joins the last that stays.
+          if (count > 1 && cols.length > count) cols.splice(count - 1, cols.length, column!.create(null, blocks(cols.slice(count - 1))));
+          tr.replaceWith(start, start + layout.nodeSize, count === 1 ? blocks(cols) : columns!.create(null, cols));
+        } else {
+          if (count === 1) return true;
+          const end = $to.depth ? $to.after(1) : to;
+          const inside = state.doc.slice(start, end).content;
+          if (!column!.validContent(inside)) return false; // a table or a page break
+          const empty = Array.from({ length: count - 1 }, () => column!.createAndFill()!);
+          tr.replaceWith(start, end, columns!.create(null, [column!.create(null, inside), ...empty]));
+        }
+        tr.setSelection(Selection.near(tr.doc.resolve(Math.min(start + 2, tr.doc.content.size))));
+        return true;
+      },
+    };
+  },
 });

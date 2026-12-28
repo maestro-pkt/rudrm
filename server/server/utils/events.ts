@@ -65,7 +65,12 @@ export interface DraftEvent {
   comments?: true;
   gone?: true;
 }
-export type DrmEvent = DraftEvent | NewContentEvent | RevokeEvent | ExtensionRequestEvent | ExtensionDecidedEvent | PrintRequestEvent | PrintDecidedEvent;
+/** Pushed to someone invited to co-write a draft, for the badge on My content. */
+export interface DraftInviteEvent {
+  type: "draft-invite";
+  draftId: string;
+}
+export type DrmEvent = DraftInviteEvent | DraftEvent | NewContentEvent | RevokeEvent | ExtensionRequestEvent | ExtensionDecidedEvent | PrintRequestEvent | PrintDecidedEvent;
 
 /** A subscriber callback for one user's events. */
 type Listener = (event: DrmEvent) => void;

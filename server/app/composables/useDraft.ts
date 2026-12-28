@@ -6,6 +6,7 @@
  */
 import type { Ref } from "vue";
 import type { PageInput } from "../../shared/page";
+import { refreshDraftInvites } from "~/composables/useDrmEvents";
 import { openDraft, type DraftSession } from "~/utils/draft-sync";
 
 export function useDraft(title: Ref<string>, html: Ref<string>, page: Ref<PageInput | null>) {
@@ -40,6 +41,8 @@ export function useDraft(title: Ref<string>, html: Ref<string>, page: Ref<PageIn
     loading.value = true;
     try {
       const session = await openDraft(id, gone, (m) => (draftError.value = m));
+      // The address moved on while this loaded: a slower draft must not take the editor over.
+      if (id !== draftId.value) return session.close();
       const meta = session.doc.getMap<unknown>("meta");
       const read = () => {
         if (meta.has("title")) title.value = meta.get("title") as string;
@@ -55,6 +58,7 @@ export function useDraft(title: Ref<string>, html: Ref<string>, page: Ref<PageIn
       }
       meta.observe(read);
       draft.value = session;
+      void refreshDraftInvites(); // opening it took it off the badge
     } catch (e) {
       draftError.value = (e as Error).message;
     } finally {
@@ -74,14 +78,19 @@ export function useDraft(title: Ref<string>, html: Ref<string>, page: Ref<PageIn
     if (meta && meta.get("page") !== next) meta.set("page", next);
   }, { deep: true });
 
+  let starting = false;
   /** Turns what is on the page into a draft others can be invited to. */
   async function startDraft() {
+    if (starting) return; // a double click would make two drafts
+    starting = true;
     try {
       const { id } = await api<{ id: string }>("/api/drafts", { method: "POST", body: { title: title.value } });
       seed.value = html.value;
       await router.replace({ query: { ...route.query, draft: id } });
     } catch (e) {
       draftError.value = (e as Error).message;
+    } finally {
+      starting = false;
     }
   }
 
