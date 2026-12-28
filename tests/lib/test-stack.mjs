@@ -33,7 +33,7 @@
 // process.env, returning {managed:false, exports}.
 import { testkit } from "./testkit.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -107,10 +107,12 @@ function compose(args, opts = {}) {
 function dockerRunPki(args) {
   const env = testStackEnv({ HOME: "/tmp" });
   const pass = Object.entries(env).filter(([k]) => ["PKI_OUT_DIR", "PKI_USER_DOMAIN"].includes(k)).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
+  // As the caller, not root: testkit writes its half into the same directory, and the suites read the keys.
+  const user = process.getuid ? ["--user", `${process.getuid()}:${process.getgid()}`] : [];
   try {
     return execFileSync(
       "docker",
-      ["run", "--rm", "-v", `${join(REPO, "pki")}:/pki`, "-e", "HOME=/tmp", ...pass,
+      ["run", "--rm", ...user, "-v", `${join(REPO, "pki")}:/pki`, "-e", "HOME=/tmp", ...pass,
         "--entrypoint", "sh", "alpine/openssl:latest", "/pki/make-pki.sh", ...args],
       { encoding: "utf8", stdio: "pipe", env: { ...process.env, MSYS_NO_PATHCONV: "1" } },
     );
@@ -256,8 +258,38 @@ export function downTestStack() {
   compose(["down"]);
 }
 
-if (process.argv.includes("--provision")) provisionAndPrintExports();
-if (process.argv.includes("--down")) {
-  downTestStack();
-  process.stdout.write("test stack stopped (data kept in deploy/data-test; delete it and pki/out-test for a fresh stack)\n");
+/** `npm run test:stack`: bring the stack up by hand, saying what it is doing (a first build takes minutes). */
+function upByHand() {
+  if (process.env.DRM_MANAGED === "1") {
+    throw new Error("DRM_MANAGED=1 means the suites use a stack you run yourself; unset it to start the test stack");
+  }
+  const say = (line) => process.stdout.write(`${line}\n`);
+  say("test PKI ...");
+  say(ensureTestPki() ? "  built in pki/out-test" : "  reusing pki/out-test");
+  say("building and starting the containers (minutes the first time) ...");
+  upTestStack();
+  say("migrating and seeding ...");
+  migrateAndSeed();
+  say(`
+test stack up:  app    https://localhost:${TEST_APP_PORT}  (direct)
+                front  https://localhost:${TEST_PROXY_PORT}  (passthrough proxy)
+run tests:      cd tests; npm test
+stop:           cd tests; npm run test:down`);
+}
+
+// Only when run as a script: the suites import this module and call acquireStack().
+// (Not import.meta.main: Node before 24.2 leaves it undefined, and nothing would run.)
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+  const args = process.argv.slice(2);
+  try {
+    if (args.length === 0) upByHand();
+    else if (args.length === 1 && args[0] === "--provision") provisionAndPrintExports();
+    else if (args.length === 1 && args[0] === "--down") {
+      downTestStack();
+      process.stdout.write("test stack stopped (data kept in deploy/data-test; delete it and pki/out-test for a fresh stack)\n");
+    } else throw new Error("usage: node lib/test-stack.mjs [--provision | --down]   (no option: bring the stack up)");
+  } catch (e) {
+    process.stderr.write(`${e.message}\n`);
+    process.exitCode = 1;
+  }
 }
