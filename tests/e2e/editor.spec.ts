@@ -690,3 +690,58 @@ test("P21-20 script styles, and in the viewer a contents list and an actor's own
   await press(".part button", 0);
   await expect.poll(() => all(".doc .mine")).toEqual([]);
 });
+
+test("P21-22 a picture can be selected in the viewer, alone or with the text around it", async ({ as, problems }) => {
+  const alice = await as("alice");
+  const png = readFileSync(join(FIXTURES, "test-image.png")).toString("base64");
+  const made = await http("alice", "POST", "/api/content", fixture("text-basic.json", {
+    title: `Select ${Date.now()}`, contentType: "document", text: undefined,
+    html: `<p>Above the picture</p><p><img src="data:image/png;base64,${png}"></p><p>Below the picture</p>`,
+    allowedTiers: ["D"], policies: [{ tier: "D", canView: true, canClipWord: true }], recipients: [],
+  }));
+  expect(made.status, JSON.stringify(made.data)).toBe(200);
+  const id = (made.data as any).id;
+
+  await alice.addInitScript(() => {
+    const w = window as any;
+    w.roots = [];
+    const attach = Element.prototype.attachShadow;
+    Element.prototype.attachShadow = function (init) { const root = attach.call(this, init); w.roots.push(root); return root; };
+  });
+  const ranges: any[] = [];
+  await alice.route("**/api/clip", async (r) => { ranges.push(r.request().postDataJSON().range); await r.continue(); });
+  await alice.setViewportSize({ width: 1280, height: 1600 });
+  await alice.goto(`/viewer/${id}`);
+  const box = (selector: string) => alice.evaluate((s) => {
+    const e = (window as any).roots.flatMap((r: ShadowRoot) => [...r.querySelectorAll(s)]).filter((x: Element) => x.textContent || x.matches("canvas"));
+    return e.map((x: Element) => { const b = x.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; });
+  }, selector);
+  await expect.poll(async () => (await box(".doc [data-segment-index]")).length).toBe(2);
+  await expect.poll(async () => (await box(".doc canvas"))[0]?.h ?? 0).toBeGreaterThan(20);
+  const pic = (await box(".doc canvas"))[0];
+  const [above, below] = await box(".doc [data-segment-index]");
+  const clip = async (from: [number, number], to: [number, number]) => {
+    await alice.mouse.click(5, 1500);
+    await alice.mouse.move(...from);
+    await alice.mouse.down();
+    await alice.mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2);
+    await alice.mouse.move(...to);
+    await alice.mouse.up();
+    await alice.screenshot({ path: test.info().outputPath(`selection-${ranges.length}.png`) });
+    const n = ranges.length;
+    await alice.getByRole("button", { name: "Copy to…" }).click();
+    await alice.getByRole("menuitem", { name: "Word" }).click();
+    await expect.poll(() => ranges.length).toBe(n + 1);
+    await expect(alice.getByText(/Ready to insert/)).toBeVisible();
+    return ranges[n];
+  };
+  const mid = pic.y + pic.h / 2;
+  const meta = await api(alice, `/api/content/${id}`);
+  const tiles = meta.data.segments.filter((s: any) => s.kind === "image_tile").map((s: any) => s.segmentIndex);
+  const [first, last] = [Math.min(...tiles), Math.max(...tiles)];
+  expect(await clip([pic.x + 4, mid], [pic.x + pic.w - 4, mid]), "the picture alone").toEqual({ kind: "range", startIndex: first, endIndex: last, startOffset: 0, endOffset: 1 });
+  expect(await clip([pic.x + 40, mid], [pic.x + 40, mid]), "a click on the picture").toEqual({ kind: "range", startIndex: first, endIndex: last, startOffset: 0, endOffset: 1 });
+  expect(await clip([above.x + 1, above.y + above.h / 2], [pic.x + pic.w - 4, mid]), "from the text above").toEqual({ kind: "range", startIndex: 0, endIndex: last, startOffset: 0, endOffset: 1 });
+  expect(await clip([below.x + 60, below.y + below.h / 2], [pic.x + 4, mid]), "backwards from the text below").toMatchObject({ kind: "range", startIndex: first, endIndex: last + 1, startOffset: 0 });
+  expect(problems).toEqual([]);
+});

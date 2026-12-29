@@ -232,6 +232,7 @@
     <Compile Include="AddInLog.cs" />
     <Compile Include="ClipManager.cs" />
     <Compile Include="ClipStore.cs" />
+    <Compile Include="PageMarks.cs" />
     <Compile Include="DrmRibbon.cs" />
     <Compile Include="TestAutomation.cs" />
     <Compile Include="PendingClipsPane.cs">

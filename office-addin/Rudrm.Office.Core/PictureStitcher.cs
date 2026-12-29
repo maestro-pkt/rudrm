@@ -93,8 +93,10 @@ namespace Rudrm.Office
                         using (var ms = new MemoryStream(t.Png, false))
                         using (var tile = Image.FromStream(ms))
                         {
-                            // Whole pixels, no scaling.
-                            g.DrawImageUnscaled(tile, t.Left, t.Top);
+                            // Pixel for pixel. DrawImageUnscaled would go by the resolution the PNG
+                            // states (72 dots per inch from the server) and draw it a third too big.
+                            g.DrawImage(tile, new Rectangle(t.Left, t.Top, tile.Width, tile.Height),
+                                0, 0, tile.Width, tile.Height, GraphicsUnit.Pixel);
                         }
                     }
                 }

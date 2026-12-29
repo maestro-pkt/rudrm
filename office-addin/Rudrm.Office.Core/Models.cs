@@ -187,6 +187,9 @@ namespace Rudrm.Office
         /// "picture"). Word and the email window lay this out as one text; PowerPoint takes only the
         /// pictures from it, because there each picture is a shape of its own.</summary>
         public List<ClipBlock> WithPictures { get; private set; }
+        /// <summary>The number to show at the top and bottom of every page; null when the text
+        /// already carries it.</summary>
+        public string ViewerNumber { get; private set; }
 
         /// <summary>Reads the agent's <c>open</c> reply, and joins each picture's tiles.</summary>
         /// <param name="d">The reply as JSON.</param>
@@ -229,6 +232,11 @@ namespace Rudrm.Office
                     }
                 }
                 block.Index = Field.Long(pd, "index");
+                block.Place = Numbers(pd, "place", 3);
+                block.Cell = Numbers(pd, "cell", 7);
+                block.Align = Field.Str(pd, "align");
+                block.Indent = (int)Field.Long(pd, "indent");
+                block.Spacing = (int)Field.Long(pd, "spacing");
                 blocks.Add(block.Index, block);
             }
             var list = new List<ClipBlock>(blocks.Values);
@@ -257,7 +265,7 @@ namespace Rudrm.Office
                         });
                     }
                     var index = Field.Long(pd, "index");
-                    all.Add(index, new ClipBlock { Index = index, Type = "picture", Picture = PictureStitcher.Stitch(tiles) });
+                    all.Add(index, new ClipBlock { Index = index, Type = "picture", Picture = PictureStitcher.Stitch(tiles), Place = Numbers(pd, "place", 3) });
                 }
             }
             return new OpenedClip
@@ -269,7 +277,20 @@ namespace Rudrm.Office
                 Blocks = list,
                 WithPictures = new List<ClipBlock>(all.Values),
                 Paragraphs = list.ConvertAll(b => b.Text),
+                ViewerNumber = Field.Str(d, "viewerNumber"),
             };
+        }
+
+        /// <summary>A list of exactly <paramref name="count"/> numbers, or null.</summary>
+        /// <remarks>Called by: From().</remarks>
+        private static int[] Numbers(Dictionary<string, object> d, string key, int count)
+        {
+            object v;
+            var list = d.TryGetValue(key, out v) ? v as System.Collections.IList : null;
+            if (list == null || list.Count != count) return null;
+            var numbers = new int[count];
+            for (var i = 0; i < count; i++) numbers[i] = Convert.ToInt32(list[i], CultureInfo.InvariantCulture);
+            return numbers;
         }
     }
 }

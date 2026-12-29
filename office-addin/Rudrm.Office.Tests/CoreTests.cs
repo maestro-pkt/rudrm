@@ -211,6 +211,40 @@ namespace Rudrm.Office.Tests
             Assert.AreEqual(pic.Hash, PictureStitcher.Stitch(tiles).Hash);
         }
 
+        /// <summary>A tile fills its place whatever resolution its PNG states. The server's say 72 dots
+        /// per inch, and drawn by that they were a third too big: the lyrics under music were cut off.</summary>
+        [TestMethod]
+        public void TilesFillTheirPlaceWhateverTheirResolution()
+        {
+            foreach (var dpi in new[] { 72f, 96f, 144f })
+            {
+                byte[] png;
+                using (var bmp = new Bitmap(100, 60))
+                using (var ms = new MemoryStream())
+                {
+                    for (var x = 0; x < 100; x++)
+                        for (var y = 0; y < 60; y++) bmp.SetPixel(x, y, y == 59 || x == 99 ? Color.Black : Color.White);
+                    bmp.SetResolution(dpi, dpi);
+                    bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                    png = ms.ToArray();
+                }
+                var pic = PictureStitcher.Stitch(new[]
+                {
+                    new PictureTile { Left = 0, Top = 0, Width = 100, Height = 60, Png = png },
+                    new PictureTile { Left = 100, Top = 0, Width = 100, Height = 60, Png = png },
+                });
+                using (var ms = new MemoryStream(pic.Png))
+                using (var img = new Bitmap(ms))
+                {
+                    Assert.AreEqual(Color.Black.ToArgb(), img.GetPixel(50, 59).ToArgb(), dpi + " dpi: bottom row");
+                    Assert.AreEqual(Color.White.ToArgb(), img.GetPixel(50, 58).ToArgb(), dpi + " dpi: the row above it");
+                    Assert.AreEqual(Color.Black.ToArgb(), img.GetPixel(99, 30).ToArgb(), dpi + " dpi: right edge");
+                    Assert.AreEqual(Color.White.ToArgb(), img.GetPixel(100, 30).ToArgb(), dpi + " dpi: next tile");
+                    Assert.AreEqual(Color.Black.ToArgb(), img.GetPixel(199, 59).ToArgb(), dpi + " dpi: last corner");
+                }
+            }
+        }
+
         /// <summary>A negative tile offset is refused.</summary>
         [TestMethod]
         public void BadTilePositionIsRefused()
@@ -319,6 +353,64 @@ namespace Rudrm.Office.Tests
             var again = ClipPackage.FromJson(json);
             Assert.AreEqual("lic-1", again.LicenseId);
             Assert.AreEqual("Doc", again.Title);
+        }
+    }
+
+    /// <summary>RegionXml: a clip as Word paragraphs and tables.</summary>
+    [TestClass]
+    public class RegionXmlTests
+    {
+        private static XmlDocument Load(params ClipBlock[] blocks)
+        {
+            var x = new XmlDocument();
+            x.LoadXml(RegionXml.Build(blocks, new RegionStyle()));
+            return x;
+        }
+
+        /// <summary>Blocks of one layout become one row, each in its own column.</summary>
+        [TestMethod]
+        public void ColumnsBecomeOneRow()
+        {
+            var x = Load(
+                new ClipBlock { Text = "before", Align = "center" },
+                new ClipBlock { Text = "a", Place = new[] { 1, 0, 3 } }, new ClipBlock { Text = "a2", Place = new[] { 1, 0, 3 } },
+                new ClipBlock { Text = "c", Place = new[] { 1, 2, 3 } });
+            Assert.AreEqual(1, x.GetElementsByTagName("w:tr").Count);
+            var cells = x.GetElementsByTagName("w:tc");
+            Assert.AreEqual(3, cells.Count);
+            Assert.AreEqual("aa2", cells[0].InnerText);
+            Assert.AreEqual("", cells[1].InnerText);
+            Assert.AreEqual("c", cells[2].InnerText);
+            Assert.AreEqual("center", x.GetElementsByTagName("w:jc")[0].Attributes["w:val"].Value);
+        }
+
+        /// <summary>A clip can start in the middle of a table, or hold a cell of an absurd size.</summary>
+        [TestMethod]
+        public void PartOfATableStillMakesWholeRows()
+        {
+            var x = Load(
+                new ClipBlock { Text = "b", Cell = new[] { 1, 4, 1, 1, 1, 0, 0 } },
+                new ClipBlock { Text = "c", Cell = new[] { 1, 5, 0, 1, 10000, 0, 0 } },
+                new ClipBlock { Text = "d", Cell = new[] { 1, 5, 1, 1, 1, 0, 0 } });
+            Assert.AreEqual(2, x.GetElementsByTagName("w:tr").Count);
+            Assert.AreEqual(4, x.GetElementsByTagName("w:tc").Count);
+        }
+
+        /// <summary>Text can't add XML of its own, and characters XML can't hold are dropped.</summary>
+        [TestMethod]
+        public void TextIsEscaped()
+        {
+            var x = Load(new ClipBlock { Text = "</w:t><w:p/>&\u0001\uD800 \uD83E\uDD84" });
+            Assert.AreEqual("</w:t><w:p/>& \uD83E\uDD84", x.GetElementsByTagName("w:t")[0].InnerText);
+            Assert.AreEqual(1, x.GetElementsByTagName("w:p").Count);
+        }
+
+        /// <summary>Numbering runs on through a list and starts again after it.</summary>
+        [TestMethod]
+        public void NumberedItemsCount()
+        {
+            var x = Load(new ClipBlock { Type = "ordered", Text = "x" }, new ClipBlock { Type = "ordered", Text = "y" }, new ClipBlock { Text = "z" }, new ClipBlock { Type = "ordered", Text = "w" });
+            Assert.AreEqual("1. x2. yz1. w", x.GetElementsByTagName("w:body")[0].InnerText);
         }
     }
 }

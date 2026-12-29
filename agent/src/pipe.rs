@@ -11,7 +11,7 @@
 //!   <- {"id":1,"ok":true,"result":{"agent":"rudrm-agent 0.1.0","deviceId":"...","user":"alice@rudrm.test"}}
 //!   -> {"id":2,"op":"pending","targetApp":"word"}
 //!   -> {"id":3,"op":"redeem","grantId":"..."}          result: ClipPackage
-//!   -> {"id":4,"op":"open","package":{...ClipPackage}} result: OpenedClip
+//!   -> {"id":4,"op":"open","package":{...ClipPackage},"pageMarks":true} result: OpenedClip
 //!   -> {"id":5,"op":"close","licenseId":"..."}
 //!   -> {"id":6,"op":"read","ref":"..."}                result: ClipPackage (Outlook)
 //!   <- {"id":n,"ok":false,"error":"..."}               on any failure
@@ -526,7 +526,7 @@ async fn dispatch(ctx: &Ctx, req: &Value) -> Result<Value, String> {
         "open" => {
             let pkg: ClipPackage = serde_json::from_value(req.get("package").cloned().ok_or("package is required")?)
                 .map_err(|e| format!("package: {e}"))?;
-            let opened = clip::open(&api, &state, &pkg).await?;
+            let opened = clip::open(&api, &state, &pkg, req.get("pageMarks").and_then(Value::as_bool).unwrap_or(false)).await?;
             serde_json::to_value(opened).map_err(|e| e.to_string())
         }
         "close" => {

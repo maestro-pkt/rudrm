@@ -160,12 +160,14 @@ namespace Rudrm.Office
         /// own process, and returns the plaintext blocks. Keys never leave it.
         /// </summary>
         /// <param name="package">The stored key-free package from <see cref="Redeem"/>.</param>
+        /// <param name="pageMarks">True when the caller itself shows the viewer's number on every
+        /// page; false has the agent write it into the text.</param>
         /// <returns>The decrypted blocks and when to ask again.</returns>
         /// <remarks>Called by: ClipManager.OpenAsync() in the Word and PowerPoint add-ins,
         /// ProtectedClipForm.Fetch(), and Rudrm.Office.Smoke.</remarks>
-        public OpenedClip Open(ClipPackage package)
+        public OpenedClip Open(ClipPackage package, bool pageMarks = false)
         {
-            var result = Call(new Dictionary<string, object> { { "op", "open" }, { "package", package.Raw } });
+            var result = Call(new Dictionary<string, object> { { "op", "open" }, { "package", package.Raw }, { "pageMarks", pageMarks } });
             return OpenedClip.From(result);
         }
 

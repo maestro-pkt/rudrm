@@ -27,11 +27,16 @@ namespace Rudrm.Office
         /// <summary>True makes Open() fail, as after a revocation.</summary>
         public bool Refuse;
 
-        /// <summary>Not supported: the test puts its clip in the document itself.</summary>
+        /// <summary>What Redeem() returns; null when the test puts its clip in the document itself.</summary>
+        public ClipPackage Package;
+        /// <summary>A whole answer for Open(), in place of <see cref="Text"/>.</summary>
+        public Dictionary<string, object> Reply;
+
+        /// <summary>Returns <see cref="Package"/>.</summary>
         /// <param name="grantId">Not used.</param>
         /// <remarks>Called by: nothing here: ClipManager.InsertAsync() needs it to
         /// compile.</remarks>
-        public ClipPackage Redeem(string grantId) { throw new AgentException("not used here"); }
+        public ClipPackage Redeem(string grantId) { if (Package == null) throw new AgentException("not used here"); return Package; }
         /// <summary>Does nothing: there is no lease to give back.</summary>
         /// <param name="licenseId">Not used.</param>
         /// <remarks>Called by: ClipManager.Detach().</remarks>
@@ -42,12 +47,14 @@ namespace Rudrm.Office
 
         /// <summary>Answers like the agent: the text, to be renewed in ten minutes.</summary>
         /// <param name="package">The clip to open.</param>
+        /// <param name="pageMarks">Not used: this agent sends no viewer number.</param>
         /// <returns>The opened clip.</returns>
         /// <exception cref="AgentException"><see cref="Refuse"/> is set.</exception>
         /// <remarks>Called by: ClipManager.OpenAsync().</remarks>
-        public OpenedClip Open(ClipPackage package)
+        public OpenedClip Open(ClipPackage package, bool pageMarks = false)
         {
             if (Refuse) throw new AgentException("license revoked");
+            if (Reply != null) return OpenedClip.From(Reply);
             return OpenedClip.From(new Dictionary<string, object>
             {
                 ["licenseId"] = package.LicenseId, ["leaseId"] = "lease", ["expiresAt"] = "", ["renewAfterMs"] = 600000,

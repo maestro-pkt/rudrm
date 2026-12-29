@@ -38,7 +38,7 @@ internal static class Program
     /// <returns>The exit code; see the top of the file.</returns>
     /// <remarks>Called by: Windows, when the program starts.</remarks>
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
         if (Process.GetProcessesByName("WINWORD").Length > 0) { Console.WriteLine("Close Word first."); return 2; }
         var start = DateTime.Now;
@@ -47,6 +47,7 @@ internal static class Program
         bool drag = word.Options.AllowDragAndDrop;
         try
         {
+            if (args.Length > 0 && args[0] == "--layout") return LayoutCheck.Run(word, Path.GetFullPath(args.Length > 1 ? args[1] : "layout"));
             word.Options.SaveInterval = 1;
             word.Options.AllowDragAndDrop = true;
 

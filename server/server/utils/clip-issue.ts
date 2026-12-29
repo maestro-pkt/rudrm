@@ -139,6 +139,8 @@ export async function issueClip(c: IssueClip) {
         segmentId: seg.id,
         index: seg.segmentIndex,
         kind: seg.kind,
+        // Its column in a side by side layout, so the add-in can lay it out the same way.
+        ...(seg.place ? { place: seg.place } : {}),
         ciphertext: (tile ? await watermarkClipTile(seg, stored, label) : stored).toString("base64"),
         ...(tile
           ? { block: seg.blockIndex, left: seg.tileLeft, top: seg.tileTop, width: seg.tileWidth, height: seg.tileHeight }

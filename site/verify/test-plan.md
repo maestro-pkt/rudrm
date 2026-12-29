@@ -441,6 +441,8 @@ setup. The rest go through Word's UI, which COM calls bypass, so they still need
 | P7-92 | The same run revokes the clip | Placeholder, and both settings are back (scripted) |
 | P7-93 | The same run ends Word while the clip shows, and starts it again | Both settings are back (scripted) |
 | P7-94 | By hand: show a clip in PowerPoint with AutoRecover on, then with `office-autorecover.reg` applied and PowerPoint restarted | The pane warns, then it doesn't |
+| P7-95 to P7-100 | Close Word, then `office-addin/Rudrm.Word.Live/bin/Debug/net48/Rudrm.Word.Live.exe --layout <folder>` (half a minute; pictures of the pages go to the folder) | A clip keeps its columns, tables, alignment and pictures; the viewer's number is at the top and bottom of every page, comes back when removed, and is not in the saved file; revoking leaves only placeholders. Passed in real Word 2026-12-28 |
+| P7-101 | A document's columns go along with its clip | `npm test` |
 | P7-30 | In the viewer (`text-clip-d.json`, as alice), select inside paragraph 1 and click **Copy to Word…**, then click again with nothing selected | "Ready to insert paragraphs 1-1", then "the whole item". The grants appear in Word's Pending pane. **Copy to PowerPoint…** is disabled because tier D's `canClipPpt` is false. Scripted in `viewer-browser.mjs` (passed in Chrome and Edge). The Word pane part is by hand |
 
 **Pictures in Word** (2026-12-19, step 3 of `site/history/rich-clip-design.md`). Make a document with a picture (`node tests/manual/make-picture-doc.mjs`), then `pwsh tests/manual/word-pictures.ps1 -ContentId <id>` runs P7-80 to P7-84 (passed in real Word 2026-12-19). P7-85 is by hand.
@@ -484,7 +486,7 @@ Grants: `$c clip alice $CLIP ppt`. Scripted rows: `pwsh tests/manual/ppt-phase7.
 | P7-50 | **Authorized clips**: choose the "In this file: …" entry and insert it on another slide                       | A second region with the same text, no new grant needed; the list shows "(2 copies)". Revoke: both revert together. Save: both stripped |
 | P7-51 | With two presentations open, drag a region from one into the other                                            | In the other presentation it turns into the placeholder within a second                                                                 |
 | P7-52 | Click a clip in **Protected regions in this presentation** from a different slide                               | PowerPoint goes to that slide and selects (highlights) the region's shapes                                                            |
-| P7-53 | Word: show a text clip, then save the document (scripted: `word-phase7.ps1`). | The clip shows "Shown to" and your 7-digit number at its top and bottom (a short one-paragraph clip inserted mid-sentence: after its text, on the same line); the saved file holds neither. Also reopen a document saved before the upgrade. Not yet run. |
+| P7-53 | Word: show a text clip, then save the document (scripted: `word-phase7.ps1`). | "Shown to" and your 7-digit number are at the top and bottom of every page while the clip shows; the saved file holds neither. Also reopen a document saved before the upgrade. Not yet run. |
 | P7-54 | PowerPoint: the same (scripted: `ppt-phase7.ps1`). | As P7-53, and a region saved before the upgrade still fits its box. Not yet run. |
 
 ## Phase 8 - Creator & admin console (browser)
@@ -1000,6 +1002,7 @@ of the drafting (comments, suggestions, deleted words) reaches the protected ite
 | P21-21 | A snippet reader can save a place only inside the shared part | `npm test` |
 | P21-20 | By hand: clip a formatted document with footnotes into real Word and PowerPoint | Not yet run |
 | P21-21 | By hand: print preview of a paged item with an approved print request | Not yet run |
+| P21-22 | In the viewer, dragging over a picture or a line of music selects it, alone or with the text around it, and **Copy to** and **Share selection** cover what is selected | `npm run test:e2e` |
 
 ## Reset and cleanup
 

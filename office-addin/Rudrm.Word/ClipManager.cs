@@ -96,6 +96,8 @@ namespace Rudrm.WordAddIn
             public Word.Document Doc;
             public readonly Dictionary<string, LiveClip> Clips = new Dictionary<string, LiveClip>();
             public readonly BusyLimit Busy = new BusyLimit();
+            /// <summary>The number every page shows while a clip does; null when the text carries it.</summary>
+            public string ViewerNumber;
         }
 
         // Word, the pipe client, and a hidden control that belongs to Word's UI thread.
@@ -157,7 +159,7 @@ namespace Rudrm.WordAddIn
             var before = Notice;
             Exception failed = null;
             // Each on its own, so one that fails doesn't leave the others on.
-            foreach (var step in _holds.Select(h => (Action)h.Hold).Concat(new Action[] { () => DisableAutoSave(doc) }))
+            foreach (var step in _holds.Select(h => (Action)h.Hold).Concat(new Action[] { () => DisableAutoSave(doc), () => MarkPages(doc) }))
             {
                 // Keep the first error, but let a later one replace a "busy" error: busy may be
                 // tolerated for a while (BusyLimit), so it must not cover up a real failure.
@@ -358,9 +360,7 @@ namespace Rudrm.WordAddIn
                 if (t.IsFaulted) throw Unwrap(t.Exception);
                 var pkg = t.Result;
                 ClipStore.Add(doc, pkg);
-                var cc = doc.ContentControls.Add(Word.WdContentControlType.wdContentControlRichText, anchor);
-                cc.Tag = TagPrefix + pkg.LicenseId;
-                cc.Title = "RUDRM: " + pkg.Title;
+                var cc = AddRegion(doc, anchor, pkg);
                 WriteRegion(doc, cc, Placeholder(pkg, "opening..."));
                 var st = GetOrAdd(doc);
                 st.Clips[pkg.LicenseId] = new LiveClip { Package = pkg };
@@ -396,9 +396,7 @@ namespace Rudrm.WordAddIn
             }
             var anchor = sel.Range;
             anchor.Collapse(Word.WdCollapseDirection.wdCollapseEnd);
-            var cc = doc.ContentControls.Add(Word.WdContentControlType.wdContentControlRichText, anchor);
-            cc.Tag = TagPrefix + licenseId;
-            cc.Title = "RUDRM: " + clip.Package.Title;
+            var cc = AddRegion(doc, anchor, clip.Package);
             WriteClip(doc, cc, clip);
             ClearUndo(doc);
             UpdateCapture(st);
@@ -432,7 +430,7 @@ namespace Rudrm.WordAddIn
             if (!st.Clips.TryGetValue(licenseId, out clip)) return;
             StopTimer(clip);
             var pkg = clip.Package;
-            _agent.RunAsync(a => a.Open(pkg)).ContinueWith(t => OnUi(() =>
+            _agent.RunAsync(a => a.Open(pkg, true)).ContinueWith(t => OnUi(() =>
             {
                 if (!_docs.Contains(st) || !st.Clips.ContainsKey(licenseId)) return; // closed meanwhile
                 if (t.IsFaulted)
@@ -454,7 +452,9 @@ namespace Rudrm.WordAddIn
         private void Render(DocState st, string licenseId, OpenedClip opened)
         {
             var clip = st.Clips[licenseId];
-            // First make sure nothing would copy the text to disk; only then write it.
+            // First make sure nothing would copy the text to disk, and that every page says who is
+            // looking; only then write it.
+            st.ViewerNumber = opened.ViewerNumber;
             try { SecureSettings(st.Doc); }
             catch (Exception e)
             {
@@ -468,8 +468,7 @@ namespace Rudrm.WordAddIn
             {
                 try
                 {
-                    var layout = RichLayout.Build(opened.WithPictures, "\v", "\v");
-                    foreach (var cc in Controls(st.Doc, licenseId)) WriteRegion(st.Doc, cc, layout.Text, layout.Runs, layout.Pictures);
+                    foreach (var cc in Controls(st.Doc, licenseId)) WriteBlocks(st.Doc, cc, opened.WithPictures);
                 }
                 catch (Exception e) when (e is COMException || e is InvalidOperationException)
                 {
@@ -670,6 +669,7 @@ namespace Rudrm.WordAddIn
             {
                 foreach (var cc in Controls(st.Doc, kv.Key)) WriteRegion(st.Doc, cc, Placeholder(kv.Value.Package, null));
             }
+            PageMarks.Remove(st.Doc);
         }
 
         /// <summary>Writes back what each clip should show, after a save.</summary>
@@ -751,8 +751,100 @@ namespace Rudrm.WordAddIn
                 WriteRegion(doc, cc, Placeholder(clip.Package, clip.LastError), null);
                 return;
             }
-            var layout = RichLayout.Build(clip.Paragraphs, "\v", "\v");
-            WriteRegion(doc, cc, layout.Text, layout.Runs, layout.Pictures);
+            WriteBlocks(doc, cc, clip.Paragraphs);
+        }
+
+        /// <summary>
+        /// Writes a clip's content. A region of whole paragraphs gets the item's own layout; one
+        /// inside a sentence (a snippet, or any clip inserted before 2026-12-28) is one run of text.
+        /// </summary>
+        /// <param name="doc">The document.</param>
+        /// <param name="cc">The region.</param>
+        /// <param name="blocks">The clip's blocks and pictures.</param>
+        /// <remarks>Called by: Render() and WriteClip().</remarks>
+        private static void WriteBlocks(Word.Document doc, Word.ContentControl cc, IList<ClipBlock> blocks)
+        {
+            if (cc.Level != Word.WdContentControlLevel.wdContentControlLevelParagraph)
+            {
+                var layout = RichLayout.Build(blocks, "\v", "\v");
+                WriteRegion(doc, cc, layout.Text, layout.Runs, layout.Pictures);
+                return;
+            }
+            var tag = cc.Tag;
+            var wasSaved = doc.Saved;
+            // Clears the old content; its font is then that of the text around it.
+            WriteRegion(doc, cc, " ");
+            cc.LockContents = false;
+            try
+            {
+                var page = cc.Range.Sections[1].PageSetup;
+                var width = page.TextColumns.Count > 1 ? page.TextColumns[1].Width : page.PageWidth - page.LeftMargin - page.RightMargin;
+                if ((bool)cc.Range.Information[Word.WdInformation.wdWithInTable]) width = cc.Range.Cells[1].Width - 11;
+                var font = cc.Range.Font;
+                cc.Range.InsertXML(RegionXml.Build(blocks, new RegionStyle
+                {
+                    Font = string.IsNullOrEmpty(font.Name) ? "Calibri" : font.Name,
+                    Size = font.Size > 0 && font.Size < 1000 ? font.Size : 11,
+                    Width = Math.Max(72, width),
+                }));
+                // Everything must be inside the region, or it could neither be locked nor taken out again.
+                if (cc.Tag != tag) throw new InvalidOperationException("the region was lost");
+                foreach (Word.InlineShape shape in cc.Range.InlineShapes)
+                {
+                    if (shape.Type != Word.WdInlineShapeType.wdInlineShapePicture)
+                        throw new InvalidOperationException("picture was not embedded");
+                }
+            }
+            finally
+            {
+                cc.LockContents = true;
+                cc.LockContentControl = true;
+                doc.Saved = wasSaved;
+            }
+        }
+
+        /// <summary>
+        /// Makes the region for a clip at the cursor. A clip of one block goes into the sentence;
+        /// anything longer gets paragraphs of its own, which can hold columns and tables.
+        /// </summary>
+        /// <param name="doc">The document.</param>
+        /// <param name="at">Where to put it, collapsed.</param>
+        /// <param name="pkg">The clip.</param>
+        /// <returns>The new, still empty region.</returns>
+        /// <remarks>Called by: InsertAsync() and InsertCopy().</remarks>
+        private static Word.ContentControl AddRegion(Word.Document doc, Word.Range at, ClipPackage pkg)
+        {
+            object segments;
+            var list = pkg.Raw.TryGetValue("segments", out segments) ? segments as System.Collections.ICollection : null;
+            if (list != null && list.Count > 1)
+            {
+                var para = at.Paragraphs[1].Range;
+                if (para.Text.Length > 1)
+                {
+                    // Split at the cursor: what is before it, an empty paragraph, what is after it.
+                    if (at.Start > para.Start) { at.InsertParagraphAfter(); at.Collapse(Word.WdCollapseDirection.wdCollapseEnd); }
+                    at.InsertParagraphBefore();
+                    para = at.Paragraphs[1].Range;
+                }
+                // Leave somewhere to type below it.
+                if (para.Paragraphs[1].Next() == null) para.InsertParagraphAfter();
+                para = para.Paragraphs[1].Range;
+                para.ListFormat.RemoveNumbers();
+                at = para;
+            }
+            var cc = doc.ContentControls.Add(Word.WdContentControlType.wdContentControlRichText, at);
+            cc.Tag = TagPrefix + pkg.LicenseId;
+            cc.Title = "RUDRM: " + pkg.Title;
+            return cc;
+        }
+
+        /// <summary>Shows the viewer's number on every page while a clip shows.</summary>
+        /// <param name="doc">The document.</param>
+        /// <remarks>Called by: SecureSettings().</remarks>
+        private void MarkPages(Word.Document doc)
+        {
+            var st = Find(doc);
+            if (st != null && st.ViewerNumber != null && PageMarks.Ensure(doc, st.ViewerNumber)) ClearUndo(doc);
         }
 
         /// <summary>
@@ -773,7 +865,10 @@ namespace Rudrm.WordAddIn
             cc.LockContents = false;
             try
             {
+                // Tables first: Word won't replace them with text.
+                while (cc.Range.Tables.Count > 0) cc.Range.Tables[1].Delete();
                 cc.Range.Text = text;
+                if (cc.Level == Word.WdContentControlLevel.wdContentControlLevelParagraph) cc.Range.ParagraphFormat.Reset();
                 // Start from the surrounding text's look, then format by character. Direct
                 // formatting only: nothing is pasted, nothing is linked.
                 cc.Range.Font.Reset();
@@ -862,6 +957,7 @@ namespace Rudrm.WordAddIn
         private void UpdateCapture(DocState st)
         {
             var protect = st.Clips.Values.Any(c => c.Showing);
+            if (!protect) PageMarks.Remove(st.Doc);
             foreach (Word.Window w in st.Doc.Windows)
             {
                 try

@@ -8,9 +8,11 @@
  * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
  */
 import { sign, verify } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
-  aesGcmDecrypt, certFingerprint, clipLease, decodeToken, deviceKeyFor, deviceSigned, fixture, http, lease, licenseSignerKey,
+  aesGcmDecrypt, certFingerprint, clipLease, decodeToken, deviceKeyFor, deviceSigned, fixture, FIXTURES, http, lease, licenseSignerKey,
 } from "../lib/drm.mjs";
 import { createContent, deviceId, expectStatus, getJson, psql, SLOW, sleep } from "./util";
 
@@ -226,6 +228,24 @@ describe("P7 clip grants (API level)", () => {
     const rw = await redeem(whole.data.grantId, { who: "bob" });
     const lw = await clipLease(dev, deviceKeyFor(), rw.data.licenseId, rw.data.segments.map((s: any) => s.segmentId), undefined, "bob");
     expect(lw.trim).toBeNull();
+  });
+
+  it("P7-101 a document's columns go along with the clip, text and pictures", async () => {
+    const png = readFileSync(join(FIXTURES, "test-image.png")).toString("base64");
+    const made = await http("alice", "POST", "/api/content", fixture("text-basic.json", {
+      title: "Columns to Word", contentType: "document", text: undefined, allowedTiers: ["D"], recipients: [],
+      html: `<p>above</p><div data-columns><div data-column><p><img src="data:image/png;base64,${png}"></p><p>one</p></div><div data-column><p>two</p></div></div>`,
+      policies: [{ tier: "D", canView: true, canClipWord: true }],
+    }));
+    expectStatus(made, 200);
+    const grant = await http("alice", "POST", "/api/clip", { contentId: made.data.id, tier: "D", targetApp: "word" });
+    expectStatus(grant, 200);
+    const r = await redeem(grant.data.grantId);
+    expectStatus(r, 200);
+    const places = (kind: string) => r.data.segments.filter((s: any) => s.kind === kind).map((s: any) => s.place?.slice(1));
+    expect(places("rich_text")).toEqual([undefined, [0, 2], [1, 2]]);
+    expect(places("image_tile").length).toBeGreaterThan(0);
+    expect(places("image_tile").every((p: any) => p[0] === 0 && p[1] === 2)).toBe(true);
   });
 
   it("P7-61 the clip routes need a person's cert as well as the device signature", async () => {

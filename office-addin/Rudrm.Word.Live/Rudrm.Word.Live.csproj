@@ -11,7 +11,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\Rudrm.Office.Core\*.cs" Exclude="..\Rudrm.Office.Core\AgentClient.cs;..\Rudrm.Office.Core\ProtectedClipForm.cs" LinkBase="Core" />
-    <Compile Include="..\Rudrm.Word\ClipManager.cs;..\Rudrm.Word\ClipStore.cs;..\Rudrm.Word\AddInLog.cs" LinkBase="Word" />
+    <Compile Include="..\Rudrm.Word\ClipManager.cs;..\Rudrm.Word\ClipStore.cs;..\Rudrm.Word\PageMarks.cs;..\Rudrm.Word\AddInLog.cs" LinkBase="Word" />
     <Reference Include="Microsoft.CSharp" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Web.Extensions" />

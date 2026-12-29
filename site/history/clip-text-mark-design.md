@@ -3,6 +3,9 @@
 Status: **built** (2026-12-27). Checked: `cargo test`, `p14-outlook.test.ts` (P14-09). Not yet run in real
 Word, PowerPoint or Outlook (P7-53, P7-54, P14-26).
 
+**Changed 2026-12-28 for Word** (user's decision): the number is at the top and bottom of every page
+(`Rudrm.Word/PageMarks.cs`), not in the text. PowerPoint and Outlook work as described here.
+
 ## Intent
 
 Text clipped into Word, PowerPoint or a protected email carries nothing that says who is looking at

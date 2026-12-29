@@ -227,6 +227,10 @@ office-addin/Rudrm.Office.Smoke/bin/Debug/net48/Rudrm.Office.Smoke.exe word
 
 ## The viewer line in clipped text
 
+Word shows it at the top and bottom of every page (`Rudrm.Word/PageMarks.cs`): the add-in sends
+`pageMarks` with `open`, and the agent answers with `viewerNumber` and leaves the text alone. The rest
+of this section is PowerPoint, Outlook and any add-in that doesn't ask.
+
 rudrm-agent adds "Shown to" and the viewer's 7-digit user number above a clip's text, before every
 fifth block and after it, so the add-ins show it without any code of their own. Inside a numbered list the mark ends
 an item instead, one short paragraph gets it in brackets on the same line, and a clip with only pictures gets none (the pictures are already watermarked). The

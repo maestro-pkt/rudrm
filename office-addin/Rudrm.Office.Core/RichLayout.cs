@@ -53,6 +53,18 @@ namespace Rudrm.Office
         public List<ClipMark> Marks = new List<ClipMark>();
         /// <summary>Set when Type is "picture": the stitched image (see PictureStitcher).</summary>
         public StitchedPicture Picture;
+        /// <summary>Its column in a side by side layout: layout number, column, how many columns;
+        /// or null.</summary>
+        public int[] Place;
+        /// <summary>Its table cell: table, row, column, columns spanned, rows spanned, header (1),
+        /// width in pixels; or null.</summary>
+        public int[] Cell;
+        /// <summary>"center", "right" or "justify"; null = left.</summary>
+        public string Align;
+        /// <summary>Indent steps.</summary>
+        public int Indent;
+        /// <summary>Line spacing in hundredths; 0 = the usual.</summary>
+        public int Spacing;
     }
 
     /// <summary>The marker a picture block takes up in the laid-out text (U+FFFC, object replacement).</summary>
@@ -144,15 +156,16 @@ namespace Rudrm.Office
         /// <param name="blocks">The clip's blocks in reading order.</param>
         /// <param name="blockSeparator">Inserted between blocks.</param>
         /// <param name="lineBreak">Replacement for newlines inside a block's text.</param>
+        /// <param name="orderedBefore">How many numbered items come right before these.</param>
         /// <returns>The joined text, its formatting runs, and picture placements.</returns>
         /// <remarks>Called by: Render() and the write and restore methods of both ClipManager
         /// classes, ProtectedClipForm.Render(), CoreTests and Rudrm.Office.Smoke.</remarks>
-        public static LaidOut Build(IList<ClipBlock> blocks, string blockSeparator, string lineBreak)
+        public static LaidOut Build(IList<ClipBlock> blocks, string blockSeparator, string lineBreak, int orderedBefore = 0)
         {
             var text = new StringBuilder();
             var runs = new List<FormatRun>();
             var pictures = new List<PicturePlacement>();
-            var ordered = 0; // position in the current run of "ordered" blocks
+            var ordered = orderedBefore; // position in the current run of "ordered" blocks
             for (var i = 0; i < blocks.Count; i++)
             {
                 var b = blocks[i];
@@ -285,6 +298,8 @@ namespace Rudrm.Office
             // different clips can't run together into the same string.
             foreach (var b in blocks)
             {
+                sb.Append(string.Join(",", b.Place ?? new int[0])).Append('/').Append(string.Join(",", b.Cell ?? new int[0])).Append('/')
+                  .Append(b.Align).Append('/').Append(b.Indent).Append('/').Append(b.Spacing).Append('\u0001');
                 if (b.Type == "picture")
                 {
                     // Hash of the stitched PNG: a renewal that returns the same pictures must not re-insert them.

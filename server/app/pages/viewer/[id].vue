@@ -510,8 +510,8 @@ let layerId: string | undefined;
 async function loadAnnotations() {
   const a = createAnnotator({
     leaseId: () => leaseId,
-    selection: selectedSegmentRange,
-    clearSelection: () => (shadow as any)?.getSelection?.()?.removeAllRanges(),
+    selection: () => selectedSegmentRange(false),
+    clearSelection: () => { setPicked(null); (shadow as any)?.getSelection?.()?.removeAllRanges(); },
     list: () => annotationList.value,
     readOnly: !viewPolicy.value?.canAnnotate,
     beforeMeasure: repage,
@@ -717,6 +717,8 @@ function layoutDocument() {
       b.ctx = c.getContext("2d");
       b.el = document.createElement("div");
       b.el.className = "pic";
+      const tiles = b.segs.map((t) => t.segmentIndex);
+      b.el.dataset.picture = `${Math.min(...tiles)}-${Math.max(...tiles)}`; // selectedSegmentRange()
       b.el.append(c);
     } else {
       b.el = document.createElement("p"); // replaced by the real block element once decrypted
@@ -725,7 +727,7 @@ function layoutDocument() {
     b.el.hidden = true; // until its first piece arrives
     root.appendChild(b.el);
   }
-  style.textContent += ".doc [hidden] { display: none !important; }";
+  style.textContent += ".doc [hidden] { display: none !important; } .pic.picked .pic-body { outline: 3px solid Highlight; outline-offset: -3px; }";
   shadow.append(style);
   const g = geometry.value;
   if (!g) {
@@ -1252,46 +1254,110 @@ function blockCopyShortcuts(e: KeyboardEvent) {
 }
 
 /**
- * Paragraph indexes covered by the user's selection inside the closed
- * shadow root, or null for "nothing selected" (= clip the whole item).
+ * The segments covered by the user's selection inside the closed shadow root, or
+ * null for "nothing selected" (= clip the whole item). A document's picture (music
+ * included) counts when the selection runs over it.
  * ShadowRoot.getSelection() is Chromium-only, which matches the supported
  * browsers (Chrome/Edge); elsewhere this falls back to the whole item.
- * Called by: openShare(), copyTo() and the annotator.
- * @returns segment indexes (inclusive) and offsets in UTF-16 units
+ * Called by: openShare(), copyTo() and, for text only, the annotator.
+ * @param pictures false to leave pictures out
+ * @returns segment indexes (inclusive) and offsets in UTF-16 units (0 to 1 for a picture)
  */
-function selectedSegmentRange(): { startIndex: number; endIndex: number; startOffset: number; endOffset: number } | null {
-  const sel = (shadow as any)?.getSelection?.() as Selection | null | undefined;
-  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
-  // Where a selection end sits: which segment (the element carrying its
-  // index - text items render <p>, documents headings, list items, quotes
-  // and code blocks too; image canvases carry none) and how far into its
-  // text. The scrambled font maps one character to one PUA character, so a
-  // DOM offset is the same offset in the plaintext (UTF-16 code units).
-  const point = (node: Node | null, offset: number): { index: number; offset: number } | null => {
-    const el = node instanceof Element ? node : node?.parentElement;
-    const seg = el?.closest?.("[data-segment-index]") as HTMLElement | null | undefined;
-    if (!seg || !node) return null;
-    const r = document.createRange();
-    r.setStart(seg, 0);
-    r.setEnd(node, offset);
-    return { index: Number(seg.dataset.segmentIndex), offset: r.toString().length };
-  };
-  const a = point(sel.anchorNode, sel.anchorOffset);
-  const b = point(sel.focusNode, sel.focusOffset);
-  if (!a || !b) return null;
-  const [first, last] = a.index < b.index || (a.index === b.index && a.offset <= b.offset) ? [a, b] : [b, a];
-  if (first.index === last.index && first.offset === last.offset) return null;
-  // A triple-click ends at offset 0 of the next block; that block isn't selected.
-  if (last.offset === 0 && last.index > first.index) {
-    const prev = [...(shadow as any).querySelectorAll("[data-segment-index]")]
-      .filter((el: HTMLElement) => Number(el.dataset.segmentIndex) < last.index && Number(el.dataset.segmentIndex) >= first.index)
-      .pop() as HTMLElement | undefined;
-    if (prev) {
-      last.index = Number(prev.dataset.segmentIndex);
-      last.offset = prev.textContent?.length ?? 0;
-    }
+function selectedSegmentRange(pictures = true): { startIndex: number; endIndex: number; startOffset: number; endOffset: number } | null {
+  if (!textBody) return null;
+  let range = pictures && picked?.startContainer.isConnected ? picked : null;
+  if (!range) {
+    const sel = (shadow as any)?.getSelection?.() as Selection | null | undefined;
+    if (!sel?.anchorNode || !sel.focusNode || sel.isCollapsed) return null;
+    range = document.createRange();
+    range.setStart(sel.anchorNode, sel.anchorOffset);
+    range.setEnd(sel.focusNode, sel.focusOffset);
+    if (range.collapsed) range.setStart(sel.focusNode, sel.focusOffset), range.setEnd(sel.anchorNode, sel.anchorOffset); // dragged backwards
   }
-  return { startIndex: first.index, endIndex: last.index, startOffset: first.offset, endOffset: last.offset };
+  // The scrambled font maps one character to one PUA character, so a DOM offset
+  // is the same offset in the plaintext (UTF-16 code units).
+  const offsetIn = (el: HTMLElement, node: Node, offset: number) => {
+    const r = document.createRange();
+    r.setStart(el, 0);
+    r.setEnd(node, offset);
+    return r.toString().length;
+  };
+  let found: { startIndex: number; endIndex: number; startOffset: number; endOffset: number } | null = null;
+  for (const el of textBody.querySelectorAll<HTMLElement>("[data-segment-index], [data-picture]")) {
+    if (!range.intersectsNode(el)) continue;
+    let part;
+    if (el.dataset.picture) {
+      const at = [...el.childNodes].indexOf(el.querySelector(".pic-body")!);
+      if (!pictures || range.comparePoint(el, at) !== 0 || range.comparePoint(el, at + 1) !== 0) continue;
+      const [first, last] = el.dataset.picture.split("-").map(Number) as [number, number];
+      part = { startIndex: first, endIndex: last, startOffset: 0, endOffset: 1 };
+    } else {
+      const index = Number(el.dataset.segmentIndex);
+      const from = el.contains(range.startContainer) ? offsetIn(el, range.startContainer, range.startOffset) : 0;
+      const to = el.contains(range.endContainer) ? offsetIn(el, range.endContainer, range.endOffset) : el.textContent!.length;
+      // Only touched: a triple-click ends at the start of the next block.
+      if (to <= from) continue;
+      part = { startIndex: index, endIndex: index, startOffset: from, endOffset: to };
+    }
+    found = found ? { ...found, endIndex: part.endIndex, endOffset: part.endOffset } : part;
+  }
+  return found;
+}
+
+// Chrome can't hold a selection that starts or ends on a canvas: it moves that end to the
+// nearest text. So a drag with an end on a picture, or a click on one, is kept here as well,
+// and its pictures are outlined. The browser's own selection still shows the text part.
+let picked: Range | null = null;
+let dragging: { picture: HTMLElement | null } | null = null;
+
+/** Called by: the handlers below, and the annotator when it uses up the selection. */
+function setPicked(range: Range | null) {
+  picked = range;
+  for (const pic of textBody?.querySelectorAll<HTMLElement>("[data-picture]") ?? []) {
+    pic.classList.toggle("picked", !!range?.intersectsNode(pic));
+  }
+}
+
+/** Called by: mousedown on the page. The annotation tools prevent the default, and own that drag. */
+function startSelecting(e: MouseEvent) {
+  const at = shadow?.elementFromPoint(e.clientX, e.clientY);
+  if (e.button !== 0 || !at || !textHost.value?.contains(e.target as Node)) return; // the toolbar keeps the selection
+  setPicked(null);
+  if (!e.defaultPrevented && !e.shiftKey) dragging = { picture: pictureAt(e) };
+}
+
+/** The picture under the mouse, or null. Called by: startSelecting(), selectPictures(). */
+function pictureAt(e: MouseEvent): HTMLElement | null {
+  const el = shadow?.elementFromPoint(e.clientX, e.clientY);
+  return el?.matches(".pic-body") ? el.closest<HTMLElement>("[data-picture]") : null;
+}
+
+/** Called by: mousemove and mouseup on the page. Waits until the browser has moved its own selection. */
+function selectPictures(e: MouseEvent) {
+  const drag = dragging;
+  if (e.type === "mouseup") dragging = null;
+  if (!drag) return;
+  const over = pictureAt(e);
+  setTimeout(() => {
+    if (!drag.picture && !over) return setPicked(null);
+    const sel = (shadow as any)?.getSelection?.() as Selection | null | undefined;
+    const from = drag.picture ?? sel?.anchorNode;
+    const to = over ?? sel?.focusNode ?? drag.picture;
+    if (!from?.isConnected || !to?.isConnected) return;
+    const range = document.createRange();
+    const backwards = !!(from.compareDocumentPosition(to) & Node.DOCUMENT_POSITION_PRECEDING);
+    const [first, last] = backwards ? [to, from] : [from, to];
+    if (first === drag.picture || first === over) range.setStartBefore(first);
+    else range.setStart(first, backwards ? sel!.focusOffset : sel!.anchorOffset);
+    if (last === drag.picture || last === over) range.setEndAfter(last);
+    else range.setEnd(last, backwards ? sel!.anchorOffset : sel!.focusOffset);
+    setPicked(range);
+  });
+}
+
+/** Selecting with the keyboard replaces picked pictures. Called by: keydown on the page. */
+function onSelectionKey(e: KeyboardEvent) {
+  if ((e.shiftKey && /^(Arrow|Home|End|Page)/.test(e.key)) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a")) setPicked(null);
 }
 
 /**
@@ -1501,6 +1567,10 @@ function removeListeners() {
   document.removeEventListener("copy", blockEvent);
   document.removeEventListener("cut", blockEvent);
   document.removeEventListener("dragstart", blockEvent);
+  document.removeEventListener("mousedown", startSelecting);
+  document.removeEventListener("mousemove", selectPictures);
+  document.removeEventListener("mouseup", selectPictures);
+  document.removeEventListener("keydown", onSelectionKey);
   document.removeEventListener("contextmenu", blockEvent);
   document.removeEventListener("keydown", blockCopyShortcuts);
 }
@@ -1661,6 +1731,10 @@ onMounted(async () => {
       document.addEventListener("copy", blockEvent);
       document.addEventListener("cut", blockEvent);
       document.addEventListener("dragstart", blockEvent);
+      document.addEventListener("mousedown", startSelecting);
+      document.addEventListener("mousemove", selectPictures);
+      document.addEventListener("mouseup", selectPictures);
+      document.addEventListener("keydown", onSelectionKey);
       document.addEventListener("contextmenu", blockEvent);
       document.addEventListener("keydown", blockCopyShortcuts);
     });

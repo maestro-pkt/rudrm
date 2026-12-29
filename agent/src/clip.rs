@@ -87,6 +87,20 @@ pub struct PackageSegment {
     /// The tile's height.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height: Option<u32>,
+    /// In a side by side layout: `[layout, column, how many columns]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Place>,
+}
+
+/// Where a block sits in a column layout: `[layout number, column, how many columns]`.
+type Place = [u32; 3];
+
+/// A place the add-ins can lay out: a column of a two or three column layout.
+/// The package comes back from the document, so it is checked on every open.
+///
+/// Called by: open() and add_tile().
+fn valid_place(place: Option<Place>) -> Option<Place> {
+    place.filter(|[_, column, count]| (2..=3).contains(count) && column < count)
 }
 
 /// One picture of the clip: its tiles, in the order stored.
@@ -97,6 +111,9 @@ pub struct Picture {
     pub index: u32,
     /// The pieces the picture was cut into.
     pub tiles: Vec<PictureTile>,
+    /// Its column, in a side by side layout.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<Place>,
 }
 
 /// A PNG tile (base64) and its place in the picture.
@@ -136,13 +153,32 @@ pub struct OpenedClip {
     pub paragraphs: Vec<Paragraph>,
     /// Decrypted pictures (tiles grouped per picture).
     pub pictures: Vec<Picture>,
+    /// The number the add-in must show at the top and bottom of every page. Only for an add-in that
+    /// asked with `pageMarks`; for any other the text already carries it (add_viewer_lines()).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub viewer_number: Option<String>,
 }
 
 /// One block of the clip. `kind` is the document block type (`p title subtitle h1..h6 intense character dialogue direction lyric scene song bullet ordered
 /// quote code`; plain-text items are all `p`); `marks` are `(start, end, flag)` over UTF-16
 /// offsets of `text`, flag one of `b i u s c`.
-#[derive(Serialize, Debug)]
+#[derive(Serialize, Debug, Default)]
 pub struct Paragraph {
+    /// Its column, in a side by side layout.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<Place>,
+    /// Alignment: `center`, `right` or `justify`; left when absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub align: Option<String>,
+    /// Indent steps, 1 to 8.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub indent: Option<u64>,
+    /// Line spacing in hundredths (150 = one and a half).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spacing: Option<u64>,
+    /// Its table cell: `[table, row, column, columns spanned, rows spanned, header, width in px]`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cell: Option<[u32; 7]>,
     /// Reading-order index of this block.
     pub index: u32,
     /// Decrypted text of this block (snippet-trimmed).
@@ -315,7 +351,7 @@ pub async fn redeem(api: &DeviceApi, grant_id: &str) -> Result<ClipPackage, Stri
 /// # Errors
 /// `Err` if the lease is refused (revoked, expired, out of window), the
 /// device signature is rejected, or a key does not unwrap.
-pub async fn open(api: &DeviceApi, state: &ClipState, pkg: &ClipPackage) -> Result<OpenedClip, String> {
+pub async fn open(api: &DeviceApi, state: &ClipState, pkg: &ClipPackage, page_marks: bool) -> Result<OpenedClip, String> {
     let segment_ids: Vec<String> = pkg.segments.iter().map(|s| s.segment_id.clone()).collect();
     // Lock, look up, copy the value out; the lock is released at the end of this
     // statement. `unwrap` here only fails if another thread crashed while holding it.
@@ -348,7 +384,9 @@ pub async fn open(api: &DeviceApi, state: &ClipState, pkg: &ClipPackage) -> Resu
         if seg.kind == "image_tile" {
             add_tile(&mut pictures, seg, plain).map_err(|e| format!("segment {}: {e}", seg.index))?;
         } else {
-            paragraphs.push(segment_block(seg.index, &seg.kind, plain).map_err(|e| format!("segment {}: {e}", seg.index))?);
+            let mut block = segment_block(seg.index, &seg.kind, plain).map_err(|e| format!("segment {}: {e}", seg.index))?;
+            block.place = valid_place(seg.place);
+            paragraphs.push(block);
         }
     }
     let mut pictures: Vec<Picture> = pictures.into_iter().map(|(_, p)| p).collect();
@@ -359,7 +397,13 @@ pub async fn open(api: &DeviceApi, state: &ClipState, pkg: &ClipPackage) -> Resu
     }
     // After the cut, so a snippet's offsets still count the original paragraphs.
     add_footnotes(&mut paragraphs);
-    add_viewer_lines(&mut paragraphs, &mut pictures, lease.user_number.as_deref())?;
+    // Word shows the number at the top and bottom of every page itself, when it says it can.
+    let viewer_number = if page_marks {
+        Some(viewer_number(lease.user_number.as_deref())?.to_owned())
+    } else {
+        add_viewer_lines(&mut paragraphs, &mut pictures, lease.user_number.as_deref())?;
+        None
+    };
     state.last_lease.lock().unwrap().insert(pkg.license_id.clone(), lease.lease_id.clone());
     Ok(OpenedClip {
         license_id: pkg.license_id.clone(),
@@ -368,6 +412,7 @@ pub async fn open(api: &DeviceApi, state: &ClipState, pkg: &ClipPackage) -> Resu
         expires_at: lease.expires_at,
         paragraphs,
         pictures,
+        viewer_number,
     })
 }
 
@@ -419,7 +464,7 @@ fn add_tile(pictures: &mut Vec<(Option<i64>, Picture)>, seg: &PackageSegment, pn
     let tile = PictureTile { left, top, width, height, png: B64.encode(png) };
     match pictures.iter_mut().find(|(block, _)| *block == seg.block) {
         Some((_, p)) => p.tiles.push(tile),
-        None => pictures.push((seg.block, Picture { index: seg.index, tiles: vec![tile] })),
+        None => pictures.push((seg.block, Picture { index: seg.index, tiles: vec![tile], place: valid_place(seg.place) })),
     }
     Ok(())
 }
@@ -445,15 +490,13 @@ const INLINE_VIEWER_MARK_MAX: usize = 200;
 /// # Errors
 /// `Err` if the server sent no 7-digit number: a clip is not shown without its line.
 fn add_viewer_lines(paragraphs: &mut Vec<Paragraph>, pictures: &mut [Picture], user_number: Option<&str>) -> Result<(), String> {
-    let number = user_number
-        .filter(|n| n.len() == 7 && n.bytes().all(|b| b.is_ascii_digit()))
-        .ok_or("the server sent no viewer number; update the RUDRM server")?;
+    let number = viewer_number(user_number)?;
     if paragraphs.is_empty() {
         return Ok(());
     }
     let text = format!("Shown to {number}");
     // Italic over the whole mark; offsets are UTF-16 units, and the mark is ASCII.
-    let line = |index| Paragraph { index, kind: "p".into(), marks: vec![(0, text.len(), "i".into())], text: text.clone(), notes: Vec::new() };
+    let line = |index| Paragraph { index, kind: "p".into(), marks: vec![(0, text.len(), "i".into())], text: text.clone(), notes: Vec::new(), ..Default::default() };
     let append = |block: &mut Paragraph, separator: &str, mark: &str| {
         let start = block.text.encode_utf16().count() + separator.len();
         block.text = format!("{}{separator}{mark}", block.text);
@@ -506,7 +549,7 @@ fn add_viewer_lines(paragraphs: &mut Vec<Paragraph>, pictures: &mut [Picture], u
 fn segment_block(index: u32, kind: &str, plain: Vec<u8>) -> Result<Paragraph, String> {
     let text = String::from_utf8(plain).map_err(|_| "not UTF-8 text".to_string())?;
     match kind {
-        "text_paragraph" => Ok(Paragraph { index, text, kind: "p".into(), marks: Vec::new(), notes: Vec::new() }),
+        "text_paragraph" => Ok(Paragraph { index, text, kind: "p".into(), marks: Vec::new(), notes: Vec::new(), ..Default::default() }),
         "rich_text" => {
             let v: Value = serde_json::from_str(&text).map_err(|_| "rich_text block is not JSON".to_string())?;
             let t = v.get("t").and_then(Value::as_str).ok_or_else(|| "rich_text block has no text".to_string())?;
@@ -532,10 +575,43 @@ fn segment_block(index: u32, kind: &str, plain: Vec<u8>) -> Result<Paragraph, St
                 .flatten()
                 .filter_map(|n| Some((n.get(0)?.as_u64()? as usize, n.get(1)?.as_str()?.to_owned())))
                 .collect();
-            Ok(Paragraph { index, text: t.to_owned(), kind: block.to_owned(), marks, notes })
+            // Layout settings; anything out of range is dropped, as for marks.
+            let a = v.get("a");
+            let set = |key| a.and_then(|a| a.get(key));
+            Ok(Paragraph {
+                index,
+                text: t.to_owned(),
+                kind: block.to_owned(),
+                marks,
+                notes,
+                place: None,
+                align: set("al").and_then(Value::as_str).filter(|v| ["center", "right", "justify"].contains(v)).map(str::to_owned),
+                indent: set("in").and_then(Value::as_u64).filter(|n| (1..=8).contains(n)),
+                spacing: set("lh").and_then(Value::as_f64).filter(|n| (1.0..=3.0).contains(n)).map(|n| (n * 100.0).round() as u64),
+                cell: set("cell").and_then(|c| serde_json::from_value(c.clone()).ok()).filter(valid_cell),
+            })
         }
         other => Err(format!("a {other} segment can't be clipped")),
     }
+}
+
+/// A table cell of a size the server's own limits allow (server/utils/document.ts).
+///
+/// Called by: segment_block().
+fn valid_cell(cell: &[u32; 7]) -> bool {
+    let [_, row, column, columns, rows, ..] = *cell;
+    row < 10_000 && column < 10_000 && (1..=100).contains(&columns) && (1..=10_000).contains(&rows)
+}
+
+/// The viewer's number, if the server sent a well-formed one.
+///
+/// Called by: open() and add_viewer_lines().
+///
+/// # Errors
+/// `Err` if there is none: a clip is not shown without it.
+fn viewer_number(sent: Option<&str>) -> Result<&str, String> {
+    sent.filter(|n| n.len() == 7 && n.bytes().all(|b| b.is_ascii_digit()))
+        .ok_or_else(|| "the server sent no viewer number; update the RUDRM server".into())
 }
 
 /// The block types the add-ins can format.
@@ -638,7 +714,7 @@ mod tests {
     /// Text blocks 0.. of the given kinds.
     fn blocks(kinds: &[&str]) -> Vec<Paragraph> {
         kinds.iter().enumerate()
-            .map(|(i, k)| Paragraph { index: i as u32, text: format!("t{i}"), kind: k.to_string(), marks: Vec::new(), notes: Vec::new() })
+            .map(|(i, k)| Paragraph { index: i as u32, text: format!("t{i}"), kind: k.to_string(), marks: Vec::new(), notes: Vec::new(), ..Default::default() })
             .collect()
     }
 
@@ -726,7 +802,7 @@ mod tests {
     #[test]
     fn viewer_lines_keep_pictures_in_order() {
         let mut p = blocks(&["p"]);
-        let mut pics = [Picture { index: 1, tiles: Vec::new() }];
+        let mut pics = [Picture { index: 1, tiles: Vec::new(), place: None }];
         add_viewer_lines(&mut p, &mut pics, Some("4821093")).unwrap();
         assert_eq!(lines(&p), [0, 2]);
         assert_eq!((p[1].index, pics[0].index), (1, 3));
@@ -753,7 +829,7 @@ mod tests {
 
     #[test]
     fn viewer_lines_skip_a_clip_without_text() {
-        let mut pics = [Picture { index: 0, tiles: Vec::new() }];
+        let mut pics = [Picture { index: 0, tiles: Vec::new(), place: None }];
         let mut p = Vec::new();
         add_viewer_lines(&mut p, &mut pics, Some("4821093")).unwrap();
         assert!(p.is_empty());
@@ -769,6 +845,19 @@ mod tests {
     }
 
     /// Plain and rich text come through; bad bytes and picture tiles are refused.
+    #[test]
+    fn layout_settings_reach_the_add_in_and_bad_ones_are_dropped() {
+        let block = |a: &str| segment_block(0, "rich_text", format!(r#"{{"b":"p","t":"x","m":[],"a":{a}}}"#).into_bytes()).unwrap();
+        let good = block(r#"{"al":"center","in":2,"lh":1.5,"cell":[1,0,2,1,1,1,120]}"#);
+        assert_eq!((good.align.as_deref(), good.indent, good.spacing), (Some("center"), Some(2), Some(150)));
+        assert_eq!(good.cell, Some([1, 0, 2, 1, 1, 1, 120]));
+        let bad = block(r#"{"al":"<w:p>","in":99,"lh":-1,"cell":[1,0,0,5000,1,0,0]}"#);
+        assert_eq!((bad.align, bad.indent, bad.spacing, bad.cell), (None, None, None, None));
+        assert_eq!(valid_place(Some([4, 2, 3])), Some([4, 2, 3]));
+        assert_eq!(valid_place(Some([4, 3, 3])), None);
+        assert_eq!(valid_place(Some([4, 0, 90])), None);
+    }
+
     #[test]
     fn segment_block_handles_each_kind() {
         let plain = segment_block(4, "text_paragraph", b"Plain para".to_vec()).unwrap();
@@ -802,6 +891,7 @@ mod tests {
         PackageSegment {
             segment_id: format!("s{index}"), index, kind: "image_tile".into(), ciphertext: String::new(),
             block, left: Some(left), top: Some(top), width: Some(512), height: Some(512),
+            place: None,
         }
     }
 
@@ -846,7 +936,7 @@ mod tests {
     #[test]
     fn apply_trim_keeps_only_the_selection() {
         let ps = |v: &[(u32, &str)]| {
-            v.iter().map(|(i, t)| Paragraph { index: *i, text: t.to_string(), kind: "p".into(), marks: Vec::new(), notes: Vec::new() }).collect::<Vec<_>>()
+            v.iter().map(|(i, t)| Paragraph { index: *i, text: t.to_string(), kind: "p".into(), marks: Vec::new(), notes: Vec::new(), ..Default::default() }).collect::<Vec<_>>()
         };
         let texts = |v: &Vec<Paragraph>| v.iter().map(|p| p.text.clone()).collect::<Vec<_>>();
         // Inside one paragraph.
@@ -874,17 +964,18 @@ mod tests {
             kind: "h2".into(),
             marks: vec![(8, 16, "b".into()), (22, 29, "i".into())],
             notes: Vec::new(),
+            ..Default::default()
         }];
         apply_trim(&mut v, Trim { start_index: 2, start_offset: 8, end_index: 2, end_offset: 21 });
         assert_eq!(v[0].text, "rose 12% this");
         assert_eq!(v[0].kind, "h2");
         assert_eq!(v[0].marks, [(0, 8, "b".to_string())]); // italic fell outside the cut
         // A mark crossing the cut is clipped; offsets past the end clamp.
-        let mut w = vec![Paragraph { index: 0, text: "abcdef".into(), kind: "p".into(), marks: vec![(1, 5, "u".into())], notes: Vec::new() }];
+        let mut w = vec![Paragraph { index: 0, text: "abcdef".into(), kind: "p".into(), marks: vec![(1, 5, "u".into())], notes: Vec::new(), ..Default::default() }];
         apply_trim(&mut w, Trim { start_index: 0, start_offset: 3, end_index: 0, end_offset: 99 });
         assert_eq!((w[0].text.as_str(), w[0].marks.clone()), ("def", vec![(0, 2, "u".to_string())]));
         // Marks are UTF-16 offsets: after an emoji (2 units) the next mark starts at 2.
-        let mut e = vec![Paragraph { index: 0, text: "😀bc".into(), kind: "p".into(), marks: vec![(2, 4, "b".into())], notes: Vec::new() }];
+        let mut e = vec![Paragraph { index: 0, text: "😀bc".into(), kind: "p".into(), marks: vec![(2, 4, "b".into())], notes: Vec::new(), ..Default::default() }];
         apply_trim(&mut e, Trim { start_index: 0, start_offset: 2, end_index: 0, end_offset: 99 });
         assert_eq!((e[0].text.as_str(), e[0].marks.clone()), ("bc", vec![(0, 2, "b".to_string())]));
     }
