@@ -75,7 +75,7 @@ each:
 ![The four sample files under Shared with me](/try/rudrm-samples.jpg)
 
 ::: details Watch: finding and reading the samples
-<video controls muted playsinline preload="metadata" src="/try/video/walk-inbox.webm" aria-label="Opening Shared with me and seeing the four samples" style="width:100%"></video>
+<video controls muted playsinline preload="metadata" src="/try/video/walk-samples.webm" aria-label="Opening Shared with me and seeing the four samples" style="width:100%"></video>
 
 **The musical**, with its contents list:
 

@@ -7,16 +7,19 @@ Each person who signs in to a demo for the first time is given the sample owner'
    password. Note the address it shows.
 2. In `deploy/.env` set `DEMO_SAMPLE_OWNER=<that address>` (beside `DEMO_ENROLL_DOMAIN`), then
    `docker compose up -d` from `deploy/`.
-3. From the repository's root, post the files. The first request also adds the owner as a person:
+3. Node can't read the portal's `.p12`, so turn it into PEM files (OpenSSL 3.5 or later), then post
+   the files from the repository's root (Node 24.7 or later). The first request also adds the owner
+   as a person:
 
    ```sh
    read -rs PFX_PASSPHRASE && export PFX_PASSPHRASE
-   docker run --rm -e PFX_PASSPHRASE -v "$PWD:/repo:ro" -v /path/to/hr.p12:/hr.p12:ro node:24 \
-     node /repo/deploy/demo/seed-samples.mjs --server https://example.rudrm.org --pfx /hr.p12
+   openssl pkcs12 -in hr.p12 -passin env:PFX_PASSPHRASE -nokeys -clcerts -out hr.crt
+   openssl pkcs12 -in hr.p12 -passin env:PFX_PASSPHRASE -nocerts -nodes -out hr.key
+   node deploy/demo/seed-samples.mjs --server https://example.rudrm.org --cert hr.crt --key hr.key
    ```
 
-If Node can't read the `.p12`, give `--cert` and `--key` PEM files instead. If the server's
-certificate comes from a CA that Node doesn't know, add `--ca <file>`.
+   `hr.key` is not encrypted: delete it when the script has finished. If the server's certificate
+   comes from a CA that Node doesn't know, add `--ca <file>`.
 
 Running it again adds only what is missing. To change a sample, delete it under **My content** (as
 the owner) and run the script again. The items last five years; the certificate is only needed
