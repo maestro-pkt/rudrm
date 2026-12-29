@@ -47,10 +47,10 @@ RUDRM signs you in with a certificate instead of a password ([why](#why-a-certif
 Open [pki-login.rudrm.org/me](https://pki-login.rudrm.org/me). Your browser asks which certificate
 to use: pick the one with your made-up address.
 
-**You should see** your certificate. If the browser didn't ask, it isn't installed: go back to
+**You should see** "Yay, your certificate works!", with the serial number and expiry date. If the browser didn't ask, it isn't installed: go back to
 step 1.
 
-![The portal showing your certificate](/try/portal-me.jpg)
+![The portal saying the certificate works](/try/portal-works.jpg)
 
 ## Step 3: Sign in to RUDRM
 
@@ -91,9 +91,9 @@ each:
 
 **The research paper:**
 
-![The research paper](/try/sample-paper.jpg)
+![The research paper](/try/sample-paper-pages.jpg)
 
-<video controls muted playsinline preload="metadata" src="/try/video/walk-paper.webm" aria-label="Reading the research paper" style="width:100%"></video>
+<video controls muted playsinline preload="metadata" src="/try/video/walk-paper-pages.webm" aria-label="Reading the research paper" style="width:100%"></video>
 
 **The draft agreement:**
 
