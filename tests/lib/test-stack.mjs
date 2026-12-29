@@ -258,6 +258,12 @@ export function downTestStack() {
   compose(["down"]);
 }
 
+/** `--rebuild`: put the working tree's server code into the running stack. Its image holds the source, so a restart alone keeps the old code. */
+function rebuildApp() {
+  compose(["build", "nuxt-mtls"]);
+  restartApp();
+}
+
 /** `npm run test:stack`: bring the stack up by hand, saying what it is doing (a first build takes minutes). */
 function upByHand() {
   if (process.env.DRM_MANAGED === "1") {
@@ -287,7 +293,10 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     else if (args.length === 1 && args[0] === "--down") {
       downTestStack();
       process.stdout.write("test stack stopped (data kept in deploy/data-test; delete it and pki/out-test for a fresh stack)\n");
-    } else throw new Error("usage: node lib/test-stack.mjs [--provision | --down]   (no option: bring the stack up)");
+    } else if (args.length === 1 && args[0] === "--rebuild") {
+      rebuildApp();
+      process.stdout.write("test stack rebuilt and listening\n");
+    } else throw new Error("usage: node lib/test-stack.mjs [--provision | --down | --rebuild]   (no option: bring the stack up)");
   } catch (e) {
     process.stderr.write(`${e.message}\n`);
     process.exitCode = 1;

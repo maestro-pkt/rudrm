@@ -23,6 +23,7 @@ Manage the test stack by hand (same implementation the suites use):
 
 ```sh
 npm run test:stack   # build PKI if needed, up, migrate, seed
+node lib/test-stack.mjs --rebuild   # after changing server/: its image holds the source
 npm run test:down    # stop it (data kept; delete deploy/data-test and pki/out-test for a fresh stack)
 .\test-stack.ps1 -Down -Volumes   # stop and delete the test data directory (PowerShell)
 ```
