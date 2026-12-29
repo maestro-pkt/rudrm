@@ -46,6 +46,9 @@ export const PAGE_STYLE = `
 .pg-flow blockquote, .pg-flow pre, .pg-flow .table,
 .pg-flow .tableWrapper, .pg-flow .pic, .pg-flow .pg-cols, .pg-flow > img { margin: 0 0 0.8em; }
 ${COLUMN_STYLE}
+/* A grid or scrolling box keeps clear of floats, so at a page break it would be squeezed into the
+   width beside the zero-width spacer, a column thousands of pixels tall. At full width it moves down. */
+.pg-flow > .table, .pg-flow > .tableWrapper, .pg-flow > .pg-cols { box-sizing: border-box; width: 100%; }
 .pg-flow h1 { font-size: 1.8em; line-height: 1.25; }
 .pg-flow h2 { font-size: 1.4em; line-height: 1.6; }
 .pg-flow h3 { font-size: 1.15em; line-height: 1.6; }

@@ -1017,6 +1017,7 @@ of the drafting (comments, suggestions, deleted words) reaches the protected ite
 | P21-20 | By hand: clip a formatted document with footnotes into real Word and PowerPoint | Not yet run |
 | P21-21 | By hand: print preview of a paged item with an approved print request | Not yet run |
 | P21-22 | In the viewer, dragging over a picture or a line of music selects it, alone or with the text around it, and **Copy to** and **Share selection** cover what is selected | `npm run test:e2e` |
+| P21-23 | By hand: a paged document with a table (or columns) that falls across a page break shows it whole on the next page, with no blank pages | Not yet run |
 
 ## Reset and cleanup
 
