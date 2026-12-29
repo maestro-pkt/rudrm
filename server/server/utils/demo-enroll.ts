@@ -6,11 +6,14 @@
  * domain must be one the PKI's demo mode makes addresses in, and nothing of
  * value may be on the server. Called by middleware/mtls.ts for a certificate
  * that isn't enrolled, after the issuer and CRL checks.
+ *
+ * DEMO_SAMPLE_OWNER (optional) names a person whose items are the demo's sample
+ * files: each newcomer is made a recipient of all of them (deploy/demo/).
  */
 import type { X509Certificate } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq, gt, isNull, lte } from "drizzle-orm";
 import { db } from "../db/index.ts";
-import { certs, users } from "../db/schema.ts";
+import { certs, content, contentRecipients, users } from "../db/schema.ts";
 import { appendAudit } from "./audit.ts";
 import { checkUserCertificate, EMAIL_RE } from "./user-certs.ts";
 import { insertUserWithNumber } from "./user-number.ts";
@@ -24,6 +27,33 @@ function demoEmail(cert: X509Certificate): string | undefined {
   if (!domain) return undefined;
   const cn = cert.subject.split("\n").find((l) => l.startsWith("CN="))?.slice(3).toLowerCase();
   return cn && EMAIL_RE.test(cn) && cn.endsWith(`@${domain}`) ? cn : undefined;
+}
+
+/**
+ * Addresses every open item of DEMO_SAMPLE_OWNER's to a newcomer: on all the
+ * item's tiers, with its own lease time. Unset or unknown, nothing happens.
+ * Called by: demoEnroll(), in its transaction.
+ */
+async function addressSamples(userId: string, tx: Parameters<Parameters<typeof db.transaction>[0]>[0]): Promise<void> {
+  const email = process.env.DEMO_SAMPLE_OWNER?.trim().toLowerCase();
+  if (!email) return;
+  const [owner] = await tx.select({ id: users.id }).from(users).where(and(eq(users.email, email), eq(users.status, "active"))).limit(1);
+  if (!owner) return;
+  const now = new Date();
+  const items = await tx
+    .select({ id: content.id, tiers: content.allowedTiers, ttl: content.leaseTtlDefaultSeconds })
+    .from(content)
+    .where(and(eq(content.createdBy, owner.id), eq(content.status, "active"), isNull(content.deletedAt), lte(content.notBefore, now), gt(content.notAfter, now)));
+  for (const item of items) {
+    await tx.insert(contentRecipients).values({
+      contentId: item.id,
+      userId,
+      allowedTiers: item.tiers,
+      leaseTtlOverrideSeconds: item.ttl,
+      addressedBy: owner.id,
+    });
+    await appendAudit("content.updated", null, item.id, { changed: ["recipients"], userId, demo: true }, tx);
+  }
 }
 
 /**
@@ -66,6 +96,7 @@ export async function demoEnroll(cert: X509Certificate): Promise<void> {
         serial: check.info.serialNumber,
         notAfter: check.info.notAfter.toISOString(),
       }, tx);
+      await addressSamples(user.id, tx);
     });
   } catch (err) {
     if (!isDuplicate(err)) throw err;

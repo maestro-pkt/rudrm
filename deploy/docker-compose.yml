@@ -155,6 +155,8 @@ services:
       # A public demo only: anyone with a certificate for an address in this domain
       # is added as a person the first time they sign in. Leave unset otherwise.
       DEMO_ENROLL_DOMAIN: ${DEMO_ENROLL_DOMAIN:-}
+      # With it: the address of the person whose items each newcomer receives (deploy/demo/).
+      DEMO_SAMPLE_OWNER: ${DEMO_SAMPLE_OWNER:-}
       # Optional analytics on the pages of a public site (server/plugins/analytics.ts). Leave unset otherwise.
       ANALYTICS_SCRIPT: ${ANALYTICS_SCRIPT:-}
       ANALYTICS_ORIGINS: ${ANALYTICS_ORIGINS:-}

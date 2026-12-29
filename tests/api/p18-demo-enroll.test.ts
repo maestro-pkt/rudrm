@@ -13,6 +13,7 @@ import { expectStatus, psql } from "./util.ts";
 /** Marks this run's people. */
 const run = randomBytes(4).toString("hex");
 const DEMO = "demo.rudrm.test"; // as docker-compose.test.yml sets it
+const OWNER = `samples@${DEMO}`; // its DEMO_SAMPLE_OWNER
 /** The extra CAs; see addIssuers(). */
 let extra: Awaited<ReturnType<typeof addIssuers>>;
 /** The next serial: each certificate gets its own. */
@@ -62,5 +63,44 @@ describe("P18 demo enrollment", () => {
     expect(await session(issue(email))).toBe(200);
     expectStatus(await http(issue(email), "GET", "/api/me/certs"), 401, "not enrolled");
     expectStatus(await http(issue(`cy-${run}@${DEMO}`, "services"), "GET", "/api/me/certs"), 401, "not from a user CA");
+  });
+
+  it("P18-04 gives a newcomer the sample owner's open items, and no one else's", async () => {
+    // A certificate from an earlier run isn't this one: start the owner afresh.
+    const old = psql(`select id from users where email = '${OWNER}'`).trim();
+    const owner = issue(OWNER);
+    if (old) {
+      expectStatus(await http("alice", "POST", `/api/admin/users/${old}/certs`, { certificate: owner.cert }), 200);
+    }
+    expect(await session(owner)).toBe(200);
+
+    const create = async (who: Parameters<typeof session>[0] | "alice", title: string) => {
+      const res = await http(who, "POST", "/api/content", {
+        title,
+        contentType: "text",
+        text: "A sample.",
+        notBefore: new Date(Date.now() - 60_000).toISOString(),
+        notAfter: new Date(Date.now() + 3_600_000).toISOString(),
+        allowedTiers: ["D"],
+        policies: [{ tier: "D" }],
+        recipients: [],
+      });
+      expectStatus(res, 200);
+      return res.data.id as string;
+    };
+    const sample = await create(owner, `sample-${run}`);
+    const revoked = await create(owner, `revoked-${run}`);
+    expectStatus(await http(owner, "DELETE", `/api/content/${revoked}`), 200);
+    const other = await create("alice", `other-${run}`);
+
+    const dee = issue(`dee-${run}@${DEMO}`);
+    const received = await http(dee, "GET", "/api/content/received?limit=100");
+    expectStatus(received, 200);
+    const ids = (received.data.rows as { contentId: string }[]).map((r) => r.contentId);
+    expect(ids).toContain(sample);
+    expect(ids).not.toContain(revoked);
+    expect(ids).not.toContain(other);
+    expectStatus(await http(dee, "POST", "/api/license", { contentId: sample, tier: "D" }), 200);
+    await http(owner, "DELETE", `/api/content/${sample}`);
   });
 });

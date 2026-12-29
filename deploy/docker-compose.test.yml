@@ -61,6 +61,7 @@ services:
       DEVICE_EK_CA_DIR: /pki/ek-ca
       # p18: certificates for this domain enroll themselves. Other tests use rudrm.test.
       DEMO_ENROLL_DOMAIN: demo.rudrm.test
+      DEMO_SAMPLE_OWNER: samples@demo.rudrm.test
       # A test device key must be installable without a TPM (seeded device-01).
       DEVICE_REQUIRE_TPM: ${DEVICE_REQUIRE_TPM:-}
       # T-31/T-32 guards raised for the suite (see test.env): the production

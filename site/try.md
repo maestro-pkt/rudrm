@@ -1,20 +1,167 @@
 # Try RUDRM
 
-You can use a running RUDRM in a few minutes, with your own browser and a certificate you make on
-the spot. There is nothing to sign up for.
+We have set up a sample RUDRM for you to try, with a sample certificate authority to go with it.
+Follow the steps: you work in the real thing, with your own browser. There is nothing to sign up
+for.
 
 ::: warning It is a public demo
 Don't type anything real or private. Use a made-up name: other visitors see it when they pick whom
 to share with. Certificates last one week, and everything may be wiped at any time.
 :::
 
-## What you need
+**Before you start** you need a current Chrome, Edge or Firefox on a computer that lets you install
+a certificate (many work computers don't). The demo's links open in a new tab, so you can snap this
+page to one side of the screen and the demo to the other. Bookmark this page: step 1 ends with a
+browser restart.
 
-- A current version of Chrome, Edge or Firefox on a computer. The server only accepts a post-quantum
-  key exchange (X25519MLKEM768), which older browsers don't offer.
-- Permission to install a certificate on that computer. Work computers often block it.
+Rather watch first? Steps 4 to 6 have short silent videos, recorded on a test copy.
 
-## Why a certificate, and not a password
+## Step 1: Get your certificate
+
+RUDRM signs you in with a certificate instead of a password ([why](#why-a-certificate-and-not-a-password)).
+
+1. Open [pki.rudrm.org](https://pki.rudrm.org), type a made-up name such as `Ada` under
+   **Your name**, and press **Get a certificate**.
+
+   ![The demo portal asking for a name](/try/portal-start.jpg)
+
+2. The next page shows your made-up address, such as `ada-1f2e3d4c@demo.rudrm.org`. Press
+   **Make my certificate**.
+
+   ![The button that makes the certificate](/try/portal-make.jpg)
+
+3. Press **Save the file** and copy the password shown (hidden in this picture). You won't see
+   either again.
+
+   ![The saved certificate with install instructions](/try/portal-save.jpg)
+
+4. Install the file:
+   - **Windows, for Chrome and Edge:** open the file, choose **Current User**, type the password,
+     and keep the suggested store.
+   - **macOS:** open the file to add it to Keychain, and type the password.
+   - **Firefox:** Settings → Privacy & Security → View Certificates → Your Certificates → Import.
+5. **Close every browser window and open the browser again**, delete the file, and come back here.
+
+## Step 2: Check the certificate
+
+Open [pki-login.rudrm.org/me](https://pki-login.rudrm.org/me). Your browser asks which certificate
+to use: pick the one with your made-up address.
+
+**You should see** your certificate. If the browser didn't ask, it isn't installed: go back to
+step 1.
+
+![The portal showing your certificate](/try/portal-me.jpg)
+
+## Step 3: Sign in to RUDRM
+
+Open [example.rudrm.org](https://example.rudrm.org) and pick the same certificate.
+
+**You should see** who you are signed in as.
+
+![RUDRM showing who is signed in](/try/rudrm-signed-in.jpg)
+
+## Step 4: Open your sample files
+
+Open [Shared with me](https://example.rudrm.org/inbox). Four files are waiting. Press **Open** on
+each:
+
+| File | Try this |
+| --- | --- |
+| *Everybody Wants to Be a Unicorn*, a musical | Jump around with **Contents**, choose **My part**, and add a note |
+| Your promotion at Acme Safety Inc. (made up) | Try to copy a line. You can read it, and that is all |
+| *Reasonable Rights Management*, a research paper | Highlight a paragraph, then **Share with…** → **Selected text** (needs step 7's second person) |
+| A draft confidentiality agreement | Draw on it or add a note. Only you see your notes |
+
+![The four sample files under Shared with me](/try/rudrm-samples.jpg)
+
+::: details Watch: finding and reading the samples
+<video controls muted playsinline preload="metadata" src="/try/video/walk-inbox.webm" aria-label="Opening Shared with me and seeing the four samples" style="width:100%"></video>
+
+**The musical**, with its contents list:
+
+![The musical's contents list](/try/sample-musical-contents.jpg)
+
+<video controls muted playsinline preload="metadata" src="/try/video/walk-musical.webm" aria-label="Reading the musical" style="width:100%"></video>
+
+**The promotion letter:**
+
+![The promotion letter](/try/sample-promotion.jpg)
+
+<video controls muted playsinline preload="metadata" src="/try/video/walk-promotion.webm" aria-label="Reading the promotion letter" style="width:100%"></video>
+
+**The research paper:**
+
+![The research paper](/try/sample-paper.jpg)
+
+<video controls muted playsinline preload="metadata" src="/try/video/walk-paper.webm" aria-label="Reading the research paper" style="width:100%"></video>
+
+**The draft agreement:**
+
+![The draft agreement](/try/sample-agreement.jpg)
+
+<video controls muted playsinline preload="metadata" src="/try/video/walk-agreement.webm" aria-label="Reading the draft agreement" style="width:100%"></video>
+:::
+
+Your user number is drawn across every page: it ties what is on screen to you. Without the RUDRM agent on a managed Windows PC you get Tier D, which deters but can't
+stop a screenshot. Copying into Word or PowerPoint also needs the agent and its Office add-in.
+
+## Step 5: Protect a document of your own
+
+Open [Protect something new](https://example.rudrm.org/content/new).
+
+1. Type a **Title**, such as `Rehearsal notes, act two`, write a sentence or two in **Content**, and
+   press **Next: rules**.
+
+   ![Writing the content](/try/rudrm-content.jpg)
+
+2. The rules say on which devices and between which dates it can be opened, and what people can do
+   with it. Leave them as they are and press **Next: people**.
+
+   ![Setting the rules](/try/rudrm-rules.jpg)
+
+3. You can leave the list of people empty for now. Press **Next: check**,
+   **Encrypt and create**, then **Create anyway**.
+
+**You should see** the new item.
+
+![The item after it is created](/try/rudrm-created.jpg)
+
+::: details Watch: protecting a document
+<video controls muted playsinline preload="metadata" src="/try/video/walk-create.webm" aria-label="Protecting a new document" style="width:100%"></video>
+:::
+
+## Step 6: Look at your own content
+
+Open [My content](https://example.rudrm.org/content) and open your item. This is the creator's
+side: you can change the rules, add or remove people, and revoke the whole thing.
+
+::: details Watch: your own content
+<video controls muted playsinline preload="metadata" src="/try/video/walk-content.webm" aria-label="Opening your own item under My content" style="width:100%"></video>
+:::
+
+## Step 7: Add a second person (optional)
+
+1. Repeat step 1 with another name, such as `Ben`. Use the two certificates in two different
+   browsers (Firefox keeps its own store), or close all windows between them and pick the other one.
+2. Sign in once as Ben, so that Ada can choose him.
+3. As Ada, open the item under **My content**, add Ben and press **Save changes**.
+
+   ![Choosing who gets it](/try/rudrm-people.jpg)
+
+4. As Ben, open **Shared with me** and press **Open**.
+
+   ![Ben's list of items](/try/rudrm-inbox.jpg)
+
+   ![The protected viewer](/try/rudrm-viewer.jpg)
+
+5. As Ada, remove Ben or revoke the item, and watch Ben lose it.
+
+The [scenarios](/scenarios/) walk through more: asking for more time, sharing a part, and asking to
+print.
+
+## How it works
+
+### Why a certificate, and not a password
 
 Most sites check who the server is, and then ask you to type a secret. RUDRM uses **mutual TLS**
 (mTLS): while the connection is being set up, the server proves who it is with its certificate, and
@@ -31,7 +178,7 @@ That matters for rights management: a creator decides who may read something, so
 sure who is asking. The price is that everyone needs a certificate, and something has to issue,
 renew and revoke them. That is the job of a PKI (public key infrastructure).
 
-## The demo's infrastructure
+### The demo's infrastructure
 
 We set up a sample PKI just so that people can try RUDRM. It is a real
 [RUDRM PKI](https://pki-docs.rudrm.org) in demo mode: it gives a short-lived certificate for a
@@ -83,94 +230,6 @@ sequenceDiagram
   R->>R: Checks the issuer and the revocation list
   R->>B: Signed in. A new demo visitor is added
 ```
-
-## Guided tour
-
-### 1. Ask for a certificate
-
-Open [pki.rudrm.org](https://pki.rudrm.org). In **Your name**, type a made-up name, such as `Ada`,
-and press **Get a certificate**.
-
-![The demo portal asking for a name](/try/portal-start.jpg)
-
-### 2. Make your key
-
-The next page shows your made-up address, such as `ada-1f2e3d4c@demo.rudrm.org`. Press
-**Make my certificate**. Your browser makes the private key itself.
-
-![The button that makes the certificate](/try/portal-make.jpg)
-
-### 3. Save and install it
-
-Press **Save the file** and copy the password shown (hidden in this picture). You won't see either
-again.
-
-- **Windows, for Chrome and Edge:** open the file, choose **Current User**, type the password, and
-  keep the suggested store.
-- **macOS:** open the file to add it to Keychain, and type the password.
-- **Firefox:** Settings → Privacy & Security → View Certificates → Your Certificates → Import.
-
-Then **close every browser window and open the browser again**, and delete the file.
-
-![The saved certificate with install instructions](/try/portal-save.jpg)
-
-### 4. Check that it works
-
-Open [pki-login.rudrm.org/me](https://pki-login.rudrm.org/me). Your browser asks which certificate
-to use: pick the one with your made-up address.
-
-![The portal showing your certificate](/try/portal-me.jpg)
-
-### 5. Sign in to RUDRM
-
-Open [example.rudrm.org](https://example.rudrm.org).
-
-Pick your certificate when the browser asks. The page says who you are signed in as.
-
-![RUDRM showing who is signed in](/try/rudrm-signed-in.jpg)
-
-### 6. Get a second person
-
-Sharing needs someone to share with. Repeat steps 1 to 3 with another name, such as `Ben`. Then use
-each certificate in its own browser (Firefox keeps its own store), or close all windows between the
-two and pick the other certificate. Ben must sign in once before Ada can choose Ben.
-
-### 7. Protect something (as Ada)
-
-Press **New item**. Under **Title** type `Rehearsal notes, act two`, then write a sentence or two
-in **Content**, and press **Next: rules**.
-
-![Writing the content](/try/rudrm-content.jpg)
-
-The rules say on which devices and between which dates it can be opened, and what people can do with
-it. Leave them as they are and press **Next: people**.
-
-![Setting the rules](/try/rudrm-rules.jpg)
-
-Choose Ben under **Person to send to**, press **Add**, then **Next: check** and
-**Encrypt and create**.
-
-![Choosing who gets it](/try/rudrm-people.jpg)
-
-![The item after it is created](/try/rudrm-created.jpg)
-
-### 8. Read it (as Ben)
-
-Sign in as Ben, open **Shared with me**, and press **Open**.
-
-![Ben's list of items](/try/rudrm-inbox.jpg)
-
-The text is watermarked with Ben's user number and copying is blocked. The blue note is expected:
-without the RUDRM agent on a managed Windows PC you get Tier D, which deters but can't stop a
-screenshot.
-
-![The protected viewer](/try/rudrm-viewer.jpg)
-
-### 9. Take it back
-
-Sign in as Ada again, open the item under **My content**, and remove Ben or revoke the whole item.
-The [scenarios](/scenarios/) walk through more: asking for more time, sharing a part, and asking to
-print.
 
 ## Next
 

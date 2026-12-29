@@ -939,6 +939,16 @@ Automated: `tests/api/p17-key-link.test.ts` and `tests/unit/renew-certs.test.ts`
 | P17-02 | Neither leaves the link CA's key behind |
 | P17-03 | Good certificates are kept; ones an earlier release made are replaced |
 
+## Phase 18 - The public demo
+
+| ID | Check | How |
+|---|---|---|
+| P18-01 to P18-03 | A demo certificate adds its person once; other domains, second certificates and server CAs are refused | `npm test` |
+| P18-04 | A newcomer receives the sample owner's open items and no one else's | `npm test` |
+| P18-20 | By hand, on the demo: `deploy/demo/seed-samples.mjs` posts the four samples, then a new certificate sees them under **Shared with me** and each opens | Not yet run |
+| P18-21 | By hand: follow the Try page from step 1 to the end with a new certificate | Not yet run |
+| P18-22 | By hand: the Try page's videos play in Chrome, Edge and Firefox | Not yet run |
+
 ## Phase 19 - Annotations
 
 **What it proves:** a person's notes and drawings are private to them, come back on the same words,

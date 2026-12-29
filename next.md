@@ -44,6 +44,8 @@ If it stops, fix what it says and run it again. It starts from the beginning.
 
 > **Visitors can store files on your server**, up to 200 new people a day. Look at the example's content and disk space now and then. To stop new sign-ups, empty `DEMO_ENROLL_DOMAIN` in `/home/me/rudrm-example/deploy/.env` and run `docker compose up -d` there.
 
+**Sample files.** Each new visitor can be given four documents under **Shared with me**. Set this up once, following `deploy/demo/README.md`.
+
 ## Check it
 
 - [ ] <https://example.rudrm.org> signs you in as administrator, without a warning: the server has a Let's Encrypt certificate
