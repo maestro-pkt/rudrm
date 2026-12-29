@@ -98,6 +98,8 @@ namespace Rudrm.WordAddIn
             public readonly BusyLimit Busy = new BusyLimit();
             /// <summary>The number every page shows while a clip does; null when the text carries it.</summary>
             public string ViewerNumber;
+            /// <summary>Clip content that landed outside its region and isn't deleted yet.</summary>
+            public readonly List<Word.Range> Leftovers = new List<Word.Range>();
         }
 
         // Word, the pipe client, and a hidden control that belongs to Word's UI thread.
@@ -397,7 +399,7 @@ namespace Rudrm.WordAddIn
             var anchor = sel.Range;
             anchor.Collapse(Word.WdCollapseDirection.wdCollapseEnd);
             var cc = AddRegion(doc, anchor, clip.Package);
-            WriteClip(doc, cc, clip);
+            WriteClip(st, cc, clip);
             ClearUndo(doc);
             UpdateCapture(st);
             Changed();
@@ -468,7 +470,7 @@ namespace Rudrm.WordAddIn
             {
                 try
                 {
-                    foreach (var cc in Controls(st.Doc, licenseId)) WriteBlocks(st.Doc, cc, opened.WithPictures);
+                    foreach (var cc in Controls(st.Doc, licenseId)) WriteBlocks(st, cc, opened.WithPictures);
                 }
                 catch (Exception e) when (e is COMException || e is InvalidOperationException)
                 {
@@ -504,6 +506,7 @@ namespace Rudrm.WordAddIn
             // If Word refuses the writing below, HidePending stays true and CheckSettings() tries
             // again.
             clip.HidePending = true;
+            RemoveLeftovers(st);
             foreach (var cc in Controls(st.Doc, licenseId)) WriteRegion(st.Doc, cc, Placeholder(clip.Package, reason));
             clip.HidePending = false;
             ClearUndo(st.Doc);
@@ -665,6 +668,7 @@ namespace Rudrm.WordAddIn
         /// <remarks>Called by: SaveStripped() and OnBeforeClose().</remarks>
         private void StripAll(DocState st)
         {
+            RemoveLeftovers(st);
             foreach (var kv in st.Clips)
             {
                 foreach (var cc in Controls(st.Doc, kv.Key)) WriteRegion(st.Doc, cc, Placeholder(kv.Value.Package, null));
@@ -679,7 +683,7 @@ namespace Rudrm.WordAddIn
         {
             foreach (var kv in st.Clips)
             {
-                foreach (var cc in Controls(st.Doc, kv.Key)) WriteClip(st.Doc, cc, kv.Value);
+                foreach (var cc in Controls(st.Doc, kv.Key)) WriteClip(st, cc, kv.Value);
             }
             ClearUndo(st.Doc);
         }
@@ -744,14 +748,14 @@ namespace Rudrm.WordAddIn
         /// <param name="cc">The region.</param>
         /// <param name="clip">The clip it belongs to.</param>
         /// <remarks>Called by: InsertCopy() and RestoreAll().</remarks>
-        private static void WriteClip(Word.Document doc, Word.ContentControl cc, LiveClip clip)
+        private void WriteClip(DocState st, Word.ContentControl cc, LiveClip clip)
         {
             if (clip.Paragraphs == null)
             {
-                WriteRegion(doc, cc, Placeholder(clip.Package, clip.LastError), null);
+                WriteRegion(st.Doc, cc, Placeholder(clip.Package, clip.LastError), null);
                 return;
             }
-            WriteBlocks(doc, cc, clip.Paragraphs);
+            WriteBlocks(st, cc, clip.Paragraphs);
         }
 
         /// <summary>
@@ -762,6 +766,97 @@ namespace Rudrm.WordAddIn
         /// <param name="cc">The region.</param>
         /// <param name="blocks">The clip's blocks and pictures.</param>
         /// <remarks>Called by: Render() and WriteClip().</remarks>
+        private void WriteBlocks(DocState st, Word.ContentControl cc, IList<ClipBlock> blocks)
+        {
+            KeepInside(st, cc, () => WriteBlocks(st.Doc, cc, blocks));
+        }
+
+        /// <summary>
+        /// Writes to a region and makes sure that nothing landed outside it, where it would be
+        /// neither locked nor taken out before a save. If something did, or the write failed halfway
+        /// and the region is gone, what was written is deleted.
+        /// </summary>
+        /// <param name="st">The document.</param>
+        /// <param name="cc">The region.</param>
+        /// <param name="write">Writes the content.</param>
+        /// <exception cref="InvalidOperationException">Content landed outside the region.</exception>
+        /// <remarks>Called by: WriteBlocks(), and Rudrm.Word.Live.</remarks>
+        private void KeepInside(DocState st, Word.ContentControl cc, Action write)
+        {
+            // Everything written lies between these: so far from the start, and so far from the end.
+            // The region's own start and end marks are one character each, just outside its Range.
+            var story = cc.Range;
+            story.WholeStory();
+            var start = cc.Range.Start - 1;
+            var after = story.End - (cc.Range.End + 1);
+            var tag = cc.Tag;
+            Exception failed = null;
+            try { write(); }
+            catch (Exception e) { failed = e; }
+
+            story.WholeStory();
+            var written = story.Duplicate;
+            written.SetRange(start, Math.Max(start, story.End - after));
+            var inside = false;
+            try { inside = cc.Tag == tag && cc.Range.Start - 1 <= written.Start && cc.Range.End + 1 >= written.End; }
+            catch (COMException) { } // the region is gone
+            if (!inside)
+            {
+                st.Leftovers.Add(written);
+                RemoveLeftovers(st);
+                throw new InvalidOperationException("the content didn't stay in its region", failed);
+            }
+            if (failed != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed).Throw();
+        }
+
+        /// <summary>For Rudrm.Word.Live: KeepInside() on the first region of a clip.</summary>
+        internal void KeepInside(Word.Document doc, string licenseId, Action write)
+        {
+            KeepInside(Find(doc), Controls(doc, licenseId).First(), write);
+        }
+
+        /// <summary>
+        /// Deletes clip content outside a region. If Word refuses, this throws: the caller's clip
+        /// then still counts as showing, so saving and capture stay blocked, and it is tried again.
+        /// </summary>
+        /// <param name="st">The document.</param>
+        /// <remarks>Called by: KeepInside(), Revert() and StripAll().</remarks>
+        private static void RemoveLeftovers(DocState st)
+        {
+            foreach (var r in st.Leftovers.ToList())
+            {
+                var regions = r.ContentControls.Cast<Word.ContentControl>().Where(IsOurs).ToList();
+                foreach (var cc in regions) { cc.LockContents = false; cc.LockContentControl = false; }
+                DeleteTables(r, r.Tables);
+                foreach (var cc in regions) cc.Delete(true);
+                if (r.End > r.Start) r.Delete();
+                if (r.Tables.Cast<Word.Table>().Any(t => t.Range.InRange(r)) || r.InlineShapes.Count > 0 || (r.Text ?? "").Trim('\r', '\a', ' ').Length > 0)
+                    throw new InvalidOperationException("Word didn't delete protected content outside its region");
+                st.Leftovers.Remove(r);
+            }
+        }
+
+        /// <summary>
+        /// Deletes the tables that are wholly in a range. One that only contains the range is the
+        /// person's own, with the clip in a cell: that is only searched.
+        /// </summary>
+        /// <param name="within">The range.</param>
+        /// <param name="tables">The tables to look at.</param>
+        /// <remarks>Called by: WriteRegion() and RemoveLeftovers().</remarks>
+        private static void DeleteTables(Word.Range within, Word.Tables tables)
+        {
+            for (var i = tables.Count; i >= 1; i--)
+            {
+                var table = tables[i];
+                var all = table.Range;
+                if (all.End <= within.Start || all.Start >= within.End) continue;
+                if (all.Start >= within.Start && all.End <= within.End) { table.Delete(); continue; }
+                foreach (Word.Cell cell in all.Cells)
+                    if (cell.Range.Start <= within.Start && cell.Range.End >= within.End) DeleteTables(within, cell.Tables);
+            }
+        }
+
+        /// <summary>Lays the blocks out in the region. Called by: WriteBlocks() above.</summary>
         private static void WriteBlocks(Word.Document doc, Word.ContentControl cc, IList<ClipBlock> blocks)
         {
             if (cc.Level != Word.WdContentControlLevel.wdContentControlLevelParagraph)
@@ -770,7 +865,6 @@ namespace Rudrm.WordAddIn
                 WriteRegion(doc, cc, layout.Text, layout.Runs, layout.Pictures);
                 return;
             }
-            var tag = cc.Tag;
             var wasSaved = doc.Saved;
             // Clears the old content; its font is then that of the text around it.
             WriteRegion(doc, cc, " ");
@@ -787,8 +881,6 @@ namespace Rudrm.WordAddIn
                     Size = font.Size > 0 && font.Size < 1000 ? font.Size : 11,
                     Width = Math.Max(72, width),
                 }));
-                // Everything must be inside the region, or it could neither be locked nor taken out again.
-                if (cc.Tag != tag) throw new InvalidOperationException("the region was lost");
                 foreach (Word.InlineShape shape in cc.Range.InlineShapes)
                 {
                     if (shape.Type != Word.WdInlineShapeType.wdInlineShapePicture)
@@ -866,7 +958,7 @@ namespace Rudrm.WordAddIn
             try
             {
                 // Tables first: Word won't replace them with text.
-                while (cc.Range.Tables.Count > 0) cc.Range.Tables[1].Delete();
+                DeleteTables(cc.Range, cc.Range.Tables);
                 cc.Range.Text = text;
                 if (cc.Level == Word.WdContentControlLevel.wdContentControlLevelParagraph) cc.Range.ParagraphFormat.Reset();
                 // Start from the surrounding text's look, then format by character. Direct

@@ -83,9 +83,31 @@ namespace Rudrm.WordAddIn
         private static bool Good(Word.Shape s, string text, float[] tops, float width)
         {
             return s.Visible == Mso.MsoTriState.msoTrue
-                && s.TextFrame.TextRange.Text.TrimEnd('\r') == text
+                && (s.TextFrame.TextRange.Text ?? "").TrimEnd('\r') == text // hidden text reads as null
                 && (Math.Abs(s.Top - tops[0]) < 1 || Math.Abs(s.Top - tops[1]) < 1)
-                && Math.Abs(s.Left) < 1 && Math.Abs(s.Width - width) < 1 && Math.Abs(s.Height - Height) < 1;
+                && Math.Abs(s.Left) < 1 && Math.Abs(s.Width - width) < 1 && Math.Abs(s.Height - Height) < 1
+                && s.Rotation == 0
+                && s.RelativeHorizontalPosition == Word.WdRelativeHorizontalPosition.wdRelativeHorizontalPositionPage
+                && s.RelativeVerticalPosition == Word.WdRelativeVerticalPosition.wdRelativeVerticalPositionPage
+                && s.WrapFormat.Type == Word.WdWrapType.wdWrapFront
+                && s.Fill.Visible == Mso.MsoTriState.msoFalse
+                && s.TextFrame.MarginTop == 0 && s.TextFrame.MarginBottom == 0
+                && Readable(s.TextFrame.TextRange);
+        }
+
+        /// <summary>
+        /// Whether the text still looks as Add() made it: not white, tiny, hidden or pushed aside.
+        /// Text that is only partly changed reads as "mixed", which matches nothing here.
+        /// Called by: Good().
+        /// </summary>
+        private static bool Readable(Word.Range t)
+        {
+            var f = t.Font;
+            var p = t.ParagraphFormat;
+            return f.Color == Word.WdColor.wdColorGray50 && f.Size == 9 && f.Name == "Calibri" && f.Hidden == 0
+                && f.Scaling == 100 && f.Spacing == 0 && f.Position == 0 && f.Fill.Transparency < 0.01f
+                && p.Alignment == Word.WdParagraphAlignment.wdAlignParagraphCenter
+                && p.LeftIndent == 0 && p.RightIndent == 0 && p.SpaceBefore == 0;
         }
 
         /// <summary>Adds one mark, across the page. Called by: Ensure().</summary>

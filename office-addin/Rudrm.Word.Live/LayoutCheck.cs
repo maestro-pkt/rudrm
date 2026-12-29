@@ -61,6 +61,24 @@ internal static class LayoutCheck
             Wait(() => MarkCount(doc) == 2 && word.ActiveWindow.View.Type == Word.WdViewType.wdPrintView, 12);
             Check("P7-99 a deleted mark and Print Layout come back", MarkCount(doc) == 2 && word.ActiveWindow.View.Type == Word.WdViewType.wdPrintView);
 
+            // So is one made unreadable; one left alone isn't made again.
+            var changes = new Dictionary<string, Action<Word.Shape>>
+            {
+                { "white", s => s.TextFrame.TextRange.Font.Color = Word.WdColor.wdColorWhite },
+                { "one white letter", s => s.TextFrame.TextRange.Characters[3].Font.Color = Word.WdColor.wdColorWhite },
+                { "tiny", s => s.TextFrame.TextRange.Font.Size = 1 },
+                { "hidden", s => s.TextFrame.TextRange.Font.Hidden = 1 },
+                { "behind the text", s => s.WrapFormat.Type = Word.WdWrapType.wdWrapBehind },
+                { "turned", s => s.Rotation = 90 },
+                { "pushed aside", s => s.TextFrame.TextRange.ParagraphFormat.LeftIndent = 500 },
+            };
+            Check("P7-103 good marks are left alone", !PageMarks.Ensure(doc, Number));
+            foreach (var change in changes)
+            {
+                foreach (Word.Shape s in doc.Sections[1].Headers[Word.WdHeaderFooterIndex.wdHeaderFooterPrimary].Shapes) { change.Value(s); break; }
+                Check("P7-103 a mark made " + change.Key + " is replaced", PageMarks.Ensure(doc, Number) && !PageMarks.Ensure(doc, Number) && MarkCount(doc) == 2);
+            }
+
             word.Selection.EndKey(Word.WdUnits.wdStory);
             manager.InsertCopy("layout-1");
             Check("P7-100 a second copy looks the same", doc.Tables.Count == 4);
@@ -85,7 +103,67 @@ internal static class LayoutCheck
             Check("P7-100 a revoked clip leaves only placeholders", doc.Tables.Count == 0 && doc.InlineShapes.Count == 0 && MarkCount(doc) == 0
                 && !doc.Content.Text.Contains("PEABODY") && doc.Content.Text.Contains(ClipManager.PlaceholderText));
         }
+        InATable(word);
         return _failed == 0 ? 0 : 1;
+    }
+
+    /// <summary>P7-102: a clip in a cell of the person's own table: hiding it must leave the table.
+    /// Called by: Run().</summary>
+    private static void InATable(Word.Application word)
+    {
+        var agent = new AgentClient
+        {
+            Package = ClipPackage.FromRaw(new Dictionary<string, object> { { "licenseId", "layout-2" }, { "title", "In a table" }, { "segments", new object[] { 1, 2, 3 } } }),
+            Reply = Reply(),
+        };
+        agent.Reply["licenseId"] = "layout-2";
+        var doc = word.Documents.Add();
+        doc.Content.Text = "Above\rBelow";
+        var mine = doc.Tables.Add(doc.Range(6, 6), 2, 2);
+        mine.Cell(1, 1).Range.Text = "MY FIGURES";
+        mine.Cell(1, 2).Range.Text = "before";
+        mine.Cell(2, 2).Range.Text = "MY TOTAL";
+        Func<bool> whole = () => doc.Tables.Count == 1 && doc.Tables[1].Rows.Count == 2
+            && doc.Content.Text.Contains("MY FIGURES") && doc.Content.Text.Contains("MY TOTAL") && doc.Content.Text.Contains("Below");
+        using (var manager = new ClipManager(word, agent))
+        {
+            var at = mine.Cell(1, 2).Range.End - 1;
+            word.Selection.SetRange(at, at);
+            manager.InsertAsync(new PendingGrant());
+            Wait(() => doc.Content.Text.Contains("PEABODY"), 6);
+            Check("P7-102 a clip shows in a cell of the person's table", whole() && doc.Content.Text.Contains("PEABODY"));
+            // Content that lands outside the region, or after the region is lost, doesn't stay.
+            foreach (var lost in new[] { false, true })
+            {
+                var refused = false;
+                try
+                {
+                    manager.KeepInside(doc, "layout-2", () =>
+                    {
+                        var region = doc.SelectContentControlsByTag("rudrm:layout-2")[1];
+                        region.LockContents = false;
+                        region.LockContentControl = false;
+                        if (lost) { region.Range.Text = "LEAK"; region.Delete(false); throw new InvalidOperationException("test"); }
+                        var next = doc.Range(region.Range.End + 1, region.Range.End + 1);
+                        next.InsertAfter("LEAK");
+                    });
+                }
+                catch (InvalidOperationException) { refused = true; }
+                Check("P7-104 content " + (lost ? "without a region" : "outside its region") + " is deleted", refused && whole() && doc.Tables[1].Cell(1, 2).Range.Text.Trim('\r', '\a') == "before" && doc.ContentControls.Count == 0);
+                if (lost) break;
+                doc.Range(doc.Tables[1].Cell(1, 2).Range.End - 1, doc.Tables[1].Cell(1, 2).Range.End - 1).Select();
+                manager.InsertCopy("layout-2");
+            }
+            doc.Range(doc.Tables[1].Cell(1, 2).Range.End - 1, doc.Tables[1].Cell(1, 2).Range.End - 1).Select();
+            manager.InsertCopy("layout-2");
+            Check("P7-102 it can be inserted again", whole() && doc.Content.Text.Contains("PEABODY"));
+
+            agent.Refuse = true;
+            manager.Revalidate(doc);
+            Wait(() => !doc.Content.Text.Contains("PEABODY"), 6);
+            Check("P7-102 hiding it leaves the person's table whole", whole());
+            Check("P7-102 and nothing of the clip", !doc.Content.Text.Contains("PEABODY") && doc.InlineShapes.Count == 0);
+        }
     }
 
     /// <summary>What the agent would answer. Called by: Run().</summary>
@@ -140,7 +218,7 @@ internal static class LayoutCheck
     {
         var n = 0;
         foreach (Word.Shape s in doc.Sections[1].Headers[Word.WdHeaderFooterIndex.wdHeaderFooterPrimary].Shapes)
-            if (s.TextFrame.TextRange.Text.Contains("Shown to " + Number)) n++;
+            if ((s.TextFrame.TextRange.Text ?? "").Contains("Shown to " + Number)) n++;
         return n;
     }
 
