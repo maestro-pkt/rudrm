@@ -123,6 +123,8 @@ const endedReason = ref("");
 const errorMessage = ref("");
 // The loading steps, shown until the item is up and left on screen if one fails.
 const progress = ref<string[]>([]);
+// How much of the first part is here, 0 to 1. Undefined until that is known: a moving bar.
+const loaded = ref<number>();
 /** Starts a step: "Requesting the license…". Called by: onMounted and renderAll, while loading. */
 function begin(line: string) {
   if (status.value === "loading") progress.value.push(line);
@@ -793,7 +795,7 @@ function buildFrame() {
       const d = document.createElement("div");
       d.className = `wm-side ${side}`;
       d.setAttribute("aria-hidden", "true");
-      d.textContent = sideText(userNumber);
+      if (side === "wm-top" || side === "wm-bottom") d.textContent = sideText(userNumber);
       frame.append(d);
     }
   }
@@ -1095,7 +1097,10 @@ async function renderAll(fromCache: boolean, onShown?: () => Promise<void>) {
       goToPlace();
     }
     if (at >= first) loadingRest.value = `Loading the rest of this item… ${part}`;
-    else finish(`Requesting content, ${part}…`);
+    else {
+      finish(`Requesting content, ${part}…`);
+      loaded.value = at / first;
+    }
     for (let k = at; k < Math.min(at + SEGMENTS_AT_ONCE, ordered.length); k++) {
       if (ahead.has(k)) continue;
       const fetched = segmentPlaintext(ordered[k]!, fromCache, gen);
@@ -1759,11 +1764,17 @@ onUnmounted(() => {
 
 <template>
   <div class="viewer-root" :data-tier="viewTier" :data-capture="captureState" :data-key-holder="keyHolderKind" :data-printing="printing || undefined">
-    <div v-if="status === 'loading' || status === 'error'" role="status">
-      <p>{{ status === "loading" ? "Loading…" : `Error: ${errorMessage}` }}</p>
-      <ol aria-label="Loading steps">
-        <li v-for="(line, i) in progress" :key="i">{{ line }}</li>
-      </ol>
+    <div v-if="status === 'loading' || status === 'error'" class="splash" role="status">
+      <div class="splash-card" :class="{ failed: status === 'error' }">
+        <BrandLogo class="splash-logo" />
+        <h1>{{ status === "loading" ? "Preparing your protected view" : "This item couldn't be opened" }}</h1>
+        <p v-if="contentMeta" class="splash-title">{{ contentMeta.title }}</p>
+        <progress v-if="status === 'loading'" :value="loaded" max="1" aria-label="Loading"></progress>
+        <p v-else class="splash-error">Error: {{ errorMessage }}</p>
+        <ol aria-label="Loading steps">
+          <li v-for="(line, i) in progress" :key="i">{{ line }}</li>
+        </ol>
+      </div>
     </div>
     <div v-else-if="status === 'ended'" class="managed-only" role="alert">
       <h1>This item is closed</h1>
@@ -1960,6 +1971,24 @@ onUnmounted(() => {
     display: none;
   }
 }
+/* The waiting page: over the whole window until the item is up, or left there if it can't be. */
+.splash { position: fixed; inset: 0; z-index: 50; display: grid; place-items: safe center; overflow: auto;
+  padding: 1.5rem; background: var(--pq-ground); color: var(--pq-ink); font-family: var(--pq-sans); }
+.splash-card { box-sizing: border-box; width: min(30rem, 100%); padding: 2rem; text-align: center; background: var(--pq-paper);
+  border: 1px solid var(--pq-line); border-top: 6px solid var(--pq-brand); border-radius: 10px; }
+.splash-card.failed { border-top-color: var(--pq-danger); }
+.splash-logo { height: 4rem; }
+.splash h1 { margin: 1rem 0 0; font: 600 1.25rem/1.3 var(--pq-display); }
+.splash-title { margin: 0.4rem 0 0; color: var(--pq-steel); overflow-wrap: anywhere; }
+.splash progress { width: 100%; height: 6px; margin: 1.5rem 0 0.5rem; accent-color: var(--pq-brand); }
+.splash-error { color: var(--pq-danger); overflow-wrap: anywhere; }
+.splash ol { margin: 1rem 0 0; padding: 0; list-style: none; text-align: left; font-size: 0.85rem; color: var(--pq-steel); }
+.splash li { padding: 0.15rem 0 0.15rem 1.5rem; text-indent: -1.5rem; }
+.splash li::before { content: "✓"; display: inline-block; width: 1.5rem; text-indent: 0; color: var(--pq-live); }
+/* The last line is the step under way, or the one that failed. */
+.splash li:last-child { color: var(--pq-ink); }
+.splash li:last-child::before { content: "›"; color: inherit; }
+.splash-card.failed li:last-child::before { content: "✕"; color: var(--pq-danger); }
 .loading-rest {
   position: fixed;
   right: 1rem;

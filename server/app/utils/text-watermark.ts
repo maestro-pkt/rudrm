@@ -88,6 +88,19 @@ const INK = { light: "17, 17, 17", dark: "242, 242, 238" };
 const LINE = 1.9; // unitless line-height of watermarked text; the Morse tile is one line box tall
 
 /**
+ * One tile of a side strip: the number reading down, then a dot. A background tile
+ * covers any height; a run of text ends, and a long item is taller than it.
+ * Called by: watermarkStyle(), once per theme.
+ */
+function sideTile(userNumber: string, color: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="21" height="120">`
+    + `<text transform="translate(10.5 0) rotate(90)" dominant-baseline="central" textLength="84" `
+    + `font-family="ui-monospace, Consolas, monospace" font-size="11" font-weight="600" fill="${color}">${userNumber}</text>`
+    + `<circle cx="10.5" cy="102" r="1.5" fill="${color}"/></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+/**
  * CSS for the frame and the Morse lines, for a <style> inside the shadow root.
  * Called by: buildFrame() in pages/viewer/[id].vue.
  * @param userNumber - the viewer's number
@@ -103,6 +116,9 @@ export function watermarkStyle(userNumber: string): string {
 .wm-side { position: absolute; top: 0; bottom: 0; width: 21px; overflow: hidden; writing-mode: vertical-rl;
   font: 600 11px/21px ui-monospace, Consolas, monospace; letter-spacing: 0.35em; white-space: nowrap;
   color: rgba(var(--pq-ink-rgb, ${INK.light}), 0.32); user-select: none; pointer-events: none; }
+.wm-left, .wm-right { background: url("${sideTile(userNumber, `rgba(${INK.light}, 0.32)`)}"); background-repeat: repeat-y;
+  print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+:host-context(html.rudrm-dark) :is(.wm-left, .wm-right) { background-image: url("${sideTile(userNumber, `rgba(${INK.dark}, 0.32)`)}"); }
 .wm-left { left: 0; transform: rotate(180deg); }
 .wm-right { right: 0; }
 /* The top and bottom strips close the ring between the two sides. */
@@ -125,8 +141,8 @@ export function watermarkStyle(userNumber: string): string {
 }
 
 /**
- * The text of one side of the ring: the number, repeated past any page height or width.
- * Called by: buildFrame() in pages/viewer/[id].vue, for each side.
+ * The text of a horizontal strip: the number, repeated past any page width.
+ * Called by: buildFrame() (top and bottom) and repage() (between pages) in pages/viewer/[id].vue.
  * @param userNumber - the viewer's number
  */
 export function sideText(userNumber: string): string {
