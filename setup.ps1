@@ -255,6 +255,37 @@ function Test-TcpPort([int]$Port) {
   try { return $client.ConnectAsync('127.0.0.1', $Port).Wait(2000) -and $client.Connected } catch { return $false } finally { $client.Dispose() }
 }
 
+<#
+.SYNOPSIS
+  The port itself, or a free one well above it when Windows has reserved it.
+.DESCRIPTION
+  Hyper-V and WinNAT reserve blocks of ports that change between restarts, and Docker then can't
+  publish them ("access permissions"). Such a port answers nothing, so only listening shows it. A
+  port that is merely in use is returned unchanged: it is usually this instance's own container.
+.PARAMETER Port
+  The port wanted.
+.PARAMETER Name
+  What it is for, to say so.
+.NOTES
+  Called by: the main script, for the admin tools' ports.
+#>
+function Get-AllowedPort([int]$Port, [string]$Name) {
+  $refusal = {
+    param($p)
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $p)
+    try { $listener.Start(); $listener.Stop(); '' } catch { "$($_.Exception.GetBaseException().SocketErrorCode)" }
+  }
+  if ((& $refusal $Port) -ne 'AccessDenied') { return $Port }
+  # The replacement must really be free: nothing has published it yet.
+  for ($candidate = $Port + 20000; $candidate -le 65535; $candidate += 101) {
+    if (-not (& $refusal $candidate)) {
+      Write-Note "Windows has reserved port $Port, so $Name will be on $candidate."
+      return $candidate
+    }
+  }
+  return $Port
+}
+
 # --- 1. Code ---------------------------------------------------------------------------------
 
 Write-Host 'RUDRM setup' -ForegroundColor Cyan
@@ -391,7 +422,7 @@ if ($composeVersion -notmatch '^v?(\d+)\.(\d+)' -or ([int]$Matches[1] -lt 2) -or
 $current = Read-EnvFile $envFile
 # A shell variable beats deploy/.env, so a leftover one would silently undo the answers below.
 foreach ($name in 'PKI_DIR', 'COMPOSE_FILE', 'COMPOSE_PATH_SEPARATOR', 'COMPOSE_PROFILES', 'KMS_PROVIDER', 'LICENSE_SIGNER',
-  'PROXY_BIND', 'PROXY_HOST_PORT', 'DEVICE_REQUIRE_TPM', 'DEVICE_ATTESTATION',
+  'PROXY_BIND', 'PROXY_HOST_PORT', 'GRAFANA_HOST_PORT', 'OPENSEARCH_DASHBOARDS_HOST_PORT', 'DEVICE_REQUIRE_TPM', 'DEVICE_ATTESTATION',
   'OPENSEARCH_ADMIN_PASSWORD', 'VECTOR_OPENSEARCH_PASSWORD', 'AUDIT_SHIP_TOKEN',
   'POSTGRES_PASSWORD', 'AUDIT_DB_PASSWORD', 'METRICS_DB_PASSWORD', 'RUSTFS_ROOT_PASSWORD', 'S3_SECRET_KEY',
   'OPENBAO_DB_PASSWORD', 'SERVER_DATABASE_URL', 'CLASSICAL_TRUST_DIR', 'SERVER_TLS_DIR', 'PROXY_TLS_DIR', 'PKI_URL',
@@ -719,7 +750,11 @@ if ($usesOpenbao) {
 
 $oldProfiles = @("$($current['COMPOSE_PROFILES'])".Split(',') | Where-Object { $_ })
 $logs = Read-YesNo 'Run OpenSearch for logs, audit search, metrics and alerts? (about 2.5 GB more memory)' ($oldProfiles -contains 'opensearch')
-$monitoring = Read-YesNo 'Run Prometheus and Grafana for metrics percentiles, Postgres metrics and alerts too? (http://127.0.0.1:3300, about 900 MB more)' ($oldProfiles -contains 'monitoring')
+$monitoring = Read-YesNo 'Run Prometheus and Grafana for metrics percentiles, Postgres metrics and alerts too? (about 900 MB more)' ($oldProfiles -contains 'monitoring')
+$grafanaPort = if ($current['GRAFANA_HOST_PORT']) { [int]$current['GRAFANA_HOST_PORT'] } else { 3300 }
+if ($monitoring) { $grafanaPort = Get-AllowedPort $grafanaPort 'Grafana' }
+$dashboardsPort = if ($current['OPENSEARCH_DASHBOARDS_HOST_PORT']) { [int]$current['OPENSEARCH_DASHBOARDS_HOST_PORT'] } else { 5601 }
+if ($logs) { $dashboardsPort = Get-AllowedPort $dashboardsPort 'OpenSearch Dashboards' }
 
 $attestation = Read-Choice 'Which PCs may use the Office add-ins and the protected viewer (Tier E)?' @(
   @('report', 'A PC with a verified TPM gets in by itself; an administrator approves the others (recommended)'),
@@ -780,7 +815,7 @@ Write-Host "   Administrators  $($admins -join ', ')"
 Write-Host "   Keys            $($providerText[$provider])$(if ($existing -and $current['KMS_PROVIDER'] -and $current['KMS_PROVIDER'] -ne $provider) { ", moving existing content keys from $($providerText[$current['KMS_PROVIDER']])" })"
 if ($usesOpenbao) { Write-Host "   Unseal key      $keysDir$(if ($moveSeal) { ' (moved out of the data folder)' })" }
 Write-Host "   Logs            $(if ($logs) { 'OpenSearch' } else { 'container logs only' })"
-Write-Host "   Monitoring      $(if ($monitoring) { 'Prometheus + Grafana (127.0.0.1:3300)' } else { 'not running' })"
+Write-Host "   Monitoring      $(if ($monitoring) { "Prometheus + Grafana (127.0.0.1:$grafanaPort)" } else { 'not running' })"
 Write-Host "   Tier E          TPM $(if ($requireTpm) { 'required' } else { 'optional' }), attestation $attestation"
 Write-Host "   MSI             $(if ($buildMsi) { "version $msiVersion" } else { 'no' })"
 if ($existing) { Write-Host '   The running instance will be offline for a few minutes.' }
@@ -853,6 +888,8 @@ $settings = [ordered]@{
   PROXY_HOST_PORT        = $port
   DEVICE_REQUIRE_TPM     = $(if ($requireTpm) { '1' } else { '' })
   DEVICE_ATTESTATION     = $attestation
+  GRAFANA_HOST_PORT      = $grafanaPort
+  OPENSEARCH_DASHBOARDS_HOST_PORT = $dashboardsPort
 }
 if ($usesOpenbao) {
   $settings['RUDRM_KEYS_DIR'] = $keysDirSetting
@@ -1149,8 +1186,8 @@ Write-Host "   Address         $url"
 Write-Host "   Administrators  $($admins -join ', ')"
 if ($source -eq 'test') { Write-Host "   Certificates    $(Join-Path $trust 'users') ($(@($admins | ForEach-Object { "$($certNames[$_]).p12" }) -join ', '), password drm-dev)" }
 Write-Host "   Root to trust   $rootCrt"
-if ($logs) { Write-Host '   Dashboards      http://127.0.0.1:5601 (admin / OPENSEARCH_ADMIN_PASSWORD in deploy/.env)' }
-if ($monitoring) { Write-Host '   Grafana         http://127.0.0.1:3300 (admin / GRAFANA_ADMIN_PASSWORD in deploy/.env)' }
+if ($logs) { Write-Host "   Dashboards      http://127.0.0.1:$dashboardsPort (admin / OPENSEARCH_ADMIN_PASSWORD in deploy/.env)" }
+if ($monitoring) { Write-Host "   Grafana         http://127.0.0.1:$grafanaPort (admin / GRAFANA_ADMIN_PASSWORD in deploy/.env)" }
 Write-Host "`nWindows installer (MSI):"
 if ($msi) { Write-Host "   $($msi.FullName)" }
 elseif ($msiError) { Write-Host '   Not built: see the error at the end.' }

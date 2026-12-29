@@ -290,6 +290,8 @@ Only these ports are published to the host:
 | 127.0.0.1:5601 | OpenSearch Dashboards (logs, audit, metrics, alerts), with the `opensearch` profile                                                                                                   |
 | 127.0.0.1:3300 | Grafana, with the `monitoring` profile |
 
+If Windows has reserved 3300 or 5601, `setup.ps1` uses another port and says which.
+
 The mTLS app (8443) and the dev UI (3000) are not published: everything reaches the app through the front door. Everything else talks over the compose network. For a direct check from the host, `docker-compose.debug.yml` publishes 8443 and 3000 on 127.0.0.1.
 
 ## Next

@@ -1,5 +1,9 @@
 TODO:
 
+p: Run /ultrareview for a cloud-based multi-agent review that finds and verifies bugs in your branch — 3 free reviews left
+
+- [ ] update that rudrm doesn't use device certificates, so we don't need a complete service list for the pki and when seeding the database we do not need alice's machine's certificate.
+
 - [x] make git.thegoobs.com auto-build and run tests
   - [x] can be done for the node backend pieces
   - [x] how would it work for the windows pieces?
@@ -18,15 +22,55 @@ TODO:
 - [ ] would rudrm still protect the sensitive content from companys that "middle" TLS connections looking for malware?
 - [x] add user metrics and replay to all rudrm domains
 - [x] docker2 swap umami out and add matemo in. because we want to log IP addresses.
-- [ ] When users go to example.rudrm.com/inbox, we want them to have some sample files to view.
-  - [ ] unicorn musicial
-  - [ ] promotion document from Acme Safety Inc. with your new title and compensation package (make it huge) with stocks (cite current value)
-  - [ ] research paper about reasonable digital rights management (basically describing rudrm)
-  - [ ] draft legal document
+- [ ]
+
+- [ ] update/refresh the powerpoint presentation, and include how it is monitored with screenshots
+
+- Grafana: http://127.0.0.1:13300
+- OpenSearch Dashboards: http://127.0.0.1:15601
+
+- [x] When users click the try rudrm button on rudrm.org, we want them to understand that we have set up a sample instance of rudrm for them to try out. So step 1 is them getting their own pki certificate and loading it into their browser. Step 2 is verifying that certifcate was loaded correctly pki-login.rudrm.org/me
+      Step 3 is going to example.rudrm.org verifing that you are logged in
+
+Step 4 viewing sample content (When users go to example.rudrm.com/inbox, we want them to have some sample files to view.)
+
+- [x] unicorn musicial
+- [x] promotion document from Acme Safety Inc. with your new title and compensation package (make it huge) with stocks (cite current value)
+- [x] research paper about reasonable digital rights management (basically describing rudrm)
+- [x] draft legal document
+
+And step 5
+
+- [x] creating their own protected document
+
+Step 6 - viewing my own content Or can the steps be a tour walkthrough or something like a split screen (left side is the training doc) and right side is an iframe into the real site and the user does the steps live?
+
+- [x] try.rudrm.com does more to explain than to say how actually try.
+- [x] the pki and pki-login should provide links and 1. 2. 3. for people.
 
 https://github.com/maestro-pkt/rudrm
 
 - [x] Use the images in S:/images-for-script, create a script and music for a children's musical about how animals all want to be a unicorn and an older grandma thinks it is silly because "everyone knows that unicorns aren't real". The script should be ~20 pages with at least two songs. The script should be modeled stylistically after https://irp.cdn-website.com/5a3b9b8d/files/uploaded/FrozenJRDigitalShowKit_Actor-sScriptpdf.pdf This script will be entered into rudrm as an example so it is ok if the script must be entered into the rudrm editor in pieces. The important part is that the content is provide in a manner that can be entered into the rudrm content editor.
+
+┌───────────────────┬────────────────────────────────────────────────────────────────────────────────────────────────────────┬─────────────────────────────────────────────────────────────────────┐
+│ Item │ What it does │ Tested │
+├───────────────────┼────────────────────────────────────────────────────────────────────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────┤
+│ File protection │ Stops my edit tools changing server/.env, .env.keys, package-lock.json, Cargo.lock and committed │ 12 test cases passed, and it blocked a real edit in this session │
+│ hook │ migrations │ │
+├───────────────────┼────────────────────────────────────────────────────────────────────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────┤
+│ /deploy-drm │ Restarts drm, waits until it's listening, then checks that the new code is in the build. It stops │ Worked on the test stack; not run on drm, because that takes the │
+│ │ first if database migrations are pending. │ app down for about 5 minutes │
+├───────────────────┼────────────────────────────────────────────────────────────────────────────────────────────────────────┼─────────────────────────────────────────────────────────────────────┤
+│ /build-msi │ Runs the C# tests and the Word layout check, then builds and checks an MSI with the next version │ Refused a version that was too low; full run in progress │
+│ │ number │ │
+└───────────────────┴────────────────────────────────────────────────────────────────────────────────────────────────────────┴─────────────────────────────────────────────────────────────────────┘
+
+- Starting the skills: only you can start them, by typing the command. Use /deploy-drm test for the test stack. If they aren't listed yet, restart Claude Code.
+- Hook limits: it doesn't see changes made by shell commands, so it prevents accidents rather than guaranteeing protection.
+- Extra change: I added a --rebuild option to tests/lib/test-stack.mjs, with a line in tests/README.md. /deploy-drm test needs it because a plain restart keeps running the old code.
+- Possible cleanup: an empty file, server/.env.key, is committed in Git. It holds no secrets and looks like a typo for .env.keys. I left it alone.
+
+The MSI run will produce version 1.1.4 with the same program code as 1.1.3, so you don't need to install it.
 
 ---
 
@@ -239,8 +283,7 @@ request screen reader transcript
 - [x] Add the userid "watermark" to the top/bottom of the page so the userid forms a ring around the content.
 - [x] move the annotation menu below the metadata and the browser extension warning.
 - [x] start reading again where we left off before.
-- [ ] make the loading a better modal/waiting page
-      = [ ] when the unicorn musical is loading in the protected viewer, the left margin userid scrolls down and off the page as the viewer loads more content. the left margin userid never returns, so it isn't actually protecting our content. this started when we made the change to stream the document from the server in chunks.
+- [ ] make the viewer loading a better splashscreen modal/waiting page - [ ] when the unicorn musical is loading in the protected viewer, the left margin userid scrolls down and off the page as the viewer loads more content. the left margin userid never returns, so it isn't actually protecting our content. this started when we made the change to stream the document from the server in chunks.
 
 ## agent
 
@@ -282,6 +325,8 @@ But there isn't anything listening on 4443 after I run ~/dev/rudrm/deploy$ docke
 - [x] In the office add-in, when clicking on a list item in "protected regions in this document", the document should scroll to that protected item and highlight it.
 - [x] Would the RUDRM approach also work with MS Outlook? Could clips or documents be shared via outlook and still validated by the RUDRM backend before the recipient would be exposed to the content? Or if the recipient wasn't authorized, a message would be displayed in place of the content?
   - [x] Answered: yes for classic desktop Outlook (third VSTO sibling to Word/PowerPoint); the email carries a key-free stub (placeholder + content/range reference, no grant/license/ciphertext) and the server validates the _reader_ (cert + device + current access) at read time — unauthorized readers see the placeholder. New Outlook / web / mobile get stub + viewer link only. Design drafted: `site/history/outlook-clip-design.md` (steps, acceptance, threat-model deltas T-30/T-18/T-43, docs+marketing updates). Not built.
+
+- [ ] If the agent isn't running when word/powerpoint is loaded and the user opens a document with protected content, the protected content doesn't open and shows an error type message saying "[Protected content: requires RUDRM add-in] Unicorn musical - rudrm-agent is not running (no pipe rudrm-agent.admUser). Start `rudrm-agent pipe-server`." The add-in does provide a refresh and it does pick up when the rudrm agent is eventually loaded; but the content never gets updated from the error message to show the protect content.
 
 - [ ] The web versions of office says:
 
