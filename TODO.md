@@ -10,14 +10,23 @@ TODO:
 - [x] store linux vms on D:
 
 - [x] clean up leaked forgejo token
-- [ ] set up push from forgejo to github
+- [x] set up push from forgejo to github
 - ~~[ ] make github create the static landing page/docs site.~~
 
 - [x] study the research papers in the research directory and brainstorm if there are concepts that would benefit rudrm
 
 - [ ] would rudrm still protect the sensitive content from companys that "middle" TLS connections looking for malware?
-- [ ] add user metrics and replay to all rudrm domains
-- [ ] docker2 swap umami out and add matemo in. because we want to log IP addresses.
+- [x] add user metrics and replay to all rudrm domains
+- [x] docker2 swap umami out and add matemo in. because we want to log IP addresses.
+- [ ] When users go to example.rudrm.com/inbox, we want them to have some sample files to view.
+  - [ ] unicorn musicial
+  - [ ] promotion document from Acme Safety Inc. with your new title and compensation package (make it huge) with stocks (cite current value)
+  - [ ] research paper about reasonable digital rights management (basically describing rudrm)
+  - [ ] draft legal document
+
+https://github.com/maestro-pkt/rudrm
+
+- [x] Use the images in S:/images-for-script, create a script and music for a children's musical about how animals all want to be a unicorn and an older grandma thinks it is silly because "everyone knows that unicorns aren't real". The script should be ~20 pages with at least two songs. The script should be modeled stylistically after https://irp.cdn-website.com/5a3b9b8d/files/uploaded/FrozenJRDigitalShowKit_Actor-sScriptpdf.pdf This script will be entered into rudrm as an example so it is ok if the script must be entered into the rudrm editor in pieces. The important part is that the content is provide in a manner that can be entered into the rudrm content editor.
 
 ---
 
@@ -43,7 +52,7 @@ Develop a plan that:
 
 - [x] Add AI guided caveat to README.md and the rudrm.org and pki-docs.rudrm.org. Explain that I have 30+ years of development experience building large and small software systems. I guided and evaluated what the AI produced; but AI was used in the development of both RUDRM and our local PKI infrastructure.
 
-- [ ] check licenses of bundled software
+- [x] check licenses of bundled software
 - [x] consider a SBOM (software bill of materials)
 
 - [x] add LICENSE to installer
@@ -199,11 +208,11 @@ request screen reader transcript
 
 ?? -- collab annotations (adapt our annotations to support multiple users?)
 
-- [ ] in the /content/new each step of the document creation should update the url (content, rules, people, check and create)
-- [ ] in /content/new in the rules phase, switch the axises of the what people can do by device. The Tier-D and Tier-E should be column headers and each feature should be rows.
-  - [ ] with a select all button for each column
-- [ ] when creating new content, if the user doesn't share the content with anyone in the people phase, add a warning to confirm that was their intention.
-- [ ] nofity when new content has been shared with me and if there is content that I haven't looked at.
+- [x] in the /content/new each step of the document creation should update the url (content, rules, people, check and create)
+- [x] in /content/new in the rules phase, switch the axises of the what people can do by device. The Tier-D and Tier-E should be column headers and each feature should be rows.
+  - [x] with a select all button for each column
+- [x] when creating new content, if the user doesn't share the content with anyone in the people phase, add a warning to confirm that was their intention.
+- [x] nofity when new content has been shared with me and if there is content that I haven't looked at.
 
 - [x] notifications of devices waiting for approval isn't bubbling up like requests do.
 - [ ] excalidraw - excaliself.com
@@ -230,6 +239,8 @@ request screen reader transcript
 - [x] Add the userid "watermark" to the top/bottom of the page so the userid forms a ring around the content.
 - [x] move the annotation menu below the metadata and the browser extension warning.
 - [x] start reading again where we left off before.
+- [ ] make the loading a better modal/waiting page
+      = [ ] when the unicorn musical is loading in the protected viewer, the left margin userid scrolls down and off the page as the viewer loads more content. the left margin userid never returns, so it isn't actually protecting our content. this started when we made the change to stream the document from the server in chunks.
 
 ## agent
 

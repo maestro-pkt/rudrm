@@ -195,3 +195,19 @@ The old passwords stay with the old folders in /home/me/rudrm-demo-old. That's a
 These don't change: your sudo password, the passwords for your other docker2 apps, and the Let's Encrypt certificate that pki.rudrm.org uses.
 
 ```
+
+## Restarting the agent
+
+You don't need to reboot or sign out.
+
+1. Close Word, PowerPoint and Outlook first, so any open clips close cleanly.
+2. Right-click the RUDRM icon near the clock (it may be behind the ^ arrow) and choose Quit.
+3. Press Win+R and run this, adjusting the path if you installed it elsewhere:
+
+"C:\Program Files\RUDRM\rudrm-agent.exe" pipe-server --hide-console --tray
+
+Start it this way rather than from an administrator window, so it runs with your normal permissions. If there's no tray icon, the agent probably isn't running, so just do step 3. Don't use taskkill or Stop-Process from a normal window: the agent protects itself and Windows will refuse.
+
+If the problem is the device key or enrollment, restart the separate background service instead, from PowerShell as administrator:
+
+Restart-Service RudrmDevice

@@ -1,0 +1,332 @@
+%piece Title page
+T Everybody Wants to Be a Unicorn
+S A Musical for Young Performers
+!unicorn 400
+C Book, Music and Lyrics for a cast of 16 (or more)
+C **ACTOR'S SCRIPT**
+C NAME: ______________________________
+C CHARACTER: ______________________________
+---
+%piece Characters and songs
+H Characters
+D (in order of appearance)
+|||lamb 120;MABEL;elephant 120;PEABODY;lion 120;REGINALD
+|||bunny 120;CLOVER;grandma 120;GRANDMA EDNA;indigo 120;INDIGO
+P **MABEL** – a lamb with a big imagination and a great many questions
+P **PEABODY** – a baby elephant; tender-hearted, and allergic to nearly everything
+P **REGINALD** – a lion who has never once been wrong, according to Reginald
+P **CLOVER** – a bunny who owns a homemade horn and a sign that says so
+P **ONION, POTATO** and **CARROT** – vegetables from Grandma's garden; they see everything and keep none of it to themselves
+P **HENRIETTA** – a hen; the farm's only source of news
+P **GRANDMA EDNA** – runs the farm, drives the car, and knows what everyone knows
+P **CHEF BASIL, CHEF SAGE, CHEF ROSEMARY** and **LITTLE THYME** – a family of bakers; Little Thyme is the sensible one
+P **PIKE** – a mountain climber who has been "nearly there" for eleven years
+P **INDIGO** – a quiet traveler in a blue hood, with the night sky in her hair
+P **THE UNICORN** – exactly what you think, and not at all what you expect
+P **ENSEMBLE** – farm animals, bakers, windmills, falling blossoms and stars
+---
+H Songs
+P **#1 Everybody Wants to Be a Unicorn** – Mabel, Peabody, Reginald, Vegetables, All
+P **#2 Everyone Knows** – Grandma Edna, Mabel, Peabody, Animals
+P **#3 What If** – Indigo, Grandma Edna, Mabel, All
+P **#4 Everybody Wants to Be a Unicorn (Reprise)** – Full Company
+---
+%piece Scene 1
+# SCENE 1: GRANDMA'S FARM
+!farm 250
+[Early morning. A red-roofed farmhouse, a crooked fence, a vegetable patch. HENRIETTA struts DOWNSTAGE CENTER and clears her throat.]
+HENRIETTA: Good morning, farm! Here is the news. The sun came up. I saw it first. That is the news.
+[MABEL runs on from STAGE LEFT, out of breath.]
+MABEL: Henrietta! I have news! I had the dream again!
+HENRIETTA: Dreams aren't news, Mabel. Dreams are weather, for the inside of your head.
+MABEL: But this time I had hooves!
+HENRIETTA: You already have hooves.
+MABEL: (looking down) Oh. Well, in the dream they were *shiny*.
+[PEABODY enters, carrying a daisy in his trunk.]
+PEABODY: Was it the unicorn dream? I have that one too! I'm galloping, and my horn is glowing, and nobody says, "Peabody, please get off the sofa."
+[He sniffs the daisy and sneezes enormously. HENRIETTA is blown OFFSTAGE.]
+HENRIETTA: (from offstage) That is ALSO news!
+[REGINALD enters slowly, so that everyone has time to look at him.]
+REGINALD: Did somebody say "magnificent"?
+MABEL: We said "unicorn."
+REGINALD: Ah. I knew it was about me, in a way.
+PEABODY: Reginald, do you ever wish you were a unicorn?
+REGINALD: I am a lion. I am the king of beasts. I have a mane, a roar, and my own rock.
+[He checks that nobody else is listening.]
+REGINALD: Every single day.
+[CLOVER hops on, wearing a rainbow horn, a crown of flowers and a sign: "I'M A UNICORN."]
+!bunny 200
+CLOVER: Good morning, everyone who is not a unicorn!
+MABEL: Clover! Where did you get that horn?
+CLOVER: I grew it. Overnight. With glue.
+REGINALD: And what does one do, as a unicorn?
+CLOVER: Mostly you stand sideways and look at the sunset.
+PEABODY: (sighing) That's all I've ever wanted.
+[The VEGETABLES pop up from the garden, one at a time.]
+ONION: Excuse us! We couldn't help overhearing.
+POTATO: We have been overhearing since April.
+CARROT: And we'd like to be unicorns too, please.
+MABEL: But you're vegetables!
+CARROT: I am long, I am pointy, and I am *orange*. I'm halfway there!
+@ #1 – EVERYBODY WANTS TO BE A UNICORN
+[Music begins. MABEL steps forward into a pool of pink light.]
+$song1
+[Everyone strikes a unicorn pose. A screen door SLAMS. Everyone freezes, sideways.]
+---
+%piece Scene 2
+# SCENE 2: THE VEGETABLE PATCH
+[A moment later. GRANDMA EDNA stands on the porch with a wooden spoon. She is not impressed. She has not been impressed since 1974.]
+!grandma 210
+GRANDMA EDNA: What in the name of buttered toast is going on in my garden?
+MABEL: We're being unicorns, Grandma!
+GRANDMA EDNA: You're being *loud*. Peabody, why are you standing sideways?
+PEABODY: I'm looking at the sunset.
+GRANDMA EDNA: It's seven in the morning.
+PEABODY: I'm early.
+GRANDMA EDNA: Now, listen, all of you. This is silly. Everyone knows that unicorns aren't real.
+[A terrible silence. ONION begins to cry.]
+POTATO: Onion! Don't cry!
+ONION: I'm not crying. I'm an onion. This is what it feels like *all the time*.
+CLOVER: (pointing to her sign) But Grandma, it says so right here.
+GRANDMA EDNA: Clover, last week you wore a sign that said "I'm a teapot."
+CLOVER: And did anybody prove I wasn't?
+MABEL: Grandma, how do you *know* they aren't real?
+GRANDMA EDNA: The same way I know everything. I'm old, I pay attention, and I write it down.
+[She takes a very long list out of her apron. It unrolls all the way across the stage.]
+REGINALD: (reading) "Number four: never lend a goat your hat."
+GRANDMA EDNA: That one cost me a hat.
+@ #2 – EVERYONE KNOWS
+[GRANDMA EDNA taps her spoon on the fence. The fence, somehow, taps back.]
+$song2
+[GRANDMA EDNA folds up her list. The ANIMALS look at their feet, hooves and paws.]
+GRANDMA EDNA: There. That's settled. Who wants oatmeal?
+[Nobody wants oatmeal.]
+MABEL: Grandma? What if we went and looked? If we don't find one, I'll never say "unicorn" again.
+PEABODY: (gasping) Never?
+MABEL: Never. I'll say "horse, but fancy."
+GRANDMA EDNA: And if I take you, and there's no unicorn, you'll all go back to being a lamb, an elephant, a lion, and a...
+CLOVER: Teapot.
+GRANDMA EDNA: ...and a *bunny*?
+ALL ANIMALS: We promise!
+GRANDMA EDNA: Then somebody fetch my driving goggles.
+[A horn honks. The ENSEMBLE rolls on a gleaming blue roadster.]
+!car 260
+REGINALD: Grandma Edna. You have been hiding *that* in the barn?
+GRANDMA EDNA: Nobody asked. Everyone buckle up. Vegetables in the back.
+CARROT: Why are we always in the back?
+GRANDMA EDNA: Because last time you were in the front, you told me how to drive.
+[They pile in. HENRIETTA lands on the hood.]
+HENRIETTA: Breaking news! Farm leaves farm!
+[The car putters OFFSTAGE. Blackout.]
+---
+%piece Scene 3
+# SCENE 3: THE UPPER CRUST BAKERY
+!chefs 330
+[A village bakery. CHEF BASIL, CHEF SAGE and CHEF ROSEMARY juggle bowls and trays. LITTLE THYME, on a stool, stirs one bowl properly. The car pulls up with a honk.]
+CHEF BASIL: Customers! Places, everyone! Smile! Not that much, Sage!
+CHEF SAGE: (lifting the lid of a silver tray) Welcome to the Upper Crust! May I offer you a single, very small bean?
+GRANDMA EDNA: Just directions, thank you. These children are looking for a unicorn.
+[The CHEFS gasp. Something falls over in the kitchen.]
+CHEF ROSEMARY: A unicorn! We've never baked one of those.
+GRANDMA EDNA: You don't *bake* them. You don't do anything with them. They aren't real.
+CHEF BASIL: Madam, on Tuesday I made a soufflé that did not fall down. After that, I believe in everything.
+MABEL: Have you ever seen one?
+CHEF ROSEMARY: No. But every spring, somebody leaves hoofprints in our flour.
+CHEF SAGE: And takes one cinnamon bun.
+CHEF BASIL: And leaves exactly the right money!
+GRANDMA EDNA: That's a polite horse.
+REGINALD: While we are here, could you make us some horns? For research.
+CHEF BASIL: Horns! Rosemary, the pastry! Sage, the sugar! Thyme, the...
+LITTLE THYME: I already made them.
+[LITTLE THYME holds up a tray of tall, golden, swirly pastry horns.]
+CHEF SAGE: How did you do that so quickly?
+LITTLE THYME: I listened to the question.
+[The CHEFS put a horn on MABEL, on PEABODY and on REGINALD. The ENSEMBLE hums a royal fanfare.]
+MABEL: I feel taller!
+REGINALD: I feel *more*.
+PEABODY: I feel... I feel... is this cinnamon?
+MABEL: Oh no. Peabody, think of something else!
+PEABODY: Ah... ah...
+ONION: Everybody down!
+PEABODY: AH-CHOO!
+[An explosion of flour. When it clears, everyone is white from head to toe. PEABODY's horn is stuck to the ceiling. REGINALD's horn is missing, and REGINALD is chewing.]
+CLOVER: Reginald! Did you *eat* your horn?
+REGINALD: (with his mouth full) No.
+CARROT: This is why nobody will ever ask me to be a horn, and I'm grateful.
+GRANDMA EDNA: (trying very hard not to laugh) Well! Now you *all* look like lambs.
+MABEL: Grandma, you're smiling!
+GRANDMA EDNA: That's flour.
+LITTLE THYME: (tugging Grandma's sleeve) Ma'am? The hoofprints go out the back door. They go past the windmills, toward the mountain.
+GRANDMA EDNA: And what do you think made them?
+LITTLE THYME: I don't know. That's why I'd go and look.
+[GRANDMA EDNA studies LITTLE THYME for a moment. She takes out her list, and puts it away again.]
+GRANDMA EDNA: Everyone in the car. And a dozen of those buns, please.
+[Honk! The car drives off. The CHEFS wave. A pastry horn falls from the ceiling, and CHEF SAGE catches it on his tray. Blackout.]
+---
+%piece Scene 4
+# SCENE 4: THE WINDMILLS AND THE MOUNTAIN
+!windmills 300
+[Late afternoon. The ENSEMBLE are windmills, arms turning slowly beside a silver river. The car rolls on, coughs twice and stops.]
+GRANDMA EDNA: That's as far as she goes. She's older than I am, and she complains less.
+POTATO: I spy with my little eye... and my other little eye... and my other eleven little eyes...
+CARROT: She does this on every trip.
+POTATO: ...a hoofprint!
+[Everyone rushes to look.]
+MABEL: It's small. And it's sparkly!
+GRANDMA EDNA: Mud sparkles when it's wet. Everyone knows that.
+PEABODY: Is this mud wet?
+GRANDMA EDNA: (touching it) ...No.
+[A rope drops from above. PIKE dangles into view on the side of a cliff.]
+!hiker 260
+PIKE: Hello down there! Am I at the top?
+REGINALD: You are about as high as my knee.
+PIKE: Excellent! That's my best yet!
+CLOVER: What are you climbing for?
+PIKE: Unicorns! Eleven years I've been looking. I've got a map, a net, a whistle, and a sandwich shaped like a carrot.
+CARROT: (faintly) A sandwich shaped like a *what*?
+MABEL: And have you ever found one?
+PIKE: Not one! I've looked on this mountain, and under it, and I've shouted "COME OUT, UNICORN!" from every ledge.
+[The echo answers: "UNICORN! Unicorn! unicorn..."]
+PEABODY: Maybe that's why. If somebody shouted "COME OUT, ELEPHANT!" at me, I'd stay in the bathtub.
+PIKE: (after a long pause) Eleven years. Nobody has ever mentioned that.
+GRANDMA EDNA: Young man, what will you do if you catch one?
+PIKE: Do you know, I never thought about it. I suppose I'd say hello.
+GRANDMA EDNA: Then what do you need the net for?
+[PIKE looks at the net. He lets it drop.]
+HENRIETTA: This just in! The sun is going down. I saw it first.
+MABEL: We've looked everywhere, Grandma. There's no one here.
+REGINALD: Perhaps we should practice. "Horse, but fancy." It does have a ring to it.
+MABEL: (taking off her horn) I promised. I suppose I'm just a lamb.
+GRANDMA EDNA: What do you mean, *just* a lamb?
+MABEL: You know. Ordinary. Nobody dreams about being me.
+[GRANDMA EDNA starts to answer, and finds that this one isn't on her list. The wind changes. A single pink petal drifts down and lands on MABEL's nose.]
+PEABODY: Where did that come from?
+[GRANDMA EDNA picks up the petal. Her hand goes to the locket at her neck, and she stands very still.]
+GRANDMA EDNA: I know where. There's a tree over that hill. I haven't been there since I was seven years old.
+MABEL: What's there, Grandma?
+GRANDMA EDNA: Nothing. Nothing at all. Bring the blanket.
+[They walk slowly UPSTAGE as the windmills turn into the night. PIKE tiptoes after them, practicing.]
+PIKE: (whispering) Hello. *Hello.* Hello?
+[Lights fade.]
+---
+%piece Scene 5
+# SCENE 5: THE CHERRY TREE
+!tree 300
+[Night. An enormous cherry tree in full blossom. The ENSEMBLE are stars. Under the tree sits INDIGO, in a blue hood. Everyone tiptoes in.]
+INDIGO: You're late, Edna.
+GRANDMA EDNA: Do I know you?
+INDIGO: You sat right there. You had two braids, a red blanket and half a cinnamon bun.
+[INDIGO lowers her hood. Her hair is the night sky, and it is moving.]
+!indigo 220
+PEABODY: (whispering) Is she a unicorn?
+REGINALD: (whispering) I don't think she's even a *Tuesday*.
+MABEL: Grandma? You came here to look for a unicorn?
+GRANDMA EDNA: I was seven. I waited the whole night. And in the morning I walked home, and everyone laughed and said, "Edna, everyone knows that unicorns aren't real."
+MABEL: *Everyone* said it?
+GRANDMA EDNA: So I decided that from then on, I'd be the one who knew.
+INDIGO: It's a very good list, Edna. But you left the bottom of it blank.
+[GRANDMA EDNA unrolls her list to the very end. It is blank.]
+GRANDMA EDNA: I must have run out of things to know.
+INDIGO: Or saved some room.
+@ #3 – WHAT IF
+[A music box begins to play. One by one, the stars come closer to listen.]
+$song3
+[Silence. Petals fall. Everyone is asleep except MABEL and GRANDMA EDNA.]
+MABEL: Grandma? I don't need to be a unicorn. I only wanted somebody to look at me like *that*.
+GRANDMA EDNA: Like what?
+MABEL: The way you're looking at that tree.
+GRANDMA EDNA: Oh, Mabel. I've looked at you like that since the day you were born. I ought to have said so. I'll put it on the list.
+[She writes on the list. As she does, a soft light grows behind the tree. THE UNICORN steps out. She is wearing a small pair of reading glasses.]
+!unicorn 240
+THE UNICORN: Excuse me. I'm so sorry to bother you. Is that... is that a *grandma*?
+[GRANDMA EDNA drops her pencil.]
+MABEL: You're a... you're a...
+THE UNICORN: (hopping from hoof to hoof) It is! Silver hair! The spoon! The *cardigan*! Oh, nobody at home is going to believe me!
+GRANDMA EDNA: Believe you? You're a unicorn! Everyone knows that unicorns aren't real!
+THE UNICORN: That's so funny. Where I come from, everyone knows that *grandmas* aren't real.
+[Everyone wakes up at once.]
+ALL: WHAT?
+THE UNICORN: Oh, they're only in stories. A magical creature who knows everything, can find anything you've lost, and makes soup that cures you? It does sound made up.
+REGINALD: When you put it like that, it does.
+THE UNICORN: When I was a foal, I wanted to be one more than anything. I still practice. (in a grandma voice) "Put on a sweater. *I'm* cold."
+GRANDMA EDNA: (amazed) That's very good.
+[PIKE steps forward. He takes off his helmet. His voice is tiny.]
+PIKE: Hello.
+THE UNICORN: Hello! Oh, you're the shouting man! You have a lovely voice when it's small.
+[PIKE bursts into happy tears. ONION pats his arm.]
+ONION: Let it out. It's what I do.
+GRANDMA EDNA: I waited for you, you know. A long time ago. All night long.
+THE UNICORN: I know. I was behind the tree.
+GRANDMA EDNA: You were *here*?
+THE UNICORN: I was little too. I was so shy. I thought, I'll count to ten, and then I'll say hello to the grandma-to-be. But when I got to ten, you were asleep. So I left you a petal.
+[GRANDMA EDNA opens the locket at her neck. Inside is a very old pink petal.]
+GRANDMA EDNA: I always wondered why I kept it.
+[THE UNICORN lowers her head. GRANDMA EDNA, very gently, puts her cardigan around THE UNICORN's shoulders. The stars sigh.]
+---
+%piece Scene 6
+# SCENE 6: MORNING
+[Dawn, pink and gold. THE UNICORN admires herself in the cardigan. The VEGETABLES are taking turns with her reading glasses.]
+HENRIETTA: Good morning, everybody! Here is the news! The sun came up, and...
+[She sees THE UNICORN. For the first time in her life, HENRIETTA has nothing to say.]
+!veggies 260
+POTATO: Mark the date. She's speechless.
+CLOVER: (taking off her horn) I suppose I should give this back. It isn't a real one.
+THE UNICORN: May I ask you something? Are those your *real ears*?
+CLOVER: These? Yes.
+THE UNICORN: They go *up*! By themselves! And you, sir, do you truly have your own rock?
+REGINALD: (with great dignity) I do. You may visit it. By appointment.
+THE UNICORN: And you can pick a daisy with your *nose*?
+PEABODY: I can. But then I...
+ALL: DON'T!
+MABEL: And me? I'm only a lamb.
+THE UNICORN: Mabel, you got a lion, an elephant, a rabbit, three vegetables and a *grandma* to follow you over a mountain, because you asked a good question. I just stand sideways.
+[MABEL thinks about this. She stands up a little straighter.]
+CARROT: Does this mean I can stop trying to be a horn?
+THE UNICORN: Please do. You're the best carrot I have ever met.
+CARROT: (overcome) I'm the *only* carrot you've ever met.
+THE UNICORN: And already the best!
+[GRANDMA EDNA takes out her list. She crosses something out and writes something in.]
+MABEL: What does it say now, Grandma?
+GRANDMA EDNA: "Number one thousand and one. Everyone knows..." (she stops, and smiles) "...hardly anything. Go and look."
+LITTLE THYME: (popping up from the back of the car) That's what I said!
+CHEF BASIL, CHEF SAGE, CHEF ROSEMARY: THYME! There you are!
+[The CHEFS run on with a towering tray of cinnamon buns. The ENSEMBLE fills the stage.]
+CHEF ROSEMARY: (looking from the buns to THE UNICORN's hooves) Wait. It was *you*!
+THE UNICORN: (blushing) I always left the right money.
+GRANDMA EDNA: Well? Don't just stand there sideways. Somebody start the music!
+@ #4 – EVERYBODY WANTS TO BE A UNICORN, REPRISE
+[To the tune of #1.]
+MABEL:
+~I have wool from head to toe,
+~Every inch of it, I grow,
+~And I wouldn't trade a curl
+~Now that I can see!
+PEABODY:
+~I have ears as big as sails,
+~I sneeze louder than the whales,
+~If you need a Peabody,
+~There is only me!
+ALL:
+~Nobody can be a better you than you,
+~With your nose and your own peculiar name!
+~Nobody can be a better you than you,
+~Wouldn't it be dull if we were the same?
+THE UNICORN:
+~I have hooves and I have sparkle,
+GRANDMA EDNA:
+~I have recipes for pie,
+THE UNICORN, GRANDMA EDNA:
+~And we never would have met
+~If we didn't try!
+ALL:
+~Nobody can be a better you than you,
+~So come on and be the one you are!
+~Nobody can be a better you than you,
+~Lion, lamb or carrot, you're a star!
+~Be a you! Be a you! Be a you!
+[Final pose. This time, nobody stands sideways except THE UNICORN and GRANDMA EDNA, back to back, in matching cardigans. A beat.]
+PEABODY: Ah... ah...
+ALL: NO!
+PEABODY: AH-CHOO!
+[Every blossom on the tree falls at once. Blackout.]
+C **THE END**
