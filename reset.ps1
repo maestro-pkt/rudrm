@@ -76,8 +76,16 @@ foreach ($p in $project, 'rudrm-pki-tools') {
 }
 foreach ($path in $remove) {
   # Through a container: the containers wrote some of these files as root.
-  docker run --rm -v "$(Split-Path -Parent $path):/d" alpine rm -rf -- "/d/$(Split-Path -Leaf $path)"
-  Assert-Native "Removing $path"
+  # On Docker Desktop, rm can list files that are already gone and fail with "No such file or
+  # directory", leaving empty folders. So judge by what is left, and try again in a new container.
+  foreach ($try in 1..3) {
+    $said = docker run --rm -v "$(Split-Path -Parent $path):/d" alpine sh -c 'rm -rf -- "$1" 2>&1' sh "/d/$(Split-Path -Leaf $path)"
+    if (-not (Test-Path -LiteralPath $path)) { break }
+  }
+  if (Test-Path -LiteralPath $path) {
+    $said | Select-Object -Last 10 | Write-Host
+    throw "Removing $path failed (is Docker running?)."
+  }
 }
 if ($restoreEnv) {
   git -C $repo update-index --no-skip-worktree server/.env
