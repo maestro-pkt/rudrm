@@ -96,12 +96,31 @@ internal static class LayoutCheck
             Check("P7-100 nothing of the clip or the number is in the file", saved.Contains("Before the clip") && !saved.Contains("PEABODY") && !saved.Contains("PICTURE") && !saved.Contains(Number));
             Check("P7-100 it all comes back after the save", doc.Tables.Count == 4 && MarkCount(doc) == 2);
 
+            // The agent stops, then comes back: the clip shows again without anyone asking.
+            agent.Stopped = true;
+            manager.Revalidate(doc);
+            Wait(() => doc.Tables.Count == 0);
+            Check("P7-105 without the agent the placeholder says it isn't running", doc.Tables.Count == 0 && doc.Content.Text.Contains("agent isn't running"));
+            var calls = agent.Calls;
+            Wait(() => false, 6);
+            Check("P7-105 the agent isn't called while it's away", agent.Calls == calls);
+            agent.Stopped = false;
+            Wait(() => doc.Tables.Count == 4);
+            Check("P7-105 the clip opens by itself when the agent is back", doc.Tables.Count == 4 && MarkCount(doc) == 2);
+
             agent.Refuse = true;
             manager.Revalidate(doc);
             Wait(() => doc.Tables.Count == 0 && MarkCount(doc) == 0);
             Look(doc, Path.Combine(folder, "revoked"));
             Check("P7-100 a revoked clip leaves only placeholders", doc.Tables.Count == 0 && doc.InlineShapes.Count == 0 && MarkCount(doc) == 0
                 && !doc.Content.Text.Contains("PEABODY") && doc.Content.Text.Contains(ClipManager.PlaceholderText));
+            calls = agent.Calls;
+            Wait(() => false, 6);
+            Check("P7-105 a revoked clip isn't asked for again", agent.Calls == calls);
+            agent.Refuse = false;
+            manager.OpenHidden();
+            Wait(() => doc.Tables.Count == 4);
+            Check("P7-105 Refresh tries a hidden clip again", doc.Tables.Count == 4);
         }
         InATable(word);
         return _failed == 0 ? 0 : 1;

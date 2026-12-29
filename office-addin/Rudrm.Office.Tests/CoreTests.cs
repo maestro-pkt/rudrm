@@ -356,6 +356,34 @@ namespace Rudrm.Office.Tests
         }
     }
 
+    /// <summary>OpenRetry: when a clip is tried again.</summary>
+    [TestClass]
+    public class OpenRetryTests
+    {
+        /// <summary>No agent: due until it answers. A new agent gets a few tries. A refusal is final.</summary>
+        [TestMethod]
+        public void RetriesOnlyWhenTheAgentWasAway()
+        {
+            var t = new DateTime(2026, 1, 1);
+            var r = new OpenRetry();
+            r.Started();
+            r.Failed(new AgentException("license revoked"), t);
+            Assert.IsFalse(r.Due(t.AddHours(1)), "refused");
+            r.Failed(new AgentNotRunningException(null), t);
+            Assert.IsFalse(r.Due(t.AddSeconds(1)), "too soon");
+            Assert.IsTrue(r.Due(t.AddHours(9)), "agent away");
+            r.Started();
+            Assert.IsFalse(r.Due(t.AddHours(9)), "waiting for an answer");
+            for (var i = 0; i < 5; i++) r.Failed(new AgentException("not ready"), t);
+            Assert.IsTrue(r.Due(t.AddMinutes(1)), "just started");
+            r.Failed(new AgentException("not ready"), t);
+            Assert.IsFalse(r.Due(t.AddMinutes(1)), "enough");
+            r.Failed(new AgentNotRunningException(null), t);
+            r.Succeeded();
+            Assert.IsFalse(r.Due(t.AddMinutes(1)), "open");
+        }
+    }
+
     /// <summary>RegionXml: a clip as Word paragraphs and tables.</summary>
     [TestClass]
     public class RegionXmlTests

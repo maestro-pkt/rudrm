@@ -64,7 +64,7 @@ namespace Rudrm.PowerPointAddIn
 
             // "+=" adds a handler to an event; "(s, e) =>" is a small function given the sender and
             // the event's details. StateChanged can come while the pane is gone, hence IsDisposed.
-            _refresh.Click += (s, e) => RefreshPending();
+            _refresh.Click += (s, e) => { RefreshPending(); _clips.OpenHidden(); };
             _insert.Click += (s, e) => InsertSelected();
             _list.DoubleClick += (s, e) => InsertSelected();
             _inDoc.SelectedIndexChanged += (s, e) => RevealSelected();

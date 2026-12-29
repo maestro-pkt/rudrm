@@ -87,6 +87,7 @@ namespace Rudrm.WordAddIn
             // Fires when the lease is due for renewal; then why the clip isn't shown, for the pane.
             public Timer RenewTimer;
             public string LastError;
+            public readonly OpenRetry Retry = new OpenRetry();
         }
 
         /// <summary>An open document that holds clips, and those clips by license id.</summary>
@@ -137,6 +138,7 @@ namespace Rudrm.WordAddIn
             };
             _settings = new Timer { Interval = SettingsMs };
             _settings.Tick += (s, e) => AddInLog.Guard("settings", CheckSettings);
+            _settings.Tick += (s, e) => AddInLog.Guard("retry", RetryOpen);
             _settings.Start();
         }
 
@@ -416,6 +418,24 @@ namespace Rudrm.WordAddIn
             foreach (var id in st.Clips.Keys.ToList()) OpenAsync(st, id);
         }
 
+        /// <summary>Tries every hidden clip again, in all open documents.</summary>
+        /// <remarks>Called by: the pane's Refresh button, and Rudrm.Word.Live.</remarks>
+        public void OpenHidden()
+        {
+            foreach (var st in _docs.ToList())
+                foreach (var id in st.Clips.Where(c => c.Value.Paragraphs == null && !c.Value.Retry.Opening).Select(c => c.Key).ToList()) OpenAsync(st, id);
+        }
+
+        /// <summary>Tries the clips again that no agent answered for, once it runs.</summary>
+        /// <remarks>Called by: the timer.</remarks>
+        private void RetryOpen()
+        {
+            if (_inOwnSave) return;
+            var due = _docs.SelectMany(st => st.Clips.Where(c => c.Value.Retry.Due(DateTime.UtcNow)).Select(c => new { st, c.Key })).ToList();
+            if (due.Count == 0 || !_agent.IsRunning()) return;
+            foreach (var d in due) OpenAsync(d.st, d.Key);
+        }
+
         // ------------------------------------------------- lease + rendering
 
         /// <summary>
@@ -432,14 +452,20 @@ namespace Rudrm.WordAddIn
             if (!st.Clips.TryGetValue(licenseId, out clip)) return;
             StopTimer(clip);
             var pkg = clip.Package;
+            clip.Retry.Started();
             _agent.RunAsync(a => a.Open(pkg, true)).ContinueWith(t => OnUi(() =>
             {
                 if (!_docs.Contains(st) || !st.Clips.ContainsKey(licenseId)) return; // closed meanwhile
                 if (t.IsFaulted)
                 {
-                    Revert(st, licenseId, Unwrap(t.Exception).Message);
+                    var error = Unwrap(t.Exception);
+                    clip.Retry.Failed(error, DateTime.UtcNow);
+                    // The placeholder says so already: writing it again would only clear the undo list.
+                    if (clip.Paragraphs == null && !clip.HidePending && clip.LastError == error.Message) return;
+                    Revert(st, licenseId, error.Message);
                     return;
                 }
+                clip.Retry.Succeeded();
                 Render(st, licenseId, t.Result);
             }));
         }

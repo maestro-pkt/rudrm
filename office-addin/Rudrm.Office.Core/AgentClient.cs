@@ -74,6 +74,14 @@ namespace Rudrm.Office
         /// </summary>
         private const int ConnectTimeoutMs = 2000;
 
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+        private static extern bool WaitNamedPipe(string name, uint timeoutMs);
+
+        /// <summary>Whether the agent's pipe is there to connect to. Answers at once, unlike a call.</summary>
+        /// <remarks>Called by: the timers of both ClipManager classes.</remarks>
+        public bool IsRunning() { return WaitNamedPipe(@"\\.\pipe\" + PipeName, 1); }
+
         /// <summary>The lock that lets only one request use the pipe at a time.</summary>
         private readonly object _gate = new object();
         /// <summary>
@@ -218,13 +226,12 @@ namespace Rudrm.Office
                     catch (IOException e)
                     {
                         DisconnectLocked();
-                        if (attempt >= 1) throw new AgentException("rudrm-agent connection failed: " + e.Message, e);
+                        if (attempt >= 1) throw new AgentNotRunningException(e);
                     }
                     catch (TimeoutException e)
                     {
                         DisconnectLocked();
-                        throw new AgentException(
-                            "rudrm-agent is not running (no pipe " + PipeName + "). Start `rudrm-agent pipe-server`.", e);
+                        throw new AgentNotRunningException(e);
                     }
                 }
             }

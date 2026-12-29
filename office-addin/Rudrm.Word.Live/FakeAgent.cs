@@ -10,12 +10,14 @@ namespace Rudrm.Office
 {
     /// <summary>What the real client throws.</summary>
     /// <remarks>Called by: this file throws it; Word's ClipManager catches it.</remarks>
-    public sealed class AgentException : Exception
+    public class AgentException : Exception
     {
         /// <summary>Creates the error.</summary>
         /// <param name="message">The reason; ClipManager shows it in the placeholder.</param>
         /// <remarks>Called by: Redeem() and Open().</remarks>
         public AgentException(string message) : base(message) { }
+        /// <summary>Creates the error with its cause.</summary>
+        public AgentException(string message, Exception inner) : base(message, inner) { }
     }
 
     /// <summary>A stand-in for rudrm-agent's pipe client.</summary>
@@ -53,6 +55,8 @@ namespace Rudrm.Office
         /// <remarks>Called by: ClipManager.OpenAsync().</remarks>
         public OpenedClip Open(ClipPackage package, bool pageMarks = false)
         {
+            Calls++;
+            if (Stopped) throw new AgentNotRunningException(null);
             if (Refuse) throw new AgentException("license revoked");
             if (Reply != null) return OpenedClip.From(Reply);
             return OpenedClip.From(new Dictionary<string, object>
@@ -61,6 +65,13 @@ namespace Rudrm.Office
                 ["paragraphs"] = new object[] { new Dictionary<string, object> { ["index"] = 0, ["type"] = "p", ["text"] = Text } },
             });
         }
+
+        /// <summary>True to act as if no agent runs.</summary>
+        public bool Stopped;
+        /// <summary>How often Open() was called.</summary>
+        public int Calls;
+        /// <summary>Whether the agent runs. Called by: ClipManager's timer.</summary>
+        public bool IsRunning() { return !Stopped; }
 
         /// <summary>Runs a call on another thread, like the real client.</summary>
         /// <typeparam name="T">The type of the call's result.</typeparam>
