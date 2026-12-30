@@ -31,7 +31,7 @@ test("P12-20 to P12-24 print requests, from the viewer to the creator and back",
     await expect(bob.getByText("Print request sent.")).toBeVisible();
 
     await bob.getByRole("button", { name: "Print…" }).click();
-    await bob.getByRole("menuitem", { name: "Without watermark…" }).click();
+    await bob.getByRole("menuitem", { name: "Without visible watermark…" }).click();
     await bob.getByLabel("Why do you need to print it?").fill("Needs a clean copy for the board pack.");
     await bob.getByRole("button", { name: "Send request" }).click();
     await bob.getByRole("dialog").waitFor({ state: "hidden" });
@@ -55,13 +55,13 @@ test("P12-20 to P12-24 print requests, from the viewer to the creator and back",
 
   await test.step("P12-23 a clean approval asks 'are you sure'", async () => {
     await rows.filter({ hasText: "clean copy" }).getByRole("button", { name: "Approve" }).click();
-    const sure = alice.getByRole("dialog", { name: /without watermark/ });
+    const sure = alice.getByRole("dialog", { name: /without visible watermark/ });
     await expect(sure).toBeVisible();
     await expect(sure).toContainText("Are you sure?");
     await sure.getByRole("button", { name: "Yes, approve" }).click();
   });
 
   await test.step("P12-24 bob is notified of the clean approval", async () => {
-    await expect(bob.getByText("Print without watermark approved").first()).toBeVisible();
+    await expect(bob.getByText("Print without visible watermark approved").first()).toBeVisible();
   });
 });

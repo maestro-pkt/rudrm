@@ -8,7 +8,7 @@
 import { createError } from "h3";
 import { aesGcmDecrypt, aesGcmEncrypt } from "./aes-gcm";
 import { unwrapKey } from "./kms";
-import { applyVisibleWatermark } from "./watermark";
+import { markTile } from "./watermark";
 
 /**
  * Per-clip picture limits: at most 10 pictures (all the tiles of one image count as one), at most
@@ -42,23 +42,25 @@ export function assertClipFits(rows: ClipSegmentInfo[]): void {
 }
 
 /**
- * A tile with the visible watermark burned in, re-encrypted under the same DEK the
+ * A tile with the hidden and visible marks burned in, re-encrypted under the same DEK the
  * clip lease will deliver (fresh IV; same reasoning as api/segment/[id].get.ts).
  * The label names the person who clipped it. This is the only place a clip's
  * watermark is made: stamping the stitched picture instead would change it here.
  * Called by: issueClip() in utils/clip-issue.ts, for each picture tile.
- * @param seg - the segment's wrapped DEK and tile dimensions.
+ * @param seg - the segment's wrapped DEK and the tile's place in its picture.
  * @param ciphertext - the stored tile ciphertext.
+ * @param mark - the person's mark for the item (utils/item-mark-key.ts).
  * @param label - the watermark label (names the person who clipped it).
  * @returns the watermarked tile, re-encrypted under the same DEK.
  */
 export async function watermarkClipTile(
-  seg: { wrappedDek: string; tileWidth: number | null; tileHeight: number | null },
+  seg: { wrappedDek: string; blockIndex: number | null; tileLeft: number | null; tileTop: number | null },
   ciphertext: Buffer,
+  mark: Buffer,
   label: string,
 ): Promise<Buffer> {
   const dek = await unwrapKey(seg.wrappedDek);
   const png = aesGcmDecrypt(dek, ciphertext);
-  const marked = await applyVisibleWatermark(png, label, seg.tileWidth ?? 0, seg.tileHeight ?? 0);
+  const marked = await markTile(png, { mark, block: seg.blockIndex, left: seg.tileLeft ?? 0, top: seg.tileTop ?? 0 }, label);
   return aesGcmEncrypt(dek, marked);
 }

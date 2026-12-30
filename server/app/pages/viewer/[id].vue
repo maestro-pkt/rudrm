@@ -170,6 +170,8 @@ const protectedMessage = ref("");
 let userEmail: string | undefined;
 // The viewer's 7-digit user number, for the text watermark (utils/text-watermark.ts).
 let userNumber = "";
+// The code of this opening of the item, from the license; marks the text with the number.
+let viewCode = "";
 
 // Why the protected viewer didn't open, shown in a dialog (set only by a click, not by the automatic try on load).
 const protectedError = ref("");
@@ -338,7 +340,7 @@ const printMessage = ref("");
 /**
  * The newest open (pending or approved) request of a kind.
  * Called by: printItem().
- * @param clean whether to look for the kind without watermark
+ * @param clean whether to look for the kind without visible watermark
  */
 const openPrint = (clean: boolean) =>
   printReqs.value.find((r) => r.clean === clean && (r.status === "pending" || r.status === "approved"));
@@ -366,7 +368,7 @@ async function loadPrintReqs() {
 /**
  * Open the print-request dialog for one kind (justification is required server-side).
  * Called by: Vue, from the Print menu.
- * @param clean whether to ask for a print without watermark
+ * @param clean whether to ask for a print without visible watermark
  */
 function openPrintAsk(clean: boolean) {
   printAskClean.value = clean;
@@ -489,7 +491,7 @@ function printItem(clean: boolean, label: string) {
   if (status === "pending") return { label: `${label} (request sent)`, disabled: true };
   return { label: `${label}…`, command: () => openPrintAsk(clean) };
 }
-const printItems = computed(() => [printItem(false, "Protected document"), printItem(true, "Without watermark")]);
+const printItems = computed(() => [printItem(false, "Protected document"), printItem(true, "Without visible watermark")]);
 
 // ----------------------------------------------------------- annotations
 // The person's own layer over the item (utils/annotations/annotator.ts), under
@@ -758,7 +760,7 @@ function repage() {
   if (!g || !flow?.isConnected || !pages) return;
   const shown = { header: scrambleText(pageText.header), footer: scrambleText(pageText.footer) };
   // Between pages the number runs across again, so each page sits in its own ring.
-  paginate(flow, pages, g, shown, userNumber && !cleanPrint.value ? scrambleText(sideText(userNumber).slice(0, 600)) : "");
+  paginate(flow, pages, g, shown, userNumber && !cleanPrint.value ? scrambleText(sideText({ userNumber, viewCode }).slice(0, 600)) : "");
 }
 
 // Everything sits on a sheet of fixed width (utils/annotations/sheet.ts). Around
@@ -770,7 +772,7 @@ let sheet: Sheet | null = null;
 
 /**
  * (Re)build the sheet and, for text, the watermark frame around it: the
- * viewer's 7-digit user number down both sides and in Morse under every line
+ * viewer's 7-digit user number and the view code down both sides and in Morse under the lines
  * (`utils/text-watermark.ts`), skipped for a clean print. A picture item's
  * canvas stays in the page and shows through a slot. Must be rebuilt on every
  * render because `clearRendering` empties the shadow root.
@@ -789,13 +791,13 @@ function buildFrame() {
   sheet = buildSheet(textHost.value, shadow, frame, body, { shrink: !image });
   if (!image && userNumber && !cleanPrint.value) {
     const style = document.createElement("style");
-    style.textContent = watermarkStyle(userNumber);
+    style.textContent = watermarkStyle({ userNumber, viewCode });
     shadow.append(style);
     for (const side of ["wm-top", "wm-right", "wm-bottom", "wm-left"]) {
       const d = document.createElement("div");
       d.className = `wm-side ${side}`;
       d.setAttribute("aria-hidden", "true");
-      if (side === "wm-top" || side === "wm-bottom") d.textContent = sideText(userNumber);
+      if (side === "wm-top" || side === "wm-bottom") d.textContent = sideText({ userNumber, viewCode });
       frame.append(d);
     }
   }
@@ -858,8 +860,8 @@ async function renderRichText(b: DocBlock, plaintext: Uint8Array) {
   if (a.al) el.style.textAlign = a.al;
   if (a.lh) {
     el.style.lineHeight = String(a.lh);
-    // the Morse strip under each line is one line box tall (utils/text-watermark.ts)
-    el.style.backgroundSize = `auto ${a.lh}em`;
+    // the Morse tile is two line boxes tall (utils/text-watermark.ts)
+    el.style.setProperty("--wm-line", String(a.lh));
   }
   if (a.in) el.style.marginLeft = `${a.in * 2}em`;
   if (a.cell) b.cell = a.cell;
@@ -1522,7 +1524,7 @@ function subscribeToRevocations() {
   events.addEventListener("print-decided", (e) => {
     const data = JSON.parse((e as MessageEvent).data);
     if (data.contentId !== contentId) return;
-    const what = data.clean ? "Print without watermark" : "Print";
+    const what = data.clean ? "Print without visible watermark" : "Print";
     printMessage.value = data.status === "approved"
       ? `${what} approved. Press the button to print once.`
       : `${what} was declined by the owner.`;
@@ -1691,6 +1693,7 @@ onMounted(async () => {
     }
     const license = await licenseRes.json();
     licenseId = license.licenseId;
+    viewCode = license.viewCode;
     finish("License received");
 
     // Subscribed before the lease, so a revoke can't slip in between.
@@ -1896,10 +1899,10 @@ onUnmounted(() => {
         again.</div>
       <div v-if="!cleanPrint" class="watermark-overlay">{{ watermarkLabel }}</div>
     </div>
-    <Dialog v-model:visible="printAskOpen" modal :header="printAskClean ? 'Request print without watermark' : 'Request print'"
+    <Dialog v-model:visible="printAskOpen" modal :header="printAskClean ? 'Request print without visible watermark' : 'Request print'"
             :style="{ width: '32rem' }">
       <p>The owner decides. {{ printAskClean
-        ? "If approved you can print once, and the printout carries no watermark: it can't be traced to you."
+        ? "If approved you can print once, and the printout shows no watermark. The print still carries a hidden mark that identifies who printed it."
         : "If approved you can print once; the printout keeps your watermark." }}</p>
       <div class="share-field">
         <label for="print-why">Why do you need to print it?</label>

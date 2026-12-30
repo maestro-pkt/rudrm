@@ -3,7 +3,7 @@
  * @module pages/requests
  * Requests (`/requests`): the owner's inbox for two kinds of asks on items
  * they made — extensions (someone whose access timed out wants more time) and
- * prints (one print, optionally without watermark, with a justification) —
+ * prints (one print, optionally without visible watermark, with a justification) —
  * plus the requests the signed-in user themselves sent.
  *
  * Access: signed-in users (mTLS); the server scopes both lists to the caller
@@ -22,21 +22,21 @@
  * - Approving an extension extends only that person (addressed window, or
  *   that share's `notAfter`) — never the item's window for everyone else.
  * - Approving a clean (watermarkless) print requires an extra confirmation,
- *   because the printout cannot be traced back to the requester.
+ *   because only a hidden mark then says whose printout it is.
  * - "End now" ends a still-live extension immediately (and revokes the
  *   requester's live licenses if their access is over).
  * - A print approval is spent by the viewer's one-shot `/use` call, not here.
  */
 // Requests (2026-12-12): requests on items I made - an extension (someone whose
 // access timed out asking for more time) or, since 2026-12-16, a print (one
-// print, optionally without watermark, with their justification) - and the
+// print, optionally without visible watermark, with their justification) - and the
 // requests I sent. Both kinds share these lists; they only ask for different things. Approving
 // gives only that person a later end date (server/utils/extensions.ts); the
 // item's window stays the same for everyone else.
 /** One request of either kind, as load() merges them from the two lists. */
 type Req = {
   type: "extension" | "print";
-  clean?: boolean; // print only: without watermark
+  clean?: boolean; // print only: without visible watermark
   usedAt?: string | null;
   id: string; contentId: string; title: string; kind?: "recipient" | "share"; shareId?: string | null;
   message: string | null; status: "pending" | "approved" | "declined" | "ended" | "used";
@@ -94,11 +94,11 @@ function openApprove(r: Req) {
   until.value = new Date(Date.now() + 7 * 24 * 3600e3);
   dlgError.value = "";
 }
-// A print without watermark can't be traced, so approving it asks "are you sure?" first.
+// Only a trace shows whose a print without visible watermark is, so approving it asks "are you sure?" first.
 const confirmingClean = ref<Req | null>(null);
 /**
  * Route an approval by kind: extensions open the date dialog, clean prints
- * open the extra "are you sure?" confirmation (the printout is untraceable),
+ * open the extra "are you sure?" confirmation (the printout shows nobody's name),
  * and ordinary prints decide immediately.
  * Called by: Vue, on click of Approve.
  * @param r request being approved
@@ -147,11 +147,11 @@ async function decide(r: Req, decision: "approve" | "decline" | "end") {
   }
 }
 /**
- * Short kind label for a row, e.g. "Extension" or "Print without watermark".
+ * Short kind label for a row, e.g. "Extension" or "Print without visible watermark".
  * Called by: decide() and the template.
  */
 const kind = (r: Req) =>
-  r.type === "extension" ? "Extension" : r.clean ? "Print without watermark" : "Print";
+  r.type === "extension" ? "Extension" : r.clean ? "Print without visible watermark" : "Print";
 /**
  * Display text for a request's status ("used" prints read "approved, printed").
  * Called by: the template, for answered and sent requests.
@@ -266,12 +266,12 @@ const stillExtended = (r: Req) => r.type === "extension" && r.status === "approv
       </div>
     </template>
 
-    <Dialog :visible="!!confirmingClean" modal header="Approve printing without watermark?" :style="{ width: '30rem' }"
+    <Dialog :visible="!!confirmingClean" modal header="Approve printing without visible watermark?" :style="{ width: '30rem' }"
             @update:visible="(v: boolean) => { if (!v) confirmingClean = null }">
       <template v-if="confirmingClean">
         <p>
           <strong>{{ confirmingClean.requesterName }}</strong> will be able to print <strong>{{ confirmingClean.title }}</strong>
-          once with <strong>no watermark</strong>. The printout can't be traced back to them.
+          once with <strong>no visible watermark</strong>. The print still carries a hidden mark that identifies who printed it, but retyping the text or a poor copy can lose it.
         </p>
         <p class="note">Their reason: {{ confirmingClean.message }}</p>
         <p>Are you sure?</p>

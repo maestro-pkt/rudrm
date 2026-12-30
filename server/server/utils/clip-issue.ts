@@ -14,6 +14,7 @@ import type { getEffectiveAccess } from "./access";
 import { appendAudit } from "./audit";
 import type { ClipRange } from "./clip-ref";
 import { assertClipFits, watermarkClipTile } from "./clip-segments";
+import { personMarkFor } from "./item-mark-key";
 import { signLicense } from "./license-token";
 import type { ClipApp, Tier } from "./policy";
 import { getObject } from "./s3";
@@ -131,6 +132,7 @@ export async function issueClip(c: IssueClip) {
   // the same DEK (utils/clip-segments.ts); their position and size go along so
   // the add-in can put the tiles back together.
   const label = `${person?.email ?? c.userId} · ${now.toISOString()} · clip:${licenseId.slice(0, 8)}`;
+  const mark = await personMarkFor(c.contentRow.id, c.userId);
   const segmentBlobs = await Promise.all(
     segmentRows.map(async (seg) => {
       const stored = await getObject(seg.objectKey);
@@ -141,7 +143,7 @@ export async function issueClip(c: IssueClip) {
         kind: seg.kind,
         // Its column in a side by side layout, so the add-in can lay it out the same way.
         ...(seg.place ? { place: seg.place } : {}),
-        ciphertext: (tile ? await watermarkClipTile(seg, stored, label) : stored).toString("base64"),
+        ciphertext: (tile ? await watermarkClipTile(seg, stored, mark, label) : stored).toString("base64"),
         ...(tile
           ? { block: seg.blockIndex, left: seg.tileLeft, top: seg.tileTop, width: seg.tileWidth, height: seg.tileHeight }
           : {}),

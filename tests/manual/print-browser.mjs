@@ -61,7 +61,7 @@ try {
   await bob.getByText("Print request sent.").waitFor();
   ok("P12-20 bob asks from the viewer", true);
   await bob.getByRole("button", { name: "Print…" }).click();
-  await bob.getByRole("menuitem", { name: "Without watermark…" }).click();
+  await bob.getByRole("menuitem", { name: "Without visible watermark…" }).click();
   await bob.getByLabel("Why do you need to print it?").fill("Needs a clean copy for the board pack.");
   await bob.getByRole("button", { name: "Send request" }).click();
   await bob.getByRole("dialog").waitFor({ state: "hidden" });
@@ -79,11 +79,11 @@ try {
   ok("P12-22 bob is notified and can print", true);
 
   await rows.filter({ hasText: "clean copy" }).getByRole("button", { name: "Approve" }).click();
-  const sure = alice.getByRole("dialog", { name: /without watermark/ });
+  const sure = alice.getByRole("dialog", { name: /without visible watermark/ });
   await sure.waitFor();
   ok("P12-23 a clean approval asks 'are you sure'", (await sure.innerText()).includes("Are you sure?"));
   await sure.getByRole("button", { name: "Yes, approve" }).click();
-  await bob.getByText("Print without watermark approved").first().waitFor();
+  await bob.getByText("Print without visible watermark approved").first().waitFor();
   ok("P12-24 bob is notified of the clean approval", true);
 } finally {
   await browser.close();

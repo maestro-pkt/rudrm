@@ -13,6 +13,7 @@ ML-DSA-signed licenses bound to the caller's certificate.
 | Content encryption | AES-256-GCM per segment |
 | Lease key delivery | ML-KEM-768 encapsulation, HKDF-SHA-384, AES-GCM wrap |
 | Licenses, clip grants | ML-DSA-65 signatures (compact JWS form). Shares are database rows, not tokens |
+| Hidden marks | HMAC-SHA-256 of the person's id under a random 256-bit key for each item, itself wrapped by the KMS |
 
 ## What each layer proves
 

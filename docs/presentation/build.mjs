@@ -1066,12 +1066,12 @@ divider("3", "Assessment", "What it does well, what is still open, and what no D
 // ---- 20 weaknesses
 {
   const ctx = newSlide("CONTENT", "Weaknesses still open",
-    "These are the open findings from the threat-model review, most serious first. The two that matter most are about trust in the endpoint and custody of the master key. On the endpoint, the device key is now made in the TPM and held by a Windows service, but nothing proves to the server that it really is in a TPM, and software running as the signed-in user can still use it, inject into Word, or read the content the protected viewer renders. The key-encryption key is a plaintext file on the server by default. It can now live in a key server instead, together with the license-signing key: Eviden KMS over the KMIP standard, or open-source OpenBao, so neither key reaches the server; but no hardware sits behind that server yet. Text gets a visible watermark drawn in the browser, which DevTools can remove, and there's no invisible forensic watermark. Some state lives in one process, which blocks scaling out. And Office can keep plaintext in AutoRecover or undo history. Certificate revocation, rate limiting and audit atomicity were fixed late in hardening, and so was a cross-site request forgery hole: a form on any website could make a signed-in browser share an item, because the browser presents its certificate like a cookie. It now refuses changes that don't come from its own pages.");
+    "These are the open findings from the threat-model review, most serious first. The two that matter most are about trust in the endpoint and custody of the master key. On the endpoint, the device key is now made in the TPM and held by a Windows service, but nothing proves to the server that it really is in a TPM, and software running as the signed-in user can still use it, inject into Word, or read the content the protected viewer renders. The key-encryption key is a plaintext file on the server by default. It can now live in a key server instead, together with the license-signing key: Eviden KMS over the KMIP standard, or open-source OpenBao, so neither key reaches the server; but no hardware sits behind that server yet. Pictures and text now carry a hidden mark that lets an admin trace a screenshot to the person it was shown to, but retyping removes it, DevTools can remove it from text, and a photo of a screen may be too poor to read. Some state lives in one process, which blocks scaling out. And Office can keep plaintext in AutoRecover or undo history. Certificate revocation, rate limiting and audit atomicity were fixed late in hardening, and so was a cross-site request forgery hole: a form on any website could make a signed-in browser share an item, because the browser presents its certificate like a cookie. It now refuses changes that don't come from its own pages.");
   const rows = [
     ["Medium", "T-15", "TPM-held device keys, but no TPM attestation or quote: enrollment is taken on trust."],
     ["Medium", "T-23", "Code running as the signed-in user can inject into Word or read what the viewer renders."],
     ["Medium", "T-11", "The KEK is a file by default; the KMIP KMS option has no HSM behind it yet."],
-    ["Medium", "T-14", "No invisible forensic mark; the text watermark can be removed in DevTools."],
+    ["Medium", "T-14", "Hidden marks trace screenshots, but not retyped text or, reliably, photos of a screen."],
     ["Medium", "T-12", "Revocation push and nonces live in one process, so the server can't scale out yet."],
     ["Low", "T-18", "Word and PowerPoint may keep plaintext in AutoRecover, undo history or drag-out."],
   ];
@@ -1110,7 +1110,7 @@ divider("3", "Assessment", "What it does well, what is still open, and what no D
 // ---- 22 verdict
 {
   const ctx = newSlide("CLOSING", "Verdict and next steps",
-    "The verdict: the cryptographic core and the server-side policy are strong. Post-quantum protection is complete on the wire, keys are short-lived and memory-only, and revocation reaches open screens. The system is weakest where it has to trust an endpoint and in how it guards its own master key. The next steps, in order: prove device keys are in a TPM with key attestation and a quote, put an HSM behind the new key server and add live OCSP, build forensic watermarking, and code-sign the agent and MSI before re-running the full test plan.", "fade");
+    "The verdict: the cryptographic core and the server-side policy are strong. Post-quantum protection is complete on the wire, keys are short-lived and memory-only, and revocation reaches open screens. The system is weakest where it has to trust an endpoint and in how it guards its own master key. The next steps, in order: prove device keys are in a TPM with key attestation and a quote, put an HSM behind the new key server and add live OCSP, and code-sign the agent and MSI before re-running the full test plan.", "fade");
   ctx.s.addText("Verdict and next steps", { placeholder: "title" });
   const v = text(ctx, [
     { text: "Strong", options: { bold: true, color: COL.amber, fontSize: 22, fontFace: "Cambria", breakLine: true } },
@@ -1123,7 +1123,6 @@ divider("3", "Assessment", "What it does well, what is still open, and what no D
   const next = [
     ["T-15", "TPM key attestation and a PCR quote"],
     ["T-11, T-08", "An HSM behind the KMS; live OCSP checks"],
-    ["T-14", "Forensic watermarking for text and images"],
     ["Ops", "Code-sign the agent and MSI; re-run the test plan"],
   ];
   const hdr = text(ctx, "Next, in order", { x: 6.9, y: 1.65, w: 5.6, h: 0.5, fontSize: 22, bold: true, fontFace: "Cambria", color: COL.amber });

@@ -349,8 +349,7 @@ a **visible** per-viewer watermark (`server/utils/watermark.ts`, `sharp` SVG com
 email + timestamp + short lease id, diagonally tiled) at serve time, then re-encrypts with the
 *same* DEK the client already has from `/api/lease` (fresh IV - AES-GCM keys are safe to reuse
 across independent encryptions, only the (key, IV) pair must be unique) so no extra key-delivery
-round trip is needed. **Not implemented**: plan.md's invisible/forensic (DCT/spread-spectrum)
-watermark - this is the visible layer only, don't assume the other one exists. The per-tile
+round trip is needed. The hidden mark is separate ("Hidden marks and leak tracing" below). The per-tile
 watermark also isn't seamless across tile boundaries (each tile tiles the pattern independently).
 **Text** has a visible watermark since 2026-12-09, drawn client-side inside the closed shadow root
 (`app/utils/text-watermark.ts`): the viewer's 7-digit user number (from `/api/session`) in a ring
@@ -823,7 +822,7 @@ paragraph, not the start of the next) and **Share all…**, each shown only if t
 `POST /api/share` per chosen person. `server/utils/access.ts` still decides.
 
 **Printing** is off unless the tier's rules have `canRequestPrint` (migration 0015, rules column
-**Ask to print**). The viewer's **Request print…** / **Request print without watermark…** open a
+**Ask to print**). The viewer's **Request print…** / **Request print without visible watermark…** open a
 justification dialog (required, 500 chars) -> `POST /api/print-requests` (table `print_requests`,
 `print_status` enum, one pending per person/item/kind). The creator answers on **Requests**
 (the same lists as extension requests, `pages/requests.vue`; approving a *clean* request asks "Are you sure?" first) via
@@ -890,6 +889,27 @@ needs the parser, the viewer (`renderRichText`), the clip (`agent/src/clip.rs`,
   The server can read a draft (T-50). Membership follows `canBeAddressed`'s rule and is re-read on
   every write. Comments are rows; suggestions are marks, and the parser refuses undecided ones (T-51).
 - **Later, not built** (user, 2026-12-27): draw.io, self-hosted.
+
+### Hidden marks and leak tracing (2026-12-29)
+
+Every person has a mark per item: `HMAC(item mark key, user id)` (`utils/forensic-mark.ts`; the key is
+`content.wrapped_mark_key`, made on first view by `utils/item-mark-key.ts`). In pictures it is a pattern of
+one or two levels on an 8 px grid (`utils/watermark.ts` `markTile`, every tile served, clean prints and clips
+included); in text, a 0.02 em shift of each letter in the session font. The visible marks show the user number
+and `licenses.view_code`, six random digits per opening. **Admin → Trace a leak** (`LeakTrace.vue`,
+`api/admin/leaks/*`) reads them back: `utils/leak-trace.ts` runs `trace/trace-child.ts` in its own process,
+which uses `visible-trace.ts` and `forensic-trace.ts`. User page: `site/maintain/trace-a-leak.md`.
+
+- **Changing the mark's derivation, grid or letter shift makes earlier leaks untraceable.** A unit test
+  pins them. `shared/visible-mark.ts` holds the shapes that the viewer draws and the tracer reads.
+- **Never change a glyph's `advanceWidth`** for a mark: lines would break elsewhere and drawings move.
+- **Never derive a mark from a DEK**: viewers have those and could make someone else's.
+- **Never log the view code** or return it to anyone but its viewer and the tracing admin.
+- A new way to serve pictures must go through `markTile`. A failed mark key must fail the request.
+- `trace-child.ts` and what it imports run as plain Node (`.ts` imports with extensions, no Nitro).
+- `wawoff2` can't compress two fonts at once (`glyphfont.ts` `compress`): the second overwrites the first.
+
+Tests: `tests/unit/forensic-mark.test.ts`, `tests/api/p22-leak-trace.test.ts`, `tests/e2e/leak-trace.spec.ts`.
 
 ### Monitoring (2026-12-12)
 
@@ -1085,8 +1105,8 @@ These are decided and should not be silently relitigated when implementing:
   Don't collapse these into one mechanism; they have different authorization sources.
 - **Honest limits to document, not paper over**: a web page alone can't block screenshots (Tier D
   only deters); Tier E blocks OS-level screenshot/recording APIs but not a phone camera or
-  kernel-level capture tools. There is **no forensic watermark today** (T-14, open) — do not
-  describe it as an existing fallback.
+  kernel-level capture tools. The hidden marks tie a
+  screenshot to a viewer, but not a retyped copy, and a camera photo may be too poor (T-14).
 - Host Node (22) + OpenSSL (3.0) do **not** support PQC. Development requires **Node ≥ 24.7**
   (bundles OpenSSL 3.5) via Docker or nvm — do not assume the ambient `node`/`openssl` on a given
   machine is sufficient without checking versions first.
@@ -1104,7 +1124,7 @@ These are decided and should not be silently relitigated when implementing:
 | Key wrapping at rest | KEK-wrapped DEK via KMS |
 | Lease key delivery | ML-KEM-768 encapsulation → HKDF-SHA-384 → AES-GCM wrap |
 | Licenses / clip grants | ML-DSA-65 signatures (JWS-style compact form). Shares are DB rows, not tokens |
-| Forensic watermark | **Not built** (T-14 open; only the visible watermark exists) |
+| Hidden marks | HMAC-SHA-256 under a per-item key wrapped by the KMS (`utils/forensic-mark.ts`) |
 
 Server-side PQ primitives come from `node:crypto` (Node 24.7+); Tier D browsers use
 `@noble/post-quantum` in a Web Worker; the Rust agent uses RustCrypto's `ml-kem`/`ml-dsa` crates
@@ -1116,7 +1136,7 @@ Milestone history, for orientation only — later milestones assumed earlier one
 leases/licenses/tiers are load-bearing for everything after them. Milestones 1–6 are done and
 verified live (4 in real Chrome/Edge since 2026-12-08; 6's extension in real Edge since
 2026-12-09); 7 is in progress, 8 is done, 9 hardening is in progress. Known gaps from these
-milestones that remain open: live OCSP per request and the invisible (forensic) watermark —
+milestones that remain open: live OCSP per request —
 see the threat model for current status rather than this list.
 Don't build milestone 7+ work against fake or unauthenticated requests, bypassed
 addressing/sharing, self-issued keys, or unverified attestation; route it through the real mTLS +

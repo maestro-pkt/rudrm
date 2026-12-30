@@ -1,7 +1,7 @@
 /**
  * @module utils/print-requests
  * Print requests (2026-12-16). A viewer asks the item's creator for ONE print,
- * optionally without watermarks ("clean"), giving a justification. Approval is
+ * optionally without visible watermarks ("clean"), giving a justification. Approval is
  * spent by /api/print-requests/:id/use when they press Print (status "used");
  * a clean print then needs the un-watermarked image tiles, which
  * /api/segment/:id?clean=1 serves only inside this short window after use and
