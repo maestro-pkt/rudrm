@@ -55,8 +55,8 @@ test("P20-10 and P20-11 two people write one draft, and only its owner protects 
   await expect(b).toContainText("Bob was here.");
 
   for (const next of ["Next: rules", "Next: people", "Next: check"]) await alice.getByRole("button", { name: next }).click();
+  await alice.getByRole("button", { name: "Continue", exact: true }).click(); // nobody added
   await alice.getByRole("button", { name: "Encrypt and create" }).click();
-  await alice.getByRole("button", { name: "Create anyway" }).click();
   await alice.waitForURL(/\/content\/[0-9a-f-]{36}$/);
   await expect(bob).toHaveURL(/\/content$/);
   expect((await api(alice, "/api/drafts")).data.map((d: any) => d.title)).not.toContain(title);
@@ -97,9 +97,9 @@ test("P20-12 a comment on selected words shows to the other writer, is resolved,
   await expect(threads).toContainText("Resolved");
 
   for (const next of ["Next: rules", "Next: people", "Next: check"]) await alice.getByRole("button", { name: next }).click();
+  await alice.getByRole("button", { name: "Continue", exact: true }).click(); // nobody added
   const made = alice.waitForRequest((r) => r.url().endsWith("/api/content") && r.method() === "POST");
   await alice.getByRole("button", { name: "Encrypt and create" }).click();
-  await alice.getByRole("button", { name: "Create anyway" }).click();
   expect((await made).postDataJSON().html).not.toContain("Is this right?");
   await alice.waitForURL(/\/content\/[0-9a-f-]{36}$/);
   expect(problems.filter((p) => !p.includes("404"))).toEqual([]);

@@ -587,7 +587,7 @@ record of the deletion stays in the audit log. Scripted as P8-61 to P8-64.
 |---|---|---|
 | P8-65 | **New item** → Rules | Devices are columns and actions are rows; **Select all** / **Clear all** ticks or clears one device's column |
 | P8-66 | Move through the steps, use Back and Forward, open `?step=check` directly | The address names the step, the draft is kept, an unreachable step returns to `content` |
-| P8-67 | **Encrypt and create** with nobody added | "Only you will be able to open this. Create it anyway?" |
+| P8-67 | **Next: check** with nobody added | "Only you will be able to open this. Continue without adding anyone?"; **Add people** stays on the step |
 | P8-68 | bob has the site open while alice creates an item for him | A toast, a count on **Shared with me** and a **New** tag on the row |
 | P8-69 | **New item**: the step circles are numbered 1 to 4 | `npm run test:e2e` |
 

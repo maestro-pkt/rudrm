@@ -94,16 +94,16 @@ function clampStep() {
 onMounted(clampStep);
 watch(step, clampStep);
 
-/** Create, after a warning when nobody else was added. Called by: Vue, on Encrypt and create. */
-function confirmCreate() {
-  if (recipients.value.length) return create();
+/** Leave the People step, after a warning when nobody was added. Called by: Vue, on Next: check. */
+function confirmPeople() {
+  if (recipients.value.length) return void (step.value = "check");
   confirm.require({
     header: "Nobody added",
-    message: "Only you will be able to open this. Create it anyway?",
+    message: "Only you will be able to open this. Continue without adding anyone?",
     icon: "pi pi-users",
-    acceptProps: { label: "Create anyway" },
-    rejectProps: { label: "Go back", severity: "secondary", text: true },
-    accept: () => void create(),
+    acceptProps: { label: "Continue" },
+    rejectProps: { label: "Add people", severity: "secondary", text: true },
+    accept: () => void (step.value = "check"),
   });
 }
 
@@ -112,7 +112,7 @@ function confirmCreate() {
  * metadata (blank rows dropped), and the rules/addressing body from
  * `rulesBody`. On success, toast and navigate to the item page; on failure,
  * surface the server's error inline and in a toast.
- * Called by: confirmCreate().
+ * Called by: Vue, on Encrypt and create.
  */
 async function create() {
   busy.value = true;
@@ -199,7 +199,7 @@ async function create() {
             <ul v-if="problems.length" class="problems pq-error"><li v-for="p in problems" :key="p">{{ p }}</li></ul>
             <div class="pq-actions">
               <Button label="Back" severity="secondary" text @click="step = 'rules'" />
-              <Button label="Next: check" :disabled="problems.length > 0" @click="step = 'check'" />
+              <Button label="Next: check" :disabled="problems.length > 0" @click="confirmPeople" />
             </div>
           </div>
         </StepPanel>
@@ -220,7 +220,7 @@ async function create() {
             </Message>
             <div class="pq-actions">
               <Button label="Back" severity="secondary" text :disabled="busy" @click="step = 'people'" />
-              <Button label="Encrypt and create" :loading="busy" @click="confirmCreate" />
+              <Button label="Encrypt and create" :loading="busy" @click="create" />
             </div>
           </div>
         </StepPanel>

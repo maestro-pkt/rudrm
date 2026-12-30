@@ -12,12 +12,10 @@ import { api, expect, test } from "./fixtures";
 /** Goes through the other steps and creates the item. Returns its id. */
 async function protect(page: Page): Promise<string> {
   for (const next of ["Next: rules", "Next: people", "Next: check"]) await page.getByRole("button", { name: next }).click();
+  // Nobody is addressed here, which the page asks about.
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   const made = page.waitForResponse((r) => r.url().endsWith("/api/content") && r.request().method() === "POST");
   await page.getByRole("button", { name: "Encrypt and create" }).click();
-  // Nobody is addressed here, which the page may ask about.
-  const anyway = page.getByRole("button", { name: "Create anyway" });
-  await anyway.or(page.getByText("is encrypted and stored")).first().waitFor();
-  if (await anyway.isVisible()) await anyway.click();
   return (await (await made).json()).id;
 }
 

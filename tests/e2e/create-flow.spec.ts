@@ -42,17 +42,15 @@ test("P8-65 to P8-68 step URLs, rights by device, nobody-added warning, new-item
   await alice.getByRole("button", { name: "Next: people" }).click();
   await expect.poll(step).toBe("people");
   await alice.getByRole("button", { name: "Next: check" }).click();
-  await expect.poll(step).toBe("check");
-  await alice.getByRole("button", { name: "Encrypt and create" }).click();
-  await expect(alice.getByText("Only you will be able to open this. Create it anyway?")).toBeVisible();
-  await alice.getByRole("button", { name: "Go back" }).click();
+  await expect(alice.getByText("Only you will be able to open this. Continue without adding anyone?")).toBeVisible();
+  await alice.getByRole("button", { name: "Add people" }).click();
+  await expect.poll(step).toBe("people");
 
   // Bob has the site open when the item is sent to them.
   const bob = await as("bob");
   await bob.goto("/inbox");
   await expect(bob.getByRole("heading", { name: "Shared with me" })).toBeVisible();
   await bob.waitForTimeout(1000); // let the event stream connect
-  await alice.getByRole("button", { name: "Back" }).click();
   await alice.getByRole("combobox", { name: "Person to send to" }).click();
   await alice.getByRole("option", { name: /Bob/ }).click();
   await alice.getByRole("button", { name: "Add", exact: true }).click();

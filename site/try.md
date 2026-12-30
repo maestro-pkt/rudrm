@@ -18,6 +18,12 @@ Rather watch first? Steps 4 to 6 have short silent videos, recorded on a test co
 
 ## Step 1: Get your certificate
 
+::: tip Only the demo asks you to do this
+Steps 1 and 2 exist to give you a certificate, so that the demo can tell visitors apart. In an
+organization, nobody does this by hand: IT issues each person's certificate and installs it on
+their computer, and an administrator adds the person to RUDRM. Using RUDRM starts at step 3.
+:::
+
 RUDRM signs you in with a certificate instead of a password ([why](#why-a-certificate-and-not-a-password)).
 
 1. Open [pki.rudrm.org](https://pki.rudrm.org), type a made-up name such as `Ada` under
@@ -119,8 +125,8 @@ Open [Protect something new](https://example.rudrm.org/content/new).
 
    ![Setting the rules](/try/rudrm-rules.jpg)
 
-3. You can leave the list of people empty for now. Press **Next: check**,
-   **Encrypt and create**, then **Create anyway**.
+3. You can leave the list of people empty for now. Press **Next: check**. The page warns that
+   only you will be able to open the item: press **Continue**, then **Encrypt and create**.
 
 **You should see** the new item.
 
