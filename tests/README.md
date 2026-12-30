@@ -75,6 +75,7 @@ native host and the agent builds.
 Needs Node >= 24.7 (ML-KEM/ML-DSA) and Docker:
 
 ```sh
+(cd server && npm ci)     # some suites load the server's own packages and types
 cd tests && npm install
 npm test            # ~2-3 min first run (PKI build + image build), ~90 s after (test count deliberately not restated here)
 npm run test:slow   # + the timed checks P3-13, P3-14, P6-04: ~4 min

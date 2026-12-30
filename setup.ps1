@@ -466,7 +466,9 @@ function Test-DataPopulated([string]$Name) {
   $dir = Join-Path $dataDir $Name
   return (Test-Path -LiteralPath $dir) -and @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue).Count -gt 0
 }
-$existing = Test-Path -LiteralPath (Join-Path $dataDir 'postgres_data/PG_VERSION')
+# On Linux only Postgres's own user can look inside its folder, so being refused means it has data.
+try { $existing = Test-Path -LiteralPath (Join-Path $dataDir 'postgres_data/PG_VERSION') }
+catch [UnauthorizedAccessException] { $existing = $true }
 
 # Two checkouts share containers and data when their Compose project name is the same.
 $deployPath = (Resolve-Path $deploy).Path.Replace('\', '/')
@@ -940,7 +942,7 @@ Write-Host 'deploy/.env: written'
 # Docker makes a missing data folder as root, and these services run as other users.
 if (-not $onWindows) {
   New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
-  docker run --rm -v "${dataDir}:/d" alpine sh -c 'cd /d && mkdir -p rustfs_data rustfs_logs prometheus_data grafana_data && chown 10001:10001 rustfs_data rustfs_logs && chown 65534:65534 prometheus_data && chown 472:472 grafana_data'
+  docker run --rm -v "${dataDir}:/d" alpine sh -c 'cd /d && mkdir -p rustfs_data rustfs_logs prometheus_data grafana_data opensearch_data && chown 10001:10001 rustfs_data rustfs_logs && chown 65534:65534 prometheus_data && chown 472:472 grafana_data && chown 1000:1000 opensearch_data'
   Assert-Native "Setting the owners of the data folders in $dataDir"
 }
 

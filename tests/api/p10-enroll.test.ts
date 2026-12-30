@@ -7,7 +7,7 @@
  */
 import { generateKeyPairSync } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
-import { enrollRequest, http } from "../lib/drm.mjs";
+import { enrollRequest, http, retryRateLimit } from "../lib/drm.mjs";
 import { expectStatus, psql } from "./util";
 
 /** Makes this run's device names unique. */
@@ -101,10 +101,11 @@ describe("P10 enrollment queue", () => {
 
     // a nonce works once
     const spki = k.mlDsa.publicKey.export({ type: "spki", format: "der" }).toString("base64");
-    const { nonce } = (await http("none", "POST", "/api/enroll/nonce", { mlDsaSpki: spki })).data as any;
+    const { nonce } = (await retryRateLimit(() => http("none", "POST", "/api/enroll/nonce", { mlDsaSpki: spki }))).data as any;
     const body = { mlDsaSpki: spki, tpmSpki: k.tpm.publicKey.export({ type: "spki", format: "der" }).toString("base64"), name: `p10-c-${stamp}`, nonce, signature: "AA==", tpmSignature: "AA==" };
-    await http("none", "POST", "/api/enroll", body);
-    expectStatus(await http("none", "POST", "/api/enroll", body), 401, "nonce");
+    const send = () => retryRateLimit(() => http("none", "POST", "/api/enroll", body));
+    await send();
+    expectStatus(await send(), 401, "nonce");
   });
 
   it("P10-13 a rejected key stays rejected", async () => {

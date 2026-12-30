@@ -19,7 +19,7 @@ name: drm
 # there, named as the Docker volume used to be (postgres_data/, rustfs_data/, ...), so the
 # whole stack's data can be listed, backed up or deleted with ordinary file tools. There are
 # no named volumes any more. On Linux Docker creates a missing subdirectory root-owned;
-# services that run as another user (Grafana, Prometheus) then need theirs chowned
+# services that run as another user (Grafana, Prometheus, OpenSearch) then need theirs chowned
 # once - see site/install/quick-start.md ("Settings setup.ps1 doesn't ask about").
 services:
   # The development server, for everyday work on pages and routes: plain HTTP, live reload, no client

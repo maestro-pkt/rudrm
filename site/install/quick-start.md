@@ -109,8 +109,9 @@ the script says so and ignores it, because it would override `deploy/.env`. All 
 in [Server settings](/configure/settings).
 
 On Linux, Docker creates a missing data subdirectory root-owned. Services that run as another
-user then cannot write theirs: give Grafana's and Prometheus's to theirs before the first start
-(`sudo chown -R 472:472 deploy/data/grafana_data`, `sudo chown -R 65534:65534 deploy/data/prometheus_data`),
+user then cannot write theirs: give Grafana's, Prometheus's and OpenSearch's to theirs before the first start
+(`sudo chown -R 472:472 deploy/data/grafana_data`, `sudo chown -R 65534:65534 deploy/data/prometheus_data`, `sudo chown -R 1000:1000 deploy/data/opensearch_data`;
+create a folder first if it is not there),
 and check a service's log for "permission denied" if one refuses to start.
 
 ## Option 2: manual commands

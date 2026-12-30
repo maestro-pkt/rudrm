@@ -164,14 +164,18 @@ export function userPki(command: "add" | "revoke", email: string): string {
  * @param args - the script's own: `init`, `issue <name> [flags]`, `revoke <name>`, `crl
  *   [--expired]`.
  * @returns what it printed.
+ *
+ * On Linux the container runs as whoever runs the tests: as root it would leave files that the
+ * tests can neither read (the keys) nor delete. Windows has no user ids.
  */
 export function machinePki(...args: string[]): string {
   const pkiDir = join(REPO, "pki");
   // The script takes its output directory relative to pki/, which is what the container mounts.
   const outDir = PKI_OUT.startsWith(join(pkiDir)) ? PKI_OUT.slice(pkiDir.length + 1) : "out";
+  const user = process.getuid ? ["--user", `${process.getuid()}:${process.getgid!()}`] : [];
   return execFileSync(
     "docker",
-    ["run", "--rm", "-v", `${pkiDir}:/pki`, "-e", "HOME=/tmp", "-e", `PKI_OUT_DIR=${outDir}`, "--entrypoint", "sh", "alpine/openssl:latest", "/pki/test-machine-ca.sh", ...args],
+    ["run", "--rm", ...user, "-v", `${pkiDir}:/pki`, "-e", "HOME=/tmp", "-e", `PKI_OUT_DIR=${outDir}`, "--entrypoint", "sh", "alpine/openssl:latest", "/pki/test-machine-ca.sh", ...args],
     { encoding: "utf8", stdio: "pipe", env: { ...process.env, MSYS_NO_PATHCONV: "1" } },
   );
 }
