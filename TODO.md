@@ -121,35 +121,6 @@ Develop a plan that:
 
 - [x] are there any fonts or web/javascript techniques that the human eye can understand but a screenshot or a photo from a phone camera wouldn't capture right?
 
-```
-No font can do it. A screenshot is an exact copy of the pixels, so anything you can read in a single still frame, it captures. The techniques that work all exploit time: your eye blends and tracks changes, but a still image can't.
-
-┌─────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────────────────────────┬───────────────────────┬──────────────────────────────────────────┬───────────────────────────────────┐
-│                      Technique                      │                                 How it works                                  │      Screenshot       │               Phone photo                │               Video               │
-├─────────────────────────────────────────────────────┼───────────────────────────────────────────────────────────────────────────────┼───────────────────────┼──────────────────────────────────────────┼───────────────────────────────────┤
-│ Motion-defined text                                 │ Letters are random dots moving one way against a background of identical dots │ Pure noise            │ Noise, or a faint smear with longer      │ Readable on playback              │
-│                                                     │  moving another                                                               │                       │ exposure                                 │                                   │
-├─────────────────────────────────────────────────────┼───────────────────────────────────────────────────────────────────────────────┼───────────────────────┼──────────────────────────────────────────┼───────────────────────────────────┤
-│ Frame splitting                                     │ The text is split into complementary noisy frames that alternate quickly, and │ One scrambled frame   │ Often readable if the exposure spans     │ Frame averaging recovers it       │
-│                                                     │  your eye averages them                                                       │                       │ several frames                           │                                   │
-├─────────────────────────────────────────────────────┼───────────────────────────────────────────────────────────────────────────────┼───────────────────────┼──────────────────────────────────────────┼───────────────────────────────────┤
-│ Sliding slit / partial reveal                       │ Only thin strips of the text show at any instant                              │ A few fragments       │ Fragments, unless the exposure is long   │ Recoverable                       │
-├─────────────────────────────────────────────────────┼───────────────────────────────────────────────────────────────────────────────┼───────────────────────┼──────────────────────────────────────────┼───────────────────────────────────┤
-│ Hardware video DRM (EME with Widevine L1, PlayReady │ The OS or GPU keeps the frame out of screen capture                           │ Black, on supported   │ Captured normally                        │ Screen recording is black, a      │
-│  or FairPlay)                                       │                                                                               │ setups                │                                          │ camera works                      │
-└─────────────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────────┴───────────────────────┴──────────────────────────────────────────┴───────────────────────────────────┘
-
-Motion-defined text is the best against stills. No single frame contains any information. It's about 50 lines of <canvas> JavaScript, but it only suits short, large strings such as a code or a word.
-
-The limits:
-- A determined person still gets it. Filming the screen with a second phone, or recording and processing the frames, beats every JavaScript method. These deter casual copying and aren't a security boundary.
-- The text is still in the page. Dev tools can read whatever string your script draws, unless the server sends pre-rendered frames.
-- Accessibility suffers. Screen readers get nothing (or, if you add a text alternative, the secret leaks). Flicker can trigger seizures in photosensitive people, so avoid large flashing areas, especially in the 3–30 Hz range.
-- "Anti-OCR" fonts such as ZXX only hinder software reading the image, and modern vision models mostly read them anyway.
-
-If this is about showing something like a .p12 password in the portal, I'd skip these. A click-to-reveal that hides itself again protects about as well in practice and stays readable for everyone. I can build a small motion-text demo page if you'd like to see the effect.
-```
-
 ---
 
 ## User flow diagrams
@@ -283,7 +254,7 @@ request screen reader transcript
 - [x] Add the userid "watermark" to the top/bottom of the page so the userid forms a ring around the content.
 - [x] move the annotation menu below the metadata and the browser extension warning.
 - [x] start reading again where we left off before.
-- [ ] make the viewer loading a better splashscreen modal/waiting page - [ ] when the unicorn musical is loading in the protected viewer, the left margin userid scrolls down and off the page as the viewer loads more content. the left margin userid never returns, so it isn't actually protecting our content. this started when we made the change to stream the document from the server in chunks.
+- [x] make the viewer loading a better splashscreen modal/waiting page - [ ] when the unicorn musical is loading in the protected viewer, the left margin userid scrolls down and off the page as the viewer loads more content. the left margin userid never returns, so it isn't actually protecting our content. this started when we made the change to stream the document from the server in chunks.
 
 ## agent
 
@@ -297,14 +268,6 @@ request screen reader transcript
 - [ ] where we say the RUDRM CA, we should caveat that it is only required if you're using your own trust chain. If you certificates are "decended" from a known trusted root CA, then you dont need to install the RUDRM CA.
 
 - [ ] on /install/windows-msi, this doesn't make sense: "Office needs TierD, and TierE needs Office: the protected viewer is the agent, and Tier E needs the enrolled device."
-
-- [ ] The output of the make-pki script (and documentation) should also remind the user how to create keys for users.
-
-- In server/.env I set:
-  PROXY_BIND=0.0.0.0
-  PROXY_HOST_PORT=4443
-
-But there isn't anything listening on 4443 after I run ~/dev/rudrm/deploy$ docker compose up
 
 ## PKI
 
@@ -435,6 +398,8 @@ Signing is the cheaper one: it needs a certificate and a few verification calls.
 ```
 https://signpath.org/
 ```
+
+- [ ] need a privacy policy which should be pretty easy.
 
 ---
 
