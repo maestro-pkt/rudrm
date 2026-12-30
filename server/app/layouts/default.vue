@@ -79,7 +79,7 @@ const isCurrent = (to: string) =>
 
 <template>
   <div class="shell">
-    <header class="bar">
+    <header class="bar" :class="{ pinned: protectedViewer }">
       <NuxtLink to="/" class="brand"><BrandLogo />RUDRM</NuxtLink>
       <nav v-if="!protectedViewer" aria-label="Main">
         <NuxtLink v-for="l in links" :key="l.to" :to="l.to" :aria-current="isCurrent(l.to) ? 'page' : undefined">
@@ -125,6 +125,8 @@ const isCurrent = (to: string) =>
   background: var(--pq-bar);
   color: var(--pq-bar-ink);
 }
+/* The protected viewer's toolbar is in this bar: it stays at the top while the item scrolls. */
+.bar.pinned { position: sticky; top: 0; z-index: 7; }
 .brand {
   display: flex;
   align-items: center;

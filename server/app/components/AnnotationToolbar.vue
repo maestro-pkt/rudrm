@@ -78,7 +78,7 @@ const status = computed(() => ({
 <style scoped>
 .ann-bar {
   position: sticky;
-  top: 0;
+  top: var(--pinned-top, 0);
   z-index: 5;
   display: flex;
   flex-wrap: wrap;

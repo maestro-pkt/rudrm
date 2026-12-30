@@ -464,6 +464,20 @@ function printAfterChoice() {
   if (printChosen) printNow(printChoiceClean.value, printChoiceWith.value);
 }
 
+// The toolbar stays at the top of the window once scrolling would take it off (CSS sticky; in
+// the protected viewer it is in the layout's top bar, which is what sticks). Its height is kept
+// in --pinned-top, so that the annotation tools stick below it and jumps don't land under it.
+const toolbar = ref<HTMLElement | null>(null);
+const pinnedTop = ref(0);
+let toolbarSize: ResizeObserver | null = null;
+/** Called by: onMounted. */
+function watchPinnedHeight() {
+  const el = protectedViewer.value ? toolbar.value?.closest<HTMLElement>("header") : toolbar.value;
+  if (!el) return;
+  toolbarSize = new ResizeObserver(() => (pinnedTop.value = el.offsetHeight));
+  toolbarSize.observe(el);
+}
+
 // Toolbar menus: Copy to…, Share with…, Print… (one popup each; the actions are the functions above).
 const copyMenu = ref();
 const shareMenu = ref();
@@ -628,6 +642,7 @@ async function renderSegment(seg: SegmentMeta, plaintext: Uint8Array) {
     p.textContent = scrambleText(new TextDecoder().decode(plaintext));
     p.style.fontFamily = "RUDRMSession, sans-serif";
     p.style.userSelect = "text";
+    p.style.scrollMarginTop = "var(--pinned-top, 0)";
     textBody.appendChild(p);
   } else {
     const ctx = canvas.value?.getContext("2d");
@@ -653,6 +668,7 @@ ${COLUMN_STYLE}
 ${STYLE_VARIANTS}
 .doc .pg-col > :not(.li) { margin: 0 0 0.8em; }
 .doc { font-family: RUDRMSession, sans-serif; line-height: 1.6; }
+.doc [data-segment-index], .doc .pic { scroll-margin-top: var(--pinned-top, 0); }
 .doc > * { white-space: pre-wrap; margin: 0 0 0.8em; }
 .doc h1 { font-size: 1.8em; line-height: 1.25; } .doc h2 { font-size: 1.4em; } .doc h3 { font-size: 1.15em; }
 .doc .li { padding-left: 1.6em; position: relative; margin-bottom: 0.3em; }
@@ -1157,7 +1173,7 @@ function onScroll() {
 
 function savePlace() {
   if (status.value !== "ready" || hidden.value || printing.value) return;
-  const top = placedBlocks().find((b) => b.el.getBoundingClientRect().bottom > 8);
+  const top = placedBlocks().find((b) => b.el.getBoundingClientRect().bottom > pinnedTop.value + 8);
   if (!top) return;
   place = top.index;
   if (place === savedPlace) return;
@@ -1593,6 +1609,8 @@ onMounted(async () => {
   // only known in the browser (WebView2 host bridge), set after mount so
   // server and client hydrate the same markup first.
   protectedViewer.value = inProtectedViewer();
+  await nextTick(); // the toolbar has moved to where it stays
+  watchPinnedHeight();
   try {
     begin("Requesting item details…");
     if (textHost.value) shadow = textHost.value.attachShadow({ mode: "closed" });
@@ -1762,6 +1780,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   annotator.value?.finish().catch(() => {});
+  toolbarSize?.disconnect();
   keys?.wipe();
   events?.close();
   clearTimeout(renewTimer);
@@ -1771,7 +1790,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="viewer-root" :data-tier="viewTier" :data-capture="captureState" :data-key-holder="keyHolderKind" :data-printing="printing || undefined">
+  <div class="viewer-root" :data-tier="viewTier" :data-capture="captureState" :data-key-holder="keyHolderKind" :data-printing="printing || undefined"
+    :style="{ '--pinned-top': `${pinnedTop}px` }">
     <div v-if="status === 'loading' || status === 'error'" class="splash" role="status">
       <div class="splash-card" :class="{ failed: status === 'error' }">
         <BrandLogo class="splash-logo" />
@@ -1811,7 +1831,7 @@ onUnmounted(() => {
     <!-- Inside the protected viewer this moves into the layout's top bar
          (no console links there); in a browser it stays its own row. -->
     <Teleport to="#viewer-toolbar-slot" :disabled="!protectedViewer">
-      <div v-show="status === 'ready'" class="viewer-toolbar" :class="{ 'in-appbar': protectedViewer }"
+      <div v-show="status === 'ready'" ref="toolbar" class="viewer-toolbar" :class="{ 'in-appbar': protectedViewer }"
         role="toolbar" aria-label="Viewer actions">
             <button :disabled="(!canClip.word && !canClip.ppt && !canClip.outlook) || clipBusy" aria-haspopup="menu"
               title="Clip the selection (or the whole item) into Office" @click="copyMenu.toggle($event)">
@@ -2080,6 +2100,9 @@ onUnmounted(() => {
 /* Full-width bar in the RUDRM brand (console.css --pq-bar*): yellow with black
    buttons in light mode, black with yellow buttons in dark. */
 .viewer-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 7;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2093,6 +2116,7 @@ onUnmounted(() => {
 /* Teleported into the app bar inside the protected viewer: the bar already
    supplies the background and padding. */
 .viewer-toolbar.in-appbar {
+  position: static;
   background: transparent;
   padding: 0;
   flex: 1;
