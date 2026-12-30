@@ -32,7 +32,7 @@ node tests/manual/drm-client.mjs help
 | Same origin | A state-changing request from another website is refused. | 403 |
 | JSON bodies | A body must be `application/json`. | 415 |
 | `Content-Length` | Chunked bodies are refused. | 411 |
-| Size | 1 MB. `POST /api/content` allows 48 MB. | 413 |
+| Size | 1 MB. `POST /api/content` and a draft update allow 48 MB, a leak trace 28 MB. | 413 |
 | Rate | See below. The reply carries `Retry-After`. | 429 |
 
 Rate limits are per certificate (per address on device-signed routes).
@@ -43,6 +43,8 @@ Rate limits are per certificate (per address on device-signed routes).
 | `POST /api/content` | 10 | 20 |
 | `GET /api/segment/:id` | 600 | 6000 |
 | `GET /api/lease/:id/font` | 10 | 60 |
+| `POST /api/drafts`, and a draft update over 256 KB | 10 | 20 |
+| Other `POST` routes under `/api/drafts/` | 120 | 600 |
 
 ### Error replies
 
@@ -69,6 +71,7 @@ Errors use the normal HTTP status with the reason in `statusMessage`.
 | Route | Who | Returns |
 |---|---|---|
 | `GET /api/session` | Anyone | `{ signedIn: true, outdated, email, userNumber, displayName, isAdmin, canCreate }`, or `signedIn: false` with the reason. `outdated` is true when your certificate's CA is being replaced. |
+| `GET /api/fonts/:family` | User | `sans`, `serif` or `mono`: the unscrambled DejaVu font (`font/ttf`) that the document editor uses, so its lines break where the viewer's do. |
 | `GET /api/me/certs` | User | Your own certificates: `[{ subject, fingerprint, notAfter, state, current }]`. `current` marks the one this request used. |
 | `POST /api/me/certs` | User | `{ certificate }` (PEM, no private key): adds your replacement certificate, with the same checks as an admin's enrollment. Returns `{ fingerprint, subject, notAfter }`. 409 if it is already enrolled or your account is disabled; 429 if you added one in the last 24 hours. |
 | `GET /api/whoami` | User or enrolled device certificate | The certificate context: `hierarchy`, `fingerprint`, `ownerType`, `userId` or `deviceId`. A diagnostic. |
@@ -84,6 +87,9 @@ Errors use the normal HTTP status with the reason in `statusMessage`.
 | `extension-decided` | The requester | `requestId`, `contentId`, `status` (`approved`, `declined`, `ended`) |
 | `print-request` | The item's creator | `requestId`, `contentId` |
 | `print-decided` | The requester | `requestId`, `contentId`, `status`, `clean` |
+| `new-content` | A person something was just addressed to or shared with | `contentId` |
+| `draft-invite` | A person invited to a draft | `draftId` |
+| `draft` | A draft's owner and co-writers | `draftId`, with what changed: see [Drafts](#drafts) |
 
 Events live in the memory of one server process. A restart drops the stream and the client must reconnect.
 
@@ -130,6 +136,7 @@ Errors: 400 for invalid input; 403 without create permission; 413 over your item
 |---|---|---|
 | `GET /api/content` | User | Items you created. Paged. Each row has segment, recipient, live license and live share counts. |
 | `GET /api/content/received` | User | Items addressed to you, with status (`active`, `not yet`, `closed`, `revoked`, `draft`) whether you can ask for an extension, and until when your annotations are kept (`annotationsKeptUntil`). Paged. |
+| `GET /api/content/unopened-count` | User | `{ count }`: items you can open now and never have. |
 | `GET /api/content/:id` | Anyone with access to the item | Metadata, policies, your tiers and the segment list. Never plaintext or keys. Snippet-share holders see only their segments. |
 | `PATCH /api/content/:id` | Creator | Edit `title`, window, lease TTL, tiers, `policies`, `recipients`, or `status` (`active`, `revoked`). Access, shares and clips that no longer fit, or whose right was turned off, are revoked. Returns `{ id, changed, status, revokedLicenses, revokedShares }`. 409 if already revoked. |
 | `DELETE /api/content/:id` | Creator | Removes the encrypted blobs and everyone's annotations, and revokes everything; the row stays for the audit log. Returns `{ id, deleted, revokedLicenses, revokedShares, blobsRemoved }`. 502 if blob removal failed: repeat the call. |
@@ -221,6 +228,49 @@ Saving is accepted for 2 minutes after the lease ends or the license is revoked.
 Limits: 500 changes and 1 MB per call, 64 KB per annotation, and 5,000 annotations or 5 MB per item.
 
 Errors: 400 malformed, or about a segment outside the lease; 401 lease or license over; 403 not yours, or annotating is off; 404 unknown lease, or the item is deleted; 413 too many annotations.
+
+## Drafts
+
+A draft is a document that invited people write together before it is protected. It is one
+[Yjs](https://yjs.dev) document: the server merges and relays updates and never reads meaning into
+them. **The server can read a draft**, unlike protected content
+([threat model](/security/threat-model), T-50).
+
+The **owner** created the draft; **members** are the people the owner invited. To anyone else a draft
+doesn't exist (404). An invitation counts only while the person is active and may receive content.
+
+| Route | Who | Body and reply |
+|---|---|---|
+| `POST /api/drafts` | User whose **create** permission is on | `{ title }` (up to 200 characters; `Untitled draft` if empty). Returns `{ id }`. |
+| `GET /api/drafts` | User | Drafts you own or were invited to, newest change first: `[{ id, title, updatedAt, owner, isOwner, unopened }]`. |
+| `GET /api/drafts/unopened-count` | User | `{ count }`: drafts you were invited to and haven't opened. |
+| `GET /api/drafts/:id` | Owner and members | `{ id, title, isOwner, members: [{ userId, email, displayName }], state }`. `state` is the merged Yjs update in base64, empty for a new draft. |
+| `DELETE /api/drafts/:id` | Owner | Deletes the draft. Returns `{ deleted }`. |
+| `POST /api/drafts/:id/updates` | Owner and members | `{ client, update?, awareness?, title? }`. `client` is your Yjs client id, `update` a base64 Yjs update to merge, `awareness` your cursor position, under 10,000 characters, passed on but not stored. Returns `{ ok }`. |
+| `POST /api/drafts/:id/members` | Owner | `{ email }`. Returns `{ userId }`. 400 if you can't invite that person. |
+| `DELETE /api/drafts/:id/members/:userId` | Owner | Removes a co-writer, who is out at once. Returns `{ removed }`. |
+| `GET /api/drafts/:id/comments` | Owner and members | `[{ id, threadId, author, text, resolved, mine, createdAt }]`, oldest first. |
+| `POST /api/drafts/:id/comments` | Owner and members | `{ threadId, text }`: starts or answers a thread. `threadId` is a UUID you choose; `text` is 1 to 2,000 characters. Returns `{ id }`. |
+| `PATCH /api/drafts/:id/comments/:threadId` | Owner and members | `{ resolved }`: resolves or reopens the whole thread. |
+| `DELETE /api/drafts/:id/comments/:commentId` | Its author or the draft's owner | Removes one comment. Returns `{ deleted }`. |
+
+A `draft` event on [`/api/events`](#session-and-events) always has `draftId`, plus one of:
+
+| Field | Meaning |
+|---|---|
+| `client`, with `update` or `awareness` | Someone's change or cursor. Ignore it if `client` is your own. |
+| `reload: true` | The update was over 256 KB: read the draft again. |
+| `comments: true` | Comments changed: read them again. |
+| `gone: true` | The draft was deleted, or you were removed. |
+
+Limits, each answered with 413:
+
+| Limit | Value |
+|---|---|
+| Drafts per owner | 50 |
+| Co-writers per draft | 20 |
+| Comments per draft | 500 |
+| Size of a draft, pictures included | 48 MB |
 
 ## Sharing
 

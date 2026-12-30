@@ -2,6 +2,7 @@
 
 | Symptom | Likely cause |
 |---|---|
+| Connection refused on port 443 | The front door (`proxy`) isn't running, which happens if you named services in `docker compose up`. Run `docker compose up -d` in `deploy/`, then check `docker compose ps` |
 | `NET::ERR_CERT_AUTHORITY_INVALID` | Root not imported, imported from an older PKI build, or browser not fully restarted since importing. **Linux:** imported into the system store or the wrong NSS DB (Snap/Flatpak) instead of the browser's NSS DB |
 | `NET::ERR_CERT_COMMON_NAME_INVALID` | Using a hostname other than `drm.local` / `localhost` / `127.0.0.1` |
 | No certificate prompt at all | You're on `:3000` (plain HTTP, no mTLS), no `.p12` imported (into the right store/DB), or the browser is reusing an earlier choice (see [Switching identities](/install/pki-clients#switching-identities)) |

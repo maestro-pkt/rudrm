@@ -1,5 +1,8 @@
 # Visible viewer line in clipped text - implementation plan
 
+> **Historical.** This work was built; the plan is kept as a record and its unticked boxes are not
+> pending tasks. The design: [clip-text-mark-design](/history/clip-text-mark-design).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Text clipped into Word, PowerPoint or a protected email shows `Shown to NNNNNNN`, the reader's 7-digit user number.

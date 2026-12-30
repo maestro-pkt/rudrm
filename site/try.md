@@ -144,7 +144,8 @@ side: you can change the rules, add or remove people, and revoke the whole thing
 1. Repeat step 1 with another name, such as `Ben`. Use the two certificates in two different
    browsers (Firefox keeps its own store), or close all windows between them and pick the other one.
 2. Sign in once as Ben, so that Ada can choose him.
-3. As Ada, open the item under **My content**, add Ben and press **Save changes**.
+3. As Ada, open the item under **My content**. Under **Choose a person** pick Ben, press **Add**,
+   then **Save changes**.
 
    ![Choosing who gets it](/try/rudrm-people.jpg)
 
@@ -154,10 +155,25 @@ side: you can change the rules, add or remove people, and revoke the whole thing
 
    ![The protected viewer](/try/rudrm-viewer.jpg)
 
-5. As Ada, remove Ben or revoke the item, and watch Ben lose it.
+5. As Ada, press **Remove** beside Ben and then **Save changes**, or press **Revoke item…**.
+
+**You should see** Ben's open viewer go blank.
 
 The [scenarios](/scenarios/) walk through more: asking for more time, sharing a part, and asking to
 print.
+
+## If something goes wrong
+
+When RUDRM can't sign you in, [example.rudrm.org](https://example.rudrm.org) shows the reason.
+
+| What you see | What to do |
+| --- | --- |
+| The browser never asks for a certificate, or RUDRM says **Client certificate required** | Check that the certificate is installed ([step 1](#step-1-get-your-certificate)), then close every browser window and open the browser again. If you pressed Cancel when asked, do the same |
+| You are signed in as the wrong person | The browser remembers your choice. Close every window and pick the other certificate, or use a second browser |
+| **Client certificate not trusted** or **revoked** | The certificate may be more than a week old, or from somewhere else. Get a new one in step 1 |
+| Ben isn't in the **Choose a person** list | Sign in once as Ben, then reload Ada's page |
+
+A new certificate is a new person: it doesn't see what your old one created.
 
 ## How it works
 

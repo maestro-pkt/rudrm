@@ -21,7 +21,7 @@ Run the commands below from the `pki/` directory.
 ### 1. Hosts entry
 
 The server cert's SANs are `drm.local`, `localhost`, and `127.0.0.1`. To use the `drm.local`
-name (which plan.md uses), map it to `127.0.0.1`. You can skip this step and use
+name, map it to `127.0.0.1`. You can skip this step and use
 `https://localhost` instead.
 
 **Windows** (elevated PowerShell):
@@ -123,7 +123,8 @@ On Windows (PowerShell; use `cp local.env .env` in `sh` on Linux):
 cd deploy
 # picks the test PKI
 Copy-Item local.env .env
-docker compose up -d --build nuxt-mtls ocsp-pq
+docker compose up -d --build
+# wait for "RUDRM listening" (1-3 minutes): docker compose logs -f nuxt-mtls
 docker compose run --rm migrate
 docker compose exec nuxt-mtls npm run db:seed
 ```

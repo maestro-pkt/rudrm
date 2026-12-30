@@ -251,10 +251,6 @@ docker compose run --rm --no-deps --user 0 --entrypoint chown rustfs -R 10001:10
 # Build the image and start the front door (nginx, the only published port), the mTLS app,
 # the dev UI, Postgres, RustFS and the test PKI's OCSP responder
 docker compose up -d --build
-
-# Create the schema, then the sample people.
-docker compose run --rm migrate
-docker compose exec -T nuxt-mtls npm run db:seed
 ```
 
 `nuxt-mtls` builds the app each time it starts, which takes 1-3 minutes. It is ready when its log
@@ -264,7 +260,15 @@ shows `RUDRM listening on https://0.0.0.0:8443`:
 docker compose logs -f nuxt-mtls
 ```
 
-Run `db:migrate` and `db:seed` once that line has appeared. `db:seed` loads the sample people from
+Once that line has appeared, press Ctrl+C to leave the log, then create the schema and the sample
+people:
+
+```sh
+docker compose run --rm migrate
+docker compose exec -T nuxt-mtls npm run db:seed
+```
+
+`db:seed` loads the sample people from
 the test PKI and makes `alice` the administrator. Run it again after running `testkit` again, because
 the certificates' fingerprints change.
 
@@ -279,7 +283,8 @@ Watch the log instead.
 2. Import `pki/out/web/users/alice.p12` (password `drm-dev`).
 3. Open `https://localhost` (add `:<PROXY_HOST_PORT>` if you changed it).
 
-The landing page shows which person you're signed in as. That is the end of the quick start.
+The landing page shows which person you're signed in as. If it doesn't, see
+[PKI troubleshooting](/maintain/pki-troubleshooting). That is the end of the quick start.
 
 ## What is published
 

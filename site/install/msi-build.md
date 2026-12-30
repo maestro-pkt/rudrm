@@ -22,36 +22,19 @@ It installs into `Program Files\RUDRM`, per machine:
 - Optional agent defaults in `HKLM\SOFTWARE\RUDRM\Agent`, from properties:
 
 ```powershell
-msiexec /i rudrm-0.9.0.msi SERVER=https://drm.example.com CABUNDLE="C:\ProgramData\RUDRM\ca-bundle.pem"
+msiexec /i rudrm-<version>.msi SERVER=https://drm.example.com CABUNDLE=C:\RUDRM\ca-bundle.pem /l*v C:\RUDRM\install.log
 ```
 
-msiexec /i rudrm-0.10.1.msi SERVER=https://drm.local CABUNDLE=C:\RUDRM\ca-bundle.pem
-
-msiexec /i rudrm-0.9.0.msi SERVER=https://drm.local CABUNDLE=C:\RUDRM\ca-bundle.pem EDGEEXTID=jhkemedbachcidmohmgpdjemkocgofnk
-
-msiexec /i rudrm-0.9.1.msi SERVER=https://drm.local CABUNDLE=C:\RUDRM\ca-bundle.pem EDGEEXTID=jhkemedbachcidmohmgpdjemkocgofnk CHROMEEXTID=jhkemedbachcidmohmgpdjemkocgofnk
-
-msiexec /i rudrm-0.9.1.msi SERVER=https://drm.local CABUNDLE=C:\RUDRM\ca-bundle.pem EDGEEXTID=jhkemedbachcidmohmgpdjemkocgofnk CHROMEEXTID=jhkemedbachcidmohmgpdjemkocgofnk /l\*v C:\RUDRM\install.log
-
-msiexec /i rudrm-0.9.5.msi SERVER=https://drm.local CABUNDLE=C:\RUDRM\ca-bundle.pem EDGEEXTID=jhkemedbachcidmohmgpdjemkocgofnk CHROMEEXTID=jhkemedbachcidmohmgpdjemkocgofnk /l\*v C:\RUDRM\install.log
-
-msiexec /i rudrm-0.9.6.msi SERVER=https://drm.local
-CABUNDLE=C:\RUDRM\ca-bundle.pem EDGEEXTID=jhkemedbachcidmohmgpdjemkocgofnk CHROMEEXTID=jhkemedbachcidmohmgpdjemkocgofnk /l\*v C:\RUDRM\install.log
-
-msiexec /i rudrm-0.9.7.msi SERVER=https://drm.local CABUNDLE=C:\RUDRM\ca-bundle.pem EDGEEXTID=jhkemedbachcidmohmgpdjemkocgofnk CHROMEEXTID=jhkemedbachcidmohmgpdjemkocgofnk /l\*v C:\RUDRM\install.log
-
-msiexec /i rudrm-1.0.0.msi SERVER=https://drm.local:8443 CABUNDLE=C:\RUDRM\ca-bundle.pem
+`/l*v` writes a log of the install. The other properties are listed in
+[Install on a Windows PC](/install/windows-msi).
 
 To build:
 
 ```powershell
-deploy/msi/build-msi.ps1 -Version 0.9.4 -IncludeDevExtensionId -ChromeExtensionId jhkemedbachcidmohmgpdjemkocgofnk -EdgeExtensionId jhkemedbachcidmohmgpdjemkocgofnk
+deploy/msi/build-msi.ps1 -Version <version> -ChromeExtensionId <store-id> -EdgeExtensionId <store-id>
 ```
 
-```powershell
-deploy/msi/build-msi.ps1 -Version 1.0.1
--EdgeExtensionId haladcckmbghcakifkgfmkkldpfpjbei
-```
+The extension IDs come from [publishing the extension](/install/extension-publishing).
 
 **Baked-in server and CA (optional).** Pass `-Server https://drm.example.com` and/or
 `-CaBundle C:\ca\ca-bundle.pem` to build an installer that already carries them: installs then

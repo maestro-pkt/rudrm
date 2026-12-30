@@ -1,9 +1,10 @@
 # Test machines
 
 Two scripts that stand up a disposable machine holding one person's RUDRM keys, already
-installed, and tear it down again. Both reach the server running on this machine as
-`https://drm.local:8443`, so start the stack first (`docker compose up -d` in
-`deploy/`).
+installed, and tear it down again. Both reach the server running on this machine. The
+Windows one uses `https://drm.local`, the front door (`docker compose up -d` in `deploy/`). The
+Linux one uses `https://drm.local:8443`, so it needs that port published
+(`docker compose -f docker-compose.yml -f docker-compose.debug.yml up -d`).
 
 | Script              | Machine                                                                    | Use it for                                                             |
 | ------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------- |

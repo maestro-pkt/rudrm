@@ -16,6 +16,10 @@ MEI (engraved with [Verovio](https://www.verovio.org/), LGPL-3.0), script styles
 a **My part** view that shades one character's lines and cues. A long item opens before it has all
 loaded, and opens again where you left it.
 
+Readers can keep private notes and drawings on an item. Each viewer's copy carries visible and hidden
+marks, so an administrator can [trace a leaked screenshot](site/maintain/trace-a-leak.md) to the
+person who viewed it.
+
 Readers use Chrome or Edge, and can clip into Word or PowerPoint where an add-in keeps protecting
 the content. An Outlook add-in for reading protected clips is built, but not yet run in real Outlook.
 
@@ -70,7 +74,8 @@ Windows installer, and checks that sign-in works.
 
 The same by hand, with sample people.
 
-You need Git and Docker with Compose. Running tests from the host also needs Node 24.7 or newer.
+You need Git and Docker with Compose 2.20 or newer. Running tests from the host also needs Node 24.7
+or newer.
 
 **1. Build the test certificates** (PowerShell shown; on Linux use `"$(pwd):/pki"`):
 
@@ -127,6 +132,14 @@ The test PKI's keys are readable by anyone. Use it on this computer only; for re
 its certificates from a running RUDRM PKI (`setup.ps1` asks for its address and root fingerprint). See
 [what each setup still needs](site/install/production-gaps.md).
 
+### Other setups
+
+| Setup | Guide |
+|---|---|
+| Developing RUDRM and the RUDRM PKI together | [setup-dev.md](setup-dev.md) |
+| A public demo with one-week certificates | [setup-demo.md](setup-demo.md) |
+| Production with your organization's own PKI | [setup-prod.md](setup-prod.md) |
+
 ## Documentation
 
 | I want to | Read |
@@ -173,11 +186,14 @@ differs from the original plan and what is missing: read it before changing a su
 (`plan.md` is the historical founding plan, bannered as superseded.)
 
 ```sh
-cd tests
+# some tests load the server's own packages
+cd server
+npm ci
+cd ../tests
 npm install
 # no server needed
 npm run test:unit
-# API tests against their own test stack
+# API tests against their own test stack (needs Docker)
 npm test
 ```
 

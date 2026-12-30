@@ -251,6 +251,22 @@ export default withMermaid(
               text: 'Classic Outlook clips: design',
               link: '/history/outlook-clip-design',
             },
+            {
+              text: 'Clip viewer line: design',
+              link: '/history/clip-text-mark-design',
+            },
+            {
+              text: 'Clip viewer line: plan',
+              link: '/history/clip-text-mark-plan',
+            },
+            {
+              text: 'Create flow: design',
+              link: '/history/create-flow-design',
+            },
+            {
+              text: 'Create flow: plan',
+              link: '/history/create-flow-plan',
+            },
             { text: 'Android and iOS: design note', link: '/history/mobile-design' },
           ],
         },

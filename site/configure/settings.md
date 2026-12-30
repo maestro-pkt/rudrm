@@ -96,6 +96,8 @@ Read only by `npm run db:seed`.
 | `METRICS_PORT`       | `9464`      | Plain-HTTP Prometheus-format metrics. `0` turns them off. Keep this off public networks. |
 | `METRICS_HOST`       | `0.0.0.0`   | Interface for the metrics port.                                                          |
 | `BASE_FONT_PATH`     | DejaVu Sans | Font whose glyph shapes the per-session scrambled font is built from.                    |
+| `ANALYTICS_SCRIPT`   | unset       | Address of an analytics script to add to every page, for a public site. Also needs `ANALYTICS_ORIGINS`. |
+| `ANALYTICS_ORIGINS`  | unset       | Origins that script loads from and reports to, separated by spaces. They are added to the Content Security Policy. |
 
 ## Compose-only settings
 
