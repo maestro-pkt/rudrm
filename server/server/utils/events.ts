@@ -1,14 +1,15 @@
 /**
  * @module utils/events
  * Pub/sub backing /api/events (plan.md §3: "an SSE channel /api/events pushes a
- * revoke so clients wipe right away"). publish() sends through Postgres NOTIFY and
- * every server process LISTENs, so a push reaches a stream held by any of them
+ * revoke so clients wipe right away"). publish() writes a row and sends its id through
+ * Postgres NOTIFY, and every server process LISTENs, so a push reaches a stream held by any of them
  * (T-12). A push sent while a process's listener is reconnecting is lost there;
  * the next lease renewal still catches a revocation. The per-user stream cap is
  * counted per process.
  */
-import { sql } from "drizzle-orm";
+import { eq, lt, sql } from "drizzle-orm";
 import { db } from "../db/index.ts";
+import { drmEvents } from "../db/schema.ts";
 import { openText, sealText } from "./drafts.ts";
 /** SSE push: a license was revoked; open viewers/agents must wipe keys and blank now. */
 export interface RevokeEvent {
@@ -67,7 +68,7 @@ export interface DraftEvent {
   /** The comments changed: read them again. */
   comments?: true;
   gone?: true;
-  /** The draft's wrapped key, to seal `update` and `awareness` on their way through Postgres. Never delivered. */
+  /** The draft's wrapped key, to seal `update` and `awareness` while they are in Postgres. Never delivered. */
   wrappedDek?: string;
 }
 /** Pushed to someone invited to co-write a draft, for the badge on My content. */
@@ -121,10 +122,12 @@ export function subscribe(userId: string, listener: Listener): (() => void) | nu
 
 /** The Postgres notification channel. */
 const CHANNEL = "drm_events";
-/** Postgres refuses a notification payload of 8000 bytes or more. */
-const MAX_PAYLOAD = 7900;
+/** A draft update this long (base64) isn't copied to every stream: they read the draft again. */
+const LARGE_UPDATE = 256 * 1024;
+/** How long a push's row is kept, for a listener to read it. */
+const KEEP_MS = 60_000;
 
-/** A notification as it goes through Postgres: draft content only ever inside `sealed`. */
+/** A push as its row holds it: draft content only ever inside `sealed`. */
 interface Notice {
   userId: string;
   event: DrmEvent;
@@ -135,8 +138,15 @@ interface Notice {
 /** A short name for a failure. A database error's message carries the query's parameters: don't log it. */
 const why = (e: any): string => e?.cause?.code ?? e?.code ?? e?.name ?? "unknown";
 
-/** Opens what is sealed and hands the event to this process's subscribers. Called by: the listener in listen(). */
-async function deliver({ userId, event, sealed, wrappedDek }: Notice): Promise<void> {
+/**
+ * Reads the row a notification names, opens what is sealed and hands the event to this process's
+ * subscribers. An id with no row is ignored: it didn't come from a server.
+ * Called by: the listener in listen().
+ */
+async function deliver(id: string): Promise<void> {
+  const [row] = await db.select().from(drmEvents).where(eq(drmEvents.id, id));
+  if (!row) return;
+  const { userId, event, sealed, wrappedDek } = row.notice as Notice;
   if (!subscribers.has(userId)) return;
   if (sealed) Object.assign(event, JSON.parse(await openText({ wrappedDek: wrappedDek! }, sealed)));
   for (const listener of subscribers.get(userId) ?? []) listener(event);
@@ -152,7 +162,7 @@ export function listen(): Promise<void> {
   return (listening ??= (async () => {
     const client = await db.$client.connect();
     client.on("notification", (message) => {
-      deliver(JSON.parse(message.payload!)).catch((e) => console.error("event not delivered:", why(e)));
+      deliver(message.payload!).catch((e) => console.error("event not delivered:", why(e)));
     });
     client.once("error", (e) => {
       console.error("event listener lost its connection:", why(e));
@@ -173,19 +183,28 @@ function reconnect(): void {
 }
 
 /**
- * The notification for one event. A draft's update and caret are sealed with the draft's key, which
- * Postgres doesn't have; without that key, or past the size limit, the reader reads the draft again.
- * Called by: publish().
+ * What one event's row holds. A draft's update and caret are sealed with the draft's key, as the
+ * draft is at rest; without that key, or for a large update, the reader reads the draft again.
+ * Called by: send().
  */
-async function notice(userId: string, event: DrmEvent): Promise<string> {
-  if (event.type !== "draft") return JSON.stringify({ userId, event });
+async function notice(userId: string, event: DrmEvent): Promise<Notice> {
+  if (event.type !== "draft") return { userId, event };
   const { update, awareness, wrappedDek, ...rest } = event;
-  if (wrappedDek && (update || awareness)) {
+  if (wrappedDek && (update || awareness) && (update?.length ?? 0) <= LARGE_UPDATE) {
     const sealed = await sealText({ wrappedDek }, JSON.stringify({ update, awareness }));
-    const payload = JSON.stringify({ userId, event: rest, sealed, wrappedDek });
-    if (Buffer.byteLength(payload) <= MAX_PAYLOAD) return payload;
+    return { userId, event: rest, sealed, wrappedDek };
   }
-  return JSON.stringify({ userId, event: update ? { ...rest, reload: true } : rest });
+  return { userId, event: update ? { ...rest, reload: true } : rest };
+}
+
+/** Writes the row and names it on the channel; both take effect at commit. Called by: publish(). */
+async function send(userId: string, event: DrmEvent): Promise<void> {
+  const row = { notice: await notice(userId, event) };
+  await db.transaction(async (tx) => {
+    await tx.delete(drmEvents).where(lt(drmEvents.createdAt, new Date(Date.now() - KEEP_MS)));
+    const [{ id }] = await tx.insert(drmEvents).values(row).returning({ id: drmEvents.id });
+    await tx.execute(sql`select pg_notify(${CHANNEL}, ${id})`);
+  });
 }
 
 /**
@@ -196,7 +215,5 @@ async function notice(userId: string, event: DrmEvent): Promise<string> {
  * @param event - the push payload.
  */
 export function publish(userId: string, event: DrmEvent): void {
-  notice(userId, event)
-    .then((payload) => db.execute(sql`select pg_notify(${CHANNEL}, ${payload})`))
-    .catch((e) => console.error("event not sent:", why(e)));
+  send(userId, event).catch((e) => console.error("event not sent:", why(e)));
 }

@@ -65,6 +65,19 @@ describe("P20 co-written drafts", () => {
     }
   });
 
+  it("P20-02c a notification sent straight to the database reaches nobody", async () => {
+    const bob = ((await http("alice", "GET", `/api/drafts/${id}`)).data as any).members[0].userId;
+    const stream = openEvents("bob");
+    try {
+      expect(await stream.ready).toBe(200);
+      const forged = JSON.stringify({ userId: bob, event: { type: "draft", draftId: id, update: "forged" } });
+      psql(`select pg_notify('drm_events', '${forged}')`);
+      await expect(stream.next("draft", 2000)).rejects.toThrow();
+    } finally {
+      stream.close();
+    }
+  });
+
   it("P20-03 only the owner invites, removes and deletes; a removed member is out at once", async () => {
     expectStatus(await http("bob", "POST", `/api/drafts/${id}/members`, { email: emails.carol() }), 403);
     expectStatus(await http("bob", "DELETE", `/api/drafts/${id}`), 403);

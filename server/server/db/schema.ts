@@ -545,6 +545,16 @@ export const deviceNonces = pgTable("device_nonces", {
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
 
+/**
+ * A live push on its way between server processes (utils/events.ts). NOTIFY carries only the
+ * id: any database account can send one, but only rudrm_app can write a row. Kept a minute.
+ */
+export const drmEvents = pgTable("drm_events", {
+  id: uuid().defaultRandom().primaryKey(),
+  notice: jsonb("notice").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const revocations = pgTable("revocations", {
   id: uuid().defaultRandom().primaryKey(),
   targetType: revocationTargetEnum("target_type").notNull(),

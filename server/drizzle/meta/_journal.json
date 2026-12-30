@@ -239,6 +239,13 @@
       "when": 1798645483373,
       "tag": "0033_lucky_toad_men",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798646754062,
+      "tag": "0034_tidy_bucky",
+      "breakpoints": true
     }
   ]
 }
