@@ -1288,6 +1288,7 @@ function selectedSegmentRange(pictures = true): { startIndex: number; endIndex: 
     return r.toString().length;
   };
   let found: { startIndex: number; endIndex: number; startOffset: number; endOffset: number } | null = null;
+  let upToText: typeof found = null; // found, without the pictures after its last text
   for (const el of textBody.querySelectorAll<HTMLElement>("[data-segment-index], [data-picture]")) {
     if (!range.intersectsNode(el)) continue;
     let part;
@@ -1300,11 +1301,16 @@ function selectedSegmentRange(pictures = true): { startIndex: number; endIndex: 
       const index = Number(el.dataset.segmentIndex);
       const from = el.contains(range.startContainer) ? offsetIn(el, range.startContainer, range.startOffset) : 0;
       const to = el.contains(range.endContainer) ? offsetIn(el, range.endContainer, range.endOffset) : el.textContent!.length;
-      // Only touched: a triple-click ends at the start of the next block.
-      if (to <= from) continue;
+      // Only touched: a triple-click ends at the start of the next block. A picture in between
+      // wasn't chosen either, unless the mouse was on it (picked).
+      if (to <= from) {
+        if (range !== picked && upToText && el.contains(range.endContainer)) found = upToText;
+        continue;
+      }
       part = { startIndex: index, endIndex: index, startOffset: from, endOffset: to };
     }
     found = found ? { ...found, endIndex: part.endIndex, endOffset: part.endOffset } : part;
+    if (!el.dataset.picture) upToText = found;
   }
   return found;
 }
