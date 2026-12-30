@@ -74,7 +74,8 @@ summary { padding: 0.35rem 0.75rem; cursor: pointer; }
 ul { list-style: none; margin: 0; padding: 0 0.25rem 0.25rem; max-height: 50vh; overflow: auto; max-width: 20rem; }
 button { display: block; width: 100%; text-align: left; font: inherit; font-family: RUDRMSession, sans-serif; color: inherit;
   background: none; border: 0; padding: 0.25rem 0.5rem; cursor: pointer; }
-button[aria-pressed="true"] { background-color: rgba(255, 212, 0, 0.4); }`;
+button[aria-pressed="true"] { background-color: rgba(255, 212, 0, 0.4); }
+p { margin: 0; padding: 0 0.75rem 0.5rem; max-width: 18rem; font: 0.8rem/1.4 var(--pq-sans, sans-serif); color: var(--pq-steel, #555); }`;
   root.append(style);
 
   const list = (title: string, kind: string, labels: string[], pick: (i: number) => void) => {
@@ -106,5 +107,7 @@ button[aria-pressed="true"] { background-color: rgba(255, 212, 0, 0.4); }`;
     markPart(blocks, who, part);
     buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(parts[i] === part)));
   };
+  const note = buttons[0]!.closest("details")!.appendChild(document.createElement("p"));
+  note.textContent = "Your lines are shaded. A grey bar marks your cue: the line before yours.";
   show();
 }

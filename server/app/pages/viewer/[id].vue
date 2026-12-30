@@ -687,7 +687,8 @@ ${STYLE_VARIANTS}
 /* A link is shown, never followed: its address isn't kept. */
 .doc .m-a { color: light-dark(#1d5fbf, #8ab4f8); text-decoration: underline; }
 .doc .mine { background-color: rgba(255, 212, 0, 0.35); }
-.doc .cue { background-color: rgba(255, 212, 0, 0.12); box-shadow: -4px 0 0 var(--pq-brand); }
+/* A cue is someone else's line: a grey bar, not a paler shade that reads as part of yours. */
+.doc .cue { box-shadow: -4px 0 0 var(--pq-steel); }
 .doc .task::before { content: "\\2610"; position: absolute; left: 0.2em; }
 .doc .done::before { content: "\\2611"; position: absolute; left: 0.2em; }
 .doc .table { display: grid; margin: 0 0 0.8em; white-space: normal; overflow-x: auto; }

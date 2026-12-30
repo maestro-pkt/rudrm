@@ -44,7 +44,9 @@ pictures and import again. Readers can't select, search or have the lyrics read 
 The style list has **Scene**, **Song**, **Character**, **Dialogue**, **Stage direction** and **Lyric**.
 Pressing Enter after a character's name starts their dialogue, and after a lyric another lyric.
 
-In the viewer, **Contents** jumps to a heading, scene or song. **My part** shades one character's
-speeches and marks the line before each as a cue. A name line such as `ELSA, ANNA:` counts for both.
+In the viewer, these styles are what make **Contents** and **My part** appear: there is nothing to
+switch on. **Contents** is listed when the document has a heading (levels 1 to 3), a scene or a song,
+and jumps to it. **My part** is listed when it has a **Character** line. It shades one character's
+speeches, and puts a grey bar beside the line before each, as a cue. A name line such as `ELSA, ANNA:` counts for both.
 A speech ends at the next name, heading or plain paragraph; stage directions and music don't end it.
 In Word and PowerPoint clips the styles keep their weight and slant, not their indents.
