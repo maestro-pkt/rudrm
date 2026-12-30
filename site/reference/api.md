@@ -122,7 +122,7 @@ Creates an item: validates it, splits it into segments, encrypts each one and st
 
 Returns `{ id, title, contentType, status, segments: [{ id, segmentIndex, kind, sizeBytes }], recipients }`.
 
-Errors: 400 for invalid input; 403 without create permission; 413 over your item quota (`CONTENT_QUOTA_MAX_ITEMS`, default 1000).
+Errors: 400 for invalid input; 403 without create permission; 413 over your item quota (`CONTENT_QUOTA_MAX_ITEMS`, default 1000) or storage quota (`CONTENT_QUOTA_MAX_BYTES`, default 10 GiB).
 
 ### Reading and changing items
 

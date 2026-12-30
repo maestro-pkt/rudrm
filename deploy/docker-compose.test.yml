@@ -71,6 +71,7 @@ services:
       CONTENT_RATE_BURST: ${CONTENT_RATE_BURST:-100000}
       CONTENT_RATE_PER_MIN: ${CONTENT_RATE_PER_MIN:-100000}
       CONTENT_QUOTA_MAX_ITEMS: ${CONTENT_QUOTA_MAX_ITEMS:-0}
+      CONTENT_QUOTA_MAX_BYTES: ${CONTENT_QUOTA_MAX_BYTES:-0}
       SSE_MAX_PER_USER: ${SSE_MAX_PER_USER:-0}
 
   # Test-only front door, so P9-56/P9-57 run against the test stack instead of being skipped.

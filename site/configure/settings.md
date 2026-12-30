@@ -89,7 +89,8 @@ Read only by `npm run db:seed`.
 | `SEGMENT_RATE_BURST`, `SEGMENT_RATE_PER_MIN` | `600`, `6000` | The same limits for fetching segments. |
 | `FONT_RATE_BURST`, `FONT_RATE_PER_MIN` | `10`, `60` | The same limits for the session font. |
 | `SSE_MAX_PER_USER` | `5` | Open event streams per person; more get 429. |
-| `CONTENT_QUOTA_MAX_ITEMS` | `1000` | Items one creator may have. |
+| `CONTENT_QUOTA_MAX_ITEMS` | `1000` | Items one creator may have, revoked ones included until they are deleted. `0` is no limit. |
+| `CONTENT_QUOTA_MAX_BYTES` | `10737418240` (10 GiB) | Encrypted content one creator may have stored, counted the same way. Drafts aren't counted. `0` is no limit. |
 | `ANNOTATION_RETENTION_DAYS` | `90` | Days a person's [annotations](/scenarios/annotate) are kept after they last opened the item. Lowering it deletes older ones within the hour. |
 | `CONTENT_IMAGE_MAX_PIXELS`, `CONTENT_IMAGE_MAX_TILES` | `40000000`, `1000` | Largest image accepted, in pixels and in 512 px tiles. |
 | `METRICS_PORT`       | `9464`      | Plain-HTTP Prometheus-format metrics. `0` turns them off. Keep this off public networks. |

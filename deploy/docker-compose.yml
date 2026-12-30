@@ -21,6 +21,28 @@ name: drm
 # no named volumes any more. On Linux Docker creates a missing subdirectory root-owned;
 # services that run as another user (Grafana, Prometheus, OpenSearch) then need theirs chowned
 # once - see site/install/quick-start.md ("Settings setup.ps1 doesn't ask about").
+# Limits and monitoring settings (site/configure/settings.md), taken from deploy/.env. With no value
+# here, a setting that is unset stays unset in the container, so the server's default applies; an
+# empty string would read as 0. `nuxt` gets them too: it also purges old annotations.
+x-limits: &limits
+  RATE_LIMIT_BURST:
+  RATE_LIMIT_PER_MIN:
+  CONTENT_RATE_BURST:
+  CONTENT_RATE_PER_MIN:
+  SEGMENT_RATE_BURST:
+  SEGMENT_RATE_PER_MIN:
+  FONT_RATE_BURST:
+  FONT_RATE_PER_MIN:
+  SSE_MAX_PER_USER:
+  CONTENT_QUOTA_MAX_ITEMS:
+  CONTENT_QUOTA_MAX_BYTES:
+  CONTENT_IMAGE_MAX_PIXELS:
+  CONTENT_IMAGE_MAX_TILES:
+  ANNOTATION_RETENTION_DAYS:
+  METRICS_PORT:
+  METRICS_HOST:
+  BASE_FONT_PATH:
+
 services:
   # The development server, for everyday work on pages and routes: plain HTTP, live reload, no client
   # certificates. nuxt-mtls below is the real one.
@@ -36,6 +58,7 @@ services:
     # Self-seed: a fresh data directory is empty where a named volume used to be populated
     # from the image, so install from the lockfile once when nuxt is missing.
     environment:
+      <<: *limits
       # These win over server/.env, so deploy/.env is the one place the passwords live.
       DATABASE_URL: postgresql://drm:${POSTGRES_PASSWORD}@postgres:5432/drm
       S3_ACCESS_KEY: rudrm-app
@@ -142,6 +165,7 @@ services:
     env_file:
       - ../server/.env.keys
     environment:
+      <<: *limits
       # These win over server/.env, so deploy/.env is the one place the passwords live.
       # With OpenBao, SERVER_DATABASE_URL names an account without a password: the server asks
       # OpenBao for it (server/db/index.ts), and never holds the owner's.

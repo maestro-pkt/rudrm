@@ -8,7 +8,7 @@
  * T-31/T-32 guards (content/segment/font groups, quota, SSE cap, no-store)
  * are asserted live only when the stack runs with small limits
  * (DRM_GUARDS=1: CONTENT_RATE_BURST=3, CONTENT_QUOTA_MAX_ITEMS=2,
- * SSE_MAX_PER_USER=2, from deploy/test-guards.env). The default
+ * CONTENT_QUOTA_MAX_BYTES=4000, SSE_MAX_PER_USER=2, from deploy/test-guards.env). The default
  * test stack raises those limits so the suite itself is not throttled; the
  * group/budget mapping is pinned unconditionally in
  * tests/unit/rate-content-sse.test.ts.
@@ -19,7 +19,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fixture, http, openEvents, PKI_OUT, PKI_USER_DOMAIN } from "../lib/drm.mjs";
-import { expectStatus, userPki } from "./util";
+import { expectStatus, sleep, userPki } from "./util";
 
 /** The person whose buckets the tests drain. */
 const gina = `gina.${Date.now().toString(36)}@${PKI_USER_DOMAIN}`;
@@ -104,7 +104,7 @@ describe("P9 rate limits", () => {
       for (let i = 0; i < 6 && !saw413; i++) {
         const r = await http(hank as any, "POST", "/api/content", fixture("text-basic.json", { title: `quota ${i}` }));
         if (r.status === 413) {
-          expect(String((r.data as any)?.statusMessage ?? "")).toMatch(/already have|revoke/);
+          expect(String((r.data as any)?.statusMessage ?? "")).toMatch(/already have|delete one/);
           saw413 = true;
         } else {
           expect(r.status, `create ${i}: ${JSON.stringify(r.data)}`).toBe(200);
@@ -116,6 +116,42 @@ describe("P9 rate limits", () => {
       try { userPki("revoke", hank); } catch { /* already revoked */ }
     }
   }, 60_000);
+
+  it.skipIf(!GUARDS)("P9-108 revoking an item frees no quota, deleting it does; storage is capped too (T-31)", async () => {
+    // DRM_GUARDS stack: CONTENT_QUOTA_MAX_ITEMS=2, CONTENT_QUOTA_MAX_BYTES=4000.
+    const ivy = `ivy.${Date.now().toString(36)}@${PKI_USER_DOMAIN}`;
+    const u = await http("alice", "POST", "/api/admin/users", { email: ivy, displayName: "Ivy Throwaway" });
+    expectStatus(u, 200);
+    const ivyId = (u.data as any).id;
+    userPki("add", ivy);
+    const certificate = readFileSync(join(PKI_OUT, "web", "users", `${ivy}.crt`), "utf8");
+    expectStatus(await http("alice", "POST", `/api/admin/users/${ivyId}/certs`, { certificate }), 200);
+    // CONTENT_RATE_BURST=3 also applies here, and this makes five requests: wait out each 429.
+    const create = async (extra: object = {}) => {
+      for (;;) {
+        const r = await http(ivy as any, "POST", "/api/content", { ...fixture("text-basic.json", { title: "stored" }), ...extra });
+        if (r.status !== 429) return r;
+        await sleep(Number(r.headers["retry-after"]) * 1000);
+      }
+    };
+    try {
+      const big = await create({ text: "x".repeat(5000) });
+      expectStatus(big, 413);
+      expect(String((big.data as any)?.statusMessage ?? "")).toMatch(/storage quota/);
+
+      const first = await create();
+      expectStatus(first, 200);
+      expectStatus(await create(), 200);
+      const id = (first.data as any).id;
+      expectStatus(await http(ivy as any, "PATCH", `/api/content/${id}`, { status: "revoked" }), 200);
+      expectStatus(await create(), 413);
+      expectStatus(await http(ivy as any, "DELETE", `/api/content/${id}`), 200);
+      expectStatus(await create(), 200);
+    } finally {
+      await http("alice", "DELETE", `/api/admin/users/${ivyId}`);
+      try { userPki("revoke", ivy); } catch { /* already revoked */ }
+    }
+  }, 150_000);
 
   it.skipIf(!GUARDS)("P9-107 SSE connections are capped per user (T-32)", async () => {
     // DRM_GUARDS stack: SSE_MAX_PER_USER=2.

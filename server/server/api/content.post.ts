@@ -6,7 +6,7 @@ import { draftEveryone, findDraft } from "../utils/drafts";
 import { parsePage } from "../../shared/page";
 import { randomUUID } from "node:crypto";
 import { createError, defineEventHandler, readBody } from "h3";
-import { and, count, eq, ne } from "drizzle-orm";
+import { and, count, eq, isNull, sum } from "drizzle-orm";
 import { db } from "../db";
 import { content, contentRecipients, policies, segments, users } from "../db/schema";
 import type { MtlsContext } from "../middleware/mtls";
@@ -84,7 +84,7 @@ function badRequest(message: string): never {
  * POST /api/content - upload, segment, envelope-encrypt, upload ciphertext
  * to RustFS and address one item in a single call (milestone 2). User cert
  * with canCreate only (401/403). All validation (window/TTL/tiers, recipient
- * tier subsets, image caps, per-creator quota) happens before any DB/S3
+ * tier subsets, image caps, per-creator quotas) happens before any DB/S3
  * write; rows + audit then commit in one transaction (objects uploaded
  * first, so a failure leaves at most unreferenced ciphertext). 413 over quota.
  *
@@ -111,17 +111,18 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 403, statusMessage: "you don't have permission to create content" });
   }
 
-  // Per-creator item quota (T-31): bounds DB/S3 growth from one compromised
-  // or runaway creator. Revoked items don't count (they're already dead);
-  // 0 disables. Checked before any segmentation work.
+  // Per-creator quotas (T-31): bound DB/S3 growth from one compromised or
+  // runaway creator. A revoked item still has its blobs, so only deleting it
+  // frees quota; 0 disables. The item count is checked before any
+  // segmentation work, the byte total once the new item's size is known.
   const quotaMax = Number(process.env.CONTENT_QUOTA_MAX_ITEMS ?? 1000);
   if (quotaMax > 0) {
     const [{ n }] = await db
       .select({ n: count() })
       .from(content)
-      .where(and(eq(content.createdBy, mtls.userId), ne(content.status, "revoked")));
+      .where(and(eq(content.createdBy, mtls.userId), isNull(content.deletedAt)));
     if (Number(n) >= quotaMax) {
-      throw createError({ statusCode: 413, statusMessage: `you already have ${quotaMax} items; revoke one before creating more` });
+      throw createError({ statusCode: 413, statusMessage: `you already have ${quotaMax} items; delete one before creating more` });
     }
   }
 
@@ -268,6 +269,20 @@ export default defineEventHandler(async (event) => {
     // The tiles cover the picture edge to edge, so the furthest corner is its size.
     imageWidth = Math.max(...tiles.map((t) => t.left + t.width));
     imageHeight = Math.max(...tiles.map((t) => t.top + t.height));
+  }
+
+  // The byte quota (T-31), over what is stored for every item not deleted. Like the item count it
+  // is not locked, so requests in flight together can pass it by what the rate limit allows.
+  const quotaBytes = Number(process.env.CONTENT_QUOTA_MAX_BYTES ?? 10 * 1024 ** 3);
+  if (quotaBytes > 0) {
+    const [used] = await db
+      .select({ n: sum(segments.sizeBytes) })
+      .from(segments)
+      .innerJoin(content, eq(segments.contentId, content.id))
+      .where(and(eq(content.createdBy, mtls.userId), isNull(content.deletedAt)));
+    if (Number(used?.n ?? 0) + plainSegments.reduce((n, s) => n + s.buffer.length, 0) > quotaBytes) {
+      throw createError({ statusCode: 413, statusMessage: "this would put you over your storage quota; delete items to free space" });
+    }
   }
 
   // Encrypt and upload every segment first, then write all the rows and the
