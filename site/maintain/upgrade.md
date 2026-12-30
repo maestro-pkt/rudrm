@@ -1,6 +1,6 @@
 # Upgrade
 
-Use a single server replica. The revocation push and the attestation nonces live in memory, so a second process would not see them (threat model T-12).
+Upgrade with a single server replica. Revocation pushes and attestation nonces go through Postgres, but running two processes has not been tried (threat model T-12).
 
 0. Back up first ([Backup and restore](/maintain/backup)). Migrations can't be undone, so the backup is your way back.
 1. Build the new image: `docker compose up -d --build nuxt-mtls`. It installs the server's packages again when `package-lock.json` has changed, so that start takes longer and needs the npm registry.

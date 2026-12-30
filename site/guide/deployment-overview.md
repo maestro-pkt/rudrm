@@ -13,7 +13,7 @@ choosing how to install. There are three setups:
 > OpenBao, see [Key backends](/install/key-backends)) and trusted issuers from configuration are
 > built, but the production setups still need some code changes that **haven't been made**.
 > [What each setup still needs](/install/production-gaps) lists the gaps. The open items in the
-> [threat model](/security/threat-model) (T-11 KEK file, T-12 single process, T-15 device key file)
+> [threat model](/security/threat-model) (T-11 KEK file, T-15 device key file)
 > are the same gaps seen from the security side. Don't call a deployment "production" until you've
 > closed the ones that apply.
 
@@ -59,10 +59,10 @@ Policy and Intune templates are in `deploy/policy`.
   removes the client certificate, and then every request gets 401. Use TCP/TLS passthrough
   (layer 4), or put nothing in front of the server. The `proxy` service in the default stack
   is a working example ([Single front door](/install/front-door)).
-- **Run exactly one server process** (threat model T-12). Revocation push (`/api/events`) and
-  attestation nonces are held in memory. If you run a second replica, revocations won't reach
-  viewers connected to the other replica. A shared broker such as Redis would fix this, but it
-  isn't built.
+- **More than one server process hasn't been tried** (threat model T-12). Revocation push
+  (`/api/events`) and attestation nonces go through Postgres, so they reach every process. Rate
+  limits and the per-person limit on open event streams are still counted per process, so each
+  replica allows the full amount. Two processes behind a load balancer have not been run.
 - **Back up the KEK together with the database.** Every content key is wrapped under it. If you
   lose the KEK, you lose all content. If someone gets the KEK and the database, they can read
   all content.

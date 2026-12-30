@@ -328,9 +328,9 @@ only; fetching segment blobs is the milestone-4 viewer's job).
 `revocations` row, and calls `server/utils/events.ts`'s `publish()` so `GET /api/events` (SSE,
 `h3`'s `createEventStream`) pushes a `revoke` event to that user's open connection immediately -
 this is what makes revocation "immediate" per plan.md §3 rather than waiting for the next lease
-renewal to notice `revokedAt`. The pub/sub is **in-memory, single-process** - fine for this
-skeleton, but doesn't survive a restart or scale past one Node process; a real deployment needs
-a shared broker (Redis pub/sub or similar) instead.
+renewal to notice `revokedAt`. A push goes through a `drm_events` row named by Postgres
+`NOTIFY`, which every server process listens to, and attestation nonces are rows too (T-12, fixed
+2026-12-30). Rate limits and the per-user stream cap are still counted per process.
 
 Covered by the `tests/api/p3-*.test.ts` suites (real mTLS via `tests/lib/drm.mjs`): license +
 lease round-trip against the real segment DEKs and RustFS ciphertext, revocation (next lease
@@ -483,7 +483,7 @@ hard "client certificate required" check every other route gets). They authentic
 themselves against the enrolled key in the `devices` row (`devices.mldsaSpkiDer`; fleet
 devices have **no certificate** — `certs.publicKeySpkiDer` is the user/legacy device-01 path
 only); `/api/attest/nonce` hands out a single-use, 60s-TTL nonce
-(`server/utils/attestation-nonces.ts`, in-memory, same single-process caveat as `events.ts`);
+(`server/utils/attestation-nonces.ts`, a Postgres row);
 `/api/attest` verifies a signature over that nonce using `pqc.ts`'s
 `importMlDsa65PublicKeySpki()` + `verifyMlDsa65()`, consuming the nonce either way (replay of a
 used or expired nonce is a 401, not a silent no-op).
