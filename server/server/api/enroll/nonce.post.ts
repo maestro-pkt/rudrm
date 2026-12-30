@@ -21,7 +21,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: "mlDsaSpki must be an ML-DSA-65 public key (base64 SPKI)" });
   }
   try {
-    return { nonce: issueNonce(keyFingerprint(body.mlDsaSpki), "enroll") };
+    return { nonce: await issueNonce(keyFingerprint(body.mlDsaSpki), "enroll") };
   } catch (e) {
     if (e instanceof NonceCapacityError) throw createError({ statusCode: 429, statusMessage: "try again shortly" });
     throw e;

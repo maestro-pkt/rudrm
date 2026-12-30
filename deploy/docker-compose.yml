@@ -195,13 +195,13 @@ services:
       # Set KMS_PROVIDER in the shell before `up`. LICENSE_SIGNER overrides the signer alone.
       KMS_PROVIDER: ${KMS_PROVIDER:-file}
       LICENSE_SIGNER: ${LICENSE_SIGNER:-}
-      # 1 refuses attestation and clip requests from devices without a TPM key.
+      # Devices without a TPM key are refused attestation and clips; 0 allows them.
       DEVICE_REQUIRE_TPM: ${DEVICE_REQUIRE_TPM:-}
       # Company machine certificates (site/history/fleet-enrollment-design.md):
       # the folder with the company CA certificate(s) (*.crt) and CRL(s) (*.crl).
       # Empty or missing: every new machine waits for approval. In dev, pki/test-machine-ca.sh makes one.
       DEVICE_ENROLL_CA_DIR: ${DEVICE_ENROLL_CA_DIR:-/pki/enroll-ca}
-      # TPM key attestation: off (default), report or require, and the folder with
+      # TPM key attestation: off, report or require (default), and the folder with
       # the TPM makers' root and intermediate certificates.
       DEVICE_ATTESTATION: ${DEVICE_ATTESTATION:-}
       DEVICE_EK_CA_DIR: ${DEVICE_EK_CA_DIR:-/pki/ek-ca}

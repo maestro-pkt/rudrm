@@ -16,7 +16,7 @@
  * A device enrolled with a TPM key (devices.tpm_public_key_spki_der) also
  * signs the same bytes with it (ECDSA P-256, SHA-256, r||s): ML-DSA-65 for
  * the post-quantum half, the TPM for a key that can't leave the machine.
- * DEVICE_REQUIRE_TPM=1 refuses devices without one.
+ * Devices without one are refused unless DEVICE_REQUIRE_TPM=0.
  *
  * Used by api/attest.post.ts, api/attest/boot.post.ts, utils/clip-caller.ts,
  * utils/lease-core.ts (browser Tier E leases) and utils/enrollment.ts (the
@@ -197,7 +197,7 @@ export async function authenticateDevice(
   }
 
   // Consumed before verifying, so a bad signature still burns the nonce.
-  if (!consumeNonce(fields.nonce, fields.deviceId)) {
+  if (!(await consumeNonce(fields.nonce, fields.deviceId))) {
     throw createError({ statusCode: 401, statusMessage: "invalid, expired, or reused nonce" });
   }
 
@@ -217,7 +217,7 @@ export async function authenticateDevice(
     if (!tpmSignatureVerifies(tpmKey, deviceSigningInput(fields.nonce, purpose), fields.tpmSignature)) {
       throw createError({ statusCode: 401, statusMessage: "TPM signature does not verify" });
     }
-  } else if (process.env.DEVICE_REQUIRE_TPM === "1" && deviceRow.hardware !== "exempt") {
+  } else if (process.env.DEVICE_REQUIRE_TPM !== "0" && deviceRow.hardware !== "exempt") {
     throw createError({ statusCode: 401, statusMessage: "device has no TPM key" });
   }
 

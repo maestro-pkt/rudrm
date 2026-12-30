@@ -6,7 +6,7 @@ picks where both live:
 
 | `KMS_PROVIDER` | KEK | License-signing key | Use it for |
 |---|---|---|---|
-| `file` (default) | `server/.kms/kek.bin` (`KMS_KEK_PATH`), made on first use | `pki/out/pq/license/license-signing.key`, in the server's memory | Development |
+| `file` (unset; not offered by `setup.ps1`) | `server/.kms/kek.bin` (`KMS_KEK_PATH`), made on first use | `pki/out/pq/license/license-signing.key`, in the server's memory | Development |
 | `kmip` | A non-exportable AES-256 key in a KMIP 2.1 server (`KMIP_KEK_ID`, default `rudrm-kek`) | A non-exportable ML-DSA-65 key in the same server (`KMIP_LICENSE_KEY_ID`, default `rudrm-license`), certified by the PQ intermediate (`KMIP_LICENSE_CERT`) | Testing the move to an enterprise KMS or HSM; KMIP is what Thales, Entrust and Fortanix speak |
 | `openbao` | A non-exportable `aes256-gcm96` key in OpenBao's Transit engine (`OPENBAO_KEK_KEY`, default `rudrm-kek`) | A non-exportable `mldsa-65` Transit key (`OPENBAO_LICENSE_KEY`, default `rudrm-license`), certified the same way (`OPENBAO_LICENSE_CERT`) | An open-source key server with no usage limits (MPL-2.0); Vault-style API |
 

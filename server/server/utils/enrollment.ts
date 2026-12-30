@@ -133,7 +133,7 @@ export async function handleEnroll(raw: Partial<EnrollBody> | undefined): Promis
   const fingerprint = keyFingerprint(body.mlDsaSpki);
 
   // Spent first, so a wrong signature burns it too.
-  if (!consumeNonce(body.nonce, fingerprint)) throw bad("invalid, expired, or reused nonce", 401);
+  if (!(await consumeNonce(body.nonce, fingerprint))) throw bad("invalid, expired, or reused nonce", 401);
 
   const chain = body.machine?.chain.map((c) => Buffer.from(c, "base64"));
   const leaf = chain?.[0];

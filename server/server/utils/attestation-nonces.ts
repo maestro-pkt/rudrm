@@ -1,36 +1,17 @@
-import { randomBytes } from "node:crypto";
-
 /**
  * @module utils/attestation-nonces
- * In-memory, single-use, short-lived nonces proving a device holds its key
+ * Single-use, short-lived nonces proving a device holds its key
  * (api/attest.post.ts, utils/device-auth.ts, utils/enrollment.ts). Issued
- * unauthenticated, so per-device and global caps bound memory growth (T-04);
+ * unauthenticated, so per-device and global caps bound table growth (T-04);
  * enrollment has its own pool/cap so flooding cannot evict attestation nonces.
- * Single-process only, like utils/events.ts - not multi-instance-safe.
+ * Kept in Postgres, so any server process accepts a nonce another one issued (T-12).
  */
+import { randomBytes } from "node:crypto";
+import { count, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { db } from "../db/index.ts";
+import { deviceNonces } from "../db/schema.ts";
+
 const TTL_MS = 60_000;
-
-/** One outstanding nonce: device it was issued to, which pool it belongs to, when it stops being valid. */
-interface NonceEntry {
-  deviceId: string;
-  // "enroll" nonces (unauthenticated callers, utils/enrollment.ts) have their own
-  // cap, so flooding them can't use up the attestation nonces' room.
-  pool: "attest" | "enroll";
-  expiresAt: number;
-}
-
-const nonces = new Map<string, NonceEntry>();
-
-/**
- * Drops every entry past its expiry. Called on each issue so the map stays bounded without a timer.
- * Called by: issueNonce().
- */
-function sweep() {
-  const now = Date.now();
-  for (const [nonce, entry] of nonces) {
-    if (entry.expiresAt < now) nonces.delete(nonce);
-  }
-}
 
 // Caps (threat model T-04): /api/attest/nonce needs no credentials, so
 // without them anyone could grow this map without bound. Per device, the
@@ -56,17 +37,24 @@ export class NonceCapacityError extends Error {}
  * @returns the nonce (base64url, 32 random bytes).
  * @throws NonceCapacityError when the pool is at its global cap.
  */
-export function issueNonce(deviceId: string, pool: "attest" | "enroll" = "attest"): string {
-  sweep();
-  const mine = [...nonces].filter(([, e]) => e.deviceId === deviceId);
-  if (mine.length >= MAX_PER_DEVICE) {
-    mine.sort((x, y) => x[1].expiresAt - y[1].expiresAt);
-    for (const [n] of mine.slice(0, mine.length - MAX_PER_DEVICE + 1)) nonces.delete(n);
-  }
-  const limit = pool === "enroll" ? MAX_ENROLL_TOTAL : MAX_TOTAL;
-  if ([...nonces.values()].filter((e) => e.pool === pool).length >= limit) throw new NonceCapacityError("too many outstanding nonces");
+export async function issueNonce(deviceId: string, pool: "attest" | "enroll" = "attest"): Promise<string> {
   const nonce = randomBytes(32).toString("base64url");
-  nonces.set(nonce, { deviceId, pool, expiresAt: Date.now() + TTL_MS });
+  await db.transaction(async (tx) => {
+    // One issue at a time per device, or concurrent ones would all get past its cap.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${deviceId}))`);
+    await tx.delete(deviceNonces).where(lt(deviceNonces.expiresAt, new Date()));
+    const oldest = tx
+      .select({ nonce: deviceNonces.nonce })
+      .from(deviceNonces)
+      .where(eq(deviceNonces.deviceId, deviceId))
+      .orderBy(desc(deviceNonces.expiresAt))
+      .offset(MAX_PER_DEVICE - 1);
+    await tx.delete(deviceNonces).where(inArray(deviceNonces.nonce, oldest));
+    const limit = pool === "enroll" ? MAX_ENROLL_TOTAL : MAX_TOTAL;
+    const [{ n }] = await tx.select({ n: count() }).from(deviceNonces).where(eq(deviceNonces.pool, pool));
+    if (n >= limit) throw new NonceCapacityError("too many outstanding nonces");
+    await tx.insert(deviceNonces).values({ nonce, deviceId, pool, expiresAt: new Date(Date.now() + TTL_MS) });
+  });
   return nonce;
 }
 
@@ -80,10 +68,10 @@ export function issueNonce(deviceId: string, pool: "attest" | "enroll" = "attest
  * @param deviceId - the device presenting it.
  * @returns whether the nonce was valid for this device.
  */
-export function consumeNonce(nonce: string, deviceId: string): boolean {
-  const entry = nonces.get(nonce);
-  nonces.delete(nonce);
+export async function consumeNonce(nonce: string, deviceId: string): Promise<boolean> {
+  // DELETE ... RETURNING, so two processes can't both accept it.
+  const [entry] = await db.delete(deviceNonces).where(eq(deviceNonces.nonce, nonce)).returning();
   if (!entry) return false;
-  if (entry.expiresAt < Date.now()) return false;
+  if (entry.expiresAt.getTime() < Date.now()) return false;
   return entry.deviceId === deviceId;
 }

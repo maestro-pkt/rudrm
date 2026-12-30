@@ -14,7 +14,6 @@ import { drafts } from "../../../db/schema";
 import { canSee, DRAFT_LIMITS, draftPeople, draftUser, findDraft, openState, sealState } from "../../../utils/drafts";
 import { publish } from "../../../utils/events";
 
-const LARGE_UPDATE = 256 * 1024;
 
 export default defineEventHandler(async (event) => {
   const userId = draftUser(event);
@@ -51,9 +50,8 @@ export default defineEventHandler(async (event) => {
     });
   }
   if (update || awareness) {
-    // A big update is not copied onto every stream: they are told to read the draft again.
-    const big = (update?.length ?? 0) > LARGE_UPDATE;
-    const push = { type: "draft" as const, draftId: row.id, client, awareness, ...(big ? { reload: true as const } : { update }) };
+    // publish() seals the content with the draft's key, and turns a big update into "read the draft again".
+    const push = { type: "draft" as const, draftId: row.id, client, awareness, update, wrappedDek: row.wrappedDek };
     for (const p of await draftPeople(row.id, row.ownerId)) publish(p, push);
   }
   return { ok: true };

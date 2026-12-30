@@ -24,7 +24,7 @@ driver, and the recipient's own root certificate or proxy (T-20) is unaffected.
 ## Design
 
 ### Setting
-`DEVICE_ATTESTATION=off|report|require` (default `off`), and `DEVICE_EK_CA_DIR` for TPM maker roots and
+`DEVICE_ATTESTATION=off|report|require` (default `off`; `require` since 2026-12-30), and `DEVICE_EK_CA_DIR` for TPM maker roots and
 intermediates (same file-folder pattern as `DEVICE_ENROLL_CA_DIR`). No EK revocation checking
 (assumption: makers mostly publish none); document it.
 

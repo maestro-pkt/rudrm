@@ -249,7 +249,8 @@ Outlook reader's redeem+lease in one call) and `close`.
 
 - **Who may connect:** the pipe's DACL allows only the current user and SYSTEM, remote clients
   are rejected, and the client process must be Word, PowerPoint or Outlook signed by Microsoft
-  (`src/authenticode.rs`, no revocation lookup). `--allow-any-client` lifts the last check for
+  installed under Program Files (`src/authenticode.rs`). The signature's certificates are
+  checked for revocation, so the check fails when Windows has no revocation data and no network. `--allow-any-client` lifts the last check for
   testing with `pipe-call`; such a pipe server can't use the device service, so it needs a
   `DeviceKey` file.
 - **Who is serving:** the add-ins check in turn that the pipe is served by the installed
@@ -303,7 +304,7 @@ Tier E content in its own window instead of protecting the browser's.
 
 ## What's not here
 
-- **TPM attestation is a server setting, off by default** (`DEVICE_ATTESTATION`,
+- **TPM attestation is a server setting, `require` by default** (`DEVICE_ATTESTATION`,
   [Enroll a device](/configure/devices)). The service makes an attestation key, answers the
   server's challenge at enrollment (`attestation.rs`), adds a quote of the boot PCRs to every
   signature and posts the boot log when those PCRs change. It does not attest the ML-DSA key: no
@@ -318,7 +319,7 @@ Tier E content in its own window instead of protecting the browser's.
   pipe as Word, or start the installed agent and drive it.
 - **rudrm-agent and the MSI aren't Authenticode-signed.** The add-in checks the install path
   instead.
-- **Software device keys still work** unless the server sets `DEVICE_REQUIRE_TPM=1`.
+- **Software device keys still work** only if the server sets `DEVICE_REQUIRE_TPM=0`.
 
 ## Notes for contributors: findings to know before changing this code
 

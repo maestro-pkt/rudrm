@@ -537,6 +537,14 @@ export const printRequests = pgTable("print_requests", {
 ]);
 
 /** Revocation ledger: one row per killed cert/license/lease/share/device/clip grant. */
+/** One outstanding device nonce (utils/attestation-nonces.ts). Short-lived rows, shared by every server process. */
+export const deviceNonces = pgTable("device_nonces", {
+  nonce: text("nonce").primaryKey(),
+  deviceId: text("device_id").notNull(),
+  pool: text("pool").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
+
 export const revocations = pgTable("revocations", {
   id: uuid().defaultRandom().primaryKey(),
   targetType: revocationTargetEnum("target_type").notNull(),

@@ -63,7 +63,7 @@ services:
       DEMO_ENROLL_DOMAIN: demo.rudrm.test
       DEMO_SAMPLE_OWNER: samples@demo.rudrm.test
       # A test device key must be installable without a TPM (seeded device-01).
-      DEVICE_REQUIRE_TPM: ${DEVICE_REQUIRE_TPM:-}
+      DEVICE_REQUIRE_TPM: ${DEVICE_REQUIRE_TPM:-0}
       # T-31/T-32 guards raised for the suite (see test.env): the production
       # content budget would throttle alice, who creates most fixtures.
       # DRM_GUARDS=1 (deploy/test-guards.env) drops these to production-small

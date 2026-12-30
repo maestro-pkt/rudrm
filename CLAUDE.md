@@ -595,7 +595,7 @@ person's cert as well (see "Clip grants" below). The named-pipe API is built now
   inside the protected viewer (threat model T-20). Don't claim Tier E resists the recipient.
 
 **TPM attestation (2026-12-22, `site/history/tpm-attestation-design.md`)**: `DEVICE_ATTESTATION=off|report|require`
-(default off; unknown values mean require) with TPM maker certificates in `DEVICE_EK_CA_DIR`.
+(default require; unknown values mean require; `DEVICE_REQUIRE_TPM=0` allows TPM-less devices, as `local*.env` and the test stack do) with TPM maker certificates in `DEVICE_EK_CA_DIR`.
 Enrollment: `POST /api/enroll/challenge` (stateless sealed challenge, `utils/attestation.ts`,
 `ek-cert.ts`, `tpm.ts`) then `/api/enroll`; `devices.hardware` is `unverified|verified|exempt`
 (migrations 0018, 0019). Boot: `POST /api/attest/boot` replays the TCG log (`utils/boot-log.ts`), and
@@ -659,7 +659,7 @@ plan.md, both following from milestone 6's findings:
 own `expiresAt`. Same rule as `access.ts`: don't fork a second copy of these checks.
 
 The agent's `pipe-server` (`agent/src/pipe.rs`) serves `\\.\pipe\rudrm-agent.<USERNAME>`
-(owner-only DACL, remote clients rejected, client image must be WINWORD/POWERPNT/OUTLOOK unless
+(owner-only DACL, remote clients rejected, client image must be a Microsoft-signed, unrevoked WINWORD/POWERPNT/OUTLOOK under Program Files unless
 `--allow-any-client`). `open` generates an ephemeral ML-KEM-768 key (`ml-kem` 0.3 crate),
 decapsulates, HKDFs, decrypts, and drops every key before returning plaintext - **Rust ML-KEM
 interop with Node/OpenSSL worked first time, verified live**. The Word add-in
@@ -1070,7 +1070,7 @@ exclusion to browser windows.
   plan is `site/verify/test-plan.md`, threat model is `site/security/threat-model.md`, flow
   diagrams are `site/public/message-flows.html`. **Update the matching site page (and diagram)
   whenever a flow is built or changes.**
-- `docs/` — `brand/`, `presentation/` (builds `rudrm.pptx`, the animated 25-slide overview;
+- `docs/` — `brand/`, `presentation/` (builds `rudrm.pptx`, the animated 31-slide overview;
   `npm install && npm run build` there; facts come from this file, the threat model and the
   test plan, so rebuild it when they change), `competitor-profiles/`, `research/`,
   `badges/` and `sbom/`. Operator guidance lives in `site/`, not here.

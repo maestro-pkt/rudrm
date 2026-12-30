@@ -58,7 +58,7 @@ There are three ways in:
 **A PC without a TPM 2.0** keeps its key in a file that only Windows' SYSTEM account can decrypt.
 An administrator of that PC can still copy the key and use it on another computer. Approve one only if you accept
 that. Approving is recorded in the audit log as an exemption from the hardware check, and such a PC
-works even with `DEVICE_REQUIRE_TPM=1`. A company machine certificate doesn't admit it.
+works although devices without a TPM key are refused by default. A company machine certificate doesn't admit it.
 
 **Changing the key.** A PC keeps the kind of key it first made. If you turn its TPM on later, retire
 the device, delete `C:\ProgramData\RUDRM\device\seed.dpapi` and `device.json`, and restart the
@@ -72,7 +72,7 @@ the TPM of a PC an administrator retired or rejected.
 
 ## Hardware checks (TPM attestation)
 
-Off by default. When on, the server checks two things:
+On by default, in `require` mode. When on, the server checks two things:
 
 1. **At enrollment:** the machine's signing key is inside a TPM from a maker you trust.
 2. **On every request:** the machine booted with Secure Boot on, code integrity on, and without
@@ -80,9 +80,9 @@ Off by default. When on, the server checks two things:
 
 | `DEVICE_ATTESTATION` | What happens |
 | -------------------- | ------------ |
-| `off` (default)      | Nothing is checked. Without a company certificate, every PC waits for approval. |
+| `off`                | Nothing is checked. Without a company certificate, every PC waits for approval. |
 | `report`             | A verified TPM admits a PC at once. Boot results are recorded and shown under **Admin → Devices**, and block nothing. |
-| `require`            | As `report`, and a device works only if its TPM is verified and the boot it is on passed, or an administrator has allowed it. A company certificate alone no longer admits a PC. Any other value means `require`. |
+| `require` (default)  | As `report`, and a device works only if its TPM is verified and the boot it is on passed, or an administrator has allowed it. A company certificate alone no longer admits a PC. Any other value means `require`. |
 
 **Before turning it on**, the TPM makers' certificates should already be in place: building the
 PKI (`make-pki.sh`, which `setup.ps1` runs) seeds `ek-ca/tpm-makers.pem` from the committed

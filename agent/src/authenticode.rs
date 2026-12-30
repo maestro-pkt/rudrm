@@ -11,9 +11,11 @@ use std::path::Path;
 use windows::core::{GUID, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HANDLE, HWND};
 use windows::Win32::Security::Cryptography::{CertGetNameStringW, CERT_NAME_SIMPLE_DISPLAY_TYPE};
+use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::UI::Shell::{FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
 use windows::Win32::Security::WinTrust::{
     WTHelperGetProvSignerFromChain, WTHelperProvDataFromStateData, WinVerifyTrust, WINTRUST_ACTION_GENERIC_VERIFY_V2,
-    WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO, WTD_CACHE_ONLY_URL_RETRIEVAL, WTD_CHOICE_FILE, WTD_REVOKE_NONE,
+    WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO, WTD_CHOICE_FILE, WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT, WTD_REVOKE_WHOLECHAIN,
     WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY, WTD_UI_NONE,
 };
 
@@ -24,8 +26,9 @@ const OFFICE_CLIENTS: &[&str] = &["winword.exe", "powerpnt.exe", "outlook.exe"];
 const OFFICE_SIGNER: &str = "Microsoft Corporation";
 
 /// The name on the certificate that signed `path`, once Windows has checked
-/// the embedded Authenticode signature up to a trusted root. No network:
-/// revocation isn't looked up, so a pipe client is never held up by it.
+/// the embedded Authenticode signature up to a trusted root, with no certificate
+/// below the root revoked. Revocation data comes from Windows' cache or the
+/// network; when neither has it, the check fails.
 ///
 /// Called by: handle() in pipe.rs, for each new connection.
 ///
@@ -40,16 +43,16 @@ pub fn signer_subject(path: &Path) -> Result<String, String> {
         pcwszFilePath: PCWSTR(file_path.as_ptr()),
         ..Default::default()
     };
-    // No windows (UI_NONE), no revocation lookup (REVOKE_NONE), check a file on disk
-    // (CHOICE_FILE), and use only what is already cached, never the network.
+    // No windows (UI_NONE), look up revocation for the chain below the root, and check
+    // a file on disk (CHOICE_FILE).
     let mut data = WINTRUST_DATA {
         cbStruct: std::mem::size_of::<WINTRUST_DATA>() as u32,
         dwUIChoice: WTD_UI_NONE,
-        fdwRevocationChecks: WTD_REVOKE_NONE,
+        fdwRevocationChecks: WTD_REVOKE_WHOLECHAIN,
         dwUnionChoice: WTD_CHOICE_FILE,
         Anonymous: WINTRUST_DATA_0 { pFile: &mut file },
         dwStateAction: WTD_STATEACTION_VERIFY,
-        dwProvFlags: WTD_CACHE_ONLY_URL_RETRIEVAL,
+        dwProvFlags: WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT,
         ..Default::default()
     };
     let mut action: GUID = WINTRUST_ACTION_GENERIC_VERIFY_V2;
@@ -96,6 +99,25 @@ fn signer_name(state: HANDLE) -> Option<String> {
     }
 }
 
+/// Whether `path` is under Program Files, where only an administrator can write. A copy
+/// of signed Word elsewhere could load a DLL planted next to it (threat model T-30).
+/// The folders come from Windows, not from environment variables the user can set.
+///
+/// Called by: office_client_ok().
+fn in_program_files(path: &Path) -> bool {
+    let path = path.to_string_lossy().to_lowercase();
+    [FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86].iter().any(|id| {
+        // SAFETY: the returned string is read once and then freed with the allocator that made it.
+        let folder = unsafe {
+            let Ok(p) = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None) else { return false };
+            let folder = p.to_string();
+            CoTaskMemFree(Some(p.0 as *const _));
+            folder
+        };
+        folder.is_ok_and(|f| path.starts_with(&format!("{}\\", f.to_lowercase())))
+    })
+}
+
 /// Checks that `path` is a genuine Microsoft Word, PowerPoint or Outlook executable.
 ///
 /// The file name must be one of the three *and* the Authenticode signer must be Microsoft. Either
@@ -111,6 +133,9 @@ pub fn office_client_ok(path: &Path, signer: Result<String, String>) -> Result<(
     let name = path.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     if !OFFICE_CLIENTS.contains(&name.as_str()) {
         return Err(format!("{name} is not Word, PowerPoint or Outlook"));
+    }
+    if !in_program_files(path) {
+        return Err(format!("{name} is not installed under Program Files"));
     }
     // `s if s == X` = "any s, provided that...".
     match signer? {
@@ -130,8 +155,11 @@ mod tests {
         let ms = || Ok("Microsoft Corporation".to_string());
         let word = Path::new(r"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE");
         assert!(office_client_ok(word, ms()).is_ok());
-        assert!(office_client_ok(Path::new(r"C:\x\powerpnt.exe"), ms()).is_ok());
-        assert!(office_client_ok(Path::new(r"C:\x\OUTLOOK.EXE"), ms()).is_ok());
+        assert!(office_client_ok(Path::new(r"C:\Program Files (x86)\Office\powerpnt.exe"), ms()).is_ok());
+        assert!(office_client_ok(Path::new(r"c:\program files\Office\OUTLOOK.EXE"), ms()).is_ok());
+        // A genuine copy outside Program Files, where the user could plant a DLL beside it.
+        assert!(office_client_ok(Path::new(r"C:\x\WINWORD.EXE"), ms()).is_err());
+        assert!(office_client_ok(Path::new(r"C:\Program Files Evil\WINWORD.EXE"), ms()).is_err());
         // Microsoft-signed, but not an Office app.
         assert!(office_client_ok(Path::new(r"C:\Windows\powershell.exe"), ms()).is_err());
         // The name alone isn't enough.

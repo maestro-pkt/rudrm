@@ -22,13 +22,13 @@ export type AttestationMode = "off" | "report" | "require";
 export type Hardware = "unverified" | "verified" | "exempt";
 
 /**
- * DEVICE_ATTESTATION. A value nobody recognizes means `require`, not "off".
+ * DEVICE_ATTESTATION. Unset, or a value nobody recognizes, means `require`.
  * Called by: hardwareAllowed() and createChallenge() here, authenticateDevice(), handleEnroll(),
  * api/admin/devices.get.ts and api/admin/device-enrollments/[id]/approve.post.ts.
  */
 export function attestationMode(): AttestationMode {
   const value = (process.env.DEVICE_ATTESTATION ?? "").trim().toLowerCase();
-  if (value === "" || value === "off") return "off";
+  if (value === "off") return "off";
   return value === "report" ? "report" : "require";
 }
 

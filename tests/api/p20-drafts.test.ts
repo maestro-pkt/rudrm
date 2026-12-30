@@ -5,7 +5,7 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { createRequire } from "node:module";
-import { http, emails } from "../lib/drm.mjs";
+import { http, emails, openEvents } from "../lib/drm.mjs";
 import { createContent, expectStatus, psql } from "./util";
 
 // yjs is the server's own dependency
@@ -49,6 +49,20 @@ describe("P20 co-written drafts", () => {
     expect((got.data as any).isOwner).toBe(false);
     const stored = psql(`select encode(decode(state, 'base64'), 'escape') from drafts where id = '${id}'`);
     expect(stored).not.toContain("plaintext-");
+  });
+
+  it("P20-02b a change reaches the other person's open page, sealed on its way through the database", async () => {
+    const stream = openEvents("bob");
+    try {
+      expect(await stream.ready).toBe(200);
+      const update = change("fromAlice", "plaintext-alice");
+      expectStatus(await send("alice", id, { update, awareness: "caret" }), 200);
+      const got = (await stream.next("draft")).json;
+      expect(got).toMatchObject({ draftId: id, update, awareness: "caret" });
+      expect(got).not.toHaveProperty("wrappedDek");
+    } finally {
+      stream.close();
+    }
   });
 
   it("P20-03 only the owner invites, removes and deletes; a removed member is out at once", async () => {

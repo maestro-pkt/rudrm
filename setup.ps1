@@ -689,9 +689,13 @@ if ($pkiHere) {
 Write-Step 'Key storage'
 $provider = Read-Choice 'Where should the content-encryption and license-signing keys live?' @(
   @('openbao', 'OpenBao (recommended): keys never leave the key server. MPL 2.0'),
-  @('kmip', 'Eviden KMS: the same over KMIP. BSL 1.1, free in production up to 2 vCPUs'),
-  @('file', 'A key file on this server. For trials only')
-) $(if ($current['KMS_PROVIDER']) { $current['KMS_PROVIDER'] } else { 'openbao' })
+  @('kmip', 'Eviden KMS: the same over KMIP. BSL 1.1, free in production up to 2 vCPUs')
+  # Not offered: a key file on the server is readable by whoever takes the server (threat model T-11).
+  # @('file', 'A key file on this server. For trials only')
+) $(if ($current['KMS_PROVIDER'] -in 'openbao', 'kmip') { $current['KMS_PROVIDER'] } else { 'openbao' })
+if ($current['KMS_PROVIDER'] -eq 'file') {
+  Write-Note 'This server used a key file. Once it is running, run npm run kms:rewrap in the server container to move existing keys.'
+}
 # The Compose profile (a group of optional services) that each key backend needs.
 $keyProfile = @{ openbao = 'openbao'; kmip = 'kms'; file = '' }
 
@@ -759,14 +763,14 @@ $dashboardsPort = if ($current['OPENSEARCH_DASHBOARDS_HOST_PORT']) { [int]$curre
 if ($logs) { $dashboardsPort = Get-AllowedPort $dashboardsPort 'OpenSearch Dashboards' }
 
 $attestation = Read-Choice 'Which PCs may use the Office add-ins and the protected viewer (Tier E)?' @(
-  @('report', 'A PC with a verified TPM gets in by itself; an administrator approves the others (recommended)'),
-  @('require', 'The same, and refuse a verified PC that did not boot safely (Secure Boot off, for example)'),
+  @('require', 'Only a PC with a verified TPM that booted safely, or one an administrator exempts (recommended)'),
+  @('report', 'A verified TPM gets in by itself; boot problems are recorded but not refused'),
   @('off', 'An administrator approves every PC (TPMs are not checked)')
-) $(if ($current['DEVICE_ATTESTATION']) { $current['DEVICE_ATTESTATION'] } elseif ($existing) { 'off' } else { 'report' })
+) $(if ($current['DEVICE_ATTESTATION']) { $current['DEVICE_ATTESTATION'] } else { 'require' })
 if ($attestation -ne 'off') {
   Write-Note 'A verified TPM proves a real PC, not one of yours: any PC that can reach this server can enroll. People still need their own certificate to open anything.'
 }
-$requireTpm = Read-YesNo 'Refuse PCs without a TPM key, unless an administrator approved them that way? (recommended for real use)' ($current['DEVICE_REQUIRE_TPM'] -eq '1' -or -not $existing)
+$requireTpm = Read-YesNo 'Refuse PCs without a TPM key, unless an administrator approved them that way? (recommended for real use)' ($current['DEVICE_REQUIRE_TPM'] -ne '0')
 
 # --- 6 (questions). MSI ----------------------------------------------------------------------
 
@@ -888,7 +892,7 @@ $settings = [ordered]@{
   KMS_PROVIDER           = $provider
   PROXY_BIND             = $bind
   PROXY_HOST_PORT        = $port
-  DEVICE_REQUIRE_TPM     = $(if ($requireTpm) { '1' } else { '' })
+  DEVICE_REQUIRE_TPM     = $(if ($requireTpm) { '1' } else { '0' })
   DEVICE_ATTESTATION     = $attestation
   GRAFANA_HOST_PORT      = $grafanaPort
   OPENSEARCH_DASHBOARDS_HOST_PORT = $dashboardsPort

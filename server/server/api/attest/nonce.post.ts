@@ -39,7 +39,7 @@ export default defineEventHandler(async (event) => {
   }
 
   try {
-    return { nonce: issueNonce(body.deviceId) };
+    return { nonce: await issueNonce(body.deviceId) };
   } catch (e) {
     if (e instanceof NonceCapacityError) throw createError({ statusCode: 429, statusMessage: "try again shortly" });
     throw e;
