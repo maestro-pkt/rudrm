@@ -109,6 +109,9 @@ pub async fn attest(
     ca_cert_path: &Path,
     signer: Arc<dyn DeviceSigner>,
 ) -> Result<AttestResponse, String> {
+    // A signer that connects on first use has no device id until it has; this also gives the
+    // reason (not enrolled, waiting for approval) instead of a refused nonce request.
+    signer::ready(signer.clone()).await?;
     // Copied out, because `signer` itself is moved into signer::sign() below.
     let device_id = signer.device_id().to_string();
     let device_id = device_id.as_str();

@@ -415,8 +415,10 @@ async fn main() {
         Command::Viewer { content, user, config, show_errors, debug_port, no_protect } => {
             // `and_then` chains a second step that can also fail. The result is a tuple
             // (signer, settings).
+            // Deferred: a PC that isn't approved yet must still get the window, where the
+            // page says why and shows the item as Tier D if the creator allows that.
             let settings = resolve_settings(None, None, None, None, config)
-                .and_then(|s| Ok((signer::signer_from_config(&s)?, s)));
+                .and_then(|s| Ok((signer::deferred_signer_from_config(&s)?, s)));
             let result = match settings {
                 Ok((signer, s)) => {
                     let opts = viewer::ViewerOptions {

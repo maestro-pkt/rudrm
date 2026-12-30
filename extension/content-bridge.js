@@ -3,14 +3,15 @@
  * The content script between the viewer page and background.js. The page's side is
  * extensionCall() in server/app/utils/drm-extension.ts; tests/unit/extension.test.ts covers it.
  */
-// Runs on https://*/viewer/* (manifest.json). Relays the viewer page's two
+// Runs on https://*/viewer/* (manifest.json). Relays the viewer page's three
 // requests to the background worker and nothing else. The worker decides
 // whether this page's origin is the configured RUDRM server; for any other
 // origin it answers `ignored` and this script says nothing to the page.
-// Any other type, "device-status" included, is dropped here.
+// Any other type is dropped here.
 //
 // Page -> extension: window.postMessage({source: "rudrm-page", id, type, contentId?})
-// Extension -> page: window.postMessage({source: "rudrm-extension", id, ok, error?, version?})
+// Extension -> page: window.postMessage({source: "rudrm-extension", id, ok, error?, version?,
+//   deviceReady?, deviceStatus?, deviceTpm?})
 //
 // MV3 constraints: a content script has no direct access to chrome.storage
 // .managed or to native messaging - it can only relay between the page and
@@ -29,11 +30,14 @@ window.addEventListener("message", (event) => {
   if (event.source !== window || event.origin !== location.origin) return;
   const d = event.data;
   if (!d || d.source !== "rudrm-page" || typeof d.id !== "string") return;
-  if (d.type !== "ping" && d.type !== "open-viewer") return;
+  if (d.type !== "ping" && d.type !== "device-status" && d.type !== "open-viewer") return;
   chrome.runtime.sendMessage({ type: d.type, contentId: d.contentId }, (reply) => {
     if (chrome.runtime.lastError || !reply || reply.ignored) return;
     window.postMessage(
-      { source: "rudrm-extension", id: d.id, ok: reply.ok === true, error: reply.error, version: reply.version },
+      {
+        source: "rudrm-extension", id: d.id, ok: reply.ok === true, error: reply.error, version: reply.version,
+        deviceReady: reply.deviceReady, deviceStatus: reply.deviceStatus, deviceTpm: reply.deviceTpm,
+      },
       location.origin,
     );
   });

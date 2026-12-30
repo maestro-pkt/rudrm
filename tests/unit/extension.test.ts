@@ -243,6 +243,14 @@ describe("extension content-bridge: page-message filters", () => {
     }]);
   });
 
+  it("passes a device-status question and the agent's answer through", () => {
+    const b = loadBridge();
+    b.dispatch({ data: { source: "rudrm-page", id: "2", type: "device-status" } });
+    expect(b.sent).toEqual([{ type: "device-status", contentId: undefined }]);
+    b.reply({ ok: true, deviceReady: false, deviceStatus: "Waiting for approval", deviceTpm: true });
+    expect((b.posted[0] as { msg: object }).msg).toMatchObject({ id: "2", ok: true, deviceReady: false, deviceStatus: "Waiting for approval", deviceTpm: true });
+  });
+
   it("ignores other sources, other origins, other types, and malformed data", () => {
     const b = loadBridge();
     b.dispatch({ source: {}, data: { source: "rudrm-page", id: "1", type: "ping" } });

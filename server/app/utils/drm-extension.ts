@@ -170,7 +170,7 @@ export async function openInBrowserViaBridge(contentId: string): Promise<Reply> 
  * The extension's content script (extension/content-bridge.js) answers these
  * postMessage requests on the configured RUDRM server's pages only.
  * Called by: extensionPresent(), deviceStatusViaExtension() and openProtectedViewer().
- * @param message - the request; the content script passes on only "ping" and "open-viewer"
+ * @param message - the request; the content script passes on only "ping", "device-status" and "open-viewer"
  * @param timeoutMs - how long to wait. No extension, a wrong origin and a dropped request all look
  *   the same: silence
  * @returns the reply; never rejects
@@ -216,9 +216,8 @@ export async function extensionPresent(): Promise<boolean> {
  * Whether this PC's agent can sign for Tier E (an enrolled device), why not when it
  * can't (pending approval, rejected, no TPM - the agent's own enrollment status text),
  * via the extension. Null when the extension/agent didn't answer at all - callers then
- * cannot tell "no extension" from "agent down" and must not claim either.
- * extension/content-bridge.js doesn't pass "device-status" on, so with that version the
- * answer is always null, after the full 5 seconds.
+ * cannot tell "no extension" from "agent down" and must not claim either. Extensions older
+ * than 0.1.1 don't pass "device-status" on, so with those it is null after the full 5 seconds.
  * Called by: pages/viewer/[id].vue, on mount, once extensionPresent() is true.
  */
 export async function deviceStatusViaExtension(): Promise<{ ready: boolean; status: string; tpm: boolean } | null> {

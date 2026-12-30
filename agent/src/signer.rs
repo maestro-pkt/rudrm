@@ -132,7 +132,7 @@ impl DeviceSigner for FileSigner {
 /// The signer the config names: a key file, or (the managed case) the device service, which must
 /// already be running.
 ///
-/// Called by: the `attest` and `viewer` commands and the native host's messages (main.rs),
+/// Called by: the `attest` command and the native host's messages (main.rs),
 /// load_signer() in device_service.rs for a key file, and tests.
 ///
 /// # Errors
@@ -142,10 +142,10 @@ pub fn signer_from_config(cfg: &AgentConfig) -> Result<Arc<dyn DeviceSigner>, St
     build(cfg, false)
 }
 
-/// The same, for a process that starts at sign-in and stays: it doesn't need
-/// the device service to be there yet, and uses it once it is.
+/// The same, for a process that must start without a usable device key: it doesn't need
+/// the device service to be there, or approved, yet, and uses it once it is.
 ///
-/// Called by: the `pipe-server` command in main.rs.
+/// Called by: the `pipe-server` and `viewer` commands in main.rs.
 ///
 /// # Errors
 /// `Err` if the settings can't be used; a missing service is not an error here.
