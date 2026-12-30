@@ -11,8 +11,8 @@
  * creator, addressed recipient, or share holder, with the tier in
  * `yourAllowedTiers`. Tier E additionally requires proof: inside the
  * protected viewer, rudrm-agent attests the device and its attestation token
- * rides on both the license and every lease (and the agent signs each lease
- * request) — a browser tab alone can never be Tier E. An E-only item in a
+ * goes with the license request (each lease request is instead signed by the
+ * agent) — a browser tab alone can never be Tier E. An E-only item in a
  * plain browser shows the "opens in the protected viewer" / "needs a managed
  * device" pages below instead of content.
  *
@@ -66,7 +66,7 @@ import { agentKeyHolder, workerKeyHolder, type KeyHolder } from "~/utils/key-hol
 // Viewer for both tiers (plan.md §4/§5). Tier E (threat model T-19, T-20)
 // runs only inside rudrm-agent's protected viewer: the agent's own window,
 // excluded from screen capture, hosting this page in WebView2. There the
-// agent's attestation token goes with the license and with every lease. In
+// agent's attestation token goes with the license, and it signs every lease. In
 // Chrome or Edge this page is the Tier D viewer; for an item that allows E,
 // the RUDRM extension offers to open the protected viewer instead.
 // Runs against the mTLS entry (server.mjs / nuxt-mtls) only - the plain
@@ -1450,15 +1450,14 @@ async function copyTo(targetApp: "word" | "ppt" | "outlook") {
  */
 async function requestLease(previousLeaseId?: string) {
   const holder = keys!;
-  // Every Tier E lease needs a fresh token from the licensed device, and the
-  // device's proof over the key the lease is wrapped to.
-  const attestation = viewTier.value === "E" ? await attestDevice() : undefined;
+  // For Tier E, `request` carries the licensed device's proof over the key the
+  // lease is wrapped to. The attestation token is for the license only.
   const segmentIds = [...segmentById.keys()];
   const request = await holder.leaseRequest(licenseId, segmentIds, previousLeaseId);
   const res = await fetch("/api/lease", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ licenseId, segmentIds, previousLeaseId, attestation, ...request }),
+    body: JSON.stringify({ licenseId, segmentIds, previousLeaseId, ...request }),
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));

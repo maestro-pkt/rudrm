@@ -355,7 +355,7 @@ export const licenses = pgTable("licenses", {
   // ML-DSA-65 signature over the license, compact JWS-style (alg: ML-DSA-65).
   signature: text().notNull(),
   // Tier E browser licenses: the device whose attestation token was presented
-  // (threat model T-01). Its leases need a fresh token from the same device.
+  // (threat model T-01). Its leases need a signed proof from the same device.
   attestedDeviceId: uuid("attested_device_id").references(() => devices.id),
   // Six random digits shown with the user number in the visible marks: they stand for this one
   // opening, so a made-up mark can be told from ours. Never log it or show it to anyone else.

@@ -101,7 +101,7 @@ export async function hostInfo(): Promise<{ capture: string }> {
 
 /**
  * A fresh attestation token from rudrm-agent. Only inside the protected viewer.
- * Called by: pages/viewer/[id].vue, before the license and before every Tier E lease.
+ * Called by: pages/viewer/[id].vue, before the Tier E license.
  * @throws Error with the agent's reason, and .status when the server refused the device
  */
 export async function attestDevice(): Promise<string> {

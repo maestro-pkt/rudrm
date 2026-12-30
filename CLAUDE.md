@@ -495,8 +495,8 @@ that key's signature (exempt/no-TPM devices authenticate with the ML-DSA key alo
 `DEVICE_REQUIRE_TPM=1`); it
 proves nothing about how the PC booted (that is `DEVICE_ATTESTATION`, below), and the
 token alone doesn't show that whoever sends it runs on that device (the token is a 5-minute bearer token for its owner, alongside the owner's own cert).
-Since milestone 9 `/api/attest` returns that token and Tier E licenses and leases require it
-(see "Licenses + leases").
+Since milestone 9 `/api/attest` returns that token and Tier E licenses require it; leases
+require the device's signed proof instead (see "Licenses + leases").
 
 `agent/` is the Rust project (`cargo build`/`cargo test` - needs the toolchain, see Commands
 above). As first built it had the user helper only; the service came with agent hardening, below:
