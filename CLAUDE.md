@@ -638,8 +638,9 @@ the viewer sends UTF-16 offsets into the first/last selected segment; `clip_gran
 grant row on every lease, and `clip.rs` `apply_trim` cuts the decrypted text before it reaches Office.
 **Viewer line** (2026-12-27, `site/history/clip-text-mark-design.md`): `/api/clip/lease` returns the
 caller's `userNumber`, and `clip.rs` `add_viewer_lines` writes "Shown to <number>" into the text (so
-block and picture indexes become `2n+1`). **Word** asks with `pageMarks` and shows it itself at the top
-and bottom of every page (`PageMarks.cs`, 2026-12-28); the other add-ins don't add it; no number means no clip, so
+block and picture indexes become `2n+1`). The agent also returns the number: **Word** shows it at the top
+and bottom of every page as well (`PageMarks.cs`), and **PowerPoint** asks with `pageMarks` (no lines) and runs
+it around all four sides of each region (`WriteRings()`, 2026-12-30). No number means no clip, so
 upgrade the server before the agent. Deterrence only (T-14).
 The agent still decrypts whole segments (each is one AES-GCM piece). Before 2026-12-10 the routes were device-only
 and Office always acted as the device's owner (alice for device-01). Two forced deviations from
@@ -666,7 +667,7 @@ interop with Node/OpenSSL worked first time, verified live**. The Word add-in
 (`office-addin/Rudrm.Word`, namespace `Rudrm.WordAddIn` - see its README for why not
 `Rudrm.Word`) stores each clip's key-free package in a CustomXMLPart, renders into a locked
 content control, renews at 80% TTL, reverts to a placeholder on failure, and **replaces Word's
-save** with strip-save-restore done synchronously (a posted restore could run inside a modal
+save** (FileSave on a file never saved, and FileSaveAs, are repurposed so only one dialog shows) with strip-save-restore done synchronously (a posted restore could run inside a modal
 Save As/compatibility dialog *before* the save). Ribbon idMso names were checked against
 Microsoft's Word control list, not written from memory; backstage tasks (e.g.
 `FileSaveAsPdfOrXps`) can't be repurposed, so the Print/Share/Export backstage tabs are hidden

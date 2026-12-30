@@ -6,13 +6,17 @@
   repurposed through <commands>; backstage tasks such as
   FileSaveAsPdfOrXps can't, so the Print / Share / Export (TabPublish)
   backstage tabs are hidden instead while protected content is on screen.
-  Save As (any format, PDF included) is not blocked here: every save path
-  goes through DocumentBeforeSave, which saves placeholders only.
+  Save As (any format, PDF included) is allowed: every save path goes through
+  DocumentBeforeSave, which saves placeholders only. FileSave (on a document
+  with no file yet) and FileSaveAs are taken over so that only one dialog
+  shows, and the backstage Save As tab is hidden for the same reason.
 -->
 <customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="OnLoad">
   <commands>
     <command idMso="Copy" onAction="OnCopyCut" />
     <command idMso="Cut" onAction="OnCopyCut" />
+    <command idMso="FileSave" onAction="OnSave" />
+    <command idMso="FileSaveAs" onAction="OnSaveAs" />
     <command idMso="FilePrint" onAction="OnExport" />
     <command idMso="FilePrintQuick" onAction="OnExport" />
     <command idMso="PrintPreviewAndPrint" onAction="OnExport" />
@@ -34,6 +38,7 @@
     </tabs>
   </ribbon>
   <backstage>
+    <tab idMso="TabSave" getVisible="GetSaveAsVisible" />
     <tab idMso="TabPrint" getVisible="GetExportVisible" />
     <tab idMso="TabShare" getVisible="GetExportVisible" />
     <tab idMso="TabPublish" getVisible="GetExportVisible" />

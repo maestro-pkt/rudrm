@@ -4,7 +4,8 @@
   checked against Microsoft's PowerPoint control list (OfficeDev/
   office-fluent-ui-command-identifiers, Office 2016 powerpointcontrols.xlsx)
   and is a plain button there - only buttons can be repurposed.
-  FileSaveAs is taken over because PresentationBeforeSave doesn't say
+  FileSave is taken over for a presentation with no file yet, so that only our
+  dialog shows (PowerPoint's own would come first). FileSaveAs is taken over because PresentationBeforeSave doesn't say
   whether the user chose Save As (see ClipManager.cs "save"); the backstage
   Save As tab (TabSave) is hidden while the presentation holds clips, for the
   same reason. Print / Share / Export (TabPublish) are hidden while plaintext
@@ -14,6 +15,7 @@
   <commands>
     <command idMso="Copy" onAction="OnCopyCut" />
     <command idMso="Cut" onAction="OnCopyCut" />
+    <command idMso="FileSave" onAction="OnSave" />
     <command idMso="FileSaveAs" onAction="OnSaveAs" />
     <command idMso="FilePrint" onAction="OnExport" />
     <command idMso="FilePrintQuick" onAction="OnExport" />

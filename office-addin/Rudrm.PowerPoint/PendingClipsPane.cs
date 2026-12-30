@@ -50,7 +50,7 @@ namespace Rudrm.PowerPointAddIn
             split.Panel1.Controls.Add(_list);
             split.Panel1.Controls.Add(new Label { Text = "Authorized clips", Dock = DockStyle.Top, Height = 18 });
             split.Panel2.Controls.Add(_inDoc);
-            split.Panel2.Controls.Add(new Label { Text = "Protected regions in this presentation", Dock = DockStyle.Top, Height = 18 });
+            split.Panel2.Controls.Add(new Label { Text = "Protected content in this presentation (click to go to it)", Dock = DockStyle.Top, Height = 18 });
             Controls.Add(split);
             Controls.Add(_insert);
             Controls.Add(_refresh);

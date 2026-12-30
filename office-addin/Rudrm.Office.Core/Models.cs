@@ -8,6 +8,7 @@
 // numbers as int, long or decimal, so every read below converts to the type it needs.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Globalization;
 using System.Web.Script.Serialization;
 
@@ -187,8 +188,8 @@ namespace Rudrm.Office
         /// "picture"). Word and the email window lay this out as one text; PowerPoint takes only the
         /// pictures from it, because there each picture is a shape of its own.</summary>
         public List<ClipBlock> WithPictures { get; private set; }
-        /// <summary>The number to show at the top and bottom of every page; null when the text
-        /// already carries it.</summary>
+        /// <summary>The viewer's number, for Word to show on every page and PowerPoint around the
+        /// content; null from an older agent, unless it was asked with pageMarks.</summary>
         public string ViewerNumber { get; private set; }
 
         /// <summary>Reads the agent's <c>open</c> reply, and joins each picture's tiles.</summary>
@@ -297,6 +298,36 @@ namespace Rudrm.Office
 
 namespace Rudrm.Office
 {
+    /// <summary>The line an add-in's pane shows for a clip in the file.</summary>
+    /// <remarks>Called by: Describe() in both ClipManager classes, and CoreTests.</remarks>
+    public static class ClipPreview
+    {
+        /// <summary>How many characters of the clip's text the line quotes.</summary>
+        public const int Length = 60;
+
+        /// <summary>
+        /// For a shown clip, the start of its text and then its title; for a hidden one, its title
+        /// and why. The lines saying whom it is shown to are left out of the quote.
+        /// </summary>
+        /// <param name="title">The item's title.</param>
+        /// <param name="copies">How many regions show the clip.</param>
+        /// <param name="blocks">The clip's content, or null while it is hidden.</param>
+        /// <param name="viewerNumber">The viewer's number, if known.</param>
+        /// <param name="error">Why it is hidden, or null.</param>
+        public static string Line(string title, int copies, IList<ClipBlock> blocks, string viewerNumber, string error)
+        {
+            var name = title + (copies > 1 ? " (" + copies + " copies)" : "");
+            if (blocks == null) return name + " - hidden" + (error != null ? ": " + error : "");
+            var text = string.Join(" ", blocks.Where(b => b.Type != "picture").Select(b => b.Text ?? ""));
+            if (viewerNumber != null)
+                text = text.Replace("[Shown to " + viewerNumber + "]", " ").Replace("Shown to " + viewerNumber, " ");
+            text = string.Join(" ", text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries));
+            if (text.Length == 0) return "(pictures) - " + name;
+            if (text.Length > Length) text = text.Substring(0, Length).TrimEnd() + "...";
+            return "\"" + text + "\" - " + name;
+        }
+    }
+
     /// <summary>One clip in the open document, for the add-ins' pane. LicenseId
     /// is null for a status line that isn't a clip.</summary>
     /// <remarks>Called by: Describe() in both ClipManager classes makes them; both PendingClipsPane

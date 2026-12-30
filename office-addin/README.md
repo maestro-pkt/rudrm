@@ -52,7 +52,7 @@ The add-in never talks to the server and never holds a key. Every server call go
    segment ciphertext.
 3. The package goes into a CustomXMLPart (`urn:rudrm:clips:v1`). A locked rich-text content
    control tagged `rudrm:<licenseId>` marks where the clip sits. Clicking a clip in the pane's
-   **Protected regions in this document** list scrolls to it and selects it (Word), or goes to
+   **Protected content in this document** list scrolls to it and selects it (Word), or goes to
    its slide and selects its shapes (PowerPoint).
 4. The agent's `open` leases keys, decrypts, and returns plaintext. The add-in writes it into
    the control, re-locks it, and renews at 80% of the TTL. If a renewal fails (revoked,
@@ -147,7 +147,8 @@ point below is documented in its `ClipManager.cs`:
   on during that tick.
 - **Save.** `PresentationBeforeSave` doesn't say whether the user chose Save As. So the
   FileSaveAs command (F12) is repurposed to the add-in's own stripped save, and the backstage
-  Save As tab (`TabSave`) is hidden while the presentation holds clips.
+  Save As tab (`TabSave`) is hidden while the presentation holds clips. FileSave is taken over for a
+  file never saved before (and Word takes over both), so that only one dialog shows.
 - **Capture.** `WDA_EXCLUDEFROMCAPTURE` is set on *every* visible window of POWERPNT.EXE while
   any region shows plaintext (`CaptureExclusion.SetProcessWindows`). This covers the slide
   show and presenter view, which are separate windows, and the guard re-applies it as windows
@@ -227,9 +228,10 @@ office-addin/Rudrm.Office.Smoke/bin/Debug/net48/Rudrm.Office.Smoke.exe word
 
 ## The viewer line in clipped text
 
-Word shows it at the top and bottom of every page (`Rudrm.Word/PageMarks.cs`): the add-in sends
-`pageMarks` with `open`, and the agent answers with `viewerNumber` and leaves the text alone. The rest
-of this section is PowerPoint, Outlook and any add-in that doesn't ask.
+The agent's `open` always answers with `viewerNumber`. Word and Outlook get the lines in the text as
+described below, and Word also shows the number at the top and bottom of every page
+(`Rudrm.Word/PageMarks.cs`). PowerPoint sends `pageMarks`, which leaves the text alone, and draws the
+number around all four sides of the region (`WriteRings()` in its `ClipManager.cs`).
 
 rudrm-agent adds "Shown to" and the viewer's 7-digit user number above a clip's text, before every
 fifth block and after it, so the add-ins show it without any code of their own. Inside a numbered list the mark ends

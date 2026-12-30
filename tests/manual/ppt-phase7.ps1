@@ -115,7 +115,7 @@ try {
     [void]$pres.Slides.Add(1, 12)   # ppLayoutBlank
     $grant = New-Grant
     $api.InsertGrant($grant) | Out-Null
-    $status = Wait-Status $api "shown"
+    $status = Wait-Status $api '(?m)^["(]'
     $results["P7-40 insert + render"] = if ((Get-AllText $pres).Contains($Secret)) { "PASS ($status)" } else { "FAIL: plaintext not on the slide" }
 
     # P7-44: capture exclusion on every window, then again during a slide show
@@ -150,19 +150,19 @@ try {
         elseif (-not $stillShown) { "FAIL: plaintext not restored after save ($saved)" }
         else { "PASS ($saved; package in $($pkg.Filename -join ', '); still shown after save)" }
 
-    # P7-54: the shown text names the viewer; the saved file must not (the line is part of the clip)
-    $shownLine = (Get-AllText $pres) -match 'Shown to \d{7}'
-    $savedLine = Get-ChildItem $unzipped -Recurse -File | Select-String -Pattern 'Shown to \d{7}' -List
-    $results["P7-54 viewer line"] =
-        if (-not $shownLine) { "FAIL: no viewer line in the shown clip" }
-        elseif ($savedLine) { "FAIL: viewer line saved in $($savedLine.Path -join ', ')" }
+    # P7-54: the viewer's number stands around the shown text; the saved file must not hold it
+    $sides = @($pres.Slides(1).Shapes | Where-Object { $_.Name -like "RUDRM mark *" -and $_.TextFrame.TextRange.Text -match '\d{7}' }).Count
+    $savedMark = Get-ChildItem $unzipped -Recurse -File | Select-String -Pattern 'RUDRM mark ' -List
+    $results["P7-54 viewer number"] =
+        if ($sides -ne 4) { "FAIL: $sides of 4 sides around the shown clip" }
+        elseif ($savedMark) { "FAIL: viewer number saved in $($savedMark.Path -join ', ')" }
         else { "PASS" }
 
     # P7-45: close + reopen
     $pres.Close()
     if ($ppt.Presentations.Count -ne 0) { throw "P7-45: close was canceled (a dialog?), presentation still open" }
     $pres = $ppt.Presentations.Open($path)
-    $status = Wait-Status $api "shown"
+    $status = Wait-Status $api '(?m)^["(]'
     $results["P7-45 reopen renders again"] = "PASS ($status)"
 
     # P7-47: revoke as the creator, then re-validate

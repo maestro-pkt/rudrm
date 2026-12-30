@@ -37,6 +37,10 @@ The add-in never talks to the server and never holds a key. Every server call go
    the control, re-locks it, and renews at 80% of the TTL. If a renewal fails (revoked,
    expired, window closed, agent gone), the region reverts to
    `[Protected content: requires RUDRM add-in] <title> - <reason>`.
+   While a clip shows, its viewer's 7-digit user number is on the page: Word writes "Shown to"
+   lines in the clip and at the top and bottom of every page, and PowerPoint runs the number around
+   all four sides of the box. Clicking a region in PowerPoint selects the box. The pane's lower list
+   quotes the start of each clip, and clicking a line goes to it.
 5. **Save:** the add-in cancels Word's save and does its own instead. It strips every region to
    its placeholder, saves (showing Save As when Word would have), then restores the plaintext,
    all synchronously, so no dialog in between can save plaintext. Closing the document prompts
@@ -122,7 +126,9 @@ point below is documented in its `ClipManager.cs`:
   on during that tick.
 - **Save.** `PresentationBeforeSave` doesn't say whether the user chose Save As. So the
   FileSaveAs command (F12) is repurposed to the add-in's own stripped save, and the backstage
-  Save As tab (`TabSave`) is hidden while the presentation holds clips.
+  Save As tab (`TabSave`) is hidden while the presentation holds clips. Both add-ins also take over
+  FileSave for a file never saved before, and Word takes over FileSaveAs the same way, so that
+  only one save dialog shows.
 - **Capture.** `WDA_EXCLUDEFROMCAPTURE` is set on *every* visible window of POWERPNT.EXE while
   any region shows plaintext (`CaptureExclusion.SetProcessWindows`). This covers the slide
   show and presenter view, which are separate windows, and the guard re-applies it as windows

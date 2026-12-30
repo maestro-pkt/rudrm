@@ -99,7 +99,7 @@ try {
     $doc.Content.Text = "Text the user typed before the clip."
     $grant = New-Grant
     $api.InsertGrant($grant) | Out-Null
-    $status = Wait-Status $api "shown"
+    $status = Wait-Status $api '(?m)^["(]'
     $results["P7-20 insert + render"] = if ($doc.Content.Text.Contains($Secret)) { "PASS ($status)" } else { "FAIL: plaintext not in document" }
 
     # P7-23: save, unzip, grep
@@ -136,7 +136,7 @@ try {
     # 0 = wdDoNotSaveChanges: close without asking.
     $doc.Close(0)
     $doc = $word.Documents.Open($path)
-    $status = Wait-Status $api "shown"
+    $status = Wait-Status $api '(?m)^["(]'
     $results["P7-25 reopen renders again"] = "PASS ($status)"
 
     # P7-27: revoke as the creator, then re-validate

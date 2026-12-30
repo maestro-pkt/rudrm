@@ -153,8 +153,8 @@ pub struct OpenedClip {
     pub paragraphs: Vec<Paragraph>,
     /// Decrypted pictures (tiles grouped per picture).
     pub pictures: Vec<Picture>,
-    /// The number the add-in must show at the top and bottom of every page. Only for an add-in that
-    /// asked with `pageMarks`; for any other the text already carries it (add_viewer_lines()).
+    /// The viewer's number, for the add-in to show (Word on every page, PowerPoint around the
+    /// content). Unless it asked with `pageMarks`, the text carries it too (add_viewer_lines()).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub viewer_number: Option<String>,
 }
@@ -397,13 +397,12 @@ pub async fn open(api: &DeviceApi, state: &ClipState, pkg: &ClipPackage, page_ma
     }
     // After the cut, so a snippet's offsets still count the original paragraphs.
     add_footnotes(&mut paragraphs);
-    // Word shows the number at the top and bottom of every page itself, when it says it can.
-    let viewer_number = if page_marks {
-        Some(viewer_number(lease.user_number.as_deref())?.to_owned())
-    } else {
+    // Every add-in gets the number, to show it on the page or around the content. One that asks
+    // with `pageMarks` shows it itself; for the others it is also written into the text.
+    let number = viewer_number(lease.user_number.as_deref())?.to_owned();
+    if !page_marks {
         add_viewer_lines(&mut paragraphs, &mut pictures, lease.user_number.as_deref())?;
-        None
-    };
+    }
     state.last_lease.lock().unwrap().insert(pkg.license_id.clone(), lease.lease_id.clone());
     Ok(OpenedClip {
         license_id: pkg.license_id.clone(),
@@ -412,7 +411,7 @@ pub async fn open(api: &DeviceApi, state: &ClipState, pkg: &ClipPackage, page_ma
         expires_at: lease.expires_at,
         paragraphs,
         pictures,
-        viewer_number,
+        viewer_number: Some(number),
     })
 }
 

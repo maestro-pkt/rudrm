@@ -49,7 +49,7 @@ namespace Rudrm.PowerPointAddIn
 {
     /// <summary>
     /// Owns every protected region in every open PowerPoint presentation:
-    /// tagged text boxes and picture slots, rendering from agent leases,
+    /// tagged text boxes and picture slots, the viewer's number around them, rendering from agent leases,
     /// renewal at 80% of the lease TTL, revert, and strip-save-restore.
     /// </summary>
     /// <remarks>
@@ -86,6 +86,14 @@ namespace Rudrm.PowerPointAddIn
         private const string PicIndexTag = "RUDRM-PICIDX";
         private const string PicHashTag = "RUDRM-PICHASH";
         private const string PicsPendingTag = "RUDRM-PICS"; // on a text region still waiting for its slots
+        // The viewer's number around each shown region, as in the viewer: four thin text boxes, one a
+        // side, tagged with the license, the region they belong to and the side. The guard keeps
+        // them in place; a saved file holds none.
+        private const string RingTag = "RUDRM-RING";
+        private const string RingOfTag = "RUDRM-RINGOF";
+        private const string RingSideTag = "RUDRM-RINGSIDE";
+        private const float RingWidth = 14f; // points
+        private const float SlideMargin = 24f;
         /// <summary>What a picture slot shows when its clip is not (or no longer) leased.</summary>
         public const string PicPlaceholderText = "[Protected picture: requires RUDRM add-in]";
         /// <summary>
@@ -102,6 +110,8 @@ namespace Rudrm.PowerPointAddIn
             // The key-free package as stored in the presentation.
             public ClipPackage Package;
             public List<ClipBlock> Paragraphs; // null = showing the placeholder
+            // Drawn around the regions while they show; null when the text carries it (an older agent).
+            public string ViewerNumber;
             // The clip's pictures in order; empty while the placeholder shows.
             public List<StitchedPicture> Pictures = new List<StitchedPicture>();
             // Fires when the lease is due for renewal; then why the clip isn't shown, for the pane.
@@ -224,8 +234,9 @@ namespace Rudrm.PowerPointAddIn
             }
         }
 
-        /// <summary>plan.md §7: regions are read-only. Typing into one is stopped
-        /// by dropping the text selection as soon as it lands there.</summary>
+        /// <summary>plan.md §7: regions are read-only. Typing into one is stopped by turning a
+        /// text selection there into a selection of the shape, which can still be moved and
+        /// resized.</summary>
         /// <param name="sel">The new selection (WindowSelectionChange).</param>
         /// <remarks>Called by: the WindowSelectionChange handler in ThisAddIn.</remarks>
         public void OnSelectionChange(PowerPoint.Selection sel)
@@ -235,7 +246,9 @@ namespace Rudrm.PowerPointAddIn
             {
                 if (IsOurs(sh))
                 {
-                    sel.Unselect();
+                    var shape = sh;
+                    // Not inside the event: PowerPoint is still finishing the click.
+                    _ui.BeginInvoke(new Action(() => AddInLog.Guard("select shape", () => shape.Select())));
                     return;
                 }
             }
@@ -374,7 +387,7 @@ namespace Rudrm.PowerPointAddIn
             StopTimer(clip);
             var pkg = clip.Package;
             clip.Retry.Started();
-            _agent.RunAsync(a => a.Open(pkg)).ContinueWith(t => OnUi(() =>
+            _agent.RunAsync(a => a.Open(pkg, true)).ContinueWith(t => OnUi(() =>
             {
                 if (!_pres.Contains(st) || !st.Clips.ContainsKey(licenseId)) return;
                 if (t.IsFaulted)
@@ -409,8 +422,13 @@ namespace Rudrm.PowerPointAddIn
                 var layout = RichLayout.Build(opened.Blocks, "\r", "\v");
                 foreach (var sh in Regions(st.Pres, licenseId)) WriteRegion(st.Pres, sh, layout.Text, layout.Runs);
                 clip.Pictures = opened.WithPictures.Where(b => b.Type == "picture" && b.Picture != null).Select(b => b.Picture).ToList();
+                // A new region is one line tall until here: make it the size of its text.
+                foreach (var sh in Regions(st.Pres, licenseId))
+                    if (Tag(sh, PicsPendingTag) == "1") FitHeight(st.Pres, sh);
                 AddPendingSlots(st.Pres, licenseId, clip.Pictures);
                 WritePictures(st.Pres, licenseId, clip.Pictures);
+                clip.ViewerNumber = opened.ViewerNumber;
+                WriteRings(st.Pres, licenseId, clip.ViewerNumber);
             }
             catch (Exception e) when (e is COMException || e is InvalidOperationException)
             {
@@ -442,6 +460,7 @@ namespace Rudrm.PowerPointAddIn
             clip.LastError = reason;
             foreach (var sh in Regions(st.Pres, licenseId)) WriteRegion(st.Pres, sh, Placeholder(clip.Package, reason));
             WritePictures(st.Pres, licenseId, null);
+            WriteRings(st.Pres, licenseId, null);
             clip.Pictures = new List<StitchedPicture>();
             UpdateCapture();
             Changed();
@@ -523,6 +542,7 @@ namespace Rudrm.PowerPointAddIn
                     }
                     // Undo can bring a deleted picture back, or a deleted slot; put each slot right.
                     WritePictures(st.Pres, kv.Key, kv.Value.Paragraphs != null ? kv.Value.Pictures : null);
+                    WriteRings(st.Pres, kv.Key, kv.Value.Paragraphs != null ? kv.Value.ViewerNumber : null);
                 });
             }
             AddInLog.Guard("guard", BlankStrays);
@@ -601,8 +621,10 @@ namespace Rudrm.PowerPointAddIn
             WriteRegion(pres, sh, expected.Text, expected.Runs);
             if (clip.Paragraphs != null)
             {
+                FitHeight(pres, sh);
                 AddPendingSlots(pres, licenseId, clip.Pictures);
                 WritePictures(pres, licenseId, clip.Pictures);
+                WriteRings(pres, licenseId, clip.ViewerNumber);
             } // else the next render adds the slots
             UpdateCapture();
             Changed();
@@ -738,6 +760,7 @@ namespace Rudrm.PowerPointAddIn
             {
                 foreach (var sh in Regions(st.Pres, kv.Key)) WriteRegion(st.Pres, sh, Placeholder(kv.Value.Package, null));
                 WritePictures(st.Pres, kv.Key, null);
+                WriteRings(st.Pres, kv.Key, null);
             }
         }
 
@@ -752,6 +775,7 @@ namespace Rudrm.PowerPointAddIn
                 var expected = Expected(kv.Value);
                 foreach (var sh in Regions(st.Pres, kv.Key)) WriteRegion(st.Pres, sh, expected.Text, expected.Runs);
                 WritePictures(st.Pres, kv.Key, kv.Value.Paragraphs != null ? kv.Value.Pictures : null);
+                WriteRings(st.Pres, kv.Key, kv.Value.Paragraphs != null ? kv.Value.ViewerNumber : null);
             }
             }
         }
@@ -773,9 +797,7 @@ namespace Rudrm.PowerPointAddIn
             {
                 var c = kv.Value;
                 var copies = Regions(pres, kv.Key).Count;
-                yield return new InDocClip(kv.Key, string.Format("{0}{1}: {2}", c.Package.Title,
-                    copies > 1 ? " (" + copies + " copies)" : "",
-                    c.Paragraphs != null ? "shown, lease renewing" : "placeholder" + (c.LastError != null ? " (" + c.LastError + ")" : "")));
+                yield return new InDocClip(kv.Key, ClipPreview.Line(c.Package.Title, copies, c.Paragraphs, c.ViewerNumber, c.LastError));
             }
             if (_captureError != null) yield return new InDocClip(null, "capture exclusion: " + _captureError);
         }
@@ -907,13 +929,126 @@ namespace Rudrm.PowerPointAddIn
             try { ((dynamic)sh).Locked = Mso.MsoTriState.msoFalse; } catch (Exception) { }
         }
 
-        /// <summary>True when a shape is one of our text regions or picture slots.</summary>
+        /// <summary>True when a shape is one of our text regions, picture slots or ring sides.</summary>
         /// <param name="sh">Any shape.</param>
         /// <remarks>Called by: OnSelectionChange(), ContainsOurs(), and AllRegions().</remarks>
         private static bool IsOurs(PowerPoint.Shape sh)
         {
-            try { return !string.IsNullOrEmpty(sh.Tags[TagName]) || !string.IsNullOrEmpty(sh.Tags[PicTag]); }
+            try { return !string.IsNullOrEmpty(sh.Tags[TagName]) || !string.IsNullOrEmpty(sh.Tags[PicTag]) || !string.IsNullOrEmpty(sh.Tags[RingTag]); }
             catch (COMException) { return false; }
+        }
+
+        /// <summary>
+        /// Makes a region as tall as its text, within the slide; text that still doesn't fit
+        /// shrinks. After this the region keeps whatever size the person gives it.
+        /// </summary>
+        /// <remarks>Called by: Render() and InsertCopy().</remarks>
+        private static void FitHeight(PowerPoint.Presentation pres, PowerPoint.Shape sh)
+        {
+            var wasSaved = pres.Saved;
+            try
+            {
+                var slide = pres.PageSetup.SlideHeight;
+                sh.TextFrame2.AutoSize = Mso.MsoAutoSize.msoAutoSizeShapeToFitText;
+                var height = Math.Min(sh.Height, slide - 2 * SlideMargin);
+                sh.TextFrame2.AutoSize = Mso.MsoAutoSize.msoAutoSizeNone;
+                sh.Height = height;
+                if (sh.Top + height > slide - SlideMargin) sh.Top = slide - SlideMargin - height;
+                sh.TextFrame2.AutoSize = Mso.MsoAutoSize.msoAutoSizeTextToFitShape;
+            }
+            catch (COMException e) { AddInLog.Error("FitHeight", e); } // it stays small; the text shrinks
+            finally { pres.Saved = wasSaved; }
+        }
+
+        /// <summary>
+        /// Puts the number around every region of a clip, or takes it away when
+        /// <paramref name="number"/> is null. Only touches what is wrong, so the guard can call it.
+        /// </summary>
+        /// <remarks>Called by: Guard(), InsertCopy(), Render(), Revert(), StripAll() and
+        /// RestoreAll().</remarks>
+        private static void WriteRings(PowerPoint.Presentation pres, string licenseId, string number)
+        {
+            var wasSaved = pres.Saved;
+            try
+            {
+                foreach (PowerPoint.Slide slide in pres.Slides)
+                {
+                    var regions = new List<PowerPoint.Shape>();
+                    var strips = new Dictionary<string, PowerPoint.Shape>();
+                    var extra = new List<PowerPoint.Shape>();
+                    foreach (PowerPoint.Shape top in slide.Shapes)
+                    {
+                        foreach (var sh in Flatten(top))
+                        {
+                            if (Tag(sh, TagName) == licenseId) regions.Add(sh);
+                            if (Tag(sh, RingTag) != licenseId) continue;
+                            var key = Tag(sh, RingOfTag) + "/" + Tag(sh, RingSideTag);
+                            if (strips.ContainsKey(key)) extra.Add(sh);
+                            else strips.Add(key, sh);
+                        }
+                    }
+                    if (number != null)
+                    {
+                        foreach (var region in regions)
+                        {
+                            for (var side = 0; side < 4; side++)
+                            {
+                                var key = region.Id + "/" + side;
+                                PowerPoint.Shape strip;
+                                strips.TryGetValue(key, out strip);
+                                strips.Remove(key);
+                                WriteRingSide(slide, strip, region, licenseId, side, number);
+                            }
+                        }
+                    }
+                    foreach (var sh in strips.Values.Concat(extra)) sh.Delete();
+                }
+            }
+            finally { pres.Saved = wasSaved; }
+        }
+
+        /// <summary>Adds one side of a region's ring, or puts it right. Sides: 0 top, 1 bottom,
+        /// 2 left, 3 right. Called by: WriteRings().</summary>
+        private static void WriteRingSide(PowerPoint.Slide slide, PowerPoint.Shape strip, PowerPoint.Shape region,
+            string licenseId, int side, string number)
+        {
+            var upright = side >= 2;
+            float l = region.Left, t = region.Top, w = region.Width, h = region.Height;
+            var left = side == 3 ? l + w : l - RingWidth;
+            var top = side == 0 ? t - RingWidth : side == 1 ? t + h : t;
+            var width = upright ? RingWidth : w + 2 * RingWidth;
+            var height = upright ? h : RingWidth;
+            // As many repeats as fit on one line at this size; at least one.
+            var repeats = Math.Max(1, (int)((upright ? height : width) / 52f));
+            var text = string.Join(" \u00b7 ", Enumerable.Repeat(number, repeats));
+            if (strip == null)
+            {
+                strip = slide.Shapes.AddTextbox(
+                    side == 2 ? Mso.MsoTextOrientation.msoTextOrientationUpward
+                    : side == 3 ? Mso.MsoTextOrientation.msoTextOrientationDownward
+                    : Mso.MsoTextOrientation.msoTextOrientationHorizontal, left, top, width, height);
+                strip.Tags.Add(RingTag, licenseId);
+                strip.Tags.Add(RingOfTag, region.Id.ToString());
+                strip.Tags.Add(RingSideTag, side.ToString());
+                strip.Name = "RUDRM mark " + region.Id + "." + side;
+                var frame = strip.TextFrame;
+                frame.AutoSize = PowerPoint.PpAutoSize.ppAutoSizeNone;
+                frame.WordWrap = Mso.MsoTriState.msoTrue;
+                frame.MarginLeft = frame.MarginRight = frame.MarginTop = frame.MarginBottom = 0;
+            }
+            var range = strip.TextFrame.TextRange;
+            if (range.Text != text || range.Font.Size != 9)
+            {
+                range.Text = text;
+                range.Font.Size = 9;
+                range.Font.Color.RGB = 0x808080;
+                range.ParagraphFormat.Alignment = PowerPoint.PpParagraphAlignment.ppAlignCenter;
+            }
+            strip.Visible = Mso.MsoTriState.msoTrue;
+            if (Math.Abs(strip.Left - left) > 0.5f) strip.Left = left;
+            if (Math.Abs(strip.Top - top) > 0.5f) strip.Top = top;
+            if (Math.Abs(strip.Width - width) > 0.5f) strip.Width = width;
+            if (Math.Abs(strip.Height - height) > 0.5f) strip.Height = height;
         }
 
         // ------------------------------------------------------------ pictures
@@ -1029,7 +1164,7 @@ namespace Rudrm.PowerPointAddIn
                     var slide = SlideOf(sh);
                     var maxW = sh.Width;
                     var maxH = pres.PageSetup.SlideHeight * 0.5f;
-                    var top = sh.Top + sh.Height + 10f;
+                    var top = sh.Top + sh.Height + RingWidth + 6f; // clear of the ring
                     for (var i = 0; i < pics.Count; i++)
                     {
                         // 96 dpi pixels to points, shrunk to fit; never enlarged.
@@ -1135,7 +1270,8 @@ namespace Rudrm.PowerPointAddIn
                 foreach (PowerPoint.Slide slide in pres.Slides)
                     foreach (PowerPoint.Shape top in slide.Shapes)
                         foreach (var sh in Flatten(top))
-                            if (IsOurs(sh) && sh.HasTextFrame == Mso.MsoTriState.msoTrue) found.Add(sh);
+                            // Text regions only: a picture's box and a ring side keep their own text.
+                            if (Tag(sh, TagName) != "" && sh.HasTextFrame == Mso.MsoTriState.msoTrue) found.Add(sh);
             }
             catch (COMException) { }
             return found;

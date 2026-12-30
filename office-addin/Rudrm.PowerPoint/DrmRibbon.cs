@@ -100,6 +100,20 @@ namespace Rudrm.PowerPointAddIn
         }
 
         /// <summary>
+        /// Save, on a presentation that holds clips and has no file yet: our dialog instead of
+        /// PowerPoint's, which would otherwise be followed by ours.
+        /// </summary>
+        /// <param name="control">The invoked ribbon control (FileSave).</param>
+        /// <param name="cancelDefault">Set true to swallow the built-in command.</param>
+        /// <remarks>Called by: PowerPoint, for Save and Ctrl+S.</remarks>
+        public void OnSave(Mso.IRibbonControl control, ref bool cancelDefault)
+        {
+            var pres = ActiveOrNull();
+            cancelDefault = pres != null && string.IsNullOrEmpty(pres.Path) && Clips.HasClips(pres);
+            if (cancelDefault) Clips.SaveStripped(pres, true, null);
+        }
+
+        /// <summary>
         /// Save As: while the presentation holds clips, take over the save
         /// (strip-save-restore) with the dialog shown, instead of PowerPoint's.
         /// </summary>

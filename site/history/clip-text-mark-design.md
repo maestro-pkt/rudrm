@@ -59,6 +59,13 @@ placeholder: no mark, no text.
 **Add-ins.** No code change. The line is inside the protected region, so it is locked with the text,
 removed from the file on save, and restored on reopen.
 
+## Since 2026-12-30
+
+The header and footer marks alone were easy to delete, so a Word clip carries the lines in its
+locked text again, as well as the page marks. PowerPoint runs the number around all four sides of
+the region instead of adding lines. The agent therefore sends `viewerNumber` with every `open`;
+`pageMarks` only says to leave the text alone, and only PowerPoint sends it.
+
 ## Limits
 
 - An agent from before this change ignores the field and shows text without the line. The server

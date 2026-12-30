@@ -85,7 +85,7 @@ try {
     $doc = $word.Documents.Add()
     $doc.Content.Text = "Typed before."
     $api.InsertGrant($grant) | Out-Null
-    $status = Wait-Status $api "shown"
+    $status = Wait-Status $api '(?m)^["(]'
     $deadline = (Get-Date).AddSeconds(15)
     while ($doc.InlineShapes.Count -eq 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }
 

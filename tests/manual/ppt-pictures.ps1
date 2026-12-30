@@ -139,7 +139,7 @@ try {
     $pres = $ppt.Presentations.Add(-1)
     [void]$pres.Slides.Add(1, 12)
     $api.InsertGrant($grant) | Out-Null
-    $status = Wait-Status $api "shown"
+    $status = Wait-Status $api '(?m)^["(]'
     Wait-Pictures $pres 1
 
     $slots = @(Get-Slots $pres)
@@ -173,7 +173,7 @@ try {
     $pres.Close()
     if ($ppt.Presentations.Count -ne 0) { throw "close was canceled (a dialog?), presentation still open" }
     $pres = $ppt.Presentations.Open($path)
-    Wait-Status $api "shown" | Out-Null
+    Wait-Status $api '(?m)^["(]' | Out-Null
     Wait-Pictures $pres 1
     $n = @(Get-Slots $pres | Where-Object { $_.Type -eq 13 }).Count
     $results["P7-72 reopen renders the picture again"] = if ($n -eq 1) { "PASS" } else { "FAIL: pictures=$n" }

@@ -441,4 +441,29 @@ namespace Rudrm.Office.Tests
             Assert.AreEqual("1. x2. yz1. w", x.GetElementsByTagName("w:body")[0].InnerText);
         }
     }
+
+    [TestClass]
+    public class ClipPreviewTests
+    {
+        /// <summary>A shown clip is described by the start of its own text, not by the viewer lines.</summary>
+        [TestMethod]
+        public void ShownClipQuotesItsText()
+        {
+            var blocks = new List<ClipBlock>
+            {
+                new ClipBlock { Text = "Shown to 4821093" },
+                new ClipBlock { Text = "Places for the top of act two at seven.\nThe ladder moves to stage left, and stays there." },
+                new ClipBlock { Text = "Shown to 4821093" },
+            };
+            Assert.AreEqual("\"Places for the top of act two at seven. The ladder moves to s...\" - Notes",
+                ClipPreview.Line("Notes", 1, blocks, "4821093", null));
+        }
+
+        /// <summary>A hidden clip says why, and quotes nothing.</summary>
+        [TestMethod]
+        public void HiddenClipSaysWhy()
+        {
+            Assert.AreEqual("Notes (2 copies) - hidden: revoked", ClipPreview.Line("Notes", 2, null, null, "revoked"));
+        }
+    }
 }

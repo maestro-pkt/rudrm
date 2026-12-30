@@ -453,7 +453,7 @@ namespace Rudrm.WordAddIn
             StopTimer(clip);
             var pkg = clip.Package;
             clip.Retry.Started();
-            _agent.RunAsync(a => a.Open(pkg, true)).ContinueWith(t => OnUi(() =>
+            _agent.RunAsync(a => a.Open(pkg)).ContinueWith(t => OnUi(() =>
             {
                 if (!_docs.Contains(st) || !st.Clips.ContainsKey(licenseId)) return; // closed meanwhile
                 if (t.IsFaulted)
@@ -731,9 +731,7 @@ namespace Rudrm.WordAddIn
             {
                 var c = kv.Value;
                 var copies = Controls(doc, kv.Key).Count();
-                yield return new InDocClip(kv.Key, string.Format("{0}{1}: {2}", c.Package.Title,
-                    copies > 1 ? " (" + copies + " copies)" : "",
-                    c.Paragraphs != null ? "shown, lease renewing" : "placeholder" + (c.LastError != null ? " (" + c.LastError + ")" : "")));
+                yield return new InDocClip(kv.Key, ClipPreview.Line(c.Package.Title, copies, c.Paragraphs, st.ViewerNumber, c.LastError));
             }
         }
 

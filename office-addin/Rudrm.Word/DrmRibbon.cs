@@ -116,6 +116,41 @@ namespace Rudrm.WordAddIn
             return doc == null || !Clips.HasVisiblePlaintext(doc);
         }
 
+        /// <summary>
+        /// Save, on a document that holds clips and has no file yet: our dialog instead of Word's,
+        /// which would otherwise be followed by ours.
+        /// </summary>
+        /// <param name="control">The invoked ribbon control (FileSave).</param>
+        /// <param name="cancelDefault">Set true to swallow the built-in command.</param>
+        /// <remarks>Called by: Word, for Save and Ctrl+S.</remarks>
+        public void OnSave(Mso.IRibbonControl control, ref bool cancelDefault)
+        {
+            var doc = ActiveDocumentOrNull();
+            cancelDefault = doc != null && string.IsNullOrEmpty(doc.Path) && Clips.HasClips(doc);
+            if (cancelDefault) Clips.SaveStripped(doc, true);
+        }
+
+        /// <summary>Save As, while the document holds clips: straight to our save.</summary>
+        /// <param name="control">The invoked ribbon control (FileSaveAs).</param>
+        /// <param name="cancelDefault">Set true to swallow the built-in command.</param>
+        /// <remarks>Called by: Word, for Save As and F12.</remarks>
+        public void OnSaveAs(Mso.IRibbonControl control, ref bool cancelDefault)
+        {
+            var doc = ActiveDocumentOrNull();
+            cancelDefault = doc != null && Clips.HasClips(doc);
+            if (cancelDefault) Clips.SaveStripped(doc, true);
+        }
+
+        /// <summary>The backstage Save As tab is hidden while the document holds clips.</summary>
+        /// <param name="control">The ribbon control being queried.</param>
+        /// <returns>True when there is no document, or it holds no clips.</returns>
+        /// <remarks>Called by: Word, for the backstage Save As tab.</remarks>
+        public bool GetSaveAsVisible(Mso.IRibbonControl control)
+        {
+            var doc = ActiveDocumentOrNull();
+            return doc == null || !Clips.HasClips(doc);
+        }
+
         /// <summary>Open the "RUDRM clips" task pane for the active window.</summary>
         /// <param name="control">The pane button.</param>
         /// <remarks>Called by: Word, on click of Authorized clips.</remarks>
