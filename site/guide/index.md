@@ -7,10 +7,8 @@ authentication against your own PKI (a throwaway test PKI for development, your 
 Readers view it in Chrome or Edge, and can clip it into Word or PowerPoint where an add-in keeps
 protecting it. An Outlook add-in for reading protected clips is built, but not yet run in real Outlook. There is no audio or video support.
 
-[This repository](https://github.com/maestro-pkt/rudrm) is the working implementation. `CLAUDE.md` records the live design decisions
-(invited reading before changing a subsystem), and the pages here are the operator sources.
-`plan.md` is the historical founding plan, bannered as superseded — do not treat it as
-current guidance.
+[This repository](https://github.com/maestro-pkt/rudrm) is the working implementation. The pages here tell operators how to install and run it. If you plan to change a subsystem, read
+its design decisions in `CLAUDE.md` first. `plan.md` is the original plan and is out of date.
 
 ## Two endpoint tiers
 
@@ -32,7 +30,7 @@ A theatre licenses a work for a run, and the script has to come back at the end.
 addresses the script for the run's dates, and the theatre addresses parts to cast, crew and stage
 managers for theirs. People join and leave during a run: a new cast member is addressed mid-run, and
 when someone leaves their access ends then, with nothing to collect. When the run closes, the licensor
-closes the item and every copy stops opening — no returns to chase, no scripts to lose. Each reader's
+closes the item and every copy stops opening, no returns to chase, no scripts to lose. Each reader's
 watermark stays on the page throughout, so a photographed page still names who was reading it.
 
 ## Where to start
@@ -40,7 +38,7 @@ watermark stays on the page throughout, so a photographed page still names who w
 | You are | Start with |
 | --- | --- |
 | Trying it on your own machine | [Quick start](/install/quick-start) |
-| Following what happens behind the scenes | [Scenarios](/scenarios/) — enrollment, Tier D/E, clips, print |
+| Following what happens behind the scenes | [Scenarios](/scenarios/): enrollment, Tier D/E, clips, print |
 | Planning a company deployment | [How a deployment fits together](/guide/deployment-overview), then [What each setup still needs](/install/production-gaps) |
 | Rolling it out to Windows PCs | [Install with the MSI](/install/windows-msi) |
 | An administrator adding people or devices | [Add and remove people](/configure/people), [Enroll a device](/configure/devices) |

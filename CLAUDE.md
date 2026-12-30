@@ -679,7 +679,7 @@ already in the file; inserting one of the latter adds another region with the sa
 together). PowerPoint regions are no longer `Shape.Locked`: they move and resize, text shrinks
 to fit, text editing is still refused, and a region found in a presentation without its clip is
 blanked by the guard.
-The viewer's **Copy to Word… / Copy to PowerPoint…** buttons call `POST /api/clip` with the
+The viewer's **Copy to…** → **Word** / **PowerPoint** entries call `POST /api/clip` with the
 selected paragraph range (`ShadowRoot.getSelection()`, Chromium-only) or the whole item, and are
 disabled when the viewer tier's policy says no. Verified in Chrome/Edge (grants stored with the
 right range).
@@ -816,8 +816,8 @@ Tests: `tests/api/p5-extensions.test.ts` (P5-20 to P5-28, P5-32, P5-33), `tests/
 ### Print requests and viewer sharing (2026-12-16)
 
 **Sharing is done in the viewer**, not on a page of its own (`pages/share/[id].vue` is gone):
-**Share selection…** (highlight text first; `selectedSegmentRange()` ends a triple-click at the
-paragraph, not the start of the next) and **Share all…**, each shown only if the viewing tier's
+**Share with…** → **Selected text** (highlight text first; `selectedSegmentRange()` ends a triple-click at the
+paragraph, not the start of the next) and **Entire document**, each shown only if the viewing tier's
 `policies` row has `canShare` / `canShareWhole` (selection is hidden on image items); one
 `POST /api/share` per chosen person. `server/utils/access.ts` still decides.
 
@@ -1149,14 +1149,14 @@ content-pipeline + license/lease/share + attestation path.
 4. ~~Tier D viewer (scrambled font, canvas tiles, watermarks, copy blocking).~~ **Done** -
    verified in real Chrome/Edge; see "Tier D viewer" coverage notes above.
 5. ~~Sharing (picker backend, context note, inbox, derived policy, audit).~~ **Done** - the
-   picker UI lives in the viewer ("Share selection…"/"Share all…") and the creator console.
+   picker UI lives in the viewer ("Share with…") and the creator console.
 6. ~~`rudrm-agent` + extension / Tier E (attestation, capture exclusion, in-agent key handling).~~
    **Done**, with the device service, TPM keys and proof-bound leases added 2026-12-13 and TPM attestation
    2026-12-22 (see "Tier E device attestation" above).
    Tier E browser content goes to the agent's protected viewer (T-20). "In-agent key handling"
    (lease keys unwrapped in the agent) was built 2026-12-13 for the protected viewer.
 7. Clip grants + Office add-in (Word first, then PowerPoint). **In progress**: Word end to end
-   verified live (scripted), viewer Copy to Word/PowerPoint buttons verified in Chrome/Edge;
+   verified live (scripted), viewer "Copy to…" menu verified in Chrome/Edge;
    PowerPoint verified live (scripted); Office UI blocking checks by hand not done.
 8. ~~Creator & admin console (OpenVue pages, admin role, documents).~~ **Done** - see that section.
 9. Hardening - **in progress**: `site/security/threat-model.md` (49 findings T-01…T-49 at last

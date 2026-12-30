@@ -4,7 +4,7 @@ Templates for pushing RUDRM's settings and a browser lockdown to managed PCs wit
 
 | File | What it sets | How to deploy |
 |---|---|---|
-| `rudrm.admx`, `en-US/rudrm.adml` | rudrm-agent's settings (`Server`, `CaBundle`, `MachineCertIssuer`, and — test machines only — `DeviceId`, `DeviceKey`) under `HKLM\Software\Policies\RUDRM\Agent` | Group Policy: copy both into the central store (`PolicyDefinitions` and `PolicyDefinitions\en-US`), then *Computer Configuration → Administrative Templates → RUDRM → Endpoint agent*. Intune: import the ADMX (Devices → Configuration → Import ADMX), then a profile from it |
+| `rudrm.admx`, `en-US/rudrm.adml` | rudrm-agent's settings (`Server`, `CaBundle`, `MachineCertIssuer`, and (test machines only) `DeviceId`, `DeviceKey`) under `HKLM\Software\Policies\RUDRM\Agent` | Group Policy: copy both into the central store (`PolicyDefinitions` and `PolicyDefinitions\en-US`), then *Computer Configuration → Administrative Templates → RUDRM → Endpoint agent*. Intune: import the ADMX (Devices → Configuration → Import ADMX), then a profile from it |
 | `browser-policies.json` + `browser-policy.ps1` | Chrome and Edge lockdown for Tier E machines (below) | `browser-policy.ps1 -ServerOrigin … -UpdateUrl …` writes `out\rudrm-browser-policy.reg` for Group Policy Preferences or import. With `-Apply` (elevated) it writes the registry directly; use that as an Intune platform script |
 
 The agent reads its settings in this order: `--config`/`RUDRM_AGENT_CONFIG`, then this policy key,
@@ -37,9 +37,9 @@ fits the machines you target. None of these stops a screenshot: on Tier E that's
 
 For unpacked/dev builds the extension ID is fixed (`jhkemedbachcidmohmgpdjemkocgofnk`) by the
 public `key` in `extension/manifest.json`; the matching private key is in `extension/.signing/`
-(not committed) — keep it with your other signing keys, since losing it means a new ID, a
+(not committed). Keep it with your other signing keys, since losing it means a new ID, a
 redeployed policy and a new native-messaging manifest. Store builds are packed without that
-`key` (`build-package.ps1` strips it), so the stores assign their own IDs per listing — use
+`key` (`build-package.ps1` strips it), so the stores assign their own IDs per listing; use
 the listing's ID in this policy for store installs.
 
 **Verified:** the ADMX and ADML cross-reference (every string, presentation and `refId` resolves),

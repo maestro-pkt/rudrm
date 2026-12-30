@@ -172,7 +172,7 @@ in a built guest):
 - Host folder: the host's `S:\DRM` appears in the guest as drive `S:`, mounted read-write
   and automounted once the Guest Additions load.
 
-> **Warning — writable host folder.** Because `S:` is read-write, the guest can change
+> **Warning: writable host folder.** Because `S:` is read-write, the guest can change
 > anything under `S:\DRM`, including `pki\out` and `server\.env.keys`. Add `--readonly`
 > to the sharedfolder line in `tests/vm/windows-base-vm.ps1` if you would rather it could
 > not. It is writable by choice here so built MSIs and certificates can be copied in.

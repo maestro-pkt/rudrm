@@ -175,7 +175,7 @@ curl --cacert out/web/ca-bundle.pem \
   https://localhost/api/whoami
 ```
 
-(All through the front door on 443; `localhost:8443` is not published by the default stack —
+(All through the front door on 443; `localhost:8443` is not published by the default stack;
 see [Single front door](/install/front-door).) A curl built against OpenSSL < 3.5 **cannot
 connect at all**: the server accepts only the hybrid `X25519MLKEM768` key exchange (plain
 X25519 is re-allowed only with `TLS_ALLOW_CLASSICAL_KEX=1`), so there is no downgrade path.

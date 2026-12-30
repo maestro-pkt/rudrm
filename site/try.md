@@ -1,6 +1,6 @@
 # Try RUDRM
 
-We have set up a sample RUDRM for you to try, with a sample certificate authority to go with it.
+I have set up a sample RUDRM for you to try, with a sample certificate authority to go with it.
 Follow the steps: you work in the real thing, with your own browser. There is nothing to sign up
 for.
 
@@ -169,8 +169,8 @@ your browser proves who you are with yours.
 
 - **Nothing to type, reuse or phish.** Your private key never travels to the server. A look-alike
   site can't collect it.
-- **No session to steal.** RUDRM ties each licence to the certificate that asked for it. A copied
-  licence is useless without your private key.
+- **No session to steal.** RUDRM ties each license to the certificate that asked for it. A copied
+  license is useless without your private key.
 - **Refused before the application acts.** A request without a current, enrolled certificate gets no
   content, and a revoked certificate stops working when the revocation list updates.
 
@@ -180,7 +180,7 @@ renew and revoke them. That is the job of a PKI (public key infrastructure).
 
 ### The demo's infrastructure
 
-We set up a sample PKI just so that people can try RUDRM. It is a real
+I set up a sample PKI just so that people can try RUDRM. It is a real
 [RUDRM PKI](https://pki-docs.rudrm.org) in demo mode: it gives a short-lived certificate for a
 made-up address to anyone who asks. A real deployment never does that.
 

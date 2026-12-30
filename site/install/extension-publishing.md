@@ -9,7 +9,7 @@ here has been submitted.
 
 ## 1. Build the package
 
-```
+```powershell
 powershell -File extension\build-package.ps1
 ```
 
@@ -56,7 +56,7 @@ with the RUDRM agent on the same PC.
 
 Build the installer with the IDs:
 
-```
+```powershell
 deploy\msi\build-msi.ps1 -ChromeExtensionId <32 letters> -EdgeExtensionId <32 letters>
 ```
 

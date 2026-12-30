@@ -21,7 +21,7 @@ It installs into `Program Files\RUDRM`, per machine:
   `HKLM\SOFTWARE\Microsoft\Office\<app>\Addins`, with `LoadBehavior` 3.
 - Optional agent defaults in `HKLM\SOFTWARE\RUDRM\Agent`, from properties:
 
-```
+```powershell
 msiexec /i rudrm-0.9.0.msi SERVER=https://drm.example.com CABUNDLE="C:\ProgramData\RUDRM\ca-bundle.pem"
 ```
 
@@ -44,11 +44,11 @@ msiexec /i rudrm-1.0.0.msi SERVER=https://drm.local:8443 CABUNDLE=C:\RUDRM\ca-bu
 
 To build:
 
-```
+```powershell
 deploy/msi/build-msi.ps1 -Version 0.9.4 -IncludeDevExtensionId -ChromeExtensionId jhkemedbachcidmohmgpdjemkocgofnk -EdgeExtensionId jhkemedbachcidmohmgpdjemkocgofnk
 ```
 
-```
+```powershell
 deploy/msi/build-msi.ps1 -Version 1.0.1
 -EdgeExtensionId haladcckmbghcakifkgfmkkldpfpjbei
 ```
@@ -62,7 +62,7 @@ With `-CaBundle` the output is named for the bundle root's organization, for exa
 `rudrm-<version>.msi` is built, exactly as before (the release flow in `deploy/release.ps1`
 uses that name and passes neither option).
 
-```
+```powershell
 deploy/msi/build-msi.ps1 -Version 1.0.8 -Server https://drm.example.com -CaBundle C:\ca\ca-bundle.pem
 ```
 

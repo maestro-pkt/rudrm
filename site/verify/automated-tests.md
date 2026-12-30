@@ -2,7 +2,7 @@
 
 | Folder | What | How it runs |
 |---|---|---|
-| `api/` | **Vitest** API integration tests: the scriptable rows of [manual test plan](/verify/test-plan) phases 0–19 (`p1-*`…`p19-*`, incl. hardening `p9-*` with T-numbers, fleet `p10-*`, print `p12-*`, TPM attestation `p13-*`, Outlook `p14-*`; in phase 4 only the CSP check, P4-10, and the session font map, P4-17 — the rest is browser-only), against a self-configured test stack | `npm test` here |
+| `api/` | **Vitest** API integration tests: the scriptable rows of [manual test plan](/verify/test-plan) phases 0–19 (`p1-*`…`p19-*`, incl. hardening `p9-*` with T-numbers, fleet `p10-*`, print `p12-*`, TPM attestation `p13-*`, Outlook `p14-*`; in phase 4 only the CSP check, P4-10, and the session font map, P4-17; the rest is browser-only), against a self-configured test stack | `npm test` here |
 | `unit/` | **Vitest** unit tests of the server's pure logic, the decryption worker and the extension. No stack, no Docker | `npm run test:unit` here |
 | `e2e/` | **Playwright** browser specs: viewer, viewer lifecycle, creator, annotations, print, extension requests, device admin, cross-site refusal, landing page | `npm run test:e2e` here |
 | `lib/drm.mjs` | Shared client: real mTLS requests with the test PKI identities, plus the same client-side crypto the viewer and rudrm-agent do (ML-KEM-768, HKDF-SHA-384, AES-256-GCM, ML-DSA device signatures) | imported by `api/` and `manual/drm-client.mjs` |

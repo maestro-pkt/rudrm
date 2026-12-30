@@ -86,8 +86,8 @@ Off by default. When on, the server checks two things:
 
 **Before turning it on**, the TPM makers' certificates should already be in place: building the
 PKI (`make-pki.sh`, which `setup.ps1` runs) seeds `ek-ca/tpm-makers.pem` from the committed
-snapshot in `pki/tpm-makers.pem`. To refresh that snapshot from Microsoft's current list — and
-fill the folder again — run:
+snapshot in `pki/tpm-makers.pem`. To refresh that snapshot from Microsoft's current list (and
+fill the folder again) run:
 
 ```powershell
 .\pki\tpm-makers.ps1            # for pki/out

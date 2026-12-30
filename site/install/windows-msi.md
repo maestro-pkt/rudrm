@@ -68,7 +68,7 @@ A silent install (`/qn`) shows no pages. Read the same result from
 
 ## 2. Or install by script (IT)
 
-```
+```bat
 msiexec /i rudrm-0.10.0.msi /qn ADDLOCAL=TierD,Office,TierE ^
   SERVER=https://drm.example.com CABUNDLE=\\files\rudrm\ca.pem TRUSTCA=1 /l*v C:\RUDRM\install.log
 if ($LASTEXITCODE -ne 0) { throw "RUDRM setup failed ($LASTEXITCODE); see C:\RUDRM\install.log and C:\ProgramData\RUDRM\msi-setup.log" }
@@ -78,7 +78,7 @@ if ($LASTEXITCODE -ne 0) { throw "RUDRM setup failed ($LASTEXITCODE); see C:\RUD
 get everything. A silent install without `SERVER=` fails; so does B or C without `CABUNDLE=`.
 `/qn` shows no dialogs by design, but a failure is never silent: every install writes a verbose
 Windows Installer log (the `/l*v` file above, or the newest `MSI*.LOG` in the installing user's
-`%TEMP%` folder when no `/l` is given) and returns a nonzero exit code — check it, as above.
+`%TEMP%` folder when no `/l` is given) and returns a nonzero exit code; check it, as above.
 
 The setup page checks that the server address starts with `https://` and, for B and C, that a CA
 path was entered. The file itself is validated during install by the setup script: it must be a
@@ -91,15 +91,15 @@ account can read. A drive letter mapped for your own sign-in is refused. An inst
 
 ### If setup fails
 
-- `C:\ProgramData\RUDRM\msi-setup.log` — the setup script's reason (bad `CABUNDLE`, unreadable CA
+- `C:\ProgramData\RUDRM\msi-setup.log`: the setup script's reason (bad `CABUNDLE`, unreadable CA
   file, browser policy refused, and so on). Also holds a `WARNING` line, on an install that
   otherwise succeeds, when the bundle's roots are not trusted on this PC and `TRUSTCA` was not set,
   or when Tier E or Office was selected and no TPM 2.0 was detected (an administrator then has to
   approve the PC before those work).
-- The newest `MSI*.LOG` in the installing user's `%TEMP%` folder — the verbose Windows Installer
+- The newest `MSI*.LOG` in the installing user's `%TEMP%` folder: the verbose Windows Installer
   log of the whole install, written for every install (interactive or `/qn`). `/l*v <path>` names
   a fixed file instead.
-- Event Viewer, Windows Logs, Application, source `MsiInstaller` — events 11708/1033 with the
+- Event Viewer, Windows Logs, Application, source `MsiInstaller`: events 11708/1033 with the
   final status (1603 and friends); a specific error (for example 11925, insufficient privileges)
   also gets its own event naming it.
 
@@ -107,7 +107,7 @@ account can read. A drive letter mapped for your own sign-in is refused. An inst
 | ----------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `SERVER`                | none (required)          | The server's address, `https://...`. Written to `HKLM\SOFTWARE\RUDRM\Agent\Server`, and to the extension's managed setting                           |
 | `CABUNDLE`              | none (required for B, C) | Path of the PEM CA file. Copied to `C:\ProgramData\RUDRM\ca-bundle.pem`; the agent reads the copy                                                    |
-| `TRUSTCA`               | off                      | `1` trusts the bundle's root certificates machine-wide (browsers then accept the server). Only roots it added are ever removed again. Off (or unset), setup checks whether the bundle's roots are already in the machine store and warns — in the MSI log and `msi-setup.log` — when they are not: browsers then show "Your connection isn't private" for the server until the CA is trusted |
+| `TRUSTCA`               | off                      | `1` trusts the bundle's root certificates machine-wide (browsers then accept the server). Only roots it added are ever removed again. Off (or unset), setup checks whether the bundle's roots are already in the machine store. If they are not, it warns in the MSI log and `msi-setup.log`, and browsers then show "Your connection isn't private" for the server until the CA is trusted |
 | `WRITEBROWSERPOLICY`    | `1`                      | `0` writes no browser policy: for fleets that manage Chrome/Edge policy centrally (below)                                                            |
 | `MACHINECERTISSUER`     | none                     | Common name of your company CA, so PCs enroll with their machine certificate and nobody approves them ([Enroll a device](/configure/devices)) |
 | `DEVICEID`, `DEVICEKEY` | none                     | **Test machines without a TPM only.** Never shown in setup                                                                                           |

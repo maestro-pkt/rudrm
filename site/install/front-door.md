@@ -25,7 +25,7 @@ docker compose up -d
 
 **Options**: `PROXY_HOST_PORT` if 443 is taken; `PROXY_BIND=0.0.0.0` to serve other machines,
 such as the test VMs (the default is 127.0.0.1). The app's own ports (8443 mTLS, 3000 dev) are
-**not** published by the default stack — they stay on the compose network, reachable from the
+**not** published by the default stack; they stay on the compose network, reachable from the
 host only with `docker-compose.debug.yml` added.
 
 ## Why passthrough, and not nginx doing the TLS
@@ -73,7 +73,7 @@ tools' certificates with `pki cert renew` from the PKI's repository (`PKI_REPO`)
 and reissues the [key-server link](/install/key-backends) when it is due. The app takes a new
 `server.crt` by itself.
 
-```
+```sh
 0 3 * * 1  /srv/rudrm/deploy/renew-certs.sh
 ```
 

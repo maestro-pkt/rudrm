@@ -7,7 +7,7 @@ The source is kept at <https://github.com/maestro-pkt/rudrm>.
 **RUDRM** (*roo-drum*): **R**easonable **U**se **D**igital **R**ights **M**anagement.
 
 RUDRM lets the person who writes something decide who may read it, for how long, and whether they may
-share, copy or print it — and lets readers ask for more time, share a part, clip, or ask to print
+share, copy or print it, and lets readers ask for more time, share a part, clip, or ask to print
 within those rules, with the creator deciding each ask. It protects text, images and documents (no audio
 or video) with post-quantum cryptography. People sign in with certificates, not passwords.
 
@@ -150,7 +150,7 @@ npm run docs:dev
 
 ## Repository layout
 
-```
+```text
 server/         Web app and API (Nuxt 4)
   app/            pages, components, the decryption worker
   server/         api/, middleware/, utils/, db/
@@ -169,7 +169,7 @@ Component guides: [agent](agent/README.md), [extension](extension/README.md),
 ## Contributing
 
 [`CLAUDE.md`](CLAUDE.md) records the live design decisions and what was actually built, where it
-differs from the original plan and what is missing — read it before changing a subsystem.
+differs from the original plan and what is missing: read it before changing a subsystem.
 (`plan.md` is the historical founding plan, bannered as superseded.)
 
 ```sh

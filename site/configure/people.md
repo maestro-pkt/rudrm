@@ -80,7 +80,7 @@ Removed and disabled people are hidden in **People**. Select **Show disabled and
 to see them. **Enable** turns an account back on with its roles still off. It needs a new
 certificate, issued and enrolled as in [Add a person](#add-a-person) steps 2 and 3.
 
-## Limits
+## Limits of managing people
 
 - **The console trusts its admins.** An admin can enroll any certificate the CA issued for a
   person's email. The CA key is safe from the RUDRM server, not from whoever runs the PKI.

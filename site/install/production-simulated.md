@@ -48,7 +48,7 @@ in a file by itself and waits for an administrator to approve it
   - Pass the MSI's `DEVICEID` and `DEVICEKEY` properties (see
     [Windows install](/install/windows-msi)); the device service then reads that PEM file
     instead of making its own keys, and still enrolls itself (fleet enrollment made the MSI
-    properties unnecessary on real PCs — this path exists for the dev harness).
+    properties unnecessary on real PCs, this path exists for the dev harness).
   - Keep the key under `C:\ProgramData\RUDRM\` with an ACL for SYSTEM only: the
     `RudrmDevice` service is what reads it.
   - Turn on BitLocker, so a stolen disk doesn't hand over the key.

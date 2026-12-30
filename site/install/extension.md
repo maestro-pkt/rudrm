@@ -17,12 +17,12 @@ Chrome 137+ ignores `--load-extension`, so Chrome isn't scripted. Loading it by 
 ## How the viewer page uses it
 
 A content script (`content-bridge.js`, on `https://*/viewer/*`) relays two messages from the
-page (`server/app/utils/drm-extension.ts`, via `window.postMessage`) — but only when the page's
+page (`server/app/utils/drm-extension.ts`, via `window.postMessage`), but only when the page's
 origin equals the configured server (see [How it finds the server](#how-it-finds-the-server-2026-12-14)
 below). It answers only:
 
-- `ping` — tells the page the extension is installed.
-- `open-viewer {contentId}` — asks rudrm-agent, over native messaging, to open the protected
+- `ping`: tells the page the extension is installed.
+- `open-viewer {contentId}`: asks rudrm-agent, over native messaging, to open the protected
   viewer for that item, detached from the browser. No user is sent: the agent opens it as the
   registered user.
 
@@ -53,14 +53,14 @@ before every lease (`server/server/utils/tier-e.ts`).
   and names `rudrm-agent.exe` by a relative path, so it works from the folder rudrm-agent is
   installed in.
 - `offscreen/`: an unused stub from milestone 6, when Tier E decryption was planned
-  for an offscreen document. Tier E keys never live in the browser at all — the protected
+  for an offscreen document. Tier E keys never live in the browser at all, the protected
   viewer holds them in rudrm-agent (`key-holder.ts`); the in-page Worker is Tier D only.
 
 ## Install
 
 For unpacked/dev builds the extension ID is `jhkemedbachcidmohmgpdjemkocgofnk`, because
 `manifest.json` carries the public half of a packing key (private key in `.signing/`,
-gitignored). Store builds strip that `key`, so the stores assign their own IDs per listing —
+gitignored). Store builds strip that `key`, so the stores assign their own IDs per listing,
 the ID to put in browser policy depends on which build you deploy.
 
 The MSI (`deploy/msi`) installs rudrm-agent and registers the native host for Chrome and Edge. To

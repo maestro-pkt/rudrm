@@ -9,7 +9,7 @@ key either way. The post-quantum hierarchy stays RUDRM's own.
 plan.md, so Linux endpoints can only ever be **Tier D** users. Linux needs browser client
 certs and trust distribution, but never a device.
 
-## Summary
+## What to replace for production
 
 | Piece | Test | Production |
 |---|---|---|
