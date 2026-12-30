@@ -290,6 +290,7 @@ const detailText = (d: unknown) => JSON.stringify(d);
         <Tab value="people">People</Tab>
         <Tab value="devices">Devices</Tab>
         <Tab value="revocations">Revocations</Tab>
+        <Tab value="leaks">Trace a leak</Tab>
         <Tab value="audit">Audit log</Tab>
       </TabList>
       <TabPanels>
@@ -386,6 +387,10 @@ const detailText = (d: unknown) => JSON.stringify(d);
             <Column header="By"><template #body="{ data }">{{ data.revokedBy || "-" }}</template></Column>
             <Column header="ID"><template #body="{ data }"><span class="pq-id">{{ data.targetId }}</span></template></Column>
           </DataTable>
+        </TabPanel>
+
+        <TabPanel value="leaks">
+          <LeakTrace />
         </TabPanel>
 
         <TabPanel value="audit">

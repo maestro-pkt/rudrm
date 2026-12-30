@@ -17,7 +17,8 @@ const MB = 1024 * 1024;
 const DEFAULT_LIMIT = 1 * MB;
 // POST /api/content carries documents with embedded images (document.ts
 // allows 40 MB of HTML; base64 JSON adds a little).
-const LIMITS: Record<string, number> = { "POST /api/content": 48 * MB };
+// A leak trace carries one picture of up to 20 MB, as base64 (utils/leak-trace.ts).
+const LIMITS: Record<string, number> = { "POST /api/content": 48 * MB, "POST /api/admin/leaks/trace": 28 * MB };
 
 /**
  * Middleware: refuses a body with no Content-Length (411) or over its route limit (413). No-op for

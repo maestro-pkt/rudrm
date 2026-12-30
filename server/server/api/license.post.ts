@@ -1,6 +1,6 @@
 // POST /api/license - plan.md §3 step 1. Issues an ML-DSA-signed,
 // cert-bound license for one content item + tier. Never contains keys.
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { createError, defineEventHandler, readBody } from "h3";
 import { db } from "../db";
@@ -31,7 +31,8 @@ interface LicenseRequest {
  * the access window (share expiry included). Audited ("license.granted").
  *
  * Called by: onMounted in app/pages/viewer/[id].vue.
- * @returns `{ licenseId, license, expiresAt }`; license is the signed token.
+ * @returns `{ licenseId, license, expiresAt, viewCode }`; license is the signed token, viewCode the six
+ *   digits the viewer's visible marks carry (app/utils/text-watermark.ts).
  * @throws 401 without a user certificate, 400 bad body, 403 (see above), 404 unknown item.
  */
 export default defineEventHandler(async (event) => {
@@ -93,6 +94,7 @@ export default defineEventHandler(async (event) => {
   // bound to this certificate (cnf.x5t#S256); POST /api/lease delivers keys
   // against it and rechecks everything each time.
   const licenseId = randomUUID();
+  const viewCode = String(randomInt(1_000_000)).padStart(6, "0");
   const issuedAt = now;
   // A share's own expiry caps the license below the content's notAfter
   // (plan.md §8: "never broader than the original").
@@ -134,6 +136,7 @@ export default defineEventHandler(async (event) => {
       expiresAt,
       signature: token,
       attestedDeviceId: attested?.deviceId ?? null,
+      viewCode,
     });
     await appendAudit("license.granted", mtls.userId, body.contentId, {
       licenseId,
@@ -143,5 +146,5 @@ export default defineEventHandler(async (event) => {
     }, tx);
   });
 
-  return { licenseId, license: token, expiresAt };
+  return { licenseId, license: token, expiresAt, viewCode };
 });

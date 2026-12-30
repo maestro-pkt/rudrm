@@ -1,5 +1,5 @@
 // POST /api/print-requests {contentId, justification, clean?} - a viewer asks
-// the item's creator for one print (clean: without watermarks). Needs access
+// the item's creator for one print (clean: without visible watermarks). Needs access
 // to the item and a tier of theirs whose rules say canRequestPrint. One open
 // request per person, item and kind. The creator is told over /api/events.
 import { and, eq, inArray } from "drizzle-orm";
@@ -26,7 +26,7 @@ function fail(statusCode: number, statusMessage: string): never {
 /**
  * @module api/print-requests/index.post
  * POST /api/print-requests {contentId, justification, clean?} - ask the
- * creator for one print (clean = without watermarks). User cert; needs item
+ * creator for one print (clean = without visible watermarks). User cert; needs item
  * access and a tier with canRequestPrint; one open request per
  * person/item/kind. Creator told over SSE. Audited.
  *

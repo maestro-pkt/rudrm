@@ -82,7 +82,9 @@ test.describe("viewer lease lifecycle", { tag: "@slow" }, () => {
     const s2 = await pageState(page);
     expect(s2.ended, "P9-21 still ended").toBe(true);
     expect(s2.surfaceVisible).toBe(false);
-    expect(requests, "P9-21 no more requests").toEqual([]);
+    // The menu recounts its "Shared with me" badge on focus (layouts/default.vue); that is no content.
+    const others = requests.filter((u) => new URL(u).pathname !== "/api/content/unopened-count");
+    expect(others, "P9-21 no more requests").toEqual([]);
   });
 
   test("P9-22, P9-23 the lease renews while open, and the end of the window ends the view", async ({ as }, testInfo) => {

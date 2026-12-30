@@ -523,7 +523,7 @@
 
           <text x="36" y="364" class="step-num">7</text>
           <line x1="365" y1="368" x2="85" y2="368" class="msg" marker-end="url(#arrow-4)" />
-          <text x="222" y="358" class="msg-label">200 { licenseId, license }</text>
+          <text x="222" y="358" class="msg-label">200 { licenseId, license, viewCode }</text>
         </svg>
       </div>
       <figcaption>
@@ -668,7 +668,7 @@
           <rect x="460" y="238" width="200" height="28" class="pill pill-crypto" /><text x="560" y="253" class="pill-text">decrypt tile (image only)</text>
 
           <text x="34" y="292" class="step-num">6</text>
-          <rect x="460" y="278" width="200" height="28" class="pill pill-accent" /><text x="560" y="293" class="pill-text">burn visible watermark</text>
+          <rect x="460" y="278" width="200" height="28" class="pill pill-accent" /><text x="560" y="293" class="pill-text">burn hidden + visible marks</text>
 
           <text x="34" y="332" class="step-num">7</text>
           <rect x="460" y="318" width="200" height="28" class="pill pill-crypto" /><text x="560" y="333" class="pill-text">re-encrypt, same DEK</text>
@@ -694,12 +694,13 @@
       </div>
       <figcaption>
         Step 6's watermark is why step 7 has to re-encrypt: the server decrypts the tile (it
-        already holds the DEK), composites a per-viewer label onto the pixels, then re-wraps it
+        already holds the DEK), adds a hidden pattern for this person and a visible label, then re-wraps it
         under the <em>same</em> key with a fresh IV — the client never needs a second key
         delivery for this. Text is watermarked by the page itself as it renders: the viewer's
-        7-digit user number in a ring around the text and in Morse under every line, inside the closed
-        shadow root. Only visible layers exist; <code>plan.md</code>'s invisible forensic
-        watermark isn't implemented. On <code>blur</code>/<code>visibilitychange</code> the page
+        7-digit user number and the six-digit code of this opening, in a ring around the text and in Morse
+        under the lines, inside the closed shadow root. The session font hides the person's mark in
+        tiny shifts of its letters. An admin can trace a screenshot back with these marks
+        (<a href="/maintain/trace-a-leak" target="_top">Trace a leak</a>). On <code>blur</code>/<code>visibilitychange</code> the page
         clears the shadow root and canvas, then re-renders on <code>focus</code> or when the tab
         shows again, from the Worker's cached plaintext (fetching again only a segment the
         Worker doesn't hold), with no exposed rendering while hidden.
@@ -1102,7 +1103,7 @@
         placeholder on revocation or expiry. A clip carries text and pictures: for a document or image
         item, step 11 sends the text blocks and the picture tiles, at most 10 pictures and 25 MB per
         clip (413 beyond that). At redeem the server decrypts each tile, burns in the clipper's
-        visible watermark (email, time, short license id), and re-encrypts it under the same key.
+        hidden mark and a visible one (email, time, short license id), and re-encrypts it under the same key.
         The agent returns each block with its type and formatting marks, and each picture as PNG
         tiles with their positions. Word and PowerPoint lay the text out character by character
         (bold, italic, headings, lists); the add-in stitches a picture's tiles into one PNG and
@@ -1599,7 +1600,7 @@
     <h2>Print requests</h2>
     <figure>
       <div class="diagram-frame">
-        <svg viewBox="0 0 900 640" role="img" aria-label="Sequence diagram: a viewer asks the owner for one print with a justification; the server checks the tier allows it and pushes an event to the owner; the owner approves or declines (a print without watermark asks are-you-sure first); the viewer is notified; pressing Print spends the approval once, and a clean print may then fetch un-watermarked tiles for two minutes.">
+        <svg viewBox="0 0 900 640" role="img" aria-label="Sequence diagram: a viewer asks the owner for one print with a justification; the server checks the tier allows it and pushes an event to the owner; the owner approves or declines (a print without visible watermark asks are-you-sure first); the viewer is notified; pressing Print spends the approval once, and a clean print may then fetch un-watermarked tiles for two minutes.">
           <defs>
             <marker id="arrow-17" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0,0 L10,5 L0,10 z" fill="currentColor" />
@@ -1653,9 +1654,9 @@
       <figcaption>
         Added 2026-12-16. The creator turns <strong>Ask to print</strong> on per tier; without it
         the viewer shows no print buttons and the page prints nothing. The viewer's
-        <strong>Request print…</strong> and <strong>Request print without watermark…</strong>
+        <strong>Request print…</strong> and <strong>Request print without visible watermark…</strong>
         each open a justification dialog (required, 500 characters). The owner reads the
-        justification on the Requests page; approving a request <em>without watermark</em> first
+        justification on the Requests page; approving a request <em>without visible watermark</em> first
         asks "Are you sure?". The requester is told over <code>/api/events</code>
         (<code>print-decided</code>, a toast and the Print button). One approval is one print:
         step 11 is an atomic <code>approved → used</code>. A clean print refetches the image

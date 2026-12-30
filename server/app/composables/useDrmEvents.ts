@@ -122,7 +122,7 @@ export function connectDrmEvents(toast: ReturnType<typeof useToast>) {
   });
   source.addEventListener("print-decided", (e) => {
     const d = JSON.parse((e as MessageEvent).data);
-    const what = d.clean ? "Print without watermark" : "Print";
+    const what = d.clean ? "Print without visible watermark" : "Print";
     toast.add({
       severity: d.status === "approved" ? "success" : "warn",
       summary: `${what} ${d.status === "approved" ? "approved" : "declined"}`,

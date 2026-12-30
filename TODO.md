@@ -114,7 +114,7 @@ Develop a plan that:
 
 - [x] The next big feature that we need to design is allowing a viewer user to annotate, draw, document, highlight, callout on top of the protected content or in the margins. The user should also be able to add additional space on the left/right of the content for additional comments (similar to ms word's review; but on both sides); also the user should be able to insert some blank space for annotations/notes above/below lines in the protected content. I like how this library looks: https://neat-annotations.syabro.com/. The user's annotated layer should be able to be saved and viewed over and over again. The annotations should survive a viewing window expiring because the user could request additional time. Keep annotations for 90 days after last access or until the protected content is deleted from rudrm.
 
-- [ ] Add an invisible watermark to the protected content.
+- [x] Add an invisible watermark to the protected content.
 
 - [x] would anything from this article (https://blog.openziti.io/effortless-docker-management-with-private-web-access) help improve the security of our pki application?
 - [x] evaluate the security of this project. how content is protected and controled.

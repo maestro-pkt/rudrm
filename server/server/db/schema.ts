@@ -261,6 +261,8 @@ export const content = pgTable("content", {
   // because the append-only audit log and licenses point at it, but the item
   // is revoked, its blobs are removed and no list or access path shows it.
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  // Secret behind the hidden marks, wrapped like a DEK (utils/item-mark-key.ts); null until first shown.
+  wrappedMarkKey: text("wrapped_mark_key"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
@@ -355,6 +357,10 @@ export const licenses = pgTable("licenses", {
   // Tier E browser licenses: the device whose attestation token was presented
   // (threat model T-01). Its leases need a fresh token from the same device.
   attestedDeviceId: uuid("attested_device_id").references(() => devices.id),
+  // Six random digits shown with the user number in the visible marks: they stand for this one
+  // opening, so a made-up mark can be told from ours. Never log it or show it to anyone else.
+  // Null for clip licenses and those from before 2026-12-29.
+  viewCode: text("view_code"),
 });
 
 /**
@@ -505,7 +511,7 @@ export const annotations = pgTable("annotations", {
 // --- revocation / audit -------------------------------------------------------
 
 // A viewer's request to print once (2026-12-16). "clean" asks for the print
-// without watermarks. The creator decides; an approval is spent by one print
+// without visible watermarks. The creator decides; an approval is spent by one print
 // (status "used", usedAt) - /api/print-requests/:id/use. Clean tiles are served
 // only for a short while after that (utils/print-requests.ts).
 /** Print-request lifecycle: pending, approved (one print), declined, used. */

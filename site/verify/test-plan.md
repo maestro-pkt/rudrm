@@ -613,7 +613,7 @@ Viewer lease life (T-07), scripted in Chrome by `node tests/manual/viewer-lifecy
 | ID    | Check                                                                                                     |
 | ----- | --------------------------------------------------------------------------------------------------------- |
 | P9-20 | bob has an item open; alice revokes his license; the page changes to "This item is closed" within seconds |
-| P9-21 | After that, refocusing the page re-renders nothing and sends no requests                                  |
+| P9-21 | After that, refocusing the page re-renders nothing and sends no requests, except the menu's unopened count                                  |
 | P9-22 | With a 60 s lease, the page renews by itself (a second lease row, `renewal_count` 1) and stays open       |
 | P9-23 | When the item's window closes, the page closes itself ("has expired"), with no page errors                |
 | P9-24 | View is turned off in the database, so nothing is pushed; the next renewal is refused, the page closes    |
@@ -878,12 +878,12 @@ tests/manual/print-browser.mjs [--channel msedge]`. Diagram 17 in `message-flows
 | P12-05 | carol, then bob, spends the approval; bob again; bob spends the still-pending clean request                       | 404; 200; 409 `already used`; 409 `isn't approved`                                                                                                                                                                    |
 | P12-06 | alice declines bob's clean request                                                                                | bob gets `print-decided` `declined`; using it 409; bob can ask again                                                                                                                                                  |
 | P12-07 | bob requests `?clean=1` image tiles before asking, after asking, after approval, then after spending the approval | 403 `no approved clean print` the first three times; 200 after, and the plaintext differs from the watermarked tile; after 2 minutes 403 again                                                                        |
-| P12-20 | bob opens an item that allows asking; **Request print…**, types a reason, **Send request**                        | "Print request sent"; the button reads "Print request sent" and is disabled. Same for **Request print without watermark…**                                                                                            |
+| P12-20 | bob opens an item that allows asking; **Request print…**, types a reason, **Send request**                        | "Print request sent"; the button reads "Print request sent" and is disabled. Same for **Request print without visible watermark…**                                                                                            |
 | P12-21 | alice opens **Requests**                                                                                          | The print requests are in the same **Waiting for you** list as extension requests, with the justifications; the nav badge counts them                                                                                 |
 | P12-22 | alice approves the plain one                                                                                      | bob gets a toast "Print approved" and the button becomes **Print…**                                                                                                                                                   |
-| P12-23 | alice approves the one without watermark                                                                          | A dialog asks "Are you sure?" naming the person and item; **Cancel** leaves it pending; **Yes, approve** approves                                                                                                     |
-| P12-24 | bob is told of the clean approval                                                                                 | Toast "Print without watermark approved"; the button becomes **Print without watermark…**                                                                                                                             |
-| P12-25 | By hand: bob presses **Print…**, then **Print without watermark…** on an image item                               | The print preview shows the content without toolbar; the first keeps bob's watermark, the second has none; the button goes back to "Request print…"; Ctrl+P without an approval prints nothing                        |
+| P12-23 | alice approves the one without visible watermark                                                                          | A dialog asks "Are you sure?" naming the person and item; **Cancel** leaves it pending; **Yes, approve** approves                                                                                                     |
+| P12-24 | bob is told of the clean approval                                                                                 | Toast "Print without visible watermark approved"; the button becomes **Print without visible watermark…**                                                                                                                             |
+| P12-25 | By hand: bob presses **Print…**, then **Print without visible watermark…** on an image item                               | The print preview shows the content without toolbar; the first keeps bob's watermark, the second has none; the button goes back to "Request print…"; Ctrl+P without an approval prints nothing                        |
 
 ## Phase 14 - Protected clips in email
 
@@ -1018,6 +1018,22 @@ of the drafting (comments, suggestions, deleted words) reaches the protected ite
 | P21-21 | By hand: print preview of a paged item with an approved print request | Not yet run |
 | P21-22 | In the viewer, dragging over a picture or a line of music selects it, alone or with the text around it, and **Copy to** and **Share selection** cover what is selected | `npm run test:e2e` |
 | P21-23 | By hand: a paged document with a table (or columns) that falls across a page break shows it whole on the next page, with no blank pages | Not yet run |
+
+## Phase 22 - Hidden marks and leak tracing
+
+How to use it: [Trace a leak](/maintain/trace-a-leak). Threat model T-14, T-52, T-53.
+
+| ID | Check | How |
+|---|---|---|
+| P22-01, P22-02 | Two first views at once make one mark key; two people get different fonts | `npm test` |
+| P22-03 | Each opening has its own view code, a renewal keeps it, and it is in no audit row or other answer | `npm test` |
+| P22-04, P22-05 | A leaked tile names bob, and the trace is audited; without the item, or for another picture, nobody is named | `npm test` |
+| P22-06 | A print without visible watermark still names who printed it | `npm test` |
+| P22-07 | `kms:rewrap` moves the mark key, and an old leak still traces | `npm test` |
+| P22-08, P22-09 | Only admins; bad, oversized and broken uploads are refused; one trace at a time, while others are served | `npm test` |
+| P22-20 to P22-22 | Real screenshots on the console tab: whole, a part without visible marks, and an unrelated one | `npm run test:e2e` |
+| P22-30 | By hand: look at a white music score, a dark photo and a page of text at 100% scaling | No texture or uneven letters that a reader would notice |
+| P22-31 | By hand: photograph a screen and a print, and trace both | Record what is found; nothing is promised |
 
 ## Reset and cleanup
 

@@ -10,11 +10,12 @@ import { segments, users } from "../../db/schema";
 import { aesGcmDecrypt, aesGcmEncrypt } from "../../utils/aes-gcm";
 import { requireUser } from "../../utils/auth";
 import { assertUuid } from "../../utils/ids";
+import { personMarkFor } from "../../utils/item-mark-key";
 import { unwrapKey } from "../../utils/kms";
 import { requireLiveLease } from "../../utils/live-lease";
 import { getObject } from "../../utils/s3";
 import { cleanPrintOpen } from "../../utils/print-requests";
-import { applyVisibleWatermark } from "../../utils/watermark";
+import { markTile } from "../../utils/watermark";
 
 /**
  * @module api/segment/[id].get
@@ -46,31 +47,33 @@ export default defineEventHandler(async (event) => {
 
   let blob = await getObject(segRow.objectKey);
 
-  // ?clean=1 skips the burned-in mark, only inside the window after the
+  // ?clean=1 leaves out the visible label, only inside the window after the
   // person spent an approved clean-print request (utils/print-requests.ts).
   const wantClean = getQuery(event).clean === "1";
   if (wantClean && !(await cleanPrintOpen(licenseRow.contentId, mtls.userId))) {
     throw createError({ statusCode: 403, statusMessage: "no approved clean print" });
   }
 
-  if (segRow.kind === "image_tile" && !wantClean) {
-    // Per-viewer visible watermark (plan.md §5), burned in at serve time
-    // since the label depends on who's viewing and when. Re-encrypted
+  if (segRow.kind === "image_tile") {
+    // Marked at serve time, since the marks depend on who's viewing and when: the hidden
+    // pattern always, a clean print included, and the visible label. Re-encrypted
     // with the SAME DEK the client already has from /api/lease (fresh
     // IV/tag - AES-GCM keys are safe to reuse across independent
     // encryptions, only the (key, IV) pair must be unique), so no new key
     // delivery round-trip is needed for this.
-    const [userRow] = await db.select().from(users).where(eq(users.id, mtls.userId)).limit(1);
-    const label = `${userRow?.email ?? mtls.userId} · ${new Date().toISOString()} · lease:${leaseId.slice(0, 8)}`;
+    const mark = await personMarkFor(licenseRow.contentId, mtls.userId);
+    let label: string | undefined;
+    if (!wantClean) {
+      const [userRow] = await db.select().from(users).where(eq(users.id, mtls.userId)).limit(1);
+      label = `${userRow?.email ?? mtls.userId} · ${new Date().toISOString()} · lease:${leaseId.slice(0, 8)}`;
+    }
     const dek = await unwrapKey(segRow.wrappedDek);
-    const plaintext = aesGcmDecrypt(dek, blob);
-    const watermarked = await applyVisibleWatermark(
-      plaintext,
+    const marked = await markTile(
+      aesGcmDecrypt(dek, blob),
+      { mark, block: segRow.blockIndex, left: segRow.tileLeft ?? 0, top: segRow.tileTop ?? 0 },
       label,
-      segRow.tileWidth ?? 0,
-      segRow.tileHeight ?? 0,
     );
-    blob = aesGcmEncrypt(dek, watermarked);
+    blob = aesGcmEncrypt(dek, marked);
   }
 
   setResponseHeader(event, "Content-Type", "application/octet-stream");

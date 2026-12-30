@@ -109,7 +109,7 @@ backups once you have a new one: they contain the old key.
 Clients get the signing certificate from `GET /api/license/signer`; with a key server it isn't
 `pki/out/pq/license/license-signing.crt` any more.
 
-**Switching providers.** `segments.wrapped_dek` records which backend wrapped each DEK
+**Switching providers.** `segments.wrapped_dek` (and `content.wrapped_mark_key`, for the hidden marks) records which backend wrapped each key
 (`kmip:<key id>:...`, `openbao:<key name>:vault:v<n>:...`, or no prefix for the file KEK), and unwrapping follows that, not the
 current setting. Content made before a switch keeps opening as long as the old backend is still
 there. To move it, run `docker compose exec -T nuxt-mtls npm run kms:rewrap` (add `--content <id>` for one item, `--all` to redo every row after a KEK rotation). The ciphertext in the object

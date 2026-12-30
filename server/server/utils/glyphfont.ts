@@ -28,6 +28,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import opentype from "opentype.js";
 import wawoff2 from "wawoff2";
+import { CHARSET, LETTER_SHIFT, letterSigns } from "./forensic-mark.ts";
 import { timed } from "./metrics.ts";
 
 const BASE_FONT_PATH =
@@ -50,9 +51,7 @@ export const fontPath = (family: FontFamily) =>
 // opportunity, so paragraphs either never wrapped or broke mid-word. It keeps
 // U+0020 in the session font, which reveals word boundaries in the DOM - an
 // accepted loss, since the scrambling only stops naive copy/scrape anyway.
-const CHARSET = Array.from(
-  "!\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~",
-);
+// CHARSET itself is in forensic-mark.ts.
 const PUA_START = 0xe000;
 
 const baseFonts = new Map<FontFamily, opentype.Font>();
@@ -60,7 +59,7 @@ const baseFonts = new Map<FontFamily, opentype.Font>();
  * Loads (once) and caches the base DejaVu font the scrambled glyphs are copied from.
  * Called by: generateSessionFontUntimed().
  */
-function getBaseFont(family: FontFamily): opentype.Font {
+export function getBaseFont(family: FontFamily): opentype.Font {
   let font = baseFonts.get(family);
   if (!font) baseFonts.set(family, (font = opentype.parse(readFileSync(fontPath(family)))));
   return font;
@@ -107,13 +106,31 @@ export interface SessionFont {
 }
 
 /**
+ * A copy of a glyph's outline, moved: the hidden mark in text. The glyph's advance width must stay
+ * as it is, or lines would break elsewhere and saved drawings would be out of place.
+ * Called by: generateSessionFontUntimed().
+ */
+function movedPath(source: opentype.Path, dx: number, dy: number): opentype.Path {
+  const path = new opentype.Path();
+  path.commands = source.commands.map((c: Record<string, number | string>) => {
+    const moved = { ...c }; // the base font is shared by every session
+    for (const k of ["x", "x1", "x2"]) if (k in moved) moved[k] = Number(moved[k]) + dx;
+    for (const k of ["y", "y1", "y2"]) if (k in moved) moved[k] = Number(moved[k]) + dy;
+    return moved;
+  });
+  return path;
+}
+
+/**
  * Builds the scrambled font for `seed` (async: WOFF2 compression): copies glyph shapes onto seeded
  * PUA code points. Space keeps U+0020.
  * Called by: generateSessionFont().
  */
-async function generateSessionFontUntimed(seed: string, family: FontFamily): Promise<SessionFont> {
+async function generateSessionFontUntimed(seed: string, mark: Buffer, family: FontFamily): Promise<SessionFont> {
   const base = getBaseFont(family);
   const permutation = seededPermutation(CHARSET.length, seed);
+  const shifts = letterSigns(mark, family);
+  const shift = Math.round(LETTER_SHIFT * base.unitsPerEm);
 
   // OpenType requires glyph 0 to be .notdef.
   const notdefGlyph = new opentype.Glyph({
@@ -138,7 +155,7 @@ async function generateSessionFontUntimed(seed: string, family: FontFamily): Pro
         name: `pua${codepoint.toString(16)}`,
         unicode: codepoint,
         advanceWidth: sourceGlyph.advanceWidth,
-        path: sourceGlyph.path,
+        path: movedPath(sourceGlyph.path, shifts[i] * shift, shifts[CHARSET.length + i] * shift),
       }),
     );
     charMap[ch] = codepoint;
@@ -154,8 +171,19 @@ async function generateSessionFontUntimed(seed: string, family: FontFamily): Pro
   });
 
   const ttf = Buffer.from(sessionFont.toArrayBuffer());
-  const woff2 = Buffer.from(await wawoff2.compress(ttf));
-  return { woff2, charMap };
+  return { woff2: await compress(ttf), charMap };
+}
+
+let lastCompress: Promise<unknown> = Promise.resolve();
+/**
+ * WOFF2, one font at a time: wawoff2 answers with a view of its own memory, which the next call
+ * overwrites, so two at once gave one viewer a font the browser refused.
+ * Called by: generateSessionFontUntimed().
+ */
+function compress(ttf: Buffer): Promise<Buffer> {
+  const mine = lastCompress.then(async () => Buffer.from(await wawoff2.compress(ttf)));
+  lastCompress = mine.catch(() => {});
+  return mine;
 }
 
 /**
@@ -187,9 +215,11 @@ const fontCache = new Map<string, Promise<SessionFont>>();
  * note above; failures are never cached).
  * Called by: api/lease/[id]/font.get.ts.
  * @param seed - the seed (a leaseId).
+ * @param mark - the person's mark for the item (utils/item-mark-key.ts).
  */
-export function generateSessionFont(seed: string, family: FontFamily = "sans"): Promise<SessionFont> {
-  // The character map depends on the seed alone, so every family of a lease shares it.
+export function generateSessionFont(seed: string, mark: Buffer, family: FontFamily = "sans"): Promise<SessionFont> {
+  // The character map depends on the seed alone, so every family of a lease shares it. The mark
+  // needn't be in the key: a lease belongs to one person and one item.
   const key = family === "sans" ? seed : `${seed}/${family}`;
   const hit = fontCache.get(key);
   if (hit) {
@@ -197,7 +227,7 @@ export function generateSessionFont(seed: string, family: FontFamily = "sans"): 
     fontCache.set(key, hit); // LRU touch
     return hit;
   }
-  const pending = timed("font_generate", () => generateSessionFontUntimed(seed, family));
+  const pending = timed("font_generate", () => generateSessionFontUntimed(seed, mark, family));
   fontCache.set(key, pending);
   if (fontCache.size > FONT_CACHE_MAX) {
     // A Map iterates in insertion order, so its first key is the least recently used.

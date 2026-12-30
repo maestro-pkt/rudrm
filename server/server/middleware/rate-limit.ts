@@ -26,6 +26,7 @@ import { clientAddress } from "../utils/client-address";
 //   content (POST /api/content): CONTENT_RATE_BURST=10, _PER_MIN=20.
 //   segment (GET /api/segment/:id): SEGMENT_RATE_BURST=600, _PER_MIN=6000.
 //   font    (GET /api/lease/:id/font): FONT_RATE_BURST=10, _PER_MIN=60.
+//   trace   (POST /api/admin/leaks/trace): 10, 6 per minute, fixed.
 const BURST = Number(process.env.RATE_LIMIT_BURST ?? 60);
 const PER_MIN = Number(process.env.RATE_LIMIT_PER_MIN ?? 120);
 const CONTENT_BURST = Number(process.env.CONTENT_RATE_BURST ?? 10);
@@ -46,6 +47,8 @@ const SEGMENT: GroupLimits = { burst: SEGMENT_BURST, perMin: SEGMENT_PER_MIN };
 const FONT: GroupLimits = { burst: FONT_BURST, perMin: FONT_PER_MIN };
 // Typing in a draft sends about three updates a second.
 const DRAFT: GroupLimits = { burst: 120, perMin: 600 };
+// Each trace is up to a minute of image work (api/admin/leaks/trace.post.ts).
+const TRACE: GroupLimits = { burst: 10, perMin: 6 };
 
 /**
  * Route group + limits for a request, or undefined when not limited.
@@ -62,6 +65,7 @@ export function limitsFor(method: string, path: string, bytes?: number): { group
     if (p === "/api/share") return { group: "share", limits: RIGHTS };
     if (p === "/api/me/certs") return { group: "me-certs", limits: RIGHTS };
     if (p === "/api/content") return { group: "content", limits: CONTENT };
+    if (p === "/api/admin/leaks/trace") return { group: "trace", limits: TRACE };
     if (p === "/api/drafts") return { group: "content", limits: CONTENT };
     if (p.startsWith("/api/drafts/")) {
       // Typing is cheap; a body with a picture in it (or of no declared size) is not.

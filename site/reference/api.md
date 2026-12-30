@@ -148,7 +148,7 @@ Viewing takes three steps: get a **license**, get a **lease** for its keys, fetc
 { "contentId": "…", "tier": "D", "attestation": "…only for tier E…" }
 ```
 
-Returns `{ licenseId, license, expiresAt }`. `license` is an ML-DSA-65 signed token bound to your certificate. `attestation` is the token from `POST /api/attest`.
+Returns `{ licenseId, license, expiresAt, viewCode }`. `viewCode` is six random digits that the visible marks show beside the user number; don't log it. `license` is an ML-DSA-65 signed token bound to your certificate. `attestation` is the token from `POST /api/attest`.
 
 Errors: 403 if the item is inactive, outside its window, not yours to view on that tier, or (tier E) the attestation is missing or wrong; 404 unknown item.
 
@@ -249,7 +249,7 @@ Both kinds land on the creator's **Requests** page.
 
 | Route | Who | Body and reply |
 |---|---|---|
-| `POST /api/print-requests` | Viewer, where the tier allows asking | `{ contentId, justification, clean? }`. `clean: true` asks for no watermark. Returns `{ requestId, clean, status, createdAt }`. |
+| `POST /api/print-requests` | Viewer, where the tier allows asking | `{ contentId, justification, clean? }`. `clean: true` asks for no visible watermark; the hidden mark stays. Returns `{ requestId, clean, status, createdAt }`. |
 | `GET /api/print-requests` | User | `{ incoming, outgoing }`. Optional `?contentId=`. |
 | `POST /api/print-requests/:id/decide` | Creator | `{ decision: "approve" \| "decline" }`. |
 | `POST /api/print-requests/:id/use` | Requester | Spends the approval. Returns `{ requestId, clean }`. One approval is one print: a second call answers 409. |
@@ -330,6 +330,15 @@ All need an admin's user certificate; anyone else gets 403.
 | `POST /api/admin/device-enrollments/:id/reject` | Returns `{ ok: true }`. |
 | `POST /api/admin/devices/:id/retire` | Revokes the machine and its licenses. 409 if already retired. |
 | `POST /api/admin/devices/:id/exempt` | Lets an active, unverified machine through when TPM verification is required. |
+
+### Leak tracing
+
+See [Trace a leak](/maintain/trace-a-leak).
+
+| Route | Body and result |
+|---|---|
+| `GET /api/admin/leaks/items` | `?q=` (part of a title), `?limit=`, `?offset=`. Returns `{ rows: [{ id, title, createdAt, creator }] }`. |
+| `POST /api/admin/leaks/trace` | `{ imageBase64, contentId?, crop? }`. PNG, JPEG or WebP, up to 20 MB; `crop` is `{ left, top, width, height }` in shares of the picture, 0 to 1. Returns `{ verdict, person, altered, item, otherItem, openedAt, hidden, morse, sides, suggestions }`. 429 while another trace runs, 504 if it takes too long. |
 
 ### Audit and revocations
 

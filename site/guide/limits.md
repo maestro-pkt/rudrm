@@ -6,7 +6,12 @@ These are properties of the design, not bugs to fix.
   blocking. A recipient who scripts the download gets clean text: the text watermark is drawn in the
   browser. Image watermarks are burned in by the server.
 - Tier E blocks the OS screenshot and recording APIs, but not a phone camera or a kernel-level capture
-  tool. There is no invisible (forensic) watermark; only the visible one can tie a photo to a viewer.
+  tool. A photo may show the visible marks, but the hidden ones are made for screenshots and may
+  not survive it.
+- The hidden marks tie a screenshot to the person it was shown to ([Trace a leak](/maintain/trace-a-leak)).
+  Retyping the text removes every mark, and on Tier D a recipient with browser tools can swap the font.
+  Short passages, letters other than plain ASCII, heavy blurring and copies combined by several people may
+  not be traceable. A result shows whose copy leaked, not who leaked it.
 - A signed-in user who adds their own root certificate and proxy can tamper with the page in the
   protected viewer and read what it shows (threat model T-20). Tier E is not proof against a determined
   recipient.
@@ -30,8 +35,8 @@ Read this before you protect something valuable.
 | Someone else has a recipient's certificate file (`.p12`) and its password | They can open that person's Tier D items on any computer | Nothing in RUDRM prevents it: there is no second factor. Send the password separately, delete spare copies, revoke a lost certificate at once, and use Tier E only for content that matters, which also needs an enrolled PC |
 | Screen sharing, remote support, recording or Windows Recall while a Tier D item is open | Others see it, or a copy is kept | Tier E |
 | Browser extensions on a Tier D page | An extension allowed to read every page may read it | Managed browsers with an extension allowlist; Tier E |
-| A clip on screen in Word or PowerPoint | PowerPoint's AutoRecover, dragging text out of PowerPoint, or another program that controls Office can keep plaintext. Clipped text carries no watermark | Leave the Office rights off for sensitive items; turn PowerPoint's AutoRecover off by [policy](/install/browser-policy#office-autorecover) |
-| An approved print | Paper, or a file if the person picks a PDF printer. Neither can be revoked | Approve rarely; avoid "without watermark" |
+| A clip on screen in Word or PowerPoint | PowerPoint's AutoRecover, dragging text out of PowerPoint, or another program that controls Office can keep plaintext. Clipped text carries no hidden mark; clipped pictures do | Leave the Office rights off for sensitive items; turn PowerPoint's AutoRecover off by [policy](/install/browser-policy#office-autorecover) |
+| An approved print | Paper, or a file if the person picks a PDF printer. Neither can be revoked | Approve rarely; avoid "without visible watermark" |
 | An unattended, unlocked PC | An open item stays readable: the viewer has no idle timeout | A Windows lock policy |
 | The title and tags | They are not encrypted, and a recipient sees them before the opening date | Keep secrets out of them |
 | [Annotations](/scenarios/annotate) | Only their author sees them, but that is enforced by the server, not by encryption the author holds: whoever runs it can unwrap the key. Database backups keep deleted ones until the backup expires | Treat them like the item itself |

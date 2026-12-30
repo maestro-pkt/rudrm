@@ -139,13 +139,14 @@ describe("events SSE cap + glyphfont cache (T-32 pure cores)", () => {
       expect(seededPermutation(5, "s").length).toBe(5);
       return;
     }
-    const a = generateSessionFont("lease-cache-test");
-    const b = generateSessionFont("lease-cache-test");
+    const mark = Buffer.alloc(32, 1);
+    const a = generateSessionFont("lease-cache-test", mark);
+    const b = generateSessionFont("lease-cache-test", mark);
     expect(a).toBe(b); // same cached promise
     const [fa, fb] = await Promise.all([a, b]);
     expect(fa.woff2.equals(fb.woff2)).toBe(true);
     expect(fa.charMap).toEqual(fb.charMap);
-    const other = await generateSessionFont("lease-cache-other");
+    const other = await generateSessionFont("lease-cache-other", mark);
     expect(other.charMap).not.toEqual(fa.charMap);
   });
 });
