@@ -7,6 +7,8 @@ authentication against your own PKI (a throwaway test PKI for development, your 
 Readers view it in Chrome or Edge, and can clip it into Word or PowerPoint where an add-in keeps
 protecting it. An Outlook add-in for reading protected clips is built, but not yet run in real Outlook. There is no audio or video support.
 
+Here's [a PowerPoint that summarizes RUDRM for your leadership](/rudrm.pptx){target="_self" download}.
+
 [This repository](https://github.com/maestro-pkt/rudrm) is the working implementation. The pages here tell operators how to install and run it. If you plan to change a subsystem, read
 its design decisions in `CLAUDE.md` first. `plan.md` is the original plan and is out of date.
 

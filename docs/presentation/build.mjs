@@ -1,7 +1,7 @@
 /**
  * @module docs/presentation/build
  *
- * Builds docs/presentation/rudrm.pptx: an animated walk through RUDRM,
+ * Builds site/public/rudrm.pptx, which the docs site offers for download: an animated walk through RUDRM,
  * ending with an assessment of its strengths and weaknesses.
  *
  *   cd docs/presentation && npm install && npm run build
@@ -30,7 +30,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
 // pptxgenjs's own copy of JSZip, which isn't a dependency of ours and may not be hoisted.
 const JSZip = require(require.resolve("jszip", { paths: [require.resolve("pptxgenjs")] }));
-const OUT = process.env.DECK_OUT ?? join(HERE, "rudrm.pptx");
+const OUT = process.env.DECK_OUT ?? join(HERE, "..", "..", "site", "public", "rudrm.pptx");
 // Debug switches: DECK_NO_ANIM=1, DECK_NO_TRANS=1, DECK_NO_THEME=1, DECK_ONLY=<slide numbers to animate>.
 const DBG = { anim: !process.env.DECK_NO_ANIM, trans: !process.env.DECK_NO_TRANS, theme: !process.env.DECK_NO_THEME, only: process.env.DECK_ONLY?.split(",").map(Number) };
 /**

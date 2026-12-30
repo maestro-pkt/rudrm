@@ -1070,7 +1070,7 @@ exclusion to browser windows.
   plan is `site/verify/test-plan.md`, threat model is `site/security/threat-model.md`, flow
   diagrams are `site/public/message-flows.html`. **Update the matching site page (and diagram)
   whenever a flow is built or changes.**
-- `docs/` — `brand/`, `presentation/` (builds `rudrm.pptx`, the animated 31-slide overview;
+- `docs/` — `brand/`, `presentation/` (builds `site/public/rudrm.pptx`, the animated 31-slide overview the docs offer for download;
   `npm install && npm run build` there; facts come from this file, the threat model and the
   test plan, so rebuild it when they change), `competitor-profiles/`, `research/`,
   `badges/` and `sbom/`. Operator guidance lives in `site/`, not here.
