@@ -2,7 +2,7 @@
  * @module docs/presentation/build
  *
  * Builds site/public/rudrm.pptx, which the docs site offers for download: an animated walk through RUDRM,
- * ending with an assessment of its strengths and weaknesses.
+ * ending with an assessment of its strengths and of what is still open.
  *
  *   cd docs/presentation && npm install && npm run build
  *
@@ -43,20 +43,22 @@ const DBG = { anim: !process.env.DECK_NO_ANIM, trans: !process.env.DECK_NO_TRANS
 const asset = (f) => join(HERE, "assets", f);
 
 // ------------------------------------------------------------------ theme
-// Color carries meaning throughout: violet is post-quantum, blue classical,
-// amber a key, green verified or a strength, red revocation or a weakness.
+// The brand is yellow and black (docs/brand/logo/theme.md; the app's server/app/assets/console.css).
+// Color carries meaning throughout: yellow is post-quantum, steel classical, black symmetric, amber a
+// key or a warning, green verified or a strength, red revocation or an open finding. Yellow is never
+// text or a thin line on white: it is unreadable there.
 /** The palette as RRGGBB, for SVG, icons and the theme. Slides use COL instead. */
 const HEX = {
-  ink: "221D3A", paper: "FFFFFF", night: "2A1F5C", mist: "F3F1FA",
-  violet: "6A4BD8", amber: "E79A2E", green: "2F8F6B", red: "C8423B", blue: "4F79B5", muted: "6E6987",
+  ink: "111111", paper: "FFFFFF", night: "111111", mist: "F0F0EC",
+  brand: "FFD400", amber: "8A5A12", green: "24643F", red: "B3261E", steel: "5F5F5A", muted: "63635E",
 };
 /** The palette in the slots of a PowerPoint theme; written in by the post-processing pass. */
 const THEME = {
   name: "RUDRM",
   colors: {
     dk1: HEX.ink, lt1: HEX.paper, dk2: HEX.night, lt2: HEX.mist,
-    accent1: HEX.violet, accent2: HEX.amber, accent3: HEX.green, accent4: HEX.red, accent5: HEX.blue, accent6: HEX.muted,
-    hlink: HEX.violet, folHlink: HEX.night,
+    accent1: HEX.brand, accent2: HEX.amber, accent3: HEX.green, accent4: HEX.red, accent5: HEX.steel, accent6: HEX.muted,
+    hlink: HEX.ink, folHlink: HEX.steel,
   },
 };
 /** Slide width and height (LAYOUT_WIDE). */
@@ -75,13 +77,13 @@ const C = pres.SchemeColor;
  */
 const COL = {
   ink: C.text1, paper: C.background1, night: C.text2, mist: C.background2,
-  violet: C.accent1, amber: C.accent2, green: C.accent3, red: C.accent4, blue: C.accent5, muted: C.accent6,
+  brand: C.accent1, amber: C.accent2, green: C.accent3, red: C.accent4, steel: C.accent5, muted: C.accent6,
 };
 const MONO = "Consolas";
 
 /**
  * Draws the dark backdrop: a lattice of points, the structure ML-KEM and ML-DSA are built on, with
- * one short vector picked out in amber.
+ * one short vector picked out in yellow.
  * Called by: the layouts below.
  *
  * @param {boolean} [withVector] - false leaves out the vector.
@@ -95,11 +97,11 @@ async function latticePng(withVector = true) {
   const ox = 1488, oy = 840;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080">
     <rect width="1920" height="1080" fill="#${HEX.night}"/>${dots.join("")}${withVector ? `
-    <line x1="${ox}" y1="${oy}" x2="${ox + 108}" y2="${oy - 54}" stroke="#${HEX.amber}" stroke-width="3" stroke-opacity="0.75"/>
-    <line x1="${ox}" y1="${oy}" x2="${ox - 54}" y2="${oy - 162}" stroke="#${HEX.amber}" stroke-width="3" stroke-opacity="0.45"/>
-    <circle cx="${ox}" cy="${oy}" r="6" fill="#${HEX.amber}"/>
-    <circle cx="${ox + 108}" cy="${oy - 54}" r="6" fill="#${HEX.amber}"/>
-    <circle cx="${ox - 54}" cy="${oy - 162}" r="5" fill="#${HEX.amber}" fill-opacity="0.6"/>` : ""}</svg>`;
+    <line x1="${ox}" y1="${oy}" x2="${ox + 108}" y2="${oy - 54}" stroke="#${HEX.brand}" stroke-width="3" stroke-opacity="0.75"/>
+    <line x1="${ox}" y1="${oy}" x2="${ox - 54}" y2="${oy - 162}" stroke="#${HEX.brand}" stroke-width="3" stroke-opacity="0.45"/>
+    <circle cx="${ox}" cy="${oy}" r="6" fill="#${HEX.brand}"/>
+    <circle cx="${ox + 108}" cy="${oy - 54}" r="6" fill="#${HEX.brand}"/>
+    <circle cx="${ox - 54}" cy="${oy - 162}" r="5" fill="#${HEX.brand}" fill-opacity="0.6"/>` : ""}</svg>`;
   const png = await sharp(Buffer.from(svg)).png().toBuffer();
   return "image/png;base64," + png.toString("base64");
 }
@@ -138,13 +140,32 @@ async function crop(file, left, top, width, height) {
   return "image/png;base64," + png.toString("base64");
 }
 
+/**
+ * The RUDRM symbol as a PNG.
+ * Called by: the layouts below.
+ *
+ * @param {string} file - an SVG in docs/brand/logo.
+ * @returns {Promise<string>} a PNG as pptxgenjs data.
+ */
+async function logoPng(file) {
+  const png = await sharp(join(HERE, "..", "brand", "logo", file), { density: 300 }).resize(644, 512).png().toBuffer();
+  return "image/png;base64," + png.toString("base64");
+}
+/** The symbol's width for a height, in the logo files' shape. */
+const logoW = (h) => (h * 322) / 256;
+/** A master's object that places the symbol. Called by: the layouts below. */
+const logo = (data, x, y, h) => ({ image: { data, x, y, w: logoW(h), h } });
+
 // ------------------------------------------------------------------ layouts
 const lattice = await latticePng();
 const latticePlain = await latticePng(false);
+const logoOnDark = await logoPng("symbol-on-black.svg");
+const logoOnLight = await logoPng("symbol-black.svg");
 pres.defineSlideMaster({
   title: "TITLE",
   background: { data: lattice },
   objects: [
+    logo(logoOnDark, 0.72, 0.6, 1.35),
     { placeholder: { options: { name: "title", type: "title", x: 0.8, y: 2.05, w: 11.5, h: 1.3, fontFace: "Cambria", fontSize: 66, bold: true, color: COL.paper, margin: 0, valign: "bottom", align: "left" }, text: "" } },
     { placeholder: { options: { name: "body", type: "body", x: 0.8, y: 3.55, w: 9.0, h: 1.0, fontFace: "Calibri", fontSize: 24, color: COL.mist, margin: 0, valign: "top" }, text: "" } },
   ],
@@ -153,6 +174,7 @@ pres.defineSlideMaster({
   title: "DIVIDER",
   background: { data: lattice },
   objects: [
+    logo(logoOnDark, 11.55, 0.55, 0.85),
     { placeholder: { options: { name: "title", type: "title", x: 0.8, y: 3.25, w: 11.5, h: 1.1, fontFace: "Cambria", fontSize: 44, bold: true, color: COL.paper, margin: 0, valign: "top", align: "left" }, text: "" } },
     { placeholder: { options: { name: "body", type: "body", x: 0.8, y: 4.45, w: 9.5, h: 1.0, fontFace: "Calibri", fontSize: 20, color: COL.mist, margin: 0, valign: "top" }, text: "" } },
   ],
@@ -162,7 +184,8 @@ pres.defineSlideMaster({
   background: { color: HEX.paper },
   objects: [
     { placeholder: { options: { name: "title", type: "title", x: 0.6, y: 0.4, w: 12.1, h: 0.75, fontFace: "Cambria", fontSize: 30, bold: true, color: COL.ink, margin: 0, valign: "top", align: "left" }, text: "" } },
-    { text: { text: "RUDRM", options: { x: 0.6, y: 7.02, w: 3, h: 0.28, fontSize: 10, color: COL.muted, margin: 0 } } },
+    logo(logoOnLight, 0.6, 7.0, 0.32),
+    { text: { text: "RUDRM", options: { x: 1.08, y: 7.02, w: 3, h: 0.28, fontSize: 10, color: COL.muted, margin: 0 } } },
   ],
   slideNumber: { x: 12.23, y: 7.02, w: 0.5, h: 0.28, fontSize: 10, color: HEX.muted, align: "right", margin: 0 },
 });
@@ -170,6 +193,7 @@ pres.defineSlideMaster({
   title: "CLOSING",
   background: { data: latticePlain },
   objects: [
+    logo(logoOnDark, 11.55, 0.45, 0.85),
     { placeholder: { options: { name: "title", type: "title", x: 0.8, y: 0.6, w: 11.7, h: 0.8, fontFace: "Cambria", fontSize: 34, bold: true, color: COL.paper, margin: 0, valign: "top", align: "left" }, text: "" } },
   ],
 });
@@ -308,10 +332,10 @@ async function icon(ctx, name, x, y, size, hex) {
  * @param {number} y
  * @param {number} d - diameter.
  * @param {string} [fill] - the circle, from COL.
- * @param {string} [fg] - the icon, RRGGBB.
+ * @param {string} [fg] - the icon, RRGGBB; black on yellow and white on the rest.
  * @returns {Promise<string[]>} the names of circle and icon, to animate together.
  */
-async function badge(ctx, name, x, y, d, fill = COL.violet, fg = HEX.paper) {
+async function badge(ctx, name, x, y, d, fill = COL.brand, fg = fill === COL.brand ? HEX.ink : HEX.paper) {
   const id = nm(ctx, "badge");
   ctx.s.addShape(pres.ShapeType.ellipse, { x, y, w: d, h: d, fill: { color: fill }, line: { type: "none" }, objectName: id });
   const ic = await icon(ctx, name, x + d * 0.24, y + d * 0.24, d * 0.52, fg);
@@ -379,10 +403,10 @@ function move(ctx, on, target, x1, y1, x2, y2, o = {}) {
 startSection("Introduction");
 {
   const ctx = newSlide("TITLE", null,
-    "RUDRM lets readers do their work with protected text and images — read, ask for more time, share a part, clip, or ask to print — inside rules the creator sets, and keeps the creator aware of every ask. Anything that crosses the network is protected with post-quantum cryptography. This deck covers how it works, how it was tested, and an honest look at its strengths and weaknesses.");
+    "RUDRM lets readers do their work with protected text and images — read, ask for more time, share a part, clip, or ask to print — inside rules the creator sets, and keeps the creator aware of every ask. Anything that crosses the network is protected with post-quantum cryptography. This deck covers how it works, how it was tested, what it does well and what is still open.");
   ctx.s.addText("RUDRM", { placeholder: "title" });
   ctx.s.addText("Reasonable Use Digital Rights Management (roo dee-ar-em): text and images, built for the post-quantum era", { placeholder: "body" });
-  const t = text(ctx, "How it works, how it was tested, and where it is still weak", { x: 0.8, y: 4.75, w: 9, h: 0.45, fontSize: 18, color: COL.amber });
+  const t = text(ctx, "How it works, how it was tested, and what is still open", { x: 0.8, y: 4.75, w: 9, h: 0.45, fontSize: 18, color: COL.brand });
   const d = text(ctx, "December 2026", { x: 0.8, y: 6.55, w: 4, h: 0.35, fontSize: 14, color: COL.mist });
   anim(ctx, "after", "fade", t, { delay: 300, dur: 700 });
   anim(ctx, "with", "fade", d, { delay: 300, dur: 700 });
@@ -403,7 +427,7 @@ startSection("Introduction");
     const x = 0.6 + i * (w + gap);
     const [ic, head, body] = items[i];
     const p = panel(ctx, x, y, w, h);
-    const b = await badge(ctx, ic, x + 0.3, y + 0.35, 0.8, i === 3 ? COL.red : COL.violet);
+    const b = await badge(ctx, ic, x + 0.3, y + 0.35, 0.8, i === 3 ? COL.red : COL.brand);
     const t = text(ctx, [
       { text: head, options: { bold: true, fontSize: 22, fontFace: "Cambria", breakLine: true } },
       { text: body, options: { fontSize: 16 } },
@@ -430,11 +454,11 @@ startSection("Introduction");
   ];
   const x0 = 0.6, lw = 3.4, cw = 4.25, gap = 0.1;
   const hy = 1.55;
-  const he = panel(ctx, x0 + lw + gap, hy, cw, 0.75, { fill: COL.violet }, [
-    { text: "Tier E", options: { bold: true, fontSize: 20, color: COL.paper, fontFace: "Cambria" } },
-    { text: "   Enforced", options: { fontSize: 16, color: COL.paper } },
+  const he = panel(ctx, x0 + lw + gap, hy, cw, 0.75, { fill: COL.brand }, [
+    { text: "Tier E", options: { bold: true, fontSize: 20, color: COL.ink, fontFace: "Cambria" } },
+    { text: "   Enforced", options: { fontSize: 16, color: COL.ink } },
   ]);
-  const hd = panel(ctx, x0 + lw + cw + 2 * gap, hy, cw, 0.75, { fill: COL.blue }, [
+  const hd = panel(ctx, x0 + lw + cw + 2 * gap, hy, cw, 0.75, { fill: COL.steel }, [
     { text: "Tier D", options: { bold: true, fontSize: 20, color: COL.paper, fontFace: "Cambria" } },
     { text: "   Deterrence", options: { fontSize: 16, color: COL.paper } },
   ]);
@@ -444,8 +468,8 @@ startSection("Introduction");
     const [label, e, d] = rows[i];
     const parts = [
       text(ctx, label, { x: x0, y, w: lw, h: 0.68, bold: true, fontSize: 16, valign: "middle" }),
-      panel(ctx, x0 + lw + gap, y, cw, 0.68, { fill: COL.violet, fillT: 88, align: "left", margin: 10 }, e),
-      panel(ctx, x0 + lw + cw + 2 * gap, y, cw, 0.68, { fill: COL.blue, fillT: 88, align: "left", margin: 10, color: i === 1 || i === 2 ? COL.red : COL.ink }, d),
+      panel(ctx, x0 + lw + gap, y, cw, 0.68, { fill: COL.brand, fillT: 88, align: "left", margin: 10 }, e),
+      panel(ctx, x0 + lw + cw + 2 * gap, y, cw, 0.68, { fill: COL.steel, fillT: 88, align: "left", margin: 10, color: i === 1 || i === 2 ? COL.red : COL.ink }, d),
     ];
     anim(ctx, "click", "wipeL", parts);
   }
@@ -466,7 +490,7 @@ startSection("Introduction");
   ]);
   // server
   const SX = 5.2, SY = 1.5, SW = 4.3, SH = 3.65;
-  const srv = panel(ctx, SX, SY, SW, SH, { fill: COL.violet, fillT: 86, valign: "top", align: "left", margin: 10 }, [
+  const srv = panel(ctx, SX, SY, SW, SH, { fill: COL.brand, fillT: 86, valign: "top", align: "left", margin: 10 }, [
     { text: "RUDRM server", options: { bold: true, fontSize: 18, fontFace: "Cambria", breakLine: true } },
     { text: "Nuxt 4 / Nitro on Node 24, mTLS on :8443", options: { fontSize: 13, color: COL.muted } },
   ]);
@@ -485,8 +509,8 @@ startSection("Introduction");
   anim(ctx, "click", "fade", [pg, rf, arrow(ctx, 9.5, 2.375, 10.4, 2.375, { both: true }), arrow(ctx, 9.5, 3.875, 10.4, 3.875, { both: true })]);
   // browser
   const br = ep(1.5, 1.0, "Chrome / Edge viewer", "decrypts in a Web Worker");
-  const a1 = arrow(ctx, L + LW, 2.0, SX, 2.0, { color: COL.violet, both: true });
-  const l1 = text(ctx, "mTLS, PQ hybrid", { x: L + LW + 0.05, y: 1.62, w: 1.5, h: 0.32, fontSize: 11, color: COL.violet, align: "center" });
+  const a1 = arrow(ctx, L + LW, 2.0, SX, 2.0, { color: COL.ink, both: true });
+  const l1 = text(ctx, "mTLS, PQ hybrid", { x: L + LW + 0.05, y: 1.62, w: 1.5, h: 0.32, fontSize: 11, color: COL.ink, align: "center" });
   anim(ctx, "click", "wipeL", [br, a1, l1]);
   // extension + agent
   const ex = ep(2.95, 0.75, "MV3 extension", "Tier E only");
@@ -494,8 +518,8 @@ startSection("Introduction");
   const a2 = arrow(ctx, L + 1.5, 2.5, L + 1.5, 2.95, { both: true });
   const a3 = arrow(ctx, L + 1.5, 3.7, L + 1.5, 4.15, { both: true });
   const l3 = text(ctx, "native messaging", { x: L + 1.6, y: 3.77, w: 1.4, h: 0.3, fontSize: 11, color: COL.muted });
-  const a4 = arrow(ctx, L + LW, 4.65, SX, 4.65, { color: COL.violet, both: true });
-  const l4 = text(ctx, "device-signed HTTPS", { x: L + LW + 0.05, y: 4.27, w: 1.5, h: 0.32, fontSize: 11, color: COL.violet, align: "center" });
+  const a4 = arrow(ctx, L + LW, 4.65, SX, 4.65, { color: COL.ink, both: true });
+  const l4 = text(ctx, "device-signed HTTPS", { x: L + LW + 0.05, y: 4.27, w: 1.5, h: 0.32, fontSize: 11, color: COL.ink, align: "center" });
   anim(ctx, "click", "wipeU", [ex, a2]);
   anim(ctx, "after", "wipeU", [ag, a3, l3, a4, l4]);
   // office
@@ -522,7 +546,7 @@ startSection("How it protects content");
  */
 function divider(num, title, sub, notes) {
   const ctx = newSlide("DIVIDER", null, notes, "push");
-  const n = text(ctx, num, { x: 0.8, y: 1.55, w: 2, h: 1.5, fontFace: "Cambria", fontSize: 96, bold: true, color: COL.amber, valign: "bottom" });
+  const n = text(ctx, num, { x: 0.8, y: 1.55, w: 2, h: 1.5, fontFace: "Cambria", fontSize: 96, bold: true, color: COL.brand, valign: "bottom" });
   ctx.s.addText(title, { placeholder: "title" });
   ctx.s.addText(sub, { placeholder: "body" });
   anim(ctx, "after", "zoom", n, { delay: 150, dur: 600 });
@@ -544,17 +568,17 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
     ["Lease key delivery", "ML-KEM-768 + HKDF-SHA-384", "pq", "per lease, to a key made in the client"],
     ["Licenses, clip grants, tokens", "ML-DSA-65", "pq", "compact signed tokens"],
   ];
-  const fills = { pq: COL.violet, classical: COL.blue, sym: COL.muted };
+  const fills = { pq: COL.brand, classical: COL.steel, sym: COL.night };
   for (let i = 0; i < rows.length; i++) {
     const y = 1.5 + i * 0.64;
     const [what, alg, kind, why] = rows[i];
     anim(ctx, i === 0 ? "click" : "after", "wipeL", [
       text(ctx, what, { x: 0.6, y, w: 3.7, h: 0.52, fontSize: 16, bold: true, valign: "middle" }),
-      panel(ctx, 4.4, y + 0.04, 3.55, 0.46, { fill: fills[kind], color: COL.paper, fontFace: MONO, fontSize: 14, r: 0.23 }, alg),
+      panel(ctx, 4.4, y + 0.04, 3.55, 0.46, { fill: fills[kind], color: kind === "pq" ? COL.ink : COL.paper, fontFace: MONO, fontSize: 14, r: 0.23 }, alg),
       text(ctx, why, { x: 8.2, y, w: 4.55, h: 0.52, fontSize: 15, color: COL.muted, valign: "middle" }),
     ], { delay: i === 0 ? 0 : 60, dur: 400 });
   }
-  const legend = [["post-quantum", COL.violet], ["classical", COL.blue], ["symmetric", COL.muted]];
+  const legend = [["post-quantum", COL.brand], ["classical", COL.steel], ["symmetric", COL.night]];
   const lg = legend.flatMap(([label, fill], i) => [
     panel(ctx, 0.6 + i * 2.2, 6.25, 0.28, 0.28, { fill, r: 0.14 }),
     text(ctx, label, { x: 0.98 + i * 2.2, y: 6.22, w: 1.7, h: 0.34, fontSize: 14, color: COL.muted, valign: "middle" }),
@@ -584,8 +608,8 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
     const lines = leaves.map((_, i) => arrow(ctx, x + 1.3, 3.1, x + i * 0.9 + 0.41, 3.55, { noHead: true, width: 1 }));
     return [root, a, mid, ...lines, ...ls];
   };
-  anim(ctx, "after", "fade", tree(0.6, "Classical root", COL.blue, ["alice", "bob", "carol"]), { delay: 200 });
-  anim(ctx, "after", "fade", tree(3.55, "Post-quantum root", COL.violet, ["license", "OCSP"]));
+  anim(ctx, "after", "fade", tree(0.6, "Classical root", COL.steel, ["alice", "bob", "carol"]), { delay: 200 });
+  anim(ctx, "after", "fade", tree(3.55, "Post-quantum root", COL.brand, ["license", "OCSP"]));
   const cap = text(ctx, "ECDSA P-384 for browsers; ML-DSA-65 for license signing. Both issue CRLs.", { x: 0.6, y: 4.3, w: 5.6, h: 0.7, fontSize: 14, color: COL.muted });
   anim(ctx, "with", "fade", cap);
   const checks = [
@@ -618,7 +642,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
     { text: "Upload", options: { bold: true, fontSize: 17, fontFace: "Cambria", breakLine: true } },
     { text: "text, image, or a document with both", options: { fontSize: 14, color: COL.muted } },
   ]);
-  const docIcon = await icon(ctx, "LuFileText", 1.3, 3.45, 0.9, HEX.violet);
+  const docIcon = await icon(ctx, "LuFileText", 1.3, 3.45, 0.9, HEX.ink);
   anim(ctx, "after", "fade", [doc, docIcon], { delay: 200 });
   const segs = ["Paragraph 1", "Paragraph 2", "Image tile 1", "Image tile 2"];
   /** Top of row i. Called by: this slide. */
@@ -669,7 +693,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
 {
   const ctx = newSlide("CONTENT", "A license is a signed promise, bound to a certificate",
     "To open an item, the viewer first asks for a license. It's a compact token, signed by the server's ML-DSA-65 license key. It names the person, the item, the tier and the rights for that tier, and it carries the SHA-256 fingerprint of the certificate that asked for it. Every later lease request must come over a connection presenting that same certificate, so a stolen license is useless. For Tier E, the request must also carry a fresh attestation token from an enrolled, active device. Devices belong to no one: any enrolled person can use any enrolled device.");
-  const parts = [["header", COL.muted, 2.0], ["payload", COL.violet, 6.6], ["ML-DSA-65 signature", COL.night, 3.3]];
+  const parts = [["header", COL.muted, 2.0], ["payload", COL.brand, 6.6], ["ML-DSA-65 signature", COL.night, 3.3]];
   let x = 0.6;
   const chipIds = [];
   for (const [label, fill, w] of parts) {
@@ -684,12 +708,12 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
     ["bound to", "SHA-256 of bob's certificate (cnf x5t#S256)"],
     ["expires", "the item's window, or sooner"],
   ];
-  const fp = panel(ctx, 2.7, 2.45, 6.6, 3.15, { fill: COL.violet, fillT: 90 });
+  const fp = panel(ctx, 2.7, 2.45, 6.6, 3.15, { fill: COL.brand, fillT: 90 });
   anim(ctx, "click", "fade", fp);
   for (let i = 0; i < fields.length; i++) {
     const y = 2.65 + i * 0.56;
     anim(ctx, "after", "fade", [
-      text(ctx, fields[i][0], { x: 2.95, y, w: 1.4, h: 0.45, fontFace: MONO, fontSize: 14, color: COL.violet, bold: true }),
+      text(ctx, fields[i][0], { x: 2.95, y, w: 1.4, h: 0.45, fontFace: MONO, fontSize: 14, color: COL.ink, bold: true }),
       text(ctx, fields[i][1], { x: 4.4, y, w: 4.8, h: 0.45, fontSize: 15, color: i === 3 ? COL.night : COL.ink, bold: i === 3 }),
     ], { delay: 50, dur: 300 });
   }
@@ -701,7 +725,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
   for (let i = 0; i < cards.length; i++) {
     const y = 2.45 + i * 1.08;
     anim(ctx, i === 0 ? "click" : "after", "wipeR", [
-      await badge(ctx, cards[i][0], 9.6, y + 0.1, 0.6, i === 2 ? COL.green : COL.violet),
+      await badge(ctx, cards[i][0], 9.6, y + 0.1, 0.6, i === 2 ? COL.green : COL.brand),
       text(ctx, [
         { text: cards[i][1], options: { bold: true, fontSize: 16, breakLine: true } },
         { text: cards[i][2], options: { fontSize: 13, color: COL.muted } },
@@ -718,14 +742,14 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
   const ctx = newSlide("CONTENT", "Keys arrive under ML-KEM and never leave the Worker",
     "A license alone holds no keys. The keys come in a lease. The viewer's Web Worker generates a fresh ML-KEM-768 key pair and sends the public key with the lease request. The server re-checks everything, encapsulates to that key, derives a wrapping key with HKDF-SHA-384 bound to the lease id, and wraps each segment key with AES-GCM. Only the Worker can decapsulate. Keys and plaintext stay in the Worker's memory, never on disk. Leases last minutes; the viewer renews at 80% of the lease, and each renewal re-checks everything from the database.");
   const wl = panel(ctx, 0.6, 1.5, 4.0, 0.55, { fill: COL.night, color: COL.paper, bold: true, fontSize: 16 }, "Decrypt Worker, in the browser");
-  const sl = panel(ctx, 8.73, 1.5, 4.0, 0.55, { fill: COL.violet, color: COL.paper, bold: true, fontSize: 16 }, "Server");
+  const sl = panel(ctx, 8.73, 1.5, 4.0, 0.55, { fill: COL.brand, color: COL.ink, bold: true, fontSize: 16 }, "Server");
   const lifeW = arrow(ctx, 2.6, 2.05, 2.6, 6.3, { noHead: true, dash: "dash", width: 1 });
   const lifeS = arrow(ctx, 10.73, 2.05, 10.73, 6.3, { noHead: true, dash: "dash", width: 1 });
   anim(ctx, "after", "fade", [wl, sl, lifeW, lifeS], { delay: 200 });
   /** One box of the lease exchange. Called by: this slide. */
   const step = (x, y, w, str, fill = COL.mist) => panel(ctx, x, y, w, 0.58, { fill, fontSize: 14, margin: 6 }, str);
   anim(ctx, "click", "fade", step(0.6, 2.3, 4.0, "Generate an ML-KEM-768 key pair"));
-  const r1 = arrow(ctx, 2.6, 3.25, 10.73, 3.25, { color: COL.violet, width: 2 });
+  const r1 = arrow(ctx, 2.6, 3.25, 10.73, 3.25, { color: COL.ink, width: 2 });
   const r1l = text(ctx, "POST /api/lease: public key, segment ids", { x: 4.8, y: 2.88, w: 4.0, h: 0.32, fontFace: MONO, fontSize: 13, align: "center" });
   anim(ctx, "click", "wipeL", [r1, r1l]);
   anim(ctx, "click", "fade", step(8.73, 3.5, 4.0, "Re-check license, certificate, window, access"));
@@ -762,7 +786,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
   for (let i = 0; i < items.length; i++) {
     const y = 1.45 + i * 0.82;
     anim(ctx, i === 0 ? "click" : "after", "wipeL", [
-      await badge(ctx, items[i][0], 6.8, y + 0.04, 0.56, COL.blue),
+      await badge(ctx, items[i][0], 6.8, y + 0.04, 0.56, COL.steel),
       text(ctx, [
         { text: items[i][1], options: { bold: true, fontSize: 16, breakLine: true } },
         { text: items[i][2], options: { fontSize: 13, color: COL.muted } },
@@ -780,7 +804,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
   anim(ctx, "after", "fade", open, { delay: 200 });
   const steps = [
     ["LuBan", COL.red, "The creator revokes", "One click in the console."],
-    ["LuRadio", COL.violet, "The server pushes it", "Over the event stream the page already has open."],
+    ["LuRadio", COL.brand, "The server pushes it", "Over the event stream the page already has open."],
     ["LuEyeOff", COL.night, "The page blanks", "The Worker drops every key and plaintext, then stops."],
   ];
   for (let i = 0; i < steps.length; i++) {
@@ -808,15 +832,15 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
 {
   const ctx = newSlide("CONTENT", "A share can never be wider than its source",
     "Two different grants exist. Addressing is the creator's own: at creation they pick recipients and, per recipient, tiers and key lifetime. Sharing is a recipient passing access on, and it is always bounded by the sharer's own access: their tiers, their range of segments, their window. So bob, who was addressed for tier D, can share paragraphs one and two with carol until Friday, but never more than he has. And when bob loses access, carol's share is revoked with it, automatically. When access simply times out, the person can ask the item's creator for more time from their inbox; the creator approves a new end date for that one person on the Requests page, and nobody else's access changes.");
-  const outer = panel(ctx, 0.6, 1.5, 6.6, 4.65, { fill: COL.violet, fillT: 90, valign: "top", align: "left", margin: 12 }, [
+  const outer = panel(ctx, 0.6, 1.5, 6.6, 4.65, { fill: COL.brand, fillT: 90, valign: "top", align: "left", margin: 12 }, [
     { text: "The item", options: { bold: true, fontSize: 17, breakLine: true } },
     { text: "creator's rules: tiers E and D, viewable until Jan 7", options: { fontSize: 13, color: COL.muted } },
   ]);
-  const mid = panel(ctx, 1.1, 2.55, 5.6, 3.1, { fill: COL.blue, fillT: 85, valign: "top", align: "left", margin: 12 }, [
+  const mid = panel(ctx, 1.1, 2.55, 5.6, 3.1, { fill: COL.steel, fillT: 85, valign: "top", align: "left", margin: 12 }, [
     { text: "Bob, addressed by the creator", options: { bold: true, fontSize: 17, breakLine: true } },
     { text: "tier D, 10-minute keys", options: { fontSize: 13, color: COL.muted } },
   ]);
-  const inner = panel(ctx, 1.6, 3.6, 4.6, 1.4, { fill: COL.paper, line: COL.blue, valign: "top", align: "left", margin: 12 }, [
+  const inner = panel(ctx, 1.6, 3.6, 4.6, 1.4, { fill: COL.paper, line: COL.steel, valign: "top", align: "left", margin: 12 }, [
     { text: "Carol, through bob's share", options: { bold: true, fontSize: 17, breakLine: true } },
     { text: "paragraphs 1 and 2, tier D, until Friday", options: { fontSize: 13, color: COL.muted } },
   ]);
@@ -892,13 +916,13 @@ divider("2", "Endpoints and operations", "Managed devices, Office, the console, 
   const ctx = newSlide("CONTENT", "Tier E: the device proves itself, Windows blocks capture",
     "On a managed machine, a Windows service holds the ML-DSA-65 device key, sealed by the machine's TPM, and signs beside it with a key that never leaves the TPM. To prove itself, rudrm-agent gets a single-use nonce from the server, signs it, and receives a signed attestation token that lasts five minutes. A Tier E license, and every Tier E lease to a browser, needs such a token for an enrolled device. With TPM attestation, required by default, the server also verifies the TPM maker's certificate chain and a quote of how the machine booted. Each Tier E lease is also signed by that device over a fresh ML-KEM key whose private half stays in the agent, so the page only ever receives plaintext, never a key. Device authentication happens at the application layer because the Rust TLS library can't present an ML-DSA client certificate yet. On screen, protected windows are marked with Windows' exclude-from-capture display affinity, so screenshots and recordings leave them out. Windows only lets a process do this to its own windows, which a browser tab isn't. So Tier E content opens in rudrm-agent's protected viewer: the agent's own window, hosting the same viewer page in WebView2. In the browser, the extension's only job is to open that window. Word and PowerPoint protect their own windows. A phone camera still works.");
   const ag = panel(ctx, 0.6, 1.5, 2.6, 0.55, { fill: COL.night, color: COL.paper, bold: true, fontSize: 15 }, "rudrm-agent");
-  const sv = panel(ctx, 4.4, 1.5, 2.6, 0.55, { fill: COL.violet, color: COL.paper, bold: true, fontSize: 15 }, "Server");
+  const sv = panel(ctx, 4.4, 1.5, 2.6, 0.55, { fill: COL.brand, color: COL.ink, bold: true, fontSize: 15 }, "Server");
   const l1 = arrow(ctx, 1.9, 2.05, 1.9, 5.6, { noHead: true, dash: "dash", width: 1 });
   const l2 = arrow(ctx, 5.7, 2.05, 5.7, 5.6, { noHead: true, dash: "dash", width: 1 });
   anim(ctx, "after", "fade", [ag, sv, l1, l2], { delay: 200 });
   const msgs = [
     [5.7, 1.9, "single-use nonce, 60 s", COL.muted],
-    [1.9, 5.7, "nonce signed by the device: ML-DSA + TPM key", COL.violet],
+    [1.9, 5.7, "nonce signed by the device: ML-DSA + TPM key", COL.brand],
     [5.7, 1.9, "attestation token, 5 minutes", COL.green],
   ];
   for (let i = 0; i < msgs.length; i++) {
@@ -948,8 +972,8 @@ divider("2", "Endpoints and operations", "Managed devices, Office, the console, 
   for (let i = 0; i < steps.length; i++) {
     const { x, y } = pos(i);
     const parts = [
-      panel(ctx, x, y, 3.75, 1.6, { fill: i >= 3 ? COL.violet : COL.blue, fillT: 88 }),
-      await badge(ctx, steps[i][0], x + 0.25, y + 0.3, 0.62, i >= 3 ? COL.violet : COL.blue),
+      panel(ctx, x, y, 3.75, 1.6, { fill: i >= 3 ? COL.brand : COL.steel, fillT: 88 }),
+      await badge(ctx, steps[i][0], x + 0.25, y + 0.3, 0.62, i >= 3 ? COL.brand : COL.steel),
       text(ctx, [
         { text: steps[i][1], options: { bold: true, fontSize: 17, breakLine: true } },
         { text: steps[i][2], options: { fontSize: 14, color: COL.muted } },
@@ -980,7 +1004,7 @@ divider("2", "Endpoints and operations", "Managed devices, Office, the console, 
   for (let i = 0; i < items.length; i++) {
     const y = 1.55 + i * 1.2;
     anim(ctx, "click", "wipeL", [
-      await badge(ctx, items[i][0], 7.5, y, 0.62, COL.violet),
+      await badge(ctx, items[i][0], 7.5, y, 0.62, COL.brand),
       text(ctx, [
         { text: items[i][1], options: { bold: true, fontSize: 18, breakLine: true } },
         { text: items[i][2], options: { fontSize: 15, color: COL.muted } },
@@ -1004,7 +1028,7 @@ divider("2", "Endpoints and operations", "Managed devices, Office, the console, 
     const [ic, head, lines, foot] = tiles[i];
     anim(ctx, i === 0 ? "after" : "click", "wipeU", [
       panel(ctx, x, 1.5, 2.9, 4.75, { fill: COL.mist }),
-      await badge(ctx, ic, x + 0.25, 1.8, 0.75, COL.violet),
+      await badge(ctx, ic, x + 0.25, 1.8, 0.75, COL.brand),
       text(ctx, head, { x: x + 0.25, y: 2.75, w: 2.5, h: 0.55, fontSize: 18, bold: true, fontFace: "Cambria" }),
       text(ctx, lines.map((l, j) => ({ text: l, options: { bullet: true, breakLine: j < lines.length - 1 } })), { x: x + 0.25, y: 3.35, w: 2.5, h: 1.95, fontSize: 13, paraSpaceAfter: 6 }),
       text(ctx, foot, { x: x + 0.25, y: 5.4, w: 2.5, h: 0.75, fontSize: 12, color: COL.muted, italic: true }),
@@ -1020,8 +1044,8 @@ divider("2", "Endpoints and operations", "Managed devices, Office, the console, 
     { text: head, options: { bold: true, fontSize: 16, breakLine: true } },
     { text: sub, options: { fontSize: 12, color: COL.muted } },
   ]);
-  const metrics = box(0.6, 1.7, "Server metrics", "Own port, never published; no names", COL.violet);
-  const audit = box(0.6, 3.25, "Audit log", "Hash-chained rows in Postgres", COL.blue);
+  const metrics = box(0.6, 1.7, "Server metrics", "Own port, never published; no names", COL.brand);
+  const audit = box(0.6, 3.25, "Audit log", "Hash-chained rows in Postgres", COL.steel);
   const logs = box(0.6, 4.8, "Container logs", "Server and services", COL.night);
   const vector = box(5.0, 3.25, "Vector", "Collects; audit only when acknowledged", COL.amber);
   const os = box(9.4, 3.25, "OpenSearch", "Dashboards and 13 alert monitors", COL.green);
@@ -1092,11 +1116,11 @@ await screenshotSlide("Alerts",
   const ctx = newSlide("CONTENT", "How it has been tested",
     "Testing ran against the real thing wherever it could. More than 300 API integration tests run against the live stack, each named after a row of the manual test plan. Playwright specs drive the viewer and the console in real Chrome and Edge, including the revocation and renewal checks, Tier E through the real extension and the agent's protected viewer with a screen-capture check, extension requests, and a hostile page attempting cross-site request forgery. Two scripts drive real Word and PowerPoint. The Rust agent's unit tests include a real capture-exclusion round trip on a real window. ML-KEM was shown to interoperate across three implementations: OpenSSL through Node on the server, noble in the browser, and RustCrypto in the agent. The threat model lists 53 findings: 23 are fixed, more are mitigated or accepted, and the rest are open or partly fixed.");
   const stats = [
-    ["300+", "API integration tests", COL.violet],
-    ["13", "browser specs in real Chrome and Edge", COL.blue],
-    ["2", "scripts in real Word and PowerPoint", COL.blue],
+    ["300+", "API integration tests", COL.brand],
+    ["13", "browser specs in real Chrome and Edge", COL.steel],
+    ["2", "scripts in real Word and PowerPoint", COL.steel],
     ["120", "Rust tests, incl. real capture exclusion", COL.night],
-    ["3", "ML-KEM implementations that interoperate", COL.violet],
+    ["3", "ML-KEM implementations that interoperate", COL.brand],
     ["23 of 53", "threat-model findings fixed outright", COL.red],
   ];
   for (let i = 0; i < stats.length; i++) {
@@ -1113,7 +1137,7 @@ await screenshotSlide("Alerts",
 // ---- divider 3
 startSection("Assessment");
 divider("3", "Assessment", "What it does well, what is still open, and what no DRM can do",
-  "Finally, an honest assessment: the system's real strengths, the weaknesses the threat-model review left open, and the limits that no rights-management system removes.");
+  "Finally, the assessment: what the system does well, the findings the threat-model review left open, and the limits that no rights-management system removes.");
 
 // ---- 19 strengths
 {
@@ -1141,7 +1165,7 @@ divider("3", "Assessment", "What it does well, what is still open, and what no D
 
 // ---- 20 weaknesses
 {
-  const ctx = newSlide("CONTENT", "Weaknesses still open",
+  const ctx = newSlide("CONTENT", "Open findings",
     "These are the open findings from the threat-model review, most serious first. The two that matter most are about trust in the endpoint and custody of the master key. On the endpoint, the device key is made in the TPM and held by a Windows service, and the server requires TPM attestation unless an administrator exempts a machine, but software running as the signed-in user can still use it, inject into Word, or read the content the protected viewer renders. The key-encryption and license-signing keys belong in a key server, which the setup script chooses: open-source OpenBao, or Eviden KMS over the KMIP standard. No hardware sits behind that server yet, and a setup made by hand without one keeps the key in a file on the server. Revocation pushes and device nonces now go through Postgres, but running two servers has not been tried. And Office can keep plaintext in AutoRecover or undo history. Certificate revocation, rate limiting and audit atomicity were fixed late in hardening, and so was a cross-site request forgery hole: a form on any website could make a signed-in browser share an item, because the browser presents its certificate like a cookie. It now refuses changes that don't come from its own pages.");
   const rows = [
     ["Medium", "T-15", "TPM attestation is required by default, but the device key is unsealed in memory while the service runs."],
@@ -1184,14 +1208,14 @@ divider("3", "Assessment", "What it does well, what is still open, and what no D
 // ---- 22 verdict
 {
   const ctx = newSlide("CLOSING", "Verdict and next steps",
-    "The verdict: the cryptographic core and the server-side policy are strong. Post-quantum protection is complete on the wire, keys are short-lived and memory-only, and revocation reaches open screens. The system is weakest where it has to trust an endpoint and in how it guards its own master key. The next steps, in order: prove TPM attestation on fleet PCs, put an HSM behind the new key server and add live OCSP, and code-sign the agent and MSI before re-running the full test plan.", "fade");
+    "The verdict: the cryptographic core and the server-side policy are strong. Post-quantum protection is complete on the wire, keys are short-lived and memory-only, and revocation reaches open screens. What is still open is mostly where it has to trust an endpoint, and how it guards its own master key. The next steps, in order: prove TPM attestation on fleet PCs, put an HSM behind the new key server and add live OCSP, and code-sign the agent and MSI before re-running the full test plan.", "fade");
   ctx.s.addText("Verdict and next steps", { placeholder: "title" });
   const v = text(ctx, [
-    { text: "Strong", options: { bold: true, color: COL.amber, fontSize: 22, fontFace: "Cambria", breakLine: true } },
+    { text: "Strong", options: { bold: true, color: COL.brand, fontSize: 22, fontFace: "Cambria", breakLine: true } },
     { text: "where cryptography and server-side policy decide: post-quantum on the wire, keys short-lived and in memory, revocation that reaches open screens.", options: { color: COL.paper, fontSize: 17, breakLine: true } },
     { text: " ", options: { fontSize: 10, breakLine: true } },
-    { text: "Weakest", options: { bold: true, color: COL.amber, fontSize: 22, fontFace: "Cambria", breakLine: true } },
-    { text: "where it must trust an endpoint (the signed-in user's own software) and guard its own master key.", options: { color: COL.paper, fontSize: 17 } },
+    { text: "Still open", options: { bold: true, color: COL.brand, fontSize: 22, fontFace: "Cambria", breakLine: true } },
+    { text: "trusting an endpoint (the signed-in user's own software) and guarding its own master key.", options: { color: COL.paper, fontSize: 17 } },
   ], { x: 0.8, y: 1.65, w: 5.3, h: 4.6 });
   anim(ctx, "after", "fade", v, { delay: 200, dur: 700 });
   const next = [
@@ -1199,12 +1223,12 @@ divider("3", "Assessment", "What it does well, what is still open, and what no D
     ["T-11, T-08", "An HSM behind the KMS; live OCSP checks"],
     ["Ops", "Code-sign the agent and MSI; re-run the test plan"],
   ];
-  const hdr = text(ctx, "Next, in order", { x: 6.9, y: 1.65, w: 5.6, h: 0.5, fontSize: 22, bold: true, fontFace: "Cambria", color: COL.amber });
+  const hdr = text(ctx, "Next, in order", { x: 6.9, y: 1.65, w: 5.6, h: 0.5, fontSize: 22, bold: true, fontFace: "Cambria", color: COL.brand });
   anim(ctx, "click", "fade", hdr);
   for (let i = 0; i < next.length; i++) {
     const y = 2.3 + i * 0.82;
     anim(ctx, "after", "wipeL", [
-      panel(ctx, 6.9, y, 0.5, 0.5, { fill: COL.amber, color: COL.night, bold: true, fontSize: 16, r: 0.25, margin: 0 }, String(i + 1)),
+      panel(ctx, 6.9, y, 0.5, 0.5, { fill: COL.brand, color: COL.ink, bold: true, fontSize: 16, r: 0.25, margin: 0 }, String(i + 1)),
       text(ctx, [
         { text: next[i][1], options: { color: COL.paper, fontSize: 16, breakLine: true } },
         { text: next[i][0], options: { color: COL.mist, fontSize: 12, fontFace: MONO } },
