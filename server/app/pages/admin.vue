@@ -27,7 +27,14 @@
 const session = useSession();
 const toast = useToast();
 const confirm = useConfirm();
-const tab = ref("people");
+// The tab is in the URL (?tab=), so it can be linked to and Back moves between tabs.
+const TABS = ["people", "devices", "revocations", "leaks", "audit"];
+const route = useRoute();
+const router = useRouter();
+const tab = computed({
+  get: () => (TABS.includes(route.query.tab as string) ? (route.query.tab as string) : "people"),
+  set: (v) => void router.push({ query: { ...route.query, tab: v } }),
+});
 
 const users = ref<any[] | null>(null);
 const revs = ref<any[] | null>(null);
@@ -256,7 +263,7 @@ const isSelf = (u: any) => session.value?.signedIn && session.value.email === u.
 /**
  * Walk the audit hash chain server-side (`GET /api/admin/audit/verify`) and
  * show whether it is intact or where it first broke.
- * Called by: Vue, on click of Check the chain.
+ * Called by: Vue, on click of Verify audit log integrity.
  */
 async function runVerify() {
   verify.value = null;
@@ -395,7 +402,7 @@ const detailText = (d: unknown) => JSON.stringify(d);
 
         <TabPanel value="audit">
           <div class="verify">
-            <Button label="Check the chain" severity="secondary" @click="runVerify" />
+            <Button label="Verify audit log integrity" severity="secondary" @click="runVerify" />
             <p v-if="verify && verify.ok" class="pq-ok" role="status">Intact: all {{ verify.rowsChecked }} entries link up and match their hashes.</p>
             <p v-else-if="verify" class="pq-error" role="alert">
               Broken at entry {{ verify.brokenAtId }}: {{ verify.reason }}. Someone changed or removed audit history.

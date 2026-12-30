@@ -227,7 +227,7 @@ test('P8-20 to P8-34 the console, from creating an item to removing a person', a
     ).toBeVisible();
     await shot(alice, testInfo, '07-admin-people');
     await alice.getByRole('tab', { name: 'Audit log' }).click();
-    await alice.getByRole('button', { name: 'Check the chain' }).click();
+    await alice.getByRole('button', { name: 'Verify audit log integrity' }).click();
     // The page must give a verdict; whether the chain is intact is the API
     // suite's job (P8-18/P8-19), since a dev DB can carry an old break.
     await expect(

@@ -235,7 +235,7 @@ try {
   await alice.getByRole("cell", { name: new RegExp(emails.carol().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }).waitFor();
   await shot(alice, "07-admin-people");
   await alice.getByRole("tab", { name: "Audit log" }).click();
-  await alice.getByRole("button", { name: "Check the chain" }).click();
+  await alice.getByRole("button", { name: "Verify audit log integrity" }).click();
   // The page must give a verdict; whether the chain is intact is the API
   // suite's job (P8-18/P8-19), since a dev DB can carry an old break.
   const verdict = alice.getByText(/(Intact: all \d+ entries|Broken at entry \d+)/);
