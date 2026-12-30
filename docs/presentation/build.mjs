@@ -381,7 +381,7 @@ startSection("Introduction");
   const ctx = newSlide("TITLE", null,
     "RUDRM lets readers do their work with protected text and images — read, ask for more time, share a part, clip, or ask to print — inside rules the creator sets, and keeps the creator aware of every ask. Anything that crosses the network is protected with post-quantum cryptography. This deck covers how it works, how it was tested, and an honest look at its strengths and weaknesses.");
   ctx.s.addText("RUDRM", { placeholder: "title" });
-  ctx.s.addText("Reasonable Use Digital Rights Management (roo-drum): text and images, built for the post-quantum era", { placeholder: "body" });
+  ctx.s.addText("Reasonable Use Digital Rights Management (roo dee-ar-em): text and images, built for the post-quantum era", { placeholder: "body" });
   const t = text(ctx, "How it works, how it was tested, and where it is still weak", { x: 0.8, y: 4.75, w: 9, h: 0.45, fontSize: 18, color: COL.amber });
   const d = text(ctx, "December 2026", { x: 0.8, y: 6.55, w: 4, h: 0.35, fontSize: 14, color: COL.mist });
   anim(ctx, "after", "fade", t, { delay: 300, dur: 700 });

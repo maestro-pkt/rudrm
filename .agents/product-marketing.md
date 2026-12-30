@@ -8,7 +8,7 @@
 > nothing there is a quote from a real user.
 
 ## Product Overview
-**One-liner:** RUDRM (*roo-drum*) is open-source, post-quantum rights management for text and images: readers can read, ask for more time, share a part, clip, or ask to print — within the rules the creator set — and the creator sees each ask and decides. Revocation exists when it's needed, but it isn't the point.
+**One-liner:** RUDRM (*roo dee-ar-em*) is open-source, post-quantum rights management for text and images: readers can read, ask for more time, share a part, clip, or ask to print — within the rules the creator set — and the creator sees each ask and decides. Revocation exists when it's needed, but it isn't the point.
 **What it does:** A creator writes or uploads text, images or mixed documents, addresses them to named people, and sets per-person rules (which devices, how long, whether they may share a part, clip it into Word or PowerPoint, or ask to print). Readers view in an ordinary Chrome or Edge, or, on managed Windows machines, in a capture-protected viewer, and can ask for more time, share a part within their own access, or request a print. Every key crosses the wire under post-quantum cryptography, licenses are bound to the reader's certificate, and — when the creator has to — revocation blanks screens that are already open.
 **Product category:** Document / information rights management (DRM, IRM, "secure document sharing"). Searchers use: "document DRM", "information rights management", "secure document viewer", "self-hosted DRM", "post-quantum encryption for documents".
 **Product type:** Self-hosted open-source software: a Nuxt/Node server, a Rust Windows agent, a browser extension and Office add-ins.
@@ -135,7 +135,7 @@
 - Errors: what happened and what to do ("This item is closed. Ask the sender if you need it again.").
 - Sales: n/a (open source); for evaluations, lead with the threat model.
 - Social: build-in-public: what was tested, what broke, what's still open.
-**Terms we own:** reasonable use, lease, roo-drum.
+**Terms we own:** reasonable use, lease, roo dee-ar-em.
 **Never use (and why):** "unbreakable" / "leak-proof" (false), "quantum-proof" (overclaim), "military-grade" (meaningless), "redrum" (the name's origin; not the brand).
 
 ## Proof Points
@@ -165,9 +165,10 @@ within weeks. Verify current numbers in the repo before quoting any):**
 *Decisions and tested lessons. Newest first. Keep it to about 20 active entries.*
 | Date | Learning | Evidence | Applies to | Status |
 |------|----------|----------|------------|--------|
+| 2026-12-30 | Name is RUDRM, said "roo dee-ar-em": RU as "roo", then the letters D-R-M. Show the pronunciation wherever the name first appears | Maintainer decision: dislikes "drum"; DRM is already said as letters | Copy, README, deck, social | active |
 | 2026-12-12 | Apache-2.0; free only, never paid support or hosting; public in January 2027; no numeric goal; hosted demo and one-command install planned; external security review undecided | Maintainer decisions | All marketing skills; launch timing | active |
 | 2026-12-12 | Positioned as an open-source project (adoption and contributors), not a commercial product | Maintainer decision | All marketing skills | active |
-| 2026-12-12 | Name is RUDRM, said "roo-drum": Reasonable Use Digital Rights Management. Show the pronunciation wherever the name first appears | Maintainer decision; "rude-rum" misreading risk | Copy, README, deck, social | active |
+| 2026-12-12 | Name is RUDRM, said "roo-drum": Reasonable Use Digital Rights Management. Show the pronunciation wherever the name first appears | Maintainer decision; "rude-rum" misreading risk | Copy, README, deck, social | superseded 2026-12-30 |
 
 ## Changelog
 *Newest first. One line per revision: what changed and why.*

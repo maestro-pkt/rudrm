@@ -4,7 +4,7 @@
 
 The source is kept at <https://github.com/maestro-pkt/rudrm>.
 
-**RUDRM** (*roo-drum*): **R**easonable **U**se **D**igital **R**ights **M**anagement.
+**RUDRM** (*roo dee-ar-em*: say RU as "roo"): **R**easonable **U**se **D**igital **R**ights **M**anagement.
 
 RUDRM lets the person who writes something decide who may read it, for how long, and whether they may
 share, copy or print it, and lets readers ask for more time, share a part, clip, or ask to print

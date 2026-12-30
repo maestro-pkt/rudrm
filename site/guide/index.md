@@ -1,6 +1,6 @@
 # What RUDRM is
 
-**RUDRM** (*roo-drum*): **R**easonable **U**se **D**igital **R**ights **M**anagement.
+**RUDRM** (*roo dee-ar-em*: say RU as "roo"): **R**easonable **U**se **D**igital **R**ights **M**anagement.
 
 A digital-rights-management system for text and images, with post-quantum cryptography and mutual-TLS
 authentication against your own PKI (a throwaway test PKI for development, your company CA for real use). A creator restricts who may view, copy, and share an item; readers can ask for more time, share a part, clip, or ask to print within those rules, and the creator decides each ask.
