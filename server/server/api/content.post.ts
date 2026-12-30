@@ -23,7 +23,7 @@ import {
 import { segmentImage, segmentText } from "../utils/segmenting";
 import { DocumentError, segmentDocument } from "../utils/document";
 import { publish } from "../utils/events";
-import { putObject } from "../utils/s3";
+import { deleteObject, putObject } from "../utils/s3";
 import { canBeAddressed } from "../utils/recipients";
 import { validateMetadata } from "../utils/metadata";
 
@@ -287,20 +287,35 @@ export default defineEventHandler(async (event) => {
 
   // Encrypt and upload every segment first, then write all the rows and the
   // audit entry in one transaction (threat model T-13). A failure before the
-  // commit leaves at most unreferenced ciphertext in the object store, never
-  // a half-created item or one without its audit entry.
+  // commit never leaves a half-created item or one without its audit entry,
+  // and the blobs already uploaded are deleted: with no row, nothing would
+  // count them against the quota (T-31).
   const contentId = randomUUID();
+  const uploaded: string[] = [];
+  const discard = async (err: unknown): Promise<never> => {
+    // A commit whose answer was lost must keep its blobs; so must an unreachable database.
+    const kept = await db.select({ id: content.id }).from(content).where(eq(content.id, contentId))
+      .then((rows) => rows.length > 0, () => true);
+    if (!kept) await Promise.allSettled(uploaded.map((key) => deleteObject(key)));
+    throw err;
+  };
   // A long script is thousands of segments: a batch at a time, so neither the key server nor the
   // object store gets them all at once.
   const encrypted: (PlainSegment & { blob: Buffer; wrappedDek: string; objectKey: string })[] = [];
   for (let from = 0; from < plainSegments.length; from += 32) {
-    encrypted.push(...await Promise.all(plainSegments.slice(from, from + 32).map(async (seg, i) => {
+    // allSettled, so that no upload is still running when a failure is cleaned up
+    const batch = await Promise.allSettled(plainSegments.slice(from, from + 32).map(async (seg, i) => {
       const { blob, dek } = encryptSegment(seg.buffer);
       const objectKey = `content/${contentId}/segments/${from + i}`;
       const wrappedDek = await wrapKey(dek);
+      uploaded.push(objectKey);
       await putObject(objectKey, blob);
       return { ...seg, blob, wrappedDek, objectKey };
-    })));
+    }));
+    for (const result of batch) {
+      if (result.status === "rejected") await discard(result.reason);
+      else encrypted.push(result.value);
+    }
   }
 
   const { contentRow, segmentSummaries } = await db.transaction(async (tx) => {
@@ -384,7 +399,7 @@ export default defineEventHandler(async (event) => {
       recipientCount: recipientInputs.length,
     }, tx);
     return { contentRow: row, segmentSummaries: summaries };
-  });
+  }).catch(discard);
 
   if (draft) for (const p of draftReaders) publish(p, { type: "draft", draftId: draft.id, gone: true });
   for (const r of recipientInputs) publish(r.userId, { type: "new-content", contentId });

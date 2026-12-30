@@ -122,3 +122,26 @@ describe("P2 metadata", () => {
     expectStatus(await http("alice", "POST", "/api/content", body([{ tag: "a", value: "x".repeat(1001) }])), 400);
   });
 });
+
+describe("P2 failed creation", () => {
+  it.skipIf(!dockerAvailable())("P2-23 a creation the database refuses leaves no blobs behind (T-31)", async () => {
+    // Read from RustFS's disk, and only inside folders that appear during the test: listing or
+    // counting a well-used test bucket takes minutes.
+    const rustfs = (script: string) =>
+      execFileSync("docker", ["exec", CONTAINERS.rustfs, "sh", "-c", `cd /data/drm-content/content && ${script}`], { encoding: "utf8" })
+        .split("\n").filter(Boolean);
+    const folders = () => rustfs("ls");
+    const blobs = (names: string[]) => (names.length ? rustfs(`find ${names.join(" ")} -name xl.meta`).length : 0);
+    const added = (since: string[]) => folders().filter((f) => !since.includes(f));
+    const body = fixture("text-basic.json", { title: "refused" });
+
+    const start = folders();
+    expectStatus(await http("alice", "POST", "/api/content", body), 200);
+    expect(blobs(added(start))).toBe(4); // the control: stored blobs are seen
+    const before = folders();
+    // The same tier twice breaks the policies' unique index, after the segments are uploaded.
+    const res = await http("alice", "POST", "/api/content", { ...body, policies: [{ tier: "D" }, { tier: "D" }] });
+    expectStatus(res, 500);
+    expect(blobs(added(before))).toBe(0);
+  }, 120_000);
+});
