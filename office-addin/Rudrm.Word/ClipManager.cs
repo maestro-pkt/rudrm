@@ -1000,6 +1000,7 @@ namespace Rudrm.WordAddIn
         /// <remarks>Called by: KeepInside(), Revert() and StripAll().</remarks>
         private static void RemoveLeftovers(DocState st)
         {
+            var removed = st.Leftovers.Count > 0;
             foreach (var r in st.Leftovers.ToList())
             {
                 var regions = r.ContentControls.Cast<Word.ContentControl>().Where(IsOurs).ToList();
@@ -1011,6 +1012,8 @@ namespace Rudrm.WordAddIn
                     throw new InvalidOperationException("Word didn't delete protected content outside its region");
                 st.Leftovers.Remove(r);
             }
+            // Or Ctrl+Z would bring it back, with no region around it.
+            if (removed) ClearUndo(st.Doc);
         }
 
         /// <summary>

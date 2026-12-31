@@ -362,6 +362,14 @@ internal static class LayoutCheck
             Check("P7-113 content without its region is deleted within seconds", !doc.Content.Text.Contains("RUDRMSECRETTEXT") && doc.Tables.Count == 0);
 
             manager.InsertCopy("layout-9");
+            region().LockContents = false;
+            region().LockContentControl = false;
+            region().Delete(false);
+            Wait(() => !doc.Content.Text.Contains("RUDRMSECRETTEXT"), 14);
+            for (var i = 0; i < 20 && doc.Undo(); i++) { }
+            Check("P7-113 undo doesn't bring deleted content back", !doc.Content.Text.Contains("RUDRMSECRETTEXT"));
+
+            manager.InsertCopy("layout-9");
             region().LockContentControl = false;
             region().LockContents = false;
             region().Delete(true); // the person removes the whole clip: nothing to clean up
