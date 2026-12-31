@@ -79,6 +79,8 @@ export default defineEventHandler(async (event) => {
   if (now < contentRow.notBefore || now > contentRow.notAfter) fail(403, "content is outside its access window");
   const access = await getEffectiveAccess(contentRow, grant.userId);
   if (!access || !access.allowedTiers.includes(grant.tier)) fail(403, "tier no longer allowed for this content");
+  // The range was chosen by paragraph number on the text as it was then.
+  if (grant.contentVersion !== contentRow.version) fail(409, "the item has a newer version; copy it again from the viewer");
   const [policyRow] = await db
     .select()
     .from(policies)

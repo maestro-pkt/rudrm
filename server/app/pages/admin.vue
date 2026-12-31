@@ -296,6 +296,7 @@ const detailText = (d: unknown) => JSON.stringify(d);
       <TabList>
         <Tab value="people">People</Tab>
         <Tab value="devices">Devices</Tab>
+        <Tab value="invitations">Invitations</Tab>
         <Tab value="revocations">Revocations</Tab>
         <Tab value="leaks">Trace a leak</Tab>
         <Tab value="audit">Audit log</Tab>
@@ -383,6 +384,10 @@ const detailText = (d: unknown) => JSON.stringify(d);
 
         <TabPanel value="devices">
           <DeviceAdmin />
+        </TabPanel>
+        <TabPanel value="invitations">
+          <Invitations all />
+          <p class="pq-muted">Invitations are on when the server has mail settings and a list of domains.</p>
         </TabPanel>
         <TabPanel value="revocations">
           <p v-if="!revs" class="pq-muted">Loading…</p>

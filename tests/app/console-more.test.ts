@@ -271,7 +271,7 @@ describe("the layout", () => {
 
   it("offers what the person may do, and marks where they are", async () => {
     const vm = await open({ signedIn: true, canCreate: true, isAdmin: true });
-    expect(vm.links.map((l: any) => l.to)).toEqual(["/content", "/content/new", "/inbox", "/requests", "/certificate", "/admin"]);
+    expect(vm.links.map((l: any) => l.to)).toEqual(["/content", "/content/new", "/groups", "/inbox", "/requests", "/certificate", "/admin"]);
     app.route.path = "/content/abc";
     expect([vm.isCurrent("/content"), vm.isCurrent("/content/new")]).toEqual([true, false]);
     app.route.path = "/content/new";

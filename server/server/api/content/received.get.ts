@@ -4,7 +4,7 @@
 // addressed item could only be opened from its ID. Metadata only. Like the
 // share inbox, ended items stay listed with their state rather than
 // vanishing. Creator-deleted items are the exception: they're gone.
-import { and, count, desc, eq, isNull } from "drizzle-orm";
+import { and, count, desc, eq, isNull, ne } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { defineEventHandler } from "h3";
 import { db } from "../../db";
@@ -30,7 +30,8 @@ import { unopenedContentIds } from "../../utils/unopened";
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const { limit, offset } = pageParams(event);
-  const mine = eq(contentRecipients.userId, caller.userId);
+  // A held item isn't theirs to see until it is released.
+  const mine = and(eq(contentRecipients.userId, caller.userId), ne(content.status, "draft"));
   const creator = alias(users, "creator");
   const rows = await db
     .select({

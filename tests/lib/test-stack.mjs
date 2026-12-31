@@ -50,7 +50,7 @@ export const TEST_COMPOSE_FILES = [
 export const TEST_ENV_FILE = join(REPO, "deploy", "test.env");
 /** Guard mode (DRM_GUARDS=1): small T-31/T-32 limits for p9-rate-limit's live tests. */
 export const TEST_GUARDS_ENV_FILE = join(REPO, "deploy", "test-guards.env");
-export const TEST_SERVICES = ["nuxt-mtls", "postgres", "rustfs", "proxy", "ocsp-pq"];
+export const TEST_SERVICES = ["nuxt-mtls", "postgres", "rustfs", "proxy", "ocsp-pq", "mailsink"];
 export const TEST_PKI_OUT = join(REPO, "pki", "out-test");
 /** The test stack's container-state directory. Pinned here (never inherited) so the test
  *  stack cannot land in a developer's DRM_DATA_DIR; TEST_DATA_DIR overrides it. */

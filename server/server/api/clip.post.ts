@@ -119,7 +119,7 @@ export default defineEventHandler(async (event) => {
   // /api/clip/read, so there is no grant to sign or redeem.
   if (body.targetApp === "outlook") {
     await appendAudit("clip.granted", mtls.userId, body.contentId, { tier: body.tier, targetApp: body.targetApp, range });
-    return { ref: formatClipRef(body.contentId, range) };
+    return { ref: formatClipRef(body.contentId, range, contentRow.version) };
   }
 
   // The grant must be redeemed within REDEEM_WINDOW_MS, and never after the
@@ -149,6 +149,7 @@ export default defineEventHandler(async (event) => {
       userId: mtls.userId,
       targetApp: body.targetApp,
       tier: body.tier,
+      contentVersion: contentRow.version,
       rangeKind: range.kind,
       rangeStart: range.kind === "range" ? range.startIndex : null,
       rangeEnd: range.kind === "range" ? range.endIndex : null,

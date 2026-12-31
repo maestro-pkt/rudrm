@@ -1809,6 +1809,20 @@
     </ol>
   </section>
 
+  <!-- DIAGRAM 21 - scripts, readers and new versions (2026-12-31) -->
+  <section class="flow">
+    <p class="flow-eyebrow">21 / integration</p>
+    <h2>Scripts, who has read it, and new versions</h2>
+    <ol>
+      <li>A script or the MCP server signs in with the person's own certificate, over mTLS. It checks addresses (<code>POST /api/recipients/check</code>) and sends content (<code>POST /api/content</code>), held if a person should look first, with an <code>externalRef</code> so a retry makes no second item. Naming a group copies its members into the item's recipients.</li>
+      <li>The creator releases a held item; recipients are told over <code>/api/events</code>.</li>
+      <li>A reader opens it: license and lease as above. The creator is told of the first opening. While it is on screen the viewer reports the parts seen (<code>POST /api/content/:id/reading</code>), checked against the live lease.</li>
+      <li>The creator reads the answer: <code>GET /api/content/:id/readers</code>.</li>
+      <li>Someone with a certificate but no account is invited (<code>POST /api/invitations</code>): the server mails a link to itself. On their first visit, mTLS finds the certificate unknown, matches its address to a waiting invitation, adds them (receive only) and addresses the waiting items.</li>
+      <li>A new version (<code>PUT /api/content/:id/body</code>): the server splits and encrypts it, then in one transaction swaps the segments, revokes every live license, renumbers or revokes paragraph shares and declines print requests. Open viewers get the revoke, recipients are told the item changed, and an older clip or email reference is refused.</li>
+    </ol>
+  </section>
+
   <footer>
     Generated alongside the RUDRM build. Source: <code>docs/message-flows.html</code> in the repo
     — update both when the flows it describes change.

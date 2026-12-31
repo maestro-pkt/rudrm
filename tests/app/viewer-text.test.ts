@@ -111,7 +111,7 @@ describe("the event stream", () => {
     draftListeners.clear();
     expect(heard).toEqual(["reconnected", { draftId: "d", gone: true }]);
     expect([useUnopened().value, useDraftInvites().value, usePendingRequests().value]).toEqual([2, 3, 4]);
-    expect(useDrmEvents().value).toEqual({ requests: 1, decided: 1, printRequests: 3, inbox: 1 });
+    expect(useDrmEvents().value).toEqual({ requests: 1, decided: 1, printRequests: 3, inbox: 1, opened: 0 });
     expect(app.toasts.map((t) => t.summary)).toEqual([
       "You were invited to co-write", "New item shared with you", "Print without visible watermark approved", "Print declined",
     ]);

@@ -100,6 +100,9 @@ interface ContentMeta {
   /** Null for a document without pages, and for text and pictures. */
   pageSetup?: PageSetup | null;
   yourAllowedTiers?: string[];
+  isCreator?: boolean;
+  /** The server collects what is on screen, for the creator's "who has read it". */
+  readTracking?: boolean;
   id: string;
   title: string;
   contentType: "text" | "image" | "document";
@@ -148,6 +151,7 @@ let placeTimer: ReturnType<typeof setTimeout> | undefined;
 const decrypted = new Set<string>();
 const watermarkLabel = ref("");
 const hidden = ref(false);
+const readingNotice = ref(false);
 // "E" inside the protected viewer once rudrm-agent attests, else "D".
 const viewTier = ref<"E" | "D">("D");
 // True inside rudrm-agent's protected viewer (set on mount so server and
@@ -1172,6 +1176,59 @@ function onScroll() {
   placeTimer = setTimeout(savePlace, 1000);
 }
 
+// Who has read it (server utils/reading.ts): every few seconds, note which blocks are on screen
+// while the page is shown and focused, and send the total now and then. Only for the creator's
+// report, and only when the server collects it.
+const SAMPLE_SECONDS = 5;
+const REPORT_EVERY = 3; // samples
+const onScreen = new Map<number, number>();
+let samples = 0;
+let readingTimer: ReturnType<typeof setInterval> | undefined;
+
+/** Note what is on screen now. Called by: the timer startReading() sets. */
+function sampleReading() {
+  if (status.value !== "ready" || hidden.value || printing.value || document.hidden || !document.hasFocus()) return;
+  const blocks = contentMeta.value?.contentType === "image"
+    ? [{ index: -1, el: textBody?.querySelector<HTMLElement>(".pic") }]
+    : placedBlocks();
+  for (const b of blocks) {
+    const box = b.el?.getBoundingClientRect();
+    if (!box || box.bottom <= pinnedTop.value || box.top >= window.innerHeight) continue;
+    // A picture item is tiles: those whose part of it shows.
+    if (b.index < 0) {
+      const scale = box.height / (contentMeta.value!.imageHeight || box.height);
+      for (const t of contentMeta.value!.segments) {
+        const top = box.top + (t.tileTop ?? 0) * scale;
+        if (top + (t.tileHeight ?? 0) * scale > pinnedTop.value && top < window.innerHeight) {
+          onScreen.set(t.segmentIndex, (onScreen.get(t.segmentIndex) ?? 0) + SAMPLE_SECONDS);
+        }
+      }
+    } else onScreen.set(b.index, (onScreen.get(b.index) ?? 0) + SAMPLE_SECONDS);
+  }
+  if (++samples % REPORT_EVERY === 0) reportReading();
+}
+
+/** Send what has been noted. A report that fails is dropped: these are only figures. */
+function reportReading() {
+  if (!onScreen.size) return;
+  const seen = [...onScreen].map(([segmentIndex, seconds]) => ({ segmentIndex, seconds }));
+  onScreen.clear();
+  fetch(`/api/content/${contentId}/reading`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ leaseId, seen }),
+    keepalive: true,
+  }).catch(() => {});
+}
+
+/** Start noting, unless this is the creator or the server collects nothing. */
+function startReading() {
+  if (!contentMeta.value?.readTracking || contentMeta.value.isCreator) return;
+  readingNotice.value = true;
+  clearInterval(readingTimer);
+  readingTimer = setInterval(sampleReading, SAMPLE_SECONDS * 1000);
+}
+
 function savePlace() {
   if (status.value !== "ready" || hidden.value || printing.value) return;
   const top = placedBlocks().find((b) => b.el.getBoundingClientRect().bottom > pinnedTop.value + 8);
@@ -1593,6 +1650,8 @@ function removeListeners() {
   window.removeEventListener("focus", resume);
   window.removeEventListener("scroll", onScroll, { capture: true });
   clearTimeout(placeTimer);
+  clearInterval(readingTimer);
+  reportReading(); // the last few seconds; refused if the lease is already over
   document.removeEventListener("copy", blockEvent);
   document.removeEventListener("cut", blockEvent);
   document.removeEventListener("dragstart", blockEvent);
@@ -1769,6 +1828,7 @@ onMounted(async () => {
       document.addEventListener("keydown", onSelectionKey);
       document.addEventListener("contextmenu", blockEvent);
       document.addEventListener("keydown", blockCopyShortcuts);
+      startReading();
     });
     if (status.value === "ended") return; // revoked while loading
     attachAnnotations(); // only now is there a layout to measure
@@ -1917,6 +1977,7 @@ onUnmounted(() => {
       <div ref="textHost"><canvas ref="canvas"></canvas></div>
       <div v-if="hidden" class="hidden-notice">Paused while this window isn't in front. Click it to show the content
         again.</div>
+      <p v-if="readingNotice" class="reading-notice">The sender can see when you open this and which parts you have on screen.</p>
       <div v-if="!cleanPrint" class="watermark-overlay">{{ watermarkLabel }}</div>
     </div>
     <Dialog v-model:visible="printAskOpen" modal :header="printAskClean ? 'Request print without visible watermark' : 'Request print'"
@@ -2082,6 +2143,8 @@ onUnmounted(() => {
   border: 4px solid var(--pq-viewer-frame);
 }
 
+.reading-notice { margin: 0.75rem 0 0; font-size: 0.8rem; opacity: 0.7; text-align: center; }
+@media print { .reading-notice { display: none; } }
 .watermark-overlay {
   position: fixed;
   inset: 0;

@@ -39,7 +39,7 @@ Rate limits are per certificate (per address on device-signed routes).
 
 | Routes | Burst | Per minute |
 |---|---|---|
-| license, lease, share, clip, attest, enroll, revoke, print and extension requests, annotations, `POST /api/me/certs`, content delete | 60 | 120 |
+| license, lease, share, clip, recipient check, reading reports, attest, enroll, revoke, print and extension requests, annotations, `POST /api/me/certs`, content delete | 60 | 120 |
 | `POST /api/content` | 10 | 20 |
 | `GET /api/segment/:id` | 600 | 6000 |
 | `GET /api/lease/:id/font` | 10 | 60 |
@@ -88,10 +88,26 @@ Errors use the normal HTTP status with the reason in `statusMessage`.
 | `print-request` | The item's creator | `requestId`, `contentId` |
 | `print-decided` | The requester | `requestId`, `contentId`, `status`, `clean` |
 | `new-content` | A person something was just addressed to or shared with | `contentId` |
+| `first-opened` | The item's creator, when a person opens it for the first time | `contentId` |
 | `draft-invite` | A person invited to a draft | `draftId` |
 | `draft` | A draft's owner and co-writers | `draftId`, with what changed: see [Drafts](#drafts) |
 
 Events live in the memory of one server process. A restart drops the stream and the client must reconnect.
+
+## Integrating an editor or a script
+
+The routes for sending content in and following it are also described in OpenAPI 3.1: `GET /api/openapi.json`, or the page `/api-docs` on your server. How to connect, with examples: [Scripts](/reference/scripting). AI assistants: [MCP server](/reference/mcp).
+
+| Route | Who | Body and reply |
+|---|---|---|
+| `POST /api/recipients/check` | User | `{ emails?, userNumbers? }`, 1 to 100 in all. Returns `{ results: [{ query, status }] }`, `status` one of `ok`, `unknown`, `cannot_receive`; an `ok` result also has `email`, `displayName`, `userNumber`. |
+| `GET /api/groups` | User | Your own groups: `[{ id, name, members: [{ email, displayName, userNumber, canReceive }] }]`. |
+| `POST /api/invitations` | User with **create** | `{ email, contentId?, allowedTiers? }`: mail someone who has a certificate but no account, at a listed domain, and keep your item for them. Repeating it adds the item and renews; one mail per address per hour. Returns `{ id, email, expiresAt, status, contentIds, mailSent }`. 409 if they have an account or invitations are off, 502 if the mail server refuses. |
+| `GET /api/invitations` | User | `{ enabled, domains, invitations }`. `?contentId=` for one item's; `?all=1` (administrators) for everyone's. |
+| `DELETE /api/invitations/:id` | Sender or administrator | Cancel a waiting one. |
+| `PUT /api/content/:id/body` | Creator | A new version: the content fields of `POST /api/content` (`contentType` unchanged; a document sent without `page` loses its page setup). See [Replacing content](#replacing-content). Returns `{ id, version, status, unchanged, segments, keptSegments, revokedLicenses, revokedShares }`. 409 if revoked or changed meanwhile. |
+| `POST /api/groups` | User with **create** | `{ name, members? }`, `members` being email addresses of people who can receive (not yourself). 409 if you have the name. At most 100 groups of 500 people. |
+| `PATCH /api/groups/:id`, `DELETE /api/groups/:id` | Owner | Rename, replace `members`, or forget the group. Items already sent don't change. 404 for anyone else. |
 
 ## Content
 
@@ -123,18 +139,30 @@ Creates an item: validates it, splits it into segments, encrypts each one and st
 | `leaseTtlDefaultSeconds` | no | 60 to 3600. Default 600. |
 | `maxOfflineGraceSeconds` | no | Default 0. |
 | `policies[]` | no | Per tier: `canView` (default true), `canClipWord`, `canClipPpt`, `canClipOutlook`, `canShare`, `canShareWhole`, `canRequestPrint` (default false), `canAnnotate` (default true). A tier with no policy row cannot be viewed. |
-| `recipients[]` | no | `email`, `allowedTiers` (subset of the item's), `leaseTtlOverrideSeconds` (60 to 3600). |
+| `recipients[]` | no | `email` (any case, each person once), `allowedTiers` (subset of the item's), `leaseTtlOverrideSeconds` (60 to 3600). Instead of `email`, `groupId` copies everyone on one of your groups into the item: a person also named by email keeps their own settings, and in two groups the first listed wins. Members who can't receive are left out and returned as `skipped: [{ email, groupId }]`. |
+| `externalRef` | no | Your own reference, up to 200 characters, unique among your items. Repeating it returns the item already made, with `existing: true`. |
+| `hold` | no | `true` creates a `draft` that only you can see. Release it with `PATCH` `status: "active"`, or on the item's page. |
 | `metadata[]` | no | `{ tag, value }` notes. |
 
 Returns `{ id, title, contentType, status, segments: [{ id, segmentIndex, kind, sizeBytes }], recipients }`.
 
 Errors: 400 for invalid input; 403 without create permission; 413 over your item quota (`CONTENT_QUOTA_MAX_ITEMS`, default 1000) or storage quota (`CONTENT_QUOTA_MAX_BYTES`, default 10 GiB).
 
+### Replacing content
+
+`PUT /api/content/:id/body` keeps only the latest version; the old one can't be had back. The title, rules and recipients stay.
+
+- Every open copy and Office clip of the item stops working, and waiting or unused print approvals are declined. Recipients are told, and see the item as new.
+- A paragraph or picture that didn't change keeps its identity: annotations on it stay, and a share of it follows it to its new place. A share of paragraphs whose text changed, or that are no longer together, is revoked, and annotations on changed text are deleted.
+- An email clip made before shows nothing; the sender copies it again. A reference to version 2 or later needs the current Outlook add-in and rudrm-agent.
+- A leaked picture of the replaced version can no longer be [traced](/maintain/trace-a-leak): the original it is compared with is gone.
+- Sending what the item already holds changes nothing (`unchanged: true`), so a retry is safe.
+
 ### Reading and changing items
 
 | Route | Who | Notes |
 |---|---|---|
-| `GET /api/content` | User | Items you created. Paged. Each row has segment, recipient, live license and live share counts. |
+| `GET /api/content` | User | Items you created, or with `?externalRef=` the one with that reference. Paged. Each row has segment, recipient, live license and live share counts. |
 | `GET /api/content/received` | User | Items addressed to you, with status (`active`, `not yet`, `closed`, `revoked`, `draft`) whether you can ask for an extension, and until when your annotations are kept (`annotationsKeptUntil`). Paged. |
 | `GET /api/content/unopened-count` | User | `{ count }`: items you can open now and never have. |
 | `GET /api/content/:id` | Anyone with access to the item | Metadata, policies, your tiers and the segment list. Never plaintext or keys. Snippet-share holders see only their segments. |
@@ -142,6 +170,8 @@ Errors: 400 for invalid input; 403 without create permission; 413 over your item
 | `DELETE /api/content/:id` | Creator | Removes the encrypted blobs and everyone's annotations, and revokes everything; the row stays for the audit log. Returns `{ id, deleted, revokedLicenses, revokedShares, blobsRemoved }`. 502 if blob removal failed: repeat the call. |
 | `PUT /api/content/:id/position` | Anyone with access to the item | `{ segmentIndex }`: remembers where you are in the item, returned as `position` by `GET /api/content/:id`. The viewer saves it as you scroll and opens there next time. |
 | `GET /api/content/:id/access` | Creator or admin | Who holds licenses and shares, and whether each is live, expired or revoked. |
+| `GET /api/content/:id/readers` | Creator | `{ tracking, readers }`: everyone addressed or shared to, opened or not, with `firstOpened`, `lastOpened`, `openCount`, `channels`, `printed`, `secondsViewed`, `partsSeen`, `partsTotal`. |
+| `POST /api/content/:id/reading` | Viewer, with a live lease | `{ leaseId, seen: [{ segmentIndex, seconds }] }`: what has been on screen. Seconds are capped at the time since the last report. Returns `{ tracking, added }`. |
 
 **Paging:** `?limit=1..100` (default 25) and `?offset=0..`. The reply is `{ rows, total }`.
 

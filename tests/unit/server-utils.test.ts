@@ -151,9 +151,12 @@ describe("clips", () => {
     const id = randomUUID();
     for (const range of [{ kind: "whole" as const }, { kind: "range" as const, startIndex: 1, endIndex: 3 },
       { kind: "range" as const, startIndex: 2, endIndex: 2, startOffset: 1, endOffset: 4 }]) {
-      expect(clipRef.parseClipRef(clipRef.formatClipRef(id, range))).toEqual({ contentId: id, range: { startOffset: undefined, endOffset: undefined, ...range } });
+      expect(clipRef.parseClipRef(clipRef.formatClipRef(id, range))).toEqual({ contentId: id, version: 1, range: { startOffset: undefined, endOffset: undefined, ...range } });
     }
-    for (const bad of [5, "x:whole", `${id}:3-1`, `${id}:1+4-1+2`, `${id}:1+4-2`]) {
+    // A replaced item's references name the version; the first one's stay as they were.
+    expect(clipRef.formatClipRef(id, { kind: "whole" }, 3)).toBe(`${id}:v3:whole`);
+    expect(clipRef.parseClipRef(`${id}:v3:0-1`).version).toBe(3);
+    for (const bad of [5, "x:whole", `${id}:v:whole`, `${id}:v2:v3:whole`, `${id}:3-1`, `${id}:1+4-1+2`, `${id}:1+4-2`]) {
       expect(() => clipRef.parseClipRef(bad)).toThrow(expect.objectContaining({ statusCode: 400 }));
     }
     expect(() => clipRef.cleanRange({ kind: "part" } as never)).toThrow();

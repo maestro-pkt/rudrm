@@ -27,6 +27,7 @@ import { clientAddress } from "../utils/client-address";
 //   segment (GET /api/segment/:id): SEGMENT_RATE_BURST=600, _PER_MIN=6000.
 //   font    (GET /api/lease/:id/font): FONT_RATE_BURST=10, _PER_MIN=60.
 //   trace   (POST /api/admin/leaks/trace): 10, 6 per minute, fixed.
+//   invite  (POST /api/invitations): INVITE_RATE_BURST=10, _PER_MIN=6.
 const BURST = Number(process.env.RATE_LIMIT_BURST ?? 60);
 const PER_MIN = Number(process.env.RATE_LIMIT_PER_MIN ?? 120);
 const CONTENT_BURST = Number(process.env.CONTENT_RATE_BURST ?? 10);
@@ -49,6 +50,11 @@ const FONT: GroupLimits = { burst: FONT_BURST, perMin: FONT_PER_MIN };
 const DRAFT: GroupLimits = { burst: 120, perMin: 600 };
 // Each trace is up to a minute of image work (api/admin/leaks/trace.post.ts).
 const TRACE: GroupLimits = { burst: 10, perMin: 6 };
+// Each one can send a mail.
+const INVITE: GroupLimits = {
+  burst: Number(process.env.INVITE_RATE_BURST ?? 10),
+  perMin: Number(process.env.INVITE_RATE_PER_MIN ?? 6),
+};
 
 /**
  * Route group + limits for a request, or undefined when not limited.
@@ -77,10 +83,16 @@ export function limitsFor(method: string, path: string, bytes?: number): { group
     if (p === "/api/enroll" || p === "/api/enroll/nonce" || p === "/api/enroll/challenge") return { group: "enroll", limits: RIGHTS };
     if (/^\/api\/(license|share)\/[^/]+\/revoke$/.test(p)) return { group: "revoke", limits: RIGHTS };
     if (p === "/api/annotations") return { group: "annotation", limits: RIGHTS };
+    if (p === "/api/invitations") return { group: "invite", limits: INVITE };
+    if (p === "/api/groups") return { group: "groups", limits: RIGHTS };
+    if (p === "/api/recipients/check") return { group: "recipients", limits: RIGHTS };
+    if (/^\/api\/content\/[^/]+\/reading$/.test(p)) return { group: "reading", limits: RIGHTS };
     if (p === "/api/print-requests" || p.startsWith("/api/print-requests/")) return { group: "print", limits: RIGHTS };
     if (p === "/api/extension-requests" || p.startsWith("/api/extension-requests/")) return { group: "extension", limits: RIGHTS };
     return undefined;
   }
+  if (method === "PUT" && /^\/api\/content\/[^/]+\/body$/.test(p)) return { group: "content", limits: CONTENT };
+  if (method === "PATCH" && /^\/api\/groups\/[^/]+$/.test(p)) return { group: "groups", limits: RIGHTS };
   if (method === "DELETE") {
     // Deleting an item revokes its licenses and shares, like the revoke routes.
     if (/^\/api\/content\/[^/]+$/.test(p)) return { group: "revoke", limits: RIGHTS };

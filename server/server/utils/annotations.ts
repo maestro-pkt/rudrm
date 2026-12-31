@@ -263,3 +263,29 @@ export async function purgeExpiredLayers(): Promise<number> {
     return gone.length;
   });
 }
+
+/**
+ * Delete everyone's annotations on an item that are about segments it no longer has: they quote
+ * text that was replaced.
+ * Called by: api/content/[id]/body.put.ts.
+ * @param gone - ids of the removed segments.
+ */
+export async function dropAnnotationsOn(contentId: string, gone: Set<string>): Promise<void> {
+  if (!gone.size) return;
+  const layers = await db.select().from(annotationLayers).where(eq(annotationLayers.contentId, contentId));
+  for (const layer of layers) {
+    const rows = await db.select().from(annotations).where(eq(annotations.layerId, layer.id));
+    if (!rows.length) continue;
+    const dek = await unwrapKey(layer.wrappedDek);
+    const stale = rows.filter((row) => {
+      const data = JSON.parse(aesGcmDecrypt(dek, Buffer.from(row.ciphertext, "base64")).toString("utf8")) as Annotation;
+      return annotationSegments(data).some((s) => gone.has(s));
+    });
+    dek.fill(0);
+    // An annotation's id is only unique within its layer.
+    if (stale.length) {
+      await db.delete(annotations)
+        .where(and(eq(annotations.layerId, layer.id), inArray(annotations.id, stale.map((r) => r.id))));
+    }
+  }
+}

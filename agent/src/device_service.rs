@@ -90,13 +90,23 @@ pub fn valid_nonce(n: &str) -> bool {
     (16..=128).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// A clip reference from an email: `<uuid>:whole` or `<uuid>:<range>`
+/// A clip reference from an email: `<uuid>:whole` or `<uuid>:<range>`, with `v<n>:`
+/// after the id once the item has been replaced
 /// (server/utils/clip-ref.ts, which does the full parse).
 ///
 /// Called by: purpose_allowed().
 fn valid_clip_ref(r: &str) -> bool {
-    r.split_once(':').is_some_and(|(id, range)| {
-        valid_uuid(id) && (range == "whole" || (range.contains('-') && range.len() <= 40 && range.bytes().all(|b| b.is_ascii_digit() || b == b'+' || b == b'-')))
+    r.split_once(':').is_some_and(|(id, rest)| {
+        let (version_ok, range) = match rest.split_once(':') {
+            Some((v, range)) => (
+                v.strip_prefix('v').is_some_and(|n| {
+                    !n.is_empty() && n.len() <= 9 && n.bytes().all(|b| b.is_ascii_digit())
+                }),
+                range,
+            ),
+            None => (true, rest),
+        };
+        valid_uuid(id) && version_ok && (range == "whole" || (range.contains('-') && range.len() <= 40 && range.bytes().all(|b| b.is_ascii_digit() || b == b'+' || b == b'-')))
     })
 }
 
@@ -729,10 +739,10 @@ mod tests {
         assert!(purpose_allowed(PipeServer, "clip-pending\nword"));
         assert!(purpose_allowed(PipeServer, "clip-pending\nppt"));
         assert!(!purpose_allowed(PipeServer, "clip-pending\nexcel"));
-        for r in ["whole", "0-1", "0+5-1+9"] {
+        for r in ["whole", "0-1", "0+5-1+9", "v2:whole", "v12:0+5-1+9"] {
             assert!(purpose_allowed(PipeServer, &format!("clip-read\n{ID}:{r}")), "{r}");
         }
-        for r in ["", "0", "0-1 ", "0-1\nx", "../x"] {
+        for r in ["", "0", "0-1 ", "0-1\nx", "../x", "v:whole", "vx:0-1", "2:whole", "v2:v3:whole"] {
             assert!(!purpose_allowed(PipeServer, &format!("clip-read\n{ID}:{r}")), "{r}");
         }
         assert!(!purpose_allowed(PipeServer, "clip-read\nnot-a-uuid:whole"));

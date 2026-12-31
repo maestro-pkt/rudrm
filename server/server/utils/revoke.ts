@@ -10,9 +10,9 @@
  */
 import { and, eq, gt, inArray, isNull } from "drizzle-orm";
 import { db } from "../db";
-import { clipGrants, content, licenses, policies, revocations, shares } from "../db/schema";
+import { clipGrants, content, licenses, policies, printRequests, readingPositions, revocations, shares } from "../db/schema";
 import { getEffectiveAccess, liveShares } from "./access";
-import { appendAudit } from "./audit";
+import { appendAudit, type Tx } from "./audit";
 import { publish } from "./events";
 import { CLIP_FLAG } from "./policy";
 
@@ -131,6 +131,69 @@ export async function reconcileContentAccess(
     if (await revokeLicense(l, actorId, reason)) revokedLicenses.push(l.id);
   }
   return { revokedLicenses, revokedShares };
+}
+
+/**
+ * Inside the transaction that replaces an item's content (api/content/[id]/body.put.ts): revoke
+ * every live license, move or revoke the shares of paragraphs, move reading places, and decline
+ * print requests made for the old text. In the same transaction so that nothing issued for the old
+ * version can ever read the new one by paragraph number.
+ * @param tx - the caller's transaction, holding the item's row lock.
+ * @param versions - `moved` says where an old paragraph range is now, or undefined.
+ * @returns the ids revoked, and `announce`, to call after the commit.
+ */
+export async function revokeForNewVersion(
+  tx: Tx,
+  contentId: string,
+  actorId: string,
+  versions: { moved: (start: number, end: number) => { start: number; end: number } | undefined },
+) {
+  const reason = "a new version replaced the content";
+  const revokedLicenses: string[] = [];
+  const revokedShares: string[] = [];
+
+  const live = await tx.update(licenses).set({ revokedAt: new Date() })
+    .where(and(eq(licenses.contentId, contentId), isNull(licenses.revokedAt), gt(licenses.expiresAt, new Date())))
+    .returning({ id: licenses.id, userId: licenses.userId });
+  for (const l of live) {
+    await tx.insert(revocations).values({ targetType: "license", targetId: l.id, revokedBy: actorId, reason });
+    await appendAudit("license.revoked", actorId, contentId, { licenseId: l.id, licenseOwner: l.userId, reason }, tx);
+    revokedLicenses.push(l.id);
+  }
+
+  // Expired shares too: an approved extension can bring one back.
+  const ranged = await tx.select().from(shares)
+    .where(and(eq(shares.contentId, contentId), isNull(shares.revokedAt), eq(shares.sourceRangeKind, "range")));
+  for (const s of ranged) {
+    const to = versions.moved(s.sourceRangeStart!, s.sourceRangeEnd!);
+    if (to) {
+      await tx.update(shares).set({ sourceRangeStart: to.start, sourceRangeEnd: to.end }).where(eq(shares.id, s.id));
+      continue;
+    }
+    await tx.update(shares).set({ revokedAt: new Date() }).where(eq(shares.id, s.id));
+    await tx.insert(revocations).values({ targetType: "share", targetId: s.id, revokedBy: actorId, reason });
+    await appendAudit("share.revoked", actorId, contentId, { shareId: s.id, sharedTo: s.sharedTo, reason }, tx);
+    revokedShares.push(s.id);
+  }
+
+  const places = await tx.select().from(readingPositions).where(eq(readingPositions.contentId, contentId));
+  for (const place of places) {
+    const mine = and(eq(readingPositions.contentId, contentId), eq(readingPositions.userId, place.userId));
+    const to = versions.moved(place.segmentIndex, place.segmentIndex);
+    if (to) await tx.update(readingPositions).set({ segmentIndex: to.start }).where(mine);
+    else await tx.delete(readingPositions).where(mine);
+  }
+
+  await tx.update(printRequests).set({ status: "declined", decidedBy: actorId, decidedAt: new Date() })
+    .where(and(eq(printRequests.contentId, contentId), inArray(printRequests.status, ["pending", "approved"])));
+
+  return {
+    revokedLicenses,
+    revokedShares,
+    announce: () => {
+      for (const l of live) publish(l.userId, { type: "revoke", licenseId: l.id, contentId });
+    },
+  };
 }
 
 /**

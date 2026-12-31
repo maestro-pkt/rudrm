@@ -1,7 +1,7 @@
 // GET /api/content - the caller's own items ("My content"), newest first,
 // with counts for the list page, in pages (?limit, ?offset; see utils/paging.ts). Metadata only, like GET /api/content/:id.
 import { and, count, desc, eq, gt, isNull } from "drizzle-orm";
-import { defineEventHandler } from "h3";
+import { defineEventHandler, getQuery } from "h3";
 import { db } from "../../db";
 import { content, contentRecipients, licenses, segments, shares } from "../../db/schema";
 import { requireUser } from "../../utils/auth";
@@ -19,7 +19,12 @@ import { countRows, pageParams } from "../../utils/paging";
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const { limit, offset } = pageParams(event);
-  const mine = and(eq(content.createdBy, caller.userId), isNull(content.deletedAt));
+  const { externalRef } = getQuery(event);
+  const mine = and(
+    eq(content.createdBy, caller.userId),
+    isNull(content.deletedAt),
+    externalRef === undefined ? undefined : eq(content.externalRef, String(externalRef)),
+  );
   const items = await db
     .select()
     .from(content)
@@ -44,6 +49,7 @@ export default defineEventHandler(async (event) => {
       title: c.title,
       contentType: c.contentType,
       status: c.status,
+      externalRef: c.externalRef,
       notBefore: c.notBefore,
       notAfter: c.notAfter,
       allowedTiers: c.allowedTiers,

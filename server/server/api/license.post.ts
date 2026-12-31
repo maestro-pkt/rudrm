@@ -13,6 +13,7 @@ import { assertUuid } from "../utils/ids";
 import { signLicense } from "../utils/license-token";
 import type { Tier } from "../utils/policy";
 import { requireDeviceAttestation } from "../utils/tier-e";
+import { firstOpenNotice } from "../utils/readers";
 
 /** The body. */
 interface LicenseRequest {
@@ -124,6 +125,7 @@ export default defineEventHandler(async (event) => {
     expiresAt: expiresAt.toISOString(),
   });
 
+  const firstOpen = await firstOpenNotice(contentRow, mtls.userId);
   await db.transaction(async (tx) => {
     await tx.insert(licenses).values({
       id: licenseId,
@@ -145,6 +147,7 @@ export default defineEventHandler(async (event) => {
       ...(attested ? { attestedDeviceId: attested.deviceId, attestation: attested.jti } : {}),
     }, tx);
   });
+  firstOpen();
 
   return { licenseId, license: token, expiresAt, viewCode };
 });

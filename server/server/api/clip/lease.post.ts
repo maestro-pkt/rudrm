@@ -8,7 +8,7 @@
 import { eq } from "drizzle-orm";
 import { createError, defineEventHandler, readBody } from "h3";
 import { db } from "../../db";
-import { clipGrants, users } from "../../db/schema";
+import { clipGrants, content, users } from "../../db/schema";
 import { authenticateClipCaller } from "../../utils/clip-caller";
 import { leaseRequestDigest, type DeviceSignedFields } from "../../utils/device-auth";
 import { issueLease, validateLeaseFields, type LeaseRequestFields } from "../../utils/lease-core";
@@ -49,6 +49,11 @@ export default defineEventHandler(async (event) => {
   if (!grant) throw createError({ statusCode: 404, statusMessage: "no clip is associated with this license" });
   if (grant.redeemedByDeviceId !== device.id) {
     throw createError({ statusCode: 403, statusMessage: "clip was redeemed by a different device" });
+  }
+
+  const [item] = await db.select({ version: content.version }).from(content).where(eq(content.id, grant.contentId)).limit(1);
+  if (item?.version !== grant.contentVersion) {
+    throw createError({ statusCode: 403, statusMessage: "the item has a newer version; copy it again from the viewer" });
   }
 
   const lease = await issueLease(

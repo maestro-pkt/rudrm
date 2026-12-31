@@ -12,6 +12,10 @@ import { db } from "../db/index.ts";
 import { drmEvents } from "../db/schema.ts";
 import { openText, sealText } from "./drafts.ts";
 /** SSE push: a license was revoked; open viewers/agents must wipe keys and blank now. */
+export interface ContentUpdatedEvent {
+  type: "content-updated";
+  contentId: string;
+}
 export interface RevokeEvent {
   type: "revoke";
   licenseId: string;
@@ -76,7 +80,12 @@ export interface DraftInviteEvent {
   type: "draft-invite";
   draftId: string;
 }
-export type DrmEvent = DraftInviteEvent | DraftEvent | NewContentEvent | RevokeEvent | ExtensionRequestEvent | ExtensionDecidedEvent | PrintRequestEvent | PrintDecidedEvent;
+/** SSE push to a creator: someone opened their item for the first time (utils/readers.ts). */
+export interface FirstOpenedEvent {
+  type: "first-opened";
+  contentId: string;
+}
+export type DrmEvent = ContentUpdatedEvent | FirstOpenedEvent | DraftInviteEvent | DraftEvent | NewContentEvent | RevokeEvent | ExtensionRequestEvent | ExtensionDecidedEvent | PrintRequestEvent | PrintDecidedEvent;
 
 /** A subscriber callback for one user's events. */
 type Listener = (event: DrmEvent) => void;

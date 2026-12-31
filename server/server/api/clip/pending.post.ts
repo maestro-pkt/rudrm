@@ -47,7 +47,7 @@ export default defineEventHandler(async (event) => {
       expiresAt: clipGrants.expiresAt,
     })
     .from(clipGrants)
-    .innerJoin(content, eq(content.id, clipGrants.contentId))
+    .innerJoin(content, and(eq(content.id, clipGrants.contentId), eq(content.version, clipGrants.contentVersion)))
     .where(
       and(
         eq(clipGrants.userId, user.userId),

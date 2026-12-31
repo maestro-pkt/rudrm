@@ -212,7 +212,9 @@ export default withMermaid(
         },
         {
           text: 'Reference',
-          items: [{ text: 'HTTP API routes', link: '/reference/api' }],
+          items: [{ text: 'HTTP API routes', link: '/reference/api' },
+            { text: 'Scripts', link: '/reference/scripting' },
+            { text: 'MCP server', link: '/reference/mcp' }],
         },
         {
           text: 'History',
@@ -272,6 +274,9 @@ export default withMermaid(
               link: '/history/create-flow-plan',
             },
             { text: 'Android and iOS: design note', link: '/history/mobile-design' },
+            { text: 'Integration API: plan', link: '/history/integration-plan' },
+            { text: 'Outside services (OAuth): design', link: '/history/integration-oauth-design' },
+            { text: 'Send to RUDRM: Windows directions', link: '/history/word-send-directions' },
           ],
         },
       ],

@@ -236,6 +236,9 @@ export const draftComments = pgTable("draft_comments", {
 });
 
 export const content = pgTable("content", {
+  // Counts up when the body is replaced (api/content/[id]/body.put.ts); only the latest is kept.
+  version: integer().notNull().default(1),
+  replacedAt: timestamp("replaced_at", { withTimezone: true }),
   // A document's page size and margins (shared/page.ts); null = one continuous column.
   pageSetup: jsonb("page_setup"),
   id: uuid().defaultRandom().primaryKey(),
@@ -257,6 +260,8 @@ export const content = pgTable("content", {
   // Creator's tag:value notes, shown to everyone who can open the item.
   metadata: jsonb().$type<{ tag: string; value: string }[]>().notNull().default([]),
   status: contentStatusEnum().notNull().default("draft"),
+  /** The sender's own reference (an editor, a script): a create that repeats it returns this item. */
+  externalRef: text("external_ref"),
   // Creator-deleted (DELETE /api/content/:id): the row stays as a tombstone
   // because the append-only audit log and licenses point at it, but the item
   // is revoked, its blobs are removed and no list or access path shows it.
@@ -265,7 +270,9 @@ export const content = pgTable("content", {
   wrappedMarkKey: text("wrapped_mark_key"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (table) => [
+  uniqueIndex("content_creator_external_ref_idx").on(table.createdBy, table.externalRef).where(sql`${table.deletedAt} is null`),
+]);
 
 /** Encrypted segments: object-store key, KMS-wrapped DEK, tile position, reading order. */
 export const segments = pgTable("segments", {
@@ -337,6 +344,57 @@ export const contentRecipients = pgTable("content_recipients", {
   uniqueIndex("content_recipients_content_user_idx").on(table.contentId, table.userId),
 ]);
 
+// --- groups ------------------------------------------------------------------
+
+// A creator's own list of people, for addressing many at once. It is copied into
+// content_recipients when used (utils/groups.ts), so changing it changes no item.
+/** A personal list of recipients; only its owner sees it. */
+export const recipientGroups = pgTable("recipient_groups", {
+  id: uuid().defaultRandom().primaryKey(),
+  ownerId: uuid("owner_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  name: text().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("recipient_groups_owner_name_idx").on(table.ownerId, sql`lower(${table.name})`),
+]);
+
+/** One person on a group. */
+export const recipientGroupMembers = pgTable("recipient_group_members", {
+  groupId: uuid("group_id").notNull().references(() => recipientGroups.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+}, (table) => [
+  primaryKey({ columns: [table.groupId, table.userId] }),
+]);
+
+// --- invitations -------------------------------------------------------------
+
+// An email asking someone with a certificate, but no account, to start using RUDRM
+// (utils/invitations.ts). One row per inviter and address.
+/** An invitation, and whether it is still waiting. */
+export const invitations = pgTable("invitations", {
+  id: uuid().defaultRandom().primaryKey(),
+  email: text().notNull(),
+  invitedBy: uuid("invited_by").notNull().references(() => users.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  sentAt: timestamp("sent_at", { withTimezone: true }).defaultNow().notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+  cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+}, (table) => [
+  uniqueIndex("invitations_open_idx").on(table.invitedBy, table.email)
+    .where(sql`accepted_at is null and cancelled_at is null`),
+]);
+
+/** An item to address to the person when they arrive. */
+export const invitationItems = pgTable("invitation_items", {
+  invitationId: uuid("invitation_id").notNull().references(() => invitations.id, { onDelete: "cascade" }),
+  contentId: uuid("content_id").notNull().references(() => content.id, { onDelete: "cascade" }),
+  allowedTiers: tierEnum("allowed_tiers").array().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.invitationId, table.contentId] }),
+]);
+
 // --- licenses / leases -------------------------------------------------------
 
 /** Issued licenses: cert-bound signed token, rights snapshot, expiry, attested device (Tier E). */
@@ -391,6 +449,8 @@ export const clipGrants = pgTable("clip_grants", {
   // license carries this tier, so every later lease re-checks it against
   // the user's current addressing exactly like a browser lease does.
   tier: tierEnum().notNull(),
+  // The item's version the range was chosen on: a paragraph number means nothing on another.
+  contentVersion: integer("content_version").notNull().default(1),
   rangeKind: rangeKindEnum("range_kind").notNull(),
   rangeStart: integer("range_start"),
   rangeEnd: integer("range_end"),
@@ -579,3 +639,26 @@ export const auditLog = pgTable("audit_log", {
   hash: text().notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+/**
+ * How long someone has had each part of an item on screen, as their viewer reported it
+ * (utils/reading.ts). Self-reported, so it can be faked.
+ */
+export const readingActivity = pgTable("reading_activity", {
+  contentId: uuid("content_id").notNull().references(() => content.id),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  segmentIndex: integer("segment_index").notNull(),
+  version: integer().notNull().default(1),
+  seconds: integer().notNull(),
+  firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).defaultNow().notNull(),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [primaryKey({ columns: [t.contentId, t.userId, t.version, t.segmentIndex] })]);
+
+/** One person's time on one item: not the sum of the parts, which are on screen together. */
+export const readingTotals = pgTable("reading_totals", {
+  contentId: uuid("content_id").notNull().references(() => content.id),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  version: integer().notNull().default(1),
+  seconds: integer().notNull().default(0),
+  lastReportAt: timestamp("last_report_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [primaryKey({ columns: [t.contentId, t.userId, t.version] })]);

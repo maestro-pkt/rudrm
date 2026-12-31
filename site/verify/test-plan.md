@@ -1127,3 +1127,30 @@ machine's quote and boot log pass the server's checks. P13-32 and P13-33 have **
 
 **Results, 2026-12-23.** P13-01 to P13-19 pass. P13-34 passes on an Infineon TPM. P13-35 has **not been run**,
 and neither has automatic admission of a physical PC by the installed service (P13-32).
+
+## Phase 23 - Integration API, readers and the MCP server
+
+How to use it: [Scripts](/reference/scripting), [MCP server](/reference/mcp). Threat model T-54, T-55.
+
+| ID | Check | How |
+|---|---|---|
+| P23-01, P23-02 | The recipient check names only those who can receive, and needs a certificate and 1 to 100 queries | `npm test` |
+| P23-03 to P23-05 | A repeated or simultaneous `externalRef` makes one item; addresses match in any case, each once | `npm test` |
+| P23-06 | A held item is invisible to its recipients until released, then announced | `npm test` |
+| P23-07 to P23-11 | The readers report, first-opened notice, reading reports and their limits | `npm test` |
+| P23-12, P23-13 | The OpenAPI description matches the routes' answers | `npm test` |
+| P23-14 to P23-16 | The MCP tools, and no file read outside its folder (`npm install` in `mcp/` first) | `npm test` |
+| P23-17 | The MCP tools for groups and new versions | `npm test` |
+| P23-20, P23-21 | What a reader has on screen reaches the item page; Release | `npm run test:e2e` |
+| P23-30 | By hand: each script in `examples/integration/` with a `.p12` made by the PKI portal | They connect and work |
+| P23-31 | `/api-docs` renders under the CSP and Try it out answers | `npm run test:e2e` |
+| P23-40 to P23-44 | Groups: only the owner's; members copied, later changes don't follow; those who can't receive are left out and named | `npm test` |
+| P23-45 | The group routes' answers match the OpenAPI description | `npm test` |
+| P23-46 | Make a group on **Groups** and add it to a new item | `npm run test:e2e` |
+| P23-50 to P23-56 | A new version: open copies, Word grants, email references and print approvals on the old one are refused; unchanged paragraphs keep their shares and annotations | `npm test` |
+| P23-57 | Its answers match the OpenAPI description | `npm test` |
+| P23-60 to P23-65 | Invitations: listed domains only; one mail, no title; the certificate adds the person to what waited; cancelled, expired and revoked ones give nothing; MCP tool | `npm test` |
+| P23-66 | Invite from an item's page; cancel under **Admin** | `npm run test:e2e` |
+| P23-67 | By hand: an invitation through your real mail server | It arrives, and the link opens RUDRM |
+| P23-58 | By hand, on Windows: an email clip of a replaced item (version 2) opens in Outlook with the current add-in and agent | It shows the new text |
+

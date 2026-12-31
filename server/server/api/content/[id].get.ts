@@ -13,6 +13,7 @@ import { content, contentRecipients, policies, readingPositions, segments, users
 import type { MtlsContext } from "../../middleware/mtls";
 import { getEffectiveAccess } from "../../utils/access";
 import { assertUuid } from "../../utils/ids";
+import { readTracking } from "../../utils/reading";
 
 /**
  * @module api/content/[id].get
@@ -45,6 +46,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 403, statusMessage: "not addressed on this content" });
   }
   const isCreator = access.via === "creator";
+  if (contentRow.status === "draft" && !isCreator) throw createError({ statusCode: 404, statusMessage: "not found" });
 
   const recipientRows = await db
     .select({
@@ -97,6 +99,9 @@ export default defineEventHandler(async (event) => {
     title: contentRow.title,
     contentType: contentRow.contentType,
     status: contentRow.status,
+    version: contentRow.version,
+    replacedAt: contentRow.replacedAt,
+    readTracking: readTracking(),
     notBefore: contentRow.notBefore,
     notAfter: contentRow.notAfter,
     leaseTtlDefaultSeconds: contentRow.leaseTtlDefaultSeconds,

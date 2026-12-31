@@ -51,7 +51,24 @@ secret and nothing signs in with it.
    ([Use a certificate](/install/pki-clients)).
 
 Once the certificate is enrolled, the person can sign in. If **Can receive** is on, they appear in
-step 3, **People**, of **New item**, and in **Share with**. The picker also finds them by user number.
+step 3, **People**, of **New item**, and in **Share with**. The picker also finds them by user number. Creators can also keep their own lists on **Groups** and add a whole list at once; only its owner sees a list, and changing it changes no item already sent.
+
+## Invite someone
+
+Someone who already has a certificate from your PKI, but no RUDRM account, can be invited by
+anyone who may create content, so no administrator has to add them. On an item's page, under
+**Invite someone new**, enter their address. RUDRM mails them a link to this server. The mail names
+the sender and nothing about the item.
+
+The first time they open RUDRM with a user certificate that names that address, they are added:
+able to receive only, with that certificate enrolled, and addressed to the items waiting for them.
+An administrator can give them more rights afterwards.
+
+- Only addresses in `INVITE_DOMAINS` can be invited. See [settings](/configure/settings) for the
+  mail server.
+- **Admin**, then **Invitations**, lists every invitation and can cancel one.
+- A person who was removed is never added again by an invitation.
+- This relies on your PKI issuing a certificate for an address only to the person who has it.
 
 ## Remove a person
 

@@ -2,7 +2,9 @@
  * @module utils/clip-ref
  * What a clip covers, and the text form of it that travels in an email
  * (site/history/outlook-clip-design.md): `<contentId>:whole`, or
- * `<contentId>:<start>[+<offset>]-<end>[+<offset>]`. It is public and anyone can
+ * `<contentId>:<start>[+<offset>]-<end>[+<offset>]`, with `v<n>:` after the id
+ * once the item's content has been replaced (version n, 2 or later). Paragraph
+ * numbers mean nothing on another version. It is public and anyone can
  * edit it, so it grants nothing: POST /api/clip/read checks the reader.
  */
 import { createError } from "h3";
@@ -47,10 +49,12 @@ export function cleanRange(range: ClipRange): ClipRange {
  * @param contentId - the item.
  * @param range - a range from cleanRange().
  */
-export function formatClipRef(contentId: string, range: ClipRange): string {
-  if (range.kind === "whole") return `${contentId}:whole`;
+export function formatClipRef(contentId: string, range: ClipRange, version = 1): string {
+  // Version 1 keeps the form an older Outlook add-in knows.
+  const item = version > 1 ? `${contentId}:v${version}` : contentId;
+  if (range.kind === "whole") return `${item}:whole`;
   const at = (index: number, offset?: number) => (offset === undefined ? `${index}` : `${index}+${offset}`);
-  return `${contentId}:${at(range.startIndex, range.startOffset)}-${at(range.endIndex, range.endOffset)}`;
+  return `${item}:${at(range.startIndex, range.startOffset)}-${at(range.endIndex, range.endOffset)}`;
 }
 
 /**
@@ -58,15 +62,15 @@ export function formatClipRef(contentId: string, range: ClipRange): string {
  * Called by: api/clip/read.post.ts.
  * @param ref - untrusted text from an email.
  */
-export function parseClipRef(ref: unknown): { contentId: string; range: ClipRange } {
+export function parseClipRef(ref: unknown): { contentId: string; version: number; range: ClipRange } {
   // The digit limits keep every number a safe integer; cleanRange() does the real checks.
-  const m = typeof ref === "string" ? /^([^:]+):(?:whole|(\d{1,9})(?:\+(\d{1,7}))?-(\d{1,9})(?:\+(\d{1,7}))?)$/.exec(ref) : null;
+  const m = typeof ref === "string" ? /^([^:]+):(?:v(\d{1,9}):)?(?:whole|(\d{1,9})(?:\+(\d{1,7}))?-(\d{1,9})(?:\+(\d{1,7}))?)$/.exec(ref) : null;
   if (!m || !isUuid(m[1])) fail("not a clip reference");
-  const [, contentId, start, startOffset, end, endOffset] = m;
+  const [, contentId, version, start, startOffset, end, endOffset] = m;
   const num = (s: string | undefined) => (s === undefined ? undefined : Number(s));
   const range: ClipRange =
     start === undefined
       ? { kind: "whole" }
       : { kind: "range", startIndex: Number(start), endIndex: Number(end), startOffset: num(startOffset), endOffset: num(endOffset) };
-  return { contentId: contentId!, range: cleanRange(range) };
+  return { contentId: contentId!, version: num(version) ?? 1, range: cleanRange(range) };
 }

@@ -915,6 +915,34 @@ which uses `visible-trace.ts` and `forensic-trace.ts`. User page: `site/maintain
 
 Tests: `tests/unit/forensic-mark.test.ts`, `tests/api/p22-leak-trace.test.ts`, `tests/e2e/leak-trace.spec.ts`.
 
+### Integration API, readers and MCP (2026-12-31)
+
+For outside editors and scripts, authenticated by the person's exported certificate (mTLS; no new login).
+`shared/openapi.json` is hand-written and served at `GET /api/openapi.json` (Swagger UI at `/api-docs`);
+`tests/api/p23-openapi.test.ts` holds it to the routes, so **add a route or a response field there too**.
+`POST /api/recipients/check`; `POST /api/content` takes `externalRef` (retry-safe) and `hold` (status
+`draft`, hidden from recipients until `PATCH status:"active"`). `GET /api/content/:id/readers` (creator only,
+`utils/readers.ts`); the viewer reports parts on screen to `POST /api/content/:id/reading` (`utils/reading.ts`,
+tables `reading_activity`/`reading_totals`, migration 0035; `READ_TRACKING`, `READING_RETENTION_DAYS`).
+`mcp/` is the creator MCP server; **it must never call a route that yields content** (`client.mjs` `ALLOWED`).
+Examples in `examples/integration/`; user pages `site/reference/{scripting,mcp}.md`. T-54, T-55.
+**Groups** (`utils/groups.ts`, `/api/groups`, page `/groups`; migration 0036): a creator's own list, copied
+into `content_recipients` when named (`{ groupId }`), so `access.ts` knows nothing about it. Tests:
+`p23-groups.test.ts`, `tests/e2e/groups.spec.ts`.
+**New versions** (`PUT /api/content/:id/body`, `utils/new-version.ts`; migration 0037): latest only.
+Anything that names a segment **by number** (share ranges, clip grants, email references, reading figures,
+reading place) must be moved or refused when `content.version` changes; `revokeForNewVersion()` in
+`revoke.ts` does it in the swap's transaction. A new one of those must be added there. Email references
+are `<id>:v<n>:...` from version 2: `clip-ref.ts`, the agent's `valid_clip_ref` and
+`ClipReference.cs` must agree. Tests: `p23-replace.test.ts`, `tests/unit/new-version.test.ts`.
+**Invitations** (`utils/invitations.ts`, `/api/invitations`, `utils/mail.ts` with nodemailer; migration
+0038): a mail to someone who **already has a PKI certificate** but no account; getting a certificate is
+not RUDRM's business (the user, 2026-12-31). `middleware/mtls.ts` adds them on first visit, receive
+only. Off unless `INVITE_DOMAINS`, `SMTP_URL`, `MAIL_FROM` and `RUDRM_PUBLIC_URL` are set. The test
+stack mails to `tests/lib/mail-sink.mjs`. Tests: `p23-invitations.test.ts`. T-56.
+The rest of the approved plan (a Word send button, OAuth, remote MCP)
+is in `site/history/integration-plan.md`.
+
 ### Monitoring (2026-12-12)
 
 `server/utils/metrics.ts` (prom-client) keeps one registry on `globalThis`; `server.mjs` serves it

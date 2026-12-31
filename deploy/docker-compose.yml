@@ -39,6 +39,16 @@ x-limits: &limits
   CONTENT_IMAGE_MAX_PIXELS:
   CONTENT_IMAGE_MAX_TILES:
   ANNOTATION_RETENTION_DAYS:
+  READ_TRACKING:
+  READING_RETENTION_DAYS:
+  # Invitations by mail (utils/invitations.ts): off unless all of the first four are set.
+  INVITE_DOMAINS:
+  SMTP_URL:
+  MAIL_FROM:
+  RUDRM_PUBLIC_URL:
+  INVITE_DAYS:
+  INVITE_RATE_BURST:
+  INVITE_RATE_PER_MIN:
   METRICS_PORT:
   METRICS_HOST:
   BASE_FONT_PATH:

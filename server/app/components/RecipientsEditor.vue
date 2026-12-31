@@ -15,7 +15,9 @@
  * `onMounted` (browser-only fetch — SSR has no client cert, so a server-side
  * fetch would 401). All other edits are local until the parent submits.
  * Lifecycle: `add` starts each new recipient with all of the item's tiers and
- * no TTL override (null = item default).
+ * no TTL override (null = item default). Picking a group (GET /api/groups,
+ * managed on /groups) adds its members as ordinary rows, so the sender sees
+ * and can change each one before sending.
  */
 // The addressing table: who the item is sent to, on which devices, and
 // (optionally) a shorter or longer key lifetime for them.
@@ -28,6 +30,12 @@ const directory = ref<DirUser[]>([]);
 const loadError = ref("");
 const pick = ref<DirUser | null>(null);
 
+/** One group in GET /api/groups. */
+type Group = { id: string; name: string; members: { email: string; displayName: string; canReceive: boolean }[] };
+const groups = ref<Group[]>([]);
+const pickedGroup = ref<Group | null>(null);
+const leftOut = ref<string[]>([]);
+
 // Browser-only fetch: SSR runs without a client certificate, so loading the
 // directory during setup would fail mTLS. Same reason every page fetches in
 // onMounted rather than at setup time.
@@ -37,6 +45,8 @@ onMounted(async () => {
   } catch (e) {
     loadError.value = (e as Error).message;
   }
+  // Groups are a shortcut: without them the table still works.
+  groups.value = await api<Group[]>("/api/groups").catch(() => []);
 });
 
 // People not already addressed: prevents the same person being added twice
@@ -55,6 +65,20 @@ function add() {
     { email: pick.value.email, displayName: pick.value.displayName, allowedTiers: [...props.itemTiers], ttlMinutes: null },
   ];
   pick.value = null;
+}
+/**
+ * Add everyone on the picked group who can receive and isn't listed yet; name the others.
+ * Called by: Vue, on click of Add group.
+ */
+function addGroup() {
+  const members = (pickedGroup.value?.members ?? []).filter((m) => !rows.value.some((r) => r.email === m.email));
+  leftOut.value = members.filter((m) => !m.canReceive).map((m) => m.displayName);
+  rows.value = [
+    ...rows.value,
+    ...members.filter((m) => m.canReceive)
+      .map((m) => ({ email: m.email, displayName: m.displayName, allowedTiers: [...props.itemTiers], ttlMinutes: null })),
+  ];
+  pickedGroup.value = null;
 }
 /**
  * Remove the recipient row for `email` (identity is the email address).
@@ -91,6 +115,17 @@ function toggle(r: RecipientRow, t: Tier, on: boolean) {
       </Select>
       <Button label="Add" severity="secondary" :disabled="!pick" @click="add" />
     </div>
+    <div v-if="groups.length" class="add">
+      <Select v-model="pickedGroup" :options="groups" option-label="name" filter placeholder="Choose a group"
+              aria-label="Group to send to" class="who">
+        <template #option="{ option }">
+          <span>{{ option.name }}</span>
+          <span class="pq-muted email">{{ option.members.length }} people</span>
+        </template>
+      </Select>
+      <Button label="Add group" severity="secondary" :disabled="!pickedGroup" @click="addGroup" />
+    </div>
+    <p v-if="leftOut.length" class="pq-error" role="status">Not added, because they can't receive now: {{ leftOut.join(", ") }}</p>
     <p v-if="loadError" class="pq-error">Couldn't load people: {{ loadError }}</p>
 
     <DataTable :value="rows" data-key="email" class="table" size="small">

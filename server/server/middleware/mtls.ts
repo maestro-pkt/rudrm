@@ -20,6 +20,7 @@ import { db } from "../db";
 import { certs, users } from "../db/schema";
 import { isRevoked } from "../utils/crl";
 import { demoEnroll } from "../utils/demo-enroll";
+import { acceptInvitation } from "../utils/invitations";
 import { issuerOf, revocationOf } from "../utils/trust";
 import { pqRevokedSerials } from "../utils/cert-standing";
 
@@ -117,7 +118,8 @@ export type CertCheck = { ok: true; context: MtlsContext } | { ok: false; reason
  * Checks: a peer cert was presented and chains (TLS layer, rejectUnauthorized
  * off in server.mjs so this can answer), a users or PQ issuer, serial not on
  * that issuer's CRL, and fingerprint enrolled for an active owner.
- * For a public demo it may enroll the person first (utils/demo-enroll.ts).
+ * It may enroll the person first, if they were invited (utils/invitations.ts) or for a public demo
+ * (utils/demo-enroll.ts).
  * Called by: the middleware below.
  * @param socket - the request's TLS socket.
  * @returns the identity, or the reason for refusal.
@@ -145,6 +147,7 @@ export async function checkClientCert(socket: TLSSocket): Promise<CertCheck> {
   let [certRow] = await enrolled();
   if (!certRow && hierarchy === "classical") {
     await demoEnroll(new X509Certificate(cert.raw));
+    await acceptInvitation(new X509Certificate(cert.raw));
     [certRow] = await enrolled();
   }
   if (!certRow || certRow.revokedAt) return { ok: false, reason: "client certificate not enrolled" };

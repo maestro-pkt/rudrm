@@ -38,7 +38,7 @@ const links = computed(() => {
   const s = session.value;
   if (!s?.signedIn) return [];
   const l = [{ to: "/content", label: "My content" }];
-  if (s.canCreate) l.push({ to: "/content/new", label: "New item" });
+  if (s.canCreate) l.push({ to: "/content/new", label: "New item" }, { to: "/groups", label: "Groups" });
   l.push({ to: "/inbox", label: "Shared with me" });
   l.push({ to: "/requests", label: "Requests" });
   l.push({ to: "/certificate", label: "My certificate" });

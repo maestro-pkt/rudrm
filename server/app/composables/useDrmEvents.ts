@@ -7,10 +7,11 @@
  *   requests - a new extension request on one of my items (Requests badge)
  *   decided  - an owner answered one of my extension requests (inbox)
  *   printRequests - a print was asked of me, or one I asked for was answered
+ *   opened - someone opened one of my items for the first time (the item page)
  * An answered print request also shows a toast.
  */
 /** The shared event counters pages watch (extension + print requests/decisions). */
-export type DrmEventCounters = { requests: number; decided: number; printRequests: number; inbox: number };
+export type DrmEventCounters = { requests: number; decided: number; printRequests: number; inbox: number; opened: number };
 
 /**
  * The shared counters state (one per page load).
@@ -18,7 +19,7 @@ export type DrmEventCounters = { requests: number; decided: number; printRequest
  * @returns the shared counters
  */
 export function useDrmEvents() {
-  return useState<DrmEventCounters>("rudrm-events", () => ({ requests: 0, decided: 0, printRequests: 0, inbox: 0 }));
+  return useState<DrmEventCounters>("rudrm-events", () => ({ requests: 0, decided: 0, printRequests: 0, inbox: 0, opened: 0 }));
 }
 
 /**
@@ -111,6 +112,15 @@ export function connectDrmEvents(toast: ReturnType<typeof useToast>) {
     counters.value.inbox++;
     void refreshUnopened();
     toast.add({ severity: "info", summary: "New item shared with you", detail: "It is listed under Shared with me.", life: 8000 });
+  });
+  source.addEventListener("content-updated", () => {
+    counters.value.inbox++;
+    void refreshUnopened();
+    toast.add({ severity: "info", summary: "An item shared with you was updated", detail: "Open it again to see the new version.", life: 8000 });
+  });
+  source.addEventListener("first-opened", () => {
+    counters.value.opened++;
+    toast.add({ severity: "info", summary: "Someone opened your item", detail: "See Who has read it on the item's page.", life: 6000 });
   });
   source.addEventListener("extension-decided", () => {
     counters.value.decided++;

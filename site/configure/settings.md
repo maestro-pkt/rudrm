@@ -92,6 +92,13 @@ Read only by `npm run db:seed`.
 | `CONTENT_QUOTA_MAX_ITEMS` | `1000` | Items one creator may have, revoked ones included until they are deleted. `0` is no limit. |
 | `CONTENT_QUOTA_MAX_BYTES` | `10737418240` (10 GiB) | Encrypted content one creator may have stored, counted the same way. Drafts aren't counted. `0` is no limit. |
 | `ANNOTATION_RETENTION_DAYS` | `90` | Days a person's [annotations](/scenarios/annotate) are kept after they last opened the item. Lowering it deletes older ones within the hour. |
+| `READ_TRACKING` | on | `off` stops viewers reporting which parts are on screen. Creators still see who opened their items. |
+| `READING_RETENTION_DAYS` | `90` | Days those figures are kept after a person's last report. `0` keeps them until the item is deleted. |
+| `INVITE_DOMAINS` | unset | Domains people may be [invited](/configure/people#invite-someone) from, comma separated. Invitations are off unless this and the next three are set. |
+| `SMTP_URL` | unset | The mail server, as `smtps://user:password@host:465`, or `smtp://user:password@host:587?requireTLS=true`. Without `requireTLS`, an `smtp://` connection is encrypted only if the server offers it. |
+| `MAIL_FROM` | unset | The sender of invitation mails. |
+| `RUDRM_PUBLIC_URL` | unset | The address people open in their browser; the mail links to it. |
+| `INVITE_DAYS` | `14` | How long an invitation lasts. |
 | `CONTENT_IMAGE_MAX_PIXELS`, `CONTENT_IMAGE_MAX_TILES` | `40000000`, `1000` | Largest image accepted, in pixels and in 512 px tiles. |
 | `METRICS_PORT`       | `9464`      | Plain-HTTP Prometheus-format metrics. `0` turns them off. Keep this off public networks. |
 | `METRICS_HOST`       | `0.0.0.0`   | Interface for the metrics port.                                                          |

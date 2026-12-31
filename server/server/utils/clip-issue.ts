@@ -12,6 +12,7 @@ import { db } from "../db";
 import { clipGrants, content, licenses, policies, segments, users } from "../db/schema";
 import type { getEffectiveAccess } from "./access";
 import { appendAudit } from "./audit";
+import { firstOpenNotice } from "./readers";
 import type { ClipRange } from "./clip-ref";
 import { assertClipFits, watermarkClipTile } from "./clip-segments";
 import { personMarkFor } from "./item-mark-key";
@@ -103,6 +104,7 @@ export async function issueClip(c: IssueClip) {
     issuedAt: now.toISOString(),
     expiresAt: expiresAt.toISOString(),
   });
+  const firstOpen = await firstOpenNotice(c.contentRow, c.userId);
   await db.transaction(async (tx) => {
     await tx.insert(licenses).values({
       id: licenseId,
@@ -125,6 +127,7 @@ export async function issueClip(c: IssueClip) {
       pictureTiles: segmentRows.filter((s) => s.kind === "image_tile").length,
     }, tx);
   });
+  firstOpen();
 
   // Ciphertext only (iv||tag||ct) - the DEKs come later, per lease,
   // ML-KEM-wrapped to the agent (POST /api/clip/lease). Picture tiles are

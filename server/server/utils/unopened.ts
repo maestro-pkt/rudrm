@@ -1,10 +1,11 @@
 /**
  * @module utils/unopened
  * What someone has been given and never opened: the "Shared with me" count and "New" tags.
- * "Opened" means a license was ever issued to them for the item, so nothing extra is stored.
+ * "Opened" means a license was issued to them for the item since its content last changed, so
+ * nothing extra is stored.
  * Only for notifying: it grants nothing (utils/access.ts decides who may open).
  */
-import { and, eq, gte, isNull, lte, notExists } from "drizzle-orm";
+import { and, eq, gte, isNull, lte, notExists, or } from "drizzle-orm";
 import { db } from "../db";
 import { content, contentRecipients, licenses, shares } from "../db/schema";
 import { approvedExtensionsFor } from "./extensions";
@@ -20,7 +21,11 @@ export async function unopenedContentIds(userId: string): Promise<Set<string>> {
   const open = and(eq(content.status, "active"), isNull(content.deletedAt), lte(content.notBefore, now));
   const neverOpened = notExists(
     db.select({ id: licenses.id }).from(licenses)
-      .where(and(eq(licenses.userId, userId), eq(licenses.contentId, content.id))),
+      .where(and(
+        eq(licenses.userId, userId),
+        eq(licenses.contentId, content.id),
+        or(isNull(content.replacedAt), gte(licenses.issuedAt, content.replacedAt)),
+      )),
   );
   const sent = await db
     .select({ id: content.id, notAfter: content.notAfter })

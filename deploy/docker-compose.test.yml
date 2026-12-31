@@ -64,6 +64,13 @@ services:
       # p18: certificates for this domain enroll themselves. Other tests use rudrm.test.
       DEMO_ENROLL_DOMAIN: demo.rudrm.test
       DEMO_SAMPLE_OWNER: samples@demo.rudrm.test
+      # p23: invitations for this domain, mailed to the sink below.
+      INVITE_DOMAINS: invite.rudrm.test
+      SMTP_URL: smtp://mailsink:2525
+      MAIL_FROM: RUDRM <rudrm@rudrm.test>
+      RUDRM_PUBLIC_URL: https://rudrm.test
+      INVITE_RATE_BURST: '1000'
+      INVITE_RATE_PER_MIN: '1000'
       # A test device key must be installable without a TPM (seeded device-01).
       DEVICE_REQUIRE_TPM: ${DEVICE_REQUIRE_TPM:-0}
       # T-31/T-32 guards raised for the suite (see test.env): the production
@@ -83,6 +90,13 @@ services:
     environment:
       PROXY_BIND: 127.0.0.1
       PROXY_HOST_PORT: ${TEST_PROXY_PORT:-14443}
+
+  # Takes the invitation mails and prints them; nothing leaves the machine.
+  mailsink:
+    image: node:24-bookworm-slim
+    command: ['node', '/mail-sink.mjs']
+    volumes:
+      - ../tests/lib/mail-sink.mjs:/mail-sink.mjs:ro
 
   # Own database and object store: the suites' psql/tamper tests and content never touch dev data.
   postgres:

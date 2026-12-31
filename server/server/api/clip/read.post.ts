@@ -37,7 +37,7 @@ function fail(statusCode: number, statusMessage: string): never {
 export default defineEventHandler(async (event) => {
   const body = await readBody<Partial<DeviceSignedFields> & { ref?: string }>(event);
   // Parsed first: what the device signs then can't carry a second line.
-  const { contentId, range } = parseClipRef(body?.ref);
+  const { contentId, version, range } = parseClipRef(body?.ref);
   const { user, device, fingerprint: deviceFingerprint } = await authenticateClipCaller(event, body, `clip-read\n${body!.ref}`);
 
   const [contentRow] = await db.select().from(content).where(eq(content.id, contentId)).limit(1);
@@ -48,6 +48,8 @@ export default defineEventHandler(async (event) => {
   if (now < contentRow.notBefore || now > contentRow.notAfter) fail(403, "content is outside its access window");
   const access = await getEffectiveAccess(contentRow, user.userId);
   if (!access) fail(403, "not addressed on this content");
+  // After the access check, so that only someone who may read it learns that it changed.
+  if (version !== contentRow.version) fail(409, "this clip is from another version of the item; ask the sender to copy it again");
 
   // The reference names no tier: use one of the reader's that allows Outlook, E first.
   const rules = await db.select().from(policies).where(eq(policies.contentId, contentId));
@@ -84,6 +86,7 @@ export default defineEventHandler(async (event) => {
         userId: user.userId,
         targetApp: "outlook",
         tier: policyRow.tier,
+        contentVersion: contentRow.version,
         rangeKind: range.kind,
         rangeStart: range.kind === "range" ? range.startIndex : null,
         rangeEnd: range.kind === "range" ? range.endIndex : null,

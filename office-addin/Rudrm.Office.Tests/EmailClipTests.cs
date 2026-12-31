@@ -33,6 +33,14 @@ namespace Rudrm.Office.Tests
             Assert.AreEqual(0, ClipReference.Find(null).Count);
         }
 
+        /// <summary>An item that was replaced names its version in the marker.</summary>
+        [TestMethod]
+        public void FindsAMarkerThatNamesAVersion()
+        {
+            var body = "[RUDRM:" + Id + ":v2:whole] [RUDRM:" + Id + ":v12:0+5-1+9] [RUDRM:" + Id + ":v:whole]";
+            CollectionAssert.AreEqual(new[] { Id + ":v2:whole", Id + ":v12:0+5-1+9" }, ClipReference.Find(body));
+        }
+
         /// <summary>Forty markers give only MaxPerMessage references.</summary>
         [TestMethod]
         public void CapsHowManyOneMessageCanOpen()

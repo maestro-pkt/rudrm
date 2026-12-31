@@ -3,7 +3,6 @@
 // (not a device cert) - see server/middleware/mtls.ts.
 import { drafts } from "../db/schema";
 import { draftEveryone, findDraft } from "../utils/drafts";
-import { parsePage } from "../../shared/page";
 import { randomUUID } from "node:crypto";
 import { createError, defineEventHandler, readBody } from "h3";
 import { and, count, eq, isNull, sum } from "drizzle-orm";
@@ -11,8 +10,6 @@ import { db } from "../db";
 import { content, contentRecipients, policies, segments, users } from "../db/schema";
 import type { MtlsContext } from "../middleware/mtls";
 import { appendAudit } from "../utils/audit";
-import { encryptSegment } from "../utils/content-crypto";
-import { wrapKey } from "../utils/kms";
 import {
   isTier,
   validateLeaseTtlOverride,
@@ -20,11 +17,11 @@ import {
   validateSubsetTiers,
   type Tier,
 } from "../utils/policy";
-import { segmentImage, segmentText } from "../utils/segmenting";
-import { DocumentError, segmentDocument } from "../utils/document";
 import { publish } from "../utils/events";
-import { deleteObject, putObject } from "../utils/s3";
-import { canBeAddressed } from "../utils/recipients";
+import { expandGroups, type Skipped } from "../utils/groups";
+import { deleteObject } from "../utils/s3";
+import { plainContent, storeSegments, type ContentBody } from "../utils/content-body";
+import { canBeAddressed, normalizeEmail } from "../utils/recipients";
 import { validateMetadata } from "../utils/metadata";
 
 /** One tier's rights as sent; a missing flag takes the default applied at the insert below. */
@@ -43,20 +40,15 @@ interface PolicyRightsInput {
 /** One person to address: their tiers (a subset of the item's) and optional lease length. */
 interface RecipientInput {
   email: string;
+  /** Instead of `email`: everyone on this group of the caller's (utils/groups.ts). */
+  groupId?: string;
   allowedTiers: Tier[];
   leaseTtlOverrideSeconds?: number;
 }
 
-/** The POST body. Exactly one of text, html and imageBase64 is read, chosen by contentType. */
-interface ContentCreateInput {
+/** The POST body: the content fields (utils/content-body.ts) and everything about the item. */
+interface ContentCreateInput extends ContentBody {
   title: string;
-  contentType: "text" | "image" | "document";
-  text?: string;
-  /** contentType "document": the console editor's HTML, images embedded as data: URLs. */
-  html?: string;
-  imageBase64?: string;
-  /** contentType "document": page size, margins, header and footer (shared/page.ts). */
-  page?: unknown;
   /** The co-written draft this comes from: the caller's own, deleted with the create. */
   draftId?: string;
   notBefore: string;
@@ -68,6 +60,10 @@ interface ContentCreateInput {
   metadata?: { tag: string; value: string }[];
   policies?: PolicyRightsInput[];
   recipients?: RecipientInput[];
+  /** The sender's own reference, unique among their items: a retry returns the item already made. */
+  externalRef?: string;
+  /** Keep it a draft that nobody can open until the creator releases it (PATCH status "active"). */
+  hold?: boolean;
 }
 
 /**
@@ -78,6 +74,32 @@ interface ContentCreateInput {
 function badRequest(message: string): never {
   throw createError({ statusCode: 400, statusMessage: message });
 }
+
+/**
+ * The answer for an item this creator already made with `externalRef`, shaped like a create.
+ * Called by: the handler below.
+ */
+async function alreadyMade(userId: string, externalRef: string) {
+  const [row] = await db.select().from(content)
+    .where(and(eq(content.createdBy, userId), eq(content.externalRef, externalRef), isNull(content.deletedAt)))
+    .limit(1);
+  if (!row) return undefined;
+  const parts = await db
+    .select({ id: segments.id, segmentIndex: segments.segmentIndex, kind: segments.kind, sizeBytes: segments.sizeBytes })
+    .from(segments).where(eq(segments.contentId, row.id)).orderBy(segments.segmentIndex);
+  const [{ n }] = await db.select({ n: count() }).from(contentRecipients).where(eq(contentRecipients.contentId, row.id));
+  return {
+    id: row.id, title: row.title, contentType: row.contentType, status: row.status,
+    segments: parts, recipients: Number(n), existing: true as const,
+  };
+}
+
+/** What the create transaction yields: the new rows, or the item that beat it to the externalRef. */
+type Created = {
+  contentRow: typeof content.$inferSelect;
+  segmentSummaries: { id: string; segmentIndex: number; kind: string; sizeBytes: number }[];
+  existing?: Awaited<ReturnType<typeof alreadyMade>>;
+};
 
 /**
  * @module api/content.post
@@ -111,6 +133,19 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 403, statusMessage: "you don't have permission to create content" });
   }
 
+  const body = await readBody<ContentCreateInput>(event);
+
+  const externalRef = body?.externalRef;
+  if (externalRef !== undefined && (typeof externalRef !== "string" || !externalRef.trim() || externalRef.length > 200)) {
+    badRequest("externalRef must be 1 to 200 characters");
+  }
+  if (body?.hold !== undefined && typeof body.hold !== "boolean") badRequest("hold must be true or false");
+  // Before the quota, so that a retry at the limit still finds its item.
+  if (externalRef !== undefined) {
+    const made = await alreadyMade(mtls.userId, externalRef);
+    if (made) return made;
+  }
+
   // Per-creator quotas (T-31): bound DB/S3 growth from one compromised or
   // runaway creator. A revoked item still has its blobs, so only deleting it
   // frees quota; 0 disables. The item count is checked before any
@@ -126,22 +161,7 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-  const body = await readBody<ContentCreateInput>(event);
-
   if (!body?.title) badRequest("title is required");
-  if (body.contentType !== "text" && body.contentType !== "image" && body.contentType !== "document") {
-    badRequest("contentType must be 'text', 'image' or 'document'");
-  }
-  if (body.contentType === "document" && typeof body.html !== "string") {
-    badRequest("html is required for contentType 'document'");
-  }
-  if (body.contentType === "text" && !body.text) {
-    badRequest("text is required for contentType 'text'");
-  }
-  if (body.contentType === "image" && !body.imageBase64) {
-    badRequest("imageBase64 is required for contentType 'image'");
-  }
-
   let metadata;
   try {
     metadata = validateMetadata(body.metadata);
@@ -181,10 +201,20 @@ export default defineEventHandler(async (event) => {
     allowedTiers: Tier[];
     leaseTtlOverrideSeconds: number;
   }[] = [];
-  for (const r of body.recipients ?? []) {
-    const [userRow] = await db.select().from(users).where(eq(users.email, r.email)).limit(1);
+  const addressed = new Set<string>();
+  const skipped: Skipped[] = [];
+  for (const r of await expandGroups(mtls.userId, body.recipients ?? [])) {
+    const email = normalizeEmail(r?.email);
+    if (addressed.has(email)) badRequest(`recipient ${email} given twice`);
+    addressed.add(email);
+    const [userRow] = await db.select().from(users).where(eq(users.email, email)).limit(1);
     if (!userRow) badRequest(`no such recipient: ${r.email}`);
-    if (!(await canBeAddressed(userRow))) badRequest(`${r.email} can't receive content`);
+    if (!(await canBeAddressed(userRow))) {
+      // One lapsed certificate shouldn't stop a send to a whole group.
+      if (r.groupId === undefined) badRequest(`${r.email} can't receive content`);
+      skipped.push({ email, groupId: r.groupId });
+      continue;
+    }
     // Both validators throw plain Errors; anything outside this try is a 500.
     let leaseTtlOverrideSeconds: number;
     try {
@@ -203,73 +233,8 @@ export default defineEventHandler(async (event) => {
   const draft = body.draftId ? await findDraft(body.draftId, mtls.userId, true) : undefined;
   const draftReaders = draft ? await draftEveryone(draft.id, draft.ownerId) : [];
 
-  // Segment before writing any DB rows - a bad image shouldn't leave a
-  // half-created content item behind.
-  /** A segment before encryption. blockIndex is set for documents, tile for pictures. */
-  type PlainSegment = {
-    kind: "text_paragraph" | "image_tile" | "rich_text" | "page_text";
-    buffer: Buffer;
-    blockIndex?: number;
-    /** A document block's column (utils/document.ts ColumnPlace). */
-    place?: [number, number, number];
-    tile?: { left: number; top: number; width: number; height: number };
-  };
-  let plainSegments: PlainSegment[];
-  let page: Exclude<ReturnType<typeof parsePage>, string> | undefined;
-  if (body.contentType === "document" && body.page !== undefined) {
-    const parsed = parsePage(body.page);
-    if (typeof parsed === "string") badRequest(parsed);
-    page = parsed;
-  }
-  let imageWidth: number | undefined;
-  let imageHeight: number | undefined;
-  if (body.contentType === "text") {
-    plainSegments = segmentText(body.text!).map((p) => ({
-      kind: "text_paragraph" as const,
-      buffer: Buffer.from(p, "utf8"),
-    }));
-    if (plainSegments.length === 0) badRequest("text produced no segments");
-  } else if (body.contentType === "document") {
-    let blocks;
-    try {
-      blocks = await segmentDocument(body.html!);
-    } catch (e) {
-      if (e instanceof DocumentError) badRequest(e.message);
-      throw e;
-    }
-    plainSegments = blocks.flatMap((b, blockIndex) =>
-      b.kind === "text"
-        ? [{ kind: "rich_text" as const, buffer: Buffer.from(JSON.stringify(b.text), "utf8"), blockIndex, place: b.place }]
-        : b.tiles.map((t) => ({
-            kind: "image_tile" as const,
-            buffer: t.buffer,
-            blockIndex,
-            place: b.place,
-            tile: { left: t.left, top: t.top, width: t.width, height: t.height },
-          })),
-    );
-    // Last, so that it is outside every selection's segment range.
-    if (page && (page.text.header || page.text.footer)) {
-      plainSegments.push({ kind: "page_text", buffer: Buffer.from(JSON.stringify(page.text), "utf8") });
-    }
-  } else {
-    const image = Buffer.from(body.imageBase64!, "base64");
-    let tiles;
-    try {
-      tiles = await segmentImage(image);
-    } catch (e) {
-      // Pixel/tile caps (T-31) refuse before any tiling work happens.
-      badRequest((e as Error).message);
-    }
-    plainSegments = tiles.map((t) => ({
-      kind: "image_tile" as const,
-      buffer: t.buffer,
-      tile: { left: t.left, top: t.top, width: t.width, height: t.height },
-    }));
-    // The tiles cover the picture edge to edge, so the furthest corner is its size.
-    imageWidth = Math.max(...tiles.map((t) => t.left + t.width));
-    imageHeight = Math.max(...tiles.map((t) => t.top + t.height));
-  }
+  // Split before writing any DB rows - a bad image shouldn't leave a half-created content item behind.
+  const { segments: plainSegments, page, imageWidth, imageHeight } = await plainContent(body);
 
   // The byte quota (T-31), over what is stored for every item not deleted. Like the item count it
   // is not locked, so requests in flight together can pass it by what the rate limit allows.
@@ -299,26 +264,9 @@ export default defineEventHandler(async (event) => {
     if (!kept) await Promise.allSettled(uploaded.map((key) => deleteObject(key)));
     throw err;
   };
-  // A long script is thousands of segments: a batch at a time, so neither the key server nor the
-  // object store gets them all at once.
-  const encrypted: (PlainSegment & { blob: Buffer; wrappedDek: string; objectKey: string })[] = [];
-  for (let from = 0; from < plainSegments.length; from += 32) {
-    // allSettled, so that no upload is still running when a failure is cleaned up
-    const batch = await Promise.allSettled(plainSegments.slice(from, from + 32).map(async (seg, i) => {
-      const { blob, dek } = encryptSegment(seg.buffer);
-      const objectKey = `content/${contentId}/segments/${from + i}`;
-      const wrappedDek = await wrapKey(dek);
-      uploaded.push(objectKey);
-      await putObject(objectKey, blob);
-      return { ...seg, blob, wrappedDek, objectKey };
-    }));
-    for (const result of batch) {
-      if (result.status === "rejected") await discard(result.reason);
-      else encrypted.push(result.value);
-    }
-  }
+  const encrypted = await storeSegments(`content/${contentId}/segments`, plainSegments, uploaded).catch(discard);
 
-  const { contentRow, segmentSummaries } = await db.transaction(async (tx) => {
+  const { contentRow, segmentSummaries, existing } = await db.transaction(async (tx) => {
     const [row] = await tx
       .insert(content)
       .values({
@@ -335,7 +283,8 @@ export default defineEventHandler(async (event) => {
         allowedTiers,
         imageWidth,
         imageHeight,
-        status: "active",
+        status: body.hold ? "draft" : "active",
+        externalRef,
       })
       .returning();
 
@@ -399,10 +348,22 @@ export default defineEventHandler(async (event) => {
       recipientCount: recipientInputs.length,
     }, tx);
     return { contentRow: row, segmentSummaries: summaries };
-  }).catch(discard);
+  }).catch(async (err) => {
+    // Another request with the same externalRef won: drop these blobs and answer with its item.
+    if (externalRef !== undefined && (err?.cause?.code ?? err?.code) === "23505") {
+      const made = await alreadyMade(mtls.userId, externalRef);
+      if (made) {
+        await Promise.allSettled(uploaded.map((key) => deleteObject(key)));
+        return { existing: made };
+      }
+    }
+    return discard(err);
+  }).then((result) => result as Created);
+  if (existing) return existing;
 
   if (draft) for (const p of draftReaders) publish(p, { type: "draft", draftId: draft.id, gone: true });
-  for (const r of recipientInputs) publish(r.userId, { type: "new-content", contentId });
+  // A held item is announced when it is released (PATCH).
+  if (!body.hold) for (const r of recipientInputs) publish(r.userId, { type: "new-content", contentId });
 
   return {
     id: contentRow.id,
@@ -411,5 +372,6 @@ export default defineEventHandler(async (event) => {
     status: contentRow.status,
     segments: segmentSummaries,
     recipients: recipientInputs.length,
+    ...(body.recipients?.some((r) => r?.groupId !== undefined) ? { skipped } : {}),
   };
 });

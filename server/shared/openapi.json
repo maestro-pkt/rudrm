@@ -1,0 +1,2180 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "RUDRM integration API",
+    "version": "1.0.0",
+    "description": "For editors and scripts that send content into RUDRM and follow what happens to it.\n\nYou sign in with your **client certificate** (mutual TLS); there are no passwords or API keys. The server accepts only the post-quantum key exchange `X25519MLKEM768`, so your TLS library needs OpenSSL 3.5 or later. Send bodies as `application/json`, with no `Origin` header."
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "security": [
+    {
+      "clientCertificate": []
+    }
+  ],
+  "paths": {
+    "/api/session": {
+      "get": {
+        "operationId": "getSession",
+        "summary": "Who your certificate says you are",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Signed in, or why not",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/recipients/check": {
+      "post": {
+        "operationId": "checkRecipients",
+        "summary": "Whether content can be addressed to these people (1 to 100)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipientQuery"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One result per query, emails first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipientResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoCertificate"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/users/directory": {
+      "get": {
+        "operationId": "listPeople",
+        "summary": "Everyone who can receive content, except you",
+        "responses": {
+          "200": {
+            "description": "People",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Person"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NoCertificate"
+          }
+        }
+      }
+    },
+    "/api/content": {
+      "post": {
+        "operationId": "createContent",
+        "summary": "Protect content, set its rules and address it",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewContent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedContent"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoCertificate"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "get": {
+        "operationId": "listContent",
+        "summary": "Your own items, newest first",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "externalRef",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoCertificate"
+          }
+        }
+      }
+    },
+    "/api/content/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getContent",
+        "summary": "An item's details, never its content",
+        "responses": {
+          "200": {
+            "description": "The item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Content"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NoCertificate"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "changeContent",
+        "summary": "Change rules or recipients, release, or revoke (creator)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContentChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Changed"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoCertificate"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteContent",
+        "summary": "Delete the item and everything given under it (creator)",
+        "responses": {
+          "200": {
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deleted"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NoCertificate"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/content/{id}/access": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getAccess",
+        "summary": "Every license and share (creator or admin)",
+        "responses": {
+          "200": {
+            "description": "Licenses and shares",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Access"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NoCertificate"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/content/{id}/readers": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getReaders",
+        "summary": "Who has read it, including who never opened it (creator)",
+        "responses": {
+          "200": {
+            "description": "Readers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Readers"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NoCertificate"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/groups": {
+      "get": {
+        "operationId": "listGroups",
+        "summary": "Your groups of people",
+        "responses": {
+          "200": {
+            "description": "Your groups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Group"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NoCertificate"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createGroup",
+        "summary": "Make a group",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewGroup"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Group"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoCertificate"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/groups/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "patch": {
+        "operationId": "changeGroup",
+        "summary": "Rename a group or replace its people",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Group"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoCertificate"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteGroup",
+        "summary": "Forget a group",
+        "responses": {
+          "200": {
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Id"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NoCertificate"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/content/{id}/body": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "put": {
+        "operationId": "replaceContent",
+        "summary": "Replace an item's content with a new version (creator)",
+        "description": "Only the latest version is kept: the old one can't be had back, and a leaked picture from it can no longer be traced. Open copies and Office clips stop working, waiting print requests are declined, and shares of paragraphs whose text changed are revoked. Rules, recipients and the title stay.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What happened",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Replaced"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoCertificate"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/TooLarge"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/invitations": {
+      "get": {
+        "operationId": "listInvitations",
+        "summary": "Your invitations (administrators: everyone's with all=1)",
+        "parameters": [
+          {
+            "name": "contentId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "all",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The invitations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invitations"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NoCertificate"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "operationId": "invitePerson",
+        "summary": "Invite someone who has a certificate but no account",
+        "description": "Sends a mail naming you and linking to this server, never anything about the content. They are added, able to receive only, the first time they open RUDRM with a user certificate naming that address.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewInvitation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The invitation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationSent"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoCertificate"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/MailFailed"
+          }
+        }
+      }
+    },
+    "/api/invitations/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "delete": {
+        "operationId": "cancelInvitation",
+        "summary": "Cancel a waiting invitation",
+        "responses": {
+          "200": {
+            "description": "Cancelled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Id"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NoCertificate"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "clientCertificate": {
+        "type": "mutualTLS",
+        "description": "A RUDRM user certificate."
+      }
+    },
+    "schemas": {
+      "Tier": {
+        "type": "string",
+        "enum": [
+          "E",
+          "D"
+        ],
+        "description": "E: enforced, on a managed Windows PC. D: deterrence, any browser."
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "integer"
+          },
+          "statusMessage": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statusCode"
+        ]
+      },
+      "Session": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "signedIn": {
+                "const": true
+              },
+              "outdated": {
+                "type": "boolean"
+              },
+              "email": {
+                "type": "string"
+              },
+              "userNumber": {
+                "type": "string"
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "isAdmin": {
+                "type": "boolean"
+              },
+              "canCreate": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "signedIn",
+              "outdated",
+              "email",
+              "userNumber",
+              "displayName",
+              "isAdmin",
+              "canCreate"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "signedIn": {
+                "const": false
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "signedIn"
+            ]
+          }
+        ]
+      },
+      "NewContent": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "contentType": {
+            "type": "string",
+            "enum": [
+              "text",
+              "image",
+              "document"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "For text: paragraphs separated by blank lines."
+          },
+          "html": {
+            "type": "string",
+            "description": "For document. Pictures must be data: URLs; scripts are dropped and linked pictures refused."
+          },
+          "imageBase64": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "description": "For image."
+          },
+          "page": {
+            "type": "object",
+            "description": "For document: page size, margins, header and footer."
+          },
+          "metadata": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tag": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tag",
+                "value"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "notBefore": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "notAfter": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "leaseTtlDefaultSeconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 3600
+          },
+          "maxOfflineGraceSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "allowedTiers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Tier"
+            },
+            "minItems": 1
+          },
+          "policies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tier": {
+                  "$ref": "#/components/schemas/Tier"
+                },
+                "canView": {
+                  "type": "boolean"
+                },
+                "canClipWord": {
+                  "type": "boolean"
+                },
+                "canClipPpt": {
+                  "type": "boolean"
+                },
+                "canClipOutlook": {
+                  "type": "boolean"
+                },
+                "canShare": {
+                  "type": "boolean"
+                },
+                "canShareWhole": {
+                  "type": "boolean"
+                },
+                "canRequestPrint": {
+                  "type": "boolean"
+                },
+                "canAnnotate": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "tier"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "recipients": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "email": {
+                      "type": "string"
+                    },
+                    "allowedTiers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Tier"
+                      },
+                      "minItems": 1
+                    },
+                    "leaseTtlOverrideSeconds": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 60,
+                      "maximum": 3600
+                    }
+                  },
+                  "required": [
+                    "email",
+                    "allowedTiers"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "groupId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "One of your groups: everyone on it gets these settings. A person also named by email keeps their own; in two groups, the first listed wins."
+                    },
+                    "allowedTiers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Tier"
+                      },
+                      "minItems": 1
+                    },
+                    "leaseTtlOverrideSeconds": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 60,
+                      "maximum": 3600
+                    }
+                  },
+                  "required": [
+                    "groupId",
+                    "allowedTiers"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "externalRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Your own reference. Repeating it returns the item already made."
+          },
+          "hold": {
+            "type": "boolean",
+            "description": "Keep it a draft that only you can see until you release it."
+          }
+        },
+        "required": [
+          "title",
+          "contentType",
+          "notBefore",
+          "notAfter",
+          "allowedTiers"
+        ]
+      },
+      "CreatedContent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "draft",
+              "revoked"
+            ]
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "segmentIndex": {
+                  "type": "integer"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "sizeBytes": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "segmentIndex",
+                "kind",
+                "sizeBytes"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "recipients": {
+            "type": "integer"
+          },
+          "existing": {
+            "type": "boolean",
+            "description": "Present when externalRef matched an item made earlier."
+          },
+          "skipped": {
+            "type": "array",
+            "description": "Present when a group was named: members left out because they can't receive content now.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "email": {
+                  "type": "string"
+                },
+                "groupId": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "email",
+                "groupId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "contentType",
+          "status",
+          "segments",
+          "recipients"
+        ],
+        "additionalProperties": false
+      },
+      "ContentRow": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "externalRef": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notBefore": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "notAfter": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "allowedTiers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Tier"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "segmentCount": {
+            "type": "integer"
+          },
+          "recipientCount": {
+            "type": "integer"
+          },
+          "liveLicenseCount": {
+            "type": "integer"
+          },
+          "liveShareCount": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "contentType",
+          "status",
+          "externalRef",
+          "notBefore",
+          "notAfter",
+          "allowedTiers",
+          "createdAt",
+          "updatedAt",
+          "segmentCount",
+          "recipientCount",
+          "liveLicenseCount",
+          "liveShareCount"
+        ],
+        "additionalProperties": false
+      },
+      "ContentPage": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContentRow"
+            }
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rows",
+          "total"
+        ],
+        "additionalProperties": false
+      },
+      "Content": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "notBefore": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "notAfter": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "leaseTtlDefaultSeconds": {
+            "type": "integer"
+          },
+          "maxOfflineGraceSeconds": {
+            "type": "integer"
+          },
+          "allowedTiers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Tier"
+            }
+          },
+          "isCreator": {
+            "type": "boolean"
+          },
+          "accessVia": {
+            "type": "string"
+          },
+          "yourAllowedTiers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Tier"
+            }
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "policies": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "recipients": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "userId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "email": {
+                  "type": "string"
+                },
+                "displayName": {
+                  "type": "string"
+                },
+                "allowedTiers": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Tier"
+                  }
+                },
+                "leaseTtlOverrideSeconds": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "userId",
+                "email",
+                "displayName",
+                "allowedTiers",
+                "leaseTtlOverrideSeconds"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "replacedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "contentType",
+          "status",
+          "notBefore",
+          "notAfter",
+          "allowedTiers",
+          "isCreator",
+          "segments",
+          "policies",
+          "version",
+          "replacedAt"
+        ]
+      },
+      "ContentChange": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "notBefore": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "notAfter": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "leaseTtlDefaultSeconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 3600
+          },
+          "maxOfflineGraceSeconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "allowedTiers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Tier"
+            },
+            "minItems": 1
+          },
+          "policies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "tier": {
+                  "$ref": "#/components/schemas/Tier"
+                },
+                "canView": {
+                  "type": "boolean"
+                },
+                "canClipWord": {
+                  "type": "boolean"
+                },
+                "canClipPpt": {
+                  "type": "boolean"
+                },
+                "canClipOutlook": {
+                  "type": "boolean"
+                },
+                "canShare": {
+                  "type": "boolean"
+                },
+                "canShareWhole": {
+                  "type": "boolean"
+                },
+                "canRequestPrint": {
+                  "type": "boolean"
+                },
+                "canAnnotate": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "tier"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "recipients": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "email": {
+                      "type": "string"
+                    },
+                    "allowedTiers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Tier"
+                      },
+                      "minItems": 1
+                    },
+                    "leaseTtlOverrideSeconds": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 60,
+                      "maximum": 3600
+                    }
+                  },
+                  "required": [
+                    "email",
+                    "allowedTiers"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "groupId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "One of your groups: everyone on it gets these settings. A person also named by email keeps their own; in two groups, the first listed wins."
+                    },
+                    "allowedTiers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Tier"
+                      },
+                      "minItems": 1
+                    },
+                    "leaseTtlOverrideSeconds": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "minimum": 60,
+                      "maximum": 3600
+                    }
+                  },
+                  "required": [
+                    "groupId",
+                    "allowedTiers"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "revoked"
+            ],
+            "description": "active releases a held item; revoked can't be undone."
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "Changed": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "changed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string"
+          },
+          "revokedLicenses": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "revokedShares": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "skipped": {
+            "type": "array",
+            "description": "Present when a group was named: members left out because they can't receive content now.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "email": {
+                  "type": "string"
+                },
+                "groupId": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "required": [
+                "email",
+                "groupId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "changed",
+          "status",
+          "revokedLicenses",
+          "revokedShares"
+        ],
+        "additionalProperties": false
+      },
+      "Deleted": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "revokedLicenses": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "revokedShares": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "blobsRemoved": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "deleted",
+          "revokedLicenses",
+          "revokedShares",
+          "blobsRemoved"
+        ],
+        "additionalProperties": false
+      },
+      "Access": {
+        "type": "object",
+        "properties": {
+          "licenses": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "shares": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "licenses",
+          "shares"
+        ],
+        "additionalProperties": false
+      },
+      "Reader": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "via": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "addressed",
+                "shared"
+              ]
+            }
+          },
+          "firstOpened": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "lastOpened": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "openCount": {
+            "type": "integer"
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "viewer",
+                "word",
+                "ppt",
+                "outlook"
+              ]
+            }
+          },
+          "printed": {
+            "type": "integer"
+          },
+          "secondsViewed": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Reported by the reader's viewer; null when tracking is off."
+          },
+          "partsSeen": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "partsTotal": {
+            "type": "integer"
+          },
+          "openedThisVersion": {
+            "type": "boolean",
+            "description": "Whether they have opened the version there is now. The reading figures are for that version."
+          }
+        },
+        "required": [
+          "userId",
+          "email",
+          "displayName",
+          "via",
+          "firstOpened",
+          "lastOpened",
+          "openCount",
+          "channels",
+          "printed",
+          "secondsViewed",
+          "partsSeen",
+          "partsTotal",
+          "openedThisVersion"
+        ],
+        "additionalProperties": false
+      },
+      "Readers": {
+        "type": "object",
+        "properties": {
+          "tracking": {
+            "type": "boolean"
+          },
+          "readers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Reader"
+            }
+          }
+        },
+        "required": [
+          "tracking",
+          "readers"
+        ],
+        "additionalProperties": false
+      },
+      "RecipientQuery": {
+        "type": "object",
+        "properties": {
+          "emails": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "userNumbers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "RecipientResults": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "query": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "unknown",
+                    "cannot_receive"
+                  ]
+                },
+                "email": {
+                  "type": "string"
+                },
+                "displayName": {
+                  "type": "string"
+                },
+                "userNumber": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "query",
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "additionalProperties": false
+      },
+      "Person": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "userNumber": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "displayName",
+          "userNumber"
+        ],
+        "additionalProperties": false
+      },
+      "Group": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "email": {
+                  "type": "string"
+                },
+                "displayName": {
+                  "type": "string"
+                },
+                "userNumber": {
+                  "type": "string"
+                },
+                "canReceive": {
+                  "type": "boolean",
+                  "description": "Whether content could be sent to them now."
+                }
+              },
+              "required": [
+                "email",
+                "displayName",
+                "userNumber",
+                "canReceive"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "members"
+        ],
+        "additionalProperties": false
+      },
+      "GroupChange": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "description": "Email addresses; replaces the whole list."
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewGroup": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "description": "Email addresses; replaces the whole list."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ]
+      },
+      "NewBody": {
+        "type": "object",
+        "properties": {
+          "contentType": {
+            "type": "string",
+            "enum": [
+              "text",
+              "image",
+              "document"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "For text: paragraphs separated by blank lines."
+          },
+          "html": {
+            "type": "string",
+            "description": "For document. Pictures must be data: URLs; scripts are dropped and linked pictures refused."
+          },
+          "imageBase64": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "description": "For image."
+          },
+          "page": {
+            "type": "object",
+            "description": "For document: page size, margins, header and footer."
+          }
+        },
+        "required": [
+          "contentType"
+        ],
+        "additionalProperties": false
+      },
+      "Replaced": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "draft"
+            ]
+          },
+          "unchanged": {
+            "type": "boolean",
+            "description": "The content sent is what the item already has: nothing was done."
+          },
+          "segments": {
+            "type": "integer"
+          },
+          "keptSegments": {
+            "type": "integer"
+          },
+          "revokedLicenses": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "revokedShares": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "status",
+          "unchanged",
+          "segments",
+          "keptSegments",
+          "revokedLicenses",
+          "revokedShares"
+        ],
+        "additionalProperties": false
+      },
+      "NewInvitation": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "contentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "allowedTiers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Tier"
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "additionalProperties": false
+      },
+      "InvitationSent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "accepted",
+              "cancelled",
+              "expired"
+            ]
+          },
+          "contentIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "mailSent": {
+            "type": "boolean",
+            "description": "False when this address was mailed within the last hour."
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "expiresAt",
+          "status",
+          "contentIds",
+          "mailSent"
+        ],
+        "additionalProperties": false
+      },
+      "Invitation": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string"
+          },
+          "invitedBy": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "accepted",
+              "cancelled",
+              "expired"
+            ]
+          },
+          "contentIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "invitedBy",
+          "createdAt",
+          "sentAt",
+          "expiresAt",
+          "status",
+          "contentIds"
+        ],
+        "additionalProperties": false
+      },
+      "Invitations": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "domains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "invitations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Invitation"
+            }
+          }
+        },
+        "required": [
+          "enabled",
+          "domains",
+          "invitations"
+        ],
+        "additionalProperties": false
+      },
+      "Id": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "responses": {
+      "Invalid": {
+        "description": "A field is missing or invalid",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NoCertificate": {
+        "description": "No usable client certificate",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Known, but not allowed",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "No such thing",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "Conflicts with the current state",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "TooLarge": {
+        "description": "Over a size or quota limit",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "RateLimited": {
+        "description": "Too many requests; see Retry-After",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "MailFailed": {
+        "description": "The mail server didn't accept the message; nothing was kept",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    }
+  }
+}

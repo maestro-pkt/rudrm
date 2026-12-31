@@ -1,0 +1,18 @@
+{
+  "name": "rudrm-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MCP server for RUDRM creators: check people, submit, see who has read, change recipients, revoke. It never reads protected content.",
+  "type": "module",
+  "bin": {
+    "rudrm-mcp": "server.mjs"
+  },
+  "engines": {
+    "node": ">=24.7"
+  },
+  "license": "SEE LICENSE IN ../LICENSE",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  }
+}

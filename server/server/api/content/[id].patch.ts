@@ -17,9 +17,10 @@ import { appendAudit } from "../../utils/audit";
 import { requireUser } from "../../utils/auth";
 import { assertUuid } from "../../utils/ids";
 import { publish } from "../../utils/events";
+import { expandGroups, type Skipped } from "../../utils/groups";
 import { isTier, validatePolicyWindow, validateSubsetTiers, type Tier } from "../../utils/policy";
 import { reconcileContentAccess } from "../../utils/revoke";
-import { canBeAddressed } from "../../utils/recipients";
+import { canBeAddressed, normalizeEmail } from "../../utils/recipients";
 
 /** One tier's rights; a missing flag takes the default applied at the insert below. */
 interface PolicyInput {
@@ -36,6 +37,8 @@ interface PolicyInput {
 /** One addressed person; a null or missing override means the item's default lease length. */
 interface RecipientInput {
   email: string;
+  /** Instead of `email`: everyone on this group of the caller's (utils/groups.ts). */
+  groupId?: string;
   allowedTiers: Tier[];
   leaseTtlOverrideSeconds?: number | null;
 }
@@ -136,6 +139,7 @@ export default defineEventHandler(async (event) => {
   /** A checked recipient, as written to content_recipients. */
   type Recipient = { userId: string; email: string; allowedTiers: Tier[]; leaseTtlOverrideSeconds: number | null };
   let recipients: Recipient[];
+  const skipped: Skipped[] = [];
   const existing = await db
     .select({
       userId: contentRecipients.userId,
@@ -150,8 +154,8 @@ export default defineEventHandler(async (event) => {
     if (!Array.isArray(body.recipients)) bad("recipients must be an array");
     recipients = [];
     const seen = new Set<string>();
-    for (const r of body.recipients) {
-      const email = String(r?.email ?? "").trim().toLowerCase();
+    for (const r of await expandGroups(caller.userId, body.recipients)) {
+      const email = normalizeEmail(r?.email);
       if (!email) bad("recipient email is required");
       if (seen.has(email)) bad(`recipient ${email} given twice`);
       seen.add(email);
@@ -160,7 +164,11 @@ export default defineEventHandler(async (event) => {
       if (u.id === caller.userId) bad("you can't address content to yourself; the creator always has access");
       // Someone already addressed may stay on the list even if they can no longer receive new content.
       const already = existing.some((x) => x.userId === u.id);
-      if (!already && !(await canBeAddressed(u))) bad(`${email} can't receive content`);
+      if (!already && !(await canBeAddressed(u))) {
+        if (r.groupId === undefined) bad(`${email} can't receive content`);
+        skipped.push({ email, groupId: r.groupId });
+        continue;
+      }
       const ttl = r.leaseTtlOverrideSeconds ?? null;
       if (ttl !== null && (!Number.isInteger(ttl) || ttl < 60 || ttl > 3600)) {
         bad(`recipient ${email}: leaseTtlOverrideSeconds must be between 60 and 3600 (1-60 minutes)`);
@@ -255,15 +263,17 @@ export default defineEventHandler(async (event) => {
     }, tx);
   });
 
-  // Only the people this edit added hear about it.
+  // Only the people this edit added hear about it; releasing a held item tells everyone on it.
   if (next.status === "active") {
+    const released = item.status === "draft";
     for (const r of recipients) {
-      if (!existing.some((x) => x.userId === r.userId)) publish(r.userId, { type: "new-content", contentId: id });
+      if (released || !existing.some((x) => x.userId === r.userId)) publish(r.userId, { type: "new-content", contentId: id });
     }
   }
 
   const reason = next.status === "revoked" ? "content revoked" : "access removed by a policy edit";
   const { revokedLicenses, revokedShares } = await reconcileContentAccess(id, caller.userId, reason);
 
-  return { id, changed, status: next.status, revokedLicenses, revokedShares };
+  const grouped = body.recipients?.some((r) => r?.groupId !== undefined);
+  return { id, changed, status: next.status, revokedLicenses, revokedShares, ...(grouped ? { skipped } : {}) };
 });

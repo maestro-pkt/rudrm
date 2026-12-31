@@ -35,6 +35,13 @@ const title = ref("");
 const rules = ref<RulesForm | null>(null);
 const recipients = ref<RecipientRow[]>([]);
 const snapshot = ref("");
+/** One person in GET /api/content/:id/readers. */
+type Reader = {
+  userId: string; email: string; displayName: string; via: string[]; firstOpened: string | null;
+  lastOpened: string | null; openedThisVersion: boolean; openCount: number; channels: string[]; printed: number;
+  secondsViewed: number | null; partsSeen: number | null; partsTotal: number;
+};
+const readers = ref<{ tracking: boolean; readers: Reader[] } | null>(null);
 const saving = ref(false);
 const saveError = ref("");
 
@@ -45,7 +52,7 @@ const saveError = ref("");
 const formJson = () => JSON.stringify([title.value, rules.value, recipients.value]);
 const dirty = computed(() => rules.value !== null && formJson() !== snapshot.value);
 const problems = computed(() => (rules.value ? rulesProblems(rules.value, recipients.value) : []));
-const canEdit = computed(() => meta.value?.isCreator && meta.value.status === "active");
+const canEdit = computed(() => meta.value?.isCreator && (meta.value.status === "active" || meta.value.status === "draft"));
 
 /**
  * Load the item and, for its creator, fill the form and list who has access.
@@ -61,12 +68,22 @@ async function load() {
       recipients.value = recipientsFromMeta(meta.value);
       snapshot.value = formJson();
       access.value = await api(`/api/content/${id.value}/access`);
+      readers.value = await api(`/api/content/${id.value}/readers`);
     }
   } catch (e) {
     loadError.value = (e as Error).message;
   }
 }
 onMounted(load);
+// Someone opened one of my items: refresh the report only, so that unsaved edits stay.
+const events = useDrmEvents();
+watch(() => events.value.opened, async () => {
+  if (meta.value?.isCreator) readers.value = await api(`/api/content/${id.value}/readers`).catch(() => readers.value);
+});
+
+/** How long, for the report. Called by: the template. */
+const timeText = (s: number) => (s < 60 ? `${s} s` : `${Math.round(s / 60)} min`);
+const CHANNELS: Record<string, string> = { viewer: "viewer", word: "Word", ppt: "PowerPoint", outlook: "email" };
 
 /** The seal's state: the stored status, or "expired" once an active item's window has closed. */
 const sealState = computed(() => {
@@ -113,6 +130,20 @@ async function save() {
     saveError.value = (e as Error).message;
   } finally {
     saving.value = false;
+  }
+}
+
+/**
+ * Release a held item: from now its people can open it (`PATCH` status "active").
+ * Called by: Vue, on click of Release.
+ */
+async function release() {
+  try {
+    await api(`/api/content/${id.value}`, { method: "PATCH", body: { status: "active" } });
+    toast.add({ severity: "success", summary: "Item released", detail: "The people on it can open it now.", life: 5000 });
+    await load();
+  } catch (e) {
+    toast.add({ severity: "error", summary: "Not released", detail: (e as Error).message, life: 6000 });
   }
 }
 
@@ -258,6 +289,7 @@ const rangeText = (s: any) =>
           <p class="pq-muted">
             {{ describeContent(meta) }}.
             Viewable {{ fmtDate(meta.notBefore) }} to {{ fmtDate(meta.notAfter) }}.
+            <template v-if="meta.version > 1">Version {{ meta.version }}, replaced {{ fmtDate(meta.replacedAt) }}.</template>
           </p>
           <div class="pq-actions top">
             <NuxtLink v-if="meta.status === 'active'" :to="`/viewer/${id}`" target="_blank"><Button label="Open in viewer" severity="secondary" /></NuxtLink>
@@ -278,6 +310,13 @@ const rangeText = (s: any) =>
         <p v-if="meta.status === 'revoked'" class="pq-band revoked-note">
           This item is revoked. Nobody can open it, and its rules can't be changed.
         </p>
+
+        <div v-if="meta.status === 'draft'" class="pq-band pq-row-between">
+          <p class="pq-muted danger-text">
+            Held: nobody but you can open it yet. Check the rules and people below, save, then release it.
+          </p>
+          <Button label="Release" :disabled="dirty" @click="release" />
+        </div>
 
         <template v-if="canEdit && rules">
           <h2>Rules</h2>
@@ -306,6 +345,37 @@ const rangeText = (s: any) =>
             </div>
           </div>
         </template>
+
+        <h2>Who has read it</h2>
+        <div class="pq-band">
+          <DataTable :value="readers?.readers ?? []" data-key="userId" size="small" paginator :rows="10" :always-show-paginator="false">
+            <template #empty><p class="pq-muted">Nobody has been given it yet.</p></template>
+            <Column header="Person">
+              <template #body="{ data }">{{ data.displayName }} <span class="pq-muted">{{ data.email }}</span></template>
+            </Column>
+            <Column header="Opened">
+              <template #body="{ data }">
+                <span v-if="!data.openCount" class="pq-muted">not yet</span>
+                <template v-else>{{ fmtDate(data.lastOpened) }} <span class="pq-muted">({{ data.openCount }}×, {{ data.channels.map((c: string) => CHANNELS[c] ?? c).join(", ") }})</span>
+                  <Tag v-if="!data.openedThisVersion" value="earlier version" severity="warn" />
+                </template>
+              </template>
+            </Column>
+            <Column v-if="readers?.tracking" header="On screen">
+              <template #body="{ data }">
+                <span v-if="!data.secondsViewed" class="pq-muted">-</span>
+                <template v-else>{{ timeText(data.secondsViewed) }}, {{ data.partsSeen }} of {{ data.partsTotal }} parts</template>
+              </template>
+            </Column>
+            <Column header="Printed"><template #body="{ data }">{{ data.printed || "-" }}</template></Column>
+          </DataTable>
+          <p v-if="readers?.tracking" class="pq-muted">
+            "On screen" is what each person's viewer reported, so it can be faked or blocked, and it doesn't
+            show that anything was understood. Office and email clips only show that they were opened.
+          </p>
+        </div>
+
+        <Invitations :content-id="id" />
 
         <h2>Who has access now</h2>
         <div class="pq-band">
