@@ -1,6 +1,6 @@
 # RUDRM
 
-[![Server Unit Coverage](docs/badges/server-unit.svg)](https://github.com/maestro-pkt/rudrm) [![Server Integration Coverage](docs/badges/server-integration.svg)](https://github.com/maestro-pkt/rudrm) [![Agent Coverage](docs/badges/agent.svg)](https://github.com/maestro-pkt/rudrm) [![Office Core Coverage](docs/badges/office-core.svg)](https://github.com/maestro-pkt/rudrm) [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Server Unit Coverage](https://git.thegoobs.com/pest/rudrm/raw/branch/badges/server-unit.svg)](https://github.com/maestro-pkt/rudrm) [![Server Integration Coverage](https://git.thegoobs.com/pest/rudrm/raw/branch/badges/server-integration.svg)](https://github.com/maestro-pkt/rudrm) [![Server Coverage](https://git.thegoobs.com/pest/rudrm/raw/branch/badges/server-combined.svg)](https://github.com/maestro-pkt/rudrm) [![Agent Coverage](https://git.thegoobs.com/pest/rudrm/raw/branch/badges/agent.svg)](https://github.com/maestro-pkt/rudrm) [![Office Core Coverage](https://git.thegoobs.com/pest/rudrm/raw/branch/badges/office-core.svg)](https://github.com/maestro-pkt/rudrm) [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 The source is kept at <https://github.com/maestro-pkt/rudrm>.
 

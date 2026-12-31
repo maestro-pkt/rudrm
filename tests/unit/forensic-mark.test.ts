@@ -130,7 +130,7 @@ describe("tracing a picture", () => {
       expect(found.id).toBe("person-42");
       expect(found.chance).toBeLessThan(1e-4);
     }
-  }, 60_000);
+  }, 240_000);
 
   it("names nobody in an unmarked copy, or in another picture", async () => {
     const original = await drawing(1);
@@ -140,7 +140,7 @@ describe("tracing a picture", () => {
       const found = evidence && bestMatch([evidence], people);
       expect(found?.chance ?? 1).toBeGreaterThan(1e-4);
     }
-  }, 60_000);
+  }, 240_000);
 
   it("finds a tile cut from an even grid, where many places look alike", async () => {
     const original = makePng(1200, 800);

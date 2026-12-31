@@ -12,6 +12,7 @@
  *   server integration c8 json-summary over the API suite's server process
  *                      (NODE_V8_COVERAGE in the test stack, see
  *                      deploy/docker-compose.test.yml), statements
+ *   server             lines of all of server/server/ that either run reached (coverage-combine.mjs)
  *   agent              cargo-llvm-cov lcov, lines over the Rust workspace
  *   office core        Coverlet cobertura, lines over Rudrm.Office.Core
  *
@@ -36,10 +37,10 @@
  *   office core:        dotnet test office-addin/Rudrm.Office.Tests/... /p:CollectCoverage=true ...\
  *                       node deploy/ci/coverage-badge.mjs --label "office core" \
  *                         --input coverage/office-core/coverage.cobertura.xml --output docs/badges/office-core.svg
- * CI runs the same commands writing into the reports artifacts; the copies
- * under docs/badges/ are committed snapshots refreshed by the above.
+ * CI runs the same commands writing into the reports artifacts, and publishes the SVGs to the
+ * `badges` branch (publish-badges.sh), which the README shows.
  *
- * Called by: .forgejo/workflows/ci.yml, once per badge, and by hand to refresh docs/badges/.
+ * Called by: .forgejo/workflows/ci.yml, once per badge.
  * Exits 1 when the input holds no usable percentage.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";

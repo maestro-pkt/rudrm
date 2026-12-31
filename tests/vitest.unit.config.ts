@@ -15,6 +15,12 @@ import { defineConfig } from "vitest/config";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "..");
+/**
+ * COVERAGE_LINES=1: report every server source, tested or not, as lcov. deploy/ci/coverage-combine.mjs
+ * takes its list of executable lines from that run.
+ */
+const ALL_SERVER_LINES = process.env.COVERAGE_LINES === "1";
+
 /** Not used at present: the coverage globs below are relative to the repo root. */
 const SERVER_UTILS = resolve(REPO, "server", "server", "utils").replaceAll("\\", "/");
 
@@ -35,16 +41,16 @@ export default defineConfig({
       // Globs are repo-root-relative (this config sets root to the repo
       // root). On Windows, absolute-path includes matched nothing in testing
       // (2026-12-21); the repo-relative form is the portable one.
-      include: ["server/server/utils/*.ts"],
-      exclude: [
+      include: ALL_SERVER_LINES ? ["server/server/**/*.ts"] : ["server/server/utils/*.ts"],
+      exclude: ALL_SERVER_LINES ? ["server/server/db/seed.ts", "**/*.d.ts"] : [
         "server/server/utils/metrics.ts",
         "server/server/utils/kms.ts",
         "server/server/utils/kmip.ts",
         "server/server/utils/openbao.ts",
         "server/server/utils/s3.ts",
       ],
-      reporter: ["text", "json-summary"],
-      reportsDirectory: "./coverage/unit",
+      reporter: ALL_SERVER_LINES ? ["lcovonly"] : ["text", "json-summary", "lcovonly"],
+      reportsDirectory: ALL_SERVER_LINES ? "./coverage/server-lines" : "./coverage/unit",
     },
   },
   resolve: {
