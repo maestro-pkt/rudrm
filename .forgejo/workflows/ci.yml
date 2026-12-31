@@ -102,6 +102,11 @@ jobs:
           (cd tests && COVERAGE_LINES=1 npm run test:unit:cov -- tests/unit/aes-gcm.test.ts)
           node deploy/ci/coverage-combine.mjs --lines coverage/server-lines/lcov.info --hits coverage/unit/lcov.info --hits coverage/server-integration/lcov.info --output coverage/server-combined/lcov.info
           node deploy/ci/coverage-badge.mjs --label "server coverage" --input coverage/server-combined/lcov.info --output tests/coverage/server-combined.svg
+      - name: Browser app tests and coverage badge
+        if: always()
+        run: |
+          (cd tests && npm run test:app:cov)
+          node deploy/ci/coverage-badge.mjs --label "browser app coverage" --input coverage/app/lcov.info --output tests/coverage/browser-app.svg
       # Kept also when tests fail: the browser report is how to see why.
       - name: Upload coverage + reports
         if: always()
@@ -113,6 +118,7 @@ jobs:
             coverage/unit/
             coverage/server-integration/
             coverage/server-combined/
+            coverage/app/
             tests/coverage/
             tests/e2e-report/
             tests/e2e-results/

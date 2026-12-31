@@ -177,6 +177,11 @@ dotnet build office-addin/Rudrm.Office.Smoke        # Core + smoke test
   office-addin/Rudrm.Word/Rudrm.Word.csproj -restore -p:Configuration=Debug
 ```
 
+Unit tests (Windows, no Office needed): `dotnet test office-addin/Rudrm.Office.Tests` for the core,
+and `dotnet test office-addin/Rudrm.Office.AddIns.Tests` for the three add-ins. The latter compiles
+their sources against the Office interop assemblies from NuGet, with mocked Office objects; a new
+source file it should cover has to be linked in its `.csproj`.
+
 The VSTO build needs Visual Studio Community/Professional with the "Office/SharePoint
 development" workload, **not** Build Tools. The Build Tools Office workload doesn't ship
 `OfficeTools\Microsoft.VisualStudio.Tools.Office.targets`; this was confirmed on the

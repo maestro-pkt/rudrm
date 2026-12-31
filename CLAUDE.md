@@ -172,6 +172,8 @@ helper, not an automated suite. `nitro.serveStatic: true` in `nuxt.config.ts` is
   is named after its row ID.
 - `npm run test:slow` - adds the timed checks (P3-13, P3-14, P6-04), about 4 minutes.
 - `npm run test:unit` - Vitest unit tests (`tests/unit/*.test.ts`), no stack needed: pure cores of `server/server/utils/**` (audit hash, policy, document allowlist, device-auth purposes, license-token tamper, rate groups T-31/T-32, extension gate). `npm run test:unit:cov` reports utility coverage (~23% statements unit-only; the rest is integration-covered).
+- `npm run test:app` - Vitest tests of the browser app (`tests/app/*.test.ts`: `server/app` and `server/shared` in happy-dom, pages mounted with children stubbed; `tests/app/setup.ts` stands in for Nuxt's auto-imports, so a newly auto-imported composable or util used by a tested page must be added there). Needs `server/node_modules`; `test:app:cov` for coverage.
+- `dotnet test office-addin/Rudrm.Office.AddIns.Tests` (Windows) - unit tests of the Word, PowerPoint and Outlook add-ins with mocked Office objects (links their sources; no Office needed).
 - `npm run test:e2e` - Playwright browser specs (`tests/e2e/*.spec.ts`).
 - Both the suite and `tests/manual/drm-client.mjs` use `tests/lib/drm.mjs` (mTLS transport, and
   the ML-KEM/HKDF/AES-GCM/ML-DSA client crypto). Add helpers there, not in a second copy.
