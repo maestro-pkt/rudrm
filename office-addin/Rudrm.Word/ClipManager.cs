@@ -92,6 +92,9 @@ namespace Rudrm.WordAddIn
             public bool Showing { get { return Paragraphs != null || HidePending || Writing; } }
             /// <summary>Its text is being written, so it counts as showing already.</summary>
             public bool Writing;
+            // How long Word may be too busy to check this clip's frame. Its own limit, so that a
+            // settings check that succeeds doesn't restart it.
+            public readonly BusyLimit FrameBusy = new BusyLimit();
             // Fires when the lease is due for renewal; then why the clip isn't shown, for the pane.
             public Timer RenewTimer;
             public string LastError;
@@ -227,8 +230,9 @@ namespace Rudrm.WordAddIn
                         WriteBlocks(st, cc, kv.Value);
                         ClearUndo(st.Doc);
                     }
+                    kv.Value.FrameBusy.Reset();
                 }
-                catch (COMException e) { if (!st.Busy.Tolerates(e)) TryRevert(st, kv.Key, e.Message); }
+                catch (COMException e) { if (!kv.Value.FrameBusy.Tolerates(e)) TryRevert(st, kv.Key, e.Message); }
                 catch (InvalidOperationException e) { TryRevert(st, kv.Key, e.Message); }
             }
         }
