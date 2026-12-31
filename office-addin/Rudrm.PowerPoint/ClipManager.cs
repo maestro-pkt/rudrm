@@ -645,6 +645,21 @@ namespace Rudrm.PowerPointAddIn
             _ui.BeginInvoke(new Action(() => AddInLog.Guard("save", () => SaveStripped(pres, showDialog, null))));
         }
 
+        /// <summary>Asks where to save, given the presentation's name; null when canceled. A field so
+        /// that the unit tests can answer in place of the dialog.</summary>
+        internal Func<string, string> PickSaveFile = name =>
+        {
+            using (var dlg = new SaveFileDialog
+            {
+                Filter = "PowerPoint Presentation (*.pptx)|*.pptx",
+                FileName = name,
+                OverwritePrompt = true,
+            })
+            {
+                return dlg.ShowDialog() == DialogResult.OK ? dlg.FileName : null;
+            }
+        };
+
         /// <summary>
         /// Strip, save, restore - synchronously. <paramref name="path"/> saves to
         /// that file; otherwise Save, or (showDialog) a Save As dialog. Returns
@@ -669,16 +684,8 @@ namespace Rudrm.PowerPointAddIn
             {
                 // Pick the file before stripping, so nothing is ever left
                 // stripped behind a dialog.
-                using (var dlg = new SaveFileDialog
-                {
-                    Filter = "PowerPoint Presentation (*.pptx)|*.pptx",
-                    FileName = pres.Name,
-                    OverwritePrompt = true,
-                })
-                {
-                    if (dlg.ShowDialog() != DialogResult.OK) return false;
-                    path = dlg.FileName;
-                }
+                path = PickSaveFile(pres.Name);
+                if (path == null) return false;
             }
             _inOwnSave = true;
             var savedNow = false;

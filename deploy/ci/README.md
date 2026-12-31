@@ -50,6 +50,7 @@ The README shows the badges on the repository's `badges` branch. On every push t
 - **Server integration** — the test stack sets `NODE_V8_COVERAGE` (see `deploy/docker-compose.test.yml`); `deploy/ci/coverage-shim.cjs` makes the server exit normally on SIGTERM so its coverage flushes, `deploy/ci/stop-test-server.mjs` signals it directly (`docker stop` does not forward through the npm wrapper), and CI converts with `c8` against the container's own `.output` sourcemaps, counting only `/app/server/` statements.
 - **Server** (combined) — the lines of every file under `server/server/` (except `db/seed.ts`) that the unit tests or the integration run reached, counting files that neither loaded (`deploy/ci/coverage-combine.mjs`). It is the figure to judge the server by: unit and integration overlap.
 - **Agent** — `cargo llvm-cov` lcov lines over the workspace (Windows job; installs `cargo-llvm-cov` + `llvm-tools-preview` if missing).
+- **Office add-ins** — Coverlet lines over the Word, PowerPoint and Outlook sources that `office-addin/Rudrm.Office.AddIns.Tests` compiles (not `ThisAddIn`, the panes or `TestAutomation`, which need the VSTO runtime).
 - **Office Core** — Coverlet.MsBuild cobertura lines (the `dotnet test` step passes `CollectCoverage=true`).
 
 ## Notes

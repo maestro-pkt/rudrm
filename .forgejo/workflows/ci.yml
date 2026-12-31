@@ -152,6 +152,10 @@ jobs:
       # coverage/office-core/coverage.cobertura.xml for the badge step below.
       - name: Office Core unit tests
         run: dotnet test office-addin/Rudrm.Office.Tests/Rudrm.Office.Tests.csproj --nologo /p:CollectCoverage=true /p:CoverletOutputFormat=cobertura "/p:CoverletOutput=$PWD/coverage/office-core/"
+      # The add-ins' own sources, compiled against Office's interop packages with Office faked: no
+      # Office or Visual Studio needed. Locked mode refuses packages other than the recorded ones.
+      - name: Office add-in unit tests
+        run: dotnet test office-addin/Rudrm.Office.AddIns.Tests/Rudrm.Office.AddIns.Tests.csproj --nologo /p:RestoreLockedMode=true --blame-hang-timeout 2m /p:CollectCoverage=true /p:IncludeTestAssembly=true "/p:Include=[Rudrm.Office.AddIns.Tests]*" "/p:ExcludeByFile=**/*Tests.cs%2c**/Stubs.cs%2c**/Fakes.cs" /p:CoverletOutputFormat=cobertura "/p:CoverletOutput=$PWD/coverage/office-addins/"
       # Runs the smoke program's two checks that need neither Office nor a server.
       - name: Office smoke layout checks (offline)
         run: |
@@ -179,6 +183,10 @@ jobs:
         if: always()
         continue-on-error: true
         run: node deploy/ci/coverage-badge.mjs --label "office core coverage" --input coverage/office-core/coverage.cobertura.xml --output coverage/office-core/office-core.svg
+      - name: Office add-ins coverage badge
+        if: always()
+        continue-on-error: true
+        run: node deploy/ci/coverage-badge.mjs --label "office add-ins coverage" --input coverage/office-addins/coverage.cobertura.xml --output coverage/office-addins/office-addins.svg
       - name: Upload windows coverage
         if: always()
         uses: https://code.forgejo.org/forgejo/upload-artifact@v4
@@ -187,6 +195,7 @@ jobs:
           path: |
             coverage/agent/
             coverage/office-core/
+            coverage/office-addins/
           if-no-files-found: ignore
       # Manual dispatch only: it needs more on the runner than the tests do (deploy/ci/README.md).
       # VSTO won't build without signed manifests, so the add-ins are signed with a self-signed

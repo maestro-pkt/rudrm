@@ -1,0 +1,59 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Unit tests for the Word, PowerPoint and Outlook add-ins. The add-ins themselves only build
+       with Visual Studio's VSTO targets, so their source files are compiled into this project
+       against Office's public interop packages, with Stubs.cs standing in for the VSTO-generated
+       types. Office is faked (Moq); the checks in real Office are tests/manual/*.ps1. -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <Nullable>disable</Nullable>
+    <IsPackable>false</IsPackable>
+    <!-- The interop packages aren't published by Microsoft (their DLLs are Microsoft-signed):
+         packages.lock.json pins their bytes, and CI restores in locked mode. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\Rudrm.Word\AddInLog.cs" Link="Word\AddInLog.cs" />
+    <Compile Include="..\Rudrm.Word\ClipManager.cs" Link="Word\ClipManager.cs" />
+    <Compile Include="..\Rudrm.Word\ClipStore.cs" Link="Word\ClipStore.cs" />
+    <Compile Include="..\Rudrm.Word\DrmRibbon.cs" Link="Word\DrmRibbon.cs" />
+    <Compile Include="..\Rudrm.PowerPoint\AddInLog.cs" Link="PowerPoint\AddInLog.cs" />
+    <Compile Include="..\Rudrm.PowerPoint\ClipManager.cs" Link="PowerPoint\ClipManager.cs" />
+    <Compile Include="..\Rudrm.PowerPoint\ClipStore.cs" Link="PowerPoint\ClipStore.cs" />
+    <Compile Include="..\Rudrm.PowerPoint\DrmRibbon.cs" Link="PowerPoint\DrmRibbon.cs" />
+    <Compile Include="..\Rudrm.Outlook\DrmRibbon.cs" Link="Outlook\DrmRibbon.cs" />
+    <EmbeddedResource Include="..\Rudrm.Word\DrmRibbon.xml" LogicalName="Rudrm.WordAddIn.DrmRibbon.xml" />
+    <EmbeddedResource Include="..\Rudrm.PowerPoint\DrmRibbon.xml" LogicalName="Rudrm.PowerPointAddIn.DrmRibbon.xml" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Rudrm.Office.Core\Rudrm.Office.Core.csproj" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="Microsoft.CSharp" />
+    <PackageReference Include="Microsoft.Office.Interop.Word" Version="15.0.4797.1004" />
+    <PackageReference Include="Microsoft.Office.Interop.PowerPoint" Version="15.0.4420.1018" />
+    <PackageReference Include="Microsoft.Office.Interop.Outlook" Version="15.0.4797.1004" />
+    <!-- For Office.dll and Microsoft.Vbe.Interop.dll, which Word's interop refers to. -->
+    <!-- Referenced below, by path, so that the types aren't embedded and the DLLs are copied. -->
+    <PackageReference Include="ExcelDna.Interop" Version="15.0.1" GeneratePathProperty="true" ExcludeAssets="all" />
+    <Reference Include="Office">
+      <HintPath>$(PkgExcelDna_Interop)\lib\net452\Office.dll</HintPath>
+      <EmbedInteropTypes>false</EmbedInteropTypes>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Microsoft.Vbe.Interop">
+      <HintPath>$(PkgExcelDna_Interop)\lib\net452\Microsoft.Vbe.Interop.dll</HintPath>
+      <EmbedInteropTypes>false</EmbedInteropTypes>
+      <Private>true</Private>
+    </Reference>
+    <PackageReference Include="Moq" Version="4.20.72" />
+    <PackageReference Include="coverlet.msbuild" Version="10.1.1">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="MSTest.TestAdapter" Version="3.6.4" />
+    <PackageReference Include="MSTest.TestFramework" Version="3.6.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+  </ItemGroup>
+</Project>
