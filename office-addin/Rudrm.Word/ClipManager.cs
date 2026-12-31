@@ -512,10 +512,10 @@ namespace Rudrm.WordAddIn
                     foreach (var cc in Controls(st.Doc, licenseId).ToList())
                     {
                         WriteBlocks(st, cc, opened.WithPictures, clip);
-                        if (cc.Title.StartsWith(NewTitle, StringComparison.Ordinal)) cc.Title = Title + clip.Package.Title;
+                        if (IsNew(cc)) cc.Title = Title + clip.Package.Title;
                     }
                 }
-                catch (Exception e) when (e is COMException || e is InvalidOperationException)
+                catch (Exception e) // anything: what was written must not stay unprotected
                 {
                     // Only count a clip as shown once its text and pictures are really in the document.
                     Revert(st, licenseId, "could not render: " + e.Message);
@@ -944,6 +944,14 @@ namespace Rudrm.WordAddIn
             }
         }
 
+        /// <summary>Whether a region was made in a sentence and not yet written. Word answers null
+        /// for a control that has no title.</summary>
+        /// <remarks>Called by: Render() and Reframe().</remarks>
+        private static bool IsNew(Word.ContentControl cc)
+        {
+            return (cc.Title ?? "").StartsWith(NewTitle, StringComparison.Ordinal);
+        }
+
         /// <summary>How many segments a clip has. Called by: InsertAsync(), InsertCopy().</summary>
         private static int Segments(ClipPackage pkg)
         {
@@ -961,7 +969,7 @@ namespace Rudrm.WordAddIn
             foreach (var cc in Controls(doc, licenseId).ToList())
             {
                 if (cc.Level == Word.WdContentControlLevel.wdContentControlLevelParagraph
-                    || !cc.Title.StartsWith(NewTitle, StringComparison.Ordinal)) continue;
+                    || !IsNew(cc)) continue;
                 cc.LockContentControl = false;
                 cc.LockContents = false;
                 var at = cc.Range.Duplicate;

@@ -103,6 +103,7 @@ internal static class LayoutCheck
         }
         InATable(word);
         NumbersAndCopies(word);
+        Untitled(word);
         InASentence(word, "a short line", folder);
         InASentence(word, string.Join(" ", Enumerable.Repeat("words", 100)), folder);
         return _failed == 0 ? 0 : 1;
@@ -231,6 +232,25 @@ internal static class LayoutCheck
             agent.Stopped = false;
             Wait(() => doc.Tables.Count == 2);
             Check("P7-110 a copy of a long clip made while hidden gets a frame", doc.Tables.Count == 2);
+        }
+        doc.Close(false);
+    }
+
+    /// <summary>P7-111: a region with no title is still counted as showing, so it gets every
+    /// protection. Called by: Run().</summary>
+    private static void Untitled(Word.Application word)
+    {
+        var agent = new AgentClient { Text = "UNTITLED SECRET" };
+        var doc = word.Documents.Add();
+        using (var manager = new ClipManager(word, agent))
+        {
+            var pkg = ClipPackage.FromRaw(new Dictionary<string, object> { { "licenseId", "layout-7" }, { "title", "Untitled" }, { "targetApp", "word" } });
+            ClipStore.Add(doc, pkg);
+            doc.ContentControls.Add(Word.WdContentControlType.wdContentControlRichText, doc.Content).Tag = ClipManager.TagPrefix + pkg.LicenseId;
+            manager.Attach(doc);
+            Wait(() => doc.Content.Text.Contains("UNTITLED SECRET"), 6);
+            Wait(() => manager.HasVisiblePlaintext(doc), 3);
+            Check("P7-111 a region with no title counts as showing", doc.Content.Text.Contains("UNTITLED SECRET") && manager.HasVisiblePlaintext(doc));
         }
         doc.Close(false);
     }
