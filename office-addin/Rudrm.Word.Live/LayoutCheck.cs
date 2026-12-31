@@ -103,6 +103,9 @@ internal static class LayoutCheck
         }
         InATable(word);
         NumbersAndCopies(word);
+        Tampering(word);
+        LostRegions(word, folder);
+        OldInline(word);
         Untitled(word);
         InASentence(word, "a short line", folder);
         InASentence(word, string.Join(" ", Enumerable.Repeat("words", 100)), folder);
@@ -189,6 +192,15 @@ internal static class LayoutCheck
             Check(shortClip ? "P7-107 a short clip stays in the sentence, with the number after it" : "P7-107 a long paragraph gets a frame of its own",
                 shortClip ? doc.Tables.Count == 0 && all.Contains("Before the clip " + text + " [Shown to " + Number + "]and after it")
                     : doc.Tables.Count == 1 && doc.Tables[1].Range.Text.Contains(Number) && doc.ContentControls.Count == 1);
+            if (shortClip)
+            {
+                var region = doc.SelectContentControlsByTag("rudrm:layout-3")[1];
+                region.LockContents = false;
+                region.Range.HighlightColorIndex = Word.WdColorIndex.wdBlack;
+                region.LockContents = true;
+                Wait(() => region.Range.HighlightColorIndex == Word.WdColorIndex.wdNoHighlight, 14);
+                Check("P7-112 a highlighted short clip is written again, unhighlighted", region.Range.HighlightColorIndex == Word.WdColorIndex.wdNoHighlight);
+            }
             Check("P7-107 the sentence around it survives", all.Contains("Before the clip") && all.Contains("and after it"));
             Look(doc, Path.Combine(folder, shortClip ? "short" : "long"));
         }
@@ -247,6 +259,140 @@ internal static class LayoutCheck
             agent.Stopped = false;
             Wait(() => doc.Tables.Count == 2);
             Check("P7-110 a copy of a long clip made while hidden gets a frame", doc.Tables.Count == 2);
+        }
+        doc.Close(false);
+    }
+
+    /// <summary>A long clip in a new document, shown. Called by: Tampering(), LostRegions().</summary>
+    private static Word.Document LongClip(Word.Application word, ClipManager manager, AgentClient agent)
+    {
+        var doc = word.Documents.Add();
+        manager.InsertAsync(new PendingGrant());
+        Wait(() => doc.Tables.Count == 1);
+        return doc;
+    }
+
+    private static AgentClient LongAgent(string id)
+    {
+        return new AgentClient
+        {
+            Package = ClipPackage.FromRaw(new Dictionary<string, object> { { "licenseId", id }, { "title", id }, { "segments", new object[] { 1 } } }),
+            Text = "RUDRMSECRETTEXT with a mispeled wrod " + string.Join(" ", Enumerable.Repeat("words", 100)),
+        };
+    }
+
+    /// <summary>P7-112: any change to how the number shows is undone, and an untouched clip is left
+    /// alone. Called by: Run().</summary>
+    private static void Tampering(Word.Application word)
+    {
+        var agent = LongAgent("layout-8");
+        using (var manager = new ClipManager(word, agent))
+        {
+            var doc = LongClip(word, manager, agent);
+            doc.Content.InsertParagraphAfter();
+            var end = doc.Content;
+            end.Collapse(Word.WdCollapseDirection.wdCollapseEnd);
+            end.InsertAfter("my own words");
+            Wait(() => false, 25);
+            Check("P7-112 an untouched clip isn't written again (undo still works)", doc.Undo() && !doc.Content.Text.Contains("my own words"));
+
+            Func<Word.ContentControl> region = () => doc.SelectContentControlsByTag("rudrm:layout-8")[1];
+            Func<Word.Cell> top = () => doc.Tables[1].Cell(1, 1);
+            var changes = new Dictionary<string, Tuple<Action, Func<bool>>>
+            {
+                { "highlighted", Tuple.Create<Action, Func<bool>>(() => top().Range.HighlightColorIndex = Word.WdColorIndex.wdBlack, () => top().Range.HighlightColorIndex == Word.WdColorIndex.wdNoHighlight) },
+                { "on a shaded cell", Tuple.Create<Action, Func<bool>>(() => top().Shading.BackgroundPatternColor = Word.WdColor.wdColorGray50, () => top().Shading.BackgroundPatternColor == Word.WdColor.wdColorAutomatic) },
+                { "indented off the cell", Tuple.Create<Action, Func<bool>>(() => top().Range.ParagraphFormat.LeftIndent = 900, () => top().Range.ParagraphFormat.LeftIndent < 1) },
+                { "in a flattened row", Tuple.Create<Action, Func<bool>>(() => { var row = doc.Tables[1].Rows[2]; row.HeightRule = Word.WdRowHeightRule.wdRowHeightExactly; row.Height = 1; }, () => doc.Tables[1].Rows[2].HeightRule != Word.WdRowHeightRule.wdRowHeightExactly) },
+            };
+            foreach (var change in changes)
+            {
+                var done = "";
+                try
+                {
+                    region().LockContents = false;
+                    change.Value.Item1();
+                    region().LockContents = true;
+                    Wait(change.Value.Item2, 14);
+                }
+                catch (Exception e) { done = " (" + e.Message + ")"; }
+                Check("P7-112 a number " + change.Key + " comes back" + done, done == "" && change.Value.Item2());
+            }
+            doc.Close(false);
+        }
+    }
+
+    /// <summary>P7-113: content whose region was removed or renamed stays under the add-in.
+    /// Called by: Run().</summary>
+    private static void LostRegions(Word.Application word, string folder)
+    {
+        var agent = LongAgent("layout-9");
+        using (var manager = new ClipManager(word, agent))
+        {
+            var doc = LongClip(word, manager, agent);
+            Func<Word.ContentControl> region = () => doc.SelectContentControlsByTag("rudrm:layout-9")[1];
+            Func<string> saved = () =>
+            {
+                var path = Path.Combine(folder, "lost.docx");
+                manager.SaveStripped(doc, false, path);
+                var all = "";
+                using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (var zip = new ZipArchive(file))
+                    foreach (var e in zip.Entries) using (var r = new StreamReader(e.Open())) all += r.ReadToEnd();
+                return all;
+            };
+
+            region().LockContents = false;
+            region().LockContentControl = false;
+            region().Tag = "something else";
+            var file1 = saved();
+            Check("P7-113 a renamed region is still kept out of the saved file", !file1.Contains("RUDRMSECRETTEXT"));
+            Check("P7-113 and gets its tag back", doc.SelectContentControlsByTag("rudrm:layout-9").Count == 1);
+
+            region().LockContents = false;
+            region().LockContentControl = false;
+            region().Delete(false); // the box goes, its content stays
+            Check("P7-113 content without its region is kept out of the saved file", !saved().Contains("RUDRMSECRETTEXT") && !doc.Content.Text.Contains("RUDRMSECRETTEXT"));
+
+            manager.InsertCopy("layout-9");
+            region().LockContents = false;
+            region().LockContentControl = false;
+            region().Delete(false);
+            Wait(() => !doc.Content.Text.Contains("RUDRMSECRETTEXT"), 14);
+            Check("P7-113 content without its region is deleted within seconds", !doc.Content.Text.Contains("RUDRMSECRETTEXT") && doc.Tables.Count == 0);
+
+            manager.InsertCopy("layout-9");
+            region().LockContentControl = false;
+            region().LockContents = false;
+            region().Delete(true); // the person removes the whole clip: nothing to clean up
+            doc.Content.Text = "kept";
+            Wait(() => false, 8);
+            Check("P7-113 removing a whole clip leaves the rest alone", doc.Content.Text.Contains("kept"));
+
+            var stray = doc.ContentControls.Add(Word.WdContentControlType.wdContentControlRichText, doc.Range(0, 0));
+            stray.Tag = "rudrm:layout-9";
+            Wait(() => doc.Content.Text.Contains("RUDRMSECRETTEXT"), 14);
+            Check("P7-113 an inline region the add-in didn't make never shows a long clip", !doc.Content.Text.Contains("RUDRMSECRETTEXT"));
+            doc.Close(false);
+        }
+    }
+
+    /// <summary>P7-114: an in-sentence region saved by an older add-in gets a frame for a long clip.
+    /// Called by: Run().</summary>
+    private static void OldInline(Word.Application word)
+    {
+        var agent = LongAgent("layout-10");
+        var doc = word.Documents.Add();
+        doc.Content.Text = "Before the clip and after it";
+        ClipStore.Add(doc, agent.Package);
+        var cc = doc.ContentControls.Add(Word.WdContentControlType.wdContentControlRichText, doc.Range(16, 16));
+        cc.Tag = ClipManager.TagPrefix + "layout-10";
+        cc.Title = "RUDRM: layout-10";
+        using (var manager = new ClipManager(word, agent))
+        {
+            manager.Attach(doc);
+            Wait(() => doc.Content.Text.Contains("RUDRMSECRETTEXT"));
+            Check("P7-114 an old in-sentence region of a long clip gets a frame", doc.Tables.Count == 1 && doc.Tables[1].Range.Text.Contains("5418093"));
         }
         doc.Close(false);
     }

@@ -85,7 +85,7 @@ namespace Rudrm.WordAddIn
             /// <summary>The viewer's number, which goes around or after what the clip shows.</summary>
             public string ViewerNumber;
             // What each region (by control id) looked like when written, to notice a change.
-            public readonly Dictionary<string, string> Written = new Dictionary<string, string>();
+            public readonly Dictionary<string, Region> Written = new Dictionary<string, Region>();
             public List<ClipBlock> Paragraphs; // null = showing the placeholder
             public bool HidePending; // the placeholder isn't written yet: Word refused, or it is being done
             /// <summary>True while plaintext is, or may still be, on the page.</summary>
@@ -99,6 +99,15 @@ namespace Rudrm.WordAddIn
             public Timer RenewTimer;
             public string LastError;
             public readonly OpenRetry Retry = new OpenRetry();
+        }
+
+        /// <summary>A region as last written: its box, what the box held, and how that looked.</summary>
+        private sealed class Region
+        {
+            public Word.ContentControl Control;
+            public Word.Range Range; // follows the content, also when the box is taken away
+            public string Look;
+            public DateTime NextLook;
         }
 
         /// <summary>An open document that holds clips, and those clips by license id.</summary>
@@ -213,8 +222,8 @@ namespace Rudrm.WordAddIn
         }
 
         /// <summary>
-        /// Writes a shown region again if it was unlocked, or its text or the viewer's number
-        /// changed. A clip that can't be written is hidden.
+        /// Writes a shown region again if it was unlocked or anything about it changed, and deletes
+        /// content whose region was taken away. A clip that can't be written is hidden.
         /// </summary>
         /// <remarks>Called by: CheckSettings().</remarks>
         private void CheckRegions(DocState st)
@@ -223,10 +232,19 @@ namespace Rudrm.WordAddIn
             {
                 try
                 {
+                    DropLost(st, kv.Key, kv.Value);
                     foreach (var cc in Controls(st.Doc, kv.Key).ToList())
                     {
-                        string written;
-                        if (!kv.Value.Written.TryGetValue(cc.ID, out written) || (cc.LockContents && cc.LockContentControl && Look(cc) == written)) continue;
+                        Region written;
+                        if (kv.Value.Written.TryGetValue(cc.ID, out written) && cc.LockContents && cc.LockContentControl)
+                        {
+                            if (DateTime.UtcNow < written.NextLook) continue;
+                            var clock = System.Diagnostics.Stopwatch.StartNew();
+                            var same = Look(cc) == written.Look;
+                            // The markup carries the pictures, so a large clip is read less often.
+                            written.NextLook = DateTime.UtcNow + TimeSpan.FromTicks(clock.Elapsed.Ticks * 20);
+                            if (same) continue;
+                        }
                         WriteBlocks(st, cc, kv.Value);
                         ClearUndo(st.Doc);
                     }
@@ -237,7 +255,30 @@ namespace Rudrm.WordAddIn
             }
         }
 
-        /// <summary>A region's text, and how the number in it looks.</summary>
+        /// <summary>
+        /// Deals with written regions that are no longer found by their tag. A renamed one gets its
+        /// tag back. One whose box was taken away, content and all left behind, has that content
+        /// deleted: nothing would lock it, strip it on save or hide it.
+        /// </summary>
+        /// <remarks>Called by: CheckRegions(), Revert() and StripAll().</remarks>
+        private static void DropLost(DocState st, string licenseId, LiveClip clip)
+        {
+            var found = Controls(st.Doc, licenseId).Select(c => c.ID).ToList();
+            foreach (var kv in clip.Written.Where(w => !found.Contains(w.Key)).ToList())
+            {
+                // Word takes a tag for a removed box without complaint, so look for it again.
+                try { kv.Value.Control.Tag = TagPrefix + licenseId; }
+                catch (COMException e) when (!BusyLimit.IsBusy(e)) { }
+                if (Controls(st.Doc, licenseId).Any(c => c.ID == kv.Key)) continue;
+                // Empty when the content went with the box.
+                if (kv.Value.Range.End > kv.Value.Range.Start) st.Leftovers.Add(kv.Value.Range);
+                clip.Written.Remove(kv.Key);
+            }
+            RemoveLeftovers(st);
+        }
+
+        /// <summary>A region's markup, and the number's look as Word resolves it (which covers
+        /// styles, which the markup only names).</summary>
         /// <remarks>Called by: CheckRegions() and WriteBlocks().</remarks>
         private static string Look(Word.ContentControl cc)
         {
@@ -266,8 +307,22 @@ namespace Rudrm.WordAddIn
                     if (r > 1 && r < rows) add(frame.Cell(r, 3).Range);
                 }
             }
-            return sb.ToString();
+            return sb.Append('|').Append(Markup(range.WordOpenXML)).ToString();
         }
+
+        /// <summary>The body of a range's markup, without what Word changes by itself.</summary>
+        /// <remarks>Called by: Look().</remarks>
+        private static string Markup(string package)
+        {
+            var from = package.IndexOf("<w:body>", StringComparison.Ordinal);
+            var to = package.IndexOf("</w:body>", StringComparison.Ordinal);
+            if (from >= 0 && to > from) package = package.Substring(from, to - from);
+            return Volatile.Replace(package, "");
+        }
+
+        // Revision ids, spelling marks, page breaks as last laid out, and bookmarks.
+        private static readonly System.Text.RegularExpressions.Regex Volatile = new System.Text.RegularExpressions.Regex(
+            "\\s(w:rsid\\w*|w14:paraId|w14:textId)=\"[^\"]*\"|<w:(proofErr|lastRenderedPageBreak|bookmarkStart|bookmarkEnd)\\b[^>]*/>");
 
         /// <summary>
         /// Gives the person's own setting values back, once no document shows a clip.
@@ -621,8 +676,9 @@ namespace Rudrm.WordAddIn
             // again.
             clip.HidePending = true;
             UpdateCapture(st);
-            RemoveLeftovers(st);
+            DropLost(st, licenseId, clip);
             foreach (var cc in Controls(st.Doc, licenseId)) WriteRegion(st.Doc, cc, Placeholder(clip.Package, reason));
+            clip.Written.Clear();
             clip.HidePending = false;
             ClearUndo(st.Doc);
             UpdateCapture(st);
@@ -786,6 +842,7 @@ namespace Rudrm.WordAddIn
             RemoveLeftovers(st);
             foreach (var kv in st.Clips)
             {
+                DropLost(st, kv.Key, kv.Value);
                 foreach (var cc in Controls(st.Doc, kv.Key)) WriteRegion(st.Doc, cc, Placeholder(kv.Value.Package, null));
             }
         }
@@ -888,7 +945,7 @@ namespace Rudrm.WordAddIn
         private void WriteBlocks(DocState st, Word.ContentControl cc, IList<ClipBlock> blocks, LiveClip clip)
         {
             KeepInside(st, cc, () => WriteBlocks(st.Doc, cc, blocks, clip.ViewerNumber));
-            clip.Written[cc.ID] = Look(cc);
+            clip.Written[cc.ID] = new Region { Control = cc, Range = cc.Range.Duplicate, Look = Look(cc) };
         }
 
         /// <summary>
@@ -982,6 +1039,13 @@ namespace Rudrm.WordAddIn
         {
             if (cc.Level != Word.WdContentControlLevel.wdContentControlLevelParagraph)
             {
+                // Nothing can frame it in a sentence. Render() moves such regions out first, so this
+                // is one the add-in didn't make.
+                if (!RegionXml.IsShort(blocks))
+                {
+                    WriteRegion(doc, cc, PlaceholderText + " - insert it again from the RUDRM pane");
+                    return;
+                }
                 var layout = RichLayout.Build(blocks, "\v", "\v");
                 WriteRegion(doc, cc, layout.Text + " [Shown to " + number + "]", layout.Runs, layout.Pictures);
                 return;
@@ -1019,7 +1083,7 @@ namespace Rudrm.WordAddIn
 
         /// <summary>Whether a region was made in a sentence and not yet written. Word answers null
         /// for a control that has no title.</summary>
-        /// <remarks>Called by: Render() and Reframe().</remarks>
+        /// <remarks>Called by: Render().</remarks>
         private static bool IsNew(Word.ContentControl cc)
         {
             return (cc.Title ?? "").StartsWith(NewTitle, StringComparison.Ordinal);
@@ -1034,15 +1098,14 @@ namespace Rudrm.WordAddIn
         }
 
         /// <summary>
-        /// Moves a clip's new in-sentence regions out of their sentences into paragraphs of their own. They
-        /// hold only the placeholder. Called by: Render().
+        /// Moves a long clip's in-sentence regions out of their sentences into paragraphs of their own,
+        /// also ones an older add-in saved there. Called by: Render().
         /// </summary>
         private void Reframe(Word.Document doc, string licenseId, ClipPackage pkg)
         {
             foreach (var cc in Controls(doc, licenseId).ToList())
             {
-                if (cc.Level == Word.WdContentControlLevel.wdContentControlLevelParagraph
-                    || !IsNew(cc)) continue;
+                if (cc.Level == Word.WdContentControlLevel.wdContentControlLevelParagraph) continue;
                 cc.LockContentControl = false;
                 cc.LockContents = false;
                 var at = cc.Range.Duplicate;
@@ -1111,6 +1174,9 @@ namespace Rudrm.WordAddIn
                 // Start from the surrounding text's look, then format by character. Direct
                 // formatting only: nothing is pasted, nothing is linked.
                 cc.Range.Font.Reset();
+                // Font.Reset leaves highlighting and shading, which could cover the viewer's number.
+                cc.Range.HighlightColorIndex = Word.WdColorIndex.wdNoHighlight;
+                cc.Range.Font.Shading.BackgroundPatternColor = Word.WdColor.wdColorAutomatic;
                 if (runs != null && runs.Count > 0)
                 {
                     var origin = cc.Range.Start;
