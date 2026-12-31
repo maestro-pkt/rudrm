@@ -141,6 +141,11 @@ namespace Rudrm.PowerPointAddIn
         private bool _inOwnSave;
         private string _captureError;
 
+        /// <summary>Shows a message box, titled RUDRM. Replaced by the unit tests, which have nobody to
+        /// answer one.</summary>
+        internal static Func<string, MessageBoxButtons, MessageBoxIcon, DialogResult> ShowMessage =
+            (text, buttons, icon) => MessageBox.Show(text, "RUDRM", buttons, icon);
+
         /// <summary>Raised whenever clip state changes, so the ribbon and panes can refresh.</summary>
         /// <remarks>Called by: Changed() raises it; ThisAddIn and PendingClipsPane
         /// listen.</remarks>
@@ -699,7 +704,7 @@ namespace Rudrm.PowerPointAddIn
             catch (COMException e)
             {
                 AddInLog.Error("SaveStripped", e);
-                MessageBox.Show("Save failed: " + e.Message, "RUDRM", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ShowMessage("Save failed: " + e.Message, MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
             {
@@ -726,9 +731,9 @@ namespace Rudrm.PowerPointAddIn
             }
             if (pres.Saved != Mso.MsoTriState.msoTrue)
             {
-                var answer = MessageBox.Show(
+                var answer = ShowMessage(
                     "Save changes to \"" + pres.Name + "\"?\n\nProtected content is saved as placeholders only.",
-                    "RUDRM", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                    MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
                 if (answer == DialogResult.Cancel)
                 {
                     cancel = true;
@@ -751,8 +756,8 @@ namespace Rudrm.PowerPointAddIn
         /// <remarks>Called by: DrmRibbon.OnCopyCut() and OnExport().</remarks>
         public static void Blocked(string what)
         {
-            MessageBox.Show(what + " is blocked while this presentation shows RUDRM protected content.",
-                "RUDRM", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            ShowMessage(what + " is blocked while this presentation shows RUDRM protected content.",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
 
         /// <summary>
@@ -1412,7 +1417,7 @@ namespace Rudrm.PowerPointAddIn
                 catch (Exception e)
                 {
                     AddInLog.Error("UI callback", e);
-                    MessageBox.Show(e.Message, "RUDRM", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    ShowMessage(e.Message, MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }));
         }

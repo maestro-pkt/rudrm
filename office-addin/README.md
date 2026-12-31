@@ -181,6 +181,9 @@ Unit tests (Windows, no Office needed): `dotnet test office-addin/Rudrm.Office.T
 and `dotnet test office-addin/Rudrm.Office.AddIns.Tests` for the three add-ins. The latter compiles
 their sources against the Office interop assemblies from NuGet, with mocked Office objects; a new
 source file it should cover has to be linked in its `.csproj`.
+Tests that open a clip answer the agent's pipe themselves (`FakeAgent`), and message boxes go
+through `ClipManager.ShowMessage`, which they replace. The tests that put pictures on a slide are
+skipped under Mono: the picture's temporary file needs Windows' folder permissions.
 
 The VSTO build needs Visual Studio Community/Professional with the "Office/SharePoint
 development" workload, **not** Build Tools. The Build Tools Office workload doesn't ship

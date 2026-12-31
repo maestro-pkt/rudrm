@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Windows.Forms;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
 using Rudrm.Office;
@@ -241,6 +244,380 @@ namespace Rudrm.Office.AddIns.Tests
         }
     }
 
+    /// <summary>A slide whose shapes can be added, written, moved and deleted.</summary>
+    internal sealed class LiveSlide
+    {
+        public readonly FakePresentation Pres = new FakePresentation();
+        public readonly List<FakeShape> Shapes = new List<FakeShape>();
+        public readonly Mock<PowerPoint.Slide> Slide = new Mock<PowerPoint.Slide> { DefaultValue = DefaultValue.Mock };
+        /// <summary>The bytes of every file a picture was inserted from, and the files.</summary>
+        public readonly List<byte[]> PictureBytes = new List<byte[]>();
+        public readonly List<string> PictureFiles = new List<string>();
+        /// <summary>What an inserted picture turns out to be.</summary>
+        public Mso.MsoShapeType Inserted = Mso.MsoShapeType.msoPicture;
+        /// <summary>The shapes last asked for by number, to be selected.</summary>
+        public readonly Mock<PowerPoint.ShapeRange> Chosen = new Mock<PowerPoint.ShapeRange>();
+        private int _ids;
+
+        public PowerPoint.Presentation Object { get { return Pres.Object; } }
+
+        public LiveSlide()
+        {
+            var shapes = Fakes.Collection<PowerPoint.Shapes>(Pres.Shapes);
+            var add = Mock.Get(shapes);
+            add.Setup(s => s.AddTextbox(It.IsAny<Mso.MsoTextOrientation>(), It.IsAny<float>(), It.IsAny<float>(), It.IsAny<float>(), It.IsAny<float>()))
+                .Returns((Mso.MsoTextOrientation o, float l, float t, float w, float h) => Add(Mso.MsoShapeType.msoTextBox, l, t, w, h).Object);
+            add.Setup(s => s.AddShape(It.IsAny<Mso.MsoAutoShapeType>(), It.IsAny<float>(), It.IsAny<float>(), It.IsAny<float>(), It.IsAny<float>()))
+                .Returns((Mso.MsoAutoShapeType a, float l, float t, float w, float h) => Add(Mso.MsoShapeType.msoAutoShape, l, t, w, h).Object);
+            add.Setup(s => s.AddPicture(It.IsAny<string>(), It.IsAny<Mso.MsoTriState>(), It.IsAny<Mso.MsoTriState>(),
+                    It.IsAny<float>(), It.IsAny<float>(), It.IsAny<float>(), It.IsAny<float>()))
+                .Returns((string path, Mso.MsoTriState link, Mso.MsoTriState save, float l, float t, float w, float h) =>
+                {
+                    PictureFiles.Add(path);
+                    PictureBytes.Add(File.ReadAllBytes(path));
+                    return Add(Inserted, l, t, w, h).Object;
+                });
+            add.Setup(s => s.Range(It.IsAny<object>())).Returns(Chosen.Object);
+            Slide.Setup(s => s.Shapes).Returns(shapes);
+            var slides = Fakes.Collection<PowerPoint.Slides>(new List<PowerPoint.Slide> { Slide.Object });
+            Pres.Mock.Setup(p => p.Slides).Returns(slides);
+            Pres.Mock.Setup(p => p.PageSetup.SlideWidth).Returns(960f);
+            Pres.Mock.Setup(p => p.PageSetup.SlideHeight).Returns(540f);
+            Pres.Mock.Setup(p => p.Name).Returns("deck.pptx");
+            Pres.Mock.Setup(p => p.Path).Returns(@"C:\x");
+            Pres.Object.Saved = Mso.MsoTriState.msoTrue;
+        }
+
+        public FakeShape Add(Mso.MsoShapeType type, float left = 0, float top = 0, float width = 100, float height = 50)
+        {
+            var shape = new FakeShape(++_ids, type, this);
+            shape.Object.Left = left;
+            shape.Object.Top = top;
+            shape.Object.Width = width;
+            shape.Object.Height = height;
+            Shapes.Add(shape);
+            Pres.Shapes.Add(shape.Object);
+            return shape;
+        }
+
+        public FakeShape Region(string licenseId)
+        {
+            var shape = Add(Mso.MsoShapeType.msoTextBox, 80, 100, 700, 100);
+            shape.Tags[ClipManager.TagName] = licenseId;
+            return shape;
+        }
+
+        public List<FakeShape> Tagged(string tag) { return Shapes.Where(s => s.Tags.ContainsKey(tag)).ToList(); }
+        public List<FakeShape> Rings { get { return Tagged("RUDRM-RING"); } }
+        public List<FakeShape> Pictures { get { return Shapes.Where(s => s.Object.Type == Mso.MsoShapeType.msoPicture).ToList(); } }
+    }
+
+    internal sealed class FakeShape
+    {
+        public readonly Mock<PowerPoint.Shape> Mock = new Mock<PowerPoint.Shape> { DefaultValue = DefaultValue.Mock };
+        public readonly Dictionary<string, string> Tags = new Dictionary<string, string>();
+        public PowerPoint.Shape Object { get { return Mock.Object; } }
+        public string Text { get { return Object.TextFrame.TextRange.Text; } set { Object.TextFrame.TextRange.Text = value; } }
+
+        public FakeShape(int id, Mso.MsoShapeType type, LiveSlide on)
+        {
+            var tags = new Mock<PowerPoint.Tags>();
+            tags.Setup(t => t[It.IsAny<string>()]).Returns((string name) => Tags.ContainsKey(name) ? Tags[name] : "");
+            tags.Setup(t => t.Add(It.IsAny<string>(), It.IsAny<string>())).Callback((string name, string value) => Tags[name] = value);
+            tags.Setup(t => t.Delete(It.IsAny<string>())).Callback((string name) => Tags.Remove(name));
+            var range = new Mock<PowerPoint.TextRange> { DefaultValue = DefaultValue.Mock };
+            range.SetupProperty(r => r.Text, "");
+            var frame = new Mock<PowerPoint.TextFrame> { DefaultValue = DefaultValue.Mock };
+            frame.Setup(f => f.TextRange).Returns(range.Object);
+            Mock.Setup(s => s.Tags).Returns(tags.Object);
+            Mock.Setup(s => s.TextFrame).Returns(frame.Object);
+            Mock.Setup(s => s.Type).Returns(type);
+            Mock.Setup(s => s.Id).Returns(id);
+            Mock.Setup(s => s.Parent).Returns(() => on.Slide.Object);
+            Mock.Setup(s => s.HasTextFrame).Returns(type == Mso.MsoShapeType.msoPicture ? Mso.MsoTriState.msoFalse : Mso.MsoTriState.msoTrue);
+            Mock.SetupProperty(s => s.Left);
+            Mock.SetupProperty(s => s.Top);
+            Mock.SetupProperty(s => s.Width);
+            Mock.SetupProperty(s => s.Height);
+            Mock.Setup(s => s.Delete()).Callback(() => { on.Shapes.Remove(this); on.Pres.Shapes.Remove(Object); });
+        }
+    }
+
+    [TestClass]
+    public class PowerPointOpenClipTests
+    {
+        private const string Shown = "the secret";
+        private Mock<PowerPoint.Application> _app;
+        private FakeAgent _agent;
+        private ClipManager _clips;
+        private LiveSlide _slide;
+        private readonly List<PowerPoint.Presentation> _open = new List<PowerPoint.Presentation>();
+        private readonly List<string> _messages = new List<string>();
+        private DialogResult _answer;
+        private Func<string, MessageBoxButtons, MessageBoxIcon, DialogResult> _ask;
+        /// <summary>The slide as it was when PowerPoint was asked to save it.</summary>
+        private string _savedText;
+        private int _savedPictures, _savedRings;
+
+        [TestInitialize]
+        public void Start()
+        {
+            _ask = ClipManager.ShowMessage;
+            ClipManager.ShowMessage = (text, buttons, icon) => { _messages.Add(text); return _answer; };
+            _slide = new LiveSlide();
+            _slide.Pres.Mock.Setup(p => p.Save()).Callback(() =>
+            {
+                _savedText = string.Join("|", _slide.Tagged(ClipManager.TagName).Select(s => s.Text));
+                _savedPictures = _slide.Pictures.Count;
+                _savedRings = _slide.Rings.Count;
+                _slide.Object.Saved = Mso.MsoTriState.msoTrue;
+            });
+            _app = new Mock<PowerPoint.Application> { DefaultValue = DefaultValue.Mock };
+            _open.Add(_slide.Object);
+            var all = Fakes.Collection<PowerPoint.Presentations>(_open);
+            _app.Setup(a => a.Presentations).Returns(all);
+            _app.Setup(a => a.ActiveWindow.Presentation).Returns(_slide.Object);
+            _app.Setup(a => a.ActiveWindow.View.Slide).Returns(_slide.Slide.Object);
+            _agent = new FakeAgent();
+            _clips = new ClipManager(_app.Object, _agent.Client);
+        }
+
+        [TestCleanup]
+        public void Stop()
+        {
+            _clips.Dispose();
+            _agent.Dispose();
+            ClipManager.ShowMessage = _ask;
+        }
+
+        private static byte[] Png()
+        {
+            using (var bitmap = new System.Drawing.Bitmap(8, 4))
+            using (var bytes = new System.IO.MemoryStream())
+            {
+                bitmap.Save(bytes, System.Drawing.Imaging.ImageFormat.Png);
+                return bytes.ToArray();
+            }
+        }
+
+        /// <summary>A stored clip with its region, opened.</summary>
+        private FakeShape Open()
+        {
+            ClipStore.Add(_slide.Object, Fakes.Package("a"));
+            var region = _slide.Region("a");
+            _clips.Attach(_slide.Object);
+            Ui.Until(() => _clips.HasVisiblePlaintext(_slide.Object), "the clip to show");
+            return region;
+        }
+
+        /// <summary>Picture files are locked to the user with Windows' permissions, which Mono lacks.</summary>
+        private static void NeedsWindows()
+        {
+            if (Environment.OSVersion.Platform != PlatformID.Win32NT) Assert.Inconclusive("pictures need Windows");
+        }
+
+        /// <summary>A grant redeemed into a new region, with or without a picture.</summary>
+        private FakeShape Insert(bool picture = false)
+        {
+            if (picture) NeedsWindows();
+            _agent.Picture = picture ? Png() : null;
+            var from = typeof(PendingGrant).GetMethod("From", BindingFlags.NonPublic | BindingFlags.Static);
+            _clips.InsertAsync((PendingGrant)from.Invoke(null, new object[] { new Dictionary<string, object> { { "grantId", "g1" } } }));
+            Ui.Until(() => _clips.HasVisiblePlaintext(_slide.Object), "the new clip");
+            return _slide.Tagged(ClipManager.TagName).Single();
+        }
+
+        /// <summary>The timer's guard, run at once.</summary>
+        private void Guard() { typeof(ClipManager).GetMethod("Guard", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(_clips, null); }
+
+        [TestMethod]
+        public void AStoredClipOpensWithTheViewerNumberOnAllFourSides()
+        {
+            var region = Open();
+            Assert.AreEqual(Shown, region.Text);
+            Assert.AreEqual(4, _slide.Rings.Count);
+            Assert.IsTrue(_slide.Rings.All(r => r.Text.Contains("1234567")));
+            Assert.AreEqual(Mso.MsoTriState.msoTrue, _slide.Object.Saved, "rendering isn't an edit");
+            Assert.AreEqual("\"the secret\" - Plan", _clips.Describe(_slide.Object).First().ToString());
+        }
+
+        [TestMethod]
+        public void ARedeemedClipIsStoredAndShown()
+        {
+            var region = Insert();
+            Assert.AreEqual(Shown, region.Text);
+            Assert.IsTrue(ClipStore.Load(_slide.Object).ContainsKey("new"));
+            Assert.AreEqual(4, _slide.Rings.Count);
+        }
+
+        [TestMethod]
+        public void ARedeemedClipGetsItsPictureAndLeavesNoFileBehind()
+        {
+            var region = Insert(true);
+            var picture = _slide.Pictures.Single();
+            Assert.AreEqual("new", picture.Tags[ClipManager.PicTag]);
+            Assert.IsTrue(picture.Object.Top > region.Object.Top + region.Object.Height - 1, "under the text");
+            Assert.IsTrue(_slide.PictureBytes.Single().Length > 0);
+            Assert.IsFalse(System.IO.File.Exists(_slide.PictureFiles.Single()), "the plaintext file is gone");
+        }
+
+        [TestMethod]
+        public void APictureThatWasOnlyLinkedIsNotShown()
+        {
+            NeedsWindows();
+            _slide.Inserted = Mso.MsoShapeType.msoLinkedPicture;
+            _agent.Picture = Png();
+            ClipStore.Add(_slide.Object, Fakes.Package("a"));
+            var region = _slide.Region("a");
+            region.Tags["RUDRM-PICS"] = "1";
+            _clips.Attach(_slide.Object);
+            Ui.Until(() => region.Text.Contains("not embedded"), "the refusal");
+            Assert.IsFalse(_clips.HasVisiblePlaintext(_slide.Object));
+            Assert.AreEqual(0, _slide.Shapes.Count(x => x.Object.Type == Mso.MsoShapeType.msoLinkedPicture));
+        }
+
+        [TestMethod]
+        public void ARefusedRenewalTakesTheTextAndNumbersBack()
+        {
+            var region = Insert();
+            _agent.Refusal = "access revoked";
+            _clips.Revalidate(_slide.Object);
+            Ui.Until(() => !_clips.HasVisiblePlaintext(_slide.Object), "the revert");
+            Assert.AreEqual(ClipManager.PlaceholderText + " Fresh - access revoked", region.Text);
+            Assert.AreEqual(0, _slide.Rings.Count);
+        }
+
+        [TestMethod]
+        public void ARefusedRenewalTakesPicturesBackToo()
+        {
+            Insert(true);
+            _agent.Refusal = "access revoked";
+            _clips.Revalidate(_slide.Object);
+            Ui.Until(() => !_clips.HasVisiblePlaintext(_slide.Object), "the revert");
+            Assert.AreEqual(0, _slide.Pictures.Count);
+            Assert.AreEqual(1, _slide.Tagged(ClipManager.PicTag).Count, "a grey box keeps the picture's place");
+        }
+
+        [TestMethod]
+        public void TheSavedFileHoldsNoTextOrNumber()
+        {
+            var region = Insert();
+            Assert.IsTrue(_clips.SaveStripped(_slide.Object, false, null));
+            Assert.AreEqual(ClipManager.PlaceholderText + " Fresh", _savedText);
+            Assert.AreEqual(0, _savedRings);
+            Assert.AreEqual(Shown, region.Text);
+            Assert.AreEqual(4, _slide.Rings.Count);
+            Assert.AreEqual(Mso.MsoTriState.msoTrue, _slide.Object.Saved);
+        }
+
+        [TestMethod]
+        public void TheSavedFileHoldsNoPicture()
+        {
+            Insert(true);
+            Assert.IsTrue(_clips.SaveStripped(_slide.Object, false, null));
+            Assert.AreEqual(0, _savedPictures);
+            Assert.AreEqual(1, _slide.Pictures.Count, "back on the slide afterwards");
+        }
+
+        [TestMethod]
+        public void AFailedSaveSaysSoAndKeepsTheClip()
+        {
+            var region = Open();
+            _slide.Pres.Mock.Setup(p => p.Save()).Throws(new COMException("disk full"));
+            Assert.IsFalse(_clips.SaveStripped(_slide.Object, false, null));
+            StringAssert.Contains(_messages.Single(), "disk full");
+            Assert.AreEqual(Shown, region.Text);
+        }
+
+        [TestMethod]
+        public void ClosingWithChangesAsksAndNeverSavesTheText()
+        {
+            var region = Open();
+            _slide.Object.Saved = Mso.MsoTriState.msoFalse;
+            _answer = DialogResult.Cancel;
+            var cancel = false;
+            _clips.OnBeforeClose(_slide.Object, ref cancel);
+            Assert.IsTrue(cancel);
+            Assert.AreEqual(Shown, region.Text);
+
+            cancel = false;
+            _answer = DialogResult.Yes;
+            _clips.OnBeforeClose(_slide.Object, ref cancel);
+            Assert.IsFalse(cancel);
+            Assert.AreEqual(ClipManager.PlaceholderText + " Plan", _savedText);
+            Assert.AreEqual(ClipManager.PlaceholderText + " Plan", region.Text);
+            Assert.IsFalse(_clips.HasClips(_slide.Object));
+            Ui.Until(() => _agent.Count("close") == 1, "the agent to be told");
+        }
+
+        [TestMethod]
+        public void ClosingWithoutSavingStillStripsTheText()
+        {
+            var region = Open();
+            _slide.Object.Saved = Mso.MsoTriState.msoFalse;
+            _answer = DialogResult.No;
+            var cancel = false;
+            _clips.OnBeforeClose(_slide.Object, ref cancel);
+            Assert.IsFalse(cancel);
+            Assert.IsNull(_savedText);
+            Assert.AreEqual(ClipManager.PlaceholderText + " Plan", region.Text);
+            Assert.AreEqual(0, _slide.Rings.Count);
+        }
+
+        [TestMethod]
+        public void TheGuardPutsBackWhatWasEditedOrRemoved()
+        {
+            var region = Insert();
+            region.Text = "typed over";
+            _slide.Rings[0].Object.Delete();
+            Guard();
+            Assert.AreEqual(Shown, region.Text);
+            Assert.AreEqual(4, _slide.Rings.Count);
+        }
+
+        [TestMethod]
+        public void TheGuardBlanksARegionPastedIntoAnotherPresentation()
+        {
+            Open();
+            var other = new LiveSlide();
+            var text = other.Region("a");
+            text.Text = Shown;
+            var picture = other.Add(Mso.MsoShapeType.msoPicture);
+            picture.Tags[ClipManager.PicTag] = "a";
+            picture.Tags["RUDRM-PICHASH"] = "abc";
+            _open.Add(other.Object);
+            Guard();
+            Assert.AreEqual(ClipManager.PlaceholderText, text.Text);
+            Assert.AreEqual(0, other.Pictures.Count);
+        }
+
+        [TestMethod]
+        public void ACopyNeedsNoNewGrantAndCanBeRevealed()
+        {
+            Insert();
+            _clips.InsertCopy("new");
+            var regions = _slide.Tagged(ClipManager.TagName);
+            Assert.AreEqual(2, regions.Count);
+            Assert.IsTrue(regions.All(r => r.Text == Shown));
+            Assert.AreEqual(8, _slide.Rings.Count);
+            Assert.AreEqual(1, _agent.Count("redeem"));
+            StringAssert.Contains(_clips.Describe(_slide.Object).First().ToString(), "(2 copies)");
+            _clips.Reveal(_slide.Object, "new");
+            _app.Verify(a => a.ActiveWindow.View.GotoSlide(It.IsAny<int>()));
+            _slide.Chosen.Verify(r => r.Select(It.IsAny<Mso.MsoTriState>()));
+            Assert.ThrowsException<InvalidOperationException>(() => _clips.InsertCopy("unknown"));
+            Assert.ThrowsException<InvalidOperationException>(() => _clips.Reveal(_slide.Object, "unknown"));
+        }
+
+        [TestMethod]
+        public void NothingIsInsertedWithoutASlideInView()
+        {
+            _app.Setup(a => a.ActiveWindow).Throws(new COMException("no window"));
+            Assert.ThrowsException<InvalidOperationException>(() => { _clips.InsertAsync(null); });
+            Assert.ThrowsException<InvalidOperationException>(() => _clips.InsertCopy("a"));
+        }
+    }
+
     [TestClass]
     public class PowerPointRibbonTests
     {
@@ -306,6 +683,29 @@ namespace Rudrm.Office.AddIns.Tests
             Assert.IsFalse(cancel);
             Assert.IsTrue(ribbon.GetExportVisible(null));
             Assert.IsTrue(ribbon.GetSaveAsVisible(null));
+        }
+
+        [TestMethod]
+        public void CopyingAndPrintingProtectedContentAreBlockedAndSaySo()
+        {
+            var messages = new List<string>();
+            var ask = ClipManager.ShowMessage;
+            ClipManager.ShowMessage = (text, buttons, icon) => { messages.Add(text); return DialogResult.OK; };
+            try
+            {
+                var shapes = Fakes.Collection<PowerPoint.ShapeRange>(new List<PowerPoint.Shape> { FakePresentation.Region("a").Object });
+                var selection = new Mock<PowerPoint.Selection>();
+                selection.Setup(s => s.Type).Returns(PowerPoint.PpSelectionType.ppSelectionShapes);
+                selection.Setup(s => s.ShapeRange).Returns(shapes);
+                _app.Setup(a => a.ActiveWindow.Selection).Returns(selection.Object);
+                var control = new Mock<Mso.IRibbonControl>();
+                control.Setup(c => c.Id).Returns("Cut");
+                var cancel = false;
+                new DrmRibbon().OnCopyCut(control.Object, ref cancel);
+                Assert.IsTrue(cancel);
+                StringAssert.StartsWith(messages.Single(), "Cut is blocked");
+            }
+            finally { ClipManager.ShowMessage = ask; }
         }
 
         [TestMethod]

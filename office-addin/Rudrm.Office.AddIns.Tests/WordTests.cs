@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Windows.Forms;
 using System.Xml;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
@@ -244,6 +246,369 @@ namespace Rudrm.Office.AddIns.Tests
         }
     }
 
+    /// <summary>A content control that holds text, and remembers everything written into it.</summary>
+    internal sealed class FakeRegion
+    {
+        public readonly Mock<Word.ContentControl> Control = new Mock<Word.ContentControl>();
+        public readonly Mock<Word.Range> Range = new Mock<Word.Range> { DefaultValue = DefaultValue.Mock };
+        public readonly List<string> Writes = new List<string>();
+        public readonly List<string> Inserted = new List<string>();
+        public string Text = "";
+        public int Deleted;
+        public bool Selected;
+
+        public string Tag { get { return Control.Object.Tag; } }
+        public bool Locked { get { return Control.Object.LockContents && Control.Object.LockContentControl; } }
+
+        public FakeRegion(string id, string tag, List<FakeRegion> all,
+            Word.WdContentControlLevel level = Word.WdContentControlLevel.wdContentControlLevelInline)
+        {
+            Range.SetupGet(r => r.Text).Returns(() => Text);
+            Range.SetupSet(r => r.Text = It.IsAny<string>()).Callback<string>(t => { Text = t; Writes.Add(t); });
+            Range.SetupGet(r => r.Start).Returns(11);
+            Range.SetupGet(r => r.End).Returns(20);
+            Range.SetupGet(r => r.Duplicate).Returns(Range.Object);
+            Range.SetupGet(r => r.WordOpenXML).Returns(() => "<w:body>" + Text + "</w:body>");
+            Range.Setup(r => r.Delete(ref It.Ref<object>.IsAny, ref It.Ref<object>.IsAny))
+                .Returns(new InvocationFunc(c => { Text = ""; Deleted++; return 0; }));
+            Range.Setup(r => r.Select()).Callback(() => Selected = true);
+            Range.Setup(r => r.InlineShapes).Returns(Fakes.Collection<Word.InlineShapes>(new List<Word.InlineShape>()));
+            Range.Setup(r => r.InsertXML(It.IsAny<string>(), ref It.Ref<object>.IsAny))
+                .Callback(new InvocationAction(c => Inserted.Add((string)c.Arguments[0])));
+
+            Control.SetupProperty(c => c.Tag, tag);
+            Control.SetupProperty(c => c.Title, "");
+            Control.SetupProperty(c => c.LockContents, true);
+            Control.SetupProperty(c => c.LockContentControl, true);
+            Control.Setup(c => c.ID).Returns(id);
+            Control.Setup(c => c.Level).Returns(level);
+            Control.Setup(c => c.Range).Returns(Range.Object);
+            Control.Setup(c => c.Delete(It.IsAny<bool>())).Callback(() => all.Remove(this));
+        }
+    }
+
+    /// <summary>A document whose content controls can be written to, added and lost.</summary>
+    internal sealed class LiveDocument
+    {
+        public readonly FakeDocument Doc = new FakeDocument();
+        public readonly List<FakeRegion> Regions = new List<FakeRegion>();
+        /// <summary>The text of each region at the moment Word was asked to save.</summary>
+        public List<string> Saved;
+
+        public Word.Document Object { get { return Doc.Object; } }
+
+        public LiveDocument()
+        {
+            Doc.Mock.SetupProperty(d => d.Saved, true);
+            Doc.Mock.Setup(d => d.Name).Returns("letter.docx");
+            Doc.Mock.Setup(d => d.Path).Returns(@"C:\x");
+            Doc.Mock.Setup(d => d.Windows).Returns(Fakes.Collection<Word.Windows>(new List<Word.Window>()));
+            Doc.Mock.Setup(d => d.SelectContentControlsByTag(It.IsAny<string>())).Returns((string tag) =>
+                Fakes.Collection<Word.ContentControls>(Regions.Where(r => r.Tag == tag).Select(r => r.Control.Object).ToList()));
+            var controls = Fakes.Collection<Word.ContentControls>(Doc.Regions);
+            Mock.Get(controls).Setup(c => c.Add(It.IsAny<Word.WdContentControlType>(), ref It.Ref<object>.IsAny))
+                .Returns(new InvocationFunc(call => Add("").Control.Object));
+            Doc.Mock.Setup(d => d.ContentControls).Returns(controls);
+            Doc.Mock.Setup(d => d.Save()).Callback(() =>
+            {
+                Saved = Regions.Select(r => r.Text).ToList();
+                Doc.Object.Saved = true;
+            });
+        }
+
+        public FakeRegion Add(string licenseId, Word.WdContentControlLevel level = Word.WdContentControlLevel.wdContentControlLevelInline)
+        {
+            var region = new FakeRegion("cc" + Regions.Count, licenseId == "" ? "" : ClipManager.TagPrefix + licenseId, Regions, level);
+            Regions.Add(region);
+            return region;
+        }
+    }
+
+    [TestClass]
+    public class WordOpenClipTests
+    {
+        private const string Shown = "the secret [Shown to 1234567]";
+        private Mock<Word.Application> _app;
+        private Mock<Word.Selection> _selection;
+        private FakeAgent _agent;
+        private ClipManager _clips;
+        private LiveDocument _doc;
+        private readonly List<string> _messages = new List<string>();
+        private DialogResult _answer;
+        private Func<string, MessageBoxButtons, MessageBoxIcon, DialogResult> _ask;
+
+        [TestInitialize]
+        public void Start()
+        {
+            _ask = ClipManager.ShowMessage;
+            ClipManager.ShowMessage = (text, buttons, icon) => { _messages.Add(text); return _answer; };
+            _app = new Mock<Word.Application> { DefaultValue = DefaultValue.Mock };
+            _doc = new LiveDocument();
+            _selection = new Mock<Word.Selection> { DefaultValue = DefaultValue.Mock };
+            _selection.Setup(s => s.Document).Returns(_doc.Object);
+            _app.Setup(a => a.Selection).Returns(_selection.Object);
+            _app.Setup(a => a.ActiveDocument).Returns(_doc.Object);
+            _agent = new FakeAgent();
+            _clips = new ClipManager(_app.Object, _agent.Client);
+        }
+
+        [TestCleanup]
+        public void Stop()
+        {
+            _clips.Dispose();
+            _agent.Dispose();
+            ClipManager.ShowMessage = _ask;
+        }
+
+        /// <summary>A stored clip with its region, opened.</summary>
+        private FakeRegion Open()
+        {
+            ClipStore.Add(_doc.Object, Fakes.Package("a"));
+            var region = _doc.Add("a");
+            _clips.Attach(_doc.Object);
+            Ui.Until(() => region.Text == Shown, "the clip to show");
+            return region;
+        }
+
+        private string Listed() { return _clips.Describe(_doc.Object).Single().ToString(); }
+
+        /// <summary>The timer's check, run at once.</summary>
+        private void Check() { typeof(ClipManager).GetMethod("CheckSettings", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(_clips, null); }
+
+        [TestMethod]
+        public void AStoredClipOpensIntoItsLockedRegionWithTheViewerNumber()
+        {
+            var region = Open();
+            Assert.AreEqual(ClipManager.PlaceholderText + " Plan", region.Writes[0], "the placeholder comes first");
+            Assert.IsTrue(region.Locked);
+            Assert.IsTrue(_clips.HasVisiblePlaintext(_doc.Object));
+            Assert.IsTrue(_doc.Object.Saved, "rendering isn't an edit");
+            Assert.AreEqual("\"the secret [Shown to 1234567]\" - Plan".Replace(" [Shown to 1234567]", ""), Listed());
+        }
+
+        [TestMethod]
+        public void ARefusedClipStaysAPlaceholderThatSaysWhy()
+        {
+            _agent.Refusal = "access revoked";
+            ClipStore.Add(_doc.Object, Fakes.Package("a"));
+            var region = _doc.Add("a");
+            _clips.Attach(_doc.Object);
+            Ui.Until(() => region.Text.EndsWith("access revoked"), "the refusal");
+            Assert.IsFalse(_clips.HasVisiblePlaintext(_doc.Object));
+            Assert.AreEqual("Plan - hidden: access revoked", Listed());
+            Assert.IsTrue(region.Writes.All(w => !w.Contains("secret")));
+        }
+
+        [TestMethod]
+        public void ARefusedRenewalTakesTheTextBack()
+        {
+            var region = Open();
+            _agent.Refusal = "lease expired";
+            _clips.Revalidate(_doc.Object);
+            Ui.Until(() => !_clips.HasVisiblePlaintext(_doc.Object), "the revert");
+            Assert.AreEqual(ClipManager.PlaceholderText + " Plan - lease expired", region.Text);
+            Assert.IsTrue(region.Locked);
+        }
+
+        [TestMethod]
+        public void NothingIsShownWithoutAViewerNumber()
+        {
+            _agent.ViewerNumber = null;
+            ClipStore.Add(_doc.Object, Fakes.Package("a"));
+            var region = _doc.Add("a");
+            _clips.Attach(_doc.Object);
+            Ui.Until(() => region.Text.Contains("no viewer number"), "the refusal");
+            Assert.IsTrue(region.Writes.All(w => !w.Contains("secret")));
+        }
+
+        [TestMethod]
+        public void NothingIsShownIfAutoRecoverCannotBeHeld()
+        {
+            _app.Setup(a => a.Options).Throws(new COMException("busy elsewhere"));
+            ClipStore.Add(_doc.Object, Fakes.Package("a"));
+            var region = _doc.Add("a");
+            _clips.Attach(_doc.Object);
+            Ui.Until(() => region.Text.Contains("busy elsewhere"), "the refusal");
+            Assert.IsTrue(region.Writes.All(w => !w.Contains("secret")));
+        }
+
+        [TestMethod]
+        public void WordSavesPlaceholdersAndTheScreenShowsTheClipAgain()
+        {
+            var region = Open();
+            _clips.SaveStripped(_doc.Object, false);
+            CollectionAssert.AreEqual(new[] { ClipManager.PlaceholderText + " Plan" }, _doc.Saved);
+            Assert.AreEqual(Shown, region.Text);
+            Assert.IsTrue(_doc.Object.Saved);
+        }
+
+        [TestMethod]
+        public void PrintingIsBlockedWhileTheTextShows()
+        {
+            Open();
+            var cancel = false;
+            _clips.OnBeforePrint(_doc.Object, ref cancel);
+            Assert.IsTrue(cancel);
+            StringAssert.StartsWith(_messages.Single(), "Printing is blocked");
+        }
+
+        [TestMethod]
+        public void ClosingWithChangesAsksAndNeverSavesTheText()
+        {
+            var region = Open();
+            _doc.Object.Saved = false;
+            var cancel = false;
+            _answer = DialogResult.Cancel;
+            _clips.OnBeforeClose(_doc.Object, ref cancel);
+            Assert.IsTrue(cancel);
+            Assert.AreEqual(Shown, region.Text);
+
+            cancel = false;
+            _answer = DialogResult.Yes;
+            _clips.OnBeforeClose(_doc.Object, ref cancel);
+            Assert.IsFalse(cancel);
+            CollectionAssert.AreEqual(new[] { ClipManager.PlaceholderText + " Plan" }, _doc.Saved);
+            Assert.AreEqual(ClipManager.PlaceholderText + " Plan", region.Text);
+            Assert.IsFalse(_clips.HasClips(_doc.Object));
+            Ui.Until(() => _agent.Count("close") == 1, "the agent to be told");
+        }
+
+        [TestMethod]
+        public void ClosingWithoutSavingStillStripsTheText()
+        {
+            var region = Open();
+            _doc.Object.Saved = false;
+            _answer = DialogResult.No;
+            var cancel = false;
+            _clips.OnBeforeClose(_doc.Object, ref cancel);
+            Assert.IsFalse(cancel);
+            Assert.IsNull(_doc.Saved);
+            Assert.AreEqual(ClipManager.PlaceholderText + " Plan", region.Text);
+            Assert.IsTrue(_doc.Object.Saved);
+        }
+
+        [TestMethod]
+        public void ASaveAsThatIsCanceledKeepsTheDocumentOpen()
+        {
+            Open();
+            _doc.Object.Saved = false;
+            _doc.Doc.Mock.Setup(d => d.Save()).Throws(new COMException("canceled"));
+            _answer = DialogResult.Yes;
+            var cancel = false;
+            _clips.OnBeforeClose(_doc.Object, ref cancel);
+            Assert.IsTrue(cancel);
+            Assert.IsTrue(_clips.HasVisiblePlaintext(_doc.Object));
+        }
+
+        [TestMethod]
+        public void AnAlteredRegionIsWrittenAgain()
+        {
+            var region = Open();
+            region.Text = "tampered";
+            Check();
+            Assert.AreEqual(Shown, region.Text);
+        }
+
+        [TestMethod]
+        public void ContentLeftBehindByARemovedRegionIsDeleted()
+        {
+            var region = Open();
+            _doc.Regions.Remove(region); // the box is taken away; its text stays in the document
+            region.Control.SetupSet(c => c.Tag = It.IsAny<string>()).Throws(new COMException("gone"));
+            region.Range.Setup(r => r.ContentControls).Returns(Fakes.Collection<Word.ContentControls>(new List<Word.ContentControl>()));
+            Check();
+            Assert.AreEqual(1, region.Deleted);
+            Assert.AreEqual("", region.Text);
+        }
+
+        [TestMethod]
+        public void TextWrittenOutsideItsRegionIsDeletedAndReported()
+        {
+            var region = Open();
+            region.Range.Setup(r => r.ContentControls).Returns(Fakes.Collection<Word.ContentControls>(new List<Word.ContentControl>()));
+            var e = Assert.ThrowsException<InvalidOperationException>(() =>
+                _clips.KeepInside(_doc.Object, "a", () => region.Control.Object.Tag = "moved"));
+            StringAssert.Contains(e.Message, "didn't stay");
+            Assert.AreEqual(1, region.Deleted);
+        }
+
+        [TestMethod]
+        public void AGrantIsRedeemedIntoANewRegion()
+        {
+            var task = _clips.InsertAsync(Grant());
+            Ui.Until(() => _doc.Regions.Count == 1 && _doc.Regions[0].Text == Shown, "the new clip");
+            Assert.AreEqual(ClipManager.TagPrefix + "new", _doc.Regions[0].Tag);
+            Assert.IsTrue(_doc.Regions[0].Locked);
+            Assert.IsTrue(ClipStore.Load(_doc.Object).ContainsKey("new"));
+            Assert.IsNotNull(task);
+
+            _clips.InsertCopy("new");
+            Assert.AreEqual(2, _doc.Regions.Count);
+            Assert.AreEqual(Shown, _doc.Regions[1].Text);
+            StringAssert.Contains(Listed(), "(2 copies)");
+            Assert.AreEqual(1, _agent.Count("redeem"), "a copy needs no new grant");
+            Assert.ThrowsException<InvalidOperationException>(() => _clips.InsertCopy("unknown"));
+        }
+
+        [TestMethod]
+        public void NothingIsInsertedInsideProtectedContent()
+        {
+            Open();
+            var range = new Mock<Word.Range>();
+            range.Setup(r => r.Start).Returns(12);
+            range.Setup(r => r.End).Returns(12);
+            _selection.Setup(s => s.Range).Returns(range.Object);
+            _doc.Doc.Regions.Add(_doc.Regions[0].Control.Object);
+            Assert.ThrowsException<InvalidOperationException>(() => { _clips.InsertAsync(Grant()); });
+            Assert.ThrowsException<InvalidOperationException>(() => _clips.InsertCopy("a"));
+            Assert.AreEqual(0, _agent.Count("redeem"));
+        }
+
+        [TestMethod]
+        public void RevealSelectsTheClip()
+        {
+            var region = Open();
+            _clips.Reveal(_doc.Object, "a");
+            Assert.IsTrue(region.Selected);
+            Assert.ThrowsException<InvalidOperationException>(() => _clips.Reveal(_doc.Object, "unknown"));
+        }
+
+        [TestMethod]
+        public void ALongerClipIsInsertedAsParagraphsOfItsOwn()
+        {
+            _agent.Text = new[] { "first paragraph", "second paragraph" };
+            ClipStore.Add(_doc.Object, Fakes.Package("a"));
+            var region = _doc.Add("a", Word.WdContentControlLevel.wdContentControlLevelParagraph);
+            // Information is an indexed property, which a setup can't name: every object it asks for is "no".
+            region.Range.DefaultValueProvider = new NoObjects();
+            _clips.Attach(_doc.Object);
+            Ui.Until(() => region.Inserted.Count == 1, "the paragraphs");
+            StringAssert.Contains(region.Inserted[0], "second paragraph");
+            StringAssert.Contains(region.Inserted[0], "1234567");
+            Assert.IsTrue(region.Locked);
+        }
+
+        private sealed class NoObjects : LookupOrFallbackDefaultValueProvider
+        {
+            public NoObjects()
+            {
+                Register(typeof(object), (type, mock) => false);
+            }
+
+            protected override object GetFallbackDefaultValue(Type type, Mock mock)
+            {
+                return DefaultValueProvider.Mock.GetType().GetMethod("GetDefaultValue", BindingFlags.NonPublic | BindingFlags.Instance)
+                    .Invoke(DefaultValueProvider.Mock, new object[] { type, mock });
+            }
+        }
+
+        private static PendingGrant Grant()
+        {
+            var from = typeof(PendingGrant).GetMethod("From", BindingFlags.NonPublic | BindingFlags.Static);
+            return (PendingGrant)from.Invoke(null, new object[] { new Dictionary<string, object> { { "grantId", "g1" } } });
+        }
+    }
+
     [TestClass]
     public class WordRibbonTests
     {
@@ -328,6 +693,33 @@ namespace Rudrm.Office.AddIns.Tests
         {
             new DrmRibbon().OnShowPending(null);
             Assert.AreEqual(1, Globals.ThisAddIn.PaneShown);
+        }
+
+        [TestMethod]
+        public void CopyingProtectedContentIsBlockedAndSaysSo()
+        {
+            var messages = new List<string>();
+            var ask = ClipManager.ShowMessage;
+            ClipManager.ShowMessage = (text, buttons, icon) => { messages.Add(text); return DialogResult.OK; };
+            try
+            {
+                var doc = Active(true, @"C:\x");
+                doc.AddRegion(ClipManager.TagPrefix + "a", 11, 20);
+                var range = new Mock<Word.Range>();
+                range.Setup(r => r.Start).Returns(12);
+                range.Setup(r => r.End).Returns(15);
+                var selection = new Mock<Word.Selection>();
+                selection.Setup(s => s.Document).Returns(doc.Object);
+                selection.Setup(s => s.Range).Returns(range.Object);
+                _app.Setup(a => a.Selection).Returns(selection.Object);
+                var control = new Mock<Mso.IRibbonControl>();
+                control.Setup(c => c.Id).Returns("Copy");
+                var cancel = false;
+                new DrmRibbon().OnCopyCut(control.Object, ref cancel);
+                Assert.IsTrue(cancel);
+                StringAssert.StartsWith(messages.Single(), "Copy is blocked");
+            }
+            finally { ClipManager.ShowMessage = ask; }
         }
 
         [TestMethod]
