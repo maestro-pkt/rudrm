@@ -969,7 +969,8 @@ try {
     foreach ($v in 'nuxt_node_modules', 'nuxt_mtls_node_modules') {
       $dir = Join-Path $dataDir $v
       if (Test-Path -LiteralPath $dir) {
-        docker run --rm -v "${dir}:/cache" alpine sh -c 'rm -rf /cache/*'
+        # Not "rm /cache/*": that keeps .rudrm-lock, and the container would then skip npm ci.
+        docker run --rm -v "${dir}:/cache" alpine find /cache -mindepth 1 -delete
         Assert-Native "Clearing the package cache $dir"
       }
     }
