@@ -2,7 +2,134 @@ TODO:
 
 p: Run /ultrareview for a cloud-based multi-agent review that finds and verifies bugs in your branch — 3 free reviews left
 
+- [ ] Ask for reviews from openrouter models looking for problems, weaknesses, accuracy of diagrams, documentation and suggestions
+
+- [x] In guide/deployment-overview, it has an incorrect statement: "Run exactly one server process (threat model T-12). Revocation push (/api/events) and attestation nonces are held in memory. If you run a second replica, revocations won't reach viewers connected to the other replica. A shared broker such as Redis would fix this, but it isn't built."
+
+- [x] In the /try page:
+  - [x] explain that steps 1 and 2 are just getting you a key and not something that users would go through in an enterprise
+  - [x] the screenshots show old editor without the ribbon and the rules screen is old too
+
+- [ ] /content/new?step=people - didn't issue a warning when the content wasn't shared with anyone.
+
+- [ ] in the viewer when trying to load Tier-E but the machine isn't authorized yet, the system should fall back to Tier-D.
+
+- [x] in powerpoint the text clip has "shown to ######" above and below the text. Can the content have a forced border of the user's id similar to what was in the protected viewer?
+
+- [x] in powerpoint the selection box is only one line tall instead of the size of the protected content. It makes grabbing the handles very difficult.
+
+- [x] in the rudrm clips add-in, the text describing the shared text isn't clear. It should be the first x characters of the copied text. It doesn't need to say "lease renewing".
+
+- [x] in both office addins, when trying to save the docx or pptx, the regular save dialog pops up; but after clicking save on that one a save as dialog pops up. If you choose the same filename, it asks to replace the existing file.
+
+- [x] What is the purpose of the "Protected regions in this presentation" panel in the rudrm clips addins?
+
+- [ ] when trying to click on a piece of protected content on a slide, it is really hard to select it. It highlights for a moment as if it was selected and then deactivates.
+
+- [x] in the powerpoint presentation, don't save where it is still weak. rephrase it to sound more transparent. Also use the rudrm logo and adopt the rudrm color scheme.
+
+- [x] In both the browser viewer and the protected viewer, the toolbar that has the copy to, share with, etc menu needs to be pinned to the top of the window instead of scrolling off the top. It only needs to be pinned when it would scroll off the top.
+
+- [ ] In the viewer, how does the viewer know to should the contents and my part options? The lines that it highlights sometimes run over to either the previous or the next character's part.
+
+- [x] in the admin menu, each sub-tab (people, devices, revocations, trace a leak, audit log) should update the url. In the audit log, the button "check the chain" should be renamed to "Verify audit log integrity"
+
+- [ ] in word when inserting a piece of protected content, it puts shown to ##### in the header and footer which can be easily removed.
+
+```
+What I checked
+- Browser tests: the 30 I ran pass. The leak-trace one fails in the headless-only browser and passes in full Chromium.
+- Toolbar and admin tabs: checked directly in a browser.
+- Builds: the agent compiles for Windows, and the Office core, its tests and the main add-in code compile. I didn't run the agent's or add-ins' tests.
+
+Test these carefully
+- Double save dialog: I now intercept Save and Save As so only our dialog shows. This rests on my reading of why you saw two.
+- PowerPoint: check the number around all four sides, the box size, and that a clicked box stays selected.
+- Word: "Shown to" is back in the locked text, as well as in the header and footer.
+- My part: I think the overrun was the cue line (the line before yours), shaded a paler yellow. It now has a grey bar instead. If you still see overruns, send me a screenshot.
+- Authorized clips pane: clips already in the file now show their first 60 characters. New, not yet inserted ones still show only title and range, because the add-in doesn't have their text yet.
+- Deck: rebuilt with the logo and colors, but I couldn't view it here.
+
+Your questions
+- "Protected regions" panel: it lists the clips already in the file, says whether each is shown or why it's hidden, and clicking one jumps to it. It's now titled "Protected content in this … (click to go to it)".
+- Contents and My part: they come from paragraph styles. Contents appears if a document has a heading (levels 1 to 3), Scene or Song. My part appears if it has a Character line.
+- Extension: yes, upload 0.1.1 to the Edge store for review. Until it's approved, a PC not yet approved for Tier E still gets Tier D with the new agent, but in the protected viewer window rather than the browser tab.
+
+When you build
+- Upgrade the server first, then the agent and add-ins together.
+- The new Try page screenshots and video come from the local test system with a made-up user name, so look them over before publishing.
+- Your uncommitted pronunciation edits ("roo dee-ar-em") are in their own commit, c3c8e92.
+```
+
+- [ ] in the office addins, why doesn't the morse code and forensic watermark come through?
+
+```
+They never reach Office because both are made by the browser viewer's way of drawing text, and the add-ins don't use it.
+
+┌─────────────────────────┬──────────────────────────────────────────────────────────────────────────┬─────────────────────────────────────────────────────────┐
+│          Mark           │                              How it's made                               │                 In Word and PowerPoint                  │
+├─────────────────────────┼──────────────────────────────────────────────────────────────────────────┼─────────────────────────────────────────────────────────┤
+│ Morse under each line   │ The viewer draws it behind the text, spaced to match its own line height │ Not drawn. Office lays out its own lines                │
+├─────────────────────────┼──────────────────────────────────────────────────────────────────────────┼─────────────────────────────────────────────────────────┤
+│ Hidden mark in text     │ Tiny letter shifts built into the viewer's one-off font                  │ Lost. Office gets plain text and uses normal fonts      │
+├─────────────────────────┼──────────────────────────────────────────────────────────────────────────┼─────────────────────────────────────────────────────────┤
+│ Hidden mark in pictures │ The server writes it into the picture itself                             │ Comes through, along with the visible picture watermark │
+└─────────────────────────┴──────────────────────────────────────────────────────────────────────────┴─────────────────────────────────────────────────────────┘
+
+So for text in Office, all you have is the visible user number: "Shown to" in Word, and the number around the box in PowerPoint. Anyone can crop or retype it away. The threat model already lists text in Office as an open gap.
+
+Don't count on Trace a leak for a screenshot of Office text either. It has no hidden mark to find, and the number in Office lacks the per-opening code the viewer adds. You can still read the number yourself and look up the person, but it's only as trustworthy as any visible text.
+
+Could it be added?
+- Morse: possible but fragile. The add-in would have to follow each line as Office re-wraps it, on every edit, resize or zoom.
+
+- Hidden mark: more promising. Word and PowerPoint can adjust the spacing of individual letters, which could carry the same kind of mark without shipping a font. It needs a new reader in Trace a leak, and I haven't tested whether it survives a screenshot.
+
+I'd skip Morse and try the hidden mark, starting with a small Word test to see whether it can be read back from a screenshot. That needs your Windows machine to run.
+
+```
+
+- [ ] Why is the test coverage so low across the components? These numbers come from the report on the forgejo's repository.
+
+Server Unit Coverage 37%
+Server Integration Coverage 91%
+Agent Coverage 51%
+Office Core Coverage 55%
+
+- [ ] we could start offering a container build on the ghcr.io github container registry. Which containers would we need to build/offer?
+
+- [ ] slide 4 of the pptx presentation shows the users connecting to port 8443 and connecting directly to the rudrm server. that isn't correct any more. review all of the diagrams, flow charts and claims in the pptx for accuracy.
+
+- [x] instead of pronouncing rudrm as roo-drum, what are some other options following the roo? I don't like the drum.
+
+```
+My pick is "roo dee-ar-em". People already say DRM letter by letter, so it sounds natural and tells them what the product is.
+
+If you want something shorter that reads as one word:
+
+┌───────────┬─────────────────────────────────────────┬────────────────────────────────────────────┐
+│ Say it │ Feel │ Watch out for │
+├───────────┼─────────────────────────────────────────┼────────────────────────────────────────────┤
+│ roo-derm │ Smooth, and closest to the spelling │ "derm" suggests skin care │
+├───────────┼─────────────────────────────────────────┼────────────────────────────────────────────┤
+│ roo-dorm │ Solid, easy to hear over the phone │ Dormitory │
+├───────────┼─────────────────────────────────────────┼────────────────────────────────────────────┤
+│ roo-darm │ Open and crisp, a bit like a place name │ People may spell it "Rudarm" │
+├───────────┼─────────────────────────────────────────┼────────────────────────────────────────────┤
+│ roo-dram │ Punchy │ A dram of whisky │
+├───────────┼─────────────────────────────────────────┼────────────────────────────────────────────┤
+│ roo-dream │ Friendly and memorable │ Sounds more like a sleep app than security │
+├───────────┼─────────────────────────────────────────┼────────────────────────────────────────────┤
+│ roo-dim │ Short and light │ Drops the R, and "dim" isn't flattering │
+└───────────┴─────────────────────────────────────────┴────────────────────────────────────────────┘
+
+Of the one-word forms, I'd go with roo-derm.
+```
+
 - [ ] update that rudrm doesn't use device certificates, so we don't need a complete service list for the pki and when seeding the database we do not need alice's machine's certificate.
+- [ ] update the screenshots for the rudrm.org landing page (site/index.md)
+
+- [x] Add to the rudrm docs "here's a powerpoint that summarizes rudrm for your leadership"
 
 - [x] make git.thegoobs.com auto-build and run tests
   - [x] can be done for the node backend pieces
@@ -24,7 +151,7 @@ p: Run /ultrareview for a cloud-based multi-agent review that finds and verifies
 - [x] docker2 swap umami out and add matemo in. because we want to log IP addresses.
 - [ ]
 
-- [ ] update/refresh the powerpoint presentation, and include how it is monitored with screenshots
+- [x] update/refresh the powerpoint presentation, and include how it is monitored with screenshots
 
 - Grafana: http://127.0.0.1:13300
 - OpenSearch Dashboards: http://127.0.0.1:15601
@@ -178,14 +305,14 @@ Fair Use Rights Management (FURM)
 - [x] reinsert grafana and prometheus metrics for more robust metrics collection/visualization; opensearch needs 2.5G of ram
 - [x] move pki out of regular docker-compose.yml and put it in a "supporting" compose that is optional. This will force the RUDRM infrastructure to be configured to use either an enterprise or local.
 - [x] revisit monitoring in @docs\monitoring.md
-- [ ] once testing is complete, we should have different scripts that spins up different configurations for evaluation:
-  - [ ] drm.local with all software
-  - [ ] drm.local with opentao
-  - [ ] drm.local with eviden kms
-  - [ ] drm.local with eviden kms and openhsm2
-  - [ ] the scenario could go through the entire starting from nothing; pki embededded in docker to fully safe, etc. that walks the user through everything. generating root certs, then what to do with it, then how to keep it safe, etc. Show best practices along the way.
+- [x] once testing is complete, we should have different scripts that spins up different configurations for evaluation:
+  - [x] drm.local with all software
+  - [x] drm.local with opentao
+  - [x] drm.local with eviden kms
+  - [x] drm.local with eviden kms and openhsm2
+  - [x] the scenario could go through the entire starting from nothing; pki embededded in docker to fully safe, etc. that walks the user through everything. generating root certs, then what to do with it, then how to keep it safe, etc. Show best practices along the way.
   - [x] Is there anywhere in here that zero-trust principles could be added/improved?
-        — [ ] audited 2026-12-21: edges are already mTLS + per-request re-verification; gaps are internal (flat compose network/ambient creds, agent config override, standing admin, unauthenticated object store, partial continuous verification, root containers/Docker socket). Recorded as T-37..T-42 in site/security/threat-model.md.
+        — [x] audited 2026-12-21: edges are already mTLS + per-request re-verification; gaps are internal (flat compose network/ambient creds, agent config override, standing admin, unauthenticated object store, partial continuous verification, root containers/Docker socket). Recorded as T-37..T-42 in site/security/threat-model.md.
   - [ ] with eventually the pki is all outside of the RUDRM configuration and the RUDRM configuration just interfaces with "existing" enterprise PKI.
   - [x] check the test coverage percentages
 
@@ -536,4 +663,4 @@ My recommendation is the unit review plus second check, round 1 of the cross-uni
 
 ```
 
-- [ ] Before the public launch: replace the placeholder source link https://example.com/rudrm-source in site/index.md and site/.vitepress/config.ts with the public repository URL
+- [x] Before the public launch: replace the placeholder source link https://example.com/rudrm-source in site/index.md and site/.vitepress/config.ts with the public repository URL
