@@ -19,6 +19,8 @@ namespace Rudrm.Office
         public float Size = 11;
         /// <summary>The width between the page margins, in points.</summary>
         public float Width = 468;
+        /// <summary>The viewer's number, to frame the clip with; null for no frame.</summary>
+        public string Number;
     }
 
     /// <summary>Lays a clip's blocks out as Word paragraphs and tables.</summary>
@@ -33,6 +35,25 @@ namespace Rudrm.Office
         // Word puts a paragraph after a table anyway; this one is as low as it can be.
         private const string AfterTable = "<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"20\" w:lineRule=\"exact\"/><w:rPr><w:sz w:val=\"2\"/></w:rPr></w:pPr></w:p>";
 
+        // The frame's side cells, and the content rows' least height: room for the number on end.
+        private const int SideTwips = 360;
+        private const int FrameRowTwips = 600;
+        // The sides repeat this often, so that a clip over several pages has them on each.
+        private const int BlocksPerFrameRow = 3;
+        // A row this long, or one with a picture, ends early: each side names the viewer once a row.
+        private const int TextPerFrameRow = 400;
+
+        /// <summary>One short plain paragraph: it goes into a sentence, where nothing can frame it.
+        /// The limit is the agent's (INLINE_VIEWER_MARK_MAX).</summary>
+        /// <remarks>Called by: Word's ClipManager, and CoreTests.</remarks>
+        public static bool IsShort(IList<ClipBlock> blocks)
+        {
+            if (blocks.Count != 1) return false;
+            var b = blocks[0];
+            var text = b.Text ?? "";
+            return b.Type == "p" && b.Place == null && b.Cell == null && text.Length <= 200 && text.IndexOf('\n') < 0;
+        }
+
         /// <summary>The package for <c>Range.InsertXML</c>.</summary>
         /// <param name="blocks">The clip's blocks and pictures in reading order.</param>
         /// <param name="style">The surrounding text's look, and the room there is.</param>
@@ -41,28 +62,89 @@ namespace Rudrm.Office
         public static string Build(IList<ClipBlock> blocks, RegionStyle style)
         {
             var pictures = new List<StitchedPicture>();
-            var body = new StringBuilder();
+            var width = style.Width;
+            // Inside a frame there is less room: the sides, and Word's own cell margins.
+            if (style.Number != null) width = Math.Max(width - 2 * SideTwips / 20f - 11, 36);
+            var inner = new RegionStyle { Font = style.Font, Size = style.Size, Width = width };
+            var groups = new List<string>();
+            var ordered = 0;
             for (var i = 0; i < blocks.Count;)
             {
+                var body = new StringBuilder();
                 var first = blocks[i];
                 var from = i;
                 if (first.Place != null)
                 {
                     while (i < blocks.Count && blocks[i].Place != null && blocks[i].Place[0] == first.Place[0]) i++;
-                    Columns(body, blocks.Skip(from).Take(i - from).ToList(), first.Place[2], style, pictures);
+                    Columns(body, blocks.Skip(from).Take(i - from).ToList(), first.Place[2], inner, pictures);
+                    ordered = 0;
                 }
                 else if (first.Cell != null)
                 {
                     while (i < blocks.Count && blocks[i].Cell != null && blocks[i].Cell[0] == first.Cell[0]) i++;
-                    Table(body, blocks.Skip(from).Take(i - from).ToList(), style, pictures);
+                    Table(body, blocks.Skip(from).Take(i - from).ToList(), inner, pictures);
+                    ordered = 0;
                 }
                 else
                 {
-                    while (i < blocks.Count && blocks[i].Place == null && blocks[i].Cell == null) i++;
-                    Flow(body, blocks.Skip(from).Take(i - from), style, style.Width, pictures);
+                    var limit = style.Number == null ? int.MaxValue : BlocksPerFrameRow;
+                    var length = 0;
+                    while (i < blocks.Count && i - from < limit && blocks[i].Place == null && blocks[i].Cell == null)
+                    {
+                        length += (blocks[i].Text ?? "").Length;
+                        var tall = style.Number != null && (length >= TextPerFrameRow || blocks[i].Type == "picture");
+                        i++;
+                        if (tall) break;
+                    }
+                    Flow(body, blocks.Skip(from).Take(i - from), inner, inner.Width, pictures, ref ordered);
                 }
+                groups.Add(body.ToString());
             }
-            return Package(body.ToString(), pictures);
+            return Package(style.Number == null ? string.Concat(groups) : Frame(groups, style), pictures);
+        }
+
+        /// <summary>
+        /// The clip in a table with no lines, the viewer's number around it: along the top (repeated
+        /// on every page), along the bottom, and on end down both sides. Called by: Build().
+        /// </summary>
+        private static string Frame(List<string> groups, RegionStyle style)
+        {
+            var middle = Math.Max(style.Width - 2 * SideTwips / 20f, 36);
+            var number = Escape(style.Number);
+            var mark = "<w:r><w:rPr><w:color w:val=\"808080\"/><w:spacing w:val=\"0\"/><w:sz w:val=\"14\"/></w:rPr><w:t xml:space=\"preserve\">";
+            var p = "<w:p><w:pPr><w:spacing w:before=\"0\" w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/><w:jc w:val=\"center\"/></w:pPr>" + mark;
+            var across = p + string.Join("   ", Enumerable.Repeat(number, Math.Max(1, (int)(style.Width / 60)))) + "</w:t></w:r></w:p>";
+            var upright = p + number + "</w:t></w:r></w:p>";
+
+            var sb = new StringBuilder("<w:tbl><w:tblPr><w:tblW w:w=\"");
+            sb.Append(Twips(middle + 2 * SideTwips / 20f)).Append("\" w:type=\"dxa\"/><w:tblBorders>");
+            foreach (var edge in new[] { "top", "left", "bottom", "right", "insideH", "insideV" })
+                sb.Append("<w:").Append(edge).Append(" w:val=\"nil\"/>");
+            sb.Append("</w:tblBorders><w:tblLayout w:type=\"fixed\"/><w:tblCellMar><w:left w:w=\"0\" w:type=\"dxa\"/><w:right w:w=\"0\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr>");
+            sb.Append("<w:tblGrid><w:gridCol w:w=\"").Append(N(SideTwips)).Append("\"/><w:gridCol w:w=\"").Append(Twips(middle))
+              .Append("\"/><w:gridCol w:w=\"").Append(N(SideTwips)).Append("\"/></w:tblGrid>");
+
+            var whole = "<w:tc><w:tcPr>" + CellWidth(middle + 2 * SideTwips / 20f) + "<w:gridSpan w:val=\"3\"/></w:tcPr>" + across + "</w:tc></w:tr>";
+            sb.Append("<w:tr><w:trPr><w:tblHeader/></w:trPr>").Append(whole);
+            foreach (var group in groups)
+            {
+                sb.Append("<w:tr><w:trPr><w:trHeight w:val=\"").Append(N(FrameRowTwips)).Append("\" w:hRule=\"atLeast\"/></w:trPr>");
+                Side(sb, "btLr", upright);
+                sb.Append("<w:tc><w:tcPr>").Append(CellWidth(middle)).Append("</w:tcPr>").Append(group)
+                  .Append(group.EndsWith("</w:p>", StringComparison.Ordinal) || group.EndsWith("<w:p/>", StringComparison.Ordinal) ? "" : "<w:p/>")
+                  .Append("</w:tc>");
+                Side(sb, "tbRl", upright);
+                sb.Append("</w:tr>");
+            }
+            sb.Append("<w:tr>").Append(whole);
+            return sb.Append("</w:tbl>").Append(AfterTable).ToString();
+        }
+
+        /// <summary>One side of the frame on one row. Called by: Frame().</summary>
+        private static void Side(StringBuilder sb, string direction, string paragraph)
+        {
+            sb.Append("<w:tc><w:tcPr>").Append(CellWidth(SideTwips / 20f)).Append("<w:textDirection w:val=\"").Append(direction)
+              .Append("\"/><w:vAlign w:val=\"center\"/></w:tcPr>").Append(paragraph).Append("</w:tc>");
         }
 
         /// <summary>Two or three columns: a table with no lines. Called by: Build().</summary>
@@ -148,14 +230,14 @@ namespace Rudrm.Office
         private static void Cell(StringBuilder sb, IEnumerable<ClipBlock> blocks, RegionStyle style, float width, List<StitchedPicture> pictures)
         {
             var before = sb.Length;
-            Flow(sb, blocks, style, Math.Max(width - 11, 10), pictures); // Word's own cell margins
+            var ordered = 0;
+            Flow(sb, blocks, style, Math.Max(width - 11, 10), pictures, ref ordered); // Word's own cell margins
             if (sb.Length == before) sb.Append("<w:p/>");
         }
 
         /// <summary>Blocks one below the other. Called by: Build(), Cell().</summary>
-        private static void Flow(StringBuilder sb, IEnumerable<ClipBlock> blocks, RegionStyle style, float width, List<StitchedPicture> pictures)
+        private static void Flow(StringBuilder sb, IEnumerable<ClipBlock> blocks, RegionStyle style, float width, List<StitchedPicture> pictures, ref int ordered)
         {
-            var ordered = 0;
             foreach (var b in blocks)
             {
                 var a = b.Align == "center" ? "center" : b.Align == "right" ? "right" : b.Align == "justify" ? "both" : "left";

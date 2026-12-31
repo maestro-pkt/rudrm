@@ -228,13 +228,15 @@ office-addin/Rudrm.Office.Smoke/bin/Debug/net48/Rudrm.Office.Smoke.exe word
 
 ## The viewer line in clipped text
 
-The agent's `open` always answers with `viewerNumber`. Word and Outlook get the lines in the text as
-described below, and Word also shows the number at the top and bottom of every page
-(`Rudrm.Word/PageMarks.cs`). PowerPoint sends `pageMarks`, which leaves the text alone, and draws the
-number around all four sides of the region (`WriteRings()` in its `ClipManager.cs`).
+The agent's `open` always answers with `viewerNumber`. Word and PowerPoint send `pageMarks`, which
+leaves the text alone, and show the number themselves. Word frames a region of whole paragraphs with
+it, inside the locked control (`Rudrm.Office.Core/RegionXml.cs` `Frame()`); a short plain paragraph
+pasted into a sentence has "[Shown to N]" after it. PowerPoint draws the number around all four sides
+of the region (`WriteRings()` in its `ClipManager.cs`).
 
-rudrm-agent adds "Shown to" and the viewer's 7-digit user number above a clip's text, before every
-fifth block and after it, so the add-ins show it without any code of their own. Inside a numbered list the mark ends
-an item instead, one short paragraph gets it in brackets on the same line, and a clip with only pictures gets none (the pictures are already watermarked). The
-number comes with each lease: **upgrade the server before the MSI**, because a new agent refuses to
+For Outlook, rudrm-agent adds "Shown to" and the viewer's 7-digit user number above a clip's text,
+before every fifth block and after it. Inside a numbered list the mark ends an item instead, one
+short paragraph gets it in brackets on the same line, and a clip with only pictures gets none (the
+pictures are already watermarked). The
+viewer's number comes with each lease: **upgrade the server before the MSI**, because a new agent refuses to
 show a clip without it.

@@ -6,7 +6,7 @@ The Word, PowerPoint and Outlook add-ins, plus an Office-independent core they s
 
 1. In the viewer they choose **Copy to Word…** or **Copy to PowerPoint…** (only shown when the content's rules allow it).
 2. In Word or PowerPoint, the **RUDRM** tab lists that clip under **Authorized clips**. They insert it.
-3. The text and pictures appear in a protected region (in PowerPoint, shapes you can move and resize). It can't be copied, printed or emailed, it is hidden from screen capture, and it renews while the person's access lasts. In Word, a clip of more than one paragraph keeps its columns, tables, alignment and pictures. "Shown to" with the viewer's user number is at the top and bottom of every page while it shows; Word stays in Print Layout, the view that shows them. In PowerPoint and email the text itself carries that mark. A clip inserted with an older version keeps its old layout: delete it and insert it again. Clicking a clip under **Protected regions in this document** scrolls to it and highlights it.
+3. The text and pictures appear in a protected region (in PowerPoint, shapes you can move and resize). It can't be copied, printed or emailed, it is hidden from screen capture, and it renews while the person's access lasts. In Word, a clip of more than one paragraph keeps its columns, tables, alignment and pictures. In Word the viewer's user number frames the protected region on all four sides; a short line pasted into a sentence has "[Shown to …]" after it instead. In email the text itself says "Shown to", and in PowerPoint the number runs around each region. A clip inserted with an older version keeps its old layout: delete it and insert it again. Clicking a clip under **Protected regions in this document** scrolls to it and highlights it.
 4. If access ends, or the clip can't be renewed, the region reverts to a placeholder. A saved file never contains the content.
 
 The sections below say how that works, what is verified, and where it differs between Word and PowerPoint.
@@ -37,8 +37,8 @@ The add-in never talks to the server and never holds a key. Every server call go
    the control, re-locks it, and renews at 80% of the TTL. If a renewal fails (revoked,
    expired, window closed, agent gone), the region reverts to
    `[Protected content: requires RUDRM add-in] <title> - <reason>`.
-   While a clip shows, its viewer's 7-digit user number is on the page: Word writes "Shown to"
-   lines in the clip and at the top and bottom of every page, and PowerPoint runs the number around
+   While a clip shows, its viewer's 7-digit user number is on the page: Word frames the locked
+   region with it, and PowerPoint runs the number around
    all four sides of the box. Clicking a region in PowerPoint selects the box. The pane's lower list
    quotes the start of each clip, and clicking a line goes to it.
 5. **Save:** the add-in cancels Word's save and does its own instead. It strips every region to

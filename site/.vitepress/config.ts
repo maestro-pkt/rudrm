@@ -256,6 +256,10 @@ export default withMermaid(
               link: '/history/clip-text-mark-design',
             },
             {
+              text: 'Clip frame: design',
+              link: '/history/clip-frame-design',
+            },
+            {
               text: 'Clip viewer line: plan',
               link: '/history/clip-text-mark-plan',
             },

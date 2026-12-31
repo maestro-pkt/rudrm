@@ -10,6 +10,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Xml;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Rudrm.Office;
@@ -393,6 +394,79 @@ namespace Rudrm.Office.Tests
             var x = new XmlDocument();
             x.LoadXml(RegionXml.Build(blocks, new RegionStyle()));
             return x;
+        }
+
+        private static XmlDocument Framed(params ClipBlock[] blocks)
+        {
+            var x = new XmlDocument();
+            x.LoadXml(RegionXml.Build(blocks, new RegionStyle { Number = "5418093" }));
+            return x;
+        }
+
+        /// <summary>The viewer's number goes on all four sides.</summary>
+        [TestMethod]
+        public void TheNumberFramesTheClip()
+        {
+            var rows = Framed(new ClipBlock { Text = "secret" }).GetElementsByTagName("w:tr");
+            Assert.AreEqual(3, rows.Count);
+            StringAssert.Contains(rows[0].InnerText, "5418093");
+            StringAssert.Contains(rows[2].InnerText, "5418093");
+            Assert.AreEqual("5418093secret5418093", rows[1].InnerText);
+            var x = rows[0].OwnerDocument;
+            Assert.AreEqual(1, x.GetElementsByTagName("w:tblHeader").Count);
+            Assert.AreEqual(2, x.GetElementsByTagName("w:textDirection").Count);
+        }
+
+        /// <summary>The sides repeat every few blocks, and a list keeps counting across them.</summary>
+        [TestMethod]
+        public void ALongClipGetsARowPerThreeBlocksAndKeepsCounting()
+        {
+            var x = Framed(Enumerable.Range(0, 7).Select(i => new ClipBlock { Type = "ordered", Text = "item" }).ToArray());
+            Assert.AreEqual(2 + 3, x.GetElementsByTagName("w:tr").Count);
+            StringAssert.Contains(x.InnerText, "7. item");
+        }
+
+        private static byte[] FlatPng()
+        {
+            using (var bitmap = new Bitmap(10, 10))
+            using (var png = new MemoryStream())
+            {
+                bitmap.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+                return png.ToArray();
+            }
+        }
+
+        /// <summary>A side cell names the viewer once, so a row is kept short.</summary>
+        [TestMethod]
+        public void LongTextAndPicturesEndARowEarly()
+        {
+            var long_ = new ClipBlock { Text = new string('a', 500) };
+            Assert.AreEqual(2 + 3, Framed(long_, long_, long_).GetElementsByTagName("w:tr").Count);
+            var tile = new PictureTile { Width = 10, Height = 10, Png = FlatPng() };
+            var picture = new ClipBlock { Type = "picture", Picture = PictureStitcher.Stitch(new[] { tile }) };
+            Assert.AreEqual(2 + 2, Framed(picture, new ClipBlock { Text = "a" }).GetElementsByTagName("w:tr").Count);
+        }
+
+        /// <summary>Word refuses a cell that doesn't end in a paragraph.</summary>
+        [TestMethod]
+        public void EveryCellOfAFrameEndsInAParagraph()
+        {
+            var x = Framed(
+                new ClipBlock { Text = "a", Place = new[] { 1, 0, 2 } },
+                new ClipBlock { Text = "b", Cell = new[] { 1, 0, 0, 1, 1, 0, 0 } });
+            foreach (XmlNode cell in x.GetElementsByTagName("w:tc")) Assert.AreEqual("w:p", cell.LastChild.Name);
+        }
+
+        /// <summary>Only what fits in a sentence goes without a frame.</summary>
+        [TestMethod]
+        public void OnlyOneShortPlainParagraphIsShort()
+        {
+            Assert.IsTrue(RegionXml.IsShort(new[] { new ClipBlock { Text = new string('a', 200) } }));
+            Assert.IsFalse(RegionXml.IsShort(new[] { new ClipBlock { Text = new string('a', 201) } }));
+            Assert.IsFalse(RegionXml.IsShort(new[] { new ClipBlock { Text = "a\nb" } }));
+            Assert.IsFalse(RegionXml.IsShort(new[] { new ClipBlock { Type = "h1", Text = "a" } }));
+            Assert.IsFalse(RegionXml.IsShort(new[] { new ClipBlock { Type = "picture" } }));
+            Assert.IsFalse(RegionXml.IsShort(new[] { new ClipBlock { Text = "a" }, new ClipBlock { Text = "b" } }));
         }
 
         /// <summary>Blocks of one layout become one row, each in its own column.</summary>

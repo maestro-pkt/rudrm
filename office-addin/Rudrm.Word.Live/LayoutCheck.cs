@@ -41,47 +41,26 @@ internal static class LayoutCheck
         {
             word.Selection.SetRange(16, 16); // in the middle of the sentence
             manager.InsertAsync(new PendingGrant());
-            Wait(() => manager.Describe(doc).Any() && doc.Tables.Count > 0);
+            Wait(() => doc.Content.Text.Contains("PEABODY"));
             Look(doc, Path.Combine(folder, "shown"));
 
             var cc = doc.SelectContentControlsByTag("rudrm:layout-1")[1];
-            Check("P7-95 three columns, each picture above its name", doc.Tables.Count == 2 && doc.Tables[1].Columns.Count == 3
-                && doc.Tables[1].Cell(1, 2).Range.InlineShapes.Count == 1 && doc.Tables[1].Cell(1, 2).Range.Text.Contains("PEABODY"));
-            Check("P7-96 headings and names are centered", cc.Range.Paragraphs[1].Alignment == Word.WdParagraphAlignment.wdAlignParagraphCenter
-                && doc.Tables[1].Cell(1, 1).Range.Paragraphs[2].Alignment == Word.WdParagraphAlignment.wdAlignParagraphCenter);
-            Check("P7-97 a table with a joined cell", doc.Tables[2].Range.Cells.Count == 5);
+            var frame = doc.Tables[1];
+            Check("P7-95 three columns, each picture above its name", frame.Tables.Count == 2 && frame.Tables[1].Columns.Count == 3
+                && frame.Tables[1].Cell(1, 2).Range.InlineShapes.Count == 1 && frame.Tables[1].Cell(1, 2).Range.Text.Contains("PEABODY"));
+            Check("P7-96 headings and names are centered", frame.Cell(2, 2).Range.Paragraphs[1].Alignment == Word.WdParagraphAlignment.wdAlignParagraphCenter
+                && frame.Tables[1].Cell(1, 1).Range.Paragraphs[2].Alignment == Word.WdParagraphAlignment.wdAlignParagraphCenter);
+            Check("P7-97 a table with a joined cell", frame.Tables[2].Range.Cells.Count == 5);
             Check("P7-98 the text around the clip is whole", doc.Content.Text.StartsWith("Before the clip ") && doc.Content.Text.TrimEnd('\r').EndsWith("and after it"));
-            Check("P7-98 everything is in the region, and locked", cc.LockContents && doc.Tables[1].Range.InRange(cc.Range) && doc.Tables[2].Range.InRange(cc.Range));
-            Check("P7-99 the number is on every page, not in the text", !doc.Content.Text.Contains(Number) && MarkCount(doc) == 2 && doc.ComputeStatistics(Word.WdStatistic.wdStatisticPages) >= 2);
+            Check("P7-98 everything is in the region, and locked", cc.LockContents && frame.Range.Start >= cc.Range.Start - 1 && frame.Range.End <= cc.Range.End);
+            Check("P7-99 the number frames a clip of several pages", frame.Range.Text.Split(new[] { Number }, StringSplitOptions.None).Length > 4
+                && doc.ComputeStatistics(Word.WdStatistic.wdStatisticPages) >= 2);
+            Check("P7-99 nothing in headers or footers", doc.Sections[1].Headers[Word.WdHeaderFooterIndex.wdHeaderFooterPrimary].Shapes.Count == 0);
             Check("P7-99 the person's own header is untouched", doc.Sections[1].Headers[Word.WdHeaderFooterIndex.wdHeaderFooterPrimary].Range.Text.Contains("My own header"));
-
-            // Taking a mark off, or going to a view without page headers, is put right.
-            foreach (Word.Shape s in doc.Sections[1].Headers[Word.WdHeaderFooterIndex.wdHeaderFooterPrimary].Shapes) { s.Delete(); break; }
-            word.ActiveWindow.View.Type = Word.WdViewType.wdWebView;
-            Wait(() => MarkCount(doc) == 2 && word.ActiveWindow.View.Type == Word.WdViewType.wdPrintView, 12);
-            Check("P7-99 a deleted mark and Print Layout come back", MarkCount(doc) == 2 && word.ActiveWindow.View.Type == Word.WdViewType.wdPrintView);
-
-            // So is one made unreadable; one left alone isn't made again.
-            var changes = new Dictionary<string, Action<Word.Shape>>
-            {
-                { "white", s => s.TextFrame.TextRange.Font.Color = Word.WdColor.wdColorWhite },
-                { "one white letter", s => s.TextFrame.TextRange.Characters[3].Font.Color = Word.WdColor.wdColorWhite },
-                { "tiny", s => s.TextFrame.TextRange.Font.Size = 1 },
-                { "hidden", s => s.TextFrame.TextRange.Font.Hidden = 1 },
-                { "behind the text", s => s.WrapFormat.Type = Word.WdWrapType.wdWrapBehind },
-                { "turned", s => s.Rotation = 90 },
-                { "pushed aside", s => s.TextFrame.TextRange.ParagraphFormat.LeftIndent = 500 },
-            };
-            Check("P7-103 good marks are left alone", !PageMarks.Ensure(doc, Number));
-            foreach (var change in changes)
-            {
-                foreach (Word.Shape s in doc.Sections[1].Headers[Word.WdHeaderFooterIndex.wdHeaderFooterPrimary].Shapes) { change.Value(s); break; }
-                Check("P7-103 a mark made " + change.Key + " is replaced", PageMarks.Ensure(doc, Number) && !PageMarks.Ensure(doc, Number) && MarkCount(doc) == 2);
-            }
 
             word.Selection.EndKey(Word.WdUnits.wdStory);
             manager.InsertCopy("layout-1");
-            Check("P7-100 a second copy looks the same", doc.Tables.Count == 4);
+            Check("P7-100 a second copy looks the same", doc.Tables.Count == 2);
 
             var path = Path.Combine(folder, "saved.docx");
             manager.SaveStripped(doc, false, path);
@@ -94,7 +73,7 @@ internal static class LayoutCheck
                     using (var r = new StreamReader(e.Open())) saved += r.ReadToEnd();
                 }
             Check("P7-100 nothing of the clip or the number is in the file", saved.Contains("Before the clip") && !saved.Contains("PEABODY") && !saved.Contains("PICTURE") && !saved.Contains(Number));
-            Check("P7-100 it all comes back after the save", doc.Tables.Count == 4 && MarkCount(doc) == 2);
+            Check("P7-100 it all comes back after the save", doc.Tables.Count == 2);
 
             // The agent stops, then comes back: the clip shows again without anyone asking.
             agent.Stopped = true;
@@ -105,24 +84,27 @@ internal static class LayoutCheck
             Wait(() => false, 6);
             Check("P7-105 the agent isn't called while it's away", agent.Calls == calls);
             agent.Stopped = false;
-            Wait(() => doc.Tables.Count == 4);
-            Check("P7-105 the clip opens by itself when the agent is back", doc.Tables.Count == 4 && MarkCount(doc) == 2);
+            Wait(() => doc.Tables.Count == 2);
+            Check("P7-105 the clip opens by itself when the agent is back", doc.Tables.Count == 2);
 
             agent.Refuse = true;
             manager.Revalidate(doc);
-            Wait(() => doc.Tables.Count == 0 && MarkCount(doc) == 0);
+            Wait(() => doc.Tables.Count == 0);
             Look(doc, Path.Combine(folder, "revoked"));
-            Check("P7-100 a revoked clip leaves only placeholders", doc.Tables.Count == 0 && doc.InlineShapes.Count == 0 && MarkCount(doc) == 0
+            Check("P7-100 a revoked clip leaves only placeholders", doc.Tables.Count == 0 && doc.InlineShapes.Count == 0 && !doc.Content.Text.Contains(Number)
                 && !doc.Content.Text.Contains("PEABODY") && doc.Content.Text.Contains(ClipManager.PlaceholderText));
             calls = agent.Calls;
             Wait(() => false, 6);
             Check("P7-105 a revoked clip isn't asked for again", agent.Calls == calls);
             agent.Refuse = false;
             manager.OpenHidden();
-            Wait(() => doc.Tables.Count == 4);
-            Check("P7-105 Refresh tries a hidden clip again", doc.Tables.Count == 4);
+            Wait(() => doc.Tables.Count == 2);
+            Check("P7-105 Refresh tries a hidden clip again", doc.Tables.Count == 2);
         }
         InATable(word);
+        NumbersAndCopies(word);
+        InASentence(word, "a short line", folder);
+        InASentence(word, string.Join(" ", Enumerable.Repeat("words", 100)), folder);
         return _failed == 0 ? 0 : 1;
     }
 
@@ -185,6 +167,74 @@ internal static class LayoutCheck
         }
     }
 
+    /// <summary>P7-107: a short clip stays in the sentence; a long paragraph gets a frame of its own.
+    /// Called by: Run().</summary>
+    private static void InASentence(Word.Application word, string text, string folder)
+    {
+        var agent = new AgentClient
+        {
+            Package = ClipPackage.FromRaw(new Dictionary<string, object> { { "licenseId", "layout-3" }, { "title", "Sentence" }, { "segments", new object[] { 1 } } }),
+            Text = text,
+        };
+        var shortClip = text.Length <= 200;
+        var doc = word.Documents.Add();
+        doc.Content.Text = "Before the clip and after it";
+        using (var manager = new ClipManager(word, agent))
+        {
+            word.Selection.SetRange(16, 16);
+            manager.InsertAsync(new PendingGrant());
+            Wait(() => doc.Content.Text.Contains(text.Substring(0, 12)));
+            var all = doc.Content.Text;
+            Check(shortClip ? "P7-107 a short clip stays in the sentence, with the number after it" : "P7-107 a long paragraph gets a frame of its own",
+                shortClip ? doc.Tables.Count == 0 && all.Contains("Before the clip " + text + " [Shown to " + Number + "]and after it")
+                    : doc.Tables.Count == 1 && doc.Tables[1].Range.Text.Contains(Number) && doc.ContentControls.Count == 1);
+            Check("P7-107 the sentence around it survives", all.Contains("Before the clip") && all.Contains("and after it"));
+            Look(doc, Path.Combine(folder, shortClip ? "short" : "long"));
+        }
+        doc.Close(false);
+    }
+
+    /// <summary>P7-109 and P7-110: each clip keeps its own
+    /// number, and a copy of a long clip made while it is hidden gets a frame. Called by: Run().</summary>
+    private static void NumbersAndCopies(Word.Application word)
+    {
+        Func<string, ClipPackage> package = id => ClipPackage.FromRaw(new Dictionary<string, object> { { "licenseId", id }, { "title", id }, { "segments", new object[] { 1 } } });
+        var agent = new AgentClient { Package = package("layout-4"), Text = string.Join(" ", Enumerable.Repeat("words", 100)) };
+        var doc = word.Documents.Add();
+        using (var manager = new ClipManager(word, agent))
+        {
+            manager.InsertAsync(new PendingGrant());
+            Wait(() => doc.Tables.Count == 1);
+            agent.Package = package("layout-5");
+            agent.Number = "7777777";
+            agent.Text = "a short line";
+            doc.Content.InsertParagraphAfter();
+            word.Selection.EndKey(Word.WdUnits.wdStory);
+            manager.InsertAsync(new PendingGrant());
+            Wait(() => doc.Content.Text.Contains("7777777"), 6);
+            doc.Content.InsertParagraphAfter();
+            word.Selection.EndKey(Word.WdUnits.wdStory);
+            manager.InsertCopy("layout-4");
+            Check("P7-109 each clip keeps its own number", doc.Tables.Count == 3 && doc.Tables[3].Range.Text.Contains("5418093") && !doc.Tables[3].Range.Text.Contains("7777777"));
+        }
+        doc.Close(false);
+
+        agent = new AgentClient { Package = package("layout-6"), Text = string.Join(" ", Enumerable.Repeat("words", 100)), Stopped = true };
+        doc = word.Documents.Add();
+        using (var manager = new ClipManager(word, agent))
+        {
+            manager.InsertAsync(new PendingGrant());
+            Wait(() => doc.Content.Text.Contains("isn't running"), 6);
+            doc.Content.InsertParagraphAfter();
+            word.Selection.EndKey(Word.WdUnits.wdStory);
+            manager.InsertCopy("layout-6");
+            agent.Stopped = false;
+            Wait(() => doc.Tables.Count == 2);
+            Check("P7-110 a copy of a long clip made while hidden gets a frame", doc.Tables.Count == 2);
+        }
+        doc.Close(false);
+    }
+
     /// <summary>What the agent would answer. Called by: Run().</summary>
     private static Dictionary<string, object> Reply()
     {
@@ -230,15 +280,6 @@ internal static class LayoutCheck
             bmp.Save(ms, ImageFormat.Png);
             return new Dictionary<string, object> { { "left", 0 }, { "top", 0 }, { "width", 180 }, { "height", 120 }, { "png", Convert.ToBase64String(ms.ToArray()) } };
         }
-    }
-
-    /// <summary>How many of our marks the document has. Called by: Run().</summary>
-    private static int MarkCount(Word.Document doc)
-    {
-        var n = 0;
-        foreach (Word.Shape s in doc.Sections[1].Headers[Word.WdHeaderFooterIndex.wdHeaderFooterPrimary].Shapes)
-            if ((s.TextFrame.TextRange.Text ?? "").Contains("Shown to " + Number)) n++;
-        return n;
     }
 
     /// <summary>Saves a picture of each page, to look at. Called by: Run().</summary>
