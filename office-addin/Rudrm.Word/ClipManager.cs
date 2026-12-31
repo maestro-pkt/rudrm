@@ -84,10 +84,14 @@ namespace Rudrm.WordAddIn
             public ClipPackage Package;
             /// <summary>The viewer's number, which goes around or after what the clip shows.</summary>
             public string ViewerNumber;
+            // What each region (by control id) looked like when written, to notice a change.
+            public readonly Dictionary<string, string> Written = new Dictionary<string, string>();
             public List<ClipBlock> Paragraphs; // null = showing the placeholder
             public bool HidePending; // the placeholder isn't written yet: Word refused, or it is being done
             /// <summary>True while plaintext is, or may still be, on the page.</summary>
-            public bool Showing { get { return Paragraphs != null || HidePending; } }
+            public bool Showing { get { return Paragraphs != null || HidePending || Writing; } }
+            /// <summary>Its text is being written, so it counts as showing already.</summary>
+            public bool Writing;
             // Fires when the lease is due for renewal; then why the clip isn't shown, for the pane.
             public Timer RenewTimer;
             public string LastError;
@@ -200,8 +204,65 @@ namespace Rudrm.WordAddIn
                     st.Busy.Reset();
                 }
                 catch (Exception e) { if (!st.Busy.Tolerates(e)) HideAll(st, e.Message); }
+                CheckRegions(st);
             }
             if (shown.Count == 0) ReleaseSettings();
+        }
+
+        /// <summary>
+        /// Writes a shown region again if it was unlocked, or its text or the viewer's number
+        /// changed. A clip that can't be written is hidden.
+        /// </summary>
+        /// <remarks>Called by: CheckSettings().</remarks>
+        private void CheckRegions(DocState st)
+        {
+            foreach (var kv in st.Clips.Where(c => c.Value.Paragraphs != null && !c.Value.HidePending && !c.Value.Writing).ToList())
+            {
+                try
+                {
+                    foreach (var cc in Controls(st.Doc, kv.Key).ToList())
+                    {
+                        string written;
+                        if (!kv.Value.Written.TryGetValue(cc.ID, out written) || (cc.LockContents && cc.LockContentControl && Look(cc) == written)) continue;
+                        WriteBlocks(st, cc, kv.Value);
+                        ClearUndo(st.Doc);
+                    }
+                }
+                catch (COMException e) { if (!st.Busy.Tolerates(e)) TryRevert(st, kv.Key, e.Message); }
+                catch (InvalidOperationException e) { TryRevert(st, kv.Key, e.Message); }
+            }
+        }
+
+        /// <summary>A region's text, and how the number in it looks.</summary>
+        /// <remarks>Called by: CheckRegions() and WriteBlocks().</remarks>
+        private static string Look(Word.ContentControl cc)
+        {
+            var range = cc.Range;
+            var text = range.Text ?? "";
+            var sb = new System.Text.StringBuilder(text);
+            Action<Word.Range> add = r =>
+            {
+                var f = r.Font;
+                sb.Append('|').Append((int)f.Color).Append(',').Append(f.Size).Append(',').Append(f.Hidden).Append(',').Append(f.Scaling);
+            };
+            if (cc.Level != Word.WdContentControlLevel.wdContentControlLevelParagraph)
+            {
+                var mark = range.Duplicate;
+                mark.Start = Math.Max(range.Start, range.End - "[Shown to 0000000]".Length);
+                add(mark);
+            }
+            else if (range.Tables.Count > 0)
+            {
+                // The frame: its top and bottom rows, and the side cells between them.
+                var frame = range.Tables[1];
+                var rows = frame.Rows.Count;
+                for (var r = 1; r <= rows; r++)
+                {
+                    add(frame.Cell(r, 1).Range);
+                    if (r > 1 && r < rows) add(frame.Cell(r, 3).Range);
+                }
+            }
+            return sb.ToString();
         }
 
         /// <summary>
@@ -506,6 +567,9 @@ namespace Rudrm.WordAddIn
             clip.ViewerNumber = opened.ViewerNumber;
             if (changed)
             {
+                // Out of screen captures before the first character is in the document.
+                clip.Writing = true;
+                UpdateCapture(st);
                 try
                 {
                     if (!RegionXml.IsShort(opened.WithPictures)) Reframe(st.Doc, licenseId, clip.Package);
@@ -518,9 +582,12 @@ namespace Rudrm.WordAddIn
                 catch (Exception e) // anything: what was written must not stay unprotected
                 {
                     // Only count a clip as shown once its text and pictures are really in the document.
+                    clip.Writing = false;
                     Revert(st, licenseId, "could not render: " + e.Message);
                     return;
                 }
+                clip.Writing = false;
+                clip.Paragraphs = opened.WithPictures;
                 ClearUndo(st.Doc);
             }
             clip.Paragraphs = opened.WithPictures;
@@ -549,6 +616,7 @@ namespace Rudrm.WordAddIn
             // If Word refuses the writing below, HidePending stays true and CheckSettings() tries
             // again.
             clip.HidePending = true;
+            UpdateCapture(st);
             RemoveLeftovers(st);
             foreach (var cc in Controls(st.Doc, licenseId)) WriteRegion(st.Doc, cc, Placeholder(clip.Package, reason));
             clip.HidePending = false;
@@ -805,17 +873,18 @@ namespace Rudrm.WordAddIn
         /// <param name="doc">The document.</param>
         /// <param name="cc">The region.</param>
         /// <param name="blocks">The clip's blocks and pictures.</param>
-        /// <remarks>Called by: WriteClip().</remarks>
+        /// <remarks>Called by: WriteClip() and CheckRegions().</remarks>
         private void WriteBlocks(DocState st, Word.ContentControl cc, LiveClip clip)
         {
             WriteBlocks(st, cc, clip.Paragraphs, clip);
         }
 
-        /// <summary>The same with blocks not yet the clip's.</summary>
+        /// <summary>The same with blocks not yet the clip's, and notes how the region looks.</summary>
         /// <remarks>Called by: Render() and the overload above.</remarks>
         private void WriteBlocks(DocState st, Word.ContentControl cc, IList<ClipBlock> blocks, LiveClip clip)
         {
             KeepInside(st, cc, () => WriteBlocks(st.Doc, cc, blocks, clip.ViewerNumber));
+            clip.Written[cc.ID] = Look(cc);
         }
 
         /// <summary>

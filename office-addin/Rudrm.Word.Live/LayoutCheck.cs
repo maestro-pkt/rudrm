@@ -195,7 +195,7 @@ internal static class LayoutCheck
         doc.Close(false);
     }
 
-    /// <summary>P7-109 and P7-110: each clip keeps its own
+    /// <summary>P7-108 to P7-110: the frame comes back when changed, each clip keeps its own
     /// number, and a copy of a long clip made while it is hidden gets a frame. Called by: Run().</summary>
     private static void NumbersAndCopies(Word.Application word)
     {
@@ -206,6 +206,21 @@ internal static class LayoutCheck
         {
             manager.InsertAsync(new PendingGrant());
             Wait(() => doc.Tables.Count == 1);
+            Func<Word.ContentControl> region = () => doc.SelectContentControlsByTag("rudrm:layout-4")[1];
+            Func<Word.Range> top = () => doc.Tables[1].Cell(1, 1).Range;
+            Func<bool> sound = () => doc.Tables.Count == 1 && region().LockContents && region().LockContentControl
+                && top().Text.Contains("5418093") && top().Font.Color != Word.WdColor.wdColorWhite;
+
+            region().LockContents = false;
+            region().LockContentControl = false;
+            Wait(sound, 12);
+            Check("P7-108 an unlocked clip is locked again", sound());
+            region().LockContents = false;
+            top().Font.Color = Word.WdColor.wdColorWhite;
+            region().LockContents = true;
+            Wait(sound, 12);
+            Check("P7-108 a number painted white comes back", sound());
+
             agent.Package = package("layout-5");
             agent.Number = "7777777";
             agent.Text = "a short line";
