@@ -3,8 +3,8 @@
 Status: **built** (2026-12-27). Checked: `cargo test`, `p14-outlook.test.ts` (P14-09). Not yet run in real
 Word, PowerPoint or Outlook (P7-53, P7-54, P14-26).
 
-**Changed 2026-12-28 for Word** (user's decision): the number is at the top and bottom of every page
-(`Rudrm.Word/PageMarks.cs`), not in the text. PowerPoint and Outlook work as described here.
+**Changed 2026-12-30 for Word**: the number frames the protected region instead
+([clip frame design](clip-frame-design.md)). PowerPoint and Outlook work as described here.
 
 ## Intent
 
@@ -61,10 +61,9 @@ removed from the file on save, and restored on reopen.
 
 ## Since 2026-12-30
 
-The header and footer marks alone were easy to delete, so a Word clip carries the lines in its
-locked text again, as well as the page marks. PowerPoint runs the number around all four sides of
-the region instead of adding lines. The agent therefore sends `viewerNumber` with every `open`;
-`pageMarks` only says to leave the text alone, and only PowerPoint sends it.
+Word frames the protected region with the number ([clip frame design](clip-frame-design.md)), and
+PowerPoint runs it around all four sides of the region. Neither adds lines to the text: both send
+`pageMarks`, and the agent sends `viewerNumber` with every `open`. The Outlook window keeps the lines.
 
 ## Limits
 

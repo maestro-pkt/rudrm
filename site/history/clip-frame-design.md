@@ -1,6 +1,6 @@
 # Viewer number as a frame around Word clips - design
 
-Status: **proposed** (2026-12-30). Not built.
+Status: **built** (2026-12-30). Checked in real Word with `Rudrm.Word.Live.exe --layout`.
 
 ## Intent
 
