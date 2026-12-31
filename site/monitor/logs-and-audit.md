@@ -49,7 +49,9 @@ clip already in a document records nothing.
 
 **Refused access.** `access.refused` records a signed-in person being told no (401 or 403) when
 opening, sharing, clipping or printing, with the reason. The same person, action, item and reason is
-recorded once in 10 minutes, and one person adds at most 100 in that time. Requests with no accepted
+recorded once in 10 minutes, and one person adds at most 100 in that time,
+then one row with the reason "refusal limit reached"; nothing more of theirs is recorded until the
+window ends. Requests with no accepted
 certificate aren't recorded here; the server metrics count them. The audit dashboard lists refusals,
 and device, certificate and leak-trace events.
 

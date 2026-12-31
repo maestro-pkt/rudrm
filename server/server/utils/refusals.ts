@@ -43,17 +43,24 @@ export const WINDOW_MS = 10 * 60_000;
 export const PER_PERSON = 100;
 
 /**
- * A limiter that lets one (person, what) through once per window, and at most
- * PER_PERSON different ones per person.
+ * A limiter that lets one (person, what) through once per window ("record"),
+ * and at most PER_PERSON different ones per person. The first one over that
+ * answers "full", once, so the log can say that it stopped recording; repeats
+ * and everything after answer "drop".
  * Called by: plugins/refusals.ts (one per process) and the unit test.
  */
 export function refusalLimiter() {
-  const people = new Map<string, { since: number; seen: Set<string> }>();
-  return (userId: string, what: string, now = Date.now()): boolean => {
+  const people = new Map<string, { since: number; seen: Set<string>; full?: boolean }>();
+  return (userId: string, what: string, now = Date.now()): "record" | "full" | "drop" => {
     let entry = people.get(userId);
     if (!entry || now - entry.since >= WINDOW_MS) people.set(userId, (entry = { since: now, seen: new Set() }));
-    if (entry.seen.has(what) || entry.seen.size >= PER_PERSON) return false;
+    if (entry.seen.has(what)) return "drop";
+    if (entry.seen.size >= PER_PERSON) {
+      if (entry.full) return "drop";
+      entry.full = true;
+      return "full";
+    }
     entry.seen.add(what);
-    return true;
+    return "record";
   };
 }

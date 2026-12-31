@@ -21,11 +21,12 @@ describe("refusals", () => {
 
   it("lets one person's repeat through once per window, and caps different ones", () => {
     const allow = refusalLimiter();
-    expect(allow("u", "a", 0)).toBe(true);
-    expect(allow("u", "a", 1)).toBe(false);
-    expect(allow("v", "a", 1)).toBe(true);
-    expect(allow("u", "a", WINDOW_MS)).toBe(true);
-    for (let i = 1; i < PER_PERSON; i++) expect(allow("u", `b${i}`, WINDOW_MS)).toBe(true);
-    expect(allow("u", "one too many", WINDOW_MS)).toBe(false);
+    expect(allow("u", "a", 0)).toBe("record");
+    expect(allow("u", "a", 1)).toBe("drop");
+    expect(allow("v", "a", 1)).toBe("record");
+    expect(allow("u", "a", WINDOW_MS)).toBe("record");
+    for (let i = 1; i < PER_PERSON; i++) expect(allow("u", `b${i}`, WINDOW_MS)).toBe("record");
+    expect(allow("u", "one too many", WINDOW_MS)).toBe("full");
+    expect(allow("u", "and another", WINDOW_MS)).toBe("drop");
   });
 });

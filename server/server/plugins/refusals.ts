@@ -46,8 +46,12 @@ export default defineNitroPlugin((nitroApp) => {
     try {
       const contentId = await itemOf(event, route.source).catch(() => null);
       const reason = String(error.statusMessage ?? "refused");
-      if (!allow(mtls.userId, `${route.action}|${contentId}|${reason}`)) return;
-      await appendAudit("access.refused", mtls.userId, contentId, { action: route.action, reason, status });
+      const verdict = allow(mtls.userId, `${route.action}|${contentId}|${reason}`);
+      if (verdict === "drop") return;
+      // "full": this one and any more in the window go unrecorded, so say that.
+      await (verdict === "full"
+        ? appendAudit("access.refused", mtls.userId, null, { action: route.action, reason: "refusal limit reached", status })
+        : appendAudit("access.refused", mtls.userId, contentId, { action: route.action, reason, status }));
     } catch (e) {
       console.error("could not audit a refusal", e);
     }
