@@ -1,0 +1,11 @@
+<Project>
+  <!--
+    VS Code's C# Dev Kit sets CustomAfterMicrosoftCommonTargets in the terminals it starts, which
+    adds its Microsoft.NET.ProjectData.targets to every build. Visual Studio's MSBuild can't run the
+    .NET task in it for the VSTO add-ins ("the .NET Runtime Task Host could not be found"), so drop
+    it there. `dotnet build` is left alone.
+  -->
+  <PropertyGroup Condition="'$(MSBuildRuntimeType)' == 'Full' And $(CustomAfterMicrosoftCommonTargets.EndsWith('Microsoft.NET.ProjectData.targets'))">
+    <CustomAfterMicrosoftCommonTargets />
+  </PropertyGroup>
+</Project>
