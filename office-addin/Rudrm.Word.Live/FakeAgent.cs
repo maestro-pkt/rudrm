@@ -61,7 +61,7 @@ namespace Rudrm.Office
             if (Reply != null) return OpenedClip.From(Reply);
             return OpenedClip.From(new Dictionary<string, object>
             {
-                ["licenseId"] = package.LicenseId, ["leaseId"] = "lease", ["expiresAt"] = "", ["renewAfterMs"] = 600000,
+                ["licenseId"] = package.LicenseId, ["leaseId"] = "lease", ["expiresAt"] = "", ["renewAfterMs"] = 600000, ["viewerNumber"] = "5418093",
                 ["paragraphs"] = new object[] { new Dictionary<string, object> { ["index"] = 0, ["type"] = "p", ["text"] = Text } },
             });
         }

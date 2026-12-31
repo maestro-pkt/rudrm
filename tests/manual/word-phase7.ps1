@@ -124,12 +124,13 @@ try {
         elseif (-not $stillShown) { "FAIL: plaintext not restored after save ($saved)" }
         else { "PASS ($saved; package in $($pkg.Filename); still shown after save)" }
 
-    # P7-53: the shown text names the viewer; the saved file must not (the line is part of the clip)
-    $shownLine = $doc.Content.Text -match 'Shown to \d{7}'
-    $savedLine = Get-ChildItem $unzipped -Recurse -File | Select-String -Pattern 'Shown to \d{7}' -List
-    $results["P7-53 viewer line"] =
-        if (-not $shownLine) { "FAIL: no viewer line in the shown clip" }
-        elseif ($savedLine) { "FAIL: viewer line saved in $($savedLine.Path -join ', ')" }
+    # P7-53: what shows names the viewer (the frame, or "[Shown to N]" after a short clip); the
+    # saved file must hold that number nowhere
+    $number = if ($doc.Content.Text -match '(?<!\d)\d{7}(?!\d)') { $Matches[0] }
+    $savedLine = if ($number) { Get-ChildItem $unzipped -Recurse -File | Select-String -SimpleMatch $number -List }
+    $results["P7-53 viewer number"] =
+        if (-not $number) { "FAIL: no viewer number in the shown clip" }
+        elseif ($savedLine) { "FAIL: viewer number saved in $($savedLine.Path -join ', ')" }
         else { "PASS" }
 
     # P7-25: close + reopen
