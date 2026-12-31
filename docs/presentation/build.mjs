@@ -444,9 +444,9 @@ startSection("Introduction");
 // ---- 3 two tiers
 {
   const ctx = newSlide("CONTENT", "Two kinds of endpoint, chosen per item",
-    "The creator picks, per item and per recipient, which endpoint tiers may open it. Tier E, Enforced, is a managed Windows machine with the browser extension and the rudrm-agent installed: the device proves itself with its own post-quantum key, and protected windows are kept out of screenshots and recordings: Word and PowerPoint holding protected clips, and the agent's own protected viewer, which is where Tier E content opens instead of a browser tab. Tier D, Deterrence, is any Chrome or Edge with nothing installed: it can't stop a screenshot, so it deters and attributes instead.");
+    "The creator picks, per item and per recipient, which endpoint tiers may open it. Tier E, Enforced, is a managed Windows machine with the rudrm-agent and its device service installed, and usually the browser extension: the device proves itself with its own post-quantum key, and protected windows are kept out of screenshots and recordings: Word and PowerPoint holding protected clips, and the agent's own protected viewer, which is where Tier E content opens instead of a browser tab. Tier D, Deterrence, is any Chrome or Edge with nothing installed: it can't stop a screenshot, so it deters and attributes instead.");
   const rows = [
-    ["Needs", "Managed Windows, extension and rudrm-agent", "Any Chrome or Edge, nothing installed"],
+    ["Needs", "Managed Windows with rudrm-agent installed", "Any Chrome or Edge, nothing installed"],
     ["Screenshots and recording", "Blocked: protected viewer, Word, PowerPoint", "Can't be blocked, only deterred"],
     ["Device proof", "ML-DSA device key, fresh 5-minute token", "None"],
     ["Visible watermark", "Images and text, per viewer", "Images and text, per viewer"],
@@ -481,54 +481,62 @@ startSection("Introduction");
 // ---- 4 architecture
 {
   const ctx = newSlide("CONTENT", "The parts and how they connect",
-    "The server is a Nuxt 4 and Nitro application on Node 24, behind mutual TLS. It holds the policy engine, the key management, watermarking, the per-session font generator and the audit log. Postgres holds metadata and wrapped keys; the RustFS object store holds only ciphertext. On the endpoint side: the Chrome or Edge viewer, the MV3 extension for Tier E, one Rust rudrm-agent, and the Word and PowerPoint add-ins. The agent serves both the extension and the add-ins, so device keys, leases and capture exclusion are written once.");
+    "Every client reaches RUDRM through one front door, nginx on port 443. For the app it only passes the encrypted connection through, so TLS, client certificates and the post-quantum key exchange still end at the server, whose own port isn't published. The server is a Nuxt 4 and Nitro application on Node 24, and holds the policy engine, key wrapping, watermarking, the per-session font generator and the audit log. Postgres holds metadata and wrapped keys; the RustFS object store holds only ciphertext. The key-encryption key lives in a key server, OpenBao or a KMIP server, or in a file for development. On the endpoint side: the Chrome or Edge viewer; the MV3 extension, whose only job is to open the agent's protected viewer; one Rust rudrm-agent, which runs that viewer and serves the Office add-ins over a named pipe; and a Windows service that holds the device key.");
   const L = 0.6, LW = 3.0;
   /** One endpoint box in the left column. Called by: this slide. */
-  const ep = (y, h, head, sub, fill = COL.mist) => panel(ctx, L, y, LW, h, { fill, align: "left", margin: 10 }, [
+  const ep = (y, h, head, sub, fill = COL.mist, x = L, w = LW) => panel(ctx, x, y, w, h, { fill, align: "left", margin: 10 }, [
     { text: head, options: { bold: true, fontSize: 16, breakLine: true } },
     { text: sub, options: { fontSize: 13, color: COL.muted } },
   ]);
-  // server
-  const SX = 5.2, SY = 1.5, SW = 4.3, SH = 3.65;
+  // front door and server
+  const fd = panel(ctx, 4.95, 1.5, 1.35, 3.65, { fill: COL.steel, fillT: 85, margin: 4 }, [
+    { text: "Front door", options: { bold: true, fontSize: 14, breakLine: true } },
+    { text: "nginx :443 passes TLS through", options: { fontSize: 12, color: COL.muted } },
+  ]);
+  const SX = 6.85, SY = 1.5, SW = 3.2, SH = 3.65;
   const srv = panel(ctx, SX, SY, SW, SH, { fill: COL.brand, fillT: 86, valign: "top", align: "left", margin: 10 }, [
     { text: "RUDRM server", options: { bold: true, fontSize: 18, fontFace: "Cambria", breakLine: true } },
-    { text: "Nuxt 4 / Nitro on Node 24, mTLS on :8443", options: { fontSize: 13, color: COL.muted } },
+    { text: "Nuxt 4 / Nitro on Node 24, mTLS", options: { fontSize: 12, color: COL.muted } },
   ]);
-  const chips = ["Policy and access", "Licenses and leases", "KMS (envelope keys)", "Watermarking", "Session fonts", "Audit log"];
-  const chipIds = chips.map((c, i) => panel(ctx, SX + 0.2 + (i % 2) * 2.0, SY + 1.05 + Math.floor(i / 2) * 0.82, 1.85, 0.64, { fill: COL.paper, fontSize: 13 }, c));
-  anim(ctx, "after", "fade", [srv, ...chipIds], { delay: 200 });
-  // stores
-  const pg = panel(ctx, 10.4, 1.9, 2.35, 0.95, { fill: COL.mist, align: "left", margin: 10 }, [
-    { text: "Postgres", options: { bold: true, fontSize: 16, breakLine: true } },
-    { text: "metadata, wrapped keys", options: { fontSize: 13, color: COL.muted } },
+  const chips = ["Policy and access", "Licenses and leases", "Key wrapping", "Watermarking", "Session fonts", "Audit log"];
+  const chipIds = chips.map((c, i) => panel(ctx, SX + 0.12 + (i % 2) * 1.52, SY + 1.05 + Math.floor(i / 2) * 0.82, 1.44, 0.64, { fill: COL.paper, fontSize: 12, margin: 2 }, c));
+  const pass = [2.0, 4.65].map((y) => arrow(ctx, 6.3, y, SX, y, { color: COL.ink, both: true }));
+  anim(ctx, "after", "fade", [fd, ...pass, srv, ...chipIds], { delay: 200 });
+  // stores and key server
+  const store = (y, head, sub) => panel(ctx, 10.5, y, 2.25, 0.95, { fill: COL.mist, align: "left", margin: 8 }, [
+    { text: head, options: { bold: true, fontSize: 16, breakLine: true } },
+    { text: sub, options: { fontSize: 12, color: COL.muted } },
   ]);
-  const rf = panel(ctx, 10.4, 3.4, 2.35, 0.95, { fill: COL.mist, align: "left", margin: 10 }, [
-    { text: "RustFS (S3)", options: { bold: true, fontSize: 16, breakLine: true } },
-    { text: "ciphertext only", options: { fontSize: 13, color: COL.muted } },
-  ]);
-  anim(ctx, "click", "fade", [pg, rf, arrow(ctx, 9.5, 2.375, 10.4, 2.375, { both: true }), arrow(ctx, 9.5, 3.875, 10.4, 3.875, { both: true })]);
+  const stores = [store(1.5, "Postgres", "metadata, wrapped keys"), store(2.85, "RustFS (S3)", "ciphertext only"), store(4.2, "Key server", "OpenBao or KMIP (dev: a file)")];
+  anim(ctx, "click", "fade", [...stores, ...[1.975, 3.325, 4.675].map((y) => arrow(ctx, SX + SW, y, 10.5, y, { both: true }))]);
+  /** A 10 pt label above an arrow into the front door. Called by: this slide. */
+  const via = (y, str) => text(ctx, str, { x: L + LW + 0.02, y, w: 1.31, h: 0.45, fontSize: 10, color: COL.ink, align: "center", valign: "bottom" });
   // browser
   const br = ep(1.5, 1.0, "Chrome / Edge viewer", "decrypts in a Web Worker");
-  const a1 = arrow(ctx, L + LW, 2.0, SX, 2.0, { color: COL.ink, both: true });
-  const l1 = text(ctx, "mTLS, PQ hybrid", { x: L + LW + 0.05, y: 1.62, w: 1.5, h: 0.32, fontSize: 11, color: COL.ink, align: "center" });
-  anim(ctx, "click", "wipeL", [br, a1, l1]);
+  const a1 = arrow(ctx, L + LW, 2.0, 4.95, 2.0, { color: COL.ink, both: true });
+  anim(ctx, "click", "wipeL", [br, a1, via(1.5, "mTLS, PQ hybrid")]);
   // extension + agent
-  const ex = ep(2.95, 0.75, "MV3 extension", "Tier E only");
-  const ag = ep(4.15, 1.0, "rudrm-agent (Rust)", "device key, attestation, capture");
+  const ex = ep(2.95, 0.75, "MV3 extension", "opens the protected viewer");
+  const ag = ep(4.15, 1.0, "rudrm-agent (Rust)", "protected viewer, named pipe");
   const a2 = arrow(ctx, L + 1.5, 2.5, L + 1.5, 2.95, { both: true });
   const a3 = arrow(ctx, L + 1.5, 3.7, L + 1.5, 4.15, { both: true });
   const l3 = text(ctx, "native messaging", { x: L + 1.6, y: 3.77, w: 1.4, h: 0.3, fontSize: 11, color: COL.muted });
-  const a4 = arrow(ctx, L + LW, 4.65, SX, 4.65, { color: COL.ink, both: true });
-  const l4 = text(ctx, "device-signed HTTPS", { x: L + LW + 0.05, y: 4.27, w: 1.5, h: 0.32, fontSize: 11, color: COL.ink, align: "center" });
+  const a4 = arrow(ctx, L + LW, 4.65, 4.95, 4.65, { color: COL.ink, both: true });
   anim(ctx, "click", "wipeU", [ex, a2]);
-  anim(ctx, "after", "wipeU", [ag, a3, l3, a4, l4]);
-  // office
-  const of = ep(5.75, 0.95, "Word and PowerPoint", "VSTO add-ins");
+  anim(ctx, "after", "wipeU", [ag, a3, l3, a4, via(4.1, "mTLS, device signatures")]);
+  // office and device service
+  const of = ep(5.75, 0.95, "Office add-ins", "Word, PowerPoint, Outlook");
   const a5 = arrow(ctx, L + 1.5, 5.15, L + 1.5, 5.75, { both: true });
-  const l5 = text(ctx, "named pipe", { x: L + 1.6, y: 5.3, w: 1.4, h: 0.3, fontSize: 11, color: COL.muted });
+  const l5 = text(ctx, "named pipe", { x: L + 1.6, y: 5.3, w: 1.0, h: 0.3, fontSize: 11, color: COL.muted });
   anim(ctx, "click", "wipeU", [of, a5, l5]);
-  const cap = text(ctx, "One agent serves the extension and both add-ins: device keys, leases and capture exclusion are written once.",
-    { x: 5.2, y: 5.75, w: 7.55, h: 0.8, fontSize: 15, color: COL.night, italic: true });
+  const ds = ep(5.75, 0.95, "Device service", "runs as SYSTEM, holds the device key", COL.mist, 4.3, 3.0);
+  const a6 = arrow(ctx, L + LW, 5.05, 4.3, 5.95, { both: true });
+  const l6 = text(ctx, "named pipe", { x: 4.1, y: 5.3, w: 1.2, h: 0.3, fontSize: 11, color: COL.muted });
+  const a7 = arrow(ctx, 5.6, 5.75, 5.6, 5.15, { color: COL.ink, both: true });
+  const l7 = text(ctx, "enrolls, reports boot", { x: 5.7, y: 5.3, w: 1.6, h: 0.3, fontSize: 11, color: COL.muted });
+  anim(ctx, "click", "wipeU", [ds, a6, l6, a7, l7]);
+  const cap = text(ctx, "One agent serves the protected viewer and the Office add-ins, so device proof and key handling are written once.",
+    { x: 7.6, y: 5.75, w: 5.15, h: 0.95, fontSize: 14, color: COL.night, italic: true });
   anim(ctx, "after", "fade", cap);
 }
 
@@ -557,11 +565,11 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
 
 // ---- 5 crypto map
 {
-  const ctx = newSlide("CONTENT", "Post-quantum wherever a key crosses the wire",
-    "A future quantum computer breaks today's public-key cryptography, so traffic recorded now could be decrypted later: harvest now, decrypt later. Every public-key step that protects content on the wire is post-quantum: the TLS key exchange is the hybrid X25519 plus ML-KEM-768 group and nothing else; lease keys are delivered under ML-KEM-768; licenses and device identities use ML-DSA-65. The one classical piece is the browser client certificate, because browsers can't present ML-DSA certificates yet; the license is bound to that certificate instead. AES-256 already holds up against quantum attacks at this key size.");
+  const ctx = newSlide("CONTENT", "Post-quantum wherever a key crosses the network",
+    "A future quantum computer breaks today's public-key cryptography, so traffic recorded now could be decrypted later: harvest now, decrypt later. Every public-key step that protects content between a client and RUDRM is post-quantum: the TLS key exchange is the hybrid X25519 plus ML-KEM-768 group and nothing else; lease keys are delivered under ML-KEM-768; licenses and device identities use ML-DSA-65. Certificates are the classical piece: the browser's client certificate and the server's TLS certificate are ECDSA, because browsers can't use ML-DSA ones yet; the license is bound to the client certificate. A TPM, where there is one, signs with ECDSA beside the ML-DSA device key. Traffic between the server and its own stores, inside the Docker network, is a separate matter and an open finding. AES-256 already holds up against quantum attacks at this key size.");
   const rows = [
-    ["TLS key exchange, every link", "X25519MLKEM768", "pq", "the only group the server accepts"],
-    ["Browser client certificates", "ECDSA P-384", "classical", "browsers can't present ML-DSA certificates"],
+    ["TLS key exchange, every client", "X25519MLKEM768", "pq", "the only group the server accepts"],
+    ["Browser and server certificates", "ECDSA P-384", "classical", "browsers can't use ML-DSA certificates"],
     ["Device keys and license signing", "ML-DSA-65", "pq", "devices enroll their own keys; the signing key is certified"],
     ["Content", "AES-256-GCM", "sym", "a fresh key for every segment"],
     ["Keys at rest", "DEK wrapped by a KEK", "sym", "file in dev, or a key server (KMIP or OpenBao)"],
@@ -589,7 +597,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
 // ---- 6 identity
 {
   const ctx = newSlide("CONTENT", "Every request is tied to a person",
-    "Certificates come from the RUDRM PKI, which lives in its own repository: its portal issues people's classical ECDSA P-384 browser certificates, and a post-quantum ML-DSA-65 hierarchy certifies the license-signing key. Devices have no certificate at all; they enroll their own keys. Every request goes through one middleware before any route runs. It checks the TLS client certificate, checks its serial against the CRL, looks up its fingerprint among enrolled certificates, and checks the person is active. Anything that fails gets a 401. And because the browser presents the certificate by itself, like a cookie, any change must come from this site's own pages, as JSON: a form on another website is refused. That hole was found and closed in December. A handful of public paths, like the landing page, work without a certificate but carry no content.");
+    "Certificates come from the RUDRM PKI, which lives in its own repository: its portal issues people's classical ECDSA P-384 browser certificates, and a post-quantum ML-DSA-65 hierarchy certifies the license-signing key. Devices have no certificate at all; they enroll their own keys. Every request for content passes the same middleware before any route runs. It checks the TLS client certificate, checks its serial against the CRL, looks up its fingerprint among enrolled certificates, and checks the person is active. Anything that fails gets a 401. And because the browser presents the certificate by itself, like a cookie, any change must come from this site's own pages, as JSON: a form on another website is refused. That hole was found and closed in December. A handful of public paths, like the landing page, work without a certificate but carry no content, and a device that is enrolling or proving itself signs its request instead.");
   /**
    * Draws one CA hierarchy: root, intermediate, and a row of leaves.
    * Called by: this slide, once per hierarchy.
@@ -602,13 +610,13 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
    */
   const tree = (x, label, fill, leaves) => {
     const root = panel(ctx, x, 1.6, 2.6, 0.6, { fill, color: COL.paper, fontSize: 15, bold: true }, label);
-    const mid = panel(ctx, x, 2.6, 2.6, 0.5, { fill, fillT: 80, fontSize: 14 }, "Intermediate CA");
+    const mid = panel(ctx, x, 2.6, 2.6, 0.5, { fill, fillT: 80, fontSize: 14 }, "Issuing CAs");
     const a = arrow(ctx, x + 1.3, 2.2, x + 1.3, 2.6, { noHead: true });
     const ls = leaves.map((l, i) => panel(ctx, x + i * 0.9, 3.55, 0.82, 0.48, { fill: COL.mist, fontSize: 12, margin: 2 }, l));
     const lines = leaves.map((_, i) => arrow(ctx, x + 1.3, 3.1, x + i * 0.9 + 0.41, 3.55, { noHead: true, width: 1 }));
     return [root, a, mid, ...lines, ...ls];
   };
-  anim(ctx, "after", "fade", tree(0.6, "Classical root", COL.steel, ["alice", "bob", "carol"]), { delay: 200 });
+  anim(ctx, "after", "fade", tree(0.6, "Classical root", COL.steel, ["alice", "bob", "server"]), { delay: 200 });
   anim(ctx, "after", "fade", tree(3.55, "Post-quantum root", COL.brand, ["license", "OCSP"]));
   const cap = text(ctx, "ECDSA P-384 for browsers; ML-DSA-65 for license signing. Both issue CRLs.", { x: 0.6, y: 4.3, w: 5.6, h: 0.7, fontSize: 14, color: COL.muted });
   anim(ctx, "with", "fade", cap);
@@ -620,7 +628,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
     "That person is active",
     "A change comes from this site, as JSON",
   ];
-  const hdr = text(ctx, "On every request, before any route runs", { x: 7.0, y: 1.55, w: 5.7, h: 0.4, fontSize: 18, bold: true, fontFace: "Cambria" });
+  const hdr = text(ctx, "Before any route sees a person's request", { x: 7.0, y: 1.55, w: 5.7, h: 0.4, fontSize: 18, bold: true, fontFace: "Cambria" });
   anim(ctx, "click", "fade", hdr);
   for (let i = 0; i < checks.length; i++) {
     const y = 2.15 + i * 0.58;
@@ -637,7 +645,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
 // ---- 7 creating an item
 {
   const ctx = newSlide("CONTENT", "Uploading an item: split, encrypt, wrap",
-    "When a creator uploads, the server first validates everything: window, tiers, recipients. Only then does it write anything. It splits the content into segments: paragraphs for text, 512-pixel tiles for images, blocks for documents. Each segment gets its own fresh AES-256-GCM key. The ciphertext goes to the object store; the segment key is wrapped by the key-encryption key and only the wrapped form is stored in Postgres. The server never stores a plaintext key.");
+    "When a creator uploads, the server first validates everything: window, tiers, recipients. Only then does it write anything. It splits the content into segments: paragraphs for text, 512-pixel tiles for images, blocks for documents. Each segment gets its own fresh AES-256-GCM key. The ciphertext goes to the object store; the segment key is wrapped by the key-encryption key and only the wrapped form is stored in Postgres. Segment keys are never stored in plaintext.");
   const doc = panel(ctx, 0.6, 2.0, 2.3, 2.9, { fill: COL.mist, valign: "top", margin: 10 }, [
     { text: "Upload", options: { bold: true, fontSize: 17, fontFace: "Cambria", breakLine: true } },
     { text: "text, image, or a document with both", options: { fontSize: 14, color: COL.muted } },
@@ -684,7 +692,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
   anim(ctx, "after", "exit", [...keyIds, ...ctIds], { dur: 300 });
   const a2 = arrow(ctx, 10.4, 2.33, 10.75, 2.33);
   anim(ctx, "with", "wipeL", a2);
-  const cap = text(ctx, "Everything is validated before anything is written. No plaintext key is ever stored.",
+  const cap = text(ctx, "Everything is validated before anything is written. Segment keys are never stored unwrapped.",
     { x: 0.6, y: 5.85, w: 12.1, h: 0.45, fontSize: 16, italic: true, color: COL.night });
   anim(ctx, "after", "fade", cap);
 }
@@ -706,7 +714,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
     ["what", "the item, tier D"],
     ["rights", "view, share a part, copy to Word"],
     ["bound to", "SHA-256 of bob's certificate (cnf x5t#S256)"],
-    ["expires", "the item's window, or sooner"],
+    ["expires", "when bob's access ends, or sooner"],
   ];
   const fp = panel(ctx, 2.7, 2.45, 6.6, 3.15, { fill: COL.brand, fillT: 90 });
   anim(ctx, "click", "fade", fp);
@@ -740,7 +748,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
 // ---- 9 lease
 {
   const ctx = newSlide("CONTENT", "Keys arrive under ML-KEM and never leave the Worker",
-    "A license alone holds no keys. The keys come in a lease. The viewer's Web Worker generates a fresh ML-KEM-768 key pair and sends the public key with the lease request. The server re-checks everything, encapsulates to that key, derives a wrapping key with HKDF-SHA-384 bound to the lease id, and wraps each segment key with AES-GCM. Only the Worker can decapsulate. Keys and plaintext stay in the Worker's memory, never on disk. Leases last minutes; the viewer renews at 80% of the lease, and each renewal re-checks everything from the database.");
+    "A license alone holds no keys. The keys come in a lease. The viewer's Web Worker generates a fresh ML-KEM-768 key pair and sends the public key with the lease request. The server re-checks everything, encapsulates to that key, derives a wrapping key with HKDF-SHA-384 bound to the lease id, and wraps each segment key with AES-GCM. Only the Worker can decapsulate. Keys and plaintext stay in the Worker's memory, never on disk. Leases last minutes; the viewer renews at 80% of the lease, and each renewal re-checks everything from the database. A Tier D lease never lasts more than five minutes. In Tier E the agent takes the Worker's place, and the device signs each lease request.");
   const wl = panel(ctx, 0.6, 1.5, 4.0, 0.55, { fill: COL.night, color: COL.paper, bold: true, fontSize: 16 }, "Decrypt Worker, in the browser");
   const sl = panel(ctx, 8.73, 1.5, 4.0, 0.55, { fill: COL.brand, color: COL.ink, bold: true, fontSize: 16 }, "Server");
   const lifeW = arrow(ctx, 2.6, 2.05, 2.6, 6.3, { noHead: true, dash: "dash", width: 1 });
@@ -764,7 +772,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
   const fin = step(0.6, 6.12, 4.0, "Decapsulate and unwrap: keys stay here", COL.amber);
   anim(ctx, "after", "fade", fin);
   anim(ctx, "with", "exit", k, { dur: 300 });
-  const renew = text(ctx, "Leases last minutes. The viewer renews at 80%; every renewal re-checks everything.",
+  const renew = text(ctx, "Renewed at 80%, re-checking everything. In Tier E the agent holds the keys instead.",
     { x: 4.85, y: 6.2, w: 3.7, h: 0.6, fontSize: 13, color: COL.muted, italic: true });
   anim(ctx, "after", "fade", renew);
 }
@@ -772,13 +780,13 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
 // ---- 10 Tier D viewer
 {
   const ctx = newSlide("CONTENT", "Tier D: deterrence in an ordinary browser",
-    "In Tier D nothing is installed, so the protections are what a web page can do. Decryption happens in a Web Worker. Text is rendered through a font generated for this lease alone: the page holds scrambled private-use code points (only spaces stay real, so lines wrap between words), and only the font draws them as real letters, so copying or scraping the page yields gibberish. Image tiles carry a visible watermark with the viewer's email, the time and the lease id. Text carries the viewer's seven-digit user number, repeated across the page and, in Morse, as a faint dotted line under every line of text. Copy, cut, drag, the context menu and the save and print shortcuts are blocked. The page blanks when it loses focus and redraws by itself, from the Worker's memory, when it's in front again. A strict content security policy allows no third-party or inline scripts. Pictures and session fonts also carry a hidden mark for the person they are shown to, so an admin can trace a screenshot back to them. None of this stops a screenshot; it raises the cost and attributes a leak.");
-  const pic = await picture(ctx, await crop("viewer-document.png", 0, 0, 780, 660), 0.6, 1.45, 5.75, 4.87, "The Tier D viewer showing a document: text and a watermarked image");
+    "In Tier D nothing is installed, so the protections are what a web page can do. Decryption happens in a Web Worker. Text is rendered through a font generated for this lease alone: the page holds scrambled private-use code points (only spaces stay real, so lines wrap between words), and only the font draws them as real letters, so copying or scraping the page yields gibberish. Image tiles carry a visible watermark with the viewer's email, the time and the lease id. Text carries the viewer's seven-digit user number and a six-digit code for this opening, repeated around the page and, in Morse, as a faint dotted line under every line of text. Copy, cut, drag, the context menu and the save and print shortcuts are blocked. The page blanks when it loses focus and redraws by itself, from the Worker's memory, when it's in front again. A strict content security policy allows no third-party or inline scripts. Pictures and session fonts also carry a hidden mark for the person they are shown to, so an admin can trace a screenshot back to them. None of this stops a screenshot; it raises the cost and attributes a leak.");
+  const pic = await picture(ctx, await crop("viewer-document.png", 236, 281, 808, 684), 0.6, 1.45, 5.75, 4.87, "The Tier D viewer showing a document: text and a watermarked image");
   anim(ctx, "after", "fade", pic, { delay: 200, dur: 700 });
   const items = [
     ["LuCpu", "Decryption in a Web Worker", "The page itself never holds a key."],
     ["LuTypeOutline", "A scrambled font for each lease", "The page's text is gibberish; only the font draws real letters."],
-    ["LuImage", "Watermarks on images and text", "Email on images; user number and Morse on text."],
+    ["LuImage", "Watermarks on images and text", "Email on images; user number, code and Morse on text."],
     ["LuCopyX", "Copy, drag, save and print blocked", "Shortcuts and the context menu too."],
     ["LuEyeOff", "Blank when you look away", "Back by itself when the window is in front again."],
     ["LuShieldCheck", "A strict content security policy", "No third-party or inline scripts."],
@@ -799,8 +807,8 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
 {
   const ctx = newSlide("CONTENT", "Revocation reaches screens that are already open",
     "Revoking isn't only about refusing the next request; it has to reach a page someone is reading right now. The viewer keeps an event stream open to the server. When the creator revokes, the server pushes a revoke event, and the page blanks, the Worker drops every key and plaintext it holds and is shut down. In Chrome tests that took between 43 milliseconds and 1.5 seconds. If the push is missed, the next lease renewal is refused and the page closes the same way; if the lease simply runs out, the page closes on its own. Policy edits cascade: shares and licenses that lose their basis are revoked too.");
-  const open = await picture(ctx, await crop("viewer-open.png", 0, 20, 840, 300), 0.7, 1.6, 6.2, 2.21, "The viewer showing four paragraphs, before revocation");
-  const closed = await picture(ctx, await crop("viewer-closed.png", 0, 20, 840, 300), 0.7, 1.6, 6.2, 2.21, "The viewer after revocation: This item is closed", false);
+  const open = await picture(ctx, await crop("viewer-open.png", 230, 281, 820, 293), 0.7, 1.6, 6.2, 2.21, "The viewer showing four paragraphs, before revocation");
+  const closed = await picture(ctx, await crop("viewer-closed.png", 230, 70, 820, 293), 0.7, 1.6, 6.2, 2.21, "The viewer after revocation: This item is closed", false);
   anim(ctx, "after", "fade", open, { delay: 200 });
   const steps = [
     ["LuBan", COL.red, "The creator revokes", "One click in the console."],
@@ -838,7 +846,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
   ]);
   const mid = panel(ctx, 1.1, 2.55, 5.6, 3.1, { fill: COL.steel, fillT: 85, valign: "top", align: "left", margin: 12 }, [
     { text: "Bob, addressed by the creator", options: { bold: true, fontSize: 17, breakLine: true } },
-    { text: "tier D, 10-minute keys", options: { fontSize: 13, color: COL.muted } },
+    { text: "tier D, 5-minute keys", options: { fontSize: 13, color: COL.muted } },
   ]);
   const inner = panel(ctx, 1.6, 3.6, 4.6, 1.4, { fill: COL.paper, line: COL.steel, valign: "top", align: "left", margin: 12 }, [
     { text: "Carol, through bob's share", options: { bold: true, fontSize: 17, breakLine: true } },
@@ -870,7 +878,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
 // ---- 13 audit
 {
   const ctx = newSlide("CONTENT", "An audit log that shows tampering",
-    "Every upload, license, lease, share and revocation appends one entry to the audit log. Each entry stores a hash over its own content and the previous entry's hash, so the entries form a chain. Change any past entry and its hash no longer matches, and every link after it breaks. Admins can verify the whole chain from the console. Appends are serialized with a database lock: concurrent appends once forked the chain during testing, which is how that lock came about.");
+    "Every upload, license, lease, share and revocation appends one entry to the audit log. Each entry stores a hash over its own content and the previous entry's hash, so the entries form a chain. Change a past entry and its hash no longer matches; patch that hash and the next link breaks. Someone who can write the whole table could recompute the whole chain, which is why the entries are also shipped to OpenSearch and why anchoring the chain outside the database is an open finding. Admins can verify the whole chain from the console. Appends are serialized with a database lock: concurrent appends once forked the chain during testing, which is how that lock came about.");
   const n = 6, w = 1.7, gap = 0.42, y = 2.2;
   const ids = [];
   for (let i = 0; i < n; i++) {
@@ -901,7 +909,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
   anim(ctx, "after", "wipeL", broken, { dur: 400 });
   anim(ctx, "with", "exit", ok);
   anim(ctx, "after", "fade", bad);
-  const cap = text(ctx, "Every upload, license, lease, share and revocation is an entry. Appends are serialized by a database lock, so the chain can't fork.",
+  const cap = text(ctx, "Every upload, license, lease, share and revocation is an entry. It catches edits, not someone who rewrites the whole chain (open, T-36).",
     { x: 4.2, y: 4.15, w: 8.5, h: 0.8, fontSize: 15, color: COL.muted });
   anim(ctx, "after", "fade", cap);
 }
@@ -914,7 +922,7 @@ divider("2", "Endpoints and operations", "Managed devices, Office, the console, 
 // ---- 14 Tier E
 {
   const ctx = newSlide("CONTENT", "Tier E: the device proves itself, Windows blocks capture",
-    "On a managed machine, a Windows service holds the ML-DSA-65 device key, sealed by the machine's TPM, and signs beside it with a key that never leaves the TPM. To prove itself, rudrm-agent gets a single-use nonce from the server, signs it, and receives a signed attestation token that lasts five minutes. A Tier E license, and every Tier E lease to a browser, needs such a token for an enrolled device. With TPM attestation, required by default, the server also verifies the TPM maker's certificate chain and a quote of how the machine booted. Each Tier E lease is also signed by that device over a fresh ML-KEM key whose private half stays in the agent, so the page only ever receives plaintext, never a key. Device authentication happens at the application layer because the Rust TLS library can't present an ML-DSA client certificate yet. On screen, protected windows are marked with Windows' exclude-from-capture display affinity, so screenshots and recordings leave them out. Windows only lets a process do this to its own windows, which a browser tab isn't. So Tier E content opens in rudrm-agent's protected viewer: the agent's own window, hosting the same viewer page in WebView2. In the browser, the extension's only job is to open that window. Word and PowerPoint protect their own windows. A phone camera still works.");
+    "On a managed machine, a Windows service holds the ML-DSA-65 device key, sealed by the machine's TPM, and signs beside it with a key that never leaves the TPM. To prove itself, rudrm-agent gets a single-use nonce from the server, signs it, and receives a signed attestation token that lasts five minutes. A Tier E license needs such a token for an enrolled device. With TPM attestation, required by default, the server also verifies the TPM maker's certificate chain and a quote of how the machine booted. Every Tier E lease to the viewer is then signed by that same device over a fresh ML-KEM key whose private half stays in the agent, so the page only ever receives plaintext, never a key. Device authentication happens at the application layer because the Rust TLS library can't present an ML-DSA client certificate yet. On screen, protected windows are marked with Windows' exclude-from-capture display affinity, so screenshots and recordings leave them out. Windows only lets a process do this to its own windows, which a browser tab isn't. So Tier E content opens in rudrm-agent's protected viewer: the agent's own window, hosting the same viewer page in WebView2. In the browser, the extension's only job is to open that window. Word and PowerPoint protect their own windows. A phone camera still works.");
   const ag = panel(ctx, 0.6, 1.5, 2.6, 0.55, { fill: COL.night, color: COL.paper, bold: true, fontSize: 15 }, "rudrm-agent");
   const sv = panel(ctx, 4.4, 1.5, 2.6, 0.55, { fill: COL.brand, color: COL.ink, bold: true, fontSize: 15 }, "Server");
   const l1 = arrow(ctx, 1.9, 2.05, 1.9, 5.6, { noHead: true, dash: "dash", width: 1 });
@@ -957,14 +965,14 @@ divider("2", "Endpoints and operations", "Managed devices, Office, the console, 
 // ---- 15 Office
 {
   const ctx = newSlide("CONTENT", "Clipping into Word and PowerPoint",
-    "From the viewer, a recipient can copy a paragraph range or the whole item into Word or PowerPoint, if the tier's rules allow it. The server issues a signed, single-use clip grant valid for ten minutes. The add-in's pane lists pending grants and asks the agent, over a private per-user named pipe, to redeem one. The agent redeems it with its device key, gets a clip license bound to the device, leases, and decrypts in memory. The add-in renders the text into a locked content control. Saving strips the plaintext: the saved file holds only a key-free package. The clip renews at 80% and reverts to a placeholder if access is revoked. This was verified in real Word and PowerPoint. Clips keep formatting and pictures, and say on the page who they were shown to. There is also an Outlook path, where an email carries only a reference and the reader opens the content in a protected window; it is built and unit-tested but not yet run in real Outlook.");
+    "From the viewer, a recipient can copy a paragraph range or the whole item into Word or PowerPoint, if the tier's rules allow it. The server issues a signed, single-use clip grant valid for ten minutes. The add-in's pane lists pending grants and asks the agent, over a private per-user named pipe, to redeem one. The agent redeems it with the person's certificate and the device's signature, gets a clip license bound to that certificate and naming the device, leases, and decrypts in memory. The add-in renders the content into locked regions: a content control in Word, shapes whose text can't be edited in PowerPoint. Saving strips the plaintext: the saved file holds only a key-free package. The clip renews at 80% and reverts to a placeholder if access is revoked. This was verified in real Word and PowerPoint. Clips keep formatting and pictures, and say on the page who they were shown to. There is also an Outlook path, where an email carries only a reference and the reader opens the content in a protected window; it is built and unit-tested but not yet run in real Outlook.");
   const steps = [
-    ["LuMonitor", "Copy to Word…", "in the viewer, for a range or the whole item"],
+    ["LuMonitor", "Copy to… Word", "in the viewer, for a range or the whole item"],
     ["LuStamp", "Signed clip grant", "single use, 10 minutes, rules re-checked"],
     ["LuPuzzle", "Add-in pane", "asks rudrm-agent over a private named pipe"],
-    ["LuFingerprint", "Agent redeems", "with its device key; license bound to the device"],
+    ["LuFingerprint", "Agent redeems", "as the person, on an enrolled device"],
     ["LuKeyRound", "Agent leases, decrypts", "in memory; keys dropped before returning text"],
-    ["LuFileLock", "Locked content control", "saving strips plaintext; renews at 80%"],
+    ["LuFileLock", "Locked region", "saving strips plaintext; renews at 80%"],
   ];
   // Second row runs right to left, so the flow snakes down from step 3.
   /** Place of box i: three across, then three back below, right to left. Called by: this slide. */
@@ -993,7 +1001,7 @@ divider("2", "Endpoints and operations", "Managed devices, Office, the console, 
 {
   const ctx = newSlide("CONTENT", "The creator and admin console",
     "Creators work in a web console. They write documents with text and images in one editor, address people and choose per person which devices and how long keys last, and see who has opened an item, with a one-click revoke for any license, share or the whole item. Admins add and remove people, decide who may create content, see every revocation, and can verify the audit chain. Each person gets a random seven-digit user number. Their certificate comes from the PKI portal, never from the server, which holds no CA key; the admin enrolls it in the console, and the server checks it against the CA and its revocation list. Anyone can be a creator, a recipient, or both.");
-  const pic = await picture(ctx, await crop("console-item.png", 90, 60, 1110, 860), 0.6, 1.45, 6.45, 5.0, "The console's item page: rules, devices and per-device rights");
+  const pic = await picture(ctx, await crop("console-item.png", 90, 292, 1110, 860), 0.6, 1.45, 6.45, 5.0, "The console's item page: rules, devices and per-device rights");
   anim(ctx, "after", "fade", pic, { delay: 200, dur: 700 });
   const items = [
     ["LuPenLine", "Write", "Documents with text and images in one editor."],
@@ -1016,10 +1024,10 @@ divider("2", "Endpoints and operations", "Managed devices, Office, the console, 
 // ---- 17 deployment
 {
   const ctx = newSlide("CONTENT", "Deploying and running it",
-    "Managed machines get three things. An MSI installs the agent and its device service, registers the agent as the native-messaging host for Chrome and Edge, installs both Office add-ins for all users, and starts the agent's named-pipe server at sign-in. A Group Policy template sets the agent's server and CA bundle; the device service makes its keys in the TPM and enrolls the machine itself. Browser policies force-install the extension and lock the browser down. On the server side, metrics, logs and the audit log are collected for dashboards and alerts; the next slides show them. An optional nginx front door puts the app and the admin tools behind one port; for the app it only passes the encrypted connection through, so certificates and the post-quantum key exchange still end at the server. The MSI has been installed and run on a Windows 11 test machine with a TPM; neither it nor the agent is code-signed yet.");
+    "Managed machines get three things. An MSI installs the agent and its device service, registers the agent as the native-messaging host for Chrome and Edge, installs the Word, PowerPoint and Outlook add-ins for all users, and starts the agent's named-pipe server at sign-in. A Group Policy template sets the agent's server and CA bundle; the device service makes its keys in the TPM and enrolls the machine itself. Browser policies force-install the extension and lock the browser down. On the server side, metrics, logs and the audit log are collected for dashboards and alerts; the next slides show them. The nginx front door puts the app and the logs dashboard behind one port; for the app it only passes the encrypted connection through, so certificates and the post-quantum key exchange still end at the server. The MSI has been installed on a Windows 11 test machine, but its full set of installer checks has not been recorded, and neither it nor the agent is code-signed yet.");
   const tiles = [
-    ["LuPackage", "MSI installer", ["rudrm-agent and its device service", "Native host for Chrome and Edge", "Word and PowerPoint add-ins", "Settings as msiexec properties"], "Run on a Windows 11 test VM; not yet code-signed"],
-    ["LuSettings", "Group Policy", ["Server address", "CA bundle", "Device enrollment", "TPM or file key"], "ADMX and ADML template; registry fallback"],
+    ["LuPackage", "MSI installer", ["rudrm-agent and its device service", "Native host for Chrome and Edge", "Word, PowerPoint and Outlook add-ins", "Settings as msiexec properties"], "Installed on a test VM; not yet code-signed"],
+    ["LuSettings", "Group Policy", ["Server address", "CA bundle", "Machine certificate issuer"], "ADMX and ADML template; registry fallback"],
     ["LuGlobe", "Browser policies", ["Force-install the extension", "No DevTools, no printing", "No screen-capture API", "Auto-select the client certificate"], "As a .reg file or applied directly"],
     ["LuActivity", "Monitoring", ["OpenSearch: logs, audit, metrics", "Grafana: percentiles, Postgres", "Alerts in both", "Audit shipping acknowledged end to end"], "Server side; not yet the agent"],
   ];
@@ -1107,19 +1115,19 @@ await screenshotSlide("OpenSearch: who did what",
   [["Totals", "Events, people, shares, revocations."], ["Integrity", "Chain link breaks should always read zero."], ["Over time", "Events by type, leases per person."]]);
 
 await screenshotSlide("Alerts",
-  "Thirteen OpenSearch monitors watch for trouble: a burst of leases by one person, a broken link in the audit chain, the server not answering, server errors, slow leases, cross-site attempts, a revoked certificate in use, rate limiting, audit rows that did not arrive and more. The one active here, cross-site attempts, was set off by the test suite. No notification channel is configured: an administrator adds one.",
+  "Thirteen OpenSearch monitors watch for trouble: a burst of leases by one person, a broken link in the audit chain, the server not answering, server errors, slow leases, cross-site attempts, a revoked certificate in use, rate limiting, audit rows that did not arrive and more. The two active here, a lease burst and cross-site attempts, were set off by the test suite. No notification channel is configured: an administrator adds one.",
   ["mon-monitors.png", 0, 105, 1600, 795], "OpenSearch alerting: the list of RUDRM monitors and their state",
-  [["13 monitors", "Security, availability, latency and shipping."], ["Live example", "The test suite set off the cross-site alert."], ["To do at install", "Add a notification channel."]]);
+  [["13 monitors", "Security, availability, latency and shipping."], ["Live example", "The test suite set off the lease burst and cross-site alerts."], ["To do at install", "Add a notification channel."]]);
 
 // ---- 18 testing
 {
   const ctx = newSlide("CONTENT", "How it has been tested",
-    "Testing ran against the real thing wherever it could. More than 300 API integration tests run against the live stack, each named after a row of the manual test plan. Playwright specs drive the viewer and the console in real Chrome and Edge, including the revocation and renewal checks, Tier E through the real extension and the agent's protected viewer with a screen-capture check, extension requests, and a hostile page attempting cross-site request forgery. Two scripts drive real Word and PowerPoint. The Rust agent's unit tests include a real capture-exclusion round trip on a real window. ML-KEM was shown to interoperate across three implementations: OpenSSL through Node on the server, noble in the browser, and RustCrypto in the agent. The threat model lists 53 findings: 23 are fixed, more are mitigated or accepted, and the rest are open or partly fixed.");
+    "Testing ran against the real thing wherever it could. More than 300 API integration tests run against the live stack, each named after a row of the manual test plan. Playwright specs drive the viewer and the console in real Chrome and Edge, including the revocation and renewal checks, extension requests, and a hostile page attempting cross-site request forgery. A separate script, run by hand, takes Tier E through the real extension and the agent's protected viewer with a screen-capture check. Four scripts drive real Word and PowerPoint. The Rust agent's unit tests include a real capture-exclusion round trip on a real window. ML-KEM was shown to interoperate across three implementations: OpenSSL through Node on the server, noble in the browser, and RustCrypto in the agent. The threat model lists 53 findings: 23 are fixed, more are mitigated or accepted, and the rest are open or partly fixed.");
   const stats = [
     ["300+", "API integration tests", COL.brand],
     ["13", "browser specs in real Chrome and Edge", COL.steel],
-    ["2", "scripts in real Word and PowerPoint", COL.steel],
-    ["120", "Rust tests, incl. real capture exclusion", COL.night],
+    ["4", "scripts in real Word and PowerPoint", COL.steel],
+    ["120+", "Rust tests, incl. real capture exclusion", COL.night],
     ["3", "ML-KEM implementations that interoperate", COL.brand],
     ["23 of 53", "threat-model findings fixed outright", COL.red],
   ];
@@ -1142,10 +1150,10 @@ divider("3", "Assessment", "What it does well, what is still open, and what no D
 // ---- 19 strengths
 {
   const ctx = newSlide("CONTENT", "Strengths",
-    "Six things this system does well. Post-quantum protection covers every key that crosses the network, so recorded traffic stays safe. Clients never write lease keys to disk: they live in a Worker, or for Tier E in the agent's memory, for minutes. Revocation reaches open screens in seconds, and a missed push is caught at renewal. Access is bound to people and devices, so stolen licenses and tokens don't transfer. Each security decision lives in one place, which keeps the routes from drifting apart. And it was tested against the real browsers, real Office and three interoperating ML-KEM implementations, with a tamper-evident audit log.");
+    "Six things this system does well. Post-quantum protection covers every content key between a client and the server, so recorded traffic stays safe. Clients never write content keys to disk: they live in a Worker, or for Tier E in the agent's memory, for minutes. Revocation reaches open screens in seconds, and a missed push is caught at renewal. Access is bound to people and devices, so stolen licenses and tokens don't transfer. Each security decision lives in one place, which keeps the routes from drifting apart. And it was tested against the real browsers, real Office and three interoperating ML-KEM implementations, with a tamper-evident audit log.");
   const items = [
-    ["LuAtom", "Post-quantum on every link", "Hybrid ML-KEM TLS only, ML-KEM lease delivery, ML-DSA licenses. Recorded traffic stays safe."],
-    ["LuKeyRound", "No keys at rest on clients", "Leases last minutes, in a Worker or the agent's memory. Nothing is written to disk."],
+    ["LuAtom", "Post-quantum to every client", "Hybrid ML-KEM TLS only, ML-KEM lease delivery, ML-DSA licenses. Recorded traffic stays safe."],
+    ["LuKeyRound", "No content keys on disk", "Leases last minutes, in a Worker or the agent's memory. Nothing is written to disk."],
     ["LuRadio", "Revocation that reaches screens", "Pushed in under two seconds; refused renewals and expiry close pages too."],
     ["LuFingerprint", "Bound to people and devices", "Licenses carry the certificate fingerprint; Tier E needs a fresh signature from an enrolled device."],
     ["LuLayers", "One place for each decision", "One access check, one lease path, one revocation module: nothing to drift."],
@@ -1166,12 +1174,15 @@ divider("3", "Assessment", "What it does well, what is still open, and what no D
 // ---- 20 weaknesses
 {
   const ctx = newSlide("CONTENT", "Open findings",
-    "These are the open findings from the threat-model review, most serious first. The two that matter most are about trust in the endpoint and custody of the master key. On the endpoint, the device key is made in the TPM and held by a Windows service, and the server requires TPM attestation unless an administrator exempts a machine, but software running as the signed-in user can still use it, inject into Word, or read the content the protected viewer renders. The key-encryption and license-signing keys belong in a key server, which the setup script chooses: open-source OpenBao, or Eviden KMS over the KMIP standard. No hardware sits behind that server yet, and a setup made by hand without one keeps the key in a file on the server. Revocation pushes and device nonces now go through Postgres, but running two servers has not been tried. And Office can keep plaintext in AutoRecover or undo history. Certificate revocation, rate limiting and audit atomicity were fixed late in hardening, and so was a cross-site request forgery hole: a form on any website could make a signed-in browser share an item, because the browser presents its certificate like a cookie. It now refuses changes that don't come from its own pages.");
+    "These are the main findings from the threat-model review that are still open or only partly closed, the Medium ones first. A program running as the signed-in user can point the agent at another server through its own config file. Administrator is a single certificate, with no second factor. That user's software can also use the device, inject into Word, or read what the protected viewer renders. The services behind the server talk to each other unencrypted inside the Docker network. TPM attestation is required by default, but the device key is unsealed in memory while the service runs. No hardware sits behind the key server, and a setup made by hand without one keeps the key in a file. Office can keep plaintext in undo history, and PowerPoint in AutoRecover or a drag. The other Low findings are in the threat model, with the reason each is still open.");
   const rows = [
-    ["Medium", "T-15", "TPM attestation is required by default, but the device key is unsealed in memory while the service runs."],
+    ["Medium", "T-38", "A program running as the user can point the agent at another server with its own config."],
+    ["Medium", "T-39", "An admin certificate alone gives full admin: no second factor, no second person."],
     ["Medium", "T-30", "Code running as the signed-in user can inject into Word or read what the viewer renders."],
+    ["Medium", "T-37", "Services inside the Docker network are trusted and talk to each other unencrypted."],
+    ["Medium", "T-15", "TPM attestation is required by default, but the device key is unsealed in memory."],
     ["Medium", "T-11", "No HSM behind the key server yet, so whoever takes the whole host can use the keys."],
-    ["Low", "T-18", "Word and PowerPoint may keep plaintext in AutoRecover, undo history or drag-out."],
+    ["Low", "T-18", "PowerPoint AutoRecover and drag-out, and Office undo history, may keep plaintext."],
   ];
   for (let i = 0; i < rows.length; i++) {
     const y = 1.4 + i * 0.64;
@@ -1208,11 +1219,11 @@ divider("3", "Assessment", "What it does well, what is still open, and what no D
 // ---- 22 verdict
 {
   const ctx = newSlide("CLOSING", "Verdict and next steps",
-    "The verdict: the cryptographic core and the server-side policy are strong. Post-quantum protection is complete on the wire, keys are short-lived and memory-only, and revocation reaches open screens. What is still open is mostly where it has to trust an endpoint, and how it guards its own master key. The next steps, in order: prove TPM attestation on fleet PCs, put an HSM behind the new key server and add live OCSP, and code-sign the agent and MSI before re-running the full test plan.", "fade");
+    "The verdict: the cryptographic core and the server-side policy are strong. Post-quantum protection covers the connections from clients, keys are short-lived and memory-only, and revocation reaches open screens. What is still open is mostly where it has to trust an endpoint, and how it guards its own master key. The next steps, in order: prove TPM attestation on fleet PCs, put an HSM behind the new key server and add live OCSP, and code-sign the agent and MSI before re-running the full test plan.", "fade");
   ctx.s.addText("Verdict and next steps", { placeholder: "title" });
   const v = text(ctx, [
     { text: "Strong", options: { bold: true, color: COL.brand, fontSize: 22, fontFace: "Cambria", breakLine: true } },
-    { text: "where cryptography and server-side policy decide: post-quantum on the wire, keys short-lived and in memory, revocation that reaches open screens.", options: { color: COL.paper, fontSize: 17, breakLine: true } },
+    { text: "where cryptography and server-side policy decide: post-quantum from client to server, keys short-lived and in memory, revocation that reaches open screens.", options: { color: COL.paper, fontSize: 17, breakLine: true } },
     { text: " ", options: { fontSize: 10, breakLine: true } },
     { text: "Still open", options: { bold: true, color: COL.brand, fontSize: 22, fontFace: "Cambria", breakLine: true } },
     { text: "trusting an endpoint (the signed-in user's own software) and guarding its own master key.", options: { color: COL.paper, fontSize: 17 } },
@@ -1220,7 +1231,7 @@ divider("3", "Assessment", "What it does well, what is still open, and what no D
   anim(ctx, "after", "fade", v, { delay: 200, dur: 700 });
   const next = [
     ["T-15", "Prove TPM attestation on fleet PCs"],
-    ["T-11, T-08", "An HSM behind the KMS; live OCSP checks"],
+    ["T-11, T-41", "An HSM behind the KMS; live OCSP checks"],
     ["Ops", "Code-sign the agent and MSI; re-run the test plan"],
   ];
   const hdr = text(ctx, "Next, in order", { x: 6.9, y: 1.65, w: 5.6, h: 0.5, fontSize: 22, bold: true, fontFace: "Cambria", color: COL.brand });

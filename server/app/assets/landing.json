@@ -81,7 +81,7 @@
     {
       "img": "rules.jpg",
       "w": 1280,
-      "h": 800,
+      "h": 1180,
       "title": "Decide the rules once",
       "body": "Pick the devices it can be opened on, the dates it can be viewed, and what each kind of device may do: view, share, clip into Word or PowerPoint, ask to print.",
       "alt": "The rules step of creating an item, with device kinds and dates."
@@ -89,10 +89,10 @@
     {
       "img": "create.jpg",
       "w": 1280,
-      "h": 800,
+      "h": 1180,
       "title": "Write it, tag it, protect it",
       "body": "Write text and add images in one document. Add tag and value notes such as author or reference; they travel with it and sit behind a fold in the viewer. Each paragraph and image is encrypted on its own.",
-      "alt": "The editor with a document and three metadata rows."
+      "alt": "The editor, with its formatting ribbon and a document being written."
     },
     {
       "img": "inbox.jpg",
