@@ -31,7 +31,17 @@ function setLines(restart: string) {
   page.value = restart ? { ...rest, lines: { start: 1, countBy: 1, distance: 0, ...lines, restart: restart as "continuous" | "page" } } : rest;
 }
 
-/** Called by: the line numbering fields. The value is kept inside what parsePage accepts. */
+/**
+ * Called by: the line numbering fields, as they are typed in. A redraw of the ribbon puts the
+ * page's value back into a field, so a number must reach the page before the field is left: it
+ * would otherwise be lost, with no change event. Anything not yet in range waits for setLine().
+ */
+function typeLine(key: "start" | "countBy" | "distance", value: string, min: number, max: number) {
+  const n = Number(value);
+  if (value !== "" && n >= min && n <= max) setLine(key, value, min, max);
+}
+
+/** Called by: the line numbering fields when left, and typeLine(). The value is kept inside what parsePage accepts. */
 function setLine(key: "start" | "countBy" | "distance", value: string, min: number, max: number) {
   const n = Math.min(max, Math.max(min, Number(value) || min));
   page.value!.lines![key] = key === "distance" ? n : Math.round(n);
@@ -346,9 +356,9 @@ function keepSelection(event: MouseEvent) {
             <option value="page">Restart each page</option>
           </select>
           <div v-if="page.lines" class="row">
-            <label class="number">Start at <input type="number" min="1" max="9999" :value="page.lines.start" @change="setLine('start', picked($event), 1, 9999)"></label>
-            <label class="number">Count by <input type="number" min="1" max="100" :value="page.lines.countBy" @change="setLine('countBy', picked($event), 1, 100)"></label>
-            <label class="number" title="Gap from the text in centimetres; 0 is automatic">From text <input type="number" min="0" max="2" step="0.1" :value="page.lines.distance" @change="setLine('distance', picked($event), 0, 2)"></label>
+            <label class="number">Start at <input type="number" min="1" max="9999" :value="page.lines.start" @input="typeLine('start', picked($event), 1, 9999)" @change="setLine('start', picked($event), 1, 9999)"></label>
+            <label class="number">Count by <input type="number" min="1" max="100" :value="page.lines.countBy" @input="typeLine('countBy', picked($event), 1, 100)" @change="setLine('countBy', picked($event), 1, 100)"></label>
+            <label class="number" title="Gap from the text in centimetres; 0 is automatic">From text <input type="number" min="0" max="2" step="0.1" :value="page.lines.distance" @input="typeLine('distance', picked($event), 0, 2)" @change="setLine('distance', picked($event), 0, 2)"></label>
           </div>
         </div>
         <span class="caption">Line numbers</span>
