@@ -431,4 +431,43 @@ mod tests {
         assert_eq!(signed.quote, Some(Quote { attest: "YQ==".into(), signature: "cw==".into() }));
         server.abort();
     }
+
+    /// What the service answers is checked: a refusal keeps its reason, and anything that isn't
+    /// the expected JSON is an error, never an empty signature.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_refusal_or_a_bad_answer_is_an_error() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        for (tag, answer, expected) in [
+            ("refused", r#"{"ok":false,"error":"this program may not sign that"}"#, "device service: this program may not sign that"),
+            ("silent", r#"{"ok":false}"#, "device service: refused"),
+            ("garbage", "not json", "device service: bad answer"),
+        ] {
+            let name = format!(r"\\.\pipe\rudrm-device-test-{tag}-{}", std::process::id());
+            let server = crate::pipe::security::PipeSd::owner_only()
+                .unwrap()
+                .create(&mut tokio::net::windows::named_pipe::ServerOptions::new(), &name)
+                .unwrap();
+            let answering = tokio::spawn(async move {
+                server.connect().await.unwrap();
+                let (r, mut w) = tokio::io::split(server);
+                let mut lines = BufReader::new(r).lines();
+                lines.next_line().await.unwrap().unwrap();
+                w.write_all(format!("{answer}\n").as_bytes()).await.unwrap();
+                w.flush().await.unwrap();
+                let _ = lines.next_line().await;
+            });
+            let err = tokio::task::spawn_blocking(move || ServiceSigner::connect_to(&name, Server::Any).err()).await.unwrap();
+            assert_eq!(err.as_deref(), Some(expected), "{tag}");
+            answering.await.unwrap();
+        }
+    }
+
+    /// Without a service, a deferred signer refuses to sign and says why.
+    #[test]
+    fn a_deferred_signer_without_a_service_signs_nothing() {
+        let signer = DeferredSigner::to(r"\\.\pipe\rudrm-device-nobody-serves-this-either", Server::Service);
+        let err = signer.sign("n", "clip-redeem\nG").err();
+        assert_eq!(err.as_deref(), Some("rudrm-agent device service isn't running"));
+        assert!(!signer.has_tpm());
+    }
 }

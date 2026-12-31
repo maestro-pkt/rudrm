@@ -227,4 +227,22 @@ pub(crate) mod tests {
         let err = signer_from_config(&cfg).err().unwrap();
         assert!(err.contains("machine's settings"), "{err}");
     }
+
+    /// A key file is no use without the device id the server knows it by, and a missing file is
+    /// an error rather than a fall back to the service.
+    #[test]
+    fn a_key_file_needs_its_device_id_and_must_exist() {
+        let cfg = |device_id: Option<&str>, key: std::path::PathBuf| crate::config::AgentConfig {
+            device_id: device_id.map(Into::into),
+            device_key: Some(key),
+            server: "https://localhost".into(),
+            ca_bundle: Default::default(),
+            user_supplied: false,
+            machine_cert_issuer: None,
+        };
+        let err = signer_from_config(&cfg(None, device_01_key())).err().unwrap();
+        assert_eq!(err, "rudrm-agent setting DeviceId is not set");
+        assert!(signer_from_config(&cfg(Some("d"), "no-such.key".into())).is_err());
+        assert!(deferred_signer_from_config(&cfg(Some("d"), "no-such.key".into())).is_err());
+    }
 }

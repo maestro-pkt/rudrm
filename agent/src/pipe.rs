@@ -188,6 +188,64 @@ mod tests {
         let err5 = dispatch(&ctx, &json!({})).await.unwrap_err();
         assert_eq!(err5, "unknown op ''");
     }
+
+    /// Serves one connection of a pipe with handle(), sends `lines`, and gives back what came
+    /// back and how handle() ended.
+    async fn over_a_pipe(tag: &str, allow_any_client: bool, lines: &[&str]) -> (Vec<Value>, Result<(), String>) {
+        use tokio::net::windows::named_pipe::{ClientOptions, ServerOptions};
+        let name = format!(r"\\.\pipe\rudrm-agent-test-{tag}-{}", std::process::id());
+        let server = security::PipeSd::owner_only().unwrap().create(&mut ServerOptions::new(), &name).unwrap();
+        let mut ctx = ctx_with(Identity::default());
+        ctx.allow_any_client = allow_any_client;
+        let served = tokio::spawn(async move {
+            server.connect().await.map_err(|e| e.to_string())?;
+            handle(server, Arc::new(ctx)).await
+        });
+        let (r, mut w) = tokio::io::split(ClientOptions::new().open(&name).unwrap());
+        let mut replies = BufReader::new(r).lines();
+        let mut got = Vec::new();
+        for line in lines {
+            w.write_all(format!("{line}\n").as_bytes()).await.unwrap();
+            // A blank line is skipped, not answered.
+            if !line.trim().is_empty() {
+                got.push(serde_json::from_str(&replies.next_line().await.unwrap().unwrap()).unwrap());
+            }
+        }
+        drop(w);
+        drop(replies);
+        (got, served.await.unwrap())
+    }
+
+    /// One JSON reply a line, carrying the request's id; bad input doesn't end the connection.
+    #[tokio::test]
+    async fn requests_are_answered_line_by_line_with_their_ids() {
+        let (got, _) = over_a_pipe(
+            "lines",
+            true,
+            &[r#"{"id":7,"op":"hello"}"#, "", "not json", r#"{"id":8,"op":"pending","targetApp":"word"}"#, r#"{"op":"hello"}"#],
+        )
+        .await;
+        assert_eq!(got[0]["id"], 7);
+        assert_eq!(got[0]["ok"], true);
+        assert_eq!(got[0]["result"]["deviceId"], "dev-stub");
+        assert_eq!(got[1]["ok"], false);
+        assert!(got[1]["error"].as_str().unwrap().starts_with("bad JSON:"), "{}", got[1]);
+        assert_eq!(got[2]["id"], 8);
+        assert!(got[2]["error"].as_str().unwrap().contains("still choosing"), "{}", got[2]);
+        assert_eq!(got[3]["id"], Value::Null);
+        assert_eq!(got[3]["ok"], true);
+    }
+
+    /// A program that isn't Office is told so, with no reason, and served nothing.
+    #[tokio::test]
+    async fn a_client_that_is_not_office_is_refused() {
+        let (got, ended) = over_a_pipe("refused", false, &[r#"{"id":1,"op":"hello"}"#]).await;
+        assert_eq!(got[0]["ok"], false);
+        assert_eq!(got[0]["id"], Value::Null);
+        assert!(got[0]["error"].as_str().unwrap().ends_with("is not allowed"), "{}", got[0]);
+        assert!(got[0].get("result").is_none());
+        assert!(ended.unwrap_err().starts_with("rejected client"));
+    }
 }
 
 /// The person the agent currently acts for. Swapped whole when the
