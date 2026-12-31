@@ -78,9 +78,25 @@ namespace Rudrm.Office
         [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
         private static extern bool WaitNamedPipe(string name, uint timeoutMs);
 
+        /// <summary>Which pipe to connect to, and whether its server may be spoken to.</summary>
+        private readonly string _pipeName;
+        private readonly Func<NamedPipeClientStream, bool> _isAgent;
+
+        /// <summary>A client for this user's agent.</summary>
+        /// <remarks>Called by: the add-ins and Rudrm.Office.Smoke.</remarks>
+        public AgentClient() : this(PipeName, AgentServer.IsRudrmAgent) { }
+
+        /// <summary>For the unit tests, which serve a pipe of their own. Internal, so that no add-in
+        /// can leave out the check on the server.</summary>
+        internal AgentClient(string pipeName, Func<NamedPipeClientStream, bool> isAgent)
+        {
+            _pipeName = pipeName;
+            _isAgent = isAgent;
+        }
+
         /// <summary>Whether the agent's pipe is there to connect to. Answers at once, unlike a call.</summary>
         /// <remarks>Called by: the timers of both ClipManager classes.</remarks>
-        public bool IsRunning() { return WaitNamedPipe(@"\\.\pipe\" + PipeName, 1); }
+        public bool IsRunning() { return WaitNamedPipe(@"\\.\pipe\" + _pipeName, 1); }
 
         /// <summary>The lock that lets only one request use the pipe at a time.</summary>
         private readonly object _gate = new object();
@@ -280,10 +296,10 @@ namespace Rudrm.Office
         {
             if (_pipe != null && _pipe.IsConnected) return;
             DisconnectLocked();
-            var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut, PipeOptions.None);
+            var pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut, PipeOptions.None);
             // "." means this computer.
             pipe.Connect(ConnectTimeoutMs);
-            if (!AgentServer.IsRudrmAgent(pipe))
+            if (!_isAgent(pipe))
             {
                 pipe.Dispose();
                 throw new AgentUnavailableException("the process serving the RUDRM pipe is not rudrm-agent");

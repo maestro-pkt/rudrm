@@ -529,7 +529,7 @@ namespace Rudrm.Office.Tests
                 new ClipBlock { Text = "Places for the top of act two at seven.\nThe ladder moves to stage left, and stays there." },
                 new ClipBlock { Text = "Shown to 4821093" },
             };
-            Assert.AreEqual("\"Places for the top of act two at seven. The ladder moves to s...\" - Notes",
+            Assert.AreEqual("\"Places for the top of act two at seven. The ladder moves to...\" - Notes",
                 ClipPreview.Line("Notes", 1, blocks, "4821093", null));
         }
 
