@@ -29,13 +29,15 @@ export default defineConfig({
     },
   },
   test: {
-    include: ["tests/app/**/*.test.ts"],
+    // The second group are tests of the app's files that live with the unit tests; counted here too.
+    include: ["tests/app/**/*.test.ts", "tests/unit/{decrypt-worker,annotations,page-setup,text-watermark}.test.ts"],
     environment: "happy-dom",
     setupFiles: ["tests/app/setup.ts"],
     reporters: ["verbose"],
     // The stubbed pages ask for components Nuxt would have registered; that is expected here.
     onConsoleLog: (line) => !/resolve ?component|custom element/i.test(line),
-    server: { deps: { inline: ["y-protocols"] } },
+    // Inlined so that the Vue alias reaches them too: tiptap's refs must be the renderer's.
+    server: { deps: { inline: ["y-protocols", /@tiptap[\\/]vue-3/] } },
     coverage: {
       provider: "v8",
       // Every source of the app, tested or not.
