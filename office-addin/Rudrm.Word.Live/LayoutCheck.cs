@@ -370,6 +370,18 @@ internal static class LayoutCheck
             Check("P7-113 undo doesn't bring deleted content back", !doc.Content.Text.Contains("RUDRMSECRETTEXT"));
 
             manager.InsertCopy("layout-9");
+            region().LockContents = false;
+            region().LockContentControl = false;
+            var content = region().Range.Duplicate;
+            region().Delete(false);
+            content.Tables[1].Delete(); // gone before the add-in looks
+            if (content.End > content.Start) content.Delete();
+            Wait(() => false, 8);
+            for (var i = 0; i < 20 && doc.Undo(); i++) { }
+            Wait(() => false, 1);
+            Check("P7-113 nor content the person deleted before the add-in looked", !doc.Content.Text.Contains("RUDRMSECRETTEXT"));
+
+            manager.InsertCopy("layout-9");
             region().LockContentControl = false;
             region().LockContents = false;
             region().Delete(true); // the person removes the whole clip: nothing to clean up

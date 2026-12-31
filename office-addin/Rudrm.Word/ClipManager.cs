@@ -119,6 +119,8 @@ namespace Rudrm.WordAddIn
             public readonly BusyLimit Busy = new BusyLimit();
             /// <summary>Clip content that landed outside its region and isn't deleted yet.</summary>
             public readonly List<Word.Range> Leftovers = new List<Word.Range>();
+            /// <summary>Protected content was removed, and undo could still bring it back.</summary>
+            public bool UndoPending;
         }
 
         // Word, the pipe client, and a hidden control that belongs to Word's UI thread.
@@ -206,6 +208,8 @@ namespace Rudrm.WordAddIn
         private void CheckSettings()
         {
             if (_inOwnSave) return;
+            // Also where no clip shows any more.
+            foreach (var st in _docs) ClearPendingUndo(st);
             var shown = _docs.Where(d => d.Clips.Values.Any(c => c.Showing)).ToList();
             foreach (var st in shown)
             {
@@ -273,6 +277,8 @@ namespace Rudrm.WordAddIn
                 // Empty when the content went with the box.
                 if (kv.Value.Range.End > kv.Value.Range.Start) st.Leftovers.Add(kv.Value.Range);
                 clip.Written.Remove(kv.Key);
+                // Even with nothing left to delete: the person may have just deleted it.
+                st.UndoPending = true;
             }
             RemoveLeftovers(st);
         }
@@ -1000,7 +1006,14 @@ namespace Rudrm.WordAddIn
         /// <remarks>Called by: KeepInside(), Revert() and StripAll().</remarks>
         private static void RemoveLeftovers(DocState st)
         {
-            var removed = st.Leftovers.Count > 0;
+            if (st.Leftovers.Count > 0) st.UndoPending = true;
+            try { DeleteLeftovers(st); }
+            finally { ClearPendingUndo(st); } // also after a deletion that failed partway
+        }
+
+        /// <summary>Called by: RemoveLeftovers().</summary>
+        private static void DeleteLeftovers(DocState st)
+        {
             foreach (var r in st.Leftovers.ToList())
             {
                 var regions = r.ContentControls.Cast<Word.ContentControl>().Where(IsOurs).ToList();
@@ -1012,8 +1025,6 @@ namespace Rudrm.WordAddIn
                     throw new InvalidOperationException("Word didn't delete protected content outside its region");
                 st.Leftovers.Remove(r);
             }
-            // Or Ctrl+Z would bring it back, with no region around it.
-            if (removed) ClearUndo(st.Doc);
         }
 
         /// <summary>
@@ -1236,6 +1247,15 @@ namespace Rudrm.WordAddIn
         private static void ClearUndo(Word.Document doc)
         {
             try { doc.UndoClear(); } catch (COMException) { }
+        }
+
+        /// <summary>Clears the undo list after protected content was removed.</summary>
+        /// <remarks>Called by: CheckSettings() and RemoveLeftovers().</remarks>
+        private static void ClearPendingUndo(DocState st)
+        {
+            if (!st.UndoPending) return;
+            // If Word refuses, the next check tries again.
+            try { st.Doc.UndoClear(); st.UndoPending = false; } catch (COMException) { }
         }
 
         /// <summary>True when a content control is one of our regions.</summary>
