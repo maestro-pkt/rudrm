@@ -435,7 +435,7 @@ namespace Rudrm.PowerPointAddIn
                 clip.ViewerNumber = opened.ViewerNumber;
                 WriteRings(st.Pres, licenseId, clip.ViewerNumber);
             }
-            catch (Exception e) when (e is COMException || e is InvalidOperationException)
+            catch (Exception e) // anything: what was written must not stay unprotected
             {
                 Revert(st, licenseId, "could not render: " + e.Message);
                 return;

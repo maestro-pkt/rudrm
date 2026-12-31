@@ -255,6 +255,8 @@ namespace Rudrm.Office.AddIns.Tests
         public readonly List<string> PictureFiles = new List<string>();
         /// <summary>What an inserted picture turns out to be.</summary>
         public Mso.MsoShapeType Inserted = Mso.MsoShapeType.msoPicture;
+        /// <summary>Set to make inserting a picture fail.</summary>
+        public Exception PictureFailure;
         /// <summary>The shapes last asked for by number, to be selected.</summary>
         public readonly Mock<PowerPoint.ShapeRange> Chosen = new Mock<PowerPoint.ShapeRange>();
         private int _ids;
@@ -273,6 +275,7 @@ namespace Rudrm.Office.AddIns.Tests
                     It.IsAny<float>(), It.IsAny<float>(), It.IsAny<float>(), It.IsAny<float>()))
                 .Returns((string path, Mso.MsoTriState link, Mso.MsoTriState save, float l, float t, float w, float h) =>
                 {
+                    if (PictureFailure != null) throw PictureFailure;
                     PictureFiles.Add(path);
                     PictureBytes.Add(File.ReadAllBytes(path));
                     return Add(Inserted, l, t, w, h).Object;
@@ -474,6 +477,21 @@ namespace Rudrm.Office.AddIns.Tests
             Ui.Until(() => region.Text.Contains("not embedded"), "the refusal");
             Assert.IsFalse(_clips.HasVisiblePlaintext(_slide.Object));
             Assert.AreEqual(0, _slide.Shapes.Count(x => x.Object.Type == Mso.MsoShapeType.msoLinkedPicture));
+        }
+
+        [TestMethod]
+        public void NoTextStaysWhenAPictureCannotBeWritten()
+        {
+            NeedsWindows();
+            _slide.PictureFailure = new IOException("disk full");
+            _agent.Picture = Png();
+            ClipStore.Add(_slide.Object, Fakes.Package("a"));
+            var region = _slide.Region("a");
+            region.Tags["RUDRM-PICS"] = "1";
+            _clips.Attach(_slide.Object);
+            Ui.Until(() => region.Text.Contains("disk full") || _messages.Count > 0, "the refusal");
+            Assert.AreEqual(ClipManager.PlaceholderText + " Plan - could not render: disk full", region.Text);
+            Assert.AreEqual(0, _slide.Rings.Count);
         }
 
         [TestMethod]
