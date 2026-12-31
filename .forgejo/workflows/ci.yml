@@ -115,6 +115,20 @@ jobs:
           [ -f "$e2e" ] || e2e=coverage/app/lcov.info
           node deploy/ci/coverage-combine.mjs --lines coverage/app/lcov.info --hits coverage/app/lcov.info --hits "$e2e" --output coverage/app-combined/lcov.info
           node deploy/ci/coverage-badge.mjs --label "browser app coverage" --input coverage/app-combined/lcov.info --output tests/coverage/browser-app.svg
+      # What this commit is built from, as CycloneDX files (site/security/sbom.md). The script's
+      # temporary folder has to be in the workspace, which a runner's own Docker daemon can see.
+      - name: Software bill of materials
+        if: always()
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/.ci-tmp"
+          TMPDIR="$GITHUB_WORKSPACE/.ci-tmp" deploy/ci/sbom.sh "$PWD/sbom-out"
+      - name: Upload the software bill of materials
+        if: always()
+        uses: https://code.forgejo.org/forgejo/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom-out/
+          if-no-files-found: ignore
       # Kept also when tests fail: the browser report is how to see why.
       - name: Upload coverage + reports
         if: always()
