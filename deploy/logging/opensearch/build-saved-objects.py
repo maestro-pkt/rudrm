@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Writes saved-objects.ndjson: the OpenSearch Dashboards index patterns, visualizations,
-saved searches and two dashboards, "RUDRM - Audit & logs" and "RUDRM - Server metrics".
+saved searches and three dashboards, "RUDRM - Audit & logs", "RUDRM - Usage" and "RUDRM - Server metrics".
 init.sh imports it.
 
 Edit this file, not the ndjson: `python deploy/logging/opensearch/build-saved-objects.py`, then
@@ -177,6 +177,13 @@ panels = [  # (object id, type, width, height) on a 48-column grid, laid out lef
     (table("rudrm-t-revoked", "Licenses revoked, by holder and reason",
            [terms("2", "target_email", "bucket", 15, "Holder"), terms("3", "reason", "bucket", 10, "Reason")],
            'event_type:"license.revoked"'), "visualization", 16, 14),
+    (table("rudrm-t-refused", "Refused access, by person",
+           [terms("2", "actor_email", "bucket", 15, "Person"), terms("3", "action", "bucket", 5, "Tried to"),
+            terms("4", "reason", "bucket", 10, "Reason")], 'event_type:"access.refused"'), "visualization", 24, 14),
+    (table("rudrm-t-security", "Devices, certificates and leak traces",
+           [terms("2", "event_type", "bucket", 15, "Event"), terms("3", "actor_email", "bucket", 10, "Person")],
+           "event_type:(device.* or user.cert_* or leak.traced)",
+           description="Events a device sent itself name no person and aren't split by one."), "visualization", 24, 14),
     (table("rudrm-t-extensions", "Extension requests",
            [terms("2", "event_type", "bucket", 5, "Event"), terms("3", "actor_email", "bucket", 15, "Person")],
            'event_type:extension.*'), "visualization", 16, 14),
@@ -222,6 +229,56 @@ def dashboard(oid, title, description, panels, time_from="now-24h"):
 dashboard("rudrm-audit-opensearch", "RUDRM - Audit & logs (OpenSearch)",
           "Audit events (audit-shipper) and server logs, through Vector into OpenSearch. Names people: treat access like the audit log.",
           panels)
+
+
+# --- usage ------------------------------------------------------------------------
+# What people do with protected items, from the same audit events.
+USAGE = ("event_type:(content.created or license.granted or share.created or clip.redeemed or clip.read "
+         "or print.used or annotations.created)")
+usage_tiles = [  # (id suffix, title, query)
+    ("items", "Items protected", 'event_type:"content.created"'),
+    ("openings", "Openings", 'event_type:"license.granted"'),
+    ("shares", "Shares", 'event_type:"share.created"'),
+    ("word", "Clips inserted in Word", 'event_type:"clip.redeemed" and target_app:word'),
+    ("ppt", "Clips inserted in PowerPoint", 'event_type:"clip.redeemed" and target_app:ppt'),
+    ("outlook", "Email clips opened", 'event_type:"clip.read"'),
+    ("prints", "Prints", 'event_type:"print.used"'),
+    ("notes", "Annotation saves", 'event_type:"annotations.created"'),
+    ("clean", "Prints without visible watermarks", 'event_type:"print.used" and clean:true'),
+    ("refused", "Refused attempts", 'event_type:"access.refused"'),
+]
+usage_panels = [(metric(f"rudrm-u-n-{key}", title, query), "visualization", 8, 7) for key, title, query in usage_tiles]
+per_day = date_hist()
+per_day["params"]["interval"] = "d"
+usage_panels += [
+    (bars("rudrm-u-per-day", "Usage per day", [count(), per_day, terms("3", "event_type", "group", 10, "Event")],
+          query=USAGE, description="Annotation saves count saves that made new notes, not notes."),
+     "visualization", 48, 14),
+    (table("rudrm-u-openings", "Openings by tier and access",
+           [terms("2", "tier", "bucket", 3, "Tier"), terms("3", "via", "bucket", 5, "Access via")],
+           'event_type:"license.granted"'), "visualization", 16, 14),
+    (table("rudrm-u-clips", "Office and email clips: asked, inserted, opened",
+           [terms("2", "target_app", "bucket", 3, "App"), terms("3", "event_type", "bucket", 3, "Event")],
+           "event_type:(clip.granted or clip.redeemed or clip.read)",
+           description="Another copy of a clip already in a document records nothing."), "visualization", 16, 14),
+    (table("rudrm-u-prints", "Print requests by step", [terms("2", "event_type", "bucket", 5, "Event")],
+           "event_type:print.*"), "visualization", 16, 14),
+    (table("rudrm-u-items", "Most used items (content id)", [terms("2", "content_id", "bucket", 15, "Item")], USAGE),
+     "visualization", 24, 14),
+    (table("rudrm-u-extensions", "Extension requests by step", [terms("2", "event_type", "bucket", 5, "Event")],
+           "event_type:extension.*"), "visualization", 24, 14),
+    (table("rudrm-u-response", "Time the owner took to answer (seconds)",
+           [terms("2", "event_type", "bucket", 6, "Answer"),
+            {"id": "3", "enabled": True, "type": "avg", "schema": "metric",
+             "params": {"field": "waited_seconds", "customLabel": "Average"}},
+            {"id": "4", "enabled": True, "type": "max", "schema": "metric",
+             "params": {"field": "waited_seconds", "customLabel": "Longest"}}],
+           "waited_seconds:*"), "visualization", 48, 10),
+]
+
+dashboard("rudrm-usage", "RUDRM - Usage",
+          "What people do with protected items: openings, shares, clips, prints, annotations. From the audit events.",
+          usage_panels, time_from="now-30d")
 
 
 # --- server metrics (TSVB) ------------------------------------------------------

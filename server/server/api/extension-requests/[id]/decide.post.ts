@@ -122,6 +122,8 @@ export default defineEventHandler(async (event) => {
       kind: req.kind,
       shareId: req.shareId,
       ...(until ? { until: until.toISOString() } : {}),
+      // "end" takes back an approval: it answers no request.
+      ...(decision === "end" ? {} : { waitedSeconds: Math.round((now.getTime() - req.createdAt.getTime()) / 1000) }),
     }, tx);
   });
 

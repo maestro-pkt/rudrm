@@ -16,7 +16,7 @@ server :9464 metrics ---- scrape, 30 s ----->  Vector --+      rudrm-metrics-*)
 cd deploy
 docker compose --profile opensearch up -d
 # http://127.0.0.1:5601  admin / $env:OPENSEARCH_ADMIN_PASSWORD (default Rudrm-Dev-2026)
-# Dashboards -> "RUDRM - Audit & logs (OpenSearch)" and "RUDRM - Server metrics"; Alerting -> the monitors
+# Dashboards -> "RUDRM - Audit & logs (OpenSearch)", "RUDRM - Usage" and "RUDRM - Server metrics"; Alerting -> the monitors
 ```
 
 It needs about 1.1 GB of the Docker VM's memory: OpenSearch with a 512 MB heap, plus about
@@ -30,10 +30,30 @@ It needs about 1.1 GB of the Docker VM's memory: OpenSearch with a 512 MB heap, 
 | `vector.yaml`, `vector-entrypoint.sh` | The collector. Inputs: the shipper's posts (basic auth, `AUDIT_SHIP_TOKEN`) and the RUDRM containers' logs (Docker API, with multi-line Node errors joined into one event). Also scrapes the server's metrics and its own counters. Writes `rudrm-audit` (the audit id is the document id, so a replay overwrites; end-to-end acknowledgements, so the shipper's 200 means stored), `rudrm-logs-YYYY.MM.DD` and `rudrm-metrics-YYYY.MM.DD`. Signs in to OpenSearch as its own `vector` user, which can only create `rudrm-*` indices and add documents to them: it can't read, delete or administer anything. |
 | `opensearch/template-*.json` | Index mappings. `detail` is a `flat_object`, so new keys can't explode the mapping; the fields worth aggregating are lifted to the top level by the shipper. |
 | `opensearch/monitors/*.json` | Alerting monitors: **lease burst** (one person, more than 20 leases in 10 minutes) and **audit chain link break** on the audit index, and the metric monitors (`metrics-*.json`, from `build-monitors.py`, [Monitoring](/monitor/metrics)). They have no actions yet; add a channel under Notifications. |
-| `opensearch/build-saved-objects.py` | Writes both dashboards (`saved-objects.ndjson`). |
+| `opensearch/build-saved-objects.py` | Writes the three dashboards (`saved-objects.ndjson`). |
 | `opensearch/init.sh` | The `opensearch-init` job: templates, indices, the 7-day metrics retention policy, Vector's write-only user and role (`rudrm_shipper`), monitors (replaced by name), saved objects. Safe to re-run; Vector starts only after it has finished. |
 
-**The dashboard shows:**
+**The usage dashboard shows**, over the last 30 days:
+
+- counts: items protected, openings, shares, clips inserted in Word and in PowerPoint, email clips
+  opened, prints, annotation saves;
+- usage per day by event type;
+- openings by tier and access, clips asked, inserted and opened by app, print and extension requests
+  by step, and the most used items (by id, since titles aren't shipped).
+
+It also counts prints without visible watermarks and refused attempts, and shows how long owners
+took to answer print and extension requests (`waited_seconds`).
+
+An annotation save is counted once when it makes new notes, however many. Inserting another copy of a
+clip already in a document records nothing.
+
+**Refused access.** `access.refused` records a signed-in person being told no (401 or 403) when
+opening, sharing, clipping or printing, with the reason. The same person, action, item and reason is
+recorded once in 10 minutes, and one person adds at most 100 in that time. Requests with no accepted
+certificate aren't recorded here; the server metrics count them. The audit dashboard lists refusals,
+and device, certificate and leak-trace events.
+
+**The audit dashboard shows:**
 
 - counts: events, people, shares, revocations, chain-link breaks, server error lines;
 - events by type over time, activity by hour of day, and a per-person, hour-of-day heatmap;

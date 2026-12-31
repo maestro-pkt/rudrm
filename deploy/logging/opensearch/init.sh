@@ -39,6 +39,9 @@ c -X PUT "$OS/_index_template/rudrm-logs" -H 'Content-Type: application/json' --
 c -X PUT "$OS/_index_template/rudrm-metrics" -H 'Content-Type: application/json' --data-binary @/init/template-metrics.json
 # Create the indices now so the index patterns find their fields before the first event.
 curl -sk -u "$AUTH" -X PUT "$OS/rudrm-audit" >/dev/null || true
+# The template only reaches new indices; an existing audit index gets the fields added here.
+c -X PUT "$OS/rudrm-audit/_mapping" -H 'Content-Type: application/json' \
+  -d '{"properties":{"action":{"type":"keyword"},"clean":{"type":"boolean"},"waited_seconds":{"type":"long"}}}'
 curl -sk -u "$AUTH" -X PUT "$OS/rudrm-logs-$(date -u +%Y.%m.%d)" >/dev/null || true
 curl -sk -u "$AUTH" -X PUT "$OS/rudrm-metrics-$(date -u +%Y.%m.%d)" >/dev/null || true
 

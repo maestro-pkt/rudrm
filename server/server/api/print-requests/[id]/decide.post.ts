@@ -57,6 +57,7 @@ export default defineEventHandler(async (event) => {
       requestId: id,
       requestedBy: req.requestedBy,
       clean: req.clean,
+      waitedSeconds: Math.round((Date.now() - req.createdAt.getTime()) / 1000),
     }, tx);
   });
 

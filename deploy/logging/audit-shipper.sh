@@ -68,6 +68,9 @@ select json_build_object(
   'target_app', a.detail->>'targetApp',
   'via', a.detail->>'via',
   'reason', a.detail->>'reason',
+  'action', a.detail->>'action',
+  'clean', a.detail->>'clean' = 'true',
+  'waited_seconds', (a.detail->>'waitedSeconds')::int,
   'segment_count', (a.detail->>'segmentCount')::int,
   'chain_ok', a.prev_hash = coalesce(
     (select p.hash from audit_log p where p.id < a.id order by p.id desc limit 1),
