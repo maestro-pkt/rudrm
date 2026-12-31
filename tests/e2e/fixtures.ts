@@ -9,7 +9,8 @@
  */
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
-import { test as base, expect, type Page, type TestInfo } from "@playwright/test";
+import { test as base, expect, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
+import * as coverage from "../lib/browser-coverage";
 import { CONTAINERS, PKI_OUT, SERVER } from "../lib/drm.mjs";
 
 /** Playwright's `expect`, re-exported so that specs need one import. */
@@ -87,7 +88,7 @@ export const test = base.extend<{
     await use([]);
   },
   as: async ({ browser, problems }, use) => {
-    const contexts: { close(): Promise<void> }[] = [];
+    const contexts: BrowserContext[] = [];
     await use(async (who, { allow = [], width = 1280, height = 900, quiet = false } = {}) => {
       const cert = who ?? "bob";
       const context = await browser.newContext({
@@ -102,7 +103,11 @@ export const test = base.extend<{
         }],
       });
       contexts.push(context);
+      // Also the pages a spec opens itself from page.context().
+      const recording = new Map<Page, Promise<void>>();
+      context.on("page", (p) => recording.set(p, coverage.record(p).catch(() => {})));
       const page = await context.newPage();
+      await recording.get(page);
       if (!quiet) {
         const label = who ?? "anonymous";
         // ERR_TOO_MANY_RETRIES is Chromium giving up on a dropped connection
@@ -115,6 +120,9 @@ export const test = base.extend<{
       }
       return page;
     });
-    for (const c of contexts) await c.close();
+    for (const c of contexts) {
+      for (const p of c.pages()) await coverage.save(p);
+      await c.close();
+    }
   },
 });

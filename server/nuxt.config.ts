@@ -19,6 +19,10 @@ const favicon = "data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg
 
 export default defineNuxtConfig({
   compatibilityDate: "2026-12-07",
+  // The server's maps are Nuxt's default, and the server's coverage needs them. The client's are
+  // only for the test stack's build (deploy/docker-compose.test.yml), to measure what the browser
+  // specs run; "hidden" leaves the scripts themselves unchanged.
+  sourcemap: { server: true, client: process.env.CLIENT_SOURCEMAP === "1" ? "hidden" : false },
   devServer: {
     host: "0.0.0.0",
     port: 3000,

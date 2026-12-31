@@ -16,6 +16,7 @@ export default async function globalSetup() {
   // Imported dynamically: lib/drm.mjs reads the environment as it loads, so acquireStack() must run first.
   const { acquireStack } = await import("../lib/test-stack.mjs");
   acquireStack();
+  (await import("../lib/browser-coverage")).reset();
   const { http, nodeVersionOk, PKI_OUT, SERVER } = await import("../lib/drm.mjs");
   const { existsSync } = await import("node:fs");
   const { join } = await import("node:path");

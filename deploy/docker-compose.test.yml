@@ -31,6 +31,8 @@ services:
       context: ../server
       dockerfile: Dockerfile
       target: prod
+      args:
+        CLIENT_SOURCEMAP: '1'
     # The base file's command installs and builds first; this image already has the build.
     command: ['npm', 'run', 'start']
     volumes: !override

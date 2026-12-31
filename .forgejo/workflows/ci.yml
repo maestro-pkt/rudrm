@@ -71,6 +71,9 @@ jobs:
           TMPDIR="$GITHUB_WORKSPACE/.ci-tmp" npm test
       - name: Browser e2e (Chrome via Playwright clientCertificates)
         working-directory: tests
+        # Also records which lines of the browser app the specs run (tests/lib/browser-coverage.ts).
+        env:
+          BROWSER_COVERAGE: '1'
         run: npm run test:e2e
       # Server integration coverage: flush the test server's V8 coverage
       # (deploy/ci/coverage-shim.cjs makes it exit normally on SIGTERM), then
@@ -88,9 +91,10 @@ jobs:
           docker cp rudrm-test-nuxt-mtls-1:/app/.output server/.output.build
           rm -rf server/.output
           mv server/.output.build server/.output
-          [ -e /app ] || ln -s "$PWD/server" /app
+          # A link left by an earlier run points into that run's directory: replace it.
+          ln -sfn "$PWD/server" /app
           mkdir -p coverage/server-only
-          grep -l '/\.output/' coverage/integration/*.json | xargs -r cp -t coverage/server-only/
+          grep -lE '/\.output/|file:///app/server/' coverage/integration/*.json | xargs -r cp -t coverage/server-only/
           tests/node_modules/.bin/c8 report --allowExternal --temp-directory coverage/server-only --reporter=text-summary --reporter=json-summary --reporter=lcovonly --reports-dir coverage/server-integration
           node deploy/ci/coverage-badge.mjs --label "server integration coverage" --only-prefix "/app/server/" --input coverage/server-integration/coverage-summary.json --output tests/coverage/server-integration.svg
       # Unit and integration together, over every server source, loaded or not. Any small test file
@@ -106,7 +110,11 @@ jobs:
         if: always()
         run: |
           (cd tests && npm run test:app:cov)
-          node deploy/ci/coverage-badge.mjs --label "browser app coverage" --input coverage/app/lcov.info --output tests/coverage/browser-app.svg
+          # The unit tests' list of lines, covered by them or by the browser specs.
+          e2e=coverage/app-e2e/lcov.info
+          [ -f "$e2e" ] || e2e=coverage/app/lcov.info
+          node deploy/ci/coverage-combine.mjs --lines coverage/app/lcov.info --hits coverage/app/lcov.info --hits "$e2e" --output coverage/app-combined/lcov.info
+          node deploy/ci/coverage-badge.mjs --label "browser app coverage" --input coverage/app-combined/lcov.info --output tests/coverage/browser-app.svg
       # Kept also when tests fail: the browser report is how to see why.
       - name: Upload coverage + reports
         if: always()
@@ -119,6 +127,8 @@ jobs:
             coverage/server-integration/
             coverage/server-combined/
             coverage/app/
+            coverage/app-combined/
+            coverage/app-e2e/lcov.info
             tests/coverage/
             tests/e2e-report/
             tests/e2e-results/

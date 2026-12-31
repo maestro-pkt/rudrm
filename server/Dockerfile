@@ -49,6 +49,8 @@ COPY . .
 FROM base AS prod
 # Libraries read NODE_ENV to turn off development checks.
 ENV NODE_ENV=production
+# Source maps of the browser's scripts, for coverage: only the test stack asks for them.
+ARG CLIENT_SOURCEMAP=
 # Writes the finished server to .output/, which server.mjs loads.
 RUN npm run build
 # EXPOSE only documents the port; publishing it is up to whoever runs the container.

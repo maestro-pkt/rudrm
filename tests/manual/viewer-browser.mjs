@@ -227,9 +227,9 @@ try {
       // A snippet: drag-select inside the first block, then Copy to Word.
       const body = page.locator(".viewer-surface > div").first();
       const b = await body.boundingBox();
-      await page.mouse.move(textLeft(b) + 5, b.y + 20);
+      await page.mouse.move(textLeft(b) + 5, b.y + 58);
       await page.mouse.down();
-      await page.mouse.move(textLeft(b) + 60, b.y + 20, { steps: 5 });
+      await page.mouse.move(textLeft(b) + 60, b.y + 58, { steps: 5 });
       await page.mouse.up();
       await clickMenuItem(page, "Copy to…", "Word");
       const msg = page.locator(".clip-message");
@@ -244,12 +244,13 @@ try {
     throw { done: true };
   }
 
-  // Clip the first paragraph only: drag-select inside it, then Copy to Word.
+  // Clip the first paragraph only: drag-select inside it, then Copy to Word. Its line is 58px down,
+    // under the padding and the strip of user numbers (utils/text-watermark.ts).
   const host = page.locator(".viewer-surface > div").first();
   const box = await host.boundingBox();
-  await page.mouse.move(textLeft(box) + 5, box.y + 26);
+  await page.mouse.move(textLeft(box) + 5, box.y + 58);
   await page.mouse.down();
-  await page.mouse.move(textLeft(box) + 200, box.y + 26, { steps: 5 });
+  await page.mouse.move(textLeft(box) + 200, box.y + 58, { steps: 5 });
   await page.mouse.up();
   await clickMenuItem(page, "Copy to…", "Word");
   const msg = page.locator(".clip-message");
