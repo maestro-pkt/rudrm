@@ -28,6 +28,8 @@ namespace Rudrm.Office
         public string Text = "";
         /// <summary>True makes Open() fail, as after a revocation.</summary>
         public bool Refuse;
+        /// <summary>The viewer's number in Open()'s default answer.</summary>
+        public string Number = "5418093";
 
         /// <summary>What Redeem() returns; null when the test puts its clip in the document itself.</summary>
         public ClipPackage Package;
@@ -61,7 +63,7 @@ namespace Rudrm.Office
             if (Reply != null) return OpenedClip.From(Reply);
             return OpenedClip.From(new Dictionary<string, object>
             {
-                ["licenseId"] = package.LicenseId, ["leaseId"] = "lease", ["expiresAt"] = "", ["renewAfterMs"] = 600000, ["viewerNumber"] = "5418093",
+                ["licenseId"] = package.LicenseId, ["leaseId"] = "lease", ["expiresAt"] = "", ["renewAfterMs"] = 600000, ["viewerNumber"] = Number,
                 ["paragraphs"] = new object[] { new Dictionary<string, object> { ["index"] = 0, ["type"] = "p", ["text"] = Text } },
             });
         }

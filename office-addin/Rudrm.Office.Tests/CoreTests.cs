@@ -426,6 +426,27 @@ namespace Rudrm.Office.Tests
             StringAssert.Contains(x.InnerText, "7. item");
         }
 
+        private static byte[] FlatPng()
+        {
+            using (var bitmap = new Bitmap(10, 10))
+            using (var png = new MemoryStream())
+            {
+                bitmap.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+                return png.ToArray();
+            }
+        }
+
+        /// <summary>A side cell names the viewer once, so a row is kept short.</summary>
+        [TestMethod]
+        public void LongTextAndPicturesEndARowEarly()
+        {
+            var long_ = new ClipBlock { Text = new string('a', 500) };
+            Assert.AreEqual(2 + 3, Framed(long_, long_, long_).GetElementsByTagName("w:tr").Count);
+            var tile = new PictureTile { Width = 10, Height = 10, Png = FlatPng() };
+            var picture = new ClipBlock { Type = "picture", Picture = PictureStitcher.Stitch(new[] { tile }) };
+            Assert.AreEqual(2 + 2, Framed(picture, new ClipBlock { Text = "a" }).GetElementsByTagName("w:tr").Count);
+        }
+
         /// <summary>Word refuses a cell that doesn't end in a paragraph.</summary>
         [TestMethod]
         public void EveryCellOfAFrameEndsInAParagraph()

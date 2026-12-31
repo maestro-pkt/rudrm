@@ -102,6 +102,7 @@ internal static class LayoutCheck
             Check("P7-105 Refresh tries a hidden clip again", doc.Tables.Count == 2);
         }
         InATable(word);
+        NumbersAndCopies(word);
         InASentence(word, "a short line", folder);
         InASentence(word, string.Join(" ", Enumerable.Repeat("words", 100)), folder);
         return _failed == 0 ? 0 : 1;
@@ -189,6 +190,47 @@ internal static class LayoutCheck
                     : doc.Tables.Count == 1 && doc.Tables[1].Range.Text.Contains(Number) && doc.ContentControls.Count == 1);
             Check("P7-107 the sentence around it survives", all.Contains("Before the clip") && all.Contains("and after it"));
             Look(doc, Path.Combine(folder, shortClip ? "short" : "long"));
+        }
+        doc.Close(false);
+    }
+
+    /// <summary>P7-109 and P7-110: each clip keeps its own
+    /// number, and a copy of a long clip made while it is hidden gets a frame. Called by: Run().</summary>
+    private static void NumbersAndCopies(Word.Application word)
+    {
+        Func<string, ClipPackage> package = id => ClipPackage.FromRaw(new Dictionary<string, object> { { "licenseId", id }, { "title", id }, { "segments", new object[] { 1 } } });
+        var agent = new AgentClient { Package = package("layout-4"), Text = string.Join(" ", Enumerable.Repeat("words", 100)) };
+        var doc = word.Documents.Add();
+        using (var manager = new ClipManager(word, agent))
+        {
+            manager.InsertAsync(new PendingGrant());
+            Wait(() => doc.Tables.Count == 1);
+            agent.Package = package("layout-5");
+            agent.Number = "7777777";
+            agent.Text = "a short line";
+            doc.Content.InsertParagraphAfter();
+            word.Selection.EndKey(Word.WdUnits.wdStory);
+            manager.InsertAsync(new PendingGrant());
+            Wait(() => doc.Content.Text.Contains("7777777"), 6);
+            doc.Content.InsertParagraphAfter();
+            word.Selection.EndKey(Word.WdUnits.wdStory);
+            manager.InsertCopy("layout-4");
+            Check("P7-109 each clip keeps its own number", doc.Tables.Count == 3 && doc.Tables[3].Range.Text.Contains("5418093") && !doc.Tables[3].Range.Text.Contains("7777777"));
+        }
+        doc.Close(false);
+
+        agent = new AgentClient { Package = package("layout-6"), Text = string.Join(" ", Enumerable.Repeat("words", 100)), Stopped = true };
+        doc = word.Documents.Add();
+        using (var manager = new ClipManager(word, agent))
+        {
+            manager.InsertAsync(new PendingGrant());
+            Wait(() => doc.Content.Text.Contains("isn't running"), 6);
+            doc.Content.InsertParagraphAfter();
+            word.Selection.EndKey(Word.WdUnits.wdStory);
+            manager.InsertCopy("layout-6");
+            agent.Stopped = false;
+            Wait(() => doc.Tables.Count == 2);
+            Check("P7-110 a copy of a long clip made while hidden gets a frame", doc.Tables.Count == 2);
         }
         doc.Close(false);
     }

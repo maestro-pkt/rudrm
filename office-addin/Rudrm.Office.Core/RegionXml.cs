@@ -40,6 +40,8 @@ namespace Rudrm.Office
         private const int FrameRowTwips = 600;
         // The sides repeat this often, so that a clip over several pages has them on each.
         private const int BlocksPerFrameRow = 3;
+        // A row this long, or one with a picture, ends early: each side names the viewer once a row.
+        private const int TextPerFrameRow = 400;
 
         /// <summary>One short plain paragraph: it goes into a sentence, where nothing can frame it.
         /// The limit is the agent's (INLINE_VIEWER_MARK_MAX).</summary>
@@ -86,7 +88,14 @@ namespace Rudrm.Office
                 else
                 {
                     var limit = style.Number == null ? int.MaxValue : BlocksPerFrameRow;
-                    while (i < blocks.Count && i - from < limit && blocks[i].Place == null && blocks[i].Cell == null) i++;
+                    var length = 0;
+                    while (i < blocks.Count && i - from < limit && blocks[i].Place == null && blocks[i].Cell == null)
+                    {
+                        length += (blocks[i].Text ?? "").Length;
+                        var tall = style.Number != null && (length >= TextPerFrameRow || blocks[i].Type == "picture");
+                        i++;
+                        if (tall) break;
+                    }
                     Flow(body, blocks.Skip(from).Take(i - from), inner, inner.Width, pictures, ref ordered);
                 }
                 groups.Add(body.ToString());
