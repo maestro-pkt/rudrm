@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { makePng } from "../lib/drm.mjs";
-import { morseStrip } from "../../server/app/utils/text-watermark";
+import { morseStrip, watermarkStyle } from "../../server/app/utils/text-watermark";
 
 vi.mock("../../server/server/db/index.ts", () => ({ db: {} }));
 vi.mock("../../server/server/utils/metrics.ts", () => ({ timed: (_op: string, fn: () => unknown) => fn() }));
@@ -18,10 +18,10 @@ vi.mock("../../server/server/utils/s3.ts", () => ({ getObject: vi.fn() }));
 const fromServer = createRequire(new URL("../../server/package.json", import.meta.url));
 const sharp = fromServer("sharp") as typeof import("sharp");
 const { addPicturePattern, CELL, CHARSET, gridSigns, LETTER_SHIFT, letterSigns, personMark } = await import("../../server/server/utils/forensic-mark.ts");
-const { bestMatch, chanceOf, pictureEvidence } = await import("../../server/server/utils/forensic-trace.ts");
+const { bestMatch, chanceOf, pictureEvidence, textEvidence } = await import("../../server/server/utils/forensic-trace.ts");
 const { generateSessionFont, getBaseFont } = await import("../../server/server/utils/glyphfont.ts");
 const { markTile } = await import("../../server/server/utils/watermark.ts");
-const { readMorse } = await import("../../server/server/utils/visible-trace.ts");
+const { readMorse, readSides } = await import("../../server/server/utils/visible-trace.ts");
 const { runTracer, TRACE_LIMITS, weigh, wordsOf } = await import("../../server/server/utils/leak-trace.ts");
 
 const key = Buffer.alloc(32, 9);
@@ -182,6 +182,79 @@ describe("reading the Morse", () => {
   it("reads nothing where there is nothing", async () => {
     expect(readMorse(await grey(await drawing(2)))).toMatchObject({ userNumber: null, viewCode: null });
   });
+});
+
+describe("reading the side strips", () => {
+  /** Both sides of an item, drawn from the viewer's own tile: the left one upside down. */
+  async function sides(userNumber: string, viewCode: string, theme: 0 | 1 = 0) {
+    const tiles = [...watermarkStyle({ userNumber, viewCode }).matchAll(/url\("data:image\/svg\+xml,(%3Csvg[^"]*%3Ccircle[^"]*)"\)/g)];
+    const tile = decodeURIComponent(tiles[theme]![1]!);
+    const height = Number(tile.match(/height="(\d+)"/)![1]);
+    const inner = tile.replace(/^<svg[^>]*>|<\/svg>$/g, "");
+    const column = Array.from({ length: 4 }, (_, i) => `<g transform="translate(0 ${i * height})">${inner}</g>`).join("");
+    const paper = theme ? "#1b1b19" : "#fff";
+    return grey(await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="${3 * height}"><rect width="300" height="${3 * height}" fill="${paper}"/>`
+      + `<g transform="translate(21 ${3 * height}) rotate(180)">${column}</g><g transform="translate(279 0)">${column}</g></svg>`)).png().toBuffer());
+  }
+
+  it("reads number and code in the light and the dark theme", async () => {
+    for (const theme of [0, 1] as const) {
+      expect(readSides(await sides("4821937", "301544", theme), null)).toMatchObject({ userNumber: "4821937", viewCode: "301544" });
+    }
+  });
+
+  it("reads nothing from a blank page, or from one too small to make out", async () => {
+    const blank = { data: new Uint8Array(200 * 400).fill(255), width: 200, height: 400 };
+    expect(readSides(blank, null)).toMatchObject({ userNumber: null });
+    expect(readSides(blank, { scale: 0.5, top: 0, bottom: 100 })).toMatchObject({ userNumber: null, seen: 0 });
+  });
+});
+
+describe("tracing text", () => {
+  const WORDS = ("the quick brown fox jumps over a lazy dog while seven wizards quietly mix black potions "
+    + "for hungry judges who weigh every small detail of our report before they sign it off today").split(" ");
+  /** Lines of different words, so that a run of five is found in one place only. */
+  const lines = Array.from({ length: 24 }, (_, i) => Array.from({ length: 9 }, (_, k) => WORDS[(i * 7 + k * (1 + (i % 5))) % WORDS.length]!));
+  const words = lines.flat().map((text) => ({ text, family: "sans" as const, skip: false }));
+
+  /** The lines as the viewer would draw them for `mark`: every letter moved as the session font moves it. */
+  async function page(mark: Buffer | null) {
+    const font = getBaseFont("sans");
+    const size = 32, em = font.unitsPerEm;
+    const signs = mark && letterSigns(mark, "sans");
+    const paths = lines.map((line, row) => {
+      let x = 20;
+      const y = 60 + row * 61;
+      return [...line.join(" ")].map((c) => {
+        const glyph = font.charToGlyph(c);
+        const i = CHARSET.indexOf(c);
+        const dx = signs && i >= 0 ? signs[i]! * LETTER_SHIFT * size : 0;
+        const dy = signs && i >= 0 ? -signs[CHARSET.length + i]! * LETTER_SHIFT * size : 0;
+        const path = c === " " ? "" : `<path d="${glyph.getPath(x + dx, y + dy, size).toPathData(3)}"/>`;
+        x += (glyph.advanceWidth! / em) * size;
+        return path;
+      }).join("");
+    });
+    return grey(await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="${lines.length * 61 + 60}">`
+      + `<rect width="100%" height="100%" fill="#fff"/><g fill="#111">${paths.join("")}</g></svg>`)).png().toBuffer());
+  }
+
+  it.skipIf(!hasFont)("finds the person from the letters' places", async () => {
+    const found = await textEvidence(await page(people[1]!.mark), words);
+    expect(found.letters).toBeGreaterThan(500);
+    const best = bestMatch(found.evidence, people);
+    expect(best?.id).toBe(people[1]!.id);
+    expect(best!.chance).toBeLessThan(1e-4);
+  }, 240_000);
+
+  it.skipIf(!hasFont)("names nobody for unmoved letters or for other words", async () => {
+    const plain = bestMatch((await textEvidence(await page(null), words)).evidence, people);
+    expect(plain === null || plain.chance > 1e-4).toBe(true);
+    const other = words.map((w) => ({ ...w, text: "zz" }));
+    expect((await textEvidence(await page(people[1]!.mark), other)).letters).toBe(0);
+    const blank = { data: new Uint8Array(100 * 100).fill(255), width: 100, height: 100 };
+    expect(await textEvidence(blank, words)).toEqual({ evidence: [], letters: 0 });
+  }, 240_000);
 });
 
 describe("what a trace concludes", () => {

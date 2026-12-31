@@ -3,7 +3,8 @@
  * The unit suite's Vitest configuration: `npm run test:unit` in tests/, and `npm run test:unit:cov`
  * for coverage, which deploy/ci/coverage-badge.mjs reads.
  *
- * Server unit tests: pure logic in server/server/utils with the DB, KMS and PKI edges mocked, and a
+ * Server unit tests: logic in server/server/utils with the KMS and PKI edges mocked and the database
+ * either mocked or in-process (unit/pg.ts), and a
  * few other parts that need no server (the browser extension, renew-certs.sh, the TLS reload). No
  * stack, no Docker, no globalSetup. The live-stack contract stays in api/ (npm test); these pin the
  * invariants that are painful to reach over HTTP (hash-chain canonicalization, window math,
@@ -33,6 +34,8 @@ export default defineConfig({
     environment: "node",
     testTimeout: 30_000,
     hookTimeout: 30_000,
+    // So that the alias below reaches drizzle's own import of PGlite.
+    server: { deps: { inline: [/drizzle-orm/] } },
     reporters: ["verbose"],
     coverage: {
       provider: "v8",
@@ -55,8 +58,8 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      // Server sources import each other with explicit .ts / extensionless
-      // paths; Vitest resolves both. Nothing to alias - this is documentation.
+      // unit/pg.ts: drizzle's PGlite driver lives under server/node_modules, PGlite itself here.
+      "@electric-sql/pglite": resolve(HERE, "node_modules/@electric-sql/pglite/dist/index.js"),
     },
   },
 });
