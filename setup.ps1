@@ -1300,6 +1300,14 @@ try {
 
   Write-Step 'Start the server'
   docker compose up -d
+  # OpenSearch also refuses passwords it finds easy to guess, by rules only it has. On a new store,
+  # where changing the password costs nothing, take a generated one and start again.
+  if ($LASTEXITCODE -ne 0 -and $logs -and -not (Test-DataPopulated 'opensearch_data') -and
+    (docker compose logs --no-log-prefix --tail 5 opensearch 2>&1 | Select-String 'failed validation')) {
+    Write-Problem 'OpenSearch refused the admin password as too weak, so a generated one replaces it (OPENSEARCH_ADMIN_PASSWORD in deploy/.env). Starting again.'
+    Set-EnvFile $envFile @{ OPENSEARCH_ADMIN_PASSWORD = New-Secret }
+    docker compose up -d
+  }
   Assert-Native 'docker compose up'
 
   # Asks the server who we are, through the front door, over the same hybrid key exchange a
