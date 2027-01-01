@@ -42,7 +42,7 @@ export default defineNuxtConfig({
     importTheme: { as: "PqTheme", from: fileURLToPath(new URL("./app/theme.ts", import.meta.url)) },
     components: { exclude: ["Chart"] },
   },
-  css: ["~/assets/console.css", "@fontsource/shantell-sans/400.css"], // the font of annotations
+  css: ["~/assets/console.css", "~/assets/icons.css", "@fontsource/shantell-sans/400.css"], // the font of annotations
   nitro: {
     preset: "node-listener",
     // node-listener leaves static serving off (it assumes the host serves

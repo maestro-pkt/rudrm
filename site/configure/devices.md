@@ -38,7 +38,8 @@ There are three ways in:
    90 days without one (`DEVICE_REVERIFY_DAYS`).
 
 3. **The approval queue.** Every other PC waits: no TPM 2.0, a TPM the server can't verify, or one
-   an administrator turned away before. **Admin → Devices** lists it with
+   an administrator turned away before. While any wait, **Admin** in the menu and its **Devices** tab
+   show how many. **Admin → Devices** lists it with
    its name, a code, the key fingerprint and the reason it waits. Check that the code matches the one on the machine
    (the installer's last page, which also says why it waits, the tray menu, or `C:\ProgramData\RUDRM\enrollment.json`), tick it and choose **Approve
    selected**. The machine picks the answer up within 5 minutes (it asks the server again every

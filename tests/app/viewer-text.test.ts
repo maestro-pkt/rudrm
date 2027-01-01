@@ -5,7 +5,7 @@ import { flushPromises } from "@vue/test-utils";
 import { sideText, watermarkStyle } from "../../server/app/utils/text-watermark";
 import { footnoteList } from "../../server/app/utils/footnotes";
 import { scriptTools, type ScriptBlock } from "../../server/app/utils/script-tools";
-import { connectDrmEvents, draftListeners, useDraftInvites, useDrmEvents, usePendingRequests, useUnopened } from "../../server/app/composables/useDrmEvents";
+import { connectDrmEvents, draftListeners, useDraftInvites, useDrmEvents, usePendingDevices, usePendingRequests, useUnopened } from "../../server/app/composables/useDrmEvents";
 import { app, fakeServer } from "./setup";
 
 describe("the visible watermark", () => {
@@ -90,6 +90,7 @@ describe("the event stream", () => {
       "GET /api/content/unopened-count": { count: 2 },
       "GET /api/drafts/unopened-count": { count: 3 },
       "GET /api/extension-requests/pending-count": { pending: 4 },
+      "GET /api/admin/device-enrollments/pending-count": { pending: 1 },
     });
     const toast = { add: (t: (typeof app.toasts)[number]) => app.toasts.push(t) } as any;
     connectDrmEvents(toast);
@@ -99,6 +100,7 @@ describe("the event stream", () => {
     const heard: unknown[] = [];
     draftListeners.add((e) => heard.push(e));
     stream.send("ready");
+    stream.send("device-queue");
     stream.send("draft", { draftId: "d", gone: true });
     stream.send("draft-invite");
     stream.send("new-content");
@@ -110,8 +112,8 @@ describe("the event stream", () => {
     await flushPromises();
     draftListeners.clear();
     expect(heard).toEqual(["reconnected", { draftId: "d", gone: true }]);
-    expect([useUnopened().value, useDraftInvites().value, usePendingRequests().value]).toEqual([2, 3, 4]);
-    expect(useDrmEvents().value).toEqual({ requests: 1, decided: 1, printRequests: 3, inbox: 1, opened: 0 });
+    expect([useUnopened().value, useDraftInvites().value, usePendingRequests().value, usePendingDevices().value]).toEqual([2, 3, 4, 1]);
+    expect(useDrmEvents().value).toEqual({ requests: 1, decided: 1, printRequests: 3, inbox: 1, opened: 0, devices: 1 });
     expect(app.toasts.map((t) => t.summary)).toEqual([
       "You were invited to co-write", "New item shared with you", "Print without visible watermark approved", "Print declined",
     ]);

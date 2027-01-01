@@ -36,7 +36,7 @@ function remove(i: number) { rows.value.splice(i, 1); }
         <div v-for="(r, i) in rows" :key="i" class="meta-row">
           <InputText v-model="r.tag" maxlength="100" placeholder="Tag" :aria-label="`Tag ${i + 1}`" />
           <InputText v-model="r.value" maxlength="1000" placeholder="Value" :aria-label="`Value ${i + 1}`" />
-          <Button icon="pi pi-trash" severity="secondary" text :aria-label="`Remove ${i + 1}`" @click="remove(i)" />
+          <Button icon="pi pi-times" severity="secondary" text :aria-label="`Remove ${i + 1}`" @click="remove(i)" />
         </div>
         <Button label="Add" icon="pi pi-plus" size="small" severity="secondary" :disabled="rows.length >= MAX" @click="add" />
       </AccordionContent>

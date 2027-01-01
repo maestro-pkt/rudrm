@@ -8,10 +8,11 @@
  *   decided  - an owner answered one of my extension requests (inbox)
  *   printRequests - a print was asked of me, or one I asked for was answered
  *   opened - someone opened one of my items for the first time (the item page)
+ *   devices - the machines waiting for an admin changed (Admin -> Devices)
  * An answered print request also shows a toast.
  */
 /** The shared event counters pages watch (extension + print requests/decisions). */
-export type DrmEventCounters = { requests: number; decided: number; printRequests: number; inbox: number; opened: number };
+export type DrmEventCounters = { requests: number; decided: number; printRequests: number; inbox: number; opened: number; devices: number };
 
 /**
  * The shared counters state (one per page load).
@@ -19,7 +20,7 @@ export type DrmEventCounters = { requests: number; decided: number; printRequest
  * @returns the shared counters
  */
 export function useDrmEvents() {
-  return useState<DrmEventCounters>("rudrm-events", () => ({ requests: 0, decided: 0, printRequests: 0, inbox: 0, opened: 0 }));
+  return useState<DrmEventCounters>("rudrm-events", () => ({ requests: 0, decided: 0, printRequests: 0, inbox: 0, opened: 0, devices: 0 }));
 }
 
 /**
@@ -44,6 +45,22 @@ export async function refreshPendingRequests() {
   } catch {
     // Not signed in, or the server is away: no badge.
   }
+}
+
+/** Machines waiting for approval: the badges on Admin and its Devices tab. Stays 0 for non-admins. */
+export function usePendingDevices() {
+  return useState<number>("pq-pending-devices", () => 0);
+}
+
+/**
+ * Refetch that count, as refreshUnopened does. Admins only: the route refuses everyone else.
+ * Called by: connectDrmEvents() and layouts/default.vue.
+ */
+export async function refreshPendingDevices() {
+  const waiting = usePendingDevices();
+  try {
+    waiting.value = (await api<{ pending: number }>("/api/admin/device-enrollments/pending-count")).pending;
+  } catch { /* keep the last count */ }
 }
 
 /** A draft's update or caret, or that it is gone (server utils/events DraftEvent). */
@@ -121,6 +138,10 @@ export function connectDrmEvents(toast: ReturnType<typeof useToast>) {
   source.addEventListener("first-opened", () => {
     counters.value.opened++;
     toast.add({ severity: "info", summary: "Someone opened your item", detail: "See Who has read it on the item's page.", life: 6000 });
+  });
+  source.addEventListener("device-queue", () => {
+    counters.value.devices++;
+    void refreshPendingDevices();
   });
   source.addEventListener("extension-decided", () => {
     counters.value.decided++;

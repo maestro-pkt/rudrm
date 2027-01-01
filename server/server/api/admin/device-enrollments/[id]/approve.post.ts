@@ -6,6 +6,7 @@ import { deviceEnrollments, devices } from "../../../../db/schema";
 import { attestationMode } from "../../../../utils/attestation";
 import { appendAudit } from "../../../../utils/audit";
 import { requireAdmin } from "../../../../utils/auth";
+import { announceDeviceQueue } from "../../../../utils/enrollment";
 import { assertUuid } from "../../../../utils/ids";
 
 /**
@@ -22,7 +23,7 @@ import { assertUuid } from "../../../../utils/ids";
 export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const [req] = await tx.select().from(deviceEnrollments).where(eq(deviceEnrollments.id, id)).limit(1);
     if (!req) throw createError({ statusCode: 404, statusMessage: "no such request" });
     if (req.status !== "pending") throw createError({ statusCode: 409, statusMessage: `this request was already ${req.status}` });
@@ -46,4 +47,6 @@ export default defineEventHandler(async (event) => {
     }
     return { deviceId: device.id };
   });
+  await announceDeviceQueue();
+  return result;
 });

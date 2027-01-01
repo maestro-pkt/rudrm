@@ -56,12 +56,14 @@ watch(
     refreshPendingRequests();
     refreshUnopened();
     refreshDraftInvites();
+    if (session.value?.isAdmin) refreshPendingDevices();
     connectDrmEvents(toast);
   },
   { immediate: true },
 );
 const unopened = useUnopened();
 const invites = useDraftInvites();
+const devicesWaiting = usePendingDevices();
 // The viewer opens in another tab: recount when this one is looked at again.
 const recount = () => { if (session.value?.signedIn) void refreshUnopened(); };
 onMounted(() => window.addEventListener("focus", recount));
@@ -85,12 +87,14 @@ const isCurrent = (to: string) =>
       <nav v-if="!protectedViewer" aria-label="Main">
         <NuxtLink v-for="l in links" :key="l.to" :to="l.to" :aria-current="isCurrent(l.to) ? 'page' : undefined">
           {{ l.label }}
-          <span v-if="l.to === '/requests' && pending > 0" class="badge" data-testid="requests-badge"
+          <span v-if="l.to === '/requests' && pending > 0" class="pq-count" data-testid="requests-badge"
                 :aria-label="`${pending} waiting`">{{ pending }}</span>
-          <span v-if="l.to === '/content' && invites > 0" class="badge" data-testid="drafts-badge"
+          <span v-if="l.to === '/content' && invites > 0" class="pq-count" data-testid="drafts-badge"
                 :aria-label="`${invites} draft invitations not opened`">{{ invites }}</span>
-          <span v-if="l.to === '/inbox' && unopened > 0" class="badge" data-testid="inbox-badge"
+          <span v-if="l.to === '/inbox' && unopened > 0" class="pq-count" data-testid="inbox-badge"
                 :aria-label="`${unopened} not opened`">{{ unopened }}</span>
+          <span v-if="l.to === '/admin' && devicesWaiting > 0" class="pq-count" data-testid="admin-badge"
+                :aria-label="`${devicesWaiting} waiting`">{{ devicesWaiting }}</span>
         </NuxtLink>
       </nav>
       <!-- The viewer page teleports its toolbar in here, so this must exist whichever page is
@@ -152,19 +156,6 @@ nav a {
   border-bottom: 3px solid transparent;
 }
 nav a:hover { color: var(--pq-bar-ink); }
-.badge {
-  display: inline-block;
-  min-width: 1.25rem;
-  margin-left: 0.3rem;
-  padding: 0 0.35rem;
-  border-radius: 999px;
-  background: var(--pq-bar-accent);
-  color: var(--pq-bar-accent-ink);
-  font-size: 0.75rem;
-  font-weight: 700;
-  line-height: 1.25rem;
-  text-align: center;
-}
 nav a[aria-current="page"] { color: var(--pq-bar-ink); border-bottom-color: var(--pq-bar-ink); }
 .who { margin: 0; color: var(--pq-bar-muted); font-size: 0.9rem; }
 .bar :focus-visible { outline-color: var(--pq-bar-ink); }

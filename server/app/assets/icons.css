@@ -1,0 +1,17 @@
+/* The `pi pi-<name>` icons named on OpenVue buttons. No icon font is installed, so each is a Fluent
+   icon (as on the editor's ribbon) used as a mask, painted in the text's color. A new icon name
+   needs a line here: tests/app/icons.test.ts fails without one. */
+.pi {
+  display: inline-block;
+  width: 1.15em;
+  height: 1.15em;
+  vertical-align: middle;
+  background: currentColor;
+  mask: var(--pi) center / contain no-repeat;
+}
+.pi-exclamation-circle { --pi: url("@fluentui/svg-icons/icons/error_circle_20_regular.svg"); }
+.pi-plus { --pi: url("@fluentui/svg-icons/icons/add_20_regular.svg"); }
+.pi-refresh { --pi: url("@fluentui/svg-icons/icons/arrow_clockwise_20_regular.svg"); }
+.pi-times { --pi: url("@fluentui/svg-icons/icons/dismiss_20_regular.svg"); }
+.pi-user-plus { --pi: url("@fluentui/svg-icons/icons/person_add_20_regular.svg"); }
+.pi-users { --pi: url("@fluentui/svg-icons/icons/people_20_regular.svg"); }

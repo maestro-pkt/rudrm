@@ -36,6 +36,7 @@ const tab = computed({
   set: (v) => void router.push({ query: { ...route.query, tab: v } }),
 });
 
+const devicesWaiting = usePendingDevices();
 const users = ref<any[] | null>(null);
 const revs = ref<any[] | null>(null);
 // User CAs being replaced, and who has yet to move (GET /api/admin/rekey).
@@ -295,7 +296,11 @@ const detailText = (d: unknown) => JSON.stringify(d);
     <Tabs v-model:value="tab">
       <TabList>
         <Tab value="people">People</Tab>
-        <Tab value="devices">Devices</Tab>
+        <Tab value="devices">
+          Devices
+          <span v-if="devicesWaiting > 0" class="pq-count" data-testid="devices-badge"
+                :aria-label="`${devicesWaiting} waiting`">{{ devicesWaiting }}</span>
+        </Tab>
         <Tab value="invitations">Invitations</Tab>
         <Tab value="services">Services</Tab>
         <Tab value="revocations">Revocations</Tab>

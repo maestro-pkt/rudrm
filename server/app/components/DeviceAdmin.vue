@@ -39,6 +39,8 @@ interface Pending { keyStorage: string; hardware: Hardware; ekMaker: string | nu
 interface Device { bootProblems: string | null; bootReportedAt: string | null; hardware: Hardware; ekMaker: string | null; id: string; name: string; method: string; status: string; keyStorage: string; machineIdentity: string | null; enrolledAt: string; verifiedAt: string | null; lastAttestationAt: string | null }
 
 const toast = useToast();
+const events = useDrmEvents();
+const devicesWaiting = usePendingDevices();
 const confirm = useConfirm();
 const data = ref<{ attestation: "off" | "report" | "require"; pending: Pending[]; devices: Device[] } | null>(null);
 const selected = ref<Pending[]>([]);
@@ -55,12 +57,17 @@ const shownDevices = computed(() => (data.value?.devices ?? []).filter((d) => sh
  */
 async function load() {
   try {
-    data.value = await api("/api/admin/devices");
+    const next = await api<NonNullable<typeof data.value>>("/api/admin/devices");
+    data.value = next;
+    devicesWaiting.value = next.pending.length;
+    // A request decided elsewhere must not stay selected.
+    selected.value = selected.value.filter((s) => next.pending.some((p) => p.id === s.id));
   } catch (e) {
     error.value = (e as Error).message;
   }
 }
 onMounted(load);
+watch(() => events.value.devices, load);
 
 /**
  * Two requests with the same name or code are worth a second look before approving.

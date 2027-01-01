@@ -149,3 +149,18 @@ code, .pq-id { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; 
   .pq-page h1 { font-size: 1.6rem; }
   .pq-seal { width: 3.6rem; height: 3.6rem; font-size: 0.75rem; }
 }
+
+/* How many things wait for you: on the header's links (layouts/default.vue) and on a tab. */
+.pq-count {
+  display: inline-block;
+  min-width: 1.25rem;
+  margin-left: 0.3rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--pq-bar-accent);
+  color: var(--pq-bar-accent-ink);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.25rem;
+  text-align: center;
+}

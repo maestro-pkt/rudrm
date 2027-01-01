@@ -53,7 +53,6 @@ export interface PrintDecidedEvent {
   status: "approved" | "declined";
   clean: boolean;
 }
-/** Every event api/events.get.ts can push to a user. */
 /** SSE push to a recipient: an item was just addressed or shared to them. */
 export interface NewContentEvent {
   type: "new-content";
@@ -80,12 +79,17 @@ export interface DraftInviteEvent {
   type: "draft-invite";
   draftId: string;
 }
+/** SSE push to every admin: the machines waiting for approval changed (utils/enrollment.ts). */
+export interface DeviceQueueEvent {
+  type: "device-queue";
+}
 /** SSE push to a creator: someone opened their item for the first time (utils/readers.ts). */
 export interface FirstOpenedEvent {
   type: "first-opened";
   contentId: string;
 }
-export type DrmEvent = ContentUpdatedEvent | FirstOpenedEvent | DraftInviteEvent | DraftEvent | NewContentEvent | RevokeEvent | ExtensionRequestEvent | ExtensionDecidedEvent | PrintRequestEvent | PrintDecidedEvent;
+/** Every event api/events.get.ts can push to a user. */
+export type DrmEvent = DeviceQueueEvent | ContentUpdatedEvent | FirstOpenedEvent | DraftInviteEvent | DraftEvent | NewContentEvent | RevokeEvent | ExtensionRequestEvent | ExtensionDecidedEvent | PrintRequestEvent | PrintDecidedEvent;
 
 /** A subscriber callback for one user's events. */
 type Listener = (event: DrmEvent) => void;

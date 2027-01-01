@@ -15,12 +15,13 @@ import { and, count, eq, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm"
 import { revokeDeviceLicenses } from "./revoke";
 import { createError } from "h3";
 import { db } from "../db/index.ts";
-import { deviceEnrollments, devices, revocations } from "../db/schema.ts";
+import { deviceEnrollments, devices, revocations, users } from "../db/schema.ts";
 import { appendAudit } from "./audit.ts";
 import { type Attestation, type AttestationMode, attestationMode, checkAttestation, type Evidence } from "./attestation.ts";
 import { consumeNonce } from "./attestation-nonces.ts";
 import { deviceSigningInput, purposeDigest } from "./device-auth.ts";
 import { DEVICE_NAME_RE, isMlDsa87Spki, isP256Spki, keyFingerprint } from "./device-keys.ts";
+import { publish } from "./events.ts";
 import { checkMachineCert, companyCertsConfigured } from "./machine-cert.ts";
 import { importMlDsa87PublicKeySpki, verifyMlDsa87 } from "./pqc.ts";
 
@@ -211,7 +212,8 @@ export async function handleEnroll(raw: Partial<EnrollBody> | undefined): Promis
     or(eq(deviceEnrollments.status, "pending"), and(eq(deviceEnrollments.status, "rejected"), isNull(deviceEnrollments.ekHash))),
   ));
 
-  return db.transaction(async (tx) => {
+  let queuedNew = false;
+  const reply = await db.transaction(async (tx) => {
     const [existing] = await tx.select().from(deviceEnrollments).where(eq(deviceEnrollments.keyFingerprint, fingerprint)).limit(1);
     if (existing) {
       // The same key asked before: its row is kept, and only what this request adds is
@@ -238,12 +240,25 @@ export async function handleEnroll(raw: Partial<EnrollBody> | undefined): Promis
       name: body.name, mldsaSpkiDer: body.mlDsaSpki, tpmSpkiDer: body.tpmSpki, keyFingerprint: fingerprint, reason, attestationFailed: !!attestationFailure, ...attested,
     }).onConflictDoNothing().returning({ id: deviceEnrollments.id });
     if (row) {
+      queuedNew = true;
       await appendAudit("device.enroll_requested", null, null, { enrollmentId: row.id, name: body.name, code: shortCode(fingerprint), reason }, tx);
       // Only with a new row, so this unauthenticated route can't grow the log past the queue cap.
       if (attestationFailure) await appendAudit("device.attestation_failed", null, null, { name: body.name, reason: attestationFailure }, tx);
     }
     return { status: "pending", code: shortCode(fingerprint), reason } as const;
   });
+  // After the commit, so a console that recounts sees the row.
+  if (queuedNew) await announceDeviceQueue();
+  return reply;
+}
+
+/**
+ * Tell every admin's open console that the approval queue changed, for its badges.
+ * Called by: handleEnroll(), admitAtOnce() and api/admin/device-enrollments/:id/{approve,reject}.
+ */
+export async function announceDeviceQueue(): Promise<void> {
+  const admins = await db.select({ id: users.id }).from(users).where(and(eq(users.isAdmin, true), eq(users.status, "active")));
+  for (const { id } of admins) publish(id, { type: "device-queue" });
 }
 
 /**
@@ -330,5 +345,6 @@ async function admitAtOnce(
   });
   // What the retired devices held stops now, with a push to any open viewer, like the console's Retire.
   for (const id of retired) await revokeDeviceLicenses(id, null, "device re-enrolled with a new key");
+  await announceDeviceQueue(); // it may have been waiting until now
   return reply;
 }

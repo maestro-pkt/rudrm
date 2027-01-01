@@ -78,6 +78,20 @@ describe("P10 approving and retiring devices", () => {
     expect(psql(`select status from device_enrollments where id = '${q.id}'`)).toBe("pending");
   });
 
+  it("P10-36 administrators are told how many machines wait", async () => {
+    const path = "/api/admin/device-enrollments/pending-count";
+    const count = async () => ((await http("alice", "GET", path)).data as any).pending as number;
+    const pushes = () => Number(psql(`select count(*) from drm_events where notice->'event'->>'type' = 'device-queue'
+      and notice->>'userId' = (select id::text from users where email = '${emails.alice()}') and created_at > now() - interval '5 seconds'`));
+    expectStatus(await http("bob", "GET", path), 403);
+    const before = await count();
+    const q = await queue("badge");
+    expect(await count()).toBe(before + 1);
+    await expect.poll(pushes).toBeGreaterThan(0);
+    expectStatus(await http("alice", "POST", `/api/admin/device-enrollments/${q.id}/reject`, {}), 200);
+    expect(await count()).toBe(before);
+  });
+
   it("P10-31 approving admits the machine", async () => {
     const q = await queue("approve");
     const list = await http("alice", "GET", "/api/admin/devices");

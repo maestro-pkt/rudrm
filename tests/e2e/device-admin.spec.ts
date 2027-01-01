@@ -24,6 +24,8 @@ test("P10-35 a queued machine is approved in the console", async ({ as, problems
 
   const page = await as("alice");
   await page.goto("/admin");
+  await expect(page.getByTestId("admin-badge"), "the menu says a machine is waiting").toBeVisible();
+  await expect(page.getByTestId("devices-badge"), "so does the tab").toBeVisible();
   // The tabs are server-rendered, so they can be clicked before Vue takes over, and that click does nothing.
   const tab = page.getByRole("tab", { name: "Devices" });
   await expect(async () => {
@@ -39,6 +41,14 @@ test("P10-35 a queued machine is approved in the console", async ({ as, problems
   await page.getByTestId("approve-selected").click();
   await expect(page.getByRole("row").filter({ hasText: name }).filter({ hasText: "Approved" })).toBeVisible();
   await shot(page, testInfo, "2-approved");
+
+  // The icons are pictures from icons.css: a missing file would leave an empty box.
+  await page.goto("/content/new");
+  await page.getByRole("button", { name: /^Metadata/ }).click();
+  await page.getByRole("button", { name: /add/i }).last().click();
+  const mask = await page.locator(".pi-times").first().evaluate((el) => getComputedStyle(el).maskImage);
+  expect(mask).toContain("url(");
+  await shot(page, testInfo, "3-remove-icon");
 
   expect(problems, "console errors").toEqual([]);
 });
