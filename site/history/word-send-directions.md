@@ -1,7 +1,8 @@
 # Windows work: check the version changes, then build "Send to RUDRM"
 
 Directions for work that can't be built on the Linux development machine. Written 2026-12-31, for a
-person or a coding agent on a Windows machine. Nothing in part 2 is built yet.
+person or a coding agent on a Windows machine. Both parts were done the same day, except the checks by
+hand (test plan P23-58 and P24-06).
 
 Do part 1 first. It checks code that has already changed but has never been compiled.
 

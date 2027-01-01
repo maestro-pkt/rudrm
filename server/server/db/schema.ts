@@ -42,8 +42,8 @@ export const contentStatusEnum = pgEnum("content_status", ["draft", "active", "r
 // type, text, marks), so formatting is encrypted along with the words.
 /** Segment kinds: a text paragraph, an image tile, or one rich-text document block. */
 export const segmentKindEnum = pgEnum("segment_kind", ["text_paragraph", "image_tile", "rich_text", "page_text"]);
-/** Who a cert row belongs to: a person or a device. */
-export const certOwnerTypeEnum = pgEnum("cert_owner_type", ["user", "device"]);
+/** Who a cert row belongs to: a person, a device or an outside service. */
+export const certOwnerTypeEnum = pgEnum("cert_owner_type", ["user", "device", "service"]);
 /** Which CA hierarchy issued a cert: classical (ECDSA) or PQ (ML-DSA). */
 export const certHierarchyEnum = pgEnum("cert_hierarchy", ["classical", "pq"]);
 /** Whether a person may sign in: active or disabled. */
@@ -200,6 +200,55 @@ export const certs = pgTable("certs", {
 
 // --- content ---------------------------------------------------------------
 
+// --- outside services (OAuth 2, utils/oauth.ts) ----------------------------
+
+/** A service an administrator registered. Its certificates are `certs` rows of owner type "service". */
+export const services = pgTable("services", {
+  id: uuid().defaultRandom().primaryKey(),
+  name: text().notNull(),
+  description: text().notNull().default(""),
+  contact: text().notNull().default(""),
+  redirectUris: text("redirect_uris").array().notNull(),
+  allowedScopes: text("allowed_scopes").array().notNull(),
+  status: userStatusEnum().notNull().default("active"),
+  createdBy: uuid("created_by").notNull().references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+/** One person's permission for one service. `lastUsedAt` stays null until its code is exchanged. */
+export const oauthGrants = pgTable("oauth_grants", {
+  id: uuid().defaultRandom().primaryKey(),
+  serviceId: uuid("service_id").notNull().references(() => services.id),
+  userId: uuid("user_id").notNull().references(() => users.id),
+  scopes: text().array().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  revokedBy: uuid("revoked_by").references(() => users.id),
+});
+
+/** An authorization code, by its SHA-256: good once, for a minute. */
+export const oauthCodes = pgTable("oauth_codes", {
+  hash: text().primaryKey(),
+  grantId: uuid("grant_id").notNull().references(() => oauthGrants.id),
+  redirectUri: text("redirect_uri").notNull(),
+  codeChallenge: text("code_challenge").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+});
+
+/** An access or refresh token, by its SHA-256, bound to one certificate. */
+export const oauthTokens = pgTable("oauth_tokens", {
+  hash: text().primaryKey(),
+  grantId: uuid("grant_id").notNull().references(() => oauthGrants.id),
+  kind: text({ enum: ["access", "refresh"] }).notNull(),
+  certFingerprint: text("cert_fingerprint").notNull(),
+  scopes: text().array().notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+});
+
 /** Content items: creator, window/TTL defaults, tier superset, type/size, tombstone (deleted_at). */
 /**
  * A draft co-written before Protect (utils/drafts.ts). `state` is the merged Yjs update, encrypted
@@ -262,6 +311,9 @@ export const content = pgTable("content", {
   status: contentStatusEnum().notNull().default("draft"),
   /** The sender's own reference (an editor, a script): a create that repeats it returns this item. */
   externalRef: text("external_ref"),
+  /** The outside service that submitted it, and the last one that changed it (utils/oauth.ts). */
+  serviceId: uuid("service_id").references(() => services.id),
+  changedByServiceId: uuid("changed_by_service_id").references(() => services.id),
   // Creator-deleted (DELETE /api/content/:id): the row stays as a tombstone
   // because the append-only audit log and licenses point at it, but the item
   // is revoked, its blobs are removed and no list or access path shows it.
@@ -271,7 +323,11 @@ export const content = pgTable("content", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
-  uniqueIndex("content_creator_external_ref_idx").on(table.createdBy, table.externalRef).where(sql`${table.deletedAt} is null`),
+  // A service's references are its own: they never meet the person's, or another service's.
+  uniqueIndex("content_creator_external_ref_idx").on(table.createdBy, table.externalRef)
+    .where(sql`${table.deletedAt} is null and ${table.serviceId} is null`),
+  uniqueIndex("content_service_external_ref_idx").on(table.createdBy, table.serviceId, table.externalRef)
+    .where(sql`${table.deletedAt} is null and ${table.serviceId} is not null`),
 ]);
 
 /** Encrypted segments: object-store key, KMS-wrapped DEK, tile position, reading order. */

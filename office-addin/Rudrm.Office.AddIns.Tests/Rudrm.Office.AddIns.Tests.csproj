@@ -17,6 +17,7 @@
     <Compile Include="..\Rudrm.Word\ClipManager.cs" Link="Word\ClipManager.cs" />
     <Compile Include="..\Rudrm.Word\ClipStore.cs" Link="Word\ClipStore.cs" />
     <Compile Include="..\Rudrm.Word\DrmRibbon.cs" Link="Word\DrmRibbon.cs" />
+    <Compile Include="..\Rudrm.Word\SendDocument.cs" Link="Word\SendDocument.cs" />
     <Compile Include="..\Rudrm.PowerPoint\AddInLog.cs" Link="PowerPoint\AddInLog.cs" />
     <Compile Include="..\Rudrm.PowerPoint\ClipManager.cs" Link="PowerPoint\ClipManager.cs" />
     <Compile Include="..\Rudrm.PowerPoint\ClipStore.cs" Link="PowerPoint\ClipStore.cs" />

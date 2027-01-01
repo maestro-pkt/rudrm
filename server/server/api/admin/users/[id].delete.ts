@@ -13,6 +13,7 @@ import { certs, revocations, users } from "../../../db/schema";
 import { appendAudit } from "../../../utils/audit";
 import { requireAdmin } from "../../../utils/auth";
 import { assertUuid } from "../../../utils/ids";
+import { endGrants } from "../../../utils/oauth";
 import { revokeUserLicenses } from "../../../utils/revoke";
 
 /**
@@ -43,6 +44,7 @@ export default defineEventHandler(async (event) => {
     await tx.update(users)
       .set({ status: "disabled", canCreate: false, canReceive: false, isAdmin: false })
       .where(eq(users.id, id));
+    await endGrants(tx, { userId: id }, caller.userId, reason);
     const certRows = await tx.update(certs).set({ revokedAt: now })
       .where(and(isNull(certs.revokedAt), eq(certs.ownerId, id)))
       .returning({ id: certs.id });

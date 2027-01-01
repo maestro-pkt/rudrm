@@ -1,8 +1,7 @@
 # Design: outside services acting for users (OAuth 2)
 
-Phase 5 of the [integration plan](./integration-plan). Written 2026-12-31. **Not built.** The
-[decisions for you](#decisions-for-you) at the end have a recommendation each; the design assumes
-the recommendations.
+Phase 5 of the [integration plan](./integration-plan). Written and built 2026-12-31; how to use it is
+[Outside services](/reference/oauth). The [decisions](#decisions) at the end were made the same day.
 
 ## The problem
 
@@ -51,12 +50,13 @@ caller. **Issuing it is the organization's PKI business, not RUDRM's.** Registra
 |---|---|---|
 | `recipients:check` | `POST /api/recipients/check` | none |
 | `content:submit` | `POST /api/content` | a new one, **always held** |
-| `content:change` | `PATCH /api/content/:id`, `PUT /api/content/:id/body` | ones this service submitted, **while held** |
-| `content:revoke` | `PATCH` with `status: "revoked"` only | ones this service submitted |
-| `readers:read` | `GET /api/content/:id/readers` | ones this service submitted |
+| `content:change` | `PATCH /api/content/:id` (not `status`), `PUT /api/content/:id/body` | the person's own, **while held** |
+| `content:revoke` | `PATCH` with `{ "status": "revoked" }` only | the person's own |
+| `readers:read` | `GET /api/content/:id/readers` | the person's own |
 
 With any `content:*` or `readers:read` scope, the service may also `GET /api/content` and
-`GET /api/content/:id` (metadata) for the items it submitted.
+`GET /api/content/:id` (metadata) for the person's own items. "The person's own" means items they
+created: nothing addressed or shared to them, and nothing of anyone else's.
 
 No scope reaches `/api/license`, `/api/lease`, `/api/segment`, clips, sharing, printing, drafts,
 annotations, groups, invitations, `/api/events`, `/api/me` or `/api/admin`. There is no delete.
@@ -64,10 +64,12 @@ annotations, groups, invitations, `/api/events`, `/api/me` or `/api/admin`. Ther
 Consequences, on purpose:
 
 - **Nothing a service submits is seen by anyone until the person releases it.** The server forces
-  `hold: true` and refuses `status: "active"`.
-- After release the item is the person's: the service can only revoke it or see who read it.
-- A service can name recipients on a held item. The person sees them before releasing. The console
-  marks a held item **Sent by \<service\>**.
+  `hold: true`, and no service can set `status: "active"`.
+- After release the service can only revoke the item or see who read it.
+- A service can name recipients and change the rules on a held item, **including one the person made
+  in the console**. The console therefore marks a held item **Sent by \<service\>** or **Changed by
+  \<service\>**, so that the person looks before releasing.
+- `externalRef` is looked up only among the service's own submissions.
 - `draftId` and `{ groupId }` recipients are refused.
 
 ## Flow
@@ -153,9 +155,12 @@ routes and `access.ts` decide what the person may do; `viaService` can only narr
 a database read on every request, so ending takes effect on the next call. Failures answer 401
 (`WWW-Authenticate: Bearer error="invalid_token"`) or 403 (`insufficient_scope`).
 
-A new `utils/service-scope.ts` holds the table and `requireOwnItem(event, contentId)`. The routes in
-the table call it. A route not in the table is unreachable with a token, so a new route is closed
+A new `utils/service-scope.ts` holds the table. The routes in it already refuse anyone but the
+creator, except `GET /api/content/:id`, which refuses a service an item the person didn't create. A route not in the table is unreachable with a token, so a new route is closed
 until someone opens it.
+
+A new version and a change of rules are written only if the item is still held at the moment of
+writing, so a release that happens meanwhile wins.
 
 Rate limits are keyed by grant for service calls, not by certificate, so that one person's traffic
 doesn't throttle another's. A second limit per service bounds its total.
@@ -171,7 +176,8 @@ One migration.
 | `oauth_codes` | hash, grant_id, redirect_uri, code_challenge, resource, expires_at, used_at |
 | `oauth_tokens` | hash, grant_id, kind, cert_fingerprint, resource, scopes, expires_at, used_at |
 
-And `content.service_id`, empty for everything made any other way. The unique index on `external_ref`
+And `content.service_id` (who submitted it) and `content.changed_by_service_id` (the last service that
+changed it), both empty for everything made any other way. The unique index on `external_ref`
 becomes (creator, service, reference), so a service's references never collide with the person's own
 or another service's. Expired codes and tokens are purged hourly, beside annotation retention.
 
@@ -196,6 +202,8 @@ New events: `service.registered`, `service.disabled`, `service.cert_added`, `oau
 `oauth.revoked`, `oauth.reuse_detected`. Every audited change made through a token records
 `detail.serviceId` and `detail.grantId` beside the person. No token or code is ever logged. Lift
 `serviceId` in `audit-shipper.sh` and `template-audit.json`.
+
+`RUDRM_PUBLIC_URL` is the issuer. Without it OAuth is off.
 
 ## Console and API description
 
@@ -222,7 +230,7 @@ New events: `service.registered`, `service.disabled`, `service.cert_added`, `oau
 | Threat | Answer |
 |---|---|
 | Stolen token | Useless without the service's private key; short lived |
-| Stolen service key | Gets only what people granted, on held items and its own submissions; disable the service or revoke the certificate |
+| Stolen service key | Gets only what people granted, on those people's own items; it can open none of them and release none. Disable the service or revoke the certificate |
 | Stolen code | Needs the service certificate and the PKCE verifier; single use, 60 s |
 | Mix-up or open redirect | Exact redirect match, `iss`, no redirect on a bad client or address |
 | Cross-site consent | Same-origin JSON only; no framing |
@@ -230,30 +238,33 @@ New events: `service.registered`, `service.disabled`, `service.cert_added`, `oau
 | Service fills a person's quota | Per-grant and per-service rate limits; items carry the service, so they can be found and removed |
 | Misleading content released by habit | Held items are marked with the service's name; releasing is the person's act |
 
-The threat model gets this as T-58 when built.
+The threat model has this as T-58.
 
 ## Build order and tests
 
 1. Schema, service registration (**Admin → Services**), `service` certificates refused everywhere.
-2. Consent page and codes; token and revocation endpoints; metadata.
+2. Consent page and codes; token and revocation endpoints; metadata. (`resource` is checked and not
+   stored: there is only one.)
 3. Token checks in `mtls.ts`, scopes, own-item rule, rate limits, audit.
 4. **Connected services**, OpenAPI, example service, documentation.
 
-API tests (`tests/api/p24-oauth.test.ts`) must show each refusal, not only the happy path: a service
+API tests (`tests/api/p25-oauth.test.ts`) must show each refusal, not only the happy path: a service
 certificate on every existing route (walk the route files, so a new one is covered), a token with
 another certificate, a used code and a used refresh token ending the grant, a wrong verifier and
-redirect address, each scope refused what it doesn't list, another person's or an unsubmitted item,
+redirect address, each scope refused what it doesn't list, another person's item, a change after release,
 release refused, and immediate effect of withdrawal, disabling and removal. A browser test covers
 consent. All of it runs on the Linux development machine.
 
-## Decisions for you
+## Decisions
 
-| Question | Recommended | The alternative |
-|---|---|---|
-| Which items may a service touch? | Only ones it submitted | All the person's items: more useful for reporting, much more exposed |
-| May a service release an item? | No, always held | A `content:release` scope: unattended publishing, and a stolen key can then send content to people |
-| May it change an item after release? | No, revoke only | Allow new versions: an external editor could republish, without anyone looking |
-| Is a certificate required of services? | Yes | Signed JWT client authentication: easier for hosted services, but a second trust root. This also decides phase 11 |
+Made by the owner, 2026-12-31.
 
-The second and third matter most for an external editor. If yours must publish without a person
-pressing **Release**, say so before this is built.
+| Question | Decision |
+|---|---|
+| Which items may a service touch? | All of the person's own items, and nobody else's |
+| May a service release an item? | No, always held |
+| May it change an item after release? | No. It may revoke it |
+| Is a certificate required of services? | Yes. This also decides phase 11 |
+
+The first widens the earlier proposal (only items the service submitted): a stolen service key can
+read the details of, and revoke, everything a consenting person has made. It can still open none of it.

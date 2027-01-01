@@ -1,6 +1,6 @@
 # Integration API (OpenAPI), read receipts and a creator MCP
 
-Plan approved 2026-12-31. Built: phases 0 to 4, 6, 7, 8 and 10. Not yet built: phases 5 ([design](./integration-oauth-design), waiting for review), 9 ([Windows directions](./word-send-directions)) and 11.
+Plan approved 2026-12-31. Built: phases 0 to 10 (5: [design](./integration-oauth-design), 9: [Windows directions](./word-send-directions)). Not yet built: phase 11.
 
 ## Context
 

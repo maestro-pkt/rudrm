@@ -138,6 +138,16 @@ impl DeviceApi {
         serde_json::from_str(&text).map_err(|e| format!("{path}: parsing response: {e}"))
     }
 
+    /// A request the person's certificate alone authorizes (no device proof).
+    ///
+    /// Called by: submit() in submit.rs.
+    ///
+    /// # Errors
+    /// As for the request itself.
+    pub async fn post<T: DeserializeOwned>(&self, path: &str, body: &Value) -> Result<T, String> {
+        self.post_json(path, body).await
+    }
+
     /// `deviceId`, `nonce`, `signature` (and `tpmSignature`): a fresh nonce,
     /// signed over `purpose` (`DeviceSignedFields` on the server).
     ///

@@ -28,6 +28,10 @@ import { clientAddress } from "../utils/client-address";
 //   font    (GET /api/lease/:id/font): FONT_RATE_BURST=10, _PER_MIN=60.
 //   trace   (POST /api/admin/leaks/trace): 10, 6 per minute, fixed.
 //   invite  (POST /api/invitations): INVITE_RATE_BURST=10, _PER_MIN=6.
+//   oauth   (POST /oauth/token, /oauth/revoke): a rights group.
+// A service's calls are counted by grant instead of by certificate, so that one
+// person's traffic doesn't throttle another's, and all of them also come out of
+// the service's own total: SERVICE_RATE_BURST=600, _PER_MIN=600.
 const BURST = Number(process.env.RATE_LIMIT_BURST ?? 60);
 const PER_MIN = Number(process.env.RATE_LIMIT_PER_MIN ?? 120);
 const CONTENT_BURST = Number(process.env.CONTENT_RATE_BURST ?? 10);
@@ -50,6 +54,11 @@ const FONT: GroupLimits = { burst: FONT_BURST, perMin: FONT_PER_MIN };
 const DRAFT: GroupLimits = { burst: 120, perMin: 600 };
 // Each trace is up to a minute of image work (api/admin/leaks/trace.post.ts).
 const TRACE: GroupLimits = { burst: 10, perMin: 6 };
+// Everything one service does, for everybody.
+const SERVICE: GroupLimits = {
+  burst: Number(process.env.SERVICE_RATE_BURST ?? 600),
+  perMin: Number(process.env.SERVICE_RATE_PER_MIN ?? 600),
+};
 // Each one can send a mail.
 const INVITE: GroupLimits = {
   burst: Number(process.env.INVITE_RATE_BURST ?? 10),
@@ -66,6 +75,7 @@ const INVITE: GroupLimits = {
 export function limitsFor(method: string, path: string, bytes?: number): { group: string; limits: GroupLimits } | undefined {
   const p = path.replace(/\/+$/, "");
   if (method === "POST") {
+    if (p === "/oauth/token" || p === "/oauth/revoke") return { group: "oauth", limits: RIGHTS };
     if (p === "/api/license") return { group: "license", limits: RIGHTS };
     if (p === "/api/lease") return { group: "lease", limits: RIGHTS };
     if (p === "/api/share") return { group: "share", limits: RIGHTS };
@@ -155,13 +165,20 @@ export default defineEventHandler((event) => {
   const path = (event.node.req.url ?? "").split("?")[0];
   const declared = getRequestHeader(event, "content-length");
   const hit = limitsFor(method, path, declared === undefined ? undefined : Number(declared));
-  if (!hit) return;
   const mtls = event.context.mtls as MtlsContext | undefined;
-  const who = mtls ? `cert:${mtls.fingerprint}` : `addr:${clientAddress(event)}`;
-  const wait = take(`${hit.group}|${who}`, hit.limits);
-  if (wait > 0) {
-    event.context.rateLimitGroup = hit.group; // counted by plugins/metrics.ts
+  const via = mtls?.ownerType === "user" ? mtls.viaService : undefined;
+  const service = via?.serviceId ?? (mtls?.ownerType === "service" ? mtls.serviceId : undefined);
+  /** Takes from one bucket, or refuses. */
+  const spend = (group: string, who: string, limits: GroupLimits) => {
+    const wait = take(`${group}|${who}`, limits);
+    if (wait === 0) return;
+    event.context.rateLimitGroup = group; // counted by plugins/metrics.ts
     setResponseHeader(event, "Retry-After", String(wait));
-    throw createError({ statusCode: 429, statusMessage: `too many ${hit.group} requests; retry in ${wait} s` });
+    throw createError({ statusCode: 429, statusMessage: `too many ${group} requests; retry in ${wait} s` });
+  };
+  if (hit) {
+    const who = via ? `grant:${via.grantId}` : mtls ? `cert:${mtls.fingerprint}` : `addr:${clientAddress(event)}`;
+    spend(hit.group, who, hit.limits);
   }
+  if (service) spend("service", service, SERVICE);
 });

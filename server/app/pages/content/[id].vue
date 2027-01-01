@@ -311,6 +311,11 @@ const rangeText = (s: any) =>
           This item is revoked. Nobody can open it, and its rules can't be changed.
         </p>
 
+        <p v-if="meta.status === 'draft' && (meta.sentBy || meta.changedBy)" class="pq-band" data-testid="by-service">
+          <template v-if="meta.sentBy"><strong>Sent by {{ meta.sentBy }}</strong>. </template>
+          <template v-if="meta.changedBy"><strong>Changed by {{ meta.changedBy }}</strong>. </template>
+          An outside service did this for you. Look before you release.
+        </p>
         <div v-if="meta.status === 'draft'" class="pq-band pq-row-between">
           <p class="pq-muted danger-text">
             Held: nobody but you can open it yet. Check the rules and people below, save, then release it.

@@ -233,6 +233,7 @@
     <Compile Include="ClipManager.cs" />
     <Compile Include="ClipStore.cs" />
     <Compile Include="DrmRibbon.cs" />
+    <Compile Include="SendDocument.cs" />
     <Compile Include="TestAutomation.cs" />
     <Compile Include="PendingClipsPane.cs">
       <SubType>UserControl</SubType>

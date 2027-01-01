@@ -10,6 +10,7 @@ namespace Rudrm.WordAddIn
         public Microsoft.Office.Interop.Word.Application Application;
         public int PaneShown;
         public void ShowPendingPane() { PaneShown++; }
+        public void SendToRudrm() { }
     }
 
     internal static class Globals { public static ThisAddIn ThisAddIn; }

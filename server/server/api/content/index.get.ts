@@ -20,10 +20,15 @@ export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const { limit, offset } = pageParams(event);
   const { externalRef } = getQuery(event);
+  // A reference belongs to whoever chose it: a service sees only its own under one.
+  const serviceId = caller.viaService?.serviceId;
   const mine = and(
     eq(content.createdBy, caller.userId),
     isNull(content.deletedAt),
-    externalRef === undefined ? undefined : eq(content.externalRef, String(externalRef)),
+    externalRef === undefined ? undefined : and(
+      eq(content.externalRef, String(externalRef)),
+      serviceId ? eq(content.serviceId, serviceId) : isNull(content.serviceId),
+    ),
   );
   const items = await db
     .select()

@@ -58,6 +58,20 @@ function commonName(subject: string): string | undefined {
  * @returns the enrollment info, or { status, reason } (400 shape, 409 duplicate).
  */
 export async function checkUserCertificate(pem: string, email: string): Promise<CertCheckResult> {
+  return checkClientCertificate(pem, (cn) =>
+    !cn || cn.toLowerCase() !== email.toLowerCase() ? `the certificate is for ${cn ?? "no one"}, not ${email}` : undefined);
+}
+
+/**
+ * The same checks with the caller's own rule for the name in it.
+ * Called by: checkUserCertificate() and api/admin/services/[id]/certs.post.ts.
+ * @param pem - the uploaded PEM text.
+ * @param wrongName - why a certificate with this CN won't do, or undefined.
+ */
+export async function checkClientCertificate(
+  pem: string,
+  wrongName: (cn: string | undefined) => string | undefined,
+): Promise<CertCheckResult> {
   /** A refusal with status 400. */
   const bad = (reason: string): CertCheckResult => ({ ok: false, status: 400, reason });
   if (typeof pem !== "string" || !pem.trim()) return bad("certificate is required");
@@ -84,10 +98,8 @@ export async function checkUserCertificate(pem: string, email: string): Promise<
   if (now < notBefore.getTime()) return bad("the certificate isn't valid yet");
   if (now > notAfter.getTime()) return bad("the certificate has expired");
 
-  const cn = commonName(cert.subject);
-  if (!cn || cn.toLowerCase() !== email.toLowerCase()) {
-    return bad(`the certificate is for ${cn ?? "no one"}, not ${email}`);
-  }
+  const wrong = wrongName(commonName(cert.subject));
+  if (wrong) return bad(wrong);
   const revocation = revocationOf(issuer, cert.serialNumber, true);
   if (revocation === "revoked") return bad("the certificate is on the CA's revocation list");
   if (revocation === "unavailable") return bad("that CA's revocation list is missing or out of date");

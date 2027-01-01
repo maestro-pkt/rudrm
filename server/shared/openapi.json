@@ -69,7 +69,17 @@
           "429": {
             "$ref": "#/components/responses/RateLimited"
           }
-        }
+        },
+        "security": [
+          {
+            "clientCertificate": []
+          },
+          {
+            "serviceToken": [
+              "recipients:check"
+            ]
+          }
+        ]
       }
     },
     "/api/users/directory": {
@@ -136,7 +146,17 @@
           "429": {
             "$ref": "#/components/responses/RateLimited"
           }
-        }
+        },
+        "security": [
+          {
+            "clientCertificate": []
+          },
+          {
+            "serviceToken": [
+              "content:submit"
+            ]
+          }
+        ]
       },
       "get": {
         "operationId": "listContent",
@@ -184,7 +204,32 @@
           "401": {
             "$ref": "#/components/responses/NoCertificate"
           }
-        }
+        },
+        "security": [
+          {
+            "clientCertificate": []
+          },
+          {
+            "serviceToken": [
+              "content:submit"
+            ]
+          },
+          {
+            "serviceToken": [
+              "content:change"
+            ]
+          },
+          {
+            "serviceToken": [
+              "content:revoke"
+            ]
+          },
+          {
+            "serviceToken": [
+              "readers:read"
+            ]
+          }
+        ]
       }
     },
     "/api/content/{id}": {
@@ -222,7 +267,32 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           }
-        }
+        },
+        "security": [
+          {
+            "clientCertificate": []
+          },
+          {
+            "serviceToken": [
+              "content:submit"
+            ]
+          },
+          {
+            "serviceToken": [
+              "content:change"
+            ]
+          },
+          {
+            "serviceToken": [
+              "content:revoke"
+            ]
+          },
+          {
+            "serviceToken": [
+              "readers:read"
+            ]
+          }
+        ]
       },
       "patch": {
         "operationId": "changeContent",
@@ -263,7 +333,22 @@
           "409": {
             "$ref": "#/components/responses/Conflict"
           }
-        }
+        },
+        "security": [
+          {
+            "clientCertificate": []
+          },
+          {
+            "serviceToken": [
+              "content:change"
+            ]
+          },
+          {
+            "serviceToken": [
+              "content:revoke"
+            ]
+          }
+        ]
       },
       "delete": {
         "operationId": "deleteContent",
@@ -367,7 +452,17 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           }
-        }
+        },
+        "security": [
+          {
+            "clientCertificate": []
+          },
+          {
+            "serviceToken": [
+              "readers:read"
+            ]
+          }
+        ]
       }
     },
     "/api/groups": {
@@ -572,7 +667,17 @@
           "429": {
             "$ref": "#/components/responses/RateLimited"
           }
-        }
+        },
+        "security": [
+          {
+            "clientCertificate": []
+          },
+          {
+            "serviceToken": [
+              "content:change"
+            ]
+          }
+        ]
       }
     },
     "/api/invitations": {
@@ -701,6 +806,232 @@
           }
         }
       }
+    },
+    "/oauth/token": {
+      "post": {
+        "operationId": "oauthToken",
+        "summary": "A code or a refresh token for new tokens",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "grant_type": {
+                    "enum": [
+                      "authorization_code",
+                      "refresh_token"
+                    ]
+                  },
+                  "client_id": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string"
+                  },
+                  "code_verifier": {
+                    "type": "string"
+                  },
+                  "redirect_uri": {
+                    "type": "string"
+                  },
+                  "refresh_token": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "grant_type",
+                  "client_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tokens",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "access_token": {
+                      "type": "string"
+                    },
+                    "token_type": {
+                      "type": "string"
+                    },
+                    "expires_in": {
+                      "type": "integer"
+                    },
+                    "refresh_token": {
+                      "type": "string"
+                    },
+                    "scope": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "access_token",
+                    "token_type",
+                    "expires_in",
+                    "refresh_token",
+                    "scope"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not a registered service's certificate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/oauth/revoke": {
+      "post": {
+        "operationId": "oauthRevoke",
+        "summary": "Give up a token (RFC 7009)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string"
+                  },
+                  "client_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "token",
+                  "client_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done, or the token was unknown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not a registered service's certificate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "error_description": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/.well-known/oauth-authorization-server": {
+      "get": {
+        "operationId": "oauthMetadata",
+        "summary": "Server metadata (RFC 8414)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Addresses and supported methods",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -708,6 +1039,24 @@
       "clientCertificate": {
         "type": "mutualTLS",
         "description": "A RUDRM user certificate."
+      },
+      "serviceToken": {
+        "type": "oauth2",
+        "description": "For an outside service acting for a person. The service also presents its registered client certificate; the access token works only with it (RFC 8705). Use PKCE (S256). Server metadata: /.well-known/oauth-authorization-server.",
+        "flows": {
+          "authorizationCode": {
+            "authorizationUrl": "/oauth/authorize",
+            "tokenUrl": "/oauth/token",
+            "refreshUrl": "/oauth/token",
+            "scopes": {
+              "recipients:check": "Check whether people can be sent items",
+              "content:submit": "Create items, always held",
+              "content:change": "Change the person's held items",
+              "content:revoke": "Revoke the person's items",
+              "readers:read": "See who has read the person's items"
+            }
+          }
+        }
       }
     },
     "schemas": {
@@ -1275,6 +1624,20 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "sentBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The outside service that submitted it (shown to the creator only)"
+          },
+          "changedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last outside service that changed it (shown to the creator only)"
           }
         },
         "required": [

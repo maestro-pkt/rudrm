@@ -274,6 +274,13 @@
       "when": 1798743972046,
       "tag": "0038_invitations",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798751861003,
+      "tag": "0039_early_goblin_queen",
+      "breakpoints": true
     }
   ]
 }

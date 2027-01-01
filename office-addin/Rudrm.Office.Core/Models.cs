@@ -97,6 +97,28 @@ namespace Rudrm.Office
         }
     }
 
+    /// <summary>The held item "Send to RUDRM" made.</summary>
+    /// <remarks>Called by: AgentClient.Submit() makes them; SendDocument in the Word add-in.</remarks>
+    public sealed class SubmittedItem
+    {
+        public string Id { get; private set; }
+        /// <summary>Its console page.</summary>
+        public string Url { get; private set; }
+        /// <summary>The reference had already made it: nothing new was created.</summary>
+        public bool Existing { get; private set; }
+
+        internal static SubmittedItem From(Dictionary<string, object> d)
+        {
+            object existing;
+            return new SubmittedItem
+            {
+                Id = Field.Str(d, "id"),
+                Url = Field.Str(d, "url"),
+                Existing = d.TryGetValue("existing", out existing) && existing is bool && (bool)existing,
+            };
+        }
+    }
+
     /// <summary>
     /// What redeem returns: the clip license + segment ciphertext, no keys.
     /// Safe to persist in the document - useless without a lease, and only

@@ -61,6 +61,10 @@ namespace Rudrm.WordAddIn
         /// <returns>"revealed", or a text starting with "error:".</returns>
         /// <remarks>Called by: test scripts; none at present.</remarks>
         string RevealClip(string licenseId);
+
+        string Send();
+
+        string SendStatus();
     }
 
     /// <summary>The class behind <see cref="IRudrmTestAutomation"/>.</summary>
@@ -120,6 +124,28 @@ namespace Rudrm.WordAddIn
         }
 
         /// <inheritdoc />
+        private static string _sent = "";
+
+        /// <summary>"Send to RUDRM" without the dialog and the browser; poll SendStatus().</summary>
+        public string Send()
+        {
+            _sent = "sending";
+            var url = "";
+            new SendDocument(AddIn.Agent, AddIn.SendUi, q => true, m => _sent = "error: " + m, u => url = u)
+                .Run(AddIn.Application.ActiveDocument)
+                .ContinueWith(t =>
+                {
+                    if (t.IsFaulted) _sent = "error: " + t.Exception.GetBaseException();
+                    else if (url != "") _sent = "sent " + url;
+                }, System.Threading.Tasks.TaskContinuationOptions.ExecuteSynchronously);
+            return _sent;
+        }
+
+        public string SendStatus()
+        {
+            return _sent;
+        }
+
         public string RevealClip(string licenseId)
         {
             try

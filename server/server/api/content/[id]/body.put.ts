@@ -29,6 +29,7 @@ import { publish } from "../../../utils/events";
 import { assertUuid } from "../../../utils/ids";
 import { unwrapKey } from "../../../utils/kms";
 import { matchSegments, movedRange, segmentKey } from "../../../utils/new-version";
+import { viaDetail } from "../../../utils/oauth";
 import { reconcileContentAccess, revokeForNewVersion } from "../../../utils/revoke";
 import { deleteObject, getObject } from "../../../utils/s3";
 
@@ -57,6 +58,10 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 403, statusMessage: "only the content creator can replace it" });
   }
   if (item.status === "revoked") throw createError({ statusCode: 409, statusMessage: "content is revoked" });
+  // An outside service may replace only what the person hasn't released.
+  const via = caller.viaService;
+  const released = () => createError({ statusCode: 409, statusMessage: "the item has been released; a service can only revoke it" });
+  if (via && item.status !== "draft") throw released();
 
   const body = (await readBody<ContentBody>(event)) ?? ({} as ContentBody);
   if (body.contentType !== item.contentType) {
@@ -117,6 +122,7 @@ export default defineEventHandler(async (event) => {
     const [now] = await tx.select({ version: content.version, status: content.status, deletedAt: content.deletedAt })
       .from(content).where(eq(content.id, id)).for("update");
     if (!now || now.deletedAt || now.status === "revoked" || now.version !== item.version) throw stale();
+    if (via && now.status !== "draft") throw released();
 
     // Out of the way first: (item, number) is unique while the rows move.
     await tx.update(segments).set({ segmentIndex: sql`-1 - ${segments.segmentIndex}` }).where(eq(segments.contentId, id));
@@ -146,9 +152,10 @@ export default defineEventHandler(async (event) => {
     await tx.update(content).set({
       version, replacedAt: new Date(), updatedAt: new Date(), pageSetup: setup,
       imageWidth: next.imageWidth, imageHeight: next.imageHeight,
+      ...(via ? { changedByServiceId: via.serviceId } : {}),
     }).where(eq(content.id, id));
     await appendAudit("content.replaced", caller.userId, id, {
-      version, segmentCount: next.segments.length, keptCount: keptOld.size,
+      version, segmentCount: next.segments.length, keptCount: keptOld.size, ...viaDetail(event),
     }, tx);
     return revoked;
   }).catch(discard);

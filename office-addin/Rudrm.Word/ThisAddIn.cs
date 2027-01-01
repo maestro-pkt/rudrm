@@ -11,6 +11,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Windows.Forms;
 using Microsoft.Office.Tools;
 using Rudrm.Office;
 using Word = Microsoft.Office.Interop.Word;
@@ -39,6 +40,9 @@ namespace Rudrm.WordAddIn
         internal ClipManager Clips { get; private set; }
         /// <summary>Our ribbon tab; null until Word asks for it.</summary>
         private DrmRibbon _ribbon;
+        internal Control SendUi { get { return _sendUi; } }
+        private Control _sendUi; // made on Word's thread, to come back to it after sending
+        private bool _sending;
         /// <summary>The task panes made so far, one per window.</summary>
         private readonly List<CustomTaskPane> _panes = new List<CustomTaskPane>();
 
@@ -74,6 +78,8 @@ namespace Rudrm.WordAddIn
         /// InternalStartup()).</remarks>
         private void ThisAddIn_Startup(object sender, EventArgs e)
         {
+            _sendUi = new Control();
+            _sendUi.CreateControl();
             Agent = new AgentClient();
             Clips = new ClipManager(Application, Agent);
             Clips.StateChanged += () => { if (_ribbon != null) _ribbon.Invalidate(); };
@@ -140,6 +146,27 @@ namespace Rudrm.WordAddIn
         {
             Clips.Dispose();
             Agent.Dispose();
+        }
+
+        /// <summary>The "Send to RUDRM" button: the active document, with Word's dialogs.</summary>
+        /// <remarks>Called by: DrmRibbon.OnSendToRudrm().</remarks>
+        internal async void SendToRudrm()
+        {
+            if (_sending) return;
+            _sending = true;
+            try
+            {
+                Word.Document doc = null;
+                try { doc = Application.ActiveDocument; }
+                catch (COMException) { } // no document open
+                await new SendDocument(Agent, _sendUi,
+                    q => MessageBox.Show(q, "Send to RUDRM", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK,
+                    m => MessageBox.Show(m, "Send to RUDRM"),
+                    url => System.Diagnostics.Process.Start(url)).Run(doc);
+            }
+            // async void: nothing above would see it.
+            catch (Exception e) { AddInLog.Error("SendToRudrm", e); }
+            finally { _sending = false; }
         }
 
         /// <summary>Show (or create) this window's "RUDRM clips" task pane.</summary>

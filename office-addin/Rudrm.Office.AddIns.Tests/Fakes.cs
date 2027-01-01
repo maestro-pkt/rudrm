@@ -68,6 +68,10 @@ namespace Rudrm.Office.AddIns.Tests
         /// <summary>Segments of the next redeemed clip.</summary>
         public int Segments = 1;
 
+        /// <summary>The last submit request, and the console address answered to it.</summary>
+        public Dictionary<string, object> Submitted;
+        public string SubmitUrl = "https://rudrm.test/content/made";
+
         public AgentClient Client { get; private set; }
 
         public FakeAgent()
@@ -124,6 +128,12 @@ namespace Rudrm.Office.AddIns.Tests
                         new { index = Text.Length, tiles = new[] { new { left = 0, top = 0, width = 8, height = 4, png = Convert.ToBase64String(Picture) } } },
                     },
                 };
+            }
+            else if (op == "submit")
+            {
+                if (Refusal != null) return Json.Serialize(new { ok = false, error = Refusal });
+                lock (_ops) Submitted = request;
+                result = new { id = "made", url = SubmitUrl, existing = false };
             }
             else if (op == "redeem")
             {

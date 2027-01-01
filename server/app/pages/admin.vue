@@ -28,7 +28,7 @@ const session = useSession();
 const toast = useToast();
 const confirm = useConfirm();
 // The tab is in the URL (?tab=), so it can be linked to and Back moves between tabs.
-const TABS = ["people", "devices", "revocations", "leaks", "audit"];
+const TABS = ["people", "devices", "invitations", "services", "revocations", "leaks", "audit"];
 const route = useRoute();
 const router = useRouter();
 const tab = computed({
@@ -297,6 +297,7 @@ const detailText = (d: unknown) => JSON.stringify(d);
         <Tab value="people">People</Tab>
         <Tab value="devices">Devices</Tab>
         <Tab value="invitations">Invitations</Tab>
+        <Tab value="services">Services</Tab>
         <Tab value="revocations">Revocations</Tab>
         <Tab value="leaks">Trace a leak</Tab>
         <Tab value="audit">Audit log</Tab>
@@ -388,6 +389,9 @@ const detailText = (d: unknown) => JSON.stringify(d);
         <TabPanel value="invitations">
           <Invitations all />
           <p class="pq-muted">Invitations are on when the server has mail settings and a list of domains.</p>
+        </TabPanel>
+        <TabPanel value="services">
+          <ServiceAdmin />
         </TabPanel>
         <TabPanel value="revocations">
           <p v-if="!revs" class="pq-muted">Loading…</p>

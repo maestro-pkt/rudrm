@@ -14,6 +14,8 @@
 //!   -> {"id":4,"op":"open","package":{...ClipPackage},"pageMarks":true} result: OpenedClip
 //!   -> {"id":5,"op":"close","licenseId":"..."}
 //!   -> {"id":6,"op":"read","ref":"..."}                result: ClipPackage (Outlook)
+//!   -> {"id":7,"op":"submit","title":"...","html":"...","page":{...},"externalRef":"word:..."}
+//!      result: {"id","url","existing"}: a held item with no recipients (submit.rs)
 //!   <- {"id":n,"ok":false,"error":"..."}               on any failure
 //!
 //! Access control, in order:
@@ -40,13 +42,16 @@ use crate::clip::{self, ClipPackage, ClipState};
 use crate::device_api::DeviceApi;
 use crate::signer::DeviceSigner;
 use crate::tray::{Tray, TrayStatus};
-use crate::{user_cert, user_setting};
+use crate::{submit, user_cert, user_setting};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
+
+/// The longest request line: a document with its pictures (`submit`).
+const MAX_LINE_BYTES: u64 = 60 * 1024 * 1024;
 
 /// This user's pipe name: `\\.\pipe\rudrm-agent.<USERNAME>`, one per
 /// logged-on user. `\\.\` is local-machine only, so there is no network
@@ -497,7 +502,7 @@ async fn handle(pipe: NamedPipeServer, ctx: Arc<Ctx>) -> Result<(), String> {
     };
 
     let (r, mut w) = tokio::io::split(pipe);
-    let mut lines = BufReader::new(r).lines();
+    let mut lines = BufReader::new(r);
     // Tell the client that it is refused, but keep the reason for our own log.
     if let Err(why) = checked {
         let msg = json!({"id": null, "ok": false, "error": format!("client process {exe} is not allowed")});
@@ -506,7 +511,19 @@ async fn handle(pipe: NamedPipeServer, ctx: Arc<Ctx>) -> Result<(), String> {
     }
 
     // One iteration per request line, until the client disconnects.
-    while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
+    loop {
+        let mut bytes = Vec::new();
+        // `take` bounds what a line can make us hold.
+        let read = (&mut lines).take(MAX_LINE_BYTES + 1).read_until(b'\n', &mut bytes).await.map_err(|e| e.to_string())?;
+        if read == 0 {
+            break;
+        }
+        if bytes.len() as u64 > MAX_LINE_BYTES {
+            let msg = json!({"id": null, "ok": false, "error": "the request is too large"});
+            let _ = w.write_all(format!("{msg}\n").as_bytes()).await;
+            return Err("a request line was too long".into());
+        }
+        let line = String::from_utf8(bytes).map_err(|e| e.to_string())?;
         if line.trim().is_empty() {
             continue;
         }
@@ -587,6 +604,7 @@ async fn dispatch(ctx: &Ctx, req: &Value) -> Result<Value, String> {
             let opened = clip::open(&api, &state, &pkg, req.get("pageMarks").and_then(Value::as_bool).unwrap_or(false)).await?;
             serde_json::to_value(opened).map_err(|e| e.to_string())
         }
+        "submit" => submit::submit(&api, &ctx.settings.server, req).await,
         "close" => {
             clip::close(&state, &str_field("licenseId")?);
             Ok(json!({}))

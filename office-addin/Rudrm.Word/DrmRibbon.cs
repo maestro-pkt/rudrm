@@ -154,6 +154,11 @@ namespace Rudrm.WordAddIn
         /// <summary>Open the "RUDRM clips" task pane for the active window.</summary>
         /// <param name="control">The pane button.</param>
         /// <remarks>Called by: Word, on click of Authorized clips.</remarks>
+        public void OnSendToRudrm(Mso.IRibbonControl control)
+        {
+            Globals.ThisAddIn.SendToRudrm();
+        }
+
         public void OnShowPending(Mso.IRibbonControl control)
         {
             Globals.ThisAddIn.ShowPendingPane();

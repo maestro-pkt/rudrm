@@ -245,7 +245,8 @@ cargo run -- pipe-call '{"op":"read","ref":"<contentId>:whole"}'
 
 `pipe-server` serves `\\.\pipe\rudrm-agent.<USERNAME>`, one JSON request per line. The protocol
 is documented in `src/pipe.rs`. The ops are `hello`, `pending`, `redeem`, `open`, `read` (the
-Outlook reader's redeem+lease in one call) and `close`.
+Outlook reader's redeem+lease in one call), `submit` (Word's **Send to RUDRM**: the agent builds
+`POST /api/content` itself, held and with no recipients, `src/submit.rs`) and `close`.
 
 - **Who may connect:** the pipe's DACL allows only the current user and SYSTEM, remote clients
   are rejected, and the client process must be Word, PowerPoint or Outlook signed by Microsoft

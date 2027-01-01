@@ -128,6 +128,18 @@ Bugs found by the first real runs in Word (both fixed, and noted in the code):
 Event-handler exceptions go to `%TEMP%\rudrm-word.log` (`AddInLog.cs`) instead of escaping into
 Word as modal dialogs.
 
+## Send to RUDRM (Word)
+
+**RUDRM tab → Send to RUDRM** sends the open document to RUDRM as a **held** item with no
+recipients, then opens its page, where you set the rules and people and press **Release**. The Word
+file is not saved or changed, and stays unprotected.
+
+`Rudrm.Office.Core/WordToHtml.cs` converts Word's XML to what `server/server/utils/document.ts`
+accepts. A dialog lists what is left out or simplified (text boxes, charts, equations, comments, a
+table inside a table...) before anything is sent. Hidden text and field codes are never sent. A
+document with a RUDRM clip in it, or with tracked changes, is refused. rudrm-agent sends it
+(`submit`), and builds the request itself. Test in real Word: `tests/manual/word-send.ps1`.
+
 ## PowerPoint: what differs from Word
 
 `Rudrm.PowerPoint` (namespace `Rudrm.PowerPointAddIn`) follows the Word add-in's design. Each

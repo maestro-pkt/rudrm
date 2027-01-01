@@ -214,7 +214,8 @@ export default withMermaid(
           text: 'Reference',
           items: [{ text: 'HTTP API routes', link: '/reference/api' },
             { text: 'Scripts', link: '/reference/scripting' },
-            { text: 'MCP server', link: '/reference/mcp' }],
+            { text: 'MCP server', link: '/reference/mcp' },
+            { text: 'Outside services (OAuth)', link: '/reference/oauth' }],
         },
         {
           text: 'History',

@@ -14,12 +14,13 @@ import type { TLSSocket, PeerCertificate } from "node:tls";
  * paths (/, /favicon.ico, /api/session, /_nuxt/*) carry no data or keys.
  * Routes and utils import the MtlsContext type from here.
  */
-import { defineEventHandler, createError } from "h3";
+import { defineEventHandler, createError, getRequestHeader, setResponseHeader, type H3Event } from "h3";
 import { eq } from "drizzle-orm";
 import { db } from "../db";
 import { certs, users } from "../db/schema";
 import { isRevoked } from "../utils/crl";
 import { demoEnroll } from "../utils/demo-enroll";
+import { tokenAccess, type ViaService } from "../utils/oauth";
 import { acceptInvitation } from "../utils/invitations";
 import { issuerOf, revocationOf } from "../utils/trust";
 import { pqRevokedSerials } from "../utils/cert-standing";
@@ -29,7 +30,8 @@ const PKI_OUT = process.env.PKI_OUT ?? join(process.cwd(), "..", "pki", "out");
 
 /** The identity mtls.ts established for a request: hierarchy + cert fingerprint, with userId (browser) or deviceId (agent). */
 export type MtlsContext =
-  | { hierarchy: "classical" | "pq"; fingerprint: string; ownerType: "user"; userId: string }
+  | { hierarchy: "classical" | "pq"; fingerprint: string; ownerType: "user"; userId: string; viaService?: ViaService }
+  | { hierarchy: "classical" | "pq"; fingerprint: string; ownerType: "service"; serviceId: string }
   | { hierarchy: "classical" | "pq"; fingerprint: string; ownerType: "device"; deviceId: string };
 
 // The PQ intermediate is read once, at first use (npm run dev has no PKI); a
@@ -99,7 +101,7 @@ function isDeviceSignedPath(url: string): boolean {
 // content, keys or user data - so it needs no cert. The landing page itself
 // only shows what /api/session reports. Every other path, page or API,
 // still requires an enrolled, unrevoked client cert.
-const PUBLIC_PATHS = new Set(["/", "/favicon.ico", "/api/session"]);
+const PUBLIC_PATHS = new Set(["/", "/favicon.ico", "/api/session", "/.well-known/oauth-authorization-server"]);
 const PUBLIC_PREFIXES = ["/_nuxt/"];
 
 /**
@@ -152,12 +154,44 @@ export async function checkClientCert(socket: TLSSocket): Promise<CertCheck> {
   }
   if (!certRow || certRow.revokedAt) return { ok: false, reason: "client certificate not enrolled" };
 
+  if (certRow.ownerType === "service") {
+    return { ok: true, context: { hierarchy, fingerprint, ownerType: "service", serviceId: certRow.ownerId } };
+  }
   if (certRow.ownerType === "user") {
     const [userRow] = await db.select().from(users).where(eq(users.id, certRow.ownerId)).limit(1);
     if (!userRow || userRow.status !== "active") return { ok: false, reason: "user not active" };
     return { ok: true, context: { hierarchy, fingerprint, ownerType: "user", userId: userRow.id } };
   }
   return { ok: true, context: { hierarchy, fingerprint, ownerType: "device", deviceId: certRow.ownerId } };
+}
+
+/** A service's own endpoints, where its certificate is enough (they check the service themselves). */
+const SERVICE_PATHS = new Set(["/oauth/token", "/oauth/revoke"]);
+
+/**
+ * A service certificate opens its own endpoints, and API routes only with a person's access token
+ * (utils/oauth.ts): the request then runs as that person, narrowed by `viaService`. Anything else
+ * is refused, so a route that forgets to check the owner type is still closed.
+ * Called by: the middleware below.
+ */
+async function admitService(event: H3Event, path: string, context: Extract<MtlsContext, { ownerType: "service" }>) {
+  const route = path.replace(/\/+$/, "") || "/";
+  if (SERVICE_PATHS.has(route)) {
+    event.context.mtls = context;
+    return;
+  }
+  if (isPublicPath(path)) {
+    event.context.mtlsFailure = "this is a service certificate, not a user certificate";
+    return;
+  }
+  const access = await tokenAccess(context, event.method, route, getRequestHeader(event, "authorization"));
+  if (!access.ok) {
+    setResponseHeader(event, "WWW-Authenticate", `Bearer error="${access.error}"`);
+    event.context.mtlsRejection = access.reason;
+    throw createError({ statusCode: access.status, statusMessage: access.reason });
+  }
+  const { hierarchy, fingerprint } = context;
+  event.context.mtls = { hierarchy, fingerprint, ownerType: "user", userId: access.userId, viaService: access.viaService };
 }
 
 /**
@@ -182,6 +216,10 @@ export default defineEventHandler(async (event) => {
   }
 
   const check = await checkClientCert(socket);
+  if (check.ok && check.context.ownerType === "service") {
+    await admitService(event, path, check.context);
+    return;
+  }
   if (check.ok) {
     event.context.mtls = check.context;
     return;

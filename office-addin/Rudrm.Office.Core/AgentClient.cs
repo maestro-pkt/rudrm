@@ -173,6 +173,19 @@ namespace Rudrm.Office
         /// <param name="reference">From <see cref="ClipReference.Find"/>.</param>
         /// <returns>The key-free package to <see cref="Open"/>.</returns>
         /// <remarks>Called by: ProtectedClipForm.Fetch(), for the Outlook add-in.</remarks>
+        /// <summary>Sends a document to RUDRM as a held item with no recipients. The agent builds the
+        /// request: only these four things are taken from here.</summary>
+        /// <param name="page">Page setup, or null.</param>
+        /// <param name="externalRef">New for each send; a retry with the same one makes nothing new.</param>
+        public SubmittedItem Submit(string title, string html, IDictionary<string, object> page, string externalRef)
+        {
+            var result = Call(new Dictionary<string, object>
+            {
+                { "op", "submit" }, { "title", title }, { "html", html }, { "page", page }, { "externalRef", externalRef },
+            });
+            return SubmittedItem.From(result);
+        }
+
         public ClipPackage Read(string reference)
         {
             var result = Call(new Dictionary<string, object> { { "op", "read" }, { "ref", reference } });

@@ -34,6 +34,10 @@
                   screentip="Re-check every protected region in this document with the server now"
                   onAction="OnRevalidate" />
         </group>
+        <group id="RudrmSend" label="Protect">
+          <button id="RudrmSendDocument" label="Send to RUDRM" size="large" imageMso="ProtectDocument"
+                  screentip="Make a protected copy of this document" onAction="OnSendToRudrm" />
+        </group>
       </tab>
     </tabs>
   </ribbon>

@@ -46,7 +46,7 @@ describe("P23 OpenAPI", () => {
       const file = path.slice(1).replace("{id}", "[id]");
       for (const method of Object.keys(item).filter((m) => m !== "parameters")) {
         const found = [`${file}.${method}.ts`, `${file}/index.${method}.ts`]
-          .some((f) => existsSync(join(REPO, "server", "server", f)));
+          .some((f) => existsSync(join(REPO, "server", "server", f.startsWith("api/") ? "" : "routes", f)));
         expect(found, `no route file for ${method} ${path}`).toBe(true);
       }
     }

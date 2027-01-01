@@ -21,6 +21,7 @@ import { publish } from "../utils/events";
 import { expandGroups, type Skipped } from "../utils/groups";
 import { deleteObject } from "../utils/s3";
 import { plainContent, storeSegments, type ContentBody } from "../utils/content-body";
+import { viaDetail } from "../utils/oauth";
 import { canBeAddressed, normalizeEmail } from "../utils/recipients";
 import { validateMetadata } from "../utils/metadata";
 
@@ -79,9 +80,12 @@ function badRequest(message: string): never {
  * The answer for an item this creator already made with `externalRef`, shaped like a create.
  * Called by: the handler below.
  */
-async function alreadyMade(userId: string, externalRef: string) {
+async function alreadyMade(userId: string, externalRef: string, serviceId: string | null) {
   const [row] = await db.select().from(content)
-    .where(and(eq(content.createdBy, userId), eq(content.externalRef, externalRef), isNull(content.deletedAt)))
+    .where(and(
+      eq(content.createdBy, userId), eq(content.externalRef, externalRef), isNull(content.deletedAt),
+      serviceId ? eq(content.serviceId, serviceId) : isNull(content.serviceId),
+    ))
     .limit(1);
   if (!row) return undefined;
   const parts = await db
@@ -140,9 +144,15 @@ export default defineEventHandler(async (event) => {
     badRequest("externalRef must be 1 to 200 characters");
   }
   if (body?.hold !== undefined && typeof body.hold !== "boolean") badRequest("hold must be true or false");
+  // What an outside service submits is always held for the person to release (utils/oauth.ts).
+  const via = mtls.viaService;
+  const serviceId = via?.serviceId ?? null;
+  const hold = via ? true : body?.hold;
+  if (via && body?.draftId !== undefined) badRequest("a service can't protect a draft");
+  if (via && body?.recipients?.some((r) => r?.groupId !== undefined)) badRequest("a service can't name a group");
   // Before the quota, so that a retry at the limit still finds its item.
   if (externalRef !== undefined) {
-    const made = await alreadyMade(mtls.userId, externalRef);
+    const made = await alreadyMade(mtls.userId, externalRef, serviceId);
     if (made) return made;
   }
 
@@ -283,8 +293,9 @@ export default defineEventHandler(async (event) => {
         allowedTiers,
         imageWidth,
         imageHeight,
-        status: body.hold ? "draft" : "active",
+        status: hold ? "draft" : "active",
         externalRef,
+        serviceId,
       })
       .returning();
 
@@ -346,12 +357,13 @@ export default defineEventHandler(async (event) => {
       contentType: row.contentType,
       segmentCount: summaries.length,
       recipientCount: recipientInputs.length,
+      ...viaDetail(event),
     }, tx);
     return { contentRow: row, segmentSummaries: summaries };
   }).catch(async (err) => {
     // Another request with the same externalRef won: drop these blobs and answer with its item.
     if (externalRef !== undefined && (err?.cause?.code ?? err?.code) === "23505") {
-      const made = await alreadyMade(mtls.userId, externalRef);
+      const made = await alreadyMade(mtls.userId, externalRef, serviceId);
       if (made) {
         await Promise.allSettled(uploaded.map((key) => deleteObject(key)));
         return { existing: made };
@@ -363,7 +375,7 @@ export default defineEventHandler(async (event) => {
 
   if (draft) for (const p of draftReaders) publish(p, { type: "draft", draftId: draft.id, gone: true });
   // A held item is announced when it is released (PATCH).
-  if (!body.hold) for (const r of recipientInputs) publish(r.userId, { type: "new-content", contentId });
+  if (!hold) for (const r of recipientInputs) publish(r.userId, { type: "new-content", contentId });
 
   return {
     id: contentRow.id,

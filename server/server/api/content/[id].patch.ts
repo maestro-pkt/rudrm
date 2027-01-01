@@ -20,6 +20,7 @@ import { publish } from "../../utils/events";
 import { expandGroups, type Skipped } from "../../utils/groups";
 import { isTier, validatePolicyWindow, validateSubsetTiers, type Tier } from "../../utils/policy";
 import { reconcileContentAccess } from "../../utils/revoke";
+import { viaDetail } from "../../utils/oauth";
 import { canBeAddressed, normalizeEmail } from "../../utils/recipients";
 
 /** One tier's rights; a missing flag takes the default applied at the insert below. */
@@ -64,6 +65,9 @@ const FIELDS = [
   "allowedTiers", "policies", "recipients", "status",
 ] as const;
 
+/** A service may only revoke an item once the person has released it. */
+const released = () => createError({ statusCode: 409, statusMessage: "the item has been released; a service can only revoke it" });
+
 /**
  * Refuses the request with a 400.
  * Called by: the handler below.
@@ -103,6 +107,19 @@ export default defineEventHandler(async (event) => {
   }
   if (item.status === "revoked") {
     throw createError({ statusCode: 409, statusMessage: "content is revoked; it can't be edited or re-activated" });
+  }
+
+  // An outside service may revoke, or change an item that is still held; never release one.
+  const via = caller.viaService;
+  const revoking = body.status === "revoked" && changed.length === 1;
+  if (via) {
+    if (body.status !== undefined && !revoking) {
+      throw createError({ statusCode: 403, statusMessage: "a service can't release an item; it may revoke one with status alone" });
+    }
+    const scope = revoking ? "content:revoke" : "content:change";
+    if (!via.scopes.includes(scope)) throw createError({ statusCode: 403, statusMessage: `this needs the ${scope} scope` });
+    if (!revoking && item.status !== "draft") throw released();
+    if (body.recipients?.some((r) => r?.groupId !== undefined)) bad("a service can't name a group");
   }
 
   // ---- the merged state
@@ -191,9 +208,14 @@ export default defineEventHandler(async (event) => {
 
   // ---- write
   await db.transaction(async (tx) => {
+    // A release that happens meanwhile wins: the item must still be held as this is written.
+    if (via && !revoking) {
+      const [now] = await tx.select({ status: content.status }).from(content).where(eq(content.id, id)).for("update");
+      if (now?.status !== "draft") throw released();
+    }
     await tx
       .update(content)
-      .set({ ...next, updatedAt: new Date() })
+      .set({ ...next, updatedAt: new Date(), ...(via && !revoking ? { changedByServiceId: via.serviceId } : {}) })
       .where(eq(content.id, id));
 
     // Rights rows for a tier that's no longer allowed go too.
@@ -260,6 +282,7 @@ export default defineEventHandler(async (event) => {
       status: next.status,
       allowedTiers: next.allowedTiers,
       recipientCount: recipients.length,
+      ...viaDetail(event),
     }, tx);
   });
 

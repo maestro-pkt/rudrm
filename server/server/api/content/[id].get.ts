@@ -9,7 +9,7 @@
 import { createError, defineEventHandler, getRouterParam } from "h3";
 import { and, eq } from "drizzle-orm";
 import { db } from "../../db";
-import { content, contentRecipients, policies, readingPositions, segments, users } from "../../db/schema";
+import { content, contentRecipients, policies, readingPositions, segments, services, users } from "../../db/schema";
 import type { MtlsContext } from "../../middleware/mtls";
 import { getEffectiveAccess } from "../../utils/access";
 import { assertUuid } from "../../utils/ids";
@@ -47,6 +47,14 @@ export default defineEventHandler(async (event) => {
   }
   const isCreator = access.via === "creator";
   if (contentRow.status === "draft" && !isCreator) throw createError({ statusCode: 404, statusMessage: "not found" });
+  // A service sees the person's own items, not ones addressed or shared to them.
+  if (mtls.viaService && !isCreator) throw createError({ statusCode: 404, statusMessage: "not found" });
+  /** The name of an outside service, for the creator. */
+  const serviceName = async (serviceId: string | null) => {
+    if (!serviceId || !isCreator) return null;
+    const [row] = await db.select({ name: services.name }).from(services).where(eq(services.id, serviceId));
+    return row?.name ?? null;
+  };
 
   const recipientRows = await db
     .select({
@@ -112,6 +120,8 @@ export default defineEventHandler(async (event) => {
     metadata: contentRow.metadata,
     pageSetup: contentRow.pageSetup,
     isCreator,
+    sentBy: await serviceName(contentRow.serviceId),
+    changedBy: await serviceName(contentRow.changedByServiceId),
     accessVia: access.via,
     yourAllowedTiers: access.allowedTiers,
     yourShareRange: access.shareRange,

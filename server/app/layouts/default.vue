@@ -41,6 +41,7 @@ const links = computed(() => {
   if (s.canCreate) l.push({ to: "/content/new", label: "New item" }, { to: "/groups", label: "Groups" });
   l.push({ to: "/inbox", label: "Shared with me" });
   l.push({ to: "/requests", label: "Requests" });
+  l.push({ to: "/connections", label: "Connected services" });
   l.push({ to: "/certificate", label: "My certificate" });
   if (s.isAdmin) l.push({ to: "/admin", label: "Admin" });
   return l;
