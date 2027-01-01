@@ -50,6 +50,12 @@ $ErrorActionPreference = "Stop"
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $tag = "v$Version"
 
+# The image is built from the working tree, and git can be told to ignore changes to server/.env
+# (setup.ps1 does that for an unencrypted copy), so the clean-tree check below doesn't see them.
+if ((git -C $repo hash-object server/.env) -ne (git -C $repo rev-parse HEAD:server/.env)) {
+  throw 'server/.env differs from the committed, encrypted one and would be published in the image. Restore it first: git update-index --no-skip-worktree server/.env; git checkout server/.env'
+}
+
 <#
 .SYNOPSIS
   Runs one external step and fails on its exit code.

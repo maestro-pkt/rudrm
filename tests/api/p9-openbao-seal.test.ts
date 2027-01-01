@@ -69,7 +69,9 @@ function start(): { ok: boolean; log: string } {
   compose("rm", "-fs", "openbao-keys", "openbao-init");
   const up = compose("up", "-d", "--wait", "openbao");
   const init = up.status === 0 ? compose("up", "--no-deps", "--exit-code-from", "openbao-init", "openbao-init") : up;
-  const log = compose("logs", "--no-log-prefix", "openbao-keys", "openbao-init").stdout;
+  // On a failure also Docker's own error and OpenBao's log: the jobs may have said nothing.
+  const why = init.status === 0 ? "" : `docker: ${init.error?.message ?? init.stderr}\n${compose("logs", "--no-log-prefix", "--tail", "30", "openbao").stdout}\n`;
+  const log = why + compose("logs", "--no-log-prefix", "openbao-keys", "openbao-init").stdout;
   return { ok: init.status === 0, log };
 }
 /**
@@ -294,18 +296,18 @@ describe.skipIf(!dockerAvailable())("P9 OpenBao's own keys", () => {
   it("P9-129 with an external HSM, OpenBao unseals through the vendor folder's library and PIN", () => {
     // SoftHSM stands in for the vendor: its library, configuration and hsm.env in a folder of their own.
     hsm = { HSM_MODE: "external", HSM_VENDOR_DIR: at("vendor"), HSM_LIB: "/hsm/lib.so", HSM_TOKEN_LABEL: "acme", HSM_KEY_LABEL: "seal" };
-    mkdirSync(at("vendor", "tokens"), { recursive: true });
-    mkdirSync(at("keys", "openbao", "hsm"), { recursive: true });
+    mkdirSync(at("vendor"), { recursive: true });
+    mkdirSync(at("keys", "openbao", "hsm", "standin"), { recursive: true });
     writeFileSync(at("keys", "openbao", "hsm", "pin"), "4321");
     writeFileSync(at("vendor", "hsm.env"), "SOFTHSM2_CONF=/hsm/softhsm2.conf\r\n");
-    writeFileSync(at("vendor", "softhsm2.conf"), "directories.tokendir = /hsm/tokens\n");
+    writeFileSync(at("vendor", "softhsm2.conf"), "directories.tokendir = /hsm-keys/standin\n");
     expect(compose("build", "openbao-keys").status).toBe(0);
     const missing = start();
     expect(missing.ok).toBe(false);
-    const made = run(["run", "--rm", "-v", `${at("vendor")}:/hsm`, "--entrypoint", "sh", "rudrm-openbao-hsm", "-c",
+    const made = run(["run", "--rm", "-v", `${at("vendor")}:/hsm`, "-v", `${at("keys", "openbao", "hsm")}:/hsm-keys`, "--entrypoint", "sh", "rudrm-openbao-hsm", "-c",
       "export SOFTHSM2_CONF=/hsm/softhsm2.conf; cp /usr/lib/softhsm/libsofthsm2.so /hsm/lib.so && " +
       "softhsm2-util --init-token --free --label acme --pin 4321 --so-pin 12345678 && " +
-      "pkcs11-tool --module /hsm/lib.so --token-label acme --login --pin 4321 --keygen --key-type aes:32 --label seal && chown -R 100:1000 /hsm"]);
+      "pkcs11-tool --module /hsm/lib.so --token-label acme --login --pin 4321 --keygen --key-type aes:32 --label seal && chown -R 100:1000 /hsm-keys"]);
     expect(made.status, made.stderr).toBe(0);
     const first = start();
     expect(first.ok, first.log).toBe(true);

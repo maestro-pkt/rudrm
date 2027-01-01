@@ -77,7 +77,7 @@ try {
     ignoreHTTPSErrors: true, // test CA isn't in Playwright's trust store
     clientCertificates: [
       {
-        origin: SERVER,
+        origin: SERVER.origin,
         certPath: join(PKI_OUT, "web", "users", `${who}.crt`),
         keyPath: join(PKI_OUT, "web", "users", `${who}.key`),
       },
@@ -89,7 +89,7 @@ try {
   page.on("response", (r) => r.status() >= 400 && consoleErrors.push(`HTTP ${r.status()} ${r.url()}`));
   page.on("pageerror", (e) => consoleErrors.push(String(e)));
 
-  await page.goto(`${SERVER}/viewer/${contentId}`);
+  await page.goto(`${SERVER.origin}/viewer/${contentId}`);
   const toolbar = page.locator(".viewer-toolbar");
   const managedOnly = page.getByRole("heading", { name: "This item needs a managed device" });
   const first = await Promise.race([

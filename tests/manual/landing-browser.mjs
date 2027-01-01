@@ -49,14 +49,14 @@ let bad = 0; const check = (n, ok) => { console.log(`${ok ? "PASS" : "FAIL"} ${n
 async function open(who, w = 1280) {
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: w, height: 900 },
     clientCertificates: [{
-      origin: who ? SERVER : "https://other.invalid", // anonymous: cert for another origin, so Playwright does the TLS and presents none here (skips the OS picker)
+      origin: who ? SERVER.origin : "https://other.invalid", // anonymous: cert for another origin, so Playwright does the TLS and presents none here (skips the OS picker)
       certPath: join(PKI_OUT, "web", "users", `${who ?? "bob"}.crt`),
       keyPath: join(PKI_OUT, "web", "users", `${who ?? "bob"}.key`),
     }] });
   const page = await ctx.newPage(); const errs = [];
   page.on("console", (m) => m.type() === "error" && errs.push(m.text()));
   page.on("response", (r) => r.status() >= 400 && r.url().includes("/_nuxt/") && errs.push(`${r.status()} ${r.url()}`));
-  await page.goto(`${SERVER}/`); return { page, errs };
+  await page.goto(`${SERVER.origin}/`); return { page, errs };
 }
 try {
   const anon = await open(null);

@@ -39,12 +39,29 @@
   Only build the Windows installer, for the instance already set up in this checkout.
 .PARAMETER SkipCheckout
   Don't offer a git pull. The script passes this to itself after a clone or pull.
+.PARAMETER Organization
+  The organization named in the post-quantum certificates this run builds (and, with -Company,
+  in the MSI file name). Empty keeps the current behaviour: an existing PKI keeps its
+  organization's name, a test PKI is "RUDRM Test", and any other new PKI asks. setup-all.ps1
+  asks for it up front and passes it here.
+.PARAMETER Company
+  The company this instance is for. It names the MSI file (with the organization) and, through
+  its slug, the Compose project name when neither is set already. Empty means: the organization.
+.PARAMETER ComposeProjectName
+  The Compose project name for this instance. Empty keeps the current order: the
+  COMPOSE_PROJECT_NAME environment variable, then deploy/.env, then the company or organization
+  slug, then "drm".
 .EXAMPLE
   .\setup.ps1
 .EXAMPLE
   pwsh ./setup.ps1
+.PARAMETER EnvSettings
+  Values for the deploy/.env settings this script doesn't ask about (setup-all.ps1 passes them). They
+  are written with the rest, after the file is restricted. Passwords and the token must be
+  SecureString. Call this script in the same PowerShell session, so nothing is on a command line.
 #>
-param([switch]$SkipCheckout, [switch]$MsiOnly)
+param([switch]$SkipCheckout, [switch]$MsiOnly, [string]$Organization = '', [string]$Company = '', [string]$ComposeProjectName = '',
+  [Collections.IDictionary]$EnvSettings = @{})
 
 # Any PowerShell error stops the script and lands in the trap below, which explains and exits.
 $ErrorActionPreference = 'Stop'
@@ -342,6 +359,23 @@ function Get-AllowedPort([int]$Port, [string]$Name) {
   return $Port
 }
 
+<#
+.SYNOPSIS
+  Turns a name into the slug both the Compose project name and the MSI file name use.
+.DESCRIPTION
+  Lower case, every run of characters that is not a letter or digit becomes one dash, edge
+  dashes trimmed: "Acme Corp." becomes "acme-corp" (the same rule build-msi.ps1 names files by).
+.PARAMETER Name
+  The name to slugify.
+.OUTPUTS
+  The slug, or '' when nothing usable is left.
+.NOTES
+  Called by: the main script, for the Compose project name.
+#>
+function ConvertTo-NameSlug([string]$Name) {
+  return (($Name.Trim().ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-'))
+}
+
 # --- 1. Code ---------------------------------------------------------------------------------
 
 Write-Host 'RUDRM setup' -ForegroundColor Cyan
@@ -366,8 +400,9 @@ function Read-SigningThumbprint {
   return $answer
 }
 
-# Signs the add-ins' projects where needed, builds the MSI and returns its file.
-function Build-Msi([string]$thumbprint, [string]$org, [string]$msiVersion, [string]$url, [string]$caBundle) {
+# Signs the add-ins' projects where needed, builds the MSI and returns its file. The file is
+# named for the organization and company ($org, $company), not for the CA bundle's organization.
+function Build-Msi([string]$thumbprint, [string]$org, [string]$company, [string]$msiVersion, [string]$url, [string]$caBundle) {
   $unsigned = @(Get-UnsignedAddins)
   if ($thumbprint -eq 'NEW') {
     $subject = "CN=$org RUDRM add-in signing (self-signed)"
@@ -390,7 +425,8 @@ function Build-Msi([string]$thumbprint, [string]$org, [string]$msiVersion, [stri
 "@)
   }
   $started = Get-Date
-  & (Join-Path $PSScriptRoot 'deploy/msi/build-msi.ps1') -Version $msiVersion -Server $url -CaBundle $caBundle | Out-Host
+  $msiOrg = (@($org, $company) | Where-Object { $_ } | Select-Object -Unique) -join ' '
+  & (Join-Path $PSScriptRoot 'deploy/msi/build-msi.ps1') -Version $msiVersion -Server $url -CaBundle $caBundle -Organization $msiOrg | Out-Host
   $msi = Get-ChildItem (Join-Path $PSScriptRoot 'deploy/msi/out') -Filter "*-$msiVersion.msi" | Where-Object { $_.LastWriteTime -ge $started } | Select-Object -First 1
   if (-not $msi) { throw 'build-msi.ps1 finished without producing an MSI.' }
   return $msi
@@ -419,8 +455,9 @@ if ($MsiOnly) {
   $wix = Join-Path $env:USERPROFILE '.dotnet\tools\wix.exe'
   & $wix eula accept wix7 | Out-Null
   Assert-Native 'wix eula accept'
-  $org = $name
-  $msi = Build-Msi (Read-SigningThumbprint) $org $msiVersion $url (Join-Path $trustDir 'ca-bundle.pem')
+  $org = if ($Organization) { $Organization } else { $name }
+  $company = if ($Company) { $Company } else { $org }
+  $msi = Build-Msi (Read-SigningThumbprint) $org $company $msiVersion $url (Join-Path $trustDir 'ca-bundle.pem')
   Write-Host "Built $($msi.FullName)"
   exit 0
 }
@@ -436,7 +473,12 @@ if (-not (Test-Path (Join-Path $PSScriptRoot 'deploy/docker-compose.yml'))) {
   Assert-Native 'git clone'
   $next = Join-Path $target 'setup.ps1'
   if (-not (Test-Path -LiteralPath $next)) { throw "$target has no setup.ps1: that repository or branch predates this script." }
-  & $next -SkipCheckout
+  $forward = @{}
+  if ($Organization) { $forward['Organization'] = $Organization }
+  if ($Company) { $forward['Company'] = $Company }
+  if ($ComposeProjectName) { $forward['ComposeProjectName'] = $ComposeProjectName }
+  $forward['EnvSettings'] = $EnvSettings
+  & $next -SkipCheckout @forward
   exit $LASTEXITCODE
 }
 
@@ -457,7 +499,12 @@ if (-not $SkipCheckout -and $isGit) {
       if (-not (Read-YesNo 'Continue with the code as it is?' $false)) { exit 1 }
     } elseif ((git -C $repo rev-parse HEAD) -ne $before) {
       # This script may have changed too: carry on with the new one.
-      & (Join-Path $repo 'setup.ps1') -SkipCheckout
+      $forward = @{}
+      if ($Organization) { $forward['Organization'] = $Organization }
+      if ($Company) { $forward['Company'] = $Company }
+      if ($ComposeProjectName) { $forward['ComposeProjectName'] = $ComposeProjectName }
+      $forward['EnvSettings'] = $EnvSettings
+      & (Join-Path $repo 'setup.ps1') -SkipCheckout @forward
       exit $LASTEXITCODE
     }
   }
@@ -476,6 +523,18 @@ if ($composeVersion -notmatch '^v?(\d+)\.(\d+)' -or ([int]$Matches[1] -lt 2) -or
 }
 
 $current = Read-EnvFile $envFile
+# Given values stand in for the ones in the file, so they are the defaults and nothing is generated over them.
+$secretSettings = 'OPENSEARCH_ADMIN_PASSWORD', 'VECTOR_OPENSEARCH_PASSWORD', 'AUDIT_SHIP_TOKEN', 'GRAFANA_ADMIN_PASSWORD'
+$plainSettings = 'DEVICE_ENROLL_CA_DIR', 'DEVICE_EK_CA_DIR', 'DEVICE_REVERIFY_DAYS', 'OPENSEARCH_DASHBOARDS_HOST_PORT', 'GRAFANA_HOST_PORT'
+foreach ($name in @($EnvSettings.Keys)) {
+  $value = $EnvSettings[$name]
+  if ($secretSettings -contains $name) {
+    if ($value -isnot [securestring]) { throw "-EnvSettings $name must be a SecureString." }
+    $value = [Net.NetworkCredential]::new('', $value).Password
+  } elseif ($plainSettings -notcontains $name) { throw "-EnvSettings does not take $name." }
+  if ("$value" -match '[\r\n]') { throw "-EnvSettings $name must be one line." }
+  $current[$name] = "$value"
+}
 # A shell variable beats deploy/.env, so a leftover one would silently undo the answers below.
 foreach ($name in 'PKI_DIR', 'COMPOSE_FILE', 'COMPOSE_PATH_SEPARATOR', 'COMPOSE_PROFILES', 'KMS_PROVIDER', 'LICENSE_SIGNER',
   'PROXY_BIND', 'PROXY_HOST_PORT', 'GRAFANA_HOST_PORT', 'OPENSEARCH_DASHBOARDS_HOST_PORT', 'DEVICE_REQUIRE_TPM', 'DEVICE_ATTESTATION',
@@ -493,7 +552,17 @@ if ("$($current['COMPOSE_FILE'])" -match 'enterprise' -or ($current['PKI_DIR'] -
   throw "deploy/.env uses a PKI this script didn't build ($($current['PKI_DIR'])). Manage that instance by hand: site/install/example-enterprise-pki.md."
 }
 
-$project = if ($env:COMPOSE_PROJECT_NAME) { $env:COMPOSE_PROJECT_NAME } elseif ($current['COMPOSE_PROJECT_NAME']) { $current['COMPOSE_PROJECT_NAME'] } else { 'drm' }
+# Named by -ComposeProjectName, else the environment, else deploy/.env, else the company or
+# organization slug, else the historical default. Slug-derived names only reach an instance that
+# has no name saved yet; a saved name keeps its containers.
+$project = if ($ComposeProjectName) { $ComposeProjectName.ToLowerInvariant() }
+  elseif ($env:COMPOSE_PROJECT_NAME) { $env:COMPOSE_PROJECT_NAME }
+  elseif ($current['COMPOSE_PROJECT_NAME']) { $current['COMPOSE_PROJECT_NAME'] }
+  elseif ($Company) { ConvertTo-NameSlug $Company }
+  elseif ($Organization) { ConvertTo-NameSlug $Organization }
+  else { 'drm' }
+if ($project -notmatch '^[a-z0-9][a-z0-9_-]*$') { throw "The Compose project name '$project' is not valid. Use letters, digits, - and _, starting with a letter or digit." }
+$env:COMPOSE_PROJECT_NAME = $project   # so the name is saved to deploy/.env below, like any other answer
 <#
 .SYNOPSIS
   Turns a path from deploy/.env into a full one.
@@ -655,6 +724,9 @@ if ($pqComplete) {
   $pqRoot = New-Object Security.Cryptography.X509Certificates.X509Certificate2 (Join-Path $pki 'pq/ca/root.crt')
   $org = if ($pqRoot.Subject -match '(?:^|,\s*)O=(?:"([^"]+)"|([^,]+))') { "$($Matches[1])$($Matches[2])" } else { 'RUDRM' }
   Write-Host "pki/$pkiName already holds the post-quantum PKI ($org)."
+  if ($Organization -and $Organization -ne $org) {
+    Write-Problem "An organization was given ($Organization), but pki/$pkiName was built for $org, so its certificates keep $org. The given name still applies to the MSI file name."
+  }
 }
 
 if ($source -eq 'test') {
@@ -666,12 +738,12 @@ if ($source -eq 'test') {
   } else {
     $domain = Read-Answer 'Name people will open this server by, such as drm.example.com' $domain '^(?-i)(localhost|([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*)$' 'Enter localhost or a DNS name in lower case, without https:// or a port.'
   }
-  if (-not $pqComplete) { $org = 'RUDRM Test' }
+  if (-not $pqComplete) { $org = if ($Organization) { $Organization } else { 'RUDRM Test' } }
   Write-Note 'The administrators get test certificates with a password everybody knows.'
   $admin = Read-Answer 'Administrator email' 'alice@rudrm.test' "^$email$" 'Enter an email address.'
 } else {
   if (-not $pqComplete) {
-    $org = Read-Answer 'Organization name (shown in the post-quantum certificates)' '' "^[A-Za-z0-9][A-Za-z0-9 .&'-]{0,63}$" "Use up to 64 letters, digits, spaces and . & ' -"
+    $org = Read-Answer 'Organization name (shown in the post-quantum certificates)' $Organization "^[A-Za-z0-9][A-Za-z0-9 .&'-]{0,63}$" "Use up to 64 letters, digits, spaces and . & ' -"
   }
   if ($pkiHere) {
     if ($onWindows -and -not (Test-Command pwsh)) { throw 'The PKI''s commands need PowerShell 7: winget install Microsoft.PowerShell' }
@@ -721,6 +793,9 @@ if ($source -eq 'test') {
   $adminDefault = if ($domain -match '^[^.]+\.(.+\..+)$') { "admin@$($Matches[1])" } else { '' }
   $admin = Read-Answer 'Administrator email' $adminDefault "^$email$" 'Enter an email address.'
 }
+# The company this instance is for: named on the MSI file (with the organization) and, through
+# its slug, in the Compose project name. Given by -Company, else the organization just settled.
+$company = if ($Company) { $Company } elseif ($Organization) { $Organization } else { $org }
 Write-Note 'Administrators add everyone else in the console. An existing person is made an administrator.'
 $more = Read-Answer 'Other administrators: emails separated by commas, or Enter for none' '' "^($email(\s*,\s*$email)*)?$" 'Enter email addresses separated by commas, or nothing.'
 $admins = @($admin)
@@ -898,6 +973,26 @@ if ($buildMsi) {
   $thumbprint = Read-SigningThumbprint
 }
 
+# --- Server images ---------------------------------------------------------------------------
+
+# Pulling is offered only when the registry's name for an image means exactly the source here.
+. (Join-Path $repo 'deploy/images.ps1')
+$registry = if ($isGit) { Get-RudrmRegistry $repo } else { '' }
+$imageSource = 'build'
+$pushImages = $false
+if ($registry -and (Test-RudrmSourceClean $repo)) {
+  Write-Step 'Server images'
+  Write-Note "Pulling needs 'docker login $($registry.Split('/')[0])' once. Whoever can write packages there decides what runs here."
+  $imageSource = Read-Choice 'Where should the server images come from?' @(
+    @('build', 'Build them from this source'),
+    @('ci', "Pull the ones CI built and tested ($registry)"),
+    @('dev', 'Pull -dev ones, pushed by a person with setup.ps1 (not tested by CI)')
+  ) 'build'
+  if ($imageSource -eq 'build') { $pushImages = Read-YesNo 'Also push them to the registry, as -dev images?' $false }
+} elseif ($registry) {
+  Write-Note 'Server images are built here: their source has changes that are not committed.'
+}
+
 # --- Summary ---------------------------------------------------------------------------------
 
 Write-Step 'Summary'
@@ -906,6 +1001,7 @@ Write-Host "   Address         $url ($(if ($public) { 'reachable from other comp
 Write-Host "   Certificates    $(if ($source -eq 'test') { "a test PKI in pki/$pkiName/web" } else { "$pkiUrl, root $pkiRoot" })"
 if ($demoDomain) { Write-Host "   Open to         anyone with a certificate for an address in $demoDomain" }
 Write-Host "   Post-quantum    $(if ($buildPki) { "build pki/$pkiName for $org" } else { "keep pki/$pkiName ($org)" })"
+Write-Host "   Company         $company"
 Write-Host "   Data            $dataDirSetting$(if (-not [IO.Path]::IsPathRooted($dataDirSetting)) { " ($dataDir)" })"
 Write-Host "   Administrators  $($admins -join ', ')"
 Write-Host "   Keys            $($providerText[$provider])$(if ($existing -and $current['KMS_PROVIDER'] -and $current['KMS_PROVIDER'] -ne $provider) { ", moving existing content keys from $($providerText[$current['KMS_PROVIDER']])" })"
@@ -1029,6 +1125,7 @@ if ($monitoring -and -not (Test-DataPopulated 'grafana_data') -and -not $current
 } elseif ($monitoring -and -not $current['GRAFANA_ADMIN_PASSWORD']) {
   Write-Problem "Grafana still has the published default admin password (rudrm-dev). Only this computer can reach it. To change it, delete the directory $(Join-Path $dataDir 'grafana_data') (this loses Grafana's own settings, not metrics: Prometheus keeps them) and run setup again."
 }
+foreach ($name in @($EnvSettings.Keys)) { if (-not $settings.Contains($name)) { $settings[$name] = $current[$name] } }
 # Before the passwords are written into it.
 Protect-Private $envFile
 Set-EnvFile $envFile $settings
@@ -1047,9 +1144,24 @@ Push-Location $deploy
 try {
   # --- 5. Build and start ----------------------------------------------------------------------
 
-  Write-Step 'Build the server image'
-  docker compose build
-  Assert-Native 'docker compose build'
+  $pulled = $false
+  if ($imageSource -ne 'build') {
+    Write-Step 'Pull the server images'
+    $pulled = Get-RudrmImages $repo $registry $(if ($imageSource -eq 'dev') { '-dev' } else { '' })
+    if (-not $pulled) {
+      Write-Problem 'The registry has no image for this source (or refused; see above), so they are built here instead.'
+    }
+  }
+  if (-not $pulled) {
+    Write-Step 'Build the server image'
+    docker compose build
+    Assert-Native 'docker compose build'
+    if ($pushImages) {
+      Write-Step 'Push the images as -dev'
+      # A failed push doesn't stop setup: the images it needs are already here.
+      try { Publish-RudrmImages $repo $registry } catch { Write-Problem "$_" }
+    }
+  }
 
   if ($existing) {
     Write-Step 'Stop the running instance (data is kept)'
@@ -1266,7 +1378,7 @@ if ($buildMsi) {
   try {
     & $wix eula accept wix7
     Assert-Native 'wix eula accept'
-    $msi = Build-Msi $thumbprint $org $msiVersion $url (Join-Path $trust 'ca-bundle.pem')
+    $msi = Build-Msi $thumbprint $org $company $msiVersion $url (Join-Path $trust 'ca-bundle.pem')
   } catch {
     # The server is up and unaffected, so finish the instructions before failing.
     $msiError = "$_"

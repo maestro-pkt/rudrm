@@ -82,7 +82,7 @@ async function create(overrides) {
  */
 async function pageState(page) {
   return page.evaluate(() => ({
-    ended: !!document.querySelector("[role=alert] h1")?.textContent?.includes("This item is closed"),
+    ended: !!document.querySelector("[role=alert] h1")?.textContent?.match(/This item is closed|lease for this content has expired/),
     reason: document.querySelector("[role=alert] p")?.textContent ?? "",
     surfaceVisible: !!document.querySelector(".viewer-surface") &&
       getComputedStyle(document.querySelector(".viewer-surface")).display !== "none",
@@ -94,7 +94,7 @@ try {
   const context = await browser.newContext({
     ignoreHTTPSErrors: true,
     clientCertificates: [{
-      origin: SERVER,
+      origin: SERVER.origin,
       certPath: join(PKI_OUT, "web", "users", "bob.crt"),
       keyPath: join(PKI_OUT, "web", "users", "bob.key"),
     }],
@@ -104,7 +104,7 @@ try {
   {
     const id = await create({ title: "Lifecycle: revoke" });
     const page = await context.newPage();
-    await page.goto(`${SERVER}/viewer/${id}`);
+    await page.goto(`${SERVER.origin}/viewer/${id}`);
     await page.locator(".viewer-toolbar").waitFor({ state: "visible", timeout: 30000 });
     await page.screenshot({ path: join(out, "20-open.png") });
     const lic = psql(`select id from licenses where content_id = '${id}' and revoked_at is null order by issued_at desc limit 1`);
@@ -141,7 +141,7 @@ try {
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", (e) => errors.push(String(e)));
-    await page.goto(`${SERVER}/viewer/${id}`);
+    await page.goto(`${SERVER.origin}/viewer/${id}`);
     await page.locator(".viewer-toolbar").waitFor({ state: "visible", timeout: 30000 });
     const lic = psql(`select id from licenses where content_id = '${id}' order by issued_at desc limit 1`);
     // A 60 s lease renews at 48 s.
@@ -150,7 +150,7 @@ try {
     const [count, maxRenewal] = leases.split(" ").map(Number);
     const s = await pageState(page);
     check("P9-22 the lease renews itself while the page is open", count >= 2 && maxRenewal >= 1 && !s.ended, `${count} leases, renewal count ${maxRenewal}`);
-    await page.getByRole("heading", { name: "This item is closed" }).waitFor({ timeout: 45_000 });
+    await page.getByRole("heading", { name: "The lease for this content has expired" }).waitFor({ timeout: 45_000 });
     const s2 = await pageState(page);
     await page.screenshot({ path: join(out, "23-expired.png") });
     check("P9-23 when the window closes the page blanks", s2.ended && !s2.surfaceVisible, `"${s2.reason}"`);
@@ -164,7 +164,7 @@ try {
   {
     const id = await create({ title: "Lifecycle: View turned off", leaseTtlDefaultSeconds: 60 });
     const page = await context.newPage();
-    await page.goto(`${SERVER}/viewer/${id}`);
+    await page.goto(`${SERVER.origin}/viewer/${id}`);
     await page.locator(".viewer-toolbar").waitFor({ state: "visible", timeout: 30000 });
     psql(`update policies set can_view = false where content_id = '${id}' and tier = 'D'`);
     await page.getByRole("heading", { name: "This item is closed" }).waitFor({ timeout: 70_000 });

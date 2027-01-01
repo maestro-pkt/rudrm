@@ -42,6 +42,13 @@ isn't Authenticode-signed, and its add-ins are signed with the runner's own self
 Add an Actions secret `DOTENV_PRIVATE_KEY` to the repo (**Settings → Actions → Secrets**): the value
 from `server/.env.keys`. That file isn't in git, and the test stack can't read `server/.env` without it.
 
+## Container images
+
+On `main`, after both jobs pass, the `images` job pushes the images `setup.ps1` can pull instead of
+building (`deploy/ci/push-images.sh`). Add the Actions secrets `REGISTRY_USER` and `REGISTRY_TOKEN` (an
+access token with `write:package`); without them the job pushes nothing. Images that `setup.ps1` itself
+pushes end in `-dev`.
+
 ## Software bill of materials
 
 The `ubuntu` job runs `deploy/ci/sbom.sh` and uploads the two CycloneDX files as the `sbom` artifact

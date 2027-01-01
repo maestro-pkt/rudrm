@@ -34,6 +34,10 @@
   read from the bundle's root certificate with spaces and special characters
   replaced by dashes (for example rudrm-acme-corp-1.0.9.msi). Without
   -Server/-CaBundle the regular generic MSI is built, exactly as before.
+.PARAMETER Organization
+  Names the output file instead of the bundle's organization: rudrm-<organization>-<version>.msi,
+  sanitized the same way. setup.ps1 passes the organization and company it was given (or derived),
+  so a customer build is named for the customer, not for whoever issued the CA bundle.
 .EXAMPLE
   .\deploy\msi\build-msi.ps1 -Version 1.0.1 -ChromeExtensionId <id> -EdgeExtensionId <id>
 .EXAMPLE
@@ -56,7 +60,9 @@ param(
   [switch]$NoBuild,
   # Baked-in SERVER/CABUNDLE defaults (empty: generic build, both stay install-time properties).
   [string]$Server = "",
-  [string]$CaBundle = ""
+  [string]$CaBundle = "",
+  # Names the output file (see -Organization); empty: the bundle's organization, else generic.
+  [string]$Organization = ""
 )
 # PowerShell errors stop the script. Programs report errors by exit code instead, so $LASTEXITCODE
 # is checked after each; anything but 0 counts as true, and as a failure.
@@ -127,9 +133,14 @@ if ($Server -and $Server -notmatch '^https://[A-Za-z0-9.\-]+(:[0-9]{1,5})?/?$') 
 if ($CaBundle) {
   if (-not (Test-Path -LiteralPath $CaBundle -PathType Leaf)) { throw "CA bundle not found: $CaBundle" }
   $bundledCa = (Resolve-Path -LiteralPath $CaBundle).Path
+}
+# An explicit organization (setup.ps1's organization and company) names the file;
+# otherwise the bundle's root certificate does, when there is a bundle.
+$nameOrg = if ($Organization) { $Organization } elseif ($bundledCa) { Get-BundleOrg $bundledCa } else { '' }
+if ($nameOrg) {
   # "Acme Corp." becomes "acme-corp".
-  $safeOrg = ((Get-BundleOrg $bundledCa).Trim().ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-')
-  if (-not $safeOrg) { throw "CA bundle organization is empty after sanitizing" }
+  $safeOrg = ($nameOrg.Trim().ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-')
+  if (-not $safeOrg) { throw "organization is empty after sanitizing: $nameOrg" }
   $msiName = "rudrm-$safeOrg-$Version.msi"
 }
 $out = Join-Path $PSScriptRoot "out"

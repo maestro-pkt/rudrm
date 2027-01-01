@@ -60,7 +60,7 @@ try {
     viewport: { width: 1280, height: 860 },
     clientCertificates: [
       {
-        origin: SERVER,
+        origin: SERVER.origin,
         certPath: join(PKI_OUT, "web", "users", `${who}.crt`),
         keyPath: join(PKI_OUT, "web", "users", `${who}.key`),
       },
@@ -76,7 +76,7 @@ try {
   const toggle = () => page.getByTestId("theme-toggle").first();
   /** Navigate and wait for the app shell (theme applied) before asserting. */
   const open = async (path) => {
-    await page.goto(`${SERVER}${path}`);
+    await page.goto(`${SERVER.origin}${path}`);
     await page.waitForLoadState("load");
     await page.waitForTimeout(1500); // client-side fetches and hydration
   };

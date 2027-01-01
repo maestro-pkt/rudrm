@@ -49,7 +49,7 @@ const browser = await chromium.launch({ channel: flag("channel", "chrome"), head
 const context = await browser.newContext({
   ignoreHTTPSErrors: true, viewport: { width: 1280, height: 900 },
   clientCertificates: [{
-    origin: SERVER,
+    origin: SERVER.origin,
     certPath: join(PKI_OUT, "web", "users", "alice.crt"),
     keyPath: join(PKI_OUT, "web", "users", "alice.key"),
   }],
@@ -59,7 +59,7 @@ const problems = [];
 page.on("console", (m) => { if (m.type() === "error") problems.push(m.text()); });
 page.on("pageerror", (e) => problems.push(String(e)));
 try {
-  await page.goto(`${SERVER}/admin`);
+  await page.goto(`${SERVER.origin}/admin`);
   await page.getByRole("tab", { name: "Devices" }).click();
   const row = page.getByRole("row").filter({ hasText: name });
   await row.waitFor();

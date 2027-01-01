@@ -272,6 +272,27 @@ jobs:
             deploy/msi/out/NOTICE
           if-no-files-found: error
 
+  # The container images setup.ps1 can pull (deploy/images.ps1), only from main and only once the tests
+  # pass. Needs the secrets REGISTRY_USER and REGISTRY_TOKEN (write:package); without them it does nothing.
+  images:
+    needs: [ubuntu, windows]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and push
+        env:
+          REGISTRY: ${{ github.server_url }}/${{ github.repository }}
+          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          if [ -z "$REGISTRY_TOKEN" ]; then echo "no REGISTRY_TOKEN secret: nothing pushed"; exit 0; fi
+          host=${REGISTRY#*://}
+          echo "$REGISTRY_TOKEN" | docker login "${host%%/*}" -u "$REGISTRY_USER" --password-stdin
+          sh deploy/ci/push-images.sh
+          docker logout "${host%%/*}"
+
   # The README's badges, on their own branch so that CI never commits to main. A badge that this run
   # did not make keeps its last value.
   badges:

@@ -28,7 +28,7 @@ Tier E rules, shows a summary, and then:
 2. builds the post-quantum hierarchy, and either makes the test PKI or fetches your PKI's CA
    certificates and revocation lists. With a PKI on the same computer, it also has the server's
    certificates issued and gets the administrators' from the portal;
-3. writes `deploy/.env` and `server/.env`, builds the images and starts the stack;
+3. writes `deploy/.env` and `server/.env`, builds the images (or [pulls them](#pulling-the-server-images)) and starts the stack;
 4. creates the database and the administrators, and with the test PKI signs in as each through the
    front door to check it works;
 5. on Windows, builds the [MSI](/install/msi-build) with your server address and CA already in it;
@@ -36,6 +36,22 @@ Tier E rules, shows a summary, and then:
 
 Setup gives the keys and passwords it writes (`pki/`, `deploy/tls`, `deploy/.env`, the unseal key) to
 the account running it, administrators and the system, so run it as the account that will run the server.
+
+### Pulling the server images
+
+In a checkout whose server, log-shipper and HSM image folders have no uncommitted changes, setup asks where
+those images come from:
+
+- **Build them from this source** (the default). It can then push them to the repository's registry, with
+  `-dev` on the end of the tag.
+- **Pull CI's**: pushed by CI from `main` after the tests pass, without `-dev`.
+- **Pull `-dev` ones**: pushed by a person with setup. CI hasn't tested them.
+
+An image's tag is git's hash of the folder it is built from, so a pulled image matches your source. If the
+registry has none for it, setup builds instead. Pushing and pulling need `docker login <registry host>` once,
+with an access token for packages; setup stores no token. **Whoever can write packages there decides what
+runs on your server.** Images pushed by setup are built from committed files only, never from local files
+such as an unencrypted `server/.env`.
 
 The first question decides the rest:
 

@@ -30,7 +30,7 @@ async function create(overrides: Record<string, unknown>) {
  */
 const pageState = (page: Page) =>
   page.evaluate(() => ({
-    ended: !!document.querySelector("[role=alert] h1")?.textContent?.includes("This item is closed"),
+    ended: !!document.querySelector("[role=alert] h1")?.textContent?.match(/This item is closed|lease for this content has expired/),
     reason: document.querySelector("[role=alert] p")?.textContent ?? "",
     surfaceVisible: !!document.querySelector(".viewer-surface") &&
       getComputedStyle(document.querySelector(".viewer-surface")!).display !== "none",
@@ -40,8 +40,8 @@ const pageState = (page: Page) =>
  * Wait for the notice that replaces the content when a view ends.
  * Called by: each test in this file.
  */
-const closed = (page: Page, timeout: number) =>
-  expect(page.getByRole("heading", { name: "This item is closed" })).toBeVisible({ timeout });
+const closed = (page: Page, timeout: number, heading = "This item is closed") =>
+  expect(page.getByRole("heading", { name: heading })).toBeVisible({ timeout });
 
 /**
  * Open the viewer and wait for the toolbar, which shows once the item is decrypted.
@@ -110,7 +110,7 @@ test.describe("viewer lease lifecycle", { tag: "@slow" }, () => {
     expect(maxRenewal).toBeGreaterThanOrEqual(1);
     expect(s.ended, "P9-22 still open").toBe(false);
 
-    await closed(page, 45_000);
+    await closed(page, 45_000, "The lease for this content has expired");
     const s2 = await pageState(page);
     await shot(page, testInfo, "23-expired");
     expect(s2.ended, `P9-23 when the window closes the page blanks ("${s2.reason}")`).toBe(true);

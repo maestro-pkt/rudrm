@@ -49,11 +49,11 @@ const browser = await chromium.launch({ channel, headless: !args.includes("--hea
  */
 const as = async (who) => (await browser.newContext({
   ignoreHTTPSErrors: true, viewport: { width: 1280, height: 900 },
-  clientCertificates: [{ origin: SERVER, certPath: join(PKI_OUT, "web", "users", `${who}.crt`), keyPath: join(PKI_OUT, "web", "users", `${who}.key`) }],
+  clientCertificates: [{ origin: SERVER.origin, certPath: join(PKI_OUT, "web", "users", `${who}.crt`), keyPath: join(PKI_OUT, "web", "users", `${who}.key`) }],
 })).newPage();
 try {
   const bob = await as("bob");
-  await bob.goto(`${SERVER}/viewer/${itemId}`);
+  await bob.goto(`${SERVER.origin}/viewer/${itemId}`);
   await bob.getByRole("button", { name: "Print…" }).click();
   await bob.getByRole("menuitem", { name: "Protected document…" }).click();
   await bob.getByLabel("Why do you need to print it?").fill("Taking it to the Monday review.");
@@ -67,7 +67,7 @@ try {
   await bob.getByRole("dialog").waitFor({ state: "hidden" });
 
   const alice = await as("alice");
-  await alice.goto(`${SERVER}/requests`);
+  await alice.goto(`${SERVER.origin}/requests`);
   const rows = alice.locator('[data-testid="waiting"] tr', { hasText: TITLE });
   await rows.first().waitFor();
   ok("P12-21 alice sees the justifications", (await rows.allInnerTexts()).join().includes("Monday review"));

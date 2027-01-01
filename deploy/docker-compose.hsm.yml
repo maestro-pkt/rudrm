@@ -21,7 +21,7 @@ services:
     volumes:
       - ./openbao/hsm/prepare.sh:/prepare.sh:ro
       - ${RUDRM_KEYS_DIR:-./keys}/openbao/hsm:/hsm-keys
-      - ${HSM_VENDOR_DIR:-./openbao/hsm}:/hsm
+      - ${HSM_VENDOR_DIR:-./openbao/hsm/vendor}:/hsm:ro # its code and hsm.env run as root
       - ${DRM_DATA_DIR:-./data}/openbao_data:/data
 
   openbao:
@@ -32,4 +32,4 @@ services:
     volumes:
       - ./openbao/hsm/start.sh:/start.sh:ro
       - ${RUDRM_KEYS_DIR:-./keys}/openbao/hsm:/hsm-keys
-      - ${HSM_VENDOR_DIR:-./openbao/hsm}:/hsm
+      - ${HSM_VENDOR_DIR:-./openbao/hsm/vendor}:/hsm:ro # its code and hsm.env run as root

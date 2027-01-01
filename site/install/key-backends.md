@@ -127,7 +127,7 @@ With `setup.ps1`, choose `openbao`, then the simulated or external HSM. For an e
 
 | Asked | What it is |
 |---|---|
-| Folder with the HSM client files | The vendor's Linux x86-64 PKCS#11 library, with its configuration and client certificates. Mounted at `/hsm`, writable |
+| Folder with the HSM client files | The vendor's Linux x86-64 PKCS#11 library, with its configuration and client certificates. Mounted read-only at `/hsm` |
 | Library file | The `.so`, as a path inside that folder |
 | Token label | The token or partition on the HSM |
 | Key label and kind | A key you made on the HSM with its own tools: AES-256 (recommended), or RSA used with OAEP |
@@ -135,7 +135,8 @@ With `setup.ps1`, choose `openbao`, then the simulated or external HSM. For an e
 
 If the library needs environment variables (to find its configuration, say), put them in an `hsm.env` file of
 `VAR=value` lines in the same folder. A library that needs other system libraries needs them added to
-`deploy/openbao/hsm/Dockerfile`, which is based on Debian (glibc). The containers reach a network HSM
+`deploy/openbao/hsm/Dockerfile`, which is based on Debian (glibc). If it writes state or logs, point it at
+`/tmp` or `/hsm-keys` (`openbao/hsm` in `RUDRM_KEYS_DIR`). The containers reach a network HSM
 through the `keys` network.
 
 By hand, for a new instance, in `deploy/.env` (start from `local-openbao.env`):
