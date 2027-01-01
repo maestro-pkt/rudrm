@@ -678,17 +678,25 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
             }
         })
     };
+    // So that the browser keeps the certificate of what it loads, for the check below. Waited for,
+    // so that the page's own requests are already recorded.
+    let enabling = webview.clone();
+    CallDevToolsProtocolMethodCompletedHandler::wait_for_async_operation(
+        // SAFETY: a COM call on the thread that made the web view.
+        Box::new(move |handler| unsafe {
+            enabling
+                .CallDevToolsProtocolMethod(&HSTRING::from("Network.enable"), &HSTRING::from("{}"), &handler)
+                .map_err(webview2_com::Error::WindowsError)
+        }),
+        Box::new(|hr, _| hr),
+    )
+    .map_err(|e| format!("WebView2 network events: {e:?}"))?;
+    // Set when the server's certificate failed the check: the window then closes.
+    let distrusted = Rc::new(RefCell::new(None::<String>));
+    let failure = distrusted.clone();
     // SAFETY: as above. PostThreadMessageW, which `send` uses on other threads, may be called
     // from any thread.
     unsafe {
-        // So that the browser keeps the certificate of what it loads, for the check below.
-        webview
-            .CallDevToolsProtocolMethod(
-                &HSTRING::from("Network.enable"),
-                &HSTRING::from("{}"),
-                &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(()))),
-            )
-            .map_err(|e| e.to_string())?;
         webview
             .add_WebMessageReceived(
                 &WebMessageReceivedEventHandler::create(Box::new(move |sender, args| {
@@ -713,6 +721,7 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
                     }
                     // Asked every time, so that a certificate swapped after the page loaded is seen.
                     let (answer, session, bundle, asked) = (answer.clone(), session.clone(), bundle.clone(), origin.clone());
+                    let failure = failure.clone();
                     sender.CallDevToolsProtocolMethod(
                         &HSTRING::from("Network.getCertificate"),
                         &HSTRING::from(json!({ "origin": origin }).to_string()),
@@ -722,11 +731,12 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
                                 .and_then(|()| crate::server_cert::check_reply(&bundle, &asked, &json));
                             match checked {
                                 Ok(()) => answer(msg, send),
+                                // Final, and the window goes: a retry could be answered over a
+                                // genuine connection while the page still comes from another.
                                 Err(e) => {
-                                    eprintln!("{e}");
                                     let _ = session.borrow_mut().handle("wipe", &Value::Null);
-                                    let id = msg.get("id").cloned().unwrap_or(Value::Null);
-                                    send(reply(id, Err("server certificate not verified".to_string())));
+                                    *failure.borrow_mut() = Some(e);
+                                    PostQuitMessage(0);
                                 }
                             }
                             Ok(())
@@ -781,6 +791,9 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    if let Some(e) = distrusted.borrow_mut().take() {
+        return Err(format!("The viewer closed: the server's certificate is not one this computer's RUDRM settings trust. ({e})"));
     }
     Ok(())
 }
