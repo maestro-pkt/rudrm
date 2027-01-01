@@ -71,3 +71,5 @@ windows = { version = "0.62", features = [
 # Used by the tests only: a second ECDSA implementation, to check what the TPM signs.
 [dev-dependencies]
 p256 = { version = "0.14", features = ["ecdsa", "pkcs8"] }
+# Certificates made inside the tests of server_cert.rs.
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }

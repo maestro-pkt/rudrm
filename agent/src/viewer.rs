@@ -42,6 +42,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::{mpsc, Arc};
 
 use serde_json::{json, Value};
@@ -329,6 +330,13 @@ fn browser_arguments(debug_port: Option<u16>) -> String {
     args
 }
 
+/// Whether the server's certificate must pass server_cert.rs before this request from the page is
+/// answered. Everything does that isn't known to release nothing, so a new request starts gated.
+/// Called by: run().
+fn needs_server_check(kind: &str) -> bool {
+    !matches!(kind, "host-info" | "open-in-browser" | "wipe")
+}
+
 /// Opens the window and runs its message loop until it's closed. Must run on
 /// a thread that can be a COM single-threaded apartment; `rt` runs the
 /// attestation calls.
@@ -610,15 +618,81 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
     // Copies for the lambda, which must own everything it uses.
     let att = (opts.server.clone(), opts.ca_bundle.clone(), opts.signer.clone());
     let api = Arc::new(DeviceApi::new(&opts.server, &opts.ca_bundle, opts.signer.clone(), None)?);
-    let session = RefCell::new(TierESession::default());
+    let session = Rc::new(RefCell::new(TierESession::default()));
+    // What the machine trusts to sign the server's certificate (see server_cert.rs).
+    let bundle = std::fs::read(&opts.ca_bundle).map_err(|e| format!("reading CA bundle: {e}"))?;
+    // Answers one request from the page.
+    let answer = {
+        let capture_state = capture_state.clone();
+        let origin = origin.clone();
+        let session = session.clone();
+        Rc::new(move |msg: Value, send: Box<dyn Fn(String) + Send>| {
+            let id = msg.get("id").cloned().unwrap_or(Value::Null);
+            // The requests the page can make. `tier-e-lease-key` needs a server round trip;
+            // the last arm handles the ones that are purely local (unwrap, decrypt, wipe).
+            match msg.get("type").and_then(Value::as_str) {
+                Some("host-info") => send(reply(id, Ok(json!({"host": "rudrm-agent", "capture": capture_state})))),
+                Some("attest") => {
+                    let (server, ca, signer) = att.clone();
+                    rt.spawn(async move {
+                        let r = crate::attest::attest(&server, &ca, signer).await.map(|res| {
+                            json!({"attestationToken": res.attestation_token,
+                                "attestationExpiresAt": res.attestation_expires_at})
+                        });
+                        send(reply(id, r));
+                    });
+                }
+                Some("open-in-browser") => {
+                    // Backstop for a device that turns out not to be Tier-E-capable
+                    // inside this window (pending/rejected enrollment, no TPM):
+                    // hand the item to the default browser, which renders Tier D
+                    // under the user's own certificate. Only this origin's viewer
+                    // URL for a validated content id is ever launched.
+                    let content = msg.get("contentId").and_then(Value::as_str).unwrap_or("");
+                    let r = if valid_content_id(content) {
+                        let url = format!("{origin}/viewer/{content}");
+                        std::process::Command::new("rundll32.exe")
+                            .args(["url.dll,FileProtocolHandler", &url])
+                            .spawn()
+                            .map(|_| json!({"opened": true}))
+                            .map_err(|e| e.to_string())
+                    } else {
+                        Err("contentId must be a UUID".to_string())
+                    };
+                    send(reply(id, r));
+                }
+                Some("tier-e-lease-key") => match session.borrow_mut().lease_key(&msg) {
+                    Ok((purpose, kem)) => {
+                        let api = api.clone();
+                        rt.spawn(async move {
+                            let r = api
+                                .proof(&purpose)
+                                .await
+                                .map(|proof| json!({"clientKemPub": kem, "deviceProof": proof}));
+                            send(reply(id, r));
+                        });
+                    }
+                    Err(e) => send(reply(id, Err(e))),
+                },
+                kind => send(reply(id, session.borrow_mut().handle(kind.unwrap_or(""), &msg))),
+            }
+        })
+    };
     // SAFETY: as above. PostThreadMessageW, which `send` uses on other threads, may be called
     // from any thread.
     unsafe {
-        let capture_state = capture_state.clone();
+        // So that the browser keeps the certificate of what it loads, for the check below.
+        webview
+            .CallDevToolsProtocolMethod(
+                &HSTRING::from("Network.enable"),
+                &HSTRING::from("{}"),
+                &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(()))),
+            )
+            .map_err(|e| e.to_string())?;
         webview
             .add_WebMessageReceived(
-                &WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
-                    let Some(args) = args else { return Ok(()) };
+                &WebMessageReceivedEventHandler::create(Box::new(move |sender, args| {
+                    let (Some(sender), Some(args)) = (sender, args) else { return Ok(()) };
                     let mut src = PWSTR::null();
                     args.Source(&mut src)?;
                     if origin_of(&take_pwstr(src)) != origin {
@@ -627,61 +701,37 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
                     let mut raw = PWSTR::null();
                     args.WebMessageAsJson(&mut raw)?;
                     let msg: Value = serde_json::from_str(&take_pwstr(raw)).unwrap_or(Value::Null);
-                    let id = msg.get("id").cloned().unwrap_or(Value::Null);
                     let tx = reply_tx.clone();
                     // "Deliver this reply", callable from any thread.
-                    let send = move |r: String| {
+                    let send = Box::new(move |r: String| {
                         tx.send(r).ok();
                         PostThreadMessageW(ui_thread, WM_APP, WPARAM(0), LPARAM(0)).ok();
-                    };
-                    // The requests the page can make. `tier-e-lease-key` needs a server round trip;
-                    // the last arm handles the ones that are purely local (unwrap, decrypt, wipe).
-                    match msg.get("type").and_then(Value::as_str) {
-                        Some("host-info") => send(reply(id, Ok(json!({"host": "rudrm-agent", "capture": capture_state})))),
-                        Some("attest") => {
-                            let (server, ca, signer) = att.clone();
-                            rt.spawn(async move {
-                                let r = crate::attest::attest(&server, &ca, signer).await.map(|res| {
-                                    json!({"attestationToken": res.attestation_token,
-                                        "attestationExpiresAt": res.attestation_expires_at})
-                                });
-                                send(reply(id, r));
-                            });
-                        }
-                        Some("open-in-browser") => {
-                            // Backstop for a device that turns out not to be Tier-E-capable
-                            // inside this window (pending/rejected enrollment, no TPM):
-                            // hand the item to the default browser, which renders Tier D
-                            // under the user's own certificate. Only this origin's viewer
-                            // URL for a validated content id is ever launched.
-                            let content = msg.get("contentId").and_then(Value::as_str).unwrap_or("");
-                            let r = if valid_content_id(content) {
-                                let url = format!("{origin}/viewer/{content}");
-                                std::process::Command::new("rundll32.exe")
-                                    .args(["url.dll,FileProtocolHandler", &url])
-                                    .spawn()
-                                    .map(|_| json!({"opened": true}))
-                                    .map_err(|e| e.to_string())
-                            } else {
-                                Err("contentId must be a UUID".to_string())
-                            };
-                            send(reply(id, r));
-                        }
-                        Some("tier-e-lease-key") => match session.borrow_mut().lease_key(&msg) {
-                            Ok((purpose, kem)) => {
-                                let api = api.clone();
-                                rt.spawn(async move {
-                                    let r = api
-                                        .proof(&purpose)
-                                        .await
-                                        .map(|proof| json!({"clientKemPub": kem, "deviceProof": proof}));
-                                    send(reply(id, r));
-                                });
-                            }
-                            Err(e) => send(reply(id, Err(e))),
-                        },
-                        kind => send(reply(id, session.borrow_mut().handle(kind.unwrap_or(""), &msg))),
+                    });
+                    if !needs_server_check(msg.get("type").and_then(Value::as_str).unwrap_or("")) {
+                        answer(msg, send);
+                        return Ok(());
                     }
+                    // Asked every time, so that a certificate swapped after the page loaded is seen.
+                    let (answer, session, bundle, asked) = (answer.clone(), session.clone(), bundle.clone(), origin.clone());
+                    sender.CallDevToolsProtocolMethod(
+                        &HSTRING::from("Network.getCertificate"),
+                        &HSTRING::from(json!({ "origin": origin }).to_string()),
+                        &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, json| {
+                            let checked = result
+                                .map_err(|e| e.to_string())
+                                .and_then(|()| crate::server_cert::check_reply(&bundle, &asked, &json));
+                            match checked {
+                                Ok(()) => answer(msg, send),
+                                Err(e) => {
+                                    eprintln!("{e}");
+                                    let _ = session.borrow_mut().handle("wipe", &Value::Null);
+                                    let id = msg.get("id").cloned().unwrap_or(Value::Null);
+                                    send(reply(id, Err("server certificate not verified".to_string())));
+                                }
+                            }
+                            Ok(())
+                        })),
+                    )?;
                     Ok(())
                 })),
                 &mut token,
@@ -743,6 +793,16 @@ mod tests {
     use crate::lease_crypto::tests::{server_encrypt, server_lease};
     use base64::engine::general_purpose::STANDARD as B64;
     use base64::Engine;
+
+    #[test]
+    fn every_request_about_keys_needs_a_checked_server() {
+        for kind in ["attest", "tier-e-lease-key", "tier-e-unwrap", "decrypt", "something-new"] {
+            assert!(needs_server_check(kind), "{kind}");
+        }
+        for kind in ["host-info", "open-in-browser", "wipe"] {
+            assert!(!needs_server_check(kind), "{kind}");
+        }
+    }
 
     #[test]
     fn the_viewer_never_uses_a_proxy() {
