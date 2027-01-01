@@ -1184,6 +1184,7 @@ How to use it: [Outside services](/reference/oauth). Threat model T-58.
 | P25-03 | A service certificate alone reaches no route | `npm test` |
 | P25-04 to P25-09 | Consent, codes, tokens bound to the certificate, reuse ending the permission | `npm test` |
 | P25-10 to P25-12 | Held items only, never release, own items only, each scope only what it lists | `npm test` |
+| P25-15 | Releasing a service's item is refused if it changed since the person looked | `npm test` |
 | P25-13, P25-14 | Withdrawing, disabling and removing take effect on the next call | `npm test` |
 | P25-20, P25-21 | Register and consent in a browser | `npm run test:e2e` |
 | P25-30 | By hand: **Sent by** shows on a held item from `examples/integration/oauth-service.mjs`, and **Connected services** withdraws it | |

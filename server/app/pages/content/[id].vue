@@ -139,11 +139,13 @@ async function save() {
  */
 async function release() {
   try {
-    await api(`/api/content/${id.value}`, { method: "PATCH", body: { status: "active" } });
+    await api(`/api/content/${id.value}`, { method: "PATCH", body: { status: "active", reviewed: meta.value.revision } });
     toast.add({ severity: "success", summary: "Item released", detail: "The people on it can open it now.", life: 5000 });
     await load();
   } catch (e) {
     toast.add({ severity: "error", summary: "Not released", detail: (e as Error).message, life: 6000 });
+    // Show what it holds now.
+    await load();
   }
 }
 

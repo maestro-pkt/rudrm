@@ -54,6 +54,8 @@ interface PatchBody {
   policies?: PolicyInput[];
   recipients?: RecipientInput[];
   status?: "active" | "revoked";
+  /** With `status: "active"`: the `revision` of the item the person looked at (GET). */
+  reviewed?: string;
 }
 
 /**
@@ -95,7 +97,7 @@ export default defineEventHandler(async (event) => {
   const id = assertUuid(getRouterParam(event, "id"), "id");
   const body = (await readBody<PatchBody>(event)) ?? {};
 
-  const unknown = Object.keys(body).filter((k) => !(FIELDS as readonly string[]).includes(k));
+  const unknown = Object.keys(body).filter((k) => k !== "reviewed" && !(FIELDS as readonly string[]).includes(k));
   if (unknown.length) bad(`unknown field(s): ${unknown.join(", ")}`);
   const changed = FIELDS.filter((k) => body[k] !== undefined);
   if (changed.length === 0) bad("nothing to change");
@@ -212,6 +214,17 @@ export default defineEventHandler(async (event) => {
     if (via && !revoking) {
       const [now] = await tx.select({ status: content.status }).from(content).where(eq(content.id, id)).for("update");
       if (now?.status !== "draft") throw released();
+    }
+    // Releasing what an outside service submitted or changed needs the revision the person looked at:
+    // the service can write until the release. Its writes take the same row lock.
+    if (item.status === "draft" && next.status === "active") {
+      const [now] = await tx
+        .select({ updatedAt: content.updatedAt, serviceId: content.serviceId, changedBy: content.changedByServiceId })
+        .from(content).where(eq(content.id, id)).for("update");
+      const needed = body.reviewed !== undefined || now?.serviceId || now?.changedBy;
+      if (needed && now?.updatedAt.toISOString() !== body.reviewed) {
+        throw createError({ statusCode: 409, statusMessage: "the item changed since you looked at it; check it again, then release" });
+      }
     }
     await tx
       .update(content)

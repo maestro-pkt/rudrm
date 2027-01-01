@@ -230,6 +230,20 @@ describe("P25 outside services (OAuth 2)", () => {
     expect(psql(`select detail->>'serviceId' from audit_log where event_type = 'content.created' and content_id = '${item.id}'`)).toBe(serviceId);
   });
 
+  it("P25-15 releasing a service's item needs the state the person looked at", async () => {
+    const t = await tokens("alice");
+    const held = await createContent("alice", "text-basic.json", { hold: true, recipients: [] });
+    const release = (reviewed?: string) => http("alice", "PATCH", `/api/content/${held.id}`, { status: "active", reviewed });
+    expectStatus(await call(t.access_token, "PATCH", `/api/content/${held.id}`, { title: "Read me" }), 200);
+    const seen = await getJson("alice", `/api/content/${held.id}`);
+
+    // The service changes it between the look and the click.
+    expectStatus(await call(t.access_token, "PATCH", `/api/content/${held.id}`, { title: "Swapped" }), 200);
+    expectStatus(await release(), 409, "changed since");
+    expectStatus(await release(seen.revision), 409, "changed since");
+    expectStatus(await release((await getJson("alice", `/api/content/${held.id}`)).revision), 200);
+  });
+
   it("P25-10 it changes the person's held items only, never releases, and may revoke", async () => {
     const t = await tokens();
     const held = await createContent("alice", "text-basic.json", { hold: true, recipients: [] });

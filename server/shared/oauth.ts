@@ -7,7 +7,7 @@ export const SCOPES = {
   "content:submit": "Create items for you. They are held until you release them",
   "content:change": "Change your held items, including who they are for",
   "content:revoke": "Revoke any of your items",
-  "readers:read": "See who has read your items, and see your list of items",
+  "readers:read": "See who has read your items",
 } as const;
 export type Scope = keyof typeof SCOPES;
 export const SCOPE_NAMES = Object.keys(SCOPES) as Scope[];

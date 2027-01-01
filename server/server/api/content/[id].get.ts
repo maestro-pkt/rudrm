@@ -120,6 +120,8 @@ export default defineEventHandler(async (event) => {
     metadata: contentRow.metadata,
     pageSetup: contentRow.pageSetup,
     isCreator,
+    // The state the creator is looking at: a release sends it back (`reviewed`).
+    revision: isCreator ? contentRow.updatedAt : undefined,
     sentBy: await serviceName(contentRow.serviceId),
     changedBy: await serviceName(contentRow.changedByServiceId),
     accessVia: access.via,

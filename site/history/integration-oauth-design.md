@@ -55,7 +55,8 @@ caller. **Issuing it is the organization's PKI business, not RUDRM's.** Registra
 | `readers:read` | `GET /api/content/:id/readers` | the person's own |
 
 With any `content:*` or `readers:read` scope, the service may also `GET /api/content` and
-`GET /api/content/:id` (metadata) for the person's own items. "The person's own" means items they
+`GET /api/content/:id` (metadata, including who an item is for) for the person's own items; the
+consent page says so. "The person's own" means items they
 created: nothing addressed or shared to them, and nothing of anyone else's.
 
 No scope reaches `/api/license`, `/api/lease`, `/api/segment`, clips, sharing, printing, drafts,
@@ -63,6 +64,10 @@ annotations, groups, invitations, `/api/events`, `/api/me` or `/api/admin`. Ther
 
 Consequences, on purpose:
 
+- **A release names what was looked at.** `GET /api/content/:id` gives the creator a `revision`;
+  releasing an item a service submitted or changed sends it back as `reviewed`, and a change made
+  meanwhile answers 409. Without it a service could swap the text or the recipients just before
+  **Release**.
 - **Nothing a service submits is seen by anyone until the person releases it.** The server forces
   `hold: true`, and no service can set `status: "active"`.
 - After release the service can only revoke the item or see who read it.

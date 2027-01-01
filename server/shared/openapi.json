@@ -1519,6 +1519,11 @@
       "Content": {
         "type": "object",
         "properties": {
+          "revision": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The state of the item as read, for the creator: send it as `reviewed` to release it."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -1658,6 +1663,11 @@
       "ContentChange": {
         "type": "object",
         "properties": {
+          "reviewed": {
+            "type": "string",
+            "format": "date-time",
+            "description": "With status \"active\": the `revision` you looked at. Required for a held item an outside service submitted or changed; 409 if it has changed since."
+          },
           "title": {
             "type": "string",
             "minLength": 1

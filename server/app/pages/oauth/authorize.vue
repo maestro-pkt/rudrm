@@ -69,6 +69,9 @@ async function answer(allow: boolean) {
           <Checkbox v-model="chosen" :value="s" :input-id="s" /> {{ SCOPES[s] }}
         </label>
       </fieldset>
+      <p v-if="chosen.some((s) => s !== 'recipients:check')">
+        With what you have ticked, it can also list your items and see their titles, rules and who they are for.
+      </p>
       <p>It can never open your content or release an item.</p>
       <label for="days">For how many days</label>
       <InputNumber v-model="days" input-id="days" :min="1" :max="request.maxDays" />
