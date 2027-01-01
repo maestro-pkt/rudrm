@@ -129,7 +129,7 @@ try {
 
     # psql -tAc runs one statement and prints the bare value. "drm-postgres-1" is the database container
     # of the default development stack.
-    $licenseId = (docker exec drm-postgres-1 psql -U drm -d drm -tAc "select license_id from clip_grants where id='$grant'").Trim()
+    $licenseId = (docker exec ($env:DRM_POSTGRES_CONTAINER ?? "drm-postgres-1") psql -U drm -d drm -tAc "select license_id from clip_grants where id='$grant'").Trim()
     # bob made the item, so he may revoke. Revalidate() makes the add-in ask the server again now
     # instead of at its next renewal.
     node $helper call bob POST "api/license/$licenseId/revoke" | Out-Null

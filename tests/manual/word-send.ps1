@@ -36,44 +36,12 @@ function Send-Document($api) {
 
 function Test-Refused($state, $why) { if ($state -like "error:*$why*") { "PASS" } else { "FAIL: $state" } }
 
-# The agent closes its process to everyone but for termination, which Stop-Process asks too much for.
-Add-Type -Namespace RudrmTest -Name Kill -MemberDefinition @'
-[DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(int access, bool inherit, int id);
-[DllImport("kernel32.dll")] public static extern bool TerminateProcess(IntPtr process, uint code);
-[DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr handle);
-'@
-
-$key = "HKCU:\Software\RUDRM"
-$saved = @{}
-$cert = $null
-$agent = $null
+. (Join-Path $PSScriptRoot "office-agent.ps1")
+$setup = @{}
 $word = $null
+
 try {
-    # alice's certificate, for the agent to sign in with
-    $password = [guid]::NewGuid().ToString("N")
-    $pfx = Join-Path $out "alice.pfx"
-    # Git for Windows carries an openssl; PowerShell's PATH usually has none.
-    $openssl = (Get-Command openssl -ErrorAction SilentlyContinue).Source
-    if (-not $openssl) { $openssl = Join-Path (Split-Path (Split-Path (Get-Command git).Source)) "usr\bin\openssl.exe" }
-    & $openssl pkcs12 -export -in "$pki\web\users\alice.crt" -inkey "$pki\web\users\alice.key" -out $pfx -passout "pass:$password"
-    if ($LASTEXITCODE -ne 0) { throw "openssl couldn't make the .p12" }
-    $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password (ConvertTo-SecureString $password -AsPlainText -Force)
-    Remove-Item $pfx
-
-    if (-not (Test-Path $key)) { New-Item $key | Out-Null; $saved.__created = $true }
-    foreach ($name in "EnableTestAutomation", "TestAgentPath") {
-        $saved[$name] = (Get-ItemProperty $key -Name $name -ErrorAction SilentlyContinue).$name
-    }
-    New-ItemProperty $key -Name EnableTestAutomation -PropertyType DWord -Value 1 -Force | Out-Null
-    New-ItemProperty $key -Name TestAgentPath -PropertyType String -Value $agentExe -Force | Out-Null
-
-    $deviceId = (docker exec rudrm-test-postgres-1 psql -U drm -d drm -tAc "select id from devices where name like '%device-01%' limit 1").Trim()
-    $config = Join-Path $out "agent.json"
-    @{ deviceId = $deviceId; deviceKey = "$pki\pq\devices\device-01.key"; server = $Server; caBundle = "$pki\web\ca-bundle.pem" } |
-        ConvertTo-Json | Set-Content $config
-    $agent = Start-Process $agentExe -ArgumentList "pipe-server", "--config", $config, "--user", $alice, "--allow-any-client" `
-        -PassThru -WindowStyle Hidden -RedirectStandardError (Join-Path $out "agent.log")
-    Start-Sleep -Seconds 3
+    Start-RudrmTestAgent $setup $Server $out
 
     $word = New-Object -ComObject Word.Application
     $word.Visible = $true
@@ -178,19 +146,7 @@ finally {
         for ($i = 0; $i -lt 30 -and $wordPid -and (Get-Process -Id $wordPid -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
         if ($wordPid -and (Get-Process -Id $wordPid -ErrorAction SilentlyContinue)) { Stop-Process -Id $wordPid -Force }
     }
-    if ($agent -and -not $agent.HasExited) {
-        $handle = [RudrmTest.Kill]::OpenProcess(1, $false, $agent.Id)
-        [void][RudrmTest.Kill]::TerminateProcess($handle, 0)
-        [void][RudrmTest.Kill]::CloseHandle($handle)
-    }
-    if ($cert) { Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -DeleteKey }
-    if (Test-Path $key) {
-        foreach ($name in "EnableTestAutomation", "TestAgentPath") {
-            if ($null -ne $saved[$name]) { Set-ItemProperty $key -Name $name -Value $saved[$name] }
-            else { Remove-ItemProperty $key -Name $name -ErrorAction SilentlyContinue }
-        }
-        if ($saved.__created) { Remove-Item $key }
-    }
+    Stop-RudrmTestAgent $setup
 }
 $results.GetEnumerator() | ForEach-Object { "{0,-40} {1}" -f $_.Key, $_.Value }
 "artifacts: $out"

@@ -153,13 +153,13 @@ function ownRustfsDirs() {
  *    `up -d --wait` on a cold start can race a one-shot job exiting
  *    before nuxt-mtls reports healthy, so retry once - the second `up` is a no-op that simply waits again.
  */
-export function upTestStack() {
+export function upTestStack(opts) {
   ownRustfsDirs();
   try {
     // --build: Compose otherwise reuses an existing image, and the suites would test old server code.
-    compose(["up", "-d", "--build", "--wait", ...TEST_SERVICES]);
+    compose(["up", "-d", "--build", "--wait", ...TEST_SERVICES], opts);
   } catch {
-    compose(["up", "-d", "--wait", ...TEST_SERVICES]);
+    compose(["up", "-d", "--wait", ...TEST_SERVICES], opts);
   }
 }
 
@@ -276,7 +276,7 @@ function upByHand() {
   say("test PKI ...");
   say(ensureTestPki() ? "  built in pki/out-test" : "  reusing pki/out-test");
   say("building and starting the containers (minutes the first time) ...");
-  upTestStack();
+  upTestStack({ stdio: "inherit" }); // by hand, so show Docker's progress
   say("migrating and seeding ...");
   migrateAndSeed();
   say(`

@@ -53,8 +53,9 @@ beforeAll(() => {
   // The company CA's revocation list, with "gone" on it.
   mkdirSync(companyDir, { recursive: true });
   writeFileSync(join(work, "index.txt"), "");
+  // OpenSSL reads a backslash in a config file as an escape, so a Windows path needs forward slashes.
   writeFileSync(join(work, "ca.cnf"),
-    `[ca]\ndefault_ca=c\n[c]\ndatabase=${join(work, "index.txt")}\ndefault_md=sha256\ndefault_crl_days=2\n`);
+    `[ca]\ndefault_ca=c\n[c]\ndatabase=${join(work, "index.txt").replaceAll("\\", "/")}\ndefault_md=sha256\ndefault_crl_days=2\n`);
   const ca = ["ca", "-config", join(work, "ca.cnf"), "-cert", join(work, "Company CA.crt"), "-keyfile", join(work, "Company CA.key")];
   execFileSync("openssl", [...ca, "-revoke", join(work, "gone.crt")], { stdio: "pipe" });
   execFileSync("openssl", [...ca, "-gencrl", "-out", join(companyDir, "company.crl")], { stdio: "pipe" });
