@@ -2,5 +2,7 @@ node_modules
 .nuxt
 .output
 .env.keys*
+.env.key
+.env.local
 .git
 .kms
