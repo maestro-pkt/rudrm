@@ -100,6 +100,12 @@ describe("P9 cross-site requests (T-21)", () => {
     expect(shares()).toBe(0);
   });
 
+  it("P9-134 a percent-encoded path is checked like the plain one (T-60)", async () => {
+    const res = await http("bob", "POST", "/%61pi/share", shareBody(), { headers: { origin: "https://evil.example" } });
+    expectStatus(res, 403);
+    expect(shares()).toBe(0);
+  });
+
   it("P9-50 the app's own pages, rudrm-agent and reads still work", async () => {
     // Read-only requests aren't affected by a cross-site header.
     expectStatus(await http("bob", "GET", `/api/content/${item.id}`, undefined, { headers: { "sec-fetch-site": "cross-site" } }), 200);

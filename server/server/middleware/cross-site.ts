@@ -7,6 +7,7 @@
  * rudrm-agent/scripts send neither browser header and always JSON, so they pass.
  */
 import { createError, defineEventHandler, getRequestHeader } from "h3";
+import { requestPath } from "../utils/request-path.ts";
 
 // Cross-site request forgery (threat model T-21, 2026-12-12). The client
 // certificate is an ambient credential: the browser presents it to this
@@ -69,7 +70,7 @@ export function crossSiteReason(
  */
 export default defineEventHandler((event) => {
   const method = event.node.req.method ?? "GET";
-  const path = (event.node.req.url ?? "").split("?")[0];
+  const path = requestPath(event);
   const reason = crossSiteReason(method, path, {
     secFetchSite: getRequestHeader(event, "sec-fetch-site"),
     origin: getRequestHeader(event, "origin"),

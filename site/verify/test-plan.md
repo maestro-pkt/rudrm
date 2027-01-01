@@ -784,6 +784,7 @@ The add-in checks the agent, added 2026-12-13 (`office-addin/Rudrm.Office.Smoke`
 | P9-131 | Postgres and RustFS refuse plaintext from another container (automated, `p9-networks.test.ts`) |
 | P9-132 | The metrics port answers a scraper's certificate and nobody else (automated, `p9-networks.test.ts`) |
 | P9-133 | The server signs in to Postgres as `rudrm_app`, not the owner (automated, `p9-networks.test.ts`) |
+| P9-134 | A percent-encoded path (`/%61pi/share`) gets the same cross-site check as the plain one (automated, `p9-cross-site.test.ts`, `request-path.test.ts`) |
 
 **Known flaky check: T-03.** About 1 run in 3, the 2 MB upload in T-03 gets no answer and the test
 times out after 30 s. Reproduced with a plain Node client, with and without a client

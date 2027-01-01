@@ -8,6 +8,7 @@
  * process, like utils/events.ts; buckets are capped and refilled ones dropped.
  */
 import { createError, defineEventHandler, getRequestHeader, setResponseHeader } from "h3";
+import { requestPath } from "../utils/request-path.ts";
 import type { MtlsContext } from "./mtls";
 import { clientAddress } from "../utils/client-address";
 
@@ -162,7 +163,7 @@ export function take(key: string, limits: GroupLimits = RIGHTS, now = Date.now()
  */
 export default defineEventHandler((event) => {
   const method = event.node.req.method ?? "GET";
-  const path = (event.node.req.url ?? "").split("?")[0];
+  const path = requestPath(event);
   const declared = getRequestHeader(event, "content-length");
   const hit = limitsFor(method, path, declared === undefined ? undefined : Number(declared));
   const mtls = event.context.mtls as MtlsContext | undefined;

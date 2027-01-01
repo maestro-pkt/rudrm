@@ -6,6 +6,7 @@
  * (documents with embedded images). Answers 413/411 with the size.
  */
 import { createError, defineEventHandler, setResponseHeader } from "h3";
+import { requestPath } from "../utils/request-path.ts";
 
 // Request size limits (threat model T-03). h3's readBody buffers the whole
 // body with no cap, so before this a 200 MB POST to any route sat in memory
@@ -28,7 +29,7 @@ const LIMITS: Record<string, number> = { "POST /api/content": 48 * MB, "POST /ap
 export default defineEventHandler((event) => {
   const method = event.node.req.method ?? "GET";
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") return;
-  const path = (event.node.req.url ?? "").split("?")[0].replace(/\/+$/, "");
+  const path = requestPath(event).replace(/\/+$/, "");
   // A draft update can carry a picture.
   const draft = method === "POST" && /^\/api\/drafts\/[^/]+\/updates$/.test(path);
   const limit = draft ? 48 * MB : LIMITS[`${method} ${path}`] ?? DEFAULT_LIMIT;
