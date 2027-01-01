@@ -43,6 +43,9 @@ describe.skipIf(process.platform !== "win32")("Protect-Private", () => {
         icacls '${file}' /grant '*S-1-5-32-545:R' | Out-Null
         Protect-Private '${folder}'
         Protect-Private '${file}'
+        # A second run of setup finds them already closed.
+        Protect-Private '${folder}'
+        Protect-Private '${file}'
         Set-Content -LiteralPath '${join(folder, "after.key")}' -Value x
         "me=$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)"
         foreach ($p in '${folder}', '${join(folder, "before.key")}', '${join(folder, "after.key")}', '${file}') {

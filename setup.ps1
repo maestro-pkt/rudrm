@@ -278,7 +278,10 @@ function Protect-Private([string]$Path) {
         # SYSTEM and BA the Administrators group.
         $inside = if ($folder) { 'OICI' } else { '' }
         $acl.SetSecurityDescriptorSddlForm("D:P(A;$inside;FA;;;$me)(A;$inside;FA;;;SY)(A;$inside;FA;;;BA)", 'Access')
-        Set-Acl -LiteralPath $item.FullName -AclObject $acl
+        # Not Set-Acl: on a list that is already closed (a second run) it asks for SeSecurityPrivilege.
+        # This writes only what changed. Windows PowerShell has it as a method, PowerShell 7 doesn't.
+        if ($PSVersionTable.PSEdition -eq 'Core') { [IO.FileSystemAclExtensions]::SetAccessControl($item, $acl) }
+        else { $item.SetAccessControl($acl) }
         $top = $false
       } else {
         # /reset: exactly what the folder passes on, and nothing of its own.
