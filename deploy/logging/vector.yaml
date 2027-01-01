@@ -32,7 +32,8 @@ sources:
   # Silent when nuxt-mtls isn't running; the "server down" monitor notices the gap.
   server_metrics:
     type: prometheus_scrape
-    endpoints: ["http://nuxt-mtls:9464/metrics"]
+    endpoints: ["https://nuxt-mtls:9464/metrics"]
+    tls: { ca_file: /tls/metrics/ca.crt, crt_file: /tls/metrics/tls.crt, key_file: /tls/metrics/tls.key }
     scrape_interval_secs: 30
 
   # Not published; only audit-shipper posts here, over the compose network. A 200 means
@@ -42,6 +43,7 @@ sources:
   audit_in:
     type: http_server
     address: 0.0.0.0:8687
+    tls: { enabled: true, crt_file: /tls/audit/tls.crt, key_file: /tls/audit/tls.key }
     path: /audit
     strict_path: true
     method: POST

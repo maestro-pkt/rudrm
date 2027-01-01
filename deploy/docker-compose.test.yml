@@ -39,6 +39,9 @@ services:
       - ${PKI_DIR:?test.env must set PKI_DIR}:/pki:ro
       - ${SERVER_TLS_DIR:?test.env must set SERVER_TLS_DIR}:/tls:ro
       - ${CLASSICAL_TRUST_DIR:?test.env must set CLASSICAL_TRUST_DIR}:/trust:ro
+      - ${DRM_DATA_DIR:-./data}/internal_certs/db-client:/internal-tls/db:ro
+      - ${DRM_DATA_DIR:-./data}/internal_certs/store-client:/internal-tls/store:ro
+      - ${DRM_DATA_DIR:-./data}/internal_certs/metrics:/internal-tls/metrics:ro
       - ${DRM_DATA_DIR:-./data}/test_kms:/app/.kms
       # Server integration coverage: Node writes V8 coverage JSON here when
       # this service stops; deploy/ci/coverage-badge.mjs's header and ci.yml
@@ -93,6 +96,7 @@ services:
 
   # Takes the invitation mails and prints them; nothing leaves the machine.
   mailsink:
+    networks: [front]
     image: node:24-bookworm-slim
     command: ['node', '/mail-sink.mjs']
     volumes:

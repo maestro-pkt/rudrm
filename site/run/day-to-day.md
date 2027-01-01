@@ -22,7 +22,7 @@ fingerprint has changed.
 - Every CA key is on disk unencrypted.
 - The database and object store passwords in `deploy/local*.env` are published. `setup.ps1` generates
   its own ([Database and object store passwords](/configure/settings#database-and-object-store-passwords)).
-  They aren't published to the host, but anything on the compose network can reach them.
+  They aren't published to the host, but a container on the same Compose network can use them.
 - Device keys are PEM files.
 
 Use dev on a trusted machine only.

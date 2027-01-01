@@ -109,6 +109,35 @@ Then the time window (`utils/extensions.ts`), then the tier's rules (the `polici
 
 More in [Authentication and cryptography](/guide/crypto).
 
+## Networks between the containers
+
+In the Compose stack every tier has its own network, so a container reaches only the services it shares
+one with. The front door, for example, can't resolve the database. `deploy/tls/make-internal-certs.sh`
+makes the certificates, with a separate CA for each link.
+
+```mermaid
+flowchart LR
+  proxy["proxy"] -- "front: passes TLS through" --> app["server (nuxt-mtls)"]
+  proxy -- "front" --> dash["OpenSearch Dashboards"]
+  app -- "db: TLS + password, rudrm_app" --> pg[("Postgres")]
+  app -- "store: TLS + storage key" --> s3[("RustFS")]
+  app -- "keys: mTLS" --> kms["OpenBao or KMIP server"]
+  kms -. "db: TLS, OpenBao only" .-> pg
+  shipper["audit-shipper"] -- "db: TLS + password" --> pg
+  shipper -- "audit: TLS + password" --> vector["Vector"]
+  vector -- "metrics: mTLS" --> app
+  prom["Prometheus"] -- "metrics: mTLS" --> app
+  vector -- "search: TLS + password" --> os[("OpenSearch")]
+  dash -- "search" --> os
+  exporter["postgres-exporter"] -- "db: TLS + password" --> pg
+  prom -- "monitoring" --> exporter
+  grafana["Grafana"] -- "monitoring" --> prom
+```
+
+Still inside one trust boundary: whoever controls the Docker host controls all of it, Vector reads
+container logs through the Docker socket, and the traffic from Grafana to Prometheus and from
+Prometheus to postgres-exporter is plain HTTP (statistics only).
+
 ## What every request passes through
 
 `server.mjs` accepts the TLS connection and asks for a client certificate. It does not reject bad ones itself, so that the application can answer a proper 401. Nitro then runs `server/server/middleware/` in file-name order:

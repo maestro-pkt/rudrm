@@ -46,6 +46,8 @@ x-limits: &limits
   SMTP_URL:
   MAIL_FROM:
   RUDRM_PUBLIC_URL:
+  SERVICE_RATE_BURST:
+  SERVICE_RATE_PER_MIN:
   INVITE_DAYS:
   INVITE_RATE_BURST:
   INVITE_RATE_PER_MIN:
@@ -53,10 +55,22 @@ x-limits: &limits
   METRICS_HOST:
   BASE_FONT_PATH:
 
+# One network per tier (threat model T-37): a container reaches only the services it shares one with.
+networks:
+  front: # proxy -> server, OpenSearch Dashboards
+  db: # Postgres and its clients
+  store: # object store and the server
+  keys: # key server and the server
+  audit: # audit shipper -> Vector
+  metrics: # server's metrics port and its scrapers
+  search: # OpenSearch
+  monitoring: # Prometheus, Grafana, postgres-exporter
+
 services:
   # The development server, for everyday work on pages and routes: plain HTTP, live reload, no client
   # certificates. nuxt-mtls below is the real one.
   nuxt:
+    networks: [db, store]
     build:
       context: ../server
       dockerfile: Dockerfile
@@ -71,6 +85,11 @@ services:
       <<: *limits
       # These win over server/.env, so deploy/.env is the one place the passwords live.
       DATABASE_URL: postgresql://drm:${POSTGRES_PASSWORD}@postgres:5432/drm
+      S3_ENDPOINT: ${S3_ENDPOINT:-https://rustfs:9000}
+      # Trust for the internal links: the database (server/db/index.ts) and the object store.
+      # Empty (DATABASE_CA= in deploy/.env) for an outside database with a publicly issued certificate.
+      DATABASE_CA: ${DATABASE_CA-/internal-tls/db/ca.crt}
+      NODE_EXTRA_CA_CERTS: /internal-tls/store/ca.crt
       S3_ACCESS_KEY: rudrm-app
       S3_SECRET_KEY: ${S3_SECRET_KEY}
     command: ['sh', '-c', 'sha256sum package-lock.json | cmp -s - node_modules/.rudrm-lock || { npm ci && sha256sum package-lock.json > node_modules/.rudrm-lock; } && npm run dev']
@@ -78,15 +97,40 @@ services:
       - ../server:/app
       - ${DRM_DATA_DIR:-./data}/nuxt_node_modules:/app/node_modules
       - ${DRM_DATA_DIR:-./data}/nuxt_cache:/app/.nuxt
+      - ${DRM_DATA_DIR:-./data}/internal_certs/db-client:/internal-tls/db:ro
+      - ${DRM_DATA_DIR:-./data}/internal_certs/store-client:/internal-tls/store:ro
     depends_on:
       postgres-init:
         condition: service_completed_successfully
       rustfs-init:
         condition: service_completed_successfully
 
+  # One-shot: the certificates for TLS between the containers (tls/make-internal-certs.sh).
+  internal-certs:
+    image: alpine/openssl:latest
+    network_mode: none
+    entrypoint: ['sh', '/make-internal-certs.sh']
+    volumes:
+      - ./tls/make-internal-certs.sh:/make-internal-certs.sh:ro
+      - ${DRM_DATA_DIR:-./data}/internal_certs:/certs
+    restart: 'no'
+
   # The database: people, items' metadata, rights and the audit log. Never the content itself.
   postgres:
+    networks: [db]
     image: postgres:17-alpine
+    # TLS only from other containers (postgres/pg_hba.conf). The key is copied because Postgres wants
+    # to own it, which a bind mount can't promise.
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        mkdir -p /tmp/tls && cp /tls/tls.crt /tls/tls.key /tmp/tls/ && chown -R postgres /tmp/tls &&
+        chmod 600 /tmp/tls/tls.key && exec docker-entrypoint.sh postgres -c ssl=on
+        -c ssl_cert_file=/tmp/tls/tls.crt -c ssl_key_file=/tmp/tls/tls.key -c hba_file=/etc/rudrm/pg_hba.conf
+    depends_on:
+      internal-certs:
+        condition: service_completed_successfully
     environment:
       POSTGRES_USER: drm
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?not set in deploy/.env - run setup.ps1, or copy the line from deploy/local.env}
@@ -96,6 +140,8 @@ services:
     # network. For host tools add docker-compose.debug.yml.
     volumes:
       - ${DRM_DATA_DIR:-./data}/postgres_data:/var/lib/postgresql/data
+      - ./postgres/pg_hba.conf:/etc/rudrm/pg_hba.conf:ro
+      - ${DRM_DATA_DIR:-./data}/internal_certs/postgres:/tls:ro
     healthcheck:
       # Over TCP: on first start a temporary server answers on the socket only, then goes away.
       test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U drm -d drm']
@@ -117,6 +163,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?not set in deploy/.env - run setup.ps1, or copy the line from deploy/local.env}
       AUDIT_DB_PASSWORD: ${AUDIT_DB_PASSWORD:?not set in deploy/.env - run setup.ps1, or copy the line from deploy/local.env}
       METRICS_DB_PASSWORD: ${METRICS_DB_PASSWORD:?not set in deploy/.env - run setup.ps1, or copy the line from deploy/local.env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-}
       OPENBAO_DB_PASSWORD: ${OPENBAO_DB_PASSWORD:-}
     volumes:
       - ./postgres/init-roles.sh:/init-roles.sh:ro
@@ -126,13 +173,18 @@ services:
   # RustFS in place of MinIO - same S3 API, so `mc` and the app's S3 client
   # work unmodified against it.
   rustfs:
+    networks: [store]
     image: rustfs/rustfs:latest
+    depends_on:
+      internal-certs:
+        condition: service_completed_successfully
     environment:
       RUSTFS_VOLUMES: /data
       RUSTFS_ADDRESS: 0.0.0.0:9000
       RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
       RUSTFS_CONSOLE_ENABLE: 'true'
       RUSTFS_CONSOLE_CORS_ALLOWED_ORIGINS: '*'
+      RUSTFS_TLS_PATH: /tls
       RUSTFS_ACCESS_KEY: rudrm-root
       RUSTFS_SECRET_KEY: ${RUSTFS_ROOT_PASSWORD:?not set in deploy/.env - run setup.ps1, or copy the line from deploy/local.env}
     # Not published (S3 API :9000, console :9001); docker-compose.debug.yml
@@ -140,14 +192,16 @@ services:
     volumes:
       - ${DRM_DATA_DIR:-./data}/rustfs_data:/data
       - ${DRM_DATA_DIR:-./data}/rustfs_logs:/logs
+      - ${DRM_DATA_DIR:-./data}/internal_certs/rustfs:/tls:ro
     healthcheck:
-      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:9000/health/ready']
+      test: ['CMD', 'curl', '-fsS', '--cacert', '/tls/ca.crt', 'https://rustfs:9000/health/ready']
       interval: 5s
       timeout: 5s
       retries: 10
 
   # Bucket and the server's bucket-only key; rc is RustFS's own client.
   rustfs-init:
+    networks: [store]
     image: rustfs/rc:latest
     depends_on:
       rustfs:
@@ -158,6 +212,7 @@ services:
       S3_ACCESS_KEY: rudrm-app
       S3_SECRET_KEY: ${S3_SECRET_KEY:?not set in deploy/.env - run setup.ps1, or copy the line from deploy/local.env}
     volumes:
+      - ${DRM_DATA_DIR:-./data}/internal_certs/store-client:/store-ca:ro
       - ./rustfs/init.sh:/init.sh:ro
     entrypoint: ['sh', '/init.sh']
 
@@ -168,6 +223,7 @@ services:
   # The plain `nuxt` service above stays plain HTTP for everyday UI work;
   # this one is specifically for testing/using mTLS.
   nuxt-mtls:
+    networks: [front, db, store, keys, metrics]
     build:
       context: ../server
       dockerfile: Dockerfile
@@ -178,8 +234,15 @@ services:
       <<: *limits
       # These win over server/.env, so deploy/.env is the one place the passwords live.
       # With OpenBao, SERVER_DATABASE_URL names an account without a password: the server asks
-      # OpenBao for it (server/db/index.ts), and never holds the owner's.
-      DATABASE_URL: ${SERVER_DATABASE_URL:-postgresql://drm:${POSTGRES_PASSWORD}@postgres:5432/drm}
+      # OpenBao for it (server/db/index.ts). Otherwise (KMIP, file keys) it is APP_DB_PASSWORD's account,
+      # rudrm_app either way: rows only, audit log append-only. Never the owner.
+      DATABASE_URL: ${SERVER_DATABASE_URL:-postgresql://rudrm_app:${APP_DB_PASSWORD:?not set in deploy/.env - run setup.ps1, or copy the line from deploy/local.env}@postgres:5432/drm}
+      S3_ENDPOINT: ${S3_ENDPOINT:-https://rustfs:9000}
+      # Trust for the internal links: the database (server/db/index.ts) and the object store.
+      # Empty (DATABASE_CA= in deploy/.env) for an outside database with a publicly issued certificate.
+      DATABASE_CA: ${DATABASE_CA-/internal-tls/db/ca.crt}
+      NODE_EXTRA_CA_CERTS: /internal-tls/store/ca.crt
+      METRICS_TLS_DIR: /internal-tls/metrics
       S3_ACCESS_KEY: rudrm-app
       S3_SECRET_KEY: ${S3_SECRET_KEY}
       PKI_OUT: /pki
@@ -228,6 +291,9 @@ services:
       OPENBAO_CA: /openbao-certs/ca-bundle.pem
       OPENBAO_LICENSE_CERT: /openbao-state/license-signing.crt
     volumes:
+      - ${DRM_DATA_DIR:-./data}/internal_certs/db-client:/internal-tls/db:ro
+      - ${DRM_DATA_DIR:-./data}/internal_certs/store-client:/internal-tls/store:ro
+      - ${DRM_DATA_DIR:-./data}/internal_certs/metrics:/internal-tls/metrics:ro
       - ../server:/app
       # Read-only: the server can't change its own source, nor the migrations that `migrate` runs
       # as the database owner.
@@ -272,6 +338,7 @@ services:
 
   # Applies pending migrations as the database owner:  docker compose run --rm migrate
   migrate:
+    networks: [db]
     build:
       context: ../server
       # Copies only the two package files, which the server mounts read-only. `COPY . .` would take
@@ -285,8 +352,9 @@ services:
     # The image's own drizzle-kit, not the node_modules the server can write to.
     command: ['node', 'node_modules/drizzle-kit/bin.cjs', 'migrate', '--config', 'drizzle.config.ts']
     environment:
-      DATABASE_URL: postgresql://drm:${POSTGRES_PASSWORD}@postgres:5432/drm
+      DATABASE_URL: postgresql://drm:${POSTGRES_PASSWORD}@postgres:5432/drm?sslmode=verify-full&sslrootcert=/internal-tls/db/ca.crt
     volumes:
+      - ${DRM_DATA_DIR:-./data}/internal_certs/db-client:/internal-tls/db:ro
       - ../server/drizzle:/app/drizzle:ro
       - ../server/drizzle.config.ts:/app/drizzle.config.ts:ro
     depends_on:
@@ -304,12 +372,19 @@ services:
   # metric percentiles OpenSearch can't (Vector stores a histogram's count and sum, not its
   # buckets) and Postgres internals. The two alert sets overlap; see site/monitor/metrics.md.
   audit-shipper:
-    image: postgres:17-alpine
+    networks: [db, audit]
+    # postgres:17-alpine plus curl, which checks Vector's certificate (the image's wget doesn't).
+    build:
+      context: ./logging
+      dockerfile: shipper.Dockerfile
     profiles: ['opensearch']
     entrypoint: ['sh', '/ship.sh']
     environment:
       PGHOST: postgres
       PGUSER: rudrm_audit
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /db-ca/ca.crt
+      SHIP_CA: /audit-ca/ca.crt
       PGPASSWORD: ${AUDIT_DB_PASSWORD}
       PGDATABASE: drm
       # Shared with vector; dev default - set your own for anything shared.
@@ -317,6 +392,8 @@ services:
     volumes:
       - ./logging/audit-shipper.sh:/ship.sh:ro
       - ${DRM_DATA_DIR:-./data}/audit_shipper_state:/state
+      - ${DRM_DATA_DIR:-./data}/internal_certs/db-client:/db-ca:ro
+      - ${DRM_DATA_DIR:-./data}/internal_certs/audit-shipper:/audit-ca:ro
     depends_on:
       postgres-init:
         condition: service_completed_successfully
@@ -324,6 +401,7 @@ services:
 
   # The collector: takes in logs, metrics and audit events and passes them to OpenSearch.
   vector:
+    networks: [audit, metrics, search]
     image: timberio/vector:0.63.0-alpine
     profiles: ['opensearch']
     entrypoint: ['sh', '/etc/vector/entrypoint.sh']
@@ -334,10 +412,14 @@ services:
     volumes:
       - ./logging/vector.yaml:/etc/vector/vector.yaml:ro
       - ./logging/vector-entrypoint.sh:/etc/vector/entrypoint.sh:ro
+      - ${DRM_DATA_DIR:-./data}/internal_certs/vector:/tls/audit:ro
+      - ${DRM_DATA_DIR:-./data}/internal_certs/scrape-vector:/tls/metrics:ro
       # Reads container logs through the Docker API; dev only (see vector.yaml).
       - /var/run/docker.sock:/var/run/docker.sock:ro
     mem_limit: 256m
     depends_on:
+      internal-certs:
+        condition: service_completed_successfully
       # Its user exists only once the setup job has run.
       opensearch-init:
         condition: service_completed_successfully
@@ -346,6 +428,7 @@ services:
 
   # The searchable store for logs, metrics and a copy of the audit log. Postgres keeps the original.
   opensearch:
+    networks: [search]
     image: opensearchproject/opensearch:3.10.1
     profiles: ['opensearch']
     environment:
@@ -372,6 +455,7 @@ services:
 
   # The web pages for searching and charting what OpenSearch holds.
   opensearch-dashboards:
+    networks: [front, search]
     image: opensearchproject/opensearch-dashboards:3.10.0
     profiles: ['opensearch']
     environment:
@@ -388,6 +472,7 @@ services:
 
   # One-shot: creates the indices, Vector's user, the alerts and the dashboards (init.sh).
   opensearch-init:
+    networks: [search]
     image: curlimages/curl:latest
     profiles: ['opensearch']
     entrypoint: ['sh', '/init/init.sh']
@@ -409,14 +494,19 @@ services:
   # 127.0.0.1 (3300, or GRAFANA_HOST_PORT if taken). Restored 2026-12-23 after the 2026-12-12
   # removal for an OpenSearch-only stack: percentiles and Postgres metrics were the gap.
   prometheus:
+    networks: [metrics, monitoring]
     image: prom/prometheus:latest
     profiles: ['monitoring']
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.retention.time=15d
+    depends_on:
+      internal-certs:
+        condition: service_completed_successfully
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ${DRM_DATA_DIR:-./data}/internal_certs/scrape-prometheus:/etc/prometheus/tls:ro
       - ${DRM_DATA_DIR:-./data}/prometheus_data:/prometheus
     mem_limit: 512m
     restart: unless-stopped
@@ -425,10 +515,13 @@ services:
 
   # Turns Postgres's own statistics into metrics Prometheus can read.
   postgres-exporter:
+    networks: [db, monitoring]
+    volumes:
+      - ${DRM_DATA_DIR:-./data}/internal_certs/db-client:/db-ca:ro
     image: prometheuscommunity/postgres-exporter:latest
     profiles: ['monitoring']
     environment:
-      DATA_SOURCE_NAME: postgresql://rudrm_metrics:${METRICS_DB_PASSWORD}@postgres:5432/drm?sslmode=disable
+      DATA_SOURCE_NAME: postgresql://rudrm_metrics:${METRICS_DB_PASSWORD}@postgres:5432/drm?sslmode=verify-full&sslrootcert=/db-ca/ca.crt
     depends_on:
       postgres-init:
         condition: service_completed_successfully
@@ -436,6 +529,7 @@ services:
 
   # The web pages for the Prometheus metrics.
   grafana:
+    networks: [monitoring]
     image: grafana/grafana:latest
     profiles: ['monitoring']
     environment:
@@ -464,6 +558,7 @@ services:
   # to serve other machines, and PROXY_HOST_PORT if 443 is taken.
   # The app's own ports (8443 mTLS, 3000 dev) are not published; docker-compose.debug.yml does.
   proxy:
+    networks: [front]
     image: nginx:1.29.8-alpine
     volumes:
       - ./proxy/nginx.conf.template:/etc/nginx/templates/nginx.conf.template:ro
@@ -489,6 +584,7 @@ services:
   #
   # One-shot: the certificates for the link between the server and the KMS.
   kms-certs:
+    network_mode: none
     image: alpine/openssl:latest
     profiles: ['kms']
     entrypoint: ['sh', '/make-kms-certs.sh', 'tls']
@@ -499,6 +595,7 @@ services:
 
   # The KMS itself.
   kms:
+    networks: [keys]
     image: ghcr.io/cosmian/kms:5.30.0
     profiles: ['kms']
     environment:
@@ -538,6 +635,7 @@ services:
 
   # One-shot: creates the two keys in the KMS.
   kms-init:
+    networks: [keys]
     image: ghcr.io/cosmian/kms:5.30.0
     profiles: ['kms']
     entrypoint: ['bash', '/kms-init.sh']
@@ -552,6 +650,7 @@ services:
 
   # One-shot: has the PQ CA certify the license-signing key.
   kms-license-cert:
+    network_mode: none
     image: alpine/openssl:latest
     profiles: ['kms']
     entrypoint: ['sh', '/make-kms-certs.sh', 'license']
@@ -571,6 +670,7 @@ services:
   #
   # One-shot: the certificates for the link between the server and OpenBao.
   openbao-certs:
+    network_mode: none
     image: alpine/openssl:latest
     profiles: ['openbao']
     entrypoint: ['sh', '/make-kms-certs.sh', 'tls']
@@ -583,6 +683,7 @@ services:
 
   # One-shot: makes the key OpenBao unseals itself with.
   openbao-keys:
+    network_mode: none
     image: alpine/openssl:latest
     profiles: ['openbao']
     entrypoint: ['sh', '/make-unseal-key.sh']
@@ -595,6 +696,7 @@ services:
 
   # OpenBao itself. "Sealed" means its data is still locked; it opens it at start with that key.
   openbao:
+    networks: [keys, db]
     image: ghcr.io/openbao/openbao:2.7.3
     profiles: ['openbao']
     command: ['bao', 'server', '-config=/openbao/config/openbao.hcl']
@@ -604,6 +706,7 @@ services:
       - ./openbao/openbao.hcl:/openbao/config/openbao.hcl:ro
       - ${DRM_DATA_DIR:-./data}/openbao_certs:/certs:ro
       - ${DRM_DATA_DIR:-./data}/openbao_data:/openbao/file
+      - ${DRM_DATA_DIR:-./data}/internal_certs/db-client:/db-ca:ro
       - ${RUDRM_KEYS_DIR:-./keys}/openbao/unseal:/openbao/unseal:ro
     healthcheck:
       # 0 unsealed, 2 sealed: both mean it's up (openbao-init initializes or moves a sealed one).
@@ -647,6 +750,7 @@ services:
 
   # One-shot: has the PQ CA certify the license-signing key.
   openbao-license-cert:
+    network_mode: none
     image: alpine/openssl:latest
     profiles: ['openbao']
     entrypoint: ['sh', '/make-kms-certs.sh', 'license']

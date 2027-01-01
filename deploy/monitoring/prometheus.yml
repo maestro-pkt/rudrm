@@ -11,8 +11,13 @@ rule_files:
 
 scrape_configs:
   # The RUDRM server's own metrics (server/utils/metrics.ts), served by
-  # server.mjs on plain HTTP :9464 - not the mTLS port.
+  # server.mjs on :9464 over mutual TLS - not the port people use.
   - job_name: rudrm
+    scheme: https
+    tls_config:
+      ca_file: /etc/prometheus/tls/ca.crt
+      cert_file: /etc/prometheus/tls/tls.crt
+      key_file: /etc/prometheus/tls/tls.key
     static_configs:
       - targets: ["nuxt-mtls:9464"]
 

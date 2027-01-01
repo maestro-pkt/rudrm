@@ -12,7 +12,7 @@
  * don't validate ML-DSA leaves); only X25519MLKEM768 KEX by default
  * (TLS_ALLOW_CLASSICAL_KEX=1 re-allows X25519 for debugging). Also serves the
  * PROXY-protocol listener (real client address for rate limits) and the
- * plain-HTTP Prometheus metrics port (METRICS_PORT, default 9464, 0 = off).
+ * Prometheus metrics port (METRICS_PORT, default 9464, 0 = off; mutual TLS with METRICS_TLS_DIR).
  */
 import { createServer } from "node:https";
 import { readFileSync, existsSync } from "node:fs";
@@ -186,20 +186,33 @@ if (proxyPort > 0) {
   });
 }
 
-// Prometheus metrics (server/utils/metrics.ts) on their own plain-HTTP port,
+// Prometheus metrics (server/utils/metrics.ts) on their own port,
 // not on the mTLS listener: a scraper has no person's certificate, and the
 // metrics carry no personal or content data. Keep this port off the public
 // network (only docker-compose.debug.yml publishes it, on 127.0.0.1). METRICS_PORT=0 turns it off.
+// With METRICS_TLS_DIR (tls.crt, tls.key, ca.crt; Compose sets it) only a client with a certificate
+// from that CA gets an answer. Without it the port is plain HTTP.
 const metricsPort = Number(process.env.METRICS_PORT ?? 9464);
 if (metricsPort > 0) {
-  const { createServer: createHttpServer } = await import("node:http");
-  createHttpServer(async (req, res) => {
+  const dir = process.env.METRICS_TLS_DIR;
+  const { createServer: createMetricsServer } = await import(dir ? "node:https" : "node:http");
+  const options = dir
+    ? {
+        cert: readFileSync(join(dir, "tls.crt")),
+        key: readFileSync(join(dir, "tls.key")),
+        ca: readFileSync(join(dir, "ca.crt")),
+        requestCert: true,
+        rejectUnauthorized: true,
+      }
+    : {};
+  const scheme = dir ? "https" : "http";
+  createMetricsServer(options, async (req, res) => {
     // Set by the app, which is bundled separately (utils/metrics.ts).
     const m = globalThis.__rudrmMetrics;
     if (req.method !== "GET" || req.url !== "/metrics") return res.writeHead(404).end();
     if (!m) return res.writeHead(503).end("metrics not ready\n");
     res.writeHead(200, { "content-type": m.registry.contentType }).end(await m.registry.metrics());
   }).listen(metricsPort, process.env.METRICS_HOST ?? "0.0.0.0", () => {
-    console.log(`RUDRM metrics on http://${process.env.METRICS_HOST ?? "0.0.0.0"}:${metricsPort}/metrics`);
+    console.log(`RUDRM metrics on ${scheme}://${process.env.METRICS_HOST ?? "0.0.0.0"}:${metricsPort}/metrics`);
   });
 }

@@ -5,18 +5,23 @@
  * `db` (utils/*, api/*); transactions passed around as the Tx type in
  * utils/audit.ts come from here. Pool size/SSL are pg defaults by design.
  *
+ * DATABASE_CA (Compose sets it) is the CA file of the database's certificate: the connection is then
+ * TLS, and the certificate and host name are checked.
+ *
  * With an account and no password in DATABASE_URL and OpenBao configured (deploy/local-openbao.env),
  * each new connection asks OpenBao for the password it last set. Open connections survive a change.
  *
  * Called by: nearly every API route and server util, db/seed.ts and db/rewrap-keys.ts. Importing it
  * creates the pool but connects to nothing until the first query.
  */
+import { readFileSync } from "node:fs";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Client, Pool, type PoolClient } from "pg";
 import { openbaoConfigured, openbaoDatabasePassword, openbaoRotateDatabasePassword } from "../utils/openbao.ts";
 import * as schema from "./schema.ts";
 
 const url = process.env.DATABASE_URL ? new URL(process.env.DATABASE_URL) : undefined;
+const ca = process.env.DATABASE_CA ? readFileSync(process.env.DATABASE_CA, "utf8") : undefined;
 /**
  * Whether passwords come from OpenBao: DATABASE_URL names a user without one, and OpenBao is
  * configured.
@@ -30,7 +35,7 @@ const account = fromOpenbao
       port: Number(url!.port || 5432),
       user: decodeURIComponent(url!.username),
       database: decodeURIComponent(url!.pathname.slice(1)),
-      ssl: !["disable", null].includes(url!.searchParams.get("sslmode")),
+      ssl: ca ? { ca } : !["disable", null].includes(url!.searchParams.get("sslmode")),
     }
   : undefined;
 
@@ -102,7 +107,11 @@ class OpenbaoClient extends Client {
   }
 }
 
-const pool = new Pool(account ? { ...account, Client: OpenbaoClient as unknown as new () => PoolClient } : { connectionString: process.env.DATABASE_URL });
+const pool = new Pool(
+  account
+    ? { ...account, Client: OpenbaoClient as unknown as new () => PoolClient }
+    : { connectionString: process.env.DATABASE_URL, ...(ca && { ssl: { ca } }) },
+);
 
 /** The shared Drizzle client (pool created once at startup). */
 export const db = drizzle(pool, { schema });

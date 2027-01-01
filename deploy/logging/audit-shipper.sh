@@ -31,8 +31,9 @@ set -eu
 
 STATE=/state/last-id
 INTERVAL="${SHIP_INTERVAL:-2}"
-TARGET="${SHIP_URL:-http://vector:8687/audit}"
-# busybox wget won't send credentials from the URL unless challenged, so send the header.
+TARGET="${SHIP_URL:-https://vector:8687/audit}"
+: "${SHIP_CA:?the CA of the audit link}"
+# Vector's audit input takes this password.
 AUTH="Authorization: Basic $(printf 'audit-shipper:%s' "$AUDIT_SHIP_TOKEN" | base64 | tr -d '\n')"
 BATCH="${SHIP_BATCH:-500}"
 mkdir -p "$(dirname "$STATE")"
@@ -70,6 +71,7 @@ select json_build_object(
   'reason', a.detail->>'reason',
   'action', a.detail->>'action',
   'clean', a.detail->>'clean' = 'true',
+  'service_id', a.detail->>'serviceId',
   'waited_seconds', (a.detail->>'waitedSeconds')::int,
   'segment_count', (a.detail->>'segmentCount')::int,
   'chain_ok', a.prev_hash = coalesce(
@@ -88,8 +90,8 @@ SQL
 
   if [ -n "$out" ]; then
     printf '%s\n' "$out" > /tmp/batch
-    # -T: Vector answers only once OpenSearch has the batch, so bound the wait.
-    if ! wget -q -T 60 -O /dev/null --header 'Content-Type: application/x-ndjson' --header "$AUTH" --post-file=/tmp/batch "$TARGET"; then
+    # -m: Vector answers only once OpenSearch has the batch, so bound the wait.
+    if ! curl -fsS -m 60 -o /dev/null --cacert "$SHIP_CA" -H 'Content-Type: application/x-ndjson' -H "$AUTH" --data-binary @/tmp/batch "$TARGET"; then
       echo "audit-shipper: $TARGET refused or unreachable, retrying after id $last" >&2
       sleep 5
       continue

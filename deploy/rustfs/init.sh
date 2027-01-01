@@ -19,7 +19,7 @@ E2
 
 # rc is RustFS's command-line client. Give the server a short name with the root login, then make the
 # bucket, the policy and the user, and tie the last two together.
-rc alias set store http://rustfs:9000 "$RUSTFS_ROOT_USER" "$RUSTFS_ROOT_PASSWORD"
+rc alias set --ca-bundle /store-ca/ca.crt store https://rustfs:9000 "$RUSTFS_ROOT_USER" "$RUSTFS_ROOT_PASSWORD"
 rc mb --ignore-existing store/drm-content
 rc admin policy create store rudrm-content /tmp/policy.json
 rc admin user add store "$S3_ACCESS_KEY" "$S3_SECRET_KEY"

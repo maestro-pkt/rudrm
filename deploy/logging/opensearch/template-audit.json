@@ -21,6 +21,7 @@
         "via":           { "type": "keyword" },
         "action":        { "type": "keyword" },
         "clean":         { "type": "boolean" },
+        "service_id":    { "type": "keyword" },
         "waited_seconds": { "type": "long" },
         "reason":        { "type": "keyword" },
         "segment_count": { "type": "integer" },

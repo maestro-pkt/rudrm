@@ -39,6 +39,14 @@ env -u COMPOSE_PROJECT_NAME "$pki" cert renew "$proxy/admin.crt" "$proxy/admin.k
 # nginx reads certificates only at start or reload. A reload doesn't cut open connections.
 docker compose exec -T proxy nginx -s reload
 
+# The links between the containers (tls/make-internal-certs.sh): reissued within 30 days of expiry. The
+# services read their certificates at start, so a new set means a restart.
+out=$(docker compose run --rm -T internal-certs)
+printf '%s\n' "$out"
+if printf '%s\n' "$out" | grep -q 'issued the'; then
+  docker compose up -d --force-recreate
+fi
+
 # The key servers are optional: handle only the ones that are running.
 running=$(docker compose ps --status running --services)
 for backend in kms openbao; do

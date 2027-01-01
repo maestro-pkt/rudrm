@@ -436,9 +436,9 @@ describe("P8 delete content (DELETE /api/content/:id)", () => {
     // The encrypted blob itself is gone from RustFS.
     expect(() =>
       execFileSync("docker", [
-        "run", "--rm", "--network", CONTAINERS.network,
+        "run", "--rm", "--network", CONTAINERS.network("store"),
         ...s3RootEnv(),
-        "amazon/aws-cli", "--endpoint-url", "http://rustfs:9000",
+        "amazon/aws-cli", "--endpoint-url", "https://rustfs:9000",
         "s3api", "head-object", "--bucket", "drm-content", "--key", `content/${item.id}/segments/0`,
       ], { encoding: "utf8", env: { ...process.env, MSYS_NO_PATHCONV: "1" } }),
     ).toThrow();

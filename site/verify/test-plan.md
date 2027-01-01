@@ -780,6 +780,10 @@ The add-in checks the agent, added 2026-12-13 (`office-addin/Rudrm.Office.Smoke`
 | P9-127 | Dashboards -> "RUDRM - Usage" opens with no panel errors; after a share, a Word clip, a print and a new annotation, each of those tiles goes up (by hand) |
 | P9-128 | A refused open or print request writes one `access.refused` row per 10 minutes, naming the person and item (automated, `p9-refusals.test.ts`) |
 | P9-129 | A print or extension decision records how long the owner took (automated for print, `p9-refusals.test.ts`) |
+| P9-130 | The front door can't resolve the database or the object store (automated, `p9-networks.test.ts`) |
+| P9-131 | Postgres and RustFS refuse plaintext from another container (automated, `p9-networks.test.ts`) |
+| P9-132 | The metrics port answers a scraper's certificate and nobody else (automated, `p9-networks.test.ts`) |
+| P9-133 | The server signs in to Postgres as `rudrm_app`, not the owner (automated, `p9-networks.test.ts`) |
 
 **Known flaky check: T-03.** About 1 run in 3, the 2 MB upload in T-03 gets no answer and the test
 times out after 30 s. Reproduced with a plain Node client, with and without a client
@@ -1153,4 +1157,34 @@ How to use it: [Scripts](/reference/scripting), [MCP server](/reference/mcp). Th
 | P23-66 | Invite from an item's page; cancel under **Admin** | `npm run test:e2e` |
 | P23-67 | By hand: an invitation through your real mail server | It arrives, and the link opens RUDRM |
 | P23-58 | By hand, on Windows: an email clip of a replaced item (version 2) opens in Outlook with the current add-in and agent | It shows the new text |
+
+## Phase 24 - Send to RUDRM in Word
+
+How to use it: the **Send to RUDRM** button on Word's RUDRM tab (`office-addin/README.md`). Threat
+model T-59. Windows only. The converter and the button are also unit tests
+(`dotnet test office-addin/Rudrm.Office.Tests` and `Rudrm.Office.AddIns.Tests`), and the agent's
+request is one (`cargo test submit`).
+
+| ID | Check | How |
+|---|---|---|
+| P24-01 | A document with each supported format arrives as a held item; after **Release**, the viewer shows it | `tests/manual/word-send.ps1` (passed 2026-12-31); look at it in the viewer by hand |
+| P24-02 | The item has no recipients, and nobody but the sender can open it before release | `word-send.ps1` (passed 2026-12-31) |
+| P24-03 | A document holding a RUDRM clip region is refused | `word-send.ps1` (passed 2026-12-31) |
+| P24-04 | Tracked changes are refused | `word-send.ps1` (passed 2026-12-31) |
+| P24-05 | Hidden text and field codes don't reach the item | `word-send.ps1` (passed 2026-12-31) |
+| P24-06 | By hand: the dialog lists a text box and a chart as dropped, and the link opens the item | |
+
+## Phase 25 - Outside services (OAuth 2)
+
+How to use it: [Outside services](/reference/oauth). Threat model T-58.
+
+| ID | Check | How |
+|---|---|---|
+| P25-01, P25-02 | Only an admin registers a service; its certificate is from a users CA and nobody else's | `npm test` |
+| P25-03 | A service certificate alone reaches no route | `npm test` |
+| P25-04 to P25-09 | Consent, codes, tokens bound to the certificate, reuse ending the permission | `npm test` |
+| P25-10 to P25-12 | Held items only, never release, own items only, each scope only what it lists | `npm test` |
+| P25-13, P25-14 | Withdrawing, disabling and removing take effect on the next call | `npm test` |
+| P25-20, P25-21 | Register and consent in a browser | `npm run test:e2e` |
+| P25-30 | By hand: **Sent by** shows on a held item from `examples/integration/oauth-service.mjs`, and **Connected services** withdraws it | |
 

@@ -62,7 +62,7 @@ const inCerts = (dir: string, script: string) => {
  */
 const call = (server: "kms" | "openbao", cert: string, key: string) => {
   const url = server === "kms" ? "https://kms:9998/version" : "https://openbao:8200/v1/sys/seal-status";
-  return run(["run", "--rm", "--network", `${PROJECT}_default`, "-v", `${join(data, `${server}_certs`)}:/c:ro`,
+  return run(["run", "--rm", "--network", `${PROJECT}_keys`, "-v", `${join(data, `${server}_certs`)}:/c:ro`,
     "-v", `${PKI_OUT}:/pki:ro`, "--entrypoint", "curl", "curlimages/curl:latest",
     "-sS", "-o", "/dev/null", "--cacert", "/c/ca-bundle.pem", "--cert", cert, "--key", key, url]);
 };

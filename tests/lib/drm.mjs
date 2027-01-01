@@ -107,9 +107,12 @@ export const CONTAINERS = {
   prometheus: process.env.DRM_PROMETHEUS_CONTAINER ?? "drm-prometheus-1",
   grafana: process.env.DRM_GRAFANA_CONTAINER ?? "drm-grafana-1",
   postgresExporter: process.env.DRM_POSTGRES_EXPORTER_CONTAINER ?? "drm-postgres-exporter-1",
-  /** The project's default network (<project>_default), derived from a container name. */
-  get network() {
-    return `${this.nuxtMtls.replace(/-nuxt-mtls-\d+$/, "")}_default`;
+  /**
+   * The project's network for one tier (<project>_<tier>; docker-compose.yml lists them), derived
+   * from a container name.
+   */
+  network(tier) {
+    return `${this.nuxtMtls.replace(/-nuxt-mtls-\d+$/, "")}_${tier}`;
   },
 };
 

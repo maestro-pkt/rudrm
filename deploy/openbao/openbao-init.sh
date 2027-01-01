@@ -36,7 +36,7 @@ OLD=/init/init.json                 # before the static seal: unseal key and roo
 NEW=/recovery/init.json             # a first start that hasn't finished
 RECOVERY=/recovery/recovery.key
 REPLACED=/init/recovery-replaced    # the move got as far as a new recovery key
-CONFIG=1                            # raise when step 3 changes
+CONFIG=2                            # raise when step 3 changes
 
 # Prints one line, marked with this job's name. Arguments: the text. Called by: all of the script.
 say() { echo "openbao-init: $*"; }
@@ -150,7 +150,7 @@ POLICY
     # How OpenBao signs in to Postgres; it fills in {{username}} and {{password}} itself. The static role
     # is an existing account whose password it then changes every 24 hours.
     bao write database/config/rudrm plugin_name=postgresql-database-plugin allowed_roles=rudrm-app \
-      connection_url='postgresql://{{username}}:{{password}}@postgres:5432/drm?sslmode=disable' \
+      connection_url='postgresql://{{username}}:{{password}}@postgres:5432/drm?sslmode=verify-full&sslrootcert=/db-ca/ca.crt' \
       username=rudrm_rotator password="$OPENBAO_DB_PASSWORD" password_authentication=scram-sha-256 >/dev/null
     bao write database/static-roles/rudrm-app db_name=rudrm username=rudrm_app rotation_period=24h >/dev/null
     say "changes the server's database password daily"

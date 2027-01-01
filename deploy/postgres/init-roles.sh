@@ -6,7 +6,7 @@
 # without knowing the password being replaced. Nothing else shares that namespace.
 #
 #   drm            migrations (owner), and the server unless OpenBao changes its password
-#   rudrm_app      the server when it does: reads and writes rows, can't change tables or edit the
+#   rudrm_app      the server, always (APP_DB_PASSWORD without OpenBao); with it: reads and writes rows, can't change tables or edit the
 #                  audit log. Only OpenBao knows its password (deploy/openbao/openbao-init.sh)
 #   rudrm_rotator  OpenBao: can set rudrm_app's password, and reads nothing
 #   rudrm_audit    deploy/logging/audit-shipper.sh: reads the audit log and three user columns
@@ -21,9 +21,10 @@ set -eu
 # Check every password first. `eval` reads the variable whose name is in $name; the names are the fixed
 # ones here, so nothing from outside is run. The pattern matches an empty value, or one with any
 # character outside the list.
-for name in POSTGRES_PASSWORD AUDIT_DB_PASSWORD METRICS_DB_PASSWORD OPENBAO_DB_PASSWORD; do
+for name in POSTGRES_PASSWORD AUDIT_DB_PASSWORD METRICS_DB_PASSWORD OPENBAO_DB_PASSWORD APP_DB_PASSWORD; do
   eval "value=\${$name:-}"
   [ "$name" = OPENBAO_DB_PASSWORD ] && [ -z "$value" ] && continue   # only with OpenBao
+  [ "$name" = APP_DB_PASSWORD ] && [ -n "${OPENBAO_DB_PASSWORD:-}" ] && continue   # OpenBao sets it
   case "$value" in
     '' | *[!A-Za-z0-9._-]*) echo "$name may hold only letters, digits, '.', '_' and '-' (it goes into a URL)" >&2; exit 1 ;;
   esac
@@ -43,6 +44,7 @@ psql -X -q -h 127.0.0.1 -U drm -d drm -v ON_ERROR_STOP=1 <<'SQL'
 \getenv audit_pw AUDIT_DB_PASSWORD
 \getenv metrics_pw METRICS_DB_PASSWORD
 \getenv openbao_pw OPENBAO_DB_PASSWORD
+\getenv app_pw APP_DB_PASSWORD
 set log_statement = 'none';
 begin;
 select 'create role ' || r from unnest(array['rudrm_audit', 'rudrm_metrics', 'rudrm_app', 'rudrm_rotator']) r
@@ -61,7 +63,7 @@ select :'openbao_pw' <> '' as openbao \gset
   alter role rudrm_rotator login createrole password :'openbao_pw';
   grant rudrm_app to rudrm_rotator with admin true, inherit false, set false;
 \else
-  alter role rudrm_app nologin;
+  alter role rudrm_app login password :'app_pw';
   alter role rudrm_rotator nologin nocreaterole password null;
 \endif
 grant select, insert, update, delete on all tables in schema public to rudrm_app;

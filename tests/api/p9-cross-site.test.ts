@@ -12,7 +12,7 @@
 import { execFileSync } from "node:child_process";
 import { beforeAll, describe, expect, it } from "vitest";
 import { CONTAINERS, http, SERVER, emails, PKI_USER_DOMAIN} from "../lib/drm.mjs";
-import { createContent, expectStatus, psql } from "./util";
+import { createContent, expectStatus, psql, scrapeArgs } from "./util";
 
 /** alice's item. bob has Tier E on it, which may share all of it. */
 let item: Awaited<ReturnType<typeof createContent>>;
@@ -21,19 +21,17 @@ const ORIGIN = `https://${SERVER.host}`;
 /**
  * The metrics port isn't published to the host (deploy/docker-compose.yml);
  * read it from inside the server container. DRM_METRICS (a URL) overrides,
- * e.g. with docker-compose.debug.yml: http://127.0.0.1:9464/metrics.
+ * e.g. a local server without METRICS_TLS_DIR: http://127.0.0.1:9464/metrics.
  */
 const METRICS = process.env.DRM_METRICS;
 /**
- * GET from the metrics port, from inside the server's container.
+ * GET from the metrics port, from a container on the metrics network with a scraper's certificate.
  * Called by: get().
  */
 function inContainer(path: string): { status: number; text: string } {
-  const out = execFileSync("docker", ["exec", CONTAINERS.nuxtMtls, "node", "-e",
-    `fetch("http://127.0.0.1:9464${path}").then(async r => process.stdout.write(r.status + "\\n" + await r.text()))`,
-  ], { encoding: "utf8" });
-  const nl = out.indexOf("\n");
-  return { status: Number(out.slice(0, nl)), text: out.slice(nl + 1) };
+  const out = execFileSync("docker", scrapeArgs(path), { encoding: "utf8", env: { ...process.env, MSYS_NO_PATHCONV: "1" }, maxBuffer: 1 << 24 });
+  const nl = out.lastIndexOf("\n");
+  return { status: Number(out.slice(nl + 1)), text: out.slice(0, nl) };
 }
 /**
  * GET from the metrics port, directly when DRM_METRICS says where.

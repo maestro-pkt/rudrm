@@ -97,10 +97,13 @@ Read only by `npm run db:seed`.
 | `INVITE_DOMAINS` | unset | Domains people may be [invited](/configure/people#invite-someone) from, comma separated. Invitations are off unless this and the next three are set. |
 | `SMTP_URL` | unset | The mail server, as `smtps://user:password@host:465`, or `smtp://user:password@host:587?requireTLS=true`. Without `requireTLS`, an `smtp://` connection is encrypted only if the server offers it. |
 | `MAIL_FROM` | unset | The sender of invitation mails. |
-| `RUDRM_PUBLIC_URL` | unset | The address people open in their browser; the mail links to it. |
+| `RUDRM_PUBLIC_URL` | unset | The address people open in their browser; invitation mails link to it, and it is the OAuth issuer: [outside services](/reference/oauth) are off without it. |
+| `SERVICE_RATE_BURST`, `SERVICE_RATE_PER_MIN` | `600`, `600` | Requests one outside service may make, counted across everyone it acts for. |
 | `INVITE_DAYS` | `14` | How long an invitation lasts. |
 | `CONTENT_IMAGE_MAX_PIXELS`, `CONTENT_IMAGE_MAX_TILES` | `40000000`, `1000` | Largest image accepted, in pixels and in 512 px tiles. |
-| `METRICS_PORT`       | `9464`      | Plain-HTTP Prometheus-format metrics. `0` turns them off. Keep this off public networks. |
+| `METRICS_PORT`       | `9464`      | Prometheus-format metrics. `0` turns them off. Keep this off public networks. |
+| `METRICS_TLS_DIR`    | unset (Compose sets it) | Folder with `tls.crt`, `tls.key` and `ca.crt`: the metrics port then answers only a client with a certificate from that CA. Unset, it is plain HTTP. |
+| `DATABASE_CA`        | unset (Compose sets it) | CA file of the database's certificate. The connection is then TLS, and the certificate is checked. |
 | `METRICS_HOST`       | `0.0.0.0`   | Interface for the metrics port.                                                          |
 | `BASE_FONT_PATH`     | DejaVu Sans | Font whose glyph shapes the per-session scrambled font is built from.                    |
 | `ANALYTICS_SCRIPT`   | unset       | Address of an analytics script to add to every page, for a public site. Also needs `ANALYTICS_ORIGINS`. |
@@ -116,7 +119,8 @@ matters with OpenBao). In Compose they override
 
 | Variable | Account | What it can reach |
 | --- | --- | --- |
-| `POSTGRES_PASSWORD` | Postgres `drm`: migrations, and the server without OpenBao | The whole database |
+| `POSTGRES_PASSWORD` | Postgres `drm`: migrations and the unpublished dev UI | The whole database |
+| `APP_DB_PASSWORD` | Postgres `rudrm_app`: the server, with KMIP or file keys | Reads and writes rows; can't change tables or edit the audit log |
 | `OPENBAO_DB_PASSWORD` | Postgres `rudrm_rotator`: OpenBao only | Sets the server's password; reads nothing |
 | `AUDIT_DB_PASSWORD` | Postgres `rudrm_audit`: the log shipper | Reads the audit log, and people's IDs, emails and numbers |
 | `METRICS_DB_PASSWORD` | Postgres `rudrm_metrics`: monitoring | Reads statistics, no tables |
@@ -130,12 +134,12 @@ To change one, edit it in `deploy/.env` (letters and digits) and run `docker com
 account that reads and writes rows but can't change tables or edit the audit log. OpenBao sets a new
 password every 24 hours, and the server asks for the current one each time it opens a connection. This is
 on when `SERVER_DATABASE_URL` names an account without a password, as in `deploy/local-openbao.env`; leave it
-empty to use `drm`. New connections need OpenBao to be running, apart from a short outage while the
+empty to sign in as `rudrm_app` with `APP_DB_PASSWORD`, as a KMIP setup does. New connections need OpenBao to be running, apart from a short outage while the
 password stays the same. Changing `OPENBAO_DB_PASSWORD` changes OpenBao's settings, so it needs
 [`recovery.key`](/install/key-backends#openbao-s-own-keys).
 
-**Upgrading by hand** from a version without them: copy the five lines from `deploy/local.env` into
-`deploy/.env`, put your own values in, then run `docker compose up -d` and `docker compose run --rm migrate`.
+**Upgrading by hand** from a version without them: copy the password lines from `deploy/local.env` into
+`deploy/.env` (`APP_DB_PASSWORD` is the newest), put your own values in, then run `docker compose up -d` and `docker compose run --rm migrate`.
 `setup.ps1` does all of this.
 
 `RUDRM_KEYS_DIR` (default `./keys`, next to the Compose files) is the folder for

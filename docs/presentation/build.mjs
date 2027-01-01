@@ -10,8 +10,9 @@
  * can't: theme colors, slide transitions, and the animations (entrance, exit
  * and motion paths) as PowerPoint <p:timing> XML. Facts come from CLAUDE.md,
  * site/security/threat-model.md and site/verify/test-plan.md: update the slides when those
- * change, then rebuild. The monitoring screenshots (assets/mon-*.png) are 1600x900 captures of the
- * Grafana and OpenSearch dashboards on a test stack with both monitoring profiles, after a test run.
+ * change, then rebuild. The Grafana and alert screenshots (assets/mon-*.png) are 1600x900 captures of the
+ * dashboards and monitors on a test stack after a test run. The OpenSearch dashboard pictures
+ * (assets/osd-*.png) are 1600-wide cuts of those dashboards filled with generated sample data.
  *
  * Environment: DECK_OUT, another output path; DECK_RAW, stop before post-processing; and the
  * debug switches at DBG below. Positions and sizes are in inches, animation times in milliseconds.
@@ -540,6 +541,43 @@ startSection("Introduction");
   anim(ctx, "after", "fade", cap);
 }
 
+// ---- 4b networks
+{
+  const ctx = newSlide("CONTENT", "Inside the server: one network per tier",
+    "Each colour is one Docker network. A container reaches only the containers it is joined to by a line, so the front door can't reach the database. Each line says what travels on it and, below, how it is protected; an arrow points the way the information goes. Postgres and the object store refuse plaintext. The server signs in to the database as an account that can't change tables or edit the audit log, whether the key server is OpenBao or KMIP. This limits what a compromised container can reach; whoever controls the Docker host still controls everything.");
+  // One colour per network, far enough apart to tell them apart in the legend.
+  const NET = { front: "222222", store: "2E7D32", keys: "8E24AA", db: "1565C0", audit: "E65100", metrics: "00838F", search: "C62828" };
+  /** One container. Called by: this slide. */
+  const node = (x, y, w, h, head) => panel(ctx, x, y, w, h, { fill: COL.mist, fontSize: 15, bold: true, margin: 4 }, head);
+  /** A link in its network's colour. Called by: this slide. */
+  const link = (net, x1, y1, x2, y2, both) => arrow(ctx, x1, y1, x2, y2, { color: NET[net], width: 3.5, both });
+  /** What travels on a link, above the line, and how it is protected, below. Called by: this slide. */
+  const tag = (x, y, w, what, how, align = "center") => [
+    text(ctx, what, { x, y: y - 0.29, w, h: 0.25, fontSize: 12, bold: true, align, valign: "bottom" }),
+    text(ctx, how, { x, y: y + 0.05, w, h: 0.22, fontSize: 11, color: COL.muted, align }),
+  ];
+  const front = node(0.6, 2.5, 1.6, 0.8, "Front door");
+  const srv = node(3.8, 1.4, 1.9, 4.5, "RUDRM server");
+  anim(ctx, "after", "fade", [front, srv, link("front", 2.2, 2.9, 3.8, 2.9, true), ...tag(2.2, 2.9, 1.6, "requests", "mTLS, PQ hybrid")], { delay: 200 });
+  anim(ctx, "click", "fade", [
+    node(8.5, 1.45, 1.8, 0.7, "RustFS"), link("store", 5.7, 1.8, 8.5, 1.8, true), ...tag(5.7, 1.8, 2.8, "encrypted content", "TLS + storage key"),
+    node(8.5, 2.55, 1.8, 0.7, "Key server"), link("keys", 5.7, 2.9, 8.5, 2.9, true), ...tag(5.7, 2.9, 2.8, "keys to wrap, licenses to sign", "mutual TLS"),
+    node(8.5, 3.7, 1.8, 0.7, "Postgres"), link("db", 5.7, 4.05, 8.5, 4.05, true), ...tag(5.7, 4.05, 2.8, "metadata, wrapped keys", "TLS + password"),
+    node(11.2, 3.7, 1.6, 0.7, "Audit shipper"), link("db", 10.3, 4.05, 11.2, 4.05), ...tag(10.3, 4.05, 0.9, "audit rows", "TLS"),
+  ]);
+  anim(ctx, "click", "wipeL", [
+    node(11.2, 4.95, 1.6, 0.7, "Vector"), link("audit", 12.0, 4.4, 12.0, 4.95), ...tag(9.9, 4.67, 2.0, "audit rows", "TLS + password", "right"),
+    link("metrics", 5.7, 5.45, 11.2, 5.45), ...tag(5.7, 5.45, 2.8, "server metrics", "mutual TLS"),
+    node(11.2, 6.2, 1.6, 0.6, "OpenSearch"), link("search", 12.0, 5.65, 12.0, 6.2), ...tag(9.9, 5.93, 2.0, "logs, events", "TLS + password", "right"),
+  ]);
+  const legend = [text(ctx, "Network:", { x: 0.6, y: 6.42, w: 0.85, h: 0.25, fontSize: 12, bold: true })];
+  Object.entries(NET).forEach(([name, color], i) => {
+    const x = 1.5 + i * 1.15;
+    legend.push(arrow(ctx, x, 6.55, x + 0.35, 6.55, { color, width: 3.5, noHead: true }), text(ctx, name, { x: x + 0.43, y: 6.42, w: 0.65, h: 0.25, fontSize: 12 }));
+  });
+  anim(ctx, "after", "fade", legend);
+}
+
 // ---- divider 1
 startSection("How it protects content");
 /**
@@ -1047,7 +1085,7 @@ divider("2", "Endpoints and operations", "Managed devices, Office, the console, 
 // ---- monitoring: how the signals travel
 {
   const ctx = newSlide("CONTENT", "How it is monitored",
-    "Three kinds of signal leave the server. Metrics come from a separate plain-HTTP port that is never published: counts, timings and refusal reasons, with no names, emails or content ids in any label. The audit log is shipped by a small job that only advances when OpenSearch has confirmed it stored the batch. Container logs are read through Docker. Vector carries all three into OpenSearch, which holds the dashboards and the alert monitors. An independent, optional profile has Prometheus scrape the same metrics, so Grafana can show percentiles and Postgres health. Postgres stays the record; the search copy can be rebuilt from it.");
+    "Three kinds of signal leave the server. Metrics come from a separate mutual-TLS port that is never published: counts, timings and refusal reasons, with no names, emails or content ids in any label. The audit log is shipped by a small job that only advances when OpenSearch has confirmed it stored the batch. Container logs are read through Docker. Vector carries all three into OpenSearch, which holds the dashboards and the alert monitors. An independent, optional profile has Prometheus scrape the same metrics, so Grafana can show percentiles and Postgres health. Postgres stays the record; the search copy can be rebuilt from it.");
   const box = (x, y, head, sub, fill) => panel(ctx, x, y, 3.0, 0.95, { fill, fillT: 85, align: "left", margin: 10 }, [
     { text: head, options: { bold: true, fontSize: 16, breakLine: true } },
     { text: sub, options: { fontSize: 12, color: COL.muted } },
@@ -1083,8 +1121,9 @@ divider("2", "Endpoints and operations", "Managed devices, Office, the console, 
 async function screenshotSlide(title, notes, shot, alt, points) {
   const ctx = newSlide("CONTENT", title, notes);
   const [file, left, top, width, height] = shot;
-  const w = 9.0;
-  const pic = await picture(ctx, await crop(file, left, top, width, height), 0.6, 1.45, w, (w * height) / width, alt);
+  // 9 inches wide, narrower for a tall capture so it stays on the slide.
+  const w = Math.min(9.0, (5.4 * width) / height);
+  const pic = await picture(ctx, await crop(file, left, top, width, height), 0.6 + (9.0 - w) / 2, 1.45, w, (w * height) / width, alt);
   anim(ctx, "after", "fade", pic, { delay: 200, dur: 700 });
   points.forEach(([head, body], i) => {
     anim(ctx, i === 0 ? "click" : "after", "fade", text(ctx, [
@@ -1109,10 +1148,45 @@ await screenshotSlide("Grafana: the cost of each step",
   ["mon-pipeline.png", 0, 64, 1600, 806], "Grafana pipeline dashboard: latency per cryptographic and storage operation",
   [["Per operation", "p95 and p50 for crypto, storage and audit."], ["Hot spots", "Fonts, watermarking and the audit lock."], ["Postgres", "A second dashboard covers connections, locks and cache."]]);
 
+await screenshotSlide("OpenSearch: usage at a glance",
+  "The usage dashboard shows what people do with protected items: how many were protected and opened, shares, clips into Office and email, prints and refused attempts, then usage per day. The figures are generated sample data for a month of heavy use, not a real deployment.",
+  ["osd-usage-1.png", 0, 0, 1600, 788], "OpenSearch usage dashboard: totals and usage per day (sample data)",
+  [["Totals", "Protected, opened, shared, clipped, printed."], ["Per day", "Weekdays and weekends stand apart."], ["Sample data", "Generated for this presentation."]]);
+
+await screenshotSlide("OpenSearch: how items are used",
+  "The rest of the usage dashboard breaks openings down by tier and access, follows clips, print requests and extension requests step by step, lists the most used items by id, and shows how long owners take to answer. The figures are generated sample data for a month of heavy use, not a real deployment.",
+  ["osd-usage-2.png", 0, 0, 1600, 1064], "OpenSearch usage dashboard: openings, clips, print and extension requests (sample data)",
+  [["Tier and access", "Recipient, creator or share."], ["Requests", "Asked, approved, declined, used."], ["Sample data", "Generated for this presentation."]]);
+
 await screenshotSlide("OpenSearch: who did what",
-  "The audit log is searchable. This dashboard counts audited events, active people, shares and revocations, checks that the hash chain has no broken links, and charts events by type and by person over time. Unlike the metrics, the audit log does name people: it is the record.",
-  ["mon-audit.png", 0, 180, 1600, 720], "OpenSearch audit dashboard: event counts, chain breaks and events by type",
-  [["Totals", "Events, people, shares, revocations."], ["Integrity", "Chain link breaks should always read zero."], ["Over time", "Events by type, leases per person."]]);
+  "The audit log is searchable. This dashboard counts audited events, active people, shares and revocations, checks that the hash chain has no broken links, and charts events by type, by hour and by person. Unlike the metrics, the audit log does name people: it is the record. The figures are generated sample data for a month of heavy use, not a real deployment.",
+  ["osd-audit-1.png", 0, 0, 1600, 978], "OpenSearch audit dashboard: event counts, chain breaks, events by type and by person (sample data)",
+  [["Integrity", "Chain link breaks should always read zero."], ["Out of hours", "Activity per person and hour stands out."], ["Sample data", "Generated for this presentation."]]);
+
+await screenshotSlide("OpenSearch: people and sharing",
+  "Tables answer the direct questions: who is most active, who takes the most leases, who shares with whom, who clips into Office and whose licenses were revoked and why. The figures are generated sample data for a month of heavy use, not a real deployment.",
+  ["osd-audit-2.png", 0, 0, 1600, 788], "OpenSearch audit dashboard: most active people, sharing, clips and revocations (sample data)",
+  [["Sharing", "Sharer, recipient and tier."], ["Revocations", "Holder and reason."], ["Sample data", "Generated for this presentation."]]);
+
+await screenshotSlide("OpenSearch: refusals and devices",
+  "Refused attempts are listed by person, action and reason, beside device and certificate events, leak traces and extension requests. The figures are generated sample data for a month of heavy use, not a real deployment.",
+  ["osd-audit-3.png", 0, 0, 1600, 788], "OpenSearch audit dashboard: refused access, devices, certificates and extension requests (sample data)",
+  [["Refused access", "Who tried what, and why it was refused."], ["Devices", "Enrollment, certificates, leak traces."], ["Sample data", "Generated for this presentation."]]);
+
+await screenshotSlide("OpenSearch: events and errors",
+  "Errors and warnings from the containers are charted by service, above the newest audit events and the newest server errors, each searchable. The figures are generated sample data for a month of heavy use, not a real deployment.",
+  ["osd-audit-4.png", 0, 0, 1600, 1228], "OpenSearch audit dashboard: errors by service, recent audit events and server errors (sample data)",
+  [["Errors", "By service, over time."], ["Search", "Every event and log line."], ["Sample data", "Generated for this presentation."]]);
+
+await screenshotSlide("OpenSearch: server load",
+  "The server metrics dashboard shows requests by route and status, server errors, and the average time of each route and of each cryptographic and storage step. The figures are generated sample data for a month of heavy use, not a real deployment.",
+  ["osd-metrics-1.png", 0, 0, 1600, 788], "OpenSearch server metrics dashboard: requests, errors and timings (sample data)",
+  [["Traffic", "Requests per second by route."], ["Cost", "Average time per route and per step."], ["Sample data", "Generated for this presentation."]]);
+
+await screenshotSlide("OpenSearch: security and health",
+  "The rest of the metrics dashboard covers audited events per second, security signals, event loop lag, memory, live viewer connections and log shipping. The figures are generated sample data for a month of heavy use, not a real deployment.",
+  ["osd-metrics-2.png", 0, 0, 1600, 1064], "OpenSearch server metrics dashboard: security signals, memory, connections and log shipping (sample data)",
+  [["Security", "Certificate refusals, rate limits, cross-site."], ["Health", "Lag, memory, connections, shipping."], ["Sample data", "Generated for this presentation."]]);
 
 await screenshotSlide("Alerts",
   "Thirteen OpenSearch monitors watch for trouble: a burst of leases by one person, a broken link in the audit chain, the server not answering, server errors, slow leases, cross-site attempts, a revoked certificate in use, rate limiting, audit rows that did not arrive and more. The two active here, a lease burst and cross-site attempts, were set off by the test suite. No notification channel is configured: an administrator adds one.",
@@ -1122,14 +1196,14 @@ await screenshotSlide("Alerts",
 // ---- 18 testing
 {
   const ctx = newSlide("CONTENT", "How it has been tested",
-    "Testing ran against the real thing wherever it could. More than 300 API integration tests run against the live stack, each named after a row of the manual test plan. Playwright specs drive the viewer and the console in real Chrome and Edge, including the revocation and renewal checks, extension requests, and a hostile page attempting cross-site request forgery. A separate script, run by hand, takes Tier E through the real extension and the agent's protected viewer with a screen-capture check. Four scripts drive real Word and PowerPoint. The Rust agent's unit tests include a real capture-exclusion round trip on a real window. ML-KEM was shown to interoperate across three implementations: OpenSSL through Node on the server, noble in the browser, and RustCrypto in the agent. The threat model lists 53 findings: 23 are fixed, more are mitigated or accepted, and the rest are open or partly fixed.");
+    "Testing ran against the real thing wherever it could. More than 370 API integration tests run against the live stack, each named after a row of the manual test plan. Playwright specs drive the viewer and the console in real Chrome and Edge, including the revocation and renewal checks, extension requests, and a hostile page attempting cross-site request forgery. A separate script, run by hand, takes Tier E through the real extension and the agent's protected viewer with a screen-capture check. Five scripts drive real Word and PowerPoint. The Rust agent's unit tests include a real capture-exclusion round trip on a real window. ML-KEM was shown to interoperate across three implementations: OpenSSL through Node on the server, noble in the browser, and RustCrypto in the agent. The project reviews itself against a written threat model, which records every weakness found, however small, and design limits too. It has 59 entries. All 6 rated High are fixed. Of the whole list, 37 are fixed, mitigated or reduced, 9 are accepted as documented trade-offs, 3 are partly fixed and 10 are open, 8 of them Low and 2 Medium.");
   const stats = [
-    ["300+", "API integration tests", COL.brand],
-    ["13", "browser specs in real Chrome and Edge", COL.steel],
-    ["4", "scripts in real Word and PowerPoint", COL.steel],
+    ["370+", "API integration tests", COL.brand],
+    ["60+", "browser tests in real Chrome and Edge", COL.steel],
+    ["5", "scripts in real Word and PowerPoint", COL.steel],
     ["120+", "Rust tests, incl. real capture exclusion", COL.night],
     ["3", "ML-KEM implementations that interoperate", COL.brand],
-    ["23 of 53", "threat-model findings fixed outright", COL.red],
+    ["6 of 6", "High-severity threat-model findings fixed", COL.green],
   ];
   for (let i = 0; i < stats.length; i++) {
     const x = 0.6 + (i % 3) * 4.15;
@@ -1174,12 +1248,11 @@ divider("3", "Assessment", "What it does well, what is still open, and what no D
 // ---- 20 weaknesses
 {
   const ctx = newSlide("CONTENT", "Open findings",
-    "These are the main findings from the threat-model review that are still open or only partly closed, the Medium ones first. A program running as the signed-in user can point the agent at another server through its own config file. Administrator is a single certificate, with no second factor. That user's software can also use the device, inject into Word, or read what the protected viewer renders. The services behind the server talk to each other unencrypted inside the Docker network. TPM attestation is required by default, but the device key is unsealed in memory while the service runs. No hardware sits behind the key server, and a setup made by hand without one keeps the key in a file. Office can keep plaintext in undo history, and PowerPoint in AutoRecover or a drag. The other Low findings are in the threat model, with the reason each is still open.");
+    "These are the main findings from the threat-model review that are still open or only partly closed, the Medium ones first. A program running as the signed-in user can point the agent at another server through its own config file. Administrator is a single certificate, with no second factor. That user's software can also use the device, inject into Word, or read what the protected viewer renders. TPM attestation is required by default, but the device key is unsealed in memory while the service runs. No hardware sits behind the key server, and a setup made by hand without one keeps the key in a file. Office can keep plaintext in undo history, and PowerPoint in AutoRecover or a drag. The other Low findings are in the threat model, with the reason each is still open.");
   const rows = [
     ["Medium", "T-38", "A program running as the user can point the agent at another server with its own config."],
     ["Medium", "T-39", "An admin certificate alone gives full admin: no second factor, no second person."],
     ["Medium", "T-30", "Code running as the signed-in user can inject into Word or read what the viewer renders."],
-    ["Medium", "T-37", "Services inside the Docker network are trusted and talk to each other unencrypted."],
     ["Medium", "T-15", "TPM attestation is required by default, but the device key is unsealed in memory."],
     ["Medium", "T-11", "No HSM behind the key server yet, so whoever takes the whole host can use the keys."],
     ["Low", "T-18", "PowerPoint AutoRecover and drag-out, and Office undo history, may keep plaintext."],

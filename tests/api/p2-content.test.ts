@@ -75,9 +75,9 @@ describe("P2 text content", () => {
 
   it.skipIf(!dockerAvailable())("P2-09 segments are ciphertext at rest in RustFS", () => {
     const blob = execFileSync("docker", [
-      "run", "--rm", "--network", CONTAINERS.network,
+      "run", "--rm", "--network", CONTAINERS.network("store"),
       ...s3RootEnv(),
-      "amazon/aws-cli", "--endpoint-url", "http://rustfs:9000", "s3", "cp", `s3://drm-content/content/${content.id}/segments/0`, "-",
+      "amazon/aws-cli", "--endpoint-url", "https://rustfs:9000", "s3", "cp", `s3://drm-content/content/${content.id}/segments/0`, "-",
     ], { env: { ...process.env, MSYS_NO_PATHCONV: "1" }, maxBuffer: 1 << 20 });
     expect(blob.length).toBeGreaterThan(28); // iv + tag + ciphertext
     expect(blob.includes(Buffer.from("Paragraph one"))).toBe(false);

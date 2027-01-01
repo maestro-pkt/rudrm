@@ -148,11 +148,12 @@ panels = [  # (object id, type, width, height) on a 48-column grid, laid out lef
                    "extended_bounds": {"min": 0, "max": 23}, "customLabel": "Hour (UTC)"}}],
          {"addLegend": False, "addTooltip": True}, description="Out-of-hours work stands out here."),
      "visualization", 16, 14),
-    (vis("rudrm-v-heatmap", "Activity per person and hour of day (UTC)", "heatmap", [count(), {
+    (vis("rudrm-v-heatmap", "Activity per person and hour of day (UTC)", "heatmap", [count(),
+        # People first: nested under the hours, each hour picks its own 15 and the 50-series limit breaks.
+        terms("3", "actor_email", "group", 15, "Person"), {
         "id": "2", "enabled": True, "type": "histogram", "schema": "segment",
         "params": {"field": "hour_utc", "interval": 1, "min_doc_count": False, "has_extended_bounds": True,
-                   "extended_bounds": {"min": 0, "max": 23}, "customLabel": "Hour (UTC)"}},
-        terms("3", "actor_email", "group", 15, "Person")],
+                   "extended_bounds": {"min": 0, "max": 23}, "customLabel": "Hour (UTC)"}}],
         {"addTooltip": True, "addLegend": True, "legendPosition": "right", "colorsNumber": 5,
          "colorSchema": "Reds", "setColorRange": False, "invertColors": False, "percentageMode": False,
          "valueAxes": [{"show": False, "id": "ValueAxis-1", "type": "value", "scale": {"type": "linear", "defaultYExtents": False},

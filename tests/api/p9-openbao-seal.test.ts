@@ -76,7 +76,7 @@ function start(): { ok: boolean; log: string } {
  * @returns everything it printed.
  */
 function asServer(script: string): string {
-  const r = run(["run", "--rm", "--network", `${PROJECT}_default`, "-v", `${at("data", "openbao_certs")}:/certs:ro`,
+  const r = run(["run", "--rm", "--network", `${PROJECT}_keys`, "-v", `${at("data", "openbao_certs")}:/certs:ro`,
     "-e", "BAO_ADDR=https://openbao:8200", "-e", "BAO_CACERT=/certs/ca-bundle.pem",
     "-e", "BAO_CLIENT_CERT=/certs/rudrm-server.crt", "-e", "BAO_CLIENT_KEY=/certs/rudrm-server.key",
     "--entrypoint", "sh", IMAGE, "-c",
@@ -234,7 +234,8 @@ describe.skipIf(!dockerAvailable())("P9 OpenBao's own keys", () => {
      * @param code - runs with `db`, `rotate()` and `me()` (account and connection) in scope.
      */
     const server = (code: string) => {
-      const r = run(["run", "--rm", "-i", "--network", `${PROJECT}_default`, "-v", `${at("data", "openbao_certs")}:/openbao-certs:ro`,
+      const r = run(["run", "--rm", "-i", "--network", `${PROJECT}_keys`, "--network", `${PROJECT}_db`, "-v", `${at("data", "openbao_certs")}:/openbao-certs:ro`,
+        "-v", `${at("data", "internal_certs/db-client")}:/db-ca:ro`, "-e", "DATABASE_CA=/db-ca/ca.crt",
         "-e", "DATABASE_URL=postgresql://rudrm_app@postgres:5432/drm", "-e", "OPENBAO_ADDR=https://openbao:8200",
         "-e", "OPENBAO_CA=/openbao-certs/ca-bundle.pem", "-e", "OPENBAO_CLIENT_CERT=/openbao-certs/rudrm-server.crt",
         "-e", "OPENBAO_CLIENT_KEY=/openbao-certs/rudrm-server.key", "--entrypoint", "node", SERVER_IMAGE, "--input-type=module", "-"],

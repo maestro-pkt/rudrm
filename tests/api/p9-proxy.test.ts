@@ -72,7 +72,11 @@ describe.skipIf(!enabled)("P9 passthrough proxy", () => {
     expect(viaProxy.filter((s) => s === 429).length, JSON.stringify(viaProxy)).toBeGreaterThan(0);
 
     // The same client without the proxy is the same caller, so it's still limited ...
-    const direct = statuses("https://nuxt-mtls:8443", 3);
+    // By its address on the proxy's network: the server has one per network, and only from this one
+    // is it the caller the proxy saw.
+    const front = execFileSync("docker", ["inspect", "-f", `{{(index .NetworkSettings.Networks "${CONTAINERS.network("front")}").IPAddress}}`,
+      CONTAINERS.nuxtMtls], { encoding: "utf8" }).trim();
+    const direct = statuses(`https://${front}:8443`, 3);
     expect(direct, "direct to :8443 from the same container").toContain(429);
 
     // ... while another client through the same proxy is not.
@@ -101,7 +105,7 @@ describe.skipIf(!enabled)("P9 passthrough proxy", () => {
     /** What that proxy shows when it is bound to `bind`. */
     const shownFor = (bind: string): string => {
       const name = `${CONTAINERS.proxy}-bind-test`;
-      execFileSync("docker", ["run", "-d", "--rm", "--name", name, "--network", CONTAINERS.network,
+      execFileSync("docker", ["run", "-d", "--rm", "--name", name, "--network", CONTAINERS.network("front"),
         "--volumes-from", `${CONTAINERS.proxy}:ro`, "-e", `PROXY_BIND=${bind}`,
         "-e", "NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx", "-e", "NGINX_ENVSUBST_FILTER=^PROXY_BIND$", image]);
       try {

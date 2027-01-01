@@ -192,10 +192,34 @@ export function containerEnv(container: string, name: string): string {
 }
 
 /**
+ * The host folder with the stack's internal certificates (deploy/tls), read off the server's mount.
+ * Called by: scrapeArgs() and p9-networks.test.ts.
+ */
+export function internalCertsDir(): string {
+  const source = execFileSync("docker", ["inspect", "-f",
+    '{{range .Mounts}}{{if eq .Destination "/internal-tls/metrics"}}{{.Source}}{{end}}{{end}}',
+    CONTAINERS.nuxtMtls], { encoding: "utf8" }).trim();
+  return source.replace(/[\\/]metrics$/, "");
+}
+
+/**
+ * `docker run` arguments that fetch from the server's metrics port as Vector does, with its
+ * client certificate.
+ * Called by: p9-cross-site.test.ts and p9-networks.test.ts.
+ */
+export const scrapeArgs = (path: string) => [
+  "run", "--rm", "--network", CONTAINERS.network("metrics"), "-v", `${internalCertsDir()}/scrape-vector:/c:ro`,
+  "curlimages/curl:latest", "-sS", "--cacert", "/c/ca.crt", "--cert", "/c/tls.crt", "--key", "/c/tls.key",
+  "-w", "\\n%{http_code}", `https://nuxt-mtls:9464${path}`,
+];
+
+/**
  * `docker run` arguments that sign amazon/aws-cli in to RustFS with this key.
  * Called by: s3RootEnv() and p9-credentials.test.ts.
  */
 export const s3Env = (key: string, secret: string) => [
+  // RustFS's own folder of certificates, for the CA of its HTTPS.
+  "--volumes-from", `${CONTAINERS.rustfs}:ro`, "-e", "AWS_CA_BUNDLE=/tls/ca.crt",
   "-e", `AWS_ACCESS_KEY_ID=${key}`, "-e", `AWS_SECRET_ACCESS_KEY=${secret}`, "-e", "AWS_DEFAULT_REGION=us-east-1",
 ];
 

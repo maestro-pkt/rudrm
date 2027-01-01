@@ -19,7 +19,7 @@
 //        -f deploy/docker-compose.test.yml -f deploy/docker-compose.pki-local.yml
 //        --env-file deploy/test.env up -d --build --wait
 //        nuxt-mtls postgres rustfs proxy ocsp-pq`;
-//   3. inside nuxt-mtls: `npm run db:migrate` then `npm run db:seed` (both idempotent).
+//   3. `docker compose run --rm migrate`, then `npm run db:seed` inside nuxt-mtls (both idempotent).
 // The server it leaves running is the baked `prod` image (deploy/docker-compose.test.yml),
 // listening on 127.0.0.1:18443 (app) and 127.0.0.1:14443 (front door). lib/drm.mjs reads the
 // environment at import time, so each runner hands off differently:
@@ -174,11 +174,14 @@ export function restartApp(env = {}) {
   }
 }
 
-/** 3. Migrate + seed inside nuxt-mtls (idempotent; seed maps the test PKI's certs to users). */
+/**
+ * 3. Migrate with the owner account (the `migrate` service; the server's own can't change tables),
+ * then seed inside nuxt-mtls, which maps the test PKI's certs to users. Both are idempotent.
+ */
 export function migrateAndSeed() {
   const run = (args) => execFileSync("docker", ["exec", TEST_CONTAINERS.nuxtMtls, "npm", "run", "-s", ...args],
     { encoding: "utf8", stdio: "pipe" });
-  run(["db:migrate"]);
+  compose(["run", "--rm", "migrate"]);
   // seed.ts reads PKI_OUT (in-container /pki) and PKI_USER_DOMAIN from nuxt-mtls's env
   // (docker-compose.test.yml sets both), so no extra flags are needed here.
   run(["db:seed"]);

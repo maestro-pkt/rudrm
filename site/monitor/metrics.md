@@ -93,9 +93,10 @@ and run it (it writes `monitoring/grafana/dashboards/`); the alert rules are
 
 ## What the server exposes
 
-- `server.mjs` serves `GET /metrics` on its own plain-HTTP port, `METRICS_PORT` (default 9464;
+- `server.mjs` serves `GET /metrics` on its own port, `METRICS_PORT` (default 9464;
   `0` turns it off), never on the mTLS port.
-- In compose it isn't published. Vector scrapes `nuxt-mtls:9464` over the compose network, and
+- In compose it isn't published, and it takes mutual TLS: only a certificate from the metrics link's
+  CA is answered. Vector scrapes `nuxt-mtls:9464` over the `metrics` network, and
   Prometheus (profile `monitoring`) scrapes the same target every 15 s.
 - Metric names start with `rudrm_`:
 

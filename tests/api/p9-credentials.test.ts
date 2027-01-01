@@ -29,7 +29,7 @@ describe.skipIf(!dockerAvailable())("P9 service accounts", () => {
    * Called by: P9-117 and P9-118.
    */
   const s3 = (creds: string[], ...args: string[]) =>
-    spawnSync("docker", ["run", "--rm", "--network", CONTAINERS.network, ...creds, "amazon/aws-cli", "--endpoint-url", "http://rustfs:9000", ...args], { encoding: "utf8", env });
+    spawnSync("docker", ["run", "--rm", "--network", CONTAINERS.network("store"), ...creds, "amazon/aws-cli", "--endpoint-url", "https://rustfs:9000", ...args], { encoding: "utf8", env });
 
   /**
    * Runs SQL as `role` over the network, where a password is needed; returns output or the error.
