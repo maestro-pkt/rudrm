@@ -1,6 +1,6 @@
 //! Keys held in the machine's TPM, through CNG's Platform Crypto Provider.
 //! The private halves can't be exported. The device key uses two: ECDSA P-256
-//! to sign beside ML-DSA-65, and RSA-2048 to seal the ML-DSA seed (a TPM can't
+//! to sign beside ML-DSA-87, and RSA-2048 to seal the ML-DSA seed (a TPM can't
 //! hold an ML-DSA key itself).
 
 // The TPM is a security chip that can use a private key without ever revealing
@@ -24,7 +24,7 @@ const P256_SPKI_PREFIX: [u8; 27] = [
 #[derive(Clone, Copy, PartialEq)]
 /// Which kind of TPM key a `TpmKey` holds.
 pub enum TpmAlg {
-    /// ECDSA P-256: signs beside ML-DSA-65 (the TPM half of device auth).
+    /// ECDSA P-256: signs beside ML-DSA-87 (the TPM half of device auth).
     EcdsaP256,
     /// RSA-2048: seals (OAEP) the ML-DSA seed at rest.
     Rsa2048,

@@ -23,7 +23,7 @@ describe("P9 hardening", () => {
     expectStatus(d, 403); // E-only item
     const att = await attestDevice(dev);
     const t = decodeToken(att);
-    expect(t.header).toMatchObject({ alg: "ML-DSA-65", typ: "DRM-ATTESTATION" });
+    expect(t.header).toMatchObject({ alg: "ML-DSA-87", typ: "DRM-ATTESTATION" });
     expect(t.payload).toMatchObject({ deviceId: dev });
     expect(new Date(t.payload.exp).getTime() - new Date(t.payload.iat).getTime()).toBe(300_000);
 

@@ -319,7 +319,7 @@ mod tests {
         assert_eq!(id, "dev-1");
         assert!(!tpm);
         let signed = signed.unwrap();
-        let sig = ml_dsa::Signature::<ml_dsa::MlDsa65>::try_from(signed.signature.as_slice()).unwrap();
+        let sig = ml_dsa::Signature::<ml_dsa::MlDsa87>::try_from(signed.signature.as_slice()).unwrap();
         crate::device_key::DeviceKey::load_from_pkcs8_pem(&key_path)
             .unwrap()
             .verifying_key()

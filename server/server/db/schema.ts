@@ -112,7 +112,7 @@ export const hardwareStatusEnum = pgEnum("hardware_status", ["unverified", "veri
 export const devices = pgTable("devices", {
   id: uuid().defaultRandom().primaryKey(),
   name: text().notNull(),
-  // ML-DSA-65 public key, base64 SPKI DER, and the SHA-256 of that DER
+  // ML-DSA-87 public key, base64 SPKI DER, and the SHA-256 of that DER
   // (utils/device-keys.ts). Null: not enrolled.
   mldsaSpkiDer: text("mldsa_spki_der"),
   keyFingerprint: text("key_fingerprint"),
@@ -466,7 +466,7 @@ export const licenses = pgTable("licenses", {
   issuedAt: timestamp("issued_at", { withTimezone: true }).defaultNow().notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   revokedAt: timestamp("revoked_at", { withTimezone: true }),
-  // ML-DSA-65 signature over the license, compact JWS-style (alg: ML-DSA-65).
+  // ML-DSA-87 signature over the license, compact JWS-style (alg: ML-DSA-87).
   signature: text().notNull(),
   // Tier E browser licenses: the device whose attestation token was presented
   // (threat model T-01). Its leases need a signed proof from the same device.

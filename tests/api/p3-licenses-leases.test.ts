@@ -47,11 +47,11 @@ async function view(who: "alice" | "bob", contentId: string, tier: "D" | "E" = "
 }
 
 describe("P3 licenses", () => {
-  it("P3-01 license is ML-DSA-65 signed; a tampered copy doesn't verify", async () => {
+  it("P3-01 license is ML-DSA-87 signed; a tampered copy doesn't verify", async () => {
     const res = await license("bob", content.id, "D");
     expectStatus(res, 200);
     const t = decodeToken(res.data.license);
-    expect(t.header.alg).toBe("ML-DSA-65");
+    expect(t.header.alg).toBe("ML-DSA-87");
     expect(verify(null, t.signingInput, await licenseSignerKey(), t.signature)).toBe(true);
     const forged = Buffer.from(`${t.parts[0]}.${b64url(JSON.stringify({ ...t.payload, tier: "E" }))}`, "ascii");
     expect(verify(null, forged, await licenseSignerKey(), t.signature)).toBe(false);

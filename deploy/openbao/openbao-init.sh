@@ -7,12 +7,12 @@
 #    that seal, replaces its recovery key and removes the file.
 # 3. Configures it, when this is new or changed:
 #      rudrm-kek       aes256-gcm96   wraps every segment DEK          (not exportable)
-#      rudrm-license   mldsa-65       signs licenses (pure ML-DSA-65)  (not exportable)
+#      rudrm-license-87   mldsa-87       signs licenses (pure ML-DSA-87)  (not exportable)
 #      cert role rudrm-server: the CA of this link, only CN=rudrm-server, and a policy allowing
 #      encrypt/decrypt on the KEK and sign on the license key. No export, key reads or rotation.
 #      static database role rudrm-app, if OPENBAO_DB_PASSWORD is set: OpenBao changes the password of
 #      the server's Postgres account daily, and the server may read it.
-# 4. Exports the license key's public half (raw ML-DSA-65, base64) for openbao-license-cert.
+# 4. Exports the license key's public half (raw ML-DSA-87, base64) for openbao-license-cert.
 # 5. Revokes the root token. A later configuration change makes a new one from the recovery key,
 #    /recovery/recovery.key, and revokes that too. The administrator may keep that file elsewhere
 #    and put it back when asked.
@@ -30,13 +30,13 @@ set -eu
 umask 077
 export BAO_ADDR=http://127.0.0.1:8202
 KEK=${OPENBAO_KEK_KEY:-rudrm-kek}
-LIC=${OPENBAO_LICENSE_KEY:-rudrm-license}
+LIC=${OPENBAO_LICENSE_KEY:-rudrm-license-87}
 MOUNT=${OPENBAO_TRANSIT_MOUNT:-transit}
 OLD=/init/init.json                 # before the static seal: unseal key and root token
 NEW=/recovery/init.json             # a first start that hasn't finished
 RECOVERY=/recovery/recovery.key
 REPLACED=/init/recovery-replaced    # the move got as far as a new recovery key
-CONFIG=2                            # raise when step 3 changes
+CONFIG=3                            # raise when step 3 changes
 
 # Prints one line, marked with this job's name. Arguments: the text. Called by: all of the script.
 say() { echo "openbao-init: $*"; }
@@ -123,7 +123,7 @@ if [ "$(cat /state/configured 2>/dev/null)" != "$want" ] || [ ! -s /state/licens
   bao read "$MOUNT/keys/$KEK" >/dev/null 2>&1 \
     || { bao write -f "$MOUNT/keys/$KEK" type=aes256-gcm96 exportable=false >/dev/null; say "created $KEK"; }
   bao read "$MOUNT/keys/$LIC" >/dev/null 2>&1 \
-    || { bao write -f "$MOUNT/keys/$LIC" type=mldsa-65 exportable=false >/dev/null; say "created $LIC"; }
+    || { bao write -f "$MOUNT/keys/$LIC" type=mldsa-87 exportable=false >/dev/null; say "created $LIC"; }
 
   # What the RUDRM server may do; everything not named is refused. The $(...) adds two lines for the
   # database password when that is in use. Because POLICY is unquoted, the

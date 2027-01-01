@@ -7,8 +7,8 @@ picks where both live:
 | `KMS_PROVIDER` | KEK | License-signing key | Use it for |
 |---|---|---|---|
 | `file` (unset; not offered by `setup.ps1`) | `server/.kms/kek.bin` (`KMS_KEK_PATH`), made on first use | `pki/out/pq/license/license-signing.key`, in the server's memory | Development |
-| `kmip` | A non-exportable AES-256 key in a KMIP 2.1 server (`KMIP_KEK_ID`, default `rudrm-kek`) | A non-exportable ML-DSA-65 key in the same server (`KMIP_LICENSE_KEY_ID`, default `rudrm-license`), certified by the PQ intermediate (`KMIP_LICENSE_CERT`) | Testing the move to an enterprise KMS or HSM; KMIP is what Thales, Entrust and Fortanix speak |
-| `openbao` | A non-exportable `aes256-gcm96` key in OpenBao's Transit engine (`OPENBAO_KEK_KEY`, default `rudrm-kek`) | A non-exportable `mldsa-65` Transit key (`OPENBAO_LICENSE_KEY`, default `rudrm-license`), certified the same way (`OPENBAO_LICENSE_CERT`) | An open-source key server with no usage limits (MPL-2.0); Vault-style API |
+| `kmip` | A non-exportable AES-256 key in a KMIP 2.1 server (`KMIP_KEK_ID`, default `rudrm-kek`) | A non-exportable ML-DSA-87 key in the same server (`KMIP_LICENSE_KEY_ID`, default `rudrm-license-87`), certified by the PQ intermediate (`KMIP_LICENSE_CERT`) | Testing the move to an enterprise KMS or HSM; KMIP is what Thales, Entrust and Fortanix speak |
+| `openbao` | A non-exportable `aes256-gcm96` key in OpenBao's Transit engine (`OPENBAO_KEK_KEY`, default `rudrm-kek`) | A non-exportable `mldsa-87` Transit key (`OPENBAO_LICENSE_KEY`, default `rudrm-license-87`), certified the same way (`OPENBAO_LICENSE_CERT`) | An open-source key server with no usage limits (MPL-2.0); Vault-style API |
 
 `LICENSE_SIGNING_CERT` overrides the certificate path for either key server.
 `LICENSE_SIGNER=file|kmip|openbao` overrides the provider for the signing key alone, for example a KMS
@@ -35,7 +35,7 @@ wrapped under it won't open. [Either key server](#either-key-server) has the det
 ## Try it: Eviden KMS (profile `kms`)
 
 [Eviden KMS](https://docs.cosmian.com/key_management_system/) (formerly Cosmian KMS) 5.30.0
-stands in for an enterprise KMS. It speaks KMIP, does ML-DSA-65 signing, and can itself keep
+stands in for an enterprise KMS. It speaks KMIP, does ML-DSA-87 signing, and can itself keep
 keys in a PKCS#11 HSM.
 
 ```powershell
@@ -51,13 +51,13 @@ The profile adds four services, none published to the host:
 |---|---|
 | `kms-certs` (one-shot) | Makes a CA for this link alone, issues the KMS's TLS certificate (`DNS:kms`) and the server's client certificate (`CN=rudrm-server`) from it, and destroys the CA's key (`deploy/kms/make-kms-certs.sh tls`). No certificate of your PKI is accepted on the link |
 | `kms` | `ghcr.io/cosmian/kms:5.30.0`, SQLite in the `kms_data` directory under `DRM_DATA_DIR`. Accepts only client certificates from the link's CA; the certificate's CN is the KMS user, so the keys belong to `rudrm-server` |
-| `kms-init` (one-shot) | Creates `rudrm-kek` and the `rudrm-license` key pair, both marked Sensitive (not exportable), and exports the public half (`deploy/kms/kms-init.sh`). Safe to rerun |
+| `kms-init` (one-shot) | Creates `rudrm-kek` and the `rudrm-license-87` key pair, both marked Sensitive (not exportable), and exports the public half (`deploy/kms/kms-init.sh`). Safe to rerun |
 | `kms-license-cert` (one-shot) | Certifies that public key with the PQ intermediate (`make-kms-certs.sh license`). There's no CSR, because the private key can't leave the KMS to sign one |
 
 ## Try it: OpenBao (profile `openbao`)
 
 [OpenBao](https://openbao.org) is the Linux Foundation's MPL-2.0 fork of HashiCorp Vault. Its
-Transit engine has ML-DSA-65 keys (`type=mldsa-65`), which sign plain ML-DSA-65 with an empty
+Transit engine has ML-DSA-87 keys (`type=mldsa-87`), which sign plain ML-DSA-87 with an empty
 context, so `node:crypto` verifies them unchanged (checked against 2.7.3).
 
 ```powershell
@@ -71,7 +71,7 @@ docker compose --profile openbao up -d
 | `openbao-certs` (one-shot) | Same script as `kms-certs`, for `DNS:openbao`, into the `openbao_certs` directory under `DRM_DATA_DIR` |
 | `openbao-keys` (one-shot) | Makes the unseal key on first start, in `RUDRM_KEYS_DIR` |
 | `openbao` | `ghcr.io/openbao/openbao:2.7.3`, one-node raft storage in `openbao_data` (2.x has no `file` storage). TLS 1.3 only, and every client must present a certificate from the link's CA (`deploy/openbao/openbao.hcl`) |
-| `openbao-init` (one-shot) | Initializes OpenBao on first start; creates `rudrm-kek` and `rudrm-license` (not exportable); enables certificate login with role `rudrm-server` (only that CN); writes a policy that allows encrypt and decrypt on the KEK and sign on the license key, nothing else, except the server's own database password, which OpenBao [changes daily](/configure/settings#database-and-object-store-passwords) (`deploy/openbao/openbao-init.sh`). Then it revokes the root token. Safe to rerun |
+| `openbao-init` (one-shot) | Initializes OpenBao on first start; creates `rudrm-kek` and `rudrm-license-87` (not exportable); enables certificate login with role `rudrm-server` (only that CN); writes a policy that allows encrypt and decrypt on the KEK and sign on the license key, nothing else, except the server's own database password, which OpenBao [changes daily](/configure/settings#database-and-object-store-passwords) (`deploy/openbao/openbao-init.sh`). Then it revokes the root token. Safe to rerun |
 | `openbao-license-cert` (one-shot) | Certifies the license key's public half with the PQ intermediate |
 
 The server logs in with its certificate and gets a one-hour token, renewed by logging in again.

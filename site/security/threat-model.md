@@ -16,8 +16,8 @@ the finding ID), or stay open here with the reason.
 
 1. Content plaintext: text paragraphs, document blocks, image tiles.
 2. Segment keys (DEKs) and the KEK that wraps them at rest.
-3. The license-signing key (ML-DSA-65). Whoever holds it can mint licenses and clip grants.
-4. Device keys (ML-DSA-65), which stand for a managed Windows machine (Tier E).
+3. The license-signing key (ML-DSA-87). Whoever holds it can mint licenses and clip grants.
+4. Device keys (ML-DSA-87), which stand for a managed Windows machine (Tier E).
 5. The audit log's integrity.
 6. Who can see what: addressing, shares, policy.
 

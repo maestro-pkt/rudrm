@@ -23,6 +23,12 @@ person who viewed it.
 Readers use Chrome or Edge, and can clip into Word or PowerPoint where an add-in keeps protecting
 the content. An Outlook add-in for reading protected clips is built, but not yet run in real Outlook.
 
+## CNSA 2.0 algorithms
+
+RUDRM's own encryption uses the algorithms NSA recommends in
+[CNSA 2.0](https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF) (ML-KEM-1024, ML-DSA-87, AES-256). Where browsers
+don't offer those yet, content keys are wrapped a second time inside the browser's connection. [What is and isn't covered](site/guide/crypto.md#cnsa-2-0).
+
 ## How this was built
 
 AI wrote much of RUDRM and the RUDRM PKI. The judgment about what to build, and

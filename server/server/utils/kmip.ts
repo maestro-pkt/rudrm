@@ -2,7 +2,7 @@
  * @module utils/kmip
  * A small KMIP 2.1 client over the JSON TTLV HTTP binding (POST /kmip/2_1),
  * as served by Eviden KMS (formerly Cosmian KMS). Only the three operations
- * RUDRM needs: Encrypt/Decrypt (AES-GCM under the KEK) and Sign (ML-DSA-65
+ * RUDRM needs: Encrypt/Decrypt (AES-GCM under the KEK) and Sign (ML-DSA-87
  * license signing). Keys never leave the KMS; RUDRM sends data and gets
  * ciphertext or a signature back.
  *
@@ -171,7 +171,7 @@ export async function kmipDecrypt(keyId: string, iv: Buffer, tag: Buffer, cipher
 }
 
 /**
- * Sign raw data with a KMS private key (ML-DSA-65 for the license signer: pure, empty context). (async)
+ * Sign raw data with a KMS private key (ML-DSA-87 for the license signer: pure, empty context). (async)
  * Called by: the signer that load() makes in utils/license-signer.ts.
  * @param keyId - the KMS signing key identifier.
  * @param data - bytes to sign.

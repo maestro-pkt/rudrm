@@ -16,7 +16,7 @@ test("P10-35 a queued machine is approved in the console", async ({ as, problems
   // Fresh keys stand in for a real machine: the server sees a correctly signed enrollment
   // without a machine certificate, which it queues for an admin.
   const queued = await enrollRequest({
-    mlDsa: generateKeyPairSync("ml-dsa-65"),
+    mlDsa: generateKeyPairSync("ml-dsa-87"),
     tpm: generateKeyPairSync("ec", { namedCurve: "P-256" }),
     name,
   });

@@ -185,7 +185,7 @@ Viewing takes three steps: get a **license**, get a **lease** for its keys, fetc
 { "contentId": "…", "tier": "D", "attestation": "…only for tier E…" }
 ```
 
-Returns `{ licenseId, license, expiresAt, viewCode }`. `viewCode` is six random digits that the visible marks show beside the user number; don't log it. `license` is an ML-DSA-65 signed token bound to your certificate. `attestation` is the token from `POST /api/attest`.
+Returns `{ licenseId, license, expiresAt, viewCode }`. `viewCode` is six random digits that the visible marks show beside the user number; don't log it. `license` is an ML-DSA-87 signed token bound to your certificate. `attestation` is the token from `POST /api/attest`.
 
 Errors: 403 if the item is inactive, outside its window, not yours to view on that tier, or (tier E) the attestation is missing or wrong; 404 unknown item.
 
@@ -202,7 +202,7 @@ Creator or admin. Returns `{ licenseId, revoked: true }` and pushes a `revoke` e
 ```json
 {
   "licenseId": "…",
-  "clientKemPub": { "kty": "AKP", "alg": "ML-KEM-768", "pub": "base64url…" },
+  "clientKemPub": { "kty": "AKP", "alg": "ML-KEM-1024", "pub": "base64url…" },
   "segmentIds": ["…"],
   "previousLeaseId": "…optional, when renewing…",
   "deviceProof": { "deviceId": "…", "nonce": "…", "signature": "…", "tpmSignature": "…" }

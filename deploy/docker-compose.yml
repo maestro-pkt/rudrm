@@ -665,7 +665,7 @@ services:
 
   # --- Key backend: OpenBao Transit, profile `openbao` -----------------------------------------
   # MPL-2.0, no usage limits. Transit holds the KEK (aes256-gcm96) and the license-signing key
-  # (mldsa-65), neither exportable; the server logs in with its certificate (cert auth, role
+  # (mldsa-87), neither exportable; the server logs in with its certificate (cert auth, role
   # rudrm-server) and may only encrypt, decrypt and sign (KMS_PROVIDER=openbao). Not published.
   #
   # One-shot: the certificates for the link between the server and OpenBao.

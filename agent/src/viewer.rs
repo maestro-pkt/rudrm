@@ -61,7 +61,7 @@ use crate::lease_crypto::{decrypt_segment, lease_purpose, new_kem, unwrap_lease}
 use crate::signer::DeviceSigner;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
-use ml_kem::{DecapsulationKey, MlKem768};
+use ml_kem::{DecapsulationKey, MlKem1024};
 use zeroize::Zeroizing;
 
 /// Everything `run` needs, built by `main.rs`: server, content id, optional preselected user,
@@ -89,7 +89,7 @@ pub struct ViewerOptions {
 #[derive(Default)]
 struct TierESession {
     /// The license asked about and the key its lease is wrapped to.
-    pending: Option<(String, DecapsulationKey<MlKem768>)>,
+    pending: Option<(String, DecapsulationKey<MlKem1024>)>,
     /// segmentId -> key, of the latest lease only.
     deks: HashMap<String, Zeroizing<Vec<u8>>>,
 }
@@ -149,7 +149,7 @@ impl TierESession {
         let purpose = lease_purpose("tier-e-lease", &license_id, &public, &segments, previous.as_deref());
         // A new request replaces an unanswered one, whose key is wiped.
         self.pending = Some((license_id, dk));
-        Ok((purpose, json!({ "kty": "AKP", "alg": "ML-KEM-768", "pub": public })))
+        Ok((purpose, json!({ "kty": "AKP", "alg": "ML-KEM-1024", "pub": public })))
     }
 
     /// The requests answered without the server: `tier-e-unwrap`, `decrypt`, `wipe`.
@@ -765,7 +765,7 @@ mod tests {
         let mut session = TierESession::default();
         let msg = json!({"licenseId": LIC, "segmentIds": [SEG_A, SEG_B], "previousLeaseId": SEG_B});
         let (purpose, kem) = session.lease_key(&msg).unwrap();
-        assert_eq!((kem["kty"].as_str(), kem["alg"].as_str()), (Some("AKP"), Some("ML-KEM-768")));
+        assert_eq!((kem["kty"].as_str(), kem["alg"].as_str()), (Some("AKP"), Some("ML-KEM-1024")));
         let ids = [SEG_A.to_string(), SEG_B.to_string()];
         let public = kem["pub"].as_str().unwrap();
         assert_eq!(purpose, crate::lease_crypto::lease_purpose("tier-e-lease", LIC, public, &ids, Some(SEG_B)));

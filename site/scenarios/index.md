@@ -35,7 +35,7 @@ The fine-grained step-by-step for every route is still in [Message flows](/guide
 
 ## Two facts that unlock them all
 
-1. **A person and a machine are proved separately.** The person by a classical client certificate (browsers cannot present ML-DSA certificates). The machine by its own ML-DSA-65 key plus a TPM-held ECDSA P-256 key, signing in the request body because the agent's TLS stack cannot present an ML-DSA certificate either. A device belongs to no one: any enrolled person may use any enrolled device, and the content must still be addressed to them.
+1. **A person and a machine are proved separately.** The person by a classical client certificate (browsers cannot present ML-DSA certificates). The machine by its own ML-DSA-87 key plus a TPM-held ECDSA P-256 key, signing in the request body because the agent's TLS stack cannot present an ML-DSA certificate either. A device belongs to no one: any enrolled person may use any enrolled device, and the content must still be addressed to them.
 
 2. **The server never hands out a readable file.** Content is stored as encrypted segments. Reading means: a **license** (what this person may do, signed and bound to their certificate), then a **lease** (the segment keys, for a few minutes, wrapped to a one-time ML-KEM key). Every lease re-checks everything from today's database state, renewals included. So an edit, an expiry, or a revocation bites at the next lease, and a pushed revocation bites immediately.
 

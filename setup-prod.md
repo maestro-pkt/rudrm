@@ -70,7 +70,7 @@ RSA, in the Local Computer store with a key SYSTEM can use.
 
 ### The post-quantum part
 
-Licenses are signed with ML-DSA-65, and the server won't start without a post-quantum CA bundle. Most
+Licenses are signed with ML-DSA-87, and the server won't start without a post-quantum CA bundle. Most
 enterprise PKIs can't issue ML-DSA yet. Choose:
 
 - **Generate it with `pki/make-pki.sh`** (below). This is a script in this repository, not the RUDRM

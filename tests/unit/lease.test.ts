@@ -34,7 +34,7 @@ const { requireLiveLease } = await import("../../server/server/utils/live-lease.
 const revoke = await import("../../server/server/utils/revoke.ts");
 const { deriveLeaseWrapKey } = await import("../../server/server/utils/pqc.ts");
 
-const kem = generateKeyPairSync("ml-kem-768");
+const kem = generateKeyPairSync("ml-kem-1024");
 const clientKemPub = kem.publicKey.export({ format: "jwk" }) as { kty: string; alg: string; pub: string };
 const FINGERPRINT = "F".repeat(64);
 

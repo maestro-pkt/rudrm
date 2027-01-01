@@ -31,8 +31,8 @@
       "body": "Each line carries the reader's number twice: in small digits down both sides, and in Morse code in the gap between lines. It is quiet enough to read through and hard to crop out of a photo or a screenshot."
     },
     {
-      "title": "Post-quantum key exchange on every link",
-      "body": "Key exchange is hybrid ML-KEM, lease keys travel under ML-KEM-768, and licenses are signed with ML-DSA-65. This is there so that traffic recorded today stays closed to a future quantum computer. Sign-in certificates in browsers are still classical."
+      "title": "Post-quantum, with CNSA 2.0 algorithms inside",
+      "body": "Key exchange is hybrid ML-KEM, lease keys travel under ML-KEM-1024, and licenses are signed with ML-DSA-87. This is there so that traffic recorded today stays closed to a future quantum computer. Both are the strengths NSA recommends in CNSA 2.0, and they wrap content keys a second time inside the browser's connection. Sign-in certificates in browsers are still classical."
     },
     {
       "title": "You run it, you hold the keys",

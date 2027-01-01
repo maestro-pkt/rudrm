@@ -273,7 +273,7 @@ site/install/key-backends.md). `file` (default) generates a 32-byte KEK on first
 persists it to `server/.kms/kek.bin` (gitignored, mode 0600) - genuinely insecure key-at-rest,
 dev only. `kmip` asks a KMIP server (`utils/kmip.ts`, KMIP JSON over mTLS; Eviden KMS in compose
 profile `kms`) to wrap with a non-exportable key; `openbao` does the same with OpenBao Transit
-(`utils/openbao.ts`, cert-auth login; profile `openbao`, MPL-2.0, `mldsa-65` keys since 2.x). `wrapKey`/`unwrapKey` are **async** and stay the
+(`utils/openbao.ts`, cert-auth login; profile `openbao`, MPL-2.0, `mldsa-87` keys since 2.x). `wrapKey`/`unwrapKey` are **async** and stay the
 only interface; unwrapping follows the stored format (`kmip:<keyId>:...` or unprefixed file), not
 the setting (`openbao:<key>:vault:v<n>:...` too), so a switch doesn't strand old content, and `npm run kms:rewrap` moves it. Don't
 add a backend by branching at call sites - add it in `kms.ts`. Tests: `p9-kms.test.ts`.
@@ -285,21 +285,21 @@ DEK → `decryptSegment` → byte-identical plaintext.
 ### Licenses + leases — milestone 3
 
 `server/utils/pqc.ts` wraps `node:crypto`'s ML-DSA/ML-KEM surface. **Key type strings are
-lowercase-hyphenated** (`"ml-dsa-65"`, `"ml-kem-768"`) - `"ML-DSA-65"`, `"mldsa65"` etc. all throw
+lowercase-hyphenated** (`"ml-dsa-87"`, `"ml-kem-1024"`) - `"ML-DSA-87"`, `"mldsa87"` etc. all throw
 `ERR_INVALID_ARG_VALUE`. Verified directly against Node 26.14.0 (the server image is `node:24-bookworm-slim`); don't
 trust other naming from memory or training data, re-check if the Node version changes.
 `sign()`/`verify()` take `null` for the digest (ML-DSA has no separate digest step, like EdDSA).
 ML-KEM is `crypto.encapsulate(publicKey) -> {sharedKey, ciphertext}` and
 `crypto.decapsulate(privateKey, ciphertext) -> sharedKey` - a Node-specific API, not Web Crypto
 `subtle`. A KEM public key crosses the wire as a JWK
-(`{kty:"AKP", alg:"ML-KEM-768", pub: base64url(rawBytes)}` — see "Tier D viewer" for why);
+(`{kty:"AKP", alg:"ML-KEM-1024", pub: base64url(rawBytes)}` — see "Tier D viewer" for why);
 reconstruct with `createPublicKey({ format: "jwk", key })`.
 
-`POST /api/license` (user cert only) issues a **JWS-style compact ML-DSA-65-signed token**
+`POST /api/license` (user cert only) issues a **JWS-style compact ML-DSA-87-signed token**
 (`server/utils/license-token.ts`: `base64url(header).base64url(payload).base64url(sig)`, signed
 over the ASCII bytes of the first two parts) using the license-signing key from
 `server/utils/license-signer.ts`: with `file`, the PKI's `pki/out/pq/license/license-signing.{key,crt}`;
-with `LICENSE_SIGNER`/`KMS_PROVIDER` = `kmip` or `openbao`, a non-exportable ML-DSA-65 key in the
+with `LICENSE_SIGNER`/`KMS_PROVIDER` = `kmip` or `openbao`, a non-exportable ML-DSA-87 key in the
 key server and its cert at `KMIP_LICENSE_CERT`/`OPENBAO_LICENSE_CERT` (or `LICENSE_SIGNING_CERT`;
 loaded once; restart after re-running `make-pki.sh`). Signing is
 async; verification is local against the cert, and every KMS signature is verified before use.
@@ -379,7 +379,7 @@ contains PUA gibberish - the custom font is what makes it *look* like the real c
 **ML-KEM cross-implementation interop was the load-bearing risk here and was verified directly**
 before writing any client code: no mainstream browser has native ML-KEM, so the real Tier D
 client has to use `@noble/post-quantum` (pure JS) while the server uses `node:crypto` (OpenSSL-
-backed) - a `ml_kem768.keygen()` keypair from noble, wrapped as a `{kty:"AKP", alg:"ML-KEM-768",
+backed) - a `ml_kem1024.keygen()` keypair from noble, wrapped as a `{kty:"AKP", alg:"ML-KEM-1024",
 pub: base64url(rawBytes)}` JWK, round-trips correctly through Node's `createPublicKey({format:
 "jwk"})` → `encapsulate()` → noble's `decapsulate()`, landing on the identical shared secret.
 Also verified: Node's `hkdfSync` and the Web Crypto `subtle.deriveKey` HKDF-SHA-384 produce
@@ -491,7 +491,7 @@ devices have **no certificate** — `certs.publicKeySpkiDer` is the user/legacy 
 only); `/api/attest/nonce` hands out a single-use, 60s-TTL nonce
 (`server/utils/attestation-nonces.ts`, a Postgres row);
 `/api/attest` verifies a signature over that nonce using `pqc.ts`'s
-`importMlDsa65PublicKeySpki()` + `verifyMlDsa65()`, consuming the nonce either way (replay of a
+`importMlDsa87PublicKeySpki()` + `verifyMlDsa87()`, consuming the nonce either way (replay of a
 used or expired nonce is a 401, not a silent no-op).
 
 **What this does and doesn't prove**: a successful `/api/attest` call proves the caller holds the
@@ -668,7 +668,7 @@ own `expiresAt`. Same rule as `access.ts`: don't fork a second copy of these che
 
 The agent's `pipe-server` (`agent/src/pipe.rs`) serves `\\.\pipe\rudrm-agent.<USERNAME>`
 (owner-only DACL, remote clients rejected, client image must be a Microsoft-signed, unrevoked WINWORD/POWERPNT/OUTLOOK under Program Files unless
-`--allow-any-client`). `open` generates an ephemeral ML-KEM-768 key (`ml-kem` 0.3 crate),
+`--allow-any-client`). `open` generates an ephemeral ML-KEM-1024 key (`ml-kem` 0.3 crate),
 decapsulates, HKDFs, decrypts, and drops every key before returning plaintext - **Rust ML-KEM
 interop with Node/OpenSSL worked first time, verified live**. The Word add-in
 (`office-addin/Rudrm.Word`, namespace `Rudrm.WordAddIn` - see its README for why not
@@ -1116,7 +1116,7 @@ exclusion to browser windows.
   plan is `site/verify/test-plan.md`, threat model is `site/security/threat-model.md`, flow
   diagrams are `site/public/message-flows.html`. **Update the matching site page (and diagram)
   whenever a flow is built or changes.**
-- `docs/` — `brand/`, `presentation/` (builds `site/public/rudrm.pptx`, the animated 39-slide overview the docs offer for download;
+- `docs/` — `brand/`, `presentation/` (builds `site/public/rudrm.pptx`, the animated 40-slide overview the docs offer for download;
   `npm install && npm run build` there; facts come from this file, the threat model and the
   test plan, so rebuild it when they change), `competitor-profiles/`, `research/`,
   `badges/` and `sbom/`. Operator guidance lives in `site/`, not here.
@@ -1165,12 +1165,15 @@ These are decided and should not be silently relitigated when implementing:
 |---|---|
 | TLS key exchange (all links) | `X25519MLKEM768` hybrid |
 | Browser client certs | ECDSA P-384 (issued by the RUDRM PKI) |
-| Device keys (no certificate) | ML-DSA-65, plus an ECDSA P-256 key in the TPM where present |
+| Device keys (no certificate) | ML-DSA-87, plus an ECDSA P-256 key in the TPM where present |
 | Content encryption | AES-256-GCM per segment |
 | Key wrapping at rest | KEK-wrapped DEK via KMS |
-| Lease key delivery | ML-KEM-768 encapsulation → HKDF-SHA-384 → AES-GCM wrap |
-| Licenses / clip grants | ML-DSA-65 signatures (JWS-style compact form). Shares are DB rows, not tokens |
+| Lease key delivery | ML-KEM-1024 encapsulation → HKDF-SHA-384 → AES-GCM wrap |
+| Licenses / clip grants | ML-DSA-87 signatures (JWS-style compact form). Shares are DB rows, not tokens |
 | Hidden marks | HMAC-SHA-256 under a per-item key wrapped by the KMS (`utils/forensic-mark.ts`) |
+
+ML-KEM-1024 and ML-DSA-87 are the [CNSA 2.0](https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF) strengths; `pqc.ts` refuses
+smaller ones. Keep public wording to what `site/guide/crypto.md#cnsa-2-0` says: not full compliance.
 
 Server-side PQ primitives come from `node:crypto` (Node 24.7+); Tier D browsers use
 `@noble/post-quantum` in a Web Worker; the Rust agent uses RustCrypto's `ml-kem`/`ml-dsa` crates

@@ -89,7 +89,7 @@ describe("P9 key backend", () => {
     const intermediate = new X509Certificate(readFileSync(join(PKI_OUT, "pq", "intermediate", "intermediate.crt")));
     expect(leaf.checkIssued(intermediate)).toBe(true);
     expect(leaf.verify(intermediate.publicKey)).toBe(true);
-    expect(leaf.publicKey.asymmetricKeyType).toBe("ml-dsa-65");
+    expect(leaf.publicKey.asymmetricKeyType).toBe("ml-dsa-87");
     expect(new Date(leaf.validTo).getTime()).toBeGreaterThan(Date.now());
 
     const item = await createContent("alice", "text-basic.json");
@@ -129,10 +129,10 @@ describe("P9 key backend", () => {
         { tag: "Data", type: "ByteString", value: "00112233" }] };
       console.log(JSON.stringify({
         kekExport: await call(...server, { tag: "Get", value: [id("rudrm-kek")] }),
-        licExport: await call(...server, { tag: "Get", value: [id("rudrm-license"), { tag: "KeyFormatType", type: "Enumeration", value: "PKCS8" }] }),
+        licExport: await call(...server, { tag: "Get", value: [id("rudrm-license-87"), { tag: "KeyFormatType", type: "Enumeration", value: "PKCS8" }] }),
         serverEncrypt: await call(...server, enc),
         aliceEncrypt: await call(...alice, enc),
-        aliceSign: await call(...alice, { tag: "Sign", value: [id("rudrm-license"), { tag: "Data", type: "ByteString", value: "00" }] }),
+        aliceSign: await call(...alice, { tag: "Sign", value: [id("rudrm-license-87"), { tag: "Data", type: "ByteString", value: "00" }] }),
       }));`);
     const r = JSON.parse(out);
     expect(r.kekExport.status).not.toBe(200);
@@ -165,7 +165,7 @@ describe("P9 key backend", () => {
         login: login.status,
         encrypt: await call(...server, "POST", "transit/encrypt/rudrm-kek", { plaintext: "AAECAw==" }, tok),
         kekExport: await call(...server, "GET", "transit/export/encryption-key/rudrm-kek", null, tok),
-        licExport: await call(...server, "GET", "transit/export/signing-key/rudrm-license", null, tok),
+        licExport: await call(...server, "GET", "transit/export/signing-key/rudrm-license-87", null, tok),
         makeExportable: await call(...server, "POST", "transit/keys/rudrm-kek/config", { exportable: true }, tok),
         readKey: await call(...server, "GET", "transit/keys/rudrm-kek", null, tok),
         aliceLogin: await call(...alice, "POST", "auth/cert/login", { name: "rudrm-server" }),

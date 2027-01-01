@@ -4,7 +4,7 @@
 //! a *purpose* string bound into the signature, so a signature captured
 //! for one action can't be replayed as another. Wire format, matching
 //! `server/server/utils/device-auth.ts`: sign the UTF-8 bytes of
-//! `"{nonce}\n{purpose}"` with the device's ML-DSA-65 key.
+//! `"{nonce}\n{purpose}"` with the device's ML-DSA-87 key.
 //!
 //! The clip routes also need the *person*: since 2026-12-10 the client
 //! presents their RUDRM certificate from the Windows store over mTLS

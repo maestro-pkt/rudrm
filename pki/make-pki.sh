@@ -156,7 +156,7 @@ openssl req -x509 -new -key "$PQ/ca/root.key" -days 7300 \
 
 # Intermediate CA, signed by root: a key, a request, then the root's signature. The same three
 # steps repeat for every certificate below. "-" as the last argument: no extension file.
-openssl genpkey -algorithm ML-DSA-65 -out "$PQ/intermediate/intermediate.key"
+openssl genpkey -algorithm ML-DSA-87 -out "$PQ/intermediate/intermediate.key"
 openssl req -new -key "$PQ/intermediate/intermediate.key" \
   -subj "/O=$ORG/CN=$CA PQ Intermediate CA" \
   -out "$PQ/intermediate/intermediate.csr"
@@ -174,7 +174,7 @@ cat "$PQ/intermediate/intermediate.crt" "$PQ/ca/root.crt" > "$PQ/ca-bundle.pem"
 #
 # The .ext file: not a CA, for server use only, where to ask about revocation, and the
 # names and address it is valid for (subjectAltName). <<EOF ... EOF writes the lines between.
-openssl genpkey -algorithm ML-DSA-65 -out "$PQ/server/server.key"
+openssl genpkey -algorithm ML-DSA-87 -out "$PQ/server/server.key"
 openssl req -new -key "$PQ/server/server.key" \
   -subj "/O=$ORG/CN=rudrm-agent-svc.local" \
   -out "$PQ/server/server.csr"
@@ -193,8 +193,8 @@ sign_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
   "$PQ/server/server.csr" "$PQ/server/server.crt" \
   server_cert 825 "$PQ/server/server.ext"
 
-# license-signing cert (server/utils/pqc.ts signs ML-DSA-65 licenses with this)
-openssl genpkey -algorithm ML-DSA-65 -out "$PQ/license/license-signing.key"
+# license-signing cert (server/utils/pqc.ts signs ML-DSA-87 licenses with this)
+openssl genpkey -algorithm ML-DSA-87 -out "$PQ/license/license-signing.key"
 openssl req -new -key "$PQ/license/license-signing.key" \
   -subj "/O=$ORG/CN=$CA License Signer" \
   -out "$PQ/license/license-signing.csr"
@@ -205,7 +205,7 @@ sign_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
 
 # One sample enrolled device identity (stands in for a rudrm-agent install).
 if [ "$SAMPLES" = 1 ]; then
-openssl genpkey -algorithm ML-DSA-65 -out "$PQ/devices/device-01.key"
+openssl genpkey -algorithm ML-DSA-87 -out "$PQ/devices/device-01.key"
 openssl req -new -key "$PQ/devices/device-01.key" \
   -subj "/O=$ORG/CN=device-01.$UDOM" \
   -out "$PQ/devices/device-01.csr"
@@ -221,7 +221,7 @@ gencrl_with_ca "$PQ/intermediate" "$PQ/intermediate/intermediate.key" \
 
 # OCSP responder cert for the PQ intermediate. extendedKeyUsage = OCSPSigning is what lets the
 # responder answer for the CA without holding the CA's own key.
-openssl genpkey -algorithm ML-DSA-65 -out "$PQ/intermediate/ocsp.key"
+openssl genpkey -algorithm ML-DSA-87 -out "$PQ/intermediate/ocsp.key"
 openssl req -new -key "$PQ/intermediate/ocsp.key" \
   -subj "/O=$ORG/CN=$CA PQ OCSP Responder" \
   -out "$PQ/intermediate/ocsp.csr"

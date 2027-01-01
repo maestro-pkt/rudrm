@@ -14,7 +14,7 @@
  * `${nonce}\n${purpose}`.
  *
  * A device enrolled with a TPM key (devices.tpm_public_key_spki_der) also
- * signs the same bytes with it (ECDSA P-256, SHA-256, r||s): ML-DSA-65 for
+ * signs the same bytes with it (ECDSA P-256, SHA-256, r||s): ML-DSA-87 for
  * the post-quantum half, the TPM for a key that can't leave the machine.
  * Devices without one are refused unless DEVICE_REQUIRE_TPM=0.
  *
@@ -31,7 +31,7 @@ import { devices } from "../db/schema.ts";
 import { consumeNonce } from "./attestation-nonces.ts";
 import { assertUuid } from "./ids.ts";
 import { attestationMode, hardwareAllowed } from "./attestation.ts";
-import { importMlDsa65PublicKeySpki, verifyMlDsa65 } from "./pqc.ts";
+import { importMlDsa87PublicKeySpki, verifyMlDsa87 } from "./pqc.ts";
 import { verifyQuote } from "./tpm.ts";
 
 /** The device-signed fields a client sends: device id, single-use nonce, ML-DSA signature, optional TPM signature (all base64 except ids). */
@@ -201,8 +201,8 @@ export async function authenticateDevice(
     throw createError({ statusCode: 401, statusMessage: "invalid, expired, or reused nonce" });
   }
 
-  const verified = verifyMlDsa65(
-    importMlDsa65PublicKeySpki(deviceRow.mldsaSpkiDer),
+  const verified = verifyMlDsa87(
+    importMlDsa87PublicKeySpki(deviceRow.mldsaSpkiDer),
     deviceSigningInput(fields.nonce, purpose),
     Buffer.from(fields.signature, "base64"),
   );

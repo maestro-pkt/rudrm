@@ -8,7 +8,7 @@ The setups are described in [How a deployment fits together](/guide/deployment-o
 |---|---|---|---|---|
 | File KEK (`kms.ts`) | Yes | No | Fallback only | Yes |
 | KEK in a key server (`KMS_PROVIDER=kmip` or `openbao`) | Optional (profiles `kms`, `openbao`) | Yes, KMS in front of the HSM | Yes (OpenBao, or Eviden KMS optionally with SoftHSM2 behind it) | Yes (tested with Eviden KMS 5.30.0 and OpenBao 2.7.3) |
-| License signing in a key server (ML-DSA-65) | Optional | Yes, if the HSM has ML-DSA | Yes | Yes (key-server-held key; not on an HSM-held key) |
+| License signing in a key server (ML-DSA-87) | Optional | Yes, if the HSM has ML-DSA | Yes | Yes (key-server-held key; not on an HSM-held key) |
 | Direct PKCS#11 from the server | No | Not needed with a KMS | No | **No** |
 | Issuers from config instead of test CNs (`trust.ts`, `generations.json`) | Yes | Yes | Yes | Yes |
 | CRL from CDP / live OCSP (`crl.ts`) | No | Yes | Optional (file copy works) | **No** (files are reread when they change; `trust-sync` or a scheduled job copies them in) |

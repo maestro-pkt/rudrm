@@ -4,7 +4,7 @@
 # to the same user the RUDRM server authenticates as:
 #
 #   rudrm-kek       AES-256, Sensitive (never exportable). Wraps every segment DEK.
-#   rudrm-license   ML-DSA-65 key pair, private half Sensitive. Signs licenses.
+#   rudrm-license-87   ML-DSA-87 key pair, private half Sensitive. Signs licenses.
 #
 # Creating an id that already exists is refused by the KMS (Object_Already_Exists) and is fine
 # here, so the job is safe to rerun. It then exports the license key's public half (SPKI DER,
@@ -12,7 +12,7 @@
 # utils/kmip.ts speaks; see site/install/key-backends.md.
 #
 # Environment: KMIP_URL (default https://kms:9998), KMIP_KEK_ID and
-# KMIP_LICENSE_KEY_ID (defaults rudrm-kek / rudrm-license). No arguments.
+# KMIP_LICENSE_KEY_ID (defaults rudrm-kek / rudrm-license-87). No arguments.
 # Inputs come from the mounted /kms-certs volume (make-kms-certs.sh ran
 # first); outputs are the two KMS objects plus the exported public key in
 # /kms-state. Failure: waits ~60 s for the KMS /version endpoint, then any
@@ -23,7 +23,7 @@
 set -euo pipefail
 URL=${KMIP_URL:-https://kms:9998}/kmip/2_1
 KEK=${KMIP_KEK_ID:-rudrm-kek}
-LIC=${KMIP_LICENSE_KEY_ID:-rudrm-license}
+LIC=${KMIP_LICENSE_KEY_ID:-rudrm-license-87}
 # curl's options for every call: check the KMS's certificate, and present ours as the login. A bash
 # array, so that "${C[@]}" passes each option as its own word.
 C=(--silent --show-error --cacert /kms-certs/ca-bundle.pem --cert /kms-certs/rudrm-server.crt --key /kms-certs/rudrm-server.key)
@@ -63,8 +63,8 @@ created_or_exists() { # name response
 # The KEK (key-encryption key): it encrypts the keys that encrypt the content.
 created_or_exists "$KEK" "$(post '{"tag":"Create","value":[{"tag":"ObjectType","type":"Enumeration","value":"SymmetricKey"},{"tag":"Attributes","value":['"$AD"',{"tag":"CryptographicAlgorithm","type":"Enumeration","value":"AES"},{"tag":"CryptographicLength","type":"Integer","value":256},{"tag":"CryptographicUsageMask","type":"Integer","value":12},{"tag":"KeyFormatType","type":"Enumeration","value":"TransparentSymmetricKey"},{"tag":"ObjectType","type":"Enumeration","value":"SymmetricKey"},'"$SENS"',{"tag":"UniqueIdentifier","type":"TextString","value":"'"$KEK"'"}]}]}')"
 
-# The license-signing key pair. ML-DSA-65 is a post-quantum signature algorithm.
-created_or_exists "$LIC" "$(post '{"tag":"CreateKeyPair","value":[{"tag":"CommonAttributes","value":['"$AD"',{"tag":"CryptographicAlgorithm","type":"Enumeration","value":"MLDSA_65"},{"tag":"KeyFormatType","type":"Enumeration","value":"PKCS8"}]},{"tag":"PrivateKeyAttributes","value":['"$AD"',{"tag":"CryptographicAlgorithm","type":"Enumeration","value":"MLDSA_65"},{"tag":"CryptographicUsageMask","type":"Integer","value":1},{"tag":"KeyFormatType","type":"Enumeration","value":"PKCS8"},{"tag":"ObjectType","type":"Enumeration","value":"PrivateKey"},'"$SENS"',{"tag":"UniqueIdentifier","type":"TextString","value":"'"$LIC"'"}]},{"tag":"PublicKeyAttributes","value":['"$AD"',{"tag":"CryptographicAlgorithm","type":"Enumeration","value":"MLDSA_65"},{"tag":"CryptographicUsageMask","type":"Integer","value":2},{"tag":"KeyFormatType","type":"Enumeration","value":"PKCS8"},{"tag":"ObjectType","type":"Enumeration","value":"PublicKey"}]}]}')"
+# The license-signing key pair. ML-DSA-87 is a post-quantum signature algorithm.
+created_or_exists "$LIC" "$(post '{"tag":"CreateKeyPair","value":[{"tag":"CommonAttributes","value":['"$AD"',{"tag":"CryptographicAlgorithm","type":"Enumeration","value":"MLDSA_87"},{"tag":"KeyFormatType","type":"Enumeration","value":"PKCS8"}]},{"tag":"PrivateKeyAttributes","value":['"$AD"',{"tag":"CryptographicAlgorithm","type":"Enumeration","value":"MLDSA_65"},{"tag":"CryptographicUsageMask","type":"Integer","value":1},{"tag":"KeyFormatType","type":"Enumeration","value":"PKCS8"},{"tag":"ObjectType","type":"Enumeration","value":"PrivateKey"},'"$SENS"',{"tag":"UniqueIdentifier","type":"TextString","value":"'"$LIC"'"}]},{"tag":"PublicKeyAttributes","value":['"$AD"',{"tag":"CryptographicAlgorithm","type":"Enumeration","value":"MLDSA_65"},{"tag":"CryptographicUsageMask","type":"Integer","value":2},{"tag":"KeyFormatType","type":"Enumeration","value":"PKCS8"},{"tag":"ObjectType","type":"Enumeration","value":"PublicKey"}]}]}')"
 
 # Fetch the public half by its derived id (<lic>_pk the KMS assigned) and
 # keep only the hex KeyMaterial: kms-license-cert turns it back into DER.

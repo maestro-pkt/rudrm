@@ -104,8 +104,8 @@ Then the time window (`utils/extensions.ts`), then the tier's rules (the `polici
 |---|---|---|
 | One AES-256-GCM key per segment (DEK) | The segment | Stored only in wrapped form |
 | Key-encrypting key (KEK) | The segment keys | A file, a KMIP server or OpenBao |
-| ML-KEM-768 per lease | Segment keys in transit | The reader makes a new pair each time |
-| ML-DSA-65 signature | Licenses and clip grants | The license-signing key |
+| ML-KEM-1024 per lease | Segment keys in transit | The reader makes a new pair each time |
+| ML-DSA-87 signature | Licenses and clip grants | The license-signing key |
 
 More in [Authentication and cryptography](/guide/crypto).
 

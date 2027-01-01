@@ -16,7 +16,7 @@ import {
 } from "../lib/tpm.mjs";
 import { db, inHours, makeUser, schema } from "./pg.ts";
 
-const signing = generateKeyPairSync("ml-dsa-65");
+const signing = generateKeyPairSync("ml-dsa-87");
 vi.mock("../../server/server/db/index.ts", async () => ({ db: (await import("./pg.ts")).db }));
 vi.mock("../../server/server/utils/events.ts", () => ({ publish: vi.fn() }));
 vi.mock("../../server/server/utils/license-signer", () => ({
@@ -71,7 +71,7 @@ afterEach(() => {
 /** One PC's keys. `ek` gives a second PC the same TPM. */
 function newPc(ek?: ReturnType<typeof softwareTpm>["ek"]) {
   const tpm = softwareTpm(ek);
-  const mlDsa = generateKeyPairSync("ml-dsa-65");
+  const mlDsa = generateKeyPairSync("ml-dsa-87");
   const mlDsaSpki = spki(mlDsa.publicKey);
   return { tpm, mlDsa, mlDsaSpki, tpmSpki: spki(tpm.device.publicKey), fingerprint: keyFingerprint(mlDsaSpki) };
 }
@@ -413,7 +413,7 @@ describe("enrollment", () => {
 
   it.each([
     ["no body", undefined, 400, /JSON body/],
-    ["a key that isn't ML-DSA-65", { mlDsaSpki: "AAAA" }, 400, /ML-DSA-65/],
+    ["a key that isn't ML-DSA-87", { mlDsaSpki: "AAAA" }, 400, /ML-DSA-87/],
     ["no TPM key and no reason", { tpmSpki: undefined }, 400, /noTpm/],
     ["a TPM key that isn't P-256", { tpmSpki: "AAAA" }, 400, /P-256/],
     ["a bad name", { name: "a b" }, 400, /name must be/],

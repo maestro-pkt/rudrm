@@ -10,7 +10,7 @@
 #            RUDRM PKI is accepted by a key server. Written to /kms-certs.
 #   license  (services kms-license-cert, openbao-license-cert) the certificate for the
 #            license-signing key the key server generated; its init job exported the public key
-#            to /kms-state, as SPKI DER in hex (Eviden KMS) or raw ML-DSA-65 in base64
+#            to /kms-state, as SPKI DER in hex (Eviden KMS) or raw ML-DSA-87 in base64
 #            (OpenBao). Issued by the dev PQ intermediate with the profile make-pki.sh uses for
 #            license-signing.crt.
 #
@@ -101,8 +101,8 @@ if [ "$MODE" = license ]; then
   if [ -s "$ST/license-signing.pub.hex" ]; then
     tr -d '\n\r ' < "$ST/license-signing.pub.hex" | xxd -r -p > /tmp/pub.der
   elif [ -s "$ST/license-signing.pub.b64" ]; then
-    # Raw 1952-byte ML-DSA-65 public key: prepend the fixed SPKI DER header for id-ml-dsa-65 (2.16.840.1.101.3.4.3.18).
-    printf '308207B2300B0609608648016503040312038207A100' | xxd -r -p > /tmp/pub.der
+    # Raw 2592-byte ML-DSA-87 public key: prepend the fixed SPKI DER header for id-ml-dsa-87 (2.16.840.1.101.3.4.3.19).
+    printf '30820A32300B060960864801650304031303820A2100' | xxd -r -p > /tmp/pub.der
     base64 -d < "$ST/license-signing.pub.b64" >> /tmp/pub.der
   else
     echo "license-cert: no exported public key; did the init job run?"; exit 1

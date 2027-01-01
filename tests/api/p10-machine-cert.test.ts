@@ -22,11 +22,11 @@ const caDir = join(PKI_OUT, "enroll-ca");
 const testDir = join(PKI_OUT, "enroll-test");
 
 /**
- * A new machine's key pairs: ML-DSA-65, and P-256 as its TPM would hold.
+ * A new machine's key pairs: ML-DSA-87, and P-256 as its TPM would hold.
  * Called by: enrollWith(), P10-23, P10-24, P10-26, P10-27 and other tests here.
  */
 const keys = () => ({
-  mlDsa: generateKeyPairSync("ml-dsa-65"),
+  mlDsa: generateKeyPairSync("ml-dsa-87"),
   tpm: generateKeyPairSync("ec", { namedCurve: "P-256" }),
 });
 /**

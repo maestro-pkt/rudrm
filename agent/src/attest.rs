@@ -51,7 +51,7 @@ struct AttestRequest<'a> {
     device_id: &'a str,
     /// The nonce, sent back unchanged.
     nonce: &'a str,
-    /// ML-DSA-65 signature over the nonce, base64.
+    /// ML-DSA-87 signature over the nonce, base64.
     signature: String,
     /// ECDSA P-256 signature by the TPM over the same bytes, base64. Left out without a TPM.
     #[serde(rename = "tpmSignature", skip_serializing_if = "Option::is_none")]

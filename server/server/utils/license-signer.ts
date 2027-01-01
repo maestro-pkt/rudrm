@@ -1,15 +1,15 @@
 /**
  * @module utils/license-signer
- * The ML-DSA-65 key that signs licenses, clip grants and attestation tokens.
+ * The ML-DSA-87 key that signs licenses, clip grants and attestation tokens.
  * LICENSE_SIGNER picks where it lives (default: the same as KMS_PROVIDER):
  *
  *   file   pki/out/pq/license/license-signing.{key,crt} from make-pki.sh, in
  *          this process's memory. Dev only.
- *   kmip   a non-exportable ML-DSA-65 key in the KMIP server
+ *   kmip   a non-exportable ML-DSA-87 key in the KMIP server
  *          (KMIP_LICENSE_KEY_ID), with its certificate, issued by our PQ
  *          intermediate, at LICENSE_SIGNING_CERT. The private key never
  *          reaches this process.
- *   openbao  a non-exportable mldsa-65 key in OpenBao Transit (OPENBAO_LICENSE_KEY),
+ *   openbao  a non-exportable mldsa-87 key in OpenBao Transit (OPENBAO_LICENSE_KEY),
  *          certified the same way (OPENBAO_LICENSE_CERT).
  *
  * LICENSE_SIGNING_CERT, when set, overrides the backend's certificate path.
@@ -26,7 +26,7 @@ import { join } from "node:path";
 import { kmipSign } from "./kmip.ts";
 import { checkKeyName, openbaoSign } from "./openbao.ts";
 import { timed } from "./metrics.ts";
-import { signMlDsa65, verifyMlDsa65 } from "./pqc.ts";
+import { signMlDsa87, verifyMlDsa87 } from "./pqc.ts";
 import { kmsProvider, parseProvider, type KmsProvider } from "./kms.ts";
 
 const PKI_OUT = process.env.PKI_OUT ?? join(process.cwd(), "..", "pki", "out");
@@ -64,14 +64,14 @@ function load(): Signer {
     // Each branch reads its key name once, now, so a bad setting fails at load and not at the
     // first signature.
     const sign = provider === "kmip"
-      ? ((keyId) => (data: Buffer) => timed("mldsa_sign", () => kmipSign(keyId, data)))(process.env.KMIP_LICENSE_KEY_ID || "rudrm-license")
+      ? ((keyId) => (data: Buffer) => timed("mldsa_sign", () => kmipSign(keyId, data)))(process.env.KMIP_LICENSE_KEY_ID || "rudrm-license-87")
       : ((key) => (data: Buffer) => timed("mldsa_sign", () => openbaoSign(key, data)))(
-          checkKeyName(process.env.OPENBAO_LICENSE_KEY || "rudrm-license", "OPENBAO_LICENSE_KEY"));
+          checkKeyName(process.env.OPENBAO_LICENSE_KEY || "rudrm-license-87", "OPENBAO_LICENSE_KEY"));
     return { certPem, publicKey: new X509Certificate(certPem).publicKey, sign };
   }
   const certPem = readFileSync(join(PKI_OUT, "pq", "license", "license-signing.crt"), "utf8");
   const privateKey = createPrivateKey(readFileSync(join(PKI_OUT, "pq", "license", "license-signing.key")));
-  return { certPem, publicKey: new X509Certificate(certPem).publicKey, sign: async (data) => signMlDsa65(privateKey, data) };
+  return { certPem, publicKey: new X509Certificate(certPem).publicKey, sign: async (data) => signMlDsa87(privateKey, data) };
 }
 
 /**
@@ -79,7 +79,13 @@ function load(): Signer {
  * Called by: licenseSigningCertPem(), licenseVerifyKey() and signWithLicenseKey().
  */
 function get(): Signer {
-  if (!signer) signer = load();
+  if (!signer) {
+    const loaded = load();
+    if (loaded.publicKey.asymmetricKeyType !== "ml-dsa-87") {
+      throw new Error("the license-signing certificate must hold an ML-DSA-87 key; re-issue it (site/maintain/upgrade.md)");
+    }
+    signer = loaded;
+  }
   return signer;
 }
 
@@ -106,13 +112,13 @@ export function licenseVerifyKey(): KeyObject {
  * cert fails here, loudly, not at a client later.
  * Called by: signCompact() in utils/license-token.ts.
  * @param data - bytes to sign.
- * @returns the raw ML-DSA-65 signature.
+ * @returns the raw ML-DSA-87 signature.
  * @throws when the produced signature doesn't verify.
  */
 export async function signWithLicenseKey(data: Buffer): Promise<Buffer> {
   const s = get();
   const sig = await s.sign(data);
-  if (!verifyMlDsa65(s.publicKey, data, sig)) {
+  if (!verifyMlDsa87(s.publicKey, data, sig)) {
     throw new Error("the license-signing key doesn't match its certificate (LICENSE_SIGNING_CERT)");
   }
   return sig;

@@ -16,11 +16,11 @@ const stamp = Date.now();
 const made: string[] = [];
 
 /**
- * A new machine's key pairs: ML-DSA-65, and P-256 as its TPM would hold.
+ * A new machine's key pairs: ML-DSA-87, and P-256 as its TPM would hold.
  * Called by: queue().
  */
 const keys = () => ({
-  mlDsa: generateKeyPairSync("ml-dsa-65"),
+  mlDsa: generateKeyPairSync("ml-dsa-87"),
   tpm: generateKeyPairSync("ec", { namedCurve: "P-256" }),
 });
 /** What keys() returns. */

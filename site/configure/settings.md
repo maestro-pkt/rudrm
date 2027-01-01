@@ -54,7 +54,7 @@ A variable already set in your shell beats `deploy/.env`. In PowerShell, clear o
 | `KMS_KEK_PATH`                                                                                                          | The old file KEK. Keep it only while content wrapped with it still exists.                    |
 | `KMIP_URL`, `KMIP_CLIENT_CERT`, `KMIP_CLIENT_KEY`, `KMIP_CA`, `KMIP_KEK_ID`, `KMIP_LICENSE_KEY_ID`, `KMIP_LICENSE_CERT` | A KMIP 2.1 server.                                                                            |
 | `OPENBAO_ADDR`, `OPENBAO_CLIENT_CERT`, `OPENBAO_CLIENT_KEY`, `OPENBAO_CA`, `OPENBAO_LICENSE_CERT`                       | OpenBao Transit, with certificate login.                                                      |
-| `OPENBAO_KEK_KEY`, `OPENBAO_LICENSE_KEY`, `OPENBAO_TRANSIT_MOUNT`, `OPENBAO_CERT_ROLE`                                  | Names; set only if yours differ from `rudrm-kek`, `rudrm-license`, `transit`, `rudrm-server`. |
+| `OPENBAO_KEK_KEY`, `OPENBAO_LICENSE_KEY`, `OPENBAO_TRANSIT_MOUNT`, `OPENBAO_CERT_ROLE`                                  | Names; set only if yours differ from `rudrm-kek`, `rudrm-license-87`, `transit`, `rudrm-server`. |
 
 Details, including how to move between backends, are in [Key backends](/install/key-backends).
 

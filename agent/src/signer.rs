@@ -12,10 +12,10 @@ use crate::device_key::DeviceKey;
 use std::path::Path;
 use std::sync::Arc;
 
-/// The two signatures over the same bytes: ML-DSA-65 always, plus the TPM's
+/// The two signatures over the same bytes: ML-DSA-87 always, plus the TPM's
 /// ECDSA P-256 half when the device key has one.
 pub struct DeviceSignature {
-    /// ML-DSA-65 over `signing_input(nonce, purpose)`.
+    /// ML-DSA-87 over `signing_input(nonce, purpose)`.
     pub signature: Vec<u8>,
     /// ECDSA P-256 over the same bytes, when the device key has a TPM half.
     pub tpm_signature: Option<Vec<u8>>,
@@ -206,7 +206,7 @@ pub(crate) mod tests {
         let signer = FileSigner::load("dev-1", &device_01_key()).unwrap();
         let signed = signer.sign("n1", "clip-redeem\nG").unwrap();
         let key = crate::device_key::DeviceKey::load_from_pkcs8_pem(&device_01_key()).unwrap();
-        let sig = ml_dsa::Signature::<ml_dsa::MlDsa65>::try_from(signed.signature.as_slice()).unwrap();
+        let sig = ml_dsa::Signature::<ml_dsa::MlDsa87>::try_from(signed.signature.as_slice()).unwrap();
         key.verifying_key().verify(b"n1\nclip-redeem\nG", &sig).unwrap();
         assert!(signed.tpm_signature.is_none());
         assert_eq!(signer.device_id(), "dev-1");

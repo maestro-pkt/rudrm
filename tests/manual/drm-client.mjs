@@ -5,7 +5,7 @@
  * Manual test client for RUDRM - used by site/verify/test-plan.md.
  *
  * Makes real mTLS requests with the test PKI identities and does the same
- * client-side crypto a real viewer does (ML-KEM-768 decapsulation,
+ * client-side crypto a real viewer does (ML-KEM-1024 decapsulation,
  * HKDF-SHA-384, AES-256-GCM), so the API can be exercised end-to-end without
  * a browser. Not an automated test suite - it prints what happened and the
  * tester compares it with the expected results in the test plan.
@@ -143,7 +143,7 @@ async function cmdLicense(who, contentId, tier = "D") {
   const forgedOk = verify(null, forgedInput, pub, t.signature);
 
   console.log(JSON.stringify({ licenseId: lic.licenseId, expiresAt: lic.expiresAt, header: t.header, payload: t.payload }, null, 2));
-  console.log(`signature valid (ML-DSA-65, license-signing.crt): ${ok ? "YES" : "NO"}`);
+  console.log(`signature valid (ML-DSA-87, license-signing.crt): ${ok ? "YES" : "NO"}`);
   console.log(`tampered copy (tier changed) verifies:           ${forgedOk ? "YES - BAD" : "NO (correct)"}`);
   process.exitCode = ok && !forgedOk ? 0 : 1;
 }
@@ -229,7 +229,7 @@ async function cmdView(who, contentId, rest) {
     console.log(`lease: ${l.error}`);
     process.exit(1);
   }
-  console.log(`lease ${l.leaseId} expires ${l.expiresAt} - ${l.deks.size} segment key(s) unwrapped via ML-KEM-768`);
+  console.log(`lease ${l.leaseId} expires ${l.expiresAt} - ${l.deks.size} segment key(s) unwrapped via ML-KEM-1024`);
   await fetchSegments(who, meta, chosen, l, saveDir);
 
   if (flags.renew) {
@@ -354,7 +354,7 @@ async function cmdClip(who, contentId, targetApp = "word", rest = []) {
   const t = decodeToken(res.data.grant);
   const ok = verify(null, t.signingInput, await licenseSignerKey(who), t.signature);
   console.log(JSON.stringify({ grantId: res.data.grantId, header: t.header, payload: t.payload }, null, 2));
-  console.log(`grant signature valid (ML-DSA-65): ${ok ? "YES" : "NO"}`);
+  console.log(`grant signature valid (ML-DSA-87): ${ok ? "YES" : "NO"}`);
   process.exitCode = ok ? 0 : 1;
 }
 
@@ -407,7 +407,7 @@ async function cmdRedeem(deviceId, grantId, rest = []) {
     process.exitCode = 1;
     return;
   }
-  console.log(`clip lease ${l.leaseId} expires ${l.expiresAt} - ${l.deks.size} key(s) unwrapped via ML-KEM-768`);
+  console.log(`clip lease ${l.leaseId} expires ${l.expiresAt} - ${l.deks.size} key(s) unwrapped via ML-KEM-1024`);
   for (const s of r.segments) {
     const plain = aesGcmDecrypt(l.deks.get(s.segmentId), Buffer.from(s.ciphertext, "base64"));
     console.log(`  segment ${s.index} (${s.kind}): ${JSON.stringify(plain.toString("utf8"))}`);

@@ -5,7 +5,7 @@
  * a queued machine shows its code, is approved with the tick box, and moves to the
  * enrolled devices. Needs the `playwright` package (see creator-browser.mjs).
  * Prerequisites: the mTLS stack up and seeded (alice must be an admin); the
- * enrollment queue is fed by enrollRequest() below with fresh ML-DSA-65 + P-256
+ * enrollment queue is fed by enrollRequest() below with fresh ML-DSA-87 + P-256
  * TPM-like keys, so no real device/TPM is needed - the server only sees a
  * correctly signed enrollment that lands in `pending` (no machine cert).
  *   node tests/manual/device-admin-browser.mjs [--channel chrome|msedge] [--out dir] [--headed]
@@ -41,7 +41,7 @@ mkdirSync(out, { recursive: true });
 
 const name = `p10-ui-${Date.now()}`;
 const queued = await enrollRequest({
-  mlDsa: generateKeyPairSync("ml-dsa-65"), tpm: generateKeyPairSync("ec", { namedCurve: "P-256" }), name,
+  mlDsa: generateKeyPairSync("ml-dsa-87"), tpm: generateKeyPairSync("ec", { namedCurve: "P-256" }), name,
 });
 if (queued.data?.status !== "pending") throw new Error(`not queued: ${JSON.stringify(queued.data)}`);
 

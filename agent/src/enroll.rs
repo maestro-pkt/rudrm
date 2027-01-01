@@ -3,7 +3,7 @@
 //!
 //! 1. two machine keys in the TPM, neither exportable: `RUDRM-Device-Sign`
 //!    (ECDSA P-256) and `RUDRM-Device-Seal` (RSA-2048);
-//! 2. an ML-DSA-65 seed, sealed to the second, in `seed.sealed`.
+//! 2. an ML-DSA-87 seed, sealed to the second, in `seed.sealed`.
 //!
 //! A machine without a TPM 2.0 gets only the seed, encrypted by Windows for SYSTEM
 //! (DPAPI), in `seed.dpapi`. An administrator of the machine can copy that key, so

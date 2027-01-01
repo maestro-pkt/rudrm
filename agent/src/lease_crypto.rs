@@ -1,4 +1,4 @@
-//! The client half of a lease: an ephemeral ML-KEM-768 key, HKDF-SHA-384 and
+//! The client half of a lease: an ephemeral ML-KEM-1024 key, HKDF-SHA-384 and
 //! AES-256-GCM, matching server/utils/pqc.ts. Used for Office clips (clip.rs)
 //! and for the protected viewer's Tier E keys (viewer.rs).
 
@@ -15,12 +15,12 @@ use aes_gcm::{Aes256Gcm, Nonce};
 use base64::engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD as B64URL};
 use base64::Engine;
 use hkdf::Hkdf;
-use ml_kem::{Ciphertext, Decapsulate, DecapsulationKey, EncapsulationKey, KeyExport, MlKem768, Seed};
+use ml_kem::{Ciphertext, Decapsulate, DecapsulationKey, EncapsulationKey, KeyExport, MlKem1024, Seed};
 use sha2::Sha384;
 use std::collections::HashMap;
 use zeroize::Zeroizing;
 
-/// A fresh ephemeral ML-KEM-768 key pair for one lease; returns the private half (zeroizing on
+/// A fresh ephemeral ML-KEM-1024 key pair for one lease; returns the private half (zeroizing on
 /// drop) and the public half as base64url, the JWK `pub` value (server/utils/pqc.ts MlKemJwk).
 ///
 /// Called by: open() in clip.rs, and TierESession::lease_key() in viewer.rs.
@@ -28,10 +28,10 @@ use zeroize::Zeroizing;
 /// # Panics
 /// Panics if the OS random source fails; there is no safe fallback for a lease key, so this does
 /// not paper over it.
-pub fn new_kem() -> (DecapsulationKey<MlKem768>, String) {
+pub fn new_kem() -> (DecapsulationKey<MlKem1024>, String) {
     let mut seed = Zeroizing::new([0u8; 64]);
     getrandom::fill(seed.as_mut_slice()).expect("the system random source");
-    let dk = DecapsulationKey::<MlKem768>::from_seed(Seed::from(*seed));
+    let dk = DecapsulationKey::<MlKem1024>::from_seed(Seed::from(*seed));
     let public = B64URL.encode(dk.encapsulation_key().to_bytes());
     (dk, public)
 }
@@ -59,13 +59,13 @@ pub fn lease_purpose(prefix: &str, license_id: &str, pub_b64url: &str, segment_i
 /// (wrong lease, tampered bytes).
 // These are steps 2 to 4 at the top of this file.
 pub fn unwrap_lease(
-    dk: &DecapsulationKey<MlKem768>,
+    dk: &DecapsulationKey<MlKem1024>,
     kem_ct_b64: &str,
     lease_id: &str,
     wrapped: &[(String, String)],
 ) -> Result<HashMap<String, Zeroizing<Vec<u8>>>, String> {
     let kem_ct = B64.decode(kem_ct_b64).map_err(|e| format!("kemCiphertext: {e}"))?;
-    let kem_ct = Ciphertext::<MlKem768>::try_from(kem_ct.as_slice())
+    let kem_ct = Ciphertext::<MlKem1024>::try_from(kem_ct.as_slice())
         .map_err(|_| format!("kemCiphertext: wrong length {}", kem_ct.len()))?;
     // Decapsulation never says "wrong key": it then gives a different secret, and the AES-GCM
     // check below fails.
@@ -135,7 +135,7 @@ pub(crate) mod tests {
     /// Called by: tests here and in viewer.rs.
     pub(crate) fn server_lease(pub_b64url: &str, lease_id: &str, deks: &[(&str, [u8; 32])]) -> (String, Vec<(String, String)>) {
         let bytes = B64URL.decode(pub_b64url).unwrap();
-        let ek = EncapsulationKey::<MlKem768>::new(&bytes.as_slice().try_into().unwrap()).unwrap();
+        let ek = EncapsulationKey::<MlKem1024>::new(&bytes.as_slice().try_into().unwrap()).unwrap();
         let mut m = [0u8; 32];
         getrandom::fill(&mut m).unwrap();
         let (ct, shared) = ek.encapsulate_deterministic(&m.into());

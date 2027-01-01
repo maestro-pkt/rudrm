@@ -45,7 +45,7 @@ function newMachine(ca = "Test TPM CA") {
   return {
     tpm,
     ekChain: [new X509Certificate(readCert(work, id)).raw],
-    keys: { mlDsa: generateKeyPairSync("ml-dsa-65"), tpm: tpm.device },
+    keys: { mlDsa: generateKeyPairSync("ml-dsa-87"), tpm: tpm.device },
   };
 }
 /** What newMachine() returns. */
@@ -227,7 +227,7 @@ describe("P13 TPM key attestation (report mode)", () => {
    */
   const rekeyed = (m: Machine): Machine => {
     const tpm = softwareTpm(m.tpm.ek);
-    return { tpm, ekChain: m.ekChain, keys: { mlDsa: generateKeyPairSync("ml-dsa-65"), tpm: tpm.device } };
+    return { tpm, ekChain: m.ekChain, keys: { mlDsa: generateKeyPairSync("ml-dsa-87"), tpm: tpm.device } };
   };
 
   it("P13-16 a re-imaged PC replaces its own old device", async () => {
@@ -311,7 +311,7 @@ describe("P13 TPM key attestation (report mode)", () => {
     const replay = newMachine();
     const c = ok(await challenge(replay), 200);
     ok(await enrollRequest({ ...replay.keys, name: "p13-first-use", attestation: answer(replay, c) }), 200);
-    const again = { ...replay.keys, mlDsa: generateKeyPairSync("ml-dsa-65") };
+    const again = { ...replay.keys, mlDsa: generateKeyPairSync("ml-dsa-87") };
     ok(await enrollRequest({ ...again, name: "p13-replay", attestation: answer(replay, c) }), 200);
 
     for (const name of ["wrong-secret", "other-key", "replay"]) {
@@ -364,7 +364,7 @@ describe("P13 TPM key attestation (report mode)", () => {
   });
 
   it("P13-19 a company certificate does not admit a PC without a TPM", async () => {
-    const k = { mlDsa: generateKeyPairSync("ml-dsa-65"), tpm: null, noTpm: "none", name: "p13-cert-notpm" };
+    const k = { mlDsa: generateKeyPairSync("ml-dsa-87"), tpm: null, noTpm: "none", name: "p13-cert-notpm" };
     const reply = ok(await enrollRequest({ ...k, machine: companyCert("notpm") }), 200);
     expect(reply).toMatchObject({ status: "pending", reason: expect.stringMatching(/no TPM 2\.0/) });
   });

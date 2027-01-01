@@ -1,9 +1,9 @@
-import { verifyMlDsa65 } from "./pqc";
+import { verifyMlDsa87 } from "./pqc";
 import { licenseVerifyKey, signWithLicenseKey } from "./license-signer";
 
 /**
  * @module utils/license-token
- * JWS-style compact tokens signed with ML-DSA-65 (plan.md §2): licenses,
+ * JWS-style compact tokens signed with ML-DSA-87 (plan.md §2): licenses,
  * clip grants and attestation tokens. Format:
  * base64url(header).base64url(payload).base64url(signature), signed over the
  * ASCII bytes of the first two parts. Licenses are bound to the requesting
@@ -65,7 +65,7 @@ export interface ClipGrantPayload {
  * @returns header.payload.signature, base64url parts.
  */
 async function signCompact(typ: string, payload: unknown): Promise<string> {
-  const headerB64 = Buffer.from(JSON.stringify({ alg: "ML-DSA-65", typ })).toString("base64url");
+  const headerB64 = Buffer.from(JSON.stringify({ alg: "ML-DSA-87", typ })).toString("base64url");
   const payloadB64 = Buffer.from(JSON.stringify(payload)).toString("base64url");
   const signingInput = Buffer.from(`${headerB64}.${payloadB64}`, "ascii");
   const signature = (await signWithLicenseKey(signingInput)).toString("base64url");
@@ -125,16 +125,16 @@ export function verifyCompact<T>(token: string, typ: string): T {
   if (parts.length !== 3) throw new Error("malformed token");
   const [headerB64, payloadB64, sigB64] = parts;
   const header = JSON.parse(Buffer.from(headerB64, "base64url").toString("utf8"));
-  if (header.alg !== "ML-DSA-65" || header.typ !== typ) throw new Error("wrong token type");
+  if (header.alg !== "ML-DSA-87" || header.typ !== typ) throw new Error("wrong token type");
   const signingInput = Buffer.from(`${headerB64}.${payloadB64}`, "ascii");
-  if (!verifyMlDsa65(licenseVerifyKey(), signingInput, Buffer.from(sigB64, "base64url"))) {
+  if (!verifyMlDsa87(licenseVerifyKey(), signingInput, Buffer.from(sigB64, "base64url"))) {
     throw new Error("token signature invalid");
   }
   return JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8")) as T;
 }
 
 /**
- * Verifies a license token's ML-DSA-65 signature (alg only; no typ check - see verifyCompact).
+ * Verifies a license token's ML-DSA-87 signature (alg only; no typ check - see verifyCompact).
  * Called only by unit tests: the server looks a license up in its table instead.
  * @param token - the compact token string.
  * @returns the claims.
@@ -146,11 +146,11 @@ export function verifyLicenseToken(token: string): LicensePayload {
   const [headerB64, payloadB64, sigB64] = parts;
 
   const header = JSON.parse(Buffer.from(headerB64, "base64url").toString("utf8"));
-  if (header.alg !== "ML-DSA-65") throw new Error(`unsupported license alg: ${header.alg}`);
+  if (header.alg !== "ML-DSA-87") throw new Error(`unsupported license alg: ${header.alg}`);
 
   const signingInput = Buffer.from(`${headerB64}.${payloadB64}`, "ascii");
   const signature = Buffer.from(sigB64, "base64url");
-  if (!verifyMlDsa65(licenseVerifyKey(), signingInput, signature)) {
+  if (!verifyMlDsa87(licenseVerifyKey(), signingInput, signature)) {
     throw new Error("license signature invalid");
   }
 

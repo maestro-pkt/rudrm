@@ -15,7 +15,7 @@ export const DEVICE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 /**
  * Uppercase hex SHA-256 of a base64 SPKI DER: the device's cnf binding.
  * Called by: handleEnroll() in utils/enrollment.ts, api/enroll/nonce.post.ts and server/db/seed.ts.
- * @param spkiBase64 - the ML-DSA-65 public key.
+ * @param spkiBase64 - the ML-DSA-87 public key.
  */
 export function keyFingerprint(spkiBase64: string): string {
   return createHash("sha256").update(Buffer.from(spkiBase64, "base64")).digest("hex").toUpperCase();
@@ -24,7 +24,7 @@ export function keyFingerprint(spkiBase64: string): string {
 /**
  * Whether `value` is a base64 SPKI DER key accepted by `matches` (bounded
  * length, strict alphabet; parse failures are refusals, not throws).
- * Called by: isP256Spki() and isMlDsa65Spki().
+ * Called by: isP256Spki() and isMlDsa87Spki().
  * @param value - untrusted input.
  * @param matches - the key-type predicate (curve/algorithm check).
  */
@@ -46,9 +46,9 @@ export const isP256Spki = (value: unknown): value is string =>
   isSpki(value, (k) => k.asymmetricKeyType === "ec" && k.asymmetricKeyDetails?.namedCurve === "prime256v1");
 
 /**
- * Whether `value` is the ML-DSA-65 half of a device key (base64 SPKI DER).
+ * Whether `value` is the ML-DSA-87 half of a device key (base64 SPKI DER).
  * Called by: checkShapes() in utils/enrollment.ts and api/enroll/nonce.post.ts.
  * @param value - untrusted input.
  */
-export const isMlDsa65Spki = (value: unknown): value is string =>
-  isSpki(value, (k) => k.asymmetricKeyType === "ml-dsa-65");
+export const isMlDsa87Spki = (value: unknown): value is string =>
+  isSpki(value, (k) => k.asymmetricKeyType === "ml-dsa-87");

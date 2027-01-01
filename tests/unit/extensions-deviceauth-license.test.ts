@@ -25,7 +25,7 @@ vi.mock("../../server/server/utils/metrics.ts", () => ({
 // (verified 2026-12-21: foreign-signature test passed against the real
 // file signer). vi.mock with a resolver-relative path:
 /** The mocked license-signing key. */
-const testKeys = generateKeyPairSync("ml-dsa-65");
+const testKeys = generateKeyPairSync("ml-dsa-87");
 vi.mock("../../server/server/utils/license-signer", () => ({
   licenseVerifyKey: () => testKeys.publicKey,
   signWithLicenseKey: async (data: Buffer) => {
@@ -114,7 +114,7 @@ describe("license-token compact form (P3-01/P3-02)", () => {
     const parts = token.split(".");
     expect(parts).toHaveLength(3);
     const header = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
-    expect(header).toEqual({ alg: "ML-DSA-65", typ: "DRM-LICENSE" });
+    expect(header).toEqual({ alg: "ML-DSA-87", typ: "DRM-LICENSE" });
     const verified = verifyLicenseToken(token);
     expect(verified).toEqual(licensePayload);
     expect(verified.cnf["x5t#S256"]).toBe("FINGERPRINT");
@@ -152,7 +152,7 @@ describe("license-token compact form (P3-01/P3-02)", () => {
 
   it("a token signed by a different key does not verify", async () => {
     const token = await signLicense(licensePayload);
-    const other = generateKeyPairSync("ml-dsa-65");
+    const other = generateKeyPairSync("ml-dsa-87");
     const [h, p] = token.split(".");
     const foreign = nodeSign(null, Buffer.from(`${h}.${p}`, "ascii"), other.privateKey).toString("base64url");
     expect(() => verifyLicenseToken(`${h}.${p}.${foreign}`)).toThrow(/invalid/);

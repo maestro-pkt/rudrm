@@ -365,7 +365,7 @@ pub async fn open(api: &DeviceApi, state: &ClipState, pkg: &ClipPackage, page_ma
     let mut fields = Map::new();
     fields.insert("licenseId".into(), json!(pkg.license_id));
     // Same JWK shape the browser sends (server/utils/pqc.ts MlKemJwk).
-    fields.insert("clientKemPub".into(), json!({ "kty": "AKP", "alg": "ML-KEM-768", "pub": pub_b64url }));
+    fields.insert("clientKemPub".into(), json!({ "kty": "AKP", "alg": "ML-KEM-1024", "pub": pub_b64url }));
     fields.insert("segmentIds".into(), json!(segment_ids));
     if let Some(p) = &previous {
         fields.insert("previousLeaseId".into(), json!(p));

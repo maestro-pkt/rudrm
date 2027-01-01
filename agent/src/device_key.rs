@@ -1,4 +1,4 @@
-//! The device's ML-DSA-65 key: made new or from its seed (enroll.rs, on a managed machine), or
+//! The device's ML-DSA-87 key: made new or from its seed (enroll.rs, on a managed machine), or
 //! loaded from the PEM files `pki/make-pki.sh` produces (signer.rs, on a developer machine).
 //!
 //! OpenSSL encodes the ML-DSA PKCS8 private key using the "both" CHOICE
@@ -17,21 +17,21 @@
 // ML-DSA is the post-quantum signature algorithm. A "TLV" (tag, length, value)
 // is the building block of DER, the binary format inside a PEM file.
 // `Zeroizing<T>` is a wrapper that overwrites its contents when destroyed.
-use ml_dsa::{Keypair, MlDsa65, SigningKey, VerifyingKey};
+use ml_dsa::{Keypair, MlDsa87, SigningKey, VerifyingKey};
 use signature::Signer;
 use std::fs;
 use std::path::Path;
 use zeroize::Zeroizing;
 
-// `SigningKey<MlDsa65>` is a template instance: the parameter set ML-DSA-65.
-/// The device's ML-DSA-65 signing key, held in memory only.
+// `SigningKey<MlDsa87>` is a template instance: the parameter set ML-DSA-87.
+/// The device's ML-DSA-87 signing key, held in memory only.
 ///
 /// On a managed machine this exists only inside the SYSTEM device service, whose seed file is
 /// opened once at start (by the TPM, or by Windows on a machine without one); on developer
 /// machines `FileSigner` loads it from a PEM file instead. This type never writes it out.
 pub struct DeviceKey {
     /// The private key; it wipes itself when dropped.
-    signing_key: SigningKey<MlDsa65>,
+    signing_key: SigningKey<MlDsa87>,
 }
 
 /// Minimal DER TLV reader (definite-length form only, which is all
@@ -66,10 +66,10 @@ fn read_tlv(buf: &[u8]) -> (u8, &[u8], usize) {
     (tag, &buf[i..i + len], i + len)
 }
 
-/// SubjectPublicKeyInfo header for an ML-DSA-65 key; the 1952-byte public key
+/// SubjectPublicKeyInfo header for an ML-DSA-87 key; the 2592-byte public key
 /// follows.
-const ML_DSA_65_SPKI_PREFIX: [u8; 22] = [
-    0x30, 0x82, 0x07, 0xb2, 0x30, 0x0b, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x12, 0x03, 0x82, 0x07, 0xa1, 0x00,
+const ML_DSA_87_SPKI_PREFIX: [u8; 22] = [
+    0x30, 0x82, 0x0a, 0x32, 0x30, 0x0b, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x03, 0x13, 0x03, 0x82, 0x0a, 0x21, 0x00,
 ];
 
 impl DeviceKey {
@@ -82,7 +82,7 @@ impl DeviceKey {
     /// Called by: generate(), and load_keys() in enroll.rs.
     pub fn from_seed(seed: &[u8; 32]) -> Self {
         // The key zeroizes itself on drop (ml-dsa's `zeroize` feature).
-        DeviceKey { signing_key: SigningKey::<MlDsa65>::from_seed(&ml_dsa::B32::from(*seed)) }
+        DeviceKey { signing_key: SigningKey::<MlDsa87>::from_seed(&ml_dsa::B32::from(*seed)) }
     }
 
     /// A new key and the seed to seal: the seed is all there is to it.
@@ -102,7 +102,7 @@ impl DeviceKey {
     ///
     /// Called by: run_once() in enroll_client.rs.
     pub fn public_spki_der(&self) -> Vec<u8> {
-        let mut der = ML_DSA_65_SPKI_PREFIX.to_vec();
+        let mut der = ML_DSA_87_SPKI_PREFIX.to_vec();
         der.extend_from_slice(self.verifying_key().encode().as_slice());
         der
     }
@@ -154,11 +154,11 @@ impl DeviceKey {
             .try_into()
             .map_err(|_| "seed is not 32 bytes".to_string())?;
         Ok(DeviceKey {
-            signing_key: SigningKey::<MlDsa65>::from_seed(&seed),
+            signing_key: SigningKey::<MlDsa87>::from_seed(&seed),
         })
     }
 
-    /// ML-DSA-65 signature over `message` (about 3.3 KB).
+    /// ML-DSA-87 signature over `message` (about 4.6 KB).
     ///
     /// `message` is whatever the caller signs: for device auth it is exactly
     /// `signing_input(nonce, purpose)` in `device_api.rs`; do not sign raw user input through
@@ -173,7 +173,7 @@ impl DeviceKey {
     /// The verifying (public) half of this key.
     ///
     /// Called by: public_spki_der(), and tests that check a signature.
-    pub fn verifying_key(&self) -> VerifyingKey<MlDsa65> {
+    pub fn verifying_key(&self) -> VerifyingKey<MlDsa87> {
         self.signing_key.verifying_key()
     }
 }

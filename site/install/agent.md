@@ -97,7 +97,7 @@ The flags are for a development key file. Without `--device-id`/`--device-key` t
 which key; on an enrolled machine the device service refuses `attest` (P9-67), since a token is
 only for the viewer to use.
 
-The call gets a nonce from `POST /api/attest/nonce`, signs it with the device's ML-DSA-65 key and
+The call gets a nonce from `POST /api/attest/nonce`, signs it with the device's ML-DSA-87 key and
 posts the signature to `POST /api/attest`. The server returns a 5-minute attestation token. Tier
 E licenses and leases need that token, from the same device (`server/server/utils/tier-e.ts`).
 
@@ -136,7 +136,7 @@ them (`enroll_client.rs`, [Enroll a device](/configure/devices)):
 
 - `RUDRM-Device-Sign`, an ECDSA P-256 key in the TPM. It signs beside ML-DSA.
 - `RUDRM-Device-Seal`, an RSA-2048 key in the TPM. It only seals the next item.
-- `C:\ProgramData\RUDRM\device\seed.sealed`, the ML-DSA-65 seed, readable by SYSTEM and
+- `C:\ProgramData\RUDRM\device\seed.sealed`, the ML-DSA-87 seed, readable by SYSTEM and
   administrators only.
 
 `device-service` (the MSI installs it as `RudrmDevice`, LocalSystem) unseals the seed at start
@@ -210,7 +210,7 @@ server's origin:
 - `attest` returns a fresh `attestationToken`. The page needs it for its Tier E license; leases
   are authorized by the device's signature instead.
 - `tier-e-lease-key {licenseId, segmentIds, previousLeaseId?}` returns `{clientKemPub,
-deviceProof}`: a new ML-KEM-768 public key, and the device's signature over the lease request
+deviceProof}`: a new ML-KEM-1024 public key, and the device's signature over the lease request
   with that key.
 - `tier-e-unwrap {leaseId, kemCiphertext, segments}` unwraps the server's segment keys and keeps
   them.
@@ -279,7 +279,7 @@ Outlook reader's redeem+lease in one call), `submit` (Word's **Send to RUDRM**: 
   purpose names the action (`clip-redeem\n<grantId>`, `clip-lease\n<licenseId>\n<digest>`), so
   a captured signature can't be replayed as a different action. The server builds the same
   strings in `server/server/utils/device-auth.ts`. Change both together.
-- **Keys:** `open` makes a fresh ML-KEM-768 keypair (`ml-kem` crate), decapsulates, derives the
+- **Keys:** `open` makes a fresh ML-KEM-1024 keypair (`ml-kem` crate), decapsulates, derives the
   wrap key with HKDF-SHA-384, unwraps the DEKs and decrypts the segments. It drops every key
   before returning plaintext. The only state it keeps is licenseId to last leaseId, for renewal
   chaining.

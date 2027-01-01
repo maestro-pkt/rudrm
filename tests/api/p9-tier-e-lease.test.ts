@@ -30,10 +30,10 @@ describe("P9 Tier E leases are proven by the device", () => {
   });
 
   /**
-   * A fresh ML-KEM-768 public key, as a JWK.
+   * A fresh ML-KEM-1024 public key, as a JWK.
    * Called by: P9-80, P9-81, P9-82, P9-83, P9-84 and P9-85.
    */
-  const kemKey = () => generateKeyPairSync("ml-kem-768").publicKey.export({ format: "jwk" }) as any;
+  const kemKey = () => generateKeyPairSync("ml-kem-1024").publicKey.export({ format: "jwk" }) as any;
   /**
    * The device's proof for a lease to this key.
    * Called by: P9-80, P9-82, P9-83, P9-84 and P9-85.

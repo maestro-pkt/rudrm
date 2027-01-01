@@ -6,7 +6,7 @@
  * bytes), never the DEK itself. Started by pages/viewer/[id].vue and driven by
  * workerKeyHolder() in utils/key-holder.ts.
  *
- * ML-KEM-768 uses @noble/post-quantum, NOT a browser built-in - no browser
+ * ML-KEM-1024 uses @noble/post-quantum, NOT a browser built-in - no browser
  * ships native ML-KEM yet. HKDF-SHA-384 and AES-256-GCM use the browser's
  * native SubtleCrypto - verified cross-implementation against this
  * server's Node:crypto-based wrapping (same derived keys, same wire
@@ -15,9 +15,9 @@
  * SubtleCrypto's AES-GCM expects). Plaintext copies are cached here so a
  * blur/refocus re-render needs no re-fetch; "wipe" drops keys + plaintext.
  */
-import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
+import { ml_kem1024 } from "@noble/post-quantum/ml-kem.js";
 
-/** The ephemeral ML-KEM-768 keypair for the current lease (regenerated per lease). */
+/** The ephemeral ML-KEM-1024 keypair for the current lease (regenerated per lease). */
 interface ClientKeys {
   publicKey: Uint8Array;
   secretKey: Uint8Array;
@@ -94,10 +94,10 @@ self.onmessage = async (e: MessageEvent<InMessage>) => {
   const msg = e.data;
 
   if (msg.type === "init") {
-    clientKeys = ml_kem768.keygen();
+    clientKeys = ml_kem1024.keygen();
     self.postMessage({
       type: "pubkey",
-      jwk: { kty: "AKP", alg: "ML-KEM-768", pub: toBase64Url(clientKeys.publicKey) },
+      jwk: { kty: "AKP", alg: "ML-KEM-1024", pub: toBase64Url(clientKeys.publicKey) },
     });
     return;
   }
@@ -108,7 +108,7 @@ self.onmessage = async (e: MessageEvent<InMessage>) => {
       return;
     }
     const kemCiphertext = fromBase64(msg.kemCiphertextB64);
-    const sharedSecret = ml_kem768.decapsulate(kemCiphertext, clientKeys.secretKey);
+    const sharedSecret = ml_kem1024.decapsulate(kemCiphertext, clientKeys.secretKey);
 
     // Must match the server's wrapping exactly: HKDF-SHA-384, no salt, the
     // lease id as info. That ties the wrapped keys to this one lease.

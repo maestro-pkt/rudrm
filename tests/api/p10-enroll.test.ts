@@ -13,11 +13,11 @@ import { expectStatus, psql } from "./util";
 /** Makes this run's device names unique. */
 const stamp = Date.now();
 /**
- * A new machine's key pairs: ML-DSA-65, and P-256 as its TPM would hold.
+ * A new machine's key pairs: ML-DSA-87, and P-256 as its TPM would hold.
  * Called by: P10-10, P10-11, P10-12, P10-13, P10-14 and other tests here.
  */
 const keys = () => ({
-  mlDsa: generateKeyPairSync("ml-dsa-65"),
+  mlDsa: generateKeyPairSync("ml-dsa-87"),
   tpm: generateKeyPairSync("ec", { namedCurve: "P-256" }),
 });
 /**

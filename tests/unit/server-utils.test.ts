@@ -14,7 +14,7 @@ import { address, db, inHours, makeContent, makeLicense, makeUser, schema, share
 import { issuerPki } from "./issuer-pki.ts";
 
 const publish = vi.fn();
-const signing = generateKeyPairSync("ml-dsa-65");
+const signing = generateKeyPairSync("ml-dsa-87");
 const objects = new Map<string, Buffer>();
 vi.mock("../../server/server/db/index.ts", async () => ({ db: (await import("./pg.ts")).db }));
 vi.mock("../../server/server/utils/events.ts", () => ({ publish }));

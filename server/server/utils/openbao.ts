@@ -3,7 +3,7 @@
  * A small client for OpenBao's Transit engine (https://openbao.org, MPL-2.0; the Linux
  * Foundation's fork of HashiCorp Vault). The same three calls RUDRM makes of a KMIP server:
  * encrypt and decrypt with a non-exportable aes256-gcm96 key, and sign with a non-exportable
- * mldsa-65 key (pure ML-DSA-65, empty context: it verifies with node:crypto as-is; checked
+ * mldsa-87 key (pure ML-DSA-87, empty context: it verifies with node:crypto as-is; checked
  * against OpenBao 2.7.3). Keys never leave OpenBao.
  *
  * Authentication is OpenBao's TLS certificate method: the server logs in with

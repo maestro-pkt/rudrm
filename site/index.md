@@ -41,6 +41,12 @@ features:
     link: /security/threat-model
 ---
 
+## CNSA 2.0 algorithms
+
+RUDRM's own encryption uses the algorithms NSA recommends in
+[CNSA 2.0](https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF) (ML-KEM-1024, ML-DSA-87, AES-256). Where browsers
+don't offer those yet, content keys are wrapped a second time inside the browser's connection. [What is and isn't covered](/guide/crypto#cnsa-2-0).
+
 <HomeLanding />
 
 ## How this was built

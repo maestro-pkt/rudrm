@@ -10,7 +10,7 @@ Installs the MSI and starts the PC. When the tray shows a waiting code (`AB12-CD
 
 ## Behind the scenes
 
-**Key making (local, once).** On first start `load_or_create_keys` (`agent/src/enroll.rs`) protects `ProgramData\RUDRM` (SYSTEM/Administrators only, refusing anything a user planted or linked), creates two non-exportable TPM keys: `RUDRM-Device-Sign` (ECDSA P-256) and `RUDRM-Device-Seal` (RSA-2048). It then generates an ML-DSA-65 seed, seals it under the RSA key, **proves it unseals**, and only then writes `seed.sealed`. If anything fails, nothing half-made stays behind.
+**Key making (local, once).** On first start `load_or_create_keys` (`agent/src/enroll.rs`) protects `ProgramData\RUDRM` (SYSTEM/Administrators only, refusing anything a user planted or linked), creates two non-exportable TPM keys: `RUDRM-Device-Sign` (ECDSA P-256) and `RUDRM-Device-Seal` (RSA-2048). It then generates an ML-DSA-87 seed, seals it under the RSA key, **proves it unseals**, and only then writes `seed.sealed`. If anything fails, nothing half-made stays behind.
 
 **Enrollment request.** `run_once` (`agent/src/enroll_client.rs`) fetches a single-use nonce (`POST /api/enroll/nonce`), signs `nonce\n enr­ol\n&lt;digest&gt;` with **both** keys, and posts to `/api/enroll`. With TPM attestation on, it first answers a sealed challenge (`POST /api/enroll/challenge`): the server checks the EK chain to a trusted maker and seals a secret only that TPM can open. The machine returns the secret plus a `TPM2_Certify` of its device key (`server/server/utils/attestation.ts`, `site/history/tpm-attestation-design.md`).
 
@@ -30,7 +30,7 @@ Installs the MSI and starts the PC. When the tray shows a waiting code (`AB12-CD
 Bob opens the item in a browser. Tier D needs no device:
 
 1. `POST /api/license` (tier D) returns an ML-DSA-signed license bound to Bob's certificate fingerprint (`cnf.x5t#S256`) with the tier's rights snapshot.
-2. The viewer's Worker makes an ephemeral ML-KEM-768 key pair; `POST /api/lease` re-validates everything and returns the DEKs wrapped to that key, lease-bound by HKDF, capped at 300 s.
+2. The viewer's Worker makes an ephemeral ML-KEM-1024 key pair; `POST /api/lease` re-validates everything and returns the DEKs wrapped to that key, lease-bound by HKDF, capped at 300 s.
 3. `GET /api/segment/:id?leaseId=` serves ciphertext (image tiles watermarked at serve time); the Worker decapsulates, unwraps, decrypts, and renders through the per-lease scrambled font. Keys never leave the Worker; blur clears the rendering and focus re-renders from the Worker's cache.
 
 ## The three views

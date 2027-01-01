@@ -17,10 +17,10 @@
  */
 import { agentBridge, type DeviceProof } from "~/utils/drm-extension";
 
-/** An ML-KEM-768 public key as a JWK ("AKP": algorithm key pair), base64url in `pub`. */
+/** An ML-KEM-1024 public key as a JWK ("AKP": algorithm key pair), base64url in `pub`. */
 export interface MlKemJwk {
   kty: "AKP";
-  alg: "ML-KEM-768";
+  alg: "ML-KEM-1024";
   pub: string;
 }
 

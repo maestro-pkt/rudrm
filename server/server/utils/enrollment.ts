@@ -20,9 +20,9 @@ import { appendAudit } from "./audit.ts";
 import { type Attestation, type AttestationMode, attestationMode, checkAttestation, type Evidence } from "./attestation.ts";
 import { consumeNonce } from "./attestation-nonces.ts";
 import { deviceSigningInput, purposeDigest } from "./device-auth.ts";
-import { DEVICE_NAME_RE, isMlDsa65Spki, isP256Spki, keyFingerprint } from "./device-keys.ts";
+import { DEVICE_NAME_RE, isMlDsa87Spki, isP256Spki, keyFingerprint } from "./device-keys.ts";
 import { checkMachineCert, companyCertsConfigured } from "./machine-cert.ts";
-import { importMlDsa65PublicKeySpki, verifyMlDsa65 } from "./pqc.ts";
+import { importMlDsa87PublicKeySpki, verifyMlDsa87 } from "./pqc.ts";
 
 /** Maximum queued (unauthenticated) enrollment requests retained. */
 export const QUEUE_CAP = 1000;
@@ -89,7 +89,7 @@ const bad = (message: string, statusCode = 400) => createError({ statusCode, sta
  */
 function checkShapes(b: Partial<EnrollBody> | undefined): asserts b is EnrollBody {
   if (!b || typeof b !== "object") throw bad("a JSON body is required");
-  if (!isMlDsa65Spki(b.mlDsaSpki)) throw bad("mlDsaSpki must be an ML-DSA-65 public key (base64 SPKI)");
+  if (!isMlDsa87Spki(b.mlDsaSpki)) throw bad("mlDsaSpki must be an ML-DSA-87 public key (base64 SPKI)");
   if (b.tpmSpki === undefined) {
     if (b.noTpm !== "none" && b.noTpm !== "1.2") throw bad("without a TPM key, noTpm must be 'none' or '1.2'");
   } else if (!isP256Spki(b.tpmSpki)) throw bad("TPM key must be an ECDSA P-256 public key (base64 SPKI)");
@@ -139,7 +139,7 @@ export async function handleEnroll(raw: Partial<EnrollBody> | undefined): Promis
   const leaf = chain?.[0];
   const leafHex = leaf ? createHash("sha256").update(leaf).digest("hex") : "";
   const signed = deviceSigningInput(body.nonce, enrollPurpose(body, leafHex));
-  if (!verifyMlDsa65(importMlDsa65PublicKeySpki(body.mlDsaSpki), signed, Buffer.from(body.signature, "base64"))) {
+  if (!verifyMlDsa87(importMlDsa87PublicKeySpki(body.mlDsaSpki), signed, Buffer.from(body.signature, "base64"))) {
     throw bad("signature does not verify", 401);
   }
   if (body.tpmSpki) {

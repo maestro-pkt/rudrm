@@ -14,7 +14,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.stubGlobal("self", { onmessage: undefined });
 // @noble/post-quantum is pure JS and importable in Node; mock it anyway so
 // the unit layer never depends on its internals.
-vi.mock("@noble/post-quantum/ml-kem.js", () => ({ ml_kem768: {} }));
+vi.mock("@noble/post-quantum/ml-kem.js", () => ({ ml_kem1024: {} }));
 
 const { toBase64Url, fromBase64, toSubtleGcmInput } = await import("../../server/app/workers/decrypt-worker.ts");
 

@@ -2,7 +2,7 @@
  * @module tests/lib/drm
  * Shared client for RUDRM's test tooling: real mTLS requests with the test
  * PKI identities, and the same client-side crypto a real viewer / rudrm-agent
- * does (ML-KEM-768 decapsulation, HKDF-SHA-384, AES-256-GCM, ML-DSA device
+ * does (ML-KEM-1024 decapsulation, HKDF-SHA-384, AES-256-GCM, ML-DSA device
  * signatures). Used by tests/manual/drm-client.mjs (the CLI the test plan
  * drives by hand), tests/api (the Vitest suite), tests/e2e and the browser
  * scripts in tests/manual, so all of them exercise the server the same way.
@@ -511,7 +511,7 @@ function unwrapLease(l, privateKey) {
 }
 
 /**
- * Browser-style lease: fresh ML-KEM-768 key, POST /api/lease, unwrap the DEKs.
+ * Browser-style lease: fresh ML-KEM-1024 key, POST /api/lease, unwrap the DEKs.
  * Called by: the API tests that open content, and manual/drm-client.mjs.
  *
  * @param {string|object} who - see identity().
@@ -523,7 +523,7 @@ function unwrapLease(l, privateKey) {
  *   throw) only `status` and `error`, as "HTTP <status> <message>".
  */
 export async function lease(who, licenseId, segmentIds, previousLeaseId, prover) {
-  const { publicKey, privateKey } = generateKeyPairSync("ml-kem-768");
+  const { publicKey, privateKey } = generateKeyPairSync("ml-kem-1024");
   const jwk = publicKey.export({ format: "jwk" });
   const deviceProof = prover ? await prover(tierELeasePurpose(licenseId, jwk.pub, segmentIds, previousLeaseId)) : undefined;
   const res = await http(who, "POST", "/api/lease", { licenseId, clientKemPub: jwk, segmentIds, previousLeaseId, deviceProof });
@@ -570,7 +570,7 @@ export const tierELeasePurpose = (licenseId, pub, segmentIds, previousLeaseId) =
 export const tierEProver = (deviceId, key = deviceKeyFor()) => (purpose) => deviceSigned(deviceId, key, purpose);
 
 /**
- * The enrolled device key, or (wrongKey) a fresh random ML-DSA-65 key.
+ * The enrolled device key, or (wrongKey) a fresh random ML-DSA-87 key.
  * Called by: tierEProver() and attestDevice() by default, the device and clip tests in api/, and
  * manual/drm-client.mjs.
  *
@@ -579,7 +579,7 @@ export const tierEProver = (deviceId, key = deviceKeyFor()) => (purpose) => devi
  */
 export function deviceKeyFor({ device = "device-01", wrongKey = false } = {}) {
   return wrongKey
-    ? generateKeyPairSync("ml-dsa-65").privateKey
+    ? generateKeyPairSync("ml-dsa-87").privateKey
     : createPrivateKey(readFileSync(join(PKI_OUT, "pq", "devices", `${device}.key`)));
 }
 
@@ -627,7 +627,7 @@ async function nonceWithRetry(body, path = "/api/attest/nonce", attempts = 4) {
  * manual/drm-client.mjs.
  *
  * @param {string} deviceId
- * @param {import("node:crypto").KeyObject} key - the device's ML-DSA-65 private key.
+ * @param {import("node:crypto").KeyObject} key - the device's ML-DSA-87 private key.
  * @param {string} purpose - what the signature authorizes; empty (attestation) signs the bare nonce.
  * @param {import("node:crypto").KeyObject} [tpmKey] - a P-256 private key: adds tpmSignature, as a
  *   TPM-enrolled device does.
@@ -749,7 +749,7 @@ export async function attestDevice(deviceId, key = deviceKeyFor()) {
  *   paragraphs.
  */
 export async function clipLease(deviceId, key, licenseId, segmentIds, previousLeaseId, who = "alice") {
-  const { publicKey, privateKey } = generateKeyPairSync("ml-kem-768");
+  const { publicKey, privateKey } = generateKeyPairSync("ml-kem-1024");
   const jwk = publicKey.export({ format: "jwk" });
   const digest = leaseRequestDigest(jwk.pub, segmentIds, previousLeaseId);
   const fields = await deviceSigned(deviceId, key, `clip-lease\n${licenseId}\n${digest}`);

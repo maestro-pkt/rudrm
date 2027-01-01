@@ -25,8 +25,8 @@ import { unwrapKey } from "./kms.ts";
 import { CLIP_FLAG } from "./policy.ts";
 import {
   deriveLeaseWrapKey,
-  encapsulateMlKem768,
-  importMlKem768PublicKeyJwk,
+  encapsulateMlKem1024,
+  importMlKem1024PublicKeyJwk,
   type MlKemJwk,
 } from "./pqc.ts";
 
@@ -234,8 +234,13 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
     }
   }
 
-  const clientPub = importMlKem768PublicKeyJwk(body.clientKemPub);
-  const { sharedKey, ciphertext: kemCiphertext } = encapsulateMlKem768(clientPub);
+  let clientPub;
+  try {
+    clientPub = importMlKem1024PublicKeyJwk(body.clientKemPub);
+  } catch {
+    throw createError({ statusCode: 400, statusMessage: "clientKemPub must be an ML-KEM-1024 public key" });
+  }
+  const { sharedKey, ciphertext: kemCiphertext } = encapsulateMlKem1024(clientPub);
 
   // Unwrap the DEKs before anything is written: if the KMS is unreachable
   // the request fails without leaving a lease row behind.

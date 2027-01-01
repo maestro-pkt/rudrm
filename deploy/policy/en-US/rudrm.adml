@@ -15,7 +15,7 @@
       <string id="DeviceId">Device ID</string>
       <string id="DeviceId_Help">This device's ID as enrolled on the RUDRM server. Set it per device (for example with item-level targeting), not for a whole group: every device has its own.</string>
       <string id="DeviceKey">Device key file</string>
-      <string id="DeviceKey_Help">Full path to this device's ML-DSA-65 private key (PEM). Restrict the file to SYSTEM and the device's users. The key is not TPM-protected yet: anyone who can read the file can act as the device.</string>
+      <string id="DeviceKey_Help">Full path to this device's ML-DSA-87 private key (PEM). Restrict the file to SYSTEM and the device's users. The key is not TPM-protected yet: anyone who can read the file can act as the device.</string>
       <string id="MachineCertIssuer">Machine certificate issuer</string>
       <string id="MachineCertIssuer_Help">Common name of your company CA (for example the one Intune or AD CS issues PC certificates from). A PC that has a valid certificate from it in the Local Computer store enrolls with RUDRM at once; without this setting, new PCs wait in the console for an administrator to approve them. The server must trust the same CA (DEVICE_ENROLL_CA_DIR).</string>
     </stringTable>

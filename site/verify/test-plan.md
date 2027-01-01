@@ -75,7 +75,7 @@ haven't been run end to end.
   accepts both. For Docker commands that mount paths, the plan sets `MSYS_NO_PATHCONV=1` once
   in [0.4](#04-shell-setup). Linux ignores it.
 - **The helper.** `tests/manual/drm-client.mjs` makes real mTLS requests as the test identities.
-  It does the same client-side crypto as the viewer: ML-KEM-768 decapsulation, then
+  It does the same client-side crypto as the viewer: ML-KEM-1024 decapsulation, then
   HKDF-SHA-384, then AES-256-GCM. Run `$c help` for the full command list. `<who>` is
   `alice`, `bob`, `carol`, `mallory`, `device-01`, or `none` (no client certificate).
 - **IDs.** Commands that create things print UUIDs. Copy them into the shell variables the
@@ -197,7 +197,7 @@ stored only as ciphertext. Only the creator and addressed recipients can see its
 ## Phase 3 - Licenses + leases
 
 **What it proves:** licenses are ML-DSA-signed and bound to the requester's certificate. Lease
-keys are delivered via ML-KEM-768. Every lease re-checks access, and revocation and expiry
+keys are delivered via ML-KEM-1024. Every lease re-checks access, and revocation and expiry
 take effect.
 
 | ID    | Steps                                                                                                                                                             | Expected result                                                                                                                                                                                                            |
@@ -373,7 +373,7 @@ the machine's, any enrolled person can clip on any enrolled device). The clip li
 bound to the person's cert and names the redeeming device, so the user's browser can't
 lease it. Clip leases go through the same re-checks as browser leases, plus the clipped
 range. Revocation stops the next renewal. The Rust agent decrypts what the Node server
-encrypted (ML-KEM-768 + HKDF-SHA-384 + AES-GCM), and the pipe refuses non-Office clients.
+encrypted (ML-KEM-1024 + HKDF-SHA-384 + AES-GCM), and the pipe refuses non-Office clients.
 
 **In Word/PowerPoint:** scripted checks passed in real Word and PowerPoint (see Status by
 phase and Results sheet for the dated record; `word-pictures.ps1`/`ppt-pictures.ps1` cover
@@ -691,9 +691,9 @@ otherwise. Run them once with each:
 
 | ID    | Check                                                                                                                                                                                                                                                                                                                                                                                              |
 | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| P9-58 | `GET /api/license/signer` returns an ML-DSA-65 certificate issued by the PQ intermediate, in date, and a fresh license verifies against it; without a client certificate it's a 401                                                                                                                                                                                                                |
+| P9-58 | `GET /api/license/signer` returns an ML-DSA-87 certificate issued by the PQ intermediate, in date, and a fresh license verifies against it; without a client certificate it's a 401                                                                                                                                                                                                                |
 | P9-59 | Every new segment's `wrapped_dek` is `kmip:rudrm-kek:...` (or `openbao:rudrm-kek:vault:v1:...`), and the item opens end to end (license signed by the key server, lease, decrypt)                                                                                                                                                                                                                  |
-| P9-60 | Eviden KMS refuses to export `rudrm-kek` or the private `rudrm-license` key, even to their owner (`Sensitive`); alice's certificate, from the same CA, can't encrypt with the KEK or sign with the license key. OpenBao: the server's token can encrypt but gets 403 on exporting either key, reading the KEK or making it exportable; alice's certificate can't log in to the `rudrm-server` role |
+| P9-60 | Eviden KMS refuses to export `rudrm-kek` or the private `rudrm-license-87` key, even to their owner (`Sensitive`); alice's certificate, from the same CA, can't encrypt with the KEK or sign with the license key. OpenBao: the server's token can encrypt but gets 403 on exporting either key, reading the KEK or making it exportable; alice's certificate can't log in to the `rudrm-server` role |
 | P9-61 | Unwrap follows the stored format: a DEK wrapped by the file KEK still opens under `kmip`; a KMS-wrapped DEK with one bit flipped, or naming a key id the KMS doesn't have, fails                                                                                                                                                                                                                   |
 | P9-62 | `npm run kms:rewrap -- --content <id>` with `KMS_PROVIDER=file` moves an item's DEKs to the file KEK, and with the key server's provider back again; it opens with the same text after each move                                                                                                                                                                                                   |
 

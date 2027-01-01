@@ -604,15 +604,15 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
 // ---- 5 crypto map
 {
   const ctx = newSlide("CONTENT", "Post-quantum wherever a key crosses the network",
-    "A future quantum computer breaks today's public-key cryptography, so traffic recorded now could be decrypted later: harvest now, decrypt later. Every public-key step that protects content between a client and RUDRM is post-quantum: the TLS key exchange is the hybrid X25519 plus ML-KEM-768 group and nothing else; lease keys are delivered under ML-KEM-768; licenses and device identities use ML-DSA-65. Certificates are the classical piece: the browser's client certificate and the server's TLS certificate are ECDSA, because browsers can't use ML-DSA ones yet; the license is bound to the client certificate. A TPM, where there is one, signs with ECDSA beside the ML-DSA device key. Traffic between the server and its own stores, inside the Docker network, is a separate matter and an open finding. AES-256 already holds up against quantum attacks at this key size.");
+    "A future quantum computer breaks today's public-key cryptography, so traffic recorded now could be decrypted later: harvest now, decrypt later. Every public-key step that protects content between a client and RUDRM is post-quantum: the TLS key exchange is the hybrid X25519 plus ML-KEM-1024 group and nothing else; lease keys are delivered under ML-KEM-1024; licenses and device identities use ML-DSA-87. Certificates are the classical piece: the browser's client certificate and the server's TLS certificate are ECDSA, because browsers can't use ML-DSA ones yet; the license is bound to the client certificate. A TPM, where there is one, signs with ECDSA beside the ML-DSA device key. Traffic between the server and its own stores, inside the Docker network, is a separate matter and an open finding. AES-256 already holds up against quantum attacks at this key size.");
   const rows = [
     ["TLS key exchange, every client", "X25519MLKEM768", "pq", "the only group the server accepts"],
     ["Browser and server certificates", "ECDSA P-384", "classical", "browsers can't use ML-DSA certificates"],
-    ["Device keys and license signing", "ML-DSA-65", "pq", "devices enroll their own keys; the signing key is certified"],
+    ["Device keys and license signing", "ML-DSA-87", "pq", "devices enroll their own keys; the signing key is certified"],
     ["Content", "AES-256-GCM", "sym", "a fresh key for every segment"],
     ["Keys at rest", "DEK wrapped by a KEK", "sym", "file in dev, or a key server (KMIP or OpenBao)"],
-    ["Lease key delivery", "ML-KEM-768 + HKDF-SHA-384", "pq", "per lease, to a key made in the client"],
-    ["Licenses, clip grants, tokens", "ML-DSA-65", "pq", "compact signed tokens"],
+    ["Lease key delivery", "ML-KEM-1024 + HKDF-SHA-384", "pq", "per lease, to a key made in the client"],
+    ["Licenses, clip grants, tokens", "ML-DSA-87", "pq", "compact signed tokens"],
   ];
   const fills = { pq: COL.brand, classical: COL.steel, sym: COL.night };
   for (let i = 0; i < rows.length; i++) {
@@ -632,10 +632,35 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
   anim(ctx, "after", "fade", lg);
 }
 
+// ---- CNSA 2.0
+{
+  const ctx = newSlide("CONTENT", "CNSA 2.0 algorithms, wrapped inside the browser's connection",
+    "NSA's CNSA 2.0 recommends ML-KEM-1024, ML-DSA-87 and AES-256. RUDRM uses them for the encryption it adds itself. Browsers' TLS key exchange is X25519MLKEM768, below that level, so the content keys are wrapped a second time with ML-KEM-1024 inside the connection. This is not a certification or a claim of full compliance: sign-in and server certificates are ECDSA P-384, uploads and drafts rely on TLS alone, some hashes are SHA-256, and TPM keys are P-256 and RSA.");
+  const boxes = [
+    ["Outer layer: the browser's TLS, X25519MLKEM768", COL.steel, COL.paper, 0.6, 1.5, 7.4, 3.9],
+    ["Inner layer: content keys wrapped with ML-KEM-1024", COL.brand, COL.ink, 1.0, 2.35, 6.6, 2.6],
+    ["Content: AES-256-GCM", COL.night, COL.paper, 1.4, 3.25, 5.8, 1.2],
+  ];
+  for (const [label, fill, color, x, y, w, h] of boxes) {
+    anim(ctx, "after", "fade", [
+      panel(ctx, x, y, w, h, { fill, r: 0.12 }),
+      text(ctx, label, { x: x + 0.25, y: y + 0.18, w: w - 0.5, h: 0.5, fontSize: 16, bold: true, color }),
+    ], { dur: 400 });
+  }
+  anim(ctx, "after", "fade", [
+    text(ctx, "Outside CNSA 2.0", { x: 8.4, y: 1.5, w: 4.4, h: 0.5, fontSize: 18, bold: true }),
+    text(ctx, "Sign-in and server certificates: ECDSA P-384\n\nUploads and drafts: TLS only\n\nFingerprints, audit chain, marks: SHA-256\n\nTPM keys: P-256 and RSA-2048",
+      { x: 8.4, y: 2.1, w: 4.4, h: 3.3, fontSize: 15, color: COL.muted, valign: "top" }),
+  ]);
+  const link = text(ctx, [{ text: "NSA's CNSA 2.0 recommendations", options: { hyperlink: { url: "https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF" } } }],
+    { x: 0.6, y: 5.9, w: 7.4, h: 0.45, fontSize: 16 });
+  anim(ctx, "after", "fade", link);
+}
+
 // ---- 6 identity
 {
   const ctx = newSlide("CONTENT", "Every request is tied to a person",
-    "Certificates come from the RUDRM PKI, which lives in its own repository: its portal issues people's classical ECDSA P-384 browser certificates, and a post-quantum ML-DSA-65 hierarchy certifies the license-signing key. Devices have no certificate at all; they enroll their own keys. Every request for content passes the same middleware before any route runs. It checks the TLS client certificate, checks its serial against the CRL, looks up its fingerprint among enrolled certificates, and checks the person is active. Anything that fails gets a 401. And because the browser presents the certificate by itself, like a cookie, any change must come from this site's own pages, as JSON: a form on another website is refused. That hole was found and closed in December. A handful of public paths, like the landing page, work without a certificate but carry no content, and a device that is enrolling or proving itself signs its request instead.");
+    "Certificates come from the RUDRM PKI, which lives in its own repository: its portal issues people's classical ECDSA P-384 browser certificates, and a post-quantum ML-DSA-87 hierarchy certifies the license-signing key. Devices have no certificate at all; they enroll their own keys. Every request for content passes the same middleware before any route runs. It checks the TLS client certificate, checks its serial against the CRL, looks up its fingerprint among enrolled certificates, and checks the person is active. Anything that fails gets a 401. And because the browser presents the certificate by itself, like a cookie, any change must come from this site's own pages, as JSON: a form on another website is refused. That hole was found and closed in December. A handful of public paths, like the landing page, work without a certificate but carry no content, and a device that is enrolling or proving itself signs its request instead.");
   /**
    * Draws one CA hierarchy: root, intermediate, and a row of leaves.
    * Called by: this slide, once per hierarchy.
@@ -656,7 +681,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
   };
   anim(ctx, "after", "fade", tree(0.6, "Classical root", COL.steel, ["alice", "bob", "server"]), { delay: 200 });
   anim(ctx, "after", "fade", tree(3.55, "Post-quantum root", COL.brand, ["license", "OCSP"]));
-  const cap = text(ctx, "ECDSA P-384 for browsers; ML-DSA-65 for license signing. Both issue CRLs.", { x: 0.6, y: 4.3, w: 5.6, h: 0.7, fontSize: 14, color: COL.muted });
+  const cap = text(ctx, "ECDSA P-384 for browsers; ML-DSA-87 for license signing. Both issue CRLs.", { x: 0.6, y: 4.3, w: 5.6, h: 0.7, fontSize: 14, color: COL.muted });
   anim(ctx, "with", "fade", cap);
   const checks = [
     "Hybrid post-quantum TLS handshake",
@@ -738,8 +763,8 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
 // ---- 8 license
 {
   const ctx = newSlide("CONTENT", "A license is a signed promise, bound to a certificate",
-    "To open an item, the viewer first asks for a license. It's a compact token, signed by the server's ML-DSA-65 license key. It names the person, the item, the tier and the rights for that tier, and it carries the SHA-256 fingerprint of the certificate that asked for it. Every later lease request must come over a connection presenting that same certificate, so a stolen license is useless. For Tier E, the request must also carry a fresh attestation token from an enrolled, active device. Devices belong to no one: any enrolled person can use any enrolled device.");
-  const parts = [["header", COL.muted, 2.0], ["payload", COL.brand, 6.6], ["ML-DSA-65 signature", COL.night, 3.3]];
+    "To open an item, the viewer first asks for a license. It's a compact token, signed by the server's ML-DSA-87 license key. It names the person, the item, the tier and the rights for that tier, and it carries the SHA-256 fingerprint of the certificate that asked for it. Every later lease request must come over a connection presenting that same certificate, so a stolen license is useless. For Tier E, the request must also carry a fresh attestation token from an enrolled, active device. Devices belong to no one: any enrolled person can use any enrolled device.");
+  const parts = [["header", COL.muted, 2.0], ["payload", COL.brand, 6.6], ["ML-DSA-87 signature", COL.night, 3.3]];
   let x = 0.6;
   const chipIds = [];
   for (const [label, fill, w] of parts) {
@@ -764,7 +789,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
     ], { delay: 50, dur: 300 });
   }
   const cards = [
-    ["LuStamp", "Signed with ML-DSA-65", "Nobody without the license key can forge or alter one."],
+    ["LuStamp", "Signed with ML-DSA-87", "Nobody without the license key can forge or alter one."],
     ["LuFingerprint", "Bound to a certificate", "Leases need the same certificate. A copied license is useless."],
     ["LuShieldCheck", "Tier E needs proof", "A fresh token from an enrolled device."],
   ];
@@ -786,7 +811,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
 // ---- 9 lease
 {
   const ctx = newSlide("CONTENT", "Keys arrive under ML-KEM and never leave the Worker",
-    "A license alone holds no keys. The keys come in a lease. The viewer's Web Worker generates a fresh ML-KEM-768 key pair and sends the public key with the lease request. The server re-checks everything, encapsulates to that key, derives a wrapping key with HKDF-SHA-384 bound to the lease id, and wraps each segment key with AES-GCM. Only the Worker can decapsulate. Keys and plaintext stay in the Worker's memory, never on disk. Leases last minutes; the viewer renews at 80% of the lease, and each renewal re-checks everything from the database. A Tier D lease never lasts more than five minutes. In Tier E the agent takes the Worker's place, and the device signs each lease request.");
+    "A license alone holds no keys. The keys come in a lease. The viewer's Web Worker generates a fresh ML-KEM-1024 key pair and sends the public key with the lease request. The server re-checks everything, encapsulates to that key, derives a wrapping key with HKDF-SHA-384 bound to the lease id, and wraps each segment key with AES-GCM. Only the Worker can decapsulate. Keys and plaintext stay in the Worker's memory, never on disk. Leases last minutes; the viewer renews at 80% of the lease, and each renewal re-checks everything from the database. A Tier D lease never lasts more than five minutes. In Tier E the agent takes the Worker's place, and the device signs each lease request.");
   const wl = panel(ctx, 0.6, 1.5, 4.0, 0.55, { fill: COL.night, color: COL.paper, bold: true, fontSize: 16 }, "Decrypt Worker, in the browser");
   const sl = panel(ctx, 8.73, 1.5, 4.0, 0.55, { fill: COL.brand, color: COL.ink, bold: true, fontSize: 16 }, "Server");
   const lifeW = arrow(ctx, 2.6, 2.05, 2.6, 6.3, { noHead: true, dash: "dash", width: 1 });
@@ -794,7 +819,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
   anim(ctx, "after", "fade", [wl, sl, lifeW, lifeS], { delay: 200 });
   /** One box of the lease exchange. Called by: this slide. */
   const step = (x, y, w, str, fill = COL.mist) => panel(ctx, x, y, w, 0.58, { fill, fontSize: 14, margin: 6 }, str);
-  anim(ctx, "click", "fade", step(0.6, 2.3, 4.0, "Generate an ML-KEM-768 key pair"));
+  anim(ctx, "click", "fade", step(0.6, 2.3, 4.0, "Generate an ML-KEM-1024 key pair"));
   const r1 = arrow(ctx, 2.6, 3.25, 10.73, 3.25, { color: COL.ink, width: 2 });
   const r1l = text(ctx, "POST /api/lease: public key, segment ids", { x: 4.8, y: 2.88, w: 4.0, h: 0.32, fontFace: MONO, fontSize: 13, align: "center" });
   anim(ctx, "click", "wipeL", [r1, r1l]);
@@ -960,7 +985,7 @@ divider("2", "Endpoints and operations", "Managed devices, Office, the console, 
 // ---- 14 Tier E
 {
   const ctx = newSlide("CONTENT", "Tier E: the device proves itself, Windows blocks capture",
-    "On a managed machine, a Windows service holds the ML-DSA-65 device key, sealed by the machine's TPM, and signs beside it with a key that never leaves the TPM. To prove itself, rudrm-agent gets a single-use nonce from the server, signs it, and receives a signed attestation token that lasts five minutes. A Tier E license needs such a token for an enrolled device. With TPM attestation, required by default, the server also verifies the TPM maker's certificate chain and a quote of how the machine booted. Every Tier E lease to the viewer is then signed by that same device over a fresh ML-KEM key whose private half stays in the agent, so the page only ever receives plaintext, never a key. Device authentication happens at the application layer because the Rust TLS library can't present an ML-DSA client certificate yet. On screen, protected windows are marked with Windows' exclude-from-capture display affinity, so screenshots and recordings leave them out. Windows only lets a process do this to its own windows, which a browser tab isn't. So Tier E content opens in rudrm-agent's protected viewer: the agent's own window, hosting the same viewer page in WebView2. In the browser, the extension's only job is to open that window. Word and PowerPoint protect their own windows. A phone camera still works.");
+    "On a managed machine, a Windows service holds the ML-DSA-87 device key, sealed by the machine's TPM, and signs beside it with a key that never leaves the TPM. To prove itself, rudrm-agent gets a single-use nonce from the server, signs it, and receives a signed attestation token that lasts five minutes. A Tier E license needs such a token for an enrolled device. With TPM attestation, required by default, the server also verifies the TPM maker's certificate chain and a quote of how the machine booted. Every Tier E lease to the viewer is then signed by that same device over a fresh ML-KEM key whose private half stays in the agent, so the page only ever receives plaintext, never a key. Device authentication happens at the application layer because the Rust TLS library can't present an ML-DSA client certificate yet. On screen, protected windows are marked with Windows' exclude-from-capture display affinity, so screenshots and recordings leave them out. Windows only lets a process do this to its own windows, which a browser tab isn't. So Tier E content opens in rudrm-agent's protected viewer: the agent's own window, hosting the same viewer page in WebView2. In the browser, the extension's only job is to open that window. Word and PowerPoint protect their own windows. A phone camera still works.");
   const ag = panel(ctx, 0.6, 1.5, 2.6, 0.55, { fill: COL.night, color: COL.paper, bold: true, fontSize: 15 }, "rudrm-agent");
   const sv = panel(ctx, 4.4, 1.5, 2.6, 0.55, { fill: COL.brand, color: COL.ink, bold: true, fontSize: 15 }, "Server");
   const l1 = arrow(ctx, 1.9, 2.05, 1.9, 5.6, { noHead: true, dash: "dash", width: 1 });

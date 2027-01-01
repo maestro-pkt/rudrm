@@ -162,7 +162,7 @@ pub const SOFTWARE_SEED_FILE: &str = "seed.dpapi";
 pub const ID_FILE: &str = "device.json";
 
 // The production implementation of DeviceSigner: both halves of the key.
-/// The enrolled device key: ML-DSA-65 unsealed once and kept in memory, plus the
+/// The enrolled device key: ML-DSA-87 unsealed once and kept in memory, plus the
 /// ECDSA P-256 key that signs beside it and never leaves the TPM. A machine
 /// without a TPM 2.0 has only the first.
 pub struct EnrolledSigner {
@@ -823,7 +823,7 @@ mod tests {
         assert_eq!(signed["tpmSignature"], Value::Null);
         use base64::Engine;
         let sig = base64::engine::general_purpose::STANDARD.decode(signed["signature"].as_str().unwrap()).unwrap();
-        let sig = ml_dsa::Signature::<ml_dsa::MlDsa65>::try_from(sig.as_slice()).unwrap();
+        let sig = ml_dsa::Signature::<ml_dsa::MlDsa87>::try_from(sig.as_slice()).unwrap();
         crate::device_key::DeviceKey::load_from_pkcs8_pem(&key_path)
             .unwrap()
             .verifying_key()
