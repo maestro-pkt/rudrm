@@ -259,23 +259,35 @@ function Protect-Private([string]$Path) {
   $folder = Test-Path -LiteralPath $Path -PathType Container
   if ($onWindows) {
     $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    # A new list that takes nothing from the parent folder, in place of the old one: entries set on
-    # the item itself would survive an edit. (OI)(CI) is "and on everything inside". SY is SYSTEM
-    # and BA the Administrators group.
-    $inside = if ($folder) { 'OICI' } else { '' }
-    $acl = Get-Acl -LiteralPath $Path
-    $acl.SetSecurityDescriptorSddlForm("D:P(A;$inside;FA;;;$me)(A;$inside;FA;;;SY)(A;$inside;FA;;;BA)", 'Access')
-    Set-Acl -LiteralPath $Path -AclObject $acl
-    # What is already inside gets exactly what the folder passes on.
-    if ($folder -and (Get-ChildItem -LiteralPath $Path -Force | Select-Object -First 1)) {
-      icacls "$Path\*" /reset /T /C /Q | Out-Null
-      Assert-Native "Restricting access to what is in $Path"
-    }
-    # An owner may always change the permissions back, so another user must not own any of it.
     $trusted = $me, 'S-1-5-18', 'S-1-5-32-544'
-    foreach ($item in @(Get-Item -LiteralPath $Path -Force) + @(if ($folder) { Get-ChildItem -LiteralPath $Path -Recurse -Force })) {
-      $owner = (Get-Acl -LiteralPath $item.FullName).GetOwner([Security.Principal.SecurityIdentifier]).Value
+    # Top down, one item at a time: each is checked before it is changed, and a link is never
+    # followed, since whoever planted one would choose what gets its permissions changed.
+    $pending = [Collections.Generic.Stack[string]]::new()
+    $pending.Push((Get-Item -LiteralPath $Path -Force).FullName)
+    $top = $true
+    while ($pending.Count) {
+      $item = Get-Item -LiteralPath $pending.Pop() -Force
+      if ($item.LinkType) { throw "$($item.FullName) is a link ($($item.LinkType)), which setup won't follow. Remove it and run this again." }
+      # An owner may always change the permissions back, so another user must not own any of it.
+      $acl = Get-Acl -LiteralPath $item.FullName
+      $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
       if ($trusted -notcontains $owner) { throw "$($item.FullName) belongs to another account ($owner), which could read it again. Delete it, or take ownership as an administrator, and run this again." }
+      if ($top) {
+        # A new list that takes nothing from the parent folder, in place of the old one: entries set
+        # on the item itself would survive an edit. (OI)(CI) is "and on everything inside". SY is
+        # SYSTEM and BA the Administrators group.
+        $inside = if ($folder) { 'OICI' } else { '' }
+        $acl.SetSecurityDescriptorSddlForm("D:P(A;$inside;FA;;;$me)(A;$inside;FA;;;SY)(A;$inside;FA;;;BA)", 'Access')
+        Set-Acl -LiteralPath $item.FullName -AclObject $acl
+        $top = $false
+      } else {
+        # /reset: exactly what the folder passes on, and nothing of its own.
+        icacls $item.FullName /reset /Q | Out-Null
+        Assert-Native "Restricting access to $($item.FullName)"
+      }
+      if ($item.PSIsContainer) {
+        foreach ($child in Get-ChildItem -LiteralPath $item.FullName -Force) { $pending.Push($child.FullName) }
+      }
     }
   } else {
     chmod $(if ($folder) { '700' } else { '600' }) $Path
@@ -1023,10 +1035,14 @@ try {
     Assert-Native 'Copying OpenBao''s data before the change'
   }
 
-  # On Windows, before the keys are made, so that they are never readable by others.
+  # Before the keys are made, so that they are never readable by others.
   if ($onWindows) {
     New-Item -ItemType Directory -Force -Path $pki | Out-Null
     Protect-Private $pki
+  } else {
+    # Through a container: an earlier run that failed leaves the folder owned by root.
+    docker run --rm -v "$(Join-Path $repo 'pki'):/pki" --entrypoint sh alpine/openssl:latest -c 'mkdir -p "$2" && chown "$1" "$2" && chmod 700 "$2"' sh "$(id -u):$(id -g)" "/pki/$pkiName"
+    Assert-Native 'Restricting who can read the PKI'
   }
   if ($buildPki) {
     Write-Step 'Build the post-quantum PKI'
