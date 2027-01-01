@@ -85,6 +85,9 @@ link() {
 # The database and the object store: clients sign in with a password or key, so they need only the CA.
 link database postgres postgres db-client:ca
 link store rustfs rustfs store-client:ca
+# RustFS reads only these two names from RUSTFS_TLS_PATH. Copied at every run, so a kept link has them too.
+cp "$OUT/rustfs/tls.crt" "$OUT/rustfs/rustfs_cert.pem"
+cp "$OUT/rustfs/tls.key" "$OUT/rustfs/rustfs_key.pem"
 # The audit input is TLS and the shipper signs in with a password, so it needs only the CA. The
 # metrics port is mutual TLS: it takes only its two scrapers.
 link audit vector vector audit-shipper:ca
