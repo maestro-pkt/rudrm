@@ -531,7 +531,11 @@ foreach ($name in @($EnvSettings.Keys)) {
   if ($secretSettings -contains $name) {
     if ($value -isnot [securestring]) { throw "-EnvSettings $name must be a SecureString." }
     $value = [Net.NetworkCredential]::new('', $value).Password
+    # Compose reads deploy/.env: $ is expanded there, and quotes, # and spaces change the value. A password
+    # changed to nothing would fall back to the published default. setup-all.ps1 asks for the same set.
+    if ($value -and $value -notmatch '^[A-Za-z0-9._~!@%^*+=:,?-]+$') { throw "-EnvSettings ${name}: use letters, digits and . _ ~ ! @ % ^ * + = : , ? - only." }
   } elseif ($plainSettings -notcontains $name) { throw "-EnvSettings does not take $name." }
+  elseif ("$value" -match '[$"'']|\s#') { throw "-EnvSettings ${name}: no `$, quotes or ' #', which Compose would change." }
   if ("$value" -match '[\r\n]') { throw "-EnvSettings $name must be one line." }
   $current[$name] = "$value"
 }

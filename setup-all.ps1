@@ -192,7 +192,12 @@ $settings = [ordered]@{
   GRAFANA_HOST_PORT                 = Read-Answer 'Port for Grafana on this computer' $(if ($current['GRAFANA_HOST_PORT']) { $current['GRAFANA_HOST_PORT'] } else { '3300' }) $portPattern 'Enter a port from 1 to 65535.'
 }
 foreach ($name in 'OPENSEARCH_ADMIN_PASSWORD', 'VECTOR_OPENSEARCH_PASSWORD', 'AUDIT_SHIP_TOKEN', 'GRAFANA_ADMIN_PASSWORD') {
-  $secret = Read-Secret "$name (Enter to let setup.ps1 generate one)"
+  # setup.ps1 takes only characters that Compose leaves as they are in deploy/.env.
+  while (($secret = Read-Secret "$name (Enter to let setup.ps1 generate one)") -and
+    [Net.NetworkCredential]::new('', $secret).Password -notmatch '^[A-Za-z0-9._~!@%^*+=:,?-]+$') {
+    Write-Problem 'Use letters, digits and . _ ~ ! @ % ^ * + = : , ? - only.'
+    if ([Console]::IsInputRedirected) { throw "No usable $name." }
+  }
   if ($secret) { $settings[$name] = $secret }
 }
 
