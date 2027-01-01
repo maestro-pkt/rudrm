@@ -635,7 +635,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
 // ---- CNSA 2.0
 {
   const ctx = newSlide("CONTENT", "CNSA 2.0 algorithms, wrapped inside the browser's connection",
-    "NSA's CNSA 2.0 recommends ML-KEM-1024, ML-DSA-87 and AES-256. RUDRM uses them for the encryption it adds itself. Browsers' TLS key exchange is X25519MLKEM768, below that level, so the content keys are wrapped a second time with ML-KEM-1024 inside the connection. This is not a certification or a claim of full compliance: sign-in and server certificates are ECDSA P-384, uploads and drafts rely on TLS alone, some hashes are SHA-256, and TPM keys are P-256 and RSA.");
+    "The National Security Agency's CNSA 2.0 recommends ML-KEM-1024, ML-DSA-87 and AES-256. RUDRM uses them for the encryption it adds itself. Browsers' TLS key exchange is X25519MLKEM768, below that level, so the content keys are wrapped a second time with ML-KEM-1024 inside the connection. This is not a certification or a claim of full compliance: sign-in and server certificates are ECDSA P-384, uploads and drafts rely on TLS alone, some hashes are SHA-256, and TPM keys are P-256 and RSA.");
   const boxes = [
     ["Outer layer: the browser's TLS, X25519MLKEM768", COL.steel, COL.paper, 0.6, 1.5, 7.4, 3.9],
     ["Inner layer: content keys wrapped with ML-KEM-1024", COL.brand, COL.ink, 1.0, 2.35, 6.6, 2.6],
@@ -652,7 +652,7 @@ divider("1", "How it protects content", "Cryptography, identity, and the life of
     text(ctx, "Sign-in and server certificates: ECDSA P-384\n\nUploads and drafts: TLS only\n\nFingerprints, audit chain, marks: SHA-256\n\nTPM keys: P-256 and RSA-2048",
       { x: 8.4, y: 2.1, w: 4.4, h: 3.3, fontSize: 15, color: COL.muted, valign: "top" }),
   ]);
-  const link = text(ctx, [{ text: "NSA's CNSA 2.0 recommendations", options: { hyperlink: { url: "https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF" } } }],
+  const link = text(ctx, [{ text: "National Security Agency CNSA 2.0 recommendations", options: { hyperlink: { url: "https://media.defense.gov/2022/Sep/07/2003071836/-1/-1/0/CSI_CNSA_2.0_FAQ_.PDF" } } }],
     { x: 0.6, y: 5.9, w: 7.4, h: 0.45, fontSize: 16 });
   anim(ctx, "after", "fade", link);
 }
