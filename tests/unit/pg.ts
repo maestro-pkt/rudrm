@@ -32,12 +32,14 @@ async function one<T>(rows: Promise<T[]>): Promise<T> {
   return (await rows)[0]!;
 }
 
+let nextUserNumber = randomInt(1_000_000, 8_000_000);
+
 export function makeUser(fields: Insert<"users"> = {}) {
   const name = randomUUID().slice(0, 8);
   return one(db.insert(schema.users).values({
     email: `${name}@rudrm.test`,
     displayName: name,
-    userNumber: String(randomInt(1_000_000, 10_000_000)),
+    userNumber: String(nextUserNumber++),
     ...fields,
   }).returning());
 }
