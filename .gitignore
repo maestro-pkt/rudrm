@@ -14,7 +14,9 @@ deploy/.env
 # Container state under DRM_DATA_DIR (database, content blobs, certificates, caches).
 deploy/data/
 # Server certificates that setup.ps1 had a PKI on this computer issue.
-deploy/tls/
+deploy/tls/*
+# Except the script that makes the certificates between the containers: compose mounts it.
+!deploy/tls/make-internal-certs.sh
 # OpenBao's unseal and recovery keys (RUDRM_KEYS_DIR).
 deploy/keys/
 deploy/data-test/

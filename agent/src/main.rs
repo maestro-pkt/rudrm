@@ -139,6 +139,7 @@ mod enroll;
 #[cfg(windows)]
 mod harden;
 mod native_msg;
+mod server_cert;
 mod signer;
 /// "Send to RUDRM": a document from Word, made a held item.
 #[cfg(windows)]

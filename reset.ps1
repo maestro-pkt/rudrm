@@ -3,13 +3,13 @@
   Puts this checkout back to how it was before setup.ps1, so that setup starts from nothing.
 .DESCRIPTION
   Lists what it will remove, then waits for you to type "reset". It removes this instance's
-  containers, deploy/.env, deploy/tls, the data and key folders, pki/out*, server/.kms and the
-  server/.env that setup made. The database, the uploaded content and every key go with them and
+  containers, deploy/.env, what is in deploy/tls, the data and key folders, pki/out*, server/.kms
+  and the server/.env that setup made. The database, the uploaded content and every key go with them and
   can't be recovered.
 
   It keeps your source edits and commits, Docker images, certificates you imported into Windows or a
-  browser, a server/.env.keys that holds a key, the test stack, and any data or key folder that is
-  outside this checkout or holds files from git (it names them).
+  browser, server/.env.keys, the test stack (with its pki/out-test), files in git, and any data or
+  key folder that is outside this checkout or holds files from git (it names them).
 
   Runs on Windows (PowerShell 5.1 or 7) and Linux or WSL (pwsh).
 .EXAMPLE
@@ -51,16 +51,17 @@ foreach ($setting in @(@('DRM_DATA_DIR', './data'), @('RUDRM_KEYS_DIR', './keys'
   $inside = $path.StartsWith($repo + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)
   if ($inside -and -not (git -C $repo ls-files -- $path)) { $remove += $path } else { $left += $path }
 }
-$remove += @(Get-ChildItem -LiteralPath (Join-Path $repo 'pki') -Directory -Filter 'out*' | ForEach-Object FullName)
-$remove += @((Join-Path $deploy 'tls'), (Join-Path $repo 'server/.kms'), $envFile) | Where-Object { Test-Path -LiteralPath $_ }
+# pki/out-test belongs to the test stack.
+$remove += @(Get-ChildItem -LiteralPath (Join-Path $repo 'pki') -Directory -Filter 'out*' | Where-Object Name -ne 'out-test' | ForEach-Object FullName)
+# deploy/tls also holds the certificate script every stack mounts, so only what git doesn't have goes.
+$tls = Join-Path $deploy 'tls'
+if (Test-Path -LiteralPath $tls) {
+  $remove += @(Get-ChildItem -LiteralPath $tls -Force | Where-Object { -not (git -C $repo ls-files -- $_.FullName) } | ForEach-Object FullName)
+}
+$remove += @((Join-Path $repo 'server/.kms'), $envFile) | Where-Object { Test-Path -LiteralPath $_ }
 
 # setup.ps1 marks the server/.env it makes with skip-worktree ("S"); without the mark it is yours.
 $restoreEnv = "$(git -C $repo ls-files -v -- server/.env)".StartsWith('S ')
-# setup.ps1 only ever makes an empty server/.env.keys. One with a key in it was put there by a person.
-$keysFile = Join-Path $repo 'server/.env.keys'
-if (Test-Path -LiteralPath $keysFile) {
-  if ([IO.File]::ReadAllText($keysFile) -notmatch 'DOTENV_PRIVATE_KEY') { $remove += $keysFile }
-}
 
 Write-Host "This removes the containers of the Compose projects '$project' and 'rudrm-pki-tools', and:" -ForegroundColor Yellow
 $remove | ForEach-Object { Write-Host "   $_" }
