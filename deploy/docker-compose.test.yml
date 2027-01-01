@@ -53,6 +53,9 @@ services:
       - '127.0.0.1:${TEST_APP_PORT:-18443}:8443'
     environment:
       PKI_OUT: /pki
+      # Set here because server/.env belongs to the developer: encrypted in git, or rewritten by
+      # setup.ps1. The bucket is the one rustfs/init.sh makes.
+      S3_BUCKET: drm-content
       SERVER_TLS_DIR: /tls
       CLASSICAL_PKI_DIR: /trust
       NODE_V8_COVERAGE: /coverage
