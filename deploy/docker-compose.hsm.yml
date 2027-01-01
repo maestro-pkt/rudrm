@@ -1,0 +1,35 @@
+# OpenBao's unseal key in an HSM instead of a key file. Add this file to COMPOSE_FILE (setup.ps1 asks)
+# and run the `openbao` profile. For a new instance only: an existing store can't move to or from it.
+#   HSM_MODE=softhsm   a SoftHSM2 token, made on first start. Software: it shows how RUDRM runs with an
+#                      HSM, and protects no better than the key file.
+#   HSM_MODE=external  a hardware HSM. HSM_VENDOR_DIR (its PKCS#11 client files, mounted at /hsm),
+#                      HSM_LIB, HSM_TOKEN_LABEL, HSM_KEY_LABEL, and the PIN in openbao/hsm/pin.
+# site/install/key-backends.md "An HSM for the unseal key".
+services:
+  openbao-keys:
+    build: ./openbao/hsm
+    image: rudrm-openbao-hsm
+    network_mode: !reset null
+    networks: [keys] # a network HSM is reached from here too
+    entrypoint: ['sh', '/prepare.sh']
+    environment: &hsm
+      HSM_MODE: ${HSM_MODE:-softhsm}
+      HSM_LIB: ${HSM_LIB:-/usr/lib/softhsm/libsofthsm2.so}
+      HSM_TOKEN_LABEL: ${HSM_TOKEN_LABEL:-rudrm}
+      HSM_KEY_LABEL: ${HSM_KEY_LABEL:-rudrm-unseal}
+      HSM_MECHANISM: ${HSM_MECHANISM:-CKM_AES_GCM}
+    volumes:
+      - ./openbao/hsm/prepare.sh:/prepare.sh:ro
+      - ${RUDRM_KEYS_DIR:-./keys}/openbao/hsm:/hsm-keys
+      - ${HSM_VENDOR_DIR:-./openbao/hsm}:/hsm
+      - ${DRM_DATA_DIR:-./data}/openbao_data:/data
+
+  openbao:
+    image: rudrm-openbao-hsm
+    pull_policy: never # openbao-keys builds it
+    entrypoint: ['sh', '/start.sh']
+    environment: *hsm
+    volumes:
+      - ./openbao/hsm/start.sh:/start.sh:ro
+      - ${RUDRM_KEYS_DIR:-./keys}/openbao/hsm:/hsm-keys
+      - ${HSM_VENDOR_DIR:-./openbao/hsm}:/hsm

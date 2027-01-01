@@ -786,6 +786,10 @@ $usesOpenbao = $provider -eq 'openbao' -or ($existing -and $current['KMS_PROVIDE
 $keysDirSetting = if ($env:RUDRM_KEYS_DIR) { $env:RUDRM_KEYS_DIR } elseif ($current['RUDRM_KEYS_DIR']) { $current['RUDRM_KEYS_DIR'] } else { './keys' }
 $keysDir = Resolve-DeployPath $keysDirSetting
 $moveSeal = $false
+# An HSM for OpenBao's unseal key: '' (a key file), 'softhsm' (simulated) or 'external'.
+$hsmMode = "$($current['HSM_MODE'])"
+$hsm = [ordered]@{}
+$hsmPin = ''
 $newRotator = $usesOpenbao -and (-not $current['OPENBAO_DB_PASSWORD'] -or $current['OPENBAO_DB_PASSWORD'] -match '^drm(-|$)')
 if ($usesOpenbao) {
   Write-Note 'OpenBao unseals itself at start with a key file. Keep it off the disk or backup that holds the data folder: whoever has both can open everything, and without the key nobody can.'
@@ -798,11 +802,41 @@ if ($usesOpenbao) {
     if ($i -ge 4) { throw 'The keys folder must be outside the data folder.' }
     Write-Problem 'The keys folder and the data folder must not contain each other.'
   }
+  # OpenBao can't move to or from an HSM here, so it is asked for a new instance only, and then kept.
+  $hasStore = Test-Path -LiteralPath (Join-Path $dataDir 'openbao_data/vault.db')
+  if (-not $existing -and -not $hasStore) {
+    $hsmMode = Read-Choice 'What should hold the key that unseals OpenBao? This can''t be changed later.' @(
+      @('', 'A key file in the keys folder'),
+      @('softhsm', 'A simulated HSM (SoftHSM2), to try out an HSM setup. Software: it protects no better than the key file'),
+      @('external', 'A hardware or network HSM, through its PKCS#11 library')
+    ) $hsmMode
+    if ($hsmMode -eq 'external') {
+      Write-Note 'Before going on: install nothing here, but have the HSM''s Linux x86-64 client files in one folder (its PKCS#11 library, their configuration and certificates, and an hsm.env file of VAR=value lines if the library needs environment variables), and make an AES-256 key on the HSM.'
+      $folder = (Read-Answer 'Folder with the HSM client files' "$($current['HSM_VENDOR_DIR'])" '^[^=\r\n]+$' 'Enter a folder path (no = sign).').Trim('"')
+      $folder = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($folder)
+      if (-not (Test-Path -LiteralPath $folder -PathType Container)) { throw "No folder $folder." }
+      $hsm.HSM_VENDOR_DIR = $folder.Replace('\', '/')
+      $lib = Read-Answer 'PKCS#11 library file, as a path inside that folder' '' '^[^=\\\r\n"$]+\.so[.\d]*$' 'Enter the .so file, with / between folders.'
+      if (-not (Test-Path -LiteralPath (Join-Path $hsm.HSM_VENDOR_DIR $lib) -PathType Leaf)) { throw "No $lib in $($hsm.HSM_VENDOR_DIR)." }
+      $hsm.HSM_LIB = "/hsm/$($lib.TrimStart('/'))"
+      $label = '^[A-Za-z0-9][A-Za-z0-9 ._-]*$'
+      $hsm.HSM_TOKEN_LABEL = Read-Answer 'Token (partition) label' "$($current['HSM_TOKEN_LABEL'])" $label 'Letters, digits, space, . _ -'
+      $hsm.HSM_KEY_LABEL = Read-Answer 'Label of the unseal key on it' 'rudrm-unseal' $label 'Letters, digits, space, . _ -'
+      $hsm.HSM_MECHANISM = Read-Choice 'Which kind of key is it?' @(
+        @('CKM_AES_GCM', 'AES-256 (recommended)'), @('CKM_RSA_PKCS_OAEP', 'RSA, used with OAEP')
+      ) 'CKM_AES_GCM'
+      Write-Note 'Check the PIN: several wrong ones lock an HSM partition.'
+      $secure = Read-Host 'PIN of that token' -AsSecureString
+      $hsmPin = [Net.NetworkCredential]::new('', $secure).Password
+      if (-not $hsmPin) { throw 'The HSM needs its PIN.' }
+    }
+  }
   # Before 2026-12-23 the unseal key was kept in the data folder; openbao-init moves it once.
   $moveSeal = Test-Path -LiteralPath (Join-Path $dataDir 'openbao_init/init.json')
-  if (-not $moveSeal -and (Test-Path -LiteralPath (Join-Path $dataDir 'openbao_data/vault.db'))) {
-    if (-not (Test-Path -LiteralPath (Join-Path $keysDir 'openbao/unseal/unseal.key'))) {
-      throw "OpenBao's data is in $dataDir, but its unseal key is not in $keysDir. Give the folder that has openbao/unseal/unseal.key, or move the old keys folder there first."
+  if (-not $moveSeal -and $hasStore) {
+    $keyFile = if ($hsmMode) { 'openbao/hsm/pin' } else { 'openbao/unseal/unseal.key' }
+    if (-not (Test-Path -LiteralPath (Join-Path $keysDir $keyFile))) {
+      throw "OpenBao's data is in $dataDir, but $keyFile is not in $keysDir. Give the folder that has it, or move the old keys folder there first."
     }
     if (($buildPki -or $newRotator) -and -not (Test-Path -LiteralPath (Join-Path $keysDir 'openbao/recovery/recovery.key'))) {
       throw "This changes OpenBao's settings (new certificates, or the daily database password), which needs its recovery key. Put recovery.key back in $(Join-Path $keysDir 'openbao/recovery') and run this again."
@@ -875,7 +909,7 @@ Write-Host "   Post-quantum    $(if ($buildPki) { "build pki/$pkiName for $org" 
 Write-Host "   Data            $dataDirSetting$(if (-not [IO.Path]::IsPathRooted($dataDirSetting)) { " ($dataDir)" })"
 Write-Host "   Administrators  $($admins -join ', ')"
 Write-Host "   Keys            $($providerText[$provider])$(if ($existing -and $current['KMS_PROVIDER'] -and $current['KMS_PROVIDER'] -ne $provider) { ", moving existing content keys from $($providerText[$current['KMS_PROVIDER']])" })"
-if ($usesOpenbao) { Write-Host "   Unseal key      $keysDir$(if ($moveSeal) { ' (moved out of the data folder)' })" }
+if ($usesOpenbao) { Write-Host "   Unseal key      $(switch ($hsmMode) { 'softhsm' { "simulated HSM (SoftHSM2), its token in $keysDir" } 'external' { "hardware HSM, its PIN in $keysDir" } default { $keysDir } })$(if ($moveSeal) { ' (moved out of the data folder)' })" }
 Write-Host "   Logs            $(if ($logs) { 'OpenSearch' } else { 'container logs only' })"
 Write-Host "   Monitoring      $(if ($monitoring) { "Prometheus + Grafana (127.0.0.1:$grafanaPort)" } else { 'not running' })"
 Write-Host "   Tier E          TPM $(if ($requireTpm) { 'required' } else { 'optional' }), attestation $attestation"
@@ -944,7 +978,7 @@ $settings = [ordered]@{
   PKI_UID                = $(if ($onWindows) { '1000' } else { "$(id -u)" })
   PKI_GID                = $(if ($onWindows) { '1000' } else { "$(id -g)" })
   DRM_DATA_DIR           = $dataDirSetting
-  COMPOSE_FILE           = "docker-compose.yml,docker-compose.pki-local.yml$(if ($source -eq 'pki') { ',docker-compose.trust-sync.yml' })"
+  COMPOSE_FILE           = "docker-compose.yml,docker-compose.pki-local.yml$(if ($source -eq 'pki') { ',docker-compose.trust-sync.yml' })$(if ($usesOpenbao -and $hsmMode) { ',docker-compose.hsm.yml' })"
   COMPOSE_PATH_SEPARATOR = ','
   COMPOSE_PROFILES       = ($finalProfiles + $oldKeyProfiles) -join ','
   KMS_PROVIDER           = $provider
@@ -961,6 +995,15 @@ if ($usesOpenbao) {
   $private = Join-Path $keysDir 'openbao'
   if (-not (Test-Path -LiteralPath $private)) { New-Item -ItemType Directory -Force -Path $private | Out-Null }
   Protect-Private $private
+  # Written also when empty, so that an abandoned run leaves no choice behind.
+  $settings['HSM_MODE'] = $hsmMode
+  foreach ($name in $hsm.Keys) { $settings[$name] = $hsm[$name] }
+  if ($hsmPin) {
+    # In the keys folder, not deploy/.env.
+    $hsmKeys = Join-Path $private 'hsm'
+    New-Item -ItemType Directory -Force -Path $hsmKeys | Out-Null
+    [IO.File]::WriteAllText((Join-Path $hsmKeys 'pin'), $hsmPin)
+  }
 }
 if ($pkiHere) { $settings['DEMO_ENROLL_DOMAIN'] = $demoDomain }
 if ($env:COMPOSE_PROJECT_NAME) { $settings['COMPOSE_PROJECT_NAME'] = $env:COMPOSE_PROJECT_NAME }

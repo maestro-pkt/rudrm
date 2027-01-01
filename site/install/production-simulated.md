@@ -7,6 +7,10 @@ changes. It doesn't give you hardware protection. Record that in your risk regis
 
 ## KEK and license signing: SoftHSM2
 
+To see RUDRM run with a simulated HSM without any of the work below, choose it when `setup.ps1` creates an
+instance: SoftHSM2 then holds [OpenBao's unseal key](/install/key-backends#an-hsm-for-the-unseal-key).
+The rest of this section puts the content keys themselves behind SoftHSM2, through Eviden KMS.
+
 SoftHSM2 is a PKCS#11 token that stores keys encrypted on disk.
 
 ```sh

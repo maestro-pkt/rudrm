@@ -777,6 +777,9 @@ The add-in checks the agent, added 2026-12-13 (`office-addin/Rudrm.Office.Smoke`
 | P9-124 | A copy of the data directory without the keys folder doesn't open (automated, `p9-openbao-seal.test.ts`) |
 | P9-125 | A recovery.key from another store is set aside during a move, and the old key still stops working (automated, `p9-openbao-seal.test.ts`) |
 | P9-126 | The server signs in to Postgres with a password OpenBao changes, recovers from a mismatch, and can't edit the audit log (automated, `p9-openbao-seal.test.ts`) |
+| P9-127 | With a simulated HSM (SoftHSM2), a new store unseals from its token after a restart, and not without the token (automated, `p9-openbao-seal.test.ts`) |
+| P9-128 | A store sealed by the key file can't be switched to an HSM (automated, `p9-openbao-seal.test.ts`) |
+| P9-129 | With an external HSM, OpenBao unseals through the vendor folder's library, `hsm.env` and PIN (SoftHSM stands in for the vendor) (automated, `p9-openbao-seal.test.ts`) |
 | P9-127 | Dashboards -> "RUDRM - Usage" opens with no panel errors; after a share, a Word clip, a print and a new annotation, each of those tiles goes up (by hand) |
 | P9-128 | A refused open or print request writes one `access.refused` row per 10 minutes, naming the person and item (automated, `p9-refusals.test.ts`) |
 | P9-129 | A print or extension decision records how long the owner took (automated for print, `p9-refusals.test.ts`) |

@@ -3,8 +3,8 @@
 Runs every automated test suite before a commit or push, with all output on screen.
 
 .DESCRIPTION
-A failed step doesn't stop the run: the summary at the end lists what passed and failed,
-and the exit code is 1 if anything failed. Needs PowerShell 7, Docker, Node 24.7+, cargo and the
+A failed step doesn't stop the run: the summary at the end lists what passed and failed, how long
+each step and the whole run took, and the exit code is 1 if anything failed. Needs PowerShell 7, Docker, Node 24.7+, cargo and the
 .NET SDK.
 
 On Windows it also drives real Word and PowerPoint against the test stack, when the add-in is
@@ -26,6 +26,20 @@ param([switch]$SkipSlow, [switch]$SkipOffice, [switch]$Headed)
 
 $root = $PSScriptRoot
 $results = [System.Collections.Generic.List[object]]::new()
+$total = [System.Diagnostics.Stopwatch]::StartNew()
+
+function Format-Duration([timespan]$Time) {
+    $seconds = [long][math]::Round($Time.TotalSeconds)
+    $units = @(
+        @{ Name = 'hour'; Value = [math]::Floor($seconds / 3600) }
+        @{ Name = 'minute'; Value = [math]::Floor($seconds / 60) % 60 }
+        @{ Name = 'second'; Value = $seconds % 60 }
+    )
+    $parts = foreach ($unit in $units) {
+        if ($unit.Value) { "$($unit.Value) $($unit.Name)$(if ($unit.Value -ne 1) { 's' })" }
+    }
+    if ($parts) { $parts -join ' ' } else { '0 seconds' }
+}
 
 # Commands run straight to the console (nothing captured or piped), so progress and colours show.
 function Step([string]$Name, [string]$Dir, [scriptblock]$Command) {
@@ -42,7 +56,10 @@ function Step([string]$Name, [string]$Dir, [scriptblock]$Command) {
     } finally {
         Pop-Location
     }
-    $results.Add([pscustomobject]@{ Step = $Name; Result = $(if ($ok) { 'passed' } else { 'FAILED' }); Time = $timer.Elapsed.ToString('hh\:mm\:ss') })
+    $time = Format-Duration $timer.Elapsed
+    $result = if ($ok) { 'passed' } else { 'FAILED' }
+    Write-Host "--- $Name $result in $time ---" -ForegroundColor Cyan
+    $results.Add([pscustomobject]@{ Step = $Name; Result = $result; Time = $time })
 }
 
 function Skip([string]$Name, [string]$Why) {
@@ -148,7 +165,8 @@ Step 'Office add-in tests' . { dotnet test office-addin/Rudrm.Office.AddIns.Test
 Step 'Docs build' site { npm run docs:build }
 
 Write-Host "`n=== Summary ===" -ForegroundColor Cyan
-$results | Format-Table -AutoSize | Out-Host
+$results | Format-Table -AutoSize -Wrap | Out-Host
+Write-Host "The whole test suite took $(Format-Duration $total.Elapsed)."
 $failed = @($results | Where-Object Result -eq 'FAILED').Count
 if ($failed) {
     Write-Host "$failed step(s) failed: don't push yet." -ForegroundColor Red

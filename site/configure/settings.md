@@ -142,6 +142,9 @@ password stays the same. Changing `OPENBAO_DB_PASSWORD` changes OpenBao's settin
 `deploy/.env` (`APP_DB_PASSWORD` is the newest), put your own values in, then run `docker compose up -d` and `docker compose run --rm migrate`.
 `setup.ps1` does all of this.
 
+With `docker-compose.hsm.yml`, [an HSM holds OpenBao's unseal key](/install/key-backends#an-hsm-for-the-unseal-key),
+set by `HSM_MODE` and the other `HSM_` settings, for a new instance only.
+
 `RUDRM_KEYS_DIR` (default `./keys`, next to the Compose files) is the folder for
 [OpenBao's own keys](/install/key-backends#openbao-s-own-keys). Keep it outside `DRM_DATA_DIR`.
 

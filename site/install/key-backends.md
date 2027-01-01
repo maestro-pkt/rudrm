@@ -96,13 +96,65 @@ rebuild the PKI, or when a RUDRM version changes the setup. It makes one from `r
 revokes it. OpenBao accepts that only from inside its own container's network.
 
 This protects a copied data directory or backup. It doesn't protect a stolen server, which has both
-folders. For that, production uses an HSM or cloud KMS seal and three raft nodes.
+folders. For that, production uses [an HSM](#an-hsm-for-the-unseal-key) or cloud KMS seal and three raft
+nodes.
 
 **Upgrading from a version that kept the unseal key in the data directory.** `setup.ps1` does it: it
 copies OpenBao's data, moves it to the new key, restarts OpenBao, checks that content opens and deletes the
 copy. By hand: stop the stack, copy `openbao_data` and `openbao_init` somewhere safe, run `docker compose
 up -d`, then `docker compose restart openbao` and open an item. Delete the copy afterwards, and older
 backups once you have a new one: they contain the old key.
+
+### An HSM for the unseal key
+
+RUDRM's OpenBao can unseal itself with a key held in an HSM, through PKCS#11, in place of `unseal.key`.
+Two forms:
+
+- **Simulated (SoftHSM2).** A software token, made on first start. It shows that RUDRM runs with an HSM and
+  lets you rehearse the setup. It **protects no better than the key file**: token and PIN are files in
+  `RUDRM_KEYS_DIR`.
+- **External.** A hardware or network HSM, through the vendor's PKCS#11 library. **Tested only with SoftHSM
+  standing in for the vendor, not with any hardware HSM.**
+
+The HSM holds the unseal key only. The content-encryption key (`rudrm-kek`) and the license-signing key
+stay in OpenBao's Transit engine: they are encrypted on disk by that seal, and are in OpenBao's memory while
+it runs. Someone who takes the server while it can reach the HSM can still use them.
+
+**Choose it when you create the instance.** `setup.ps1` asks only when there is no data yet. There is no way
+to move an existing store to or from an HSM; OpenBao refuses to start if you try.
+
+With `setup.ps1`, choose `openbao`, then the simulated or external HSM. For an external one, have ready:
+
+| Asked | What it is |
+|---|---|
+| Folder with the HSM client files | The vendor's Linux x86-64 PKCS#11 library, with its configuration and client certificates. Mounted at `/hsm`, writable |
+| Library file | The `.so`, as a path inside that folder |
+| Token label | The token or partition on the HSM |
+| Key label and kind | A key you made on the HSM with its own tools: AES-256 (recommended), or RSA used with OAEP |
+| PIN | Saved to `openbao/hsm/pin` in `RUDRM_KEYS_DIR`, never to `deploy/.env` |
+
+If the library needs environment variables (to find its configuration, say), put them in an `hsm.env` file of
+`VAR=value` lines in the same folder. A library that needs other system libraries needs them added to
+`deploy/openbao/hsm/Dockerfile`, which is based on Debian (glibc). The containers reach a network HSM
+through the `keys` network.
+
+By hand, for a new instance, in `deploy/.env` (start from `local-openbao.env`):
+
+```sh
+COMPOSE_FILE=docker-compose.yml,docker-compose.pki-local.yml,docker-compose.hsm.yml
+HSM_MODE=softhsm            # or: external, with the lines below
+#HSM_VENDOR_DIR=/srv/hsm-client
+#HSM_LIB=/hsm/libvendor.so
+#HSM_TOKEN_LABEL=rudrm
+#HSM_KEY_LABEL=rudrm-unseal
+#HSM_MECHANISM=CKM_AES_GCM  # or CKM_RSA_PKCS_OAEP
+```
+
+For `external`, also write the PIN, with no newline, to `openbao/hsm/pin` in `RUDRM_KEYS_DIR`. Then
+`docker compose --profile openbao up -d --build`.
+
+Back up `openbao/hsm` (SoftHSM: the token is the key) apart from the data, or the HSM's key by the vendor's
+method. **Without the key nothing opens.** `openbao/recovery/recovery.key` works as above.
 
 ## Either key server
 

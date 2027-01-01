@@ -30,6 +30,8 @@ let dir = "";
 let runs = 0;
 /** Set only where Postgres runs too: OpenBao then manages the server's database password. */
 let dbPassword = "";
+/** The HSM overlay's settings (HSM_MODE and so on) in the tests of it, else null. */
+let hsm: Record<string, string> | null = null;
 
 /**
  * A path in the test's directory.
@@ -46,7 +48,9 @@ const run = (args: string[], input?: string) =>
   spawnSync("docker", args, {
     encoding: "utf8", input, cwd: DEPLOY, timeout: 120_000,
     env: {
-      ...process.env, MSYS_NO_PATHCONV: "1", COMPOSE_FILE: "docker-compose.yml", COMPOSE_PROFILES: "",
+      ...process.env, MSYS_NO_PATHCONV: "1", COMPOSE_PROFILES: "", COMPOSE_PATH_SEPARATOR: ",",
+      COMPOSE_FILE: hsm ? "docker-compose.yml,docker-compose.hsm.yml" : "docker-compose.yml",
+      ...hsm,
       PKI_DIR: PKI_OUT, DRM_DATA_DIR: at("data"), RUDRM_KEYS_DIR: at("keys"),
       OPENBAO_DB_PASSWORD: dbPassword,
     },
@@ -129,7 +133,7 @@ function oldStore(): string {
 }
 
 describe.skipIf(!dockerAvailable())("P9 OpenBao's own keys", () => {
-  beforeEach(() => { dbPassword = ""; dir = join(root, String(++runs)); mkdirSync(dir); });
+  beforeEach(() => { dbPassword = ""; hsm = null; dir = join(root, String(++runs)); mkdirSync(dir); });
   afterEach(() => { compose("down", "-v"); inDir("rm -rf /d/data /d/keys /d/away"); });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -258,8 +262,60 @@ describe.skipIf(!dockerAvailable())("P9 OpenBao's own keys", () => {
     expect(healed).toMatch(/^rudrm_app$/m);
   }, 240_000);
 
+  it("P9-127 with SoftHSM, a new store unseals from its token after a restart, and not without the token", () => {
+    hsm = { HSM_MODE: "softhsm" };
+    const first = start();
+    expect(first.ok, first.log).toBe(true);
+    expect(first.log).toContain("made the SoftHSM token");
+    expect(existsSync(at("keys", "openbao", "unseal", "unseal.key"))).toBe(false);
+    const c = encrypt();
+    expect(c).toMatch(/^vault:v1:/);
+    compose("down");
+    const again = start();
+    expect(again.ok, again.log).toBe(true);
+    expect(decrypt(c)).toBe("aGVsbG8=");
+    compose("down");
+    inDir("mv /d/keys /d/away");
+    const alone = start();
+    expect(alone.ok).toBe(false);
+    expect(alone.log).toContain("is not in RUDRM_KEYS_DIR");
+  }, 600_000);
+
+  it("P9-128 an existing store can't be switched to an HSM", () => {
+    const plain = start();
+    expect(plain.ok, plain.log).toBe(true);
+    compose("down");
+    hsm = { HSM_MODE: "softhsm" };
+    const switched = start();
+    expect(switched.ok).toBe(false);
+    expect(switched.log).toContain("only be chosen for a new instance");
+  }, 600_000);
+
+  it("P9-129 with an external HSM, OpenBao unseals through the vendor folder's library and PIN", () => {
+    // SoftHSM stands in for the vendor: its library, configuration and hsm.env in a folder of their own.
+    hsm = { HSM_MODE: "external", HSM_VENDOR_DIR: at("vendor"), HSM_LIB: "/hsm/lib.so", HSM_TOKEN_LABEL: "acme", HSM_KEY_LABEL: "seal" };
+    mkdirSync(at("vendor", "tokens"), { recursive: true });
+    mkdirSync(at("keys", "openbao", "hsm"), { recursive: true });
+    writeFileSync(at("keys", "openbao", "hsm", "pin"), "4321");
+    writeFileSync(at("vendor", "hsm.env"), "SOFTHSM2_CONF=/hsm/softhsm2.conf\r\n");
+    writeFileSync(at("vendor", "softhsm2.conf"), "directories.tokendir = /hsm/tokens\n");
+    expect(compose("build", "openbao-keys").status).toBe(0);
+    const missing = start();
+    expect(missing.ok).toBe(false);
+    const made = run(["run", "--rm", "-v", `${at("vendor")}:/hsm`, "--entrypoint", "sh", "rudrm-openbao-hsm", "-c",
+      "export SOFTHSM2_CONF=/hsm/softhsm2.conf; cp /usr/lib/softhsm/libsofthsm2.so /hsm/lib.so && " +
+      "softhsm2-util --init-token --free --label acme --pin 4321 --so-pin 12345678 && " +
+      "pkcs11-tool --module /hsm/lib.so --token-label acme --login --pin 4321 --keygen --key-type aes:32 --label seal && chown -R 100:1000 /hsm"]);
+    expect(made.status, made.stderr).toBe(0);
+    const first = start();
+    expect(first.ok, first.log).toBe(true);
+    expect(first.log).toContain("found the unseal key on the HSM");
+    expect(encrypt()).toMatch(/^vault:v1:/);
+  }, 600_000);
+
   it("P9-124 a copy of the data directory without the keys folder doesn't open, and no new key is made for it", () => {
-    expect(start().ok).toBe(true);
+    const plain = start();
+    expect(plain.ok, plain.log).toBe(true);
     compose("down");
     renameSync(at("keys"), at("away"));
     const alone = start();

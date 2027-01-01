@@ -103,6 +103,9 @@ Run from `deploy/`. **Choose a PKI first** (2026-12-19): `docker-compose.yml` ha
   the data directory). `openbao-init` creates the Transit keys, the cert role and a policy allowing only
   encrypt/decrypt/sign, then revokes the root token; when its configuration changes (raise `CONFIG` in
   the script) it makes a temporary one from `recovery.key`. Tests: `p9-openbao-seal.test.ts`. Same rewrap rule before stopping it.
+- `docker-compose.hsm.yml` (added to `COMPOSE_FILE`; `setup.ps1` asks, **new instances only**) puts
+  OpenBao's unseal key in an HSM through PKCS#11: `HSM_MODE=softhsm` (simulated) or `external` (never run
+  against real hardware). Image and scripts in `deploy/openbao/hsm/`. Tests: P9-127 to P9-129.
 - `docker compose up -d` (no profile; `proxy` is always on) — nginx on 127.0.0.1:443 as a single front
   door (`deploy/proxy/`, site/install/front-door.md): the app is **TCP passthrough** (TLS
   and mTLS still end in `server.mjs`; never terminate the app's TLS in a proxy, see "mTLS
