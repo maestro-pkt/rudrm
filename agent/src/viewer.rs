@@ -701,6 +701,11 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
             .add_WebMessageReceived(
                 &WebMessageReceivedEventHandler::create(Box::new(move |sender, args| {
                     let (Some(sender), Some(args)) = (sender, args) else { return Ok(()) };
+                    // PostQuitMessage doesn't stop what is already queued, so a failure is kept
+                    // and looked at here, before an answer, and before a reply is delivered.
+                    if failure.borrow().is_some() {
+                        return Ok(());
+                    }
                     let mut src = PWSTR::null();
                     args.Source(&mut src)?;
                     if origin_of(&take_pwstr(src)) != origin {
@@ -730,6 +735,7 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
                                 .map_err(|e| e.to_string())
                                 .and_then(|()| crate::server_cert::check_reply(&bundle, &asked, &json));
                             match checked {
+                                Ok(()) if failure.borrow().is_some() => {}
                                 Ok(()) => answer(msg, send),
                                 // Final, and the window goes: a retry could be answered over a
                                 // genuine connection while the page still comes from another.
@@ -760,6 +766,9 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
         if got.0 <= 0 {
             break;
         }
+        if distrusted.borrow().is_some() {
+            break; // no reply still waiting is delivered
+        }
         if msg.hwnd.is_invalid() && msg.message == WM_APP {
             while let Ok(reply) = reply_rx.try_recv() {
                 // SAFETY: a COM call on the web view's own thread.
@@ -773,6 +782,10 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
         unsafe {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
+        }
+        // A check that failed while this was dispatched ends the loop before anything else does.
+        if distrusted.borrow().is_some() {
+            break;
         }
     }
     CONTROLLER.with(|c| {
