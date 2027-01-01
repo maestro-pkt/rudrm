@@ -1031,7 +1031,7 @@ of the drafting (comments, suggestions, deleted words) reaches the protected ite
 | P21-18 | An item opens again where its reader left it | `npm run test:e2e` |
 | P21-19 | A compressed MusicXML score imports, can be cut to one part and two bars, and is protected as a picture with no lyric text in the viewer | `npm run test:e2e` |
 | P21-20 | Open an item far taller than the window (tens of pages): your user number runs down both sides from the first line to the last, while loading and after. The waiting page shows the title, a progress bar and the steps | `npm run test:unit` (the sides tile), and by hand |
-| P21-20 | Script styles; Enter after a character starts dialogue; the viewer lists scenes and parts and highlights one part and its cues, with no names as readable text | `npm run test:e2e` |
+| P21-20 | Script styles; Enter after a character starts dialogue; the viewer lists scenes and parts and highlights the parts picked (several at once, each in its own colour) and their cues, with no names as readable text; lyric lines and the music in a picked part's speech are highlighted too | `npm run test:e2e`, `npm run test:app` |
 | P21-21 | A snippet reader can save a place only inside the shared part | `npm test` |
 | P21-20 | By hand: clip a formatted document with footnotes into real Word and PowerPoint | Not yet run |
 | P21-21 | By hand: print preview of a paged item with an approved print request | Not yet run |

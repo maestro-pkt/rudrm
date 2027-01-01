@@ -40,8 +40,12 @@
 .mermaid, .mermaid svg, .mermaid .nodeLabel, .mermaid .edgeLabel { font-family: Arial, Helvetica, sans-serif !important; }
 .vp-doc .mermaid p, .vp-doc .mermaid span, .vp-doc .mermaid div { margin: 0 !important; line-height: 1.25 !important; }
 
-/* Scenario diagrams: click to open the zoom modal (DiagramZoom.vue). */
+/* Pictures: click to open the zoom modal (DiagramZoom.vue, mounted once by the theme). The scenario
+   diagrams are figures; every other picture in a page body (.vp-doc) or the landing sections (.hl)
+   zooms too, unless it is a link itself. */
 figure.diagram-zoom img { cursor: zoom-in; }
+.vp-doc img, .hl img { cursor: zoom-in; }
+.vp-doc a img, .hl a img { cursor: pointer; }
 .diagram-zoom-expand {
   display: inline-block;
   margin-top: 6px;

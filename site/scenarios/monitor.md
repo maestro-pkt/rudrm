@@ -1,7 +1,5 @@
 # 12 · Monitoring and the audit chain
 
-<DiagramZoom />
-
 Nothing user-visible happens in this scenario. That is the point. Every request is counted (anonymously), every audited change is hash-chained, and all of it ships to OpenSearch, where an admin can verify the chain still holds and watch the alerts.
 
 ## What happens (no one acts)

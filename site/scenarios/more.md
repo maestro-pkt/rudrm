@@ -1,7 +1,5 @@
 # More scenarios
 
-<DiagramZoom />
-
 The five core scenarios cover enrollment, creation, both viewing tiers, Office clips, and print. These ten walk the rest of RUDRM end to end, revocation, sharing, extensions, cascades, people and devices, monitoring, abuse refusals, key backends, and degraded paths. Same three views per scenario: architecture, sequence, activity. Click any diagram to zoom.
 
 | # | Scenario | The machinery it reveals |

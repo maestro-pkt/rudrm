@@ -40,9 +40,9 @@ describe("a script's contents and My part", () => {
     block("direction", "They sit"),
     block("character", "OLAF"), block("dialogue", "Snow"),
   ];
-  const open = (blocks: ScriptBlock[], chosen: string | null = null) => {
+  const open = (blocks: ScriptBlock[], chosen: string[] = []) => {
     const root = document.createElement("div").attachShadow({ mode: "open" });
-    const picked: (string | null)[] = [];
+    const picked: string[][] = [];
     scriptTools(root, blocks, (s) => s.toUpperCase(), chosen, (p) => picked.push(p));
     return { root, picked, button: (name: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === name)! };
   };
@@ -59,18 +59,77 @@ describe("a script's contents and My part", () => {
     expect(button("ELSA").getAttribute("aria-pressed")).toBe("true");
     button("ELSA").click();
     expect(blocks.some((b) => b.el.className)).toBe(false);
-    expect(picked).toEqual(["ELSA", null]);
+    expect(picked).toEqual([["ELSA"], []]);
   });
 
   it("keeps the part chosen before, names every speaker and scrolls to a heading", () => {
     const blocks = script();
     const scrolled = vi.fn();
     blocks[0]!.el.scrollIntoView = scrolled;
-    const { root, button } = open(blocks, "OLAF");
+    const { root, button } = open(blocks, ["OLAF"]);
     expect(blocks[7]!.el.className).toBe("mine");
     expect([...root.querySelectorAll(".part button")].map((b) => b.textContent)).toEqual(["ANNA", "ELSA", "OLAF"]);
     button("SCENE 1").click();
     expect(scrolled).toHaveBeenCalled();
+  });
+
+  it("marks several parts at once, each in its own colour", () => {
+    const blocks = script();
+    const { button, picked } = open(blocks);
+    button("ELSA").click();
+    button("OLAF").click();
+    expect(picked).toEqual([["ELSA"], ["ELSA", "OLAF"]]);
+    expect(button("ELSA").getAttribute("aria-pressed")).toBe("true");
+    expect(button("OLAF").getAttribute("aria-pressed")).toBe("true");
+    expect(button("ANNA").getAttribute("aria-pressed")).toBe("false");
+    // Elsa's lines, Olaf's line; Anna's first line is the cue before Elsa's second speech
+    expect(blocks.map((b) => b.el.className)).toEqual(["", "", "cue", "mine", "mine", "", "mine", "mine"]);
+    const elsaBg = blocks[4]!.el.style.getPropertyValue("--part-bg");
+    const olafBg = blocks[7]!.el.style.getPropertyValue("--part-bg");
+    expect(elsaBg).toBeTruthy();
+    expect(olafBg).toBeTruthy();
+    expect(olafBg).not.toBe(elsaBg);
+    expect(button("ELSA").style.backgroundColor).not.toBe(button("OLAF").style.backgroundColor);
+    // Dropping one part leaves the other marked, in the first colour again
+    button("OLAF").click();
+    expect(picked.at(-1)).toEqual(["ELSA"]);
+    expect(blocks[7]!.el.className).toBe("");
+    expect(blocks[7]!.el.style.getPropertyValue("--part-bg")).toBe("");
+  });
+
+  it("marks a singing part: lyrics under a song heading that names the singer, and the music between them", () => {
+    const blocks = [
+      block("song", "Song: ELSA"),
+      block("lyric", "Elsa sings"),
+      block("pic", ""),
+      block("lyric", "still Elsa"),
+      block("character", "ANNA"),
+      block("dialogue", "Anna speaks"),
+      block("character", "OLAF"),
+      block("lyric", "Olaf sings"),
+    ];
+    const { button } = open(blocks);
+    button("ELSA").click();
+    // the heading itself, Anna's speech and Olaf's lyric stay unmarked; the music picture counts as Elsa's
+    expect(blocks.map((b) => b.el.className)).toEqual(["", "mine", "mine", "mine", "", "", "", ""]);
+    expect(blocks[2]!.el.style.getPropertyValue("--part-solid")).toBeTruthy();
+    button("ANNA").click();
+    expect(blocks[5]!.el.className).toBe("mine");
+    expect(blocks[5]!.el.style.getPropertyValue("--part-bg")).not.toBe(blocks[1]!.el.style.getPropertyValue("--part-bg"));
+    expect(blocks[7]!.el.className).toBe(""); // Olaf was not picked
+  });
+
+  it("marks lyrics after a character line across a music picture, as a speech", () => {
+    const blocks = [
+      block("character", "ELSA"),
+      block("pic", ""),
+      block("lyric", "sung"),
+      block("character", "ANNA"),
+      block("dialogue", "spoken"),
+    ];
+    const { button } = open(blocks);
+    button("ELSA").click();
+    expect(blocks.map((b) => b.el.className)).toEqual(["mine", "mine", "mine", "", ""]);
   });
 });
 

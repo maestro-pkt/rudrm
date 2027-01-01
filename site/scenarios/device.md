@@ -1,7 +1,5 @@
 # 11 · A device is retired or re-imaged
 
-<DiagramZoom />
-
 A PC leaves the fleet, or is wiped and set up again. Either way the old device row must die: it can no longer attest or lease, and every license bound to it is revoked. This scenario walks both doors to the same end state.
 
 ## What the admin / fleet does

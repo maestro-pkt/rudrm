@@ -1,7 +1,5 @@
 # 7 · Sharing a snippet with Carol
 
-<DiagramZoom />
-
 Bob is reading Alice's item and highlights two paragraphs. His tier's policy allows sharing, so he shares that snippet with Carol. Carol can view those two paragraphs, never the whole item, never a higher tier, never past Bob's own expiry.
 
 ## What Bob does

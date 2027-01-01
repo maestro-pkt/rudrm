@@ -1,7 +1,5 @@
 # 4 · Clip a snippet to Word or PowerPoint
 
-<DiagramZoom />
-
 Bob is reading Alice's item in the viewer (Tier D or Tier E) and selects a paragraph, or takes the whole item. He chooses **Copy to…** → **Word** or **PowerPoint**. The snippet lands in Office as a locked, renewable, capture-excluded region; the saved file never contains plaintext.
 
 Word and PowerPoint share the entire server flow. They differ only in the policy flag checked (`canClipWord` / `canClipPpt`), the target noted on the grant, and how the add-in renders pictures. Word embeds them as XML. PowerPoint drops a temp file that is zeroed and deleted at once (threat model T-29).

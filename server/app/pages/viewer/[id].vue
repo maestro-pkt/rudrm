@@ -123,6 +123,8 @@ const contentId = route.params.id as string;
 const status = ref<"loading" | "error" | "ready" | "managed-only" | "elsewhere" | "ended">("loading");
 // Why the view ended (revoked, expired, ...), shown in place of the content.
 const endedReason = ref("");
+// True when the lease itself ran out (not a refusal): the person can reopen the item for a new one.
+const endedExpired = ref(false);
 const errorMessage = ref("");
 // The loading steps, shown until the item is up and left on screen if one fails.
 const progress = ref<string[]>([]);
@@ -140,7 +142,7 @@ const contentMeta = ref<ContentMeta | null>(null);
 // A script's contents list and "My part" (utils/script-tools.ts), in a shadow root of their own.
 const toolsHost = ref<HTMLElement | null>(null);
 let tools: ShadowRoot | null = null;
-let myPart: string | null = null;
+let myPart: string[] = [];
 // What is still loading once the start of a long item is on screen.
 const loadingRest = ref("");
 // The segment at the top of the window: saved as the reader scrolls, and gone back to.
@@ -690,7 +692,9 @@ ${STYLE_VARIANTS}
 .doc .m-sub { vertical-align: sub; } .doc .m-sup { vertical-align: super; }
 /* A link is shown, never followed: its address isn't kept. */
 .doc .m-a { color: light-dark(#1d5fbf, #8ab4f8); text-decoration: underline; }
-.doc .mine { background-color: rgba(255, 212, 0, 0.35); }
+.doc .mine { background-color: var(--part-bg, rgba(255, 212, 0, 0.35)); }
+/* A music picture in a picked part's singing: the wash sits behind the canvas, so outline it instead. */
+.doc .pic.mine { outline: 3px solid var(--part-solid, rgb(196, 154, 0)); outline-offset: -3px; }
 /* A cue is someone else's line: a grey bar, not a paler shade that reads as part of yours. */
 .doc .cue { box-shadow: -4px 0 0 var(--pq-steel); }
 .doc .task::before { content: "\\2610"; position: absolute; left: 0.2em; }
@@ -1298,7 +1302,7 @@ function resume() {
   hidden.value = false;
   // Background tabs throttle timers: check the lease before showing anything.
   if (Date.now() >= leaseExpiresAt) {
-    endView("Your access to this item has expired.");
+    endView("Your access to this item has expired.", true);
     return;
   }
   renderAll(true).catch((err) => console.error("re-render failed", err));
@@ -1555,7 +1559,7 @@ function scheduleLeaseTimers() {
   clearTimeout(expiryTimer);
   const left = leaseExpiresAt - Date.now();
   renewTimer = setTimeout(renewLease, Math.max(1000, left * 0.8));
-  expiryTimer = setTimeout(() => endView("Your access to this item has expired."), Math.max(0, left));
+  expiryTimer = setTimeout(() => endView("Your access to this item has expired.", true), Math.max(0, left));
 }
 
 /**
@@ -1610,15 +1614,22 @@ function subscribeToRevocations() {
   });
 }
 
+/** Reopen the item from the ended page: a fresh load requests a new license and lease. Called by: Vue, the ended page's button. */
+function reopenItem() {
+  location.reload();
+}
+
 /**
  * Blank the page, drop every key and plaintext, and stop. Final.
  * Called by: resume() and the expiry timer, renewLease(), and the revoke event.
  * @param reason what to tell the person
+ * @param leaseExpired true when the lease itself ran out (the page can be reopened for a new one)
  */
-function endView(reason: string) {
+function endView(reason: string, leaseExpired = false) {
   if (status.value === "ended") return;
   status.value = "ended";
   endedReason.value = reason;
+  endedExpired.value = leaseExpired;
   // Their last changes go out now; the server takes them for two minutes more.
   annotator.value?.finish().then(
     (until) => {
@@ -1627,7 +1638,7 @@ function endView(reason: string) {
     () => { endedAnnotations.value = "Your last changes to your annotations couldn't be saved."; },
   );
   annotator.value = null;
-  myPart = null; // a character's name is content too
+  myPart = []; // a character's name is content too
   clearRendering();
   clearTimeout(renewTimer);
   clearTimeout(expiryTimer);
@@ -1804,7 +1815,7 @@ onMounted(async () => {
     }
     finish("Font loaded");
 
-    watermarkLabel.value = `Tier ${viewTier.value} · ${userNumber ? `user no. ${userNumber} · ` : ""}viewed via lease ${leaseId.slice(0, 8)}`;
+    watermarkLabel.value = `Tier ${viewTier.value}${userNumber ? ` · user no. ${userNumber}` : ""}`;
 
     begin("Loading your annotations…");
     await loadAnnotations();
@@ -1866,9 +1877,13 @@ onUnmounted(() => {
       </div>
     </div>
     <div v-else-if="status === 'ended'" class="managed-only" role="alert">
-      <h1>This item is closed</h1>
+      <h1 v-if="endedExpired">The lease for this content has expired</h1>
+      <h1 v-else>This item is closed</h1>
       <p>{{ endedReason }}</p>
-      <p>Nothing from it is left on this page. Ask the sender if you need it again.</p>
+      <p v-if="endedExpired">Press here to request a new one or reopen this item:
+        <button type="button" @click="reopenItem">Reopen this item</button>
+      </p>
+      <p v-else>Nothing from it is left on this page. Ask the sender if you need it again.</p>
       <p v-if="endedAnnotations">{{ endedAnnotations }}</p>
     </div>
     <div v-else-if="status === 'elsewhere'" class="managed-only" role="status">

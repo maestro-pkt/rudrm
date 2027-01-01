@@ -1,7 +1,5 @@
 # 2 · Installed on a PC with a TPM, approved
 
-<DiagramZoom />
-
 Same installer, different hardware. This PC has a TPM 2.0, so the device service can make its keys, enroll, and (once the server has verified the TPM (or a company machine certificate, or an administrator, admits it) sign. Alice then creates content addressed to Bob, and Bob reads it on Tier D from any browser.
 
 ## What Alice does

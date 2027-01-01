@@ -1,7 +1,5 @@
 # 9 · Policy edit cascade
 
-<DiagramZoom />
-
 Alice edits an item: turns off a right such as View or **Copy to Word**, drops a tier, or un-addresses Bob. The change must take effect everywhere at once: downstream shares die, live licenses are revoked, open viewers blank. This scenario is that cascade.
 
 ## What Alice does

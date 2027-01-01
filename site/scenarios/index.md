@@ -6,9 +6,7 @@ Each scenario starts with the action a person takes, then follows it through the
 - **Sequence**: the actual calls, in order, including what the server checks on the way.
 - **Activity** (workflow): the decisions: gates, branches, and the end states.
 
-<DiagramZoom />
-
-Click any diagram to open it larger: scroll to zoom, drag to pan, Esc (or ✕) to close.
+Click any diagram or picture to open it larger: scroll to zoom, drag to pan, Esc (or ✕) to close.
 
 The fine-grained step-by-step for every route is still in [Message flows](/guide/message-flows); these pages tell the same story as walks a reader can follow end to end.
 

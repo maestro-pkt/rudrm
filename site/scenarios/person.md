@@ -1,7 +1,5 @@
 # 10 · A person is removed
 
-<DiagramZoom />
-
 An admin removes Bob from **Admin → People**. His account row stays (content, licenses and the audit log point at it), but everything that let him in ends at once, and his next request is refused at the handshake, before any route runs.
 
 ## What the admin does

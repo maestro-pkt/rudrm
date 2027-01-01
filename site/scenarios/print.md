@@ -1,7 +1,5 @@
 # 5 · Request a print
 
-<DiagramZoom />
-
 Printing is off unless the item's tier rules say **Ask to print** (`canRequestPrint`). Bob, reading Alice's item, presses **Request print…** (or **Request print without visible watermark…** for a clean print), writes a justification, and Alice answers on the **Requests** page. An approval is spent by exactly one print.
 
 ## What Bob does

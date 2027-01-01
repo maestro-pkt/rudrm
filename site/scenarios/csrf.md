@@ -1,7 +1,5 @@
 # 13 · Cross-site and abuse refusals
 
-<DiagramZoom />
-
 Bob is signed in. A page on another site tries to make his browser share an item or revoke a license. The browser will happily attach his client certificate, that is exactly the problem this scenario is about.
 
 ## What the attacker does

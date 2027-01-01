@@ -46,7 +46,10 @@ Pressing Enter after a character's name starts their dialogue, and after a lyric
 
 In the viewer, these styles are what make **Contents** and **My part** appear: there is nothing to
 switch on. **Contents** is listed when the document has a heading (levels 1 to 3), a scene or a song,
-and jumps to it. **My part** is listed when it has a **Character** line. It shades one character's
-speeches, and puts a grey bar beside the line before each, as a cue. A name line such as `ELSA, ANNA:` counts for both.
-A speech ends at the next name, heading or plain paragraph; stage directions and music don't end it.
+and jumps to it. **My part** is listed when it has a **Character** line. Pick one or more characters
+(someone playing several parts picks each of them) and each is shaded in its own colour, with a grey
+bar beside the line before each speech, as a cue. A name line such as `ELSA, ANNA:` counts for both.
+A speech ends at the next name, heading or plain paragraph; stage directions and music don't end it,
+so **Lyric** lines after a name, and the music pictures inside a speech, are shaded too. A song
+heading that names its singer (for example `Song: ELSA`) gives the lyrics and music after it to them.
 In Word and PowerPoint clips the styles keep their weight and slant, not their indents.

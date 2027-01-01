@@ -1,7 +1,5 @@
 # 1 · Installed on a PC with no TPM
 
-<DiagramZoom />
-
 Alice installs the MSI on a Windows PC that has **no TPM 2.0** (or the TPM is disabled in firmware). She expects Tier E. An administrator has to decide that, and the wait doesn't touch her ability to read Tier D items in a browser.
 
 ## What Alice does

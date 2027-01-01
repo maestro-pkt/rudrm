@@ -1,7 +1,5 @@
 # 14 · Key-backend switch
 
-<DiagramZoom />
-
 The operator moves the KEK from the dev file backend to a KMIP server (or OpenBao Transit), and, with `LICENSE_SIGNER` following by default, the license-signing key too. Content wrapped before the switch must keep opening; nothing may be stranded.
 
 ## What the operator does

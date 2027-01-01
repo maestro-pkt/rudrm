@@ -1,7 +1,5 @@
 # 8 · Extension request when access times out
 
-<DiagramZoom />
-
 Bob's window closes. **Shared with me** offers **Request extension**; Alice approves with a date on the **Requests** page, but only Bob's path moves. Everyone else's window stays exactly where it was.
 
 ## What Bob does

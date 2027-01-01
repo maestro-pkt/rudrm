@@ -3,18 +3,19 @@ import { onMounted, onUnmounted, ref } from "vue";
 
 /**
  * @module site/.vitepress/theme/DiagramZoom
- * Click-to-zoom for scenario diagrams.
+ * Click-to-zoom for every image in the documentation.
  *
- * Each diagram is a <figure class="diagram-zoom"> containing an <img> and a
- * <figcaption>. Clicking the image (or its caption button) opens a modal with
- * the same picture, which can be panned and zoomed. The scenario pages include
- * one <DiagramZoom /> each, which serves every figure on the page.
+ * Mounted once by the theme (theme/index.ts, in the layout's bottom slot), so it serves the whole
+ * site: the scenario <figure class="diagram-zoom"> diagrams, the plain Markdown screenshots in page
+ * bodies (.vp-doc), and the landing page's screenshots (.hl in HomeLanding.vue). Clicking the image
+ * (or a diagram figure's caption button) opens a modal with the same picture, which can be panned
+ * and zoomed. Pictures that are themselves links, and the logo in the top bar, are left alone.
  *
  * Zoom: mouse wheel zooms toward the cursor; +/- and 0 keys zoom/reset; the
- * image drags to pan when zoomed in. It is an <img> with the figure's own
+ * image drags to pan when zoomed in. It is an <img> with the picture's own
  * source; an SVG stays crisp at any scale.
  *
- * Accessibility: the opener is a real <button>, Esc closes, focus moves into
+ * Accessibility: a diagram's opener is a real <button>, Esc closes, focus moves into
  * the dialog and back, and the page scroll is locked while open.
  */
 
@@ -46,17 +47,15 @@ function clampScale(v: number) {
 }
 
 /**
- * Open the dialog with a figure's image, unzoomed.
- * Called by: onFigureClick().
- * @param figure - the clicked figure
+ * Open the dialog with an image, unzoomed.
+ * Called by: onImageClick().
+ * @param img - the clicked picture
  * @param opener - what gets the focus back on closing
  */
-function openDiagram(figure: HTMLElement, opener: HTMLElement) {
-  const img = figure.querySelector("img");
-  if (!img) return;
+function openDiagram(img: HTMLImageElement, opener: HTMLElement) {
   src.value = img.getAttribute("src") || "";
   alt.value = img.getAttribute("alt") || "";
-  caption.value = figure.querySelector("figcaption")?.textContent?.trim() || "";
+  caption.value = img.closest("figure")?.querySelector("figcaption")?.textContent?.trim() || "";
   scale.value = 1;
   tx.value = 0;
   ty.value = 0;
@@ -146,29 +145,31 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 /**
- * Open the dialog for a click in a figure. One listener on the document, because the figures are
- * plain Markdown HTML outside this component.
+ * Open the dialog for a click on a content image. One listener on the document, because the
+ * pictures are plain Markdown HTML outside this component.
  * Called by: the browser, on every click on the page.
  * @param e - the event
  */
-function onFigureClick(e: MouseEvent) {
+function onImageClick(e: MouseEvent) {
   const target = e.target as HTMLElement;
-  const figure = target.closest<HTMLElement>("figure.diagram-zoom");
-  if (!figure) return;
-  // Only the image itself or the explicit expand button opens the modal;
-  // clicks on ordinary caption text stay inert.
-  if (target.closest("button") || target.tagName === "IMG") {
-    openDiagram(figure, (target.closest("button") as HTMLElement) || (target as HTMLElement));
-  }
+  const button = target.closest("button.diagram-zoom-expand") as HTMLElement | null;
+  const img = (target.tagName === "IMG" ? target : button?.closest("figure")?.querySelector("img")) as HTMLImageElement | undefined;
+  if (!img) return;
+  // A picture that is itself a link keeps following its link.
+  if (img.closest("a")) return;
+  // Diagrams anywhere, and any other picture in the page body or the landing sections.
+  // (Clicks on ordinary caption text stay inert, as do the top-bar logo and this dialog's own picture.)
+  if (!img.closest("figure.diagram-zoom") && !img.closest(".vp-doc, .hl")) return;
+  openDiagram(img, button ?? img);
 }
 
 onMounted(() => {
-  document.addEventListener("click", onFigureClick);
+  document.addEventListener("click", onImageClick);
   document.addEventListener("keydown", onKeydown);
 });
 
 onUnmounted(() => {
-  document.removeEventListener("click", onFigureClick);
+  document.removeEventListener("click", onImageClick);
   document.removeEventListener("keydown", onKeydown);
   document.documentElement.style.overflow = "";
 });
@@ -181,7 +182,7 @@ onUnmounted(() => {
       class="diagram-modal-backdrop"
       role="dialog"
       aria-modal="true"
-      :aria-label="alt || 'Diagram viewer'"
+      :aria-label="alt || 'Image viewer'"
       @click.self="close"
     >
       <div class="diagram-modal-box">
@@ -192,7 +193,7 @@ onUnmounted(() => {
             <span class="diagram-modal-scale">{{ Math.round(scale * 100) }}%</span>
             <button type="button" class="diagram-modal-btn" aria-label="Zoom in" @click="scale = clampScale(scale * 1.2)">+</button>
             <button type="button" class="diagram-modal-btn diagram-modal-reset" @click="scale = 1; tx = 0; ty = 0">Reset</button>
-            <button type="button" class="diagram-modal-close diagram-modal-btn" aria-label="Close diagram viewer" @click="close">✕</button>
+            <button type="button" class="diagram-modal-close diagram-modal-btn" aria-label="Close image viewer" @click="close">✕</button>
           </span>
         </div>
         <div

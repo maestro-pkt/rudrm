@@ -1,7 +1,5 @@
 # 6 · Revocation while Bob is reading
 
-<DiagramZoom />
-
 Alice revokes Bob's license mid-view, or deletes the item outright. This is the &quot;take a document back while they're reading it&quot; promise: the open page blanks immediately, and the next lease is refused even if the push never arrived.
 
 ## What Alice does

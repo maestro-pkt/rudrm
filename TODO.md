@@ -53,7 +53,7 @@ Test these carefully
 Your questions
 - "Protected regions" panel: it lists the clips already in the file, says whether each is shown or why it's hidden, and clicking one jumps to it. It's now titled "Protected content in this … (click to go to it)".
 - Contents and My part: they come from paragraph styles. Contents appears if a document has a heading (levels 1 to 3), Scene or Song. My part appears if it has a Character line.
-- Extension: yes, upload 0.1.1 to the Edge store for review. Until it's approved, a PC not yet approved for Tier E still gets Tier D with the new agent, but in the protected viewer window rather than the browser tab.
+- Extension: yes, upload 0.1.1 to the Edge store for review. Until it's approved, a PC not yet approved for Tier E still gets Tier D in the browser tab with an agent that has the `open-viewer` check (build a new MSI), after a few seconds' wait.
 
 When you build
 - Upgrade the server first, then the agent and add-ins together.

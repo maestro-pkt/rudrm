@@ -6,6 +6,7 @@
 // This is WinForms: controls are placed with Dock (which side they stick to), and only the
 // thread that made them may touch them. BeginInvoke queues work for that thread.
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
@@ -26,13 +27,16 @@ namespace Rudrm.WordAddIn
     /// </remarks>
     internal sealed class PendingClipsPane : UserControl
     {
-        // The clip manager, then the controls from the constructor: both lists, the status line,
-        // the red notice (Notice in ClipManager) and the buttons.
+        // The clip manager, then the controls from the constructor: both lists, the status line, the
+        // red notice (Notice in ClipManager), the blocking-problem alert and the buttons.
         private readonly ClipManager _clips;
         private readonly ListBox _list = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false };
         private readonly ListBox _inDoc = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false };
         private readonly Label _status = new Label { Dock = DockStyle.Bottom, Height = 48, ForeColor = Color.DimGray };
         private readonly Label _notice = new Label { Dock = DockStyle.Bottom, Height = 64, ForeColor = Color.DarkRed, Visible = false };
+        // A problem that stops anything being inserted (this PC not approved yet, rudrm-agent not
+        // answering): white on red, right under "Signed in as", so it can't be missed at the bottom.
+        private readonly Label _alert = new Label { Dock = DockStyle.Top, AutoSize = false, Height = 168, Visible = false, ForeColor = Color.White, BackColor = Color.FromArgb(160, 30, 30), Padding = new Padding(8), TextAlign = ContentAlignment.TopLeft };
         private readonly Button _refresh = new Button { Text = "Refresh", Dock = DockStyle.Top };
         // Whose clips these are: the person rudrm-agent acts for (their RUDRM
         // certificate from the Windows store). Read-only here - it's chosen in
@@ -54,6 +58,7 @@ namespace Rudrm.WordAddIn
             Controls.Add(split);
             Controls.Add(_insert);
             Controls.Add(_refresh);
+            Controls.Add(_alert); // added before userRow, so it docks right below "Signed in as"
             var userRow = new Panel { Dock = DockStyle.Top, Height = 24 };
             userRow.Controls.Add(_user);
             userRow.Controls.Add(new Label { Text = "Signed in as", Dock = DockStyle.Left, Width = 74, TextAlign = ContentAlignment.MiddleLeft });
@@ -90,26 +95,41 @@ namespace Rudrm.WordAddIn
         {
             _status.Text = "Asking rudrm-agent...";
             // rudrm-agent acts for the person whose RUDRM certificate it took from
-            // the Windows store; say whose clips these are.
+            // the Windows store; say whose clips these are. A device problem (this PC
+            // not approved yet) or a failed pending call goes in the red alert under
+            // "Signed in as" with the buttons greyed out, not the grey status line.
             _clips.Agent.RunAsync(a =>
             {
-                object user, userError;
+                object user, userError, deviceError;
                 var hello = a.Hello();
                 hello.TryGetValue("user", out user);
                 hello.TryGetValue("userError", out userError);
+                hello.TryGetValue("deviceError", out deviceError);
                 var u = user as string;
+                var problem = deviceError as string;
                 BeginInvoke(new Action(() => _user.Text = u ?? "nobody - " + ((userError as string) ?? "rudrm-agent has no certificate chosen")));
-                return Tuple.Create(u, a.Pending("word"));
+                List<PendingGrant> grants = null;
+                string pendingError = null;
+                try { grants = a.Pending("word"); }
+                catch (Exception e) { pendingError = e.Message; }
+                return Tuple.Create(u, problem, grants, pendingError);
             }).ContinueWith(t => BeginInvoke(new Action(() =>
             {
                 _list.Items.Clear();
                 if (t.IsFaulted)
                 {
                     if (_user.Text == "...") _user.Text = "unknown - rudrm-agent isn't answering";
-                    _status.Text = t.Exception.Flatten().InnerExceptions.First().Message;
+                    ShowAlert(t.Exception.Flatten().InnerExceptions.First().Message);
                     return;
                 }
-                var grants = t.Result.Item2;
+                var problem = t.Result.Item2 ?? t.Result.Item4;
+                if (problem != null)
+                {
+                    ShowAlert(problem);
+                    return;
+                }
+                ClearAlert();
+                var grants = t.Result.Item3;
                 // Authorized clips: grants from the viewer (inserting redeems one),
                 // then the clips already in this file (inserting adds another copy,
                 // no new grant).
@@ -121,6 +141,29 @@ namespace Rudrm.WordAddIn
                     : grants.Count + " new clip(s) from the viewer: insert within 10 minutes of making them.");
                 RefreshInDoc();
             })));
+        }
+
+        /// <summary>Shows a blocking problem (e.g. this PC isn't approved yet) in the red alert under
+        /// "Signed in as" and greys out Refresh and Insert until a refresh succeeds.</summary>
+        /// <param name="message">Why nothing can be inserted.</param>
+        /// <remarks>Called by: RefreshPending(), on this (the UI) thread.</remarks>
+        private void ShowAlert(string message)
+        {
+            _alert.Text = message;
+            _alert.Visible = true;
+            _refresh.Enabled = false;
+            _insert.Enabled = false;
+            _status.Text = "";
+        }
+
+        /// <summary>Hides the alert and puts Refresh and Insert back.</summary>
+        /// <remarks>Called by: RefreshPending(), on this (the UI) thread.</remarks>
+        private void ClearAlert()
+        {
+            _alert.Visible = false;
+            _alert.Text = "";
+            _refresh.Enabled = true;
+            _insert.Enabled = true;
         }
 
         /// <summary>The clips already in the open document.</summary>
@@ -163,6 +206,7 @@ namespace Rudrm.WordAddIn
         /// <remarks>Called by: the insert button, and a double click in the upper list.</remarks>
         private void InsertSelected()
         {
+            if (_alert.Visible) return; // e.g. this PC isn't approved yet - the alert says why
             var inFile = _list.SelectedItem as InDocClip;
             if (inFile != null)
             {

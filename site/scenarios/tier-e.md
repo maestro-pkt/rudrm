@@ -1,7 +1,5 @@
 # 3 · Tier E viewing on an enrolled PC
 
-<DiagramZoom />
-
 Bob, signed in with his own certificate, opens an item he is allowed to view on Tier E, from a PC whose device service is enrolled (scenario 2). Tier E content is shown **only inside `rudrm-agent`'s protected viewer**: the agent's own window, excluded from screen capture, hosting the viewer page in WebView2. It is never shown in a browser tab.
 
 ## What Bob does

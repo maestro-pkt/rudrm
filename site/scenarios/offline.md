@@ -1,7 +1,5 @@
 # 15 · Offline and degraded paths
 
-<DiagramZoom />
-
 Three everyday degradations: Bob switches tabs, the device service is not up yet at sign-in, a clip lease cannot renew. Each degrades differently: pixels recover, signing defers, regions revert, views end. Only one of them fakes anything, and it is none of them.
 
 ## What Bob does

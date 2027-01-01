@@ -125,6 +125,7 @@ describe("the viewer page", () => {
     expect(vm.viewTier).toBe("D");
     expect(vm.watermarkLabel).toContain("Tier D");
     expect(vm.watermarkLabel).toContain("user no. 1234567");
+    expect(vm.watermarkLabel).not.toContain("lease");
     expect(calls.some((c) => c.url === "/api/lease/lease1/font")).toBe(true);
     expect(vm.annotator).toBeTruthy();
     expect(vm.canClip).toEqual({ word: true, ppt: true, outlook: true });
@@ -221,6 +222,20 @@ describe("the viewer page", () => {
     await flushPromises();
     expect(vm.status).toBe("ended");
     expect(vm.endedReason).toContain("ended: revoked");
+    wrapper.unmount();
+  });
+
+  it("when the lease itself runs out, says so and offers to reopen the item", async () => {
+    const { wrapper, vm } = await openViewer();
+    expect(vm.status).toBe("ready");
+    vm.endView("Your access to this item has expired.", true);
+    await flushPromises();
+    expect(vm.status).toBe("ended");
+    expect(vm.endedExpired).toBe(true);
+    expect(wrapper.find("h1").text()).toBe("The lease for this content has expired");
+    expect(wrapper.text()).toContain("Press here to request a new one or reopen this item");
+    const button = wrapper.findAll("button").find((b) => b.text() === "Reopen this item");
+    expect(button).toBeTruthy();
     wrapper.unmount();
   });
 

@@ -352,7 +352,7 @@ below for exactly what the script checks and what remains manual.
 explicitly left out - it serves segment ciphertext, gated by the same lease checks as
 `/api/lease` (not expired/revoked, cert/user match). For `image_tile` segments it also burns in
 a **visible** per-viewer watermark (`server/utils/watermark.ts`, `sharp` SVG compositing: user
-email + timestamp + short lease id, diagonally tiled) at serve time, then re-encrypts with the
+email + timestamp, diagonally tiled) at serve time, then re-encrypts with the
 *same* DEK the client already has from `/api/lease` (fresh IV - AES-GCM keys are safe to reuse
 across independent encryptions, only the (key, IV) pair must be unique) so no extra key-delivery
 round trip is needed. The hidden mark is separate ("Hidden marks and leak tracing" below). The per-tile

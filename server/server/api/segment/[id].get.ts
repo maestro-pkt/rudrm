@@ -65,7 +65,7 @@ export default defineEventHandler(async (event) => {
     let label: string | undefined;
     if (!wantClean) {
       const [userRow] = await db.select().from(users).where(eq(users.id, mtls.userId)).limit(1);
-      label = `${userRow?.email ?? mtls.userId} · ${new Date().toISOString()} · lease:${leaseId.slice(0, 8)}`;
+      label = `${userRow?.email ?? mtls.userId} · ${new Date().toISOString()}`;
     }
     const dek = await unwrapKey(segRow.wrappedDek);
     const marked = await markTile(

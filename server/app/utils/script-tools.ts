@@ -1,9 +1,10 @@
 /**
  * @module utils/script-tools
  * For a script in the viewer: a contents list of its headings, scenes and songs, and "My part", which
- * marks one character's speeches and the line before each. Built from the decrypted blocks, inside a
+ * marks one or more characters' speeches and the line before each. Built from the decrypted blocks, inside a
  * closed shadow root and drawn with the session font, so names and titles are never text in the page.
- * Highlighting is by class alone: annotations and shares count the characters of a block.
+ * Highlighting is by class alone (plus the colour variables below): annotations and shares count the
+ * characters of a block.
  * Used by pages/viewer/[id].vue.
  */
 
@@ -18,33 +19,81 @@ export interface ScriptBlock {
 const HEADINGS = new Set(["h1", "h2", "h3", "scene", "song"]);
 const SPOKEN = new Set(["dialogue", "lyric"]);
 
+/**
+ * One colour per picked part, in the order they were picked: a translucent wash for the lines
+ * (the viewer's `.doc .mine` reads `--part-bg`) and a solid for a music picture's outline and the
+ * button. Cycles if more parts are picked than there are colours.
+ */
+export const PART_COLORS = [
+  { bg: "rgba(255, 212, 0, 0.35)", solid: "rgb(196, 154, 0)" },
+  { bg: "rgba(74, 222, 128, 0.35)", solid: "rgb(22, 163, 74)" },
+  { bg: "rgba(244, 114, 182, 0.35)", solid: "rgb(219, 39, 119)" },
+  { bg: "rgba(96, 165, 250, 0.35)", solid: "rgb(37, 99, 235)" },
+  { bg: "rgba(192, 132, 252, 0.35)", solid: "rgb(147, 51, 234)" },
+  { bg: "rgba(251, 146, 60, 0.35)", solid: "rgb(234, 88, 12)" },
+] as const;
+
 /** "ELSA, ANNA (cont'd):" is ELSA and ANNA. */
 function names(text: string): string[] {
   return text.replace(/\([^)]*\)/g, "").replace(/:/g, "").split(/[,&/+]|\band\b/i)
     .map((n) => n.trim().toUpperCase()).filter(Boolean);
 }
 
-/** Who says each block: the character named before it, until a heading or other text. */
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** The known characters a song heading names ("Song: ELSA" sings ELSA), as whole names. */
+function songNames(heading: string, known: string[]): string[] {
+  const upper = heading.toUpperCase();
+  return known.filter((n) => new RegExp(`(?<![A-Z])${escapeRegExp(n)}(?![A-Z])`).test(upper));
+}
+
+/**
+ * Who a song heading gives the following lyrics and music to: the known characters it names, plus
+ * an all-caps name after its colon ("Song: ELSA") even if that singer has no character line anywhere.
+ */
+function songSingers(heading: string, known: string[]): string[] {
+  const after = heading.split(":").slice(1).join(":").trim();
+  const extra = after && after === after.toUpperCase() ? names(after).filter((n) => n.split(" ").length <= 3) : [];
+  return [...new Set([...songNames(heading, known), ...extra])];
+}
+
+/**
+ * Who says each block: the character named before it, until a heading or other text. A song heading
+ * that names a singer ("Song: ELSA") gives the lyrics and music that follow to them, and a music
+ * picture inside a speech belongs to whoever is speaking (so a singing part in the score pictures
+ * between the name line and the next heading is marked too).
+ */
 function speakers(blocks: ScriptBlock[]): string[][] {
+  const allNames = [...new Set(blocks.filter((b) => b.style === "character").flatMap((b) => names(b.text)))];
   let current: string[] = [];
   return blocks.map((b) => {
     if (b.style === "character") current = names(b.text);
+    else if (b.style === "song") current = songSingers(b.text, allNames);
     // a direction or a picture (a line of music) doesn't end a speech
     else if (!SPOKEN.has(b.style) && b.style !== "direction" && b.style !== "pic") current = [];
-    return b.style === "character" || SPOKEN.has(b.style) ? current : [];
+    return b.style === "character" || SPOKEN.has(b.style) || b.style === "pic" ? current : [];
   });
 }
 
 /**
- * Mark `part`'s speeches "mine" and, before each, the last line someone else speaks "cue".
- * `part` null clears the marks.
+ * Mark the picked parts' speeches "mine" (each in its own colour) and, before each, the last line
+ * someone else speaks "cue". An empty pick clears the marks.
  */
-function markPart(blocks: ScriptBlock[], who: string[][], part: string | null) {
+function markPart(blocks: ScriptBlock[], who: string[][], picked: string[]) {
   let cue: HTMLElement | null = null;
   let mine = false;
   blocks.forEach((b, i) => {
-    const own = !!part && who[i]!.includes(part);
+    const at = picked.findIndex((p) => who[i]!.includes(p));
+    const own = at >= 0;
     b.el.classList.toggle("mine", own);
+    if (own) {
+      const colour = PART_COLORS[at % PART_COLORS.length]!;
+      b.el.style.setProperty("--part-bg", colour.bg);
+      b.el.style.setProperty("--part-solid", colour.solid);
+    } else {
+      b.el.style.removeProperty("--part-bg");
+      b.el.style.removeProperty("--part-solid");
+    }
     b.el.classList.remove("cue");
     if (b.style === "scene" || b.style === "song") cue = null;
     if (b.style === "character") {
@@ -57,14 +106,16 @@ function markPart(blocks: ScriptBlock[], who: string[][], part: string | null) {
 /**
  * Fill `root` with the two lists; leaves it empty for a document with neither headings nor characters.
  * @param scramble the text as the session font shows it
- * @param chosen the part marked before the page was last drawn
- * @param choose told when a part is picked or dropped
+ * @param chosen the parts marked before the page was last drawn, in pick order
+ * @param choose told when the pick changes
  */
 export function scriptTools(root: ShadowRoot, blocks: ScriptBlock[], scramble: (s: string) => string,
-  chosen: string | null, choose: (part: string | null) => void) {
+  chosen: string[], choose: (parts: string[]) => void) {
   root.innerHTML = "";
   const headings = blocks.filter((b) => HEADINGS.has(b.style) && b.text.trim());
   const parts = [...new Set(blocks.filter((b) => b.style === "character").flatMap((b) => names(b.text)))];
+  // A singer named only in song headings is a part too, even with no character line of their own.
+  for (const b of blocks.filter((x) => x.style === "song")) for (const n of songSingers(b.text, parts)) if (!parts.includes(n)) parts.push(n);
   if (!headings.length && !parts.length) return;
 
   const style = document.createElement("style");
@@ -97,17 +148,22 @@ p { margin: 0; padding: 0 0.75rem 0.5rem; max-width: 18rem; font: 0.8rem/1.4 var
   }
   if (!parts.length) return;
   const who = speakers(blocks);
-  let part = chosen && parts.includes(chosen) ? chosen : null;
+  let picked = chosen.filter((p) => parts.includes(p));
   const buttons = list("My part", "part", parts, (i) => {
-    part = part === parts[i] ? null : parts[i]!;
+    const name = parts[i]!;
+    picked = picked.includes(name) ? picked.filter((p) => p !== name) : [...picked, name];
     show();
-    choose(part);
+    choose([...picked]);
   });
   const show = () => {
-    markPart(blocks, who, part);
-    buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(parts[i] === part)));
+    markPart(blocks, who, picked);
+    buttons.forEach((b, i) => {
+      const at = picked.indexOf(parts[i]!);
+      b.setAttribute("aria-pressed", String(at >= 0));
+      b.style.backgroundColor = at >= 0 ? PART_COLORS[at % PART_COLORS.length]!.bg : "";
+    });
   };
   const note = buttons[0]!.closest("details")!.appendChild(document.createElement("p"));
-  note.textContent = "Your lines are shaded. A grey bar marks your cue: the line before yours.";
+  note.textContent = "Your lines are shaded, each character you pick in its own colour. A grey bar marks your cue: the line before yours.";
   show();
 }
