@@ -80,6 +80,33 @@ computers must resolve the name to this one.
 
 To add an administrator later, run setup again and name them, or use [the console](/configure/people).
 
+### Admin certificates are Tier-0 credentials
+
+An RUDRM administrator is a person with the **Admin** role, and their client certificate alone
+gives full app admin: adding and removing people, enrolling certificates, approving and retiring
+devices, creating services, tracing leaks and revoking licenses. There is no second factor, no
+second approver and no expiry ([threat model T-39](/security/threat-model)). Admin actions are
+audited, but that detects misuse afterwards; it does not prevent it. This is app admin only —
+it gives no access to the host, the database, the key server or the CA — but within the app it
+is root, so hold admin certificates like the CA key:
+
+- Keep the number of administrators small. Name them, review the list regularly, and remove the
+  **Admin** role as soon as the job ends. If a certificate is lost or compromised, remove the
+  role in the console *and* revoke the certificate in your PKI portal.
+- Give each admin a **separate** certificate for admin work, in its own browser profile, and do
+  not use that certificate for everyday creating, reading or browsing. Never share one admin
+  certificate between people: the audit log attributes actions to the person it is enrolled to.
+- Keep the private key on a hardware token, or in the operating system's protected certificate
+  store, where your platform offers that. Do not copy the `.p12` or key file to shared folders,
+  other computers or chat.
+- Keep one further admin certificate offline as a break-glass credential, stored with your
+  recovery procedure, so a lost certificate or a departed sole admin does not lock everyone out.
+  It is used only when no named admin can act, and using it is itself a reason to review who
+  still needs admin rights afterwards.
+
+The test PKI's sample administrator (`alice`) is the exception that proves the rule: test setup
+only, never in a deployment that matters.
+
 ### Settings setup.ps1 doesn't ask about
 
 Two environment variables change what the script does. Set them before you start:

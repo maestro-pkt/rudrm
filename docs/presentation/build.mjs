@@ -1248,13 +1248,13 @@ divider("3", "Assessment", "What it does well, what is still open, and what no D
 // ---- 20 weaknesses
 {
   const ctx = newSlide("CONTENT", "Open findings",
-    "These are the main findings from the threat-model review that are still open or only partly closed, the Medium ones first. A program running as the signed-in user can point the agent at another server through its own config file. Administrator is a single certificate, with no second factor. That user's software can also use the device, inject into Word, or read what the protected viewer renders. TPM attestation is required by default, but the device key is unsealed in memory while the service runs. No hardware sits behind the key server, and a setup made by hand without one keeps the key in a file. Office can keep plaintext in undo history, and PowerPoint in AutoRecover or a drag. The other Low findings are in the threat model, with the reason each is still open.");
+    "These are the main findings from the threat-model review that are still open or only partly closed, the Medium ones first. Code as the signed-in user can point the agent at a lookalike server — bypassing company policy and audit, but gaining no real content. One admin certificate alone can add people, enroll certificates and approve devices, with no second factor and no second person; the deployment guide now treats admin certificates as Tier-0 credentials, held like the CA key. Malicious code already running as the signed-in user can read clips inside Word and text inside the protected viewer. The TPM proves the machine and its boot, but the post-quantum key must live in the service's memory while the PC runs. For T-11, SoftHSM only simulates the hardware module behind the key server in this development environment, so whoever takes the whole host can use the keys; production mitigates this by putting the key server in front of a real HSM, and a setup made by hand without one keeps the key in a file. Office can keep plaintext in undo history, and PowerPoint in AutoRecover or a drag. The other Low findings are in the threat model, with the reason each is still open.");
   const rows = [
-    ["Medium", "T-38", "A program running as the user can point the agent at another server with its own config."],
-    ["Medium", "T-39", "An admin certificate alone gives full admin: no second factor, no second person."],
-    ["Medium", "T-30", "Code running as the signed-in user can inject into Word or read what the viewer renders."],
-    ["Medium", "T-15", "TPM attestation is required by default, but the device key is unsealed in memory."],
-    ["Medium", "T-11", "No HSM behind the key server yet, so whoever takes the whole host can use the keys."],
+    ["Medium", "T-38", "Code as the signed-in user can point the agent at a lookalike server — bypassing company policy and audit, but gaining no real content."],
+    ["Medium", "T-39", "One admin certificate alone can add people, enroll certificates and approve devices: no second factor, no second person."],
+    ["Medium", "T-30", "Malicious code already running as the signed-in user can read clips inside Word and text inside the protected viewer."],
+    ["Medium", "T-15", "The TPM proves the machine and its boot, but the post-quantum key must live in the service's memory while the PC runs."],
+    ["Medium", "T-11", "Development-environment risk: production mitigates it with an HSM; here SoftHSM simulates one."],
     ["Low", "T-18", "PowerPoint AutoRecover and drag-out, and Office undo history, may keep plaintext."],
   ];
   for (let i = 0; i < rows.length; i++) {
