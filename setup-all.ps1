@@ -194,8 +194,10 @@ $settings = [ordered]@{
 foreach ($name in 'OPENSEARCH_ADMIN_PASSWORD', 'VECTOR_OPENSEARCH_PASSWORD', 'AUDIT_SHIP_TOKEN', 'GRAFANA_ADMIN_PASSWORD') {
   # setup.ps1 takes only characters that Compose leaves as they are in deploy/.env.
   while (($secret = Read-Secret "$name (Enter to let setup.ps1 generate one)") -and
-    [Net.NetworkCredential]::new('', $secret).Password -notmatch '^[A-Za-z0-9._~!@%^*+=:,?-]+$') {
+    ([Net.NetworkCredential]::new('', $secret).Password -notmatch '^[A-Za-z0-9._~!@%^*+=:,?-]+$' -or
+    ($name -like '*OPENSEARCH*' -and [Net.NetworkCredential]::new('', $secret).Password -cnotmatch '^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[^A-Za-z0-9]).{8,}$'))) {
     Write-Problem 'Use letters, digits and . _ ~ ! @ % ^ * + = : , ? - only.'
+    if ($name -like '*OPENSEARCH*') { Write-Problem 'OpenSearch also needs 8 or more characters with upper case, lower case, a digit and a symbol.' }
     if ([Console]::IsInputRedirected) { throw "No usable $name." }
   }
   if ($secret) { $settings[$name] = $secret }

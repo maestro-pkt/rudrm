@@ -7,10 +7,10 @@
 # Used by: setup.ps1, which adds this file to COMPOSE_FILE when it sets up RUDRM with a RUDRM PKI.
 services:
   trust-sync:
-    image: rudrm-pki/trust-sync:e536005a3313
+    image: rudrm-pki/trust-sync:fd8805170473
     # A Git URL as build context: repository#commit:folder. Docker fetches exactly that commit.
     build:
-      context: ${PKI_SOURCE:-https://git.thegoobs.com/pest/pki.git#e536005a3313f51ce4c4051c9ca6a927c8fb0fc9:images/pki}
+      context: ${PKI_SOURCE:-https://git.thegoobs.com/pest/pki.git#fd8805170473b6d54c5844b7aefc9fa11e36df42:images/pki}
       target: trust-sync
     restart: unless-stopped
     # As little power as possible: an ordinary user, a read-only file system, no Linux capabilities and

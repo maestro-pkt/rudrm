@@ -1139,7 +1139,11 @@ $settings['SERVER_DATABASE_URL'] = if ($provider -eq 'openbao') { 'postgresql://
 # OpenSearch takes its admin password only when its data directory is first created.
 if ($logs -and -not (Test-DataPopulated 'opensearch_data')) {
   foreach ($name in 'OPENSEARCH_ADMIN_PASSWORD', 'VECTOR_OPENSEARCH_PASSWORD', 'AUDIT_SHIP_TOKEN') {
-    if (-not $current[$name]) { $settings[$name] = New-Secret }
+    # OpenSearch exits on a password without all four kinds of character, and takes the stack down with it.
+    $weak = $name -like '*_PASSWORD' -and $current[$name] -and
+      $current[$name] -cnotmatch '^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[^A-Za-z0-9]).{8,}$'
+    if ($weak) { Write-Problem "OpenSearch would refuse $name (it needs 8 or more characters with upper case, lower case, a digit and a symbol), so a new one is generated. It is in deploy/.env." }
+    if ($weak -or -not $current[$name]) { $settings[$name] = New-Secret }
   }
 } elseif ($logs -and $current['OPENSEARCH_ADMIN_PASSWORD'] -in $null, '', 'Rudrm-Dev-2026') {
   Write-Problem "OpenSearch still has the published default admin password. Only this computer can reach its login page. To get new passwords, delete the directory $(Join-Path $dataDir 'opensearch_data') (this loses the stored logs, not the audit log in the database) and run setup again."

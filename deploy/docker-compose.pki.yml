@@ -12,10 +12,10 @@ services:
   # Runs once and exits (`run --rm`, which also removes the container). Called by setup.ps1,
   # tests/lib/testkit.mjs, and people by hand.
   testkit:
-    image: rudrm-pki/testkit:e536005a3313
+    image: rudrm-pki/testkit:fd8805170473
     # A Git URL as build context: repository#commit:folder. Docker fetches exactly that commit.
     build:
-      context: ${PKI_SOURCE:-https://git.thegoobs.com/pest/pki.git#e536005a3313f51ce4c4051c9ca6a927c8fb0fc9:images/pki}
+      context: ${PKI_SOURCE:-https://git.thegoobs.com/pest/pki.git#fd8805170473b6d54c5844b7aefc9fa11e36df42:images/pki}
       target: testkit
     # Runs as your own user id, so that the files it writes belong to you, and with as little power
     # as possible: no network, a read-only file system, no Linux capabilities, and no way to gain more.
