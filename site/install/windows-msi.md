@@ -30,6 +30,7 @@ needs the enrolled device. The device enrolls itself after install (see [Enroll 
   It must start with `https://`. It is never `localhost` in production.
 - **CA file** (PEM): the CA that signed the server's certificate and people's certificates.
   Required for B and C. For A it is optional if the server's certificate is already trusted.
+- For C: the protected viewer connects **directly** to the server. It ignores the system proxy.
 - For C: the **Microsoft Edge WebView2 Runtime** (built into current Windows 11 and Microsoft 365).
 - For B and C: a TPM 2.0 on the PC (the device key lives there). Without one, an administrator has to approve the PC.
 

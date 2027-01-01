@@ -317,6 +317,18 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
     }
 }
 
+/// The arguments the viewer's browser processes are started with. No proxy: the signed-in user can
+/// set the system proxy without being an administrator, and could otherwise put their own program
+/// between the page and the server (threat model T-20). The viewer needs a direct route.
+/// Called by: run().
+fn browser_arguments(debug_port: Option<u16>) -> String {
+    let mut args = "--no-proxy-server".to_string();
+    if let Some(port) = debug_port {
+        args.push_str(&format!(" --remote-debugging-port={port}"));
+    }
+    args
+}
+
 /// Opens the window and runs its message loop until it's closed. Must run on
 /// a thread that can be a COM single-threaded apartment; `rt` runs the
 /// attestation calls.
@@ -349,9 +361,6 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
         if k.to_ascii_uppercase().starts_with("WEBVIEW2_") {
             std::env::remove_var(k);
         }
-    }
-    if let Some(port) = opts.debug_port {
-        std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", format!("--remote-debugging-port={port}"));
     }
 
     let server = opts.server.trim_end_matches('/').to_string();
@@ -427,12 +436,16 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
     // operation, pumps messages until the callback fires, and takes the result from a
     // channel, which makes it look synchronous.
     let environment: ICoreWebView2Environment = {
+        let options = CoreWebView2EnvironmentOptions::default();
+        // SAFETY: the object isn't shared yet.
+        unsafe { options.set_additional_browser_arguments(browser_arguments(opts.debug_port)) };
+        let options: ICoreWebView2EnvironmentOptions = options.into();
         let (tx, rx) = mpsc::channel();
         CreateCoreWebView2EnvironmentCompletedHandler::wait_for_async_operation(
             // SAFETY: a COM call on the thread that initialized COM; `data_dir` is owned by this
             // lambda.
             Box::new(move |handler| unsafe {
-                CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &data_dir, None, &handler)
+                CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &data_dir, &options, &handler)
                     .map_err(webview2_com::Error::WindowsError)
             }),
             Box::new(move |hr, env| {
@@ -730,6 +743,12 @@ mod tests {
     use crate::lease_crypto::tests::{server_encrypt, server_lease};
     use base64::engine::general_purpose::STANDARD as B64;
     use base64::Engine;
+
+    #[test]
+    fn the_viewer_never_uses_a_proxy() {
+        assert_eq!(browser_arguments(None), "--no-proxy-server");
+        assert_eq!(browser_arguments(Some(9222)), "--no-proxy-server --remote-debugging-port=9222");
+    }
 
     /// A license id.
     const LIC: &str = "7c405506-a7d0-4b58-9a2a-f454813bea46";
