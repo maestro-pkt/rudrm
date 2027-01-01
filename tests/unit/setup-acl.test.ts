@@ -1,0 +1,49 @@
+/**
+ * @module tests/unit/setup-acl.test
+ * setup.ps1's Protect-Private: on Windows, keys and passwords in the checkout are given to this
+ * account, the system and administrators only (threat model T-63). Loads just that function through
+ * PowerShell's parser, so nothing of setup itself runs.
+ */
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const setup = resolve(__dirname, "../../setup.ps1");
+
+const ps = (script: string) => execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", script],
+  // Windows PowerShell can't load its own modules with PowerShell 7's PSModulePath inherited.
+  { encoding: "utf8", env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toLowerCase() !== "psmodulepath")) });
+
+describe.skipIf(process.platform !== "win32")("Protect-Private", () => {
+  it("leaves a folder, what is in it and a single file to three accounts", { timeout: 60_000 }, () => {
+    const dir = mkdtempSync(join(tmpdir(), "rudrm-acl-"));
+    try {
+      const file = join(mkdtempSync(join(dir, "f-")), ".env");
+      writeFileSync(file, "secret");
+      const folder = mkdtempSync(join(dir, "d-"));
+      writeFileSync(join(folder, "before.key"), "secret");
+      const out = ps(`
+        $ErrorActionPreference = 'Stop'
+        $onWindows = $true
+        $ast = [Management.Automation.Language.Parser]::ParseFile('${setup}', [ref]$null, [ref]$null)
+        foreach ($name in 'Assert-Native', 'Protect-Private') {
+          $fn = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
+          if (-not $fn) { throw "setup.ps1 has no $name" }
+          . ([scriptblock]::Create($fn.Extent.Text))
+        }
+        Protect-Private '${folder}'
+        Protect-Private '${file}'
+        Set-Content -LiteralPath '${join(folder, "after.key")}' -Value x
+        "me=$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)"
+        foreach ($p in '${folder}', '${join(folder, "before.key")}', '${join(folder, "after.key")}', '${file}') {
+          (Get-Acl -LiteralPath $p).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]).IdentityReference.Value -join ','
+        }`).trim().split(/\r?\n/);
+      const allowed = [out[0].slice(3), "S-1-5-18", "S-1-5-32-544"].sort();
+      expect(out.slice(1).map((line) => line.split(",").sort())).toEqual([allowed, allowed, allowed, allowed]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

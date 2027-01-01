@@ -244,6 +244,33 @@ function Set-EnvFile([string]$Path, [Collections.IDictionary]$Values) {
 
 <#
 .SYNOPSIS
+  Gives a file or folder that holds keys or passwords to this account alone.
+.DESCRIPTION
+  A checkout's permissions are whatever its parent folder gives, often read access for every user
+  of the computer. On Windows only this account, administrators and the system remain; elsewhere
+  the mode becomes 700 or 600. Call it only for what setup makes, never a folder the operator chose.
+.PARAMETER Path
+  The file or folder. It must exist.
+.NOTES
+  Called by: the main script.
+#>
+function Protect-Private([string]$Path) {
+  $folder = Test-Path -LiteralPath $Path -PathType Container
+  if ($onWindows) {
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    # icacls sets permissions. /inheritance:r drops those of the parent folder; (OI)(CI) is "and on
+    # everything inside". S-1-5-18 is SYSTEM and S-1-5-32-544 the Administrators group: fixed ids,
+    # because the names differ per Windows language.
+    $full = if ($folder) { '(OI)(CI)F' } else { 'F' }
+    icacls $Path /inheritance:r /grant:r "*${me}:$full" "*S-1-5-18:$full" "*S-1-5-32-544:$full" | Out-Null
+  } else {
+    chmod $(if ($folder) { '700' } else { '600' }) $Path
+  }
+  Assert-Native "Restricting access to $Path"
+}
+
+<#
+.SYNOPSIS
   True when something on this computer answers on a TCP port within two seconds.
 .PARAMETER Port
   The port number.
@@ -835,7 +862,9 @@ if ($pkiHere) {
   $newTls = Join-Path $deploy 'tls/new'
   if (Test-Path -LiteralPath $newTls) { Remove-Item -LiteralPath $newTls -Recurse -Force }
   New-Item -ItemType Directory -Force -Path $newTls | Out-Null
-  if (-not $onWindows) { chmod 700 $tls $newTls }
+  # Before the keys are written, so they are never readable by others.
+  Protect-Private $tls
+  Protect-Private $newTls
   Invoke-Pki 'cert', 'service', $domain, '--out', $newTls
   Assert-Native "Issuing the certificate for $domain"
   Invoke-Pki 'cert', 'service', 'logs.rudrm.internal', 'logs.localhost', '--out', $newTls
@@ -899,21 +928,10 @@ $settings = [ordered]@{
 }
 if ($usesOpenbao) {
   $settings['RUDRM_KEYS_DIR'] = $keysDirSetting
-  # Only this account, administrators and the system. Our own subfolder, never the folder chosen.
+  # Our own subfolder, never the folder chosen.
   $private = Join-Path $keysDir 'openbao'
-  if ($onWindows) {
-    New-Item -ItemType Directory -Force -Path $private | Out-Null
-    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    # icacls sets permissions. /inheritance:r drops those of the parent folder; (OI)(CI)F is full
-    # control here and on everything inside. S-1-5-18 is SYSTEM and S-1-5-32-544 the Administrators
-    # group: fixed ids, because the names differ per Windows language.
-    icacls $private /inheritance:r /grant:r "*${me}:(OI)(CI)F" '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
-    Assert-Native "Restricting access to $private"
-  } elseif (-not (Test-Path -LiteralPath $private)) {
-    New-Item -ItemType Directory -Force -Path $private | Out-Null
-    chmod 700 $private
-    Assert-Native "Restricting access to $private"
-  }
+  if (-not (Test-Path -LiteralPath $private)) { New-Item -ItemType Directory -Force -Path $private | Out-Null }
+  Protect-Private $private
 }
 if ($pkiHere) { $settings['DEMO_ENROLL_DOMAIN'] = $demoDomain }
 if ($env:COMPOSE_PROJECT_NAME) { $settings['COMPOSE_PROJECT_NAME'] = $env:COMPOSE_PROJECT_NAME }
@@ -940,7 +958,7 @@ if ($monitoring -and -not (Test-DataPopulated 'grafana_data') -and -not $current
   Write-Problem "Grafana still has the published default admin password (rudrm-dev). Only this computer can reach it. To change it, delete the directory $(Join-Path $dataDir 'grafana_data') (this loses Grafana's own settings, not metrics: Prometheus keeps them) and run setup again."
 }
 Set-EnvFile $envFile $settings
-if (-not $onWindows) { chmod 600 $envFile }
+Protect-Private $envFile
 Write-Host 'deploy/.env: written'
 
 # Docker makes a missing data folder as root, and these services run as other users.
@@ -980,7 +998,10 @@ try {
   # run that failed is the good one, so it is kept.
   $sealBackup = Join-Path $dataDir 'openbao_before_move'
   if ($moveSeal -and -not (Test-Path -LiteralPath (Join-Path $sealBackup 'complete'))) {
-    docker run --rm -v "${dataDir}:/d" alpine sh -c 'rm -rf /d/openbao_before_move && mkdir -m 700 /d/openbao_before_move && cp -a /d/openbao_data /d/openbao_init /d/openbao_before_move/ && touch /d/openbao_before_move/complete'
+    # The folder is made here and restricted first; the container only empties and fills it.
+    New-Item -ItemType Directory -Force -Path $sealBackup | Out-Null
+    Protect-Private $sealBackup
+    docker run --rm -v "${dataDir}:/d" alpine sh -c 'find /d/openbao_before_move -mindepth 1 -delete && cp -a /d/openbao_data /d/openbao_init /d/openbao_before_move/ && touch /d/openbao_before_move/complete'
     Assert-Native 'Copying OpenBao''s data before the change'
   }
 
@@ -1001,7 +1022,9 @@ try {
 
   # The containers write the PKI as root, and make-pki.sh leaves it readable by everyone, CA keys
   # included. Give it to this account alone; the containers run as root, so they still read it.
-  if (-not $onWindows) {
+  if ($onWindows) {
+    if (Test-Path -LiteralPath $pki) { Protect-Private $pki }
+  } else {
     docker run --rm -v "$(Join-Path $repo 'pki'):/pki" --entrypoint sh alpine/openssl:latest -c 'chown -R "$1" "$2" && chmod -R go-rwx "$2"' sh "$(id -u):$(id -g)" "/pki/$pkiName"
     Assert-Native 'Restricting who can read the PKI'
   }

@@ -34,6 +34,9 @@ Tier E rules, shows a summary, and then:
 5. on Windows, builds the [MSI](/install/msi-build) with your server address and CA already in it;
 6. prints what you need to start: the address, the certificates, where the MSI and the data are, the first steps, and what to back up.
 
+Setup gives the keys and passwords it writes (`pki/`, `deploy/tls`, `deploy/.env`, the unseal key) to
+the account running it, administrators and the system, so run it as the account that will run the server.
+
 The first question decides the rest:
 
 | Answer | What setup asks for | Who can reach the server |
