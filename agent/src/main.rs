@@ -385,7 +385,11 @@ async fn main() {
         #[cfg(windows)]
         Command::OpenLink { link } => {
             // No console to print to: a refusal or a failed start is shown in a box.
-            match link::parse_link(&link).and_then(|id| spawn_viewer(&id, None)) {
+            // The same check as `open-viewer`: no window on a PC that can't sign.
+            match link::parse_link(&link).and_then(|id| {
+                signer::signer_from_config(&config::resolve(None)?)?;
+                spawn_viewer(&id, None)
+            }) {
                 Ok(_) => {}
                 Err(e) => {
                     error_box(&format!("RUDRM could not open this link: {e}"));
@@ -584,7 +588,7 @@ async fn handle_message(msg: &Value, settings: &config::AgentConfig) -> Value {
     let msg_type = msg.get("type").and_then(|v| v.as_str()).unwrap_or("");
     match msg_type {
         #[cfg(windows)]
-        "open-viewer" => open_viewer(msg),
+        "open-viewer" => open_viewer(msg, settings),
         // Can this PC do Tier E at all right now: is there a signer (enrolled device or
         // configured key file), what does enrollment say, is there a TPM 2.0. The browser
         // viewer asks before opening the protected viewer, so a pending/rejected/TPM-less
@@ -652,9 +656,14 @@ fn error_box(message: &str) {
 /// launched this native host (T-20). Only a UUID and an email-shaped user
 /// name reach the command line.
 ///
+/// Refused when this PC can't sign as a device (not approved, rejected, or no
+/// device service), so that the page shows Tier D in the tab. The check is here,
+/// not only in the page, because an older extension doesn't pass on the page's
+/// `device-status` question.
+///
 /// Called by: handle_message(), for `open-viewer`.
 #[cfg(windows)]
-fn open_viewer(msg: &Value) -> Value {
+fn open_viewer(msg: &Value, settings: &config::AgentConfig) -> Value {
     let content = msg.get("contentId").and_then(Value::as_str).unwrap_or("");
     if !viewer::valid_content_id(content) {
         return json!({"type": "open-viewer-result", "ok": false, "error": "contentId must be a UUID"});
@@ -664,6 +673,9 @@ fn open_viewer(msg: &Value) -> Value {
         if !viewer::valid_user(u) {
             return json!({"type": "open-viewer-result", "ok": false, "error": "bad user"});
         }
+    }
+    if let Err(e) = signer::signer_from_config(settings) {
+        return json!({"type": "open-viewer-result", "ok": false, "error": e});
     }
     match spawn_viewer(content, user) {
         Ok(pid) => json!({"type": "open-viewer-result", "ok": true, "pid": pid}),
@@ -831,6 +843,25 @@ mod launch_tests {
 #[cfg(all(test, windows))]
 mod viewer_args_tests {
     use super::*;
+
+    /// A PC that can't sign as a device (here: user-chosen settings, which the
+    /// device service never signs for) gets no window from the extension, so
+    /// the page falls back to Tier D in the tab.
+    #[tokio::test]
+    async fn open_viewer_is_refused_without_a_usable_device() {
+        let settings = config::AgentConfig {
+            device_id: None,
+            device_key: None,
+            server: "https://drm.example".into(),
+            ca_bundle: "ca.pem".into(),
+            user_supplied: true,
+            machine_cert_issuer: None,
+        };
+        let msg = json!({"type": "open-viewer", "contentId": "7c405506-a7d0-4b58-9a2a-f454813bea46"});
+        let reply = handle_message(&msg, &settings).await;
+        assert_eq!(reply["ok"], false, "{reply}");
+        assert!(reply["error"].as_str().unwrap().contains("device service"), "{reply}");
+    }
 
     /// Launched by the extension there is no console: a viewer that can't
     /// start has to say so on screen.

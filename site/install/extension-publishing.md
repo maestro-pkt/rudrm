@@ -23,7 +23,9 @@ Every change to a file in the package needs a new upload, which the store review
    here and the same fields in the listing.
 
 Version 0.1.1 passes the page's `device-status` question to the agent, so that a PC that isn't
-approved for Tier E shows the item as Tier D in the browser. It has no new permissions.
+approved for Tier E shows the item as Tier D in the browser at once. With the older 0.1.0, the
+page waits a few seconds for an answer, then the agent refuses to open the window and the item
+shows as Tier D. It has no new permissions.
 
 ## 1. Build the package
 

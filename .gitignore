@@ -37,3 +37,8 @@ tests/coverage/
 .vite/
 # Archify authoring work (exports ship as SVG under site/public/scenarios/).
 .archify/
+test-results/
+.claude/
+.agents/
+.superpowers/
+
