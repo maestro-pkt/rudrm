@@ -10,12 +10,19 @@ import { eq } from "../../server/node_modules/drizzle-orm/index.js";
 import { address, db, inHours, makeContent, makeLicense, makeUser, schema, share } from "./pg.ts";
 
 const publish = vi.fn();
+/** Run once from inside the KMS stub: the window between the checks and the keys leaving. */
+let duringUnwrap: (() => Promise<unknown>) | undefined;
 const authenticateDevice = vi.fn();
 vi.mock("../../server/server/db/index.ts", async () => ({ db: (await import("./pg.ts")).db }));
 vi.mock("../../server/server/utils/events.ts", () => ({ publish }));
 /** The stub KMS "wraps" a key by writing it in base64. */
 vi.mock("../../server/server/utils/kms.ts", () => ({
-  unwrapKey: async (wrapped: string) => Buffer.from(wrapped, "base64"),
+  unwrapKey: async (wrapped: string) => {
+    const change = duringUnwrap;
+    duringUnwrap = undefined;
+    await change?.();
+    return Buffer.from(wrapped, "base64");
+  },
   wrapKey: async (key: Buffer) => key.toString("base64"),
 }));
 vi.mock("../../server/server/utils/device-auth.ts", () => ({
@@ -33,6 +40,7 @@ const FINGERPRINT = "F".repeat(64);
 
 beforeEach(() => {
   publish.mockClear();
+  duringUnwrap = undefined;
   authenticateDevice.mockReset();
 });
 
@@ -121,6 +129,26 @@ describe("issueLease", () => {
     const { request, caller, content } = await setup();
     await db.delete(schema.contentRecipients).where(eq(schema.contentRecipients.contentId, content.id));
     await expect(issueLease(caller, request)).rejects.toEqual(refused(403, /no longer allowed/));
+  });
+
+  type Setup = Awaited<ReturnType<typeof setup>>;
+  it.each<[string, (s: Setup) => Promise<unknown>, number, RegExp]>([
+    ["the license is revoked", (s) => db.update(schema.licenses).set({ revokedAt: new Date() })
+      .where(eq(schema.licenses.id, s.license.id)), 401, /revoked/],
+    ["the recipient is removed", (s) => db.delete(schema.contentRecipients)
+      .where(eq(schema.contentRecipients.contentId, s.content.id)), 403, /no longer allowed/],
+    ["the item is revoked", (s) => db.update(schema.content).set({ status: "revoked" })
+      .where(eq(schema.content.id, s.content.id)), 403, /not active/],
+    ["a new version replaces the segments", (s) => db.delete(schema.segments)
+      .where(eq(schema.segments.contentId, s.content.id)), 400, /do not belong/],
+    ["the reader is disabled", (s) => db.update(schema.users).set({ status: "disabled" })
+      .where(eq(schema.users.id, s.reader.id)), 401, /disabled/],
+  ])("releases no key when %s while the keys are being unwrapped", async (_what, change, status, message) => {
+    const s = await setup();
+    duringUnwrap = () => change(s);
+    await expect(issueLease(s.caller, s.request)).rejects.toEqual(refused(status, message));
+    expect(await db.select().from(schema.leases).where(eq(schema.leases.licenseId, s.license.id))).toEqual([]);
+    expect(await db.select().from(schema.auditLog).where(eq(schema.auditLog.contentId, s.content.id))).toEqual([]);
   });
 
   it("refuses a segment of another item", async () => {

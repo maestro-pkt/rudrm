@@ -32,8 +32,12 @@ type ContentRow = typeof content.$inferSelect;
  * @param userId - the person who asked.
  * @returns the furthest approved end date, or null.
  */
-export async function approvedExtensionUntil(contentId: string, userId: string): Promise<Date | null> {
-  const [row] = await db
+export async function approvedExtensionUntil(
+  contentId: string,
+  userId: string,
+  reader: Pick<typeof db, "select"> = db,
+): Promise<Date | null> {
+  const [row] = await reader
     .select({ until: max(extensionRequests.extendedUntil) })
     .from(extensionRequests)
     .where(
@@ -53,8 +57,8 @@ export async function approvedExtensionUntil(contentId: string, userId: string):
  * Called by: accessWindowEnd().
  * @param shareId - the share in question.
  */
-async function shareIsExtended(shareId: string): Promise<boolean> {
-  const [row] = await db
+async function shareIsExtended(shareId: string, reader: Pick<typeof db, "select">): Promise<boolean> {
+  const [row] = await reader
     .select({ id: extensionRequests.id })
     .from(extensionRequests)
     .where(
@@ -94,11 +98,16 @@ export function windowEndFromExtension(notAfter: Date, ext: Date | null): Date {
  * @param userId - the person whose extension (if any) applies.
  * @param access - their effective access path, or null.
  */
-export async function accessWindowEnd(contentRow: ContentRow, userId: string, access: EffectiveAccess | null): Promise<Date> {
+export async function accessWindowEnd(
+  contentRow: ContentRow,
+  userId: string,
+  access: EffectiveAccess | null,
+  reader: Pick<typeof db, "select"> = db,
+): Promise<Date> {
   let ext: Date | null = null;
   if (access?.via === "recipient") {
-    ext = await approvedExtensionUntil(contentRow.id, userId);
-  } else if (access?.via === "share" && access.shareId && access.shareNotAfter && (await shareIsExtended(access.shareId))) {
+    ext = await approvedExtensionUntil(contentRow.id, userId, reader);
+  } else if (access?.via === "share" && access.shareId && access.shareNotAfter && (await shareIsExtended(access.shareId, reader))) {
     ext = access.shareNotAfter;
   }
   return windowEndFromExtension(contentRow.notAfter, ext);

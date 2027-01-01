@@ -13,7 +13,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { createError } from "h3";
 import { db } from "../db/index.ts";
-import { annotationLayers, clipGrants, content, leases, licenses, policies, segments } from "../db/schema.ts";
+import { annotationLayers, clipGrants, content, leases, licenses, policies, segments, users } from "../db/schema.ts";
 import { aesGcmEncrypt } from "./aes-gcm.ts";
 import { accessWindowEnd } from "./extensions.ts";
 import { getEffectiveAccess } from "./access.ts";
@@ -80,21 +80,20 @@ export function validateLeaseFields(body: Partial<LeaseRequestFields> | undefine
 }
 
 /**
- * Issues one lease (async): re-validates the license, channel binding,
- * current access/window/tier rights, segment range and Tier E device proof
- * from the DB on every call (renewals included), unwraps the DEKs, then -
- * in one transaction - supersedes the previous lease, writes the lease row
- * and its audit entry. Returns the ML-KEM ciphertext and per-segment DEKs
- * wrapped under an HKDF key bound to the new leaseId; never returns plaintext
- * or segment ciphertext. Tier D TTLs are capped at 5 minutes.
- * Called by: api/lease.post.ts (channel "browser") and api/clip/lease.post.ts (channel "agent").
- * @param caller - user id + cert fingerprint + channel from the authenticated request.
- * @param body - validated lease fields (see validateLeaseFields).
- * @param opts - channel constraints (clip segment range).
- * @throws 401/403/404 (h3) for a revoked/expired/misbound license, no current access, or out-of-range segments.
+ * Every rule a lease must pass: license, channel, account, item, window, current access and rights,
+ * and segment range. issueLease() runs it twice, so a rule added here also holds for a change made
+ * while the keys were being unwrapped.
+ * Called by: issueLease(), before the KMS work and again inside the transaction that writes the lease.
+ * @param reader - `db`, or that transaction.
+ * @throws 400/401/403/404 (h3), see issueLease().
  */
-export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, opts: LeaseOptions = {}) {
-  const [licenseRow] = await db.select().from(licenses).where(eq(licenses.id, body.licenseId)).limit(1);
+async function assertLeaseAllowed(
+  reader: Pick<typeof db, "select">,
+  caller: LeaseCaller,
+  body: LeaseRequestFields,
+  opts: LeaseOptions,
+) {
+  const [licenseRow] = await reader.select().from(licenses).where(eq(licenses.id, body.licenseId)).limit(1);
   if (!licenseRow) throw createError({ statusCode: 404, statusMessage: "license not found" });
   if (licenseRow.revokedAt) throw createError({ statusCode: 401, statusMessage: "license revoked" });
   if (licenseRow.userId !== caller.userId) {
@@ -108,7 +107,7 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
 
   // A clip license is the agent's: the same person's browser can't lease it
   // (that would hand clip keys to a page outside Office's protections).
-  const [clip] = await db
+  const [clip] = await reader
     .select({ targetApp: clipGrants.targetApp })
     .from(clipGrants)
     .where(eq(clipGrants.licenseId, licenseRow.id))
@@ -117,24 +116,15 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
     throw createError({ statusCode: 403, statusMessage: "a clip license can only be leased by rudrm-agent on the device that redeemed it" });
   }
 
-  // A browser Tier E lease needs the device that got the license to sign for
-  // the key it will be wrapped to, every time (threat model T-01): nothing
-  // replayable, and no keys for anyone but whoever that device signed for.
-  // Agent (clip) leases are device-signed already.
-  if (caller.channel === "browser" && licenseRow.tier === "E") {
-    if (!body.deviceProof) throw createError({ statusCode: 403, statusMessage: "tier E lease needs a device proof" });
-    const { device } = await authenticateDevice(body.deviceProof, tierELeasePurpose(body));
-    if (device.id !== licenseRow.attestedDeviceId) {
-      throw createError({ statusCode: 403, statusMessage: "this license was issued to a different device" });
-    }
-  }
+  const [person] = await reader.select({ status: users.status }).from(users).where(eq(users.id, caller.userId)).limit(1);
+  if (person?.status !== "active") throw createError({ statusCode: 401, statusMessage: "your account is disabled" });
 
   const now = new Date();
   if (now > licenseRow.expiresAt) {
     throw createError({ statusCode: 401, statusMessage: "license expired" });
   }
 
-  const [contentRow] = await db.select().from(content).where(eq(content.id, licenseRow.contentId)).limit(1);
+  const [contentRow] = await reader.select().from(content).where(eq(content.id, licenseRow.contentId)).limit(1);
   if (!contentRow || contentRow.status !== "active") {
     throw createError({ statusCode: 403, statusMessage: "content is not active" });
   }
@@ -142,9 +132,9 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
   // may have changed since the license was issued (CLAUDE.md "Addressing
   // is distinct from sharing": edits apply on next lease request, not
   // retroactively to an already-issued lease).
-  const access = await getEffectiveAccess(contentRow, caller.userId);
+  const access = await getEffectiveAccess(contentRow, caller.userId, reader);
   // The item's window, or an extension approved for this access path (utils/extensions.ts).
-  const windowEnd = await accessWindowEnd(contentRow, caller.userId, access);
+  const windowEnd = await accessWindowEnd(contentRow, caller.userId, access, reader);
   if (now < contentRow.notBefore || now > windowEnd) {
     throw createError({ statusCode: 403, statusMessage: "content is outside its access window" });
   }
@@ -154,7 +144,7 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
   }
   // The tier's View right, fresh (threat model T-02): turning it off stops
   // the next lease, like any other policy edit.
-  const [policyRow] = await db
+  const [policyRow] = await reader
     .select()
     .from(policies)
     .where(and(eq(policies.contentId, contentRow.id), eq(policies.tier, licenseRow.tier)))
@@ -176,7 +166,7 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
     leaseTtlSeconds = Math.min(leaseTtlSeconds, 300);
   }
 
-  const segmentRows = await db
+  const segmentRows = await reader
     .select()
     .from(segments)
     .where(and(eq(segments.contentId, licenseRow.contentId), inArray(segments.id, body.segmentIds)));
@@ -199,6 +189,40 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
     }
   }
 
+  return { licenseRow, contentRow, access, windowEnd, leaseTtlSeconds, segmentRows };
+}
+
+/**
+ * Issues one lease (async): re-validates the license, channel binding,
+ * current access/window/tier rights, segment range and Tier E device proof
+ * from the DB on every call (renewals included), unwraps the DEKs, then -
+ * in one transaction - supersedes the previous lease, writes the lease row
+ * and its audit entry. Returns the ML-KEM ciphertext and per-segment DEKs
+ * wrapped under an HKDF key bound to the new leaseId; never returns plaintext
+ * or segment ciphertext. Tier D TTLs are capped at 5 minutes.
+ * Called by: api/lease.post.ts (channel "browser") and api/clip/lease.post.ts (channel "agent").
+ * @param caller - user id + cert fingerprint + channel from the authenticated request.
+ * @param body - validated lease fields (see validateLeaseFields).
+ * @param opts - channel constraints (clip segment range).
+ * @throws 401/403/404 (h3) for a revoked/expired/misbound license, no current access, or out-of-range segments.
+ */
+export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, opts: LeaseOptions = {}) {
+  let allowed = await assertLeaseAllowed(db, caller, body, opts);
+  const { licenseRow, contentRow, segmentRows } = allowed;
+
+  // A browser Tier E lease needs the device that got the license to sign for
+  // the key it will be wrapped to, every time (threat model T-01): nothing
+  // replayable, and no keys for anyone but whoever that device signed for.
+  // Agent (clip) leases are device-signed already.
+  if (caller.channel === "browser" && licenseRow.tier === "E") {
+    if (!body.deviceProof) throw createError({ statusCode: 403, statusMessage: "tier E lease needs a device proof" });
+    const { device } = await authenticateDevice(body.deviceProof, tierELeasePurpose(body));
+    if (device.id !== licenseRow.attestedDeviceId) {
+      throw createError({ statusCode: 403, statusMessage: "this license was issued to a different device" });
+    }
+  }
+
+  const now = new Date();
   let renewalCount = 0;
   let supersedes: string | undefined;
   if (body.previousLeaseId) {
@@ -213,14 +237,6 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
   const clientPub = importMlKem768PublicKeyJwk(body.clientKemPub);
   const { sharedKey, ciphertext: kemCiphertext } = encapsulateMlKem768(clientPub);
 
-  // No lease outlives the access window, its license or the share.
-  const hardCap = Math.min(
-    windowEnd.getTime(),
-    licenseRow.expiresAt.getTime(),
-    access.shareNotAfter?.getTime() ?? Infinity,
-  );
-  const leaseExpiresAt = new Date(Math.min(now.getTime() + leaseTtlSeconds * 1000, hardCap));
-
   // Unwrap the DEKs before anything is written: if the KMS is unreachable
   // the request fails without leaving a lease row behind.
   const deks = await Promise.all(segmentRows.map((seg) => unwrapKey(seg.wrappedDek)));
@@ -231,6 +247,22 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
   // The superseded lease, the new lease row and its audit entry commit
   // together (threat model T-13).
   const leaseRow = await db.transaction(async (tx) => {
+    // The KMS work above took time, and access may have ended meanwhile (threat model T-61). Lock
+    // the rows an ending writes to, then check again: a removal, new version, revocation or disabling
+    // has either committed, and is seen, or waits for this lease and then revokes its license. Items
+    // before licenses, as revokeForNewVersion() takes them. Extension "End now" writes neither item
+    // nor account, but revokes the license, which is locked here.
+    await tx.select({ id: content.id }).from(content).where(eq(content.id, licenseRow.contentId)).for("share");
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, caller.userId)).for("share");
+    await tx.select({ id: licenses.id }).from(licenses).where(eq(licenses.id, licenseRow.id)).for("share");
+    allowed = await assertLeaseAllowed(tx, caller, body, opts);
+    // No lease outlives the access window, its license or the share.
+    const hardCap = Math.min(
+      allowed.windowEnd.getTime(),
+      allowed.licenseRow.expiresAt.getTime(),
+      allowed.access.shareNotAfter?.getTime() ?? Infinity,
+    );
+    const leaseExpiresAt = new Date(Math.min(now.getTime() + allowed.leaseTtlSeconds * 1000, hardCap));
     // Opening the item is what keeps the layer (utils/annotations.ts).
     if (layer) await tx.update(annotationLayers).set({ lastAccessedAt: now }).where(eq(annotationLayers.id, layer.id));
     if (supersedes) await tx.update(leases).set({ revokedAt: now }).where(eq(leases.id, supersedes));
@@ -248,7 +280,7 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
     await appendAudit("lease.granted", caller.userId, licenseRow.contentId, {
       leaseId: row.id,
       licenseId: body.licenseId,
-      via: access.via,
+      via: allowed.access.via,
       channel: caller.channel,
       segmentCount: segmentRows.length,
     }, tx);
@@ -267,7 +299,7 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
   return {
     leaseId: leaseRow.id,
     kemCiphertext: kemCiphertext.toString("base64"),
-    expiresAt: leaseExpiresAt,
+    expiresAt: leaseRow.expiresAt,
     segments: wrappedSegments,
     ...(layer && layerDek
       ? { annotations: { layerId: layer.id, wrappedKey: aesGcmEncrypt(wrapKey, layerDek).toString("base64"), keptUntil: keptUntil(now) } }
