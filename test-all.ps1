@@ -157,7 +157,10 @@ if ($ready) {
         Stop-RudrmTestAgent $setup
     }
 }
-foreach ($name in $testEnv) { [Environment]::SetEnvironmentVariable($name, $savedEnv[$name]) }
+# PowerShell passes $null to .NET as "", which would leave an empty variable behind, so remove instead.
+foreach ($name in $testEnv) {
+    if ($savedEnv[$name]) { Set-Item "env:$name" $savedEnv[$name] } else { Remove-Item "env:$name" -ErrorAction SilentlyContinue }
+}
 
 Step 'Agent tests' agent { cargo test --workspace }
 Step 'Office core tests' . { dotnet test office-addin/Rudrm.Office.Tests/Rudrm.Office.Tests.csproj }

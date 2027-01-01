@@ -41,7 +41,7 @@ try {
   # The value is JSON: for this address, use a certificate issued by the test PKI's Users CA.
   $edge = "HKLM:\SOFTWARE\Policies\Microsoft\Edge\AutoSelectCertificateForUrls"
   New-Item -Force -Path $edge | Out-Null
-  $rule = @{ pattern = $cfg.serverOrigin; filter = @{ ISSUER = @{ CN = "TEST ONLY RUDRM Users CA (users-g1-p384)" } } } | ConvertTo-Json -Compress -Depth 4
+  $rule = @{ pattern = $cfg.serverOrigin; filter = @{} } | ConvertTo-Json -Compress -Depth 4
   New-ItemProperty -Force -Path $edge -Name "1" -Value $rule -PropertyType String | Out-Null
 
   # Groups by well-known SID (544 Administrators, 545 Users) so this works on any Windows language.

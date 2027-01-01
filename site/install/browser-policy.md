@@ -30,6 +30,9 @@ for a whole group.
 | IncognitoModeAvailability (InPrivateModeAvailability) | 1 | No private windows, where the helper may not run |
 | AutoSelectCertificateForUrls | the server origin, filtered to the RUDRM issuer | The user's client cert is picked without a prompt |
 
+The issuer is `RUDRM Users CA (users-g1-p384)` unless you pass `-IssuerCn`. A test PKI's is
+`TEST ONLY <organization> Users CA (users-g1-p384)`.
+
 **Limits.** plan.md asks for DevTools and printing to be off "for the viewer origin"; neither
 browser can scope these policies to one site, so they apply to all of them. Decide whether that
 fits the machines you target. None of these stops a screenshot: on Tier E that's the agent's job

@@ -909,6 +909,9 @@ if ($usesOpenbao) {
       $hsmPin = [Net.NetworkCredential]::new('', $secure).Password
       if (-not $hsmPin) { throw 'The HSM needs its PIN.' }
     }
+  } else {
+    $holder = switch ($hsmMode) { 'softhsm' { 'a simulated HSM (SoftHSM2)' } 'external' { 'an external HSM' } default { 'a key file' } }
+    Write-Note "OpenBao's unseal key is held in $holder. That was chosen when this instance was created and can't be changed (for a fresh one: reset.ps1)."
   }
   # Before 2026-12-23 the unseal key was kept in the data folder; openbao-init moves it once.
   $moveSeal = Test-Path -LiteralPath (Join-Path $dataDir 'openbao_init/init.json')
@@ -986,13 +989,24 @@ $imageSource = 'build'
 $pushImages = $false
 if ($registry -and (Test-RudrmSourceClean $repo)) {
   Write-Step 'Server images'
-  Write-Note "Pulling needs 'docker login $($registry.Split('/')[0])' once. Whoever can write packages there decides what runs here."
+  $registryHost = $registry.Split('/')[0]
+  Write-Note "Whoever can write packages on $registryHost decides what runs here. Pulling private packages needs 'docker login $registryHost' once."
   $imageSource = Read-Choice 'Where should the server images come from?' @(
     @('build', 'Build them from this source'),
     @('ci', "Pull the ones CI built and tested ($registry)"),
     @('dev', 'Pull -dev ones, pushed by a person with setup.ps1 (not tested by CI)')
   ) 'build'
-  if ($imageSource -eq 'build') { $pushImages = Read-YesNo 'Also push them to the registry, as -dev images?' $false }
+  if ($imageSource -eq 'build') { $pushImages = Read-YesNo 'Also push them to the registry, as -dev images?' $true }
+  if ($pushImages) {
+    # Now, while someone is answering questions. Docker asks and keeps the credentials itself, and asks
+    # nothing when it already has them.
+    Write-Note "Signing in to $registryHost. The password is an access token with write access to packages."
+    docker login $registryHost
+    if ($LASTEXITCODE -ne 0) {
+      Write-Problem "Could not sign in to $registryHost, so the images will be built but not pushed."
+      $pushImages = $false
+    }
+  }
 } elseif ($registry) {
   Write-Note 'Server images are built here: their source has changes that are not committed.'
 }
@@ -1065,9 +1079,16 @@ if ($existing) {
 }
 $serverTls = if ($source -eq 'test') { "../pki/$pkiName/web/server" } else { $tls.Replace('\', '/') }
 # Everything the answers decide in deploy/.env. Set-EnvFile writes it at the end of this part.
+# The test PKI's CA names carry the organization too, where testkit takes it; else they keep "RUDRM".
+$testkitOrg = ''
+if ($source -eq 'test' -and $org -notin 'RUDRM', 'RUDRM Test') {   # the default names stay
+  if ($org -match '^[A-Za-z0-9]([A-Za-z0-9 ._-]{0,22})$' -and $org -notmatch ' $') { $testkitOrg = $org }
+  else { Write-Note "The browser certificates will say RUDRM: '$org' is longer than 23 characters or has characters other than letters, digits, spaces and . _ -" }
+}
 $settings = [ordered]@{
   PKI_DIR                = "../pki/$pkiName"
   TESTKIT_SERVER_NAME    = $(if ($source -eq 'test') { $domain } else { '' })
+  TESTKIT_ORG            = $testkitOrg
   CLASSICAL_TRUST_DIR    = "../pki/$pkiName/$trustDir"
   SERVER_TLS_DIR         = $serverTls
   PROXY_TLS_DIR          = $serverTls
@@ -1242,6 +1263,11 @@ try {
     $sans = (New-Object Security.Cryptography.X509Certificates.X509Certificate2 (Join-Path $trust 'server/server.crt')).Extensions['2.5.29.17'].Format($false)
     if ($sans -notmatch "(DNS Name=|DNS:)$([regex]::Escape($domain))(,|$)") {
       throw "The test server certificate doesn't name $domain (its names: $sans). Delete pki/$pkiName/web, which makes new test certificates on the next run. If it was only just made, the testkit is too old for TESTKIT_SERVER_NAME: first set PKI_SOURCE to a newer checkout's images/pki, or move the pinned commit in deploy/docker-compose.pki.yml."
+    }
+    # The same for the organization in the CA names.
+    $rootName = (New-Object Security.Cryptography.X509Certificates.X509Certificate2 (Join-Path $trust 'root.crt')).GetNameInfo('SimpleName', $false)
+    if ($testkitOrg -and $rootName -ne "TEST ONLY $testkitOrg Root CA") {
+      Write-Problem "The test certificates say '$rootName', not $testkitOrg. Delete pki/$pkiName/web to make new ones on the next run (everyone's browser certificate changes). If they were only just made, the testkit is too old for TESTKIT_ORG: set PKI_SOURCE to a newer checkout's images/pki, or move the pinned commit in deploy/docker-compose.pki.yml."
     }
     # testkit names its sample people's files by first name (alice.p12) and everyone it adds later
     # by email. state/users/issued has one "serial email filename" line for each certificate.

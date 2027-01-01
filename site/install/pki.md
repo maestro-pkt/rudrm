@@ -49,6 +49,10 @@ file. Set `PKI_SOURCE` to a checkout's `images/pki` directory to build from ther
 
 ## The test PKI
 
+`setup.ps1` puts your organization in the names of the browser-facing CAs, such as
+`TEST ONLY Goobnet Users CA`, when it is at most 23 letters, digits, spaces and `. _ -` (testkit:
+`TESTKIT_ORG`). Existing certificates keep their names: delete the `web` folder to make new ones.
+
 There are two ways to do this. Pick one:
 
 - **Option 1:** [`setup.ps1`](/install/quick-start), the quick way. Choose **A test PKI**; it does most of the work for you.

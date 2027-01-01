@@ -45,8 +45,8 @@ pub fn trusted_issuer_cns(ca_bundle: Option<&std::path::Path>) -> Vec<String> {
     for block in pem::parse_many(&bytes).unwrap_or_default() {
         let Ok(cert) = Certificate::from_der(block.contents()) else { continue };
         let Some(cn) = common_name(cert.tbs_certificate().subject()) else { continue };
-        // The RUDRM PKI puts an issuing CA's role in its name.
-        if !cn.contains("RUDRM Services CA (") && !cns.contains(&cn) {
+        // The RUDRM PKI puts an issuing CA's role in its name, after "RUDRM" or a test PKI's organization.
+        if !cn.contains(" Services CA (") && !cns.contains(&cn) {
             cns.push(cn);
         }
     }

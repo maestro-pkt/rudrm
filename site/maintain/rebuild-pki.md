@@ -21,7 +21,7 @@ This applies to the **test PKI** only. Rebuilding it makes every certificate, fi
    # Windows
    foreach ($store in "Root", "CA", "My") {
      Get-ChildItem "Cert:\CurrentUser\$store" |
-       Where-Object Issuer -like "*TEST ONLY RUDRM*" |
+       Where-Object Issuer -like "*TEST ONLY *" |
        Remove-Item
    }
    ```

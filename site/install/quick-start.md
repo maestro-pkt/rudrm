@@ -42,14 +42,15 @@ the account running it, administrators and the system, so run it as the account 
 In a checkout whose server, log-shipper and HSM image folders have no uncommitted changes, setup asks where
 those images come from:
 
-- **Build them from this source** (the default). It can then push them to the repository's registry, with
+- **Build them from this source** (the default). It then offers (default yes) to push them to the repository's registry, with
   `-dev` on the end of the tag.
 - **Pull CI's**: pushed by CI from `main` after the tests pass, without `-dev`.
 - **Pull `-dev` ones**: pushed by a person with setup. CI hasn't tested them.
 
 An image's tag is git's hash of the folder it is built from, so a pulled image matches your source. If the
-registry has none for it, setup builds instead. Pushing and pulling need `docker login <registry host>` once,
-with an access token for packages; setup stores no token. **Whoever can write packages there decides what
+registry has none for it, setup builds instead. If you choose to push, setup runs `docker login` for the
+host of your `origin` remote; use an access token with write access to packages as the password. Docker
+stores it, setup doesn't. For pulling private packages, run `docker login <registry host>` yourself once. **Whoever can write packages there decides what
 runs on your server.** Images pushed by setup are built from committed files only, never from local files
 such as an unencrypted `server/.env`.
 

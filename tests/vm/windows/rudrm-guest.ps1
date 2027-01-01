@@ -40,10 +40,10 @@ try {
       Add-Content -Path $hosts -Value "`r`n$line" -Encoding ascii
     }
 
-    # The value is JSON: for this address, use a certificate issued by the test PKI's Users CA.
+    # The value is JSON: for this address, use the certificate, whoever issued it (there is only one).
     $edge = "HKLM:\SOFTWARE\Policies\Microsoft\Edge\AutoSelectCertificateForUrls"
     New-Item -Force -Path $edge | Out-Null
-    $rule = @{ pattern = $cfg.serverOrigin; filter = @{ ISSUER = @{ CN = "TEST ONLY RUDRM Users CA (users-g1-p384)" } } } | ConvertTo-Json -Compress -Depth 4
+    $rule = @{ pattern = $cfg.serverOrigin; filter = @{} } | ConvertTo-Json -Compress -Depth 4
     New-ItemProperty -Force -Path $edge -Name "1" -Value $rule -PropertyType String | Out-Null
 
     # Only there with -Msi. /qn installs without any window, /l*v writes a full log.
