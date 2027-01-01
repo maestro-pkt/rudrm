@@ -170,3 +170,25 @@ describe("P8 adding and removing people", () => {
     expect(psql("select count(*) from devices where status = 'active'")).toBe(before);
   });
 });
+
+describe("P9 a disabled person's shares", () => {
+  const patchBob = (status: string) => http("alice", "PATCH", `/api/admin/users/${bobId}`, { status });
+  let bobId = "";
+  afterAll(async () => {
+    if (bobId) await patchBob("active");
+  });
+
+  it("P9-135 disabling someone ends the shares they made, for good (T-64)", async () => {
+    bobId = psql(`select id from users where email = '${emails.bob()}'`);
+    const item = await createContent("alice", "text-basic.json");
+    const shared = await http("bob", "POST", "/api/share",
+      { contentId: item.id, sharedToEmail: emails.carol(), tier: "D", range: { kind: "range", startIndex: 0, endIndex: 1 } });
+    expectStatus(shared, 200);
+    expectStatus(await license("carol", item.id), 200);
+    expectStatus(await patchBob("disabled"), 200);
+    expectStatus(await license("carol", item.id), 403);
+    expectStatus(await patchBob("active"), 200);
+    expectStatus(await license("carol", item.id), 403);
+    expect(psql(`select count(*) from shares where id = '${shared.data.shareId}' and revoked_at is not null`)).toBe("1");
+  });
+});

@@ -115,6 +115,38 @@ describe("liveShares: a share is never broader than its source", () => {
   });
 });
 
+describe("liveShares: a disabled person's shares", () => {
+  const disable = (id: string) => db.update(schema.users).set({ status: "disabled" }).where(eq(schema.users.id, id));
+
+  it("fall, with the shares made from them", async () => {
+    const { alice, bob, carol, item } = await setup();
+    await share(item.id, alice.id, bob.id);
+    await share(item.id, bob.id, carol.id, { notAfter: inHours(6) });
+    await disable(alice.id);
+    const { standing, fallen } = await liveShares(item);
+    expect(standing).toEqual([]);
+    expect(fallen).toHaveLength(2);
+    expect(await getEffectiveAccess(item, bob.id)).toBeNull();
+  });
+
+  it("fall when the creator is the one disabled", async () => {
+    const { creator, bob, item } = await setup();
+    await share(item.id, creator.id, bob.id);
+    await disable(creator.id);
+    expect((await liveShares(item)).standing).toEqual([]);
+  });
+
+  it("stand where the creator approved an extension of that share", async () => {
+    const { alice, bob, item } = await setup();
+    const until = inHours(48);
+    const made = await share(item.id, alice.id, bob.id, { notAfter: until });
+    await db.insert(schema.extensionRequests).values(
+      { contentId: item.id, requestedBy: bob.id, kind: "share", shareId: made.id, status: "approved", extendedUntil: until });
+    await disable(alice.id);
+    expect((await liveShares(item)).standing).toHaveLength(1);
+  });
+});
+
 describe("extensions (T-22)", () => {
   const approve = (contentId: string, requestedBy: string, until: Date, fields: object = {}) =>
     db.insert(schema.extensionRequests).values(

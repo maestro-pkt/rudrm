@@ -10,7 +10,7 @@ import { users } from "../../../db/schema";
 import { appendAudit } from "../../../utils/audit";
 import { requireAdmin } from "../../../utils/auth";
 import { assertUuid } from "../../../utils/ids";
-import { revokeUserLicenses } from "../../../utils/revoke";
+import { reconcileSharesBy, revokeUserLicenses } from "../../../utils/revoke";
 
 /** The PATCH body: every field optional, at least one required. */
 interface Body {
@@ -60,6 +60,12 @@ export default defineEventHandler(async (event) => {
     bad("you can't disable or demote yourself");
   }
 
+  // Before enabling someone again, while they still count as disabled: anything of theirs that an
+  // earlier disabling left unrevoked ends now rather than coming back.
+  if (body.status === "active" && user.status === "disabled") {
+    await reconcileSharesBy(id, caller.userId, "the person who shared was disabled");
+  }
+
   const updated = await db.transaction(async (tx) => {
     // Safe to pass the body straight in: unknown fields were refused above.
     const [row] = await tx.update(users).set(body).where(eq(users.id, id)).returning();
@@ -70,6 +76,8 @@ export default defineEventHandler(async (event) => {
   let revokedLicenses: string[] = [];
   if (body.status === "disabled" && user.status !== "disabled") {
     revokedLicenses = await revokeUserLicenses(id, caller.userId, "user disabled by admin");
+    const onward = await reconcileSharesBy(id, caller.userId, "the person who shared was disabled");
+    revokedLicenses.push(...onward.revokedLicenses);
   }
   return {
     id,

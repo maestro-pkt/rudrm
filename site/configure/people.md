@@ -78,7 +78,11 @@ An administrator can give them more rights afterwards.
    - every license they hold is revoked, and any viewer they have open is wiped (the SSE revoke
      push).
 
-   Their content, the shares they made, and their audit history stay. So do enrolled PCs: to shut one
+   The shares they made are revoked, with any shares made from those, and stay revoked if you enable
+   the person again. A share whose extension the item's creator approved remains. Disabling someone
+   does the same to their shares.
+
+   Their content and their audit history stay. So do enrolled PCs: to shut one
    out too, [retire it](/configure/devices).
 
 2. In the certificate portal, disable the same email address. That revokes their certificates at the

@@ -1,6 +1,6 @@
-import { and, desc, eq, gt, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, inArray } from "drizzle-orm";
 import { db } from "../db/index.ts";
-import { content, contentRecipients, policies, shares } from "../db/schema.ts";
+import { content, contentRecipients, policies, shares, users } from "../db/schema.ts";
 import { extendedShareIds } from "./extensions.ts";
 import type { Tier } from "./policy";
 
@@ -76,13 +76,21 @@ export async function liveShares(
   const rights = await reader.select().from(policies).where(eq(policies.contentId, contentRow.id));
   const recipients = await reader.select().from(contentRecipients).where(eq(contentRecipients.contentId, contentRow.id));
 
+  // Disabling someone ends what they passed on (threat model T-64).
+  const active = new Set(
+    (await reader.select({ id: users.id }).from(users)
+      .where(and(inArray(users.id, fallen.map((s) => s.sharedBy)), eq(users.status, "active")))).map((u) => u.id),
+  );
+
   /**
    * Whether a share still stands, given the shares already found standing.
    * Called by: the passes at the end of liveShares().
    */
   const stands = (s: ShareRow): boolean => {
     if (!contentRow.allowedTiers.includes(s.tier)) return false;
-    if (extended.has(s.id) || s.sharedBy === contentRow.createdBy) return true;
+    if (extended.has(s.id)) return true;
+    if (!active.has(s.sharedBy)) return false;
+    if (s.sharedBy === contentRow.createdBy) return true;
     const right = rights.find((p) => p.tier === s.tier);
     if (!(s.sourceRangeKind === "whole" ? right?.canShareWhole : right?.canShare)) return false;
     return (

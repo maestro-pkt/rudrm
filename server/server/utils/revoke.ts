@@ -215,6 +215,35 @@ export async function revokeUserLicenses(userId: string, actorId: string, reason
 }
 
 /**
+ * What follows from a person being disabled for what they shared: on each item they shared, the
+ * shares that no longer stand (theirs, and those made from them) and the licenses that rested on
+ * them are revoked, so enabling the person again doesn't bring them back. (async)
+ * Called by: api/admin/users/[id].patch.ts and api/admin/users/[id].delete.ts.
+ * @param userId - the disabled person.
+ * @param actorId - who disabled them, for audit rows.
+ * @param reason - recorded on each revocation.
+ * @returns the ids revoked by this call.
+ */
+export async function reconcileSharesBy(
+  userId: string,
+  actorId: string,
+  reason: string,
+): Promise<{ revokedLicenses: string[]; revokedShares: string[] }> {
+  const items = await db
+    .selectDistinct({ id: shares.contentId })
+    .from(shares)
+    .where(and(eq(shares.sharedBy, userId), isNull(shares.revokedAt)));
+  const revokedLicenses: string[] = [];
+  const revokedShares: string[] = [];
+  for (const item of items) {
+    const done = await reconcileContentAccess(item.id, actorId, reason);
+    revokedLicenses.push(...done.revokedLicenses);
+    revokedShares.push(...done.revokedShares);
+  }
+  return { revokedLicenses, revokedShares };
+}
+
+/**
  * Retiring a device: its Tier E licenses and the clip licenses it redeemed. (async)
  * Called by: api/admin/devices/[id]/retire.post.ts, and admitAtOnce() in utils/enrollment.ts.
  * @param deviceId - the retired device.

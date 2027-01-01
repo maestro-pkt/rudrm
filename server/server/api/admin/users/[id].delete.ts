@@ -14,7 +14,7 @@ import { appendAudit } from "../../../utils/audit";
 import { requireAdmin } from "../../../utils/auth";
 import { assertUuid } from "../../../utils/ids";
 import { endGrants } from "../../../utils/oauth";
-import { revokeUserLicenses } from "../../../utils/revoke";
+import { reconcileSharesBy, revokeUserLicenses } from "../../../utils/revoke";
 
 /**
  * @module api/admin/users/[id].delete
@@ -64,6 +64,8 @@ export default defineEventHandler(async (event) => {
   // After the commit, each with its own license.revoked entry and SSE push.
   // The person is already disabled, so mtls.ts refuses them meanwhile.
   const revokedLicenses = await revokeUserLicenses(id, caller.userId, reason);
+  const onward = await reconcileSharesBy(id, caller.userId, "the person who shared was disabled");
+  revokedLicenses.push(...onward.revokedLicenses);
   return {
     id,
     status: "disabled",
