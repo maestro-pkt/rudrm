@@ -69,7 +69,7 @@ instance that still has the old built-in classical CA is not upgraded by setup: 
 To start over from nothing, run `reset.ps1` the same way as `setup.ps1`. It lists what it will remove
 (containers, `deploy/.env`, the data and key folders, the PKI in `pki/out*`) and waits for you to type
 `reset`. **The database, the uploaded content and all keys are lost for good.** It leaves your code,
-Docker images, imported certificates and any folder outside the checkout.
+Docker images, imported certificates, any folder outside the checkout and the test stack (`pki/out-test`).
 
 To rebuild only the Windows installer for an instance that is already set up, add `-MsiOnly`. It
 leaves the server and its settings alone.
