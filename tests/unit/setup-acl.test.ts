@@ -33,6 +33,10 @@ describe.skipIf(process.platform !== "win32")("Protect-Private", () => {
           if (-not $fn) { throw "setup.ps1 has no $name" }
           . ([scriptblock]::Create($fn.Extent.Text))
         }
+        # Entries set on the items themselves, which dropping inheritance alone would leave.
+        icacls '${folder}' /grant '*S-1-5-32-545:(OI)(CI)R' | Out-Null
+        icacls '${join(folder, "before.key")}' /grant '*S-1-5-32-545:R' | Out-Null
+        icacls '${file}' /grant '*S-1-5-32-545:R' | Out-Null
         Protect-Private '${folder}'
         Protect-Private '${file}'
         Set-Content -LiteralPath '${join(folder, "after.key")}' -Value x
