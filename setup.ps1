@@ -1162,6 +1162,12 @@ if ($newRotator) { $settings['OPENBAO_DB_PASSWORD'] = New-Secret 32 }
 $settings['SERVER_DATABASE_URL'] = if ($provider -eq 'openbao') { 'postgresql://rudrm_app@postgres:5432/drm' } else { '' }
 # With OpenBao the server gets its database password from there, not from a file.
 $settings['SERVER_DATABASE_PASSWORD_FILE'] = if ($provider -eq 'openbao') { '' } else { '/run/secrets/app_db_password' }
+# A published default is no password of the person's own, wherever it was read from: an empty store
+# gets a new one, and one that already took it is warned about at every run.
+$published = @{ OPENSEARCH_ADMIN_PASSWORD = 'Rudrm-Dev-2026'; VECTOR_OPENSEARCH_PASSWORD = 'Rudrm-Ship-2026'
+  AUDIT_SHIP_TOKEN = 'rudrm-dev-audit'; GRAFANA_ADMIN_PASSWORD = 'rudrm-dev' }
+foreach ($name in $published.Keys) { if ($current[$name] -ceq $published[$name]) { $current[$name] = '' } }
+
 # OpenSearch takes its admin password only when its data directory is first created.
 if ($logs -and -not (Test-DataPopulated 'opensearch_data')) {
   foreach ($name in 'OPENSEARCH_ADMIN_PASSWORD', 'VECTOR_OPENSEARCH_PASSWORD', 'AUDIT_SHIP_TOKEN') {
