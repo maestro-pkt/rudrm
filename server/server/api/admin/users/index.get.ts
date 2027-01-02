@@ -1,5 +1,5 @@
 // GET /api/admin/users - every user with their certs. Admin only.
-import { asc, eq } from "drizzle-orm";
+import { asc } from "drizzle-orm";
 import { defineEventHandler } from "h3";
 import { db } from "../../../db";
 import { certs, users } from "../../../db/schema";
@@ -38,6 +38,8 @@ export default defineEventHandler(async (event) => {
     canReceive: u.canReceive,
     isAdmin: u.isAdmin,
     createdAt: u.createdAt,
-    certs: certRows.filter((c) => c.ownerType === "user" && c.ownerId === u.id).map(certView),
+    certs: certRows
+      .filter((c) => c.ownerType === "user" && c.ownerId === u.id)
+      .map(certView),
   }));
 });

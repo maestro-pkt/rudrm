@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import { and, asc, eq, gte, lte, ne } from "drizzle-orm";
 import { createError } from "h3";
 import { db } from "../db";
-import { clipGrants, content, licenses, policies, segments, users } from "../db/schema";
+import { content, licenses, policies, segments, users } from "../db/schema";
 import type { getEffectiveAccess } from "./access";
 import { appendAudit } from "./audit";
 import { firstOpenNotice } from "./readers";
@@ -33,8 +33,15 @@ type Access = NonNullable<Awaited<ReturnType<typeof getEffectiveAccess>>>;
 export function assertWithinShare(access: Access, range: ClipRange): void {
   if (access.via !== "share" || access.shareRange?.kind !== "range") return;
   const { startIndex, endIndex } = access.shareRange;
-  if (range.kind === "whole" || range.startIndex < startIndex || range.endIndex > endIndex) {
-    throw createError({ statusCode: 403, statusMessage: "clip range is outside the shared range" });
+  if (
+    range.kind === "whole" ||
+    range.startIndex < startIndex ||
+    range.endIndex > endIndex
+  ) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: "clip range is outside the shared range",
+    });
   }
 }
 
@@ -54,7 +61,12 @@ interface IssueClip {
   /** "clip.redeemed" or "clip.read". */
   event: string;
   /** Writes the clip_grants row (or completes the claimed one) with the license, in the same transaction. */
-  record: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], licenseId: string, token: string, expiresAt: Date) => Promise<unknown>;
+  record: (
+    tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+    licenseId: string,
+    token: string,
+    expiresAt: Date,
+  ) => Promise<unknown>;
 }
 
 /**
@@ -70,20 +82,36 @@ export async function issueClip(c: IssueClip) {
   const now = new Date();
   const rangeFilter =
     c.range.kind === "range"
-      ? and(gte(segments.segmentIndex, c.range.startIndex), lte(segments.segmentIndex, c.range.endIndex))
+      ? and(
+          gte(segments.segmentIndex, c.range.startIndex),
+          lte(segments.segmentIndex, c.range.endIndex),
+        )
       : undefined;
   const segmentRows = await db
     .select()
     .from(segments)
     // The header and footer stay with the pages; a clip is the text.
-    .where(and(eq(segments.contentId, c.contentRow.id), rangeFilter, ne(segments.kind, "page_text")))
+    .where(
+      and(
+        eq(segments.contentId, c.contentRow.id),
+        rangeFilter,
+        ne(segments.kind, "page_text"),
+      ),
+    )
     .orderBy(asc(segments.segmentIndex));
   assertClipFits(segmentRows);
-  const [person] = await db.select({ email: users.email }).from(users).where(eq(users.id, c.userId)).limit(1);
+  const [person] = await db
+    .select({ email: users.email })
+    .from(users)
+    .where(eq(users.id, c.userId))
+    .limit(1);
 
   const licenseId = randomUUID();
   const { notBefore, notAfter } = c.contentRow;
-  const expiresAt = c.access.shareNotAfter && c.access.shareNotAfter < notAfter ? c.access.shareNotAfter : notAfter;
+  const expiresAt =
+    c.access.shareNotAfter && c.access.shareNotAfter < notAfter
+      ? c.access.shareNotAfter
+      : notAfter;
   const rights = {
     canView: c.policyRow.canView,
     canClipWord: c.policyRow.canClipWord,
@@ -118,14 +146,20 @@ export async function issueClip(c: IssueClip) {
       signature: token,
     });
     await c.record(tx, licenseId, token, expiresAt);
-    await appendAudit(c.event, c.userId, c.contentRow.id, {
-      grantId: c.grantId,
-      licenseId,
-      deviceId: c.deviceId,
-      targetApp: c.targetApp,
-      segmentCount: segmentRows.length,
-      pictureTiles: segmentRows.filter((s) => s.kind === "image_tile").length,
-    }, tx);
+    await appendAudit(
+      c.event,
+      c.userId,
+      c.contentRow.id,
+      {
+        grantId: c.grantId,
+        licenseId,
+        deviceId: c.deviceId,
+        targetApp: c.targetApp,
+        segmentCount: segmentRows.length,
+        pictureTiles: segmentRows.filter((s) => s.kind === "image_tile").length,
+      },
+      tx,
+    );
   });
   firstOpen();
 
@@ -146,9 +180,18 @@ export async function issueClip(c: IssueClip) {
         kind: seg.kind,
         // Its column in a side by side layout, so the add-in can lay it out the same way.
         ...(seg.place ? { place: seg.place } : {}),
-        ciphertext: (tile ? await watermarkClipTile(seg, stored, mark, label) : stored).toString("base64"),
+        ciphertext: (tile
+          ? await watermarkClipTile(seg, stored, mark, label)
+          : stored
+        ).toString("base64"),
         ...(tile
-          ? { block: seg.blockIndex, left: seg.tileLeft, top: seg.tileTop, width: seg.tileWidth, height: seg.tileHeight }
+          ? {
+              block: seg.blockIndex,
+              left: seg.tileLeft,
+              top: seg.tileTop,
+              width: seg.tileWidth,
+              height: seg.tileHeight,
+            }
           : {}),
       };
     }),

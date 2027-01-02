@@ -52,17 +52,40 @@
 // its top bar. Left commented for reference: the bare-layout version.
 // definePageMeta({ layout: false });
 
-
-import { attestDevice, deviceStatusViaExtension, extensionPresent, hostInfo, inProtectedViewer, launchProtectedViewerLink, openInBrowserViaBridge, openProtectedViewer, protectedViewerLink } from "~/utils/drm-extension";
+import {
+  attestDevice,
+  deviceStatusViaExtension,
+  extensionPresent,
+  hostInfo,
+  inProtectedViewer,
+  launchProtectedViewerLink,
+  openInBrowserViaBridge,
+  openProtectedViewer,
+  protectedViewerLink,
+} from "~/utils/drm-extension";
 import { sideText, watermarkStyle } from "~/utils/text-watermark";
-import { COLUMN_STYLE, PAGE_STYLE, STYLE_VARIANTS, paginate } from "~/utils/paginate";
+import {
+  COLUMN_STYLE,
+  PAGE_STYLE,
+  STYLE_VARIANTS,
+  paginate,
+} from "~/utils/paginate";
 import { footnoteList, FOOTNOTE_STYLE } from "~/utils/footnotes";
 import { scriptTools } from "~/utils/script-tools";
-import { pageGeometry, type PageSetup, type PageText } from "../../../shared/page";
+import type { Sung } from "../../../shared/sung";
+import {
+  pageGeometry,
+  type PageSetup,
+  type PageText,
+} from "../../../shared/page";
 import type { Block } from "~/utils/annotations/anchors";
 import { createAnnotator, type Annotator } from "~/utils/annotations/annotator";
 import { buildSheet, type Sheet } from "~/utils/annotations/sheet";
-import { agentKeyHolder, workerKeyHolder, type KeyHolder } from "~/utils/key-holder";
+import {
+  agentKeyHolder,
+  workerKeyHolder,
+  type KeyHolder,
+} from "~/utils/key-holder";
 // Viewer for both tiers (plan.md §4/§5). Tier E (threat model T-19, T-20)
 // runs only inside rudrm-agent's protected viewer: the agent's own window,
 // excluded from screen capture, hosting this page in WebView2. There the
@@ -109,8 +132,20 @@ interface ContentMeta {
   imageWidth: number | null;
   imageHeight: number | null;
   metadata?: { tag: string; value: string }[];
-  policies: { tier: string; canView: boolean; canClipWord: boolean; canClipPpt: boolean; canClipOutlook: boolean; canShare: boolean; canShareWhole: boolean; canRequestPrint: boolean; canAnnotate: boolean }[];
-  yourShareRange?: { kind: "whole" } | { kind: "range"; startIndex: number; endIndex: number };
+  policies: {
+    tier: string;
+    canView: boolean;
+    canClipWord: boolean;
+    canClipPpt: boolean;
+    canClipOutlook: boolean;
+    canShare: boolean;
+    canShareWhole: boolean;
+    canRequestPrint: boolean;
+    canAnnotate: boolean;
+  }[];
+  yourShareRange?:
+    | { kind: "whole" }
+    | { kind: "range"; startIndex: number; endIndex: number };
   segments: SegmentMeta[];
 }
 
@@ -120,7 +155,9 @@ const contentId = route.params.id as string;
 
 // managed-only: this PC can't show it; elsewhere: it opens in the protected
 // viewer instead; ended: revoked or expired. Only "ready" shows content.
-const status = ref<"loading" | "error" | "ready" | "managed-only" | "elsewhere" | "ended">("loading");
+const status = ref<
+  "loading" | "error" | "ready" | "managed-only" | "elsewhere" | "ended"
+>("loading");
 // Why the view ended (revoked, expired, ...), shown in place of the content.
 const endedReason = ref("");
 // True when the lease itself ran out (not a refusal): the person can reopen the item for a new one.
@@ -136,7 +173,8 @@ function begin(line: string) {
 }
 /** Replaces the current step's line: its result, or how far it has got. Called by: the same. */
 function finish(line: string) {
-  if (status.value === "loading") progress.value[progress.value.length - 1] = line;
+  if (status.value === "loading")
+    progress.value[progress.value.length - 1] = line;
 }
 const contentMeta = ref<ContentMeta | null>(null);
 // A script's contents list and "My part" (utils/script-tools.ts), in a shadow root of their own.
@@ -196,15 +234,22 @@ const protectedError = ref("");
  */
 async function openProtected(fromClick = true): Promise<boolean> {
   protectedMessage.value = "Opening the protected viewer…";
-  console.info("[rudrm] opening the protected viewer", protectedLink.value ? "(rudrm:// link)" : "(extension)");
+  console.info(
+    "[rudrm] opening the protected viewer",
+    protectedLink.value ? "(rudrm:// link)" : "(extension)",
+  );
   const r = protectedLink.value
     ? await launchProtectedViewerLink(protectedLink.value)
     : await openProtectedViewer(contentId);
-  console.info("[rudrm] protected viewer:", r.ok ? "opened" : `failed: ${r.error}`);
+  console.info(
+    "[rudrm] protected viewer:",
+    r.ok ? "opened" : `failed: ${r.error}`,
+  );
   protectedMessage.value = r.ok
     ? "Opened in the RUDRM protected viewer. Look for its window."
     : `The protected viewer didn't open: ${r.error}`;
-  if (!r.ok && fromClick) protectedError.value = `The protected viewer didn't open: ${r.error}.`;
+  if (!r.ok && fromClick)
+    protectedError.value = `The protected viewer didn't open: ${r.error}.`;
   return r.ok;
 }
 
@@ -216,14 +261,17 @@ async function openProtected(fromClick = true): Promise<boolean> {
 async function openInBrowser() {
   try {
     await openInBrowserViaBridge(contentId);
-    protectedMessage.value = "Opened in your browser as Tier D. Close this window.";
+    protectedMessage.value =
+      "Opened in your browser as Tier D. Close this window.";
   } catch (err) {
     protectedMessage.value = `Couldn't open the browser: ${(err as Error).message}`;
   }
 }
 const clipMessage = ref("");
 const clipBusy = ref(false);
-const viewPolicy = computed(() => contentMeta.value?.policies.find((p) => p.tier === viewTier.value));
+const viewPolicy = computed(() =>
+  contentMeta.value?.policies.find((p) => p.tier === viewTier.value),
+);
 const canClip = computed(() => ({
   word: !!contentMeta.value && !!viewPolicy.value?.canClipWord,
   ppt: !!contentMeta.value && !!viewPolicy.value?.canClipPpt,
@@ -233,8 +281,13 @@ const canClip = computed(() => ({
 // A selection needs text to select; someone who was themselves shared only a
 // snippet can't pass on the whole item (the server enforces both).
 const canShare = computed(() => ({
-  part: !!contentMeta.value && contentMeta.value.contentType !== "image" && !!viewPolicy.value?.canShare,
-  whole: !!viewPolicy.value?.canShareWhole && contentMeta.value?.yourShareRange?.kind !== "range",
+  part:
+    !!contentMeta.value &&
+    contentMeta.value.contentType !== "image" &&
+    !!viewPolicy.value?.canShare,
+  whole:
+    !!viewPolicy.value?.canShareWhole &&
+    contentMeta.value?.yourShareRange?.kind !== "range",
 }));
 /** One person in `GET /api/users/directory`. */
 type DirUser = { email: string; displayName: string };
@@ -246,11 +299,14 @@ const sharePeople = ref<DirUser[]>([]);
 const shareTo = ref<DirUser[]>([]);
 const shareNote = ref("");
 // What the open dialog will send: the paragraphs the selection touched, or everything.
-const shareRange = ref<{ kind: "whole" } | { kind: "range"; startIndex: number; endIndex: number }>({ kind: "whole" });
+const shareRange = ref<
+  { kind: "whole" } | { kind: "range"; startIndex: number; endIndex: number }
+>({ kind: "whole" });
 const shareWhat = computed(() => {
   const r = shareRange.value;
   if (r.kind === "whole") return "the whole item";
-  const what = contentMeta.value?.contentType === "text" ? "paragraph" : "block";
+  const what =
+    contentMeta.value?.contentType === "text" ? "paragraph" : "block";
   return r.startIndex === r.endIndex
     ? `${what} ${r.startIndex + 1}, which contains your selection`
     : `${what}s ${r.startIndex + 1} to ${r.endIndex + 1}, which contain your selection`;
@@ -276,7 +332,11 @@ async function openShare(whole: boolean) {
       shareMessage.value = "Select the text to share first.";
       return;
     }
-    shareRange.value = { kind: "range", startIndex: sel.startIndex, endIndex: sel.endIndex };
+    shareRange.value = {
+      kind: "range",
+      startIndex: sel.startIndex,
+      endIndex: sel.endIndex,
+    };
   }
   try {
     if (!sharePeople.value.length) {
@@ -317,13 +377,19 @@ async function sendShare() {
       }),
     });
     if (res.ok) sent++;
-    else failed.push(`${person.displayName}: ${(await res.json().catch(() => ({}))).statusMessage ?? `HTTP ${res.status}`}`);
+    else
+      failed.push(
+        `${person.displayName}: ${(await res.json().catch(() => ({}))).statusMessage ?? `HTTP ${res.status}`}`,
+      );
   }
   shareBusy.value = false;
   if (failed.length) {
-    shareTo.value = shareTo.value.filter((p) => failed.some((f) => f.startsWith(`${p.displayName}:`)));
+    shareTo.value = shareTo.value.filter((p) =>
+      failed.some((f) => f.startsWith(`${p.displayName}:`)),
+    );
     shareError.value = `Not shared with ${failed.join("; ")}`;
-    if (sent) shareMessage.value = `Shared with ${sent} ${sent === 1 ? "person" : "people"}.`;
+    if (sent)
+      shareMessage.value = `Shared with ${sent} ${sent === 1 ? "person" : "people"}.`;
     return;
   }
   shareOpen.value = false;
@@ -334,7 +400,11 @@ async function sendShare() {
 // ask. Each print is one approval by the creator, with a justification; "without
 // watermark" is a separate ask. Pressing Print spends the approval.
 /** One of the caller's own print requests for this item. */
-type PrintReq = { id: string; clean: boolean; status: "pending" | "approved" | "declined" | "used" };
+type PrintReq = {
+  id: string;
+  clean: boolean;
+  status: "pending" | "approved" | "declined" | "used";
+};
 const canAskPrint = computed(() => !!viewPolicy.value?.canRequestPrint);
 const printReqs = ref<PrintReq[]>([]);
 const printAskOpen = ref(false);
@@ -349,7 +419,10 @@ const printMessage = ref("");
  * @param clean whether to look for the kind without visible watermark
  */
 const openPrint = (clean: boolean) =>
-  printReqs.value.find((r) => r.clean === clean && (r.status === "pending" || r.status === "approved"));
+  printReqs.value.find(
+    (r) =>
+      r.clean === clean && (r.status === "pending" || r.status === "approved"),
+  );
 // While set, the page shows un-watermarked content (clean print only).
 const cleanPrint = ref(false);
 const printing = ref(false);
@@ -393,15 +466,22 @@ async function sendPrintAsk() {
   const res = await fetch("/api/print-requests", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ contentId, justification: printJustification.value, clean: printAskClean.value }),
+    body: JSON.stringify({
+      contentId,
+      justification: printJustification.value,
+      clean: printAskClean.value,
+    }),
   });
   printBusy.value = false;
   if (!res.ok) {
-    printError.value = (await res.json().catch(() => ({}))).statusMessage ?? `HTTP ${res.status}`;
+    printError.value =
+      (await res.json().catch(() => ({}))).statusMessage ??
+      `HTTP ${res.status}`;
     return;
   }
   printAskOpen.value = false;
-  printMessage.value = "Print request sent. You'll be told when the owner answers.";
+  printMessage.value =
+    "Print request sent. You'll be told when the owner answers.";
   await loadPrintReqs();
 }
 
@@ -420,13 +500,23 @@ async function sendPrintAsk() {
  * @param withAnnotations print the person's own annotations, inserted space and margins too
  */
 async function printNow(clean: boolean, withAnnotations = false) {
-  const req = printReqs.value.find((r) => r.clean === clean && r.status === "approved");
+  const req = printReqs.value.find(
+    (r) => r.clean === clean && r.status === "approved",
+  );
   if (!req || printing.value) return;
   printing.value = true;
   printMessage.value = "";
   try {
-    const res = await fetch(`/api/print-requests/${req.id}/use`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).statusMessage ?? `HTTP ${res.status}`);
+    const res = await fetch(`/api/print-requests/${req.id}/use`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    if (!res.ok)
+      throw new Error(
+        (await res.json().catch(() => ({}))).statusMessage ??
+          `HTTP ${res.status}`,
+      );
     cleanPrint.value = clean;
     printAnnotations = withAnnotations;
     await renderAll(false);
@@ -437,7 +527,8 @@ async function printNow(clean: boolean, withAnnotations = false) {
   } finally {
     cleanPrint.value = false;
     printing.value = false;
-    if (status.value === "ready") renderAll(false).catch((e) => console.error("re-render failed", e));
+    if (status.value === "ready")
+      renderAll(false).catch((e) => console.error("re-render failed", e));
     await loadPrintReqs();
   }
 }
@@ -478,7 +569,9 @@ const pinnedTop = ref(0);
 let toolbarSize: ResizeObserver | null = null;
 /** Called by: onMounted. */
 function watchPinnedHeight() {
-  const el = protectedViewer.value ? toolbar.value?.closest<HTMLElement>("header") : toolbar.value;
+  const el = protectedViewer.value
+    ? toolbar.value?.closest<HTMLElement>("header")
+    : toolbar.value;
   if (!el) return;
   toolbarSize = new ResizeObserver(() => (pinnedTop.value = el.offsetHeight));
   toolbarSize.observe(el);
@@ -489,13 +582,33 @@ const copyMenu = ref();
 const shareMenu = ref();
 const printMenu = ref();
 const copyItems = computed(() => [
-  { label: "Word", disabled: !canClip.value.word, command: () => copyTo("word") },
-  { label: "PowerPoint", disabled: !canClip.value.ppt, command: () => copyTo("ppt") },
-  { label: "Outlook email", disabled: !canClip.value.outlook, command: () => copyTo("outlook") },
+  {
+    label: "Word",
+    disabled: !canClip.value.word,
+    command: () => copyTo("word"),
+  },
+  {
+    label: "PowerPoint",
+    disabled: !canClip.value.ppt,
+    command: () => copyTo("ppt"),
+  },
+  {
+    label: "Outlook email",
+    disabled: !canClip.value.outlook,
+    command: () => copyTo("outlook"),
+  },
 ]);
 const shareItems = computed(() => [
-  { label: "Selected text", visible: canShare.value.part, command: () => openShare(false) },
-  { label: "Entire document", visible: canShare.value.whole, command: () => openShare(true) },
+  {
+    label: "Selected text",
+    visible: canShare.value.part,
+    command: () => openShare(false),
+  },
+  {
+    label: "Entire document",
+    visible: canShare.value.whole,
+    command: () => openShare(true),
+  },
 ]);
 /**
  * Build one print-menu entry for a kind, reflecting its request state:
@@ -507,11 +620,20 @@ const shareItems = computed(() => [
  */
 function printItem(clean: boolean, label: string) {
   const status = openPrint(clean)?.status;
-  if (status === "approved") return { label: `${label}: print now`, disabled: printing.value, command: () => startPrint(clean) };
-  if (status === "pending") return { label: `${label} (request sent)`, disabled: true };
+  if (status === "approved")
+    return {
+      label: `${label}: print now`,
+      disabled: printing.value,
+      command: () => startPrint(clean),
+    };
+  if (status === "pending")
+    return { label: `${label} (request sent)`, disabled: true };
   return { label: `${label}…`, command: () => openPrintAsk(clean) };
 }
-const printItems = computed(() => [printItem(false, "Protected document"), printItem(true, "Without visible watermark")]);
+const printItems = computed(() => [
+  printItem(false, "Protected document"),
+  printItem(true, "Without visible watermark"),
+]);
 
 // ----------------------------------------------------------- annotations
 // The person's own layer over the item (utils/annotations/annotator.ts), under
@@ -535,7 +657,10 @@ async function loadAnnotations() {
   const a = createAnnotator({
     leaseId: () => leaseId,
     selection: () => selectedSegmentRange(false),
-    clearSelection: () => { setPicked(null); (shadow as any)?.getSelection?.()?.removeAllRanges(); },
+    clearSelection: () => {
+      setPicked(null);
+      (shadow as any)?.getSelection?.()?.removeAllRanges();
+    },
     list: () => annotationList.value,
     readOnly: !viewPolicy.value?.canAnnotate,
     beforeMeasure: repage,
@@ -544,8 +669,15 @@ async function loadAnnotations() {
     /** The encrypted layer as the server has it now; nulls when there is none. */
     const get = async () => {
       const res = await fetch(`/api/annotations?leaseId=${leaseId}`);
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).statusMessage ?? `HTTP ${res.status}`);
-      return (await res.json()) as { layerId: string | null; blob: string | null };
+      if (!res.ok)
+        throw new Error(
+          (await res.json().catch(() => ({}))).statusMessage ??
+            `HTTP ${res.status}`,
+        );
+      return (await res.json()) as {
+        layerId: string | null;
+        blob: string | null;
+      };
     };
     let layer = await get();
     // Made in another window since this lease was granted: a new lease has its key.
@@ -555,7 +687,11 @@ async function loadAnnotations() {
     }
     if (layer.layerId && layer.blob && keys) {
       const blob = Uint8Array.from(atob(layer.blob), (c) => c.charCodeAt(0));
-      a.load(JSON.parse(new TextDecoder().decode(await keys.decrypt(layer.layerId, blob))));
+      a.load(
+        JSON.parse(
+          new TextDecoder().decode(await keys.decrypt(layer.layerId, blob)),
+        ),
+      );
     }
     annotator.value = a;
   } catch (err) {
@@ -572,12 +708,34 @@ function annotationBlocks(): Block[] {
   /** One block from its segments and its element. */
   const block = (segs: SegmentMeta[], el: HTMLElement): Block => {
     const sorted = [...segs].sort((a, b) => a.segmentIndex - b.segmentIndex);
-    return { ids: sorted.map((s) => s.id), el, picture: segs[0]!.kind === "image_tile", index: sorted[0]!.segmentIndex };
+    return {
+      ids: sorted.map((s) => s.id),
+      el,
+      picture: segs[0]!.kind === "image_tile",
+      index: sorted[0]!.segmentIndex,
+    };
   };
-  if (contentMeta.value.contentType === "document") return docBlocks.map((b) => block(b.segs, b.el!));
-  if (contentMeta.value.contentType === "image") return [block(contentMeta.value.segments, textBody.querySelector<HTMLElement>(".pic")!)];
-  return [...textBody.querySelectorAll<HTMLElement>("[data-segment-index]")].map((el) =>
-    block([contentMeta.value!.segments.find((s) => s.segmentIndex === Number(el.dataset.segmentIndex))!], el));
+  if (contentMeta.value.contentType === "document")
+    return docBlocks.map((b) => block(b.segs, b.el!));
+  if (contentMeta.value.contentType === "image")
+    return [
+      block(
+        contentMeta.value.segments,
+        textBody.querySelector<HTMLElement>(".pic")!,
+      ),
+    ];
+  return [
+    ...textBody.querySelectorAll<HTMLElement>("[data-segment-index]"),
+  ].map((el) =>
+    block(
+      [
+        contentMeta.value!.segments.find(
+          (s) => s.segmentIndex === Number(el.dataset.segmentIndex),
+        )!,
+      ],
+      el,
+    ),
+  );
 }
 
 /**
@@ -693,6 +851,10 @@ ${STYLE_VARIANTS}
 /* A link is shown, never followed: its address isn't kept. */
 .doc .m-a { color: light-dark(#1d5fbf, #8ab4f8); text-decoration: underline; }
 .doc .mine { background-color: var(--part-bg, rgba(255, 212, 0, 0.35)); }
+/* Where a picked part sings in a picture of music (utils/script-tools.ts). */
+.doc .pic { position: relative; }
+.doc .pic-body { display: block; }
+.doc .sung { position: absolute; bottom: 0; background-color: var(--part-bg); mix-blend-mode: multiply; pointer-events: none; }
 /* A music picture in a picked part's singing: the wash sits behind the canvas, so outline it instead. */
 .doc .pic.mine { outline: 3px solid var(--part-solid, rgb(196, 154, 0)); outline-offset: -3px; }
 /* A cue is someone else's line: a grey bar, not a paler shade that reads as part of yours. */
@@ -708,13 +870,25 @@ ${STYLE_VARIANTS}
 `;
 
 /** A block of a document: its segments, and what they are drawn into. */
-type DocBlock = { index: number; segs: SegmentMeta[]; el?: HTMLElement; ctx?: CanvasRenderingContext2D | null; cell?: TableCell;
+type DocBlock = {
+  index: number;
+  segs: SegmentMeta[];
+  el?: HTMLElement;
+  ctx?: CanvasRenderingContext2D | null;
+  cell?: TableCell;
   /** A text block's words, once decrypted, for the contents list and "My part". */
-  text?: string };
+  text?: string;
+};
 /** [table, row, column, column span, row span, header, width] - server/utils/document.ts BlockAttrs. */
 type TableCell = [number, number, number, number, number, number, number];
 /** A text block's decrypted JSON (server/utils/document.ts RichText). */
-type RichText = { b: string; t: string; m: [number, number, string][]; n?: [number, string][]; a?: { al?: string; lh?: number; in?: number; brk?: 1; cell?: TableCell } };
+type RichText = {
+  b: string;
+  t: string;
+  m: [number, number, string][];
+  n?: [number, string][];
+  a?: { al?: string; lh?: number; in?: number; brk?: 1; cell?: TableCell };
+};
 let docBlocks: DocBlock[] = [];
 
 /**
@@ -736,12 +910,18 @@ function layoutDocument() {
   style.textContent = DOC_STYLE;
   const root = document.createElement("div");
   root.className = "doc";
-  docBlocks = [...byBlock.entries()].sort((a, b) => a[0] - b[0]).map(([index, segs]) => ({ index, segs }));
+  docBlocks = [...byBlock.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([index, segs]) => ({ index, segs }));
   for (const b of docBlocks) {
     if (b.segs[0].kind === "image_tile") {
       const c = document.createElement("canvas");
-      c.width = Math.max(...b.segs.map((t) => (t.tileLeft ?? 0) + (t.tileWidth ?? 0)));
-      c.height = Math.max(...b.segs.map((t) => (t.tileTop ?? 0) + (t.tileHeight ?? 0)));
+      c.width = Math.max(
+        ...b.segs.map((t) => (t.tileLeft ?? 0) + (t.tileWidth ?? 0)),
+      );
+      c.height = Math.max(
+        ...b.segs.map((t) => (t.tileTop ?? 0) + (t.tileHeight ?? 0)),
+      );
       c.className = "pic-body";
       b.ctx = c.getContext("2d");
       b.el = document.createElement("div");
@@ -756,7 +936,8 @@ function layoutDocument() {
     b.el.hidden = true; // until its first piece arrives
     root.appendChild(b.el);
   }
-  style.textContent += ".doc [hidden] { display: none !important; } .pic.picked .pic-body { outline: 3px solid Highlight; outline-offset: -3px; }";
+  style.textContent +=
+    ".doc [hidden] { display: none !important; } .pic.picked .pic-body { outline: 3px solid Highlight; outline-offset: -3px; }";
   shadow.append(style);
   const g = geometry.value;
   if (!g) {
@@ -775,17 +956,35 @@ function layoutDocument() {
   textBody.append(root);
 }
 
-const geometry = computed(() => (contentMeta.value?.pageSetup ? pageGeometry(contentMeta.value.pageSetup) : null));
+const geometry = computed(() =>
+  contentMeta.value?.pageSetup
+    ? pageGeometry(contentMeta.value.pageSetup)
+    : null,
+);
 let flow: HTMLElement | null = null;
 let pages: HTMLElement | null = null;
-let pageText: PageText = { header: "", footer: "" };
+let pageText: PageText & { sung?: Record<number, Sung[]> } = {
+  header: "",
+  footer: "",
+};
 /** Breaks a paged document into pages again. Called by: renderAll() and the annotator's layout. */
 function repage() {
   const g = geometry.value;
   if (!g || !flow?.isConnected || !pages) return;
-  const shown = { header: scrambleText(pageText.header), footer: scrambleText(pageText.footer) };
+  const shown = {
+    header: scrambleText(pageText.header),
+    footer: scrambleText(pageText.footer),
+  };
   // Between pages the number runs across again, so each page sits in its own ring.
-  paginate(flow, pages, g, shown, userNumber && !cleanPrint.value ? scrambleText(sideText({ userNumber, viewCode }).slice(0, 600)) : "");
+  paginate(
+    flow,
+    pages,
+    g,
+    shown,
+    userNumber && !cleanPrint.value
+      ? scrambleText(sideText({ userNumber, viewCode }).slice(0, 600))
+      : "",
+  );
 }
 
 // Everything sits on a sheet of fixed width (utils/annotations/sheet.ts). Around
@@ -822,7 +1021,8 @@ function buildFrame() {
       const d = document.createElement("div");
       d.className = `wm-side ${side}`;
       d.setAttribute("aria-hidden", "true");
-      if (side === "wm-top" || side === "wm-bottom") d.textContent = sideText({ userNumber, viewCode });
+      if (side === "wm-top" || side === "wm-bottom")
+        d.textContent = sideText({ userNumber, viewCode });
       frame.append(d);
     }
   }
@@ -848,21 +1048,60 @@ function buildFrame() {
  * @param b document block being filled (its placeholder element is replaced)
  * @param plaintext decrypted block JSON bytes
  */
-const PARAGRAPH_STYLES = ["title", "subtitle", "intense", "character", "dialogue", "direction", "lyric", "scene", "song"];
+const PARAGRAPH_STYLES = [
+  "title",
+  "subtitle",
+  "intense",
+  "character",
+  "dialogue",
+  "direction",
+  "lyric",
+  "scene",
+  "song",
+];
 async function renderRichText(b: DocBlock, plaintext: Uint8Array) {
   const rt = JSON.parse(new TextDecoder().decode(plaintext)) as RichText;
-  await Promise.all([...new Set(rt.m.flatMap(([, , f]) => (f.startsWith("f:") ? [f.slice(2)] : [])))].map(loadFamily));
+  await Promise.all(
+    [
+      ...new Set(
+        rt.m.flatMap(([, , f]) => (f.startsWith("f:") ? [f.slice(2)] : [])),
+      ),
+    ].map(loadFamily),
+  );
   // Title and subtitle are divs so that, like headings, they carry no Morse strip.
-  const tag = { title: "div", subtitle: "div", scene: "div", song: "div", h1: "h1", h2: "h2", h3: "h3", h4: "h4", h5: "h5", h6: "h6", quote: "blockquote", intense: "blockquote", code: "pre" }[rt.b]
-    ?? (["bullet", "ordered", "task", "done"].includes(rt.b) ? "div" : "p");
+  const tag =
+    {
+      title: "div",
+      subtitle: "div",
+      scene: "div",
+      song: "div",
+      h1: "h1",
+      h2: "h2",
+      h3: "h3",
+      h4: "h4",
+      h5: "h5",
+      h6: "h6",
+      quote: "blockquote",
+      intense: "blockquote",
+      code: "pre",
+    }[rt.b] ??
+    (["bullet", "ordered", "task", "done"].includes(rt.b) ? "div" : "p");
   const el = document.createElement(tag);
-  if (["bullet", "ordered", "task", "done"].includes(rt.b)) el.className = `li ${rt.b}`;
+  if (["bullet", "ordered", "task", "done"].includes(rt.b))
+    el.className = `li ${rt.b}`;
   if (PARAGRAPH_STYLES.includes(rt.b)) el.dataset.style = rt.b;
   b.text = rt.t;
   el.dataset.segmentIndex = String(b.segs[0].segmentIndex);
   el.style.userSelect = "text";
   // Split the text at every mark boundary; each piece gets the marks covering it.
-  const cuts = [...new Set([0, rt.t.length, ...rt.m.flatMap(([s, e]) => [s, e]), ...(rt.n ?? []).map(([at]) => at)])].sort((x, y) => x - y);
+  const cuts = [
+    ...new Set([
+      0,
+      rt.t.length,
+      ...rt.m.flatMap(([s, e]) => [s, e]),
+      ...(rt.n ?? []).map(([at]) => at),
+    ]),
+  ].sort((x, y) => x - y);
   /** The footnote marks at one place; they hold no text of their own. */
   const marksAt = (at: number) => {
     for (const [, note] of (rt.n ?? []).filter(([where]) => where === at)) {
@@ -902,9 +1141,17 @@ async function renderRichText(b: DocBlock, plaintext: Uint8Array) {
 /** Puts an unpaged document's footnotes after its last block. Called by: renderAll(). */
 function listFootnotes() {
   const root = shadow?.querySelector(".doc");
-  const marks = [...(root?.querySelectorAll<HTMLElement>("[data-footnote]") ?? [])];
+  const marks = [
+    ...(root?.querySelectorAll<HTMLElement>("[data-footnote]") ?? []),
+  ];
   root?.querySelector(":scope > .pg-notes")?.remove();
-  if (marks.length) root!.append(footnoteList(marks.map((m) => m.dataset.footnote!), 1));
+  if (marks.length)
+    root!.append(
+      footnoteList(
+        marks.map((m) => m.dataset.footnote!),
+        1,
+      ),
+    );
   root?.classList.toggle("has-footnotes", !!marks.length);
 }
 
@@ -913,10 +1160,14 @@ function applyMark(span: HTMLSpanElement, flag: string) {
   const [name, value] = flag.split(":");
   if (value === undefined) span.classList.add(`m-${name}`);
   // Colors are the author's; in the dark theme they are lightened to stay readable.
-  else if (name === "k") span.style.color = `light-dark(${value}, color-mix(in srgb, ${value} 60%, white))`;
-  else if (name === "h") span.style.backgroundColor = `color-mix(in srgb, ${value} 55%, transparent)`;
+  else if (name === "k")
+    span.style.color = `light-dark(${value}, color-mix(in srgb, ${value} 60%, white))`;
+  else if (name === "h")
+    span.style.backgroundColor = `color-mix(in srgb, ${value} 55%, transparent)`;
   else if (name === "z") span.style.fontSize = `${Number(value)}px`;
-  else if (name === "f") span.style.fontFamily = value === "mono" ? "RUDRMMono, monospace" : "RUDRMSerif, serif";
+  else if (name === "f")
+    span.style.fontFamily =
+      value === "mono" ? "RUDRMMono, monospace" : "RUDRMSerif, serif";
 }
 
 /** The families loaded for this lease, besides the sans every page has. */
@@ -930,12 +1181,23 @@ function loadFamily(family: string): Promise<void> {
   const key = `${leaseId}/${family}`;
   let loading = families.get(key);
   if (!loading) {
-    families.set(key, (loading = (async () => {
-      const res = await fetch(`/api/lease/${leaseId}/font?family=${encodeURIComponent(family)}`);
-      if (!res.ok) throw new Error(`font fetch failed: ${res.status}`);
-      const face = new FontFace(family === "mono" ? "RUDRMMono" : "RUDRMSerif", `url(data:font/woff2;base64,${(await res.json()).fontWoff2Base64})`);
-      document.fonts.add(await face.load());
-    })().catch((e) => { families.delete(key); console.warn("[rudrm]", e); })));
+    families.set(
+      key,
+      (loading = (async () => {
+        const res = await fetch(
+          `/api/lease/${leaseId}/font?family=${encodeURIComponent(family)}`,
+        );
+        if (!res.ok) throw new Error(`font fetch failed: ${res.status}`);
+        const face = new FontFace(
+          family === "mono" ? "RUDRMMono" : "RUDRMSerif",
+          `url(data:font/woff2;base64,${(await res.json()).fontWoff2Base64})`,
+        );
+        document.fonts.add(await face.load());
+      })().catch((e) => {
+        families.delete(key);
+        console.warn("[rudrm]", e);
+      })),
+    );
   }
   return loading;
 }
@@ -951,7 +1213,10 @@ function buildTables(blocks: DocBlock[]) {
   const cells = new Map<string, HTMLElement>();
   const widths: number[] = [];
   for (const b of blocks) {
-    if (!b.cell) { table = null; continue; }
+    if (!b.cell) {
+      table = null;
+      continue;
+    }
     const [n, row, col, cs, rs, head, width] = b.cell;
     if (!table || n !== number) {
       table = document.createElement("div");
@@ -969,7 +1234,9 @@ function buildTables(blocks: DocBlock[]) {
       cells.set(`${row},${col}`, cell);
       table.append(cell);
       for (let i = 0; i < cs; i++) widths[col + i] ||= width / cs;
-      table.style.gridTemplateColumns = Array.from(widths, (w) => (w ? `minmax(0, ${w}fr)` : "minmax(0, 120fr)")).join(" ");
+      table.style.gridTemplateColumns = Array.from(widths, (w) =>
+        w ? `minmax(0, ${w}fr)` : "minmax(0, 120fr)",
+      ).join(" ");
     }
     cell.append(b.el!);
   }
@@ -988,7 +1255,11 @@ function buildColumns(blocks: DocBlock[]) {
       const layout = document.createElement("div");
       layout.className = "pg-cols";
       // count is 2 or 3 (server/utils/document.ts); a snippet may leave a column empty
-      columns = Array.from({ length: count }, () => layout.appendChild(Object.assign(document.createElement("div"), { className: "pg-col" })));
+      columns = Array.from({ length: count }, () =>
+        layout.appendChild(
+          Object.assign(document.createElement("div"), { className: "pg-col" }),
+        ),
+      );
       b.el!.before(layout);
     }
     columns[column]?.append(b.el!);
@@ -1007,7 +1278,9 @@ async function renderDocSegment(seg: SegmentMeta, plaintext: Uint8Array) {
   const b = docBlocks.find((x) => x.segs.includes(seg));
   if (!b) return;
   if (seg.kind === "rich_text") return renderRichText(b, plaintext);
-  const bitmap = await createImageBitmap(new Blob([plaintext], { type: "image/png" }));
+  const bitmap = await createImageBitmap(
+    new Blob([plaintext], { type: "image/png" }),
+  );
   b.ctx?.drawImage(bitmap, seg.tileLeft ?? 0, seg.tileTop ?? 0);
   b.el!.hidden = false;
 }
@@ -1026,15 +1299,24 @@ const SEGMENTS_AT_ONCE = 6;
  * Called by: renderAll().
  * @returns the plaintext, or null if a newer render or a clear has overtaken this one
  */
-async function segmentPlaintext(seg: SegmentMeta, fromCache: boolean, gen: number): Promise<Uint8Array | null> {
+async function segmentPlaintext(
+  seg: SegmentMeta,
+  fromCache: boolean,
+  gen: number,
+): Promise<Uint8Array | null> {
   const holder = keys!;
-  const kept = fromCache && decrypted.has(seg.id) ? await holder.cached(seg.id) : null;
+  const kept =
+    fromCache && decrypted.has(seg.id) ? await holder.cached(seg.id) : null;
   if (kept) return kept;
   for (;;) {
     if (gen !== renderGen) return null;
-    const res = await fetch(`/api/segment/${seg.id}?leaseId=${leaseId}${cleanPrint.value ? "&clean=1" : ""}`);
+    const res = await fetch(
+      `/api/segment/${seg.id}?leaseId=${leaseId}${cleanPrint.value ? "&clean=1" : ""}`,
+    );
     if (res.status === 429) {
-      await new Promise((done) => setTimeout(done, (Number(res.headers.get("retry-after")) || 1) * 1000));
+      await new Promise((done) =>
+        setTimeout(done, (Number(res.headers.get("retry-after")) || 1) * 1000),
+      );
       continue;
     }
     if (!res.ok) throw new Error(`segment fetch failed: ${res.status}`);
@@ -1048,11 +1330,18 @@ async function segmentPlaintext(seg: SegmentMeta, fromCache: boolean, gen: numbe
 
 /** How many of a document's blocks to show first, never splitting a table or a set of columns. */
 function firstBlocks(): number {
-  const at = docBlocks.findIndex((b) => b.segs.some((s) => s.segmentIndex === place));
+  const at = docBlocks.findIndex((b) =>
+    b.segs.some((s) => s.segmentIndex === place),
+  );
   let cut = Math.min(Math.max(at, 0) + FIRST_BLOCKS, docBlocks.length);
   const together = (a: DocBlock, b: DocBlock) =>
-    (!!a.cell && a.cell[0] === b.cell?.[0]) || (!!a.segs[0].place && a.segs[0].place[0] === b.segs[0].place?.[0]);
-  while (cut < docBlocks.length && together(docBlocks[cut - 1]!, docBlocks[cut]!)) cut++;
+    (!!a.cell && a.cell[0] === b.cell?.[0]) ||
+    (!!a.segs[0].place && a.segs[0].place[0] === b.segs[0].place?.[0]);
+  while (
+    cut < docBlocks.length &&
+    together(docBlocks[cut - 1]!, docBlocks[cut]!)
+  )
+    cut++;
   return cut;
 }
 
@@ -1092,38 +1381,58 @@ async function renderAll(fromCache: boolean, onShown?: () => Promise<void>) {
   const render = isDoc ? renderDocSegment : renderSegment;
 
   // the running header and footer first: the pages of the first part need them
-  const ordered = [...contentMeta.value.segments].sort((a, b) =>
-    Number(b.kind === "page_text") - Number(a.kind === "page_text") || a.segmentIndex - b.segmentIndex);
+  const ordered = [...contentMeta.value.segments].sort(
+    (a, b) =>
+      Number(b.kind === "page_text") - Number(a.kind === "page_text") ||
+      a.segmentIndex - b.segmentIndex,
+  );
   // How much to draw before showing the item: all of it, unless it is long.
   const cut = isDoc ? firstBlocks() : 0;
   let first = ordered.length;
-  if (isDoc && cut < docBlocks.length) first = ordered.findIndex((s) => s.kind !== "page_text" && (s.blockIndex ?? 0) >= docBlocks[cut]!.segs[0].blockIndex!);
-  else if (contentMeta.value.contentType === "text") first = Math.min(ordered.findIndex((s) => s.segmentIndex === place) + 1 + FIRST_BLOCKS, ordered.length);
+  if (isDoc && cut < docBlocks.length)
+    first = ordered.findIndex(
+      (s) =>
+        s.kind !== "page_text" &&
+        (s.blockIndex ?? 0) >= docBlocks[cut]!.segs[0].blockIndex!,
+    );
+  else if (contentMeta.value.contentType === "text")
+    first = Math.min(
+      ordered.findIndex((s) => s.segmentIndex === place) + 1 + FIRST_BLOCKS,
+      ordered.length,
+    );
 
   // A picture is stored as tiles, one block each (a picture item has no blocks: one picture).
   const tiles = ordered.filter((s) => s.kind === "image_tile");
   const pictures = [...new Set(tiles.map((s) => s.blockIndex))];
-  const megabytes = tiles.reduce((sum, s) => sum + s.sizeBytes, 0) / (1024 * 1024);
+  const megabytes =
+    tiles.reduce((sum, s) => sum + s.sizeBytes, 0) / (1024 * 1024);
   // The server watermarks tiles one at a time, so many or big ones are worth explaining.
   if (status.value === "loading" && (tiles.length > 20 || megabytes > 5)) {
-    const what = pictures.length === 1 ? "a large picture" : `${pictures.length} pictures`;
+    const what =
+      pictures.length === 1 ? "a large picture" : `${pictures.length} pictures`;
     const each = pictures.length === 1 ? "It is" : "Each is";
     // above the line finish() keeps replacing
-    progress.value.splice(-1, 0, `This item has ${what} (${Number(megabytes.toFixed(1))} MB). ${each} watermarked for you, so it takes longer to prepare.`);
+    progress.value.splice(
+      -1,
+      0,
+      `This item has ${what} (${Number(megabytes.toFixed(1))} MB). ${each} watermarked for you, so it takes longer to prepare.`,
+    );
   }
 
   const ahead = new Map<number, Promise<Uint8Array | null>>();
   for (const [at, seg] of ordered.entries()) {
-    const part = seg.kind === "image_tile"
-      ? `picture ${pictures.indexOf(seg.blockIndex) + 1} of ${pictures.length}`
-      : `part ${at + 1} of ${ordered.length}`;
+    const part =
+      seg.kind === "image_tile"
+        ? `picture ${pictures.indexOf(seg.blockIndex) + 1} of ${pictures.length}`
+        : `part ${at + 1} of ${ordered.length}`;
     if (at === first) {
       if (isDoc) await arrange(docBlocks.slice(0, cut), gen);
       if (gen !== renderGen) return;
       await onShown?.();
       goToPlace();
     }
-    if (at >= first) loadingRest.value = `Loading the rest of this item… ${part}`;
+    if (at >= first)
+      loadingRest.value = `Loading the rest of this item… ${part}`;
     else {
       finish(`Requesting content, ${part}…`);
       loaded.value = at / first;
@@ -1136,11 +1445,15 @@ async function renderAll(fromCache: boolean, onShown?: () => Promise<void>) {
     }
     const plaintext = await ahead.get(at)!;
     if (gen !== renderGen || !plaintext) return;
-    if (seg.kind === "page_text") pageText = JSON.parse(new TextDecoder().decode(plaintext)) as PageText;
+    if (seg.kind === "page_text")
+      pageText = JSON.parse(
+        new TextDecoder().decode(plaintext),
+      ) as typeof pageText;
     else await render(seg, plaintext);
   }
   if (gen !== renderGen) return;
-  if (isDoc) await arrange(docBlocks.slice(first < ordered.length ? cut : 0), gen);
+  if (isDoc)
+    await arrange(docBlocks.slice(first < ordered.length ? cut : 0), gen);
   if (gen !== renderGen) return;
   loadingRest.value = "";
   if (first >= ordered.length) {
@@ -1149,8 +1462,18 @@ async function renderAll(fromCache: boolean, onShown?: () => Promise<void>) {
   }
   if (gen !== renderGen) return; // cleared while onShown waited
   if (isDoc && tools) {
-    const blocks = docBlocks.filter((b) => b.el && !b.el.hidden)
-      .map((b) => ({ el: b.el!, text: b.text ?? "", style: b.el!.dataset.style ?? (b.segs[0].kind === "image_tile" ? "pic" : b.el!.tagName.toLowerCase()) }));
+    const blocks = docBlocks
+      .filter((b) => b.el && !b.el.hidden)
+      .map((b) => ({
+        el: b.el!,
+        text: b.text ?? "",
+        style:
+          b.el!.dataset.style ??
+          (b.segs[0].kind === "image_tile"
+            ? "pic"
+            : b.el!.tagName.toLowerCase()),
+        sung: pageText.sung?.[b.index],
+      }));
     scriptTools(tools, blocks, scrambleText, myPart, (part) => (myPart = part));
     for (const b of docBlocks) b.text = undefined; // only needed to build the lists
   }
@@ -1160,10 +1483,13 @@ async function renderAll(fromCache: boolean, onShown?: () => Promise<void>) {
 /** The drawn blocks of a text or document item, with the segment each starts at. */
 function placedBlocks(): { index: number; el: HTMLElement }[] {
   if (contentMeta.value?.contentType === "document") {
-    return docBlocks.filter((b) => b.el && !b.el.hidden).map((b) => ({ index: b.segs[0].segmentIndex, el: b.el! }));
+    return docBlocks
+      .filter((b) => b.el && !b.el.hidden)
+      .map((b) => ({ index: b.segs[0].segmentIndex, el: b.el! }));
   }
-  return [...(textBody?.querySelectorAll<HTMLElement>("p[data-segment-index]") ?? [])]
-    .map((el) => ({ index: Number(el.dataset.segmentIndex), el }));
+  return [
+    ...(textBody?.querySelectorAll<HTMLElement>("p[data-segment-index]") ?? []),
+  ].map((el) => ({ index: Number(el.dataset.segmentIndex), el }));
 }
 
 /** Scroll to where the reader was. Not while printing, and not for the top of an item. */
@@ -1191,20 +1517,35 @@ let readingTimer: ReturnType<typeof setInterval> | undefined;
 
 /** Note what is on screen now. Called by: the timer startReading() sets. */
 function sampleReading() {
-  if (status.value !== "ready" || hidden.value || printing.value || document.hidden || !document.hasFocus()) return;
-  const blocks = contentMeta.value?.contentType === "image"
-    ? [{ index: -1, el: textBody?.querySelector<HTMLElement>(".pic") }]
-    : placedBlocks();
+  if (
+    status.value !== "ready" ||
+    hidden.value ||
+    printing.value ||
+    document.hidden ||
+    !document.hasFocus()
+  )
+    return;
+  const blocks =
+    contentMeta.value?.contentType === "image"
+      ? [{ index: -1, el: textBody?.querySelector<HTMLElement>(".pic") }]
+      : placedBlocks();
   for (const b of blocks) {
     const box = b.el?.getBoundingClientRect();
-    if (!box || box.bottom <= pinnedTop.value || box.top >= window.innerHeight) continue;
+    if (!box || box.bottom <= pinnedTop.value || box.top >= window.innerHeight)
+      continue;
     // A picture item is tiles: those whose part of it shows.
     if (b.index < 0) {
       const scale = box.height / (contentMeta.value!.imageHeight || box.height);
       for (const t of contentMeta.value!.segments) {
         const top = box.top + (t.tileTop ?? 0) * scale;
-        if (top + (t.tileHeight ?? 0) * scale > pinnedTop.value && top < window.innerHeight) {
-          onScreen.set(t.segmentIndex, (onScreen.get(t.segmentIndex) ?? 0) + SAMPLE_SECONDS);
+        if (
+          top + (t.tileHeight ?? 0) * scale > pinnedTop.value &&
+          top < window.innerHeight
+        ) {
+          onScreen.set(
+            t.segmentIndex,
+            (onScreen.get(t.segmentIndex) ?? 0) + SAMPLE_SECONDS,
+          );
         }
       }
     } else onScreen.set(b.index, (onScreen.get(b.index) ?? 0) + SAMPLE_SECONDS);
@@ -1215,7 +1556,10 @@ function sampleReading() {
 /** Send what has been noted. A report that fails is dropped: these are only figures. */
 function reportReading() {
   if (!onScreen.size) return;
-  const seen = [...onScreen].map(([segmentIndex, seconds]) => ({ segmentIndex, seconds }));
+  const seen = [...onScreen].map(([segmentIndex, seconds]) => ({
+    segmentIndex,
+    seconds,
+  }));
   onScreen.clear();
   fetch(`/api/content/${contentId}/reading`, {
     method: "POST",
@@ -1235,7 +1579,9 @@ function startReading() {
 
 function savePlace() {
   if (status.value !== "ready" || hidden.value || printing.value) return;
-  const top = placedBlocks().find((b) => b.el.getBoundingClientRect().bottom > pinnedTop.value + 8);
+  const top = placedBlocks().find(
+    (b) => b.el.getBoundingClientRect().bottom > pinnedTop.value + 8,
+  );
   if (!top) return;
   place = top.index;
   if (place === savedPlace) return;
@@ -1254,7 +1600,8 @@ function savePlace() {
  */
 function attachAnnotations() {
   if (!sheet || status.value !== "ready" || hidden.value) return;
-  if (!printing.value || printAnnotations) annotator.value?.attach(sheet, annotationBlocks(), printing.value);
+  if (!printing.value || printAnnotations)
+    annotator.value?.attach(sheet, annotationBlocks(), printing.value);
 }
 
 /**
@@ -1348,16 +1695,27 @@ function blockCopyShortcuts(e: KeyboardEvent) {
  * @param pictures false to leave pictures out
  * @returns segment indexes (inclusive) and offsets in UTF-16 units (0 to 1 for a picture)
  */
-function selectedSegmentRange(pictures = true): { startIndex: number; endIndex: number; startOffset: number; endOffset: number } | null {
+function selectedSegmentRange(pictures = true): {
+  startIndex: number;
+  endIndex: number;
+  startOffset: number;
+  endOffset: number;
+} | null {
   if (!textBody) return null;
   let range = pictures && picked?.startContainer.isConnected ? picked : null;
   if (!range) {
-    const sel = (shadow as any)?.getSelection?.() as Selection | null | undefined;
+    const sel = (shadow as any)?.getSelection?.() as
+      | Selection
+      | null
+      | undefined;
     if (!sel?.anchorNode || !sel.focusNode || sel.isCollapsed) return null;
     range = document.createRange();
     range.setStart(sel.anchorNode, sel.anchorOffset);
     range.setEnd(sel.focusNode, sel.focusOffset);
-    if (range.collapsed) range.setStart(sel.focusNode, sel.focusOffset), range.setEnd(sel.anchorNode, sel.anchorOffset); // dragged backwards
+    if (range.collapsed) {
+      range.setStart(sel.focusNode, sel.focusOffset);
+      range.setEnd(sel.anchorNode, sel.anchorOffset);
+    } // dragged backwards
   }
   // The scrambled font maps one character to one PUA character, so a DOM offset
   // is the same offset in the plaintext (UTF-16 code units).
@@ -1367,29 +1725,61 @@ function selectedSegmentRange(pictures = true): { startIndex: number; endIndex: 
     r.setEnd(node, offset);
     return r.toString().length;
   };
-  let found: { startIndex: number; endIndex: number; startOffset: number; endOffset: number } | null = null;
+  let found: {
+    startIndex: number;
+    endIndex: number;
+    startOffset: number;
+    endOffset: number;
+  } | null = null;
   let upToText: typeof found = null; // found, without the pictures after its last text
-  for (const el of textBody.querySelectorAll<HTMLElement>("[data-segment-index], [data-picture]")) {
+  for (const el of textBody.querySelectorAll<HTMLElement>(
+    "[data-segment-index], [data-picture]",
+  )) {
     if (!range.intersectsNode(el)) continue;
     let part;
     if (el.dataset.picture) {
       const at = [...el.childNodes].indexOf(el.querySelector(".pic-body")!);
-      if (!pictures || range.comparePoint(el, at) !== 0 || range.comparePoint(el, at + 1) !== 0) continue;
-      const [first, last] = el.dataset.picture.split("-").map(Number) as [number, number];
-      part = { startIndex: first, endIndex: last, startOffset: 0, endOffset: 1 };
+      if (
+        !pictures ||
+        range.comparePoint(el, at) !== 0 ||
+        range.comparePoint(el, at + 1) !== 0
+      )
+        continue;
+      const [first, last] = el.dataset.picture.split("-").map(Number) as [
+        number,
+        number,
+      ];
+      part = {
+        startIndex: first,
+        endIndex: last,
+        startOffset: 0,
+        endOffset: 1,
+      };
     } else {
       const index = Number(el.dataset.segmentIndex);
-      const from = el.contains(range.startContainer) ? offsetIn(el, range.startContainer, range.startOffset) : 0;
-      const to = el.contains(range.endContainer) ? offsetIn(el, range.endContainer, range.endOffset) : el.textContent!.length;
+      const from = el.contains(range.startContainer)
+        ? offsetIn(el, range.startContainer, range.startOffset)
+        : 0;
+      const to = el.contains(range.endContainer)
+        ? offsetIn(el, range.endContainer, range.endOffset)
+        : el.textContent!.length;
       // Only touched: a triple-click ends at the start of the next block. A picture in between
       // wasn't chosen either, unless the mouse was on it (picked).
       if (to <= from) {
-        if (range !== picked && upToText && el.contains(range.endContainer)) found = upToText;
+        if (range !== picked && upToText && el.contains(range.endContainer))
+          found = upToText;
         continue;
       }
-      part = { startIndex: index, endIndex: index, startOffset: from, endOffset: to };
+      part = {
+        startIndex: index,
+        endIndex: index,
+        startOffset: from,
+        endOffset: to,
+      };
     }
-    found = found ? { ...found, endIndex: part.endIndex, endOffset: part.endOffset } : part;
+    found = found
+      ? { ...found, endIndex: part.endIndex, endOffset: part.endOffset }
+      : part;
     if (!el.dataset.picture) upToText = found;
   }
   return found;
@@ -1404,7 +1794,8 @@ let dragging: { picture: HTMLElement | null } | null = null;
 /** Called by: the handlers below, and the annotator when it uses up the selection. */
 function setPicked(range: Range | null) {
   picked = range;
-  for (const pic of textBody?.querySelectorAll<HTMLElement>("[data-picture]") ?? []) {
+  for (const pic of textBody?.querySelectorAll<HTMLElement>("[data-picture]") ??
+    []) {
     pic.classList.toggle("picked", !!range?.intersectsNode(pic));
   }
 }
@@ -1412,7 +1803,8 @@ function setPicked(range: Range | null) {
 /** Called by: mousedown on the page. The annotation tools prevent the default, and own that drag. */
 function startSelecting(e: MouseEvent) {
   const at = shadow?.elementFromPoint(e.clientX, e.clientY);
-  if (e.button !== 0 || !at || !textHost.value?.contains(e.target as Node)) return; // the toolbar keeps the selection
+  if (e.button !== 0 || !at || !textHost.value?.contains(e.target as Node))
+    return; // the toolbar keeps the selection
   setPicked(null);
   if (!e.defaultPrevented && !e.shiftKey) dragging = { picture: pictureAt(e) };
 }
@@ -1420,7 +1812,9 @@ function startSelecting(e: MouseEvent) {
 /** The picture under the mouse, or null. Called by: startSelecting(), selectPictures(). */
 function pictureAt(e: MouseEvent): HTMLElement | null {
   const el = shadow?.elementFromPoint(e.clientX, e.clientY);
-  return el?.matches(".pic-body") ? el.closest<HTMLElement>("[data-picture]") : null;
+  return el?.matches(".pic-body")
+    ? el.closest<HTMLElement>("[data-picture]")
+    : null;
 }
 
 /** Called by: mousemove and mouseup on the page. Waits until the browser has moved its own selection. */
@@ -1431,15 +1825,21 @@ function selectPictures(e: MouseEvent) {
   const over = pictureAt(e);
   setTimeout(() => {
     if (!drag.picture && !over) return setPicked(null);
-    const sel = (shadow as any)?.getSelection?.() as Selection | null | undefined;
+    const sel = (shadow as any)?.getSelection?.() as
+      | Selection
+      | null
+      | undefined;
     const from = drag.picture ?? sel?.anchorNode;
     const to = over ?? sel?.focusNode ?? drag.picture;
     if (!from?.isConnected || !to?.isConnected) return;
     const range = document.createRange();
-    const backwards = !!(from.compareDocumentPosition(to) & Node.DOCUMENT_POSITION_PRECEDING);
+    const backwards = !!(
+      from.compareDocumentPosition(to) & Node.DOCUMENT_POSITION_PRECEDING
+    );
     const [first, last] = backwards ? [to, from] : [from, to];
     if (first === drag.picture || first === over) range.setStartBefore(first);
-    else range.setStart(first, backwards ? sel!.focusOffset : sel!.anchorOffset);
+    else
+      range.setStart(first, backwards ? sel!.focusOffset : sel!.anchorOffset);
     if (last === drag.picture || last === over) range.setEndAfter(last);
     else range.setEnd(last, backwards ? sel!.anchorOffset : sel!.focusOffset);
     setPicked(range);
@@ -1448,7 +1848,11 @@ function selectPictures(e: MouseEvent) {
 
 /** Selecting with the keyboard replaces picked pictures. Called by: keydown on the page. */
 function onSelectionKey(e: KeyboardEvent) {
-  if ((e.shiftKey && /^(Arrow|Home|End|Page)/.test(e.key)) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a")) setPicked(null);
+  if (
+    (e.shiftKey && /^(Arrow|Home|End|Page)/.test(e.key)) ||
+    ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a")
+  )
+    setPicked(null);
 }
 
 /**
@@ -1500,7 +1904,9 @@ async function copyTo(targetApp: "word" | "ppt" | "outlook") {
     const what = range ? "the selected text" : "the whole item";
     if (targetApp === "outlook") {
       // The email carries only this reference; each reader is checked when they open it.
-      await navigator.clipboard.writeText(emailPlaceholder(contentMeta.value!.title, location.origin, body.ref));
+      await navigator.clipboard.writeText(
+        emailPlaceholder(contentMeta.value!.title, location.origin, body.ref),
+      );
       clipMessage.value = `Copied a protected reference to ${what}. Paste it into your email.`;
       return;
     }
@@ -1531,15 +1937,27 @@ async function requestLease(previousLeaseId?: string) {
   // For Tier E, `request` carries the licensed device's proof over the key the
   // lease is wrapped to. The attestation token is for the license only.
   const segmentIds = [...segmentById.keys()];
-  const request = await holder.leaseRequest(licenseId, segmentIds, previousLeaseId);
+  const request = await holder.leaseRequest(
+    licenseId,
+    segmentIds,
+    previousLeaseId,
+  );
   const res = await fetch("/api/lease", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ licenseId, segmentIds, previousLeaseId, ...request }),
+    body: JSON.stringify({
+      licenseId,
+      segmentIds,
+      previousLeaseId,
+      ...request,
+    }),
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw Object.assign(new Error(body.statusMessage ?? `lease request failed: ${res.status}`), { status: res.status });
+    throw Object.assign(
+      new Error(body.statusMessage ?? `lease request failed: ${res.status}`),
+      { status: res.status },
+    );
   }
   const lease = await res.json();
   await holder.acceptLease(lease);
@@ -1559,7 +1977,10 @@ function scheduleLeaseTimers() {
   clearTimeout(expiryTimer);
   const left = leaseExpiresAt - Date.now();
   renewTimer = setTimeout(renewLease, Math.max(1000, left * 0.8));
-  expiryTimer = setTimeout(() => endView("Your access to this item has expired.", true), Math.max(0, left));
+  expiryTimer = setTimeout(
+    () => endView("Your access to this item has expired.", true),
+    Math.max(0, left),
+  );
 }
 
 /**
@@ -1596,18 +2017,21 @@ function subscribeToRevocations() {
   events = new EventSource("/api/events");
   events.addEventListener("revoke", (e) => {
     const data = JSON.parse((e as MessageEvent).data);
-    if (data.licenseId === licenseId) endView("The sender revoked your access to this item.");
+    if (data.licenseId === licenseId)
+      endView("The sender revoked your access to this item.");
   });
   events.addEventListener("print-decided", (e) => {
     const data = JSON.parse((e as MessageEvent).data);
     if (data.contentId !== contentId) return;
     const what = data.clean ? "Print without visible watermark" : "Print";
-    printMessage.value = data.status === "approved"
-      ? `${what} approved. Press the button to print once.`
-      : `${what} was declined by the owner.`;
+    printMessage.value =
+      data.status === "approved"
+        ? `${what} approved. Press the button to print once.`
+        : `${what} was declined by the owner.`;
     toast.add({
       severity: data.status === "approved" ? "success" : "warn",
-      summary: data.status === "approved" ? `${what} approved` : `${what} declined`,
+      summary:
+        data.status === "approved" ? `${what} approved` : `${what} declined`,
       life: 8000,
     });
     loadPrintReqs();
@@ -1633,12 +2057,17 @@ function endView(reason: string, leaseExpired = false) {
   // Their last changes go out now; the server takes them for two minutes more.
   annotator.value?.finish().then(
     (until) => {
-      if (until) endedAnnotations.value = `Your annotations are kept until ${fmtDate(until)}, in case you get access again.`;
+      if (until)
+        endedAnnotations.value = `Your annotations are kept until ${fmtDate(until)}, in case you get access again.`;
     },
-    () => { endedAnnotations.value = "Your last changes to your annotations couldn't be saved."; },
+    () => {
+      endedAnnotations.value =
+        "Your last changes to your annotations couldn't be saved.";
+    },
   );
   annotator.value = null;
   myPart = []; // a character's name is content too
+  pageText = { header: "", footer: "" };
   clearRendering();
   clearTimeout(renewTimer);
   clearTimeout(expiryTimer);
@@ -1684,17 +2113,24 @@ onMounted(async () => {
   watchPinnedHeight();
   try {
     begin("Requesting item details…");
-    if (textHost.value) shadow = textHost.value.attachShadow({ mode: "closed" });
-    if (toolsHost.value) tools = toolsHost.value.attachShadow({ mode: "closed" });
-    const me = await fetch("/api/session").then((r) => r.json()).catch(() => ({}));
+    if (textHost.value)
+      shadow = textHost.value.attachShadow({ mode: "closed" });
+    if (toolsHost.value)
+      tools = toolsHost.value.attachShadow({ mode: "closed" });
+    const me = await fetch("/api/session")
+      .then((r) => r.json())
+      .catch(() => ({}));
     userEmail = me?.email;
-    userNumber = /^[1-9][0-9]{6}$/.test(me?.userNumber ?? "") ? me.userNumber : "";
+    userNumber = /^[1-9][0-9]{6}$/.test(me?.userNumber ?? "")
+      ? me.userNumber
+      : "";
 
     const metaRes = await fetch(`/api/content/${contentId}`);
     if (!metaRes.ok) throw new Error(`content fetch failed: ${metaRes.status}`);
     const meta: ContentMeta = await metaRes.json();
     contentMeta.value = meta;
-    place = savedPlace = (meta as ContentMeta & { position: number | null }).position;
+    place = savedPlace = (meta as ContentMeta & { position: number | null })
+      .position;
     finish("Item details received");
     // Tier E only inside the protected viewer, once rudrm-agent attests. In a
     // browser, an item allowing E can be opened there through the extension;
@@ -1746,14 +2182,17 @@ onMounted(async () => {
           }
         }
       } else {
-        console.info("[rudrm] the RUDRM extension didn't answer; offering the rudrm:// link");
+        console.info(
+          "[rudrm] the RUDRM extension didn't answer; offering the rudrm:// link",
+        );
         // Extension didn't answer: the page can't tell whether the agent's rudrm:// handler is
         // installed, so it offers the link; the person clicks it (the browser asks first).
         protectedLink.value = protectedViewerLink(contentId);
         noExtensionNotice.value = tiers.includes("D");
         if (!tiers.includes("D")) {
           status.value = "elsewhere";
-          protectedMessage.value = "If nothing opens, the protected viewer couldn't start on this PC — the RUDRM agent (the Tier E option of the installer) may be missing, or this device isn't enrolled for Tier E. Ask your IT administrator to check the agent and device enrollment on this PC.";
+          protectedMessage.value =
+            "If nothing opens, the protected viewer couldn't start on this PC — the RUDRM agent (the Tier E option of the installer) may be missing, or this device isn't enrolled for Tier E. Ask your IT administrator to check the agent and device enrollment on this PC.";
           return;
         }
       }
@@ -1777,7 +2216,9 @@ onMounted(async () => {
     });
     if (!licenseRes.ok) {
       const body = await licenseRes.json().catch(() => ({}));
-      throw new Error(`license request failed: ${licenseRes.status} ${body.statusMessage ?? ""}`.trim());
+      throw new Error(
+        `license request failed: ${licenseRes.status} ${body.statusMessage ?? ""}`.trim(),
+      );
     }
     const license = await licenseRes.json();
     licenseId = license.licenseId;
@@ -1795,7 +2236,12 @@ onMounted(async () => {
     keys =
       viewTier.value === "E"
         ? agentKeyHolder()
-        : workerKeyHolder(new Worker(new URL("../../workers/decrypt-worker.ts", import.meta.url), { type: "module" }));
+        : workerKeyHolder(
+            new Worker(
+              new URL("../../workers/decrypt-worker.ts", import.meta.url),
+              { type: "module" },
+            ),
+          );
     keyHolderKind.value = keys.kind;
     begin("Requesting the content keys…");
     await requestLease();
@@ -1829,7 +2275,10 @@ onMounted(async () => {
       document.addEventListener("visibilitychange", onVisibilityChange);
       window.addEventListener("blur", pause);
       window.addEventListener("focus", resume);
-      window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+      window.addEventListener("scroll", onScroll, {
+        capture: true,
+        passive: true,
+      });
       document.addEventListener("copy", blockEvent);
       document.addEventListener("cut", blockEvent);
       document.addEventListener("dragstart", blockEvent);
@@ -1862,14 +2311,35 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="viewer-root" :data-tier="viewTier" :data-capture="captureState" :data-key-holder="keyHolderKind" :data-printing="printing || undefined"
-    :style="{ '--pinned-top': `${pinnedTop}px` }">
-    <div v-if="status === 'loading' || status === 'error'" class="splash" role="status">
+  <div
+    class="viewer-root"
+    :data-tier="viewTier"
+    :data-capture="captureState"
+    :data-key-holder="keyHolderKind"
+    :data-printing="printing || undefined"
+    :style="{ '--pinned-top': `${pinnedTop}px` }"
+  >
+    <div
+      v-if="status === 'loading' || status === 'error'"
+      class="splash"
+      role="status"
+    >
       <div class="splash-card" :class="{ failed: status === 'error' }">
         <BrandLogo class="splash-logo" />
-        <h1>{{ status === "loading" ? "Preparing your protected view" : "This item couldn't be opened" }}</h1>
+        <h1>
+          {{
+            status === "loading"
+              ? "Preparing your protected view"
+              : "This item couldn't be opened"
+          }}
+        </h1>
         <p v-if="contentMeta" class="splash-title">{{ contentMeta.title }}</p>
-        <progress v-if="status === 'loading'" :value="loaded" max="1" aria-label="Loading"></progress>
+        <progress
+          v-if="status === 'loading'"
+          :value="loaded"
+          max="1"
+          aria-label="Loading"
+        ></progress>
         <p v-else class="splash-error">Error: {{ errorMessage }}</p>
         <ol aria-label="Loading steps">
           <li v-for="(line, i) in progress" :key="i">{{ line }}</li>
@@ -1880,86 +2350,171 @@ onUnmounted(() => {
       <h1 v-if="endedExpired">The lease for this content has expired</h1>
       <h1 v-else>This item is closed</h1>
       <p>{{ endedReason }}</p>
-      <p v-if="endedExpired">Press here to request a new one or reopen this item:
+      <p v-if="endedExpired">
+        Press here to request a new one or reopen this item:
         <button type="button" @click="reopenItem">Reopen this item</button>
       </p>
-      <p v-else>Nothing from it is left on this page. Ask the sender if you need it again.</p>
+      <p v-else>
+        Nothing from it is left on this page. Ask the sender if you need it
+        again.
+      </p>
       <p v-if="endedAnnotations">{{ endedAnnotations }}</p>
     </div>
     <div v-else-if="status === 'elsewhere'" class="managed-only" role="status">
       <h1>This item opens in the protected viewer</h1>
       <p>
-        It's allowed only on a managed device, in the RUDRM protected viewer, where screenshots
-        and recording are blocked. It isn't shown in the browser.
+        It's allowed only on a managed device, in the RUDRM protected viewer,
+        where screenshots and recording are blocked. It isn't shown in the
+        browser.
       </p>
       <p>{{ protectedMessage }}</p>
-      <a v-if="protectedLink" :href="protectedLink" class="protected-link" @click.prevent="openProtected()">Open protected viewer</a>
+      <a
+        v-if="protectedLink"
+        :href="protectedLink"
+        class="protected-link"
+        @click.prevent="openProtected()"
+        >Open protected viewer</a
+      >
       <button v-else @click="openProtected()">Open protected viewer</button>
     </div>
-    <div v-else-if="status === 'managed-only'" class="managed-only" role="alert">
+    <div
+      v-else-if="status === 'managed-only'"
+      class="managed-only"
+      role="alert"
+    >
       <h1>This item needs a managed device</h1>
       <p>
-        The person who sent it allows it only on a managed Windows device with the RUDRM agent,
-        where screenshots and recording are blocked. It can't be opened in an ordinary browser.
+        The person who sent it allows it only on a managed Windows device with
+        the RUDRM agent, where screenshots and recording are blocked. It can't
+        be opened in an ordinary browser.
       </p>
       <p v-if="tierEReason">{{ tierEReason }}</p>
     </div>
     <!-- Inside the protected viewer this moves into the layout's top bar
          (no console links there); in a browser it stays its own row. -->
     <Teleport to="#viewer-toolbar-slot" :disabled="!protectedViewer">
-      <div v-show="status === 'ready'" ref="toolbar" class="viewer-toolbar" :class="{ 'in-appbar': protectedViewer }"
-        role="toolbar" aria-label="Viewer actions">
-            <button :disabled="(!canClip.word && !canClip.ppt && !canClip.outlook) || clipBusy" aria-haspopup="menu"
-              title="Clip the selection (or the whole item) into Office" @click="copyMenu.toggle($event)">
-              Copy to…
-            </button>
-            <Menu ref="copyMenu" popup :model="copyItems" />
-            <template v-if="canShare.part || canShare.whole">
-              <button aria-haspopup="menu" title="Share this item with other people" @click="shareMenu.toggle($event)">
-                Share with…
-              </button>
-              <Menu ref="shareMenu" popup :model="shareItems" />
-            </template>
-            <template v-if="canAskPrint">
-              <button aria-haspopup="menu" :disabled="printing || !!loadingRest" title="Ask the owner for permission to print once"
-                @click="printMenu.toggle($event)">
-                Print…
-              </button>
-              <Menu ref="printMenu" popup :model="printItems" />
-            </template>
-            <button v-if="annotator && (!annotator.state.readOnly || annotator.state.count)" :aria-pressed="annotator.state.open" :disabled="!annotator.state.attached"
-              title="Highlight, draw and write notes that only you can see" @mousedown.prevent @click="annotator.toggleOpen()">
-              Annotate
-            </button>
-            <a v-if="protectedLink" :href="protectedLink" class="protected-link" @click.prevent="openProtected()"
-              title="Tier E: the agent's own window, hidden from screen capture">Open in protected viewer</a>
-            <button v-else-if="!protectedViewer && contentMeta?.yourAllowedTiers?.includes('E')" :disabled="!canOpenProtected" @click="openProtected()"
-              :title="canOpenProtected ? 'Tier E: the agent\'s own window, hidden from screen capture' : (deviceNotice || 'Tier E is not available on this PC')">
-              Open in protected viewer
-            </button>
+      <div
+        v-show="status === 'ready'"
+        ref="toolbar"
+        class="viewer-toolbar"
+        :class="{ 'in-appbar': protectedViewer }"
+        role="toolbar"
+        aria-label="Viewer actions"
+      >
+        <button
+          :disabled="
+            (!canClip.word && !canClip.ppt && !canClip.outlook) || clipBusy
+          "
+          aria-haspopup="menu"
+          title="Clip the selection (or the whole item) into Office"
+          @click="copyMenu.toggle($event)"
+        >
+          Copy to…
+        </button>
+        <Menu ref="copyMenu" popup :model="copyItems" />
+        <template v-if="canShare.part || canShare.whole">
+          <button
+            aria-haspopup="menu"
+            title="Share this item with other people"
+            @click="shareMenu.toggle($event)"
+          >
+            Share with…
+          </button>
+          <Menu ref="shareMenu" popup :model="shareItems" />
+        </template>
+        <template v-if="canAskPrint">
+          <button
+            aria-haspopup="menu"
+            :disabled="printing || !!loadingRest"
+            title="Ask the owner for permission to print once"
+            @click="printMenu.toggle($event)"
+          >
+            Print…
+          </button>
+          <Menu ref="printMenu" popup :model="printItems" />
+        </template>
+        <button
+          v-if="
+            annotator && (!annotator.state.readOnly || annotator.state.count)
+          "
+          :aria-pressed="annotator.state.open"
+          :disabled="!annotator.state.attached"
+          title="Highlight, draw and write notes that only you can see"
+          @mousedown.prevent
+          @click="annotator.toggleOpen()"
+        >
+          Annotate
+        </button>
+        <a
+          v-if="protectedLink"
+          :href="protectedLink"
+          class="protected-link"
+          @click.prevent="openProtected()"
+          title="Tier E: the agent's own window, hidden from screen capture"
+          >Open in protected viewer</a
+        >
+        <button
+          v-else-if="
+            !protectedViewer && contentMeta?.yourAllowedTiers?.includes('E')
+          "
+          :disabled="!canOpenProtected"
+          @click="openProtected()"
+          :title="
+            canOpenProtected
+              ? 'Tier E: the agent\'s own window, hidden from screen capture'
+              : deviceNotice || 'Tier E is not available on this PC'
+          "
+        >
+          Open in protected viewer
+        </button>
       </div>
     </Teleport>
     <!-- Action feedback on its own line below the toolbar, left-aligned, so a
          message appearing never shifts the buttons. The Tier E capture badge
          sits at the right of the same line. -->
-    <div v-show="status === 'ready'" class="viewer-statusline" role="status" aria-live="polite">
+    <div
+      v-show="status === 'ready'"
+      class="viewer-statusline"
+      role="status"
+      aria-live="polite"
+    >
       <span v-if="clipMessage" class="clip-message">{{ clipMessage }}</span>
       <span v-if="shareMessage" class="clip-message">{{ shareMessage }}</span>
       <span v-if="printMessage" class="clip-message">{{ printMessage }}</span>
-      <span v-if="annotationMessage" class="clip-message">{{ annotationMessage }}</span>
-      <span v-if="protectedMessage" class="clip-message">{{ protectedMessage }}</span>
+      <span v-if="annotationMessage" class="clip-message">{{
+        annotationMessage
+      }}</span>
+      <span v-if="protectedMessage" class="clip-message">{{
+        protectedMessage
+      }}</span>
       <span v-if="viewTier === 'E'" class="tier-badge" :title="captureState">
-        Protected viewer{{ captureState === "protected" ? ", capture blocked" : `, ${captureState}` }}
+        Protected viewer{{
+          captureState === "protected"
+            ? ", capture blocked"
+            : `, ${captureState}`
+        }}
       </span>
     </div>
     <!-- Notes can quote the item, so the list is drawn in a closed shadow root too. -->
-    <div v-show="status === 'ready' && annotator?.state.listed" ref="annotationList" class="annotation-list" role="region" aria-label="Your annotations"></div>
-    <Accordion v-if="status === 'ready' && contentMeta?.metadata?.length" class="viewer-meta">
+    <div
+      v-show="status === 'ready' && annotator?.state.listed"
+      ref="annotationList"
+      class="annotation-list"
+      role="region"
+      aria-label="Your annotations"
+    ></div>
+    <Accordion
+      v-if="status === 'ready' && contentMeta?.metadata?.length"
+      class="viewer-meta"
+    >
       <AccordionPanel value="metadata">
         <AccordionHeader>Metadata</AccordionHeader>
         <AccordionContent>
           <dl class="meta-list">
-            <template v-for="(m, i) in contentMeta.metadata" :key="i"><dt>{{ m.tag }}</dt><dd>{{ m.value }}</dd></template>
+            <template v-for="(m, i) in contentMeta.metadata" :key="i"
+              ><dt>{{ m.tag }}</dt>
+              <dd>{{ m.value }}</dd></template
+            >
           </dl>
         </AccordionContent>
       </AccordionPanel>
@@ -1967,93 +2522,242 @@ onUnmounted(() => {
     <!-- v-show, not v-else: the shadow root is attached to textHost in
          onMounted, while status is still "loading" - with v-else the ref
          was null then and text never rendered. -->
-    <div v-if="status === 'ready' && noExtensionNotice" class="extension-notice" role="status">
-      <Message severity="info">The RUDRM browser extension didn't answer on this PC, so this is shown in the browser as Tier D
-        (watermarked,
-        copy blocked, but screenshots are not blocked). Tier E opens in a separate protected viewer window
-        that hides it from screen capture — use "Open in protected viewer" (or the rudrm:// link) to try.
-        Tier E also needs a device enrolled with a TPM: without the extension, the agent, or an approved
-        device, Tier D is the most this PC can show.
-        Ask your IT administrator to check the extension and device enrollment on this PC.</Message>
+    <div
+      v-if="status === 'ready' && noExtensionNotice"
+      class="extension-notice"
+      role="status"
+    >
+      <Message severity="info"
+        >The RUDRM browser extension didn't answer on this PC, so this is shown
+        in the browser as Tier D (watermarked, copy blocked, but screenshots are
+        not blocked). Tier E opens in a separate protected viewer window that
+        hides it from screen capture — use "Open in protected viewer" (or the
+        rudrm:// link) to try. Tier E also needs a device enrolled with a TPM:
+        without the extension, the agent, or an approved device, Tier D is the
+        most this PC can show. Ask your IT administrator to check the extension
+        and device enrollment on this PC.</Message
+      >
     </div>
-    <div v-if="status === 'ready' && deviceNotice" class="extension-notice" role="status">
-      <Message severity="warn">This PC isn't approved for Tier E. {{ deviceNotice }} This item is shown as Tier D
-        (watermarked, copy blocked, but screenshots are not blocked). Tier E needs a device enrolled with a
-        TPM; an administrator approves this PC in Admin → Devices using the code shown for this PC (the
-        agent tray menu shows it too).
-        <button v-if="protectedViewer && contentMeta?.yourAllowedTiers?.includes('D')" type="button" class="open-browser-btn" @click="openInBrowser">Open in browser (Tier D)</button></Message>
+    <div
+      v-if="status === 'ready' && deviceNotice"
+      class="extension-notice"
+      role="status"
+    >
+      <Message severity="warn"
+        >This PC isn't approved for Tier E. {{ deviceNotice }} This item is
+        shown as Tier D (watermarked, copy blocked, but screenshots are not
+        blocked). Tier E needs a device enrolled with a TPM; an administrator
+        approves this PC in Admin → Devices using the code shown for this PC
+        (the agent tray menu shows it too).
+        <button
+          v-if="protectedViewer && contentMeta?.yourAllowedTiers?.includes('D')"
+          type="button"
+          class="open-browser-btn"
+          @click="openInBrowser"
+        >
+          Open in browser (Tier D)
+        </button></Message
+      >
     </div>
-    <AnnotationToolbar v-if="status === 'ready' && annotator?.state.open" :annotator="annotator" @delete-all="deleteAllError = ''; deleteAllOpen = true" />
+    <AnnotationToolbar
+      v-if="status === 'ready' && annotator?.state.open"
+      :annotator="annotator"
+      @delete-all="
+        deleteAllError = '';
+        deleteAllOpen = true;
+      "
+    />
 
-    <div v-show="status === 'ready' && !hidden" ref="toolsHost" class="script-tools"></div>
-    <p v-if="status === 'ready' && loadingRest" class="loading-rest" role="status">{{ loadingRest }}</p>
+    <div
+      v-show="status === 'ready' && !hidden"
+      ref="toolsHost"
+      class="script-tools"
+    ></div>
+    <p
+      v-if="status === 'ready' && loadingRest"
+      class="loading-rest"
+      role="status"
+    >
+      {{ loadingRest }}
+    </p>
     <div v-show="status === 'ready'" class="viewer-surface">
       <!-- The canvas is only shown for a picture item, through the sheet's slot. -->
       <div ref="textHost"><canvas ref="canvas"></canvas></div>
-      <div v-if="hidden" class="hidden-notice">Paused while this window isn't in front. Click it to show the content
-        again.</div>
-      <p v-if="readingNotice" class="reading-notice">The sender can see when you open this and which parts you have on screen.</p>
-      <div v-if="!cleanPrint" class="watermark-overlay">{{ watermarkLabel }}</div>
+      <div v-if="hidden" class="hidden-notice">
+        Paused while this window isn't in front. Click it to show the content
+        again.
+      </div>
+      <p v-if="readingNotice" class="reading-notice">
+        The sender can see when you open this and which parts you have on
+        screen.
+      </p>
+      <div v-if="!cleanPrint" class="watermark-overlay">
+        {{ watermarkLabel }}
+      </div>
     </div>
-    <Dialog v-model:visible="printAskOpen" modal :header="printAskClean ? 'Request print without visible watermark' : 'Request print'"
-            :style="{ width: '32rem' }">
-      <p>The owner decides. {{ printAskClean
-        ? "If approved you can print once, and the printout shows no watermark. The print still carries a hidden mark that identifies who printed it."
-        : "If approved you can print once; the printout keeps your watermark." }}</p>
+    <Dialog
+      v-model:visible="printAskOpen"
+      modal
+      :header="
+        printAskClean
+          ? 'Request print without visible watermark'
+          : 'Request print'
+      "
+      :style="{ width: '32rem' }"
+    >
+      <p>
+        The owner decides.
+        {{
+          printAskClean
+            ? "If approved you can print once, and the printout shows no watermark. The print still carries a hidden mark that identifies who printed it."
+            : "If approved you can print once; the printout keeps your watermark."
+        }}
+      </p>
       <div class="share-field">
         <label for="print-why">Why do you need to print it?</label>
-        <Textarea id="print-why" v-model="printJustification" rows="4" auto-resize maxlength="500" class="share-input" />
+        <Textarea
+          id="print-why"
+          v-model="printJustification"
+          rows="4"
+          auto-resize
+          maxlength="500"
+          class="share-input"
+        />
       </div>
       <p v-if="printError" role="alert">{{ printError }}</p>
       <template #footer>
-        <Button label="Cancel" severity="secondary" text @click="printAskOpen = false" />
-        <Button label="Send request" :disabled="!printJustification.trim()" :loading="printBusy" @click="sendPrintAsk" />
+        <Button
+          label="Cancel"
+          severity="secondary"
+          text
+          @click="printAskOpen = false"
+        />
+        <Button
+          label="Send request"
+          :disabled="!printJustification.trim()"
+          :loading="printBusy"
+          @click="sendPrintAsk"
+        />
       </template>
     </Dialog>
-    <Dialog v-model:visible="printChoiceOpen" modal header="Print" :style="{ width: '28rem' }" @after-hide="printAfterChoice">
+    <Dialog
+      v-model:visible="printChoiceOpen"
+      modal
+      header="Print"
+      :style="{ width: '28rem' }"
+      @after-hide="printAfterChoice"
+    >
       <div class="print-choice">
         <Checkbox v-model="printChoiceWith" input-id="print-with" binary />
         <label for="print-with">Include my annotations</label>
       </div>
       <p>Your approval is used up by this print, whichever you choose.</p>
       <template #footer>
-        <Button label="Cancel" severity="secondary" text @click="printChoiceOpen = false" />
-        <Button label="Print" @click="printChosen = true; printChoiceOpen = false" />
+        <Button
+          label="Cancel"
+          severity="secondary"
+          text
+          @click="printChoiceOpen = false"
+        />
+        <Button
+          label="Print"
+          @click="
+            printChosen = true;
+            printChoiceOpen = false;
+          "
+        />
       </template>
     </Dialog>
-    <Dialog v-model:visible="deleteAllOpen" modal header="Delete all your annotations?" :style="{ width: '28rem' }">
-      <p>Everything you added to this item is deleted for good. This can't be undone.</p>
+    <Dialog
+      v-model:visible="deleteAllOpen"
+      modal
+      header="Delete all your annotations?"
+      :style="{ width: '28rem' }"
+    >
+      <p>
+        Everything you added to this item is deleted for good. This can't be
+        undone.
+      </p>
       <p v-if="deleteAllError" role="alert">{{ deleteAllError }}</p>
       <template #footer>
-        <Button label="Cancel" severity="secondary" text @click="deleteAllOpen = false" />
-        <Button label="Delete all" severity="danger" :loading="deleteAllBusy" @click="deleteAllAnnotations" />
+        <Button
+          label="Cancel"
+          severity="secondary"
+          text
+          @click="deleteAllOpen = false"
+        />
+        <Button
+          label="Delete all"
+          severity="danger"
+          :loading="deleteAllBusy"
+          @click="deleteAllAnnotations"
+        />
       </template>
     </Dialog>
-    <Dialog :visible="!!protectedError" modal header="Protected viewer" :style="{ width: '28rem' }"
-            @update:visible="protectedError = ''">
+    <Dialog
+      :visible="!!protectedError"
+      modal
+      header="Protected viewer"
+      :style="{ width: '28rem' }"
+      @update:visible="protectedError = ''"
+    >
       <p role="alert">{{ protectedError }}</p>
       <template #footer>
         <Button label="OK" @click="protectedError = ''" />
       </template>
     </Dialog>
-    <Dialog v-model:visible="shareOpen" modal header="Share" :style="{ width: '32rem' }">
-      <p>You are sharing {{ shareWhat }}. They find it under "Shared with me", on the same kind of device as you
-        are using now ({{ viewTier === "E" ? "protected viewer" : "browser" }}).</p>
+    <Dialog
+      v-model:visible="shareOpen"
+      modal
+      header="Share"
+      :style="{ width: '32rem' }"
+    >
+      <p>
+        You are sharing {{ shareWhat }}. They find it under "Shared with me", on
+        the same kind of device as you are using now ({{
+          viewTier === "E" ? "protected viewer" : "browser"
+        }}).
+      </p>
       <div class="share-field">
         <label id="share-to-label">Share with</label>
-        <MultiSelect v-model="shareTo" aria-labelledby="share-to-label" :options="sharePeople" option-label="displayName"
-          filter :filter-fields="['displayName', 'email']" placeholder="Choose one or more people" display="chip"
-          class="share-input" />
+        <MultiSelect
+          v-model="shareTo"
+          aria-labelledby="share-to-label"
+          :options="sharePeople"
+          option-label="displayName"
+          filter
+          :filter-fields="['displayName', 'email']"
+          placeholder="Choose one or more people"
+          display="chip"
+          class="share-input"
+        />
       </div>
       <div class="share-field">
         <label for="share-note">Note</label>
-        <Textarea id="share-note" v-model="shareNote" rows="3" auto-resize maxlength="500" class="share-input"
-          placeholder="Why you're sharing it, shown next to it in their list" />
+        <Textarea
+          id="share-note"
+          v-model="shareNote"
+          rows="3"
+          auto-resize
+          maxlength="500"
+          class="share-input"
+          placeholder="Why you're sharing it, shown next to it in their list"
+        />
       </div>
       <p v-if="shareError" role="alert">{{ shareError }}</p>
       <template #footer>
-        <Button label="Cancel" severity="secondary" text @click="shareOpen = false" />
-        <Button label="Share" :disabled="!shareTo.length" :loading="shareBusy" @click="sendShare" />
+        <Button
+          label="Cancel"
+          severity="secondary"
+          text
+          @click="shareOpen = false"
+        />
+        <Button
+          label="Share"
+          :disabled="!shareTo.length"
+          :loading="shareBusy"
+          @click="sendShare"
+        />
       </template>
     </Dialog>
   </div>
@@ -2077,23 +2781,84 @@ onUnmounted(() => {
   }
 }
 /* The waiting page: over the whole window until the item is up, or left there if it can't be. */
-.splash { position: fixed; inset: 0; z-index: 50; display: grid; place-items: safe center; overflow: auto;
-  padding: 1.5rem; background: var(--pq-ground); color: var(--pq-ink); font-family: var(--pq-sans); }
-.splash-card { box-sizing: border-box; width: min(30rem, 100%); padding: 2rem; text-align: center; background: var(--pq-paper);
-  border: 1px solid var(--pq-line); border-top: 6px solid var(--pq-brand); border-radius: 10px; }
-.splash-card.failed { border-top-color: var(--pq-danger); }
-.splash-logo { height: 4rem; }
-.splash h1 { margin: 1rem 0 0; font: 600 1.25rem/1.3 var(--pq-display); }
-.splash-title { margin: 0.4rem 0 0; color: var(--pq-steel); overflow-wrap: anywhere; }
-.splash progress { width: 100%; height: 6px; margin: 1.5rem 0 0.5rem; accent-color: var(--pq-brand); }
-.splash-error { color: var(--pq-danger); overflow-wrap: anywhere; }
-.splash ol { margin: 1rem 0 0; padding: 0; list-style: none; text-align: left; font-size: 0.85rem; color: var(--pq-steel); }
-.splash li { padding: 0.15rem 0 0.15rem 1.5rem; text-indent: -1.5rem; }
-.splash li::before { content: "✓"; display: inline-block; width: 1.5rem; text-indent: 0; color: var(--pq-live); }
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: safe center;
+  overflow: auto;
+  padding: 1.5rem;
+  background: var(--pq-ground);
+  color: var(--pq-ink);
+  font-family: var(--pq-sans);
+}
+.splash-card {
+  box-sizing: border-box;
+  width: min(30rem, 100%);
+  padding: 2rem;
+  text-align: center;
+  background: var(--pq-paper);
+  border: 1px solid var(--pq-line);
+  border-top: 6px solid var(--pq-brand);
+  border-radius: 10px;
+}
+.splash-card.failed {
+  border-top-color: var(--pq-danger);
+}
+.splash-logo {
+  height: 4rem;
+}
+.splash h1 {
+  margin: 1rem 0 0;
+  font: 600 1.25rem/1.3 var(--pq-display);
+}
+.splash-title {
+  margin: 0.4rem 0 0;
+  color: var(--pq-steel);
+  overflow-wrap: anywhere;
+}
+.splash progress {
+  width: 100%;
+  height: 6px;
+  margin: 1.5rem 0 0.5rem;
+  accent-color: var(--pq-brand);
+}
+.splash-error {
+  color: var(--pq-danger);
+  overflow-wrap: anywhere;
+}
+.splash ol {
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+  font-size: 0.85rem;
+  color: var(--pq-steel);
+}
+.splash li {
+  padding: 0.15rem 0 0.15rem 1.5rem;
+  text-indent: -1.5rem;
+}
+.splash li::before {
+  content: "✓";
+  display: inline-block;
+  width: 1.5rem;
+  text-indent: 0;
+  color: var(--pq-live);
+}
 /* The last line is the step under way, or the one that failed. */
-.splash li:last-child { color: var(--pq-ink); }
-.splash li:last-child::before { content: "›"; color: inherit; }
-.splash-card.failed li:last-child::before { content: "✕"; color: var(--pq-danger); }
+.splash li:last-child {
+  color: var(--pq-ink);
+}
+.splash li:last-child::before {
+  content: "›";
+  color: inherit;
+}
+.splash-card.failed li:last-child::before {
+  content: "✕";
+  color: var(--pq-danger);
+}
 .loading-rest {
   position: fixed;
   right: 1rem;
@@ -2124,8 +2889,15 @@ onUnmounted(() => {
   border-radius: 6px;
   font: 0.9rem/1.4 var(--pq-sans);
 }
-.print-choice { display: flex; align-items: center; gap: 0.6rem; }
-.viewer-toolbar button[aria-pressed="true"] { background: transparent; color: var(--pq-bar-ink); }
+.print-choice {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.viewer-toolbar button[aria-pressed="true"] {
+  background: transparent;
+  color: var(--pq-bar-ink);
+}
 
 .managed-only {
   max-width: 36rem;
@@ -2158,8 +2930,17 @@ onUnmounted(() => {
   border: 4px solid var(--pq-viewer-frame);
 }
 
-.reading-notice { margin: 0.75rem 0 0; font-size: 0.8rem; opacity: 0.7; text-align: center; }
-@media print { .reading-notice { display: none; } }
+.reading-notice {
+  margin: 0.75rem 0 0;
+  font-size: 0.8rem;
+  opacity: 0.7;
+  text-align: center;
+}
+@media print {
+  .reading-notice {
+    display: none;
+  }
+}
 .watermark-overlay {
   position: fixed;
   inset: 0;
@@ -2172,10 +2953,21 @@ onUnmounted(() => {
   transform: rotate(-20deg);
 }
 
-.viewer-meta { font-family: var(--pq-sans); }
-.meta-list { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; margin: 0; }
-.meta-list dt { font-weight: 600; }
-.meta-list dd { margin: 0; }
+.viewer-meta {
+  font-family: var(--pq-sans);
+}
+.meta-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0;
+}
+.meta-list dt {
+  font-weight: 600;
+}
+.meta-list dd {
+  margin: 0;
+}
 /* Full-width bar in the RUDRM brand (console.css --pq-bar*): yellow with black
    buttons in light mode, black with yellow buttons in dark. */
 .viewer-toolbar {
@@ -2308,5 +3100,4 @@ onUnmounted(() => {
     margin: 0;
   }
 }
-
 </style>

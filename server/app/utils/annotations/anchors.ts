@@ -17,9 +17,17 @@
  * Used by utils/annotations/annotator.ts and render.ts.
  */
 /** A rectangle in sheet pixels. */
-export interface Box { x: number; y: number; w: number; h: number }
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 /** One rendered line of a block: its box and its first and last (exclusive) character offsets. */
-export interface Line extends Box { start: number; end: number }
+export interface Line extends Box {
+  start: number;
+  end: number;
+}
 
 /** A rendered text block or picture. */
 export interface Block {
@@ -32,7 +40,12 @@ export interface Block {
 }
 
 /** Inserted space: before the line starting at `o`, or at the end of the block (`o` = its length). */
-export interface SpaceAt { id: string; s: string; o: number; lines: number }
+export interface SpaceAt {
+  id: string;
+  s: string;
+  o: number;
+  lines: number;
+}
 
 /** The class of an inserted space. Styled in utils/annotations/sheet.ts. */
 export const SPACE_CLASS = "ann-space";
@@ -83,7 +96,10 @@ function domPoint(nodes: Text[], offset: number): [Text, number] | null {
 export class Measure {
   private readonly cache = new Map<HTMLElement, Line[]>();
   /** @param scale the sheet's scale now: it changes with the window, as the sheet's place does with scrolling */
-  constructor(private readonly sheet: HTMLElement, private readonly scale: () => number) {}
+  constructor(
+    private readonly sheet: HTMLElement,
+    private readonly scale: () => number,
+  ) {}
 
   /**
    * Window coordinates to sheet coordinates, undoing scroll and scale.
@@ -102,7 +118,11 @@ export class Measure {
    * Called by: of() and rects().
    */
   private box(r: DOMRect): Box {
-    return { ...this.toSheet(r.left, r.top), w: r.width / this.scale(), h: r.height / this.scale() };
+    return {
+      ...this.toSheet(r.left, r.top),
+      w: r.width / this.scale(),
+      h: r.height / this.scale(),
+    };
   }
 
   /**
@@ -133,14 +153,19 @@ export class Measure {
       const r = document.createRange();
       r.setStart(t, a);
       r.setEnd(t, b);
-      for (const c of r.getClientRects()) if (c.width > 0) raw.push(this.box(c));
+      for (const c of r.getClientRects())
+        if (c.width > 0) raw.push(this.box(c));
     }
     // Join the pieces of a line (one per text node): those whose middles are less than half a line
     // apart in height.
     const out: Box[] = [];
     for (const r of raw) {
       const last = out[out.length - 1];
-      if (last && Math.abs(last.y + last.h / 2 - (r.y + r.h / 2)) < Math.min(last.h, r.h) / 2) {
+      if (
+        last &&
+        Math.abs(last.y + last.h / 2 - (r.y + r.h / 2)) <
+          Math.min(last.h, r.h) / 2
+      ) {
         const right = Math.max(last.x + last.w, r.x + r.w);
         const bottom = Math.max(last.y + last.h, r.y + r.h);
         last.x = Math.min(last.x, r.x);
@@ -165,7 +190,12 @@ export class Measure {
     if (lines) return lines;
     lines = [];
     const n = b.picture ? 0 : textLength(b.el);
-    if (b.picture) lines.push({ ...this.of(b.el.querySelector(".pic-body") ?? b.el), start: 0, end: 0 });
+    if (b.picture)
+      lines.push({
+        ...this.of(b.el.querySelector(".pic-body") ?? b.el),
+        start: 0,
+        end: 0,
+      });
     // The middle of the line a character is on. A space hanging at a line's end may have
     // no box: it belongs to the line of the character before it.
     const mid = (i: number, from: number): number | null => {
@@ -175,7 +205,7 @@ export class Measure {
       }
       return null;
     };
-    for (let start = 0; start < n; ) {
+    for (let start = 0; start < n;) {
       let first = start;
       while (first < n && mid(first, first) === null) first++;
       if (first === n) break;
@@ -189,7 +219,11 @@ export class Measure {
         if (Math.abs(mid(probe, first)! - y) < h / 2) lo = probe;
         else hi = probe - 1;
       }
-      lines.push({ ...this.rects(b.el, start, lo + 1)[0]!, start, end: lo + 1 });
+      lines.push({
+        ...this.rects(b.el, start, lo + 1)[0]!,
+        start,
+        end: lo + 1,
+      });
       start = lo + 1;
     }
     if (!lines.length) lines.push({ ...this.of(b.el), start: 0, end: n });
@@ -256,18 +290,24 @@ export function clearSpaces(root: HTMLElement) {
  * @param blocks - the blocks on the page
  * @param spaces - the spaces to open
  */
-export function insertSpaces(blocks: Block[], spaces: SpaceAt[]): Map<string, HTMLElement> {
+export function insertSpaces(
+  blocks: Block[],
+  spaces: SpaceAt[],
+): Map<string, HTMLElement> {
   const made = new Map<string, HTMLElement>();
   for (const b of blocks) {
     // Last first, so an insertion never moves the next one's place.
-    const mine = spaces.filter((s) => b.ids.includes(s.s)).sort((x, y) => y.o - x.o);
+    const mine = spaces
+      .filter((s) => b.ids.includes(s.s))
+      .sort((x, y) => y.o - x.o);
     for (const s of mine) {
       const el = document.createElement("span");
       el.className = SPACE_CLASS;
       el.style.height = `${s.lines}lh`;
       made.set(s.id, el);
       if (b.picture) {
-        s.o === 0 ? b.el.prepend(el) : b.el.append(el);
+        if (s.o === 0) b.el.prepend(el);
+        else b.el.append(el);
         continue;
       }
       const nodes = textNodes(b.el);

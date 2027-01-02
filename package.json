@@ -1,0 +1,16 @@
+{
+  "name": "rudrm",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Repo-wide lint and format tooling. The packages in server/, tests/, mcp/, site/ and docs/presentation/ keep their own dependencies; this root package only provides the oxlint and oxfmt binaries and the shared .oxlintrc.json and .oxfmtrc.json.",
+  "scripts": {
+    "lint": "oxlint server tests mcp extension site deploy/ci",
+    "lint:fix": "oxlint --fix server tests mcp extension site deploy/ci",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check"
+  },
+  "devDependencies": {
+    "oxfmt": "^0.85.0",
+    "oxlint": "^1.100.0"
+  }
+}

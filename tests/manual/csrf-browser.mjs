@@ -19,20 +19,28 @@
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import { emails, fixture, http, SERVER, CONTAINERS, PKI_OUT} from "../lib/drm.mjs";
+import { join, resolve } from "node:path";
+import {
+  emails,
+  fixture,
+  http,
+  SERVER,
+  CONTAINERS,
+  PKI_OUT,
+} from "../lib/drm.mjs";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
 /** Loads `playwright` from PLAYWRIGHT_HOME when that is set: ES modules ignore NODE_PATH. */
 const requireFrom = createRequire(
-  process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
+  process.env.PLAYWRIGHT_HOME
+    ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js")
+    : import.meta.url,
 );
 const { chromium } = requireFrom("playwright");
 
-
 const args = process.argv.slice(2);
-const channel = args.includes("--channel") ? args[args.indexOf("--channel") + 1] : "chrome";
+const channel = args.includes("--channel")
+  ? args[args.indexOf("--channel") + 1]
+  : "chrome";
 /**
  * Run one SQL statement in the dev Postgres container, returning trimmed tuples-only output.
  * Called by: the check for a forged share, at the end.
@@ -40,19 +48,44 @@ const channel = args.includes("--channel") ? args[args.indexOf("--channel") + 1]
  * @returns {string}
  */
 const psql = (sql) =>
-  execFileSync("docker", ["exec", CONTAINERS.postgres, "psql", "-U", "drm", "-d", "drm", "-tAc", sql], { encoding: "utf8" }).trim();
+  execFileSync(
+    "docker",
+    [
+      "exec",
+      CONTAINERS.postgres,
+      "psql",
+      "-U",
+      "drm",
+      "-d",
+      "drm",
+      "-tAc",
+      sql,
+    ],
+    { encoding: "utf8" },
+  ).trim();
 
 // An item addressed to bob on E and D; its E policy allows sharing the whole item.
-const made = await http("alice", "POST", "/api/content", fixture("text-basic.json", {
-  title: `CSRF check ${Date.now()}`, recipients: [{ email: emails.bob(), allowedTiers: ["E", "D"] }],
-}));
+const made = await http(
+  "alice",
+  "POST",
+  "/api/content",
+  fixture("text-basic.json", {
+    title: `CSRF check ${Date.now()}`,
+    recipients: [{ email: emails.bob(), allowedTiers: ["E", "D"] }],
+  }),
+);
 if (made.status !== 200) throw new Error(`create failed: HTTP ${made.status}`);
 const contentId = made.data.id;
 
 // A plain HTML form: application/x-www-form-urlencoded is a "simple" request
 // (no CORS preflight), and h3's readBody turns it into an object, so flat
 // fields are enough. range is left out, so the share is the whole item.
-const fields = { contentId, sharedToEmail: emails.carol(), tier: "E", contextNote: "forged" };
+const fields = {
+  contentId,
+  sharedToEmail: emails.carol(),
+  tier: "E",
+  contextNote: "forged",
+};
 /**
  * Escape a value for a double-quoted HTML attribute in the hostile page.
  * Called by: the template of the hostile page.
@@ -63,33 +96,50 @@ const esc = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 const page = `<!doctype html><title>Nothing to see</title>
 <iframe name="sink" id="sink"></iframe>
 <form id="f" method="POST" action="${SERVER.origin}/api/share" target="sink">
-${Object.entries(fields).map(([k, v]) => `  <input type="hidden" name="${k}" value="${esc(v)}">`).join("\n")}
+${Object.entries(fields)
+  .map(([k, v]) => `  <input type="hidden" name="${k}" value="${esc(v)}">`)
+  .join("\n")}
 </form>
 <script>document.getElementById("f").submit()</script>`;
-const site = createServer((_, res) => res.writeHead(200, { "content-type": "text/html" }).end(page));
+const site = createServer((_, res) =>
+  res.writeHead(200, { "content-type": "text/html" }).end(page),
+);
 await new Promise((r) => site.listen(0, "127.0.0.1", r));
 const evil = `http://127.0.0.1:${site.address().port}/`;
 
-const browser = await chromium.launch({ channel, headless: !args.includes("--headed") });
+const browser = await chromium.launch({
+  channel,
+  headless: !args.includes("--headed"),
+});
 let status;
 try {
   const context = await browser.newContext({
     ignoreHTTPSErrors: true,
-    clientCertificates: [{
-      origin: SERVER.origin,
-      certPath: join(PKI_OUT, "web", "users", "bob.crt"),
-      keyPath: join(PKI_OUT, "web", "users", "bob.key"),
-    }],
+    clientCertificates: [
+      {
+        origin: SERVER.origin,
+        certPath: join(PKI_OUT, "web", "users", "bob.crt"),
+        keyPath: join(PKI_OUT, "web", "users", "bob.key"),
+      },
+    ],
   });
   const tab = await context.newPage();
-  const response = tab.waitForResponse((r) => r.url().endsWith("/api/share"), { timeout: 15_000 });
+  const response = tab.waitForResponse((r) => r.url().endsWith("/api/share"), {
+    timeout: 15_000,
+  });
   await tab.goto(evil);
   status = (await response).status();
 } finally {
   await browser.close();
   site.close();
 }
-const forged = Number(psql(`select count(*) from shares where content_id = '${contentId}' and context_note = 'forged'`));
+const forged = Number(
+  psql(
+    `select count(*) from shares where content_id = '${contentId}' and context_note = 'forged'`,
+  ),
+);
 const ok = status === 403 && forged === 0;
-console.log(`${ok ? "PASS" : "FAIL"} P9-51 cross-site form POST /api/share from ${evil}: HTTP ${status}, forged shares created: ${forged}`);
+console.log(
+  `${ok ? "PASS" : "FAIL"} P9-51 cross-site form POST /api/share from ${evil}: HTTP ${status}, forged shares created: ${forged}`,
+);
 process.exit(ok ? 0 : 1);

@@ -10,8 +10,15 @@ import { createError, defineEventHandler, readBody } from "h3";
 import { db } from "../../db";
 import { clipGrants, content, users } from "../../db/schema";
 import { authenticateClipCaller } from "../../utils/clip-caller";
-import { leaseRequestDigest, type DeviceSignedFields } from "../../utils/device-auth";
-import { issueLease, validateLeaseFields, type LeaseRequestFields } from "../../utils/lease-core";
+import {
+  leaseRequestDigest,
+  type DeviceSignedFields,
+} from "../../utils/device-auth";
+import {
+  issueLease,
+  validateLeaseFields,
+  type LeaseRequestFields,
+} from "../../utils/lease-core";
 
 /** The body: a browser lease's fields plus the device's signature over them. */
 type ClipLeaseRequest = DeviceSignedFields & LeaseRequestFields;
@@ -22,7 +29,8 @@ type ClipLeaseRequest = DeviceSignedFields & LeaseRequestFields;
  * Called by: the handler below.
  * @param body - the request, already through validateLeaseFields().
  */
-const clipLeasePurpose = (body: LeaseRequestFields) => `clip-lease\n${body.licenseId}\n${leaseRequestDigest(body)}`;
+const clipLeasePurpose = (body: LeaseRequestFields) =>
+  `clip-lease\n${body.licenseId}\n${leaseRequestDigest(body)}`;
 
 /**
  * @module api/clip/lease.post
@@ -43,34 +51,73 @@ const clipLeasePurpose = (body: LeaseRequestFields) => `clip-lease\n${body.licen
 export default defineEventHandler(async (event) => {
   const body = await readBody<ClipLeaseRequest>(event);
   validateLeaseFields(body);
-  const { user, device } = await authenticateClipCaller(event, body, clipLeasePurpose(body));
+  const { user, device } = await authenticateClipCaller(
+    event,
+    body,
+    clipLeasePurpose(body),
+  );
 
-  const [grant] = await db.select().from(clipGrants).where(eq(clipGrants.licenseId, body.licenseId)).limit(1);
-  if (!grant) throw createError({ statusCode: 404, statusMessage: "no clip is associated with this license" });
+  const [grant] = await db
+    .select()
+    .from(clipGrants)
+    .where(eq(clipGrants.licenseId, body.licenseId))
+    .limit(1);
+  if (!grant)
+    throw createError({
+      statusCode: 404,
+      statusMessage: "no clip is associated with this license",
+    });
   if (grant.redeemedByDeviceId !== device.id) {
-    throw createError({ statusCode: 403, statusMessage: "clip was redeemed by a different device" });
+    throw createError({
+      statusCode: 403,
+      statusMessage: "clip was redeemed by a different device",
+    });
   }
 
-  const [item] = await db.select({ version: content.version }).from(content).where(eq(content.id, grant.contentId)).limit(1);
+  const [item] = await db
+    .select({ version: content.version })
+    .from(content)
+    .where(eq(content.id, grant.contentId))
+    .limit(1);
   if (item?.version !== grant.contentVersion) {
-    throw createError({ statusCode: 403, statusMessage: "the item has a newer version; copy it again from the viewer" });
+    throw createError({
+      statusCode: 403,
+      statusMessage:
+        "the item has a newer version; copy it again from the viewer",
+    });
   }
 
   const lease = await issueLease(
     { userId: user.userId, fingerprint: user.fingerprint, channel: "agent" },
     body,
-    {
-      ...(grant.rangeKind === "range" ? { segmentIndexRange: { startIndex: grant.rangeStart!, endIndex: grant.rangeEnd! } } : {}),
-    },
+    grant.rangeKind === "range"
+      ? {
+          segmentIndexRange: {
+            startIndex: grant.rangeStart!,
+            endIndex: grant.rangeEnd!,
+          },
+        }
+      : {},
   );
   // A snippet clip: rudrm-agent trims the decrypted text to this before it
   // hands anything to Office. It comes from the grant row on every lease, so
   // an edited package in the document can't widen it.
   const trim =
-    grant.rangeKind === "range" && grant.rangeStartOffset !== null && grant.rangeEndOffset !== null
-      ? { startIndex: grant.rangeStart!, startOffset: grant.rangeStartOffset, endIndex: grant.rangeEnd!, endOffset: grant.rangeEndOffset }
+    grant.rangeKind === "range" &&
+    grant.rangeStartOffset !== null &&
+    grant.rangeEndOffset !== null
+      ? {
+          startIndex: grant.rangeStart!,
+          startOffset: grant.rangeStartOffset,
+          endIndex: grant.rangeEnd!,
+          endOffset: grant.rangeEndOffset,
+        }
       : null;
   // The viewer's number, never anything from the body: it names who is looking.
-  const [viewer] = await db.select({ userNumber: users.userNumber }).from(users).where(eq(users.id, user.userId)).limit(1);
+  const [viewer] = await db
+    .select({ userNumber: users.userNumber })
+    .from(users)
+    .where(eq(users.id, user.userId))
+    .limit(1);
   return { ...lease, trim, userNumber: viewer?.userNumber };
 });

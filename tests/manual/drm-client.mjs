@@ -52,7 +52,9 @@ import {
 /** The running Node's version, checked before anything needs ML-KEM or ML-DSA. */
 const [major, minor] = process.versions.node.split(".").map(Number);
 if (major < 24 || (major === 24 && minor < 7)) {
-  console.error(`Node ${process.versions.node} is too old - need >= 24.7 for ML-KEM/ML-DSA (see site/verify/test-plan.md)`);
+  console.error(
+    `Node ${process.versions.node} is too old - need >= 24.7 for ML-KEM/ML-DSA (see site/verify/test-plan.md)`,
+  );
   process.exit(2);
 }
 
@@ -103,8 +105,12 @@ function normalizePath(p) {
 async function cmdCall(who, method, rawPath, bodyArg) {
   const path = normalizePath(rawPath);
   const res = await http(who, method.toUpperCase(), path, readBodyArg(bodyArg));
-  console.error(`[${who}] ${method.toUpperCase()} ${path} -> HTTP ${res.status}  (TLS group: ${res.group ?? "?"})`);
-  console.log(typeof res.data === "string" ? res.data : JSON.stringify(res.data, null, 2));
+  console.error(
+    `[${who}] ${method.toUpperCase()} ${path} -> HTTP ${res.status}  (TLS group: ${res.group ?? "?"})`,
+  );
+  console.log(
+    typeof res.data === "string" ? res.data : JSON.stringify(res.data, null, 2),
+  );
   process.exitCode = res.status >= 400 ? 1 : 0;
 }
 
@@ -118,7 +124,12 @@ async function cmdCall(who, method, rawPath, bodyArg) {
  */
 async function tierEDevice(tier) {
   if (tier !== "E") return {};
-  const dev = (await must(await http("device-01", "GET", "/api/whoami"), "device-01 whoami")).deviceId;
+  const dev = (
+    await must(
+      await http("device-01", "GET", "/api/whoami"),
+      "device-01 whoami",
+    )
+  ).deviceId;
   const token = await attestDevice(dev);
   console.log(`attested device-01 (${dev}) for tier E`);
   return { attestation: token, prove: tierEProver(dev) };
@@ -131,20 +142,41 @@ async function tierEDevice(tier) {
  * @param {string} [tier] - "D" or "E"
  */
 async function cmdLicense(who, contentId, tier = "D") {
-  const { attestation, prove } = await tierEDevice(tier);
-  const lic = await must(await http(who, "POST", "/api/license", { contentId, tier, attestation }), "license");
+  const { attestation } = await tierEDevice(tier);
+  const lic = await must(
+    await http(who, "POST", "/api/license", { contentId, tier, attestation }),
+    "license",
+  );
   const t = decodeToken(lic.license);
   const pub = await licenseSignerKey(who);
   const ok = verify(null, t.signingInput, pub, t.signature);
 
   // Tamper check: change the tier claim, re-encode, keep the old signature.
   const forged = { ...t.payload, tier: t.payload.tier === "D" ? "E" : "D" };
-  const forgedInput = Buffer.from(`${t.parts[0]}.${b64url(JSON.stringify(forged))}`, "ascii");
+  const forgedInput = Buffer.from(
+    `${t.parts[0]}.${b64url(JSON.stringify(forged))}`,
+    "ascii",
+  );
   const forgedOk = verify(null, forgedInput, pub, t.signature);
 
-  console.log(JSON.stringify({ licenseId: lic.licenseId, expiresAt: lic.expiresAt, header: t.header, payload: t.payload }, null, 2));
-  console.log(`signature valid (ML-DSA-87, license-signing.crt): ${ok ? "YES" : "NO"}`);
-  console.log(`tampered copy (tier changed) verifies:           ${forgedOk ? "YES - BAD" : "NO (correct)"}`);
+  console.log(
+    JSON.stringify(
+      {
+        licenseId: lic.licenseId,
+        expiresAt: lic.expiresAt,
+        header: t.header,
+        payload: t.payload,
+      },
+      null,
+      2,
+    ),
+  );
+  console.log(
+    `signature valid (ML-DSA-87, license-signing.crt): ${ok ? "YES" : "NO"}`,
+  );
+  console.log(
+    `tampered copy (tier changed) verifies:           ${forgedOk ? "YES - BAD" : "NO (correct)"}`,
+  );
   process.exitCode = ok && !forgedOk ? 0 : 1;
 }
 
@@ -179,19 +211,34 @@ function parseFlags(args) {
  */
 async function fetchSegments(who, meta, chosen, l, saveDir) {
   for (const seg of chosen) {
-    const res = await http(who, "GET", `/api/segment/${seg.id}?leaseId=${l.leaseId}`, undefined, { raw: true });
+    const res = await http(
+      who,
+      "GET",
+      `/api/segment/${seg.id}?leaseId=${l.leaseId}`,
+      undefined,
+      { raw: true },
+    );
     if (res.status >= 400) {
-      console.log(`  segment ${seg.segmentIndex}: HTTP ${res.status} ${errorText({ data: tryJson(res.data) })}`);
+      console.log(
+        `  segment ${seg.segmentIndex}: HTTP ${res.status} ${errorText({ data: tryJson(res.data) })}`,
+      );
       continue;
     }
     const plain = aesGcmDecrypt(l.deks.get(seg.id), res.data);
     if (seg.kind === "image_tile") {
-      const file = join(saveDir, `tile-${String(seg.segmentIndex).padStart(3, "0")}-x${seg.tileLeft}-y${seg.tileTop}.png`);
+      const file = join(
+        saveDir,
+        `tile-${String(seg.segmentIndex).padStart(3, "0")}-x${seg.tileLeft}-y${seg.tileTop}.png`,
+      );
       mkdirSync(saveDir, { recursive: true });
       writeFileSync(file, plain);
-      console.log(`  segment ${seg.segmentIndex} (image tile ${seg.tileWidth}x${seg.tileHeight} at ${seg.tileLeft},${seg.tileTop}): ${plain.length} bytes -> ${file}`);
+      console.log(
+        `  segment ${seg.segmentIndex} (image tile ${seg.tileWidth}x${seg.tileHeight} at ${seg.tileLeft},${seg.tileTop}): ${plain.length} bytes -> ${file}`,
+      );
     } else {
-      console.log(`  segment ${seg.segmentIndex} (text): ${JSON.stringify(plain.toString("utf8"))}`);
+      console.log(
+        `  segment ${seg.segmentIndex} (text): ${JSON.stringify(plain.toString("utf8"))}`,
+      );
     }
   }
 }
@@ -207,35 +254,63 @@ async function cmdView(who, contentId, rest) {
   const tier = flags.tier ?? "D";
   const saveDir = resolve(flags.save ?? `tiles-${who}`);
 
-  const meta = await must(await http(who, "GET", `/api/content/${contentId}`), "content metadata");
-  console.log(`content "${meta.title}" (${meta.contentType}) - you have access via ${meta.accessVia}, tiers ${JSON.stringify(meta.yourAllowedTiers)}`);
+  const meta = await must(
+    await http(who, "GET", `/api/content/${contentId}`),
+    "content metadata",
+  );
+  console.log(
+    `content "${meta.title}" (${meta.contentType}) - you have access via ${meta.accessVia}, tiers ${JSON.stringify(meta.yourAllowedTiers)}`,
+  );
 
-  let chosen = [...meta.segments].sort((a, b) => a.segmentIndex - b.segmentIndex);
+  let chosen = [...meta.segments].sort(
+    (a, b) => a.segmentIndex - b.segmentIndex,
+  );
   if (flags.segments) {
     const wanted = new Set(String(flags.segments).split(",").map(Number));
     chosen = chosen.filter((s) => wanted.has(s.segmentIndex));
   }
 
   const { attestation, prove } = await tierEDevice(tier);
-  const lic = await http(who, "POST", "/api/license", { contentId, tier, attestation });
+  const lic = await http(who, "POST", "/api/license", {
+    contentId,
+    tier,
+    attestation,
+  });
   if (lic.status >= 400) {
     console.log(`license (tier ${tier}): HTTP ${lic.status} ${errorText(lic)}`);
     process.exit(1);
   }
   console.log(`license ${lic.data.licenseId} (tier ${tier})`);
 
-  let l = await lease(who, lic.data.licenseId, chosen.map((s) => s.id), undefined, prove);
+  let l = await lease(
+    who,
+    lic.data.licenseId,
+    chosen.map((s) => s.id),
+    undefined,
+    prove,
+  );
   if (l.error) {
     console.log(`lease: ${l.error}`);
     process.exit(1);
   }
-  console.log(`lease ${l.leaseId} expires ${l.expiresAt} - ${l.deks.size} segment key(s) unwrapped via ML-KEM-1024`);
+  console.log(
+    `lease ${l.leaseId} expires ${l.expiresAt} - ${l.deks.size} segment key(s) unwrapped via ML-KEM-1024`,
+  );
   await fetchSegments(who, meta, chosen, l, saveDir);
 
   if (flags.renew) {
-    const r = await lease(who, lic.data.licenseId, chosen.map((s) => s.id), l.leaseId, prove);
+    const r = await lease(
+      who,
+      lic.data.licenseId,
+      chosen.map((s) => s.id),
+      l.leaseId,
+      prove,
+    );
     if (r.error) console.log(`renewal: ${r.error}`);
-    else console.log(`renewed: new lease ${r.leaseId} expires ${r.expiresAt} (previous ${l.leaseId} superseded)`);
+    else
+      console.log(
+        `renewed: new lease ${r.leaseId} expires ${r.expiresAt} (previous ${l.leaseId} superseded)`,
+      );
     if (!r.error) l = r;
   }
 
@@ -244,8 +319,16 @@ async function cmdView(who, contentId, rest) {
     console.log(`waiting ${secs}s, then re-fetching with the same lease...`);
     await new Promise((r) => setTimeout(r, secs * 1000));
     await fetchSegments(who, meta, chosen, l, saveDir);
-    const again = await lease(who, lic.data.licenseId, chosen.map((s) => s.id), l.leaseId, prove);
-    console.log(`  new lease after waiting: ${again.error ?? `granted ${again.leaseId}`}`);
+    const again = await lease(
+      who,
+      lic.data.licenseId,
+      chosen.map((s) => s.id),
+      l.leaseId,
+      prove,
+    );
+    console.log(
+      `  new lease after waiting: ${again.error ?? `granted ${again.leaseId}`}`,
+    );
   }
 }
 
@@ -256,12 +339,20 @@ async function cmdView(who, contentId, rest) {
  * @param {string} segmentIdsCsv - comma-separated segment ids
  */
 async function cmdLease(who, licenseId, segmentIdsCsv) {
-  const l = await lease(who, licenseId, String(segmentIdsCsv ?? "").split(",").filter(Boolean));
+  const l = await lease(
+    who,
+    licenseId,
+    String(segmentIdsCsv ?? "")
+      .split(",")
+      .filter(Boolean),
+  );
   if (l.error) {
     console.log(`[${who}] lease on license ${licenseId}: ${l.error}`);
     process.exitCode = 1;
   } else {
-    console.log(`[${who}] lease ${l.leaseId} granted, expires ${l.expiresAt}, ${l.deks.size} key(s) unwrapped`);
+    console.log(
+      `[${who}] lease ${l.leaseId} granted, expires ${l.expiresAt}, ${l.deks.size} key(s) unwrapped`,
+    );
   }
 }
 
@@ -283,7 +374,9 @@ async function cmdEvents(who) {
     },
     (res) => {
       console.error(`HTTP ${res.statusCode}`);
-      res.on("data", (c) => process.stdout.write(`${new Date().toISOString()}  ${c}`));
+      res.on("data", (c) =>
+        process.stdout.write(`${new Date().toISOString()}  ${c}`),
+      );
       res.on("end", () => console.error("stream closed"));
     },
   );
@@ -309,13 +402,28 @@ async function cmdAttest(deviceId, rest) {
     process.exit(1);
   }
   const { nonce } = n.data;
-  if (flags.delay) await new Promise((r) => setTimeout(r, Number(flags.delay) * 1000));
-  const signature = sign(null, Buffer.from(nonce, "utf8"), key).toString("base64");
-  const first = await http("none", "POST", "/api/attest", { deviceId, nonce, signature });
-  console.log(`attest${flags["wrong-key"] ? " (signed with a random key)" : ""}: HTTP ${first.status} ${JSON.stringify(first.data)}`);
+  if (flags.delay)
+    await new Promise((r) => setTimeout(r, Number(flags.delay) * 1000));
+  const signature = sign(null, Buffer.from(nonce, "utf8"), key).toString(
+    "base64",
+  );
+  const first = await http("none", "POST", "/api/attest", {
+    deviceId,
+    nonce,
+    signature,
+  });
+  console.log(
+    `attest${flags["wrong-key"] ? " (signed with a random key)" : ""}: HTTP ${first.status} ${JSON.stringify(first.data)}`,
+  );
   if (flags.replay) {
-    const second = await http("none", "POST", "/api/attest", { deviceId, nonce, signature });
-    console.log(`replay of the same nonce+signature: HTTP ${second.status} ${JSON.stringify(second.data)}`);
+    const second = await http("none", "POST", "/api/attest", {
+      deviceId,
+      nonce,
+      signature,
+    });
+    console.log(
+      `replay of the same nonce+signature: HTTP ${second.status} ${JSON.stringify(second.data)}`,
+    );
   }
 }
 
@@ -345,15 +453,31 @@ async function cmdClip(who, contentId, targetApp = "word", rest = []) {
     const [a, b] = String(flags.range).split("-").map(Number);
     range = { kind: "range", startIndex: a, endIndex: b ?? a };
   }
-  const res = await http(who, "POST", "/api/clip", { contentId, tier: flags.tier ?? "E", targetApp, range });
+  const res = await http(who, "POST", "/api/clip", {
+    contentId,
+    tier: flags.tier ?? "E",
+    targetApp,
+    range,
+  });
   if (res.status >= 400) {
     console.log(`clip: HTTP ${res.status} ${errorText(res)}`);
     process.exitCode = 1;
     return;
   }
   const t = decodeToken(res.data.grant);
-  const ok = verify(null, t.signingInput, await licenseSignerKey(who), t.signature);
-  console.log(JSON.stringify({ grantId: res.data.grantId, header: t.header, payload: t.payload }, null, 2));
+  const ok = verify(
+    null,
+    t.signingInput,
+    await licenseSignerKey(who),
+    t.signature,
+  );
+  console.log(
+    JSON.stringify(
+      { grantId: res.data.grantId, header: t.header, payload: t.payload },
+      null,
+      2,
+    ),
+  );
   console.log(`grant signature valid (ML-DSA-87): ${ok ? "YES" : "NO"}`);
   process.exitCode = ok ? 0 : 1;
 }
@@ -366,9 +490,18 @@ async function cmdClip(who, contentId, targetApp = "word", rest = []) {
  */
 async function cmdPending(deviceId, targetApp = "word", rest = []) {
   const { flags } = parseFlags(rest);
-  const fields = await deviceSigned(deviceId, deviceKey(flags), `clip-pending\n${targetApp}`);
-  const res = await http(flags.who ?? "alice", "POST", "/api/clip/pending", { ...fields, targetApp });
-  console.log(`pending: HTTP ${res.status} ${JSON.stringify(res.data, null, 2)}`);
+  const fields = await deviceSigned(
+    deviceId,
+    deviceKey(flags),
+    `clip-pending\n${targetApp}`,
+  );
+  const res = await http(flags.who ?? "alice", "POST", "/api/clip/pending", {
+    ...fields,
+    targetApp,
+  });
+  console.log(
+    `pending: HTTP ${res.status} ${JSON.stringify(res.data, null, 2)}`,
+  );
 }
 
 /**
@@ -384,7 +517,10 @@ async function cmdRedeem(deviceId, grantId, rest = []) {
   const key = deviceKey(flags);
   const fields = await deviceSigned(deviceId, key, `clip-redeem\n${grantId}`);
   const who = flags.who ?? "alice";
-  const res = await http(who, "POST", "/api/clip/redeem", { ...fields, grantId });
+  const res = await http(who, "POST", "/api/clip/redeem", {
+    ...fields,
+    grantId,
+  });
   if (res.status >= 400) {
     console.log(`redeem: HTTP ${res.status} ${errorText(res)}`);
     process.exitCode = 1;
@@ -392,13 +528,24 @@ async function cmdRedeem(deviceId, grantId, rest = []) {
   }
   const r = res.data;
   const lic = decodeToken(r.license);
-  console.log(`redeemed grant ${r.grantId} -> clip license ${r.licenseId} (tier ${r.tier}, ${r.targetApp}), "${r.title}"`);
-  console.log(`license bound to ${who}'s cert (cnf.x5t#S256 = ${lic.payload.cnf["x5t#S256"].slice(0, 16)}...) and the device (dev#S256 = ${String(lic.payload.cnf["dev#S256"]).slice(0, 16)}...)`);
-  console.log(`segments returned (ciphertext only): ${r.segments.map((s) => s.index).join(", ")}`);
+  console.log(
+    `redeemed grant ${r.grantId} -> clip license ${r.licenseId} (tier ${r.tier}, ${r.targetApp}), "${r.title}"`,
+  );
+  console.log(
+    `license bound to ${who}'s cert (cnf.x5t#S256 = ${lic.payload.cnf["x5t#S256"].slice(0, 16)}...) and the device (dev#S256 = ${String(lic.payload.cnf["dev#S256"]).slice(0, 16)}...)`,
+  );
+  console.log(
+    `segments returned (ciphertext only): ${r.segments.map((s) => s.index).join(", ")}`,
+  );
   if (flags.replay) {
     const again = await deviceSigned(deviceId, key, `clip-redeem\n${grantId}`);
-    const res2 = await http(who, "POST", "/api/clip/redeem", { ...again, grantId });
-    console.log(`second redeem of the same grant: HTTP ${res2.status} ${errorText(res2)}`);
+    const res2 = await http(who, "POST", "/api/clip/redeem", {
+      ...again,
+      grantId,
+    });
+    console.log(
+      `second redeem of the same grant: HTTP ${res2.status} ${errorText(res2)}`,
+    );
   }
   const ids = r.segments.map((s) => s.segmentId);
   const l = await clipLease(deviceId, key, r.licenseId, ids, undefined, who);
@@ -407,18 +554,36 @@ async function cmdRedeem(deviceId, grantId, rest = []) {
     process.exitCode = 1;
     return;
   }
-  console.log(`clip lease ${l.leaseId} expires ${l.expiresAt} - ${l.deks.size} key(s) unwrapped via ML-KEM-1024`);
+  console.log(
+    `clip lease ${l.leaseId} expires ${l.expiresAt} - ${l.deks.size} key(s) unwrapped via ML-KEM-1024`,
+  );
   for (const s of r.segments) {
-    const plain = aesGcmDecrypt(l.deks.get(s.segmentId), Buffer.from(s.ciphertext, "base64"));
-    console.log(`  segment ${s.index} (${s.kind}): ${JSON.stringify(plain.toString("utf8"))}`);
+    const plain = aesGcmDecrypt(
+      l.deks.get(s.segmentId),
+      Buffer.from(s.ciphertext, "base64"),
+    );
+    console.log(
+      `  segment ${s.index} (${s.kind}): ${JSON.stringify(plain.toString("utf8"))}`,
+    );
   }
   if (flags["lease-outside"]) {
     // Ask for a segment of the same content outside the clipped range.
     const res3 = await http("alice", "GET", `/api/content/${r.contentId}`);
-    const outside = (res3.data?.segments ?? []).filter((x) => !ids.includes(x.id)).map((x) => x.id);
+    const outside = (res3.data?.segments ?? [])
+      .filter((x) => !ids.includes(x.id))
+      .map((x) => x.id);
     if (outside.length) {
-      const bad = await clipLease(deviceId, key, r.licenseId, [outside[0]], undefined, who);
-      console.log(`clip lease for a segment outside the clip: ${bad.error ?? "GRANTED - BAD"}`);
+      const bad = await clipLease(
+        deviceId,
+        key,
+        r.licenseId,
+        [outside[0]],
+        undefined,
+        who,
+      );
+      console.log(
+        `clip lease for a segment outside the clip: ${bad.error ?? "GRANTED - BAD"}`,
+      );
     }
   }
 }
@@ -432,8 +597,17 @@ async function cmdRedeem(deviceId, grantId, rest = []) {
  */
 async function cmdClipLease(deviceId, licenseId, segmentIdsCsv, rest = []) {
   const { flags } = parseFlags(rest);
-  const l = await clipLease(deviceId, deviceKey(flags), licenseId, segmentIdsCsv.split(","), undefined, flags.who ?? "alice");
-  console.log(`clip lease on license ${licenseId}: ${l.error ?? `granted ${l.leaseId}, expires ${l.expiresAt}`}`);
+  const l = await clipLease(
+    deviceId,
+    deviceKey(flags),
+    licenseId,
+    segmentIdsCsv.split(","),
+    undefined,
+    flags.who ?? "alice",
+  );
+  console.log(
+    `clip lease on license ${licenseId}: ${l.error ?? `granted ${l.leaseId}, expires ${l.expiresAt}`}`,
+  );
 }
 
 /**
@@ -444,9 +618,13 @@ async function cmdClipLease(deviceId, licenseId, segmentIdsCsv, rest = []) {
 async function cmdNative(exe, json) {
   // Speaks Chrome's native-messaging framing (4-byte little-endian length +
   // UTF-8 JSON) to rudrm-agent exactly as the browser would launch it.
-  const child = spawn(resolve(exe), ["native-host", "chrome-extension://test-plan/"], {
-    stdio: ["pipe", "pipe", "inherit"],
-  });
+  const child = spawn(
+    resolve(exe),
+    ["native-host", "chrome-extension://test-plan/"],
+    {
+      stdio: ["pipe", "pipe", "inherit"],
+    },
+  );
   const msg = Buffer.from(json, "utf8");
   const len = Buffer.alloc(4);
   len.writeUInt32LE(msg.length);
@@ -457,7 +635,9 @@ async function cmdNative(exe, json) {
     // A chunk may hold part of a message or several, so take whole messages only.
     while (buf.length >= 4 && buf.length >= 4 + buf.readUInt32LE(0)) {
       const n = buf.readUInt32LE(0);
-      console.log(`reply (${n} bytes): ${buf.subarray(4, 4 + n).toString("utf8")}`);
+      console.log(
+        `reply (${n} bytes): ${buf.subarray(4, 4 + n).toString("utf8")}`,
+      );
       buf = buf.subarray(4 + n);
       child.stdin.end();
     }
@@ -544,6 +724,9 @@ try {
   }
 } catch (e) {
   console.error(`error: ${e.message}`);
-  if (e.code === "ECONNREFUSED") console.error(`is the mTLS server up at ${SERVER.origin}? (site/verify/test-plan.md, phase 1)`);
+  if (e.code === "ECONNREFUSED")
+    console.error(
+      `is the mTLS server up at ${SERVER.origin}? (site/verify/test-plan.md, phase 1)`,
+    );
   process.exit(1);
 }

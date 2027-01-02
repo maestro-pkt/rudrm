@@ -13,19 +13,22 @@ import { createRequire } from "node:module";
 import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CONTAINERS, emails, PKI_OUT, SERVER } from "../lib/drm.mjs";
+import { emails, PKI_OUT, SERVER } from "../lib/drm.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** Loads `playwright` from PLAYWRIGHT_HOME when that is set: ES modules ignore NODE_PATH. */
 const requireFrom = createRequire(
-  process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
+  process.env.PLAYWRIGHT_HOME
+    ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js")
+    : import.meta.url,
 );
 const { chromium } = requireFrom("playwright");
 
-
 /** Where the landing page's pictures are. LandingPage.vue shows the .jpg files from here. */
 const OUT = resolve(HERE, "..", "..", "server", "app", "assets", "landing");
-const channel = process.argv.includes("--channel") ? process.argv[process.argv.indexOf("--channel") + 1] : "chrome";
+const channel = process.argv.includes("--channel")
+  ? process.argv[process.argv.indexOf("--channel") + 1]
+  : "chrome";
 mkdirSync(OUT, { recursive: true });
 
 /** Title of the demo item, also used to find it in bob's inbox. */
@@ -50,11 +53,13 @@ const as = async (who) => {
   const context = await browser.newContext({
     ignoreHTTPSErrors: true,
     viewport: { width: 1280, height: who === "alice" ? 1180 : 800 },
-    clientCertificates: [{
-      origin: SERVER.origin,
-      certPath: join(PKI_OUT, "web", "users", `${who}.crt`),
-      keyPath: join(PKI_OUT, "web", "users", `${who}.key`),
-    }],
+    clientCertificates: [
+      {
+        origin: SERVER.origin,
+        certPath: join(PKI_OUT, "web", "users", `${who}.crt`),
+        keyPath: join(PKI_OUT, "web", "users", `${who}.key`),
+      },
+    ],
   });
   return context.newPage();
 };
@@ -65,7 +70,14 @@ const as = async (who) => {
  * @param {string} name - file name without extension
  * @returns {Promise<Buffer>}
  */
-const shot = async (page, name) => { await page.evaluate(() => scrollTo(0, 0)); return page.screenshot({ path: join(OUT, `${name}.jpg`), type: "jpeg", quality: 82 }); };
+const shot = async (page, name) => {
+  await page.evaluate(() => scrollTo(0, 0));
+  return page.screenshot({
+    path: join(OUT, `${name}.jpg`),
+    type: "jpeg",
+    quality: 82,
+  });
+};
 
 try {
   const alice = await as("alice");
@@ -74,39 +86,74 @@ try {
   await alice.getByLabel("Title").fill(TITLE);
   const editor = alice.locator(".ProseMirror");
   await editor.click();
-  for (const p of PARAS) { await alice.keyboard.type(p); await alice.keyboard.press("Enter"); }
+  for (const p of PARAS) {
+    await alice.keyboard.type(p);
+    await alice.keyboard.press("Enter");
+  }
   await alice.getByRole("button", { name: "Metadata" }).click();
-  for (const [i, [tag, value]] of [["Author", "Priya Raman"], ["Reference", "BP-2026-Q3"], ["Handling", "Board only"]].entries()) {
+  for (const [i, [tag, value]] of [
+    ["Author", "Priya Raman"],
+    ["Reference", "BP-2026-Q3"],
+    ["Handling", "Board only"],
+  ].entries()) {
     await alice.getByRole("button", { name: "Add", exact: true }).click();
     await alice.getByLabel(`Tag ${i + 1}`).fill(tag);
     await alice.getByLabel(`Value ${i + 1}`).fill(value);
   }
   await shot(alice, "create");
   await alice.getByRole("button", { name: "Next: rules" }).click();
-  await alice.getByRole("heading", { name: "Devices it can be opened on" }).waitFor();
+  await alice
+    .getByRole("heading", { name: "Devices it can be opened on" })
+    .waitFor();
   await shot(alice, "rules");
 
   // The demo item itself, made through the API so its rules are known.
-  const made = await alice.evaluate(async ([title, paras, png, meta, reader]) => {
-    const html = paras.map((p) => `<p>${p}</p>`).join("") + `<p><img src="${png}"></p>`;
-    const r = await fetch("/api/content", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        title, contentType: "document", html, metadata: meta,
-        notBefore: new Date(Date.now() - 3600e3).toISOString(),
-        notAfter: new Date(Date.now() + 7 * 864e5).toISOString(),
-        leaseTtlDefaultSeconds: 600, allowedTiers: ["E", "D"],
-        policies: [
-          { tier: "D", canView: true, canShare: true, canShareWhole: false },
-          { tier: "E", canView: true, canShare: true, canShareWhole: true, canClipWord: true, canClipPpt: true },
-        ],
-        recipients: [{ email: reader, allowedTiers: ["D"] }],
-      }),
-    });
-    return { status: r.status, data: await r.json() };
-  }, [TITLE, PARAS, png, [{ tag: "Author", value: "Priya Raman" }, { tag: "Reference", value: "BP-2026-Q3" }, { tag: "Handling", value: "Board only" }], emails.bob()]);
-  if (made.status !== 200) throw new Error(`create failed: ${JSON.stringify(made)}`);
+  const made = await alice.evaluate(
+    async ([title, paras, png, meta, reader]) => {
+      const html =
+        paras.map((p) => `<p>${p}</p>`).join("") + `<p><img src="${png}"></p>`;
+      const r = await fetch("/api/content", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          title,
+          contentType: "document",
+          html,
+          metadata: meta,
+          notBefore: new Date(Date.now() - 3600e3).toISOString(),
+          notAfter: new Date(Date.now() + 7 * 864e5).toISOString(),
+          leaseTtlDefaultSeconds: 600,
+          allowedTiers: ["E", "D"],
+          policies: [
+            { tier: "D", canView: true, canShare: true, canShareWhole: false },
+            {
+              tier: "E",
+              canView: true,
+              canShare: true,
+              canShareWhole: true,
+              canClipWord: true,
+              canClipPpt: true,
+            },
+          ],
+          recipients: [{ email: reader, allowedTiers: ["D"] }],
+        }),
+      });
+      return { status: r.status, data: await r.json() };
+    },
+    [
+      TITLE,
+      PARAS,
+      png,
+      [
+        { tag: "Author", value: "Priya Raman" },
+        { tag: "Reference", value: "BP-2026-Q3" },
+        { tag: "Handling", value: "Board only" },
+      ],
+      emails.bob(),
+    ],
+  );
+  if (made.status !== 200)
+    throw new Error(`create failed: ${JSON.stringify(made)}`);
 
   const bob = await as("bob");
   await bob.goto(`${SERVER.origin}/inbox`);
@@ -118,7 +165,11 @@ try {
   await bob.waitForTimeout(2500);
   await shot(bob, "viewer");
   // The docs site's home page (rudrm.org) serves its own copies.
-  for (const n of ["viewer", "create", "rules", "inbox"]) copyFileSync(join(OUT, `${n}.jpg`), resolve(HERE, "..", "..", "site", "public", "landing", `${n}.jpg`));
+  for (const n of ["viewer", "create", "rules", "inbox"])
+    copyFileSync(
+      join(OUT, `${n}.jpg`),
+      resolve(HERE, "..", "..", "site", "public", "landing", `${n}.jpg`),
+    );
   console.log("wrote", OUT, "and site/public/landing");
 } finally {
   await browser.close();

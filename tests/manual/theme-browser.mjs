@@ -9,18 +9,16 @@
  */
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 import { PKI_OUT, SERVER } from "../lib/drm.mjs";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
 /** Loads `playwright` from PLAYWRIGHT_HOME when that is set: ES modules ignore NODE_PATH. */
 const requireFrom = createRequire(
-  process.env.PLAYWRIGHT_HOME ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js") : import.meta.url,
+  process.env.PLAYWRIGHT_HOME
+    ? join(resolve(process.env.PLAYWRIGHT_HOME), "noop.js")
+    : import.meta.url,
 );
 const { chromium } = requireFrom("playwright");
-
-
 
 const args = process.argv.slice(2);
 /**
@@ -35,7 +33,9 @@ const flag = (name, dflt) => {
   return i >= 0 ? args[i + 1] : dflt;
 };
 const who = flag("who", "alice");
-const out = resolve(flag("out", join(process.env.TEMP ?? "/tmp", `rudrm-theme-${Date.now()}`)));
+const out = resolve(
+  flag("out", join(process.env.TEMP ?? "/tmp", `rudrm-theme-${Date.now()}`)),
+);
 const contentId = flag("content");
 mkdirSync(out, { recursive: true });
 
@@ -52,7 +52,10 @@ const check = (name, ok, detail = "") => {
   console.log(`${name.padEnd(40)} ${ok ? "PASS" : "FAIL"}  ${detail}`);
 };
 
-const browser = await chromium.launch({ channel: flag("channel", "chrome"), headless: true });
+const browser = await chromium.launch({
+  channel: flag("channel", "chrome"),
+  headless: true,
+});
 try {
   const context = await browser.newContext({
     ignoreHTTPSErrors: true,
@@ -71,7 +74,10 @@ try {
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   page.on("pageerror", (e) => errors.push(String(e)));
   /** Is the `rudrm-dark` class on <html> right now? */
-  const isDark = () => page.evaluate(() => document.documentElement.classList.contains("rudrm-dark"));
+  const isDark = () =>
+    page.evaluate(() =>
+      document.documentElement.classList.contains("rudrm-dark"),
+    );
   /** Locator for the theme toggle button. */
   const toggle = () => page.getByTestId("theme-toggle").first();
   /** Navigate and wait for the app shell (theme applied) before asserting. */
@@ -85,12 +91,26 @@ try {
   check("light OS gives light", !(await isDark()));
   await page.emulateMedia({ colorScheme: "dark" });
   const followed = await page
-    .waitForFunction(() => document.documentElement.classList.contains("rudrm-dark"), null, { timeout: 5000 })
-    .then(() => true, () => false);
+    .waitForFunction(
+      () => document.documentElement.classList.contains("rudrm-dark"),
+      null,
+      { timeout: 5000 },
+    )
+    .then(
+      () => true,
+      () => false,
+    );
   check("follows an OS change live", followed);
   await page.emulateMedia({ colorScheme: "light" });
 
-  const pages = ["/", "/content", "/content/new", "/inbox", "/requests", "/admin"];
+  const pages = [
+    "/",
+    "/content",
+    "/content/new",
+    "/inbox",
+    "/requests",
+    "/admin",
+  ];
   if (contentId) pages.push(`/content/${contentId}`, `/viewer/${contentId}`);
   /**
    * Screenshot every page in `pages`, in the mode that is on now.
@@ -101,7 +121,9 @@ try {
   const shoot = async (mode) => {
     for (const path of pages) {
       await open(path);
-      await page.screenshot({ path: join(out, `${mode}${path.replace(/\//g, "-") || "-home"}.png`) });
+      await page.screenshot({
+        path: join(out, `${mode}${path.replace(/\//g, "-") || "-home"}.png`),
+      });
     }
   };
   await shoot("light");
@@ -118,7 +140,11 @@ try {
   await open("/");
   check("saved light beats a dark OS", !(await isDark()));
 
-  check("no console errors", errors.length === 0, errors.slice(0, 3).join(" | "));
+  check(
+    "no console errors",
+    errors.length === 0,
+    errors.slice(0, 3).join(" | "),
+  );
   console.log(`screenshots in ${out}`);
 } finally {
   await browser.close();
