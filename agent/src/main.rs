@@ -366,6 +366,10 @@ async fn main() {
                 if !console {
                     return device_service::run_as_service();
                 }
+                // service_body() does this for the real service; --console bypasses it, and
+                // device_service::serve() itself must stay free of irreversible process-wide
+                // state because tests call it directly (harden.rs).
+                harden::restrict_module_loading()?;
                 let cfg = match config {
                     Some(path) => Some(config::resolve(Some(path))?),
                     // `.ok()` turns a Result into an Option, discarding the error: an enrolled

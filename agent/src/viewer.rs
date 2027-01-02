@@ -355,6 +355,7 @@ pub fn run(opts: ViewerOptions, rt: tokio::runtime::Handle) -> std::result::Resu
     }
     // Before anything sensitive is in memory.
     // (see harden.rs)
+    crate::harden::restrict_module_loading()?;
     crate::harden::restrict_self()?;
     // No outside overrides of the WebView2 runtime, profile or arguments:
     // not by policy (the registry), which would silently apply, ...

@@ -3,9 +3,25 @@
 //! This raises the bar; it isn't a sandbox. A program of the same user that
 //! acts before these run (starting the agent suspended, or in the moment a
 //! thread exists before its own permissions are set), an administrator, or a
-//! window hook can still get in. WebView2's own processes, which draw the
-//! viewer page and so hold its plaintext, are not restricted: they are
-//! another product's sandbox, and they start and stop as it likes.
+//! window hook that already had a DLL loaded before `restrict_module_loading()`
+//! ran can still get in. WebView2's own processes, which draw the viewer page
+//! and so hold its plaintext, are not restricted: they are another product's
+//! sandbox, and they start and stop as it likes.
+//!
+//! `restrict_self()`'s DACLs stop another same-user program from opening this
+//! one (`OpenProcess`) to read it or write code into it, but Windows has an
+//! older way in that never opens the target process at all: a DLL named as a
+//! global window hook (`SetWindowsHookEx`) or a legacy "extension point"
+//! (AppInit DLL, IME, shell or input hook) gets loaded into every eligible
+//! process, including this one, by the OS itself. `restrict_module_loading()`
+//! closes that path and, separately, refuses to load anything not signed by
+//! Microsoft from here on - which also means a same-user `OpenProcess` +
+//! `WriteProcessMemory` + `LoadLibrary` injection fails if the payload isn't
+//! Microsoft-signed, even before `restrict_self()`'s DACL would have blocked
+//! the `OpenProcess` itself. Both policies are one-way for the life of the
+//! process once set - that's also why they are never called from a test
+//! (which shares a process with every other test in its binary) - threat
+//! model T-30.
 
 // Used by viewer.rs and pipe.rs, the two processes that handle decrypted content.
 //
@@ -23,8 +39,12 @@ use windows::Win32::Security::{
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32,
 };
+use windows::Win32::System::SystemServices::{
+    PROCESS_MITIGATION_BINARY_SIGNATURE_POLICY, PROCESS_MITIGATION_EXTENSION_POINT_DISABLE_POLICY,
+};
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetCurrentProcessId, GetCurrentThread, OpenThread, THREAD_ACCESS_RIGHTS,
+    GetCurrentProcess, GetCurrentProcessId, GetCurrentThread, OpenThread, ProcessExtensionPointDisablePolicy,
+    ProcessSignaturePolicy, SetProcessMitigationPolicy, THREAD_ACCESS_RIGHTS,
 };
 use windows::Win32::System::Registry::{
     RegCloseKey, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ,
@@ -43,6 +63,49 @@ pub fn restrict_self() -> Result<(), String> {
     // closing.
     restrict_process(unsafe { GetCurrentProcess() })?;
     restrict_threads()
+}
+
+/// Stops this process from loading anything not signed by Microsoft, and from being handed a DLL
+/// through a global hook or other legacy "extension point" - from this call on, not retroactively
+/// (see module docs). Call it before anything else, so as little of the program's own startup as
+/// possible runs without it; it cannot be undone for the life of the process.
+///
+/// This is the same "Code integrity guard" + "Disable extension points" pair Microsoft Edge sets
+/// on its own browser process, so embedding WebView2 (viewer.rs) is a proven combination, not a
+/// guess; WebView2's own browser/renderer processes are separate processes and keep their own
+/// policy regardless of this one.
+///
+/// Called by: run() in viewer.rs and serve() in pipe.rs, as their first step (alongside
+/// restrict_self()); main.rs and service_body() in device_service.rs for the device service,
+/// whose own serve() is called directly by tests and must stay free of irreversible process-wide
+/// state.
+///
+/// # Errors
+/// `Err` if Windows refuses either policy. Both are meant to succeed on every supported Windows
+/// version this agent targets; a refusal is itself worth treating as a reason not to continue.
+pub fn restrict_module_loading() -> Result<(), String> {
+    // Union field writes are always safe in Rust (only reads need `unsafe`): any bit pattern is a
+    // valid u32. Bit 0 of each is the one flag named here; the rest are reserved and left zero.
+    let mut signature = PROCESS_MITIGATION_BINARY_SIGNATURE_POLICY::default();
+    signature.Anonymous.Flags = 1; // MicrosoftSignedOnly
+    let mut extension_points = PROCESS_MITIGATION_EXTENSION_POINT_DISABLE_POLICY::default();
+    extension_points.Anonymous.Flags = 1; // DisableExtensionPoints
+    // SAFETY: each buffer is ours, alive for the call, and matches the size Windows expects for
+    // the policy kind named beside it.
+    unsafe {
+        SetProcessMitigationPolicy(
+            ProcessExtensionPointDisablePolicy,
+            std::ptr::from_ref(&extension_points).cast::<c_void>(),
+            std::mem::size_of_val(&extension_points),
+        )
+        .map_err(|e| format!("disabling extension points: {}", e.message()))?;
+        SetProcessMitigationPolicy(
+            ProcessSignaturePolicy,
+            std::ptr::from_ref(&signature).cast::<c_void>(),
+            std::mem::size_of_val(&signature),
+        )
+        .map_err(|e| format!("requiring Microsoft-signed modules: {}", e.message()))
+    }
 }
 
 /// Replaces a process's permissions so that other programs run by the same

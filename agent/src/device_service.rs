@@ -622,6 +622,9 @@ fn service_body() -> Result<(), String> {
     use windows_service::service::{ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus, ServiceType};
     use windows_service::service_control_handler::{self, ServiceControlHandlerResult};
 
+    // The device key is unsealed into this process; before anything else (T-30).
+    crate::harden::restrict_module_loading()?;
+
     let (stop_tx, stop_rx) = tokio::sync::mpsc::unbounded_channel::<()>();
     let status = service_control_handler::register(SERVICE_NAME, move |control| match control {
         ServiceControl::Stop | ServiceControl::Shutdown => {

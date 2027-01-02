@@ -310,6 +310,7 @@ const IDENTITY_POLL: Duration = Duration::from_secs(2);
 pub async fn serve(settings: Settings, allow_any_client: bool, tray: bool) -> Result<(), String> {
     // The person's lease keys pass through this process.
     // (see harden.rs)
+    crate::harden::restrict_module_loading()?;
     crate::harden::restrict_self()?;
     let name = pipe_name();
     let sa = security::PipeSd::owner_only().map_err(|e| format!("building pipe security descriptor: {e}"))?;
