@@ -69,7 +69,7 @@ services:
       DEVICE_EK_CA_DIR: /pki/ek-ca
       # p18: certificates for this domain enroll themselves. Other tests use rudrm.test.
       DEMO_ENROLL_DOMAIN: demo.rudrm.test
-      DEMO_SAMPLE_OWNER: samples@demo.rudrm.test
+      SAMPLE_CONTENT_BUTTON: "1"
       # p23: invitations for this domain, mailed to the sink below.
       INVITE_DOMAINS: invite.rudrm.test
       SMTP_URL: smtp://mailsink:2525

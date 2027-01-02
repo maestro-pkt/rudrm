@@ -8,7 +8,7 @@ import { db } from "../db";
 import { users } from "../db/schema";
 import { requireUser } from "../utils/auth";
 import { publish } from "../utils/events";
-import { addressSamples, sampleButton } from "../utils/samples";
+import { addressSamples, ensureSamples, sampleButton } from "../utils/samples";
 
 export default defineEventHandler(async (event) => {
   if (!sampleButton())
@@ -27,13 +27,14 @@ export default defineEventHandler(async (event) => {
       statusCode: 403,
       statusMessage: "your account can't receive content",
     });
+  await ensureSamples();
   const { open, added } = await db.transaction((tx) =>
     addressSamples(caller.userId, tx),
   );
   if (!open)
     throw createError({
       statusCode: 409,
-      statusMessage: "there is no sample content on this server yet",
+      statusMessage: "sample content was removed from this server",
     });
   for (const contentId of added)
     publish(caller.userId, { type: "new-content", contentId });

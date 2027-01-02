@@ -327,8 +327,7 @@ services:
       # is added as a person the first time they sign in. Leave unset otherwise.
       DEMO_ENROLL_DOMAIN: ${DEMO_ENROLL_DOMAIN:-}
       # With it: the address of the person whose items each newcomer receives (deploy/demo/).
-      DEMO_SAMPLE_OWNER: ${DEMO_SAMPLE_OWNER:-}
-      # 1 puts an "Add sample content" button on "Shared with me"; it needs DEMO_SAMPLE_OWNER.
+      # 1 puts an "Add sample content" button on "Shared with me" (utils/samples.ts).
       SAMPLE_CONTENT_BUTTON: ${SAMPLE_CONTENT_BUTTON:-}
       # Optional analytics on the pages of a public site (server/plugins/analytics.ts). Leave unset otherwise.
       ANALYTICS_SCRIPT: ${ANALYTICS_SCRIPT:-}
@@ -375,6 +374,7 @@ services:
       - ../server/app:/app/app:ro
       - ../server/server:/app/server:ro
       - ../server/shared:/app/shared:ro
+      - ../server/samples:/app/samples:ro
       - ../server/drizzle:/app/drizzle:ro
       - ../server/drizzle.config.ts:/app/drizzle.config.ts:ro
       - ../server/nuxt.config.ts:/app/nuxt.config.ts:ro

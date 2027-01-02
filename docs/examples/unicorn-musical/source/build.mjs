@@ -1,5 +1,5 @@
 /**
- * Builds the example musical: ../music (MusicXML and MIDI) and ../paste-into-rudrm.html, from
+ * Builds the example musical: ../music (MusicXML and MIDI) and server/samples/unicorn-musical.html, from
  * script.txt and songs.py beside this file. Needs Python, Chrome, and `npm install` in server/ and tests/.
  *   node docs/examples/unicorn-musical/source/build.mjs <folder with the pictures>
  *
@@ -222,7 +222,7 @@ for (const line of lines) {
 
 const title = "Everybody Wants to Be a Unicorn";
 writeFileSync(
-  join(here, "../paste-into-rudrm.html"),
+  join(here, "../../../../server/samples/unicorn-musical.html"),
   `<!doctype html>
 <html lang="en"><meta charset="utf-8"><title>${title}: paste into RUDRM</title>
 <style>

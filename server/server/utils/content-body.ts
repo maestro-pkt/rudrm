@@ -193,3 +193,25 @@ export async function storeSegments(
   }
   return stored;
 }
+
+/** The `segments` row of one stored piece, as content.post.ts and samples.ts insert it. */
+export function segmentRow(
+  contentId: string,
+  segmentIndex: number,
+  s: StoredSegment,
+) {
+  return {
+    contentId,
+    segmentIndex,
+    kind: s.kind,
+    objectKey: s.objectKey,
+    wrappedDek: s.wrappedDek,
+    sizeBytes: s.blob.length,
+    tileLeft: s.tile?.left,
+    tileTop: s.tile?.top,
+    tileWidth: s.tile?.width,
+    tileHeight: s.tile?.height,
+    blockIndex: s.blockIndex,
+    place: s.place,
+  };
+}

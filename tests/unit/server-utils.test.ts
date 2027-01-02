@@ -42,6 +42,8 @@ vi.mock("../../server/server/utils/kms.ts", () => ({
 }));
 vi.mock("../../server/server/utils/s3.ts", () => ({
   getObject: async (key: string) => objects.get(key)!,
+  putObject: async (key: string, body: Buffer) => void objects.set(key, body),
+  deleteObject: async (key: string) => void objects.delete(key),
 }));
 vi.mock("../../server/server/utils/license-signer", () => ({
   licenseVerifyKey: () => signing.publicKey,
@@ -60,7 +62,7 @@ process.env.CLASSICAL_PKI_DIR = dir;
 const audit = await import("../../server/server/utils/audit.ts");
 const userCerts = await import("../../server/server/utils/user-certs.ts");
 const { demoEnroll } = await import("../../server/server/utils/demo-enroll.ts");
-const { addressSamples, sampleButton } =
+const { addressSamples, ensureSamples, sampleButton, SAMPLE_USER_EMAIL } =
   await import("../../server/server/utils/samples.ts");
 const clipIssue = await import("../../server/server/utils/clip-issue.ts");
 const clipRef = await import("../../server/server/utils/clip-ref.ts");
@@ -221,10 +223,16 @@ describe("demo enrollment", () => {
     await run(person("off@demo.test"));
     expect(await people("off@demo.test")).toEqual([]);
     process.env.DEMO_ENROLL_DOMAIN = "demo.test";
-    process.env.DEMO_SAMPLE_OWNER = "samples@demo.test";
-    const owner = await makeUser({ email: "samples@demo.test" });
+    expect(sampleButton()).toBe(false);
+    process.env.SAMPLE_CONTENT_BUTTON = "1";
+    expect(sampleButton()).toBe(true);
+    // Demo User is there already, with one open item and one past it: makeMissing() is the API
+    // suite's (P18-04), which has an object store.
+    const owner = await makeUser({ email: SAMPLE_USER_EMAIL });
     const open = await makeContent(owner.id);
     await makeContent(owner.id, { notAfter: inHours(-1) });
+    const other = await makeUser({ email: "author@demo.test" });
+    await makeContent(other.id);
     const pem = person("new@demo.test");
     await run(pem);
     await run(pem);
@@ -240,10 +248,8 @@ describe("demo enrollment", () => {
     const add = () => db.transaction((tx) => addressSamples(old.id, tx));
     expect(await add()).toEqual({ open: 1, added: [open.id] });
     expect(await add()).toEqual({ open: 1, added: [] });
-    expect(sampleButton()).toBe(false);
-    process.env.SAMPLE_CONTENT_BUTTON = "1";
-    expect(sampleButton()).toBe(true);
     delete process.env.SAMPLE_CONTENT_BUTTON;
+    expect(await add()).toEqual({ open: 0, added: [] });
     await run(person("new@elsewhere.test"));
     await run(person("svc@demo.test", "services"));
     expect([
@@ -251,8 +257,48 @@ describe("demo enrollment", () => {
       ...(await people("svc@demo.test")),
     ]).toEqual([]);
     delete process.env.DEMO_ENROLL_DOMAIN;
-    delete process.env.DEMO_SAMPLE_OWNER;
   });
+});
+
+describe("sample content", () => {
+  it("makes Demo User and the four documents on an empty server, once", async () => {
+    process.env.SAMPLE_CONTENT_BUTTON = "1";
+    // The server runs in server/, where samples/ is.
+    const cwd = vi
+      .spyOn(process, "cwd")
+      .mockReturnValue(join(import.meta.dirname, "../../server"));
+    // The Demo User the test above made by hand steps aside, so that there is none yet.
+    await db
+      .update(schema.users)
+      .set({ email: "gone@samples.invalid" })
+      .where(eq(schema.users.email, SAMPLE_USER_EMAIL));
+    try {
+      await Promise.all([ensureSamples(), ensureSamples()]);
+      await ensureSamples();
+      const reader = await makeUser({ email: "reader@x.test" });
+      const add = () => db.transaction((tx) => addressSamples(reader.id, tx));
+      const first = await add();
+      expect(first.added).toHaveLength(4);
+      const [demo] = await db
+        .select()
+        .from(schema.users)
+        .where(eq(schema.users.email, SAMPLE_USER_EMAIL));
+      expect(demo).toMatchObject({
+        displayName: "Demo User",
+        canCreate: false,
+        canReceive: false,
+        isAdmin: false,
+      });
+      const items = await db
+        .select()
+        .from(schema.content)
+        .where(eq(schema.content.createdBy, demo!.id));
+      expect(items).toHaveLength(4);
+    } finally {
+      cwd.mockRestore();
+      delete process.env.SAMPLE_CONTENT_BUTTON;
+    }
+  }, 60_000);
 });
 
 describe("clips", () => {

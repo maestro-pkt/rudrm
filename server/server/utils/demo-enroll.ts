@@ -7,15 +7,14 @@
  * value may be on the server. Called by middleware/mtls.ts for a certificate
  * that isn't enrolled, after the issuer and CRL checks.
  *
- * DEMO_SAMPLE_OWNER (optional) names a person whose items are the demo's sample
- * files: each newcomer is made a recipient of all of them (deploy/demo/, utils/samples.ts).
+ * With SAMPLE_CONTENT_BUTTON=1 each newcomer is also sent the sample items (utils/samples.ts).
  */
 import type { X509Certificate } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db } from "../db/index.ts";
 import { certs, users } from "../db/schema.ts";
 import { appendAudit } from "./audit.ts";
-import { addressSamples } from "./samples.ts";
+import { addressSamples, ensureSamples } from "./samples.ts";
 import { checkUserCertificate, EMAIL_RE } from "./user-certs.ts";
 import { insertUserWithNumber } from "./user-number.ts";
 
@@ -63,6 +62,9 @@ export async function demoEnroll(cert: X509Certificate): Promise<void> {
   if (existing) return;
   const check = await checkUserCertificate(cert.toString(), email);
   if (!check.ok) return;
+
+  // Without the samples the person can still come in.
+  await ensureSamples().catch((err) => console.error("sample content:", err));
 
   try {
     await db.transaction(async (tx) => {

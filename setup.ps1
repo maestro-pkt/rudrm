@@ -949,10 +949,7 @@ if ($monitoring) { $grafanaPort = Get-AllowedPort $grafanaPort 'Grafana' }
 $dashboardsPort = if ($current['OPENSEARCH_DASHBOARDS_HOST_PORT']) { [int]$current['OPENSEARCH_DASHBOARDS_HOST_PORT'] } else { 5601 }
 if ($logs) { $dashboardsPort = Get-AllowedPort $dashboardsPort 'OpenSearch Dashboards' }
 
-$sampleOwner = ''
-if (Read-YesNo 'Offer an "Add sample content" button on "Shared with me"?' ($current['SAMPLE_CONTENT_BUTTON'] -eq '1')) {
-  $sampleOwner = Read-Answer 'Account whose items it sends (post the samples as this person, see deploy/demo/README.md)' $current['DEMO_SAMPLE_OWNER'] "^$email$" 'Enter an email address.'
-}
+$samples = Read-YesNo 'Offer an "Add sample content" button on "Shared with me"?' ($current['SAMPLE_CONTENT_BUTTON'] -eq '1')
 
 $attestation = Read-Choice 'Which PCs may use the Office add-ins and the protected viewer (Tier E)?' @(
   @('require', 'Only a PC with a verified TPM that booted safely, or one an administrator exempts (recommended)'),
@@ -1038,7 +1035,7 @@ $providerText = @{ openbao = 'OpenBao'; kmip = 'Eviden KMS'; file = 'key file (t
 Write-Host "   Address         $url ($(if ($public) { 'reachable from other computers' } else { 'this computer only' }))"
 Write-Host "   Certificates    $(if ($source -eq 'test') { "a test PKI in pki/$pkiName/web" } else { "$pkiUrl, root $pkiRoot" })"
 if ($demoDomain) { Write-Host "   Open to         anyone with a certificate for an address in $demoDomain" }
-if ($sampleOwner) { Write-Host "   Sample button   sends the items of $sampleOwner" }
+if ($samples) { Write-Host '   Sample button   sends sample documents from "Demo User"' }
 Write-Host "   Post-quantum    $(if ($buildPki) { "build pki/$pkiName for $org" } else { "keep pki/$pkiName ($org)" })"
 Write-Host "   Company         $company"
 Write-Host "   Data            $dataDirSetting$(if (-not [IO.Path]::IsPathRooted($dataDirSetting)) { " ($dataDir)" })"
@@ -1148,9 +1145,8 @@ if ($usesOpenbao) {
   }
 }
 if ($pkiHere) { $settings['DEMO_ENROLL_DOMAIN'] = $demoDomain }
-$settings['SAMPLE_CONTENT_BUTTON'] = if ($sampleOwner) { '1' } else { '' }
+$settings['SAMPLE_CONTENT_BUTTON'] = if ($samples) { '1' } else { '' }
 # Kept when the button is off: demo enrollment uses it too.
-if ($sampleOwner) { $settings['DEMO_SAMPLE_OWNER'] = $sampleOwner }
 if ($env:COMPOSE_PROJECT_NAME) { $settings['COMPOSE_PROJECT_NAME'] = $env:COMPOSE_PROJECT_NAME }
 # Database and object store passwords. $current is deploy/.env as it was before this run, so an
 # instance from before they were generated gets new ones too: the init jobs apply them at start.

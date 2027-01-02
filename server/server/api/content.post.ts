@@ -28,6 +28,7 @@ import { expandGroups, type Skipped } from "../utils/groups";
 import { deleteObject } from "../utils/s3";
 import {
   plainContent,
+  segmentRow,
   storeSegments,
   type ContentBody,
 } from "../utils/content-body";
@@ -442,33 +443,7 @@ export default defineEventHandler(async (event) => {
           .values(
             encrypted
               .slice(from, from + 500)
-              .map(
-                (
-                  {
-                    kind,
-                    blob,
-                    wrappedDek,
-                    objectKey,
-                    tile,
-                    blockIndex,
-                    place,
-                  },
-                  i,
-                ) => ({
-                  contentId,
-                  segmentIndex: from + i,
-                  kind,
-                  objectKey,
-                  wrappedDek,
-                  sizeBytes: blob.length,
-                  tileLeft: tile?.left,
-                  tileTop: tile?.top,
-                  tileWidth: tile?.width,
-                  tileHeight: tile?.height,
-                  blockIndex,
-                  place,
-                }),
-              ),
+              .map((s, i) => segmentRow(contentId, from + i, s)),
           )
           .returning({
             id: segments.id,
