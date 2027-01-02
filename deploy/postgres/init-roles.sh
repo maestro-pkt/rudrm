@@ -17,6 +17,11 @@
 
 # -e: stop at the first command that fails. -u: an unset variable is an error.
 set -eu
+# Compose names a file for each password (NAME_FILE); it fills NAME.
+for name in POSTGRES_PASSWORD AUDIT_DB_PASSWORD METRICS_DB_PASSWORD OPENBAO_DB_PASSWORD APP_DB_PASSWORD; do
+  eval "file=\${${name}_FILE:-}"
+  [ -z "$file" ] || export "$name=$(cat "$file")"
+done
 
 # Check every password first. `eval` reads the variable whose name is in $name; the names are the fixed
 # ones here, so nothing from outside is run. The pattern matches an empty value, or one with any

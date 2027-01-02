@@ -7,7 +7,7 @@
  * and pulls the key servers' images.
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, cpSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -22,6 +22,8 @@ const DEPLOY = join(REPO, "deploy");
 const root = mkdtempSync(join(tmpdir(), "rudrm-link-"));
 /** The project's data directory. */
 const data = join(root, "data");
+cpSync(join(DEPLOY, "secrets-dev"), join(root, "secrets"), { recursive: true });
+writeFileSync(join(root, "secrets", "openbao_db_password"), "");
 
 /**
  * Runs docker with the settings of the throwaway project. Never throws: callers look at `status`.
@@ -40,7 +42,8 @@ const run = (args: string[]) =>
       PKI_DIR: PKI_OUT,
       DRM_DATA_DIR: data,
       RUDRM_KEYS_DIR: join(root, "keys"),
-      OPENBAO_DB_PASSWORD: "",
+      // The development passwords; no OpenBao database password.
+      RUDRM_SECRETS_DIR: join(root, "secrets"),
     },
   });
 /**

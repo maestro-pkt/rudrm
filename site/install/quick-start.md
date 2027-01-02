@@ -146,7 +146,7 @@ doesn't manage:
 | `DEVICE_EK_CA_DIR`                                                            | `/pki/ek-ca`     | Folder, as the container sees it, with TPM makers' certificates (the PKI build seeds it from the bundled `pki/tpm-makers.pem`; `pki/tpm-makers.ps1` refreshes both). |
 | `DEVICE_REVERIFY_DAYS`                                                        | `90`             | How often a PC admitted by machine certificate must show it again.                                                                                                   |
 | `OPENSEARCH_DASHBOARDS_HOST_PORT`                                             | `5601`           | Port for OpenSearch Dashboards on this computer.                                                                                                                     |
-| `OPENSEARCH_ADMIN_PASSWORD`, `VECTOR_OPENSEARCH_PASSWORD`, `AUDIT_SHIP_TOKEN` | random           | Set them before OpenSearch first starts to choose your own.                                                                                                          |
+| `OPENSEARCH_ADMIN_PASSWORD`, `VECTOR_OPENSEARCH_PASSWORD`, `AUDIT_SHIP_TOKEN` | random           | Set them before OpenSearch first starts to choose your own. Kept in files, not `deploy/.env` ([Passwords](/configure/settings#passwords)).                           |
 
 The script sets these from your answers: `PKI_DIR`, `CLASSICAL_TRUST_DIR`, `SERVER_TLS_DIR`,
 `PROXY_TLS_DIR`, `PKI_URL`, `PKI_ROOT_SHA256`, `PKI_PORTAL_URL`, `PKI_UID`, `PKI_GID`, `DRM_DATA_DIR`, `COMPOSE_FILE`, `COMPOSE_PATH_SEPARATOR`,

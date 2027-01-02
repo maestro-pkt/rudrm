@@ -1,0 +1,7 @@
+# Added to COMPOSE_FILE, after docker-compose.pki-local.yml, when a key server (OpenBao or KMIP)
+# signs licenses: the server then has no use for the license key file of the local PKI, so an empty
+# file covers it. Not with LICENSE_SIGNER=file, which reads it. setup.ps1 adds and removes this.
+services:
+  nuxt-mtls:
+    volumes:
+      - /dev/null:/pki/pq/license/license-signing.key:ro

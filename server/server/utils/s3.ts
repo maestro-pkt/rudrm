@@ -6,6 +6,7 @@
  * stores, doesn't do virtual-hosted-style bucket subdomains. Objects are
  * ciphertext only; keys/objects here never carry plaintext. All calls are timed.
  */
+import { secretEnv } from "./secret-env.ts";
 import {
   DeleteObjectCommand,
   GetObjectCommand,
@@ -21,7 +22,7 @@ const client = new S3Client({
   forcePathStyle: true,
   credentials: {
     accessKeyId: process.env.S3_ACCESS_KEY ?? "",
-    secretAccessKey: process.env.S3_SECRET_KEY ?? "",
+    secretAccessKey: secretEnv("S3_SECRET_KEY") ?? "",
   },
 });
 

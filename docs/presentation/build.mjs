@@ -1095,7 +1095,7 @@ startSection("Introduction");
   const ctx = newSlide(
     "CONTENT",
     "Inside the server: one network per tier",
-    "Each colour is one Docker network. A container reaches only the containers it is joined to by a line, so the front door can't reach the database. Each line says what travels on it and, below, how it is protected; an arrow points the way the information goes. Postgres and the object store refuse plaintext. The server signs in to the database as an account that can't change tables or edit the audit log, whether the key server is OpenBao or KMIP. This limits what a compromised container can reach; whoever controls the Docker host still controls everything.",
+    "Each colour is one Docker network. A container reaches only the containers it is joined to by a line, so the front door can't reach the database. Each line says what travels on it and, below, how it is protected; an arrow points the way the information goes. Postgres and the object store refuse plaintext. The server signs in to the database as an account that can't change tables or edit the audit log, whether the key server is OpenBao or KMIP. This limits what a compromised container can reach; whoever controls the Docker host still controls everything. Not drawn: Vector reaches the Docker API, for container logs, over a seventh network to a small proxy that holds the socket and allows only reads of containers and their logs. The plain-HTTP dev server starts only when asked for.",
   );
   // One colour per network, far enough apart to tell them apart in the legend.
   const NET = {
@@ -3014,7 +3014,7 @@ await screenshotSlide(
   const ctx = newSlide(
     "CONTENT",
     "How it has been tested",
-    "Testing ran against the real thing wherever it could. More than 370 API integration tests run against the live stack, each named after a row of the manual test plan. Playwright specs drive the viewer and the console in real Chrome and Edge, including the revocation and renewal checks, extension requests, and a hostile page attempting cross-site request forgery. A separate script, run by hand, takes Tier E through the real extension and the agent's protected viewer with a screen-capture check. Five scripts drive real Word and PowerPoint. The Rust agent's unit tests include a real capture-exclusion round trip on a real window. ML-KEM was shown to interoperate across three implementations: OpenSSL through Node on the server, noble in the browser, and RustCrypto in the agent. The project reviews itself against a written threat model, which records every weakness found, however small, and design limits too. It has 59 entries. All 6 rated High are fixed. Of the whole list, 37 are fixed, mitigated or reduced, 9 are accepted as documented trade-offs, 3 are partly fixed and 10 are open, 8 of them Low and 2 Medium.",
+    "Testing ran against the real thing wherever it could. More than 370 API integration tests run against the live stack, each named after a row of the manual test plan. Playwright specs drive the viewer and the console in real Chrome and Edge, including the revocation and renewal checks, extension requests, and a hostile page attempting cross-site request forgery. A separate script, run by hand, takes Tier E through the real extension and the agent's protected viewer with a screen-capture check. Five scripts drive real Word and PowerPoint. The Rust agent's unit tests include a real capture-exclusion round trip on a real window. ML-KEM was shown to interoperate across three implementations: OpenSSL through Node on the server, noble in the browser, and RustCrypto in the agent. The project reviews itself against a written threat model, which records every weakness found, however small, and design limits too. It has 68 entries. All 10 rated High are fixed. Of the whole list, 44 are fixed, mitigated or reduced, 8 are accepted as documented trade-offs, 4 are partly fixed, 1 was changed by design and 11 are open, 8 of them Low and 3 Medium.",
   );
   const stats = [
     ["370+", "API integration tests", COL.brand],
@@ -3022,7 +3022,7 @@ await screenshotSlide(
     ["5", "scripts in real Word and PowerPoint", COL.steel],
     ["120+", "Rust tests, incl. real capture exclusion", COL.night],
     ["3", "ML-KEM implementations that interoperate", COL.brand],
-    ["6 of 6", "High-severity threat-model findings fixed", COL.green],
+    ["10 of 10", "High-severity threat-model findings fixed", COL.green],
   ];
   for (let i = 0; i < stats.length; i++) {
     const x = 0.6 + (i % 3) * 4.15;

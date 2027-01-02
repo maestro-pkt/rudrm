@@ -89,7 +89,6 @@ Run the server as in [the hardware setup, steps 3 to 5](/install/production-hard
 - **Docker Compose on one host is acceptable here.** The main compose file already publishes
   only the front door (`PROXY_BIND`/`PROXY_HOST_PORT`) and OpenSearch Dashboards (loopback). Never use `docker-compose.debug.yml` in production. Use a
   production override that:
-  - stops the plain-HTTP dev server (`nuxt`);
   - sets your own passwords;
   - drops the source bind mounts;
   - runs a prebuilt image.
@@ -99,10 +98,6 @@ Run the server as in [the hardware setup, steps 3 to 5](/install/production-hard
   ```yaml
   # deploy/docker-compose.prod.yml  (docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d)
   services:
-    postgres:
-      environment: { POSTGRES_PASSWORD_FILE: /run/secrets/pg_password }
-    nuxt:
-      profiles: ["dev-only"] # don't start the plain-HTTP dev server
     nuxt-mtls:
       image: rudrm-server:1.0 # built once from server/Dockerfile + npm run build
       command: ["node", "server.mjs"]

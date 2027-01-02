@@ -22,6 +22,11 @@
 
 # -e: stop at the first command that fails. -u: an unset variable is an error.
 set -eu
+# Compose names a file for each password (NAME_FILE); it fills NAME.
+for name in OPENSEARCH_ADMIN_PASSWORD VECTOR_OPENSEARCH_PASSWORD; do
+  eval "file=\${${name}_FILE:-}"
+  [ -z "$file" ] || export "$name=$(cat "$file")"
+done
 OS=https://opensearch:9200
 OSD=http://opensearch-dashboards:5601
 AUTH="admin:${OPENSEARCH_ADMIN_PASSWORD}"

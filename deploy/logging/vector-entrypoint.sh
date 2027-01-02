@@ -20,6 +20,11 @@
 # -e: stop at the first command that fails. -u: an unset variable is an error.
 # umask 077: the files written here are readable by their owner only.
 set -eu
+# Compose names a file for each password (NAME_FILE); it fills NAME.
+for name in VECTOR_OPENSEARCH_PASSWORD AUDIT_SHIP_TOKEN; do
+  eval "file=\${${name}_FILE:-}"
+  [ -z "$file" ] || export "$name=$(cat "$file")"
+done
 umask 077
 mkdir -p /tmp/secrets
 # printf rather than echo: no newline at the end, which would become part of the password.

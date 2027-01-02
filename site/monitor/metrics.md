@@ -32,11 +32,11 @@ link) plus shipping health, which need the audit index anyway.
 ```powershell
 cd deploy
 docker compose --profile opensearch up -d
-# http://127.0.0.1:5601  admin / $env:OPENSEARCH_ADMIN_PASSWORD (default Rudrm-Dev-2026)
+# http://127.0.0.1:5601  admin / the password in opensearch_admin_password (RUDRM_SECRETS_DIR)
 # Dashboards -> "RUDRM - Server metrics"; Alerting -> the "RUDRM - ..." monitors
 
 docker compose --profile monitoring up -d   # Prometheus + Grafana + postgres-exporter
-# http://127.0.0.1:3300  admin / $env:GRAFANA_ADMIN_PASSWORD (default rudrm-dev; setup.ps1 generates one)
+# http://127.0.0.1:3300  admin / the password in grafana_admin_password (RUDRM_SECRETS_DIR)
 # Folder "RUDRM": Overview (the home dashboard), Crypto & content pipeline,
 # Security signals, Postgres. Alerting -> Alert rules shows alerts.yml firing.
 ```

@@ -10,7 +10,7 @@
 # RustFS       127.0.0.1:9000 S3 API, 127.0.0.1:9001 console (test plan P2-10)
 # Metrics      127.0.0.1:9464/metrics (the server's Prometheus-format endpoint; Vector scrapes it)
 # Prometheus   127.0.0.1:9090 (monitoring profile only; Grafana is loopback-published already)
-# OpenSearch   127.0.0.1:9200 (opensearch profile; https, admin / OPENSEARCH_ADMIN_PASSWORD)
+# OpenSearch   127.0.0.1:9200 (opensearch profile; https, admin / the opensearch_admin_password secret)
 #
 # Run by: developers, for manual checks. Compose merges this file into docker-compose.yml: each
 # service below keeps everything it has there and gains `ports`, written as host address:host

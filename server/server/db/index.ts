@@ -1,6 +1,6 @@
 /**
  * @module db/index
- * The Postgres connection: a pg Pool (DATABASE_URL) behind Drizzle, with the
+ * The Postgres connection: a pg Pool (DATABASE_URL, its password maybe from a file) behind Drizzle, with the
  * schema from db/schema.ts. Everything server-side talks to the DB through
  * `db` (utils/*, api/*); transactions passed around as the Tx type in
  * utils/audit.ts come from here. Pool size/SSL are pg defaults by design.
@@ -22,11 +22,11 @@ import {
   openbaoDatabasePassword,
   openbaoRotateDatabasePassword,
 } from "../utils/openbao.ts";
+import { databaseUrl } from "../utils/secret-env.ts";
 import * as schema from "./schema.ts";
 
-const url = process.env.DATABASE_URL
-  ? new URL(process.env.DATABASE_URL)
-  : undefined;
+const connectionString = databaseUrl();
+const url = connectionString ? new URL(connectionString) : undefined;
 const ca = process.env.DATABASE_CA
   ? readFileSync(process.env.DATABASE_CA, "utf8")
   : undefined;
@@ -128,7 +128,7 @@ const pool = new Pool(
   account
     ? { ...account, Client: OpenbaoClient as unknown as new () => PoolClient }
     : {
-        connectionString: process.env.DATABASE_URL,
+        connectionString,
         ...(ca && { ssl: { ca } }),
       },
 );

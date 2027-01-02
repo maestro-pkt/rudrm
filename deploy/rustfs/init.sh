@@ -9,6 +9,11 @@
 
 # -e: stop at the first command that fails. -u: an unset variable is an error.
 set -eu
+# Compose names a file for each password (NAME_FILE); it fills NAME.
+for name in RUSTFS_ROOT_PASSWORD S3_SECRET_KEY; do
+  eval "file=\${${name}_FILE:-}"
+  [ -z "$file" ] || export "$name=$(cat "$file")"
+done
 # rc saves its settings in the home directory, which may not be writable in this image.
 export HOME=/tmp
 

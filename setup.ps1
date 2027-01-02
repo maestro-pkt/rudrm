@@ -523,6 +523,20 @@ if ($composeVersion -notmatch '^v?(\d+)\.(\d+)' -or ([int]$Matches[1] -lt 2) -or
 }
 
 $current = Read-EnvFile $envFile
+# The passwords live one to a file in RUDRM_SECRETS_DIR, which Compose mounts. An instance from
+# before that has them in deploy/.env: they are moved out of it when the settings are written.
+$passwordNames = 'POSTGRES_PASSWORD', 'AUDIT_DB_PASSWORD', 'METRICS_DB_PASSWORD', 'APP_DB_PASSWORD', 'OPENBAO_DB_PASSWORD',
+  'RUSTFS_ROOT_PASSWORD', 'S3_SECRET_KEY', 'OPENSEARCH_ADMIN_PASSWORD', 'VECTOR_OPENSEARCH_PASSWORD', 'AUDIT_SHIP_TOKEN', 'GRAFANA_ADMIN_PASSWORD'
+$secretsSetting = "$($current['RUDRM_SECRETS_DIR'])"
+if ($secretsSetting -eq './secrets-dev') { $secretsSetting = '' }   # the published development values
+if ($secretsSetting) {
+  # Resolved by hand: Resolve-DeployPath is declared further down.
+  $from = if ([IO.Path]::IsPathRooted($secretsSetting)) { $secretsSetting } else { Join-Path $deploy $secretsSetting }
+  foreach ($name in $passwordNames) {
+    $file = Join-Path $from $name.ToLowerInvariant()
+    if ((Test-Path -LiteralPath $file) -and ($value = [IO.File]::ReadAllText($file).TrimEnd())) { $current[$name] = $value }
+  }
+}
 # Given values stand in for the ones in the file, so they are the defaults and nothing is generated over them.
 $secretSettings = 'OPENSEARCH_ADMIN_PASSWORD', 'VECTOR_OPENSEARCH_PASSWORD', 'AUDIT_SHIP_TOKEN', 'GRAFANA_ADMIN_PASSWORD'
 $plainSettings = 'DEVICE_ENROLL_CA_DIR', 'DEVICE_EK_CA_DIR', 'DEVICE_REVERIFY_DAYS', 'OPENSEARCH_DASHBOARDS_HOST_PORT', 'GRAFANA_HOST_PORT'
@@ -544,7 +558,7 @@ foreach ($name in 'PKI_DIR', 'COMPOSE_FILE', 'COMPOSE_PATH_SEPARATOR', 'COMPOSE_
   'PROXY_BIND', 'PROXY_HOST_PORT', 'GRAFANA_HOST_PORT', 'OPENSEARCH_DASHBOARDS_HOST_PORT', 'DEVICE_REQUIRE_TPM', 'DEVICE_ATTESTATION',
   'OPENSEARCH_ADMIN_PASSWORD', 'VECTOR_OPENSEARCH_PASSWORD', 'AUDIT_SHIP_TOKEN',
   'POSTGRES_PASSWORD', 'AUDIT_DB_PASSWORD', 'METRICS_DB_PASSWORD', 'RUSTFS_ROOT_PASSWORD', 'S3_SECRET_KEY', 'APP_DB_PASSWORD',
-  'OPENBAO_DB_PASSWORD', 'SERVER_DATABASE_URL', 'CLASSICAL_TRUST_DIR', 'SERVER_TLS_DIR', 'PROXY_TLS_DIR', 'PKI_URL',
+  'OPENBAO_DB_PASSWORD', 'SERVER_DATABASE_URL', 'SERVER_DATABASE_PASSWORD_FILE', 'RUDRM_SECRETS_DIR', 'CLASSICAL_TRUST_DIR', 'SERVER_TLS_DIR', 'PROXY_TLS_DIR', 'PKI_URL',
   'PKI_ROOT_SHA256', 'PKI_PORTAL_URL', 'PKI_REPO', 'DEMO_ENROLL_DOMAIN', 'DEMO_SAMPLE_OWNER', 'SAMPLE_CONTENT_BUTTON',
   'TESTKIT_DIR', 'TESTKIT_SERVER_NAME') {
   if (Test-Path "Env:$name") {
@@ -1106,7 +1120,7 @@ $settings = [ordered]@{
   PKI_UID                = $(if ($onWindows) { '1000' } else { "$(id -u)" })
   PKI_GID                = $(if ($onWindows) { '1000' } else { "$(id -g)" })
   DRM_DATA_DIR           = $dataDirSetting
-  COMPOSE_FILE           = "docker-compose.yml,docker-compose.pki-local.yml$(if ($source -eq 'pki') { ',docker-compose.trust-sync.yml' })$(if ($usesOpenbao -and $hsmMode) { ',docker-compose.hsm.yml' })"
+  COMPOSE_FILE           = "docker-compose.yml,docker-compose.pki-local.yml$(if (($(if ($env:LICENSE_SIGNER) { $env:LICENSE_SIGNER } elseif ($current['LICENSE_SIGNER']) { $current['LICENSE_SIGNER'] } else { $provider })) -ne 'file') { ',docker-compose.pki-local-keyserver.yml' })$(if ($source -eq 'pki') { ',docker-compose.trust-sync.yml' })$(if ($usesOpenbao -and $hsmMode) { ',docker-compose.hsm.yml' })"
   COMPOSE_PATH_SEPARATOR = ','
   COMPOSE_PROFILES       = ($finalProfiles + $oldKeyProfiles) -join ','
   KMS_PROVIDER           = $provider
@@ -1146,13 +1160,15 @@ foreach ($name in 'POSTGRES_PASSWORD', 'AUDIT_DB_PASSWORD', 'METRICS_DB_PASSWORD
 # With OpenBao, the server uses a limited account whose password OpenBao changes daily.
 if ($newRotator) { $settings['OPENBAO_DB_PASSWORD'] = New-Secret 32 }
 $settings['SERVER_DATABASE_URL'] = if ($provider -eq 'openbao') { 'postgresql://rudrm_app@postgres:5432/drm' } else { '' }
+# With OpenBao the server gets its database password from there, not from a file.
+$settings['SERVER_DATABASE_PASSWORD_FILE'] = if ($provider -eq 'openbao') { '' } else { '/run/secrets/app_db_password' }
 # OpenSearch takes its admin password only when its data directory is first created.
 if ($logs -and -not (Test-DataPopulated 'opensearch_data')) {
   foreach ($name in 'OPENSEARCH_ADMIN_PASSWORD', 'VECTOR_OPENSEARCH_PASSWORD', 'AUDIT_SHIP_TOKEN') {
     # OpenSearch exits on a password without all four kinds of character, and takes the stack down with it.
     $weak = $name -like '*_PASSWORD' -and $current[$name] -and
       $current[$name] -cnotmatch '^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[^A-Za-z0-9]).{8,}$'
-    if ($weak) { Write-Problem "OpenSearch would refuse $name (it needs 8 or more characters with upper case, lower case, a digit and a symbol), so a new one is generated. It is in deploy/.env." }
+    if ($weak) { Write-Problem "OpenSearch would refuse $name (it needs 8 or more characters with upper case, lower case, a digit and a symbol), so a new one is generated. It is in the secrets folder." }
     if ($weak -or -not $current[$name]) { $settings[$name] = New-Secret }
   }
 } elseif ($logs -and $current['OPENSEARCH_ADMIN_PASSWORD'] -in $null, '', 'Rudrm-Dev-2026') {
@@ -1165,9 +1181,36 @@ if ($monitoring -and -not (Test-DataPopulated 'grafana_data') -and -not $current
   Write-Problem "Grafana still has the published default admin password (rudrm-dev). Only this computer can reach it. To change it, delete the directory $(Join-Path $dataDir 'grafana_data') (this loses Grafana's own settings, not metrics: Prometheus keeps them) and run setup again."
 }
 foreach ($name in @($EnvSettings.Keys)) { if (-not $settings.Contains($name)) { $settings[$name] = $current[$name] } }
-# Before the passwords are written into it.
+
+# The password files. One with no value yet gets a random one, unless its store already took the
+# published default when it was first made. OpenBao's stays empty without OpenBao.
+if (-not $secretsSetting) { $secretsSetting = "$($keysDirSetting.TrimEnd('/', '\'))/secrets" }
+$secretsDir = Resolve-DeployPath $secretsSetting
+New-Item -ItemType Directory -Force -Path $secretsDir | Out-Null
+Protect-Private $secretsDir
+foreach ($name in $passwordNames) {
+  $value = if ($settings.Contains($name)) { $settings[$name] } else { $current[$name] }
+  if (-not $value -and $name -ne 'OPENBAO_DB_PASSWORD') {
+    $value = if ($name -eq 'OPENSEARCH_ADMIN_PASSWORD' -and (Test-DataPopulated 'opensearch_data')) { 'Rudrm-Dev-2026' }
+      elseif ($name -eq 'GRAFANA_ADMIN_PASSWORD' -and (Test-DataPopulated 'grafana_data')) { 'rudrm-dev' }
+      else { New-Secret 32 }
+  }
+  [IO.File]::WriteAllText((Join-Path $secretsDir $name.ToLowerInvariant()), "$value")
+  $settings.Remove($name)
+}
+# The folder keeps other users out. Inside it the files must be readable by the containers' own
+# users, who reach them through the mount, not through the folder.
+if (-not $onWindows) {
+  chmod 700 $secretsDir
+  foreach ($name in $passwordNames) { chmod 644 (Join-Path $secretsDir $name.ToLowerInvariant()) }
+}
+$settings['RUDRM_SECRETS_DIR'] = $secretsSetting
+
 Protect-Private $envFile
 Set-EnvFile $envFile $settings
+# Passwords from before they had files, and the scenario file's comment about them.
+$kept = [IO.File]::ReadAllLines($envFile) | Where-Object { $_ -notmatch "^\s*($($passwordNames -join '|'))=" }
+[IO.File]::WriteAllText($envFile, (($kept -join "`n") + "`n"), (New-Object Text.UTF8Encoding $false))
 Write-Host 'deploy/.env: written'
 
 # Docker makes a missing data folder as root, and these services run as other users.
@@ -1318,8 +1361,8 @@ try {
   # where changing the password costs nothing, take a generated one and start again.
   if ($LASTEXITCODE -ne 0 -and $logs -and -not (Test-DataPopulated 'opensearch_data') -and
     (docker compose logs --no-log-prefix --tail 5 opensearch 2>&1 | Select-String 'failed validation')) {
-    Write-Problem 'OpenSearch refused the admin password as too weak, so a generated one replaces it (OPENSEARCH_ADMIN_PASSWORD in deploy/.env). Starting again.'
-    Set-EnvFile $envFile @{ OPENSEARCH_ADMIN_PASSWORD = New-Secret }
+    Write-Problem "OpenSearch refused the admin password as too weak, so a generated one replaces it ($(Join-Path $secretsDir 'opensearch_admin_password')). Starting again."
+    [IO.File]::WriteAllText((Join-Path $secretsDir 'opensearch_admin_password'), (New-Secret))
     docker compose up -d
   }
   Assert-Native 'docker compose up'
@@ -1467,8 +1510,8 @@ Write-Host "   Address         $url"
 Write-Host "   Administrators  $($admins -join ', ')"
 if ($source -eq 'test') { Write-Host "   Certificates    $(Join-Path $trust 'users') ($(@($admins | ForEach-Object { "$($certNames[$_]).p12" }) -join ', '), password drm-dev)" }
 Write-Host "   Root to trust   $rootCrt"
-if ($logs) { Write-Host "   Dashboards      http://127.0.0.1:$dashboardsPort (admin / OPENSEARCH_ADMIN_PASSWORD in deploy/.env)" }
-if ($monitoring) { Write-Host "   Grafana         http://127.0.0.1:$grafanaPort (admin / GRAFANA_ADMIN_PASSWORD in deploy/.env)" }
+if ($logs) { Write-Host "   Dashboards      http://127.0.0.1:$dashboardsPort (admin / the password in $(Join-Path $secretsDir 'opensearch_admin_password'))" }
+if ($monitoring) { Write-Host "   Grafana         http://127.0.0.1:$grafanaPort (admin / the password in $(Join-Path $secretsDir 'grafana_admin_password'))" }
 Write-Host "`nWindows installer (MSI):"
 if ($msi) { Write-Host "   $($msi.FullName)" }
 elseif ($msiError) { Write-Host '   Not built: see the error at the end.' }

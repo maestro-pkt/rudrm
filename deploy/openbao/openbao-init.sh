@@ -27,6 +27,11 @@
 # -e: stop at the first command that fails. -u: an unset variable is an error.
 # umask 077: the files written here are readable by their owner only.
 set -eu
+# Compose names a file for each password (NAME_FILE); it fills NAME.
+for name in OPENBAO_DB_PASSWORD; do
+  eval "file=\${${name}_FILE:-}"
+  [ -z "$file" ] || export "$name=$(cat "$file")"
+done
 umask 077
 export BAO_ADDR=http://127.0.0.1:8202
 KEK=${OPENBAO_KEK_KEY:-rudrm-kek}

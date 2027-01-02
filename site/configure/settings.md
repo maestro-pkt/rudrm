@@ -61,7 +61,7 @@ Details, including how to move between backends, are in [Key backends](/install/
 
 ## Devices
 
-| Variable               | Default   | Meaning                                                                                                                                                                                                                                  |
+| File                   | Default   | Meaning                                                                                                                                                                                                                                  |
 | ---------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `DEVICE_REQUIRE_TPM`   | unset     | Devices with no TPM key are refused, except those an administrator approved without one. `0` allows them, for development devices that sign with PEM files (the `local*.env` files set it).                                              |
 | `DEVICE_ENROLL_CA_DIR` | unset     | Directory with the company machine-certificate CA and its CRL. A device that shows a certificate from it is admitted at once; others queue for an admin.                                                                                 |
@@ -112,31 +112,49 @@ Read only by `npm run db:seed`.
 
 ## Compose-only settings
 
-## Database and object store passwords
+## Passwords
 
-Docker Compose reads these from `deploy/.env` and won't start without them (`OPENBAO_DB_PASSWORD` only
-matters with OpenBao). In Compose they override
-`DATABASE_URL`, `S3_ACCESS_KEY` and `S3_SECRET_KEY` in `server/.env`. `setup.ps1` generates them.
+Each password is a file of its own in the folder `RUDRM_SECRETS_DIR` in `deploy/.env` names, holding
+the password and nothing else. Compose mounts the file into the services that use it
+(`/run/secrets/`), so no password is in a container's environment, which anyone who can ask Docker
+about the container reads. `setup.ps1` generates them, in `secrets/` inside the keys folder
+(`deploy/keys` by default). The `local*.env` scenarios use the published development values in
+`deploy/secrets-dev/`.
 
-| Variable               | Account                                                  | What it can reach                                                |
+By hand, make one file for each name in the tables below, lower case (`postgres_password`, and so on),
+all eleven: Compose refuses a missing one, and `openbao_db_password` stays empty without OpenBao. Keep
+the folder closed to other users of the host (`chmod 700`) and the files readable inside it
+(`chmod 644`), because several containers don't run as root. In Compose the server takes its
+`DATABASE_URL` without a password, plus `DATABASE_PASSWORD_FILE` and `S3_SECRET_KEY_FILE`, which win
+over `server/.env`.
+
+| File                   | Account                                                  | What it can reach                                                |
 | ---------------------- | -------------------------------------------------------- | ---------------------------------------------------------------- |
-| `POSTGRES_PASSWORD`    | Postgres `drm`: migrations and the unpublished dev UI    | The whole database                                               |
-| `APP_DB_PASSWORD`      | Postgres `rudrm_app`: the server, with KMIP or file keys | Reads and writes rows; can't change tables or edit the audit log |
-| `OPENBAO_DB_PASSWORD`  | Postgres `rudrm_rotator`: OpenBao only                   | Sets the server's password; reads nothing                        |
-| `AUDIT_DB_PASSWORD`    | Postgres `rudrm_audit`: the log shipper                  | Reads the audit log, and people's IDs, emails and numbers        |
-| `METRICS_DB_PASSWORD`  | Postgres `rudrm_metrics`: monitoring                     | Reads statistics, no tables                                      |
-| `RUSTFS_ROOT_PASSWORD` | RustFS `rudrm-root`: the setup job only                  | The whole object store                                           |
-| `S3_SECRET_KEY`        | RustFS `rudrm-app`: the server                           | Objects in `drm-content`                                         |
+| `postgres_password`    | Postgres `drm`: migrations and the unpublished dev UI    | The whole database                                               |
+| `app_db_password`      | Postgres `rudrm_app`: the server, with KMIP or file keys | Reads and writes rows; can't change tables or edit the audit log |
+| `openbao_db_password`  | Postgres `rudrm_rotator`: OpenBao only                   | Sets the server's password; reads nothing                        |
+| `audit_db_password`    | Postgres `rudrm_audit`: the log shipper                  | Reads the audit log, and people's IDs, emails and numbers        |
+| `metrics_db_password`  | Postgres `rudrm_metrics`: monitoring                     | Reads statistics, no tables                                      |
+| `rustfs_root_password` | RustFS `rudrm-root`: the setup job only                  | The whole object store                                           |
+| `s3_secret_key`        | RustFS `rudrm-app`: the server                           | Objects in `drm-content`                                         |
 
-To change one, edit it in `deploy/.env` (letters and digits) and run `docker compose up -d` in
-`deploy/`. It is applied to the existing data, and the server restarts.
+| Other files                  | What it signs in to                                            |
+| ---------------------------- | -------------------------------------------------------------- |
+| `opensearch_admin_password`  | OpenSearch `admin`. Taken when OpenSearch's data is first made |
+| `vector_opensearch_password` | OpenSearch `vector`, which only writes the `rudrm-*` indices   |
+| `audit_ship_token`           | The log shipper's input on Vector                              |
+| `grafana_admin_password`     | Grafana `admin`. Taken when Grafana's data is first made       |
+
+To change a database or object store password, edit its file (letters and digits) and run
+`docker compose up -d --force-recreate` in `deploy/`: Compose doesn't notice that a file changed. It
+is applied to the existing data.
 
 **With OpenBao, the server's own database password isn't in any file.** It signs in as `rudrm_app`, an
 account that reads and writes rows but can't change tables or edit the audit log. OpenBao sets a new
 password every 24 hours, and the server asks for the current one each time it opens a connection. This is
 on when `SERVER_DATABASE_URL` names an account without a password, as in `deploy/local-openbao.env`; leave it
 empty to sign in as `rudrm_app` with `APP_DB_PASSWORD`, as a KMIP setup does. New connections need OpenBao to be running, apart from a short outage while the
-password stays the same. Changing `OPENBAO_DB_PASSWORD` changes OpenBao's settings, so it needs
+password stays the same. Changing `openbao_db_password` changes OpenBao's settings, so it needs
 [`recovery.key`](/install/key-backends#openbao-s-own-keys).
 
 **Upgrading by hand** from a version without them: copy the password lines from `deploy/local.env` into

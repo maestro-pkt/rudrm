@@ -28,6 +28,11 @@
 
 # -e: stop at the first command that fails. -u: an unset variable is an error.
 set -eu
+# Compose names a file for each password (NAME_FILE); it fills NAME.
+for name in PGPASSWORD AUDIT_SHIP_TOKEN; do
+  eval "file=\${${name}_FILE:-}"
+  [ -z "$file" ] || export "$name=$(cat "$file")"
+done
 
 STATE=/state/last-id
 INTERVAL="${SHIP_INTERVAL:-2}"

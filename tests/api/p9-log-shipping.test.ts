@@ -54,7 +54,7 @@ function os(path: string, body?: unknown): any {
     "sh",
     "-c",
     'if [ -n "$1" ]; then set -- "$0" -d "$1"; else set -- "$0"; fi; ' +
-      'curl -sk -u "admin:$OPENSEARCH_INITIAL_ADMIN_PASSWORD" -H "Content-Type: application/json" "$@"',
+      'curl -sk -u "admin:$(cat /run/secrets/opensearch_admin_password)" -H "Content-Type: application/json" "$@"',
     `https://localhost:9200${path}`,
     body === undefined ? "" : JSON.stringify(body),
   ];

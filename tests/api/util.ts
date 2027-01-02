@@ -4,7 +4,9 @@
  * stack's Postgres, and the test PKI's commands. The transport and crypto are in ../lib/drm.mjs.
  */
 import { testkit } from "../lib/testkit.mjs";
+import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
+import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { expect } from "vitest";
 import { join } from "node:path";
 import {
@@ -252,16 +254,38 @@ export function machinePki(...args: string[]): string {
 }
 
 /**
- * One environment variable of a running container: how tests learn a stack's own passwords.
+ * One setting of a container: how tests learn a stack's own passwords. A password is not in the
+ * environment but in a file mounted into the container, named by NAME_FILE, so that file is copied
+ * out, which works for a one-shot container that has exited too.
  * Called by: s3RootEnv() and p9-credentials.test.ts.
  *
  * @param container - its name, from CONTAINERS.
  * @param name - the variable's.
  */
 export function containerEnv(container: string, name: string): string {
-  return execFileSync("docker", ["exec", container, "printenv", name], {
-    encoding: "utf8",
-  }).trim();
+  const env = JSON.parse(
+    execFileSync(
+      "docker",
+      ["inspect", "--format", "{{json .Config.Env}}", container],
+      { encoding: "utf8" },
+    ),
+  ) as string[];
+  const of = (key: string) =>
+    env.find((v) => v.startsWith(`${key}=`))?.slice(key.length + 1);
+  const file = of(`${name}_FILE`);
+  if (file) {
+    const dir = mkdtempSync(join(tmpdir(), "rudrm-env-"));
+    try {
+      const copy = join(dir, "value");
+      execFileSync("docker", ["cp", `${container}:${file}`, copy]);
+      return readFileSync(copy, "utf8");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  const value = of(name);
+  if (value === undefined) throw new Error(`${container} has no ${name}`);
+  return value;
 }
 
 /**

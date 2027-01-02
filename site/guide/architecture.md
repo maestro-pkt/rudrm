@@ -135,7 +135,7 @@ flowchart LR
 ```
 
 Still inside one trust boundary: whoever controls the Docker host controls all of it, Vector reads
-container logs through the Docker socket, and the traffic from Grafana to Prometheus and from
+container logs through a proxy that filters the Docker API, and the traffic from Grafana to Prometheus and from
 Prometheus to postgres-exporter is plain HTTP (statistics only).
 
 ## What every request passes through

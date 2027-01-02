@@ -15,7 +15,7 @@ server :9464 metrics ---- scrape, 30 s ----->  Vector --+      rudrm-metrics-*)
 ```powershell
 cd deploy
 docker compose --profile opensearch up -d
-# http://127.0.0.1:5601  admin / $env:OPENSEARCH_ADMIN_PASSWORD (default Rudrm-Dev-2026)
+# http://127.0.0.1:5601  admin / the password in opensearch_admin_password (RUDRM_SECRETS_DIR)
 # Dashboards -> "RUDRM - Audit & logs (OpenSearch)", "RUDRM - Usage" and "RUDRM - Server metrics"; Alerting -> the monitors
 ```
 
@@ -97,13 +97,17 @@ log stream, so OpenSearch won despite the memory.
 
 ## Dev only, change for production
 
-- **Vector reads logs through the Docker socket**, which is root on the host. In production,
+- **The Docker socket** is root on the host, so only `docker-proxy` has it. It lets Vector list
+  containers and read their details and logs, and refuses everything else
+  (`deploy/logging/docker-proxy.conf`). It cuts the environment variables from a container's
+  details, and passwords come from files, not variables. What a service prints to its log still
+  reaches Vector. In production,
   read the log files instead (Vector's `file` source) or use the platform's collector.
 - **OpenSearch uses its demo certificates and demo internal users** (Dashboards signs in as
   `kibanaserver`/`kibanaserver`). Install real certificates, change every internal password,
   put Dashboards behind your SSO (OpenID Connect or SAML in the security plugin), and point
   Vector's `tls.ca_file` at your CA rather than `verify_certificate: false`.
-- **Set your own secrets**: `OPENSEARCH_ADMIN_PASSWORD`, `VECTOR_OPENSEARCH_PASSWORD` (OpenSearch refuses one resembling the user name `vector`) and `AUDIT_SHIP_TOKEN`.
+- **Set your own secrets**: the files `opensearch_admin_password`, `vector_opensearch_password` (OpenSearch refuses one resembling the user name `vector`) and `audit_ship_token` ([Passwords](/configure/settings#passwords)).
 - **One node, no replicas.** For production, run three nodes with one replica, and take
   snapshots, or accept rebuilding from Postgres.
 - **Retention**: logs and metrics are one index per day. Metrics are deleted after 7 days

@@ -15,6 +15,7 @@ import {
   renameSync,
   rmSync,
   writeFileSync,
+  cpSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -54,8 +55,11 @@ const at = (...p: string[]) => join(dir, ...p);
  *
  * @param input - its stdin.
  */
-const run = (args: string[], input?: string) =>
-  spawnSync("docker", args, {
+const run = (args: string[], input?: string) => {
+  // The development passwords, with this test's OpenBao database password.
+  cpSync(join(DEPLOY, "secrets-dev"), at("secrets"), { recursive: true });
+  writeFileSync(at("secrets", "openbao_db_password"), dbPassword);
+  return spawnSync("docker", args, {
     encoding: "utf8",
     input,
     cwd: DEPLOY,
@@ -72,9 +76,10 @@ const run = (args: string[], input?: string) =>
       PKI_DIR: PKI_OUT,
       DRM_DATA_DIR: at("data"),
       RUDRM_KEYS_DIR: at("keys"),
-      OPENBAO_DB_PASSWORD: dbPassword,
+      RUDRM_SECRETS_DIR: at("secrets"),
     },
   });
+};
 /**
  * `docker compose` on the throwaway project, with the openbao profile.
  * Called by: start(), oldStore(), afterEach, P9-122, P9-124 and P9-126.

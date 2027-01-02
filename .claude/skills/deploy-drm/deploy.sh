@@ -16,7 +16,7 @@ case $stack in
       echo "STOPPED, nothing restarted: $((want - have)) database migration(s) not applied to drm"; exit 1
     fi
     since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-    (cd deploy && docker compose restart nuxt-mtls nuxt)
+    (cd deploy && docker compose restart nuxt-mtls)
     for ((i = 0; ; i++)); do
       # Not "| grep -q": it can end docker logs early, which pipefail counts as a failure.
       case $(docker logs --since "$since" $app 2>&1) in *"RUDRM listening"*) break ;; esac

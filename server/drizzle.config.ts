@@ -7,12 +7,13 @@
  * `db:migrate` and `db:studio`; the running server doesn't use it.
  */
 import { defineConfig } from "drizzle-kit";
+import { databaseUrl } from "./server/utils/secret-env";
 
 export default defineConfig({
   schema: "./server/db/schema.ts",
   out: "./drizzle",
   dialect: "postgresql",
   dbCredentials: {
-    url: process.env.DATABASE_URL!,
+    url: databaseUrl()!,
   },
 });

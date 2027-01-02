@@ -5,7 +5,7 @@
  *
  * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
  */
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import { CONTAINERS, REPO } from "../lib/drm.mjs";
@@ -72,23 +72,14 @@ describe.skipIf(!dockerAvailable())("P9 service accounts", () => {
     return (r.status === 0 ? r.stdout : r.stderr).trim();
   }
   /**
-   * A variable of the finished postgres-init container, which knows every role's password.
+   * A password as postgres-init, which applies them, was given it.
    * Called by: P9-119 and P9-120.
    */
-  const initEnv = (name: string) => {
-    const container = CONTAINERS.postgres.replace(
-      "-postgres-",
-      "-postgres-init-",
+  const initEnv = (name: string) =>
+    containerEnv(
+      CONTAINERS.postgres.replace("-postgres-", "-postgres-init-"),
+      name,
     );
-    const vars: string[] = JSON.parse(
-      execFileSync(
-        "docker",
-        ["inspect", container, "--format", "{{json .Config.Env}}"],
-        { encoding: "utf8" },
-      ),
-    );
-    return vars.find((v) => v.startsWith(`${name}=`))!.slice(name.length + 1);
-  };
 
   it("P9-117 the server's storage key reads its bucket and can't list, remove or reach anything else", () => {
     const read = s3(
@@ -171,6 +162,6 @@ describe.skipIf(!dockerAvailable())("P9 service accounts", () => {
       },
     );
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(/not set in deploy\/\.env/);
+    expect(r.stderr).toMatch(/set RUDRM_SECRETS_DIR in deploy\/\.env/);
   });
 });

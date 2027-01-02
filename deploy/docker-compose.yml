@@ -56,6 +56,33 @@ x-limits: &limits
   BASE_FONT_PATH:
 
 # One network per tier (threat model T-37): a container reaches only the services it shares one with.
+# The passwords, one file each in RUDRM_SECRETS_DIR, mounted as /run/secrets/<name> into the
+# services that name them. Not environment variables, which anyone who can ask Docker about a
+# container reads. setup.ps1 writes them; by hand, see site/configure/settings.md.
+secrets:
+  postgres_password:
+    file: ${RUDRM_SECRETS_DIR:?set RUDRM_SECRETS_DIR in deploy/.env - run setup.ps1, or see site/configure/settings.md}/postgres_password
+  audit_db_password:
+    file: ${RUDRM_SECRETS_DIR:?set RUDRM_SECRETS_DIR in deploy/.env - run setup.ps1, or see site/configure/settings.md}/audit_db_password
+  metrics_db_password:
+    file: ${RUDRM_SECRETS_DIR:?set RUDRM_SECRETS_DIR in deploy/.env - run setup.ps1, or see site/configure/settings.md}/metrics_db_password
+  app_db_password:
+    file: ${RUDRM_SECRETS_DIR:?set RUDRM_SECRETS_DIR in deploy/.env - run setup.ps1, or see site/configure/settings.md}/app_db_password
+  openbao_db_password:
+    file: ${RUDRM_SECRETS_DIR:?set RUDRM_SECRETS_DIR in deploy/.env - run setup.ps1, or see site/configure/settings.md}/openbao_db_password
+  rustfs_root_password:
+    file: ${RUDRM_SECRETS_DIR:?set RUDRM_SECRETS_DIR in deploy/.env - run setup.ps1, or see site/configure/settings.md}/rustfs_root_password
+  s3_secret_key:
+    file: ${RUDRM_SECRETS_DIR:?set RUDRM_SECRETS_DIR in deploy/.env - run setup.ps1, or see site/configure/settings.md}/s3_secret_key
+  opensearch_admin_password:
+    file: ${RUDRM_SECRETS_DIR:?set RUDRM_SECRETS_DIR in deploy/.env - run setup.ps1, or see site/configure/settings.md}/opensearch_admin_password
+  vector_opensearch_password:
+    file: ${RUDRM_SECRETS_DIR:?set RUDRM_SECRETS_DIR in deploy/.env - run setup.ps1, or see site/configure/settings.md}/vector_opensearch_password
+  audit_ship_token:
+    file: ${RUDRM_SECRETS_DIR:?set RUDRM_SECRETS_DIR in deploy/.env - run setup.ps1, or see site/configure/settings.md}/audit_ship_token
+  grafana_admin_password:
+    file: ${RUDRM_SECRETS_DIR:?set RUDRM_SECRETS_DIR in deploy/.env - run setup.ps1, or see site/configure/settings.md}/grafana_admin_password
+
 networks:
   front: # proxy -> server, OpenSearch Dashboards
   db: # Postgres and its clients
@@ -72,6 +99,7 @@ services:
   # The development server, for everyday work on pages and routes: plain HTTP, live reload, no client
   # certificates. nuxt-mtls below is the real one.
   nuxt:
+    secrets: [postgres_password, s3_secret_key]
     # The dev server: only with `--profile dev`. It runs as the database owner and can write all of
     # ../server, which nuxt-mtls builds from, so it must not run beside a real installation.
     profiles: ["dev"]
@@ -89,14 +117,19 @@ services:
     environment:
       <<: *limits
       # These win over server/.env, so deploy/.env is the one place the passwords live.
-      DATABASE_URL: postgresql://drm:${POSTGRES_PASSWORD}@postgres:5432/drm
+      DATABASE_URL: postgresql://drm@postgres:5432/drm
+      DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
       S3_ENDPOINT: ${S3_ENDPOINT:-https://rustfs:9000}
       # Trust for the internal links: the database (server/db/index.ts) and the object store.
       # Empty (DATABASE_CA= in deploy/.env) for an outside database with a publicly issued certificate.
       DATABASE_CA: ${DATABASE_CA-/internal-tls/db/ca.crt}
       NODE_EXTRA_CA_CERTS: /internal-tls/store/ca.crt
       S3_ACCESS_KEY: rudrm-app
-      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      S3_SECRET_KEY_FILE: /run/secrets/s3_secret_key
+      # Set, though empty or a default, so that dotenvx leaves them alone: it otherwise tries to
+      # decrypt the ones in server/.env, which fails without the maintainers' key.
+      S3_SECRET_KEY: ""
+      S3_BUCKET: ${S3_BUCKET:-drm-content}
     command:
       [
         "sh",
@@ -127,6 +160,7 @@ services:
 
   # The database: people, items' metadata, rights and the audit log. Never the content itself.
   postgres:
+    secrets: [postgres_password]
     networks: [db]
     image: postgres:17-alpine
     # TLS only from other containers (postgres/pg_hba.conf). The key is copied because Postgres wants
@@ -143,7 +177,7 @@ services:
         condition: service_completed_successfully
     environment:
       POSTGRES_USER: drm
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?not set in deploy/.env - run setup.ps1, or copy the line from deploy/local.env}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       POSTGRES_DB: drm
     # Not published: the app, migrations (`docker compose exec nuxt-mtls npm
     # run db:migrate`) and the tests (`docker exec ... psql`) use the compose
@@ -164,17 +198,25 @@ services:
   # Applies the passwords in deploy/.env to the database (the script says how). `network_mode:
   # service:postgres` shares that container's network, so 127.0.0.1 there is the database.
   postgres-init:
+    secrets:
+      [
+        postgres_password,
+        audit_db_password,
+        metrics_db_password,
+        app_db_password,
+        openbao_db_password,
+      ]
     image: postgres:17-alpine
     network_mode: service:postgres
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?not set in deploy/.env - run setup.ps1, or copy the line from deploy/local.env}
-      AUDIT_DB_PASSWORD: ${AUDIT_DB_PASSWORD:?not set in deploy/.env - run setup.ps1, or copy the line from deploy/local.env}
-      METRICS_DB_PASSWORD: ${METRICS_DB_PASSWORD:?not set in deploy/.env - run setup.ps1, or copy the line from deploy/local.env}
-      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-}
-      OPENBAO_DB_PASSWORD: ${OPENBAO_DB_PASSWORD:-}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      AUDIT_DB_PASSWORD_FILE: /run/secrets/audit_db_password
+      METRICS_DB_PASSWORD_FILE: /run/secrets/metrics_db_password
+      APP_DB_PASSWORD_FILE: /run/secrets/app_db_password
+      OPENBAO_DB_PASSWORD_FILE: /run/secrets/openbao_db_password
     volumes:
       - ./postgres/init-roles.sh:/init-roles.sh:ro
     entrypoint: ["sh", "/init-roles.sh"]
@@ -183,6 +225,7 @@ services:
   # RustFS in place of MinIO - same S3 API, so `mc` and the app's S3 client
   # work unmodified against it.
   rustfs:
+    secrets: [rustfs_root_password]
     networks: [store]
     image: rustfs/rustfs:latest
     depends_on:
@@ -196,7 +239,7 @@ services:
       RUSTFS_CONSOLE_CORS_ALLOWED_ORIGINS: "*"
       RUSTFS_TLS_PATH: /tls
       RUSTFS_ACCESS_KEY: rudrm-root
-      RUSTFS_SECRET_KEY: ${RUSTFS_ROOT_PASSWORD:?not set in deploy/.env - run setup.ps1, or copy the line from deploy/local.env}
+      RUSTFS_SECRET_KEY_FILE: /run/secrets/rustfs_root_password
     # Not published (S3 API :9000, console :9001); docker-compose.debug.yml
     # publishes both on 127.0.0.1 for the P2-10 console check.
     volumes:
@@ -219,6 +262,7 @@ services:
 
   # Bucket and the server's bucket-only key; rc is RustFS's own client.
   rustfs-init:
+    secrets: [rustfs_root_password, s3_secret_key]
     networks: [store]
     image: rustfs/rc:latest
     depends_on:
@@ -226,9 +270,9 @@ services:
         condition: service_healthy
     environment:
       RUSTFS_ROOT_USER: rudrm-root
-      RUSTFS_ROOT_PASSWORD: ${RUSTFS_ROOT_PASSWORD:?not set in deploy/.env - run setup.ps1, or copy the line from deploy/local.env}
+      RUSTFS_ROOT_PASSWORD_FILE: /run/secrets/rustfs_root_password
       S3_ACCESS_KEY: rudrm-app
-      S3_SECRET_KEY: ${S3_SECRET_KEY:?not set in deploy/.env - run setup.ps1, or copy the line from deploy/local.env}
+      S3_SECRET_KEY_FILE: /run/secrets/s3_secret_key
     volumes:
       - ${DRM_DATA_DIR:-./data}/internal_certs/store-client:/store-ca:ro
       - ./rustfs/init.sh:/init.sh:ro
@@ -241,6 +285,7 @@ services:
   # The plain `nuxt` service above stays plain HTTP for everyday UI work;
   # this one is specifically for testing/using mTLS.
   nuxt-mtls:
+    secrets: [app_db_password, s3_secret_key]
     networks: [front, db, store, keys, metrics]
     build:
       context: ../server
@@ -259,7 +304,9 @@ services:
       # With OpenBao, SERVER_DATABASE_URL names an account without a password: the server asks
       # OpenBao for it (server/db/index.ts). Otherwise (KMIP, file keys) it is APP_DB_PASSWORD's account,
       # rudrm_app either way: rows only, audit log append-only. Never the owner.
-      DATABASE_URL: ${SERVER_DATABASE_URL:-postgresql://rudrm_app:${APP_DB_PASSWORD:?not set in deploy/.env - run setup.ps1, or copy the line from deploy/local.env}@postgres:5432/drm}
+      DATABASE_URL: ${SERVER_DATABASE_URL:-postgresql://rudrm_app@postgres:5432/drm}
+      # Empty with OpenBao, which sets that password itself and hands it to the server.
+      DATABASE_PASSWORD_FILE: ${SERVER_DATABASE_PASSWORD_FILE-/run/secrets/app_db_password}
       S3_ENDPOINT: ${S3_ENDPOINT:-https://rustfs:9000}
       # Trust for the internal links: the database (server/db/index.ts) and the object store.
       # Empty (DATABASE_CA= in deploy/.env) for an outside database with a publicly issued certificate.
@@ -267,7 +314,11 @@ services:
       NODE_EXTRA_CA_CERTS: /internal-tls/store/ca.crt
       METRICS_TLS_DIR: /internal-tls/metrics
       S3_ACCESS_KEY: rudrm-app
-      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      S3_SECRET_KEY_FILE: /run/secrets/s3_secret_key
+      # Set, though empty or a default, so that dotenvx leaves them alone: it otherwise tries to
+      # decrypt the ones in server/.env, which fails without the maintainers' key.
+      S3_SECRET_KEY: ""
+      S3_BUCKET: ${S3_BUCKET:-drm-content}
       PKI_OUT: /pki
       SERVER_TLS_DIR: /tls
       CLASSICAL_PKI_DIR: /trust
@@ -362,6 +413,7 @@ services:
 
   # Applies pending migrations as the database owner:  docker compose run --rm migrate
   migrate:
+    secrets: [postgres_password]
     networks: [db]
     build:
       context: ../server
@@ -383,11 +435,13 @@ services:
         "drizzle.config.ts",
       ]
     environment:
-      DATABASE_URL: postgresql://drm:${POSTGRES_PASSWORD}@postgres:5432/drm?sslmode=verify-full&sslrootcert=/internal-tls/db/ca.crt
+      DATABASE_URL: postgresql://drm@postgres:5432/drm?sslmode=verify-full&sslrootcert=/internal-tls/db/ca.crt
+      DATABASE_PASSWORD_FILE: /run/secrets/postgres_password
     volumes:
       - ${DRM_DATA_DIR:-./data}/internal_certs/db-client:/internal-tls/db:ro
       - ../server/drizzle:/app/drizzle:ro
       - ../server/drizzle.config.ts:/app/drizzle.config.ts:ro
+      - ../server/server/utils/secret-env.ts:/app/server/utils/secret-env.ts:ro # the config imports it
     depends_on:
       postgres-init:
         condition: service_completed_successfully
@@ -403,6 +457,7 @@ services:
   # metric percentiles OpenSearch can't (Vector stores a histogram's count and sum, not its
   # buckets) and Postgres internals. The two alert sets overlap; see site/monitor/metrics.md.
   audit-shipper:
+    secrets: [audit_db_password, audit_ship_token]
     networks: [db, audit]
     # postgres:17-alpine plus curl, which checks Vector's certificate (the image's wget doesn't).
     build:
@@ -416,10 +471,10 @@ services:
       PGSSLMODE: verify-full
       PGSSLROOTCERT: /db-ca/ca.crt
       SHIP_CA: /audit-ca/ca.crt
-      PGPASSWORD: ${AUDIT_DB_PASSWORD}
+      PGPASSWORD_FILE: /run/secrets/audit_db_password
       PGDATABASE: drm
       # Shared with vector; dev default - set your own for anything shared.
-      AUDIT_SHIP_TOKEN: ${AUDIT_SHIP_TOKEN:-rudrm-dev-audit}
+      AUDIT_SHIP_TOKEN_FILE: /run/secrets/audit_ship_token
     volumes:
       - ./logging/audit-shipper.sh:/ship.sh:ro
       - ${DRM_DATA_DIR:-./data}/audit_shipper_state:/state
@@ -439,19 +494,21 @@ services:
     profiles: ["opensearch"]
     volumes:
       - ./logging/docker-proxy.conf:/etc/nginx/nginx.conf:ro
+      - ./logging/docker-proxy.js:/etc/nginx/docker-proxy.js:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
     mem_limit: 64m
     restart: unless-stopped
 
   vector:
+    secrets: [vector_opensearch_password, audit_ship_token]
     networks: [audit, metrics, search, docker]
     image: timberio/vector:0.63.0-alpine
     profiles: ["opensearch"]
     entrypoint: ["sh", "/etc/vector/entrypoint.sh"]
     environment:
       # Vector's own write-only OpenSearch user (created by opensearch-init), not admin.
-      VECTOR_OPENSEARCH_PASSWORD: ${VECTOR_OPENSEARCH_PASSWORD:-Rudrm-Ship-2026}
-      AUDIT_SHIP_TOKEN: ${AUDIT_SHIP_TOKEN:-rudrm-dev-audit}
+      VECTOR_OPENSEARCH_PASSWORD_FILE: /run/secrets/vector_opensearch_password
+      AUDIT_SHIP_TOKEN_FILE: /run/secrets/audit_ship_token
     volumes:
       - ./logging/vector.yaml:/etc/vector/vector.yaml:ro
       - ./logging/vector-entrypoint.sh:/etc/vector/entrypoint.sh:ro
@@ -469,6 +526,13 @@ services:
 
   # The searchable store for logs, metrics and a copy of the audit log. Postgres keeps the original.
   opensearch:
+    secrets: [opensearch_admin_password]
+    # Security plugin with the demo certificates. The admin password is read from its file here,
+    # not set under `environment`; OpenSearch takes it only when its data directory is first made.
+    entrypoint:
+      - sh
+      - -c
+      - export OPENSEARCH_INITIAL_ADMIN_PASSWORD="$$(cat /run/secrets/opensearch_admin_password)" && exec ./opensearch-docker-entrypoint.sh opensearch
     networks: [search]
     image: opensearchproject/opensearch:3.10.1
     profiles: ["opensearch"]
@@ -476,9 +540,6 @@ services:
       discovery.type: single-node
       bootstrap.memory_lock: "false"
       OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
-      # Security plugin with the demo certificates; the admin password must have upper and
-      # lower case, a digit and a symbol. Dev default - set your own for anything shared.
-      OPENSEARCH_INITIAL_ADMIN_PASSWORD: ${OPENSEARCH_ADMIN_PASSWORD:-Rudrm-Dev-2026}
       DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI: "true"
     volumes:
       - ${DRM_DATA_DIR:-./data}/opensearch_data:/usr/share/opensearch/data
@@ -487,7 +548,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "curl -sk -u admin:$$OPENSEARCH_INITIAL_ADMIN_PASSWORD https://localhost:9200/_cluster/health | grep -q '\"status\":\"\\(green\\|yellow\\)\"'",
+          "curl -sk -u admin:$$(cat /run/secrets/opensearch_admin_password) https://localhost:9200/_cluster/health | grep -q '\"status\":\"\\(green\\|yellow\\)\"'",
         ]
       interval: 10s
       timeout: 5s
@@ -513,13 +574,14 @@ services:
 
   # One-shot: creates the indices, Vector's user, the alerts and the dashboards (init.sh).
   opensearch-init:
+    secrets: [opensearch_admin_password, vector_opensearch_password]
     networks: [search]
     image: curlimages/curl:latest
     profiles: ["opensearch"]
     entrypoint: ["sh", "/init/init.sh"]
     environment:
-      OPENSEARCH_ADMIN_PASSWORD: ${OPENSEARCH_ADMIN_PASSWORD:-Rudrm-Dev-2026}
-      VECTOR_OPENSEARCH_PASSWORD: ${VECTOR_OPENSEARCH_PASSWORD:-Rudrm-Ship-2026}
+      OPENSEARCH_ADMIN_PASSWORD_FILE: /run/secrets/opensearch_admin_password
+      VECTOR_OPENSEARCH_PASSWORD_FILE: /run/secrets/vector_opensearch_password
     volumes:
       - ./logging/opensearch:/init:ro
     depends_on:
@@ -556,13 +618,16 @@ services:
 
   # Turns Postgres's own statistics into metrics Prometheus can read.
   postgres-exporter:
+    secrets: [metrics_db_password]
     networks: [db, monitoring]
     volumes:
       - ${DRM_DATA_DIR:-./data}/internal_certs/db-client:/db-ca:ro
     image: prometheuscommunity/postgres-exporter:latest
     profiles: ["monitoring"]
     environment:
-      DATA_SOURCE_NAME: postgresql://rudrm_metrics:${METRICS_DB_PASSWORD}@postgres:5432/drm?sslmode=verify-full&sslrootcert=/db-ca/ca.crt
+      DATA_SOURCE_URI: postgres:5432/drm?sslmode=verify-full&sslrootcert=/db-ca/ca.crt
+      DATA_SOURCE_USER: rudrm_metrics
+      DATA_SOURCE_PASS_FILE: /run/secrets/metrics_db_password
     depends_on:
       postgres-init:
         condition: service_completed_successfully
@@ -570,13 +635,13 @@ services:
 
   # The web pages for the Prometheus metrics.
   grafana:
+    secrets: [grafana_admin_password]
     networks: [monitoring]
     image: grafana/grafana:latest
     profiles: ["monitoring"]
     environment:
       GF_SECURITY_ADMIN_USER: admin
-      # Dev default; set GRAFANA_ADMIN_PASSWORD for anything shared (setup.ps1 generates one).
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-rudrm-dev}
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
@@ -769,13 +834,14 @@ services:
 
   # One-shot: initializes and configures OpenBao. It shares OpenBao's network, so 127.0.0.1 is OpenBao.
   openbao-init:
+    secrets: [openbao_db_password]
     image: ghcr.io/openbao/openbao:2.7.3
     profiles: ["openbao"]
     entrypoint: ["sh", "/openbao-init.sh"]
     network_mode: service:openbao
     user: "0" # writes to fresh data directories, which are root-owned
     environment:
-      OPENBAO_DB_PASSWORD: ${OPENBAO_DB_PASSWORD:-}
+      OPENBAO_DB_PASSWORD_FILE: /run/secrets/openbao_db_password
     volumes:
       - ./openbao/openbao-init.sh:/openbao-init.sh:ro
       - ${DRM_DATA_DIR:-./data}/openbao_certs:/certs:ro
