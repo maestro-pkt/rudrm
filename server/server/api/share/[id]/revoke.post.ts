@@ -23,17 +23,36 @@ import { reconcileContentAccess, revokeShare } from "../../../utils/revoke";
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");
-  const [share] = await db.select().from(shares).where(eq(shares.id, id)).limit(1);
-  if (!share) throw createError({ statusCode: 404, statusMessage: "not found" });
-  const [item] = await db.select().from(content).where(eq(content.id, share.contentId)).limit(1);
+  const [share] = await db
+    .select()
+    .from(shares)
+    .where(eq(shares.id, id))
+    .limit(1);
+  if (!share)
+    throw createError({ statusCode: 404, statusMessage: "not found" });
+  const [item] = await db
+    .select()
+    .from(content)
+    .where(eq(content.id, share.contentId))
+    .limit(1);
 
   const allowed =
-    share.sharedBy === caller.userId || item?.createdBy === caller.userId || (await isAdmin(caller.userId));
+    share.sharedBy === caller.userId ||
+    item?.createdBy === caller.userId ||
+    (await isAdmin(caller.userId));
   if (!allowed) {
-    throw createError({ statusCode: 403, statusMessage: "only the sharer, the content creator or an admin can revoke this share" });
+    throw createError({
+      statusCode: 403,
+      statusMessage:
+        "only the sharer, the content creator or an admin can revoke this share",
+    });
   }
 
   await revokeShare(share, caller.userId, "share revoked");
-  const { revokedLicenses, revokedShares } = await reconcileContentAccess(share.contentId, caller.userId, "share revoked");
+  const { revokedLicenses, revokedShares } = await reconcileContentAccess(
+    share.contentId,
+    caller.userId,
+    "share revoked",
+  );
   return { shareId: id, revoked: true, revokedLicenses, revokedShares };
 });

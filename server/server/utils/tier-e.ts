@@ -25,7 +25,11 @@ import { createError } from "h3";
 import { db } from "../db/index.ts";
 import { devices } from "../db/schema.ts";
 import type { AuthenticatedDevice } from "./device-auth.ts";
-import { signAttestation, verifyCompact, type AttestationPayload } from "./license-token.ts";
+import {
+  signAttestation,
+  verifyCompact,
+  type AttestationPayload,
+} from "./license-token.ts";
 
 /** Attestation token lifetime (5 minutes). */
 export const ATTESTATION_TTL_SECONDS = 300;
@@ -71,9 +75,14 @@ function refuse(message: string): never {
  * @returns the device's id and the token's id (jti).
  * @throws 403 (h3) for a missing/invalid/expired token or a device that no longer qualifies.
  */
-export async function requireDeviceAttestation(token: unknown, deviceId?: string | null) {
+export async function requireDeviceAttestation(
+  token: unknown,
+  deviceId?: string | null,
+) {
   if (!token || typeof token !== "string") {
-    refuse("tier E needs a managed device: attest with rudrm-agent and send its attestation token");
+    refuse(
+      "tier E needs a managed device: attest with rudrm-agent and send its attestation token",
+    );
   }
   let p: AttestationPayload;
   try {
@@ -82,12 +91,20 @@ export async function requireDeviceAttestation(token: unknown, deviceId?: string
     refuse("attestation token is not valid");
   }
   // Negated so that an unreadable date (NaN) counts as expired.
-  if (!(new Date(p.exp).getTime() > Date.now())) refuse("attestation token has expired; attest again");
-  if (deviceId && p.deviceId !== deviceId) refuse("this license was issued to a different device");
+  if (!(new Date(p.exp).getTime() > Date.now()))
+    refuse("attestation token has expired; attest again");
+  if (deviceId && p.deviceId !== deviceId)
+    refuse("this license was issued to a different device");
 
   // Still enrolled, active, and the same key.
-  const [device] = await db.select().from(devices).where(eq(devices.id, p.deviceId)).limit(1);
-  if (!device || device.status !== "active") refuse("attested device is not active");
-  if (device.keyFingerprint !== p.cnf["x5t#S256"]) refuse("attested device's key is no longer enrolled");
+  const [device] = await db
+    .select()
+    .from(devices)
+    .where(eq(devices.id, p.deviceId))
+    .limit(1);
+  if (!device || device.status !== "active")
+    refuse("attested device is not active");
+  if (device.keyFingerprint !== p.cnf["x5t#S256"])
+    refuse("attested device's key is no longer enrolled");
   return { deviceId: device.id, jti: p.jti };
 }

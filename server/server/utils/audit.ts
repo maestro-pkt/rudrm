@@ -31,8 +31,13 @@ export function canonicalJson(value: unknown): string {
     return `[${value.map(canonicalJson).join(",")}]`;
   }
   // An undefined field is not stored, so hashing it would make an untouched row look tampered with.
-  const keys = Object.keys(value).filter((k) => (value as Record<string, unknown>)[k] !== undefined).sort();
-  const entries = keys.map((k) => `${JSON.stringify(k)}:${canonicalJson((value as Record<string, unknown>)[k])}`);
+  const keys = Object.keys(value)
+    .filter((k) => (value as Record<string, unknown>)[k] !== undefined)
+    .sort();
+  const entries = keys.map(
+    (k) =>
+      `${JSON.stringify(k)}:${canonicalJson((value as Record<string, unknown>)[k])}`,
+  );
   return `{${entries.join(",")}}`;
 }
 
@@ -91,15 +96,25 @@ export async function appendAudit(
    * Called by: timedWrite().
    */
   const write = async (t: Tx) => {
-    await timed("audit_lock_wait", () => t.execute(sql`select pg_advisory_xact_lock(${AUDIT_LOCK_KEY})`));
+    await timed("audit_lock_wait", () =>
+      t.execute(sql`select pg_advisory_xact_lock(${AUDIT_LOCK_KEY})`),
+    );
     const [prev] = await t
       .select({ hash: auditLog.hash })
       .from(auditLog)
       .orderBy(desc(auditLog.id))
       .limit(1);
     const prevHash = prev?.hash ?? GENESIS_HASH;
-    const hash = rowHash({ eventType, actorUserId, contentId, detail, prevHash });
-    await t.insert(auditLog).values({ eventType, actorUserId, contentId, detail, prevHash, hash });
+    const hash = rowHash({
+      eventType,
+      actorUserId,
+      contentId,
+      detail,
+      prevHash,
+    });
+    await t
+      .insert(auditLog)
+      .values({ eventType, actorUserId, contentId, detail, prevHash, hash });
   };
   const timedWrite = (t: Tx) => timed("audit_append", () => write(t));
   if (tx) await timedWrite(tx);
@@ -128,7 +143,12 @@ export async function verifyAuditChain(): Promise<AuditVerifyResult> {
   let prevHash = GENESIS_HASH;
   for (const row of rows) {
     if (row.prevHash !== prevHash) {
-      return { ok: false, rowsChecked: rows.length, brokenAtId: row.id, reason: "prevHash mismatch" };
+      return {
+        ok: false,
+        rowsChecked: rows.length,
+        brokenAtId: row.id,
+        reason: "prevHash mismatch",
+      };
     }
     const expected = rowHash({
       eventType: row.eventType,
@@ -138,7 +158,12 @@ export async function verifyAuditChain(): Promise<AuditVerifyResult> {
       prevHash: row.prevHash,
     });
     if (expected !== row.hash) {
-      return { ok: false, rowsChecked: rows.length, brokenAtId: row.id, reason: "hash mismatch" };
+      return {
+        ok: false,
+        rowsChecked: rows.length,
+        brokenAtId: row.id,
+        reason: "hash mismatch",
+      };
     }
     prevHash = row.hash;
   }

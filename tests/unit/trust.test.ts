@@ -9,7 +9,11 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { issuerOf, issuers, revocationOf } from "../../server/server/utils/trust.ts";
+import {
+  issuerOf,
+  issuers,
+  revocationOf,
+} from "../../server/server/utils/trust.ts";
 import { issuerPki } from "./issuer-pki.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "rudrm-trust-"));
@@ -18,14 +22,28 @@ let pki: ReturnType<typeof issuerPki>;
  * An issuer as generations.json lists it.
  * Called by: the "trusted issuers" tests and this module, as it loads.
  */
-const entry = (id: string, role: string, state = "issuing") => ({ id, role, state, certificate: `${id}.crt`, crl: `${id}.crl` });
+const entry = (id: string, role: string, state = "issuing") => ({
+  id,
+  role,
+  state,
+  certificate: `${id}.crt`,
+  crl: `${id}.crl`,
+});
 /** Every CA that issuerPki() makes. */
-const ALL = [entry("users-a", "users"), entry("users-b", "users"), entry("services", "services")];
+const ALL = [
+  entry("users-a", "users"),
+  entry("users-b", "users"),
+  entry("services", "services"),
+];
 /**
  * Writes generations.json.
  * Called by: beforeEach and the "trusted issuers" tests.
  */
-const list = (...generations: object[]) => writeFileSync(pki.at("generations.json"), JSON.stringify({ root: "root.crt", generations }));
+const list = (...generations: object[]) =>
+  writeFileSync(
+    pki.at("generations.json"),
+    JSON.stringify({ root: "root.crt", generations }),
+  );
 /**
  * Reads the directory now, past the cache.
  * Called by: state() and the "trusted issuers" tests.
@@ -35,7 +53,8 @@ const load = () => issuers(dir, true);
  * A new certificate from `signer`.
  * Called by: the "trusted issuers" tests.
  */
-const person = (name: string, signer: string, serial: number) => new X509Certificate(pki.leaf(name, `${name}@x.test`, signer, serial).cert);
+const person = (name: string, signer: string, serial: number) =>
+  new X509Certificate(pki.leaf(name, `${name}@x.test`, signer, serial).cert);
 /**
  * What revocationOf() says of the certificate, or a falsy value when no trusted CA issued it.
  * Called by: the "trusted issuers" tests.
@@ -45,15 +64,26 @@ const state = (cert: X509Certificate) => {
   return issuer && revocationOf(issuer, cert.serialNumber, true);
 };
 
-beforeAll(() => { pki = issuerPki(dir); });
+beforeAll(() => {
+  pki = issuerPki(dir);
+});
 beforeEach(() => list(...ALL));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("trusted issuers", () => {
   it("finds which CA signed a certificate, and its role", () => {
-    expect(issuerOf(person("ann", "users-a", 100), load())).toMatchObject({ id: "users-a", role: "users" });
-    expect(issuerOf(person("ben", "users-b", 100), load())).toMatchObject({ id: "users-b", role: "users" });
-    expect(issuerOf(person("svc", "services", 100), load())).toMatchObject({ id: "services", role: "services" });
+    expect(issuerOf(person("ann", "users-a", 100), load())).toMatchObject({
+      id: "users-a",
+      role: "users",
+    });
+    expect(issuerOf(person("ben", "users-b", 100), load())).toMatchObject({
+      id: "users-b",
+      role: "users",
+    });
+    expect(issuerOf(person("svc", "services", 100), load())).toMatchObject({
+      id: "services",
+      role: "services",
+    });
   });
 
   it("knows no issuer for a CA that isn't listed, nor for one with a listed CA's name", () => {
@@ -105,12 +135,21 @@ describe("trusted issuers", () => {
     // A directory of its own: a list already loaded would be kept until it ran out.
     const other = mkdtempSync(join(tmpdir(), "rudrm-trust-old-"));
     const old = issuerPki(other);
-    writeFileSync(old.at("generations.json"), JSON.stringify({ generations: ALL }));
+    writeFileSync(
+      old.at("generations.json"),
+      JSON.stringify({ generations: ALL }),
+    );
     old.crl("users-a", [], true);
     /** state(), for a new certificate in the other directory. */
     const stateIn = (name: string, signer: string) => {
-      const cert = new X509Certificate(old.leaf(name, `${name}@x.test`, signer, 300).cert);
-      return revocationOf(issuerOf(cert, issuers(other, true))!, cert.serialNumber, true);
+      const cert = new X509Certificate(
+        old.leaf(name, `${name}@x.test`, signer, 300).cert,
+      );
+      return revocationOf(
+        issuerOf(cert, issuers(other, true))!,
+        cert.serialNumber,
+        true,
+      );
     };
     expect(stateIn("fay", "users-a")).toBe("unavailable");
     expect(stateIn("gus", "users-b")).toBe("good");

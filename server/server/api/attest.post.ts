@@ -18,8 +18,14 @@ import { defineEventHandler, readBody } from "h3";
 import { db } from "../db";
 import { devices } from "../db/schema";
 import { appendAudit } from "../utils/audit";
-import { authenticateDevice, type DeviceSignedFields } from "../utils/device-auth";
-import { ATTESTATION_TTL_SECONDS, issueAttestationToken } from "../utils/tier-e";
+import {
+  authenticateDevice,
+  type DeviceSignedFields,
+} from "../utils/device-auth";
+import {
+  ATTESTATION_TTL_SECONDS,
+  issueAttestationToken,
+} from "../utils/tier-e";
 
 /**
  * @module api/attest.post
@@ -45,8 +51,17 @@ export default defineEventHandler(async (event) => {
 
   const now = new Date();
   await db.transaction(async (tx) => {
-    await tx.update(devices).set({ lastAttestationAt: now }).where(eq(devices.id, device.id));
-    await appendAudit("device.attested", null, null, { deviceId: device.id, keyStorage }, tx);
+    await tx
+      .update(devices)
+      .set({ lastAttestationAt: now })
+      .where(eq(devices.id, device.id));
+    await appendAudit(
+      "device.attested",
+      null,
+      null,
+      { deviceId: device.id, keyStorage },
+      tx,
+    );
   });
 
   const { token, expiresAt } = await issueAttestationToken(authenticated, now);

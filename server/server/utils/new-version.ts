@@ -14,7 +14,9 @@ export function segmentKey(
   plain: Buffer,
   tile?: { left: number; top: number; width: number; height: number },
 ): string {
-  const at = tile ? `${tile.left},${tile.top},${tile.width},${tile.height}` : "";
+  const at = tile
+    ? `${tile.left},${tile.top},${tile.width},${tile.height}`
+    : "";
   return `${kind}|${at}|${createHash("sha256").update(plain).digest("base64")}`;
 }
 
@@ -28,13 +30,20 @@ export function segmentKey(
 export function matchSegments(before: string[], after: string[]): number[] {
   const out = after.map(() => -1);
   let head = 0;
-  while (head < before.length && head < after.length && before[head] === after[head]) {
+  while (
+    head < before.length &&
+    head < after.length &&
+    before[head] === after[head]
+  ) {
     out[head] = head;
     head++;
   }
   let tail = 0;
-  while (tail < before.length - head && tail < after.length - head
-      && before[before.length - 1 - tail] === after[after.length - 1 - tail]) {
+  while (
+    tail < before.length - head &&
+    tail < after.length - head &&
+    before[before.length - 1 - tail] === after[after.length - 1 - tail]
+  ) {
     out[after.length - 1 - tail] = before.length - 1 - tail;
     tail++;
   }
@@ -44,7 +53,8 @@ export function matchSegments(before: string[], after: string[]): number[] {
     if (list) list.push(i);
     else free.set(before[i]!, [i]);
   }
-  for (let i = head; i < after.length - tail; i++) out[i] = free.get(after[i]!)?.shift() ?? -1;
+  for (let i = head; i < after.length - tail; i++)
+    out[i] = free.get(after[i]!)?.shift() ?? -1;
   return out;
 }
 
@@ -53,9 +63,14 @@ export function matchSegments(before: string[], after: string[]): number[] {
  * still together and in order. Otherwise undefined, and whatever held the range loses it.
  * @param matched - matchSegments()'s answer.
  */
-export function movedRange(matched: number[], start: number, end: number): { start: number; end: number } | undefined {
+export function movedRange(
+  matched: number[],
+  start: number,
+  end: number,
+): { start: number; end: number } | undefined {
   const at = matched.indexOf(start);
   if (at < 0) return undefined;
-  for (let i = 0; i <= end - start; i++) if (matched[at + i] !== start + i) return undefined;
+  for (let i = 0; i <= end - start; i++)
+    if (matched[at + i] !== start + i) return undefined;
   return { start: at, end: at + end - start };
 }

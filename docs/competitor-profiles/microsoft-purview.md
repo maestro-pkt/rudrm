@@ -8,14 +8,14 @@
 
 ## At a Glance
 
-| Item | Observed |
-|---|---|
-| What it is | Label-based classification plus encryption (Azure Rights Management service), part of Microsoft Purview |
-| Hosting | Microsoft cloud service; AD RMS on-prem is the legacy path. Exchange on-prem needs an RMS connector to the cloud service |
-| Key ownership | Microsoft-managed (default), BYOK (Azure Key Vault), or Double Key Encryption (second key held by customer) |
-| Post-quantum claim | Not observed for Purview/RMS. Microsoft states a company-wide target of PQC by 2029 |
-| Pricing | Bundled in Microsoft 365 plans; list prices below; Purview Suite listed separately |
-| Review ratings | G2/Capterra blocked (403). Gartner Peer Insights 4.2 (26 ratings), snippet only |
+| Item               | Observed                                                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| What it is         | Label-based classification plus encryption (Azure Rights Management service), part of Microsoft Purview                  |
+| Hosting            | Microsoft cloud service; AD RMS on-prem is the legacy path. Exchange on-prem needs an RMS connector to the cloud service |
+| Key ownership      | Microsoft-managed (default), BYOK (Azure Key Vault), or Double Key Encryption (second key held by customer)              |
+| Post-quantum claim | Not observed for Purview/RMS. Microsoft states a company-wide target of PQC by 2029                                      |
+| Pricing            | Bundled in Microsoft 365 plans; list prices below; Purview Suite listed separately                                       |
+| Review ratings     | G2/Capterra blocked (403). Gartner Peer Insights 4.2 (26 ratings), snippet only                                          |
 
 ## Positioning & Messaging
 
@@ -26,6 +26,7 @@
 ## Product & Features
 
 **Observed (learn.microsoft.com):**
+
 - Sensitivity labels can apply encryption through Azure RMS: assign permissions to users or groups, set expiry and offline-access limits, add a dynamic watermark. The user who applies the label is the RM issuer and always has Full Control.
 - Usage rights include View, Edit/Save, Forward, Reply, Reply All; Comment exists in the SDK but Office does not support it. Opening content grants a use license (a certificate with rights, key and optional expiry).
 - Office for Windows can apply encrypted labels offline; other platforms need to be online to apply them. Users need not be online to open content (use license).
@@ -40,12 +41,12 @@
 
 ## Pricing
 
-| Item | Observed | Source |
-|---|---|---|
-| Microsoft 365 E3 | US$39/user/month with Teams (from 2026-07-01) | Search summary of Microsoft licensing announcement; Microsoft price page timed out. Unverified |
-| Microsoft 365 E5 | US$60/user/month with Teams | Same |
-| Purview Suite | Listed at US$4.80; unit not clear | Same, unverified |
-| Plan-to-feature mapping | Advanced features appear under E5 / Purview Suite columns in the service description | learn.microsoft.com service description (updated 2026-11-19); full matrix not extracted |
+| Item                    | Observed                                                                             | Source                                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Microsoft 365 E3        | US$39/user/month with Teams (from 2026-07-01)                                        | Search summary of Microsoft licensing announcement; Microsoft price page timed out. Unverified |
+| Microsoft 365 E5        | US$60/user/month with Teams                                                          | Same                                                                                           |
+| Purview Suite           | Listed at US$4.80; unit not clear                                                    | Same, unverified                                                                               |
+| Plan-to-feature mapping | Advanced features appear under E5 / Purview Suite columns in the service description | learn.microsoft.com service description (updated 2026-11-19); full matrix not extracted        |
 
 DKE licensing: points to the service description; exact plan not extracted. Verify before quoting.
 
@@ -60,11 +61,13 @@ Traffic, keywords, backlinks: unavailable (no SEO data source connected). Conten
 ## Strengths & Weaknesses
 
 **Strengths (evidence)**
+
 - Native in Office and Outlook; bundled with plans many buyers already own (service description).
 - Offers customer-held key (DKE) and BYOK (rights-management-tenant-key).
 - Rich rights model plus expiry and offline controls (usage-rights page).
 
 **Weaknesses (evidence, from Microsoft's own docs)**
+
 - DKE removes web viewing, coauthoring, eDiscovery, DLP and search.
 - Default key is Microsoft-managed; key export takes a paid support case.
 - External recipients are limited by authentication method.

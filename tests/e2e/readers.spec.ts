@@ -12,18 +12,30 @@ import { expect, test } from "./fixtures";
 
 /** alice's item from the text fixture (addressed to bob). */
 async function item(overrides: Record<string, unknown>) {
-  const res = await http("alice", "POST", "/api/content", fixture("text-basic.json", overrides));
+  const res = await http(
+    "alice",
+    "POST",
+    "/api/content",
+    fixture("text-basic.json", overrides),
+  );
   expect(res.status, JSON.stringify(res.data)).toBe(200);
   return res.data.id as string;
 }
 
-test("P23-20 what a reader has on screen reaches the creator's item page", async ({ as }) => {
+test("P23-20 what a reader has on screen reaches the creator's item page", async ({
+  as,
+}) => {
   const id = await item({ title: `Readers check ${Date.now()}` });
   const bob = await as("bob");
   await bob.goto(`/viewer/${id}`);
-  await expect(bob.getByText("The sender can see when you open this")).toBeVisible();
+  await expect(
+    bob.getByText("The sender can see when you open this"),
+  ).toBeVisible();
   // Three samples of 5 s make one report.
-  const report = await bob.waitForResponse((r) => r.url().endsWith(`/api/content/${id}/reading`), { timeout: 30_000 });
+  const report = await bob.waitForResponse(
+    (r) => r.url().endsWith(`/api/content/${id}/reading`),
+    { timeout: 30_000 },
+  );
   expect(report.status()).toBe(200);
 
   const alice = await as("alice");
@@ -41,16 +53,23 @@ test("P23-21 the creator releases a held item", async ({ as }) => {
   await expect(alice.getByText("Item released")).toBeVisible();
   const bob = await as("bob");
   await bob.goto(`/viewer/${id}`);
-  await expect(bob.getByText("The sender can see when you open this")).toBeVisible();
+  await expect(
+    bob.getByText("The sender can see when you open this"),
+  ).toBeVisible();
 });
 
-test("P23-31 the API description renders, and Try it out works under the CSP", async ({ as }) => {
+test("P23-31 the API description renders, and Try it out works under the CSP", async ({
+  as,
+}) => {
   const alice = await as("alice");
   const problems: string[] = [];
   alice.on("console", (m) => m.type() === "error" && problems.push(m.text()));
   await alice.goto("/api-docs");
   const operation = alice.locator("#operations-default-checkRecipients");
-  await operation.getByRole("button", { name: /recipients\/check/ }).first().click();
+  await operation
+    .getByRole("button", { name: /recipients\/check/ })
+    .first()
+    .click();
   await operation.getByRole("button", { name: "Try it out" }).click();
   await operation.locator("textarea").fill('{"emails": ["nobody@rudrm.test"]}');
   await operation.getByRole("button", { name: "Execute" }).click();

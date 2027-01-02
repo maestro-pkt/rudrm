@@ -26,7 +26,11 @@ export default defineEventHandler(async (event) => {
 
   const family = getQuery(event).family; // a document's serif or mono text; the same map for each
   const mark = await personMarkFor(license.contentId, license.userId);
-  const { woff2, charMap } = await generateSessionFont(leaseId, mark, isFontFamily(family) ? family : "sans");
+  const { woff2, charMap } = await generateSessionFont(
+    leaseId,
+    mark,
+    isFontFamily(family) ? family : "sans",
+  );
 
   return {
     fontWoff2Base64: woff2.toString("base64"),

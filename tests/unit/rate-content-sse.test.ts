@@ -15,15 +15,19 @@ vi.mock("../../server/server/utils/metrics.ts", () => ({
 }));
 // h3's createError is fine unmocked; middleware modules pull it in.
 
-const { limitsFor, take } = await import("../../server/server/middleware/rate-limit.ts");
-const { IMAGE_LIMITS, segmentImage } = await import("../../server/server/utils/segmenting.ts");
+const { limitsFor, take } =
+  await import("../../server/server/middleware/rate-limit.ts");
+const { IMAGE_LIMITS, segmentImage } =
+  await import("../../server/server/utils/segmenting.ts");
 
 describe("rate-limit limitsFor (T-16/T-31/T-32)", () => {
   it("a draft update that carries something big is charged like content", () => {
     const path = "/api/drafts/abc/updates";
     expect(limitsFor("POST", path, 2000)?.group).toBe("draft");
     expect(limitsFor("POST", path, 300 * 1024)?.group).toBe("content");
-    expect(limitsFor("POST", path, undefined)?.group, "no declared size").toBe("content");
+    expect(limitsFor("POST", path, undefined)?.group, "no declared size").toBe(
+      "content",
+    );
   });
 
   it("rights POSTs keep the shared budget; content gets its own small one", () => {
@@ -31,16 +35,24 @@ describe("rate-limit limitsFor (T-16/T-31/T-32)", () => {
     expect(limitsFor("POST", "/api/me/certs")?.group).toBe("me-certs");
     expect(limitsFor("POST", "/api/attest/nonce")?.group).toBe("attest");
     expect(limitsFor("POST", "/api/clip/redeem")?.group).toBe("clip");
-    expect(limitsFor("POST", "/api/content")).toMatchObject({ group: "content" });
+    expect(limitsFor("POST", "/api/content")).toMatchObject({
+      group: "content",
+    });
     expect(limitsFor("POST", "/api/content")?.limits.perMin).toBe(20);
     // Deleting an item revokes its licenses/shares, so it shares the revoke budget.
-    expect(limitsFor("DELETE", "/api/content/abc")).toMatchObject({ group: "revoke" });
+    expect(limitsFor("DELETE", "/api/content/abc")).toMatchObject({
+      group: "revoke",
+    });
   });
 
   it("expensive GETs are grouped (segment large, font small)", () => {
-    expect(limitsFor("GET", "/api/segment/abc")).toMatchObject({ group: "segment" });
+    expect(limitsFor("GET", "/api/segment/abc")).toMatchObject({
+      group: "segment",
+    });
     expect(limitsFor("GET", "/api/segment/abc")?.limits.burst).toBe(600);
-    expect(limitsFor("GET", "/api/lease/abc/font")).toMatchObject({ group: "font" });
+    expect(limitsFor("GET", "/api/lease/abc/font")).toMatchObject({
+      group: "font",
+    });
     expect(limitsFor("GET", "/api/lease/abc/font")?.limits.burst).toBe(10);
   });
 
@@ -99,10 +111,16 @@ describe("segmenting image caps (T-31)", () => {
     // Fixture is 1200x800 (960k pixels, 6 tiles at 512) - fine under defaults.
     const tiles = await segmentImage(img);
     expect(tiles.length).toBeGreaterThan(0);
-    await expect(segmentImage(img, 512, { maxPixels: 1000, maxTiles: 1000 })).rejects.toThrow(/pixels/);
-    await expect(segmentImage(img, 512, { maxPixels: 40_000_000, maxTiles: 2 })).rejects.toThrow(/tiles/);
+    await expect(
+      segmentImage(img, 512, { maxPixels: 1000, maxTiles: 1000 }),
+    ).rejects.toThrow(/pixels/);
+    await expect(
+      segmentImage(img, 512, { maxPixels: 40_000_000, maxTiles: 2 }),
+    ).rejects.toThrow(/tiles/);
     // 0 disables a cap.
-    await expect(segmentImage(img, 512, { maxPixels: 0, maxTiles: 2 })).rejects.toThrow(/tiles/);
+    await expect(
+      segmentImage(img, 512, { maxPixels: 0, maxTiles: 2 }),
+    ).rejects.toThrow(/tiles/);
     const ok = await segmentImage(img, 512, { maxPixels: 0, maxTiles: 0 });
     expect(ok.length).toBe(tiles.length);
   });
@@ -110,7 +128,8 @@ describe("segmenting image caps (T-31)", () => {
 
 describe("events SSE cap + glyphfont cache (T-32 pure cores)", () => {
   it("subscribe refuses past SSE_MAX_PER_USER and frees on unsubscribe", async () => {
-    const { subscribe, connectionCount, SSE_MAX_PER_USER } = await import("../../server/server/utils/events.ts");
+    const { subscribe, connectionCount, SSE_MAX_PER_USER } =
+      await import("../../server/server/utils/events.ts");
     expect(SSE_MAX_PER_USER).toBeGreaterThan(0);
     const user = `cap-user-${Math.random()}`;
     const unsubs: (() => void)[] = [];
@@ -129,11 +148,14 @@ describe("events SSE cap + glyphfont cache (T-32 pure cores)", () => {
   });
 
   it("generateSessionFont caches by seed: same promise/bytes on repeat", async () => {
-    const { generateSessionFont, seededPermutation } = await import("../../server/server/utils/glyphfont.ts");
+    const { generateSessionFont, seededPermutation } =
+      await import("../../server/server/utils/glyphfont.ts");
     // Needs the base font; on hosts without DejaVu this throws at read -
     // treat that as skip-worthy by probing the same path the module uses.
     const { existsSync } = await import("node:fs");
-    const path = process.env.BASE_FONT_PATH ?? "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
+    const path =
+      process.env.BASE_FONT_PATH ??
+      "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
     if (!existsSync(path)) {
       // Still pin the permutation core (font-independent).
       expect(seededPermutation(5, "s").length).toBe(5);

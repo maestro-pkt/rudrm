@@ -33,7 +33,8 @@ const ALLOWED = [
  * @throws when RUDRM_URL or a certificate is missing, or a file can't be read.
  */
 export function settings(env = process.env) {
-  if (!env.RUDRM_URL?.startsWith("https://")) throw new Error("set RUDRM_URL to the server's https address");
+  if (!env.RUDRM_URL?.startsWith("https://"))
+    throw new Error("set RUDRM_URL to the server's https address");
   const tls = {};
   if (env.RUDRM_P12) {
     tls.pfx = readFileSync(env.RUDRM_P12);
@@ -41,7 +42,8 @@ export function settings(env = process.env) {
   } else if (env.RUDRM_CERT) {
     tls.cert = tls.key = readFileSync(env.RUDRM_CERT);
     tls.passphrase = env.RUDRM_KEY_PASSWORD;
-  } else throw new Error("set RUDRM_P12 or RUDRM_CERT to your certificate and key");
+  } else
+    throw new Error("set RUDRM_P12 or RUDRM_CERT to your certificate and key");
   if (env.RUDRM_CA) tls.ca = readFileSync(env.RUDRM_CA);
   return { url: env.RUDRM_URL, tls };
 }
@@ -58,25 +60,51 @@ export function settings(env = process.env) {
  */
 export function api(config, method, path, body) {
   if (!ALLOWED.some(([m, re]) => m === method && re.test(path))) {
-    return Promise.reject(new Error(`${method} ${path} is not something this program does`));
+    return Promise.reject(
+      new Error(`${method} ${path} is not something this program does`),
+    );
   }
   const text = body === undefined ? undefined : JSON.stringify(body);
-  const headers = text === undefined ? {} : { "content-type": "application/json", "content-length": Buffer.byteLength(text) };
+  const headers =
+    text === undefined
+      ? {}
+      : {
+          "content-type": "application/json",
+          "content-length": Buffer.byteLength(text),
+        };
   return new Promise((resolve, reject) => {
-    const req = request(new URL(path, config.url), { ...config.tls, method, headers }, (res) => {
-      let reply = "";
-      res.setEncoding("utf8").on("data", (chunk) => (reply += chunk)).on("end", () => {
-        let data;
-        try {
-          data = JSON.parse(reply);
-        } catch {
-          return reject(new Error(`${res.statusCode}: the server didn't answer with JSON`));
-        }
-        if (res.statusCode >= 400) reject(new Error(`${res.statusCode}: ${data.statusMessage ?? "refused"}`));
-        else resolve(data);
-      });
-    });
-    req.setTimeout(120_000, () => req.destroy(new Error("the server took too long")));
+    const req = request(
+      new URL(path, config.url),
+      { ...config.tls, method, headers },
+      (res) => {
+        let reply = "";
+        res
+          .setEncoding("utf8")
+          .on("data", (chunk) => (reply += chunk))
+          .on("end", () => {
+            let data;
+            try {
+              data = JSON.parse(reply);
+            } catch {
+              return reject(
+                new Error(
+                  `${res.statusCode}: the server didn't answer with JSON`,
+                ),
+              );
+            }
+            if (res.statusCode >= 400)
+              reject(
+                new Error(
+                  `${res.statusCode}: ${data.statusMessage ?? "refused"}`,
+                ),
+              );
+            else resolve(data);
+          });
+      },
+    );
+    req.setTimeout(120_000, () =>
+      req.destroy(new Error("the server took too long")),
+    );
     req.on("error", reject).end(text);
   });
 }

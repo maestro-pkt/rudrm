@@ -1,10 +1,12 @@
-<!DOCTYPE html>
+<!doctype html>
 <!-- Host page for offscreen.js. An "offscreen document" is a hidden page that a browser
      extension can open to use web APIs its background service worker lacks. Nothing opens this
      one: it is an unused building block (see offscreen.js), and build-package.ps1 does not put
      it in the store package. -->
 <html>
-  <head><title>RUDRM offscreen decrypt</title></head>
+  <head>
+    <title>RUDRM offscreen decrypt</title>
+  </head>
   <body>
     <!-- A separate file, because extension pages may not run inline scripts. -->
     <script src="offscreen.js"></script>

@@ -34,8 +34,11 @@
   --pq-bar-muted: #3d3400;
   --pq-bar-accent: #111111;
   --pq-bar-accent-ink: #ffd400;
-  --pq-display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
-  --pq-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --pq-display:
+    "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system,
+    sans-serif;
+  --pq-sans:
+    "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 /* Dark theme: the same names, other values. The head script in nuxt.config.ts and
    ThemeToggle.vue put this class on <html>. What isn't repeated here, such as the fonts,
@@ -62,7 +65,9 @@
 
 /* Page base. The background is on html too, so it also fills the area past the end of a short
    page. */
-html { background: var(--pq-ground); }
+html {
+  background: var(--pq-ground);
+}
 body {
   margin: 0;
   color: var(--pq-ink);
@@ -73,20 +78,45 @@ body {
 
 /* The column every console page sits in (<main class="pq-page">), its headings, and text
    colors by meaning. 62ch is about 62 characters: a comfortable line to read. */
-.pq-page { max-width: 1120px; margin: 0 auto; padding: 2rem 1.5rem 4rem; }
-.pq-page h1, .pq-page h2, .pq-page h3 {
+.pq-page {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 2rem 1.5rem 4rem;
+}
+.pq-page h1,
+.pq-page h2,
+.pq-page h3 {
   font-family: var(--pq-display);
   font-weight: 800;
   letter-spacing: -0.01em;
   line-height: 1.2;
 }
-.pq-page h1 { font-size: 2rem; margin: 0 0 0.25rem; }
-.pq-page h2 { font-size: 1.35rem; margin: 2.5rem 0 0.75rem; }
-.pq-page h3 { font-size: 1.05rem; margin: 1.25rem 0 0.5rem; }
-.pq-lede { color: var(--pq-steel); max-width: 62ch; margin: 0 0 1.5rem; }
-.pq-muted { color: var(--pq-steel); }
-.pq-error { color: var(--pq-danger); }
-.pq-ok { color: var(--pq-live); }
+.pq-page h1 {
+  font-size: 2rem;
+  margin: 0 0 0.25rem;
+}
+.pq-page h2 {
+  font-size: 1.35rem;
+  margin: 2.5rem 0 0.75rem;
+}
+.pq-page h3 {
+  font-size: 1.05rem;
+  margin: 1.25rem 0 0.5rem;
+}
+.pq-lede {
+  color: var(--pq-steel);
+  max-width: 62ch;
+  margin: 0 0 1.5rem;
+}
+.pq-muted {
+  color: var(--pq-steel);
+}
+.pq-error {
+  color: var(--pq-danger);
+}
+.pq-ok {
+  color: var(--pq-live);
+}
 
 /* A section is a band of paper; no stacks of cards. */
 .pq-band {
@@ -95,16 +125,43 @@ body {
   border-radius: 6px;
   padding: 1.25rem 1.5rem;
 }
-.pq-band + .pq-band { margin-top: 1rem; }
+.pq-band + .pq-band {
+  margin-top: 1rem;
+}
 
 /* Forms. pq-grid makes as many columns of at least 14rem as fit, so it needs no breakpoints.
    pq-field is a label above its input, pq-actions a row of buttons. */
-.pq-grid { display: grid; gap: 1rem 1.5rem; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }
-.pq-field { display: flex; flex-direction: column; gap: 0.35rem; }
-.pq-field > label { font-weight: 600; font-size: 0.9rem; }
-.pq-field small { color: var(--pq-steel); }
-.pq-actions { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; margin-top: 1.25rem; }
-.pq-row-between { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
+.pq-grid {
+  display: grid;
+  gap: 1rem 1.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+}
+.pq-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.pq-field > label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.pq-field small {
+  color: var(--pq-steel);
+}
+.pq-actions {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 1.25rem;
+}
+.pq-row-between {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
 
 /* The one bold element: a round status seal next to an item's title. */
 .pq-seal {
@@ -122,32 +179,72 @@ body {
   flex: none;
 }
 /* The seal's color follows its data-state attribute, set by content/[id].vue. */
-.pq-seal[data-state="active"], .pq-seal[data-state="live"] { color: var(--pq-live); }
-.pq-seal[data-state="revoked"] { color: var(--pq-danger); }
-.pq-seal[data-state="draft"], .pq-seal[data-state="expired"] { color: var(--pq-steel); }
+.pq-seal[data-state="active"],
+.pq-seal[data-state="live"] {
+  color: var(--pq-live);
+}
+.pq-seal[data-state="revoked"] {
+  color: var(--pq-danger);
+}
+.pq-seal[data-state="draft"],
+.pq-seal[data-state="expired"] {
+  color: var(--pq-steel);
+}
 
 /* Small inline state word in tables. */
-.pq-state { font-weight: 600; }
-.pq-state[data-state="live"], .pq-state[data-state="active"], .pq-state[data-state="valid"] { color: var(--pq-live); }
-.pq-state[data-state="revoked"], .pq-state[data-state="disabled"] { color: var(--pq-danger); }
-.pq-state[data-state="expired"] { color: var(--pq-steel); }
+.pq-state {
+  font-weight: 600;
+}
+.pq-state[data-state="live"],
+.pq-state[data-state="active"],
+.pq-state[data-state="valid"] {
+  color: var(--pq-live);
+}
+.pq-state[data-state="revoked"],
+.pq-state[data-state="disabled"] {
+  color: var(--pq-danger);
+}
+.pq-state[data-state="expired"] {
+  color: var(--pq-steel);
+}
 
 /* What a list shows when it has nothing in it. */
-.pq-empty { padding: 2.5rem 1rem; text-align: center; color: var(--pq-steel); }
-.pq-empty p { margin: 0 0 1rem; }
+.pq-empty {
+  padding: 2.5rem 1rem;
+  text-align: center;
+  color: var(--pq-steel);
+}
+.pq-empty p {
+  margin: 0 0 1rem;
+}
 
 /* IDs and code in a fixed-width font, so look-alike characters can be told apart. */
-code, .pq-id { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.85em; }
+code,
+.pq-id {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.85em;
+}
 
 /* The outline for keyboard users: :focus-visible doesn't match an ordinary mouse click on a
    button. */
-:focus-visible { outline: 2px solid var(--pq-ink); outline-offset: 2px; }
+:focus-visible {
+  outline: 2px solid var(--pq-ink);
+  outline-offset: 2px;
+}
 
 /* Phones: less padding and smaller headings. */
 @media (max-width: 640px) {
-  .pq-page { padding: 1.25rem 1rem 3rem; }
-  .pq-page h1 { font-size: 1.6rem; }
-  .pq-seal { width: 3.6rem; height: 3.6rem; font-size: 0.75rem; }
+  .pq-page {
+    padding: 1.25rem 1rem 3rem;
+  }
+  .pq-page h1 {
+    font-size: 1.6rem;
+  }
+  .pq-seal {
+    width: 3.6rem;
+    height: 3.6rem;
+    font-size: 0.75rem;
+  }
 }
 
 /* How many things wait for you: on the header's links (layouts/default.vue) and on a tab. */

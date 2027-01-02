@@ -46,6 +46,7 @@ None of this changes what works today.
 
    Build the [MSI](/install/msi-build) with `-CaBundle both.pem`. The new agent takes the newest
    certificate the server signs a person in with: the old one until the switch, the new one after.
+
 4. **Invite everyone in the certificate portal.** They import their `.p12` beside their old
    certificate, and keep picking the old one until the switch. Download each person's `.crt`.
 5. **Issue the server's certificates** on the PKI's machine, and copy them to the RUDRM host as
@@ -71,6 +72,7 @@ Allow an hour, and tell people. Run these in the checkout that serves the instan
 
    Copy the data folder and the keys as in [Backup and restore](/maintain/backup). This copy is the
    way back.
+
 2. **Take the new version** (`git pull`, or check out its tag).
 
    ::: danger
@@ -94,6 +96,7 @@ Allow an hour, and tell people. Run these in the checkout that serves the instan
 
    Keep any other files your `COMPOSE_FILE` already lists, and add `docker-compose.trust-sync.yml`
    to them.
+
 4. **Start it and migrate:**
 
    ```sh

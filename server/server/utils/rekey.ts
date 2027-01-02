@@ -22,7 +22,9 @@ export type Move = { issuer: string; moved: number; waiting: string[] };
  * @param cas - the trust directory's issuers.
  */
 export function outgoing(issuer: string, cas: Ca[]): boolean {
-  return cas.some((ca) => ca.id === issuer && ca.role === "users" && ca.state === "retiring");
+  return cas.some(
+    (ca) => ca.id === issuer && ca.role === "users" && ca.state === "retiring",
+  );
 }
 
 /**
@@ -31,11 +33,26 @@ export function outgoing(issuer: string, cas: Ca[]): boolean {
  * @param people - each with the issuers of the certificates they can sign in with here.
  * @param cas - the trust directory's issuers.
  */
-export function movement(people: { email: string; issuers: string[] }[], cas: Ca[]): Move[] {
-  const current = new Set(cas.filter((ca) => ca.role === "users" && ca.state === "issuing").map((ca) => ca.id));
-  return cas.filter((ca) => outgoing(ca.id, cas)).map(({ id }) => {
-    const holders = people.filter((person) => person.issuers.includes(id));
-    const waiting = holders.filter((person) => !person.issuers.some((issuer) => current.has(issuer)));
-    return { issuer: id, moved: holders.length - waiting.length, waiting: waiting.map((person) => person.email).sort() };
-  });
+export function movement(
+  people: { email: string; issuers: string[] }[],
+  cas: Ca[],
+): Move[] {
+  const current = new Set(
+    cas
+      .filter((ca) => ca.role === "users" && ca.state === "issuing")
+      .map((ca) => ca.id),
+  );
+  return cas
+    .filter((ca) => outgoing(ca.id, cas))
+    .map(({ id }) => {
+      const holders = people.filter((person) => person.issuers.includes(id));
+      const waiting = holders.filter(
+        (person) => !person.issuers.some((issuer) => current.has(issuer)),
+      );
+      return {
+        issuer: id,
+        moved: holders.length - waiting.length,
+        waiting: waiting.map((person) => person.email).sort(),
+      };
+    });
 }

@@ -2,10 +2,10 @@
 
 CI is `.forgejo/workflows/ci.yml` and runs on every push, on two self-hosted runners:
 
-| Label | Runner | Runs |
-|---|---|---|
-| `ubuntu-latest` | Container with its own Docker daemon | unit + coverage, API, browser tests; builds the test PKI for the Windows job |
-| `windows-latest` | Windows 11 VM | `cargo test`, Office tests and smoke checks; the MSI on manual dispatch |
+| Label            | Runner                               | Runs                                                                         |
+| ---------------- | ------------------------------------ | ---------------------------------------------------------------------------- |
+| `ubuntu-latest`  | Container with its own Docker daemon | unit + coverage, API, browser tests; builds the test PKI for the Windows job |
+| `windows-latest` | Windows 11 VM                        | `cargo test`, Office tests and smoke checks; the MSI on manual dispatch      |
 
 Their configuration is in the home server's Compose repo (`docker2`), not here: `compose/apps/forgejo-runner.yml`,
 `compose/apps/windows-runner.yml`, `config/forgejo-runner/`, `config/windows-runner/` and `scripts/forgejo-runners.sh`.

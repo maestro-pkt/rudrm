@@ -33,7 +33,11 @@ function signMlDsa87Untimed(privateKey: KeyObject, data: Buffer): Buffer {
  * ML-DSA-87 verify (digest null).
  * Called by: verifyMlDsa87().
  */
-function verifyMlDsa87Untimed(publicKey: KeyObject, data: Buffer, signature: Buffer): boolean {
+function verifyMlDsa87Untimed(
+  publicKey: KeyObject,
+  data: Buffer,
+  signature: Buffer,
+): boolean {
   // node:crypto verifies with whatever key it is given; an older, weaker parameter set must not pass.
   if (publicKey.asymmetricKeyType !== "ml-dsa-87") return false;
   return verify(null, data, publicKey, signature);
@@ -77,7 +81,8 @@ export interface MlKemJwk {
  */
 export function importMlKem1024PublicKeyJwk(jwk: MlKemJwk): KeyObject {
   const key = createPublicKey({ key: jwk, format: "jwk" });
-  if (key.asymmetricKeyType !== "ml-kem-1024") throw new Error("not an ML-KEM-1024 key");
+  if (key.asymmetricKeyType !== "ml-kem-1024")
+    throw new Error("not an ML-KEM-1024 key");
   return key;
 }
 
@@ -91,7 +96,10 @@ function encapsulateMlKem1024Untimed(clientPublicKey: KeyObject): {
   ciphertext: Buffer;
 } {
   const { sharedKey, ciphertext } = encapsulate(clientPublicKey);
-  return { sharedKey: Buffer.from(sharedKey), ciphertext: Buffer.from(ciphertext) };
+  return {
+    sharedKey: Buffer.from(sharedKey),
+    ciphertext: Buffer.from(ciphertext),
+  };
 }
 
 /**
@@ -101,7 +109,10 @@ function encapsulateMlKem1024Untimed(clientPublicKey: KeyObject): {
  * @param ciphertext - the encapsulation ciphertext from the lease response.
  * @returns the shared secret.
  */
-export function decapsulateMlKem1024(privateKey: KeyObject, ciphertext: Buffer): Buffer {
+export function decapsulateMlKem1024(
+  privateKey: KeyObject,
+  ciphertext: Buffer,
+): Buffer {
   return Buffer.from(decapsulate(privateKey, ciphertext));
 }
 
@@ -125,18 +136,24 @@ export function deriveLeaseWrapKey(sharedKey: Buffer, info: Buffer): Buffer {
  * ML-DSA-87 sign, timed (see signMlDsa87Untimed).
  * Called by: the file signer that load() makes in utils/license-signer.ts.
  */
-export const signMlDsa87 = (...args: Parameters<typeof signMlDsa87Untimed>): ReturnType<typeof signMlDsa87Untimed> =>
+export const signMlDsa87 = (
+  ...args: Parameters<typeof signMlDsa87Untimed>
+): ReturnType<typeof signMlDsa87Untimed> =>
   timed("mldsa_sign", () => signMlDsa87Untimed(...args));
 /**
  * ML-DSA-87 verify, timed.
  * Called by: utils/license-signer.ts, utils/license-token.ts, authenticateDevice() and
  * handleEnroll().
  */
-export const verifyMlDsa87 = (...args: Parameters<typeof verifyMlDsa87Untimed>): ReturnType<typeof verifyMlDsa87Untimed> =>
+export const verifyMlDsa87 = (
+  ...args: Parameters<typeof verifyMlDsa87Untimed>
+): ReturnType<typeof verifyMlDsa87Untimed> =>
   timed("mldsa_verify", () => verifyMlDsa87Untimed(...args));
 /**
  * ML-KEM-1024 encapsulation, timed.
  * Called by: issueLease() in utils/lease-core.ts.
  */
-export const encapsulateMlKem1024 = (...args: Parameters<typeof encapsulateMlKem1024Untimed>): ReturnType<typeof encapsulateMlKem1024Untimed> =>
+export const encapsulateMlKem1024 = (
+  ...args: Parameters<typeof encapsulateMlKem1024Untimed>
+): ReturnType<typeof encapsulateMlKem1024Untimed> =>
   timed("mlkem_encapsulate", () => encapsulateMlKem1024Untimed(...args));

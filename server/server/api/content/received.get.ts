@@ -12,7 +12,10 @@ import { content, contentRecipients, users } from "../../db/schema";
 import { layersKeptUntil } from "../../utils/annotations";
 import { requireUser } from "../../utils/auth";
 import { pageParams } from "../../utils/paging";
-import { approvedExtensionsFor, latestRequestsBy } from "../../utils/extensions";
+import {
+  approvedExtensionsFor,
+  latestRequestsBy,
+} from "../../utils/extensions";
 import { unopenedContentIds } from "../../utils/unopened";
 
 /**
@@ -31,7 +34,10 @@ export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const { limit, offset } = pageParams(event);
   // A held item isn't theirs to see until it is released.
-  const mine = and(eq(contentRecipients.userId, caller.userId), ne(content.status, "draft"));
+  const mine = and(
+    eq(contentRecipients.userId, caller.userId),
+    ne(content.status, "draft"),
+  );
   const creator = alias(users, "creator");
   const rows = await db
     .select({
@@ -56,29 +62,43 @@ export default defineEventHandler(async (event) => {
 
   // An approved extension request moves this person's end past the item's
   // (utils/extensions.ts); the latest request lets the inbox show "asked".
-  const ext = await approvedExtensionsFor(caller.userId, rows.map((r) => r.contentId));
+  const ext = await approvedExtensionsFor(
+    caller.userId,
+    rows.map((r) => r.contentId),
+  );
   const { byContent } = await latestRequestsBy(caller.userId);
-  const kept = await layersKeptUntil(caller.userId, rows.map((r) => r.contentId));
+  const kept = await layersKeptUntil(
+    caller.userId,
+    rows.map((r) => r.contentId),
+  );
   const unopened = await unopenedContentIds(caller.userId);
   const now = new Date();
   const page = rows.map(({ contentStatus, ...r }) => {
     const extendedUntil = ext.get(r.contentId);
-    const end = extendedUntil && extendedUntil > r.notAfter ? extendedUntil : r.notAfter;
+    const end =
+      extendedUntil && extendedUntil > r.notAfter ? extendedUntil : r.notAfter;
     const req = byContent.get(r.contentId);
     const closed = contentStatus === "active" && now > end;
     return {
       ...r,
       unopened: unopened.has(r.contentId),
       canRequestExtension: closed && req?.status !== "pending",
-      extendedUntil: extendedUntil && extendedUntil > r.notAfter ? extendedUntil : null,
+      extendedUntil:
+        extendedUntil && extendedUntil > r.notAfter ? extendedUntil : null,
       annotationsKeptUntil: kept.get(r.contentId) ?? null,
-      extensionRequest: req ? { id: req.id, status: req.status, createdAt: req.createdAt } : null,
+      extensionRequest: req
+        ? { id: req.id, status: req.status, createdAt: req.createdAt }
+        : null,
       status:
-        contentStatus === "revoked" ? "revoked"
-        : contentStatus !== "active" ? "draft"
-        : now < r.notBefore ? "not yet"
-        : now > end ? "closed"
-        : "active",
+        contentStatus === "revoked"
+          ? "revoked"
+          : contentStatus !== "active"
+            ? "draft"
+            : now < r.notBefore
+              ? "not yet"
+              : now > end
+                ? "closed"
+                : "active",
     };
   });
   const total = (

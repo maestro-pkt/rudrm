@@ -23,7 +23,7 @@ on:
     inputs:
       msi_version:
         description: Version of the MSI the Windows job builds (x.y.z)
-        default: '0.9.0'
+        default: "0.9.0"
 
 jobs:
   # Everything that runs on Linux: unit tests, then API and browser tests against a real stack.
@@ -38,6 +38,10 @@ jobs:
           node --version
           docker --version
           cargo --version || echo "cargo not installed (rust job is separate)"
+      - name: Formatting (oxfmt)
+        run: |
+          npm install --ignore-scripts=false
+          npm run format:check
       - name: Server types (the tests load server/.nuxt/tsconfig.json)
         working-directory: server
         run: |
@@ -73,7 +77,7 @@ jobs:
         working-directory: tests
         # Also records which lines of the browser app the specs run (tests/lib/browser-coverage.ts).
         env:
-          BROWSER_COVERAGE: '1'
+          BROWSER_COVERAGE: "1"
         run: npm run test:e2e
       # Server integration coverage: flush the test server's V8 coverage
       # (deploy/ci/coverage-shim.cjs makes it exit normally on SIGTERM), then

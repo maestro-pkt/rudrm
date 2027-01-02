@@ -22,10 +22,18 @@ import { issuers } from "../../utils/trust";
  */
 export default defineEventHandler(async (event) => {
   await requireAdmin(event);
-  const people = await db.select({ id: users.id, email: users.email }).from(users).where(eq(users.status, "active"));
-  const usable = (await db.select().from(certs)).filter((c) => c.ownerType === "user" && certState(c) === "valid");
+  const people = await db
+    .select({ id: users.id, email: users.email })
+    .from(users)
+    .where(eq(users.status, "active"));
+  const usable = (await db.select().from(certs)).filter(
+    (c) => c.ownerType === "user" && certState(c) === "valid",
+  );
   return movement(
-    people.map((p) => ({ email: p.email, issuers: usable.filter((c) => c.ownerId === p.id).map((c) => c.issuer) })),
+    people.map((p) => ({
+      email: p.email,
+      issuers: usable.filter((c) => c.ownerId === p.id).map((c) => c.issuer),
+    })),
     issuers(),
   );
 });

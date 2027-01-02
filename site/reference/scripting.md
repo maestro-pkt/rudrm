@@ -4,11 +4,11 @@ Your own scripts and editors can send content into RUDRM and see who has read it
 
 The routes are described in OpenAPI 3.1 at `GET /api/openapi.json`; open `/api-docs` on your server to read and try them. Working examples are in `examples/integration/`:
 
-| Script | Does |
-|---|---|
-| `send.py` | Sends a text file, held, to one person. |
-| `readers.mjs` | Lists your items and who has read each. |
-| `check.sh` | Asks whether people can be sent content. |
+| Script        | Does                                     |
+| ------------- | ---------------------------------------- |
+| `send.py`     | Sends a text file, held, to one person.  |
+| `readers.mjs` | Lists your items and who has read each.  |
+| `check.sh`    | Asks whether people can be sent content. |
 
 ## What your tools need
 

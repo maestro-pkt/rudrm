@@ -4,7 +4,7 @@
 
 The source is kept at <https://github.com/maestro-pkt/rudrm>.
 
-**RUDRM** (*roo dee-ar-em*: say RU as "roo"): **R**easonable **U**se **D**igital **R**ights **M**anagement.
+**RUDRM** (_roo dee-ar-em_: say RU as "roo"): **R**easonable **U**se **D**igital **R**ights **M**anagement.
 
 RUDRM lets the person who writes something decide who may read it, for how long, and whether they may
 share, copy or print it, and lets readers ask for more time, share a part, clip, or ask to print
@@ -50,11 +50,11 @@ What RUDRM is built from: the [software bill of materials](site/security/sbom.md
 
 ## Two levels of protection
 
-| | Tier D (deterrence) | Tier E (enforced) |
-|---|---|---|
-| Reader needs | Chrome or Edge, nothing installed | A Windows machine with the RUDRM agent |
-| Protection | Watermarks, copy blocking, scrambled text | The same, plus a window that screen capture cannot see |
-| Limit | Cannot stop a screenshot | Cannot stop a camera |
+|              | Tier D (deterrence)                       | Tier E (enforced)                                      |
+| ------------ | ----------------------------------------- | ------------------------------------------------------ |
+| Reader needs | Chrome or Edge, nothing installed         | A Windows machine with the RUDRM agent                 |
+| Protection   | Watermarks, copy blocking, scrambled text | The same, plus a window that screen capture cannot see |
+| Limit        | Cannot stop a screenshot                  | Cannot stop a camera                                   |
 
 ## Quick start
 
@@ -140,24 +140,24 @@ its certificates from a running RUDRM PKI (`setup.ps1` asks for its address and 
 
 ### Other setups
 
-| Setup | Guide |
-|---|---|
-| Developing RUDRM and the RUDRM PKI together | [setup-dev.md](setup-dev.md) |
-| A public demo with one-week certificates | [setup-demo.md](setup-demo.md) |
+| Setup                                       | Guide                          |
+| ------------------------------------------- | ------------------------------ |
+| Developing RUDRM and the RUDRM PKI together | [setup-dev.md](setup-dev.md)   |
+| A public demo with one-week certificates    | [setup-demo.md](setup-demo.md) |
 | Production with your organization's own PKI | [setup-prod.md](setup-prod.md) |
 
 ## Documentation
 
-| I want to | Read |
-|---|---|
-| Understand how it fits together | [Architecture](site/guide/architecture.md) |
-| See each exchange step by step | [Message flows](site/guide/message-flows.md) |
-| Call the API | [HTTP API reference](site/reference/api.md) |
-| Install it | [Quick start](site/install/quick-start.md), [Windows installer](site/install/windows-msi.md) |
-| Change settings, add people | [Settings](site/configure/settings.md), [People](site/configure/people.md) |
-| Run and fix it | [Day to day](site/run/day-to-day.md), [Troubleshooting](site/maintain/troubleshooting.md) |
-| Judge its security | [Threat model](site/security/threat-model.md), [Honest limits](site/guide/limits.md) |
-| Test it | [Automated tests](site/verify/automated-tests.md), [Test plan](site/verify/test-plan.md) |
+| I want to                       | Read                                                                                         |
+| ------------------------------- | -------------------------------------------------------------------------------------------- |
+| Understand how it fits together | [Architecture](site/guide/architecture.md)                                                   |
+| See each exchange step by step  | [Message flows](site/guide/message-flows.md)                                                 |
+| Call the API                    | [HTTP API reference](site/reference/api.md)                                                  |
+| Install it                      | [Quick start](site/install/quick-start.md), [Windows installer](site/install/windows-msi.md) |
+| Change settings, add people     | [Settings](site/configure/settings.md), [People](site/configure/people.md)                   |
+| Run and fix it                  | [Day to day](site/run/day-to-day.md), [Troubleshooting](site/maintain/troubleshooting.md)    |
+| Judge its security              | [Threat model](site/security/threat-model.md), [Honest limits](site/guide/limits.md)         |
+| Test it                         | [Automated tests](site/verify/automated-tests.md), [Test plan](site/verify/test-plan.md)     |
 
 To browse these as a website:
 

@@ -36,7 +36,9 @@ const PKI_OUT = process.env.PKI_OUT ?? join(process.cwd(), "..", "pki", "out");
  * Called by: load().
  */
 export function licenseSignerProvider(): KmsProvider {
-  return process.env.LICENSE_SIGNER ? parseProvider(process.env.LICENSE_SIGNER, "LICENSE_SIGNER") : kmsProvider();
+  return process.env.LICENSE_SIGNER
+    ? parseProvider(process.env.LICENSE_SIGNER, "LICENSE_SIGNER")
+    : kmsProvider();
 }
 
 /** The loaded signer: certificate PEM, verify key, and the (async) signing function. */
@@ -57,21 +59,47 @@ let signer: Signer | undefined;
 function load(): Signer {
   const provider = licenseSignerProvider();
   if (provider !== "file") {
-    const certPath = process.env.LICENSE_SIGNING_CERT
-      || (provider === "kmip" ? process.env.KMIP_LICENSE_CERT : process.env.OPENBAO_LICENSE_CERT);
-    if (!certPath) throw new Error(`the ${provider} license signer needs LICENSE_SIGNING_CERT (or ${provider === "kmip" ? "KMIP" : "OPENBAO"}_LICENSE_CERT)`);
+    const certPath =
+      process.env.LICENSE_SIGNING_CERT ||
+      (provider === "kmip"
+        ? process.env.KMIP_LICENSE_CERT
+        : process.env.OPENBAO_LICENSE_CERT);
+    if (!certPath)
+      throw new Error(
+        `the ${provider} license signer needs LICENSE_SIGNING_CERT (or ${provider === "kmip" ? "KMIP" : "OPENBAO"}_LICENSE_CERT)`,
+      );
     const certPem = readFileSync(certPath, "utf8");
     // Each branch reads its key name once, now, so a bad setting fails at load and not at the
     // first signature.
-    const sign = provider === "kmip"
-      ? ((keyId) => (data: Buffer) => timed("mldsa_sign", () => kmipSign(keyId, data)))(process.env.KMIP_LICENSE_KEY_ID || "rudrm-license-87")
-      : ((key) => (data: Buffer) => timed("mldsa_sign", () => openbaoSign(key, data)))(
-          checkKeyName(process.env.OPENBAO_LICENSE_KEY || "rudrm-license-87", "OPENBAO_LICENSE_KEY"));
+    const sign =
+      provider === "kmip"
+        ? (
+            (keyId) => (data: Buffer) =>
+              timed("mldsa_sign", () => kmipSign(keyId, data))
+          )(process.env.KMIP_LICENSE_KEY_ID || "rudrm-license-87")
+        : (
+            (key) => (data: Buffer) =>
+              timed("mldsa_sign", () => openbaoSign(key, data))
+          )(
+            checkKeyName(
+              process.env.OPENBAO_LICENSE_KEY || "rudrm-license-87",
+              "OPENBAO_LICENSE_KEY",
+            ),
+          );
     return { certPem, publicKey: new X509Certificate(certPem).publicKey, sign };
   }
-  const certPem = readFileSync(join(PKI_OUT, "pq", "license", "license-signing.crt"), "utf8");
-  const privateKey = createPrivateKey(readFileSync(join(PKI_OUT, "pq", "license", "license-signing.key")));
-  return { certPem, publicKey: new X509Certificate(certPem).publicKey, sign: async (data) => signMlDsa87(privateKey, data) };
+  const certPem = readFileSync(
+    join(PKI_OUT, "pq", "license", "license-signing.crt"),
+    "utf8",
+  );
+  const privateKey = createPrivateKey(
+    readFileSync(join(PKI_OUT, "pq", "license", "license-signing.key")),
+  );
+  return {
+    certPem,
+    publicKey: new X509Certificate(certPem).publicKey,
+    sign: async (data) => signMlDsa87(privateKey, data),
+  };
 }
 
 /**
@@ -82,7 +110,9 @@ function get(): Signer {
   if (!signer) {
     const loaded = load();
     if (loaded.publicKey.asymmetricKeyType !== "ml-dsa-87") {
-      throw new Error("the license-signing certificate must hold an ML-DSA-87 key; re-issue it (site/maintain/upgrade.md)");
+      throw new Error(
+        "the license-signing certificate must hold an ML-DSA-87 key; re-issue it (site/maintain/upgrade.md)",
+      );
     }
     signer = loaded;
   }
@@ -119,7 +149,9 @@ export async function signWithLicenseKey(data: Buffer): Promise<Buffer> {
   const s = get();
   const sig = await s.sign(data);
   if (!verifyMlDsa87(s.publicKey, data, sig)) {
-    throw new Error("the license-signing key doesn't match its certificate (LICENSE_SIGNING_CERT)");
+    throw new Error(
+      "the license-signing key doesn't match its certificate (LICENSE_SIGNING_CERT)",
+    );
   }
   return sig;
 }

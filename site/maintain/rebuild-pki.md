@@ -14,6 +14,7 @@ This applies to the **test PKI** only. Rebuilding it makes every certificate, fi
    ```
 
    (The same commands as [Build the test PKI](/install/pki#the-test-pki).)
+
 2. **Remove the old certs** from the browser store. They have identical names, so the old and
    new ones are easy to confuse:
 
@@ -39,9 +40,10 @@ This applies to the **test PKI** only. Rebuilding it makes every certificate, fi
 
    This leaves the old private keys behind in NSS. They're harmless without their certs, and
    `certutil -d "$nss" -K` lists them if you want to remove them with `certutil -F -k <id>`.
-   If you added the root to the Linux *system* store, remove that file from
+   If you added the root to the Linux _system_ store, remove that file from
    `/usr/local/share/ca-certificates/` (or `/etc/pki/ca-trust/source/anchors/`) and re-run
    `update-ca-certificates --fresh` / `update-ca-trust`.
+
 3. **Re-import** the root and the `.p12` files ([Use a certificate](/install/pki-clients), steps 2 and 3), then fully restart the browser.
 4. **Re-seed** (`docker compose exec nuxt-mtls npm run db:seed`). Fingerprints changed.
 5. **Restart the front door, the server and the OCSP responder**:

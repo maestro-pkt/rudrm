@@ -65,10 +65,23 @@ export interface AuthenticatedDevice {
  * @param signature - the claimed signature (non-strings are refused).
  * @returns whether it verifies; false for a missing or malformed signature.
  */
-function tpmSignatureVerifies(spkiDerBase64: string, data: Buffer, signature: unknown): boolean {
+function tpmSignatureVerifies(
+  spkiDerBase64: string,
+  data: Buffer,
+  signature: unknown,
+): boolean {
   if (typeof signature !== "string") return false;
-  const key = createPublicKey({ key: Buffer.from(spkiDerBase64, "base64"), format: "der", type: "spki" });
-  return verify("sha256", data, { key, dsaEncoding: "ieee-p1363" }, Buffer.from(signature, "base64"));
+  const key = createPublicKey({
+    key: Buffer.from(spkiDerBase64, "base64"),
+    format: "der",
+    type: "spki",
+  });
+  return verify(
+    "sha256",
+    data,
+    { key, dsaEncoding: "ieee-p1363" },
+    Buffer.from(signature, "base64"),
+  );
 }
 
 /**
@@ -99,8 +112,14 @@ export function purposeDigest(value: string): string {
  * @param b - the lease fields being bound into the signature.
  * @returns the purpose digest.
  */
-export function leaseRequestDigest(b: { clientKemPub: { pub: string }; segmentIds: string[]; previousLeaseId?: string }): string {
-  return purposeDigest(`${b.clientKemPub.pub}\n${b.segmentIds.join(",")}\n${b.previousLeaseId ?? ""}`);
+export function leaseRequestDigest(b: {
+  clientKemPub: { pub: string };
+  segmentIds: string[];
+  previousLeaseId?: string;
+}): string {
+  return purposeDigest(
+    `${b.clientKemPub.pub}\n${b.segmentIds.join(",")}\n${b.previousLeaseId ?? ""}`,
+  );
 }
 
 /**
@@ -110,7 +129,9 @@ export function leaseRequestDigest(b: { clientKemPub: { pub: string }; segmentId
  * @param b - licenseId plus the leaseRequestDigest fields.
  * @returns the tier-e-lease purpose string.
  */
-export function tierELeasePurpose(b: Parameters<typeof leaseRequestDigest>[0] & { licenseId: string }): string {
+export function tierELeasePurpose(
+  b: Parameters<typeof leaseRequestDigest>[0] & { licenseId: string },
+): string {
   return `tier-e-lease\n${b.licenseId}\n${leaseRequestDigest(b)}`;
 }
 
@@ -126,11 +147,21 @@ const BOOT_PCRS = "0,2,4,7,11,12,13,14";
  * @returns the verified quote (PCR list + digest) for utils/boot-log.ts.
  * @throws 401 when the device has no AK, the quote is missing/unverifiable, or it doesn't cover BOOT_PCRS.
  */
-export function checkQuote(device: typeof devices.$inferSelect, fields: Partial<DeviceSignedFields>, purpose: string) {
+export function checkQuote(
+  device: typeof devices.$inferSelect,
+  fields: Partial<DeviceSignedFields>,
+  purpose: string,
+) {
   /** A 401 with this message. */
-  const refused = (statusMessage: string) => createError({ statusCode: 401, statusMessage });
+  const refused = (statusMessage: string) =>
+    createError({ statusCode: 401, statusMessage });
   const { attest, signature } = fields.quote ?? {};
-  if (!device.akPublic || typeof attest !== "string" || typeof signature !== "string" || !fields.nonce) {
+  if (
+    !device.akPublic ||
+    typeof attest !== "string" ||
+    typeof signature !== "string" ||
+    !fields.nonce
+  ) {
     throw refused("a quote from the verified TPM is required");
   }
   let quote: ReturnType<typeof verifyQuote>;
@@ -139,12 +170,17 @@ export function checkQuote(device: typeof devices.$inferSelect, fields: Partial<
       akPublic: Buffer.from(device.akPublic, "base64"),
       attest: Buffer.from(attest, "base64"),
       signature: Buffer.from(signature, "base64"),
-      extraData: createHash("sha256").update(deviceSigningInput(fields.nonce, purpose)).digest(),
+      extraData: createHash("sha256")
+        .update(deviceSigningInput(fields.nonce, purpose))
+        .digest(),
     });
   } catch (error) {
-    throw refused(`TPM quote: ${error instanceof Error ? error.message : "unreadable"}`);
+    throw refused(
+      `TPM quote: ${error instanceof Error ? error.message : "unreadable"}`,
+    );
   }
-  if (quote.pcrs.join() !== BOOT_PCRS) throw refused("the quote does not cover the boot PCRs");
+  if (quote.pcrs.join() !== BOOT_PCRS)
+    throw refused("the quote does not cover the boot PCRs");
   return quote;
 }
 
@@ -170,35 +206,60 @@ export async function authenticateDevice(
   { bootReport = false } = {},
 ): Promise<AuthenticatedDevice> {
   if (!fields?.deviceId || !fields?.nonce || !fields?.signature) {
-    throw createError({ statusCode: 400, statusMessage: "deviceId, nonce and signature are required" });
+    throw createError({
+      statusCode: 400,
+      statusMessage: "deviceId, nonce and signature are required",
+    });
   }
   assertUuid(fields.deviceId, "deviceId");
 
-  const [deviceRow] = await db.select().from(devices).where(eq(devices.id, fields.deviceId)).limit(1);
+  const [deviceRow] = await db
+    .select()
+    .from(devices)
+    .where(eq(devices.id, fields.deviceId))
+    .limit(1);
   if (!deviceRow?.mldsaSpkiDer || !deviceRow.keyFingerprint) {
-    throw createError({ statusCode: 404, statusMessage: "device not enrolled" });
+    throw createError({
+      statusCode: 404,
+      statusMessage: "device not enrolled",
+    });
   }
   // Who is using the device is not checked here: a device belongs to no one, and
   // every route that acts for a person needs that person's own certificate.
   if (deviceRow.status !== "active") {
-    throw createError({ statusCode: 401, statusMessage: "device is not active" });
+    throw createError({
+      statusCode: 401,
+      statusMessage: "device is not active",
+    });
   }
   if (!hardwareAllowed(deviceRow.hardware)) {
-    throw createError({ statusCode: 401, statusMessage: "this device's TPM has not been verified" });
+    throw createError({
+      statusCode: 401,
+      statusMessage: "this device's TPM has not been verified",
+    });
   }
 
   // A machine admitted by a company certificate shows it again now and then
   // (POST /api/enroll); a device the company has since dropped stops working.
   if (deviceRow.method === "machine_cert") {
     const limitDays = Number(process.env.DEVICE_REVERIFY_DAYS) || 90;
-    if (!deviceRow.verifiedAt || Date.now() - deviceRow.verifiedAt.getTime() > limitDays * 86_400_000) {
-      throw createError({ statusCode: 401, statusMessage: "this device has to prove its machine certificate again" });
+    if (
+      !deviceRow.verifiedAt ||
+      Date.now() - deviceRow.verifiedAt.getTime() > limitDays * 86_400_000
+    ) {
+      throw createError({
+        statusCode: 401,
+        statusMessage: "this device has to prove its machine certificate again",
+      });
     }
   }
 
   // Consumed before verifying, so a bad signature still burns the nonce.
   if (!(await consumeNonce(fields.nonce, fields.deviceId))) {
-    throw createError({ statusCode: 401, statusMessage: "invalid, expired, or reused nonce" });
+    throw createError({
+      statusCode: 401,
+      statusMessage: "invalid, expired, or reused nonce",
+    });
   }
 
   const verified = verifyMlDsa87(
@@ -207,31 +268,67 @@ export async function authenticateDevice(
     Buffer.from(fields.signature, "base64"),
   );
   if (!verified) {
-    throw createError({ statusCode: 401, statusMessage: "signature does not verify" });
+    throw createError({
+      statusCode: 401,
+      statusMessage: "signature does not verify",
+    });
   }
 
   // After the ML-DSA check, so the nonce is spent either way.
   const tpmKey = deviceRow.tpmPublicKeySpkiDer;
   if (tpmKey) {
-    if (!fields.tpmSignature) throw createError({ statusCode: 401, statusMessage: "TPM signature required" });
-    if (!tpmSignatureVerifies(tpmKey, deviceSigningInput(fields.nonce, purpose), fields.tpmSignature)) {
-      throw createError({ statusCode: 401, statusMessage: "TPM signature does not verify" });
+    if (!fields.tpmSignature)
+      throw createError({
+        statusCode: 401,
+        statusMessage: "TPM signature required",
+      });
+    if (
+      !tpmSignatureVerifies(
+        tpmKey,
+        deviceSigningInput(fields.nonce, purpose),
+        fields.tpmSignature,
+      )
+    ) {
+      throw createError({
+        statusCode: 401,
+        statusMessage: "TPM signature does not verify",
+      });
     }
-  } else if (process.env.DEVICE_REQUIRE_TPM !== "0" && deviceRow.hardware !== "exempt") {
-    throw createError({ statusCode: 401, statusMessage: "device has no TPM key" });
+  } else if (
+    process.env.DEVICE_REQUIRE_TPM !== "0" &&
+    deviceRow.hardware !== "exempt"
+  ) {
+    throw createError({
+      statusCode: 401,
+      statusMessage: "device has no TPM key",
+    });
   }
 
   // Under require, a verified machine also has to be on the boot it reported, and
   // that boot has to have passed. An exempt one has no TPM the server can ask.
-  if (!bootReport && attestationMode() === "require" && deviceRow.hardware === "verified") {
+  if (
+    !bootReport &&
+    attestationMode() === "require" &&
+    deviceRow.hardware === "verified"
+  ) {
     const { pcrDigest } = checkQuote(deviceRow, fields, purpose);
     if (pcrDigest.toString("hex") !== deviceRow.bootPcrDigest) {
-      throw createError({ statusCode: 401, statusMessage: "this device has not reported its current boot" });
+      throw createError({
+        statusCode: 401,
+        statusMessage: "this device has not reported its current boot",
+      });
     }
     if (deviceRow.bootProblems) {
-      throw createError({ statusCode: 401, statusMessage: `this device's boot was rejected: ${deviceRow.bootProblems}` });
+      throw createError({
+        statusCode: 401,
+        statusMessage: `this device's boot was rejected: ${deviceRow.bootProblems}`,
+      });
     }
   }
 
-  return { device: deviceRow, fingerprint: deviceRow.keyFingerprint, keyStorage: tpmKey ? "tpm" : "software" };
+  return {
+    device: deviceRow,
+    fingerprint: deviceRow.keyFingerprint,
+    keyStorage: tpmKey ? "tpm" : "software",
+  };
 }

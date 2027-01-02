@@ -11,7 +11,8 @@
  */
 import { createError } from "h3";
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Whether `value` is a syntactically valid UUID (shape only; existence is the caller's DB lookup).
@@ -34,7 +35,10 @@ export function isUuid(value: unknown): value is string {
  */
 export function assertUuid(value: unknown, name = "id"): string {
   if (!isUuid(value)) {
-    throw createError({ statusCode: 400, statusMessage: `${name} must be a valid UUID` });
+    throw createError({
+      statusCode: 400,
+      statusMessage: `${name} must be a valid UUID`,
+    });
   }
   return value;
 }
@@ -49,7 +53,10 @@ export function assertUuid(value: unknown, name = "id"): string {
  */
 export function assertUuids(values: unknown, name = "id"): string[] {
   if (!Array.isArray(values)) {
-    throw createError({ statusCode: 400, statusMessage: `${name} must be an array of UUIDs` });
+    throw createError({
+      statusCode: 400,
+      statusMessage: `${name} must be an array of UUIDs`,
+    });
   }
   return values.map((v) => assertUuid(v, name));
 }

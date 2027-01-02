@@ -11,13 +11,13 @@ quote and key attestation are optional server checks. See [What's not here](#wha
 
 ## At a glance
 
-| Part | Runs as | Started by | Does |
-| --- | --- | --- | --- |
-| `device-service` (`RudrmDevice`) | SYSTEM service | The MSI, at boot | Holds the device key, signs, enrolls the PC |
-| `viewer` | The signed-in person | The browser extension | Shows Tier E content in a capture-excluded window |
-| `pipe-server` | The signed-in person | Sign-in (MSI Run entry) | Serves Word, PowerPoint and Outlook |
-| `native-host` | The signed-in person | Chrome or Edge | Relays the extension's `open-viewer` request |
-| `attest` | You | A shell | One attestation, for testing |
+| Part                             | Runs as              | Started by              | Does                                              |
+| -------------------------------- | -------------------- | ----------------------- | ------------------------------------------------- |
+| `device-service` (`RudrmDevice`) | SYSTEM service       | The MSI, at boot        | Holds the device key, signs, enrolls the PC       |
+| `viewer`                         | The signed-in person | The browser extension   | Shows Tier E content in a capture-excluded window |
+| `pipe-server`                    | The signed-in person | Sign-in (MSI Run entry) | Serves Word, PowerPoint and Outlook               |
+| `native-host`                    | The signed-in person | Chrome or Edge          | Relays the extension's `open-viewer` request      |
+| `attest`                         | You                  | A shell                 | One attestation, for testing                      |
 
 An installed PC needs no commands: the MSI sets all of this up. The sections below are for
 checking a PC, running the agent by hand, or changing it. Skip to [Configuration](#configuration) or
@@ -171,12 +171,12 @@ Chrome and Edge launch a native host as `rudrm-agent.exe chrome-extension://<id>
 Messages use Chrome's stdio framing: a 4-byte little-endian length, then JSON (`src/native_msg.rs`).
 Rust's stdio does no CRLF translation on Windows, so the framing needs no binary-mode setup.
 
-| Message `type`                                  | Reply `type`            | Notes                                                                                                                                                                                                                                                                    |
-| ----------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `device-status`                                 | `device-status-result`  | Reports whether a device is enrolled/active (used by the viewer page's device check)                                                                                                                                                                                        |
+| Message `type`                                  | Reply `type`            | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ----------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `device-status`                                 | `device-status-result`  | Reports whether a device is enrolled/active (used by the viewer page's device check)                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `open-viewer` `{contentId}`                     | `open-viewer-result`    | Starts `rudrm-agent viewer --content <id> --show-errors`, detached from the browser, as the registered user; `--show-errors` puts a startup failure in a message box. `contentId` must be a UUID. (An optional `user` field is still accepted for back-compat.) This is the only viewer-opening message the extension sends. Refused, with the reason, when this PC can't sign as a device (not approved, or the device service isn't there), so the item shows as Tier D in the browser; `rudrm://` links are refused the same way, in a message box |
-| `attest`                                        | `attest-result`         | Same as the `attest` subcommand, with `attestationToken`. Refused by the device service on an installed machine                                                                                                                                                          |
-| `protect-window`, `unprotect-window` `{bounds}` | `protect-window-result` | Finds a window by its screen bounds and sets capture exclusion. On a browser window this fails with `Access is denied` (T-20). Kept for P6-09 and P6-11. Nothing calls it in normal use                                                                                  |
+| `attest`                                        | `attest-result`         | Same as the `attest` subcommand, with `attestationToken`. Refused by the device service on an installed machine                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `protect-window`, `unprotect-window` `{bounds}` | `protect-window-result` | Finds a window by its screen bounds and sets capture exclusion. On a browser window this fails with `Access is denied` (T-20). Kept for P6-09 and P6-11. Nothing calls it in normal use                                                                                                                                                                                                                                                                                                                                                               |
 
 The extension never passes an attestation token to a browser page. A token in a tab would give
 that tab Tier E without capture protection.
@@ -210,7 +210,7 @@ server's origin:
 - `attest` returns a fresh `attestationToken`. The page needs it for its Tier E license; leases
   are authorized by the device's signature instead.
 - `tier-e-lease-key {licenseId, segmentIds, previousLeaseId?}` returns `{clientKemPub,
-deviceProof}`: a new ML-KEM-1024 public key, and the device's signature over the lease request
+  deviceProof}`: a new ML-KEM-1024 public key, and the device's signature over the lease request
   with that key.
 - `tier-e-unwrap {leaseId, kemCiphertext, segments}` unwraps the server's segment keys and keeps
   them.

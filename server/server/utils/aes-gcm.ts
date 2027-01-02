@@ -41,7 +41,9 @@ export function aesGcmDecrypt(key: Buffer, blob: Buffer): Buffer {
   const tag = blob.subarray(12, 28);
   const ciphertext = blob.subarray(28);
   // authTagLength makes Node refuse a truncated tag, which would be easier to forge.
-  const decipher = createDecipheriv("aes-256-gcm", key, iv, { authTagLength: 16 });
+  const decipher = createDecipheriv("aes-256-gcm", key, iv, {
+    authTagLength: 16,
+  });
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
 }

@@ -3,11 +3,11 @@
 This page shows the pieces of a deployment and the rules that hold in every setup. Read it before
 choosing how to install. There are three setups:
 
-| Setup | What it is | Read |
-| --- | --- | --- |
-| Development | One machine, Docker Compose, the test PKI. The only setup that has been run end to end. | [Quick start](/install/quick-start) |
-| Production, hardware | A physical HSM for keys, TPM-bound device keys, your organization's CA. | [HSM, TPM, enterprise PKI](/install/production-hardware) |
-| Production, simulated | SoftHSM instead of the HSM, a PKI you run yourself. | [SoftHSM, file keys, local PKI](/install/production-simulated) |
+| Setup                 | What it is                                                                              | Read                                                           |
+| --------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Development           | One machine, Docker Compose, the test PKI. The only setup that has been run end to end. | [Quick start](/install/quick-start)                            |
+| Production, hardware  | A physical HSM for keys, TPM-bound device keys, your organization's CA.                 | [HSM, TPM, enterprise PKI](/install/production-hardware)       |
+| Production, simulated | SoftHSM instead of the HSM, a PKI you run yourself.                                     | [SoftHSM, file keys, local PKI](/install/production-simulated) |
 
 > **Read this first.** Only the development setup has been run end to end. The key backend (KMIP or
 > OpenBao, see [Key backends](/install/key-backends)) and trusted issuers from configuration are

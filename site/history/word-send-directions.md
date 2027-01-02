@@ -20,10 +20,10 @@ Do part 1 first. It checks code that has already changed but has never been comp
 Replacing an item's content gave email references a version: `[RUDRM:<id>:v2:...]`. Two places
 parse them and were edited without being compiled:
 
-| File | Change |
-|---|---|
-| `agent/src/device_service.rs` | `valid_clip_ref` accepts `v<n>:` after the item id |
-| `office-addin/Rudrm.Office.Core/ClipReference.cs` | the pattern accepts the same |
+| File                                              | Change                                             |
+| ------------------------------------------------- | -------------------------------------------------- |
+| `agent/src/device_service.rs`                     | `valid_clip_ref` accepts `v<n>:` after the item id |
+| `office-addin/Rudrm.Office.Core/ClipReference.cs` | the pattern accepts the same                       |
 
 ```powershell
 cd agent
@@ -81,16 +81,28 @@ pub async fn post<T: DeserializeOwned>(&self, path: &str, body: &Value) -> Resul
   - returns:
 
 ```json
-{ "title": "...", "contentType": "document", "html": "...", "page": { },
-  "externalRef": "word:...", "hold": true, "recipients": [],
-  "notBefore": "<now>", "notAfter": "<now + 30 days>",
-  "leaseTtlDefaultSeconds": 600, "allowedTiers": ["E", "D"],
-  "policies": [ { "tier": "E", "canView": true }, { "tier": "D", "canView": true } ] }
+{
+  "title": "...",
+  "contentType": "document",
+  "html": "...",
+  "page": {},
+  "externalRef": "word:...",
+  "hold": true,
+  "recipients": [],
+  "notBefore": "<now>",
+  "notAfter": "<now + 30 days>",
+  "leaseTtlDefaultSeconds": 600,
+  "allowedTiers": ["E", "D"],
+  "policies": [
+    { "tier": "E", "canView": true },
+    { "tier": "D", "canView": true }
+  ]
+}
 ```
 
-  These are the console's defaults for a new item (`app/utils/policy-form.ts` `defaultRules`). Every
-  other right is off when left out. The agent has no date library; either format RFC 3339 by hand
-  with a small tested function, or add the `time` crate with its `formatting` feature.
+These are the console's defaults for a new item (`app/utils/policy-form.ts` `defaultRules`). Every
+other right is off when left out. The agent has no date library; either format RFC 3339 by hand
+with a small tested function, or add the `time` crate with its `formatting` feature.
 
 - `pub async fn submit(api: &DeviceApi, server: &str, req: &Value) -> Result<Value, String>`:
   posts to `/api/content` and returns
@@ -156,30 +168,30 @@ it is the specification.
 
 **Blocks:**
 
-| Word | HTML |
-|---|---|
-| Paragraph | `<p>` |
-| Heading 1 to 6 (by the style's outline level, not its localized name) | `<h1>` to `<h6>` |
-| Title, Subtitle | `<p data-style="title">`, `<p data-style="subtitle">` |
-| Quote; Intense Quote | `<blockquote>`; `<blockquote data-style="intense">` |
-| Numbered paragraph (`w:numPr`) | `<ul>` when `numbering.xml` says `bullet`, else `<ol>`, with `<li>`; nest lists by `w:ilvl` |
-| Page break, or "page break before" | `<div data-page-break></div>` |
-| Alignment center, right, both | `style="text-align:center"`, `right`, `justify` |
-| Line spacing 1.15, 1.5, 2 or 2.5 (`w:spacing w:line` ÷ 240) | `style="line-height:1.5"`; round others to the nearest, omit 1 |
-| Left indent | `data-indent="n"`, one step per 720 twips, at most 8 |
+| Word                                                                  | HTML                                                                                        |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Paragraph                                                             | `<p>`                                                                                       |
+| Heading 1 to 6 (by the style's outline level, not its localized name) | `<h1>` to `<h6>`                                                                            |
+| Title, Subtitle                                                       | `<p data-style="title">`, `<p data-style="subtitle">`                                       |
+| Quote; Intense Quote                                                  | `<blockquote>`; `<blockquote data-style="intense">`                                         |
+| Numbered paragraph (`w:numPr`)                                        | `<ul>` when `numbering.xml` says `bullet`, else `<ol>`, with `<li>`; nest lists by `w:ilvl` |
+| Page break, or "page break before"                                    | `<div data-page-break></div>`                                                               |
+| Alignment center, right, both                                         | `style="text-align:center"`, `right`, `justify`                                             |
+| Line spacing 1.15, 1.5, 2 or 2.5 (`w:spacing w:line` ÷ 240)           | `style="line-height:1.5"`; round others to the nearest, omit 1                              |
+| Left indent                                                           | `data-indent="n"`, one step per 720 twips, at most 8                                        |
 
 **Text:**
 
-| Word | HTML |
-|---|---|
-| Bold, italic, underline, strike | `<strong>`, `<em>`, `<u>`, `<s>` |
-| Superscript, subscript | `<sup>`, `<sub>` |
-| Hyperlink | `<a>` with no address; the viewer never follows one |
-| Color, size | `<span style="color:#rrggbb;font-size:12pt">` (resolve theme colors) |
-| Highlight or shading | `<mark style="background-color:#rrggbb">` |
-| Monospace or serif font | `<span style="font-family:monospace">`, `<span style="font-family:serif">` |
-| Line break; tab | `<br>`; the tab character |
-| Footnote | `<span data-footnote="the note's plain text"></span>` where it is marked |
+| Word                            | HTML                                                                       |
+| ------------------------------- | -------------------------------------------------------------------------- |
+| Bold, italic, underline, strike | `<strong>`, `<em>`, `<u>`, `<s>`                                           |
+| Superscript, subscript          | `<sup>`, `<sub>`                                                           |
+| Hyperlink                       | `<a>` with no address; the viewer never follows one                        |
+| Color, size                     | `<span style="color:#rrggbb;font-size:12pt">` (resolve theme colors)       |
+| Highlight or shading            | `<mark style="background-color:#rrggbb">`                                  |
+| Monospace or serif font         | `<span style="font-family:monospace">`, `<span style="font-family:serif">` |
+| Line break; tab                 | `<br>`; the tab character                                                  |
+| Footnote                        | `<span data-footnote="the note's plain text"></span>` where it is marked   |
 
 A format that comes from a style counts too: resolve paragraph and character styles, with `basedOn`,
 under the run's own properties.
@@ -247,14 +259,14 @@ pipe-server --allow-any-client`, and a generated document. Expose the send throu
 
 Add these rows to `site/verify/test-plan.md` as phase 24:
 
-| Row | Check |
-|---|---|
+| Row    | Check                                                                                                |
+| ------ | ---------------------------------------------------------------------------------------------------- |
 | P24-01 | A document with each supported format arrives as a held item; after **Release**, the viewer shows it |
-| P24-02 | The item has no recipients, and nobody but the sender can open it before release |
-| P24-03 | A document holding a RUDRM clip region is refused |
-| P24-04 | Tracked changes are refused |
-| P24-05 | Hidden text and field codes don't reach the item |
-| P24-06 | By hand: the dialog lists a text box and a chart as dropped, and the link opens the item |
+| P24-02 | The item has no recipients, and nobody but the sender can open it before release                     |
+| P24-03 | A document holding a RUDRM clip region is refused                                                    |
+| P24-04 | Tracked changes are refused                                                                          |
+| P24-05 | Hidden text and field codes don't reach the item                                                     |
+| P24-06 | By hand: the dialog lists a text box and a chart as dropped, and the link opens the item             |
 
 `Rudrm.Office.AddIns.Tests` can cover `SendDocument` with its mocked Word objects.
 

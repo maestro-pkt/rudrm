@@ -55,7 +55,9 @@ function clampScale(v: number) {
 function openDiagram(img: HTMLImageElement, opener: HTMLElement) {
   src.value = img.getAttribute("src") || "";
   alt.value = img.getAttribute("alt") || "";
-  caption.value = img.closest("figure")?.querySelector("figcaption")?.textContent?.trim() || "";
+  caption.value =
+    img.closest("figure")?.querySelector("figcaption")?.textContent?.trim() ||
+    "";
   scale.value = 1;
   tx.value = 0;
   ty.value = 0;
@@ -135,7 +137,8 @@ function onPointerUp() {
 function onKeydown(e: KeyboardEvent) {
   if (!open.value) return;
   if (e.key === "Escape") close();
-  else if (e.key === "+" || e.key === "=") scale.value = clampScale(scale.value * 1.2);
+  else if (e.key === "+" || e.key === "=")
+    scale.value = clampScale(scale.value * 1.2);
   else if (e.key === "-") scale.value = clampScale(scale.value / 1.2);
   else if (e.key === "0") {
     scale.value = 1;
@@ -152,14 +155,21 @@ function onKeydown(e: KeyboardEvent) {
  */
 function onImageClick(e: MouseEvent) {
   const target = e.target as HTMLElement;
-  const button = target.closest("button.diagram-zoom-expand") as HTMLElement | null;
-  const img = (target.tagName === "IMG" ? target : button?.closest("figure")?.querySelector("img")) as HTMLImageElement | undefined;
+  const button = target.closest(
+    "button.diagram-zoom-expand",
+  ) as HTMLElement | null;
+  const img = (
+    target.tagName === "IMG"
+      ? target
+      : button?.closest("figure")?.querySelector("img")
+  ) as HTMLImageElement | undefined;
   if (!img) return;
   // A picture that is itself a link keeps following its link.
   if (img.closest("a")) return;
   // Diagrams anywhere, and any other picture in the page body or the landing sections.
   // (Clicks on ordinary caption text stay inert, as do the top-bar logo and this dialog's own picture.)
-  if (!img.closest("figure.diagram-zoom") && !img.closest(".vp-doc, .hl")) return;
+  if (!img.closest("figure.diagram-zoom") && !img.closest(".vp-doc, .hl"))
+    return;
   openDiagram(img, button ?? img);
 }
 
@@ -189,11 +199,44 @@ onUnmounted(() => {
         <div class="diagram-modal-toolbar">
           <span class="diagram-modal-title">{{ alt }}</span>
           <span class="diagram-modal-controls">
-            <button type="button" class="diagram-modal-btn" aria-label="Zoom out" @click="scale = clampScale(scale / 1.2)">−</button>
-            <span class="diagram-modal-scale">{{ Math.round(scale * 100) }}%</span>
-            <button type="button" class="diagram-modal-btn" aria-label="Zoom in" @click="scale = clampScale(scale * 1.2)">+</button>
-            <button type="button" class="diagram-modal-btn diagram-modal-reset" @click="scale = 1; tx = 0; ty = 0">Reset</button>
-            <button type="button" class="diagram-modal-close diagram-modal-btn" aria-label="Close image viewer" @click="close">✕</button>
+            <button
+              type="button"
+              class="diagram-modal-btn"
+              aria-label="Zoom out"
+              @click="scale = clampScale(scale / 1.2)"
+            >
+              −
+            </button>
+            <span class="diagram-modal-scale"
+              >{{ Math.round(scale * 100) }}%</span
+            >
+            <button
+              type="button"
+              class="diagram-modal-btn"
+              aria-label="Zoom in"
+              @click="scale = clampScale(scale * 1.2)"
+            >
+              +
+            </button>
+            <button
+              type="button"
+              class="diagram-modal-btn diagram-modal-reset"
+              @click="
+                scale = 1;
+                tx = 0;
+                ty = 0;
+              "
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              class="diagram-modal-close diagram-modal-btn"
+              aria-label="Close image viewer"
+              @click="close"
+            >
+              ✕
+            </button>
           </span>
         </div>
         <div
@@ -210,11 +253,15 @@ onUnmounted(() => {
             :src="src"
             :alt="alt"
             draggable="false"
-            :style="{ transform: `translate(${tx}px, ${ty}px) scale(${scale})` }"
+            :style="{
+              transform: `translate(${tx}px, ${ty}px) scale(${scale})`,
+            }"
           />
         </div>
         <p v-if="caption" class="diagram-modal-caption">{{ caption }}</p>
-        <p class="diagram-modal-hint">Scroll to zoom · drag to pan · Esc to close</p>
+        <p class="diagram-modal-hint">
+          Scroll to zoom · drag to pan · Esc to close
+        </p>
       </div>
     </div>
   </Teleport>

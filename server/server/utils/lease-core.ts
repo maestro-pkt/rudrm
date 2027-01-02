@@ -13,14 +13,27 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { createError } from "h3";
 import { db } from "../db/index.ts";
-import { annotationLayers, clipGrants, content, leases, licenses, policies, segments, users } from "../db/schema.ts";
+import {
+  annotationLayers,
+  clipGrants,
+  content,
+  leases,
+  licenses,
+  policies,
+  segments,
+  users,
+} from "../db/schema.ts";
 import { aesGcmEncrypt } from "./aes-gcm.ts";
 import { accessWindowEnd } from "./extensions.ts";
 import { getEffectiveAccess } from "./access.ts";
 import { findLayer, keptUntil } from "./annotations.ts";
 import { appendAudit } from "./audit.ts";
 import { assertUuid, assertUuids } from "./ids.ts";
-import { authenticateDevice, tierELeasePurpose, type DeviceSignedFields } from "./device-auth.ts";
+import {
+  authenticateDevice,
+  tierELeasePurpose,
+  type DeviceSignedFields,
+} from "./device-auth.ts";
 import { unwrapKey } from "./kms.ts";
 import { CLIP_FLAG } from "./policy.ts";
 import {
@@ -65,18 +78,26 @@ export interface LeaseOptions {
  * @param body - the untrusted request body.
  * @throws 400 when required fields are missing or ids aren't UUIDs.
  */
-export function validateLeaseFields(body: Partial<LeaseRequestFields> | undefined): asserts body is LeaseRequestFields {
-  if (!body?.licenseId || !body?.clientKemPub?.pub || !body?.segmentIds?.length) {
+export function validateLeaseFields(
+  body: Partial<LeaseRequestFields> | undefined,
+): asserts body is LeaseRequestFields {
+  if (
+    !body?.licenseId ||
+    !body?.clientKemPub?.pub ||
+    !body?.segmentIds?.length
+  ) {
     throw createError({
       statusCode: 400,
-      statusMessage: "licenseId, clientKemPub ({kty,alg,pub} JWK) and segmentIds are required",
+      statusMessage:
+        "licenseId, clientKemPub ({kty,alg,pub} JWK) and segmentIds are required",
     });
   }
   // Fail malformed ids with a 400 before they reach a uuid-column query (which
   // would otherwise surface as a 500 - see utils/ids.ts).
   assertUuid(body.licenseId, "licenseId");
   assertUuids(body.segmentIds, "segmentIds");
-  if (body.previousLeaseId !== undefined) assertUuid(body.previousLeaseId, "previousLeaseId");
+  if (body.previousLeaseId !== undefined)
+    assertUuid(body.previousLeaseId, "previousLeaseId");
 }
 
 /**
@@ -93,16 +114,28 @@ async function assertLeaseAllowed(
   body: LeaseRequestFields,
   opts: LeaseOptions,
 ) {
-  const [licenseRow] = await reader.select().from(licenses).where(eq(licenses.id, body.licenseId)).limit(1);
-  if (!licenseRow) throw createError({ statusCode: 404, statusMessage: "license not found" });
-  if (licenseRow.revokedAt) throw createError({ statusCode: 401, statusMessage: "license revoked" });
+  const [licenseRow] = await reader
+    .select()
+    .from(licenses)
+    .where(eq(licenses.id, body.licenseId))
+    .limit(1);
+  if (!licenseRow)
+    throw createError({ statusCode: 404, statusMessage: "license not found" });
+  if (licenseRow.revokedAt)
+    throw createError({ statusCode: 401, statusMessage: "license revoked" });
   if (licenseRow.userId !== caller.userId) {
-    throw createError({ statusCode: 403, statusMessage: "license does not belong to you" });
+    throw createError({
+      statusCode: 403,
+      statusMessage: "license does not belong to you",
+    });
   }
   // Channel binding (plan.md §2/§3): the identity presenting this request
   // must be the one the license was bound to at issuance.
   if (licenseRow.certFingerprint !== caller.fingerprint) {
-    throw createError({ statusCode: 401, statusMessage: "license is bound to a different certificate" });
+    throw createError({
+      statusCode: 401,
+      statusMessage: "license is bound to a different certificate",
+    });
   }
 
   // A clip license is the agent's: the same person's browser can't lease it
@@ -113,20 +146,39 @@ async function assertLeaseAllowed(
     .where(eq(clipGrants.licenseId, licenseRow.id))
     .limit(1);
   if (clip && caller.channel === "browser") {
-    throw createError({ statusCode: 403, statusMessage: "a clip license can only be leased by rudrm-agent on the device that redeemed it" });
+    throw createError({
+      statusCode: 403,
+      statusMessage:
+        "a clip license can only be leased by rudrm-agent on the device that redeemed it",
+    });
   }
 
-  const [person] = await reader.select({ status: users.status }).from(users).where(eq(users.id, caller.userId)).limit(1);
-  if (person?.status !== "active") throw createError({ statusCode: 401, statusMessage: "your account is disabled" });
+  const [person] = await reader
+    .select({ status: users.status })
+    .from(users)
+    .where(eq(users.id, caller.userId))
+    .limit(1);
+  if (person?.status !== "active")
+    throw createError({
+      statusCode: 401,
+      statusMessage: "your account is disabled",
+    });
 
   const now = new Date();
   if (now > licenseRow.expiresAt) {
     throw createError({ statusCode: 401, statusMessage: "license expired" });
   }
 
-  const [contentRow] = await reader.select().from(content).where(eq(content.id, licenseRow.contentId)).limit(1);
+  const [contentRow] = await reader
+    .select()
+    .from(content)
+    .where(eq(content.id, licenseRow.contentId))
+    .limit(1);
   if (!contentRow || contentRow.status !== "active") {
-    throw createError({ statusCode: 403, statusMessage: "content is not active" });
+    throw createError({
+      statusCode: 403,
+      statusMessage: "content is not active",
+    });
   }
   // Re-check tier/TTL/range fresh from the current addressing state - it
   // may have changed since the license was issued (CLAUDE.md "Addressing
@@ -134,29 +186,52 @@ async function assertLeaseAllowed(
   // retroactively to an already-issued lease).
   const access = await getEffectiveAccess(contentRow, caller.userId, reader);
   // The item's window, or an extension approved for this access path (utils/extensions.ts).
-  const windowEnd = await accessWindowEnd(contentRow, caller.userId, access, reader);
+  const windowEnd = await accessWindowEnd(
+    contentRow,
+    caller.userId,
+    access,
+    reader,
+  );
   if (now < contentRow.notBefore || now > windowEnd) {
-    throw createError({ statusCode: 403, statusMessage: "content is outside its access window" });
+    throw createError({
+      statusCode: 403,
+      statusMessage: "content is outside its access window",
+    });
   }
 
   if (!access || !access.allowedTiers.includes(licenseRow.tier)) {
-    throw createError({ statusCode: 403, statusMessage: "tier no longer allowed for this content" });
+    throw createError({
+      statusCode: 403,
+      statusMessage: "tier no longer allowed for this content",
+    });
   }
   // The tier's View right, fresh (threat model T-02): turning it off stops
   // the next lease, like any other policy edit.
   const [policyRow] = await reader
     .select()
     .from(policies)
-    .where(and(eq(policies.contentId, contentRow.id), eq(policies.tier, licenseRow.tier)))
+    .where(
+      and(
+        eq(policies.contentId, contentRow.id),
+        eq(policies.tier, licenseRow.tier),
+      ),
+    )
     .limit(1);
   if (!policyRow?.canView) {
-    throw createError({ statusCode: 403, statusMessage: `viewing isn't allowed on tier ${licenseRow.tier}` });
+    throw createError({
+      statusCode: 403,
+      statusMessage: `viewing isn't allowed on tier ${licenseRow.tier}`,
+    });
   }
   // A clip also needs its app's right, as fresh as View (threat model T-46).
   if (clip && !policyRow[CLIP_FLAG[clip.targetApp]]) {
-    throw createError({ statusCode: 403, statusMessage: `policy no longer allows clipping to ${clip.targetApp}` });
+    throw createError({
+      statusCode: 403,
+      statusMessage: `policy no longer allows clipping to ${clip.targetApp}`,
+    });
   }
-  let leaseTtlSeconds = access.leaseTtlOverrideSeconds ?? contentRow.leaseTtlDefaultSeconds;
+  let leaseTtlSeconds =
+    access.leaseTtlOverrideSeconds ?? contentRow.leaseTtlDefaultSeconds;
 
   // Tier D leases are capped shorter than whatever the item/recipient TTL
   // says (plan.md §5: "Leases are shorter (TTL <= 5 min)") - Tier D has no
@@ -169,27 +244,56 @@ async function assertLeaseAllowed(
   const segmentRows = await reader
     .select()
     .from(segments)
-    .where(and(eq(segments.contentId, licenseRow.contentId), inArray(segments.id, body.segmentIds)));
+    .where(
+      and(
+        eq(segments.contentId, licenseRow.contentId),
+        inArray(segments.id, body.segmentIds),
+      ),
+    );
   if (segmentRows.length !== body.segmentIds.length) {
-    throw createError({ statusCode: 400, statusMessage: "one or more segmentIds do not belong to this content" });
+    throw createError({
+      statusCode: 400,
+      statusMessage: "one or more segmentIds do not belong to this content",
+    });
   }
 
   // A snippet share can't be re-leased wider than the range the sharer
   // themselves handed over - the sharer never gave access to the rest.
   if (access.via === "share" && access.shareRange?.kind === "range") {
     const { startIndex, endIndex } = access.shareRange;
-    if (segmentRows.some((seg) => seg.segmentIndex < startIndex || seg.segmentIndex > endIndex)) {
-      throw createError({ statusCode: 403, statusMessage: "segment is outside the shared range" });
+    if (
+      segmentRows.some(
+        (seg) => seg.segmentIndex < startIndex || seg.segmentIndex > endIndex,
+      )
+    ) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: "segment is outside the shared range",
+      });
     }
   }
   if (opts.segmentIndexRange) {
     const { startIndex: start, endIndex: end } = opts.segmentIndexRange;
-    if (segmentRows.some((seg) => seg.segmentIndex < start || seg.segmentIndex > end)) {
-      throw createError({ statusCode: 403, statusMessage: "segment is outside the clipped range" });
+    if (
+      segmentRows.some(
+        (seg) => seg.segmentIndex < start || seg.segmentIndex > end,
+      )
+    ) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: "segment is outside the clipped range",
+      });
     }
   }
 
-  return { licenseRow, contentRow, access, windowEnd, leaseTtlSeconds, segmentRows };
+  return {
+    licenseRow,
+    contentRow,
+    access,
+    windowEnd,
+    leaseTtlSeconds,
+    segmentRows,
+  };
 }
 
 /**
@@ -206,7 +310,11 @@ async function assertLeaseAllowed(
  * @param opts - channel constraints (clip segment range).
  * @throws 401/403/404 (h3) for a revoked/expired/misbound license, no current access, or out-of-range segments.
  */
-export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, opts: LeaseOptions = {}) {
+export async function issueLease(
+  caller: LeaseCaller,
+  body: LeaseRequestFields,
+  opts: LeaseOptions = {},
+) {
   let allowed = await assertLeaseAllowed(db, caller, body, opts);
   const { licenseRow, contentRow, segmentRows } = allowed;
 
@@ -215,10 +323,20 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
   // replayable, and no keys for anyone but whoever that device signed for.
   // Agent (clip) leases are device-signed already.
   if (caller.channel === "browser" && licenseRow.tier === "E") {
-    if (!body.deviceProof) throw createError({ statusCode: 403, statusMessage: "tier E lease needs a device proof" });
-    const { device } = await authenticateDevice(body.deviceProof, tierELeasePurpose(body));
+    if (!body.deviceProof)
+      throw createError({
+        statusCode: 403,
+        statusMessage: "tier E lease needs a device proof",
+      });
+    const { device } = await authenticateDevice(
+      body.deviceProof,
+      tierELeasePurpose(body),
+    );
     if (device.id !== licenseRow.attestedDeviceId) {
-      throw createError({ statusCode: 403, statusMessage: "this license was issued to a different device" });
+      throw createError({
+        statusCode: 403,
+        statusMessage: "this license was issued to a different device",
+      });
     }
   }
 
@@ -226,7 +344,11 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
   let renewalCount = 0;
   let supersedes: string | undefined;
   if (body.previousLeaseId) {
-    const [prevLease] = await db.select().from(leases).where(eq(leases.id, body.previousLeaseId)).limit(1);
+    const [prevLease] = await db
+      .select()
+      .from(leases)
+      .where(eq(leases.id, body.previousLeaseId))
+      .limit(1);
     // A previous lease of another license is ignored, not an error: this is then a first lease.
     if (prevLease && prevLease.licenseId === body.licenseId) {
       renewalCount = prevLease.renewalCount + 1;
@@ -238,15 +360,24 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
   try {
     clientPub = importMlKem1024PublicKeyJwk(body.clientKemPub);
   } catch {
-    throw createError({ statusCode: 400, statusMessage: "clientKemPub must be an ML-KEM-1024 public key" });
+    throw createError({
+      statusCode: 400,
+      statusMessage: "clientKemPub must be an ML-KEM-1024 public key",
+    });
   }
-  const { sharedKey, ciphertext: kemCiphertext } = encapsulateMlKem1024(clientPub);
+  const { sharedKey, ciphertext: kemCiphertext } =
+    encapsulateMlKem1024(clientPub);
 
   // Unwrap the DEKs before anything is written: if the KMS is unreachable
   // the request fails without leaving a lease row behind.
-  const deks = await Promise.all(segmentRows.map((seg) => unwrapKey(seg.wrappedDek)));
+  const deks = await Promise.all(
+    segmentRows.map((seg) => unwrapKey(seg.wrappedDek)),
+  );
   // The person's own annotations, for the viewer only: a clip has none.
-  const layer = caller.channel === "browser" ? await findLayer(contentRow.id, caller.userId) : undefined;
+  const layer =
+    caller.channel === "browser"
+      ? await findLayer(contentRow.id, caller.userId)
+      : undefined;
   const layerDek = layer && (await unwrapKey(layer.wrappedDek));
 
   // The superseded lease, the new lease row and its audit entry commit
@@ -257,9 +388,21 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
     // has either committed, and is seen, or waits for this lease and then revokes its license. Items
     // before licenses, as revokeForNewVersion() takes them. Extension "End now" writes neither item
     // nor account, but revokes the license, which is locked here.
-    await tx.select({ id: content.id }).from(content).where(eq(content.id, licenseRow.contentId)).for("share");
-    await tx.select({ id: users.id }).from(users).where(eq(users.id, caller.userId)).for("share");
-    await tx.select({ id: licenses.id }).from(licenses).where(eq(licenses.id, licenseRow.id)).for("share");
+    await tx
+      .select({ id: content.id })
+      .from(content)
+      .where(eq(content.id, licenseRow.contentId))
+      .for("share");
+    await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, caller.userId))
+      .for("share");
+    await tx
+      .select({ id: licenses.id })
+      .from(licenses)
+      .where(eq(licenses.id, licenseRow.id))
+      .for("share");
     allowed = await assertLeaseAllowed(tx, caller, body, opts);
     // No lease outlives the access window, its license or the share.
     const hardCap = Math.min(
@@ -267,10 +410,20 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
       allowed.licenseRow.expiresAt.getTime(),
       allowed.access.shareNotAfter?.getTime() ?? Infinity,
     );
-    const leaseExpiresAt = new Date(Math.min(now.getTime() + allowed.leaseTtlSeconds * 1000, hardCap));
+    const leaseExpiresAt = new Date(
+      Math.min(now.getTime() + allowed.leaseTtlSeconds * 1000, hardCap),
+    );
     // Opening the item is what keeps the layer (utils/annotations.ts).
-    if (layer) await tx.update(annotationLayers).set({ lastAccessedAt: now }).where(eq(annotationLayers.id, layer.id));
-    if (supersedes) await tx.update(leases).set({ revokedAt: now }).where(eq(leases.id, supersedes));
+    if (layer)
+      await tx
+        .update(annotationLayers)
+        .set({ lastAccessedAt: now })
+        .where(eq(annotationLayers.id, layer.id));
+    if (supersedes)
+      await tx
+        .update(leases)
+        .set({ revokedAt: now })
+        .where(eq(leases.id, supersedes));
     const [row] = await tx
       .insert(leases)
       .values({
@@ -282,19 +435,28 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
         renewalCount,
       })
       .returning();
-    await appendAudit("lease.granted", caller.userId, licenseRow.contentId, {
-      leaseId: row.id,
-      licenseId: body.licenseId,
-      via: allowed.access.via,
-      channel: caller.channel,
-      segmentCount: segmentRows.length,
-    }, tx);
+    await appendAudit(
+      "lease.granted",
+      caller.userId,
+      licenseRow.contentId,
+      {
+        leaseId: row.id,
+        licenseId: body.licenseId,
+        via: allowed.access.via,
+        channel: caller.channel,
+        segmentCount: segmentRows.length,
+      },
+      tx,
+    );
     return row;
   });
 
   // Bind the derived wrap key to this specific lease so two leases never
   // derive the same key even if a shared secret were somehow reused.
-  const wrapKey = deriveLeaseWrapKey(sharedKey, Buffer.from(leaseRow.id, "utf8"));
+  const wrapKey = deriveLeaseWrapKey(
+    sharedKey,
+    Buffer.from(leaseRow.id, "utf8"),
+  );
 
   const wrappedSegments = segmentRows.map((seg, i) => ({
     segmentId: seg.id,
@@ -307,7 +469,13 @@ export async function issueLease(caller: LeaseCaller, body: LeaseRequestFields, 
     expiresAt: leaseRow.expiresAt,
     segments: wrappedSegments,
     ...(layer && layerDek
-      ? { annotations: { layerId: layer.id, wrappedKey: aesGcmEncrypt(wrapKey, layerDek).toString("base64"), keptUntil: keptUntil(now) } }
+      ? {
+          annotations: {
+            layerId: layer.id,
+            wrappedKey: aesGcmEncrypt(wrapKey, layerDek).toString("base64"),
+            keptUntil: keptUntil(now),
+          },
+        }
       : {}),
   };
 }

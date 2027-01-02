@@ -15,7 +15,8 @@ import "./custom.css";
 export default {
   ...DefaultTheme,
   /** The default layout plus the image zoom viewer, once for the whole site. Called by: VitePress, for every page. */
-  Layout: () => h(DefaultTheme.Layout, null, { "layout-bottom": () => h(DiagramZoom) }),
+  Layout: () =>
+    h(DefaultTheme.Layout, null, { "layout-bottom": () => h(DiagramZoom) }),
   /**
    * Register <HomeLanding /> (index.md).
    * Called by: VitePress, once for each app it makes: in the browser and when building.

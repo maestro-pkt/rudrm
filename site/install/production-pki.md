@@ -11,16 +11,16 @@ certs and trust distribution, but never a device.
 
 ## What to replace for production
 
-| Piece | Test | Production |
-|---|---|---|
-| Server TLS cert | `web/server/server.crt` | **Replace**: the RUDRM PKI, a public CA (internet-facing) or enterprise CA (internal) |
-| Trust for the server cert | Manual import (Windows store / NSS) | Managed distribution of the root (below), or nothing for a public CA |
-| Browser client certs (users) | `web/users/*.p12` | **Replace**: the PKI's portal, or an enterprise PKI with auto-enrollment |
-| Classical root and CAs | `testkit`'s throwaway keys | The RUDRM PKI (offline root, keys in an HSM), or the enterprise CA |
-| PQ root/intermediate (ML-DSA) | Self-run, keys on disk | **Keep your own, run properly**: offline root, HSM-backed issuing CA |
-| License-signing key | `pq/license/license-signing.key` on disk | **Keep, move into an HSM/KMS** |
+| Piece                                     | Test                                      | Production                                                                                                                    |
+| ----------------------------------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Server TLS cert                           | `web/server/server.crt`                   | **Replace**: the RUDRM PKI, a public CA (internet-facing) or enterprise CA (internal)                                         |
+| Trust for the server cert                 | Manual import (Windows store / NSS)       | Managed distribution of the root (below), or nothing for a public CA                                                          |
+| Browser client certs (users)              | `web/users/*.p12`                         | **Replace**: the PKI's portal, or an enterprise PKI with auto-enrollment                                                      |
+| Classical root and CAs                    | `testkit`'s throwaway keys                | The RUDRM PKI (offline root, keys in an HSM), or the enterprise CA                                                            |
+| PQ root/intermediate (ML-DSA)             | Self-run, keys on disk                    | **Keep your own, run properly**: offline root, HSM-backed issuing CA                                                          |
+| License-signing key                       | `pq/license/license-signing.key` on disk  | **Keep, move into an HSM/KMS**                                                                                                |
 | Device keys (`rudrm-agent`, Windows only) | `pq/devices/device-01` (a file, dev only) | **Replace**: no certificate; the device service makes TPM-bound keys and enrolls them ([Enroll a device](/configure/devices)) |
-| CRL / OCSP | Files | Served by the PKI's public port, fetched by `trust-sync` |
+| CRL / OCSP                                | Files                                     | Served by the PKI's public port, fetched by `trust-sync`                                                                      |
 
 ## Server TLS certificate → the PKI, a public or an enterprise CA
 
@@ -57,12 +57,13 @@ FreeIPA/IdM clients, which install their CA automatically):
 
 ## Browser client certificates → existing enterprise PKI
 
-You don't need a public CA here: the *server* decides which CAs it trusts for client certs, so
+You don't need a public CA here: the _server_ decides which CAs it trusts for client certs, so
 browser trust doesn't matter. Public CAs are also dropping the TLS Client Auth EKU (extended
 key usage), so they're no longer an option for client certs anyway. Use what the organization
 already runs:
 
 **Windows endpoints:**
+
 - **AD CS** (Active Directory Certificate Services) with a user template (ECDSA P-384,
   Client Authentication EKU) and GPO **auto-enrollment**. Certs appear in users' Personal
   stores with no `.p12` handling.
@@ -72,6 +73,7 @@ already runs:
   issues them.
 
 **Linux endpoints:**
+
 - **FreeIPA / Red Hat IdM**: its CA (Dogtag) issues user certs, and `ipa-getcert` /
   **certmonger** handle renewal.
 - **AD CS from Linux**: certmonger with the `cepces` plugin, which talks to AD CS's

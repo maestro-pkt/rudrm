@@ -31,15 +31,15 @@ flowchart LR
 
 ## The integration points
 
-| # | RUDRM needs | The company CA provides it as | Where RUDRM reads it |
-|---|---|---|---|
-| 1 | Which client certificates to trust | Issuing CA and root, as one PEM bundle | `web/ca-bundle.pem`, the server's TLS `ca` list |
-| 1b | Which of them signs people in | `generations.json`, written once by the export script | `web/generations.json` |
-| 2 | Which hierarchy signed a certificate | The issuing CA's certificate | `web/issuers/company.crt`. A certificate is "classical" when this certificate issued it (issuer name and key ID); names do not matter |
-| 3 | The web server's own certificate | Issued to the server name, with the SANs the browsers use | `web/server/server.{crt,key}` |
-| 4 | Revocation | The CA's CRL, published on a URL | `web/issuers/company.crl` as PEM, reread within 2 s of any change. `crl-sync` is what copies the URL to the file |
-| 5 | A person to certificate mapping | A certificate with `CN` = the person's email, `clientAuth`, in date | Enrolled in **Admin → People** (leaf certificate only); checked there against the issuing CA and the CRL |
-| 6 | Nothing | OCSP | Not used. The server never queries a responder, and the test PKI's OCSP responders are not started here |
+| #   | RUDRM needs                          | The company CA provides it as                                       | Where RUDRM reads it                                                                                                                  |
+| --- | ------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Which client certificates to trust   | Issuing CA and root, as one PEM bundle                              | `web/ca-bundle.pem`, the server's TLS `ca` list                                                                                       |
+| 1b  | Which of them signs people in        | `generations.json`, written once by the export script               | `web/generations.json`                                                                                                                |
+| 2   | Which hierarchy signed a certificate | The issuing CA's certificate                                        | `web/issuers/company.crt`. A certificate is "classical" when this certificate issued it (issuer name and key ID); names do not matter |
+| 3   | The web server's own certificate     | Issued to the server name, with the SANs the browsers use           | `web/server/server.{crt,key}`                                                                                                         |
+| 4   | Revocation                           | The CA's CRL, published on a URL                                    | `web/issuers/company.crl` as PEM, reread within 2 s of any change. `crl-sync` is what copies the URL to the file                      |
+| 5   | A person to certificate mapping      | A certificate with `CN` = the person's email, `clientAuth`, in date | Enrolled in **Admin → People** (leaf certificate only); checked there against the issuing CA and the CRL                              |
+| 6   | Nothing                              | OCSP                                                                | Not used. The server never queries a responder, and the test PKI's OCSP responders are not started here                               |
 
 Everything else, `pq/`, comes from `make-pki.sh`. RUDRM holds no classical CA key.
 
@@ -150,7 +150,7 @@ Open `https://drm.example.com/api/session` and pick `alice@example.com`:
 Mallory's certificate is valid and in date, but revoked at the CA before RUDRM ever saw it:
 
 ```json
-{"signedIn":false,"reason":"client certificate revoked"}
+{ "signedIn": false, "reason": "client certificate revoked" }
 ```
 
 The license signer is RUDRM's, not the company's. `GET /api/license/signer` returns a

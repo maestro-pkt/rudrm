@@ -15,11 +15,11 @@ Linux one uses `https://drm.local:8443`, so it needs that port published
 
 Both scripts take the keys the same way (`common.ps1`); give exactly one:
 
-| Parameters                         | Keys used                                                                                                                                    |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Parameters                         | Keys used                                                                                                                          |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `-User bob`                        | `pki\out\web\users\bob.{crt,key}`. Works for alice, bob, carol, and anyone added with `testkit user add <email>` (`-User <email>`) |
-| `-CertPath me.crt -KeyPath me.key` | Any PEM pair issued by the Users CA                                                                                            |
-| `-P12Path me.p12 -P12Password ...` | An existing bundle                                                                                                                           |
+| `-CertPath me.crt -KeyPath me.key` | Any PEM pair issued by the Users CA                                                                                                |
+| `-P12Path me.p12 -P12Password ...` | An existing bundle                                                                                                                 |
 
 The script repacks them into a new `.p12` with a random password, copies that and the
 root and intermediate certificates into the machine, and deletes its own temporary copy. The
@@ -118,7 +118,6 @@ a random password, which is also kept in `%LOCALAPPDATA%\RUDRM-test-vms\rudrm-wi
 
 If the guest has no `C:\RUDRM\setup.log` after setup, run `rudrm-guest.ps1 -Stage machine` from
 the CD as administrator.
-
 
 ---
 

@@ -17,25 +17,25 @@ SHA-256.
 
 ## What it looks for
 
-| Mark | Where | Needs the item |
-|---|---|---|
-| Hidden mark | In every picture, a pattern too faint to see. In text, each letter is moved by a fiftieth of its size | Yes |
-| Morse code | Under the lines of text: user number and view code take turns | No |
-| Side numbers | Down both sides of the text, as `4821937-301544` | No |
+| Mark         | Where                                                                                                 | Needs the item |
+| ------------ | ----------------------------------------------------------------------------------------------------- | -------------- |
+| Hidden mark  | In every picture, a pattern too faint to see. In text, each letter is moved by a fiftieth of its size | Yes            |
+| Morse code   | Under the lines of text: user number and view code take turns                                         | No             |
+| Side numbers | Down both sides of the text, as `4821937-301544`                                                      | No             |
 
 The six digits after the user number are the **view code**. They are random and new each time someone
 opens an item, so they stand for one person, one item and one moment.
 
 ## What the result means
 
-| Result | Meaning |
-|---|---|
-| Strong evidence | The hidden mark is this person's. The chance of a false match is under 1 in 10,000 |
-| Good evidence | Number and code match one opening by this person. Someone who saw their screen could copy both |
-| Weak evidence | Only a user number was found. Anyone can draw one |
+| Result          | Meaning                                                                                                                   |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Strong evidence | The hidden mark is this person's. The chance of a false match is under 1 in 10,000                                        |
+| Good evidence   | Number and code match one opening by this person. Someone who saw their screen could copy both                            |
+| Weak evidence   | Only a user number was found. Anyone can draw one                                                                         |
 | Altered or fake | This server never issued that number and code together. The person isn't cleared: they could have changed their own marks |
-| Conflicting | The marks don't agree with each other, so nobody is named |
-| Inconclusive | No mark could be read. The picture may still come from a viewer |
+| Conflicting     | The marks don't agree with each other, so nobody is named                                                                 |
+| Inconclusive    | No mark could be read. The picture may still come from a viewer                                                           |
 
 A result shows **whose copy leaked, not who leaked it**: an unlocked screen or a stolen computer gives
 the same result. Whoever runs the server could make anyone's mark, so don't treat a result as proof by

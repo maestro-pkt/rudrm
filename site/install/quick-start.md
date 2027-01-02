@@ -56,10 +56,10 @@ such as an unencrypted `server/.env`.
 
 The first question decides the rest:
 
-| Answer | What setup asks for | Who can reach the server |
-|---|---|---|
-| **A test PKI** | the administrator's email | this computer only, at `https://localhost` |
-| **A running RUDRM PKI** | the PKI's address, its root fingerprint, a folder with the server's and admin tools' certificates, and each administrator's `.crt` ([how to get them](/install/pki#a-running-rudrm-pki)) | whoever you choose |
+| Answer                  | What setup asks for                                                                                                                                                                      | Who can reach the server                   |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| **A test PKI**          | the administrator's email                                                                                                                                                                | this computer only, at `https://localhost` |
+| **A running RUDRM PKI** | the PKI's address, its root fingerprint, a folder with the server's and admin tools' certificates, and each administrator's `.crt` ([how to get them](/install/pki#a-running-rudrm-pki)) | whoever you choose                         |
 
 ::: code-group
 
@@ -109,7 +109,7 @@ is root, so hold admin certificates like the CA key:
 
 - Keep the number of administrators small. Name them, review the list regularly, and remove the
   **Admin** role as soon as the job ends. If a certificate is lost or compromised, remove the
-  role in the console *and* revoke the certificate in your PKI portal.
+  role in the console _and_ revoke the certificate in your PKI portal.
 - Give each admin a **separate** certificate for admin work, in its own browser profile, and do
   not use that certificate for everyday creating, reading or browsing. Never share one admin
   certificate between people: the audit log attributes actions to the person it is enrolled to.
@@ -128,10 +128,10 @@ only, never in a deployment that matters.
 
 Two environment variables change what the script does. Set them before you start:
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `COMPOSE_PROJECT_NAME` | `drm` | Names the containers. If another checkout has the name, the script asks you for a different one. To run a second instance on one machine, set a new name and a new `DRM_DATA_DIR`, with its own empty data and another port. The script saves it in `deploy/.env`, so you set it once. |
-| `DRM_DATA_DIR` | `./data` | Folder holding all container state, one subdirectory per service (`postgres_data`, `rustfs_data`, the key-server data, caches): back it up as a folder, and delete one subdirectory (stack stopped) to reset that service. The script asks where it is, with this as the default. |
+| Variable               | Default  | Meaning                                                                                                                                                                                                                                                                                |
+| ---------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `COMPOSE_PROJECT_NAME` | `drm`    | Names the containers. If another checkout has the name, the script asks you for a different one. To run a second instance on one machine, set a new name and a new `DRM_DATA_DIR`, with its own empty data and another port. The script saves it in `deploy/.env`, so you set it once. |
+| `DRM_DATA_DIR`         | `./data` | Folder holding all container state, one subdirectory per service (`postgres_data`, `rustfs_data`, the key-server data, caches): back it up as a folder, and delete one subdirectory (stack stopped) to reset that service. The script asks where it is, with this as the default.      |
 
 ```powershell
 $env:COMPOSE_PROJECT_NAME = 'rudrm-trial'; .\setup.ps1
@@ -140,13 +140,13 @@ $env:COMPOSE_PROJECT_NAME = 'rudrm-trial'; .\setup.ps1
 These have no question. Put them in `deploy/.env` and run the script again, which keeps lines it
 doesn't manage:
 
-| Variable | Default | Meaning |
-|---|---|---|
-| `DEVICE_ENROLL_CA_DIR` | `/pki/enroll-ca` | Folder, as the container sees it, with your company's machine-certificate CA and CRL. |
-| `DEVICE_EK_CA_DIR` | `/pki/ek-ca` | Folder, as the container sees it, with TPM makers' certificates (the PKI build seeds it from the bundled `pki/tpm-makers.pem`; `pki/tpm-makers.ps1` refreshes both). |
-| `DEVICE_REVERIFY_DAYS` | `90` | How often a PC admitted by machine certificate must show it again. |
-| `OPENSEARCH_DASHBOARDS_HOST_PORT` | `5601` | Port for OpenSearch Dashboards on this computer. |
-| `OPENSEARCH_ADMIN_PASSWORD`, `VECTOR_OPENSEARCH_PASSWORD`, `AUDIT_SHIP_TOKEN` | random | Set them before OpenSearch first starts to choose your own. |
+| Variable                                                                      | Default          | Meaning                                                                                                                                                              |
+| ----------------------------------------------------------------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DEVICE_ENROLL_CA_DIR`                                                        | `/pki/enroll-ca` | Folder, as the container sees it, with your company's machine-certificate CA and CRL.                                                                                |
+| `DEVICE_EK_CA_DIR`                                                            | `/pki/ek-ca`     | Folder, as the container sees it, with TPM makers' certificates (the PKI build seeds it from the bundled `pki/tpm-makers.pem`; `pki/tpm-makers.ps1` refreshes both). |
+| `DEVICE_REVERIFY_DAYS`                                                        | `90`             | How often a PC admitted by machine certificate must show it again.                                                                                                   |
+| `OPENSEARCH_DASHBOARDS_HOST_PORT`                                             | `5601`           | Port for OpenSearch Dashboards on this computer.                                                                                                                     |
+| `OPENSEARCH_ADMIN_PASSWORD`, `VECTOR_OPENSEARCH_PASSWORD`, `AUDIT_SHIP_TOKEN` | random           | Set them before OpenSearch first starts to choose your own.                                                                                                          |
 
 The script sets these from your answers: `PKI_DIR`, `CLASSICAL_TRUST_DIR`, `SERVER_TLS_DIR`,
 `PROXY_TLS_DIR`, `PKI_URL`, `PKI_ROOT_SHA256`, `PKI_PORTAL_URL`, `PKI_UID`, `PKI_GID`, `DRM_DATA_DIR`, `COMPOSE_FILE`, `COMPOSE_PATH_SEPARATOR`,
@@ -183,10 +183,10 @@ The agent, the Office add-ins and the Windows installer are separate and come la
 
 RUDRM uses **two** certificate hierarchies, and the server will not start without both:
 
-| Hierarchy             | Algorithm   | What it is for                                                                        | Who runs it |
-| --------------------- | ----------- | -------------------------------------------------------------------------------------- | ----------- |
-| **Classical**         | ECDSA P-384 | People's browser certificates, and the web server's own TLS certificate               | the [RUDRM PKI](/install/pki), or a [company CA](/install/example-enterprise-pki) |
-| **Post-quantum (PQ)** | ML-DSA      | The license-signing key, device certificates and, for testing, a sample device        | RUDRM's `make-pki.sh`, or [your own](/install/production-pki) |
+| Hierarchy             | Algorithm   | What it is for                                                                 | Who runs it                                                                       |
+| --------------------- | ----------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| **Classical**         | ECDSA P-384 | People's browser certificates, and the web server's own TLS certificate        | the [RUDRM PKI](/install/pki), or a [company CA](/install/example-enterprise-pki) |
+| **Post-quantum (PQ)** | ML-DSA      | The license-signing key, device certificates and, for testing, a sample device | RUDRM's `make-pki.sh`, or [your own](/install/production-pki)                     |
 
 RUDRM holds no classical CA. On this page the classical side is the PKI's `testkit`.
 
@@ -341,7 +341,7 @@ Only these ports are published to the host:
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 127.0.0.1:443  | The front door: an nginx that passes TLS straight through to the mTLS app ([Single front door](/install/front-door)). `PROXY_BIND` and `PROXY_HOST_PORT` change the address and port. |
 | 127.0.0.1:5601 | OpenSearch Dashboards (logs, audit, metrics, alerts), with the `opensearch` profile                                                                                                   |
-| 127.0.0.1:3300 | Grafana, with the `monitoring` profile |
+| 127.0.0.1:3300 | Grafana, with the `monitoring` profile                                                                                                                                                |
 
 If Windows has reserved 3300 or 5601, `setup.ps1` uses another port and says which.
 

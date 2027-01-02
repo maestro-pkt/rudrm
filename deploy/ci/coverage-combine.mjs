@@ -62,7 +62,9 @@ export function combine(all, hits) {
     let fileHit = 0;
     let rows = "";
     for (const line of lines.keys()) {
-      const covered = hits.some((run) => (run.get(name)?.get(line) ?? 0) > 0) ? 1 : 0;
+      const covered = hits.some((run) => (run.get(name)?.get(line) ?? 0) > 0)
+        ? 1
+        : 0;
       rows += `DA:${line},${covered}\n`;
       fileHit += covered;
     }
@@ -73,13 +75,19 @@ export function combine(all, hits) {
   return { lcov, found, hit };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (
+  process.argv[1] &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
   const options = { "--lines": [], "--hits": [], "--output": [] };
-  for (let i = 2; i < process.argv.length; i += 2) options[process.argv[i]]?.push(process.argv[i + 1]);
+  for (let i = 2; i < process.argv.length; i += 2)
+    options[process.argv[i]]?.push(process.argv[i + 1]);
   const [linesFile] = options["--lines"];
   const [output] = options["--output"];
   if (!linesFile || !output || !options["--hits"].length) {
-    console.error("usage: coverage-combine.mjs --lines <lcov> --hits <lcov> [--hits <lcov>] --output <lcov>");
+    console.error(
+      "usage: coverage-combine.mjs --lines <lcov> --hits <lcov> [--hits <lcov>] --output <lcov>",
+    );
     process.exit(2);
   }
   const read = (file) => parseLcov(readFileSync(file, "utf8"));

@@ -16,9 +16,15 @@ import { requireLiveLease } from "../../utils/live-lease";
  */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
-  const { license, segmentIds } = await requireLiveLease(caller, assertUuid(getQuery(event).leaseId, "leaseId"));
+  const { license, segmentIds } = await requireLiveLease(
+    caller,
+    assertUuid(getQuery(event).leaseId, "leaseId"),
+  );
   setResponseHeader(event, "Cache-Control", "no-store");
   const layer = await findLayer(license.contentId, caller.userId);
   if (!layer) return { layerId: null, blob: null };
-  return { layerId: layer.id, blob: (await readLayer(layer, segmentIds)).toString("base64") };
+  return {
+    layerId: layer.id,
+    blob: (await readLayer(layer, segmentIds)).toString("base64"),
+  };
 });

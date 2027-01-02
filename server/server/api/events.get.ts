@@ -21,7 +21,10 @@ import { metrics } from "../utils/metrics";
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
   if (!mtls || mtls.ownerType !== "user") {
-    throw createError({ statusCode: 401, statusMessage: "a user client certificate is required" });
+    throw createError({
+      statusCode: 401,
+      statusMessage: "a user client certificate is required",
+    });
   }
 
   const m = metrics();
@@ -34,7 +37,10 @@ export default defineEventHandler(async (event) => {
     stream?.push({ event: payload.type, data: JSON.stringify(payload) });
   });
   if (!unsubscribe) {
-    throw createError({ statusCode: 429, statusMessage: "too many event streams; close a tab and retry" });
+    throw createError({
+      statusCode: 429,
+      statusMessage: "too many event streams; close a tab and retry",
+    });
   }
   stream = createEventStream(event);
   m.sseConnections.inc();

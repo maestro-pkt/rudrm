@@ -38,8 +38,18 @@ const Roo = definePreset(Aura, {
     },
     colorScheme: {
       light: {
-        primary: { color: "#111111", contrastColor: "#ffd400", hoverColor: "#2e2e2e", activeColor: "#444444" },
-        highlight: { background: "{primary.100}", focusBackground: "{primary.200}", color: "#111111", focusColor: "#111111" },
+        primary: {
+          color: "#111111",
+          contrastColor: "#ffd400",
+          hoverColor: "#2e2e2e",
+          activeColor: "#444444",
+        },
+        highlight: {
+          background: "{primary.100}",
+          focusBackground: "{primary.200}",
+          color: "#111111",
+          focusColor: "#111111",
+        },
         surface: {
           0: "#ffffff",
           50: "#f7f7f4",
@@ -56,7 +66,12 @@ const Roo = definePreset(Aura, {
         },
       },
       dark: {
-        primary: { color: "#ffd400", contrastColor: "#111111", hoverColor: "#ffdb26", activeColor: "#ffe34d" },
+        primary: {
+          color: "#ffd400",
+          contrastColor: "#111111",
+          hoverColor: "#ffdb26",
+          activeColor: "#ffe34d",
+        },
         highlight: {
           background: "color-mix(in srgb, #ffd400, transparent 84%)",
           focusBackground: "color-mix(in srgb, #ffd400, transparent 76%)",
@@ -79,7 +94,12 @@ const Roo = definePreset(Aura, {
         },
       },
     },
-    focusRing: { width: "2px", style: "solid", color: "{primary.color}", offset: "2px" },
+    focusRing: {
+      width: "2px",
+      style: "solid",
+      color: "{primary.color}",
+      offset: "2px",
+    },
   },
 });
 

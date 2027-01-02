@@ -17,10 +17,14 @@ import { createContent, expectStatus, license } from "./util";
  */
 function directives(csp: string): Map<string, string[]> {
   return new Map(
-    csp.split(";").map((d) => d.trim()).filter(Boolean).map((d) => {
-      const [name, ...values] = d.split(/\s+/);
-      return [name, values] as [string, string[]];
-    }),
+    csp
+      .split(";")
+      .map((d) => d.trim())
+      .filter(Boolean)
+      .map((d) => {
+        const [name, ...values] = d.split(/\s+/);
+        return [name, values] as [string, string[]];
+      }),
   );
 }
 
@@ -33,8 +37,19 @@ function executableInlineScripts(html: string): string[] {
   const out: string[] = [];
   for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
     if (/\bsrc\s*=/i.test(m[1]) || m[2].length === 0) continue;
-    const type = /\btype\s*=\s*["']?([^"'\s>]+)/i.exec(m[1])?.[1]?.toLowerCase();
-    if (type && !["module", "importmap", "text/javascript", "application/javascript"].includes(type)) continue;
+    const type = /\btype\s*=\s*["']?([^"'\s>]+)/i
+      .exec(m[1])?.[1]
+      ?.toLowerCase();
+    if (
+      type &&
+      ![
+        "module",
+        "importmap",
+        "text/javascript",
+        "application/javascript",
+      ].includes(type)
+    )
+      continue;
     out.push(m[2]);
   }
   return out;
@@ -44,7 +59,8 @@ function executableInlineScripts(html: string): string[] {
  * A script's hash source, as a CSP writes it.
  * Called by: P4-10.
  */
-const sha = (s: string) => `'sha256-${createHash("sha256").update(s, "utf8").digest("base64")}'`;
+const sha = (s: string) =>
+  `'sha256-${createHash("sha256").update(s, "utf8").digest("base64")}'`;
 
 describe("P4 viewer page protection", () => {
   for (const [label, who, path] of [
@@ -74,7 +90,11 @@ describe("P4 viewer page protection", () => {
   it("P4-10 API responses get the strict CSP with no script hashes", async () => {
     const r = await http("alice", "GET", "/api/whoami");
     expectStatus(r, 200);
-    expect(directives(String(r.headers["content-security-policy"])).get("script-src")).toEqual(["'self'"]);
+    expect(
+      directives(String(r.headers["content-security-policy"])).get(
+        "script-src",
+      ),
+    ).toEqual(["'self'"]);
   });
 });
 
@@ -83,7 +103,11 @@ describe("P4 session font", () => {
     const content = await createContent("alice", "text-basic.json");
     const lic = await license("alice", content.id);
     expectStatus(lic, 200);
-    const l: any = await lease("alice", (lic.data as any).licenseId, content.segments.map((s) => s.id));
+    const l: any = await lease(
+      "alice",
+      (lic.data as any).licenseId,
+      content.segments.map((s) => s.id),
+    );
     expect(l.status).toBe(200);
     const font = await http("alice", "GET", `/api/lease/${l.leaseId}/font`);
     expectStatus(font, 200);
@@ -91,7 +115,8 @@ describe("P4 session font", () => {
     expect(map[" "]).toBe(0x20);
     const others = Object.entries(map).filter(([ch]) => ch !== " ");
     expect(others.length).toBe(94);
-    for (const [, cp] of others) expect(cp >= 0xe000 && cp <= 0xf8ff).toBe(true);
+    for (const [, cp] of others)
+      expect(cp >= 0xe000 && cp <= 0xf8ff).toBe(true);
     expect(new Set(others.map(([, cp]) => cp)).size).toBe(94);
   });
 });

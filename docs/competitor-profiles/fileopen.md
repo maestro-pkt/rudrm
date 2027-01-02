@@ -8,14 +8,14 @@
 
 ## At a Glance
 
-| Item | Observed |
-|---|---|
-| Category | Document security via PDF security-handler plugin plus cloud/on-prem permission servers (RightsManager, RightsServer, SDK) |
-| History | Software since 1997 (vendor); "over 20 years" |
-| Hosting | Hosted or on-premise (Enterprise tier) |
-| Pricing | Tiers named; no amounts; quote |
-| Reviews | G2 seller page: 4.0 from 1 review (2022), search snippet |
-| SEO metrics | unavailable (no SEO data source connected) |
+| Item        | Observed                                                                                                                   |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Category    | Document security via PDF security-handler plugin plus cloud/on-prem permission servers (RightsManager, RightsServer, SDK) |
+| History     | Software since 1997 (vendor); "over 20 years"                                                                              |
+| Hosting     | Hosted or on-premise (Enterprise tier)                                                                                     |
+| Pricing     | Tiers named; no amounts; quote                                                                                             |
+| Reviews     | G2 seller page: 4.0 from 1 review (2022), search snippet                                                                   |
+| SEO metrics | unavailable (no SEO data source connected)                                                                                 |
 
 ## Positioning & Messaging
 
@@ -25,6 +25,7 @@
 ## Product & Features
 
 **Observed:**
+
 - Formats: PDF, plus Word, Excel, PowerPoint in native formats (Office support listed under Enterprise). Standalone images: not observed.
 - Crypto: PDF Security Handler (ISO 32000); AES algorithm/key length not observed in the extraction. **Post-quantum: not observed** (encryption page, blog).
 - **Key ownership:** keys "always under the licensee's control", per-document unique keys recommended, HSM possible; in hosted mode FileOpen says it "never has access to customers' documents". This is the clearest key-custody statement of the three vendors.
@@ -34,11 +35,11 @@
 
 ## Pricing
 
-| Plan | Price | Notes |
-|---|---|---|
-| Basic | Not public | Cloud encryption, in-browser viewing, email/PIN auth, watermarks, print/copy toggles, expiry/revocation |
-| Pro | Not public | + policy sets, downloads, metered print, custom watermarks, annotations |
-| Enterprise | Not public | + on-premise, SSO, MS Office, multiple admins, unlimited end-users |
+| Plan       | Price      | Notes                                                                                                   |
+| ---------- | ---------- | ------------------------------------------------------------------------------------------------------- |
+| Basic      | Not public | Cloud encryption, in-browser viewing, email/PIN auth, watermarks, print/copy toggles, expiry/revocation |
+| Pro        | Not public | + policy sets, downloads, metered print, custom watermarks, annotations                                 |
+| Enterprise | Not public | + on-premise, SSO, MS Office, multiple admins, unlimited end-users                                      |
 
 Annual subscription; no per-seat cost or royalty for most one-to-many publishing; resale of the encryption service not permitted.
 

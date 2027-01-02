@@ -16,8 +16,11 @@ import { certState } from "../../utils/cert-standing";
  */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
-  const rows = await db.select().from(certs)
-    .where(and(eq(certs.ownerType, "user"), eq(certs.ownerId, caller.userId))).orderBy(desc(certs.notAfter));
+  const rows = await db
+    .select()
+    .from(certs)
+    .where(and(eq(certs.ownerType, "user"), eq(certs.ownerId, caller.userId)))
+    .orderBy(desc(certs.notAfter));
   return rows.map((c) => ({
     subject: c.subject,
     fingerprint: c.fingerprintSha256,

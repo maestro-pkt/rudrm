@@ -11,7 +11,9 @@ import { draftUser } from "../../utils/drafts";
 
 export default defineEventHandler(async (event) => {
   const userId = draftUser(event);
-  const [{ n }] = await db.select({ n: count() }).from(draftMembers)
+  const [{ n }] = await db
+    .select({ n: count() })
+    .from(draftMembers)
     .where(and(eq(draftMembers.userId, userId), isNull(draftMembers.openedAt)));
   return { count: Number(n) };
 });

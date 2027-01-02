@@ -26,7 +26,9 @@ export function usePagedList<T>(path: string) {
    */
   async function reload() {
     try {
-      let page = await api<{ rows: T[]; total: number }>(`${path}?limit=${PAGE_SIZE}&offset=${first.value}`);
+      let page = await api<{ rows: T[]; total: number }>(
+        `${path}?limit=${PAGE_SIZE}&offset=${first.value}`,
+      );
       // The last page emptied (items removed elsewhere): step back to the new last one.
       if (page.rows.length === 0 && page.total > 0 && first.value > 0) {
         first.value = Math.floor((page.total - 1) / PAGE_SIZE) * PAGE_SIZE;

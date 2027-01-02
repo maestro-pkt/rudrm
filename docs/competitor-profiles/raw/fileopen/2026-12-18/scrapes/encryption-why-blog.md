@@ -1,4 +1,4 @@
-Sources: https://www.fileopen.com/encryption ; /why-fileopen ; /blog  Fetched 2026-12-18 (summarized). /browserux returned 404.
+Sources: https://www.fileopen.com/encryption ; /why-fileopen ; /blog Fetched 2026-12-18 (summarized). /browserux returned 404.
 
 Encryption page: keys "created and managed by the application that invokes the encryption process"; one unique key per document recommended; stored "at the server, always under the licensee's control, normally within a database"; HSMs may be used. Encrypted PDFs open in "any PDF viewer that also supports the specification and supports the loading of Security Handlers" (ISO 32000 Security Handler). Algorithm and key length: not observed in the extraction. Post-quantum: not mentioned.
 

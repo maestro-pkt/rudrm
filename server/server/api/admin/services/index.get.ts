@@ -12,14 +12,29 @@ import { requireAdmin } from "../../../utils/auth";
 export default defineEventHandler(async (event) => {
   await requireAdmin(event);
   const rows = await db.select().from(services).orderBy(asc(services.name));
-  const certRows = await db.select().from(certs).where(eq(certs.ownerType, "service"));
-  const grants = await db.select({ serviceId: oauthGrants.serviceId }).from(oauthGrants)
-    .where(and(isNull(oauthGrants.revokedAt), gt(oauthGrants.expiresAt, new Date()), isNotNull(oauthGrants.lastUsedAt)));
+  const certRows = await db
+    .select()
+    .from(certs)
+    .where(eq(certs.ownerType, "service"));
+  const grants = await db
+    .select({ serviceId: oauthGrants.serviceId })
+    .from(oauthGrants)
+    .where(
+      and(
+        isNull(oauthGrants.revokedAt),
+        gt(oauthGrants.expiresAt, new Date()),
+        isNotNull(oauthGrants.lastUsedAt),
+      ),
+    );
   return rows.map((s) => ({
     ...s,
-    certs: certRows.filter((c) => c.ownerId === s.id).map((c) => ({
-      subject: c.subject, fingerprint: c.fingerprintSha256, notAfter: c.notAfter,
-    })),
+    certs: certRows
+      .filter((c) => c.ownerId === s.id)
+      .map((c) => ({
+        subject: c.subject,
+        fingerprint: c.fingerprintSha256,
+        notAfter: c.notAfter,
+      })),
     connections: grants.filter((g) => g.serviceId === s.id).length,
   }));
 });

@@ -34,11 +34,13 @@
 ### Task 1: The lease reply carries the caller's number
 
 **Files:**
+
 - Modify: `server/server/api/clip/lease.post.ts` (the final `return`, and the route's header comment)
 - Modify: `tests/lib/drm.mjs` (`clipLease`)
 - Test: `tests/api/p14-outlook.test.ts`
 
 **Interfaces:**
+
 - Produces: the reply of `POST /api/clip/lease` gains `userNumber: string`; `clipLease()` returns it as `userNumber`.
 
 - [ ] **Step 1: Write the failing test** (after P14-08)
@@ -47,8 +49,12 @@
 it("P14-09 the lease names the reader, not the sender, by user number", async () => {
   const res = await read("alice", `${id}:0-0`);
   expectStatus(res, 200);
-  const l = await clipLease(dev, deviceKeyFor(), res.data.licenseId, [res.data.segments[0].segmentId]);
-  expect(l.userNumber).toBe(psql(`select user_number from users where email = '${emails.alice()}'`));
+  const l = await clipLease(dev, deviceKeyFor(), res.data.licenseId, [
+    res.data.segments[0].segmentId,
+  ]);
+  expect(l.userNumber).toBe(
+    psql(`select user_number from users where email = '${emails.alice()}'`),
+  );
   expect(l.userNumber).toMatch(/^[1-9][0-9]{6}$/);
 });
 ```
@@ -82,9 +88,11 @@ git commit -m "feat: return the reader's user number with a clip lease"
 ### Task 2: The agent adds the lines
 
 **Files:**
+
 - Modify: `agent/src/clip.rs` (`LeaseResponse`, `open`, one new function, `mod tests`)
 
 **Interfaces:**
+
 - Consumes: `userNumber` from Task 1.
 - Produces: `LeaseResponse.user_number: Option<String>` and
   `fn add_viewer_lines(paragraphs: &mut Vec<Paragraph>, pictures: &mut [Picture], user_number: Option<&str>) -> Result<(), String>`.
@@ -194,6 +202,7 @@ git commit -m "feat: show the reader's user number in clipped text"
 ### Task 3: Office checks and documentation
 
 **Files:**
+
 - Modify: `tests/manual/word-phase7.ps1`, `tests/manual/ppt-phase7.ps1`
 - Modify: `site/verify/test-plan.md`, `site/security/threat-model.md`, `site/public/message-flows.html`, `office-addin/README.md`, `CLAUDE.md`
 - Modify: `site/history/clip-text-mark-design.md` (status line)

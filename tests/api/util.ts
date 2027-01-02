@@ -7,7 +7,16 @@ import { testkit } from "../lib/testkit.mjs";
 import { execFileSync } from "node:child_process";
 import { expect } from "vitest";
 import { join } from "node:path";
-import { attestDevice, CONTAINERS, errorText, fixture, http, PKI_OUT, REPO, tierEProver } from "../lib/drm.mjs";
+import {
+  attestDevice,
+  CONTAINERS,
+  errorText,
+  fixture,
+  http,
+  PKI_OUT,
+  REPO,
+  tierEProver,
+} from "../lib/drm.mjs";
 
 /** The sample identities, as http() in lib/drm.mjs takes them; "none" sends no certificate. */
 export type Who = "alice" | "bob" | "carol" | "mallory" | "device-01" | "none";
@@ -26,7 +35,11 @@ export const SLOW = process.env.DRM_SLOW === "1";
  * @param status - the status wanted.
  * @param message - a part of the server's error text.
  */
-export function expectStatus(res: { status: number; data: unknown }, status: number, message?: string) {
+export function expectStatus(
+  res: { status: number; data: unknown },
+  status: number,
+  message?: string,
+) {
   expect(res.status, `HTTP ${res.status}: ${errorText(res)}`).toBe(status);
   if (message) expect(errorText(res)).toContain(message);
 }
@@ -39,10 +52,18 @@ export function expectStatus(res: { status: number; data: unknown }, status: num
  * @param name - fixture file, e.g. "text-basic.json".
  * @param overrides - top-level fields to replace.
  */
-export async function createContent(who: Who, name: string, overrides: Record<string, unknown> = {}) {
+export async function createContent(
+  who: Who,
+  name: string,
+  overrides: Record<string, unknown> = {},
+) {
   const res = await http(who, "POST", "/api/content", fixture(name, overrides));
   expectStatus(res, 200);
-  return res.data as { id: string; status: string; segments: { id: string; segmentIndex: number; kind: string }[] };
+  return res.data as {
+    id: string;
+    status: string;
+    segments: { id: string; segmentIndex: number; kind: string }[];
+  };
 }
 
 /**
@@ -67,7 +88,12 @@ export async function getJson(who: Who, path: string) {
  * @param tier - "D" (browser) or "E" (managed device).
  * @param attestation - a device's attestation token; Tier E needs one.
  */
-export async function license(who: Who, contentId: string, tier: "D" | "E" = "D", attestation?: string) {
+export async function license(
+  who: Who,
+  contentId: string,
+  tier: "D" | "E" = "D",
+  attestation?: string,
+) {
   return http(who, "POST", "/api/license", { contentId, tier, attestation });
 }
 
@@ -81,7 +107,10 @@ export async function license(who: Who, contentId: string, tier: "D" | "E" = "D"
  */
 export async function withDevice<T>(
   _who: Who,
-  fn: (attestation: string, prove: ReturnType<typeof tierEProver>) => Promise<T>,
+  fn: (
+    attestation: string,
+    prove: ReturnType<typeof tierEProver>,
+  ) => Promise<T>,
 ): Promise<T> {
   const dev = await deviceId();
   return fn(await attestDevice(dev), tierEProver(dev));
@@ -94,7 +123,8 @@ let deviceIdCache: string | undefined;
  * Called by: withDevice() and the device and clip tests.
  */
 export async function deviceId(): Promise<string> {
-  if (!deviceIdCache) deviceIdCache = (await getJson("device-01", "/api/whoami")).deviceId;
+  if (!deviceIdCache)
+    deviceIdCache = (await getJson("device-01", "/api/whoami")).deviceId;
   return deviceIdCache!;
 }
 
@@ -107,9 +137,23 @@ export async function deviceId(): Promise<string> {
  * @throws when psql or docker fails.
  */
 export function psql(sql: string): string {
-  return execFileSync("docker", ["exec", CONTAINERS.postgres, "psql", "-U", "drm", "-d", "drm", "-tAc", sql], {
-    encoding: "utf8",
-  }).trim();
+  return execFileSync(
+    "docker",
+    [
+      "exec",
+      CONTAINERS.postgres,
+      "psql",
+      "-U",
+      "drm",
+      "-d",
+      "drm",
+      "-tAc",
+      sql,
+    ],
+    {
+      encoding: "utf8",
+    },
+  ).trim();
 }
 
 /**
@@ -131,7 +175,11 @@ export function psqlQuiet(sql: string): void {
  */
 export function dockerAvailable(): boolean {
   try {
-    execFileSync("docker", ["ps", "--filter", `name=${CONTAINERS.postgres}`, "-q"], { stdio: "pipe" });
+    execFileSync(
+      "docker",
+      ["ps", "--filter", `name=${CONTAINERS.postgres}`, "-q"],
+      { stdio: "pipe" },
+    );
     return true;
   } catch {
     return false;
@@ -171,12 +219,35 @@ export function userPki(command: "add" | "revoke", email: string): string {
 export function machinePki(...args: string[]): string {
   const pkiDir = join(REPO, "pki");
   // The script takes its output directory relative to pki/, which is what the container mounts.
-  const outDir = PKI_OUT.startsWith(join(pkiDir)) ? PKI_OUT.slice(pkiDir.length + 1) : "out";
-  const user = process.getuid ? ["--user", `${process.getuid()}:${process.getgid!()}`] : [];
+  const outDir = PKI_OUT.startsWith(join(pkiDir))
+    ? PKI_OUT.slice(pkiDir.length + 1)
+    : "out";
+  const user = process.getuid
+    ? ["--user", `${process.getuid()}:${process.getgid!()}`]
+    : [];
   return execFileSync(
     "docker",
-    ["run", "--rm", ...user, "-v", `${pkiDir}:/pki`, "-e", "HOME=/tmp", "-e", `PKI_OUT_DIR=${outDir}`, "--entrypoint", "sh", "alpine/openssl:latest", "/pki/test-machine-ca.sh", ...args],
-    { encoding: "utf8", stdio: "pipe", env: { ...process.env, MSYS_NO_PATHCONV: "1" } },
+    [
+      "run",
+      "--rm",
+      ...user,
+      "-v",
+      `${pkiDir}:/pki`,
+      "-e",
+      "HOME=/tmp",
+      "-e",
+      `PKI_OUT_DIR=${outDir}`,
+      "--entrypoint",
+      "sh",
+      "alpine/openssl:latest",
+      "/pki/test-machine-ca.sh",
+      ...args,
+    ],
+    {
+      encoding: "utf8",
+      stdio: "pipe",
+      env: { ...process.env, MSYS_NO_PATHCONV: "1" },
+    },
   );
 }
 
@@ -188,7 +259,9 @@ export function machinePki(...args: string[]): string {
  * @param name - the variable's.
  */
 export function containerEnv(container: string, name: string): string {
-  return execFileSync("docker", ["exec", container, "printenv", name], { encoding: "utf8" }).trim();
+  return execFileSync("docker", ["exec", container, "printenv", name], {
+    encoding: "utf8",
+  }).trim();
 }
 
 /**
@@ -196,9 +269,16 @@ export function containerEnv(container: string, name: string): string {
  * Called by: scrapeArgs() and p9-networks.test.ts.
  */
 export function internalCertsDir(): string {
-  const source = execFileSync("docker", ["inspect", "-f",
-    '{{range .Mounts}}{{if eq .Destination "/internal-tls/metrics"}}{{.Source}}{{end}}{{end}}',
-    CONTAINERS.nuxtMtls], { encoding: "utf8" }).trim();
+  const source = execFileSync(
+    "docker",
+    [
+      "inspect",
+      "-f",
+      '{{range .Mounts}}{{if eq .Destination "/internal-tls/metrics"}}{{.Source}}{{end}}{{end}}',
+      CONTAINERS.nuxtMtls,
+    ],
+    { encoding: "utf8" },
+  ).trim();
   return source.replace(/[\\/]metrics$/, "");
 }
 
@@ -208,9 +288,23 @@ export function internalCertsDir(): string {
  * Called by: p9-cross-site.test.ts and p9-networks.test.ts.
  */
 export const scrapeArgs = (path: string) => [
-  "run", "--rm", "--network", CONTAINERS.network("metrics"), "-v", `${internalCertsDir()}/scrape-vector:/c:ro`,
-  "curlimages/curl:latest", "-sS", "--cacert", "/c/ca.crt", "--cert", "/c/tls.crt", "--key", "/c/tls.key",
-  "-w", "\\n%{http_code}", `https://nuxt-mtls:9464${path}`,
+  "run",
+  "--rm",
+  "--network",
+  CONTAINERS.network("metrics"),
+  "-v",
+  `${internalCertsDir()}/scrape-vector:/c:ro`,
+  "curlimages/curl:latest",
+  "-sS",
+  "--cacert",
+  "/c/ca.crt",
+  "--cert",
+  "/c/tls.crt",
+  "--key",
+  "/c/tls.key",
+  "-w",
+  "\\n%{http_code}",
+  `https://nuxt-mtls:9464${path}`,
 ];
 
 /**
@@ -219,8 +313,16 @@ export const scrapeArgs = (path: string) => [
  */
 export const s3Env = (key: string, secret: string) => [
   // RustFS's own folder of certificates, for the CA of its HTTPS.
-  "--volumes-from", `${CONTAINERS.rustfs}:ro`, "-e", "AWS_CA_BUNDLE=/tls/ca.crt",
-  "-e", `AWS_ACCESS_KEY_ID=${key}`, "-e", `AWS_SECRET_ACCESS_KEY=${secret}`, "-e", "AWS_DEFAULT_REGION=us-east-1",
+  "--volumes-from",
+  `${CONTAINERS.rustfs}:ro`,
+  "-e",
+  "AWS_CA_BUNDLE=/tls/ca.crt",
+  "-e",
+  `AWS_ACCESS_KEY_ID=${key}`,
+  "-e",
+  `AWS_SECRET_ACCESS_KEY=${secret}`,
+  "-e",
+  "AWS_DEFAULT_REGION=us-east-1",
 ];
 
 /**
@@ -228,4 +330,7 @@ export const s3Env = (key: string, secret: string) => [
  * Called by: the P2 and P8 tests that look at stored blobs.
  */
 export const s3RootEnv = () =>
-  s3Env(containerEnv(CONTAINERS.rustfs, "RUSTFS_ACCESS_KEY"), containerEnv(CONTAINERS.rustfs, "RUSTFS_SECRET_KEY"));
+  s3Env(
+    containerEnv(CONTAINERS.rustfs, "RUSTFS_ACCESS_KEY"),
+    containerEnv(CONTAINERS.rustfs, "RUSTFS_SECRET_KEY"),
+  );

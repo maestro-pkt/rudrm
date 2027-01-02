@@ -70,20 +70,20 @@ The add-in never talks to the server and never holds a key. Every server call go
    plaintext is shown, and so is `DocumentBeforePrint`. The backstage Print, Share and Export
    tabs are hidden while plaintext is shown. The idMso names were checked against Microsoft's
    Word control list (OfficeDev/office-fluent-ui-command-identifiers, Office 2016). Backstage
-   *tasks* such as `FileSaveAsPdfOrXps` can't be repurposed, which is why those tabs are hidden.
+   _tasks_ such as `FileSaveAsPdfOrXps` can't be repurposed, which is why those tabs are hidden.
 7. **Capture:** `WDA_EXCLUDEFROMCAPTURE` is set on the document's windows while any region shows
    plaintext. The add-in sets it in-process because it runs inside WINWORD.EXE. The agent can't
    do this: milestone 6 showed that `SetWindowDisplayAffinity` fails on another process's window.
 
 ## Status
 
-| Piece | State |
-|---|---|
-| Server: `POST /api/clip`, `/api/clip/{pending,redeem,lease}` | **Verified live** (see `site/verify/test-plan.md` phase 7) |
-| Agent: `pipe-server` redeem/open/renew/close | **Verified live**, including Rust↔Node ML-KEM interop |
-| `Rudrm.Office.Core` + Smoke | **Verified live** against the agent |
-| `Rudrm.Word` | **Runs in Word.** Scripted checks passed (`tests/manual/word-phase7.ps1`): insert and render, no plaintext in the saved `.docx`, reopen renders again, revocation reverts. Copy/print blocking and capture exclusion are not yet checked by hand |
-| `Rudrm.PowerPoint` | **Runs in PowerPoint** (2026-12-08): `tests/manual/ppt-phase7.ps1` passes insert, capture exclusion (editing and slide show), no plaintext in the saved .pptx, reopen, revocation. Copy/print/Save As blocking not yet checked by hand |
+| Piece                                                        | State                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Server: `POST /api/clip`, `/api/clip/{pending,redeem,lease}` | **Verified live** (see `site/verify/test-plan.md` phase 7)                                                                                                                                                                                       |
+| Agent: `pipe-server` redeem/open/renew/close                 | **Verified live**, including Rust↔Node ML-KEM interop                                                                                                                                                                                            |
+| `Rudrm.Office.Core` + Smoke                                  | **Verified live** against the agent                                                                                                                                                                                                              |
+| `Rudrm.Word`                                                 | **Runs in Word.** Scripted checks passed (`tests/manual/word-phase7.ps1`): insert and render, no plaintext in the saved `.docx`, reopen renders again, revocation reverts. Copy/print blocking and capture exclusion are not yet checked by hand |
+| `Rudrm.PowerPoint`                                           | **Runs in PowerPoint** (2026-12-08): `tests/manual/ppt-phase7.ps1` passes insert, capture exclusion (editing and slide show), no plaintext in the saved .pptx, reopen, revocation. Copy/print/Save As blocking not yet checked by hand           |
 
 Not built, by design or not yet:
 
@@ -150,7 +150,7 @@ point below is documented in its `ClipManager.cs`:
   is stored in `Presentation.CustomXMLParts`, the same format as Word. plan.md says Tags; a
   CustomXMLPart holds the same data without size limits.
 - **No content-control lock.** A region moves and resizes like any text box (since
-  2026-12-10; `Shape.Locked` used to stop that), and its text shrinks to fit. Its *text* can't
+  2026-12-10; `Shape.Locked` used to stop that), and its text shrinks to fit. Its _text_ can't
   be edited: text editing in a region is deselected in `WindowSelectionChange`. A region that
   lands in a presentation without its clip (dragged into another window) is blanked to the
   placeholder within a second. A 1-second guard rewrites
@@ -161,7 +161,7 @@ point below is documented in its `ClipManager.cs`:
   FileSaveAs command (F12) is repurposed to the add-in's own stripped save, and the backstage
   Save As tab (`TabSave`) is hidden while the presentation holds clips. FileSave is taken over for a
   file never saved before (and Word takes over both), so that only one dialog shows.
-- **Capture.** `WDA_EXCLUDEFROMCAPTURE` is set on *every* visible window of POWERPNT.EXE while
+- **Capture.** `WDA_EXCLUDEFROMCAPTURE` is set on _every_ visible window of POWERPNT.EXE while
   any region shows plaintext (`CaptureExclusion.SetProcessWindows`). This covers the slide
   show and presenter view, which are separate windows, and the guard re-applies it as windows
   come and go.

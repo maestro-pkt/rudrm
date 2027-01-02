@@ -50,11 +50,19 @@ export const TEST_COMPOSE_FILES = [
 export const TEST_ENV_FILE = join(REPO, "deploy", "test.env");
 /** Guard mode (DRM_GUARDS=1): small T-31/T-32 limits for p9-rate-limit's live tests. */
 export const TEST_GUARDS_ENV_FILE = join(REPO, "deploy", "test-guards.env");
-export const TEST_SERVICES = ["nuxt-mtls", "postgres", "rustfs", "proxy", "ocsp-pq", "mailsink"];
+export const TEST_SERVICES = [
+  "nuxt-mtls",
+  "postgres",
+  "rustfs",
+  "proxy",
+  "ocsp-pq",
+  "mailsink",
+];
 export const TEST_PKI_OUT = join(REPO, "pki", "out-test");
 /** The test stack's container-state directory. Pinned here (never inherited) so the test
  *  stack cannot land in a developer's DRM_DATA_DIR; TEST_DATA_DIR overrides it. */
-export const TEST_DATA_DIR = process.env.TEST_DATA_DIR ?? join(REPO, "deploy", "data-test");
+export const TEST_DATA_DIR =
+  process.env.TEST_DATA_DIR ?? join(REPO, "deploy", "data-test");
 export const TEST_APP_PORT = process.env.TEST_APP_PORT ?? "18443";
 export const TEST_PROXY_PORT = process.env.TEST_PROXY_PORT ?? "14443";
 
@@ -84,7 +92,8 @@ const testStackEnv = (extra = {}) => ({
   DRM_DATA_DIR: TEST_DATA_DIR,
   PKI_USER_DOMAIN: process.env.PKI_USER_DOMAIN ?? "rudrm.test",
   PKI_OUT_DIR: "out-test",
-  COMPOSE_FILE: "docker-compose.yml,docker-compose.test.yml,docker-compose.pki-local.yml",
+  COMPOSE_FILE:
+    "docker-compose.yml,docker-compose.test.yml,docker-compose.pki-local.yml",
   COMPOSE_PATH_SEPARATOR: ",",
   KMS_PROVIDER: "file",
   LICENSE_SIGNER: "",
@@ -94,31 +103,83 @@ const testStackEnv = (extra = {}) => ({
 });
 
 function compose(args, opts = {}) {
-  const envFile = process.env.DRM_GUARDS === "1" ? TEST_GUARDS_ENV_FILE : TEST_ENV_FILE;
-  const cmd = ["compose", "-p", TEST_PROJECT, ...TEST_COMPOSE_FILES.flatMap((f) => ["-f", f]), "--env-file", TEST_ENV_FILE, "--env-file", envFile, ...args];
+  const envFile =
+    process.env.DRM_GUARDS === "1" ? TEST_GUARDS_ENV_FILE : TEST_ENV_FILE;
+  const cmd = [
+    "compose",
+    "-p",
+    TEST_PROJECT,
+    ...TEST_COMPOSE_FILES.flatMap((f) => ["-f", f]),
+    "--env-file",
+    TEST_ENV_FILE,
+    "--env-file",
+    envFile,
+    ...args,
+  ];
   try {
-    return execFileSync("docker", cmd, { encoding: "utf8", stdio: "pipe", env: testStackEnv(), cwd: join(REPO, "deploy"), ...opts });
+    return execFileSync("docker", cmd, {
+      encoding: "utf8",
+      stdio: "pipe",
+      env: testStackEnv(),
+      cwd: join(REPO, "deploy"),
+      ...opts,
+    });
   } catch (e) {
-    const detail = (e.stderr?.toString() || e.stdout?.toString() || e.message || "").trim();
-    throw new Error(`docker ${cmd.join(" ")} failed${detail ? `:\n${detail}` : ""}`);
+    const detail = (
+      e.stderr?.toString() ||
+      e.stdout?.toString() ||
+      e.message ||
+      ""
+    ).trim();
+    throw new Error(
+      `docker ${cmd.join(" ")} failed${detail ? `:\n${detail}` : ""}`,
+    );
   }
 }
 
 function dockerRunPki(args) {
   const env = testStackEnv({ HOME: "/tmp" });
-  const pass = Object.entries(env).filter(([k]) => ["PKI_OUT_DIR", "PKI_USER_DOMAIN"].includes(k)).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
+  const pass = Object.entries(env)
+    .filter(([k]) => ["PKI_OUT_DIR", "PKI_USER_DOMAIN"].includes(k))
+    .flatMap(([k, v]) => ["-e", `${k}=${v}`]);
   // As the caller, not root: testkit writes its half into the same directory, and the suites read the keys.
-  const user = process.getuid ? ["--user", `${process.getuid()}:${process.getgid()}`] : [];
+  const user = process.getuid
+    ? ["--user", `${process.getuid()}:${process.getgid()}`]
+    : [];
   try {
     return execFileSync(
       "docker",
-      ["run", "--rm", ...user, "-v", `${join(REPO, "pki")}:/pki`, "-e", "HOME=/tmp", ...pass,
-        "--entrypoint", "sh", "alpine/openssl:latest", "/pki/make-pki.sh", ...args],
-      { encoding: "utf8", stdio: "pipe", env: { ...process.env, MSYS_NO_PATHCONV: "1" } },
+      [
+        "run",
+        "--rm",
+        ...user,
+        "-v",
+        `${join(REPO, "pki")}:/pki`,
+        "-e",
+        "HOME=/tmp",
+        ...pass,
+        "--entrypoint",
+        "sh",
+        "alpine/openssl:latest",
+        "/pki/make-pki.sh",
+        ...args,
+      ],
+      {
+        encoding: "utf8",
+        stdio: "pipe",
+        env: { ...process.env, MSYS_NO_PATHCONV: "1" },
+      },
     );
   } catch (e) {
-    const detail = (e.stderr?.toString() || e.stdout?.toString() || e.message || "").trim();
-    throw new Error(`building the test PKI (make-pki.sh) failed${detail ? `:\n${detail}` : ""}`);
+    const detail = (
+      e.stderr?.toString() ||
+      e.stdout?.toString() ||
+      e.message ||
+      ""
+    ).trim();
+    throw new Error(
+      `building the test PKI (make-pki.sh) failed${detail ? `:\n${detail}` : ""}`,
+    );
   }
 }
 
@@ -136,16 +197,29 @@ export function ensureTestPki() {
     built = true;
   }
   for (const file of [pq, alice]) {
-    if (!existsSync(file)) throw new Error(`building the test PKI did not produce ${file}`);
+    if (!existsSync(file))
+      throw new Error(`building the test PKI did not produce ${file}`);
   }
   return built;
 }
 
 /** RustFS runs as uid 10001. Docker on Linux makes a missing bind-mount directory as root, which it can't write. */
 function ownRustfsDirs() {
-  execFileSync("docker", ["run", "--rm", "-v", `${TEST_DATA_DIR}:/d`, "--entrypoint", "sh", "alpine/openssl:latest", "-c",
-    "mkdir -p /d/rustfs_data /d/rustfs_logs && chown -R 10001:10001 /d/rustfs_data /d/rustfs_logs"],
-  { stdio: "pipe", env: { ...process.env, MSYS_NO_PATHCONV: "1" } });
+  execFileSync(
+    "docker",
+    [
+      "run",
+      "--rm",
+      "-v",
+      `${TEST_DATA_DIR}:/d`,
+      "--entrypoint",
+      "sh",
+      "alpine/openssl:latest",
+      "-c",
+      "mkdir -p /d/rustfs_data /d/rustfs_logs && chown -R 10001:10001 /d/rustfs_data /d/rustfs_logs",
+    ],
+    { stdio: "pipe", env: { ...process.env, MSYS_NO_PATHCONV: "1" } },
+  );
 }
 
 /**
@@ -165,11 +239,21 @@ export function upTestStack(opts) {
 
 /** Recreates the app container with extra env (e.g. DEVICE_ATTESTATION) and waits for it. */
 export function restartApp(env = {}) {
-  compose(["up", "-d", "--wait", "--force-recreate", "--no-deps", "nuxt-mtls"], { env: testStackEnv(env) });
+  compose(
+    ["up", "-d", "--wait", "--force-recreate", "--no-deps", "nuxt-mtls"],
+    { env: testStackEnv(env) },
+  );
   // The service has no healthcheck, so --wait returns before the server listens.
-  const logs = () => execFileSync("docker", ["logs", TEST_CONTAINERS.nuxtMtls], { encoding: "utf8", stdio: "pipe" });
+  const logs = () =>
+    execFileSync("docker", ["logs", TEST_CONTAINERS.nuxtMtls], {
+      encoding: "utf8",
+      stdio: "pipe",
+    });
   for (let i = 0; !logs().includes("RUDRM listening"); i++) {
-    if (i === 240) throw new Error("the app did not start listening within 2 minutes of its restart");
+    if (i === 240)
+      throw new Error(
+        "the app did not start listening within 2 minutes of its restart",
+      );
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
   }
 }
@@ -179,8 +263,12 @@ export function restartApp(env = {}) {
  * then seed inside nuxt-mtls, which maps the test PKI's certs to users. Both are idempotent.
  */
 export function migrateAndSeed() {
-  const run = (args) => execFileSync("docker", ["exec", TEST_CONTAINERS.nuxtMtls, "npm", "run", "-s", ...args],
-    { encoding: "utf8", stdio: "pipe" });
+  const run = (args) =>
+    execFileSync(
+      "docker",
+      ["exec", TEST_CONTAINERS.nuxtMtls, "npm", "run", "-s", ...args],
+      { encoding: "utf8", stdio: "pipe" },
+    );
   compose(["run", "--rm", "migrate"]);
   // seed.ts reads PKI_OUT (in-container /pki) and PKI_USER_DOMAIN from nuxt-mtls's env
   // (docker-compose.test.yml sets both), so no extra flags are needed here.
@@ -237,20 +325,28 @@ export function acquireStack() {
   if (process.env.DRM_MANAGED === "1") return { managed: true };
   const childEnv = { ...process.env, PKI_OUT_DIR: "out-test" };
   delete childEnv.DRM_MANAGED; // child must provision: anything-but-"1" means unmanaged
-  const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--provision"], {
-    encoding: "utf8",
-    env: childEnv,
-    stdio: "pipe",
-  });
+  const child = spawnSync(
+    process.execPath,
+    [fileURLToPath(import.meta.url), "--provision"],
+    {
+      encoding: "utf8",
+      env: childEnv,
+      stdio: "pipe",
+    },
+  );
   if (child.status !== 0) {
-    throw new Error(`test stack provisioning failed:\n${child.stderr || child.stdout || "(no output)"}`);
+    throw new Error(
+      `test stack provisioning failed:\n${child.stderr || child.stdout || "(no output)"}`,
+    );
   }
   const exportsJson = child.stdout.trim().split("\n").filter(Boolean).pop();
   let parsed;
   try {
     parsed = JSON.parse(exportsJson);
   } catch {
-    throw new Error(`test stack provisioning printed no exports:\n${child.stdout}\n${child.stderr}`);
+    throw new Error(
+      `test stack provisioning printed no exports:\n${child.stdout}\n${child.stderr}`,
+    );
   }
   Object.assign(process.env, parsed);
   return { managed: false, exports: parsed };
@@ -270,7 +366,9 @@ function rebuildApp() {
 /** `npm run test:stack`: bring the stack up by hand, saying what it is doing (a first build takes minutes). */
 function upByHand() {
   if (process.env.DRM_MANAGED === "1") {
-    throw new Error("DRM_MANAGED=1 means the suites use a stack you run yourself; unset it to start the test stack");
+    throw new Error(
+      "DRM_MANAGED=1 means the suites use a stack you run yourself; unset it to start the test stack",
+    );
   }
   const say = (line) => process.stdout.write(`${line}\n`);
   say("test PKI ...");
@@ -288,18 +386,27 @@ stop:           cd tests; npm run test:down`);
 
 // Only when run as a script: the suites import this module and call acquireStack().
 // (Not import.meta.main: Node before 24.2 leaves it undefined, and nothing would run.)
-if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+if (
+  process.argv[1] &&
+  realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
+) {
   const args = process.argv.slice(2);
   try {
     if (args.length === 0) upByHand();
-    else if (args.length === 1 && args[0] === "--provision") provisionAndPrintExports();
+    else if (args.length === 1 && args[0] === "--provision")
+      provisionAndPrintExports();
     else if (args.length === 1 && args[0] === "--down") {
       downTestStack();
-      process.stdout.write("test stack stopped (data kept in deploy/data-test; delete it and pki/out-test for a fresh stack)\n");
+      process.stdout.write(
+        "test stack stopped (data kept in deploy/data-test; delete it and pki/out-test for a fresh stack)\n",
+      );
     } else if (args.length === 1 && args[0] === "--rebuild") {
       rebuildApp();
       process.stdout.write("test stack rebuilt and listening\n");
-    } else throw new Error("usage: node lib/test-stack.mjs [--provision | --down | --rebuild]   (no option: bring the stack up)");
+    } else
+      throw new Error(
+        "usage: node lib/test-stack.mjs [--provision | --down | --rebuild]   (no option: bring the stack up)",
+      );
   } catch (e) {
     process.stderr.write(`${e.message}\n`);
     process.exitCode = 1;

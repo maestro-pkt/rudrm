@@ -25,7 +25,10 @@ export type UserContext = Extract<MtlsContext, { ownerType: "user" }>;
 export function requireUser(event: H3Event): UserContext {
   const mtls = event.context.mtls as MtlsContext | undefined;
   if (!mtls || mtls.ownerType !== "user") {
-    throw createError({ statusCode: 401, statusMessage: "a user client certificate is required" });
+    throw createError({
+      statusCode: 401,
+      statusMessage: "a user client certificate is required",
+    });
   }
   return mtls;
 }
@@ -38,7 +41,11 @@ export function requireUser(event: H3Event): UserContext {
  * @returns true only if the row exists and isAdmin is set.
  */
 export async function isAdmin(userId: string): Promise<boolean> {
-  const [row] = await db.select({ isAdmin: users.isAdmin }).from(users).where(eq(users.id, userId)).limit(1);
+  const [row] = await db
+    .select({ isAdmin: users.isAdmin })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
   return row?.isAdmin === true;
 }
 
@@ -53,7 +60,10 @@ export async function isAdmin(userId: string): Promise<boolean> {
 export async function requireAdmin(event: H3Event): Promise<UserContext> {
   const caller = requireUser(event);
   if (!(await isAdmin(caller.userId))) {
-    throw createError({ statusCode: 403, statusMessage: "admin role required" });
+    throw createError({
+      statusCode: 403,
+      statusMessage: "admin role required",
+    });
   }
   return caller;
 }

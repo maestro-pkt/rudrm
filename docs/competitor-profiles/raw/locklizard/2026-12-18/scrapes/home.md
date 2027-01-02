@@ -1,4 +1,4 @@
-Source: https://www.locklizard.com  Fetched: 2026-12-18 (WebFetch, summarized extraction, not verbatim page)
+Source: https://www.locklizard.com Fetched: 2026-12-18 (WebFetch, summarized extraction, not verbatim page)
 
 - Sells PDF DRM: protects reports, training courses, ebooks, forms.
 - Claims PDF security "without passwords"; "NO insecure plugins or passwords"; no plugins, JavaScript; decryption in memory.

@@ -7,7 +7,13 @@ import { randomUUID } from "node:crypto";
 import { createError, defineEventHandler, readBody } from "h3";
 import { and, count, eq, isNull, sum } from "drizzle-orm";
 import { db } from "../db";
-import { content, contentRecipients, policies, segments, users } from "../db/schema";
+import {
+  content,
+  contentRecipients,
+  policies,
+  segments,
+  users,
+} from "../db/schema";
 import type { MtlsContext } from "../middleware/mtls";
 import { appendAudit } from "../utils/audit";
 import {
@@ -20,7 +26,11 @@ import {
 import { publish } from "../utils/events";
 import { expandGroups, type Skipped } from "../utils/groups";
 import { deleteObject } from "../utils/s3";
-import { plainContent, storeSegments, type ContentBody } from "../utils/content-body";
+import {
+  plainContent,
+  storeSegments,
+  type ContentBody,
+} from "../utils/content-body";
 import { viaDetail } from "../utils/oauth";
 import { canBeAddressed, normalizeEmail } from "../utils/recipients";
 import { validateMetadata } from "../utils/metadata";
@@ -80,28 +90,60 @@ function badRequest(message: string): never {
  * The answer for an item this creator already made with `externalRef`, shaped like a create.
  * Called by: the handler below.
  */
-async function alreadyMade(userId: string, externalRef: string, serviceId: string | null) {
-  const [row] = await db.select().from(content)
-    .where(and(
-      eq(content.createdBy, userId), eq(content.externalRef, externalRef), isNull(content.deletedAt),
-      serviceId ? eq(content.serviceId, serviceId) : isNull(content.serviceId),
-    ))
+async function alreadyMade(
+  userId: string,
+  externalRef: string,
+  serviceId: string | null,
+) {
+  const [row] = await db
+    .select()
+    .from(content)
+    .where(
+      and(
+        eq(content.createdBy, userId),
+        eq(content.externalRef, externalRef),
+        isNull(content.deletedAt),
+        serviceId
+          ? eq(content.serviceId, serviceId)
+          : isNull(content.serviceId),
+      ),
+    )
     .limit(1);
   if (!row) return undefined;
   const parts = await db
-    .select({ id: segments.id, segmentIndex: segments.segmentIndex, kind: segments.kind, sizeBytes: segments.sizeBytes })
-    .from(segments).where(eq(segments.contentId, row.id)).orderBy(segments.segmentIndex);
-  const [{ n }] = await db.select({ n: count() }).from(contentRecipients).where(eq(contentRecipients.contentId, row.id));
+    .select({
+      id: segments.id,
+      segmentIndex: segments.segmentIndex,
+      kind: segments.kind,
+      sizeBytes: segments.sizeBytes,
+    })
+    .from(segments)
+    .where(eq(segments.contentId, row.id))
+    .orderBy(segments.segmentIndex);
+  const [{ n }] = await db
+    .select({ n: count() })
+    .from(contentRecipients)
+    .where(eq(contentRecipients.contentId, row.id));
   return {
-    id: row.id, title: row.title, contentType: row.contentType, status: row.status,
-    segments: parts, recipients: Number(n), existing: true as const,
+    id: row.id,
+    title: row.title,
+    contentType: row.contentType,
+    status: row.status,
+    segments: parts,
+    recipients: Number(n),
+    existing: true as const,
   };
 }
 
 /** What the create transaction yields: the new rows, or the item that beat it to the externalRef. */
 type Created = {
   contentRow: typeof content.$inferSelect;
-  segmentSummaries: { id: string; segmentIndex: number; kind: string; sizeBytes: number }[];
+  segmentSummaries: {
+    id: string;
+    segmentIndex: number;
+    kind: string;
+    sizeBytes: number;
+  }[];
   existing?: Awaited<ReturnType<typeof alreadyMade>>;
 };
 
@@ -134,22 +176,33 @@ export default defineEventHandler(async (event) => {
     .where(eq(users.id, mtls.userId))
     .limit(1);
   if (!creator?.canCreate) {
-    throw createError({ statusCode: 403, statusMessage: "you don't have permission to create content" });
+    throw createError({
+      statusCode: 403,
+      statusMessage: "you don't have permission to create content",
+    });
   }
 
   const body = await readBody<ContentCreateInput>(event);
 
   const externalRef = body?.externalRef;
-  if (externalRef !== undefined && (typeof externalRef !== "string" || !externalRef.trim() || externalRef.length > 200)) {
+  if (
+    externalRef !== undefined &&
+    (typeof externalRef !== "string" ||
+      !externalRef.trim() ||
+      externalRef.length > 200)
+  ) {
     badRequest("externalRef must be 1 to 200 characters");
   }
-  if (body?.hold !== undefined && typeof body.hold !== "boolean") badRequest("hold must be true or false");
+  if (body?.hold !== undefined && typeof body.hold !== "boolean")
+    badRequest("hold must be true or false");
   // What an outside service submits is always held for the person to release (utils/oauth.ts).
   const via = mtls.viaService;
   const serviceId = via?.serviceId ?? null;
   const hold = via ? true : body?.hold;
-  if (via && body?.draftId !== undefined) badRequest("a service can't protect a draft");
-  if (via && body?.recipients?.some((r) => r?.groupId !== undefined)) badRequest("a service can't name a group");
+  if (via && body?.draftId !== undefined)
+    badRequest("a service can't protect a draft");
+  if (via && body?.recipients?.some((r) => r?.groupId !== undefined))
+    badRequest("a service can't name a group");
   // Before the quota, so that a retry at the limit still finds its item.
   if (externalRef !== undefined) {
     const made = await alreadyMade(mtls.userId, externalRef, serviceId);
@@ -165,9 +218,14 @@ export default defineEventHandler(async (event) => {
     const [{ n }] = await db
       .select({ n: count() })
       .from(content)
-      .where(and(eq(content.createdBy, mtls.userId), isNull(content.deletedAt)));
+      .where(
+        and(eq(content.createdBy, mtls.userId), isNull(content.deletedAt)),
+      );
     if (Number(n) >= quotaMax) {
-      throw createError({ statusCode: 413, statusMessage: `you already have ${quotaMax} items; delete one before creating more` });
+      throw createError({
+        statusCode: 413,
+        statusMessage: `you already have ${quotaMax} items; delete one before creating more`,
+      });
     }
   }
 
@@ -217,11 +275,16 @@ export default defineEventHandler(async (event) => {
     const email = normalizeEmail(r?.email);
     if (addressed.has(email)) badRequest(`recipient ${email} given twice`);
     addressed.add(email);
-    const [userRow] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    const [userRow] = await db
+      .select()
+      .from(users)
+      .where(eq(users.email, email))
+      .limit(1);
     if (!userRow) badRequest(`no such recipient: ${r.email}`);
     if (!(await canBeAddressed(userRow))) {
       // One lapsed certificate shouldn't stop a send to a whole group.
-      if (r.groupId === undefined) badRequest(`${r.email} can't receive content`);
+      if (r.groupId === undefined)
+        badRequest(`${r.email} can't receive content`);
       skipped.push({ email, groupId: r.groupId });
       continue;
     }
@@ -229,7 +292,10 @@ export default defineEventHandler(async (event) => {
     let leaseTtlOverrideSeconds: number;
     try {
       validateSubsetTiers(r.allowedTiers, allowedTiers, `recipient ${r.email}`);
-      leaseTtlOverrideSeconds = validateLeaseTtlOverride(r.leaseTtlOverrideSeconds, leaseTtlDefaultSeconds);
+      leaseTtlOverrideSeconds = validateLeaseTtlOverride(
+        r.leaseTtlOverrideSeconds,
+        leaseTtlDefaultSeconds,
+      );
     } catch (err) {
       badRequest((err as Error).message);
     }
@@ -240,23 +306,44 @@ export default defineEventHandler(async (event) => {
     });
   }
 
-  const draft = body.draftId ? await findDraft(body.draftId, mtls.userId, true) : undefined;
-  const draftReaders = draft ? await draftEveryone(draft.id, draft.ownerId) : [];
+  const draft = body.draftId
+    ? await findDraft(body.draftId, mtls.userId, true)
+    : undefined;
+  const draftReaders = draft
+    ? await draftEveryone(draft.id, draft.ownerId)
+    : [];
 
   // Split before writing any DB rows - a bad image shouldn't leave a half-created content item behind.
-  const { segments: plainSegments, page, imageWidth, imageHeight } = await plainContent(body);
+  const {
+    segments: plainSegments,
+    page,
+    imageWidth,
+    imageHeight,
+  } = await plainContent(body);
 
   // The byte quota (T-31), over what is stored for every item not deleted. Like the item count it
   // is not locked, so requests in flight together can pass it by what the rate limit allows.
-  const quotaBytes = Number(process.env.CONTENT_QUOTA_MAX_BYTES ?? 10 * 1024 ** 3);
+  const quotaBytes = Number(
+    process.env.CONTENT_QUOTA_MAX_BYTES ?? 10 * 1024 ** 3,
+  );
   if (quotaBytes > 0) {
     const [used] = await db
       .select({ n: sum(segments.sizeBytes) })
       .from(segments)
       .innerJoin(content, eq(segments.contentId, content.id))
-      .where(and(eq(content.createdBy, mtls.userId), isNull(content.deletedAt)));
-    if (Number(used?.n ?? 0) + plainSegments.reduce((n, s) => n + s.buffer.length, 0) > quotaBytes) {
-      throw createError({ statusCode: 413, statusMessage: "this would put you over your storage quota; delete items to free space" });
+      .where(
+        and(eq(content.createdBy, mtls.userId), isNull(content.deletedAt)),
+      );
+    if (
+      Number(used?.n ?? 0) +
+        plainSegments.reduce((n, s) => n + s.buffer.length, 0) >
+      quotaBytes
+    ) {
+      throw createError({
+        statusCode: 413,
+        statusMessage:
+          "this would put you over your storage quota; delete items to free space",
+      });
     }
   }
 
@@ -269,113 +356,167 @@ export default defineEventHandler(async (event) => {
   const uploaded: string[] = [];
   const discard = async (err: unknown): Promise<never> => {
     // A commit whose answer was lost must keep its blobs; so must an unreachable database.
-    const kept = await db.select({ id: content.id }).from(content).where(eq(content.id, contentId))
-      .then((rows) => rows.length > 0, () => true);
-    if (!kept) await Promise.allSettled(uploaded.map((key) => deleteObject(key)));
+    const kept = await db
+      .select({ id: content.id })
+      .from(content)
+      .where(eq(content.id, contentId))
+      .then(
+        (rows) => rows.length > 0,
+        () => true,
+      );
+    if (!kept)
+      await Promise.allSettled(uploaded.map((key) => deleteObject(key)));
     throw err;
   };
-  const encrypted = await storeSegments(`content/${contentId}/segments`, plainSegments, uploaded).catch(discard);
+  const encrypted = await storeSegments(
+    `content/${contentId}/segments`,
+    plainSegments,
+    uploaded,
+  ).catch(discard);
 
-  const { contentRow, segmentSummaries, existing } = await db.transaction(async (tx) => {
-    const [row] = await tx
-      .insert(content)
-      .values({
-        id: contentId,
-        title: body.title,
-        metadata,
-        pageSetup: page?.setup,
-        contentType: body.contentType,
-        createdBy: mtls.userId,
-        notBefore,
-        notAfter,
-        leaseTtlDefaultSeconds,
-        maxOfflineGraceSeconds,
-        allowedTiers,
-        imageWidth,
-        imageHeight,
-        status: hold ? "draft" : "active",
-        externalRef,
-        serviceId,
-      })
-      .returning();
+  const { contentRow, segmentSummaries, existing } = await db
+    .transaction(async (tx) => {
+      const [row] = await tx
+        .insert(content)
+        .values({
+          id: contentId,
+          title: body.title,
+          metadata,
+          pageSetup: page?.setup,
+          contentType: body.contentType,
+          createdBy: mtls.userId,
+          notBefore,
+          notAfter,
+          leaseTtlDefaultSeconds,
+          maxOfflineGraceSeconds,
+          allowedTiers,
+          imageWidth,
+          imageHeight,
+          status: hold ? "draft" : "active",
+          externalRef,
+          serviceId,
+        })
+        .returning();
 
-    if (draft) await tx.delete(drafts).where(eq(drafts.id, draft.id)); // members go with it
+      if (draft) await tx.delete(drafts).where(eq(drafts.id, draft.id)); // members go with it
 
-    if (policyInputs.length > 0) {
-      await tx.insert(policies).values(
-        policyInputs.map((p) => ({
-          contentId,
-          tier: p.tier,
-          canView: p.canView ?? true,
-          canClipWord: p.canClipWord ?? false,
-          canClipPpt: p.canClipPpt ?? false,
-          canClipOutlook: p.canClipOutlook ?? false,
-          canShare: p.canShare ?? false,
-          canShareWhole: p.canShareWhole ?? false,
-          canRequestPrint: p.canRequestPrint ?? false,
-          canAnnotate: p.canAnnotate ?? true,
-        })),
-      );
-    }
-
-    if (recipientInputs.length > 0) {
-      await tx.insert(contentRecipients).values(
-        recipientInputs.map((r) => ({
-          contentId,
-          userId: r.userId,
-          allowedTiers: r.allowedTiers,
-          leaseTtlOverrideSeconds: r.leaseTtlOverrideSeconds,
-          addressedBy: mtls.userId,
-        })),
-      );
-    }
-
-    const summaries: { id: string; segmentIndex: number; kind: string; sizeBytes: number }[] = [];
-    // in slices: one statement has a limit on its parameters
-    for (let from = 0; from < encrypted.length; from += 500) {
-      const rows = await tx
-        .insert(segments)
-        .values(encrypted.slice(from, from + 500).map(({ kind, blob, wrappedDek, objectKey, tile, blockIndex, place }, i) => ({
-          contentId,
-          segmentIndex: from + i,
-          kind,
-          objectKey,
-          wrappedDek,
-          sizeBytes: blob.length,
-          tileLeft: tile?.left,
-          tileTop: tile?.top,
-          tileWidth: tile?.width,
-          tileHeight: tile?.height,
-          blockIndex,
-          place,
-        })))
-        .returning({ id: segments.id, segmentIndex: segments.segmentIndex, kind: segments.kind, sizeBytes: segments.sizeBytes });
-      summaries.push(...rows.sort((a, b) => a.segmentIndex - b.segmentIndex));
-    }
-
-    await appendAudit("content.created", mtls.userId, contentId, {
-      contentType: row.contentType,
-      segmentCount: summaries.length,
-      recipientCount: recipientInputs.length,
-      ...viaDetail(event),
-    }, tx);
-    return { contentRow: row, segmentSummaries: summaries };
-  }).catch(async (err) => {
-    // Another request with the same externalRef won: drop these blobs and answer with its item.
-    if (externalRef !== undefined && (err?.cause?.code ?? err?.code) === "23505") {
-      const made = await alreadyMade(mtls.userId, externalRef, serviceId);
-      if (made) {
-        await Promise.allSettled(uploaded.map((key) => deleteObject(key)));
-        return { existing: made };
+      if (policyInputs.length > 0) {
+        await tx.insert(policies).values(
+          policyInputs.map((p) => ({
+            contentId,
+            tier: p.tier,
+            canView: p.canView ?? true,
+            canClipWord: p.canClipWord ?? false,
+            canClipPpt: p.canClipPpt ?? false,
+            canClipOutlook: p.canClipOutlook ?? false,
+            canShare: p.canShare ?? false,
+            canShareWhole: p.canShareWhole ?? false,
+            canRequestPrint: p.canRequestPrint ?? false,
+            canAnnotate: p.canAnnotate ?? true,
+          })),
+        );
       }
-    }
-    return discard(err);
-  }).then((result) => result as Created);
+
+      if (recipientInputs.length > 0) {
+        await tx.insert(contentRecipients).values(
+          recipientInputs.map((r) => ({
+            contentId,
+            userId: r.userId,
+            allowedTiers: r.allowedTiers,
+            leaseTtlOverrideSeconds: r.leaseTtlOverrideSeconds,
+            addressedBy: mtls.userId,
+          })),
+        );
+      }
+
+      const summaries: {
+        id: string;
+        segmentIndex: number;
+        kind: string;
+        sizeBytes: number;
+      }[] = [];
+      // in slices: one statement has a limit on its parameters
+      for (let from = 0; from < encrypted.length; from += 500) {
+        const rows = await tx
+          .insert(segments)
+          .values(
+            encrypted
+              .slice(from, from + 500)
+              .map(
+                (
+                  {
+                    kind,
+                    blob,
+                    wrappedDek,
+                    objectKey,
+                    tile,
+                    blockIndex,
+                    place,
+                  },
+                  i,
+                ) => ({
+                  contentId,
+                  segmentIndex: from + i,
+                  kind,
+                  objectKey,
+                  wrappedDek,
+                  sizeBytes: blob.length,
+                  tileLeft: tile?.left,
+                  tileTop: tile?.top,
+                  tileWidth: tile?.width,
+                  tileHeight: tile?.height,
+                  blockIndex,
+                  place,
+                }),
+              ),
+          )
+          .returning({
+            id: segments.id,
+            segmentIndex: segments.segmentIndex,
+            kind: segments.kind,
+            sizeBytes: segments.sizeBytes,
+          });
+        summaries.push(...rows.sort((a, b) => a.segmentIndex - b.segmentIndex));
+      }
+
+      await appendAudit(
+        "content.created",
+        mtls.userId,
+        contentId,
+        {
+          contentType: row.contentType,
+          segmentCount: summaries.length,
+          recipientCount: recipientInputs.length,
+          ...viaDetail(event),
+        },
+        tx,
+      );
+      return { contentRow: row, segmentSummaries: summaries };
+    })
+    .catch(async (err) => {
+      // Another request with the same externalRef won: drop these blobs and answer with its item.
+      if (
+        externalRef !== undefined &&
+        (err?.cause?.code ?? err?.code) === "23505"
+      ) {
+        const made = await alreadyMade(mtls.userId, externalRef, serviceId);
+        if (made) {
+          await Promise.allSettled(uploaded.map((key) => deleteObject(key)));
+          return { existing: made };
+        }
+      }
+      return discard(err);
+    })
+    .then((result) => result as Created);
   if (existing) return existing;
 
-  if (draft) for (const p of draftReaders) publish(p, { type: "draft", draftId: draft.id, gone: true });
+  if (draft)
+    for (const p of draftReaders)
+      publish(p, { type: "draft", draftId: draft.id, gone: true });
   // A held item is announced when it is released (PATCH).
-  if (!hold) for (const r of recipientInputs) publish(r.userId, { type: "new-content", contentId });
+  if (!hold)
+    for (const r of recipientInputs)
+      publish(r.userId, { type: "new-content", contentId });
 
   return {
     id: contentRow.id,
@@ -384,6 +525,8 @@ export default defineEventHandler(async (event) => {
     status: contentRow.status,
     segments: segmentSummaries,
     recipients: recipientInputs.length,
-    ...(body.recipients?.some((r) => r?.groupId !== undefined) ? { skipped } : {}),
+    ...(body.recipients?.some((r) => r?.groupId !== undefined)
+      ? { skipped }
+      : {}),
   };
 });

@@ -1,6 +1,6 @@
 # What RUDRM is
 
-**RUDRM** (*roo dee-ar-em*: say RU as "roo"): **R**easonable **U**se **D**igital **R**ights **M**anagement.
+**RUDRM** (_roo dee-ar-em_: say RU as "roo"): **R**easonable **U**se **D**igital **R**ights **M**anagement.
 
 A digital-rights-management system for text and images, with post-quantum cryptography and mutual-TLS
 authentication against your own PKI (a throwaway test PKI for development, your company CA for real use). A creator restricts who may view, copy, and share an item; readers can ask for more time, share a part, clip, or ask to print within those rules, and the creator decides each ask.
@@ -37,12 +37,12 @@ watermark stays on the page throughout, so a photographed page still names who w
 
 ## Where to start
 
-| You are | Start with |
-| --- | --- |
-| Trying it on your own machine | [Quick start](/install/quick-start) |
-| Following what happens behind the scenes | [Scenarios](/scenarios/): enrollment, Tier D/E, clips, print |
-| Planning a company deployment | [How a deployment fits together](/guide/deployment-overview), then [What each setup still needs](/install/production-gaps) |
-| Rolling it out to Windows PCs | [Install with the MSI](/install/windows-msi) |
-| An administrator adding people or devices | [Add and remove people](/configure/people), [Enroll a device](/configure/devices) |
-| Running it day to day | [Run RUDRM](/run/), [Maintain RUDRM](/maintain/) |
-| Reviewing the security | [Authentication and cryptography](/guide/crypto), [Honest limits](/guide/limits), [Threat model](/security/threat-model) |
+| You are                                   | Start with                                                                                                                 |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Trying it on your own machine             | [Quick start](/install/quick-start)                                                                                        |
+| Following what happens behind the scenes  | [Scenarios](/scenarios/): enrollment, Tier D/E, clips, print                                                               |
+| Planning a company deployment             | [How a deployment fits together](/guide/deployment-overview), then [What each setup still needs](/install/production-gaps) |
+| Rolling it out to Windows PCs             | [Install with the MSI](/install/windows-msi)                                                                               |
+| An administrator adding people or devices | [Add and remove people](/configure/people), [Enroll a device](/configure/devices)                                          |
+| Running it day to day                     | [Run RUDRM](/run/), [Maintain RUDRM](/maintain/)                                                                           |
+| Reviewing the security                    | [Authentication and cryptography](/guide/crypto), [Honest limits](/guide/limits), [Threat model](/security/threat-model)   |

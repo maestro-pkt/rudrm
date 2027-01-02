@@ -50,7 +50,13 @@ export interface ClipGrantPayload {
   // last segment's text, end exclusive. Absent: whole segments.
   range:
     | { kind: "whole" }
-    | { kind: "range"; startIndex: number; endIndex: number; startOffset?: number; endOffset?: number };
+    | {
+        kind: "range";
+        startIndex: number;
+        endIndex: number;
+        startOffset?: number;
+        endOffset?: number;
+      };
   cnf: { "x5t#S256": string };
   nonce: string;
   issuedAt: string;
@@ -65,10 +71,14 @@ export interface ClipGrantPayload {
  * @returns header.payload.signature, base64url parts.
  */
 async function signCompact(typ: string, payload: unknown): Promise<string> {
-  const headerB64 = Buffer.from(JSON.stringify({ alg: "ML-DSA-87", typ })).toString("base64url");
+  const headerB64 = Buffer.from(
+    JSON.stringify({ alg: "ML-DSA-87", typ }),
+  ).toString("base64url");
   const payloadB64 = Buffer.from(JSON.stringify(payload)).toString("base64url");
   const signingInput = Buffer.from(`${headerB64}.${payloadB64}`, "ascii");
-  const signature = (await signWithLicenseKey(signingInput)).toString("base64url");
+  const signature = (await signWithLicenseKey(signingInput)).toString(
+    "base64url",
+  );
   return `${headerB64}.${payloadB64}.${signature}`;
 }
 
@@ -124,10 +134,19 @@ export function verifyCompact<T>(token: string, typ: string): T {
   const parts = String(token).split(".");
   if (parts.length !== 3) throw new Error("malformed token");
   const [headerB64, payloadB64, sigB64] = parts;
-  const header = JSON.parse(Buffer.from(headerB64, "base64url").toString("utf8"));
-  if (header.alg !== "ML-DSA-87" || header.typ !== typ) throw new Error("wrong token type");
+  const header = JSON.parse(
+    Buffer.from(headerB64, "base64url").toString("utf8"),
+  );
+  if (header.alg !== "ML-DSA-87" || header.typ !== typ)
+    throw new Error("wrong token type");
   const signingInput = Buffer.from(`${headerB64}.${payloadB64}`, "ascii");
-  if (!verifyMlDsa87(licenseVerifyKey(), signingInput, Buffer.from(sigB64, "base64url"))) {
+  if (
+    !verifyMlDsa87(
+      licenseVerifyKey(),
+      signingInput,
+      Buffer.from(sigB64, "base64url"),
+    )
+  ) {
     throw new Error("token signature invalid");
   }
   return JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8")) as T;
@@ -145,8 +164,11 @@ export function verifyLicenseToken(token: string): LicensePayload {
   if (parts.length !== 3) throw new Error("malformed license token");
   const [headerB64, payloadB64, sigB64] = parts;
 
-  const header = JSON.parse(Buffer.from(headerB64, "base64url").toString("utf8"));
-  if (header.alg !== "ML-DSA-87") throw new Error(`unsupported license alg: ${header.alg}`);
+  const header = JSON.parse(
+    Buffer.from(headerB64, "base64url").toString("utf8"),
+  );
+  if (header.alg !== "ML-DSA-87")
+    throw new Error(`unsupported license alg: ${header.alg}`);
 
   const signingInput = Buffer.from(`${headerB64}.${payloadB64}`, "ascii");
   const signature = Buffer.from(sigB64, "base64url");
@@ -154,5 +176,7 @@ export function verifyLicenseToken(token: string): LicensePayload {
     throw new Error("license signature invalid");
   }
 
-  return JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8")) as LicensePayload;
+  return JSON.parse(
+    Buffer.from(payloadB64, "base64url").toString("utf8"),
+  ) as LicensePayload;
 }

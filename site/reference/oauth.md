@@ -6,13 +6,13 @@ them. To script your own account on your own machine, use [scripting](./scriptin
 
 ## What a service can and can't do
 
-| Scope | Allows |
-|---|---|
-| `recipients:check` | Checking whether people can be sent items |
-| `content:submit` | Creating items. They are **held** until the person releases them |
-| `content:change` | Changing the person's held items: rules, people, a new version |
-| `content:revoke` | Revoking any of the person's items |
-| `readers:read` | Who has read the person's items |
+| Scope              | Allows                                                           |
+| ------------------ | ---------------------------------------------------------------- |
+| `recipients:check` | Checking whether people can be sent items                        |
+| `content:submit`   | Creating items. They are **held** until the person releases them |
+| `content:change`   | Changing the person's held items: rules, people, a new version   |
+| `content:revoke`   | Revoking any of the person's items                               |
+| `readers:read`     | Who has read the person's items                                  |
 
 With any `content:*` or `readers:read` scope the service also sees the list and details of the
 person's own items. "Own" means items they created, however they created them.
@@ -57,12 +57,12 @@ A working example: `examples/integration/oauth-service.mjs`.
 
 ## Ending it
 
-| Who | Where | Effect |
-|---|---|---|
-| The person | **Connected services** | Their permission ends |
-| An administrator | **Admin → Services → Disable** | Every permission for that service ends |
-| An administrator | **Admin → People → Remove** | That person's permissions end |
-| The service | `POST /oauth/revoke` with a refresh token | That permission ends |
+| Who              | Where                                     | Effect                                 |
+| ---------------- | ----------------------------------------- | -------------------------------------- |
+| The person       | **Connected services**                    | Their permission ends                  |
+| An administrator | **Admin → Services → Disable**            | Every permission for that service ends |
+| An administrator | **Admin → People → Remove**               | That person's permissions end          |
+| The service      | `POST /oauth/revoke` with a refresh token | That permission ends                   |
 
 Each takes effect on the service's next call. Items it already sent stay the person's; held ones stay
 held.

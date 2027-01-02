@@ -17,7 +17,11 @@ import { draftListeners } from "../../server/app/composables/useDrmEvents";
 import { app, fakeServer } from "./setup";
 
 const shallow = (component: any, props: object = {}) =>
-  mount(component, { props, shallow: true, global: { renderStubDefaultSlot: true, config: { warnHandler: () => {} } } });
+  mount(component, {
+    props,
+    shallow: true,
+    global: { renderStubDefaultSlot: true, config: { warnHandler: () => {} } },
+  });
 const person = (id: string) => ({ id, email: `${id}@x`, displayName: id });
 
 describe("the draft bar", () => {
@@ -26,12 +30,20 @@ describe("the draft bar", () => {
     return {
       id: "d1",
       info: () => ({ isOwner, members }),
-      reload: vi.fn(async () => { members = [...members, { userId: "eve", email: "eve@x", displayName: "Eve" }]; }),
+      reload: vi.fn(async () => {
+        members = [
+          ...members,
+          { userId: "eve", email: "eve@x", displayName: "Eve" },
+        ];
+      }),
     };
   };
 
   it("offers the owner everyone who isn't writing yet, and invites one", async () => {
-    const calls = fakeServer({ "GET /api/users/directory": [person("bob"), person("eve")], "POST /api/drafts/d1/members": {} });
+    const calls = fakeServer({
+      "GET /api/users/directory": [person("bob"), person("eve")],
+      "POST /api/drafts/d1/members": {},
+    });
     const vm = shallow(DraftBar, { draft: draft(true), error: "" }).vm as any;
     await flushPromises();
     expect(vm.uninvited.map((p: any) => p.id)).toEqual(["eve"]);
@@ -39,7 +51,11 @@ describe("the draft bar", () => {
     expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
     vm.pick = person("eve");
     await vm.invite();
-    expect(calls.at(-1)).toMatchObject({ method: "POST", url: "/api/drafts/d1/members", body: { email: "eve@x" } });
+    expect(calls.at(-1)).toMatchObject({
+      method: "POST",
+      url: "/api/drafts/d1/members",
+      body: { email: "eve@x" },
+    });
     expect(vm.members.map((m: any) => m.userId)).toEqual(["bob", "eve"]);
     expect(vm.pick).toBeNull();
   });
@@ -51,7 +67,10 @@ describe("the draft bar", () => {
     await flushPromises();
     expect(calls).toHaveLength(0); // a co-writer gets no directory
     await vm.change("/members/bob", "DELETE");
-    expect(app.toasts.at(-1)).toMatchObject({ severity: "error", summary: "Not done" });
+    expect(app.toasts.at(-1)).toMatchObject({
+      severity: "error",
+      summary: "Not done",
+    });
     vm.remove();
     expect(wrapper.emitted("deleted")).toBeUndefined();
     await app.confirms[0].accept();
@@ -61,7 +80,16 @@ describe("the draft bar", () => {
 
 describe("the list of drafts", () => {
   it("loads the drafts, and keeps them if a later load fails", async () => {
-    const rows = [{ id: "d", title: "Plan", updatedAt: "2026-01-01T00:00:00Z", owner: "A", isOwner: true, unopened: true }];
+    const rows = [
+      {
+        id: "d",
+        title: "Plan",
+        updatedAt: "2026-01-01T00:00:00Z",
+        owner: "A",
+        isOwner: true,
+        unopened: true,
+      },
+    ];
     fakeServer({ "GET /api/drafts": rows });
     const vm = shallow(DraftList).vm as any;
     await flushPromises();
@@ -73,45 +101,95 @@ describe("the list of drafts", () => {
 });
 
 describe("draft comments", () => {
-  const remark = (threadId: string, id: string, resolved = false) =>
-    ({ id, threadId, author: "A", text: id, resolved, mine: true, createdAt: "2026-01-01T00:00:00Z" });
+  const remark = (threadId: string, id: string, resolved = false) => ({
+    id,
+    threadId,
+    author: "A",
+    text: id,
+    resolved,
+    mine: true,
+    createdAt: "2026-01-01T00:00:00Z",
+  });
   /** An editor with `selection`, recording what is done to it. */
   function editor(selection = { from: 1, to: 4, empty: false }) {
     const done: unknown[] = [];
-    const chain: any = new Proxy({}, { get: (_t, name) => (...args: unknown[]) => (done.push([name, ...args]), chain) });
-    const comment = (id: string) => ({ type: { name: "comment" }, attrs: { id } });
+    const chain: any = new Proxy(
+      {},
+      {
+        get:
+          (_t, name) =>
+          (...args: unknown[]) => (done.push([name, ...args]), chain),
+      },
+    );
+    const comment = (id: string) => ({
+      type: { name: "comment" },
+      attrs: { id },
+    });
     const tr = { removeMark: vi.fn() };
     const dispatch = vi.fn();
     return {
-      done, tr, dispatch,
+      done,
+      tr,
+      dispatch,
       chain: () => chain,
       view: { dispatch },
-      state: { selection, tr, doc: { descendants: (fn: any) => fn({ marks: [comment("t1"), comment("t2")], nodeSize: 3 }, 0) } },
+      state: {
+        selection,
+        tr,
+        doc: {
+          descendants: (fn: any) =>
+            fn({ marks: [comment("t1"), comment("t2")], nodeSize: 3 }, 0),
+        },
+      },
     };
   }
 
   it("groups threads, marks the selection, replies and reloads on a push", async () => {
-    let rows = [remark("t1", "a", true), remark("t1", "b", true), remark("t2", "c")];
-    const calls = fakeServer({ "GET /api/drafts/d1/comments": () => rows, "POST /api/drafts/d1/comments": {} });
+    let rows = [
+      remark("t1", "a", true),
+      remark("t1", "b", true),
+      remark("t2", "c"),
+    ];
+    const calls = fakeServer({
+      "GET /api/drafts/d1/comments": () => rows,
+      "POST /api/drafts/d1/comments": {},
+    });
     const ed = editor();
-    const wrapper = shallow(DraftComments, { draft: { id: "d1", info: () => ({ isOwner: false }) }, editor: ed, controls: null });
+    const wrapper = shallow(DraftComments, {
+      draft: { id: "d1", info: () => ({ isOwner: false }) },
+      editor: ed,
+      controls: null,
+    });
     const vm = wrapper.vm as any;
     await flushPromises();
-    expect(vm.threads.map((t: any) => [t.id, t.list.length, t.resolved])).toEqual([["t1", 2, true], ["t2", 1, false]]);
+    expect(
+      vm.threads.map((t: any) => [t.id, t.list.length, t.resolved]),
+    ).toEqual([
+      ["t1", 2, true],
+      ["t2", 1, false],
+    ]);
     await vm.start();
     expect(calls.filter((c) => c.method === "POST")).toHaveLength(0); // nothing written
     vm.fresh = " why? ";
     await vm.start();
     const sent = calls.find((c) => c.method === "POST")!.body;
     expect(sent.text).toBe("why?");
-    expect(ed.done).toContainEqual(["setMark", "comment", { id: sent.threadId }]);
+    expect(ed.done).toContainEqual([
+      "setMark",
+      "comment",
+      { id: sent.threadId },
+    ]);
     expect(vm.fresh).toBe("");
     vm.replies.t2 = "because";
     await vm.reply("t2");
-    expect(calls.filter((c) => c.method === "POST").at(-1)!.body).toEqual({ threadId: "t2", text: "because" });
+    expect(calls.filter((c) => c.method === "POST").at(-1)!.body).toEqual({
+      threadId: "t2",
+      text: "because",
+    });
 
     rows = [];
-    for (const listen of draftListeners) listen({ draftId: "other", comments: true } as never);
+    for (const listen of draftListeners)
+      listen({ draftId: "other", comments: true } as never);
     await flushPromises();
     expect(vm.threads).toHaveLength(2);
     for (const listen of draftListeners) listen("reconnected");
@@ -125,16 +203,30 @@ describe("draft comments", () => {
     let rows = [remark("t1", "a"), remark("t1", "b")];
     fakeServer({
       "GET /api/drafts/d1/comments": () => rows,
-      "DELETE /api/drafts/d1/comments/a": () => { rows = rows.slice(1); return {}; },
-      "DELETE /api/drafts/d1/comments/b": () => { rows = []; return {}; },
+      "DELETE /api/drafts/d1/comments/a": () => {
+        rows = rows.slice(1);
+        return {};
+      },
+      "DELETE /api/drafts/d1/comments/b": () => {
+        rows = [];
+        return {};
+      },
     });
     const ed = editor();
-    const vm = shallow(DraftComments, { draft: { id: "d1", info: () => ({}) }, editor: ed, controls: null }).vm as any;
+    const vm = shallow(DraftComments, {
+      draft: { id: "d1", info: () => ({}) },
+      editor: ed,
+      controls: null,
+    }).vm as any;
     await flushPromises();
     await vm.remove(rows[0]);
     expect(ed.dispatch).not.toHaveBeenCalled();
     await vm.remove(rows[0]);
-    expect(ed.tr.removeMark).toHaveBeenCalledExactlyOnceWith(0, 3, expect.objectContaining({ attrs: { id: "t1" } }));
+    expect(ed.tr.removeMark).toHaveBeenCalledExactlyOnceWith(
+      0,
+      3,
+      expect.objectContaining({ attrs: { id: "t1" } }),
+    );
     await vm.remove(remark("t9", "nope"));
     expect(app.toasts.at(-1)).toMatchObject({ summary: "Not done" });
   });
@@ -154,11 +246,19 @@ describe("metadata and the theme", () => {
   it("switches the theme and remembers it, even where storage is blocked", () => {
     const vm = shallow(ThemeToggle).vm as any;
     vm.toggle();
-    expect(document.documentElement.classList.contains("rudrm-dark")).toBe(true);
+    expect(document.documentElement.classList.contains("rudrm-dark")).toBe(
+      true,
+    );
     expect(localStorage.getItem("rudrm-theme")).toBe("dark");
-    vi.stubGlobal("localStorage", { setItem: () => { throw new Error("blocked"); } });
+    vi.stubGlobal("localStorage", {
+      setItem: () => {
+        throw new Error("blocked");
+      },
+    });
     vm.toggle();
-    expect(document.documentElement.classList.contains("rudrm-dark")).toBe(false);
+    expect(document.documentElement.classList.contains("rudrm-dark")).toBe(
+      false,
+    );
   });
 
   it("shows every screenshot on the landing page", () => {
@@ -170,14 +270,28 @@ describe("metadata and the theme", () => {
 
 describe("the annotation toolbar", () => {
   it("says whether the work is saved", async () => {
-    const state = reactive({ count: 0, status: "saved", message: "", readOnly: false, tool: "select", color: "amber", visible: true });
+    const state = reactive({
+      count: 0,
+      status: "saved",
+      message: "",
+      readOnly: false,
+      tool: "select",
+      color: "amber",
+      visible: true,
+    });
     const vm = shallow(AnnotationToolbar, { annotator: { state } }).vm as any;
-    const say = async (change: object) => { Object.assign(state, change); await flushPromises(); return vm.status; };
+    const say = async (change: object) => {
+      Object.assign(state, change);
+      await flushPromises();
+      return vm.status;
+    };
     expect(vm.status).toBe("");
     expect(await say({ count: 2 })).toBe("Saved");
     expect(await say({ status: "saving" })).toBe("Saving…");
     expect(await say({ status: "retrying" })).toMatch(/Trying again/);
-    expect(await say({ status: "failed", message: "full" })).toBe("Not saved: full");
+    expect(await say({ status: "failed", message: "full" })).toBe(
+      "Not saved: full",
+    );
   });
 });
 
@@ -186,7 +300,10 @@ describe("My certificate", () => {
     let certs = [{ id: 1 }];
     const calls = fakeServer({
       "GET /api/me/certs": () => certs,
-      "POST /api/me/certs": (body: any) => body.certificate === "PEM" ? (certs = [{ id: 1 }, { id: 2 }]) : new Response('{"statusMessage":"not yours"}', { status: 400 }),
+      "POST /api/me/certs": (body: any) =>
+        body.certificate === "PEM"
+          ? (certs = [{ id: 1 }, { id: 2 }])
+          : new Response('{"statusMessage":"not yours"}', { status: 400 }),
     });
     const vm = shallow(Certificate).vm as any;
     await flushPromises();
@@ -221,40 +338,70 @@ describe("the landing page", () => {
     expect(app.navigated).toEqual([]);
     vm.contentId = " 9605cd8a-b6b3-4b72-be7d-8ad90a8974d7 ";
     vm.openContent();
-    expect(app.navigated).toEqual(["/viewer/9605cd8a-b6b3-4b72-be7d-8ad90a8974d7"]);
+    expect(app.navigated).toEqual([
+      "/viewer/9605cd8a-b6b3-4b72-be7d-8ad90a8974d7",
+    ]);
   });
 });
 
 describe("My content", () => {
   const item = (more: object) => ({
-    id: "i", title: "Plan", status: "active", notBefore: "2000-01-01T00:00:00Z", notAfter: "2999-01-01T00:00:00Z", ...more,
+    id: "i",
+    title: "Plan",
+    status: "active",
+    notBefore: "2000-01-01T00:00:00Z",
+    notAfter: "2999-01-01T00:00:00Z",
+    ...more,
   });
 
   it("names each item's state", () => {
     fakeServer({ "GET /api/content": { rows: [], total: 0 } });
     const vm = shallow(MyContent).vm as any;
     const state = (more: object) => vm.windowState(item(more));
-    expect([state({}), state({ status: "revoked" }), state({ notBefore: "2999-01-01T00:00:00Z" }), state({ notAfter: "2000-01-02T00:00:00Z" })])
-      .toEqual(["active", "revoked", "not yet open", "closed"]);
-    expect(["active", "revoked", "closed"].map(vm.stateKey)).toEqual(["live", "revoked", "expired"]);
+    expect([
+      state({}),
+      state({ status: "revoked" }),
+      state({ notBefore: "2999-01-01T00:00:00Z" }),
+      state({ notAfter: "2000-01-02T00:00:00Z" }),
+    ]).toEqual(["active", "revoked", "not yet open", "closed"]);
+    expect(["active", "revoked", "closed"].map(vm.stateKey)).toEqual([
+      "live",
+      "revoked",
+      "expired",
+    ]);
   });
 
   it("deletes once confirmed, and reloads either way", async () => {
-    const calls = fakeServer({ "GET /api/content": { rows: [], total: 0 }, "DELETE /api/content/i": { blobsRemoved: 2 } });
+    const calls = fakeServer({
+      "GET /api/content": { rows: [], total: 0 },
+      "DELETE /api/content/i": { blobsRemoved: 2 },
+    });
     const vm = shallow(MyContent).vm as any;
     vm.deleteItem(item({}));
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
     await app.confirms[0].accept();
-    expect(app.toasts.at(-1)).toMatchObject({ detail: "2 encrypted files removed." });
+    expect(app.toasts.at(-1)).toMatchObject({
+      detail: "2 encrypted files removed.",
+    });
     vm.deleteItem(item({ id: "gone" }));
     await app.confirms[1].accept();
-    expect(app.toasts.at(-1)).toMatchObject({ severity: "error", summary: "Not deleted" });
-    expect(calls.filter((c) => c.url.startsWith("/api/content?")).length).toBeGreaterThanOrEqual(2);
+    expect(app.toasts.at(-1)).toMatchObject({
+      severity: "error",
+      summary: "Not deleted",
+    });
+    expect(
+      calls.filter((c) => c.url.startsWith("/api/content?")).length,
+    ).toBeGreaterThanOrEqual(2);
   });
 });
 
 describe("the layout", () => {
-  const sources = class { onmessage: unknown; onerror: unknown; addEventListener() {} close() {} };
+  const sources = class {
+    onmessage: unknown;
+    onerror: unknown;
+    addEventListener() {}
+    close() {}
+  };
   const open = async (session: object) => {
     vi.stubGlobal("EventSource", sources);
     fakeServer({ "GET /api/session": session });
@@ -271,22 +418,47 @@ describe("the layout", () => {
 
   it("offers what the person may do, and marks where they are", async () => {
     const vm = await open({ signedIn: true, canCreate: true, isAdmin: true });
-    expect(vm.links.map((l: any) => l.to)).toEqual(["/content", "/content/new", "/groups", "/inbox", "/requests", "/connections", "/certificate", "/admin"]);
+    expect(vm.links.map((l: any) => l.to)).toEqual([
+      "/content",
+      "/content/new",
+      "/groups",
+      "/inbox",
+      "/requests",
+      "/connections",
+      "/certificate",
+      "/admin",
+    ]);
     app.route.path = "/content/abc";
-    expect([vm.isCurrent("/content"), vm.isCurrent("/content/new")]).toEqual([true, false]);
+    expect([vm.isCurrent("/content"), vm.isCurrent("/content/new")]).toEqual([
+      true,
+      false,
+    ]);
     app.route.path = "/content/new";
-    expect([vm.isCurrent("/content"), vm.isCurrent("/content/new")]).toEqual([false, true]);
+    expect([vm.isCurrent("/content"), vm.isCurrent("/content/new")]).toEqual([
+      false,
+      true,
+    ]);
   });
 });
 
 describe("draft suggestions", () => {
   it("turns suggesting on and off, and decides each change in a group", () => {
-    const commands = { setTrackChangesMode: vi.fn(), acceptChange: vi.fn(), rejectChange: vi.fn() };
+    const commands = {
+      setTrackChangesMode: vi.fn(),
+      acceptChange: vi.fn(),
+      rejectChange: vi.fn(),
+    };
     const doc = { descendants: () => {} };
-    const vm = shallow(DraftSuggestions, { editor: { commands, state: { doc } }, controls: null }).vm as any;
+    const vm = shallow(DraftSuggestions, {
+      editor: { commands, state: { doc } },
+      controls: null,
+    }).vm as any;
     vm.toggle();
     vm.toggle();
-    expect(commands.setTrackChangesMode.mock.calls).toEqual([["suggest"], ["edit"]]);
+    expect(commands.setTrackChangesMode.mock.calls).toEqual([
+      ["suggest"],
+      ["edit"],
+    ]);
     vm.decide(new Set(["a", "b"]), true);
     vm.decide(new Set(["c"]), false);
     expect(commands.acceptChange.mock.calls).toEqual([["a"], ["b"]]);

@@ -18,12 +18,21 @@ import { isMlDsa87Spki, keyFingerprint } from "../../utils/device-keys";
 export default defineEventHandler(async (event) => {
   const body = await readBody<{ mlDsaSpki?: string }>(event);
   if (!isMlDsa87Spki(body?.mlDsaSpki)) {
-    throw createError({ statusCode: 400, statusMessage: "mlDsaSpki must be an ML-DSA-87 public key (base64 SPKI)" });
+    throw createError({
+      statusCode: 400,
+      statusMessage: "mlDsaSpki must be an ML-DSA-87 public key (base64 SPKI)",
+    });
   }
   try {
-    return { nonce: await issueNonce(keyFingerprint(body.mlDsaSpki), "enroll") };
+    return {
+      nonce: await issueNonce(keyFingerprint(body.mlDsaSpki), "enroll"),
+    };
   } catch (e) {
-    if (e instanceof NonceCapacityError) throw createError({ statusCode: 429, statusMessage: "try again shortly" });
+    if (e instanceof NonceCapacityError)
+      throw createError({
+        statusCode: 429,
+        statusMessage: "try again shortly",
+      });
     throw e;
   }
 });

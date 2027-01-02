@@ -15,8 +15,20 @@ export default defineEventHandler(async (event) => {
   const row = await findDraft(getRouterParam(event, "id")!, userId, true);
   const member = getRouterParam(event, "userId")!;
   await db.transaction(async (tx) => {
-    const gone = await tx.delete(draftMembers).where(and(eq(draftMembers.draftId, row.id), eq(draftMembers.userId, member))).returning();
-    if (gone.length) await appendAudit("draft.member_removed", userId, null, { draftId: row.id, member }, tx);
+    const gone = await tx
+      .delete(draftMembers)
+      .where(
+        and(eq(draftMembers.draftId, row.id), eq(draftMembers.userId, member)),
+      )
+      .returning();
+    if (gone.length)
+      await appendAudit(
+        "draft.member_removed",
+        userId,
+        null,
+        { draftId: row.id, member },
+        tx,
+      );
   });
   publish(member, { type: "draft", draftId: row.id, gone: true });
   return { removed: true };

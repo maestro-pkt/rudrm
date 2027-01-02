@@ -33,38 +33,66 @@ import { reconcileSharesBy, revokeUserLicenses } from "../../../utils/revoke";
 export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");
-  if (!/^[0-9a-f-]{36}$/i.test(id)) throw createError({ statusCode: 404, statusMessage: "not found" });
+  if (!/^[0-9a-f-]{36}$/i.test(id))
+    throw createError({ statusCode: 404, statusMessage: "not found" });
   const [user] = await db.select().from(users).where(eq(users.id, id)).limit(1);
   if (!user) throw createError({ statusCode: 404, statusMessage: "not found" });
-  if (id === caller.userId) throw createError({ statusCode: 400, statusMessage: "you can't remove yourself" });
+  if (id === caller.userId)
+    throw createError({
+      statusCode: 400,
+      statusMessage: "you can't remove yourself",
+    });
 
   const now = new Date();
   const reason = "user removed by admin";
   const revokedCerts = await db.transaction(async (tx) => {
-    await tx.update(users)
-      .set({ status: "disabled", canCreate: false, canReceive: false, isAdmin: false })
+    await tx
+      .update(users)
+      .set({
+        status: "disabled",
+        canCreate: false,
+        canReceive: false,
+        isAdmin: false,
+      })
       .where(eq(users.id, id));
     await endGrants(tx, { userId: id }, caller.userId, reason);
-    const certRows = await tx.update(certs).set({ revokedAt: now })
+    const certRows = await tx
+      .update(certs)
+      .set({ revokedAt: now })
       .where(and(isNull(certs.revokedAt), eq(certs.ownerId, id)))
       .returning({ id: certs.id });
     if (certRows.length) {
       await tx.insert(revocations).values(
-        certRows.map((c) => ({ targetType: "cert" as const, targetId: c.id, reason, revokedBy: caller.userId })),
+        certRows.map((c) => ({
+          targetType: "cert" as const,
+          targetId: c.id,
+          reason,
+          revokedBy: caller.userId,
+        })),
       );
     }
-    await appendAudit("user.removed", caller.userId, null, {
-      userId: id,
-      email: user.email,
-      revokedCerts: certRows.length,
-    }, tx);
+    await appendAudit(
+      "user.removed",
+      caller.userId,
+      null,
+      {
+        userId: id,
+        email: user.email,
+        revokedCerts: certRows.length,
+      },
+      tx,
+    );
     return certRows.length;
   });
 
   // After the commit, each with its own license.revoked entry and SSE push.
   // The person is already disabled, so mtls.ts refuses them meanwhile.
   const revokedLicenses = await revokeUserLicenses(id, caller.userId, reason);
-  const onward = await reconcileSharesBy(id, caller.userId, "the person who shared was disabled");
+  const onward = await reconcileSharesBy(
+    id,
+    caller.userId,
+    "the person who shared was disabled",
+  );
   revokedLicenses.push(...onward.revokedLicenses);
   return {
     id,

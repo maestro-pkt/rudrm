@@ -71,7 +71,9 @@ const input =
     resolve(REPO, "tests/coverage/unit/coverage-summary.json"),
   ].find((p) => existsSync(p)) ||
   resolve(REPO, "coverage/unit/coverage-summary.json");
-const output = resolve(arg("--output", resolve(REPO, "docs/badges/server-unit.svg")));
+const output = resolve(
+  arg("--output", resolve(REPO, "docs/badges/server-unit.svg")),
+);
 const raw = readFileSync(input, "utf8");
 
 /**
@@ -83,7 +85,8 @@ const raw = readFileSync(input, "utf8");
 function pctFrom(format) {
   if (format === "lcov") {
     // Lines: sum LF (lines found) and LH (lines hit) over every record.
-    let found = 0, hit = 0;
+    let found = 0,
+      hit = 0;
     for (const line of raw.split(/\r?\n/)) {
       if (line.startsWith("LF:")) found += Number(line.slice(3));
       else if (line.startsWith("LH:")) hit += Number(line.slice(3));
@@ -100,10 +103,15 @@ function pctFrom(format) {
   const j = JSON.parse(raw);
   const only = arg("--only-prefix", "");
   if (!only) return j?.total?.statements?.pct;
-  let covered = 0, total = 0;
+  let covered = 0,
+    total = 0;
   for (const [path, v] of Object.entries(j)) {
     // The seed script runs on the same server but isn't part of it.
-    if (path !== "total" && path.includes(only) && !path.endsWith("db/seed.ts")) {
+    if (
+      path !== "total" &&
+      path.includes(only) &&
+      !path.endsWith("db/seed.ts")
+    ) {
       covered += v.statements.covered;
       total += v.statements.total;
     }
@@ -113,7 +121,11 @@ function pctFrom(format) {
 
 const format =
   arg("--format", "") ||
-  (input.endsWith(".info") || input.endsWith(".lcov") ? "lcov" : input.endsWith(".xml") ? "cobertura" : "json");
+  (input.endsWith(".info") || input.endsWith(".lcov")
+    ? "lcov"
+    : input.endsWith(".xml")
+      ? "cobertura"
+      : "json");
 const pct = pctFrom(format);
 if (typeof pct !== "number" || !Number.isFinite(pct) || pct < 0 || pct > 100) {
   console.error(`no coverage percentage (${format}) in ${input}`);
@@ -122,18 +134,40 @@ if (typeof pct !== "number" || !Number.isFinite(pct) || pct < 0 || pct > 100) {
 
 const value = `${Math.round(pct)}%`;
 const color =
-  pct >= 80 ? "#4c1" : pct >= 70 ? "#97ca00" : pct >= 60 ? "#dfb317" : pct >= 50 ? "#fe7d37" : "#e05d44";
+  pct >= 80
+    ? "#4c1"
+    : pct >= 70
+      ? "#97ca00"
+      : pct >= 60
+        ? "#dfb317"
+        : pct >= 50
+          ? "#fe7d37"
+          : "#e05d44";
 
 // Verdana-ish advance widths at 11px, good enough for a flat badge; the
 // textLength attributes below pin the rendered text to the segment width.
-const WIDTHS = { " ": 3.5, "%": 10.5, i: 3, l: 3, j: 3, f: 3.5, t: 4, ".": 3.5, "-": 4 };
+const WIDTHS = {
+  " ": 3.5,
+  "%": 10.5,
+  i: 3,
+  l: 3,
+  j: 3,
+  f: 3.5,
+  t: 4,
+  ".": 3.5,
+  "-": 4,
+};
 /**
  * Estimated width of a text in pixels.
  * Called by: the two widths below.
  * @param {string} s - the text.
  * @returns {number} the width.
  */
-const textWidth = (s) => [...s].reduce((n, c) => n + (WIDTHS[c] ?? (c >= "A" && c <= "Z" ? 7.5 : 6.2)), 0);
+const textWidth = (s) =>
+  [...s].reduce(
+    (n, c) => n + (WIDTHS[c] ?? (c >= "A" && c <= "Z" ? 7.5 : 6.2)),
+    0,
+  );
 const leftW = Math.ceil(textWidth(label)) + 10;
 const rightW = Math.ceil(textWidth(value)) + 10;
 /**
@@ -142,7 +176,8 @@ const rightW = Math.ceil(textWidth(value)) + 10;
  * @param {string} s - the text.
  * @returns {string} the escaped text.
  */
-const esc = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+const esc = (s) =>
+  s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${leftW + rightW}" height="20" role="img" aria-label="${esc(label)}: ${esc(value)}">
   <title>${esc(label)}: ${esc(value)}</title>

@@ -12,7 +12,11 @@ export const Comment = Mark.create({
   // threads may overlap
   excludes: "",
   addAttributes: () => ({
-    id: { default: "", parseHTML: (el) => el.getAttribute("data-comment"), renderHTML: (a) => ({ "data-comment": a.id }) },
+    id: {
+      default: "",
+      parseHTML: (el) => el.getAttribute("data-comment"),
+      renderHTML: (a) => ({ "data-comment": a.id }),
+    },
   }),
   parseHTML: () => [{ tag: "span[data-comment]" }],
   renderHTML: ({ HTMLAttributes }) => ["span", HTMLAttributes, 0],

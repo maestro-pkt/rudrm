@@ -32,15 +32,23 @@ import { CHARSET, LETTER_SHIFT, letterSigns } from "./forensic-mark.ts";
 import { timed } from "./metrics.ts";
 
 const BASE_FONT_PATH =
-  process.env.BASE_FONT_PATH ?? "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
+  process.env.BASE_FONT_PATH ??
+  "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
 
 /** The font families a document can use; all three ship beside BASE_FONT_PATH (fonts-dejavu-core). */
-const FAMILY_FILES = { sans: "", serif: "DejaVuSerif.ttf", mono: "DejaVuSansMono.ttf" };
+const FAMILY_FILES = {
+  sans: "",
+  serif: "DejaVuSerif.ttf",
+  mono: "DejaVuSansMono.ttf",
+};
 export type FontFamily = keyof typeof FAMILY_FILES;
-export const isFontFamily = (v: unknown): v is FontFamily => typeof v === "string" && Object.hasOwn(FAMILY_FILES, v);
+export const isFontFamily = (v: unknown): v is FontFamily =>
+  typeof v === "string" && Object.hasOwn(FAMILY_FILES, v);
 /** The file of a family. Called by: getBaseFont() and api/fonts/[family].get.ts. */
 export const fontPath = (family: FontFamily) =>
-  family === "sans" ? BASE_FONT_PATH : join(dirname(BASE_FONT_PATH), FAMILY_FILES[family]);
+  family === "sans"
+    ? BASE_FONT_PATH
+    : join(dirname(BASE_FONT_PATH), FAMILY_FILES[family]);
 
 // Printable ASCII minus control chars - covers plain English paragraph
 // text, which is all the content pipeline's test data uses. Non-ASCII
@@ -61,7 +69,11 @@ const baseFonts = new Map<FontFamily, opentype.Font>();
  */
 export function getBaseFont(family: FontFamily): opentype.Font {
   let font = baseFonts.get(family);
-  if (!font) baseFonts.set(family, (font = opentype.parse(readFileSync(fontPath(family)))));
+  if (!font)
+    baseFonts.set(
+      family,
+      (font = opentype.parse(readFileSync(fontPath(family)))),
+    );
   return font;
 }
 
@@ -110,12 +122,18 @@ export interface SessionFont {
  * as it is, or lines would break elsewhere and saved drawings would be out of place.
  * Called by: generateSessionFontUntimed().
  */
-function movedPath(source: opentype.Path, dx: number, dy: number): opentype.Path {
+function movedPath(
+  source: opentype.Path,
+  dx: number,
+  dy: number,
+): opentype.Path {
   const path = new opentype.Path();
   path.commands = source.commands.map((c: Record<string, number | string>) => {
     const moved = { ...c }; // the base font is shared by every session
-    for (const k of ["x", "x1", "x2"]) if (k in moved) moved[k] = Number(moved[k]) + dx;
-    for (const k of ["y", "y1", "y2"]) if (k in moved) moved[k] = Number(moved[k]) + dy;
+    for (const k of ["x", "x1", "x2"])
+      if (k in moved) moved[k] = Number(moved[k]) + dx;
+    for (const k of ["y", "y1", "y2"])
+      if (k in moved) moved[k] = Number(moved[k]) + dy;
     return moved;
   });
   return path;
@@ -126,7 +144,11 @@ function movedPath(source: opentype.Path, dx: number, dy: number): opentype.Path
  * PUA code points. Space keeps U+0020.
  * Called by: generateSessionFont().
  */
-async function generateSessionFontUntimed(seed: string, mark: Buffer, family: FontFamily): Promise<SessionFont> {
+async function generateSessionFontUntimed(
+  seed: string,
+  mark: Buffer,
+  family: FontFamily,
+): Promise<SessionFont> {
   const base = getBaseFont(family);
   const permutation = seededPermutation(CHARSET.length, seed);
   const shifts = letterSigns(mark, family);
@@ -143,7 +165,12 @@ async function generateSessionFontUntimed(seed: string, mark: Buffer, family: Fo
 
   const space = base.charToGlyph(" ");
   glyphs.push(
-    new opentype.Glyph({ name: "space", unicode: 0x20, advanceWidth: space.advanceWidth, path: new opentype.Path() }),
+    new opentype.Glyph({
+      name: "space",
+      unicode: 0x20,
+      advanceWidth: space.advanceWidth,
+      path: new opentype.Path(),
+    }),
   );
   charMap[" "] = 0x20;
 
@@ -155,7 +182,11 @@ async function generateSessionFontUntimed(seed: string, mark: Buffer, family: Fo
         name: `pua${codepoint.toString(16)}`,
         unicode: codepoint,
         advanceWidth: sourceGlyph.advanceWidth,
-        path: movedPath(sourceGlyph.path, shifts[i] * shift, shifts[CHARSET.length + i] * shift),
+        path: movedPath(
+          sourceGlyph.path,
+          shifts[i] * shift,
+          shifts[CHARSET.length + i] * shift,
+        ),
       }),
     );
     charMap[ch] = codepoint;
@@ -181,7 +212,9 @@ let lastCompress: Promise<unknown> = Promise.resolve();
  * Called by: generateSessionFontUntimed().
  */
 function compress(ttf: Buffer): Promise<Buffer> {
-  const mine = lastCompress.then(async () => Buffer.from(await wawoff2.compress(ttf)));
+  const mine = lastCompress.then(async () =>
+    Buffer.from(await wawoff2.compress(ttf)),
+  );
   lastCompress = mine.catch(() => {});
   return mine;
 }
@@ -194,7 +227,10 @@ function compress(ttf: Buffer): Promise<Buffer> {
  * @param charMap - original char -> PUA code point for this session.
  * @returns the scrambled text (characters absent from the map pass through).
  */
-export function scrambleText(text: string, charMap: Record<string, number>): string {
+export function scrambleText(
+  text: string,
+  charMap: Record<string, number>,
+): string {
   return Array.from(text)
     .map((ch) => {
       const codepoint = charMap[ch];
@@ -217,7 +253,11 @@ const fontCache = new Map<string, Promise<SessionFont>>();
  * @param seed - the seed (a leaseId).
  * @param mark - the person's mark for the item (utils/item-mark-key.ts).
  */
-export function generateSessionFont(seed: string, mark: Buffer, family: FontFamily = "sans"): Promise<SessionFont> {
+export function generateSessionFont(
+  seed: string,
+  mark: Buffer,
+  family: FontFamily = "sans",
+): Promise<SessionFont> {
   // The character map depends on the seed alone, so every family of a lease shares it. The mark
   // needn't be in the key: a lease belongs to one person and one item.
   const key = family === "sans" ? seed : `${seed}/${family}`;
@@ -227,7 +267,9 @@ export function generateSessionFont(seed: string, mark: Buffer, family: FontFami
     fontCache.set(key, hit); // LRU touch
     return hit;
   }
-  const pending = timed("font_generate", () => generateSessionFontUntimed(seed, mark, family));
+  const pending = timed("font_generate", () =>
+    generateSessionFontUntimed(seed, mark, family),
+  );
   fontCache.set(key, pending);
   if (fontCache.size > FONT_CACHE_MAX) {
     // A Map iterates in insertion order, so its first key is the least recently used.

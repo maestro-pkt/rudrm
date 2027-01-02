@@ -16,7 +16,7 @@
 services:
   ocsp-pq:
     image: alpine/openssl:latest
-    entrypoint: ['openssl']
+    entrypoint: ["openssl"]
     working_dir: /pki
     # ${PKI_DIR:?text}: Compose stops with that text when PKI_DIR isn't set. :ro mounts read-only.
     volumes:
@@ -28,7 +28,7 @@ services:
     command:
       - ocsp
       - -port
-      - '8889'
+      - "8889"
       - -text
       - -index
       - pq/intermediate/index.txt

@@ -12,24 +12,24 @@ The fine-grained step-by-step for every route is still in [Message flows](/guide
 
 ## The map
 
-| # | Scenario | The question it answers |
-|---|---|---|
-| 1 | [Installed on a PC with no TPM](/scenarios/no-tpm) | Why does Tier E never open here, and what still works? |
-| 2 | [Installed on a PC with a TPM, approved](/scenarios/with-tpm) | How does a machine become trusted, and how does content then flow? |
-| 3 | [Tier E viewing](/scenarios/tier-e) | Why is a browser tab never Tier E, even with the extension? |
-| 4 | [Clip a snippet to Word or PowerPoint](/scenarios/clip) | How does plaintext reach Office without ever leaving a protected region? |
-| 5 | [Request a print](/scenarios/print) | Who decides, and why can an approval be spent only once? |
-| 6 | [Revocation while Bob is reading](/scenarios/revoke) | How is a document taken back mid-view, push now, lease gate next? |
-| 7 | [Sharing a snippet with Carol](/scenarios/share) | Why can a share never be broader than its source? |
-| 8 | [Extension request](/scenarios/extend) | Whose window moves when Alice approves more time? |
-| 9 | [Policy edit cascade](/scenarios/cascade) | What dies when Alice un-addresses Bob or drops a tier? |
-| 10 | [A person is removed](/scenarios/person) | Why is the next request refused at the mTLS handshake? |
-| 11 | [A device is retired or re-imaged](/scenarios/device) | How does the old device row die, and why does attestation stop? |
-| 12 | [Monitoring and the audit chain](/scenarios/monitor) | What is counted, how is it shipped, and how is tampering caught? |
-| 13 | [Cross-site and abuse refusals](/scenarios/csrf) | Why does an ambient certificate need JSON-only, same-origin gates? |
-| 14 | [Key-backend switch](/scenarios/kms) | How do DEKs move backends without stranding content? |
-| 15 | [Offline and degraded paths](/scenarios/offline) | What recovers locally, what defers, and what ends the view? |
-| 16 | [Annotate an item](/scenarios/annotate) | Who can see Bob's notes, and what happens to them when his access ends? |
+| #   | Scenario                                                      | The question it answers                                                  |
+| --- | ------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| 1   | [Installed on a PC with no TPM](/scenarios/no-tpm)            | Why does Tier E never open here, and what still works?                   |
+| 2   | [Installed on a PC with a TPM, approved](/scenarios/with-tpm) | How does a machine become trusted, and how does content then flow?       |
+| 3   | [Tier E viewing](/scenarios/tier-e)                           | Why is a browser tab never Tier E, even with the extension?              |
+| 4   | [Clip a snippet to Word or PowerPoint](/scenarios/clip)       | How does plaintext reach Office without ever leaving a protected region? |
+| 5   | [Request a print](/scenarios/print)                           | Who decides, and why can an approval be spent only once?                 |
+| 6   | [Revocation while Bob is reading](/scenarios/revoke)          | How is a document taken back mid-view, push now, lease gate next?        |
+| 7   | [Sharing a snippet with Carol](/scenarios/share)              | Why can a share never be broader than its source?                        |
+| 8   | [Extension request](/scenarios/extend)                        | Whose window moves when Alice approves more time?                        |
+| 9   | [Policy edit cascade](/scenarios/cascade)                     | What dies when Alice un-addresses Bob or drops a tier?                   |
+| 10  | [A person is removed](/scenarios/person)                      | Why is the next request refused at the mTLS handshake?                   |
+| 11  | [A device is retired or re-imaged](/scenarios/device)         | How does the old device row die, and why does attestation stop?          |
+| 12  | [Monitoring and the audit chain](/scenarios/monitor)          | What is counted, how is it shipped, and how is tampering caught?         |
+| 13  | [Cross-site and abuse refusals](/scenarios/csrf)              | Why does an ambient certificate need JSON-only, same-origin gates?       |
+| 14  | [Key-backend switch](/scenarios/kms)                          | How do DEKs move backends without stranding content?                     |
+| 15  | [Offline and degraded paths](/scenarios/offline)              | What recovers locally, what defers, and what ends the view?              |
+| 16  | [Annotate an item](/scenarios/annotate)                       | Who can see Bob's notes, and what happens to them when his access ends?  |
 
 ## Two facts that unlock them all
 

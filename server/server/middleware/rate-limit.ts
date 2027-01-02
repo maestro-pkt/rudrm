@@ -7,7 +7,12 @@
  * (utils/client-address.ts). Over-limit: 429 with Retry-After. In-memory per
  * process, like utils/events.ts; buckets are capped and refilled ones dropped.
  */
-import { createError, defineEventHandler, getRequestHeader, setResponseHeader } from "h3";
+import {
+  createError,
+  defineEventHandler,
+  getRequestHeader,
+  setResponseHeader,
+} from "h3";
 import { requestPath } from "../utils/request-path.ts";
 import type { MtlsContext } from "./mtls";
 import { clientAddress } from "../utils/client-address";
@@ -45,7 +50,10 @@ const FONT_PER_MIN = Number(process.env.FONT_RATE_PER_MIN ?? 60);
 const MAX_BUCKETS = 50_000;
 
 /** One route group's bucket limits: burst size and refill per minute (0 disables the group). */
-interface GroupLimits { burst: number; perMin: number }
+interface GroupLimits {
+  burst: number;
+  perMin: number;
+}
 
 const RIGHTS: GroupLimits = { burst: BURST, perMin: PER_MIN };
 const CONTENT: GroupLimits = { burst: CONTENT_BURST, perMin: CONTENT_PER_MIN };
@@ -73,49 +81,84 @@ const INVITE: GroupLimits = {
  * @param path - request path (query already stripped by the caller).
  * @param bytes - the declared body size, which decides the group of a draft update.
  */
-export function limitsFor(method: string, path: string, bytes?: number): { group: string; limits: GroupLimits } | undefined {
+export function limitsFor(
+  method: string,
+  path: string,
+  bytes?: number,
+): { group: string; limits: GroupLimits } | undefined {
   const p = path.replace(/\/+$/, "");
   if (method === "POST") {
-    if (p === "/oauth/token" || p === "/oauth/revoke") return { group: "oauth", limits: RIGHTS };
+    if (p === "/oauth/token" || p === "/oauth/revoke")
+      return { group: "oauth", limits: RIGHTS };
     if (p === "/api/license") return { group: "license", limits: RIGHTS };
     if (p === "/api/lease") return { group: "lease", limits: RIGHTS };
     if (p === "/api/share") return { group: "share", limits: RIGHTS };
     if (p === "/api/me/certs") return { group: "me-certs", limits: RIGHTS };
     if (p === "/api/content") return { group: "content", limits: CONTENT };
-    if (p === "/api/admin/leaks/trace") return { group: "trace", limits: TRACE };
+    if (p === "/api/admin/leaks/trace")
+      return { group: "trace", limits: TRACE };
     if (p === "/api/drafts") return { group: "content", limits: CONTENT };
     if (p.startsWith("/api/drafts/")) {
       // Typing is cheap; a body with a picture in it (or of no declared size) is not.
       const big = p.endsWith("/updates") && !(bytes! <= 256 * 1024);
-      return big ? { group: "content", limits: CONTENT } : { group: "draft", limits: DRAFT };
+      return big
+        ? { group: "content", limits: CONTENT }
+        : { group: "draft", limits: DRAFT };
     }
-    if (p === "/api/clip" || p.startsWith("/api/clip/")) return { group: "clip", limits: RIGHTS };
-    if (p === "/api/attest" || p === "/api/attest/nonce" || p === "/api/attest/boot") return { group: "attest", limits: RIGHTS };
-    if (p === "/api/enroll" || p === "/api/enroll/nonce" || p === "/api/enroll/challenge") return { group: "enroll", limits: RIGHTS };
-    if (/^\/api\/(license|share)\/[^/]+\/revoke$/.test(p)) return { group: "revoke", limits: RIGHTS };
-    if (p === "/api/annotations") return { group: "annotation", limits: RIGHTS };
+    if (p === "/api/clip" || p.startsWith("/api/clip/"))
+      return { group: "clip", limits: RIGHTS };
+    if (
+      p === "/api/attest" ||
+      p === "/api/attest/nonce" ||
+      p === "/api/attest/boot"
+    )
+      return { group: "attest", limits: RIGHTS };
+    if (
+      p === "/api/enroll" ||
+      p === "/api/enroll/nonce" ||
+      p === "/api/enroll/challenge"
+    )
+      return { group: "enroll", limits: RIGHTS };
+    if (/^\/api\/(license|share)\/[^/]+\/revoke$/.test(p))
+      return { group: "revoke", limits: RIGHTS };
+    if (p === "/api/annotations")
+      return { group: "annotation", limits: RIGHTS };
     if (p === "/api/invitations") return { group: "invite", limits: INVITE };
     if (p === "/api/groups") return { group: "groups", limits: RIGHTS };
-    if (p === "/api/recipients/check") return { group: "recipients", limits: RIGHTS };
-    if (/^\/api\/content\/[^/]+\/reading$/.test(p)) return { group: "reading", limits: RIGHTS };
-    if (p === "/api/print-requests" || p.startsWith("/api/print-requests/")) return { group: "print", limits: RIGHTS };
-    if (p === "/api/extension-requests" || p.startsWith("/api/extension-requests/")) return { group: "extension", limits: RIGHTS };
+    if (p === "/api/recipients/check")
+      return { group: "recipients", limits: RIGHTS };
+    if (/^\/api\/content\/[^/]+\/reading$/.test(p))
+      return { group: "reading", limits: RIGHTS };
+    if (p === "/api/print-requests" || p.startsWith("/api/print-requests/"))
+      return { group: "print", limits: RIGHTS };
+    if (
+      p === "/api/extension-requests" ||
+      p.startsWith("/api/extension-requests/")
+    )
+      return { group: "extension", limits: RIGHTS };
     return undefined;
   }
-  if (method === "PUT" && /^\/api\/content\/[^/]+\/body$/.test(p)) return { group: "content", limits: CONTENT };
-  if (method === "PATCH" && /^\/api\/groups\/[^/]+$/.test(p)) return { group: "groups", limits: RIGHTS };
+  if (method === "PUT" && /^\/api\/content\/[^/]+\/body$/.test(p))
+    return { group: "content", limits: CONTENT };
+  if (method === "PATCH" && /^\/api\/groups\/[^/]+$/.test(p))
+    return { group: "groups", limits: RIGHTS };
   if (method === "DELETE") {
     // Deleting an item revokes its licenses and shares, like the revoke routes.
-    if (/^\/api\/content\/[^/]+$/.test(p)) return { group: "revoke", limits: RIGHTS };
-    if (/^\/api\/annotations\/[^/]+$/.test(p)) return { group: "annotation", limits: RIGHTS };
+    if (/^\/api\/content\/[^/]+$/.test(p))
+      return { group: "revoke", limits: RIGHTS };
+    if (/^\/api\/annotations\/[^/]+$/.test(p))
+      return { group: "annotation", limits: RIGHTS };
     return undefined;
   }
   if (method === "GET") {
-    if (p === "/api/annotations") return { group: "annotation", limits: RIGHTS };
+    if (p === "/api/annotations")
+      return { group: "annotation", limits: RIGHTS };
     // Expensive per-request work (T-32): segment fetch unwraps + watermarks,
     // font regenerates. Cert-keyed only (handled by caller identity below).
-    if (/^\/api\/segment\/[^/]+$/.test(p)) return { group: "segment", limits: SEGMENT };
-    if (/^\/api\/lease\/[^/]+\/font$/.test(p)) return { group: "font", limits: FONT };
+    if (/^\/api\/segment\/[^/]+$/.test(p))
+      return { group: "segment", limits: SEGMENT };
+    if (/^\/api\/lease\/[^/]+\/font$/.test(p))
+      return { group: "font", limits: FONT };
   }
   return undefined;
 }
@@ -132,7 +175,11 @@ const buckets = new Map<string, Bucket>();
  * @param limits - the group's burst/per-minute limits.
  * @param now - current time in ms (injectable for tests).
  */
-export function take(key: string, limits: GroupLimits = RIGHTS, now = Date.now()): number {
+export function take(
+  key: string,
+  limits: GroupLimits = RIGHTS,
+  now = Date.now(),
+): number {
   const { burst, perMin } = limits;
   if (!(burst > 0 && perMin > 0)) return 0;
   const rate = perMin / 60_000; // tokens per ms
@@ -140,7 +187,8 @@ export function take(key: string, limits: GroupLimits = RIGHTS, now = Date.now()
   if (!b) {
     if (buckets.size >= MAX_BUCKETS) {
       // Drop buckets that have refilled completely: they carry no state.
-      for (const [k, v] of buckets) if (v.tokens + (now - v.at) * rate >= burst) buckets.delete(k);
+      for (const [k, v] of buckets)
+        if (v.tokens + (now - v.at) * rate >= burst) buckets.delete(k);
       // All still in use: forgetting everyone's count is better than growing without limit.
       if (buckets.size >= MAX_BUCKETS) buckets.clear();
     }
@@ -165,20 +213,33 @@ export default defineEventHandler((event) => {
   const method = event.node.req.method ?? "GET";
   const path = requestPath(event);
   const declared = getRequestHeader(event, "content-length");
-  const hit = limitsFor(method, path, declared === undefined ? undefined : Number(declared));
+  const hit = limitsFor(
+    method,
+    path,
+    declared === undefined ? undefined : Number(declared),
+  );
   const mtls = event.context.mtls as MtlsContext | undefined;
   const via = mtls?.ownerType === "user" ? mtls.viaService : undefined;
-  const service = via?.serviceId ?? (mtls?.ownerType === "service" ? mtls.serviceId : undefined);
+  const service =
+    via?.serviceId ??
+    (mtls?.ownerType === "service" ? mtls.serviceId : undefined);
   /** Takes from one bucket, or refuses. */
   const spend = (group: string, who: string, limits: GroupLimits) => {
     const wait = take(`${group}|${who}`, limits);
     if (wait === 0) return;
     event.context.rateLimitGroup = group; // counted by plugins/metrics.ts
     setResponseHeader(event, "Retry-After", String(wait));
-    throw createError({ statusCode: 429, statusMessage: `too many ${group} requests; retry in ${wait} s` });
+    throw createError({
+      statusCode: 429,
+      statusMessage: `too many ${group} requests; retry in ${wait} s`,
+    });
   };
   if (hit) {
-    const who = via ? `grant:${via.grantId}` : mtls ? `cert:${mtls.fingerprint}` : `addr:${clientAddress(event)}`;
+    const who = via
+      ? `grant:${via.grantId}`
+      : mtls
+        ? `cert:${mtls.fingerprint}`
+        : `addr:${clientAddress(event)}`;
     spend(hit.group, who, hit.limits);
   }
   if (service) spend("service", service, SERVICE);

@@ -1,4 +1,4 @@
-Source: https://www.locklizard.com/document-security-blog/introducing-safeguard-lite/  Fetched: 2026-12-18 (summarized)
+Source: https://www.locklizard.com/document-security-blog/introducing-safeguard-lite/ Fetched: 2026-12-18 (summarized)
 
 - Safeguard Lite available 20 April 2026.
 - AES-256 with public-key technology; copy/modify/share/save blocked by default; protection against screen grabbers and print-screen (not possible on iOS for print-screen or third-party grabbers); dynamic text watermarks at view and print (name, company, email, date/time); expiry by fixed date; real-time revocation; offline/online management; device locking; fully hosted admin system; free Viewer, no per-user reader licensing.

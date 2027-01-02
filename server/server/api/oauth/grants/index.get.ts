@@ -10,15 +10,25 @@ import { requireUser } from "../../../utils/auth";
 
 export default defineEventHandler((event) => {
   const caller = requireUser(event);
-  return db.select({
-    id: oauthGrants.id, service: services.name, serviceStatus: services.status, scopes: oauthGrants.scopes,
-    createdAt: oauthGrants.createdAt, expiresAt: oauthGrants.expiresAt, lastUsedAt: oauthGrants.lastUsedAt,
-  })
+  return db
+    .select({
+      id: oauthGrants.id,
+      service: services.name,
+      serviceStatus: services.status,
+      scopes: oauthGrants.scopes,
+      createdAt: oauthGrants.createdAt,
+      expiresAt: oauthGrants.expiresAt,
+      lastUsedAt: oauthGrants.lastUsedAt,
+    })
     .from(oauthGrants)
     .innerJoin(services, eq(services.id, oauthGrants.serviceId))
-    .where(and(
-      eq(oauthGrants.userId, caller.userId), isNull(oauthGrants.revokedAt),
-      gt(oauthGrants.expiresAt, new Date()), isNotNull(oauthGrants.lastUsedAt),
-    ))
+    .where(
+      and(
+        eq(oauthGrants.userId, caller.userId),
+        isNull(oauthGrants.revokedAt),
+        gt(oauthGrants.expiresAt, new Date()),
+        isNotNull(oauthGrants.lastUsedAt),
+      ),
+    )
     .orderBy(desc(oauthGrants.createdAt));
 });

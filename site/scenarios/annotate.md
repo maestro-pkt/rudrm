@@ -6,14 +6,14 @@ Bob is stage managing. He opens the script Alice sent him, presses **Annotate**,
 
 ## What Bob can do
 
-| Tool | How |
-| --- | --- |
-| **Highlight**, **Underline** | Select text, then press the tool. It stays on for the next selection |
-| **Callout** | A label with an arrow. Select text or click a point. Drag the label to move it |
-| **Left note**, **Right note** | Beside the selected text, or the line he clicks. The margin opens by itself |
-| **Insert space** | Click between two lines. Drag its lower edge for more lines, and write or draw in it. On a picture, only above or below it |
-| **Pen**, **Arrow**, **Circle**, **Box**, **Eraser** | Draw anywhere, margins included |
-| **Left margin**, **Right margin** | Add or remove space beside the item. Drag the outer edge to resize it |
+| Tool                                                | How                                                                                                                        |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| **Highlight**, **Underline**                        | Select text, then press the tool. It stays on for the next selection                                                       |
+| **Callout**                                         | A label with an arrow. Select text or click a point. Drag the label to move it                                             |
+| **Left note**, **Right note**                       | Beside the selected text, or the line he clicks. The margin opens by itself                                                |
+| **Insert space**                                    | Click between two lines. Drag its lower edge for more lines, and write or draw in it. On a picture, only above or below it |
+| **Pen**, **Arrow**, **Circle**, **Box**, **Eraser** | Draw anywhere, margins included                                                                                            |
+| **Left margin**, **Right margin**                   | Add or remove space beside the item. Drag the outer edge to resize it                                                      |
 
 Click a note to edit it. Select anything else to move it, recolor it, or press Delete. Ctrl+Z and Ctrl+Y undo and redo. **List** jumps to each annotation, **Hide** shows the item without them, and **Delete all…** removes them for good.
 

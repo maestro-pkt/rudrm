@@ -8,7 +8,7 @@
  * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
  */
 import { beforeAll, describe, it } from "vitest";
-import { http, emails} from "../lib/drm.mjs";
+import { http, emails } from "../lib/drm.mjs";
 import { createContent, expectStatus } from "./util";
 
 /** alice's item, which bob may share in part. */
@@ -29,7 +29,10 @@ describe("P9 share range validation", () => {
   ] as const) {
     it(`P9-43 a malformed range is a 400 before any rights check: ${label}`, async () => {
       const r = await http("bob", "POST", "/api/share", {
-        contentId, sharedToEmail: emails.carol(), tier: "D", range,
+        contentId,
+        sharedToEmail: emails.carol(),
+        tier: "D",
+        range,
       });
       expectStatus(r, 400, "range");
     });
@@ -37,7 +40,10 @@ describe("P9 share range validation", () => {
 
   it("P9-43 a well-formed range still works", async () => {
     const r = await http("bob", "POST", "/api/share", {
-      contentId, sharedToEmail: emails.carol(), tier: "D", range: { kind: "range", startIndex: 0, endIndex: 1 },
+      contentId,
+      sharedToEmail: emails.carol(),
+      tier: "D",
+      range: { kind: "range", startIndex: 0, endIndex: 1 },
     });
     expectStatus(r, 200);
   });

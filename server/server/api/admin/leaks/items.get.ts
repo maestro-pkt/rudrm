@@ -18,12 +18,24 @@ import { pageParams } from "../../../utils/paging";
 export default defineEventHandler(async (event) => {
   await requireAdmin(event);
   const { limit, offset } = pageParams(event);
-  const q = String(getQuery(event).q ?? "").slice(0, 200).replace(/[\\%_]/g, "\\$&");
+  const q = String(getQuery(event).q ?? "")
+    .slice(0, 200)
+    .replace(/[\\%_]/g, "\\$&");
   const rows = await db
-    .select({ id: content.id, title: content.title, createdAt: content.createdAt, creator: users.email })
+    .select({
+      id: content.id,
+      title: content.title,
+      createdAt: content.createdAt,
+      creator: users.email,
+    })
     .from(content)
     .innerJoin(users, eq(users.id, content.createdBy))
-    .where(and(isNull(content.deletedAt), q ? ilike(content.title, `%${q}%`) : undefined))
+    .where(
+      and(
+        isNull(content.deletedAt),
+        q ? ilike(content.title, `%${q}%`) : undefined,
+      ),
+    )
     .orderBy(desc(content.createdAt))
     .limit(limit)
     .offset(offset);

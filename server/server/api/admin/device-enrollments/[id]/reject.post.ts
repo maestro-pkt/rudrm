@@ -22,13 +22,38 @@ export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");
   const result = await db.transaction(async (tx) => {
-    const [req] = await tx.select().from(deviceEnrollments).where(eq(deviceEnrollments.id, id)).limit(1);
-    if (!req) throw createError({ statusCode: 404, statusMessage: "no such request" });
-    if (req.status !== "pending") throw createError({ statusCode: 409, statusMessage: `this request was already ${req.status}` });
-    await tx.update(deviceEnrollments)
-      .set({ status: "rejected", decidedAt: new Date(), decidedBy: caller.userId })
-      .where(and(eq(deviceEnrollments.id, id), eq(deviceEnrollments.status, "pending")));
-    await appendAudit("device.rejected", caller.userId, null, { enrollmentId: id, name: req.name }, tx);
+    const [req] = await tx
+      .select()
+      .from(deviceEnrollments)
+      .where(eq(deviceEnrollments.id, id))
+      .limit(1);
+    if (!req)
+      throw createError({ statusCode: 404, statusMessage: "no such request" });
+    if (req.status !== "pending")
+      throw createError({
+        statusCode: 409,
+        statusMessage: `this request was already ${req.status}`,
+      });
+    await tx
+      .update(deviceEnrollments)
+      .set({
+        status: "rejected",
+        decidedAt: new Date(),
+        decidedBy: caller.userId,
+      })
+      .where(
+        and(
+          eq(deviceEnrollments.id, id),
+          eq(deviceEnrollments.status, "pending"),
+        ),
+      );
+    await appendAudit(
+      "device.rejected",
+      caller.userId,
+      null,
+      { enrollmentId: id, name: req.name },
+      tx,
+    );
     return { ok: true };
   });
   await announceDeviceQueue();

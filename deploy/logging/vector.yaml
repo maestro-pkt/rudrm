@@ -33,7 +33,12 @@ sources:
   server_metrics:
     type: prometheus_scrape
     endpoints: ["https://nuxt-mtls:9464/metrics"]
-    tls: { ca_file: /tls/metrics/ca.crt, crt_file: /tls/metrics/tls.crt, key_file: /tls/metrics/tls.key }
+    tls:
+      {
+        ca_file: /tls/metrics/ca.crt,
+        crt_file: /tls/metrics/tls.crt,
+        key_file: /tls/metrics/tls.key,
+      }
     scrape_interval_secs: 30
 
   # Not published; only audit-shipper posts here, over the compose network. A 200 means
@@ -43,21 +48,38 @@ sources:
   audit_in:
     type: http_server
     address: 0.0.0.0:8687
-    tls: { enabled: true, crt_file: /tls/audit/tls.crt, key_file: /tls/audit/tls.key }
+    tls:
+      {
+        enabled: true,
+        crt_file: /tls/audit/tls.crt,
+        key_file: /tls/audit/tls.key,
+      }
     path: /audit
     strict_path: true
     method: POST
     framing: { method: newline_delimited }
     decoding: { codec: json }
     # Only the shipper may post: anything else on the network could plant fake audit events.
-    auth: { strategy: basic, username: audit-shipper, password: "SECRET[env.audit_ship_token]" }
+    auth:
+      {
+        strategy: basic,
+        username: audit-shipper,
+        password: "SECRET[env.audit_ship_token]",
+      }
 
   docker:
     type: docker_logs
     include_labels: ["com.docker.compose.project=drm"]
     # Only the RUDRM parts and the shipper's status messages, not the monitoring and logging
     # stack itself.
-    include_containers: ["drm-nuxt", "drm-postgres-1", "drm-rustfs-1", "drm-ocsp", "drm-audit-shipper"]
+    include_containers:
+      [
+        "drm-nuxt",
+        "drm-postgres-1",
+        "drm-rustfs-1",
+        "drm-ocsp",
+        "drm-audit-shipper",
+      ]
     # Node prints an error object over many lines; join the indented and closing lines onto
     # the line that started it, so one error is one event in both stores.
     multiline:
@@ -157,7 +179,6 @@ transforms:
 # All three write in bulk to OpenSearch, which understands the Elasticsearch protocol. The user is
 # `vector`, which can only add documents (opensearch/init.sh).
 sinks:
-
   opensearch_audit:
     type: elasticsearch
     inputs: [audit]
@@ -170,7 +191,12 @@ sinks:
     # Hold the shipper's request until OpenSearch has the batch; a failure becomes an error
     # response, and the shipper resends from its cursor.
     acknowledgements: { enabled: true }
-    auth: { strategy: basic, user: vector, password: "SECRET[env.opensearch_password]" }
+    auth:
+      {
+        strategy: basic,
+        user: vector,
+        password: "SECRET[env.opensearch_password]",
+      }
     # Dev only: OpenSearch runs on its demo certificate, whose keys ship with OpenSearch, so
     # checking it would prove nothing. In production give OpenSearch a real certificate naming
     # its host and use tls: { ca_file: <your CA> } with both checks on
@@ -189,8 +215,13 @@ sinks:
     api_version: v8
     mode: bulk
     bulk: { index: "rudrm-logs-%Y.%m.%d" }
-    auth: { strategy: basic, user: vector, password: "SECRET[env.opensearch_password]" }
-    tls: { verify_certificate: false, verify_hostname: false }   # dev only, as above
+    auth:
+      {
+        strategy: basic,
+        user: vector,
+        password: "SECRET[env.opensearch_password]",
+      }
+    tls: { verify_certificate: false, verify_hostname: false } # dev only, as above
     healthcheck: { enabled: false }
     buffer: { type: memory, max_events: 20000, when_full: drop_newest }
 
@@ -202,7 +233,12 @@ sinks:
     api_version: v8
     mode: bulk
     bulk: { index: "rudrm-metrics-%Y.%m.%d" }
-    auth: { strategy: basic, user: vector, password: "SECRET[env.opensearch_password]" }
-    tls: { verify_certificate: false, verify_hostname: false }   # dev only, as above
+    auth:
+      {
+        strategy: basic,
+        user: vector,
+        password: "SECRET[env.opensearch_password]",
+      }
+    tls: { verify_certificate: false, verify_hostname: false } # dev only, as above
     healthcheck: { enabled: false }
     buffer: { type: memory, max_events: 20000, when_full: drop_newest }

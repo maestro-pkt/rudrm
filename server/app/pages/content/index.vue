@@ -18,11 +18,28 @@
  */
 /** One row of `GET /api/content`. */
 type Item = {
-  id: string; title: string; contentType: "text" | "image"; status: string;
-  notBefore: string; notAfter: string; allowedTiers: Tier[]; createdAt: string;
-  segmentCount: number; recipientCount: number; liveLicenseCount: number; liveShareCount: number;
+  id: string;
+  title: string;
+  contentType: "text" | "image";
+  status: string;
+  notBefore: string;
+  notAfter: string;
+  allowedTiers: Tier[];
+  createdAt: string;
+  segmentCount: number;
+  recipientCount: number;
+  liveLicenseCount: number;
+  liveShareCount: number;
 };
-const { rows: items, total, first, error, reload, onPage, size } = usePagedList<Item>("/api/content");
+const {
+  rows: items,
+  total,
+  first,
+  error,
+  reload,
+  onPage,
+  size,
+} = usePagedList<Item>("/api/content");
 onMounted(reload);
 const toast = useToast();
 const confirm = useConfirm();
@@ -44,12 +61,20 @@ function deleteItem(i: Item) {
       try {
         const r = await api(`/api/content/${i.id}`, { method: "DELETE" });
         toast.add({
-          severity: "success", summary: "Item deleted",
-          detail: r.blobsRemoved ? `${r.blobsRemoved} encrypted file${r.blobsRemoved > 1 ? "s" : ""} removed.` : "",
+          severity: "success",
+          summary: "Item deleted",
+          detail: r.blobsRemoved
+            ? `${r.blobsRemoved} encrypted file${r.blobsRemoved > 1 ? "s" : ""} removed.`
+            : "",
           life: 5000,
         });
       } catch (e) {
-        toast.add({ severity: "error", summary: "Not deleted", detail: (e as Error).message, life: 6000 });
+        toast.add({
+          severity: "error",
+          summary: "Not deleted",
+          detail: (e as Error).message,
+          life: 6000,
+        });
       } finally {
         await reload();
       }
@@ -77,7 +102,8 @@ function windowState(i: Item) {
  * Called by: the template, for each row.
  * @param s label from windowState()
  */
-const stateKey = (s: string) => (s === "active" ? "live" : s === "revoked" ? "revoked" : "expired");
+const stateKey = (s: string) =>
+  s === "active" ? "live" : s === "revoked" ? "revoked" : "expired";
 </script>
 
 <template>
@@ -85,9 +111,13 @@ const stateKey = (s: string) => (s === "active" ? "live" : s === "revoked" ? "re
     <div class="pq-row-between">
       <div>
         <h1>My content</h1>
-        <p class="pq-lede">Everything you've protected, and who can open it right now.</p>
+        <p class="pq-lede">
+          Everything you've protected, and who can open it right now.
+        </p>
       </div>
-      <NuxtLink to="/content/new"><Button label="Protect something new" /></NuxtLink>
+      <NuxtLink to="/content/new"
+        ><Button label="Protect something new"
+      /></NuxtLink>
     </div>
 
     <DraftList />
@@ -96,20 +126,41 @@ const stateKey = (s: string) => (s === "active" ? "live" : s === "revoked" ? "re
     <p v-else-if="!items" class="pq-muted">Loading…</p>
     <div v-else-if="total === 0" class="pq-band pq-empty">
       <p>You haven't protected anything yet.</p>
-      <NuxtLink to="/content/new"><Button label="Protect something new" /></NuxtLink>
+      <NuxtLink to="/content/new"
+        ><Button label="Protect something new"
+      /></NuxtLink>
     </div>
     <div v-else class="pq-band flush">
-      <DataTable :value="items" data-key="id" striped-rows lazy paginator :rows="size" :first="first"
-                 :total-records="total" @page="onPage">
+      <DataTable
+        :value="items"
+        data-key="id"
+        striped-rows
+        lazy
+        paginator
+        :rows="size"
+        :first="first"
+        :total-records="total"
+        @page="onPage"
+      >
         <Column field="title" header="Title">
           <template #body="{ data }">
-            <NuxtLink :to="`/content/${data.id}`" class="title">{{ data.title }}</NuxtLink>
-            <div class="pq-muted small">{{ { text: "Text", image: "Image", document: "Document" }[data.contentType as string] }}, {{ data.segmentCount }} encrypted parts</div>
+            <NuxtLink :to="`/content/${data.id}`" class="title">{{
+              data.title
+            }}</NuxtLink>
+            <div class="pq-muted small">
+              {{
+                { text: "Text", image: "Image", document: "Document" }[
+                  data.contentType as string
+                ]
+              }}, {{ data.segmentCount }} encrypted parts
+            </div>
           </template>
         </Column>
         <Column header="State">
           <template #body="{ data }">
-            <span class="pq-state" :data-state="stateKey(windowState(data))">{{ windowState(data) }}</span>
+            <span class="pq-state" :data-state="stateKey(windowState(data))">{{
+              windowState(data)
+            }}</span>
           </template>
         </Column>
         <Column field="notAfter" header="Viewable until">
@@ -123,7 +174,12 @@ const stateKey = (s: string) => (s === "active" ? "live" : s === "revoked" ? "re
         </Column>
         <Column header="">
           <template #body="{ data }">
-            <Button label="Delete" text severity="danger" @click="deleteItem(data)" />
+            <Button
+              label="Delete"
+              text
+              severity="danger"
+              @click="deleteItem(data)"
+            />
           </template>
         </Column>
       </DataTable>
@@ -132,7 +188,15 @@ const stateKey = (s: string) => (s === "active" ? "live" : s === "revoked" ? "re
 </template>
 
 <style scoped>
-.flush { padding: 0; overflow: hidden; }
-.title { color: var(--pq-ink); font-weight: 600; }
-.small { font-size: 0.85rem; }
+.flush {
+  padding: 0;
+  overflow: hidden;
+}
+.title {
+  color: var(--pq-ink);
+  font-weight: 600;
+}
+.small {
+  font-size: 0.85rem;
+}
 </style>

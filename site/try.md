@@ -71,12 +71,12 @@ Open [example.rudrm.org](https://example.rudrm.org) and pick the same certificat
 Open [Shared with me](https://example.rudrm.org/inbox). Four files are waiting. Press **Open** on
 each:
 
-| File | Try this |
-| --- | --- |
-| *Everybody Wants to Be a Unicorn*, a musical | Jump around with **Contents**, choose **My part**, and add a note |
-| Your promotion at Acme Safety Inc. (made up) | Try to copy a line. You can read it, and that is all |
-| *Reasonable Rights Management*, a research paper | Highlight a paragraph, then **Share with…** → **Selected text** (needs step 7's second person) |
-| A draft confidentiality agreement | Draw on it or add a note. Only you see your notes |
+| File                                             | Try this                                                                                       |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| _Everybody Wants to Be a Unicorn_, a musical     | Jump around with **Contents**, choose **My part**, and add a note                              |
+| Your promotion at Acme Safety Inc. (made up)     | Try to copy a line. You can read it, and that is all                                           |
+| _Reasonable Rights Management_, a research paper | Highlight a paragraph, then **Share with…** → **Selected text** (needs step 7's second person) |
+| A draft confidentiality agreement                | Draw on it or add a note. Only you see your notes                                              |
 
 ![The four sample files under Shared with me](/try/rudrm-samples.jpg)
 
@@ -172,12 +172,12 @@ print.
 
 When RUDRM can't sign you in, [example.rudrm.org](https://example.rudrm.org) shows the reason.
 
-| What you see | What to do |
-| --- | --- |
+| What you see                                                                            | What to do                                                                                                                                                                                  |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | The browser never asks for a certificate, or RUDRM says **Client certificate required** | Check that the certificate is installed ([step 1](#step-1-get-your-certificate)), then close every browser window and open the browser again. If you pressed Cancel when asked, do the same |
-| You are signed in as the wrong person | The browser remembers your choice. Close every window and pick the other certificate, or use a second browser |
-| **Client certificate not trusted** or **revoked** | The certificate may be more than a week old, or from somewhere else. Get a new one in step 1 |
-| Ben isn't in the **Choose a person** list | Sign in once as Ben, then reload Ada's page |
+| You are signed in as the wrong person                                                   | The browser remembers your choice. Close every window and pick the other certificate, or use a second browser                                                                               |
+| **Client certificate not trusted** or **revoked**                                       | The certificate may be more than a week old, or from somewhere else. Get a new one in step 1                                                                                                |
+| Ben isn't in the **Choose a person** list                                               | Sign in once as Ben, then reload Ada's page                                                                                                                                                 |
 
 A new certificate is a new person: it doesn't see what your old one created.
 
@@ -227,12 +227,12 @@ flowchart LR
   app -- "fetches every minute" --> crl
 ```
 
-| Name | What it is | How you reach it |
-|---|---|---|
-| `rudrm.org`, `pki-docs.rudrm.org` | These pages and the PKI's | Through Cloudflare |
-| `pki.rudrm.org` | Where you get a certificate | Through Cloudflare |
-| `pki-login.rudrm.org` | The same portal, for signing in | Directly |
-| `example.rudrm.org` | The RUDRM server | Directly |
+| Name                              | What it is                      | How you reach it   |
+| --------------------------------- | ------------------------------- | ------------------ |
+| `rudrm.org`, `pki-docs.rudrm.org` | These pages and the PKI's       | Through Cloudflare |
+| `pki.rudrm.org`                   | Where you get a certificate     | Through Cloudflare |
+| `pki-login.rudrm.org`             | The same portal, for signing in | Directly           |
+| `example.rudrm.org`               | The RUDRM server                | Directly           |
 
 The two "directly" names matter. A service such as Cloudflare that ends the TLS connection in the
 middle can't pass your certificate on, so anything that needs it has to reach the server itself.

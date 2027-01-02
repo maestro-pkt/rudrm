@@ -40,23 +40,46 @@ export type PageInput = PageSetup & PageText;
  * Checks a request's `page` value. Called by: api/content.post.ts.
  * @returns the setup and the header and footer apart, or what is wrong with it.
  */
-export function parsePage(v: unknown): { setup: PageSetup; text: PageText } | string {
+export function parsePage(
+  v: unknown,
+): { setup: PageSetup; text: PageText } | string {
   const p = v as Partial<PageInput> | null;
   if (!p || typeof p !== "object") return "page must be an object";
-  if (!Object.hasOwn(PAGE_SIZES, p.size ?? "")) return "page.size must be a4 or letter";
-  if (!Object.hasOwn(PAGE_MARGINS, p.margin ?? "")) return "page.margin must be normal, narrow or wide";
-  if (typeof p.landscape !== "boolean") return "page.landscape must be true or false";
+  if (!Object.hasOwn(PAGE_SIZES, p.size ?? ""))
+    return "page.size must be a4 or letter";
+  if (!Object.hasOwn(PAGE_MARGINS, p.margin ?? ""))
+    return "page.margin must be normal, narrow or wide";
+  if (typeof p.landscape !== "boolean")
+    return "page.landscape must be true or false";
   const text = { header: p.header ?? "", footer: p.footer ?? "" };
   for (const [name, value] of Object.entries(text)) {
-    if (typeof value !== "string" || value.length > PAGE_TEXT_MAX) return `page.${name} must be text of at most ${PAGE_TEXT_MAX} characters`;
+    if (typeof value !== "string" || value.length > PAGE_TEXT_MAX)
+      return `page.${name} must be text of at most ${PAGE_TEXT_MAX} characters`;
   }
-  const setup: PageSetup = { size: p.size!, landscape: p.landscape, margin: p.margin! };
+  const setup: PageSetup = {
+    size: p.size!,
+    landscape: p.landscape,
+    margin: p.margin!,
+  };
   if (p.lines !== undefined) {
     const l = p.lines as Partial<LineNumbering> | null;
-    const whole = (n: unknown, max: number) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= max;
-    if (!l || !["continuous", "page"].includes(l.restart ?? "") || !whole(l.start, 9999) || !whole(l.countBy, 100)
-      || typeof l.distance !== "number" || !(l.distance >= 0 && l.distance <= 2)) return "page.lines is not a line numbering";
-    setup.lines = { restart: l.restart!, start: l.start!, countBy: l.countBy!, distance: l.distance };
+    const whole = (n: unknown, max: number) =>
+      Number.isInteger(n) && (n as number) >= 1 && (n as number) <= max;
+    if (
+      !l ||
+      !["continuous", "page"].includes(l.restart ?? "") ||
+      !whole(l.start, 9999) ||
+      !whole(l.countBy, 100) ||
+      typeof l.distance !== "number" ||
+      !(l.distance >= 0 && l.distance <= 2)
+    )
+      return "page.lines is not a line numbering";
+    setup.lines = {
+      restart: l.restart!,
+      start: l.start!,
+      countBy: l.countBy!,
+      distance: l.distance,
+    };
   }
   return { setup, text };
 }
@@ -66,6 +89,13 @@ export function pageGeometry(s: PageSetup) {
   const [w, h] = PAGE_SIZES[s.size];
   const [width, height] = s.landscape ? [h, w] : [w, h];
   const margin = PAGE_MARGINS[s.margin];
-  return { width, height, margin, contentWidth: width - 2 * margin, contentHeight: height - 2 * margin, lines: s.lines };
+  return {
+    width,
+    height,
+    margin,
+    contentWidth: width - 2 * margin,
+    contentHeight: height - 2 * margin,
+    lines: s.lines,
+  };
 }
 export type PageGeometry = ReturnType<typeof pageGeometry>;

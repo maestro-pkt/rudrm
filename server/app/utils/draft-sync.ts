@@ -6,7 +6,12 @@
  * certificate, cross-site and rate checks as every other call.
  */
 import * as Y from "yjs";
-import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
+import {
+  applyAwarenessUpdate,
+  Awareness,
+  encodeAwarenessUpdate,
+  removeAwarenessStates,
+} from "y-protocols/awareness";
 
 /** How long typing is collected before it is sent. */
 const BATCH_MS = 300;
@@ -21,10 +26,12 @@ export interface DraftInfo {
 
 const toBase64 = (bytes: Uint8Array) => {
   let text = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(text);
 };
-const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+const fromBase64 = (text: string) =>
+  Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
 /**
  * Loads a draft and starts keeping it current.
@@ -32,7 +39,11 @@ const fromBase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCo
  * @param onError - a send failed (it is tried again), or "" once one works
  * Called by: composables/useDraft.
  */
-export async function openDraft(id: string, onGone: () => void, onError: (message: string) => void) {
+export async function openDraft(
+  id: string,
+  onGone: () => void,
+  onError: (message: string) => void,
+) {
   const doc = new Y.Doc();
   const awareness = new Awareness(doc);
   let queue: Uint8Array[] = [];
@@ -59,8 +70,12 @@ export async function openDraft(id: string, onGone: () => void, onError: (messag
         method: "POST",
         body: {
           client: doc.clientID,
-          update: updates.length ? toBase64(Y.mergeUpdates(updates)) : undefined,
-          awareness: caret ? toBase64(encodeAwarenessUpdate(awareness, [doc.clientID])) : undefined,
+          update: updates.length
+            ? toBase64(Y.mergeUpdates(updates))
+            : undefined,
+          awareness: caret
+            ? toBase64(encodeAwarenessUpdate(awareness, [doc.clientID]))
+            : undefined,
         },
       });
       onError("");
@@ -79,30 +94,44 @@ export async function openDraft(id: string, onGone: () => void, onError: (messag
     queue.push(update);
     schedule();
   });
-  awareness.on("update", ({ added, updated, removed }: Record<string, number[]>, origin: unknown) => {
-    // Ours changed, or someone new arrived who has not heard where we are.
-    const ours = origin !== "remote" && [...added!, ...updated!, ...removed!].includes(doc.clientID);
-    if (ours || (origin === "remote" && added!.length)) {
-      caretChanged = true;
-      schedule();
-    }
-  });
+  awareness.on(
+    "update",
+    (
+      { added, updated, removed }: Record<string, number[]>,
+      origin: unknown,
+    ) => {
+      // Ours changed, or someone new arrived who has not heard where we are.
+      const ours =
+        origin !== "remote" &&
+        [...added!, ...updated!, ...removed!].includes(doc.clientID);
+      if (ours || (origin === "remote" && added!.length)) {
+        caretChanged = true;
+        schedule();
+      }
+    },
+  );
 
   let info!: DraftInfo;
   /** Reads the whole draft again; anything already here merges with it. */
   async function load() {
-    const { state, ...rest } = await api<DraftInfo & { state: string }>(`/api/drafts/${id}`);
+    const { state, ...rest } = await api<DraftInfo & { state: string }>(
+      `/api/drafts/${id}`,
+    );
     info = rest;
     if (state) Y.applyUpdate(doc, fromBase64(state), "remote");
   }
   const listen = (e: DraftPush | "reconnected") => {
-    if (e === "reconnected") return void load().catch((err) => { if (err.status === 404) onGone(); });
+    if (e === "reconnected")
+      return void load().catch((err) => {
+        if (err.status === 404) onGone();
+      });
     if (e.draftId !== id) return;
     if (e.gone) return onGone();
     if (e.client === doc.clientID) return;
     if (e.reload) return void load().catch(() => {});
     if (e.update) Y.applyUpdate(doc, fromBase64(e.update), "remote");
-    if (e.awareness) applyAwarenessUpdate(awareness, fromBase64(e.awareness), "remote");
+    if (e.awareness)
+      applyAwarenessUpdate(awareness, fromBase64(e.awareness), "remote");
   };
   draftListeners.add(listen); // before the load, so that nothing falls between them
   try {
@@ -121,7 +150,11 @@ export async function openDraft(id: string, onGone: () => void, onError: (messag
     info: () => info,
     reload: load,
     /** The title is also kept in the clear, for the lists of drafts. */
-    rename: (title: string) => api(`/api/drafts/${id}/updates`, { method: "POST", body: { title } }).catch((e) => onError(e.message)),
+    rename: (title: string) =>
+      api(`/api/drafts/${id}/updates`, {
+        method: "POST",
+        body: { title },
+      }).catch((e) => onError(e.message)),
     /** Sends what is left and stops. */
     close() {
       draftListeners.delete(listen);

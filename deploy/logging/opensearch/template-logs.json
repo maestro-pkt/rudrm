@@ -7,11 +7,14 @@
       "dynamic": false,
       "properties": {
         "timestamp": { "type": "date" },
-        "kind":      { "type": "keyword" },
-        "service":   { "type": "keyword" },
-        "level":     { "type": "keyword" },
-        "stream":    { "type": "keyword" },
-        "message":   { "type": "text", "fields": { "raw": { "type": "keyword", "ignore_above": 512 } } }
+        "kind": { "type": "keyword" },
+        "service": { "type": "keyword" },
+        "level": { "type": "keyword" },
+        "stream": { "type": "keyword" },
+        "message": {
+          "type": "text",
+          "fields": { "raw": { "type": "keyword", "ignore_above": 512 } }
+        }
       }
     }
   }

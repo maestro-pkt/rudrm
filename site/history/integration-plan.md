@@ -11,6 +11,7 @@ External editors and scripts should be able to send content into RUDRM, set its 
 **API or MCP?** API first, described with OpenAPI, then a thin creator-only MCP over it.
 
 Decided with the user:
+
 - Phases 0–1: people's keys are exportable (the portal's `.p12`), and they authenticate over the web with scripts they write. **`rudrm-agent` is not used as a connector.**
 - "Read" means actual reading (parts seen, time), on top of opened or not.
 - Phase 5, a server system acting for people: standard **OAuth 2**, where an admin approves the service and then each user authorizes it. It was design only; phase 11 needs it built, so it is implemented just before phase 11.
@@ -121,6 +122,7 @@ Latest only.
 ## Phase 10: MCP tools for phases 6–8
 
 Extend `mcp/` once those routes exist: `list_groups`, `manage_group`, address a group, `invite_person`, `replace_content`.
+
 - `invite_person` sends email, and `replace_content` revokes open copies. Both say so in their description, so the client's permission prompt is meaningful.
 - Replacing takes a file path, like submitting.
 

@@ -19,11 +19,19 @@ const cache = new Map<string, Promise<Buffer>>();
 /** Reads the item's key, making it if there is none. Called by: itemMarkKey(). */
 async function load(contentId: string): Promise<Buffer> {
   const read = async () =>
-    (await db.select({ key: content.wrappedMarkKey }).from(content).where(eq(content.id, contentId)).limit(1))[0];
+    (
+      await db
+        .select({ key: content.wrappedMarkKey })
+        .from(content)
+        .where(eq(content.id, contentId))
+        .limit(1)
+    )[0];
   let row = await read();
   if (row && !row.key) {
     // Two first views at once: one update wins, and both read its key.
-    await db.update(content).set({ wrappedMarkKey: await wrapKey(randomBytes(32)) })
+    await db
+      .update(content)
+      .set({ wrappedMarkKey: await wrapKey(randomBytes(32)) })
       .where(and(eq(content.id, contentId), isNull(content.wrappedMarkKey)));
     row = await read();
   }
@@ -49,6 +57,9 @@ export function itemMarkKey(contentId: string): Promise<Buffer> {
  * One person's mark for an item.
  * Called by: api/segment/[id].get.ts, api/lease/[id]/font.get.ts and issueClip() in utils/clip-issue.ts.
  */
-export async function personMarkFor(contentId: string, userId: string): Promise<Buffer> {
+export async function personMarkFor(
+  contentId: string,
+  userId: string,
+): Promise<Buffer> {
   return personMark(await itemMarkKey(contentId), userId);
 }

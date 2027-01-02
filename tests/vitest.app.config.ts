@@ -30,7 +30,10 @@ export default defineConfig({
   },
   test: {
     // The second group are tests of the app's files that live with the unit tests; counted here too.
-    include: ["tests/app/**/*.test.ts", "tests/unit/{decrypt-worker,annotations,page-setup,text-watermark}.test.ts"],
+    include: [
+      "tests/app/**/*.test.ts",
+      "tests/unit/{decrypt-worker,annotations,page-setup,text-watermark}.test.ts",
+    ],
     environment: "happy-dom",
     setupFiles: ["tests/app/setup.ts"],
     reporters: ["verbose"],

@@ -13,7 +13,12 @@
  *
  * Used by utils/annotations/annotator.ts, for every layout.
  */
-import type { Annotation, AnnotationColor, AnnotationShape, Place } from "../../../shared/annotations";
+import type {
+  Annotation,
+  AnnotationColor,
+  AnnotationShape,
+  Place,
+} from "../../../shared/annotations";
 import type { Block, Box, Measure } from "./anchors";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -80,7 +85,10 @@ function styleSheet(): CSSStyleSheet {
 }
 
 /** What a drawn annotation covers, for clicking and erasing. */
-export interface Drawn { boxes: Box[]; points?: number[] }
+export interface Drawn {
+  boxes: Box[];
+  points?: number[];
+}
 
 /** Everything one pass needs to know, put together by layout() in annotator.ts. */
 export interface Scene {
@@ -145,15 +153,24 @@ export function penPath(p: number[]): string {
  * @param x1 - the point
  * @param y1 - the point
  */
-export function arrowPath(x0: number, y0: number, x1: number, y1: number): string {
+export function arrowPath(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): string {
   const [dx, dy] = [x1 - x0, y1 - y0];
   const len = Math.hypot(dx, dy) || 1;
   const bend = Math.min(len * 0.12, 14);
-  const [cx, cy] = [(x0 + x1) / 2 - (dy / len) * bend, (y0 + y1) / 2 + (dx / len) * bend];
+  const [cx, cy] = [
+    (x0 + x1) / 2 - (dy / len) * bend,
+    (y0 + y1) / 2 + (dx / len) * bend,
+  ];
   const a = Math.atan2(y1 - cy, x1 - cx);
   const h = Math.min(9, len / 2);
   /** The end of one side of the head, at an angle to the line. */
-  const wing = (t: number) => `${f(x1 - h * Math.cos(a + t))} ${f(y1 - h * Math.sin(a + t))}`;
+  const wing = (t: number) =>
+    `${f(x1 - h * Math.cos(a + t))} ${f(y1 - h * Math.sin(a + t))}`;
   return `M${f(x0)} ${f(y0)} Q${f(cx)} ${f(cy)} ${f(x1)} ${f(y1)} M${wing(0.6)} L${f(x1)} ${f(y1)} L${wing(-0.6)}`;
 }
 
@@ -168,12 +185,19 @@ export function shapePath(shape: AnnotationShape, p: number[]): string {
   const [x0, y0, x1, y1] = p as [number, number, number, number];
   if (shape === "pen") return penPath(p);
   if (shape === "arrow") return arrowPath(x0, y0, x1, y1);
-  const [l, r, t, b] = [Math.min(x0, x1), Math.max(x0, x1), Math.min(y0, y1), Math.max(y0, y1)];
+  const [l, r, t, b] = [
+    Math.min(x0, x1),
+    Math.max(x0, x1),
+    Math.min(y0, y1),
+    Math.max(y0, y1),
+  ];
   // Corners that overshoot a little, and a circle that doesn't quite meet.
-  if (shape === "box") return `M${f(l - 1)} ${f(t + 1)} L${f(r + 1)} ${f(t - 1)} L${f(r)} ${f(b + 1)} L${f(l + 1)} ${f(b)} L${f(l)} ${f(t - 2)}`;
+  if (shape === "box")
+    return `M${f(l - 1)} ${f(t + 1)} L${f(r + 1)} ${f(t - 1)} L${f(r)} ${f(b + 1)} L${f(l + 1)} ${f(b)} L${f(l)} ${f(t - 2)}`;
   const [cx, cy, rx, ry] = [(l + r) / 2, (t + b) / 2, (r - l) / 2, (b - t) / 2];
   // A point on the ellipse at an angle; k moves it in or out.
-  const at = (deg: number, k = 1) => `${f(cx + rx * k * Math.cos((deg * Math.PI) / 180))} ${f(cy + ry * k * Math.sin((deg * Math.PI) / 180))}`;
+  const at = (deg: number, k = 1) =>
+    `${f(cx + rx * k * Math.cos((deg * Math.PI) / 180))} ${f(cy + ry * k * Math.sin((deg * Math.PI) / 180))}`;
   return `M${at(-70)} A${f(rx)} ${f(ry)} 0 1 1 ${at(-110)} Q${at(-85, 1.06)} ${at(-55, 1.05)}`;
 }
 
@@ -189,7 +213,10 @@ function edge(b: Box, x: number, y: number, gap: number): [number, number] {
   const [cx, cy] = [b.x + b.w / 2, b.y + b.h / 2];
   const [dx, dy] = [x - cx, y - cy];
   const len = Math.hypot(dx, dy) || 1;
-  const t = Math.min(dx ? b.w / 2 / Math.abs(dx) : Infinity, dy ? b.h / 2 / Math.abs(dy) : Infinity);
+  const t = Math.min(
+    dx ? b.w / 2 / Math.abs(dx) : Infinity,
+    dy ? b.h / 2 / Math.abs(dy) : Infinity,
+  );
   const k = Math.min(t === Infinity ? 0 : t, 1) + gap / len;
   return [cx + dx * k, cy + dy * k];
 }
@@ -200,7 +227,8 @@ function edge(b: Box, x: number, y: number, gap: number): [number, number] {
  * @param blocks - the blocks on the page
  * @param s - the segment id
  */
-export const blockOf = (blocks: Block[], s: string) => blocks.find((b) => b.ids.includes(s));
+export const blockOf = (blocks: Block[], s: string) =>
+  blocks.find((b) => b.ids.includes(s));
 
 /**
  * The boxes of the text between two places, by block.
@@ -210,7 +238,11 @@ export const blockOf = (blocks: Block[], s: string) => blocks.find((b) => b.ids.
  * @param to - the character after the last
  * @returns empty when either end isn't on the page
  */
-export function textRange(scene: Pick<Scene, "blocks" | "m">, from: Place, to: Place): { block: Block; boxes: Box[] }[] {
+export function textRange(
+  scene: Pick<Scene, "blocks" | "m">,
+  from: Place,
+  to: Place,
+): { block: Block; boxes: Box[] }[] {
   const a = blockOf(scene.blocks, from.s);
   const b = blockOf(scene.blocks, to.s);
   if (!a || !b) return [];
@@ -218,7 +250,11 @@ export function textRange(scene: Pick<Scene, "blocks" | "m">, from: Place, to: P
     .filter((x) => !x.picture && x.index >= a.index && x.index <= b.index)
     .map((block) => ({
       block,
-      boxes: scene.m.rects(block.el, block === a ? from.o : 0, block === b ? to.o : Infinity),
+      boxes: scene.m.rects(
+        block.el,
+        block === a ? from.o : 0,
+        block === b ? to.o : Infinity,
+      ),
     }))
     .filter((x) => x.boxes.length);
 }
@@ -228,7 +264,10 @@ export function textRange(scene: Pick<Scene, "blocks" | "m">, from: Place, to: P
  * Called by: layout() in annotator.ts.
  */
 export class Renderer {
-  private readonly hosts = new Map<string, { root: ShadowRoot; g: SVGGElement; x: number; y: number }>();
+  private readonly hosts = new Map<
+    string,
+    { root: ShadowRoot; g: SVGGElement; x: number; y: number }
+  >();
   readonly drawn = new Map<string, Drawn>();
   /** The open editor, to focus once everything is drawn. */
   area: HTMLTextAreaElement | null = null;
@@ -281,7 +320,14 @@ export class Renderer {
    * @param cls - more classes, such as "tint"
    * @param width - the line's width
    */
-  private path(block: Block, layer: "under" | "over", color: AnnotationColor, d: string, cls = "", width = 1.5) {
+  private path(
+    block: Block,
+    layer: "under" | "over",
+    color: AnnotationColor,
+    d: string,
+    cls = "",
+    width = 1.5,
+  ) {
     const p = document.createElementNS(SVG, "path");
     p.setAttribute("class", `c-${color} ${cls}`);
     p.setAttribute("d", d);
@@ -299,7 +345,13 @@ export class Renderer {
    * @param cls - "label", "note" or "space"
    * @param value - its text
    */
-  private text(block: Block, id: string, color: AnnotationColor, cls: string, value: string) {
+  private text(
+    block: Block,
+    id: string,
+    color: AnnotationColor,
+    cls: string,
+    value: string,
+  ) {
     const h = this.host(block, "over");
     const el = document.createElement("div");
     const { selected, editing, tools } = this.scene;
@@ -334,8 +386,13 @@ export class Renderer {
     const w = wobble(id);
     for (const b of boxes) {
       const [l, r, t, u] = [b.x - 4, b.x + b.w + 4, b.y, b.y + b.h];
-      this.path(block, "under", color,
-        `M${f(l + w(2))} ${f(t + w(1.5))} L${f(r + w(2))} ${f(t + w(1.5))} L${f(r + w(2))} ${f(u + w(1.5))} L${f(l + w(2))} ${f(u + w(1.5))} Z`, "tint");
+      this.path(
+        block,
+        "under",
+        color,
+        `M${f(l + w(2))} ${f(t + w(1.5))} L${f(r + w(2))} ${f(t + w(1.5))} L${f(r + w(2))} ${f(u + w(1.5))} L${f(l + w(2))} ${f(u + w(1.5))} Z`,
+        "tint",
+      );
     }
   }
 
@@ -345,7 +402,13 @@ export class Renderer {
    * @param b - what to go around
    */
   private ring(block: Block, color: AnnotationColor, b: Box) {
-    this.path(block, "over", color, `M${f(b.x - 5)} ${f(b.y - 5)} h${f(b.w + 10)} v${f(b.h + 10)} h${f(-b.w - 10)} Z`, "ring");
+    this.path(
+      block,
+      "over",
+      color,
+      `M${f(b.x - 5)} ${f(b.y - 5)} h${f(b.w + 10)} v${f(b.h + 10)} h${f(-b.w - 10)} Z`,
+      "ring",
+    );
   }
 
   /**
@@ -354,7 +417,13 @@ export class Renderer {
    * @param items - the annotations by id
    */
   draw(items: Iterable<[string, Annotation]>) {
-    const notes: { id: string; a: Extract<Annotation, { k: "note" }>; block: Block; y: number; mid: number }[] = [];
+    const notes: {
+      id: string;
+      a: Extract<Annotation, { k: "note" }>;
+      block: Block;
+      y: number;
+      mid: number;
+    }[] = [];
     for (const [id, a] of items) {
       if (a.k === "mark") this.mark(id, a);
       else if (a.k === "callout") this.callout(id, a);
@@ -364,11 +433,21 @@ export class Renderer {
         const block = blockOf(this.scene.blocks, a.at.s);
         if (!block) continue;
         const line = this.scene.m.lineAt(block, a.at.o);
-        notes.push({ id, a, block, y: line.y + a.dy, mid: line.y + line.h / 2 });
+        notes.push({
+          id,
+          a,
+          block,
+          y: line.y + a.dy,
+          mid: line.y + line.h / 2,
+        });
       }
     }
     // Last and sorted, because each note's place depends on the one above it.
-    for (const side of ["l", "r"] as const) this.notes(side, notes.filter((n) => n.a.side === side).sort((p, q) => p.y - q.y));
+    for (const side of ["l", "r"] as const)
+      this.notes(
+        side,
+        notes.filter((n) => n.a.side === side).sort((p, q) => p.y - q.y),
+      );
   }
 
   /**
@@ -379,16 +458,24 @@ export class Renderer {
     const boxes: Box[] = [];
     for (const part of textRange(this.scene, a.from, a.to)) {
       boxes.push(...part.boxes);
-      if (a.style === "highlight") this.tint(part.block, id, a.color, part.boxes);
+      if (a.style === "highlight")
+        this.tint(part.block, id, a.color, part.boxes);
       else {
         const w = wobble(id);
         for (const b of part.boxes) {
           const y = b.y + b.h + 1;
-          this.path(part.block, "over", a.color,
-            `M${f(b.x - 1)} ${f(y + w(1))} Q${f(b.x + b.w / 2)} ${f(y + w(2.5))} ${f(b.x + b.w + 1)} ${f(y + w(1))}`, "", 2);
+          this.path(
+            part.block,
+            "over",
+            a.color,
+            `M${f(b.x - 1)} ${f(y + w(1))} Q${f(b.x + b.w / 2)} ${f(y + w(2.5))} ${f(b.x + b.w + 1)} ${f(y + w(1))}`,
+            "",
+            2,
+          );
         }
       }
-      if (this.scene.selected === id && this.scene.tools) for (const b of part.boxes) this.ring(part.block, a.color, b);
+      if (this.scene.selected === id && this.scene.tools)
+        for (const b of part.boxes) this.ring(part.block, a.color, b);
     }
     if (boxes.length) this.drawn.set(id, { boxes });
   }
@@ -404,7 +491,12 @@ export class Renderer {
       block = blockOf(this.scene.blocks, a.at.s);
       if (!block) return;
       const line = this.scene.m.lineAt(block, a.at.o);
-      target = { x: this.scene.column.x + a.at.x - 2, y: line.y + a.at.y - 2, w: 4, h: 4 };
+      target = {
+        x: this.scene.column.x + a.at.x - 2,
+        y: line.y + a.at.y - 2,
+        w: 4,
+        h: 4,
+      };
     } else {
       const parts = textRange(this.scene, a.from, a.to);
       for (const p of parts) this.tint(p.block, id, a.color, p.boxes);
@@ -412,14 +504,26 @@ export class Renderer {
       target = parts[0]?.boxes[0];
     }
     if (!block || !target) return;
-    const { el, put } = this.text(block, id, a.color, block.picture ? "label on-picture" : "label", a.text);
+    const { el, put } = this.text(
+      block,
+      id,
+      a.color,
+      block.picture ? "label on-picture" : "label",
+      a.text,
+    );
     const [w, h] = [el.offsetWidth, el.offsetHeight];
-    const box = { x: target.x + target.w / 2 + a.dx - w / 2, y: target.y + target.h / 2 + a.dy - h / 2, w, h };
+    const box = {
+      x: target.x + target.w / 2 + a.dx - w / 2,
+      y: target.y + target.h / 2 + a.dy - h / 2,
+      w,
+      h,
+    };
     put(box.x, box.y);
     const from = edge(box, target.x + target.w / 2, target.y + target.h / 2, 6);
     const to = edge(target, box.x + w / 2, box.y + h / 2, 5);
     // Too close for an arrow: the label touches what it's about.
-    if (Math.hypot(to[0] - from[0], to[1] - from[1]) > 10) this.path(block, "over", a.color, arrowPath(...from, ...to));
+    if (Math.hypot(to[0] - from[0], to[1] - from[1]) > 10)
+      this.path(block, "over", a.color, arrowPath(...from, ...to));
     this.drawn.set(id, { boxes: [box] });
   }
 
@@ -438,12 +542,38 @@ export class Renderer {
     const ys = p.filter((_, i) => i % 2);
     const [l, t] = [Math.min(...xs), Math.min(...ys)];
     const box = { x: l, y: t, w: Math.max(...xs) - l, h: Math.max(...ys) - t };
-    if (this.scene.selected === id && this.scene.tools) this.ring(block, a.color, box);
+    if (this.scene.selected === id && this.scene.tools)
+      this.ring(block, a.color, box);
     // A circle or box is touched on its outline, like a pen line. For a circle
     // that is roughly the diamond through its four sides.
-    const corners = [l, t, l + box.w, t, l + box.w, t + box.h, l, t + box.h, l, t];
-    const mid = [l, t + box.h / 2, l + box.w / 2, t, l + box.w, t + box.h / 2, l + box.w / 2, t + box.h, l, t + box.h / 2];
-    this.drawn.set(id, { boxes: [box], points: a.shape === "box" ? corners : a.shape === "circle" ? mid : p });
+    const corners = [
+      l,
+      t,
+      l + box.w,
+      t,
+      l + box.w,
+      t + box.h,
+      l,
+      t + box.h,
+      l,
+      t,
+    ];
+    const mid = [
+      l,
+      t + box.h / 2,
+      l + box.w / 2,
+      t,
+      l + box.w,
+      t + box.h / 2,
+      l + box.w / 2,
+      t + box.h,
+      l,
+      t + box.h / 2,
+    ];
+    this.drawn.set(id, {
+      boxes: [box],
+      points: a.shape === "box" ? corners : a.shape === "circle" ? mid : p,
+    });
   }
 
   /**
@@ -455,7 +585,13 @@ export class Renderer {
     const block = blockOf(this.scene.blocks, a.at.s);
     if (!gap || !block) return;
     const box = this.scene.m.of(gap);
-    const { el, put } = this.text(block, id, a.color, this.scene.tools ? "space edges" : "space", a.text);
+    const { el, put } = this.text(
+      block,
+      id,
+      a.color,
+      this.scene.tools ? "space edges" : "space",
+      a.text,
+    );
     put(box.x, box.y);
     el.style.width = `${f(box.w)}px`;
     el.style.height = `${f(box.h)}px`;
@@ -473,7 +609,16 @@ export class Renderer {
    * @param side - which margin
    * @param list - its notes, sorted by the height they want (`y`); `mid` is their line's middle
    */
-  private notes(side: "l" | "r", list: { id: string; a: Extract<Annotation, { k: "note" }>; block: Block; y: number; mid: number }[]) {
+  private notes(
+    side: "l" | "r",
+    list: {
+      id: string;
+      a: Extract<Annotation, { k: "note" }>;
+      block: Block;
+      y: number;
+      mid: number;
+    }[],
+  ) {
     const { margins, width, column } = this.scene;
     let free = -Infinity;
     for (const n of list) {
@@ -484,8 +629,17 @@ export class Renderer {
       const box = { x, y: Math.max(n.y, free), w, h: el.offsetHeight };
       put(box.x, box.y);
       free = box.y + box.h + 8;
-      const [from, to] = side === "l" ? [x + w + 2, column.x - 3] : [x - 2, column.x + column.w + 3];
-      this.path(n.block, "over", n.a.color, `M${f(from)} ${f(box.y + 12)} L${f(to)} ${f(n.mid)}`, "thread");
+      const [from, to] =
+        side === "l"
+          ? [x + w + 2, column.x - 3]
+          : [x - 2, column.x + column.w + 3];
+      this.path(
+        n.block,
+        "over",
+        n.a.color,
+        `M${f(from)} ${f(box.y + 12)} L${f(to)} ${f(n.mid)}`,
+        "thread",
+      );
       this.drawn.set(n.id, { boxes: [box] });
     }
   }

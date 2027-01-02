@@ -37,21 +37,33 @@ function bad(message: string): never {
  * @param list - the request's `recipients`.
  * @throws 400 for a group that isn't the caller's, or an entry naming both a person and a group.
  */
-export async function expandGroups<T extends { email?: string; groupId?: string }>(
-  ownerId: string,
-  list: T[],
-): Promise<(T & { email: string })[]> {
+export async function expandGroups<
+  T extends { email?: string; groupId?: string },
+>(ownerId: string, list: T[]): Promise<(T & { email: string })[]> {
   const out: (T & { email: string })[] = [];
-  const named = new Set(list.filter((r) => r?.groupId === undefined).map((r) => normalizeEmail(r?.email)));
+  const named = new Set(
+    list
+      .filter((r) => r?.groupId === undefined)
+      .map((r) => normalizeEmail(r?.email)),
+  );
   for (const entry of list) {
     if (entry?.groupId === undefined) {
       out.push(entry as T & { email: string });
       continue;
     }
-    if (entry.email !== undefined) bad("a recipient is an email or a groupId, not both");
+    if (entry.email !== undefined)
+      bad("a recipient is an email or a groupId, not both");
     const [group] = isUuid(entry.groupId)
-      ? await db.select().from(recipientGroups)
-        .where(and(eq(recipientGroups.id, entry.groupId), eq(recipientGroups.ownerId, ownerId))).limit(1)
+      ? await db
+          .select()
+          .from(recipientGroups)
+          .where(
+            and(
+              eq(recipientGroups.id, entry.groupId),
+              eq(recipientGroups.ownerId, ownerId),
+            ),
+          )
+          .limit(1)
       : [];
     if (!group) bad(`no such group: ${entry.groupId}`);
     for (const member of await membersOf([group.id])) {
@@ -83,21 +95,31 @@ async function membersOf(groupIds: string[]) {
  * @param id - only this group, when given.
  */
 export async function listGroups(ownerId: string, id?: string) {
-  const groups = await db.select().from(recipientGroups)
-    .where(and(eq(recipientGroups.ownerId, ownerId), id ? eq(recipientGroups.id, id) : undefined))
+  const groups = await db
+    .select()
+    .from(recipientGroups)
+    .where(
+      and(
+        eq(recipientGroups.ownerId, ownerId),
+        id ? eq(recipientGroups.id, id) : undefined,
+      ),
+    )
     .orderBy(recipientGroups.name);
   const members = groups.length ? await membersOf(groups.map((g) => g.id)) : [];
   const usable = new Map<string, boolean>();
-  for (const m of members) if (!usable.has(m.id)) usable.set(m.id, await canBeAddressed(m));
+  for (const m of members)
+    if (!usable.has(m.id)) usable.set(m.id, await canBeAddressed(m));
   return groups.map((g) => ({
     id: g.id,
     name: g.name,
-    members: members.filter((m) => m.groupId === g.id).map((m) => ({
-      email: m.email,
-      displayName: m.displayName,
-      userNumber: m.userNumber,
-      canReceive: usable.get(m.id)!,
-    })),
+    members: members
+      .filter((m) => m.groupId === g.id)
+      .map((m) => ({
+        email: m.email,
+        displayName: m.displayName,
+        userNumber: m.userNumber,
+        canReceive: usable.get(m.id)!,
+      })),
   }));
 }
 
@@ -121,16 +143,27 @@ export function groupName(name: unknown): string {
  * @param current - user ids already on the group.
  * @throws 400 with the first address that is refused.
  */
-export async function memberIds(ownerId: string, emails: unknown, current: Set<string> = new Set()): Promise<string[]> {
-  if (!Array.isArray(emails) || emails.length > MAX_MEMBERS) bad(`members must be a list of at most ${MAX_MEMBERS} addresses`);
+export async function memberIds(
+  ownerId: string,
+  emails: unknown,
+  current: Set<string> = new Set(),
+): Promise<string[]> {
+  if (!Array.isArray(emails) || emails.length > MAX_MEMBERS)
+    bad(`members must be a list of at most ${MAX_MEMBERS} addresses`);
   const ids = new Set<string>();
   for (const given of emails) {
     const email = normalizeEmail(given);
     if (!email) bad("a member address is required");
-    const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+    const [user] = await db
+      .select()
+      .from(users)
+      .where(eq(users.email, email))
+      .limit(1);
     if (!user) bad(`no such person: ${email}`);
-    if (user.id === ownerId) bad("you can't be on your own group; you can already open what you send");
-    if (!current.has(user.id) && !(await canBeAddressed(user))) bad(`${email} can't receive content`);
+    if (user.id === ownerId)
+      bad("you can't be on your own group; you can already open what you send");
+    if (!current.has(user.id) && !(await canBeAddressed(user)))
+      bad(`${email} can't receive content`);
     ids.add(user.id);
   }
   return [...ids];

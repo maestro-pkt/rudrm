@@ -29,7 +29,9 @@ export const CELL = 8;
  * @param itemKey - the item's mark key.
  */
 export function personMark(itemKey: Buffer, userId: string): Buffer {
-  return createHmac("sha256", itemKey).update(`rudrm-mark-v1\n${userId}`).digest();
+  return createHmac("sha256", itemKey)
+    .update(`rudrm-mark-v1\n${userId}`)
+    .digest();
 }
 
 /**
@@ -40,7 +42,10 @@ function signs(mark: Buffer, purpose: string, n: number): Int8Array {
   const out = new Int8Array(n);
   let block = Buffer.alloc(0);
   for (let i = 0; i < n; i++) {
-    if (i % 256 === 0) block = createHmac("sha256", mark).update(`${purpose}\n${i / 256}`).digest();
+    if (i % 256 === 0)
+      block = createHmac("sha256", mark)
+        .update(`${purpose}\n${i / 256}`)
+        .digest();
     out[i] = (block[(i % 256) >> 3] >> (i & 7)) & 1 ? 1 : -1;
   }
   return out;
@@ -60,10 +65,22 @@ export function letterSigns(mark: Buffer, family: string): Int8Array {
  * Called by: addPicturePattern(), and the tracer.
  * @param block - which picture of a document (segments.block_index); null for an image item.
  */
-export function gridSigns(mark: Buffer, block: number | null, col: number, row: number, cols: number, rows: number): Int8Array {
+export function gridSigns(
+  mark: Buffer,
+  block: number | null,
+  col: number,
+  row: number,
+  cols: number,
+  rows: number,
+): Int8Array {
   const out = new Int8Array(cols * rows);
   for (let r = 0; r < rows; r++) {
-    out.set(signs(mark, `picture:${block ?? "item"}:${row + r}`, col + cols).subarray(col), r * cols);
+    out.set(
+      signs(mark, `picture:${block ?? "item"}:${row + r}`, col + cols).subarray(
+        col,
+      ),
+      r * cols,
+    );
   }
   return out;
 }
@@ -77,16 +94,25 @@ export function gridSigns(mark: Buffer, block: number | null, col: number, row: 
  * @param left - the tile's place in the whole picture; tiles start on a multiple of CELL.
  */
 export function addPicturePattern(
-  px: Buffer, width: number, height: number, mark: Buffer, block: number | null, left: number, top: number,
+  px: Buffer,
+  width: number,
+  height: number,
+  mark: Buffer,
+  block: number | null,
+  left: number,
+  top: number,
 ): void {
-  if (left % CELL || top % CELL) throw new Error("a tile must start on the mark's grid");
+  if (left % CELL || top % CELL)
+    throw new Error("a tile must start on the mark's grid");
   const cols = Math.ceil(width / CELL) + 1;
   const rows = Math.ceil(height / CELL) + 1;
   const grid = gridSigns(mark, block, left / CELL, top / CELL, cols, rows);
   for (let cy = 0; cy < rows - 1; cy++) {
     for (let cx = 0; cx < cols - 1; cx++) {
-      const x0 = cx * CELL, y0 = cy * CELL;
-      const x1 = Math.min(x0 + CELL, width), y1 = Math.min(y0 + CELL, height);
+      const x0 = cx * CELL,
+        y0 = cy * CELL;
+      const x1 = Math.min(x0 + CELL, width),
+        y1 = Math.min(y0 + CELL, height);
       let busy = 0;
       for (let y = y0; y < y1; y++) {
         for (let x = x0 + 1; x < x1; x++) {
@@ -95,20 +121,29 @@ export function addPicturePattern(
         }
       }
       const strength = busy * 2 > (x1 - x0) * (y1 - y0) ? 2 : 1;
-      const a = grid[cy * cols + cx], b = grid[cy * cols + cx + 1];
-      const c = grid[(cy + 1) * cols + cx], d = grid[(cy + 1) * cols + cx + 1];
+      const a = grid[cy * cols + cx],
+        b = grid[cy * cols + cx + 1];
+      const c = grid[(cy + 1) * cols + cx],
+        d = grid[(cy + 1) * cols + cx + 1];
       for (let y = y0; y < y1; y++) {
         const v = (y - y0) / CELL;
         for (let x = x0; x < x1; x++) {
           const u = (x - x0) / CELL;
-          const add = Math.round(strength * ((a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v));
+          const add = Math.round(
+            strength *
+              ((a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v),
+          );
           if (!add) continue;
           const i = (y * width + x) * 4;
           if (px[i + 3] === 0) {
-            if (add < 0) { px[i] = px[i + 1] = px[i + 2] = 0; px[i + 3] = -add; }
+            if (add < 0) {
+              px[i] = px[i + 1] = px[i + 2] = 0;
+              px[i + 3] = -add;
+            }
             continue;
           }
-          for (let k = i; k < i + 3; k++) px[k] = Math.max(0, Math.min(255, px[k] + add));
+          for (let k = i; k < i + 3; k++)
+            px[k] = Math.max(0, Math.min(255, px[k] + add));
         }
       }
     }

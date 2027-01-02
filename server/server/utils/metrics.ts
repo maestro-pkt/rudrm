@@ -44,7 +44,9 @@ function create() {
     name: "rudrm_op_duration_seconds",
     help: "Duration of expensive server operations (crypto, watermark, font, object store, audit)",
     labelNames: ["op"] as const,
-    buckets: [0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5],
+    buckets: [
+      0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5,
+    ],
     registers: [registry],
   });
   const opErrors = new client.Counter({
@@ -88,8 +90,17 @@ function create() {
     registers: [registry],
   });
   return {
-    registry, httpRequests, httpDuration, opDuration, opErrors, auditEvents,
-    mtlsRejections, rateLimited, crossSiteBlocked, sseConnections, ssePushes,
+    registry,
+    httpRequests,
+    httpDuration,
+    opDuration,
+    opErrors,
+    auditEvents,
+    mtlsRejections,
+    rateLimited,
+    crossSiteBlocked,
+    sseConnections,
+    ssePushes,
   };
 }
 
@@ -158,5 +169,7 @@ export function routeLabel(url: string, status: number): string {
  * @param reason - a rejection reason from middleware/mtls.ts.
  */
 export function mtlsReasonLabel(reason: string): string {
-  return reason.startsWith("client certificate not trusted") ? "client certificate not trusted" : reason;
+  return reason.startsWith("client certificate not trusted")
+    ? "client certificate not trusted"
+    : reason;
 }

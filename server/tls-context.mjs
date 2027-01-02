@@ -20,16 +20,24 @@ import { statSync } from "node:fs";
  * @returns {() => void} a function that stops watching.
  * @throws {Error} when a file is missing at startup; later that only delays the reload.
  */
-export function watchTls(server, read, files, { interval = 2000, log = console } = {}) {
+export function watchTls(
+  server,
+  read,
+  files,
+  { interval = 2000, log = console } = {},
+) {
   /**
    * A string that changes when any file is replaced or rewritten.
    * Called by: watchTls() at startup, and each poll.
    * @returns {string} mtime, size and inode of each file.
    */
-  const stampOf = () => files.map((f) => {
-    const s = statSync(f);
-    return `${s.mtimeMs}:${s.size}:${s.ino}`;
-  }).join(" ");
+  const stampOf = () =>
+    files
+      .map((f) => {
+        const s = statSync(f);
+        return `${s.mtimeMs}:${s.size}:${s.ino}`;
+      })
+      .join(" ");
   let stamp = stampOf();
   let failed = "";
   const timer = setInterval(() => {
@@ -43,7 +51,10 @@ export function watchTls(server, read, files, { interval = 2000, log = console }
       log.log("[tls] reloaded the server certificate and CA list");
     } catch (err) {
       // Said once, not at every poll.
-      if (err.message !== failed) log.warn(`[tls] reload failed, keeping the running certificate and CA list: ${err.message}`);
+      if (err.message !== failed)
+        log.warn(
+          `[tls] reload failed, keeping the running certificate and CA list: ${err.message}`,
+        );
       failed = err.message;
     }
   }, interval);

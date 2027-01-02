@@ -26,7 +26,8 @@ const LIMIT = 200;
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const q = getQuery(event).contentId;
-  const contentId = typeof q === "string" ? assertUuid(q, "contentId") : undefined;
+  const contentId =
+    typeof q === "string" ? assertUuid(q, "contentId") : undefined;
   const requester = alias(users, "requester");
   /**
    * The shared select and joins, as a new query for each list to filter.
@@ -50,10 +51,30 @@ export default defineEventHandler(async (event) => {
       .from(printRequests)
       .innerJoin(content, eq(content.id, printRequests.contentId))
       .innerJoin(requester, eq(requester.id, printRequests.requestedBy));
-  const forItem = contentId ? eq(printRequests.contentId, contentId) : undefined;
+  const forItem = contentId
+    ? eq(printRequests.contentId, contentId)
+    : undefined;
   const [incoming, outgoing] = await Promise.all([
-    base().where(and(eq(content.createdBy, caller.userId), isNull(content.deletedAt), forItem)).orderBy(desc(printRequests.createdAt)).limit(LIMIT),
-    base().where(and(eq(printRequests.requestedBy, caller.userId), isNull(content.deletedAt), forItem)).orderBy(desc(printRequests.createdAt)).limit(LIMIT),
+    base()
+      .where(
+        and(
+          eq(content.createdBy, caller.userId),
+          isNull(content.deletedAt),
+          forItem,
+        ),
+      )
+      .orderBy(desc(printRequests.createdAt))
+      .limit(LIMIT),
+    base()
+      .where(
+        and(
+          eq(printRequests.requestedBy, caller.userId),
+          isNull(content.deletedAt),
+          forItem,
+        ),
+      )
+      .orderBy(desc(printRequests.createdAt))
+      .limit(LIMIT),
   ]);
   return { incoming, outgoing };
 });

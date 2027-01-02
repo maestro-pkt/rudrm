@@ -29,19 +29,33 @@ interface NonceRequest {
 export default defineEventHandler(async (event) => {
   const body = await readBody<NonceRequest>(event);
   if (!body?.deviceId) {
-    throw createError({ statusCode: 400, statusMessage: "deviceId is required" });
+    throw createError({
+      statusCode: 400,
+      statusMessage: "deviceId is required",
+    });
   }
   assertUuid(body.deviceId, "deviceId");
 
-  const [device] = await db.select().from(devices).where(eq(devices.id, body.deviceId)).limit(1);
+  const [device] = await db
+    .select()
+    .from(devices)
+    .where(eq(devices.id, body.deviceId))
+    .limit(1);
   if (!device?.mldsaSpkiDer) {
-    throw createError({ statusCode: 404, statusMessage: "device not enrolled" });
+    throw createError({
+      statusCode: 404,
+      statusMessage: "device not enrolled",
+    });
   }
 
   try {
     return { nonce: await issueNonce(body.deviceId) };
   } catch (e) {
-    if (e instanceof NonceCapacityError) throw createError({ statusCode: 429, statusMessage: "try again shortly" });
+    if (e instanceof NonceCapacityError)
+      throw createError({
+        statusCode: 429,
+        statusMessage: "try again shortly",
+      });
     throw e;
   }
 });

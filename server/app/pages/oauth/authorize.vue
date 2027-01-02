@@ -26,7 +26,9 @@ const error = ref("");
 
 onMounted(async () => {
   try {
-    const found = await api<Request>(`/api/oauth/request?${new URLSearchParams(query as Record<string, string>)}`);
+    const found = await api<Request>(
+      `/api/oauth/request?${new URLSearchParams(query as Record<string, string>)}`,
+    );
     if (found.redirect) return window.location.assign(found.redirect);
     request.value = found;
     days.value = found.defaultDays;
@@ -61,7 +63,9 @@ async function answer(allow: boolean) {
       <p class="pq-lede">{{ request.service.description }}</p>
       <p>
         You will go back to <strong>{{ request.redirectHost }}</strong>.
-        <span v-if="request.service.contact">Contact: {{ request.service.contact }}.</span>
+        <span v-if="request.service.contact"
+          >Contact: {{ request.service.contact }}.</span
+        >
       </p>
       <fieldset>
         <legend>It asks to</legend>
@@ -70,23 +74,57 @@ async function answer(allow: boolean) {
         </label>
       </fieldset>
       <p v-if="chosen.some((s) => s !== 'recipients:check')">
-        With what you have ticked, it can also list your items and see their titles, rules and who they are for.
+        With what you have ticked, it can also list your items and see their
+        titles, rules and who they are for.
       </p>
       <p>It can never open your content or release an item.</p>
       <label for="days">For how many days</label>
-      <InputNumber v-model="days" input-id="days" :min="1" :max="request.maxDays" />
-      <p class="pq-muted">You can withdraw this at any time under Connected services.</p>
+      <InputNumber
+        v-model="days"
+        input-id="days"
+        :min="1"
+        :max="request.maxDays"
+      />
+      <p class="pq-muted">
+        You can withdraw this at any time under Connected services.
+      </p>
       <div class="pq-actions">
-        <Button label="Allow" :disabled="!chosen.length || !days" :loading="busy" @click="answer(true)" />
-        <Button label="Deny" severity="secondary" text :disabled="busy" @click="answer(false)" />
+        <Button
+          label="Allow"
+          :disabled="!chosen.length || !days"
+          :loading="busy"
+          @click="answer(true)"
+        />
+        <Button
+          label="Deny"
+          severity="secondary"
+          text
+          :disabled="busy"
+          @click="answer(false)"
+        />
       </div>
     </template>
   </main>
 </template>
 
 <style scoped>
-fieldset { border: 0; padding: 0; margin: 1rem 0; }
-legend { font-weight: 600; }
-.scope { display: flex; align-items: center; gap: 0.5rem; margin: 0.5rem 0; }
-label[for="days"] { display: block; font-weight: 600; margin-bottom: 0.25rem; }
+fieldset {
+  border: 0;
+  padding: 0;
+  margin: 1rem 0;
+}
+legend {
+  font-weight: 600;
+}
+.scope {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.5rem 0;
+}
+label[for="days"] {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
 </style>

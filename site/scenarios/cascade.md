@@ -16,7 +16,7 @@ On the item page she edits the window, tier rights, or the recipients table and 
 2. **Live licenses.** Each live license is re-checked against its holder's current access and tier, and against the right it uses: View for every license, plus the app's own right for a clip. Turning off **Copy to Word** revokes the Word clips and leaves PowerPoint clips and open views alone.
 3. Each revocation gets the standard treatment (`revocations` row, audit entry, SSE push after commit) exactly like a manual revoke.
 
-**What does not need the cascade.** Window and TTL edits revoke nothing; they apply from the next lease, because `issueLease` re-reads tier, TTL, and window fresh from the database on every call (`server/server/utils/lease-core.ts`). View and a clip's app right are re-read there too. Revoking here is what makes rights edits *immediate*; the lease gate is what makes them *certain*.
+**What does not need the cascade.** Window and TTL edits revoke nothing; they apply from the next lease, because `issueLease` re-reads tier, TTL, and window fresh from the database on every call (`server/server/utils/lease-core.ts`). View and a clip's app right are re-read there too. Revoking here is what makes rights edits _immediate_; the lease gate is what makes them _certain_.
 
 **Delete is the extreme case.** `DELETE /api/content/:id` tombstones the item first (status revoked, `deleted_at` set: the audit chain points at the row), then reconciles, then removes the encrypted blobs from RustFS idempotently (502 + retry if the store hiccups).
 

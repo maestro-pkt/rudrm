@@ -28,10 +28,17 @@ export default defineNitroPlugin((nitroApp) => {
       if (event.context.crossSiteBlocked) m.crossSiteBlocked.inc();
       // The context flags are set by middleware/mtls.ts, cross-site.ts and rate-limit.ts as they
       // refuse.
-      if (status === 401 && !event.context.mtls && event.context.mtlsRejection) {
-        m.mtlsRejections.inc({ reason: mtlsReasonLabel(event.context.mtlsRejection) });
+      if (
+        status === 401 &&
+        !event.context.mtls &&
+        event.context.mtlsRejection
+      ) {
+        m.mtlsRejections.inc({
+          reason: mtlsReasonLabel(event.context.mtlsRejection),
+        });
       }
-      if (status === 429 && event.context.rateLimitGroup) m.rateLimited.inc({ group: event.context.rateLimitGroup });
+      if (status === 429 && event.context.rateLimitGroup)
+        m.rateLimited.inc({ group: event.context.rateLimitGroup });
     });
   });
 });

@@ -24,11 +24,36 @@ export interface TileMark {
  * Adds the hidden pattern and, with a label, the visible text to one PNG tile (async, sharp).
  * Called by: markTile().
  */
-async function markTileUntimed(tilePng: Buffer, where: TileMark, label?: string): Promise<Buffer> {
-  const { data, info } = await sharp(tilePng).toColourspace("srgb").ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  addPicturePattern(data, info.width, info.height, where.mark, where.block, where.left, where.top);
-  let out = sharp(data, { raw: { width: info.width, height: info.height, channels: 4 } });
-  if (label) out = out.composite([{ input: Buffer.from(buildWatermarkSvg(label, info.width, info.height)), top: 0, left: 0 }]);
+async function markTileUntimed(
+  tilePng: Buffer,
+  where: TileMark,
+  label?: string,
+): Promise<Buffer> {
+  const { data, info } = await sharp(tilePng)
+    .toColourspace("srgb")
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  addPicturePattern(
+    data,
+    info.width,
+    info.height,
+    where.mark,
+    where.block,
+    where.left,
+    where.top,
+  );
+  let out = sharp(data, {
+    raw: { width: info.width, height: info.height, channels: 4 },
+  });
+  if (label)
+    out = out.composite([
+      {
+        input: Buffer.from(buildWatermarkSvg(label, info.width, info.height)),
+        top: 0,
+        left: 0,
+      },
+    ]);
   return out.png().toBuffer();
 }
 
@@ -51,7 +76,11 @@ function escapeXml(s: string): string {
  * @param height - tile height in pixels.
  * @returns an SVG the size of the tile, to composite over it.
  */
-function buildWatermarkSvg(label: string, width: number, height: number): string {
+function buildWatermarkSvg(
+  label: string,
+  width: number,
+  height: number,
+): string {
   const escaped = escapeXml(label);
   const step = 140;
   const texts: string[] = [];
@@ -74,5 +103,7 @@ function buildWatermarkSvg(label: string, width: number, height: number): string
  * Called by: api/segment/[id].get.ts, and watermarkClipTile() in utils/clip-segments.ts.
  * @param args - the tile, whose it is, and the visible label (left out for an approved clean print).
  */
-export const markTile = (...args: Parameters<typeof markTileUntimed>): ReturnType<typeof markTileUntimed> =>
+export const markTile = (
+  ...args: Parameters<typeof markTileUntimed>
+): ReturnType<typeof markTileUntimed> =>
   timed("watermark", () => markTileUntimed(...args));

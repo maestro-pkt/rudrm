@@ -14,7 +14,8 @@ import { certs, users } from "../db/schema.ts";
 import { certStanding } from "./cert-standing.ts";
 
 /** An address as accounts hold it: trimmed and lowercased. */
-export const normalizeEmail = (email: unknown): string => (typeof email === "string" ? email.trim().toLowerCase() : "");
+export const normalizeEmail = (email: unknown): string =>
+  typeof email === "string" ? email.trim().toLowerCase() : "";
 
 /** What a sender may learn about an address or user number. */
 export type RecipientStatus = "ok" | "unknown" | "cannot_receive";
@@ -26,11 +27,28 @@ export type RecipientStatus = "ok" | "unknown" | "cannot_receive";
  * @param by - which field `query` is.
  * @param query - a normalized email, or a user number.
  */
-export async function checkRecipient(by: "email" | "userNumber", query: string) {
-  const [user] = await db.select().from(users).where(eq(by === "email" ? users.email : users.userNumber, query)).limit(1);
-  const status: RecipientStatus = !user ? "unknown" : (await canBeAddressed(user)) ? "ok" : "cannot_receive";
+export async function checkRecipient(
+  by: "email" | "userNumber",
+  query: string,
+) {
+  const [user] = await db
+    .select()
+    .from(users)
+    .where(eq(by === "email" ? users.email : users.userNumber, query))
+    .limit(1);
+  const status: RecipientStatus = !user
+    ? "unknown"
+    : (await canBeAddressed(user))
+      ? "ok"
+      : "cannot_receive";
   return status === "ok"
-    ? { query, status, email: user!.email, displayName: user!.displayName, userNumber: user!.userNumber }
+    ? {
+        query,
+        status,
+        email: user!.email,
+        displayName: user!.displayName,
+        userNumber: user!.userNumber,
+      }
     : { query, status };
 }
 
@@ -41,12 +59,26 @@ export async function checkRecipient(by: "email" | "userNumber", query: string) 
  * @param userId - the person to check.
  * @param reader - `db`, or the caller's transaction.
  */
-export async function hasUsableCert(userId: string, reader: Pick<typeof db, "select"> = db): Promise<boolean> {
+export async function hasUsableCert(
+  userId: string,
+  reader: Pick<typeof db, "select"> = db,
+): Promise<boolean> {
   const now = new Date();
   const rows = await reader
-    .select({ hierarchy: certs.hierarchy, issuer: certs.issuer, serialNumber: certs.serialNumber })
+    .select({
+      hierarchy: certs.hierarchy,
+      issuer: certs.issuer,
+      serialNumber: certs.serialNumber,
+    })
     .from(certs)
-    .where(and(eq(certs.ownerType, "user"), eq(certs.ownerId, userId), isNull(certs.revokedAt), gt(certs.notAfter, now)));
+    .where(
+      and(
+        eq(certs.ownerType, "user"),
+        eq(certs.ownerId, userId),
+        isNull(certs.revokedAt),
+        gt(certs.notAfter, now),
+      ),
+    );
   return rows.some((r) => certStanding(r) === "good");
 }
 
@@ -56,6 +88,13 @@ export async function hasUsableCert(userId: string, reader: Pick<typeof db, "sel
  * @param user - the user row (already loaded by the caller).
  * @param reader - `db`, or the caller's transaction.
  */
-export async function canBeAddressed(user: typeof users.$inferSelect, reader: Pick<typeof db, "select"> = db): Promise<boolean> {
-  return user.status === "active" && user.canReceive && (await hasUsableCert(user.id, reader));
+export async function canBeAddressed(
+  user: typeof users.$inferSelect,
+  reader: Pick<typeof db, "select"> = db,
+): Promise<boolean> {
+  return (
+    user.status === "active" &&
+    user.canReceive &&
+    (await hasUsableCert(user.id, reader))
+  );
 }

@@ -5,7 +5,13 @@ import { desc, eq } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { createError, defineEventHandler, getRouterParam } from "h3";
 import { db } from "../../../db";
-import { clipGrants, content, licenses, shares, users } from "../../../db/schema";
+import {
+  clipGrants,
+  content,
+  licenses,
+  shares,
+  users,
+} from "../../../db/schema";
 import { isAdmin, requireUser } from "../../../utils/auth";
 import { assertUuid } from "../../../utils/ids";
 
@@ -35,10 +41,18 @@ function state(revokedAt: Date | null, until: Date, now: Date) {
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");
-  const [item] = await db.select().from(content).where(eq(content.id, id)).limit(1);
-  if (!item || item.deletedAt) throw createError({ statusCode: 404, statusMessage: "not found" });
+  const [item] = await db
+    .select()
+    .from(content)
+    .where(eq(content.id, id))
+    .limit(1);
+  if (!item || item.deletedAt)
+    throw createError({ statusCode: 404, statusMessage: "not found" });
   if (item.createdBy !== caller.userId && !(await isAdmin(caller.userId))) {
-    throw createError({ statusCode: 403, statusMessage: "only the content creator or an admin can see this" });
+    throw createError({
+      statusCode: 403,
+      statusMessage: "only the content creator or an admin can see this",
+    });
   }
 
   const now = new Date();
@@ -84,9 +98,14 @@ export default defineEventHandler(async (event) => {
   return {
     licenses: licenseRows.map((l) => ({
       ...l,
-      kind: l.clipTarget ? `clip (${l.clipTarget === "ppt" ? "PowerPoint" : "Word"})` : "viewer",
+      kind: l.clipTarget
+        ? `clip (${l.clipTarget === "ppt" ? "PowerPoint" : "Word"})`
+        : "viewer",
       state: state(l.revokedAt, l.expiresAt, now),
     })),
-    shares: shareRows.map((s) => ({ ...s, state: state(s.revokedAt, s.notAfter, now) })),
+    shares: shareRows.map((s) => ({
+      ...s,
+      state: state(s.revokedAt, s.notAfter, now),
+    })),
   };
 });

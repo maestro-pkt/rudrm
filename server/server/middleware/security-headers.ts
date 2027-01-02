@@ -20,7 +20,8 @@ export default defineEventHandler((event) => {
     "Strict-Transport-Security": "max-age=31536000",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
-    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), display-capture=(), clipboard-read=()",
+    "Permissions-Policy":
+      "camera=(), microphone=(), geolocation=(), display-capture=(), clipboard-read=()",
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin",
   };

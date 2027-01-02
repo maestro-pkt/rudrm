@@ -3,7 +3,5 @@
   "description": "RUDRM rudrm-agent native messaging host",
   "path": "rudrm-agent.exe",
   "type": "stdio",
-  "allowed_origins": [
-    "chrome-extension://jhkemedbachcidmohmgpdjemkocgofnk/"
-  ]
+  "allowed_origins": ["chrome-extension://jhkemedbachcidmohmgpdjemkocgofnk/"]
 }

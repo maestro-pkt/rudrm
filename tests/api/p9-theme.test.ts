@@ -17,7 +17,10 @@ import { http } from "../lib/drm.mjs";
 const landing = async () => {
   const res = await http("none", "GET", "/");
   expect(res.status).toBe(200);
-  return { html: String(res.data), csp: String(res.headers["content-security-policy"]) };
+  return {
+    html: String(res.data),
+    csp: String(res.headers["content-security-policy"]),
+  };
 };
 
 describe("brand and theme", () => {
@@ -28,14 +31,18 @@ describe("brand and theme", () => {
       .find((s) => s.includes("rudrm-theme"));
     expect(script).toBeDefined();
     expect(html.indexOf("rudrm-theme")).toBeLessThan(html.indexOf("</head>"));
-    expect(csp).toContain(`'sha256-${createHash("sha256").update(script!, "utf8").digest("base64")}'`);
+    expect(csp).toContain(
+      `'sha256-${createHash("sha256").update(script!, "utf8").digest("base64")}'`,
+    );
     expect(csp.match(/script-src[^;]*/)![0]).not.toContain("unsafe-inline");
   });
 
   it("P9-101 logo, favicon and toggle need no certificate and no extra request", async () => {
     const { html } = await landing();
     expect(html).toContain('class="brand-logo');
-    expect(html).toMatch(/<link[^>]+rel="icon"[^>]+href="data:image\/svg\+xml,/);
+    expect(html).toMatch(
+      /<link[^>]+rel="icon"[^>]+href="data:image\/svg\+xml,/,
+    );
     expect(html).toContain('data-testid="theme-toggle"');
   });
 });

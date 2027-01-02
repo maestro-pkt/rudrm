@@ -7,13 +7,26 @@ import { and, eq, isNull } from "drizzle-orm";
 import { defineEventHandler, getRouterParam } from "h3";
 import { db } from "../../db";
 import { draftMembers } from "../../db/schema";
-import { draftMembersOf, draftUser, findDraft, openState } from "../../utils/drafts";
+import {
+  draftMembersOf,
+  draftUser,
+  findDraft,
+  openState,
+} from "../../utils/drafts";
 
 export default defineEventHandler(async (event) => {
   const userId = draftUser(event);
   const row = await findDraft(getRouterParam(event, "id")!, userId);
-  await db.update(draftMembers).set({ openedAt: new Date() })
-    .where(and(eq(draftMembers.draftId, row.id), eq(draftMembers.userId, userId), isNull(draftMembers.openedAt)));
+  await db
+    .update(draftMembers)
+    .set({ openedAt: new Date() })
+    .where(
+      and(
+        eq(draftMembers.draftId, row.id),
+        eq(draftMembers.userId, userId),
+        isNull(draftMembers.openedAt),
+      ),
+    );
   return {
     id: row.id,
     title: row.title,

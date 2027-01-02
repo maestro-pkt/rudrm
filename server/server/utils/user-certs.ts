@@ -21,7 +21,8 @@ const CLIENT_AUTH = "1.3.6.1.5.5.7.3.2";
  * The email shape a person record must match (also used by api/admin/users/index.post.ts and
  * utils/demo-enroll.ts).
  */
-export const EMAIL_RE = /^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})+$/;
+export const EMAIL_RE =
+  /^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})+$/;
 
 /**
  * The facts an accepted certificate enrolls: issuer, fingerprint, serial, subject, validity window,
@@ -38,14 +39,19 @@ export type CertInfo = {
 };
 
 /** Certificate check outcome: the enrollment facts, or the HTTP status + reason to answer with. */
-export type CertCheckResult = { ok: true; info: CertInfo } | { ok: false; status: 400 | 409; reason: string };
+export type CertCheckResult =
+  | { ok: true; info: CertInfo }
+  | { ok: false; status: 400 | 409; reason: string };
 
 /**
  * The CN of a DN string (Node renders multi-line "CN=..."), if present.
  * Called by: checkUserCertificate().
  */
 function commonName(subject: string): string | undefined {
-  return subject.split("\n").find((l) => l.startsWith("CN="))?.slice(3);
+  return subject
+    .split("\n")
+    .find((l) => l.startsWith("CN="))
+    ?.slice(3);
 }
 
 /**
@@ -57,9 +63,15 @@ function commonName(subject: string): string | undefined {
  * @param email - the person it must be for (its CN).
  * @returns the enrollment info, or { status, reason } (400 shape, 409 duplicate).
  */
-export async function checkUserCertificate(pem: string, email: string): Promise<CertCheckResult> {
+export async function checkUserCertificate(
+  pem: string,
+  email: string,
+): Promise<CertCheckResult> {
   return checkClientCertificate(pem, (cn) =>
-    !cn || cn.toLowerCase() !== email.toLowerCase() ? `the certificate is for ${cn ?? "no one"}, not ${email}` : undefined);
+    !cn || cn.toLowerCase() !== email.toLowerCase()
+      ? `the certificate is for ${cn ?? "no one"}, not ${email}`
+      : undefined,
+  );
 }
 
 /**
@@ -73,11 +85,23 @@ export async function checkClientCertificate(
   wrongName: (cn: string | undefined) => string | undefined,
 ): Promise<CertCheckResult> {
   /** A refusal with status 400. */
-  const bad = (reason: string): CertCheckResult => ({ ok: false, status: 400, reason });
-  if (typeof pem !== "string" || !pem.trim()) return bad("certificate is required");
-  if (/PRIVATE KEY/.test(pem)) return bad("that file holds a private key; upload only the .crt (the key stays with the person)");
-  const blocks = pem.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) ?? [];
-  if (blocks.length !== 1) return bad("upload exactly one PEM certificate (the .crt)");
+  const bad = (reason: string): CertCheckResult => ({
+    ok: false,
+    status: 400,
+    reason,
+  });
+  if (typeof pem !== "string" || !pem.trim())
+    return bad("certificate is required");
+  if (/PRIVATE KEY/.test(pem))
+    return bad(
+      "that file holds a private key; upload only the .crt (the key stays with the person)",
+    );
+  const blocks =
+    pem.match(
+      /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g,
+    ) ?? [];
+  if (blocks.length !== 1)
+    return bad("upload exactly one PEM certificate (the .crt)");
 
   let cert: X509Certificate;
   try {
@@ -90,7 +114,8 @@ export async function checkClientCertificate(
   const issuer = issuerOf(cert, issuers(undefined, true));
   if (issuer?.role !== "users") return bad("not issued by the RUDRM user CA");
   if (cert.ca) return bad("that's a CA certificate, not a person's");
-  if (!(cert.keyUsage ?? []).includes(CLIENT_AUTH)) return bad("not a client-authentication certificate");
+  if (!(cert.keyUsage ?? []).includes(CLIENT_AUTH))
+    return bad("not a client-authentication certificate");
 
   const now = Date.now();
   const notBefore = new Date(cert.validFrom);
@@ -101,17 +126,42 @@ export async function checkClientCertificate(
   const wrong = wrongName(commonName(cert.subject));
   if (wrong) return bad(wrong);
   const revocation = revocationOf(issuer, cert.serialNumber, true);
-  if (revocation === "revoked") return bad("the certificate is on the CA's revocation list");
-  if (revocation === "unavailable") return bad("that CA's revocation list is missing or out of date");
+  if (revocation === "revoked")
+    return bad("the certificate is on the CA's revocation list");
+  if (revocation === "unavailable")
+    return bad("that CA's revocation list is missing or out of date");
 
   const fingerprintSha256 = cert.fingerprint256.replace(/:/g, "").toUpperCase();
-  const [existing] = await db.select({ id: certs.id }).from(certs).where(eq(certs.fingerprintSha256, fingerprintSha256)).limit(1);
-  if (existing) return { ok: false, status: 409, reason: "that certificate is already enrolled" };
+  const [existing] = await db
+    .select({ id: certs.id })
+    .from(certs)
+    .where(eq(certs.fingerprintSha256, fingerprintSha256))
+    .limit(1);
+  if (existing)
+    return {
+      ok: false,
+      status: 409,
+      reason: "that certificate is already enrolled",
+    };
   // Serials are unique per CA; a clash means a row left over from an earlier
   // PKI build (make-pki.sh restarts serials at 1000).
-  const [sameSerial] = await db.select({ id: certs.id }).from(certs)
-    .where(and(eq(certs.hierarchy, "classical"), eq(certs.issuer, issuer.id), eq(certs.serialNumber, cert.serialNumber))).limit(1);
-  if (sameSerial) return { ok: false, status: 409, reason: `serial ${cert.serialNumber} is already enrolled for another certificate (left from an earlier PKI build?)` };
+  const [sameSerial] = await db
+    .select({ id: certs.id })
+    .from(certs)
+    .where(
+      and(
+        eq(certs.hierarchy, "classical"),
+        eq(certs.issuer, issuer.id),
+        eq(certs.serialNumber, cert.serialNumber),
+      ),
+    )
+    .limit(1);
+  if (sameSerial)
+    return {
+      ok: false,
+      status: 409,
+      reason: `serial ${cert.serialNumber} is already enrolled for another certificate (left from an earlier PKI build?)`,
+    };
 
   return {
     ok: true,
@@ -122,7 +172,9 @@ export async function checkClientCertificate(
       subject: cert.subject.replace(/\n/g, ", "),
       notBefore,
       notAfter,
-      publicKeySpkiDer: cert.publicKey.export({ type: "spki", format: "der" }).toString("base64"),
+      publicKeySpkiDer: cert.publicKey
+        .export({ type: "spki", format: "der" })
+        .toString("base64"),
     },
   };
 }

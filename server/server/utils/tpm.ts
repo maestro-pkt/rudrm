@@ -11,16 +11,37 @@
  * utils/device-auth.ts's checkQuote (verifyQuote).
  */
 import {
-  constants, createCipheriv, createHash, createHmac, createPublicKey, publicEncrypt, randomBytes, verify,
+  constants,
+  createCipheriv,
+  createHash,
+  createHmac,
+  createPublicKey,
+  publicEncrypt,
+  randomBytes,
+  verify,
   type KeyObject,
 } from "node:crypto";
 
 // TPM_ALG_ID values (TPM 2.0 Part 2, 6.3).
-const ALG = { rsa: 0x0001, sha256: 0x000b, null: 0x0010, rsassa: 0x0014, ecc: 0x0023 };
+const ALG = {
+  rsa: 0x0001,
+  sha256: 0x000b,
+  null: 0x0010,
+  rsassa: 0x0014,
+  ecc: 0x0023,
+};
 // TPMA_OBJECT bits (Part 2, 8.3).
-const ATTR = { fixedTPM: 0x2, fixedParent: 0x10, sensitiveDataOrigin: 0x20, restricted: 0x10000, decrypt: 0x20000, sign: 0x40000 };
+const ATTR = {
+  fixedTPM: 0x2,
+  fixedParent: 0x10,
+  sensitiveDataOrigin: 0x20,
+  restricted: 0x10000,
+  decrypt: 0x20000,
+  sign: 0x40000,
+};
 // Made inside the TPM, and neither the key nor its parent can be moved to another.
-const NON_EXPORTABLE = ATTR.fixedTPM | ATTR.fixedParent | ATTR.sensitiveDataOrigin;
+const NON_EXPORTABLE =
+  ATTR.fixedTPM | ATTR.fixedParent | ATTR.sensitiveDataOrigin;
 // TPM_ECC_NIST_P256.
 const P256 = 0x0003;
 // The magic "\xffTCG" that opens every statement a TPM makes. A restricted key refuses to sign
@@ -49,7 +70,8 @@ const u16 = (n: number) => Buffer.from([(n >> 8) & 255, n & 255]);
  * A big-endian UINT32.
  * Called by: kdfa().
  */
-const u32 = (n: number) => Buffer.from([n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]);
+const u32 = (n: number) =>
+  Buffer.from([n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255]);
 /**
  * A TPM2B: a UINT16 length and the bytes.
  * Called by: makeCredential().
@@ -111,14 +133,20 @@ function parsePublic(area: Buffer): TpmPublic {
     // 0 stands for the default exponent, 65537.
     const exponent = r.u32() || 65537;
     const n = r.tpm2b();
-    if (bits !== 2048 || n.length !== 256 || exponent !== 65537) throw malformed();
+    if (bits !== 2048 || n.length !== 256 || exponent !== 65537)
+      throw malformed();
     jwk = { kty: "RSA", n: n.toString("base64url"), e: "AQAB" };
   } else if (type === ALG.ecc) {
     // The second field is the KDF scheme, which a signing key has none of.
     if (r.u16() !== P256 || r.u16() !== ALG.null) throw malformed();
     const x = r.tpm2b();
     const y = r.tpm2b();
-    jwk = { kty: "EC", crv: "P-256", x: x.toString("base64url"), y: y.toString("base64url") };
+    jwk = {
+      kty: "EC",
+      crv: "P-256",
+      x: x.toString("base64url"),
+      y: y.toString("base64url"),
+    };
   } else {
     throw malformed();
   }
@@ -129,7 +157,13 @@ function parsePublic(area: Buffer): TpmPublic {
   } catch {
     throw malformed();
   }
-  return { attributes, name: Buffer.concat([u16(ALG.sha256), sha256(area)]), key, scheme, hash };
+  return {
+    attributes,
+    name: Buffer.concat([u16(ALG.sha256), sha256(area)]),
+    key,
+    scheme,
+    hash,
+  };
 }
 
 /**
@@ -143,8 +177,11 @@ export function parseAk(area: Buffer): TpmPublic {
   const ak = parsePublic(area);
   const required = NON_EXPORTABLE | ATTR.restricted | ATTR.sign;
   if (
-    (ak.attributes & required) !== required || ak.attributes & ATTR.decrypt ||
-    ak.key.asymmetricKeyType !== "rsa" || ak.scheme !== ALG.rsassa || ak.hash !== ALG.sha256
+    (ak.attributes & required) !== required ||
+    ak.attributes & ATTR.decrypt ||
+    ak.key.asymmetricKeyType !== "rsa" ||
+    ak.scheme !== ALG.rsassa ||
+    ak.hash !== ALG.sha256
   ) {
     throw new Error("not an acceptable attestation key");
   }
@@ -177,15 +214,22 @@ function attested(statement: Statement, type: number) {
   const signature = s.tpm2b();
   s.end();
   if (
-    scheme !== ALG.rsassa || hash !== ALG.sha256 ||
-    !verify("sha256", statement.attest, { key: ak.key, padding: constants.RSA_PKCS1_PADDING }, signature)
+    scheme !== ALG.rsassa ||
+    hash !== ALG.sha256 ||
+    !verify(
+      "sha256",
+      statement.attest,
+      { key: ak.key, padding: constants.RSA_PKCS1_PADDING },
+      signature,
+    )
   ) {
     throw new Error("TPM signature does not verify");
   }
   const r = reader(statement.attest);
   if (r.u32() !== TPM_GENERATED || r.u16() !== type) throw malformed();
   r.tpm2b(); // qualifiedSigner
-  if (!r.tpm2b().equals(statement.extraData)) throw new Error("the TPM statement was made for another request");
+  if (!r.tpm2b().equals(statement.extraData))
+    throw new Error("the TPM statement was made for another request");
   r.take(17 + 8); // clockInfo, firmwareVersion
   return r;
 }
@@ -197,7 +241,9 @@ function attested(statement: Statement, type: number) {
  * @param statement - the Certify plus the certified key's TPMT_PUBLIC.
  * @throws when the signature/name/attributes don't check out.
  */
-export function verifyCertify(statement: Statement & { keyPublic: Buffer }): KeyObject {
+export function verifyCertify(
+  statement: Statement & { keyPublic: Buffer },
+): KeyObject {
   const r = attested(statement, ST_CERTIFY);
   const name = r.tpm2b();
   r.tpm2b(); // qualifiedName
@@ -206,7 +252,8 @@ export function verifyCertify(statement: Statement & { keyPublic: Buffer }): Key
   if (!name.equals(key.name)) throw new Error("the TPM certified another key");
   const required = NON_EXPORTABLE | ATTR.sign;
   if (
-    (key.attributes & required) !== required || key.attributes & (ATTR.restricted | ATTR.decrypt) ||
+    (key.attributes & required) !== required ||
+    key.attributes & (ATTR.restricted | ATTR.decrypt) ||
     key.key.asymmetricKeyType !== "ec"
   ) {
     throw new Error("not an acceptable device key");
@@ -221,7 +268,10 @@ export function verifyCertify(statement: Statement & { keyPublic: Buffer }): Key
  * @returns the quoted PCR indices and their combined digest (for utils/boot-log.ts).
  * @throws when the signature/magic/hash/digest size don't check out.
  */
-export function verifyQuote(statement: Statement): { pcrs: number[]; pcrDigest: Buffer } {
+export function verifyQuote(statement: Statement): {
+  pcrs: number[];
+  pcrDigest: Buffer;
+} {
   const r = attested(statement, ST_QUOTE);
   // A TPML_PCR_SELECTION with one bank, SHA-256. Its mask has bit i of byte i/8 for PCR i.
   if (r.u32() !== 1 || r.u16() !== ALG.sha256) throw malformed();
@@ -230,7 +280,8 @@ export function verifyQuote(statement: Statement): { pcrs: number[]; pcrDigest: 
   r.end();
   if (pcrDigest.length !== 32) throw malformed();
   const pcrs: number[] = [];
-  for (let i = 0; i < mask.length * 8; i++) if (mask.readUInt8(i >> 3) & (1 << (i & 7))) pcrs.push(i);
+  for (let i = 0; i < mask.length * 8; i++)
+    if (mask.readUInt8(i >> 3) & (1 << (i & 7))) pcrs.push(i);
   return { pcrs, pcrDigest };
 }
 
@@ -243,9 +294,22 @@ export function verifyQuote(statement: Statement): { pcrs: number[]; pcrDigest: 
  * @param bits - output size in bits (one SHA-256 block max).
  * @returns the derived key.
  */
-function kdfa(key: Buffer, label: string, context: Buffer, bits: number): Buffer {
-  const input = Buffer.concat([u32(1), Buffer.from(`${label}\0`), context, u32(bits)]);
-  return createHmac("sha256", key).update(input).digest().subarray(0, bits / 8);
+function kdfa(
+  key: Buffer,
+  label: string,
+  context: Buffer,
+  bits: number,
+): Buffer {
+  const input = Buffer.concat([
+    u32(1),
+    Buffer.from(`${label}\0`),
+    context,
+    u32(bits),
+  ]);
+  return createHmac("sha256", key)
+    .update(input)
+    .digest()
+    .subarray(0, bits / 8);
 }
 
 /**
@@ -258,20 +322,43 @@ function kdfa(key: Buffer, label: string, context: Buffer, bits: number): Buffer
  * @returns the TPM2B_ID_OBJECT credential and TPM2B_ENCRYPTED_SECRET.
  * @throws when the EK key isn't RSA-2048.
  */
-export function makeCredential(ekPublicKey: KeyObject, akName: Buffer, secret: Buffer) {
-  if (ekPublicKey.asymmetricKeyType !== "rsa" || ekPublicKey.asymmetricKeyDetails?.modulusLength !== 2048) {
+export function makeCredential(
+  ekPublicKey: KeyObject,
+  akName: Buffer,
+  secret: Buffer,
+) {
+  if (
+    ekPublicKey.asymmetricKeyType !== "rsa" ||
+    ekPublicKey.asymmetricKeyDetails?.modulusLength !== 2048
+  ) {
     throw new Error("the endorsement key must be RSA-2048");
   }
   const seed = randomBytes(32);
   const encryptedSeed = publicEncrypt(
-    { key: ekPublicKey, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256", oaepLabel: Buffer.from("IDENTITY\0") },
+    {
+      key: ekPublicKey,
+      padding: constants.RSA_PKCS1_OAEP_PADDING,
+      oaepHash: "sha256",
+      oaepLabel: Buffer.from("IDENTITY\0"),
+    },
     seed,
   );
   // The default EK template protects credentials with AES-128-CFB and a zero IV.
-  const cipher = createCipheriv("aes-128-cfb", kdfa(seed, "STORAGE", akName, 128), Buffer.alloc(16));
-  const encrypted = Buffer.concat([cipher.update(tpm2b(secret)), cipher.final()]);
-  const mac = createHmac("sha256", kdfa(seed, "INTEGRITY", Buffer.alloc(0), 256))
-    .update(Buffer.concat([encrypted, akName])).digest();
+  const cipher = createCipheriv(
+    "aes-128-cfb",
+    kdfa(seed, "STORAGE", akName, 128),
+    Buffer.alloc(16),
+  );
+  const encrypted = Buffer.concat([
+    cipher.update(tpm2b(secret)),
+    cipher.final(),
+  ]);
+  const mac = createHmac(
+    "sha256",
+    kdfa(seed, "INTEGRITY", Buffer.alloc(0), 256),
+  )
+    .update(Buffer.concat([encrypted, akName]))
+    .digest();
   return {
     /** TPM2B_ID_OBJECT */
     credential: tpm2b(Buffer.concat([tpm2b(mac), encrypted])),

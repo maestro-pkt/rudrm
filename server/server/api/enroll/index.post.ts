@@ -1,6 +1,6 @@
 // POST /api/enroll- step 2: the new machine's signed request (utils/enrollment.ts).
-import { defineEventHandler, readBody } from 'h3';
-import { handleEnroll } from '../../utils/enrollment';
+import { defineEventHandler, readBody } from "h3";
+import { handleEnroll } from "../../utils/enrollment";
 
 /**
  * @module api/enroll/index.post

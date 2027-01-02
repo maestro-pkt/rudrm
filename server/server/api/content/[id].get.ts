@@ -9,7 +9,15 @@
 import { createError, defineEventHandler, getRouterParam } from "h3";
 import { and, eq } from "drizzle-orm";
 import { db } from "../../db";
-import { content, contentRecipients, policies, readingPositions, segments, services, users } from "../../db/schema";
+import {
+  content,
+  contentRecipients,
+  policies,
+  readingPositions,
+  segments,
+  services,
+  users,
+} from "../../db/schema";
 import type { MtlsContext } from "../../middleware/mtls";
 import { getEffectiveAccess } from "../../utils/access";
 import { assertUuid } from "../../utils/ids";
@@ -31,28 +39,44 @@ import { readTracking } from "../../utils/reading";
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
   if (!mtls || mtls.ownerType !== "user") {
-    throw createError({ statusCode: 401, statusMessage: "a user client certificate is required" });
+    throw createError({
+      statusCode: 401,
+      statusMessage: "a user client certificate is required",
+    });
   }
 
   const id = assertUuid(getRouterParam(event, "id"), "id");
 
-  const [contentRow] = await db.select().from(content).where(eq(content.id, id)).limit(1);
+  const [contentRow] = await db
+    .select()
+    .from(content)
+    .where(eq(content.id, id))
+    .limit(1);
   // Deleted items are gone for everyone, creator included (the row is
   // only a tombstone for the audit log).
-  if (!contentRow || contentRow.deletedAt) throw createError({ statusCode: 404, statusMessage: "not found" });
+  if (!contentRow || contentRow.deletedAt)
+    throw createError({ statusCode: 404, statusMessage: "not found" });
 
   const access = await getEffectiveAccess(contentRow, mtls.userId);
   if (!access) {
-    throw createError({ statusCode: 403, statusMessage: "not addressed on this content" });
+    throw createError({
+      statusCode: 403,
+      statusMessage: "not addressed on this content",
+    });
   }
   const isCreator = access.via === "creator";
-  if (contentRow.status === "draft" && !isCreator) throw createError({ statusCode: 404, statusMessage: "not found" });
+  if (contentRow.status === "draft" && !isCreator)
+    throw createError({ statusCode: 404, statusMessage: "not found" });
   // A service sees the person's own items, not ones addressed or shared to them.
-  if (mtls.viaService && !isCreator) throw createError({ statusCode: 404, statusMessage: "not found" });
+  if (mtls.viaService && !isCreator)
+    throw createError({ statusCode: 404, statusMessage: "not found" });
   /** The name of an outside service, for the creator. */
   const serviceName = async (serviceId: string | null) => {
     if (!serviceId || !isCreator) return null;
-    const [row] = await db.select({ name: services.name }).from(services).where(eq(services.id, serviceId));
+    const [row] = await db
+      .select({ name: services.name })
+      .from(services)
+      .where(eq(services.id, serviceId));
     return row?.name ?? null;
   };
 
@@ -68,7 +92,10 @@ export default defineEventHandler(async (event) => {
     .innerJoin(users, eq(users.id, contentRecipients.userId))
     .where(eq(contentRecipients.contentId, id));
 
-  const policyRows = await db.select().from(policies).where(eq(policies.contentId, id));
+  const policyRows = await db
+    .select()
+    .from(policies)
+    .where(eq(policies.contentId, id));
   const segmentRows = await db
     .select({
       id: segments.id,
@@ -92,13 +119,22 @@ export default defineEventHandler(async (event) => {
   const range = access.shareRange;
   const visibleSegments =
     range?.kind === "range"
-      ? segmentRows.filter((s) => s.segmentIndex >= range.startIndex && s.segmentIndex <= range.endIndex)
+      ? segmentRows.filter(
+          (s) =>
+            s.segmentIndex >= range.startIndex &&
+            s.segmentIndex <= range.endIndex,
+        )
       : segmentRows;
 
   const [place] = await db
     .select({ segmentIndex: readingPositions.segmentIndex })
     .from(readingPositions)
-    .where(and(eq(readingPositions.contentId, id), eq(readingPositions.userId, mtls.userId)));
+    .where(
+      and(
+        eq(readingPositions.contentId, id),
+        eq(readingPositions.userId, mtls.userId),
+      ),
+    );
 
   return {
     id: contentRow.id,

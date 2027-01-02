@@ -6,10 +6,10 @@ IT sets. So each version is published once per store, and the installer needs on
 
 Submitting needs the owner's store accounts; this document is what to do and what to say.
 
-| Store | State |
-|---|---|
+| Store                  | State                                                                                                                  |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Microsoft Edge Add-ons | Published and approved. ID `haladcckmbghcakifkgfmkkldpfpjbei`, already the default of `build-msi.ps1 -EdgeExtensionId` |
-| Chrome Web Store | No listing yet |
+| Chrome Web Store       | No listing yet                                                                                                         |
 
 ## Publishing a new version
 
@@ -38,10 +38,10 @@ Writes `extension\out\rudrm-extension-<version>.zip`: the manifest **without** t
 
 ## 2. Accounts and review
 
-| Store | Account | Cost |
-|---|---|---|
-| Chrome Web Store | Developer dashboard, one account | One-time registration fee (USD 5) |
-| Microsoft Edge Add-ons | Partner Center | Free |
+| Store                  | Account                          | Cost                              |
+| ---------------------- | -------------------------------- | --------------------------------- |
+| Chrome Web Store       | Developer dashboard, one account | One-time registration fee (USD 5) |
+| Microsoft Edge Add-ons | Partner Center                   | Free                              |
 
 Upload the same zip to both. The stores assign **different IDs** (neither equals the development
 ID). Reviews can take days; an extension that asks to run on every site (below) may take longer.
@@ -88,15 +88,15 @@ They go into the MSI's browser policy and into the native-messaging manifest's `
 
 What an administrator who controls extensions needs:
 
-| Item | Value |
-|---|---|
-| Extension ID | Chrome: `<your Chrome ID>`; Edge: `<your Edge ID>` |
-| Update URL | Chrome `https://clients2.google.com/service/update2/crx`; Edge `https://edge.microsoft.com/extensionwebstorebase/v1/crx` |
-| Install | `ExtensionInstallForcelist` (or `ExtensionSettings` `force_installed`) |
-| Permissions | `nativeMessaging`, `storage`; content script on `https://*/viewer/*` |
-| Managed setting | `3rdparty\extensions\<id>\policy` value `server` = `https://<your RUDRM server>` |
-| Native host | `com.rudrm.agent`, installed by the RUDRM MSI (feature `TierE`) |
-| Protocol | `rudrm://`, allowed from the server's origin by `AutoLaunchProtocolsFromOrigins` |
+| Item            | Value                                                                                                                    |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Extension ID    | Chrome: `<your Chrome ID>`; Edge: `<your Edge ID>`                                                                       |
+| Update URL      | Chrome `https://clients2.google.com/service/update2/crx`; Edge `https://edge.microsoft.com/extensionwebstorebase/v1/crx` |
+| Install         | `ExtensionInstallForcelist` (or `ExtensionSettings` `force_installed`)                                                   |
+| Permissions     | `nativeMessaging`, `storage`; content script on `https://*/viewer/*`                                                     |
+| Managed setting | `3rdparty\extensions\<id>\policy` value `server` = `https://<your RUDRM server>`                                         |
+| Native host     | `com.rudrm.agent`, installed by the RUDRM MSI (feature `TierE`)                                                          |
+| Protocol        | `rudrm://`, allowed from the server's origin by `AutoLaunchProtocolsFromOrigins`                                         |
 
 If your policy blocks all other extensions (`ExtensionSettings` `*`), add the ID above to the
 allow-list, or Tier E from the browser falls back to the `rudrm://` link.

@@ -21,11 +21,23 @@ export default defineEventHandler(async (event) => {
     .select({ n: count() })
     .from(extensionRequests)
     .innerJoin(content, eq(content.id, extensionRequests.contentId))
-    .where(and(eq(content.createdBy, caller.userId), eq(extensionRequests.status, "pending"), isNull(content.deletedAt)));
+    .where(
+      and(
+        eq(content.createdBy, caller.userId),
+        eq(extensionRequests.status, "pending"),
+        isNull(content.deletedAt),
+      ),
+    );
   const [prints] = await db
     .select({ n: count() })
     .from(printRequests)
     .innerJoin(content, eq(content.id, printRequests.contentId))
-    .where(and(eq(content.createdBy, caller.userId), eq(printRequests.status, "pending"), isNull(content.deletedAt)));
+    .where(
+      and(
+        eq(content.createdBy, caller.userId),
+        eq(printRequests.status, "pending"),
+        isNull(content.deletedAt),
+      ),
+    );
   return { pending: Number(row?.n ?? 0) + Number(prints?.n ?? 0) };
 });

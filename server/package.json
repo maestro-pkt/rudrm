@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "dotenvx run -- nuxi dev --host 0.0.0.0",
     "build": "dotenvx run -- nuxi build",
+    "typecheck": "tsrs --runExternalCode --noEmit -p tsconfig.check.json && tsrs --noEmit -p .nuxt/tsconfig.server.json",
     "preview": "dotenvx run -- nuxi preview",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "dotenvx run -- drizzle-kit migrate",
@@ -64,7 +65,10 @@
   },
   "devDependencies": {
     "@types/pg": "^8.15.5",
+    "@typescript/native": "npm:typescript@^7.1.2",
+    "@vue/content-mapper": "4.0.0-alpha.23",
     "drizzle-kit": "^0.31.6",
+    "tsrs": "^7.1.2",
     "typescript": "^5.9.3"
   },
   "scarfSettings": {

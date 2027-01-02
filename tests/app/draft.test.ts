@@ -14,13 +14,27 @@ function updateSaying(text: string): string {
   doc.getText("t").insert(0, text);
   return base64(Y.encodeStateAsUpdate(doc));
 }
-const info = (more: object = {}) => ({ id: "d", title: "Plan", isOwner: false, members: [], state: "", ...more });
+const info = (more: object = {}) => ({
+  id: "d",
+  title: "Plan",
+  isOwner: false,
+  members: [],
+  state: "",
+  ...more,
+});
 
 describe("keeping a draft in step", () => {
   it("loads it, sends what is typed here in one batch, and applies what others send", async () => {
     vi.useFakeTimers();
-    const calls = fakeServer({ "GET /api/drafts/d": info({ state: updateSaying("start ") }), "POST /api/drafts/d/updates": {} });
-    const session = await openDraft("d", () => {}, () => {});
+    const calls = fakeServer({
+      "GET /api/drafts/d": info({ state: updateSaying("start ") }),
+      "POST /api/drafts/d/updates": {},
+    });
+    const session = await openDraft(
+      "d",
+      () => {},
+      () => {},
+    );
     const text = session.doc.getText("t");
     expect(text.toString()).toBe("start ");
     text.insert(text.length, "a");
@@ -32,13 +46,23 @@ describe("keeping a draft in step", () => {
     // Another writer's update is applied and not sent back; our own echo is ignored.
     for (const listen of draftListeners) {
       listen({ draftId: "d", client: 1, update: updateSaying("theirs") });
-      listen({ draftId: "d", client: session.doc.clientID, update: updateSaying("echo") });
-      listen({ draftId: "other", client: 1, update: updateSaying("elsewhere") });
+      listen({
+        draftId: "d",
+        client: session.doc.clientID,
+        update: updateSaying("echo"),
+      });
+      listen({
+        draftId: "other",
+        client: 1,
+        update: updateSaying("elsewhere"),
+      });
     }
     await vi.advanceTimersByTimeAsync(1000);
     expect(text.toString()).toContain("theirs");
     expect(text.toString()).not.toMatch(/echo|elsewhere/);
-    expect(calls.filter((c) => c.method === "POST" && c.body.update)).toHaveLength(1);
+    expect(
+      calls.filter((c) => c.method === "POST" && c.body.update),
+    ).toHaveLength(1);
     session.close();
     expect(draftListeners.size).toBe(0);
   });
@@ -48,10 +72,15 @@ describe("keeping a draft in step", () => {
     let down = true;
     const calls = fakeServer({
       "GET /api/drafts/d": info(),
-      "POST /api/drafts/d/updates": () => (down ? new Response("{\"message\":\"away\"}", { status: 503 }) : {}),
+      "POST /api/drafts/d/updates": () =>
+        down ? new Response('{"message":"away"}', { status: 503 }) : {},
     });
     const errors: string[] = [];
-    const session = await openDraft("d", () => {}, (m) => errors.push(m));
+    const session = await openDraft(
+      "d",
+      () => {},
+      (m) => errors.push(m),
+    );
     session.doc.getText("t").insert(0, "kept");
     await vi.advanceTimersByTimeAsync(300);
     down = false;
@@ -59,7 +88,10 @@ describe("keeping a draft in step", () => {
     expect(errors).toEqual(["away", ""]);
     const last = calls.at(-1)!.body.update;
     const got = new Y.Doc();
-    Y.applyUpdate(got, Uint8Array.from(atob(last), (c) => c.charCodeAt(0)));
+    Y.applyUpdate(
+      got,
+      Uint8Array.from(atob(last), (c) => c.charCodeAt(0)),
+    );
     expect(got.getText("t").toString()).toBe("kept");
     session.close();
   });
@@ -81,7 +113,13 @@ describe("keeping a draft in step", () => {
 
   it("stops listening when the draft can't be loaded", async () => {
     fakeServer({});
-    await expect(openDraft("nope", () => {}, () => {})).rejects.toMatchObject({ status: 404 });
+    await expect(
+      openDraft(
+        "nope",
+        () => {},
+        () => {},
+      ),
+    ).rejects.toMatchObject({ status: 404 });
     expect(draftListeners.size).toBe(0);
   });
 });
@@ -89,9 +127,18 @@ describe("keeping a draft in step", () => {
 describe("the draft behind the create page", () => {
   /** A component that uses the composable, as content/new.vue does. */
   function page() {
-    const refs = { title: ref(""), html: ref("<p>typed</p>"), page: ref<any>({ size: "a4" }) };
+    const refs = {
+      title: ref(""),
+      html: ref("<p>typed</p>"),
+      page: ref<any>({ size: "a4" }),
+    };
     let draft!: ReturnType<typeof useDraft>;
-    const wrapper = mount({ setup() { draft = useDraft(refs.title, refs.html, refs.page); return () => null; } });
+    const wrapper = mount({
+      setup() {
+        draft = useDraft(refs.title, refs.html, refs.page);
+        return () => null;
+      },
+    });
     return { ...refs, draft: () => draft, wrapper };
   }
 
@@ -118,7 +165,11 @@ describe("the draft behind the create page", () => {
   });
 
   it("closes the page's draft when the owner takes it away", async () => {
-    fakeServer({ "GET /api/drafts/d": info(), "GET /api/drafts/unopened-count": { count: 0 }, "POST /api/drafts/d/updates": {} });
+    fakeServer({
+      "GET /api/drafts/d": info(),
+      "GET /api/drafts/unopened-count": { count: 0 },
+      "POST /api/drafts/d/updates": {},
+    });
     app.route.query = { draft: "d" };
     const p = page();
     await flushPromises();

@@ -12,7 +12,14 @@
  * An answered print request also shows a toast.
  */
 /** The shared event counters pages watch (extension + print requests/decisions). */
-export type DrmEventCounters = { requests: number; decided: number; printRequests: number; inbox: number; opened: number; devices: number };
+export type DrmEventCounters = {
+  requests: number;
+  decided: number;
+  printRequests: number;
+  inbox: number;
+  opened: number;
+  devices: number;
+};
 
 /**
  * The shared counters state (one per page load).
@@ -20,7 +27,14 @@ export type DrmEventCounters = { requests: number; decided: number; printRequest
  * @returns the shared counters
  */
 export function useDrmEvents() {
-  return useState<DrmEventCounters>("rudrm-events", () => ({ requests: 0, decided: 0, printRequests: 0, inbox: 0, opened: 0, devices: 0 }));
+  return useState<DrmEventCounters>("rudrm-events", () => ({
+    requests: 0,
+    decided: 0,
+    printRequests: 0,
+    inbox: 0,
+    opened: 0,
+    devices: 0,
+  }));
 }
 
 /**
@@ -41,7 +55,9 @@ export function usePendingRequests() {
 export async function refreshPendingRequests() {
   const pending = usePendingRequests();
   try {
-    pending.value = (await api<{ pending: number }>("/api/extension-requests/pending-count")).pending;
+    pending.value = (
+      await api<{ pending: number }>("/api/extension-requests/pending-count")
+    ).pending;
   } catch {
     // Not signed in, or the server is away: no badge.
   }
@@ -59,12 +75,26 @@ export function usePendingDevices() {
 export async function refreshPendingDevices() {
   const waiting = usePendingDevices();
   try {
-    waiting.value = (await api<{ pending: number }>("/api/admin/device-enrollments/pending-count")).pending;
-  } catch { /* keep the last count */ }
+    waiting.value = (
+      await api<{ pending: number }>(
+        "/api/admin/device-enrollments/pending-count",
+      )
+    ).pending;
+  } catch {
+    /* keep the last count */
+  }
 }
 
 /** A draft's update or caret, or that it is gone (server utils/events DraftEvent). */
-export type DraftPush = { draftId: string; client?: number; update?: string; awareness?: string; reload?: true; comments?: true; gone?: true };
+export type DraftPush = {
+  draftId: string;
+  client?: number;
+  update?: string;
+  awareness?: string;
+  reload?: true;
+  comments?: true;
+  gone?: true;
+};
 /** Who is following a draft (utils/draft-sync); "reconnected" means pushes may have been missed. */
 export const draftListeners = new Set<(e: DraftPush | "reconnected") => void>();
 
@@ -83,8 +113,12 @@ export function useUnopened() {
 export async function refreshUnopened() {
   const unopened = useUnopened();
   try {
-    unopened.value = (await api<{ count: number }>("/api/content/unopened-count")).count;
-  } catch { /* keep the last count */ }
+    unopened.value = (
+      await api<{ count: number }>("/api/content/unopened-count")
+    ).count;
+  } catch {
+    /* keep the last count */
+  }
 }
 
 /** How many drafts I was invited to and haven't opened: the badge on "My content". */
@@ -96,8 +130,12 @@ export function useDraftInvites() {
 export async function refreshDraftInvites() {
   const invites = useDraftInvites();
   try {
-    invites.value = (await api<{ count: number }>("/api/drafts/unopened-count")).count;
-  } catch { /* keep the last count */ }
+    invites.value = (
+      await api<{ count: number }>("/api/drafts/unopened-count")
+    ).count;
+  } catch {
+    /* keep the last count */
+  }
 }
 
 /**
@@ -116,7 +154,12 @@ export function connectDrmEvents(toast: ReturnType<typeof useToast>) {
   });
   source.addEventListener("draft-invite", () => {
     void refreshDraftInvites();
-    toast.add({ severity: "info", summary: "You were invited to co-write", detail: "It is under Drafts on My content.", life: 8000 });
+    toast.add({
+      severity: "info",
+      summary: "You were invited to co-write",
+      detail: "It is under Drafts on My content.",
+      life: 8000,
+    });
   });
   source.addEventListener("ready", () => {
     for (const listen of draftListeners) listen("reconnected");
@@ -128,16 +171,31 @@ export function connectDrmEvents(toast: ReturnType<typeof useToast>) {
   source.addEventListener("new-content", () => {
     counters.value.inbox++;
     void refreshUnopened();
-    toast.add({ severity: "info", summary: "New item shared with you", detail: "It is listed under Shared with me.", life: 8000 });
+    toast.add({
+      severity: "info",
+      summary: "New item shared with you",
+      detail: "It is listed under Shared with me.",
+      life: 8000,
+    });
   });
   source.addEventListener("content-updated", () => {
     counters.value.inbox++;
     void refreshUnopened();
-    toast.add({ severity: "info", summary: "An item shared with you was updated", detail: "Open it again to see the new version.", life: 8000 });
+    toast.add({
+      severity: "info",
+      summary: "An item shared with you was updated",
+      detail: "Open it again to see the new version.",
+      life: 8000,
+    });
   });
   source.addEventListener("first-opened", () => {
     counters.value.opened++;
-    toast.add({ severity: "info", summary: "Someone opened your item", detail: "See Who has read it on the item's page.", life: 6000 });
+    toast.add({
+      severity: "info",
+      summary: "Someone opened your item",
+      detail: "See Who has read it on the item's page.",
+      life: 6000,
+    });
   });
   source.addEventListener("device-queue", () => {
     counters.value.devices++;
@@ -157,7 +215,8 @@ export function connectDrmEvents(toast: ReturnType<typeof useToast>) {
     toast.add({
       severity: d.status === "approved" ? "success" : "warn",
       summary: `${what} ${d.status === "approved" ? "approved" : "declined"}`,
-      detail: d.status === "approved" ? "Open the item and press Print." : undefined,
+      detail:
+        d.status === "approved" ? "Open the item and press Print." : undefined,
       life: 8000,
     });
     counters.value.printRequests++;

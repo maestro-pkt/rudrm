@@ -8,7 +8,11 @@ import { db } from "../../db/index.ts";
 import { devices } from "../../db/schema.ts";
 import { appendAudit } from "../../utils/audit.ts";
 import { evaluateBootLog } from "../../utils/boot-log.ts";
-import { authenticateDevice, checkQuote, type DeviceSignedFields } from "../../utils/device-auth.ts";
+import {
+  authenticateDevice,
+  checkQuote,
+  type DeviceSignedFields,
+} from "../../utils/device-auth.ts";
 
 /** Longest accepted `log` in base64 characters (about 1.1 MB decoded), checked before decoding. */
 const MAX_LOG_BASE64 = 1_500_000;
@@ -34,28 +38,48 @@ const MAX_LOG_BASE64 = 1_500_000;
 export default defineEventHandler(async (event) => {
   const body = await readBody<DeviceSignedFields & { log?: unknown }>(event);
   if (typeof body?.log !== "string" || body.log.length > MAX_LOG_BASE64) {
-    throw createError({ statusCode: 400, statusMessage: "log: base64 of at most 1 MiB is required" });
+    throw createError({
+      statusCode: 400,
+      statusMessage: "log: base64 of at most 1 MiB is required",
+    });
   }
   const log = Buffer.from(body.log, "base64");
   // agent/src/enroll_client.rs's boot_purpose() builds the identical string - change both together.
   const purpose = `boot\n${createHash("sha256").update(log).digest("hex")}`;
-  const { device } = await authenticateDevice(body, purpose, { bootReport: true });
+  const { device } = await authenticateDevice(body, purpose, {
+    bootReport: true,
+  });
   const quote = checkQuote(device, body, purpose);
 
   let reasons: string[];
   try {
     reasons = evaluateBootLog(log, quote);
   } catch (error) {
-    throw createError({ statusCode: 400, statusMessage: error instanceof Error ? error.message : "unreadable boot log" });
+    throw createError({
+      statusCode: 400,
+      statusMessage:
+        error instanceof Error ? error.message : "unreadable boot log",
+    });
   }
   const bootProblems = reasons.join("; ") || null;
   await db.transaction(async (tx) => {
-    await tx.update(devices)
-      .set({ bootPcrDigest: quote.pcrDigest.toString("hex"), bootProblems, bootReportedAt: new Date() })
+    await tx
+      .update(devices)
+      .set({
+        bootPcrDigest: quote.pcrDigest.toString("hex"),
+        bootProblems,
+        bootReportedAt: new Date(),
+      })
       .where(eq(devices.id, device.id));
     // Once per change of verdict, not once per report.
     if (bootProblems && bootProblems !== device.bootProblems) {
-      await appendAudit("device.boot_rejected", null, null, { deviceId: device.id, name: device.name, reason: bootProblems }, tx);
+      await appendAudit(
+        "device.boot_rejected",
+        null,
+        null,
+        { deviceId: device.id, name: device.name, reason: bootProblems },
+        tx,
+      );
     }
   });
   return { recorded: true, reasons };

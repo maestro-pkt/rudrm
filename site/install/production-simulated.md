@@ -102,10 +102,10 @@ Run the server as in [the hardware setup, steps 3 to 5](/install/production-hard
     postgres:
       environment: { POSTGRES_PASSWORD_FILE: /run/secrets/pg_password }
     nuxt:
-      profiles: ['dev-only'] # don't start the plain-HTTP dev server
+      profiles: ["dev-only"] # don't start the plain-HTTP dev server
     nuxt-mtls:
       image: rudrm-server:1.0 # built once from server/Dockerfile + npm run build
-      command: ['node', 'server.mjs']
+      command: ["node", "server.mjs"]
       volumes: !override
         - /srv/rudrm/pki:/pki:ro # server cert/key, CA bundles, current CRLs; no CA keys
         - /srv/rudrm/kms:/kms # KEK file or SoftHSM token, own backup

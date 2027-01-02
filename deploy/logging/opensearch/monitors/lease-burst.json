@@ -4,24 +4,52 @@
   "name": "RUDRM - lease burst",
   "enabled": true,
   "schedule": { "period": { "interval": 5, "unit": "MINUTES" } },
-  "inputs": [{
-    "search": {
-      "indices": ["rudrm-audit"],
-      "query": {
-        "size": 0,
-        "query": { "bool": { "filter": [
-          { "term": { "event_type": "lease.granted" } },
-          { "range": { "timestamp": { "gte": "{{period_end}}||-10m", "lte": "{{period_end}}", "format": "epoch_millis" } } }
-        ] } },
-        "aggs": { "by_person": { "terms": { "field": "actor_email", "min_doc_count": 21, "size": 20 } } }
+  "inputs": [
+    {
+      "search": {
+        "indices": ["rudrm-audit"],
+        "query": {
+          "size": 0,
+          "query": {
+            "bool": {
+              "filter": [
+                { "term": { "event_type": "lease.granted" } },
+                {
+                  "range": {
+                    "timestamp": {
+                      "gte": "{{period_end}}||-10m",
+                      "lte": "{{period_end}}",
+                      "format": "epoch_millis"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "aggs": {
+            "by_person": {
+              "terms": {
+                "field": "actor_email",
+                "min_doc_count": 21,
+                "size": 20
+              }
+            }
+          }
+        }
       }
     }
-  }],
-  "triggers": [{
-    "name": "Someone took more than 20 leases in 10 minutes",
-    "severity": "2",
-    "condition": { "script": { "lang": "painless",
-      "source": "ctx.results[0].aggregations.by_person.buckets.size() > 0" } },
-    "actions": []
-  }]
+  ],
+  "triggers": [
+    {
+      "name": "Someone took more than 20 leases in 10 minutes",
+      "severity": "2",
+      "condition": {
+        "script": {
+          "lang": "painless",
+          "source": "ctx.results[0].aggregations.by_person.buckets.size() > 0"
+        }
+      },
+      "actions": []
+    }
+  ]
 }

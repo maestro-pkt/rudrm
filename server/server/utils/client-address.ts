@@ -18,6 +18,10 @@ import type { H3Event } from "h3";
  */
 export function clientAddress(event: H3Event): string {
   const s = event.node.req.socket;
-  const proxied = (globalThis as { __rudrmProxiedClients?: Map<string, string> }).__rudrmProxiedClients;
-  return proxied?.get(`${s.remoteAddress}:${s.remotePort}`) ?? s.remoteAddress ?? "?";
+  const proxied = (
+    globalThis as { __rudrmProxiedClients?: Map<string, string> }
+  ).__rudrmProxiedClients;
+  return (
+    proxied?.get(`${s.remoteAddress}:${s.remotePort}`) ?? s.remoteAddress ?? "?"
+  );
 }

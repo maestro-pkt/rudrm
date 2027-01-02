@@ -14,7 +14,10 @@ import { markTile } from "./watermark";
  * Per-clip picture limits: at most 10 pictures (all the tiles of one image count as one), at most
  * 25 MB of stored tile ciphertext.
  */
-export const CLIP_LIMITS = { maxPictures: 10, maxPictureBytes: 25 * 1024 * 1024 };
+export const CLIP_LIMITS = {
+  maxPictures: 10,
+  maxPictureBytes: 25 * 1024 * 1024,
+};
 
 /** The segment facts the clip limits need: kind, owning block (null for a plain image item), stored size. */
 interface ClipSegmentInfo {
@@ -34,10 +37,16 @@ export function assertClipFits(rows: ClipSegmentInfo[]): void {
   const pictures = new Set(tiles.map((r) => r.blockIndex ?? -1)).size;
   const bytes = tiles.reduce((sum, r) => sum + r.sizeBytes, 0);
   if (pictures > CLIP_LIMITS.maxPictures) {
-    throw createError({ statusCode: 413, statusMessage: `a clip can carry at most ${CLIP_LIMITS.maxPictures} pictures; this has ${pictures}` });
+    throw createError({
+      statusCode: 413,
+      statusMessage: `a clip can carry at most ${CLIP_LIMITS.maxPictures} pictures; this has ${pictures}`,
+    });
   }
   if (bytes > CLIP_LIMITS.maxPictureBytes) {
-    throw createError({ statusCode: 413, statusMessage: `a clip can carry at most ${CLIP_LIMITS.maxPictureBytes / 1024 / 1024} MB of pictures` });
+    throw createError({
+      statusCode: 413,
+      statusMessage: `a clip can carry at most ${CLIP_LIMITS.maxPictureBytes / 1024 / 1024} MB of pictures`,
+    });
   }
 }
 
@@ -54,13 +63,27 @@ export function assertClipFits(rows: ClipSegmentInfo[]): void {
  * @returns the watermarked tile, re-encrypted under the same DEK.
  */
 export async function watermarkClipTile(
-  seg: { wrappedDek: string; blockIndex: number | null; tileLeft: number | null; tileTop: number | null },
+  seg: {
+    wrappedDek: string;
+    blockIndex: number | null;
+    tileLeft: number | null;
+    tileTop: number | null;
+  },
   ciphertext: Buffer,
   mark: Buffer,
   label: string,
 ): Promise<Buffer> {
   const dek = await unwrapKey(seg.wrappedDek);
   const png = aesGcmDecrypt(dek, ciphertext);
-  const marked = await markTile(png, { mark, block: seg.blockIndex, left: seg.tileLeft ?? 0, top: seg.tileTop ?? 0 }, label);
+  const marked = await markTile(
+    png,
+    {
+      mark,
+      block: seg.blockIndex,
+      left: seg.tileLeft ?? 0,
+      top: seg.tileTop ?? 0,
+    },
+    label,
+  );
   return aesGcmEncrypt(dek, marked);
 }

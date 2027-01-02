@@ -174,20 +174,20 @@ cd ~/rudrm-demo/rudrm
 pwsh ./setup.ps1 -SkipCheckout
 ```
 
-| Question | Answer |
-|---|---|
-| Where do certificates come from? | **A running RUDRM PKI on this computer** |
-| Organization name | such as `RUDRM Demo` |
-| Folder of the PKI | `/home/<you>/rudrm-demo/pki` |
-| Name people will open this server by | `drm.example.com` |
-| Let those people in without an administrator? | **y** (this turns on demo enrollment) |
-| Administrator email | your address |
-| Key storage | **OpenBao** |
-| Should other computers be able to reach this server? | **y** |
-| HTTPS port | `443` |
-| Data and keys folders | the defaults |
-| OpenSearch, Prometheus | **n** unless you want them |
-| Which PCs may use Tier E? / Refuse PCs without a TPM key? | the recommended answers |
+| Question                                                  | Answer                                   |
+| --------------------------------------------------------- | ---------------------------------------- |
+| Where do certificates come from?                          | **A running RUDRM PKI on this computer** |
+| Organization name                                         | such as `RUDRM Demo`                     |
+| Folder of the PKI                                         | `/home/<you>/rudrm-demo/pki`             |
+| Name people will open this server by                      | `drm.example.com`                        |
+| Let those people in without an administrator?             | **y** (this turns on demo enrollment)    |
+| Administrator email                                       | your address                             |
+| Key storage                                               | **OpenBao**                              |
+| Should other computers be able to reach this server?      | **y**                                    |
+| HTTPS port                                                | `443`                                    |
+| Data and keys folders                                     | the defaults                             |
+| OpenSearch, Prometheus                                    | **n** unless you want them               |
+| Which PCs may use Tier E? / Refuse PCs without a TPM key? | the recommended answers                  |
 
 Setup asks you to make your administrator certificate with a link it prints. Open it, save the
 `.p12` **and the password shown with it**, import it into your browser, then press Enter.

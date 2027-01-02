@@ -15,7 +15,11 @@
  */
 import { createError, type H3Event } from "h3";
 import type { MtlsContext } from "../middleware/mtls";
-import { authenticateDevice, type AuthenticatedDevice, type DeviceSignedFields } from "./device-auth";
+import {
+  authenticateDevice,
+  type AuthenticatedDevice,
+  type DeviceSignedFields,
+} from "./device-auth";
 
 /** Both clip identities: the person's mTLS context plus the authenticated device. */
 export interface ClipCaller extends AuthenticatedDevice {
@@ -39,7 +43,10 @@ export async function authenticateClipCaller(
 ): Promise<ClipCaller> {
   const mtls = event.context.mtls as MtlsContext | undefined;
   if (!mtls || mtls.ownerType !== "user") {
-    throw createError({ statusCode: 401, statusMessage: "a user client certificate is required" });
+    throw createError({
+      statusCode: 401,
+      statusMessage: "a user client certificate is required",
+    });
   }
   return { user: mtls, ...(await authenticateDevice(fields, purpose)) };
 }

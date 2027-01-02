@@ -10,15 +10,15 @@ Convention: **Observed** = seen on a page or snippet fetched 2026-12-18. **Infer
 
 ## At a Glance
 
-| Item | Observed |
-|---|---|
-| Category | Data security platform ("Data Security Intelligence", ARMOR) with EDRM module |
-| HQ / size | Milpitas, CA per third-party sources; headcount estimates conflict (279-493), unverified |
-| Funding | $27M Series C, May 2022; total reported about $45-46M (sources differ) |
-| Pricing | Not public; "Contact Sales"; EDRM tiers Essential / Enterprise / Elite |
-| Deployment | Cloud, on-premises, air-gapped (EDRM page) |
+| Item           | Observed                                                                                                 |
+| -------------- | -------------------------------------------------------------------------------------------------------- |
+| Category       | Data security platform ("Data Security Intelligence", ARMOR) with EDRM module                            |
+| HQ / size      | Milpitas, CA per third-party sources; headcount estimates conflict (279-493), unverified                 |
+| Funding        | $27M Series C, May 2022; total reported about $45-46M (sources differ)                                   |
+| Pricing        | Not public; "Contact Sales"; EDRM tiers Essential / Enterprise / Elite                                   |
+| Deployment     | Cloud, on-premises, air-gapped (EDRM page)                                                               |
 | Review ratings | Search snippets only: Gartner Peer Insights 4.6 (72 reviews); G2 4.6 (15 reviews). Not verified on pages |
-| SEO | unavailable (no SEO data source connected) |
+| SEO            | unavailable (no SEO data source connected)                                                               |
 
 ## Positioning & Messaging
 
@@ -27,25 +27,25 @@ Convention: **Observed** = seen on a page or snippet fetched 2026-12-18. **Infer
 
 ## Product & Features
 
-| Question | Observed | Source |
-|---|---|---|
-| Post-quantum claims | PQC readiness page names ML-KEM, ML-DSA, SLH-DSA as a commitment ("committed to adopting algorithms standardized by NIST"). Shipped per page: AES-256 for files, keys stored and served separately. Favors hybrid schemes (not stated as deployed). Review of crypto use "underway". Roadmap section has no milestones or dates. Pricing page: AES 256-bit and RSA 2048-bit. | /platform/pqc-readiness/, /pricing/ |
-| Self-hosting / on-prem | "in the cloud, on-premises, and even in air gapped environments" | /platform/edrm/ |
-| Key ownership (BYOK/HSM) | Not observed on pages checked (EDRM page, pricing, PQC page, one web search). Keys "stored and served separately from protected files". Not evidence of absence. | - |
-| Post-open controls | Dynamic watermark (username, date, time); restrict screenshot, printing, copying text; instant remote revoke; geo-fencing (pricing page); audit | /platform/edrm/, /pricing/ |
-| Office / PDF / images | Word, Excel, PowerPoint in M365 observed. PDF and image formats: not observed on EDRM, pricing or homepage pages | /platform/edrm/ |
-| Browser viewing without install | "in-browser or native applications" (no detail on what is installed) | /platform/edrm/ |
-| Integrations | M365, SharePoint, file servers, Broadcom/Symantec, Forcepoint, Skyhigh, Spirion, IdP/SSO, SIEM | homepage |
+| Question                        | Observed                                                                                                                                                                                                                                                                                                                                                                     | Source                              |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| Post-quantum claims             | PQC readiness page names ML-KEM, ML-DSA, SLH-DSA as a commitment ("committed to adopting algorithms standardized by NIST"). Shipped per page: AES-256 for files, keys stored and served separately. Favors hybrid schemes (not stated as deployed). Review of crypto use "underway". Roadmap section has no milestones or dates. Pricing page: AES 256-bit and RSA 2048-bit. | /platform/pqc-readiness/, /pricing/ |
+| Self-hosting / on-prem          | "in the cloud, on-premises, and even in air gapped environments"                                                                                                                                                                                                                                                                                                             | /platform/edrm/                     |
+| Key ownership (BYOK/HSM)        | Not observed on pages checked (EDRM page, pricing, PQC page, one web search). Keys "stored and served separately from protected files". Not evidence of absence.                                                                                                                                                                                                             | -                                   |
+| Post-open controls              | Dynamic watermark (username, date, time); restrict screenshot, printing, copying text; instant remote revoke; geo-fencing (pricing page); audit                                                                                                                                                                                                                              | /platform/edrm/, /pricing/          |
+| Office / PDF / images           | Word, Excel, PowerPoint in M365 observed. PDF and image formats: not observed on EDRM, pricing or homepage pages                                                                                                                                                                                                                                                             | /platform/edrm/                     |
+| Browser viewing without install | "in-browser or native applications" (no detail on what is installed)                                                                                                                                                                                                                                                                                                         | /platform/edrm/                     |
+| Integrations                    | M365, SharePoint, file servers, Broadcom/Symantec, Forcepoint, Skyhigh, Spirion, IdP/SSO, SIEM                                                                                                                                                                                                                                                                               | homepage                            |
 
 **Not checked:** docs.seclore.com, EDRM Evaluation Checklist PDF (fetch exceeded size limit), changelog.
 
 ## Pricing
 
-| Plan | Price | Notes |
-|---|---|---|
-| EDRM Essential / Enterprise / Elite | Not public | Contact Sales; feature split not captured |
-| Packages: protection, discovery and classification, analytics | Not public | Contact Sales |
-| Support | Not public | Standard and Platinum business support listed |
+| Plan                                                          | Price      | Notes                                         |
+| ------------------------------------------------------------- | ---------- | --------------------------------------------- |
+| EDRM Essential / Enterprise / Elite                           | Not public | Contact Sales; feature split not captured     |
+| Packages: protection, discovery and classification, analytics | Not public | Contact Sales                                 |
+| Support                                                       | Not public | Standard and Platinum business support listed |
 
 ## Customers & Social Proof
 
@@ -60,12 +60,14 @@ Traffic, domain rank, backlinks, keywords: unavailable (no SEO data source conne
 ## Strengths & Weaknesses
 
 **Strengths**
+
 - Breadth: classification, DSPM and EDRM in one platform (homepage).
 - Deployment range including air-gapped (EDRM page).
 - Real named customers and case studies; 4.6 averages in snippets across Gartner/G2.
 - Published PQC page naming the NIST algorithms, so it is further along in messaging than silence.
 
 **Weaknesses (as observed)**
+
 - PQC is stated as a commitment with no dates or shipped components on the page; shipped crypto cited is AES-256 and RSA 2048 (PQC page, pricing page).
 - Pricing not public; trial/self-serve not observed.
 - Closed source (not observed to be otherwise; repository not found in checks).

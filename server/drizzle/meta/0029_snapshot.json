@@ -91,12 +91,8 @@
           "name": "annotation_layers_content_id_content_id_fk",
           "tableFrom": "annotation_layers",
           "tableTo": "content",
-          "columnsFrom": [
-            "content_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["content_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -104,12 +100,8 @@
           "name": "annotation_layers_user_id_users_id_fk",
           "tableFrom": "annotation_layers",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -169,12 +161,8 @@
           "name": "annotations_layer_id_annotation_layers_id_fk",
           "tableFrom": "annotations",
           "tableTo": "annotation_layers",
-          "columnsFrom": [
-            "layer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["layer_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -182,10 +170,7 @@
       "compositePrimaryKeys": {
         "annotations_layer_id_id_pk": {
           "name": "annotations_layer_id_id_pk",
-          "columns": [
-            "layer_id",
-            "id"
-          ]
+          "columns": ["layer_id", "id"]
         }
       },
       "uniqueConstraints": {},
@@ -254,12 +239,8 @@
           "name": "audit_log_actor_user_id_users_id_fk",
           "tableFrom": "audit_log",
           "tableTo": "users",
-          "columnsFrom": [
-            "actor_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["actor_user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -267,12 +248,8 @@
           "name": "audit_log_content_id_content_id_fk",
           "tableFrom": "audit_log",
           "tableTo": "content",
-          "columnsFrom": [
-            "content_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["content_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -561,12 +538,8 @@
           "name": "clip_grants_content_id_content_id_fk",
           "tableFrom": "clip_grants",
           "tableTo": "content",
-          "columnsFrom": [
-            "content_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["content_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -574,12 +547,8 @@
           "name": "clip_grants_user_id_users_id_fk",
           "tableFrom": "clip_grants",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -587,12 +556,8 @@
           "name": "clip_grants_redeemed_by_device_id_devices_id_fk",
           "tableFrom": "clip_grants",
           "tableTo": "devices",
-          "columnsFrom": [
-            "redeemed_by_device_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["redeemed_by_device_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -600,12 +565,8 @@
           "name": "clip_grants_license_id_licenses_id_fk",
           "tableFrom": "clip_grants",
           "tableTo": "licenses",
-          "columnsFrom": [
-            "license_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["license_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -739,12 +700,8 @@
           "name": "content_created_by_users_id_fk",
           "tableFrom": "content",
           "tableTo": "users",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["created_by"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -840,12 +797,8 @@
           "name": "content_recipients_content_id_content_id_fk",
           "tableFrom": "content_recipients",
           "tableTo": "content",
-          "columnsFrom": [
-            "content_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["content_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -853,12 +806,8 @@
           "name": "content_recipients_user_id_users_id_fk",
           "tableFrom": "content_recipients",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -866,12 +815,8 @@
           "name": "content_recipients_addressed_by_users_id_fk",
           "tableFrom": "content_recipients",
           "tableTo": "users",
-          "columnsFrom": [
-            "addressed_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["addressed_by"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1018,12 +963,8 @@
           "name": "device_enrollments_device_id_devices_id_fk",
           "tableFrom": "device_enrollments",
           "tableTo": "devices",
-          "columnsFrom": [
-            "device_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["device_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1031,12 +972,8 @@
           "name": "device_enrollments_decided_by_users_id_fk",
           "tableFrom": "device_enrollments",
           "tableTo": "users",
-          "columnsFrom": [
-            "decided_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["decided_by"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1196,12 +1133,8 @@
           "name": "devices_approved_by_users_id_fk",
           "tableFrom": "devices",
           "tableTo": "users",
-          "columnsFrom": [
-            "approved_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["approved_by"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1267,12 +1200,8 @@
           "name": "draft_comments_draft_id_drafts_id_fk",
           "tableFrom": "draft_comments",
           "tableTo": "drafts",
-          "columnsFrom": [
-            "draft_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["draft_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1280,12 +1209,8 @@
           "name": "draft_comments_user_id_users_id_fk",
           "tableFrom": "draft_comments",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1319,12 +1244,8 @@
           "name": "draft_members_draft_id_drafts_id_fk",
           "tableFrom": "draft_members",
           "tableTo": "drafts",
-          "columnsFrom": [
-            "draft_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["draft_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -1332,12 +1253,8 @@
           "name": "draft_members_user_id_users_id_fk",
           "tableFrom": "draft_members",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1345,10 +1262,7 @@
       "compositePrimaryKeys": {
         "draft_members_draft_id_user_id_pk": {
           "name": "draft_members_draft_id_user_id_pk",
-          "columns": [
-            "draft_id",
-            "user_id"
-          ]
+          "columns": ["draft_id", "user_id"]
         }
       },
       "uniqueConstraints": {},
@@ -1412,12 +1326,8 @@
           "name": "drafts_owner_id_users_id_fk",
           "tableFrom": "drafts",
           "tableTo": "users",
-          "columnsFrom": [
-            "owner_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["owner_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1533,12 +1443,8 @@
           "name": "extension_requests_content_id_content_id_fk",
           "tableFrom": "extension_requests",
           "tableTo": "content",
-          "columnsFrom": [
-            "content_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["content_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1546,12 +1452,8 @@
           "name": "extension_requests_requested_by_users_id_fk",
           "tableFrom": "extension_requests",
           "tableTo": "users",
-          "columnsFrom": [
-            "requested_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["requested_by"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1559,12 +1461,8 @@
           "name": "extension_requests_share_id_shares_id_fk",
           "tableFrom": "extension_requests",
           "tableTo": "shares",
-          "columnsFrom": [
-            "share_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["share_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1572,12 +1470,8 @@
           "name": "extension_requests_decided_by_users_id_fk",
           "tableFrom": "extension_requests",
           "tableTo": "users",
-          "columnsFrom": [
-            "decided_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["decided_by"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1650,12 +1544,8 @@
           "name": "leases_license_id_licenses_id_fk",
           "tableFrom": "leases",
           "tableTo": "licenses",
-          "columnsFrom": [
-            "license_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["license_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1746,12 +1636,8 @@
           "name": "licenses_content_id_content_id_fk",
           "tableFrom": "licenses",
           "tableTo": "content",
-          "columnsFrom": [
-            "content_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["content_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1759,12 +1645,8 @@
           "name": "licenses_user_id_users_id_fk",
           "tableFrom": "licenses",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1772,12 +1654,8 @@
           "name": "licenses_attested_device_id_devices_id_fk",
           "tableFrom": "licenses",
           "tableTo": "devices",
-          "columnsFrom": [
-            "attested_device_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["attested_device_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1897,12 +1775,8 @@
           "name": "policies_content_id_content_id_fk",
           "tableFrom": "policies",
           "tableTo": "content",
-          "columnsFrom": [
-            "content_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["content_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -2018,12 +1892,8 @@
           "name": "print_requests_content_id_content_id_fk",
           "tableFrom": "print_requests",
           "tableTo": "content",
-          "columnsFrom": [
-            "content_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["content_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2031,12 +1901,8 @@
           "name": "print_requests_requested_by_users_id_fk",
           "tableFrom": "print_requests",
           "tableTo": "users",
-          "columnsFrom": [
-            "requested_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["requested_by"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2044,12 +1910,8 @@
           "name": "print_requests_decided_by_users_id_fk",
           "tableFrom": "print_requests",
           "tableTo": "users",
-          "columnsFrom": [
-            "decided_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["decided_by"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -2110,12 +1972,8 @@
           "name": "revocations_revoked_by_users_id_fk",
           "tableFrom": "revocations",
           "tableTo": "users",
-          "columnsFrom": [
-            "revoked_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["revoked_by"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -2240,12 +2098,8 @@
           "name": "segments_content_id_content_id_fk",
           "tableFrom": "segments",
           "tableTo": "content",
-          "columnsFrom": [
-            "content_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["content_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -2343,12 +2197,8 @@
           "name": "shares_content_id_content_id_fk",
           "tableFrom": "shares",
           "tableTo": "content",
-          "columnsFrom": [
-            "content_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["content_id"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2356,12 +2206,8 @@
           "name": "shares_shared_by_users_id_fk",
           "tableFrom": "shares",
           "tableTo": "users",
-          "columnsFrom": [
-            "shared_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["shared_by"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2369,12 +2215,8 @@
           "name": "shares_shared_to_users_id_fk",
           "tableFrom": "shares",
           "tableTo": "users",
-          "columnsFrom": [
-            "shared_to"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["shared_to"],
+          "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -2500,155 +2342,87 @@
     "public.cert_hierarchy": {
       "name": "cert_hierarchy",
       "schema": "public",
-      "values": [
-        "classical",
-        "pq"
-      ]
+      "values": ["classical", "pq"]
     },
     "public.cert_owner_type": {
       "name": "cert_owner_type",
       "schema": "public",
-      "values": [
-        "user",
-        "device"
-      ]
+      "values": ["user", "device"]
     },
     "public.content_status": {
       "name": "content_status",
       "schema": "public",
-      "values": [
-        "draft",
-        "active",
-        "revoked"
-      ]
+      "values": ["draft", "active", "revoked"]
     },
     "public.content_type": {
       "name": "content_type",
       "schema": "public",
-      "values": [
-        "text",
-        "image",
-        "document"
-      ]
+      "values": ["text", "image", "document"]
     },
     "public.device_method": {
       "name": "device_method",
       "schema": "public",
-      "values": [
-        "machine_cert",
-        "approval",
-        "seed",
-        "tpm"
-      ]
+      "values": ["machine_cert", "approval", "seed", "tpm"]
     },
     "public.device_status": {
       "name": "device_status",
       "schema": "public",
-      "values": [
-        "active",
-        "revoked"
-      ]
+      "values": ["active", "revoked"]
     },
     "public.enrollment_status": {
       "name": "enrollment_status",
       "schema": "public",
-      "values": [
-        "pending",
-        "approved",
-        "rejected"
-      ]
+      "values": ["pending", "approved", "rejected"]
     },
     "public.extension_kind": {
       "name": "extension_kind",
       "schema": "public",
-      "values": [
-        "recipient",
-        "share"
-      ]
+      "values": ["recipient", "share"]
     },
     "public.extension_status": {
       "name": "extension_status",
       "schema": "public",
-      "values": [
-        "pending",
-        "approved",
-        "declined",
-        "ended"
-      ]
+      "values": ["pending", "approved", "declined", "ended"]
     },
     "public.hardware_status": {
       "name": "hardware_status",
       "schema": "public",
-      "values": [
-        "unverified",
-        "verified",
-        "exempt"
-      ]
+      "values": ["unverified", "verified", "exempt"]
     },
     "public.print_status": {
       "name": "print_status",
       "schema": "public",
-      "values": [
-        "pending",
-        "approved",
-        "declined",
-        "used"
-      ]
+      "values": ["pending", "approved", "declined", "used"]
     },
     "public.range_kind": {
       "name": "range_kind",
       "schema": "public",
-      "values": [
-        "whole",
-        "range"
-      ]
+      "values": ["whole", "range"]
     },
     "public.revocation_target": {
       "name": "revocation_target",
       "schema": "public",
-      "values": [
-        "cert",
-        "license",
-        "lease",
-        "share",
-        "device",
-        "clip_grant"
-      ]
+      "values": ["cert", "license", "lease", "share", "device", "clip_grant"]
     },
     "public.segment_kind": {
       "name": "segment_kind",
       "schema": "public",
-      "values": [
-        "text_paragraph",
-        "image_tile",
-        "rich_text",
-        "page_text"
-      ]
+      "values": ["text_paragraph", "image_tile", "rich_text", "page_text"]
     },
     "public.target_app": {
       "name": "target_app",
       "schema": "public",
-      "values": [
-        "word",
-        "ppt",
-        "outlook"
-      ]
+      "values": ["word", "ppt", "outlook"]
     },
     "public.tier": {
       "name": "tier",
       "schema": "public",
-      "values": [
-        "E",
-        "D"
-      ]
+      "values": ["E", "D"]
     },
     "public.user_status": {
       "name": "user_status",
       "schema": "public",
-      "values": [
-        "active",
-        "disabled"
-      ]
+      "values": ["active", "disabled"]
     }
   },
   "schemas": {},

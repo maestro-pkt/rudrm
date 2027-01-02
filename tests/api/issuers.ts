@@ -43,17 +43,42 @@ const put = (name: string, content: string) => {
 export async function addIssuers() {
   const work = mkdtempSync(join(tmpdir(), "rudrm-issuers-"));
   const pki = issuerPki(work);
-  const saved = new Map(["generations.json", "ca-bundle.pem"].map((f) => [f, readFileSync(join(trust, f), "utf8")]));
+  const saved = new Map(
+    ["generations.json", "ca-bundle.pem"].map((f) => [
+      f,
+      readFileSync(join(trust, f), "utf8"),
+    ]),
+  );
   // The test PKI's own entries stay, so the sample people keep working.
   const base = JSON.parse(saved.get("generations.json")!).generations;
   /** Copies a file that openssl made into the trust directory. */
-  const publish = (name: string) => put(name, readFileSync(pki.at(name), "utf8"));
+  const publish = (name: string) =>
+    put(name, readFileSync(pki.at(name), "utf8"));
   /** Makes the extra CAs listed exactly these. Each is issuing, unless written `id:state`. */
   const list = (...entries: string[]) => {
     const ids = entries.map((entry) => entry.split(":")[0]!);
-    put("ca-bundle.pem", [...ids, "root"].map((id) => readFileSync(pki.at(`${id}.crt`), "utf8")).join("") + saved.get("ca-bundle.pem"));
-    put("generations.json", JSON.stringify({ root: "root.crt", generations: [...base, ...ids.map((id, i) => ({ id, role: id === "services" ? "services" : "users",
-      state: entries[i]!.split(":")[1] ?? "issuing", certificate: `${id}.crt`, crl: `${id}.crl` }))] }));
+    put(
+      "ca-bundle.pem",
+      [...ids, "root"]
+        .map((id) => readFileSync(pki.at(`${id}.crt`), "utf8"))
+        .join("") + saved.get("ca-bundle.pem"),
+    );
+    put(
+      "generations.json",
+      JSON.stringify({
+        root: "root.crt",
+        generations: [
+          ...base,
+          ...ids.map((id, i) => ({
+            id,
+            role: id === "services" ? "services" : "users",
+            state: entries[i]!.split(":")[1] ?? "issuing",
+            certificate: `${id}.crt`,
+            crl: `${id}.crl`,
+          })),
+        ],
+      }),
+    );
   };
   for (const id of IDS) {
     publish(`${id}.crt`);
@@ -64,9 +89,13 @@ export async function addIssuers() {
   await new Promise((r) => setTimeout(r, 3000));
   /** See addIssuers(). */
   const restore = () => {
-    psql(`delete from certs where issuer in (${IDS.map((id) => `'${id}'`).join(", ")})`);
+    psql(
+      `delete from certs where issuer in (${IDS.map((id) => `'${id}'`).join(", ")})`,
+    );
     for (const [name, content] of saved) put(name, content);
-    for (const id of IDS) for (const ext of ["crt", "crl"]) rmSync(join(trust, `${id}.${ext}`), { force: true });
+    for (const id of IDS)
+      for (const ext of ["crt", "crl"])
+        rmSync(join(trust, `${id}.${ext}`), { force: true });
     rmSync(work, { recursive: true, force: true });
   };
   return { pki, publish, list, restore };

@@ -20,19 +20,42 @@ import type { UserContext } from "./auth.ts";
  * @returns the lease row, its license row, and the lease's segment ids.
  * @throws 404 unknown lease, 403 someone else's, 401 ended or revoked.
  */
-export async function requireLiveLease(caller: UserContext, leaseId: string, graceMs = 0) {
-  const [lease] = await db.select().from(leases).where(eq(leases.id, leaseId)).limit(1);
-  if (!lease) throw createError({ statusCode: 404, statusMessage: "lease not found" });
-  const [license] = await db.select().from(licenses).where(eq(licenses.id, lease.licenseId)).limit(1);
+export async function requireLiveLease(
+  caller: UserContext,
+  leaseId: string,
+  graceMs = 0,
+) {
+  const [lease] = await db
+    .select()
+    .from(leases)
+    .where(eq(leases.id, leaseId))
+    .limit(1);
+  if (!lease)
+    throw createError({ statusCode: 404, statusMessage: "lease not found" });
+  const [license] = await db
+    .select()
+    .from(licenses)
+    .where(eq(licenses.id, lease.licenseId))
+    .limit(1);
   // Same channel binding as /api/lease: its key material was encapsulated for a specific cert.
-  if (license && (license.userId !== caller.userId || license.certFingerprint !== caller.fingerprint)) {
-    throw createError({ statusCode: 403, statusMessage: "lease does not belong to you" });
+  if (
+    license &&
+    (license.userId !== caller.userId ||
+      license.certFingerprint !== caller.fingerprint)
+  ) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: "lease does not belong to you",
+    });
   }
   const now = Date.now();
   /** Whether this end has passed, grace included; false when there is none. */
   const over = (end: Date | null) => !!end && now > end.getTime() + graceMs;
-  if (over(lease.revokedAt)) throw createError({ statusCode: 401, statusMessage: "lease revoked" });
-  if (over(lease.expiresAt)) throw createError({ statusCode: 401, statusMessage: "lease expired" });
-  if (!license || over(license.revokedAt)) throw createError({ statusCode: 401, statusMessage: "license revoked" });
+  if (over(lease.revokedAt))
+    throw createError({ statusCode: 401, statusMessage: "lease revoked" });
+  if (over(lease.expiresAt))
+    throw createError({ statusCode: 401, statusMessage: "lease expired" });
+  if (!license || over(license.revokedAt))
+    throw createError({ statusCode: 401, statusMessage: "license revoked" });
   return { lease, license, segmentIds: lease.segmentIds as string[] };
 }

@@ -40,7 +40,7 @@ without admin rights can use to enrolla device.
 | Option                                    | For                  | Against                                                               |
 | ----------------------------------------- | -------------------- | --------------------------------------------------------------------- |
 | Machine certificate (**chosen**, primary) | No secret, no clicks | Needs AD CS or Intune certificates, and the server must trust that CA |
-| Enrollment token in the MSI command line   | Works anywhere       | A leaked token enrolls any machine. Rejected                           |
+| Enrollment token in the MSI command line  | Works anywhere       | A leaked token enrolls any machine. Rejected                          |
 | Approval queue (**chosen**, fallback)     | Simple, no secret    | A person has to approve; names can be faked                           |
 
 **What the server keeps for a device**

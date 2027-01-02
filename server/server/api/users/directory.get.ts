@@ -24,13 +24,27 @@ import { hasUsableCert } from "../../utils/recipients";
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
   if (!mtls || mtls.ownerType !== "user") {
-    throw createError({ statusCode: 401, statusMessage: "a user client certificate is required" });
+    throw createError({
+      statusCode: 401,
+      statusMessage: "a user client certificate is required",
+    });
   }
 
   const rows = await db
-    .select({ id: users.id, email: users.email, displayName: users.displayName, userNumber: users.userNumber })
+    .select({
+      id: users.id,
+      email: users.email,
+      displayName: users.displayName,
+      userNumber: users.userNumber,
+    })
     .from(users)
-    .where(and(eq(users.canReceive, true), eq(users.status, "active"), ne(users.id, mtls.userId)));
+    .where(
+      and(
+        eq(users.canReceive, true),
+        eq(users.status, "active"),
+        ne(users.id, mtls.userId),
+      ),
+    );
 
   // Only people who could sign in to open it (recipients.ts).
   const usable = await Promise.all(rows.map((r) => hasUsableCert(r.id)));

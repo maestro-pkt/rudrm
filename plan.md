@@ -14,19 +14,19 @@
 
 ## Where the sections agents cite now live
 
-| Plan section | Live home |
-|---|---|
-| §1 architecture | `site/guide/architecture.md`, `site/guide/message-flows.md` |
-| §2 crypto | `site/guide/crypto.md`, `CLAUDE.md` "Crypto algorithm map" |
-| §3 licenses / leases / revocation | `CLAUDE.md` "Licenses + leases" |
-| §5 Tier D viewer | `CLAUDE.md` "Tier D viewer" |
-| §6 Tier E / agent | `CLAUDE.md` "Tier E device attestation" |
-| §7 Office clips | `CLAUDE.md` "Clip grants + Office add-in" |
-| §8 sharing / audit | `CLAUDE.md` "Sharing & audit" |
-| §9 PKI | `site/install/pki.md` |
-| §10 backend / mTLS | `CLAUDE.md` "mTLS enforcement" (rationale also in `server/server.mjs`) |
-| §12 milestones | `CLAUDE.md` "Build order" (historical) |
-| §13 verification | `site/verify/test-plan.md` |
+| Plan section                      | Live home                                                              |
+| --------------------------------- | ---------------------------------------------------------------------- |
+| §1 architecture                   | `site/guide/architecture.md`, `site/guide/message-flows.md`            |
+| §2 crypto                         | `site/guide/crypto.md`, `CLAUDE.md` "Crypto algorithm map"             |
+| §3 licenses / leases / revocation | `CLAUDE.md` "Licenses + leases"                                        |
+| §5 Tier D viewer                  | `CLAUDE.md` "Tier D viewer"                                            |
+| §6 Tier E / agent                 | `CLAUDE.md` "Tier E device attestation"                                |
+| §7 Office clips                   | `CLAUDE.md` "Clip grants + Office add-in"                              |
+| §8 sharing / audit                | `CLAUDE.md` "Sharing & audit"                                          |
+| §9 PKI                            | `site/install/pki.md`                                                  |
+| §10 backend / mTLS                | `CLAUDE.md` "mTLS enforcement" (rationale also in `server/server.mjs`) |
+| §12 milestones                    | `CLAUDE.md` "Build order" (historical)                                 |
+| §13 verification                  | `site/verify/test-plan.md`                                             |
 
 Unbuilt design items the original plan proposed (forensic watermark, custom context
 menu, `DRM-Clip` clipboard format, capture-tool watch, enforced offline grace) remain

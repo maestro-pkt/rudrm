@@ -3,10 +3,7 @@
   "name": "RUDRM Tier E Helper",
   "version": "1.1.0",
   "description": "Opens RUDRM Tier E items in the protected viewer (rudrm-agent). Works only on the RUDRM server your organization configures.",
-  "permissions": [
-    "nativeMessaging",
-    "storage"
-  ],
+  "permissions": ["nativeMessaging", "storage"],
   "background": {
     "service_worker": "background.js"
   },
@@ -15,12 +12,8 @@
   },
   "content_scripts": [
     {
-      "matches": [
-        "https://*/viewer/*"
-      ],
-      "js": [
-        "content-bridge.js"
-      ],
+      "matches": ["https://*/viewer/*"],
+      "js": ["content-bridge.js"],
       "run_at": "document_start"
     }
   ],

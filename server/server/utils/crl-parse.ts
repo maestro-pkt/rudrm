@@ -35,8 +35,15 @@ export type DecodedCrl = {
 };
 
 // The DER tags a CRL uses. EXPLICIT_0 wraps the version in a certificate and the extensions in a CRL.
-const INTEGER = 0x02, BIT_STRING = 0x03, OCTET_STRING = 0x04, OID = 0x06, SEQUENCE = 0x30;
-const BOOLEAN = 0x01, UTC_TIME = 0x17, GENERALIZED_TIME = 0x18, EXPLICIT_0 = 0xa0;
+const INTEGER = 0x02,
+  BIT_STRING = 0x03,
+  OCTET_STRING = 0x04,
+  OID = 0x06,
+  SEQUENCE = 0x30;
+const BOOLEAN = 0x01,
+  UTC_TIME = 0x17,
+  GENERALIZED_TIME = 0x18,
+  EXPLICIT_0 = 0xa0;
 /** The cRLNumber extension, 2.5.29.20. */
 const CRL_NUMBER = "551d14";
 
@@ -94,7 +101,8 @@ class Reader {
     const { der, at, end } = this;
     if (at + 2 > end) bad("it ends too early");
     const tag = der[at]!;
-    if (tags.length && !tags.includes(tag)) bad(`unexpected tag 0x${tag.toString(16)} at byte ${at}`);
+    if (tags.length && !tags.includes(tag))
+      bad(`unexpected tag 0x${tag.toString(16)} at byte ${at}`);
     // Low five bits all set means that the tag number follows in more bytes. Nothing in X.509 needs it.
     if ((tag & 0x1f) === 0x1f) bad("multi-byte tag");
     let start = at + 2;
@@ -102,13 +110,15 @@ class Reader {
     if (length & 0x80) {
       // Long form: the low bits count the length bytes. Zero of them is BER's indefinite length.
       const bytes = length & 0x7f;
-      if (bytes < 1 || bytes > 4 || start + bytes > end) bad(`bad length at byte ${at}`);
+      if (bytes < 1 || bytes > 4 || start + bytes > end)
+        bad(`bad length at byte ${at}`);
       length = der.readUIntBE(start, bytes);
       // DER has one way to write a length: the shortest.
       if (length < 0x80 || der[start] === 0) bad(`bad length at byte ${at}`);
       start += bytes;
     }
-    if (start + length > end) bad(`the value at byte ${at} runs past its container`);
+    if (start + length > end)
+      bad(`the value at byte ${at} runs past its container`);
     this.at = start + length;
     return { tag, at, start, end: this.at };
   }
@@ -132,7 +142,8 @@ class Reader {
 }
 
 /** A value's content, without its tag and length. */
-const content = (der: Buffer, value: Value) => der.subarray(value.start, value.end);
+const content = (der: Buffer, value: Value) =>
+  der.subarray(value.start, value.end);
 /** A value with its tag and length. */
 const whole = (der: Buffer, value: Value) => der.subarray(value.at, value.end);
 
@@ -145,7 +156,11 @@ function integer(der: Buffer, value: Value): bigint {
   const bytes = content(der, value);
   if (!bytes.length) bad("empty integer");
   // DER allows a leading 00 or ff only where the sign bit would otherwise be wrong.
-  if (bytes.length > 1 && ((bytes[0] === 0 && bytes[1]! < 0x80) || (bytes[0] === 0xff && bytes[1]! >= 0x80))) {
+  if (
+    bytes.length > 1 &&
+    ((bytes[0] === 0 && bytes[1]! < 0x80) ||
+      (bytes[0] === 0xff && bytes[1]! >= 0x80))
+  ) {
     bad("padded integer");
   }
   return BigInt.asIntN(bytes.length * 8, BigInt(`0x${bytes.toString("hex")}`));
@@ -170,9 +185,15 @@ function serial(der: Buffer, value: Value): string {
  */
 function time(der: Buffer, value: Value): number {
   const text = content(der, value).toString("latin1");
-  const parts = (value.tag === UTC_TIME ? /^(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)Z$/ : /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)Z$/).exec(text);
+  const parts = (
+    value.tag === UTC_TIME
+      ? /^(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)Z$/
+      : /^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)Z$/
+  ).exec(text);
   if (!parts) return bad("bad date");
-  const [year, month, day, hour, minute, second] = parts.slice(1).map(Number) as [number, number, number, number, number, number];
+  const [year, month, day, hour, minute, second] = parts
+    .slice(1)
+    .map(Number) as [number, number, number, number, number, number];
   // A UTCTime has two year digits: 50 to 99 are 19xx (RFC 5280 section 4.1.2.5.1).
   const full = value.tag === UTC_TIME ? year + (year < 50 ? 2000 : 1900) : year;
   const ms = Date.UTC(full, month - 1, day, hour, minute, second);
@@ -224,12 +245,16 @@ export function decodeCrl(file: Buffer): DecodedCrl {
 
   // TBSCertList, field by field. The version (1 means v2) is absent from a v1 list.
   const body = new Reader(der, tbs.start, tbs.end);
-  if (body.is(INTEGER) && integer(der, body.next()) !== 1n) bad("unknown version");
+  if (body.is(INTEGER) && integer(der, body.next()) !== 1n)
+    bad("unknown version");
   // The algorithm is stated inside the signed part too, so that it can't be swapped.
-  if (!whole(der, body.next(SEQUENCE)).equals(whole(der, algorithm))) bad("two different signature algorithms");
+  if (!whole(der, body.next(SEQUENCE)).equals(whole(der, algorithm)))
+    bad("two different signature algorithms");
   const issuer = whole(der, body.next(SEQUENCE));
   time(der, body.next(UTC_TIME, GENERALIZED_TIME)); // thisUpdate
-  const nextUpdate = body.is(UTC_TIME, GENERALIZED_TIME) ? time(der, body.next()) : undefined;
+  const nextUpdate = body.is(UTC_TIME, GENERALIZED_TIME)
+    ? time(der, body.next())
+    : undefined;
 
   const serials = new Set<string>();
   // Absent when nothing is revoked, though some CAs write an empty one.
@@ -265,9 +290,16 @@ export function decodeCrl(file: Buffer): DecodedCrl {
   body.done();
 
   return {
-    der, serials, crlNumber, nextUpdate, issuer,
+    der,
+    serials,
+    crlNumber,
+    nextUpdate,
+    issuer,
     tbs: whole(der, tbs),
-    algorithm: content(der, new Reader(der, algorithm.start, algorithm.end).next(OID)).toString("hex"),
+    algorithm: content(
+      der,
+      new Reader(der, algorithm.start, algorithm.end).next(OID),
+    ).toString("hex"),
     signature: signature.subarray(1),
   };
 }
@@ -302,7 +334,10 @@ function comparable(der: Buffer): unknown[] {
     const bytes = content(der, value);
     // 0x20 marks a value made of other values; 0x0c, 0x13 and 0x16 are UTF8, Printable and IA5 strings.
     if (value.tag & 0x20) out.push([value.tag, comparable(bytes)]);
-    else if ([0x0c, 0x13, 0x16].includes(value.tag)) out.push(bytes.toString("utf8").trim().replace(/\s+/g, " ").toLowerCase());
+    else if ([0x0c, 0x13, 0x16].includes(value.tag))
+      out.push(
+        bytes.toString("utf8").trim().replace(/\s+/g, " ").toLowerCase(),
+      );
     else out.push([value.tag, bytes.toString("hex")]);
   }
   return out;
@@ -328,13 +363,21 @@ function subjectOf(certificate: X509Certificate): Buffer {
  * @param crl - from decodeCrl().
  * @param ca - the CA that should have issued it.
  */
-export function signedBy(crl: DecodedCrl, ca: X509Certificate): boolean | undefined {
+export function signedBy(
+  crl: DecodedCrl,
+  ca: X509Certificate,
+): boolean | undefined {
   // The OID comes from an unverified file, so it must not find anything on Object.prototype.
-  const known = Object.hasOwn(ALGORITHMS, crl.algorithm) ? ALGORITHMS[crl.algorithm] : undefined;
+  const known = Object.hasOwn(ALGORITHMS, crl.algorithm)
+    ? ALGORITHMS[crl.algorithm]
+    : undefined;
   if (!known) return undefined;
   const [keyType, hash] = known;
   // The signature first, so that only names the CA wrote are looked into.
-  return ca.publicKey.asymmetricKeyType === keyType
-    && verify(hash, crl.tbs, ca.publicKey, crl.signature)
-    && JSON.stringify(comparable(crl.issuer)) === JSON.stringify(comparable(subjectOf(ca)));
+  return (
+    ca.publicKey.asymmetricKeyType === keyType &&
+    verify(hash, crl.tbs, ca.publicKey, crl.signature) &&
+    JSON.stringify(comparable(crl.issuer)) ===
+      JSON.stringify(comparable(subjectOf(ca)))
+  );
 }

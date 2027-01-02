@@ -3,9 +3,14 @@
  * utils/new-version: which segments survive a replacement, and where a paragraph range moves to.
  */
 import { describe, expect, it } from "vitest";
-import { matchSegments, movedRange, segmentKey } from "../../server/server/utils/new-version";
+import {
+  matchSegments,
+  movedRange,
+  segmentKey,
+} from "../../server/server/utils/new-version";
 
-const match = (before: string, after: string) => matchSegments([...before], [...after]);
+const match = (before: string, after: string) =>
+  matchSegments([...before], [...after]);
 
 describe("matching segments", () => {
   it("keeps what is unchanged through inserts, deletes and edits", () => {
@@ -24,15 +29,32 @@ describe("matching segments", () => {
   });
 
   it("tells segments apart by kind, tile and bytes", () => {
-    const a = segmentKey("image_tile", Buffer.from("p"), { left: 0, top: 0, width: 1, height: 1 });
-    expect(a).not.toBe(segmentKey("image_tile", Buffer.from("p"), { left: 1, top: 0, width: 1, height: 1 }));
-    expect(segmentKey("rich_text", Buffer.from("p"))).not.toBe(segmentKey("text_paragraph", Buffer.from("p")));
+    const a = segmentKey("image_tile", Buffer.from("p"), {
+      left: 0,
+      top: 0,
+      width: 1,
+      height: 1,
+    });
+    expect(a).not.toBe(
+      segmentKey("image_tile", Buffer.from("p"), {
+        left: 1,
+        top: 0,
+        width: 1,
+        height: 1,
+      }),
+    );
+    expect(segmentKey("rich_text", Buffer.from("p"))).not.toBe(
+      segmentKey("text_paragraph", Buffer.from("p")),
+    );
   });
 });
 
 describe("moving a range", () => {
   it("moves it only when all of it is kept, together and in order", () => {
-    expect(movedRange(match("abcd", "xabcd"), 1, 2)).toEqual({ start: 2, end: 3 });
+    expect(movedRange(match("abcd", "xabcd"), 1, 2)).toEqual({
+      start: 2,
+      end: 3,
+    });
     expect(movedRange(match("abcd", "abXcd"), 1, 2)).toBeUndefined();
     expect(movedRange(match("abcd", "aBcd"), 1, 2)).toBeUndefined();
     expect(movedRange(match("abcd", "acbd"), 1, 2)).toBeUndefined();

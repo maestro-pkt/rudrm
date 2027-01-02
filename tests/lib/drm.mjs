@@ -53,9 +53,15 @@ export const REPO = resolve(HERE, "..", "..");
 /** Whether DRM_MANAGED=1, which changes the defaults of PKI_OUT and SERVER to the test stack's. */
 export const MANAGED = process.env.DRM_MANAGED === "1";
 /** The test PKI's directory: `web/` (browser-facing half) and `pq/` (devices, license signing). */
-export const PKI_OUT = resolve(process.env.PKI_OUT ?? (MANAGED ? join(REPO, "pki", "out-test") : join(REPO, "pki", "out")));
+export const PKI_OUT = resolve(
+  process.env.PKI_OUT ??
+    (MANAGED ? join(REPO, "pki", "out-test") : join(REPO, "pki", "out")),
+);
 /** The server's origin, as a URL. */
-export const SERVER = new URL(process.env.DRM_SERVER ?? (MANAGED ? "https://localhost:18443" : "https://localhost:8443"));
+export const SERVER = new URL(
+  process.env.DRM_SERVER ??
+    (MANAGED ? "https://localhost:18443" : "https://localhost:8443"),
+);
 /** Directory of the JSON request bodies and pictures that fixture() reads. */
 export const FIXTURES = join(REPO, "tests", "manual", "fixtures");
 /** Email domain of the sample people, and of the people that tests add. */
@@ -72,8 +78,15 @@ export const PKI_USER_DOMAIN = process.env.PKI_USER_DOMAIN ?? "rudrm.test";
  * @throws {Error} when the certificate's CN isn't an email.
  */
 export function sampleEmail(who) {
-  const cn = new X509Certificate(identity(who).cert).subject.split("\n").find((l) => l.startsWith("CN="))?.slice(3).trim();
-  if (!cn?.includes("@")) throw new Error(`sample identity ${who}: certificate CN "${cn}" is not an email - build the test PKI with make-pki.sh`);
+  const cn = new X509Certificate(identity(who).cert).subject
+    .split("\n")
+    .find((l) => l.startsWith("CN="))
+    ?.slice(3)
+    .trim();
+  if (!cn?.includes("@"))
+    throw new Error(
+      `sample identity ${who}: certificate CN "${cn}" is not an email - build the test PKI with make-pki.sh`,
+    );
   return cn;
 }
 /**
@@ -103,10 +116,12 @@ export const CONTAINERS = {
   openbao: process.env.DRM_OPENBAO_CONTAINER ?? "drm-openbao-1",
   opensearch: process.env.DRM_OPENSEARCH_CONTAINER ?? "drm-opensearch-1",
   vector: process.env.DRM_VECTOR_CONTAINER ?? "drm-vector-1",
-  auditShipper: process.env.DRM_AUDIT_SHIPPER_CONTAINER ?? "drm-audit-shipper-1",
+  auditShipper:
+    process.env.DRM_AUDIT_SHIPPER_CONTAINER ?? "drm-audit-shipper-1",
   prometheus: process.env.DRM_PROMETHEUS_CONTAINER ?? "drm-prometheus-1",
   grafana: process.env.DRM_GRAFANA_CONTAINER ?? "drm-grafana-1",
-  postgresExporter: process.env.DRM_POSTGRES_EXPORTER_CONTAINER ?? "drm-postgres-exporter-1",
+  postgresExporter:
+    process.env.DRM_POSTGRES_EXPORTER_CONTAINER ?? "drm-postgres-exporter-1",
   /**
    * The project's network for one tier (<project>_<tier>; docker-compose.yml lists them), derived
    * from a container name.
@@ -172,8 +187,17 @@ export function identity(who) {
  * @returns {Promise<{status: number, headers: object, data: any, group?: string}>} any HTTP status
  *   resolves; only a connection or TLS failure rejects.
  */
-export function http(who, method, path, body, { raw = false, ecdhCurve = "X25519MLKEM768:X25519", headers = {} } = {}) {
-  const payload = body === undefined ? undefined : Buffer.from(typeof body === "string" ? body : JSON.stringify(body));
+export function http(
+  who,
+  method,
+  path,
+  body,
+  { raw = false, ecdhCurve = "X25519MLKEM768:X25519", headers = {} } = {},
+) {
+  const payload =
+    body === undefined
+      ? undefined
+      : Buffer.from(typeof body === "string" ? body : JSON.stringify(body));
   return new Promise((resolvePromise, reject) => {
     const req = request(
       {
@@ -183,12 +207,17 @@ export function http(who, method, path, body, { raw = false, ecdhCurve = "X25519
         method,
         ca: readFileSync(join(PKI_OUT, "web", "ca-bundle.pem")),
         // SNI may not be an IP address (RFC 6066).
-        servername: SERVER.hostname === "127.0.0.1" ? undefined : SERVER.hostname,
+        servername:
+          SERVER.hostname === "127.0.0.1" ? undefined : SERVER.hostname,
         ecdhCurve,
         agent: false, // a new connection each time, so no identity reuses another's session
         ...identity(who),
         headers: payload
-          ? { "content-type": "application/json", "content-length": payload.length, ...headers }
+          ? {
+              "content-type": "application/json",
+              "content-length": payload.length,
+              ...headers,
+            }
           : headers,
       },
       (res) => {
@@ -206,7 +235,12 @@ export function http(who, method, path, body, { raw = false, ecdhCurve = "X25519
               data = text;
             }
           }
-          resolvePromise({ status: res.statusCode, headers: res.headers, data, group });
+          resolvePromise({
+            status: res.statusCode,
+            headers: res.headers,
+            data,
+            group,
+          });
         });
       },
     );
@@ -227,8 +261,11 @@ export function http(who, method, path, body, { raw = false, ecdhCurve = "X25519
  */
 export function errorText(res) {
   const d = res.data;
-  if (d && typeof d === "object" && !Buffer.isBuffer(d)) return d.statusMessage ?? d.message ?? JSON.stringify(d);
-  return Buffer.isBuffer(d) ? tryJson(d)?.statusMessage ?? d.toString("utf8") : String(d);
+  if (d && typeof d === "object" && !Buffer.isBuffer(d))
+    return d.statusMessage ?? d.message ?? JSON.stringify(d);
+  return Buffer.isBuffer(d)
+    ? (tryJson(d)?.statusMessage ?? d.toString("utf8"))
+    : String(d);
 }
 
 /**
@@ -285,14 +322,16 @@ export function openEvents(who) {
             const ev = { type: "message", data: "" };
             for (const line of block.split("\n")) {
               if (line.startsWith("event:")) ev.type = line.slice(6).trim();
-              else if (line.startsWith("data:")) ev.data += line.slice(5).trim();
+              else if (line.startsWith("data:"))
+                ev.data += line.slice(5).trim();
             }
             try {
               ev.json = JSON.parse(ev.data);
             } catch {}
             events.push(ev);
             // Waiters are never removed; resolving one again does nothing.
-            for (const w of waiters.filter((w) => w.type === ev.type)) w.resolve(ev);
+            for (const w of waiters.filter((w) => w.type === ev.type))
+              w.resolve(ev);
           }
         });
       },
@@ -312,7 +351,10 @@ export function openEvents(who) {
       return new Promise((res, rej) => {
         const w = { type, resolve: res };
         waiters.push(w);
-        setTimeout(() => rej(new Error(`no "${type}" event within ${ms} ms`)), ms);
+        setTimeout(
+          () => rej(new Error(`no "${type}" event within ${ms} ms`)),
+          ms,
+        );
       });
     },
     close() {
@@ -339,7 +381,9 @@ export function expandTemplate(text, baseDir = process.cwd()) {
       const offset = sign ? (sign === "+" ? 1 : -1) * Number(n) * mult : 0;
       return new Date(Date.now() + offset).toISOString();
     })
-    .replace(/\$\{file:([^}]+)\}/g, (_, p) => readFileSync(resolve(baseDir, p)).toString("base64"));
+    .replace(/\$\{file:([^}]+)\}/g, (_, p) =>
+      readFileSync(resolve(baseDir, p)).toString("base64"),
+    );
 }
 
 /**
@@ -371,7 +415,10 @@ export function readBodyArg(arg) {
  */
 export function fixture(name, overrides = {}) {
   const file = join(FIXTURES, name);
-  const text = expandTemplate(readFileSync(file, "utf8"), FIXTURES).replace(/"(alice|bob|carol|mallory)@[^"]+"/g, (_, who) => `"${sampleEmail(who)}"`);
+  const text = expandTemplate(readFileSync(file, "utf8"), FIXTURES).replace(
+    /"(alice|bob|carol|mallory)@[^"]+"/g,
+    (_, who) => `"${sampleEmail(who)}"`,
+  );
   return { ...JSON.parse(text), ...overrides };
 }
 
@@ -383,7 +430,8 @@ export function fixture(name, overrides = {}) {
  * @param {{x: number, width: number}} box
  * @returns {number}
  */
-export const textLeft = (box) => box.x + Math.max(0, (box.width - 808) / 2) + 36;
+export const textLeft = (box) =>
+  box.x + Math.max(0, (box.width - 808) / 2) + 36;
 
 // --------------------------------------------------------------------- crypto
 
@@ -458,7 +506,8 @@ let signerCert;
 export async function licenseSignerCert(who = "alice") {
   if (!signerCert) {
     const res = await http(who, "GET", "/api/license/signer");
-    if (res.status !== 200) throw new Error(`GET /api/license/signer: HTTP ${res.status}`);
+    if (res.status !== 200)
+      throw new Error(`GET /api/license/signer: HTTP ${res.status}`);
     signerCert = res.data.certPem;
   }
   return signerCert;
@@ -483,7 +532,9 @@ export async function licenseSignerKey(who) {
  * @returns {string}
  */
 export function certFingerprint(who) {
-  return new X509Certificate(identity(who).cert).fingerprint256.replace(/:/g, "").toUpperCase();
+  return new X509Certificate(identity(who).cert).fingerprint256
+    .replace(/:/g, "")
+    .toUpperCase();
 }
 
 /**
@@ -500,14 +551,39 @@ export function certFingerprint(who) {
  *   and `annotations` (with its `dek`), if the person has a layer.
  */
 function unwrapLease(l, privateKey) {
-  const shared = Buffer.from(decapsulate(privateKey, Buffer.from(l.kemCiphertext, "base64")));
-  const wrapKey = Buffer.from(hkdfSync("sha384", shared, Buffer.alloc(0), Buffer.from(l.leaseId, "utf8"), 32));
-  const deks = new Map(l.segments.map((s) => [s.segmentId, aesGcmDecrypt(wrapKey, Buffer.from(s.wrappedKey, "base64"))]));
+  const shared = Buffer.from(
+    decapsulate(privateKey, Buffer.from(l.kemCiphertext, "base64")),
+  );
+  const wrapKey = Buffer.from(
+    hkdfSync(
+      "sha384",
+      shared,
+      Buffer.alloc(0),
+      Buffer.from(l.leaseId, "utf8"),
+      32,
+    ),
+  );
+  const deks = new Map(
+    l.segments.map((s) => [
+      s.segmentId,
+      aesGcmDecrypt(wrapKey, Buffer.from(s.wrappedKey, "base64")),
+    ]),
+  );
   // The person's own annotation layer on the item, if they have one (api/annotations).
   const annotations = l.annotations && {
-    ...l.annotations, dek: aesGcmDecrypt(wrapKey, Buffer.from(l.annotations.wrappedKey, "base64")),
+    ...l.annotations,
+    dek: aesGcmDecrypt(
+      wrapKey,
+      Buffer.from(l.annotations.wrappedKey, "base64"),
+    ),
   };
-  return { leaseId: l.leaseId, expiresAt: l.expiresAt, renewalCount: l.renewalCount, deks, annotations };
+  return {
+    leaseId: l.leaseId,
+    expiresAt: l.expiresAt,
+    renewalCount: l.renewalCount,
+    deks,
+    annotations,
+  };
 }
 
 /**
@@ -522,12 +598,32 @@ function unwrapLease(l, privateKey) {
  * @returns {Promise<object>} unwrapLease()'s result with `status`; on a refusal (it doesn't
  *   throw) only `status` and `error`, as "HTTP <status> <message>".
  */
-export async function lease(who, licenseId, segmentIds, previousLeaseId, prover) {
+export async function lease(
+  who,
+  licenseId,
+  segmentIds,
+  previousLeaseId,
+  prover,
+) {
   const { publicKey, privateKey } = generateKeyPairSync("ml-kem-1024");
   const jwk = publicKey.export({ format: "jwk" });
-  const deviceProof = prover ? await prover(tierELeasePurpose(licenseId, jwk.pub, segmentIds, previousLeaseId)) : undefined;
-  const res = await http(who, "POST", "/api/lease", { licenseId, clientKemPub: jwk, segmentIds, previousLeaseId, deviceProof });
-  if (res.status >= 400) return { status: res.status, error: `HTTP ${res.status} ${errorText(res)}` };
+  const deviceProof = prover
+    ? await prover(
+        tierELeasePurpose(licenseId, jwk.pub, segmentIds, previousLeaseId),
+      )
+    : undefined;
+  const res = await http(who, "POST", "/api/lease", {
+    licenseId,
+    clientKemPub: jwk,
+    segmentIds,
+    previousLeaseId,
+    deviceProof,
+  });
+  if (res.status >= 400)
+    return {
+      status: res.status,
+      error: `HTTP ${res.status} ${errorText(res)}`,
+    };
   return { status: res.status, ...unwrapLease(res.data, privateKey) };
 }
 
@@ -556,7 +652,12 @@ const leaseRequestDigest = (pub, segmentIds, previousLeaseId) =>
  * @param {string} [previousLeaseId]
  * @returns {string}
  */
-export const tierELeasePurpose = (licenseId, pub, segmentIds, previousLeaseId) =>
+export const tierELeasePurpose = (
+  licenseId,
+  pub,
+  segmentIds,
+  previousLeaseId,
+) =>
   `tier-e-lease\n${licenseId}\n${leaseRequestDigest(pub, segmentIds, previousLeaseId)}`;
 
 /**
@@ -567,7 +668,10 @@ export const tierELeasePurpose = (licenseId, pub, segmentIds, previousLeaseId) =
  * @param {import("node:crypto").KeyObject} [key] - its ML-DSA private key.
  * @returns {(purpose: string) => Promise<object>}
  */
-export const tierEProver = (deviceId, key = deviceKeyFor()) => (purpose) => deviceSigned(deviceId, key, purpose);
+export const tierEProver =
+  (deviceId, key = deviceKeyFor()) =>
+  (purpose) =>
+    deviceSigned(deviceId, key, purpose);
 
 /**
  * The enrolled device key, or (wrongKey) a fresh random ML-DSA-87 key.
@@ -580,7 +684,9 @@ export const tierEProver = (deviceId, key = deviceKeyFor()) => (purpose) => devi
 export function deviceKeyFor({ device = "device-01", wrongKey = false } = {}) {
   return wrongKey
     ? generateKeyPairSync("ml-dsa-87").privateKey
-    : createPrivateKey(readFileSync(join(PKI_OUT, "pq", "devices", `${device}.key`)));
+    : createPrivateKey(
+        readFileSync(join(PKI_OUT, "pq", "devices", `${device}.key`)),
+      );
 }
 
 /**
@@ -612,10 +718,15 @@ async function nonceWithRetry(body, path = "/api/attest/nonce", attempts = 4) {
     const n = await http("none", "POST", path, body);
     if (n.status === 429 && i < attempts - 1) {
       const retryAfter = Number(n.headers?.["retry-after"]);
-      await sleepMs(Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 5000) : 1200);
+      await sleepMs(
+        Number.isFinite(retryAfter) && retryAfter > 0
+          ? Math.min(retryAfter * 1000, 5000)
+          : 1200,
+      );
       continue;
     }
-    if (n.status >= 400) throw new Error(`nonce: HTTP ${n.status} ${errorText(n)}`);
+    if (n.status >= 400)
+      throw new Error(`nonce: HTTP ${n.status} ${errorText(n)}`);
     return n.data.nonce;
   }
 }
@@ -634,13 +745,22 @@ async function nonceWithRetry(body, path = "/api/attest/nonce", attempts = 4) {
  * @param {string} [tpmPurpose] - makes the TPM key sign something else (tests only).
  * @returns {Promise<{deviceId: string, nonce: string, signature: string, tpmSignature?: string}>}
  */
-export async function deviceSigned(deviceId, key, purpose, tpmKey, tpmPurpose = purpose) {
+export async function deviceSigned(
+  deviceId,
+  key,
+  purpose,
+  tpmKey,
+  tpmPurpose = purpose,
+) {
   const nonce = await nonceWithRetry({ deviceId });
   /** The bytes signed for purpose `p`. */
   const input = (p) => Buffer.from(p ? `${nonce}\n${p}` : nonce, "utf8");
   const signature = sign(null, input(purpose), key).toString("base64");
   if (!tpmKey) return { deviceId, nonce, signature };
-  const tpmSignature = sign("sha256", input(tpmPurpose), { key: tpmKey, dsaEncoding: "ieee-p1363" }).toString("base64");
+  const tpmSignature = sign("sha256", input(tpmPurpose), {
+    key: tpmKey,
+    dsaEncoding: "ieee-p1363",
+  }).toString("base64");
   return { deviceId, nonce, signature, tpmSignature };
 }
 
@@ -675,9 +795,21 @@ export async function retryRateLimit(send) {
  *
  * @returns {Promise<object>} http()'s result, whatever its status.
  */
-export async function enrollRequest({ mlDsa, tpm, name, machine, purpose, attestation, attestationError, noTpm, omitTpmSignature = false, badMachineSignature = false }) {
+export async function enrollRequest({
+  mlDsa,
+  tpm,
+  name,
+  machine,
+  purpose,
+  attestation,
+  attestationError,
+  noTpm,
+  omitTpmSignature = false,
+  badMachineSignature = false,
+}) {
   /** A key pair's public key as base64 SPKI DER, the form the API takes. */
-  const spki = (k) => k.publicKey.export({ type: "spki", format: "der" }).toString("base64");
+  const spki = (k) =>
+    k.publicKey.export({ type: "spki", format: "der" }).toString("base64");
   const mlDsaSpki = spki(mlDsa);
   const tpmSpki = tpm ? spki(tpm) : undefined; // undefined: a PC without a TPM 2.0 (`noTpm` says what it has)
   // enroll/nonce is rate-limited too (group "enroll"); a 429 here used to fail
@@ -688,32 +820,61 @@ export async function enrollRequest({ mlDsa, tpm, name, machine, purpose, attest
     const n = await http("none", "POST", "/api/enroll/nonce", { mlDsaSpki });
     if (n.status === 429 && i < 3) {
       const retryAfter = Number(n.headers?.["retry-after"]);
-      await sleepMs(Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 5000) : 1200);
+      await sleepMs(
+        Number.isFinite(retryAfter) && retryAfter > 0
+          ? Math.min(retryAfter * 1000, 5000)
+          : 1200,
+      );
       continue;
     }
     if (n.status >= 400) return n;
     nonce = n.data.nonce;
     break;
   }
-  const chain = machine ? machine.chainPem.map((pem) => new X509Certificate(pem).raw) : [];
-  const leaf = chain.length ? createHash("sha256").update(chain[0]).digest("hex") : "";
-  const digest = sha256b64url(`${mlDsaSpki}\n${tpmSpki ?? ""}\n${name}\n${leaf}`);
-  const signed = Buffer.from(`${nonce}\n${purpose ?? `enroll\n${digest}`}`, "utf8");
+  const chain = machine
+    ? machine.chainPem.map((pem) => new X509Certificate(pem).raw)
+    : [];
+  const leaf = chain.length
+    ? createHash("sha256").update(chain[0]).digest("hex")
+    : "";
+  const digest = sha256b64url(
+    `${mlDsaSpki}\n${tpmSpki ?? ""}\n${name}\n${leaf}`,
+  );
+  const signed = Buffer.from(
+    `${nonce}\n${purpose ?? `enroll\n${digest}`}`,
+    "utf8",
+  );
   const body = {
-    mlDsaSpki, tpmSpki, name, nonce, noTpm, attestationError,
+    mlDsaSpki,
+    tpmSpki,
+    name,
+    nonce,
+    noTpm,
+    attestationError,
     signature: sign(null, signed, mlDsa.privateKey).toString("base64"),
   };
   if (tpm && !omitTpmSignature) {
-    body.tpmSignature = sign("sha256", signed, { key: tpm.privateKey, dsaEncoding: "ieee-p1363" }).toString("base64");
+    body.tpmSignature = sign("sha256", signed, {
+      key: tpm.privateKey,
+      dsaEncoding: "ieee-p1363",
+    }).toString("base64");
   }
   if (machine) {
     const key = machine.key;
     // The same encodings a TLS client would use: DER ECDSA, or RSA-PSS with a 32-byte salt.
-    const sig = key.asymmetricKeyType === "rsa"
-      ? sign("sha256", signed, { key, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: 32 })
-      : sign("sha256", signed, { key, dsaEncoding: "der" });
+    const sig =
+      key.asymmetricKeyType === "rsa"
+        ? sign("sha256", signed, {
+            key,
+            padding: constants.RSA_PKCS1_PSS_PADDING,
+            saltLength: 32,
+          })
+        : sign("sha256", signed, { key, dsaEncoding: "der" });
     if (badMachineSignature) sig[sig.length - 1] ^= 1;
-    body.machine = { chain: chain.map((c) => c.toString("base64")), signature: sig.toString("base64") };
+    body.machine = {
+      chain: chain.map((c) => c.toString("base64")),
+      signature: sig.toString("base64"),
+    };
   }
   // TPM key attestation: built over the same signing input the keys signed.
   if (attestation) body.attestation = attestation(signed);
@@ -730,8 +891,14 @@ export async function enrollRequest({ mlDsa, tpm, name, machine, purpose, attest
  * @throws {Error} when the server refuses.
  */
 export async function attestDevice(deviceId, key = deviceKeyFor()) {
-  const res = await http("none", "POST", "/api/attest", await deviceSigned(deviceId, key, ""));
-  if (res.status >= 400) throw new Error(`attest: HTTP ${res.status} ${errorText(res)}`);
+  const res = await http(
+    "none",
+    "POST",
+    "/api/attest",
+    await deviceSigned(deviceId, key, ""),
+  );
+  if (res.status >= 400)
+    throw new Error(`attest: HTTP ${res.status} ${errorText(res)}`);
   return res.data.attestationToken;
 }
 
@@ -748,18 +915,42 @@ export async function attestDevice(deviceId, key = deviceKeyFor()) {
  * @returns {Promise<object>} as lease(), with `trim`: the snippet's offsets, or null for whole
  *   paragraphs.
  */
-export async function clipLease(deviceId, key, licenseId, segmentIds, previousLeaseId, who = "alice") {
+export async function clipLease(
+  deviceId,
+  key,
+  licenseId,
+  segmentIds,
+  previousLeaseId,
+  who = "alice",
+) {
   const { publicKey, privateKey } = generateKeyPairSync("ml-kem-1024");
   const jwk = publicKey.export({ format: "jwk" });
   const digest = leaseRequestDigest(jwk.pub, segmentIds, previousLeaseId);
-  const fields = await deviceSigned(deviceId, key, `clip-lease\n${licenseId}\n${digest}`);
+  const fields = await deviceSigned(
+    deviceId,
+    key,
+    `clip-lease\n${licenseId}\n${digest}`,
+  );
   // The person's cert over mTLS (rudrm-agent takes it from the Windows store)
   // plus the device signature: both are required since 2026-12-10.
   const res = await http(who, "POST", "/api/clip/lease", {
-    ...fields, licenseId, clientKemPub: jwk, segmentIds, previousLeaseId,
+    ...fields,
+    licenseId,
+    clientKemPub: jwk,
+    segmentIds,
+    previousLeaseId,
   });
-  if (res.status >= 400) return { status: res.status, error: `HTTP ${res.status} ${errorText(res)}` };
-  return { status: res.status, trim: res.data.trim ?? null, userNumber: res.data.userNumber, ...unwrapLease(res.data, privateKey) };
+  if (res.status >= 400)
+    return {
+      status: res.status,
+      error: `HTTP ${res.status} ${errorText(res)}`,
+    };
+  return {
+    status: res.status,
+    trim: res.data.trim ?? null,
+    userNumber: res.data.userNumber,
+    ...unwrapLease(res.data, privateKey),
+  };
 }
 
 // --------------------------------------------------------------------- images
@@ -833,12 +1024,18 @@ export function makePng(width = 1200, height = 800) {
 export function decodePng(buf) {
   const { width, height } = pngSize(buf);
   // IHDR's data starts at byte 16: width, height, then these one-byte fields.
-  const depth = buf[24], type = buf[25], interlace = buf[28];
+  const depth = buf[24],
+    type = buf[25],
+    interlace = buf[28];
   const channels = type === 2 ? 3 : type === 6 ? 4 : 0;
-  if (depth !== 8 || !channels || interlace) throw new Error(`unsupported PNG (depth ${depth}, type ${type}, interlace ${interlace})`);
+  if (depth !== 8 || !channels || interlace)
+    throw new Error(
+      `unsupported PNG (depth ${depth}, type ${type}, interlace ${interlace})`,
+    );
   const idat = [];
   for (let p = 8; p < buf.length;) {
-    const len = buf.readUInt32BE(p), name = buf.subarray(p + 4, p + 8).toString("ascii");
+    const len = buf.readUInt32BE(p),
+      name = buf.subarray(p + 4, p + 8).toString("ascii");
     if (name === "IDAT") idat.push(buf.subarray(p + 8, p + 8 + len));
     p += 12 + len; // length, type and CRC are 4 bytes each
   }
@@ -854,9 +1051,25 @@ export function decodePng(buf) {
       const c = y && i >= channels ? out[(y - 1) * stride + i - channels] : 0;
       // PNG filter reconstruction: f is the row's filter byte (0 None, 1 Sub,
       // 2 Up, 3 Average, 4 Paeth); a, b and c are the bytes to the left, above, and above left.
-      const pr = Math.abs(b - c) < Math.abs(a - c) && Math.abs(b - c) <= Math.abs(a + b - 2 * c) ? b
-        : Math.abs(a - c) <= Math.abs(a + b - 2 * c) ? a : c;
-      out[y * stride + i] = (x + (f === 0 ? 0 : f === 1 ? a : f === 2 ? b : f === 3 ? (a + b) >> 1 : pr)) & 255;
+      const pr =
+        Math.abs(b - c) < Math.abs(a - c) &&
+        Math.abs(b - c) <= Math.abs(a + b - 2 * c)
+          ? b
+          : Math.abs(a - c) <= Math.abs(a + b - 2 * c)
+            ? a
+            : c;
+      out[y * stride + i] =
+        (x +
+          (f === 0
+            ? 0
+            : f === 1
+              ? a
+              : f === 2
+                ? b
+                : f === 3
+                  ? (a + b) >> 1
+                  : pr)) &
+        255;
     }
   }
   return { width, height, channels, data: out };
@@ -870,6 +1083,7 @@ export function decodePng(buf) {
  * @returns {{width: number, height: number}}
  */
 export function pngSize(buf) {
-  if (buf.subarray(1, 4).toString("ascii") !== "PNG") throw new Error("not a PNG");
+  if (buf.subarray(1, 4).toString("ascii") !== "PNG")
+    throw new Error("not a PNG");
   return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
 }

@@ -8,15 +8,15 @@
 
 ## At a Glance
 
-| Item | Value |
-|---|---|
-| What it is | End-to-end encrypted cloud storage and collaboration, data rooms (Engage), link sharing (FileSharing), eSign, email encryption; owned by Swiss Post (per Tresorit press release text) |
-| Stated scale | "Trusted by 11,000+ organizations" (homepage, vendor claim) |
-| Post-quantum | Blog 2025-11-26: "gradually integrating" hybrid PQC; ML-KEM-1024 named in a search snippet; what is live is not stated |
-| Self-host | Not observed; Enterprise offers "custom deployment" and "bring your own Azure" |
-| Customer-held keys | Zero-knowledge E2EE (vendor-described); BYOK not observed |
-| Reviews | G2 about 4.5 (257-260); Capterra: figure not captured |
-| SEO metrics | unavailable (no SEO data source connected) |
+| Item               | Value                                                                                                                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| What it is         | End-to-end encrypted cloud storage and collaboration, data rooms (Engage), link sharing (FileSharing), eSign, email encryption; owned by Swiss Post (per Tresorit press release text) |
+| Stated scale       | "Trusted by 11,000+ organizations" (homepage, vendor claim)                                                                                                                           |
+| Post-quantum       | Blog 2025-11-26: "gradually integrating" hybrid PQC; ML-KEM-1024 named in a search snippet; what is live is not stated                                                                |
+| Self-host          | Not observed; Enterprise offers "custom deployment" and "bring your own Azure"                                                                                                        |
+| Customer-held keys | Zero-knowledge E2EE (vendor-described); BYOK not observed                                                                                                                             |
+| Reviews            | G2 about 4.5 (257-260); Capterra: figure not captured                                                                                                                                 |
+| SEO metrics        | unavailable (no SEO data source connected)                                                                                                                                            |
 
 ## Positioning & Messaging
 
@@ -29,27 +29,27 @@
 
 ### Required answers
 
-| Question | Finding |
-|---|---|
-| Post-quantum claims | Blog "post quantum cryptography. the future of encryption has begun", 2025-11-26: "we are gradually integrating post-quantum cryptography into our proven security architecture"; hybrid classical + PQ; ECC-based E2EE "remains at the core". No product detail or timeline; which features are live is not stated. A search snippet quotes a Tresorit post: "uses ML-KEM-1024... to be deployed in a hybrid setup" (future tense, not read in full). Homepage and pricing pages: not observed. |
-| Self-hosting | Not observed on homepage or pricing, as of 2026-12-18. Data residency options (EU or 12 locations); Enterprise "custom deployment", "bring your own Azure". |
-| Key ownership | Zero-knowledge E2EE is the stated model (nav page not read). BYOK/HSM of customer's own: not observed. |
-| Post-open controls | FileSharing: link expiry, password, open limit, notifications; allowed viewers, require email, "disabling download and print"; "revoke access anytime"; dynamic watermarks (Business Pro / Enterprise); advanced link tracking. Remote or local wipe on devices (homepage). Screenshot blocking: not observed. Once a recipient downloads (where allowed), file-level control: not observed. |
-| Office / PDF / image | Office editing in SecureCloud (Professional+); viewer formats for link sharing not observed. |
-| Browser without install | Web access and links; recipients of FileSharing/Send open links in a browser (inferred from link model; install requirement for viewing not observed). |
+| Question                | Finding                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Post-quantum claims     | Blog "post quantum cryptography. the future of encryption has begun", 2025-11-26: "we are gradually integrating post-quantum cryptography into our proven security architecture"; hybrid classical + PQ; ECC-based E2EE "remains at the core". No product detail or timeline; which features are live is not stated. A search snippet quotes a Tresorit post: "uses ML-KEM-1024... to be deployed in a hybrid setup" (future tense, not read in full). Homepage and pricing pages: not observed. |
+| Self-hosting            | Not observed on homepage or pricing, as of 2026-12-18. Data residency options (EU or 12 locations); Enterprise "custom deployment", "bring your own Azure".                                                                                                                                                                                                                                                                                                                                      |
+| Key ownership           | Zero-knowledge E2EE is the stated model (nav page not read). BYOK/HSM of customer's own: not observed.                                                                                                                                                                                                                                                                                                                                                                                           |
+| Post-open controls      | FileSharing: link expiry, password, open limit, notifications; allowed viewers, require email, "disabling download and print"; "revoke access anytime"; dynamic watermarks (Business Pro / Enterprise); advanced link tracking. Remote or local wipe on devices (homepage). Screenshot blocking: not observed. Once a recipient downloads (where allowed), file-level control: not observed.                                                                                                     |
+| Office / PDF / image    | Office editing in SecureCloud (Professional+); viewer formats for link sharing not observed.                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Browser without install | Web access and links; recipients of FileSharing/Send open links in a browser (inferred from link model; install requirement for viewing not observed).                                                                                                                                                                                                                                                                                                                                           |
 
 ## Pricing
 
-| Plan | Price | Notes |
-|---|---|---|
-| SecureCloud Professional | amount not extracted | 1 user, 4 TB, 10 GB files |
-| Business | amount not extracted, per user per month | min 3 users, 15 GB files |
-| Business Pro | amount not extracted, per user | min 5 users, dynamic watermarks, analytics |
-| Enterprise | not public | custom |
-| FileSharing Pay As You Go | "Start at EUR0 and pay only for what you share" (10 credits per transaction) | 14-day trial |
-| FileSharing Business / Enterprise | not extracted / not public | Enterprise from 50 users |
-| Engage | Business listed on Capterra at $174.60/month (third-party) | 14-day trial |
-| Tresorit Send | free (older sources, unverified currently) | 5 GB |
+| Plan                              | Price                                                                        | Notes                                      |
+| --------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------ |
+| SecureCloud Professional          | amount not extracted                                                         | 1 user, 4 TB, 10 GB files                  |
+| Business                          | amount not extracted, per user per month                                     | min 3 users, 15 GB files                   |
+| Business Pro                      | amount not extracted, per user                                               | min 5 users, dynamic watermarks, analytics |
+| Enterprise                        | not public                                                                   | custom                                     |
+| FileSharing Pay As You Go         | "Start at EUR0 and pay only for what you share" (10 credits per transaction) | 14-day trial                               |
+| FileSharing Business / Enterprise | not extracted / not public                                                   | Enterprise from 50 users                   |
+| Engage                            | Business listed on Capterra at $174.60/month (third-party)                   | 14-day trial                               |
+| Tresorit Send                     | free (older sources, unverified currently)                                   | 5 GB                                       |
 
 Pricing pages exist; the fetch tool omitted the numeric values. Unverified.
 
@@ -64,11 +64,13 @@ Traffic/rank/backlinks/keywords: unavailable (no SEO data source connected). Obs
 ## Strengths & Weaknesses
 
 **Strengths**
+
 - Public hybrid-PQC commitment (2025-11-26) with a named NIST-standard direction.
 - Mature E2EE product, Swiss Post ownership, data residency, strong rating counts.
 - Free Send and a pay-as-you-go FileSharing entry.
 
 **Weaknesses (as observed)**
+
 - PQC scope and timeline not stated; no self-hosted option observed.
 - Post-open control is link-level (download/print disabled, expiry, revoke), not shown as file-level after download; no capture protection observed.
 - Per-seat storage model, not a rights-management product per se.

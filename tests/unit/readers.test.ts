@@ -5,11 +5,25 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("../../server/server/db/index.ts", async () => ({ db: (await import("./pg.ts")).db }));
+vi.mock("../../server/server/db/index.ts", async () => ({
+  db: (await import("./pg.ts")).db,
+}));
 
-import { address, db, makeContent, makeLicense, makeUser, schema, share } from "./pg.ts";
+import {
+  address,
+  db,
+  makeContent,
+  makeLicense,
+  makeUser,
+  schema,
+  share,
+} from "./pg.ts";
 import { readersOf } from "../../server/server/utils/readers.ts";
-import { cappedSeconds, purgeOldReading, recordReading } from "../../server/server/utils/reading.ts";
+import {
+  cappedSeconds,
+  purgeOldReading,
+  recordReading,
+} from "../../server/server/utils/reading.ts";
 
 const ago = (s: number) => new Date(Date.now() - s * 1000);
 
@@ -36,25 +50,68 @@ describe("readersOf", () => {
     await makeLicense(item.id, bob.id);
     const clip = await makeLicense(item.id, bob.id);
     await db.insert(schema.clipGrants).values({
-      contentId: item.id, userId: bob.id, targetApp: "outlook", tier: "D", rangeKind: "whole",
-      certFingerprint: "F".repeat(64), nonce: "n", signature: "s", expiresAt: new Date(), licenseId: clip.id,
+      contentId: item.id,
+      userId: bob.id,
+      targetApp: "outlook",
+      tier: "D",
+      rangeKind: "whole",
+      certFingerprint: "F".repeat(64),
+      nonce: "n",
+      signature: "s",
+      expiresAt: new Date(),
+      licenseId: clip.id,
     });
-    await db.insert(schema.printRequests).values({ contentId: item.id, requestedBy: bob.id, justification: "j", status: "used" });
+    await db.insert(schema.printRequests).values({
+      contentId: item.id,
+      requestedBy: bob.id,
+      justification: "j",
+      status: "used",
+    });
     // two segments of one block, and one more block
-    for (const [segmentIndex, blockIndex] of [[0, 0], [1, 0], [2, 1]] as const) {
+    for (const [segmentIndex, blockIndex] of [
+      [0, 0],
+      [1, 0],
+      [2, 1],
+    ] as const) {
       await db.insert(schema.segments).values({
-        contentId: item.id, segmentIndex, blockIndex, kind: "image_tile", objectKey: `k${segmentIndex}`, wrappedDek: "w", sizeBytes: 1,
+        contentId: item.id,
+        segmentIndex,
+        blockIndex,
+        kind: "image_tile",
+        objectKey: `k${segmentIndex}`,
+        wrappedDek: "w",
+        sizeBytes: 1,
       });
     }
-    await recordReading(item.id, bob.id, [{ segmentIndex: 0, seconds: 10 }, { segmentIndex: 1, seconds: 8 }], ago(30));
+    await recordReading(
+      item.id,
+      bob.id,
+      [
+        { segmentIndex: 0, seconds: 10 },
+        { segmentIndex: 1, seconds: 8 },
+      ],
+      ago(30),
+    );
 
     const [first, second, ...rest] = await readersOf(item);
     expect(rest).toEqual([]);
     expect(first).toMatchObject({
-      displayName: "Bob", via: ["addressed"], openCount: 2, channels: ["outlook", "viewer"], printed: 1,
-      secondsViewed: 10, partsSeen: 1, partsTotal: 2,
+      displayName: "Bob",
+      via: ["addressed"],
+      openCount: 2,
+      channels: ["outlook", "viewer"],
+      printed: 1,
+      secondsViewed: 10,
+      partsSeen: 1,
+      partsTotal: 2,
     });
-    expect(second).toMatchObject({ displayName: "Carol", via: ["shared"], openCount: 0, firstOpened: null, secondsViewed: 0 });
+    expect(second).toMatchObject({
+      displayName: "Carol",
+      via: ["shared"],
+      openCount: 0,
+      firstOpened: null,
+      secondsViewed: 0,
+    });
   });
 
   it("counts time once, and forgets it after the retention period", async () => {
@@ -65,7 +122,9 @@ describe("readersOf", () => {
     expect(await recordReading(item.id, bob.id, report, ago(3600))).toBe(30);
     expect(await recordReading(item.id, bob.id, report, ago(3600))).toBe(0);
     expect(await purgeOldReading()).toBe(0);
-    expect(await purgeOldReading(new Date(Date.now() + 200 * 86_400_000))).toBeGreaterThan(0);
+    expect(
+      await purgeOldReading(new Date(Date.now() + 200 * 86_400_000)),
+    ).toBeGreaterThan(0);
     expect(await db.select().from(schema.readingActivity)).toEqual([]);
   });
 });

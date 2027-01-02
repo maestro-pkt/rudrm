@@ -22,8 +22,11 @@ import { shortCode } from "../../utils/enrollment";
  */
 export default defineEventHandler(async (event) => {
   await requireAdmin(event);
-  const pending = await db.select().from(deviceEnrollments)
-    .where(eq(deviceEnrollments.status, "pending")).orderBy(asc(deviceEnrollments.createdAt));
+  const pending = await db
+    .select()
+    .from(deviceEnrollments)
+    .where(eq(deviceEnrollments.status, "pending"))
+    .orderBy(asc(deviceEnrollments.createdAt));
   const all = await db.select().from(devices).orderBy(desc(devices.enrolledAt));
   return {
     attestation: attestationMode(),

@@ -46,9 +46,14 @@ type Reply = { ok: boolean; error?: string; [k: string]: unknown };
  * The bridge WebView2 adds to the page, or undefined in an ordinary browser.
  * Called by: inProtectedViewer() and hostCall().
  */
-const hostBridge = () => (globalThis as any).chrome?.webview as
-  | { postMessage(m: unknown): void; addEventListener(t: "message", f: (e: MessageEvent) => void): void; removeEventListener(t: "message", f: (e: MessageEvent) => void): void }
-  | undefined;
+const hostBridge = () =>
+  (globalThis as any).chrome?.webview as
+    | {
+        postMessage(m: unknown): void;
+        addEventListener(t: "message", f: (e: MessageEvent) => void): void;
+        removeEventListener(t: "message", f: (e: MessageEvent) => void): void;
+      }
+    | undefined;
 
 /**
  * True when this page runs inside rudrm-agent's protected viewer window.
@@ -68,9 +73,14 @@ let nextId = 1;
  * @param timeoutMs - how long to wait
  * @returns the reply; never rejects: no bridge and no answer are `ok: false`
  */
-function hostCall(type: string, payload: Record<string, unknown> = {}, timeoutMs = 20000): Promise<Reply> {
+function hostCall(
+  type: string,
+  payload: Record<string, unknown> = {},
+  timeoutMs = 20000,
+): Promise<Reply> {
   const bridge = hostBridge();
-  if (!bridge) return Promise.resolve({ ok: false, error: "not in the protected viewer" });
+  if (!bridge)
+    return Promise.resolve({ ok: false, error: "not in the protected viewer" });
   const id = nextId++;
   return new Promise((resolve) => {
     /** Take the reply to this request; others may be waiting for theirs. */
@@ -105,9 +115,11 @@ export async function hostInfo(): Promise<{ capture: string }> {
  * @throws Error with the agent's reason, and .status when the server refused the device
  */
 export async function attestDevice(): Promise<string> {
-  if (!inProtectedViewer()) throw new Error("Tier E opens only in the RUDRM protected viewer");
+  if (!inProtectedViewer())
+    throw new Error("Tier E opens only in the RUDRM protected viewer");
   const reply = await hostCall("attest");
-  if (!reply.ok || typeof reply.attestationToken !== "string") throw deviceError(reply);
+  if (!reply.ok || typeof reply.attestationToken !== "string")
+    throw deviceError(reply);
   return reply.attestationToken;
 }
 
@@ -133,9 +145,12 @@ export interface DeviceProof {
 function deviceError(reply: Reply): Error {
   const error = String(reply.error ?? "no token");
   const refused = /client error \((4\d\d)/.exec(error);
-  return Object.assign(new Error(`this device couldn't prove it's managed (${error})`), {
-    status: refused ? Number(refused[1]) : undefined,
-  });
+  return Object.assign(
+    new Error(`this device couldn't prove it's managed (${error})`),
+    {
+      status: refused ? Number(refused[1]) : undefined,
+    },
+  );
 }
 
 /**
@@ -146,7 +161,10 @@ function deviceError(reply: Reply): Error {
  * @throws Error when the agent refuses or doesn't answer; with .status if the server refused the
  *   device
  */
-export async function agentBridge(type: string, payload: Record<string, unknown> = {}): Promise<Reply> {
+export async function agentBridge(
+  type: string,
+  payload: Record<string, unknown> = {},
+): Promise<Reply> {
   const reply = await hostCall(type, payload);
   if (reply.ok) return reply;
   if (type === "tier-e-lease-key") throw deviceError(reply);
@@ -161,7 +179,9 @@ export async function agentBridge(type: string, payload: Record<string, unknown>
  * Called by: openInBrowser() in pages/viewer/[id].vue.
  * @param contentId - the item to open
  */
-export async function openInBrowserViaBridge(contentId: string): Promise<Reply> {
+export async function openInBrowserViaBridge(
+  contentId: string,
+): Promise<Reply> {
   return agentBridge("open-in-browser", { contentId });
 }
 
@@ -175,8 +195,16 @@ export async function openInBrowserViaBridge(contentId: string): Promise<Reply> 
  *   the same: silence
  * @returns the reply; never rejects
  */
-function extensionCall(message: { type: string; [k: string]: unknown }, timeoutMs = 15000): Promise<Reply> {
-  if (typeof window === "undefined") return Promise.resolve({ ok: false, error: "the RUDRM extension didn't answer (it may not be installed, or this PC's device isn't enrolled for Tier E)" });
+function extensionCall(
+  message: { type: string; [k: string]: unknown },
+  timeoutMs = 15000,
+): Promise<Reply> {
+  if (typeof window === "undefined")
+    return Promise.resolve({
+      ok: false,
+      error:
+        "the RUDRM extension didn't answer (it may not be installed, or this PC's device isn't enrolled for Tier E)",
+    });
   const id = crypto.randomUUID();
   return new Promise((resolve) => {
     /** Stop listening and answer. */
@@ -191,12 +219,39 @@ function extensionCall(message: { type: string; [k: string]: unknown }, timeoutM
      */
     const onMessage = (event: MessageEvent) => {
       const d = event.data;
-      if (event.source !== window || event.origin !== location.origin || d?.source !== "rudrm-extension" || d.id !== id) return;
-      done({ ok: d.ok === true, error: d.error, version: d.version, ready: d.ready, status: d.status, tpm: d.tpm, deviceReady: d.deviceReady, deviceStatus: d.deviceStatus, deviceTpm: d.deviceTpm });
+      if (
+        event.source !== window ||
+        event.origin !== location.origin ||
+        d?.source !== "rudrm-extension" ||
+        d.id !== id
+      )
+        return;
+      done({
+        ok: d.ok === true,
+        error: d.error,
+        version: d.version,
+        ready: d.ready,
+        status: d.status,
+        tpm: d.tpm,
+        deviceReady: d.deviceReady,
+        deviceStatus: d.deviceStatus,
+        deviceTpm: d.deviceTpm,
+      });
     };
-    const timer = setTimeout(() => done({ ok: false, error: "the RUDRM extension didn't answer (it may not be installed, or this PC's device isn't enrolled for Tier E)" }), timeoutMs);
+    const timer = setTimeout(
+      () =>
+        done({
+          ok: false,
+          error:
+            "the RUDRM extension didn't answer (it may not be installed, or this PC's device isn't enrolled for Tier E)",
+        }),
+      timeoutMs,
+    );
     window.addEventListener("message", onMessage);
-    window.postMessage({ source: "rudrm-page", id, ...message }, location.origin);
+    window.postMessage(
+      { source: "rudrm-page", id, ...message },
+      location.origin,
+    );
   });
 }
 
@@ -220,12 +275,21 @@ export async function extensionPresent(): Promise<boolean> {
  * than 0.1.1 don't pass "device-status" on, so with those it is null after the full 5 seconds.
  * Called by: pages/viewer/[id].vue, on mount, once extensionPresent() is true.
  */
-export async function deviceStatusViaExtension(): Promise<{ ready: boolean; status: string; tpm: boolean } | null> {
+export async function deviceStatusViaExtension(): Promise<{
+  ready: boolean;
+  status: string;
+  tpm: boolean;
+} | null> {
   const r = await extensionCall({ type: "device-status" }, 5000);
   if (!r.ok) return null;
   return {
     ready: r.deviceReady === true || r.ready === true,
-    status: typeof r.deviceStatus === "string" ? r.deviceStatus : typeof r.status === "string" ? r.status : "",
+    status:
+      typeof r.deviceStatus === "string"
+        ? r.deviceStatus
+        : typeof r.status === "string"
+          ? r.status
+          : "",
     tpm: r.deviceTpm === true || r.tpm === true,
   };
 }
@@ -249,7 +313,12 @@ export async function openProtectedViewer(contentId: string): Promise<Reply> {
  * @throws Error if it isn't a UUID
  */
 export function protectedViewerLink(contentId: string): string {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(contentId)) throw new Error("not a content id");
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      contentId,
+    )
+  )
+    throw new Error("not a content id");
   return `rudrm://open?content=${contentId.toLowerCase()}`;
 }
 
@@ -264,7 +333,10 @@ export function protectedViewerLink(contentId: string): string {
  * @param waitMs - how long to wait for the page to lose focus
  * @returns ok if something took the link; never rejects
  */
-export function launchProtectedViewerLink(link: string, waitMs = 3000): Promise<Reply> {
+export function launchProtectedViewerLink(
+  link: string,
+  waitMs = 3000,
+): Promise<Reply> {
   return new Promise((resolve) => {
     /** Stop listening and answer. */
     const finish = (reply: Reply) => {
@@ -277,7 +349,12 @@ export function launchProtectedViewerLink(link: string, waitMs = 3000): Promise<
     /** The page lost focus or was hidden: something took the link. */
     const onAway = () => finish({ ok: true });
     const timer = setTimeout(
-      () => finish({ ok: false, error: "nothing opened. The RUDRM agent isn't installed on this PC (the Tier E option of the RUDRM installer), or the browser blocked it" }),
+      () =>
+        finish({
+          ok: false,
+          error:
+            "nothing opened. The RUDRM agent isn't installed on this PC (the Tier E option of the RUDRM installer), or the browser blocked it",
+        }),
       waitMs,
     );
     window.addEventListener("blur", onAway);

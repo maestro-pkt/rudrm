@@ -9,7 +9,11 @@ import type { PageInput } from "../../shared/page";
 import { refreshDraftInvites } from "~/composables/useDrmEvents";
 import { openDraft, type DraftSession } from "~/utils/draft-sync";
 
-export function useDraft(title: Ref<string>, html: Ref<string>, page: Ref<PageInput | null>) {
+export function useDraft(
+  title: Ref<string>,
+  html: Ref<string>,
+  page: Ref<PageInput | null>,
+) {
   const route = useRoute();
   const router = useRouter();
   const toast = useToast();
@@ -22,8 +26,12 @@ export function useDraft(title: Ref<string>, html: Ref<string>, page: Ref<PageIn
   const revision = ref(0);
   const blank = JSON.stringify(page.value);
 
-  const draftId = computed(() => (typeof route.query.draft === "string" ? route.query.draft : ""));
-  const mayProtect = computed(() => !draftId.value || !!draft.value?.info().isOwner);
+  const draftId = computed(() =>
+    typeof route.query.draft === "string" ? route.query.draft : "",
+  );
+  const mayProtect = computed(
+    () => !draftId.value || !!draft.value?.info().isOwner,
+  );
 
   /** Leaves the draft (it stays on the server). */
   function forget() {
@@ -33,7 +41,12 @@ export function useDraft(title: Ref<string>, html: Ref<string>, page: Ref<PageIn
   function gone() {
     if (draft.value?.info().isOwner) return; // the owner is the one who removes it, and knows
     forget();
-    toast.add({ severity: "info", summary: "The draft is closed", detail: "Its owner protected or deleted it, or removed you.", life: 8000 });
+    toast.add({
+      severity: "info",
+      summary: "The draft is closed",
+      detail: "Its owner protected or deleted it, or removed you.",
+      life: 8000,
+    });
     void navigateTo("/content");
   }
 
@@ -46,7 +59,8 @@ export function useDraft(title: Ref<string>, html: Ref<string>, page: Ref<PageIn
       const meta = session.doc.getMap<unknown>("meta");
       const read = () => {
         if (meta.has("title")) title.value = meta.get("title") as string;
-        if (meta.has("page")) page.value = JSON.parse(meta.get("page") as string);
+        if (meta.has("page"))
+          page.value = JSON.parse(meta.get("page") as string);
       };
       if (meta.size === 0) {
         // new: what is on the page becomes the draft
@@ -72,11 +86,15 @@ export function useDraft(title: Ref<string>, html: Ref<string>, page: Ref<PageIn
     meta.set("title", value);
     void draft.value!.rename(value);
   });
-  watch(page, (value) => {
-    const meta = draft.value?.doc.getMap<unknown>("meta");
-    const next = JSON.stringify(value);
-    if (meta && meta.get("page") !== next) meta.set("page", next);
-  }, { deep: true });
+  watch(
+    page,
+    (value) => {
+      const meta = draft.value?.doc.getMap<unknown>("meta");
+      const next = JSON.stringify(value);
+      if (meta && meta.get("page") !== next) meta.set("page", next);
+    },
+    { deep: true },
+  );
 
   let starting = false;
   /** Turns what is on the page into a draft others can be invited to. */
@@ -84,7 +102,10 @@ export function useDraft(title: Ref<string>, html: Ref<string>, page: Ref<PageIn
     if (starting) return; // a double click would make two drafts
     starting = true;
     try {
-      const { id } = await api<{ id: string }>("/api/drafts", { method: "POST", body: { title: title.value } });
+      const { id } = await api<{ id: string }>("/api/drafts", {
+        method: "POST",
+        body: { title: title.value },
+      });
       seed.value = html.value;
       await router.replace({ query: { ...route.query, draft: id } });
     } catch (e) {
@@ -95,19 +116,33 @@ export function useDraft(title: Ref<string>, html: Ref<string>, page: Ref<PageIn
   }
 
   onMounted(() => {
-    watch(draftId, (id, was) => {
-      if (id === draft.value?.id) return;
-      forget();
-      draftError.value = "";
-      if (was) {
-        // from a draft to an empty page
-        title.value = html.value = seed.value = "";
-        page.value = JSON.parse(blank);
-      }
-      if (id) void open(id);
-    }, { immediate: true });
+    watch(
+      draftId,
+      (id, was) => {
+        if (id === draft.value?.id) return;
+        forget();
+        draftError.value = "";
+        if (was) {
+          // from a draft to an empty page
+          title.value = html.value = seed.value = "";
+          page.value = JSON.parse(blank);
+        }
+        if (id) void open(id);
+      },
+      { immediate: true },
+    );
   });
   onBeforeUnmount(forget);
 
-  return { draft, draftId, seed, loading, mayProtect, draftError, revision, startDraft, forget };
+  return {
+    draft,
+    draftId,
+    seed,
+    loading,
+    mayProtect,
+    draftError,
+    revision,
+    startDraft,
+    forget,
+  };
 }

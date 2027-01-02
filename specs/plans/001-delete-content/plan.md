@@ -3,12 +3,14 @@
 > **已實作並提交（Shipped, `dbcd3bc`）。** 本文件是實作前的規劃紀錄，內文的「未提交工作樹實作」與未建立的 `contracts/`、`tasks.md` 均已過時；功能已上線（`content.deleted_at`、migration 0017、`DELETE /api/content/:id`）。下列決策紀錄（`decisions.md`）中仍未修的缺口（clip pending 未排除已刪項目、PATCH 缺 `isNull` 守衛、UI G1/G2）保留於該文件末節，不要視為已完成。Live guidance: `CLAUDE.md` "Delete content"。
 
 > 來源 truth：
+>
 > - 根目錄 `plan.md`（RUDRM 設計/建置計畫，唯一既有設計文件；§8 分享與稽核、§3 租約時間限制）
 > - `CLAUDE.md`（「Creator & admin console」中「Delete content」段落：既有 invariants、milestone 8 慣例）
 > - `TODO.md:40`「how to delete content from my list?」（本功能需求原文，未提交 diff 已將其勾選 `- [x]`）
 > - 未提交工作樹實作：`server/server/api/content/[id].delete.ts`、`server/drizzle/0017_*`、`server/server/db/schema.ts:166` `content.deletedAt`
 >
 > 本輪限制（Phase 1 對齊結果）：
+>
 > - 本 repo 無 `specs/` plan package、無 `specs/truth/**`、無 `.agents/constitution/**`。依 skill SOP Phase 1.4：本 skill 不建立/修改 truth，故不建立 `specs/truth/**`，而以根目錄 `plan.md` + `CLAUDE.md` 為 truth 基線。
 > - 無 `spec.md` / `research.md` / `truth-delta.md` 既有檔案（全 repo glob 無結果）；差異直接由未提交 diff 與上述兩份文件推導。
 > - 無 `work-route` skill 可讀（`C:\Users\peste\.claude\skills\work-route` 不存在），故 clade 覆寫規則不適用；其餘照 skill 原文執行。
@@ -130,14 +132,15 @@ site/verify/test-plan.md           （Phase 8 delete 手測步驟 + P8-01…P8-6
 
 委派對象依分析責任邊界決定（`分析介面委派與planner對應判準.md` Rule 2）：
 
-| Wave | 介面 | 委派 | 主產物 | Handoff 必含 |
-|---|---|---|---|---|
-| 1 | `刪除內容持久化介面` | `/data-plan` | `specs/plans/001-delete-content/decisions.md`（data 段落） | plan package path、truth root（`plan.md`+`CLAUDE.md`）、truth-delta（無，見文首限制）、介面名稱、分析重點 |
-| 1 | `Creator console 刪除介面` | `/ui-plan` | `specs/plans/001-delete-content/decisions.md`（ui 段落） | 同上 |
-| 2 | `刪除內容 API 介面` + `刪除連動撤銷與事件介面` + `加密 blob 清除介面` | `/api-plan`（單次合併委派，三介面同寫一份契約） | `specs/plans/001-delete-content/contracts/delete-content-api.md` | 同上 + 三介面各自分析重點 + 共享產物邊界聲明 |
-| 3 | 整合驗證（全部介面） | `system-analysis` 自行核對 | 本檔 Wave 3 結論回填 | — |
+| Wave | 介面                                                                  | 委派                                            | 主產物                                                           | Handoff 必含                                                                                              |
+| ---- | --------------------------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| 1    | `刪除內容持久化介面`                                                  | `/data-plan`                                    | `specs/plans/001-delete-content/decisions.md`（data 段落）       | plan package path、truth root（`plan.md`+`CLAUDE.md`）、truth-delta（無，見文首限制）、介面名稱、分析重點 |
+| 1    | `Creator console 刪除介面`                                            | `/ui-plan`                                      | `specs/plans/001-delete-content/decisions.md`（ui 段落）         | 同上                                                                                                      |
+| 2    | `刪除內容 API 介面` + `刪除連動撤銷與事件介面` + `加密 blob 清除介面` | `/api-plan`（單次合併委派，三介面同寫一份契約） | `specs/plans/001-delete-content/contracts/delete-content-api.md` | 同上 + 三介面各自分析重點 + 共享產物邊界聲明                                                              |
+| 3    | 整合驗證（全部介面）                                                  | `system-analysis` 自行核對                      | 本檔 Wave 3 結論回填                                             | —                                                                                                         |
 
 執行現況註記（2026-12-21 本輪）：
+
 - 本機未安裝 `/api-plan`、`/data-plan`、`/ui-plan`、`/dsl-refine`、`/clarify` skill（已掃 `C:\Users\peste\.claude\skills`、`S:\DRM\.claude\skills`、`S:\DRM\.agents\skills` 無此三者目錄）。依 skill「缺口會改變介面邊界才呼叫 `/clarify`」— 本次介面邊界已由既有程式碼與文件收斂，不需 clarify。
 - Wave 1/Wave 2 的 planner 分析以 `task` 子代理代行（prompt 皆含上表 handoff 五要素），產出回填 `decisions.md` 與 `contracts/delete-content-api.md`；子代理結論若與工作樹實作或 CLAUDE.md invariants 衝突，以實作與 invariants 為準並於產物中標註差異。
 

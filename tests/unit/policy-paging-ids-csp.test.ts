@@ -8,13 +8,22 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("../../server/server/db/index.ts", () => ({ db: { select: () => ({ from: () => ({ where: async () => [{ n: 0 }] }) }) } }));
+vi.mock("../../server/server/db/index.ts", () => ({
+  db: { select: () => ({ from: () => ({ where: async () => [{ n: 0 }] }) }) },
+}));
 
-const { validatePolicyWindow, validateSubsetTiers, validateLeaseTtlOverride, isTier } =
-  await import("../../server/server/utils/policy.ts");
-const { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, pageParams } = await import("../../server/server/utils/paging.ts");
-const { isUuid, assertUuid, assertUuids } = await import("../../server/server/utils/ids.ts");
-const { contentSecurityPolicy, inlineScriptHashes } = await import("../../server/server/utils/csp.ts");
+const {
+  validatePolicyWindow,
+  validateSubsetTiers,
+  validateLeaseTtlOverride,
+  isTier,
+} = await import("../../server/server/utils/policy.ts");
+const { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, pageParams } =
+  await import("../../server/server/utils/paging.ts");
+const { isUuid, assertUuid, assertUuids } =
+  await import("../../server/server/utils/ids.ts");
+const { contentSecurityPolicy, inlineScriptHashes } =
+  await import("../../server/server/utils/csp.ts");
 
 /** A valid policy; each test changes one field. */
 const base = {
@@ -28,27 +37,54 @@ const base = {
 describe("policy validatePolicyWindow", () => {
   it("accepts a valid window (boundaries 60s and 3600s inclusive)", () => {
     expect(() => validatePolicyWindow({ ...base })).not.toThrow();
-    expect(() => validatePolicyWindow({ ...base, leaseTtlDefaultSeconds: 60 })).not.toThrow();
-    expect(() => validatePolicyWindow({ ...base, leaseTtlDefaultSeconds: 3600 })).not.toThrow();
-    expect(() => validatePolicyWindow({ ...base, allowedTiers: ["E", "D"] })).not.toThrow();
+    expect(() =>
+      validatePolicyWindow({ ...base, leaseTtlDefaultSeconds: 60 }),
+    ).not.toThrow();
+    expect(() =>
+      validatePolicyWindow({ ...base, leaseTtlDefaultSeconds: 3600 }),
+    ).not.toThrow();
+    expect(() =>
+      validatePolicyWindow({ ...base, allowedTiers: ["E", "D"] }),
+    ).not.toThrow();
   });
 
   it("rejects notAfter <= notBefore, invalid dates, and non-Date values", () => {
-    expect(() => validatePolicyWindow({ ...base, notAfter: base.notBefore })).toThrow("notAfter must be after notBefore");
-    expect(() => validatePolicyWindow({ ...base, notAfter: new Date("2025-01-01T00:00:00Z") })).toThrow("notAfter must be after notBefore");
-    expect(() => validatePolicyWindow({ ...base, notBefore: new Date("nope") })).toThrow("notBefore must be a valid date");
-    expect(() => validatePolicyWindow({ ...base, notAfter: new Date(NaN) })).toThrow("notAfter must be a valid date");
+    expect(() =>
+      validatePolicyWindow({ ...base, notAfter: base.notBefore }),
+    ).toThrow("notAfter must be after notBefore");
+    expect(() =>
+      validatePolicyWindow({
+        ...base,
+        notAfter: new Date("2025-01-01T00:00:00Z"),
+      }),
+    ).toThrow("notAfter must be after notBefore");
+    expect(() =>
+      validatePolicyWindow({ ...base, notBefore: new Date("nope") }),
+    ).toThrow("notBefore must be a valid date");
+    expect(() =>
+      validatePolicyWindow({ ...base, notAfter: new Date(NaN) }),
+    ).toThrow("notAfter must be a valid date");
   });
 
   it("rejects TTL outside 60..3600 and negative grace", () => {
-    expect(() => validatePolicyWindow({ ...base, leaseTtlDefaultSeconds: 59 })).toThrow(/between 60 and 3600/);
-    expect(() => validatePolicyWindow({ ...base, leaseTtlDefaultSeconds: 3601 })).toThrow(/between 60 and 3600/);
-    expect(() => validatePolicyWindow({ ...base, maxOfflineGraceSeconds: -1 })).toThrow(/maxOfflineGraceSeconds/);
+    expect(() =>
+      validatePolicyWindow({ ...base, leaseTtlDefaultSeconds: 59 }),
+    ).toThrow(/between 60 and 3600/);
+    expect(() =>
+      validatePolicyWindow({ ...base, leaseTtlDefaultSeconds: 3601 }),
+    ).toThrow(/between 60 and 3600/);
+    expect(() =>
+      validatePolicyWindow({ ...base, maxOfflineGraceSeconds: -1 }),
+    ).toThrow(/maxOfflineGraceSeconds/);
   });
 
   it("rejects empty or unknown tiers", () => {
-    expect(() => validatePolicyWindow({ ...base, allowedTiers: [] })).toThrow(/allowedTiers/);
-    expect(() => validatePolicyWindow({ ...base, allowedTiers: ["X" as never] })).toThrow(/allowedTiers/);
+    expect(() => validatePolicyWindow({ ...base, allowedTiers: [] })).toThrow(
+      /allowedTiers/,
+    );
+    expect(() =>
+      validatePolicyWindow({ ...base, allowedTiers: ["X" as never] }),
+    ).toThrow(/allowedTiers/);
   });
 
   it("isTier only accepts E/D", () => {
@@ -62,17 +98,29 @@ describe("policy validatePolicyWindow", () => {
 
 describe("policy validateSubsetTiers / validateLeaseTtlOverride", () => {
   it("a recipient tier outside the item superset fails with the label (P2-03)", () => {
-    expect(() => validateSubsetTiers(["D"], ["D"], "recipient bob")).not.toThrow();
-    expect(() => validateSubsetTiers(["E"], ["D"], "recipient bob")).toThrow("recipient bob: tier E is not in the item's allowedTiers");
-    expect(() => validateSubsetTiers([], ["D"], "recipient bob")).toThrow(/non-empty/);
-    expect(() => validateSubsetTiers(["Z" as never], ["D"], "recipient bob")).toThrow(/non-empty/);
+    expect(() =>
+      validateSubsetTiers(["D"], ["D"], "recipient bob"),
+    ).not.toThrow();
+    expect(() => validateSubsetTiers(["E"], ["D"], "recipient bob")).toThrow(
+      "recipient bob: tier E is not in the item's allowedTiers",
+    );
+    expect(() => validateSubsetTiers([], ["D"], "recipient bob")).toThrow(
+      /non-empty/,
+    );
+    expect(() =>
+      validateSubsetTiers(["Z" as never], ["D"], "recipient bob"),
+    ).toThrow(/non-empty/);
   });
 
   it("override falls back to the item default, else must be 60..3600", () => {
     expect(validateLeaseTtlOverride(undefined, 600)).toBe(600);
     expect(validateLeaseTtlOverride(300, 600)).toBe(300);
-    expect(() => validateLeaseTtlOverride(59, 600)).toThrow(/between 60 and 3600/);
-    expect(() => validateLeaseTtlOverride(3601, 600)).toThrow(/between 60 and 3600/);
+    expect(() => validateLeaseTtlOverride(59, 600)).toThrow(
+      /between 60 and 3600/,
+    );
+    expect(() => validateLeaseTtlOverride(3601, 600)).toThrow(
+      /between 60 and 3600/,
+    );
   });
 });
 
@@ -82,7 +130,15 @@ describe("paging pageParams", () => {
   // h3's test helpers if available, else skip the parsing cases honestly.
   /** A fake request event with this query. Not called at present. */
   const ev = (query: Record<string, string>) =>
-    ({ node: { req: { url: `/?${new URLSearchParams(query)}`, headers: {}, method: "GET" } } }) as never;
+    ({
+      node: {
+        req: {
+          url: `/?${new URLSearchParams(query)}`,
+          headers: {},
+          method: "GET",
+        },
+      },
+    }) as never;
 
   it("defaults to limit=25 offset=0 constants", () => {
     expect(DEFAULT_PAGE_SIZE).toBe(25);
@@ -113,14 +169,18 @@ describe("ids isUuid/assertUuid/assertUuids (F-1)", () => {
 
   it("assertUuid throws a 400 naming the field; valid value passes through", () => {
     expect(assertUuid(good, "contentId")).toBe(good);
-    expect(() => assertUuid("nope", "contentId")).toThrow(/contentId must be a valid UUID/);
+    expect(() => assertUuid("nope", "contentId")).toThrow(
+      /contentId must be a valid UUID/,
+    );
   });
 
   it("assertUuids requires an array and validates each element", () => {
     expect(assertUuids([good], "segmentIds")).toEqual([good]);
     expect(assertUuids([], "segmentIds")).toEqual([]);
     expect(() => assertUuids("nope", "segmentIds")).toThrow(/must be an array/);
-    expect(() => assertUuids([good, "bad"], "segmentIds")).toThrow(/valid UUID/);
+    expect(() => assertUuids([good, "bad"], "segmentIds")).toThrow(
+      /valid UUID/,
+    );
   });
 });
 
@@ -150,8 +210,11 @@ describe("csp contentSecurityPolicy / inlineScriptHashes (P4-10)", () => {
     for (const h of hashes) expect(h).toMatch(/^[A-Za-z0-9+/=]+$/);
     // The JSON data block must never be hashed: it is not executed, and
     // allowing it would trust attacker-controlled data as script.
-    const { createHash } = require("node:crypto") as typeof import("node:crypto");
-    const jsonHash = createHash("sha256").update('{"x":1}', "utf8").digest("base64");
+    const { createHash } =
+      require("node:crypto") as typeof import("node:crypto");
+    const jsonHash = createHash("sha256")
+      .update('{"x":1}', "utf8")
+      .digest("base64");
     expect(hashes).not.toContain(jsonHash);
   });
 });

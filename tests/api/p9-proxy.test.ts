@@ -19,8 +19,13 @@ import { CONTAINERS, http } from "../lib/drm.mjs";
  */
 function running(name: string): boolean {
   try {
-    return execFileSync("docker", ["ps", "--filter", `name=^${name}$`, "--format", "{{.Names}}"],
-      { encoding: "utf8" }).trim() === name;
+    return (
+      execFileSync(
+        "docker",
+        ["ps", "--filter", `name=^${name}$`, "--format", "{{.Names}}"],
+        { encoding: "utf8" },
+      ).trim() === name
+    );
   } catch {
     return false;
   }
@@ -33,8 +38,11 @@ const enabled = running(CONTAINERS.proxy) && running(CONTAINERS.nuxtMtls);
  * Called by: statuses(), shownFor() and P9-57.
  */
 function inServerContainer(script: string): string {
-  return execFileSync("docker", ["exec", CONTAINERS.nuxtMtls, "node", "--input-type=module", "-e", script],
-    { encoding: "utf8", timeout: 60_000 });
+  return execFileSync(
+    "docker",
+    ["exec", CONTAINERS.nuxtMtls, "node", "--input-type=module", "-e", script],
+    { encoding: "utf8", timeout: 60_000 },
+  );
 }
 
 /**
@@ -63,24 +71,38 @@ const nonceBurst = (url: string, count: number) => `
  * Runs nonceBurst() in the server's container.
  * Called by: P9-56.
  */
-const statuses = (url: string, count: number): (number | string)[] => JSON.parse(inServerContainer(nonceBurst(url, count)));
+const statuses = (url: string, count: number): (number | string)[] =>
+  JSON.parse(inServerContainer(nonceBurst(url, count)));
 
 describe.skipIf(!enabled)("P9 passthrough proxy", () => {
   it("P9-56 rate limits behind the proxy count the real client, not the proxy", async () => {
     // Use up this container's allowance through the proxy (burst 60, refills 2 per second).
     const viaProxy = statuses("https://proxy:443", 70); // service name on either project network
-    expect(viaProxy.filter((s) => s === 429).length, JSON.stringify(viaProxy)).toBeGreaterThan(0);
+    expect(
+      viaProxy.filter((s) => s === 429).length,
+      JSON.stringify(viaProxy),
+    ).toBeGreaterThan(0);
 
     // The same client without the proxy is the same caller, so it's still limited ...
     // By its address on the proxy's network: the server has one per network, and only from this one
     // is it the caller the proxy saw.
-    const front = execFileSync("docker", ["inspect", "-f", `{{(index .NetworkSettings.Networks "${CONTAINERS.network("front")}").IPAddress}}`,
-      CONTAINERS.nuxtMtls], { encoding: "utf8" }).trim();
+    const front = execFileSync(
+      "docker",
+      [
+        "inspect",
+        "-f",
+        `{{(index .NetworkSettings.Networks "${CONTAINERS.network("front")}").IPAddress}}`,
+        CONTAINERS.nuxtMtls,
+      ],
+      { encoding: "utf8" },
+    ).trim();
     const direct = statuses(`https://${front}:8443`, 3);
     expect(direct, "direct to :8443 from the same container").toContain(429);
 
     // ... while another client through the same proxy is not.
-    const res = await http("none", "POST", "/api/attest/nonce", { deviceId: "00000000-0000-0000-0000-000000000000" });
+    const res = await http("none", "POST", "/api/attest/nonce", {
+      deviceId: "00000000-0000-0000-0000-000000000000",
+    });
     expect(res.status, "the host through the proxy").not.toBe(429);
   });
 
@@ -101,13 +123,32 @@ describe.skipIf(!enabled)("P9 passthrough proxy", () => {
     // A second proxy with the real one's template and certificates, differing only in PROXY_BIND.
     // Returns the CN of the certificate it shows for logs.localhost, or why there was none. (The
     // app's proxy-protocol port trusts only `proxy`, so "goes to the app" ends as a cut connection.)
-    const image = execFileSync("docker", ["inspect", "-f", "{{.Config.Image}}", CONTAINERS.proxy], { encoding: "utf8" }).trim();
+    const image = execFileSync(
+      "docker",
+      ["inspect", "-f", "{{.Config.Image}}", CONTAINERS.proxy],
+      { encoding: "utf8" },
+    ).trim();
     /** What that proxy shows when it is bound to `bind`. */
     const shownFor = (bind: string): string => {
       const name = `${CONTAINERS.proxy}-bind-test`;
-      execFileSync("docker", ["run", "-d", "--rm", "--name", name, "--network", CONTAINERS.network("front"),
-        "--volumes-from", `${CONTAINERS.proxy}:ro`, "-e", `PROXY_BIND=${bind}`,
-        "-e", "NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx", "-e", "NGINX_ENVSUBST_FILTER=^PROXY_BIND$", image]);
+      execFileSync("docker", [
+        "run",
+        "-d",
+        "--rm",
+        "--name",
+        name,
+        "--network",
+        CONTAINERS.network("front"),
+        "--volumes-from",
+        `${CONTAINERS.proxy}:ro`,
+        "-e",
+        `PROXY_BIND=${bind}`,
+        "-e",
+        "NGINX_ENVSUBST_OUTPUT_DIR=/etc/nginx",
+        "-e",
+        "NGINX_ENVSUBST_FILTER=^PROXY_BIND$",
+        image,
+      ]);
       try {
         return inServerContainer(`
           import tls from "node:tls";
@@ -130,8 +171,19 @@ describe.skipIf(!enabled)("P9 passthrough proxy", () => {
   });
 
   it("P9-97 seeding with SEED_ADMIN_CERT adds that administrator and none of the sample people", () => {
-    const out = execFileSync("docker", ["exec", "-e", "SEED_ADMIN_CERT=/pki/web/users/alice.crt",
-      CONTAINERS.nuxtMtls, "npm", "run", "db:seed"], { encoding: "utf8", timeout: 60_000 });
+    const out = execFileSync(
+      "docker",
+      [
+        "exec",
+        "-e",
+        "SEED_ADMIN_CERT=/pki/web/users/alice.crt",
+        CONTAINERS.nuxtMtls,
+        "npm",
+        "run",
+        "db:seed",
+      ],
+      { encoding: "utf8", timeout: 60_000 },
+    );
     expect(out).toContain("seeded administrator alice@");
     expect(out).not.toMatch(/seeded (user|device)/);
   });

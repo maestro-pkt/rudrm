@@ -15,7 +15,14 @@ import { vi } from "vitest";
 export function mockServerDeps() {
   vi.mock("../../server/server/db/index.ts", () => ({
     db: {
-      select: () => ({ from: () => ({ where: () => ({ limit: async () => [], orderBy: () => ({ limit: async () => [] }) }) }) }),
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: async () => [],
+            orderBy: () => ({ limit: async () => [] }),
+          }),
+        }),
+      }),
       transaction: async (fn: (t: unknown) => unknown) => fn({}),
       execute: async () => [],
       insert: () => ({ values: async () => {} }),

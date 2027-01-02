@@ -12,7 +12,13 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The compose file that builds and runs testkit. */
-const COMPOSE = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "deploy", "docker-compose.pki.yml");
+const COMPOSE = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "..",
+  "deploy",
+  "docker-compose.pki.yml",
+);
 
 /**
  * Runs testkit in its container, with `dir` as its output directory.
@@ -28,7 +34,16 @@ export function testkit(dir, ...args) {
   mkdirSync(dir, { recursive: true });
   return execFileSync(
     "docker",
-    ["compose", "-f", COMPOSE, "run", "--rm", "-T", "testkit", ...(args.length ? ["testkit", ...args] : [])],
+    [
+      "compose",
+      "-f",
+      COMPOSE,
+      "run",
+      "--rm",
+      "-T",
+      "testkit",
+      ...(args.length ? ["testkit", ...args] : []),
+    ],
     {
       encoding: "utf8",
       stdio: "pipe",

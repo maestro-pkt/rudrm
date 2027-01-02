@@ -19,13 +19,18 @@ services:
       target: testkit
     # Runs as your own user id, so that the files it writes belong to you, and with as little power
     # as possible: no network, a read-only file system, no Linux capabilities, and no way to gain more.
-    user: '${PKI_UID:-1000}:${PKI_GID:-1000}'
+    user: "${PKI_UID:-1000}:${PKI_GID:-1000}"
     network_mode: none
     read_only: true
     cap_drop: [ALL]
-    security_opt: ['no-new-privileges:true']
+    security_opt: ["no-new-privileges:true"]
     # The one place it can write besides /out: a folder in memory, open to any user (mode 1777).
-    tmpfs: ['/tmp:mode=1777']
-    environment: {HOME: /tmp, TESTKIT_SERVER_NAME: '${TESTKIT_SERVER_NAME:-}', TESTKIT_ORG: '${TESTKIT_ORG:-}'}
+    tmpfs: ["/tmp:mode=1777"]
+    environment:
+      {
+        HOME: /tmp,
+        TESTKIT_SERVER_NAME: "${TESTKIT_SERVER_NAME:-}",
+        TESTKIT_ORG: "${TESTKIT_ORG:-}",
+      }
     volumes:
-      - {type: bind, source: '${TESTKIT_DIR:-../pki/out/web}', target: /out}
+      - { type: bind, source: "${TESTKIT_DIR:-../pki/out/web}", target: /out }

@@ -18,7 +18,10 @@ export const DEVICE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
  * @param spkiBase64 - the ML-DSA-87 public key.
  */
 export function keyFingerprint(spkiBase64: string): string {
-  return createHash("sha256").update(Buffer.from(spkiBase64, "base64")).digest("hex").toUpperCase();
+  return createHash("sha256")
+    .update(Buffer.from(spkiBase64, "base64"))
+    .digest("hex")
+    .toUpperCase();
 }
 
 /**
@@ -28,10 +31,24 @@ export function keyFingerprint(spkiBase64: string): string {
  * @param value - untrusted input.
  * @param matches - the key-type predicate (curve/algorithm check).
  */
-function isSpki(value: unknown, matches: (key: ReturnType<typeof createPublicKey>) => boolean): value is string {
-  if (typeof value !== "string" || value.length > 4096 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) return false;
+function isSpki(
+  value: unknown,
+  matches: (key: ReturnType<typeof createPublicKey>) => boolean,
+): value is string {
+  if (
+    typeof value !== "string" ||
+    value.length > 4096 ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(value)
+  )
+    return false;
   try {
-    return matches(createPublicKey({ key: Buffer.from(value, "base64"), format: "der", type: "spki" }));
+    return matches(
+      createPublicKey({
+        key: Buffer.from(value, "base64"),
+        format: "der",
+        type: "spki",
+      }),
+    );
   } catch {
     return false;
   }
@@ -43,7 +60,12 @@ function isSpki(value: unknown, matches: (key: ReturnType<typeof createPublicKey
  * @param value - untrusted input.
  */
 export const isP256Spki = (value: unknown): value is string =>
-  isSpki(value, (k) => k.asymmetricKeyType === "ec" && k.asymmetricKeyDetails?.namedCurve === "prime256v1");
+  isSpki(
+    value,
+    (k) =>
+      k.asymmetricKeyType === "ec" &&
+      k.asymmetricKeyDetails?.namedCurve === "prime256v1",
+  );
 
 /**
  * Whether `value` is the ML-DSA-87 half of a device key (base64 SPKI DER).

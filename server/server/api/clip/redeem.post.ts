@@ -55,12 +55,21 @@ export default defineEventHandler(async (event) => {
   const body = await readBody<RedeemRequest>(event);
   if (!body?.grantId) fail(400, "grantId is required");
   assertUuid(body.grantId, "grantId");
-  const { user, device, fingerprint: deviceFingerprint } = await authenticateClipCaller(event, body, `clip-redeem\n${body.grantId}`);
+  const {
+    user,
+    device,
+    fingerprint: deviceFingerprint,
+  } = await authenticateClipCaller(event, body, `clip-redeem\n${body.grantId}`);
 
-  const [grant] = await db.select().from(clipGrants).where(eq(clipGrants.id, body.grantId)).limit(1);
+  const [grant] = await db
+    .select()
+    .from(clipGrants)
+    .where(eq(clipGrants.id, body.grantId))
+    .limit(1);
   if (!grant) fail(404, "clip grant not found");
   // A grant is for one person; only that person's cert may redeem it.
-  if (grant.userId !== user.userId) fail(403, "clip grant belongs to a different user");
+  if (grant.userId !== user.userId)
+    fail(403, "clip grant belongs to a different user");
 
   const now = new Date();
   // Single-use, atomically: the conditional UPDATE is the check. Two
@@ -68,25 +77,49 @@ export default defineEventHandler(async (event) => {
   const [claimed] = await db
     .update(clipGrants)
     .set({ redeemedAt: now, redeemedByDeviceId: device.id })
-    .where(and(eq(clipGrants.id, grant.id), isNull(clipGrants.redeemedAt), gt(clipGrants.expiresAt, now)))
+    .where(
+      and(
+        eq(clipGrants.id, grant.id),
+        isNull(clipGrants.redeemedAt),
+        gt(clipGrants.expiresAt, now),
+      ),
+    )
     .returning();
   if (!claimed) fail(409, "clip grant already redeemed or expired");
 
   // Re-run the policy check at redemption: access may have changed since
   // the grant was issued (addressing edit, share revoked, window closed).
-  const [contentRow] = await db.select().from(content).where(eq(content.id, grant.contentId)).limit(1);
-  if (!contentRow || contentRow.status !== "active") fail(403, "content is not active");
-  if (now < contentRow.notBefore || now > contentRow.notAfter) fail(403, "content is outside its access window");
+  const [contentRow] = await db
+    .select()
+    .from(content)
+    .where(eq(content.id, grant.contentId))
+    .limit(1);
+  if (!contentRow || contentRow.status !== "active")
+    fail(403, "content is not active");
+  if (now < contentRow.notBefore || now > contentRow.notAfter)
+    fail(403, "content is outside its access window");
   const access = await getEffectiveAccess(contentRow, grant.userId);
-  if (!access || !access.allowedTiers.includes(grant.tier)) fail(403, "tier no longer allowed for this content");
+  if (!access || !access.allowedTiers.includes(grant.tier))
+    fail(403, "tier no longer allowed for this content");
   // The range was chosen by paragraph number on the text as it was then.
-  if (grant.contentVersion !== contentRow.version) fail(409, "the item has a newer version; copy it again from the viewer");
+  if (grant.contentVersion !== contentRow.version)
+    fail(409, "the item has a newer version; copy it again from the viewer");
   const [policyRow] = await db
     .select()
     .from(policies)
-    .where(and(eq(policies.contentId, grant.contentId), eq(policies.tier, grant.tier)))
+    .where(
+      and(
+        eq(policies.contentId, grant.contentId),
+        eq(policies.tier, grant.tier),
+      ),
+    )
     .limit(1);
-  if (!policyRow || !policyRow[CLIP_FLAG[grant.targetApp]] || !policyRow.canView) fail(403, `policy no longer allows clipping to ${grant.targetApp}`);
+  if (
+    !policyRow ||
+    !policyRow[CLIP_FLAG[grant.targetApp]] ||
+    !policyRow.canView
+  )
+    fail(403, `policy no longer allows clipping to ${grant.targetApp}`);
 
   return issueClip({
     contentRow,
@@ -99,8 +132,19 @@ export default defineEventHandler(async (event) => {
     tier: grant.tier,
     targetApp: grant.targetApp,
     grantId: grant.id,
-    range: grant.rangeKind === "range" ? { kind: "range", startIndex: grant.rangeStart!, endIndex: grant.rangeEnd! } : { kind: "whole" },
+    range:
+      grant.rangeKind === "range"
+        ? {
+            kind: "range",
+            startIndex: grant.rangeStart!,
+            endIndex: grant.rangeEnd!,
+          }
+        : { kind: "whole" },
     event: "clip.redeemed",
-    record: (tx, licenseId) => tx.update(clipGrants).set({ licenseId }).where(eq(clipGrants.id, grant.id)),
+    record: (tx, licenseId) =>
+      tx
+        .update(clipGrants)
+        .set({ licenseId })
+        .where(eq(clipGrants.id, grant.id)),
   });
 });

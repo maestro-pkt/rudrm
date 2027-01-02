@@ -29,21 +29,30 @@ import { join } from "node:path";
 export default async function setup() {
   if (process.env.DRM_TEST_STACK_DONE === "1") {
     // Re-invoked by the bootstrap below with the test stack's env: verify and go.
-    const { http, nodeVersionOk, PKI_OUT, SERVER } = await import("../lib/drm.mjs");
+    const { http, nodeVersionOk, PKI_OUT, SERVER } =
+      await import("../lib/drm.mjs");
     if (!nodeVersionOk()) {
-      throw new Error(`Node ${process.versions.node} is too old: ML-KEM/ML-DSA need Node >= 24.7`);
+      throw new Error(
+        `Node ${process.versions.node} is too old: ML-KEM/ML-DSA need Node >= 24.7`,
+      );
     }
     if (!existsSync(join(PKI_OUT, "web", "users", "alice.crt"))) {
-      throw new Error(`no test PKI at ${PKI_OUT}: run pki/make-pki.sh first (pki/README.md), or unset DRM_MANAGED to let the suite build pki/out-test itself`);
+      throw new Error(
+        `no test PKI at ${PKI_OUT}: run pki/make-pki.sh first (pki/README.md), or unset DRM_MANAGED to let the suite build pki/out-test itself`,
+      );
     }
     try {
       const res = await http("alice", "GET", "/api/whoami");
       if (res.status !== 200) {
-        throw new Error(`alice's /api/whoami returned ${res.status}: is the DB seeded (npm run db:seed)?`);
+        throw new Error(
+          `alice's /api/whoami returned ${res.status}: is the DB seeded (npm run db:seed)?`,
+        );
       }
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "ECONNREFUSED") {
-        throw new Error(`no server at ${SERVER.origin}: docker compose up -d nuxt-mtls (deploy/), or unset DRM_MANAGED to let the suite bring up its own test stack`);
+        throw new Error(
+          `no server at ${SERVER.origin}: docker compose up -d nuxt-mtls (deploy/), or unset DRM_MANAGED to let the suite bring up its own test stack`,
+        );
       }
       throw e;
     }
@@ -61,12 +70,16 @@ export default async function setup() {
   };
   // `run` is put back below; whatever else was given (file filters, --config) passes through.
   const args = process.argv.slice(2).filter((a) => a !== "run");
-  const child = spawnSync(process.execPath, ["node_modules/vitest/vitest.mjs", "run", ...args], {
-    encoding: "utf8",
-    env,
-    stdio: "inherit",
-    cwd: process.cwd(),
-  });
+  const child = spawnSync(
+    process.execPath,
+    ["node_modules/vitest/vitest.mjs", "run", ...args],
+    {
+      encoding: "utf8",
+      env,
+      stdio: "inherit",
+      cwd: process.cwd(),
+    },
+  );
   // The child ran the suite, so this process must stop before it runs the tests again.
   process.exit(child.status ?? 1);
 }

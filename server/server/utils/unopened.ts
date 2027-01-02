@@ -18,14 +18,25 @@ import { approvedExtensionsFor } from "./extensions";
  */
 export async function unopenedContentIds(userId: string): Promise<Set<string>> {
   const now = new Date();
-  const open = and(eq(content.status, "active"), isNull(content.deletedAt), lte(content.notBefore, now));
+  const open = and(
+    eq(content.status, "active"),
+    isNull(content.deletedAt),
+    lte(content.notBefore, now),
+  );
   const neverOpened = notExists(
-    db.select({ id: licenses.id }).from(licenses)
-      .where(and(
-        eq(licenses.userId, userId),
-        eq(licenses.contentId, content.id),
-        or(isNull(content.replacedAt), gte(licenses.issuedAt, content.replacedAt)),
-      )),
+    db
+      .select({ id: licenses.id })
+      .from(licenses)
+      .where(
+        and(
+          eq(licenses.userId, userId),
+          eq(licenses.contentId, content.id),
+          or(
+            isNull(content.replacedAt),
+            gte(licenses.issuedAt, content.replacedAt),
+          ),
+        ),
+      ),
   );
   const sent = await db
     .select({ id: content.id, notAfter: content.notAfter })
@@ -36,9 +47,22 @@ export async function unopenedContentIds(userId: string): Promise<Set<string>> {
     .select({ id: content.id })
     .from(shares)
     .innerJoin(content, eq(content.id, shares.contentId))
-    .where(and(eq(shares.sharedTo, userId), isNull(shares.revokedAt), gte(shares.notAfter, now), open, neverOpened));
+    .where(
+      and(
+        eq(shares.sharedTo, userId),
+        isNull(shares.revokedAt),
+        gte(shares.notAfter, now),
+        open,
+        neverOpened,
+      ),
+    );
   // An approved extension keeps an addressed item open past its end (utils/extensions.ts).
-  const ext = await approvedExtensionsFor(userId, sent.map((r) => r.id));
-  const live = sent.filter((r) => r.notAfter >= now || (ext.get(r.id) ?? r.notAfter) >= now);
+  const ext = await approvedExtensionsFor(
+    userId,
+    sent.map((r) => r.id),
+  );
+  const live = sent.filter(
+    (r) => r.notAfter >= now || (ext.get(r.id) ?? r.notAfter) >= now,
+  );
   return new Set([...live, ...shared].map((r) => r.id));
 }

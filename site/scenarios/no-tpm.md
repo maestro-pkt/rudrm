@@ -10,7 +10,7 @@ She runs the installer and starts the machine. Nothing else is asked of her: the
 
 **The key (local, once).** `load_or_create_keys` (`agent/src/enroll.rs`) asks Windows which TPM there is (`tpm_state()` in `agent/src/tpm.rs`). With none, or only a TPM 1.2, it makes just the ML-DSA-87 key and stores its seed in `seed.dpapi`, encrypted by Windows for the SYSTEM account. If Windows can't answer, or a TPM 2.0 is there but fails, that is an error and the service tries again later: it never falls back to a file key.
 
-**The request.** `POST /api/enroll` carries `noTpm` (`none` or `1.2`) in place of the TPM key and signature. The server never admits it at once, not even with a company machine certificate. It waits in `device_enrollments` (30 days, at most 1000) with the reason *"this PC has no TPM 2.0, or it is turned off"* or *"this PC has only a TPM 1.2, not a TPM 2.0"*. The installer's last page and the tray show the same reason and the code.
+**The request.** `POST /api/enroll` carries `noTpm` (`none` or `1.2`) in place of the TPM key and signature. The server never admits it at once, not even with a company machine certificate. It waits in `device_enrollments` (30 days, at most 1000) with the reason _"this PC has no TPM 2.0, or it is turned off"_ or _"this PC has only a TPM 1.2, not a TPM 2.0"_. The installer's last page and the tray show the same reason and the code.
 
 **The admin's decision.** **Admin → Devices** shows the PC as **No TPM**. An administrator of that PC could copy its key, so this is a judgment about the PC and its owner.
 

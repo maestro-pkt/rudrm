@@ -21,11 +21,22 @@ export type Tier = "E" | "D";
  * Called by: pages/content/[id].vue.
  * @param meta - the item, from GET /api/content/:id
  */
-export function describeContent(meta: { contentType: string; segments: { kind: string; blockIndex?: number | null }[]; imageWidth?: number | null; imageHeight?: number | null }) {
-  if (meta.contentType === "image") return `Image, ${meta.imageWidth} by ${meta.imageHeight} pixels`;
-  if (meta.contentType === "text") return `${meta.segments.length} paragraphs of text`;
+export function describeContent(meta: {
+  contentType: string;
+  segments: { kind: string; blockIndex?: number | null }[];
+  imageWidth?: number | null;
+  imageHeight?: number | null;
+}) {
+  if (meta.contentType === "image")
+    return `Image, ${meta.imageWidth} by ${meta.imageHeight} pixels`;
+  if (meta.contentType === "text")
+    return `${meta.segments.length} paragraphs of text`;
   const text = meta.segments.filter((s) => s.kind === "rich_text").length;
-  const images = new Set(meta.segments.filter((s) => s.kind === "image_tile").map((s) => s.blockIndex)).size;
+  const images = new Set(
+    meta.segments
+      .filter((s) => s.kind === "image_tile")
+      .map((s) => s.blockIndex),
+  ).size;
   const parts = [];
   if (text) parts.push(`${text} paragraph${text === 1 ? "" : "s"}`);
   if (images) parts.push(`${images} image${images === 1 ? "" : "s"}`);
@@ -90,7 +101,16 @@ export interface RecipientRow {
  * What a new item allows: viewing, and annotating, which is private to the viewer.
  * Called by: defaultRules() and rulesFromMeta().
  */
-const startRights = (): Rights => ({ canView: true, canClipWord: false, canClipPpt: false, canClipOutlook: false, canShare: false, canShareWhole: false, canRequestPrint: false, canAnnotate: true });
+const startRights = (): Rights => ({
+  canView: true,
+  canClipWord: false,
+  canClipPpt: false,
+  canClipOutlook: false,
+  canShare: false,
+  canShareWhole: false,
+  canRequestPrint: false,
+  canAnnotate: true,
+});
 
 /**
  * The form for a new item: viewable from now for 30 days, on both tiers, with a 10 minute key
@@ -120,8 +140,14 @@ export function rulesFromMeta(meta: any): RulesForm {
   const rights = { E: startRights(), D: startRights() } as Record<Tier, Rights>;
   for (const p of meta.policies ?? []) {
     rights[p.tier as Tier] = {
-      canView: p.canView, canClipWord: p.canClipWord, canClipPpt: p.canClipPpt, canClipOutlook: p.canClipOutlook,
-      canShare: p.canShare, canShareWhole: p.canShareWhole, canRequestPrint: !!p.canRequestPrint, canAnnotate: p.canAnnotate ?? true,
+      canView: p.canView,
+      canClipWord: p.canClipWord,
+      canClipPpt: p.canClipPpt,
+      canClipOutlook: p.canClipOutlook,
+      canShare: p.canShare,
+      canShareWhole: p.canShareWhole,
+      canRequestPrint: !!p.canRequestPrint,
+      canAnnotate: p.canAnnotate ?? true,
     };
   }
   return {
@@ -146,7 +172,8 @@ export function recipientsFromMeta(meta: any): RecipientRow[] {
     displayName: r.displayName,
     allowedTiers: TIER_ORDER.filter((t) => r.allowedTiers.includes(t)),
     ttlMinutes:
-      r.leaseTtlOverrideSeconds == null || r.leaseTtlOverrideSeconds === meta.leaseTtlDefaultSeconds
+      r.leaseTtlOverrideSeconds == null ||
+      r.leaseTtlOverrideSeconds === meta.leaseTtlDefaultSeconds
         ? null
         : Math.round(r.leaseTtlOverrideSeconds / 60),
   }));
@@ -170,7 +197,9 @@ export function rulesBody(r: RulesForm, recipients: RecipientRow[]) {
     recipients: recipients.map((x) => ({
       email: x.email,
       allowedTiers: x.allowedTiers.filter((t) => r.allowedTiers.includes(t)),
-      ...(x.ttlMinutes == null ? {} : { leaseTtlOverrideSeconds: x.ttlMinutes * 60 }),
+      ...(x.ttlMinutes == null
+        ? {}
+        : { leaseTtlOverrideSeconds: x.ttlMinutes * 60 }),
     })),
   };
 }
@@ -182,11 +211,17 @@ export function rulesBody(r: RulesForm, recipients: RecipientRow[]) {
  * @param recipients - the people table
  * @returns a sentence for each problem; empty when the form can be sent
  */
-export function rulesProblems(r: RulesForm, recipients: RecipientRow[]): string[] {
+export function rulesProblems(
+  r: RulesForm,
+  recipients: RecipientRow[],
+): string[] {
   const out: string[] = [];
-  if (!(r.notAfter > r.notBefore)) out.push("The end of the viewing window must be after its start.");
-  if (r.allowedTiers.length === 0) out.push("Choose at least one kind of device.");
-  if (!(r.leaseTtlMinutes >= 1 && r.leaseTtlMinutes <= 60)) out.push("Key lifetime must be 1 to 60 minutes.");
+  if (!(r.notAfter > r.notBefore))
+    out.push("The end of the viewing window must be after its start.");
+  if (r.allowedTiers.length === 0)
+    out.push("Choose at least one kind of device.");
+  if (!(r.leaseTtlMinutes >= 1 && r.leaseTtlMinutes <= 60))
+    out.push("Key lifetime must be 1 to 60 minutes.");
   for (const x of recipients) {
     if (!x.allowedTiers.some((t) => r.allowedTiers.includes(t))) {
       out.push(`${x.displayName || x.email} has no allowed device kind left.`);

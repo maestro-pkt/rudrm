@@ -53,7 +53,11 @@ export interface ImageTile {
  * @returns the tiles in row-major order.
  * @throws when dimensions are unreadable or a cap is exceeded.
  */
-export async function segmentImage(image: Buffer, tileSize = 512, limits = IMAGE_LIMITS): Promise<ImageTile[]> {
+export async function segmentImage(
+  image: Buffer,
+  tileSize = 512,
+  limits = IMAGE_LIMITS,
+): Promise<ImageTile[]> {
   const { width, height } = await sharp(image).metadata();
   if (!width || !height) {
     throw new Error("could not read image dimensions");
@@ -61,7 +65,10 @@ export async function segmentImage(image: Buffer, tileSize = 512, limits = IMAGE
   if (limits.maxPixels > 0 && width * height > limits.maxPixels) {
     throw new Error(`image is over ${limits.maxPixels} pixels`);
   }
-  if (limits.maxTiles > 0 && Math.ceil(width / tileSize) * Math.ceil(height / tileSize) > limits.maxTiles) {
+  if (
+    limits.maxTiles > 0 &&
+    Math.ceil(width / tileSize) * Math.ceil(height / tileSize) > limits.maxTiles
+  ) {
     throw new Error(`image would produce over ${limits.maxTiles} tiles`);
   }
 
@@ -71,7 +78,9 @@ export async function segmentImage(image: Buffer, tileSize = 512, limits = IMAGE
     for (let left = 0; left < width; left += tileSize) {
       const w = Math.min(tileSize, width - left);
       const h = Math.min(tileSize, height - top);
-      const buffer = await sharp(image).extract({ left, top, width: w, height: h }).toBuffer();
+      const buffer = await sharp(image)
+        .extract({ left, top, width: w, height: h })
+        .toBuffer();
       tiles.push({ index: index++, left, top, width: w, height: h, buffer });
     }
   }

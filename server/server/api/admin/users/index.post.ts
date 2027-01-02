@@ -45,23 +45,43 @@ function bad(message: string): never {
 export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);
   const body = (await readBody<Body>(event)) ?? {};
-  const unknown = Object.keys(body).filter((k) => !["email", "displayName", "canCreate", "canReceive", "isAdmin"].includes(k));
+  const unknown = Object.keys(body).filter(
+    (k) =>
+      !["email", "displayName", "canCreate", "canReceive", "isAdmin"].includes(
+        k,
+      ),
+  );
   if (unknown.length) bad(`unknown field(s): ${unknown.join(", ")}`);
 
   if (typeof body.email !== "string" || !EMAIL_RE.test(body.email.trim())) {
-    bad("email must be an address made of letters, digits and . _ + - (it becomes the certificate's name)");
+    bad(
+      "email must be an address made of letters, digits and . _ + - (it becomes the certificate's name)",
+    );
   }
   const email = body.email.trim().toLowerCase();
-  if (typeof body.displayName !== "string" || !body.displayName.trim() || body.displayName.trim().length > 100) {
+  if (
+    typeof body.displayName !== "string" ||
+    !body.displayName.trim() ||
+    body.displayName.trim().length > 100
+  ) {
     bad("displayName must be 1 to 100 characters");
   }
   const displayName = body.displayName.trim();
   for (const k of ["canCreate", "canReceive", "isAdmin"] as const) {
-    if (body[k] !== undefined && typeof body[k] !== "boolean") bad(`${k} must be a boolean`);
+    if (body[k] !== undefined && typeof body[k] !== "boolean")
+      bad(`${k} must be a boolean`);
   }
 
-  const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
-  if (existing) throw createError({ statusCode: 409, statusMessage: `${email} already exists` });
+  const [existing] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.email, email))
+    .limit(1);
+  if (existing)
+    throw createError({
+      statusCode: 409,
+      statusMessage: `${email} already exists`,
+    });
 
   const row = await db.transaction(async (tx) => {
     const created = await insertUserWithNumber(
@@ -74,14 +94,20 @@ export default defineEventHandler(async (event) => {
       },
       tx,
     );
-    await appendAudit("user.created", caller.userId, null, {
-      userId: created.id,
-      email,
-      userNumber: created.userNumber,
-      canCreate: created.canCreate,
-      canReceive: created.canReceive,
-      isAdmin: created.isAdmin,
-    }, tx);
+    await appendAudit(
+      "user.created",
+      caller.userId,
+      null,
+      {
+        userId: created.id,
+        email,
+        userNumber: created.userNumber,
+        canCreate: created.canCreate,
+        canReceive: created.canReceive,
+        isAdmin: created.isAdmin,
+      },
+      tx,
+    );
     return created;
   });
   return {

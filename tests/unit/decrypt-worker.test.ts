@@ -16,14 +16,17 @@ vi.stubGlobal("self", { onmessage: undefined });
 // the unit layer never depends on its internals.
 vi.mock("@noble/post-quantum/ml-kem.js", () => ({ ml_kem1024: {} }));
 
-const { toBase64Url, fromBase64, toSubtleGcmInput } = await import("../../server/app/workers/decrypt-worker.ts");
+const { toBase64Url, fromBase64, toSubtleGcmInput } =
+  await import("../../server/app/workers/decrypt-worker.ts");
 
 describe("decrypt-worker base64url round-trip", () => {
   it("encodes without padding and decodes both alphabets", () => {
     expect(toBase64Url(new Uint8Array([0xff, 0xef]))).toBe("_-8"); // Node: Buffer.from([0xff,0xef]).toString("base64url")
     expect(fromBase64("_-8")).toEqual(new Uint8Array([0xff, 0xef]));
     expect(fromBase64("+w==")).toEqual(new Uint8Array([0xfb])); // standard b64 also accepted
-    expect(fromBase64(toBase64Url(new Uint8Array([1, 2, 3, 4, 5])))).toEqual(new Uint8Array([1, 2, 3, 4, 5]));
+    expect(fromBase64(toBase64Url(new Uint8Array([1, 2, 3, 4, 5])))).toEqual(
+      new Uint8Array([1, 2, 3, 4, 5]),
+    );
     expect(toBase64Url(new Uint8Array([]))).toBe("");
     expect(fromBase64("")).toEqual(new Uint8Array([]));
   });
@@ -50,27 +53,61 @@ describe("decrypt-worker toSubtleGcmInput (iv||tag||ct -> iv + ct||tag)", () => 
     // Server side (tests/lib/drm.mjs convention): iv(12) || tag(16) || ct.
     // Client side: subtle.decrypt wants ct||tag. Prove the reorder with
     // Node's own cipher as the stand-in for SubtleCrypto's identical API.
-    const { createCipheriv, createDecipheriv, randomBytes } = await import("node:crypto");
+    const { createCipheriv, createDecipheriv, randomBytes } =
+      await import("node:crypto");
     const key = randomBytes(32);
     const iv = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", key, iv);
-    const ct = Buffer.concat([cipher.update("hello viewer", "utf8"), cipher.final()]);
+    const ct = Buffer.concat([
+      cipher.update("hello viewer", "utf8"),
+      cipher.final(),
+    ]);
     const tag = cipher.getAuthTag();
     const blob = new Uint8Array([...iv, ...tag, ...ct]);
     const { iv: subIv, data } = toSubtleGcmInput(blob);
     const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(subIv));
     decipher.setAuthTag(Buffer.from(data.subarray(data.length - 16)));
-    const plain = Buffer.concat([decipher.update(Buffer.from(data.subarray(0, data.length - 16))), decipher.final()]);
+    const plain = Buffer.concat([
+      decipher.update(Buffer.from(data.subarray(0, data.length - 16))),
+      decipher.final(),
+    ]);
     expect(plain.toString("utf8")).toBe("hello viewer");
   });
 });
 
 describe("HKDF-SHA-384 parity (Node hkdfSync vs the documented derivation)", () => {
   it("empty-salt derivation is deterministic and lease-bound", () => {
-    const secret = Buffer.from("shared-secret-stand-in-32-bytes!!!".slice(0, 32), "utf8");
-    const a = Buffer.from(hkdfSync("sha384", secret, Buffer.alloc(0), Buffer.from("lease-1", "utf8"), 32));
-    const b = Buffer.from(hkdfSync("sha384", secret, Buffer.alloc(0), Buffer.from("lease-1", "utf8"), 32));
-    const c = Buffer.from(hkdfSync("sha384", secret, Buffer.alloc(0), Buffer.from("lease-2", "utf8"), 32));
+    const secret = Buffer.from(
+      "shared-secret-stand-in-32-bytes!!!".slice(0, 32),
+      "utf8",
+    );
+    const a = Buffer.from(
+      hkdfSync(
+        "sha384",
+        secret,
+        Buffer.alloc(0),
+        Buffer.from("lease-1", "utf8"),
+        32,
+      ),
+    );
+    const b = Buffer.from(
+      hkdfSync(
+        "sha384",
+        secret,
+        Buffer.alloc(0),
+        Buffer.from("lease-1", "utf8"),
+        32,
+      ),
+    );
+    const c = Buffer.from(
+      hkdfSync(
+        "sha384",
+        secret,
+        Buffer.alloc(0),
+        Buffer.from("lease-2", "utf8"),
+        32,
+      ),
+    );
     expect(a).toEqual(b);
     expect(a.length).toBe(32);
     expect(a).not.toEqual(c);

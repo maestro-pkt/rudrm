@@ -2,10 +2,10 @@
 
 Templates for pushing RUDRM's settings and a browser lockdown to managed PCs with Group Policy or Intune. There are two halves:
 
-| File | What it sets | How to deploy |
-|---|---|---|
-| `rudrm.admx`, `en-US/rudrm.adml` | rudrm-agent's settings (`Server`, `CaBundle`, `MachineCertIssuer`, and (test machines only) `DeviceId`, `DeviceKey`) under `HKLM\Software\Policies\RUDRM\Agent` | Group Policy: copy both into the central store (`PolicyDefinitions` and `PolicyDefinitions\en-US`), then *Computer Configuration → Administrative Templates → RUDRM → Endpoint agent*. Intune: import the ADMX (Devices → Configuration → Import ADMX), then a profile from it |
-| `browser-policies.json` + `browser-policy.ps1` | Chrome and Edge lockdown for Tier E machines (below) | `browser-policy.ps1 -ServerOrigin … -UpdateUrl …` writes `out\rudrm-browser-policy.reg` for Group Policy Preferences or import. With `-Apply` (elevated) it writes the registry directly; use that as an Intune platform script |
+| File                                           | What it sets                                                                                                                                                    | How to deploy                                                                                                                                                                                                                                                                  |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `rudrm.admx`, `en-US/rudrm.adml`               | rudrm-agent's settings (`Server`, `CaBundle`, `MachineCertIssuer`, and (test machines only) `DeviceId`, `DeviceKey`) under `HKLM\Software\Policies\RUDRM\Agent` | Group Policy: copy both into the central store (`PolicyDefinitions` and `PolicyDefinitions\en-US`), then _Computer Configuration → Administrative Templates → RUDRM → Endpoint agent_. Intune: import the ADMX (Devices → Configuration → Import ADMX), then a profile from it |
+| `browser-policies.json` + `browser-policy.ps1` | Chrome and Edge lockdown for Tier E machines (below)                                                                                                            | `browser-policy.ps1 -ServerOrigin … -UpdateUrl …` writes `out\rudrm-browser-policy.reg` for Group Policy Preferences or import. With `-Apply` (elevated) it writes the registry directly; use that as an Intune platform script                                                |
 
 The agent reads its settings in this order: `--config`/`RUDRM_AGENT_CONFIG`, then this policy key,
 then `HKLM\Software\RUDRM\Agent` (the MSI's defaults), then `rudrm-agent-config.json` next to the
@@ -17,18 +17,18 @@ for a whole group.
 
 ## Browser lockdown
 
-| Policy (Edge name if different) | Value | Why |
-|---|---|---|
-| ExtensionInstallForcelist | the helper's ID; your update URL | Install the Tier E helper and keep it installed |
-| 3rdparty extension policy `server` | the server origin | Tells the one-build extension which server's pages it may serve (`extension/managed_schema.json`) |
-| AutoLaunchProtocolsFromOrigins | `{"allowed_origins":["<server origin>"],"protocol":"rudrm"}` | Opens the protected viewer from a `rudrm://` link without a prompt. One JSON value holding a list: merge with entries you have (not yet verified in a browser) |
-| ExtensionSettings | block `*`, force-install the helper | Other extensions could read the viewer page. Add an allowlist for ones you need |
-| DeveloperToolsAvailability | 2 | No DevTools |
-| PrintingEnabled | 0 | No printing |
-| ScreenCaptureAllowed | 0 | No page-initiated screen capture |
-| URLBlocklist | `view-source:*` | No view-source |
-| IncognitoModeAvailability (InPrivateModeAvailability) | 1 | No private windows, where the helper may not run |
-| AutoSelectCertificateForUrls | the server origin, filtered to the RUDRM issuer | The user's client cert is picked without a prompt |
+| Policy (Edge name if different)                       | Value                                                        | Why                                                                                                                                                            |
+| ----------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ExtensionInstallForcelist                             | the helper's ID; your update URL                             | Install the Tier E helper and keep it installed                                                                                                                |
+| 3rdparty extension policy `server`                    | the server origin                                            | Tells the one-build extension which server's pages it may serve (`extension/managed_schema.json`)                                                              |
+| AutoLaunchProtocolsFromOrigins                        | `{"allowed_origins":["<server origin>"],"protocol":"rudrm"}` | Opens the protected viewer from a `rudrm://` link without a prompt. One JSON value holding a list: merge with entries you have (not yet verified in a browser) |
+| ExtensionSettings                                     | block `*`, force-install the helper                          | Other extensions could read the viewer page. Add an allowlist for ones you need                                                                                |
+| DeveloperToolsAvailability                            | 2                                                            | No DevTools                                                                                                                                                    |
+| PrintingEnabled                                       | 0                                                            | No printing                                                                                                                                                    |
+| ScreenCaptureAllowed                                  | 0                                                            | No page-initiated screen capture                                                                                                                               |
+| URLBlocklist                                          | `view-source:*`                                              | No view-source                                                                                                                                                 |
+| IncognitoModeAvailability (InPrivateModeAvailability) | 1                                                            | No private windows, where the helper may not run                                                                                                               |
+| AutoSelectCertificateForUrls                          | the server origin, filtered to the RUDRM issuer              | The user's client cert is picked without a prompt                                                                                                              |
 
 The issuer is `RUDRM Users CA (users-g1-p384)` unless you pass `-IssuerCn`. A test PKI's is
 `TEST ONLY <organization> Users CA (users-g1-p384)`.

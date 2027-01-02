@@ -80,7 +80,13 @@ export interface Sheet {
  * @param frame the watermark frame, the grid's middle column
  * @param body the content in the frame, handed back as `body`
  */
-export function buildSheet(host: HTMLElement, root: ShadowRoot, frame: HTMLElement, body: HTMLElement, opts: { shrink: boolean }): Sheet {
+export function buildSheet(
+  host: HTMLElement,
+  root: ShadowRoot,
+  frame: HTMLElement,
+  body: HTMLElement,
+  opts: { shrink: boolean },
+): Sheet {
   /** A div with a class. */
   const div = (cls: string) => {
     const d = document.createElement("div");
@@ -118,7 +124,9 @@ export function buildSheet(host: HTMLElement, root: ShadowRoot, frame: HTMLEleme
   return {
     el,
     body,
-    get scale() { return scale; },
+    get scale() {
+      return scale;
+    },
     setMargins(l, r) {
       el.style.setProperty("--ml", `${l}px`);
       el.style.setProperty("--mr", `${r}px`);

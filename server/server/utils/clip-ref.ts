@@ -31,16 +31,40 @@ export function cleanRange(range: ClipRange): ClipRange {
   if (range.kind === "whole") return { kind: "whole" };
   if (range.kind !== "range") fail("range.kind must be 'whole' or 'range'");
   const { startIndex, endIndex, startOffset: so, endOffset: eo } = range;
-  if (!Number.isInteger(startIndex) || !Number.isInteger(endIndex) || startIndex < 0 || endIndex < startIndex) {
-    fail("range must be {kind:'range', startIndex, endIndex} with 0 <= startIndex <= endIndex");
+  if (
+    !Number.isInteger(startIndex) ||
+    !Number.isInteger(endIndex) ||
+    startIndex < 0 ||
+    endIndex < startIndex
+  ) {
+    fail(
+      "range must be {kind:'range', startIndex, endIndex} with 0 <= startIndex <= endIndex",
+    );
   }
   // A snippet: both offsets or neither.
-  if (so === undefined && eo === undefined) return { kind: "range", startIndex, endIndex };
-  if (!Number.isInteger(so) || !Number.isInteger(eo) || so! < 0 || eo! < 0 || so! > 1_000_000 || eo! > 1_000_000) {
-    fail("range.startOffset and range.endOffset must both be non-negative integers");
+  if (so === undefined && eo === undefined)
+    return { kind: "range", startIndex, endIndex };
+  if (
+    !Number.isInteger(so) ||
+    !Number.isInteger(eo) ||
+    so! < 0 ||
+    eo! < 0 ||
+    so! > 1_000_000 ||
+    eo! > 1_000_000
+  ) {
+    fail(
+      "range.startOffset and range.endOffset must both be non-negative integers",
+    );
   }
-  if (startIndex === endIndex && eo! <= so!) fail("range.endOffset must be after range.startOffset");
-  return { kind: "range", startIndex, endIndex, startOffset: so, endOffset: eo };
+  if (startIndex === endIndex && eo! <= so!)
+    fail("range.endOffset must be after range.startOffset");
+  return {
+    kind: "range",
+    startIndex,
+    endIndex,
+    startOffset: so,
+    endOffset: eo,
+  };
 }
 
 /**
@@ -49,11 +73,16 @@ export function cleanRange(range: ClipRange): ClipRange {
  * @param contentId - the item.
  * @param range - a range from cleanRange().
  */
-export function formatClipRef(contentId: string, range: ClipRange, version = 1): string {
+export function formatClipRef(
+  contentId: string,
+  range: ClipRange,
+  version = 1,
+): string {
   // Version 1 keeps the form an older Outlook add-in knows.
   const item = version > 1 ? `${contentId}:v${version}` : contentId;
   if (range.kind === "whole") return `${item}:whole`;
-  const at = (index: number, offset?: number) => (offset === undefined ? `${index}` : `${index}+${offset}`);
+  const at = (index: number, offset?: number) =>
+    offset === undefined ? `${index}` : `${index}+${offset}`;
   return `${item}:${at(range.startIndex, range.startOffset)}-${at(range.endIndex, range.endOffset)}`;
 }
 
@@ -62,15 +91,35 @@ export function formatClipRef(contentId: string, range: ClipRange, version = 1):
  * Called by: api/clip/read.post.ts.
  * @param ref - untrusted text from an email.
  */
-export function parseClipRef(ref: unknown): { contentId: string; version: number; range: ClipRange } {
+export function parseClipRef(ref: unknown): {
+  contentId: string;
+  version: number;
+  range: ClipRange;
+} {
   // The digit limits keep every number a safe integer; cleanRange() does the real checks.
-  const m = typeof ref === "string" ? /^([^:]+):(?:v(\d{1,9}):)?(?:whole|(\d{1,9})(?:\+(\d{1,7}))?-(\d{1,9})(?:\+(\d{1,7}))?)$/.exec(ref) : null;
+  const m =
+    typeof ref === "string"
+      ? /^([^:]+):(?:v(\d{1,9}):)?(?:whole|(\d{1,9})(?:\+(\d{1,7}))?-(\d{1,9})(?:\+(\d{1,7}))?)$/.exec(
+          ref,
+        )
+      : null;
   if (!m || !isUuid(m[1])) fail("not a clip reference");
   const [, contentId, version, start, startOffset, end, endOffset] = m;
-  const num = (s: string | undefined) => (s === undefined ? undefined : Number(s));
+  const num = (s: string | undefined) =>
+    s === undefined ? undefined : Number(s);
   const range: ClipRange =
     start === undefined
       ? { kind: "whole" }
-      : { kind: "range", startIndex: Number(start), endIndex: Number(end), startOffset: num(startOffset), endOffset: num(endOffset) };
-  return { contentId: contentId!, version: num(version) ?? 1, range: cleanRange(range) };
+      : {
+          kind: "range",
+          startIndex: Number(start),
+          endIndex: Number(end),
+          startOffset: num(startOffset),
+          endOffset: num(endOffset),
+        };
+  return {
+    contentId: contentId!,
+    version: num(version) ?? 1,
+    range: cleanRange(range),
+  };
 }

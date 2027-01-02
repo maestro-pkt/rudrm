@@ -62,17 +62,24 @@ function fail(statusCode: number, statusMessage: string): never {
  */
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
-  if (!mtls || mtls.ownerType !== "user") fail(401, "a user client certificate is required");
+  if (!mtls || mtls.ownerType !== "user")
+    fail(401, "a user client certificate is required");
 
   const body = await readBody<ClipRequest>(event);
   if (!body?.contentId) fail(400, "contentId is required");
   assertUuid(body.contentId, "contentId");
-  if (body.tier !== "E" && body.tier !== "D") fail(400, "tier must be 'E' or 'D'");
-  if (!Object.hasOwn(CLIP_FLAG, body.targetApp)) fail(400, "targetApp must be 'word', 'ppt' or 'outlook'");
+  if (body.tier !== "E" && body.tier !== "D")
+    fail(400, "tier must be 'E' or 'D'");
+  if (!Object.hasOwn(CLIP_FLAG, body.targetApp))
+    fail(400, "targetApp must be 'word', 'ppt' or 'outlook'");
   // Only the known fields go into the signed grant, the row and the reference.
   const range = cleanRange(body.range ?? { kind: "whole" });
 
-  const [contentRow] = await db.select().from(content).where(eq(content.id, body.contentId)).limit(1);
+  const [contentRow] = await db
+    .select()
+    .from(content)
+    .where(eq(content.id, body.contentId))
+    .limit(1);
   if (!contentRow) fail(404, "content not found");
   if (contentRow.status !== "active") fail(403, "content is not active");
   const now = new Date();
@@ -89,9 +96,15 @@ export default defineEventHandler(async (event) => {
   const [policyRow] = await db
     .select()
     .from(policies)
-    .where(and(eq(policies.contentId, body.contentId), eq(policies.tier, body.tier)))
+    .where(
+      and(eq(policies.contentId, body.contentId), eq(policies.tier, body.tier)),
+    )
     .limit(1);
-  if (!policyRow?.[CLIP_FLAG[body.targetApp]]) fail(403, `tier ${body.tier} policy does not allow clipping to ${body.targetApp}`);
+  if (!policyRow?.[CLIP_FLAG[body.targetApp]])
+    fail(
+      403,
+      `tier ${body.tier} policy does not allow clipping to ${body.targetApp}`,
+    );
 
   const [found] = await db
     .select({ maxIndex: max(segments.segmentIndex) })
@@ -105,12 +118,23 @@ export default defineEventHandler(async (event) => {
   // Pictures count against the clip's limits (utils/clip-segments.ts); redeem checks again.
   assertClipFits(
     await db
-      .select({ kind: segments.kind, blockIndex: segments.blockIndex, sizeBytes: segments.sizeBytes })
+      .select({
+        kind: segments.kind,
+        blockIndex: segments.blockIndex,
+        sizeBytes: segments.sizeBytes,
+      })
       .from(segments)
-      .where(and(
-        eq(segments.contentId, body.contentId),
-        range.kind === "range" ? and(gte(segments.segmentIndex, range.startIndex), lte(segments.segmentIndex, range.endIndex)) : undefined,
-      )),
+      .where(
+        and(
+          eq(segments.contentId, body.contentId),
+          range.kind === "range"
+            ? and(
+                gte(segments.segmentIndex, range.startIndex),
+                lte(segments.segmentIndex, range.endIndex),
+              )
+            : undefined,
+        ),
+      ),
   );
 
   assertWithinShare(access, range);
@@ -118,13 +142,20 @@ export default defineEventHandler(async (event) => {
   // An email carries only a public reference, checked per reader by
   // /api/clip/read, so there is no grant to sign or redeem.
   if (body.targetApp === "outlook") {
-    await appendAudit("clip.granted", mtls.userId, body.contentId, { tier: body.tier, targetApp: body.targetApp, range });
+    await appendAudit("clip.granted", mtls.userId, body.contentId, {
+      tier: body.tier,
+      targetApp: body.targetApp,
+      range,
+    });
     return { ref: formatClipRef(body.contentId, range, contentRow.version) };
   }
 
   // The grant must be redeemed within REDEEM_WINDOW_MS, and never after the
   // caller's own access ends.
-  const cap = Math.min(contentRow.notAfter.getTime(), access.shareNotAfter?.getTime() ?? Infinity);
+  const cap = Math.min(
+    contentRow.notAfter.getTime(),
+    access.shareNotAfter?.getTime() ?? Infinity,
+  );
   const expiresAt = new Date(Math.min(now.getTime() + REDEEM_WINDOW_MS, cap));
   const grantId = randomUUID();
   const nonce = randomBytes(32).toString("base64url");
@@ -153,7 +184,8 @@ export default defineEventHandler(async (event) => {
       rangeKind: range.kind,
       rangeStart: range.kind === "range" ? range.startIndex : null,
       rangeEnd: range.kind === "range" ? range.endIndex : null,
-      rangeStartOffset: range.kind === "range" ? (range.startOffset ?? null) : null,
+      rangeStartOffset:
+        range.kind === "range" ? (range.startOffset ?? null) : null,
       rangeEndOffset: range.kind === "range" ? (range.endOffset ?? null) : null,
       certFingerprint: mtls.fingerprint,
       nonce,
@@ -162,13 +194,19 @@ export default defineEventHandler(async (event) => {
       createdAt: now,
     });
 
-    await appendAudit("clip.granted", mtls.userId, body.contentId, {
-      grantId,
-      tier: body.tier,
-      targetApp: body.targetApp,
-      range,
-      via: access.via,
-    }, tx);
+    await appendAudit(
+      "clip.granted",
+      mtls.userId,
+      body.contentId,
+      {
+        grantId,
+        tier: body.tier,
+        targetApp: body.targetApp,
+        range,
+        via: access.via,
+      },
+      tx,
+    );
   });
 
   return { grantId, grant: token, expiresAt };

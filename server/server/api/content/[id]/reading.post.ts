@@ -22,28 +22,58 @@ import { readTracking, recordReading } from "../../../utils/reading";
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");
-  const body = (await readBody<{ leaseId?: unknown; seen?: unknown }>(event)) ?? {};
+  const body =
+    (await readBody<{ leaseId?: unknown; seen?: unknown }>(event)) ?? {};
   const leaseId = assertUuid(body.leaseId, "leaseId");
   const seen = body.seen as { segmentIndex: number; seconds: number }[];
-  if (!Array.isArray(seen) || seen.length > 5000
-      || !seen.every((s) => Number.isInteger(s?.segmentIndex) && Number.isFinite(s?.seconds))) {
-    throw createError({ statusCode: 400, statusMessage: "seen must be a list of {segmentIndex, seconds}" });
+  if (
+    !Array.isArray(seen) ||
+    seen.length > 5000 ||
+    !seen.every(
+      (s) => Number.isInteger(s?.segmentIndex) && Number.isFinite(s?.seconds),
+    )
+  ) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: "seen must be a list of {segmentIndex, seconds}",
+    });
   }
 
   const { license, segmentIds } = await requireLiveLease(caller, leaseId);
-  if (license.contentId !== id) throw createError({ statusCode: 403, statusMessage: "that lease is for another item" });
+  if (license.contentId !== id)
+    throw createError({
+      statusCode: 403,
+      statusMessage: "that lease is for another item",
+    });
   if (!readTracking()) return { tracking: false, added: 0 };
 
-  const [item] = await db.select({ createdBy: content.createdBy, version: content.version }).from(content).where(eq(content.id, id)).limit(1);
-  if (!item || item.createdBy === caller.userId) return { tracking: true, added: 0 };
+  const [item] = await db
+    .select({ createdBy: content.createdBy, version: content.version })
+    .from(content)
+    .where(eq(content.id, id))
+    .limit(1);
+  if (!item || item.createdBy === caller.userId)
+    return { tracking: true, added: 0 };
 
-  const leased = await db.select({ segmentIndex: segments.segmentIndex }).from(segments)
+  const leased = await db
+    .select({ segmentIndex: segments.segmentIndex })
+    .from(segments)
     .where(and(eq(segments.contentId, id), inArray(segments.id, segmentIds)));
   const allowed = new Set(leased.map((s) => s.segmentIndex));
-  const [first] = await db.select({ issuedAt: licenses.issuedAt }).from(licenses)
+  const [first] = await db
+    .select({ issuedAt: licenses.issuedAt })
+    .from(licenses)
     .where(and(eq(licenses.contentId, id), eq(licenses.userId, caller.userId)))
-    .orderBy(asc(licenses.issuedAt)).limit(1);
+    .orderBy(asc(licenses.issuedAt))
+    .limit(1);
 
-  const added = await recordReading(id, caller.userId, seen.filter((s) => allowed.has(s.segmentIndex)), first!.issuedAt, new Date(), item.version);
+  const added = await recordReading(
+    id,
+    caller.userId,
+    seen.filter((s) => allowed.has(s.segmentIndex)),
+    first!.issuedAt,
+    new Date(),
+    item.version,
+  );
   return { tracking: true, added };
 });

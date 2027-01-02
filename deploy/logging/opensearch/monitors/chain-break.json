@@ -4,23 +4,44 @@
   "name": "RUDRM - audit chain link break",
   "enabled": true,
   "schedule": { "period": { "interval": 5, "unit": "MINUTES" } },
-  "inputs": [{
-    "search": {
-      "indices": ["rudrm-audit"],
-      "query": {
-        "size": 5,
-        "_source": ["id", "event_type", "actor_email"],
-        "query": { "bool": { "filter": [
-          { "term": { "chain_ok": false } },
-          { "range": { "timestamp": { "gte": "{{period_end}}||-15m", "lte": "{{period_end}}", "format": "epoch_millis" } } }
-        ] } }
+  "inputs": [
+    {
+      "search": {
+        "indices": ["rudrm-audit"],
+        "query": {
+          "size": 5,
+          "_source": ["id", "event_type", "actor_email"],
+          "query": {
+            "bool": {
+              "filter": [
+                { "term": { "chain_ok": false } },
+                {
+                  "range": {
+                    "timestamp": {
+                      "gte": "{{period_end}}||-15m",
+                      "lte": "{{period_end}}",
+                      "format": "epoch_millis"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
       }
     }
-  }],
-  "triggers": [{
-    "name": "An audit row doesn't link to the row before it - run /api/admin/audit/verify",
-    "severity": "1",
-    "condition": { "script": { "lang": "painless", "source": "ctx.results[0].hits.total.value > 0" } },
-    "actions": []
-  }]
+  ],
+  "triggers": [
+    {
+      "name": "An audit row doesn't link to the row before it - run /api/admin/audit/verify",
+      "severity": "1",
+      "condition": {
+        "script": {
+          "lang": "painless",
+          "source": "ctx.results[0].hits.total.value > 0"
+        }
+      },
+      "actions": []
+    }
+  ]
 }

@@ -37,7 +37,9 @@ function certInfo(path: string) {
     subject: cert.subject.replace(/\n/g, ", "),
     notBefore: new Date(cert.validFrom),
     notAfter: new Date(cert.validTo),
-    publicKeySpkiDer: cert.publicKey.export({ type: "spki", format: "der" }).toString("base64"),
+    publicKeySpkiDer: cert.publicKey
+      .export({ type: "spki", format: "der" })
+      .toString("base64"),
   };
 }
 
@@ -50,7 +52,10 @@ function certInfo(path: string) {
  */
 function userIssuer(path: string): string {
   const issuer = issuerOf(new X509Certificate(readFileSync(path)));
-  if (issuer?.role !== "users") throw new Error(`${path} was not issued by a user CA of the trust directory`);
+  if (issuer?.role !== "users")
+    throw new Error(
+      `${path} was not issued by a user CA of the trust directory`,
+    );
   return issuer.id;
 }
 
@@ -77,14 +82,19 @@ async function upsertCert(
   // drop it, or the insert below fails on certs_issuer_serial_idx.
   const stale = await db
     .delete(certs)
-    .where(and(
-      eq(certs.hierarchy, hierarchy),
-      eq(certs.issuer, issuer),
-      eq(certs.serialNumber, info.serialNumber),
-      ne(certs.fingerprintSha256, info.fingerprintSha256),
-    ))
+    .where(
+      and(
+        eq(certs.hierarchy, hierarchy),
+        eq(certs.issuer, issuer),
+        eq(certs.serialNumber, info.serialNumber),
+        ne(certs.fingerprintSha256, info.fingerprintSha256),
+      ),
+    )
     .returning({ subject: certs.subject });
-  for (const s of stale) console.log(`replaced earlier PKI build's certificate ${hierarchy} serial ${info.serialNumber} (${s.subject})`);
+  for (const s of stale)
+    console.log(
+      `replaced earlier PKI build's certificate ${hierarchy} serial ${info.serialNumber} (${s.subject})`,
+    );
   await db
     .insert(certs)
     .values({ ownerType, ownerId, hierarchy, issuer, ...info })
@@ -105,15 +115,29 @@ async function seedAdmin(certPath: string) {
   const pem = new X509Certificate(readFileSync(certPath));
   const email = /CN=([^\n,]+)/.exec(pem.subject)?.[1]?.trim();
   if (!email || !email.includes("@")) {
-    throw new Error(`SEED_ADMIN_CERT: the subject CN must be the person's email, got "${pem.subject}"`);
+    throw new Error(
+      `SEED_ADMIN_CERT: the subject CN must be the person's email, got "${pem.subject}"`,
+    );
   }
-  const [found] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+  const [found] = await db
+    .select()
+    .from(users)
+    .where(eq(users.email, email))
+    .limit(1);
   const row = found
-    ? (await db.update(users).set({ isAdmin: true }).where(eq(users.id, found.id)).returning())[0]
+    ? (
+        await db
+          .update(users)
+          .set({ isAdmin: true })
+          .where(eq(users.id, found.id))
+          .returning()
+      )[0]
     : await insertUserWithNumber({ email, displayName: email, isAdmin: true });
   const info = certInfo(certPath);
   await upsertCert("user", row.id, "classical", userIssuer(certPath), info);
-  console.log(`seeded administrator ${email} (cert ${info.fingerprintSha256.slice(0, 16)}...)`);
+  console.log(
+    `seeded administrator ${email} (cert ${info.fingerprintSha256.slice(0, 16)}...)`,
+  );
 }
 
 /**
@@ -129,31 +153,69 @@ async function main() {
     return;
   }
   if (!existsSync(join(PKI_OUT, "web", "users", "alice.crt"))) {
-    console.log(`no sample identities in ${PKI_OUT} (built with PKI_SAMPLES=0), so no samples seeded`);
+    console.log(
+      `no sample identities in ${PKI_OUT} (built with PKI_SAMPLES=0), so no samples seeded`,
+    );
     return;
   }
   // PKI_USER_DOMAIN is what make-pki.sh was given (default rudrm.test).
   const domain = process.env.PKI_USER_DOMAIN ?? "rudrm.test";
   const classicalUsers = [
-    { key: "alice", email: `alice@${domain}`, displayName: "Alice (creator, admin)", isAdmin: true },
-    { key: "bob", email: `bob@${domain}`, displayName: "Bob (recipient)", isAdmin: false },
-    { key: "carol", email: `carol@${domain}`, displayName: "Carol (unauthorized)", isAdmin: false },
-    { key: "mallory", email: `mallory@${domain}`, displayName: "Mallory (revoked)", isAdmin: false },
+    {
+      key: "alice",
+      email: `alice@${domain}`,
+      displayName: "Alice (creator, admin)",
+      isAdmin: true,
+    },
+    {
+      key: "bob",
+      email: `bob@${domain}`,
+      displayName: "Bob (recipient)",
+      isAdmin: false,
+    },
+    {
+      key: "carol",
+      email: `carol@${domain}`,
+      displayName: "Carol (unauthorized)",
+      isAdmin: false,
+    },
+    {
+      key: "mallory",
+      email: `mallory@${domain}`,
+      displayName: "Mallory (revoked)",
+      isAdmin: false,
+    },
   ];
 
   for (const u of classicalUsers) {
     // The sample identities' roles are reset on every seed; status and
     // canReceive changes made in the admin pages are kept, and so is the
     // user number a person already has.
-    const [found] = await db.select().from(users).where(eq(users.email, u.email)).limit(1);
+    const [found] = await db
+      .select()
+      .from(users)
+      .where(eq(users.email, u.email))
+      .limit(1);
     const userRow = found
-      ? (await db.update(users).set({ displayName: u.displayName, isAdmin: u.isAdmin }).where(eq(users.id, found.id)).returning())[0]
-      : await insertUserWithNumber({ email: u.email, displayName: u.displayName, isAdmin: u.isAdmin });
+      ? (
+          await db
+            .update(users)
+            .set({ displayName: u.displayName, isAdmin: u.isAdmin })
+            .where(eq(users.id, found.id))
+            .returning()
+        )[0]
+      : await insertUserWithNumber({
+          email: u.email,
+          displayName: u.displayName,
+          isAdmin: u.isAdmin,
+        });
 
     const path = join(PKI_OUT, "web", "users", `${u.key}.crt`);
     const info = certInfo(path);
     await upsertCert("user", userRow.id, "classical", userIssuer(path), info);
-    console.log(`seeded user ${u.email} (cert ${info.fingerprintSha256.slice(0, 16)}...)`);
+    console.log(
+      `seeded user ${u.email} (cert ${info.fingerprintSha256.slice(0, 16)}...)`,
+    );
   }
 
   // device-01 stands in for an enrolled Tier E machine (rudrm-agent). The name is
@@ -166,7 +228,12 @@ async function main() {
 
   const deviceRow =
     existingDevice ??
-    (await db.insert(devices).values({ name: "alice-laptop (Tier E, device-01)" }).returning())[0];
+    (
+      await db
+        .insert(devices)
+        .values({ name: "alice-laptop (Tier E, device-01)" })
+        .returning()
+    )[0];
 
   const deviceInfo = certInfo(join(PKI_OUT, "pq", "devices", "device-01.crt"));
   // The certs row is only for mTLS (/api/whoami); the keys on the device row are
@@ -180,7 +247,9 @@ async function main() {
       status: "active",
     })
     .where(eq(devices.id, deviceRow.id));
-  console.log(`seeded device ${deviceRow.name} (cert ${deviceInfo.fingerprintSha256.slice(0, 16)}...)`);
+  console.log(
+    `seeded device ${deviceRow.name} (cert ${deviceInfo.fingerprintSha256.slice(0, 16)}...)`,
+  );
 }
 
 main()

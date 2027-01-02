@@ -8,14 +8,23 @@ import type { Scope } from "../../shared/oauth.ts";
 
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 /** Any scope that works on items may also see their metadata. */
-const ITEMS: Scope[] = ["content:submit", "content:change", "content:revoke", "readers:read"];
+const ITEMS: Scope[] = [
+  "content:submit",
+  "content:change",
+  "content:revoke",
+  "readers:read",
+];
 const ROUTES: [string, RegExp, Scope[]][] = [
   ["POST", /^\/api\/recipients\/check$/, ["recipients:check"]],
   ["POST", /^\/api\/content$/, ["content:submit"]],
   ["GET", /^\/api\/content$/, ITEMS],
   ["GET", new RegExp(`^/api/content/${ID}$`, "i"), ITEMS],
   // Which of the two a PATCH needs depends on its body; the route decides.
-  ["PATCH", new RegExp(`^/api/content/${ID}$`, "i"), ["content:change", "content:revoke"]],
+  [
+    "PATCH",
+    new RegExp(`^/api/content/${ID}$`, "i"),
+    ["content:change", "content:revoke"],
+  ],
   ["PUT", new RegExp(`^/api/content/${ID}/body$`, "i"), ["content:change"]],
   ["GET", new RegExp(`^/api/content/${ID}/readers$`, "i"), ["readers:read"]],
 ];

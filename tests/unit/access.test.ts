@@ -6,35 +6,68 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { eq } from "../../server/node_modules/drizzle-orm/index.js";
-import { address, db, inHours, makeContent, makeUser, schema, share } from "./pg.ts";
+import {
+  address,
+  db,
+  inHours,
+  makeContent,
+  makeUser,
+  schema,
+  share,
+} from "./pg.ts";
 
-vi.mock("../../server/server/db/index.ts", async () => ({ db: (await import("./pg.ts")).db }));
+vi.mock("../../server/server/db/index.ts", async () => ({
+  db: (await import("./pg.ts")).db,
+}));
 
-const { getEffectiveAccess, liveShares } = await import("../../server/server/utils/access.ts");
+const { getEffectiveAccess, liveShares } =
+  await import("../../server/server/utils/access.ts");
 const ext = await import("../../server/server/utils/extensions.ts");
 
 /** An item with one addressed recipient who may share. */
-async function setup(rights: { canShare?: boolean; canShareWhole?: boolean } = { canShare: true, canShareWhole: true }) {
-  const [creator, alice, bob, carol] = await Promise.all([makeUser(), makeUser(), makeUser(), makeUser()]);
+async function setup(
+  rights: { canShare?: boolean; canShareWhole?: boolean } = {
+    canShare: true,
+    canShareWhole: true,
+  },
+) {
+  const [creator, alice, bob, carol] = await Promise.all([
+    makeUser(),
+    makeUser(),
+    makeUser(),
+    makeUser(),
+  ]);
   const item = await makeContent(creator.id, {}, rights);
   await address(item.id, alice.id, creator.id);
   return { creator, alice, bob, carol, item };
 }
 
-const range = (start: number, end: number) =>
-  ({ sourceRangeKind: "range" as const, sourceRangeStart: start, sourceRangeEnd: end });
+const range = (start: number, end: number) => ({
+  sourceRangeKind: "range" as const,
+  sourceRangeStart: start,
+  sourceRangeEnd: end,
+});
 
 describe("getEffectiveAccess", () => {
   it("gives the creator every tier of the item", async () => {
     const { creator, item } = await setup();
-    expect(await getEffectiveAccess(item, creator.id)).toEqual({ via: "creator", allowedTiers: ["D", "E"] });
+    expect(await getEffectiveAccess(item, creator.id)).toEqual({
+      via: "creator",
+      allowedTiers: ["D", "E"],
+    });
   });
 
   it("gives a recipient their own tiers and lease time, not the item's", async () => {
     const { creator, bob, item } = await setup();
-    await address(item.id, bob.id, creator.id, { allowedTiers: ["E"], leaseTtlOverrideSeconds: 60 });
-    expect(await getEffectiveAccess(item, bob.id))
-      .toEqual({ via: "recipient", allowedTiers: ["E"], leaseTtlOverrideSeconds: 60 });
+    await address(item.id, bob.id, creator.id, {
+      allowedTiers: ["E"],
+      leaseTtlOverrideSeconds: 60,
+    });
+    expect(await getEffectiveAccess(item, bob.id)).toEqual({
+      via: "recipient",
+      allowedTiers: ["E"],
+      leaseTtlOverrideSeconds: 60,
+    });
   });
 
   it("refuses a stranger", async () => {
@@ -72,7 +105,10 @@ describe("getEffectiveAccess", () => {
 
 describe("liveShares: a share is never broader than its source", () => {
   it("drops a share whose sharer lost the right to share that way", async () => {
-    const { alice, bob, carol, item } = await setup({ canShare: true, canShareWhole: false });
+    const { alice, bob, carol, item } = await setup({
+      canShare: true,
+      canShareWhole: false,
+    });
     await share(item.id, alice.id, bob.id);
     await share(item.id, alice.id, carol.id, range(0, 1));
     const { standing, fallen } = await liveShares(item);
@@ -91,32 +127,50 @@ describe("liveShares: a share is never broader than its source", () => {
     await share(item.id, alice.id, bob.id);
     await share(item.id, bob.id, carol.id, { notAfter: inHours(6) });
     expect((await liveShares(item)).standing).toHaveLength(2);
-    await db.delete(schema.contentRecipients).where(eq(schema.contentRecipients.userId, alice.id));
+    await db
+      .delete(schema.contentRecipients)
+      .where(eq(schema.contentRecipients.userId, alice.id));
     expect((await liveShares(item)).standing).toEqual([]);
   });
 
   it("drops a share for a tier the item no longer allows", async () => {
     const { creator, bob, item } = await setup();
     await share(item.id, creator.id, bob.id);
-    expect((await liveShares({ ...item, allowedTiers: ["E"] })).standing).toEqual([]);
+    expect(
+      (await liveShares({ ...item, allowedTiers: ["E"] })).standing,
+    ).toEqual([]);
   });
 
   it.each([
     ["a range inside the held one", range(2, 3), true],
     ["a range outside the held one", range(3, 6), false],
     ["the whole item from a range", {}, false],
-    ["a later end than the held share's", { ...range(2, 3), notAfter: inHours(20) }, false],
-    ["another tier than the held share's", { ...range(2, 3), tier: "E" as const }, false],
+    [
+      "a later end than the held share's",
+      { ...range(2, 3), notAfter: inHours(20) },
+      false,
+    ],
+    [
+      "another tier than the held share's",
+      { ...range(2, 3), tier: "E" as const },
+      false,
+    ],
   ])("re-sharing %s", async (_name, again, allowed) => {
     const { alice, bob, carol, item } = await setup();
     await share(item.id, alice.id, bob.id, range(1, 5));
     await share(item.id, bob.id, carol.id, { notAfter: inHours(6), ...again });
-    expect((await liveShares(item)).standing.some((s) => s.sharedTo === carol.id)).toBe(allowed);
+    expect(
+      (await liveShares(item)).standing.some((s) => s.sharedTo === carol.id),
+    ).toBe(allowed);
   });
 });
 
 describe("liveShares: a disabled person's shares", () => {
-  const disable = (id: string) => db.update(schema.users).set({ status: "disabled" }).where(eq(schema.users.id, id));
+  const disable = (id: string) =>
+    db
+      .update(schema.users)
+      .set({ status: "disabled" })
+      .where(eq(schema.users.id, id));
 
   it("fall, with the shares made from them", async () => {
     const { alice, bob, carol, item } = await setup();
@@ -140,23 +194,42 @@ describe("liveShares: a disabled person's shares", () => {
     const { alice, bob, item } = await setup();
     const until = inHours(48);
     const made = await share(item.id, alice.id, bob.id, { notAfter: until });
-    await db.insert(schema.extensionRequests).values(
-      { contentId: item.id, requestedBy: bob.id, kind: "share", shareId: made.id, status: "approved", extendedUntil: until });
+    await db.insert(schema.extensionRequests).values({
+      contentId: item.id,
+      requestedBy: bob.id,
+      kind: "share",
+      shareId: made.id,
+      status: "approved",
+      extendedUntil: until,
+    });
     await disable(alice.id);
     expect((await liveShares(item)).standing).toHaveLength(1);
   });
 });
 
 describe("extensions (T-22)", () => {
-  const approve = (contentId: string, requestedBy: string, until: Date, fields: object = {}) =>
-    db.insert(schema.extensionRequests).values(
-      { contentId, requestedBy, kind: "recipient", status: "approved", extendedUntil: until, ...fields });
+  const approve = (
+    contentId: string,
+    requestedBy: string,
+    until: Date,
+    fields: object = {},
+  ) =>
+    db.insert(schema.extensionRequests).values({
+      contentId,
+      requestedBy,
+      kind: "recipient",
+      status: "approved",
+      extendedUntil: until,
+      ...fields,
+    });
 
   it("takes the later of the item's end and the extension", () => {
     const end = inHours(1);
     expect(ext.windowEndFromExtension(end, null)).toBe(end);
     expect(ext.windowEndFromExtension(end, inHours(-1))).toBe(end);
-    expect(ext.windowEndFromExtension(end, inHours(2)).getTime()).toBeGreaterThan(end.getTime());
+    expect(
+      ext.windowEndFromExtension(end, inHours(2)).getTime(),
+    ).toBeGreaterThan(end.getTime());
   });
 
   it("extends an addressed person's window to their latest approval", async () => {
@@ -167,14 +240,19 @@ describe("extensions (T-22)", () => {
     const access = await getEffectiveAccess(item, alice.id);
     expect(await ext.accessWindowEnd(item, alice.id, access)).toEqual(latest);
     // Nobody else's window moves.
-    expect(await ext.accessWindowEnd(item, bob.id, access)).toEqual(item.notAfter);
-    expect(await ext.approvedExtensionsFor(alice.id, [item.id])).toEqual(new Map([[item.id, latest]]));
+    expect(await ext.accessWindowEnd(item, bob.id, access)).toEqual(
+      item.notAfter,
+    );
+    expect(await ext.approvedExtensionsFor(alice.id, [item.id])).toEqual(
+      new Map([[item.id, latest]]),
+    );
     expect(await ext.approvedExtensionsFor(alice.id, [])).toEqual(new Map());
   });
 
   it("ignores a request that isn't approved", async () => {
     const { alice, item } = await setup();
-    for (const status of ["pending", "declined", "ended"]) await approve(item.id, alice.id, inHours(48), { status });
+    for (const status of ["pending", "declined", "ended"])
+      await approve(item.id, alice.id, inHours(48), { status });
     expect(await ext.approvedExtensionUntil(item.id, alice.id)).toBeNull();
   });
 
@@ -182,7 +260,9 @@ describe("extensions (T-22)", () => {
     const { creator, item } = await setup();
     await approve(item.id, creator.id, inHours(72));
     const access = await getEffectiveAccess(item, creator.id);
-    expect(await ext.accessWindowEnd(item, creator.id, access)).toEqual(item.notAfter);
+    expect(await ext.accessWindowEnd(item, creator.id, access)).toEqual(
+      item.notAfter,
+    );
   });
 
   it("extends a share only through its own approval, which then no longer depends on the sharer", async () => {
@@ -197,13 +277,25 @@ describe("extensions (T-22)", () => {
     expect(await ext.accessWindowEnd(item, bob.id, access)).toEqual(until);
     // A share's approval says nothing about access by address.
     await address(item.id, bob.id, item.createdBy);
-    expect(await ext.accessWindowEnd(item, bob.id, await getEffectiveAccess(item, bob.id))).toEqual(item.notAfter);
+    expect(
+      await ext.accessWindowEnd(
+        item,
+        bob.id,
+        await getEffectiveAccess(item, bob.id),
+      ),
+    ).toEqual(item.notAfter);
   });
 
   it("reports the newest request per item and per share", async () => {
     const { alice, item } = await setup();
-    await approve(item.id, alice.id, inHours(1), { status: "declined", createdAt: inHours(-2) });
-    await approve(item.id, alice.id, inHours(2), { status: "approved", createdAt: inHours(-1) });
+    await approve(item.id, alice.id, inHours(1), {
+      status: "declined",
+      createdAt: inHours(-2),
+    });
+    await approve(item.id, alice.id, inHours(2), {
+      status: "approved",
+      createdAt: inHours(-1),
+    });
     const { byContent, byShare } = await ext.latestRequestsBy(alice.id);
     expect(byContent.get(item.id)?.status).toBe("approved");
     expect(byShare.size).toBe(0);

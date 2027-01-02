@@ -29,16 +29,44 @@ export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");
   return db.transaction(async (tx) => {
-    const [device] = await tx.update(devices).set({ hardware: "exempt" })
-      .where(and(
-        eq(devices.id, id), eq(devices.status, "active"),
-        or(eq(devices.hardware, "unverified"), and(eq(devices.hardware, "verified"), isNotNull(devices.bootProblems))),
-      ))
-      .returning({ id: devices.id, name: devices.name, bootProblems: devices.bootProblems });
-    if (!device) throw createError({ statusCode: 409, statusMessage: "no active unverified or boot-rejected device with this id" });
-    await appendAudit("device.hardware_exempted", caller.userId, null, {
-      deviceId: device.id, name: device.name, ...(device.bootProblems ? { bootProblems: device.bootProblems } : {}),
-    }, tx);
+    const [device] = await tx
+      .update(devices)
+      .set({ hardware: "exempt" })
+      .where(
+        and(
+          eq(devices.id, id),
+          eq(devices.status, "active"),
+          or(
+            eq(devices.hardware, "unverified"),
+            and(
+              eq(devices.hardware, "verified"),
+              isNotNull(devices.bootProblems),
+            ),
+          ),
+        ),
+      )
+      .returning({
+        id: devices.id,
+        name: devices.name,
+        bootProblems: devices.bootProblems,
+      });
+    if (!device)
+      throw createError({
+        statusCode: 409,
+        statusMessage:
+          "no active unverified or boot-rejected device with this id",
+      });
+    await appendAudit(
+      "device.hardware_exempted",
+      caller.userId,
+      null,
+      {
+        deviceId: device.id,
+        name: device.name,
+        ...(device.bootProblems ? { bootProblems: device.bootProblems } : {}),
+      },
+      tx,
+    );
     return { deviceId: device.id };
   });
 });

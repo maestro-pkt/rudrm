@@ -29,13 +29,20 @@ export type MachineCertResult =
  * A refusal with its reason.
  * Called by: checkMachineCert().
  */
-const fail = (reason: string): MachineCertResult => ({ ok: false, reason: `machine certificate: ${reason}` });
+const fail = (reason: string): MachineCertResult => ({
+  ok: false,
+  reason: `machine certificate: ${reason}`,
+});
 
 /**
  * DER bytes -> PEM (64-column base64), for handing a parsed cert to openssl.
  * Called by: checkMachineCert() here and checkEkChain() in utils/ek-cert.ts.
  */
-export const toPem =(der: Buffer) => `-----BEGIN CERTIFICATE-----\n${der.toString("base64").match(/.{1,64}/g)!.join("\n")}\n-----END CERTIFICATE-----\n`;
+export const toPem = (der: Buffer) =>
+  `-----BEGIN CERTIFICATE-----\n${der
+    .toString("base64")
+    .match(/.{1,64}/g)!
+    .join("\n")}\n-----END CERTIFICATE-----\n`;
 
 /**
  * The leaf's first DNS name, lowercased; undefined if it has none we can use.
@@ -46,8 +53,16 @@ function identityOf(leaf: X509Certificate): string | undefined {
   // Node quotes SAN values that hold special characters; a quote means some entry
   // (an email or URI, say) could have smuggled in text that looks like "DNS:...".
   if (leaf.subjectAltName?.includes('"')) return undefined;
-  const dns = leaf.subjectAltName?.split(/,\s*/).find((s) => s.startsWith("DNS:"))?.slice(4).toLowerCase();
-  return dns && dns.length <= 253 && /^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$/.test(dns) ? dns : undefined;
+  const dns = leaf.subjectAltName
+    ?.split(/,\s*/)
+    .find((s) => s.startsWith("DNS:"))
+    ?.slice(4)
+    .toLowerCase();
+  return dns &&
+    dns.length <= 253 &&
+    /^[a-z0-9]([a-z0-9._-]*[a-z0-9])?$/.test(dns)
+    ? dns
+    : undefined;
 }
 
 /**
@@ -59,16 +74,32 @@ function identityOf(leaf: X509Certificate): string | undefined {
  * @param signature - the claimed signature.
  * @returns true/false for a recognized key type; undefined for an unrecognized one (caller refuses).
  */
-function signatureVerifies(leaf: X509Certificate, signed: Buffer, signature: Buffer): boolean | undefined {
+function signatureVerifies(
+  leaf: X509Certificate,
+  signed: Buffer,
+  signature: Buffer,
+): boolean | undefined {
   const key = leaf.publicKey;
   try {
     if (key.asymmetricKeyType === "ec") {
       const curve = key.asymmetricKeyDetails?.namedCurve;
-      const hash = curve === "prime256v1" ? "sha256" : curve === "secp384r1" ? "sha384" : undefined;
-      return hash ? verify(hash, signed, { key, dsaEncoding: "der" }, signature) : undefined;
+      const hash =
+        curve === "prime256v1"
+          ? "sha256"
+          : curve === "secp384r1"
+            ? "sha384"
+            : undefined;
+      return hash
+        ? verify(hash, signed, { key, dsaEncoding: "der" }, signature)
+        : undefined;
     }
     if (key.asymmetricKeyType === "rsa") {
-      return verify("sha256", signed, { key, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: 32 }, signature);
+      return verify(
+        "sha256",
+        signed,
+        { key, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: 32 },
+        signature,
+      );
     }
   } catch {
     return false;
@@ -84,8 +115,12 @@ function signatureVerifies(leaf: X509Certificate, signed: Buffer, signature: Buf
  * @param exts - filename suffixes to include (e.g. [".crt", ".pem"]).
  */
 export async function readAll(dir: string, exts: string[]): Promise<string> {
-  const names = (await readdir(dir)).filter((n) => exts.some((e) => n.toLowerCase().endsWith(e))).sort();
-  return (await Promise.all(names.map((n) => readFile(join(dir, n), "utf8")))).join("\n");
+  const names = (await readdir(dir))
+    .filter((n) => exts.some((e) => n.toLowerCase().endsWith(e)))
+    .sort();
+  return (
+    await Promise.all(names.map((n) => readFile(join(dir, n), "utf8")))
+  ).join("\n");
 }
 
 /**
@@ -94,7 +129,10 @@ export async function readAll(dir: string, exts: string[]): Promise<string> {
  */
 export async function companyCertsConfigured(): Promise<boolean> {
   const dir = process.env.DEVICE_ENROLL_CA_DIR;
-  return !!dir && (await readAll(dir, [".crt", ".pem"]).catch(() => "")).trim() !== "";
+  return (
+    !!dir &&
+    (await readAll(dir, [".crt", ".pem"]).catch(() => "")).trim() !== ""
+  );
 }
 
 /**
@@ -106,17 +144,27 @@ export async function companyCertsConfigured(): Promise<boolean> {
  * @param signature - the leaf key's signature over `signed`.
  * @returns the machine identity on success, or a refusal reason (never throws for a bad chain).
  */
-export async function checkMachineCert(chainDer: Buffer[], signed: Buffer, signature: Buffer): Promise<MachineCertResult> {
+export async function checkMachineCert(
+  chainDer: Buffer[],
+  signed: Buffer,
+  signature: Buffer,
+): Promise<MachineCertResult> {
   const dir = process.env.DEVICE_ENROLL_CA_DIR;
   let cas = "";
   let crls = "";
   if (dir) {
     try {
-      [cas, crls] = await Promise.all([readAll(dir, [".crt", ".pem"]), readAll(dir, [".crl"])]);
-    } catch { /* an unreadable folder is the same as an empty one */ }
+      [cas, crls] = await Promise.all([
+        readAll(dir, [".crt", ".pem"]),
+        readAll(dir, [".crl"]),
+      ]);
+    } catch {
+      /* an unreadable folder is the same as an empty one */
+    }
   }
   if (!cas.trim()) return fail("no company CA is configured on the server");
-  if (!crls.trim()) return fail("no CRL for the company CA is configured on the server");
+  if (!crls.trim())
+    return fail("no CRL for the company CA is configured on the server");
 
   const [first] = chainDer;
   if (!first) return fail("could not be read");
@@ -130,8 +178,14 @@ export async function checkMachineCert(chainDer: Buffer[], signed: Buffer, signa
 
   // The device proves it holds the certificate's key before anything is spawned.
   const sigOk = signatureVerifies(leaf, signed, signature);
-  if (sigOk === undefined) return fail("key type is not supported (use ECDSA P-256/P-384 or RSA)");
-  if (!sigOk) return { ok: false, reason: "machine certificate signature does not verify", badSignature: true };
+  if (sigOk === undefined)
+    return fail("key type is not supported (use ECDSA P-256/P-384 or RSA)");
+  if (!sigOk)
+    return {
+      ok: false,
+      reason: "machine certificate signature does not verify",
+      badSignature: true,
+    };
 
   const work = await mkdtemp(join(tmpdir(), "rudrm-mc-"));
   try {
@@ -139,23 +193,42 @@ export async function checkMachineCert(chainDer: Buffer[], signed: Buffer, signa
       writeFile(join(work, "leaf.pem"), toPem(first)),
       // openssl refuses an empty -untrusted file, so without intermediates the leaf stands
       // in.
-      writeFile(join(work, "untrusted.pem"), chainDer.slice(1).map(toPem).join("") || toPem(first)),
+      writeFile(
+        join(work, "untrusted.pem"),
+        chainDer.slice(1).map(toPem).join("") || toPem(first),
+      ),
       writeFile(join(work, "cas.pem"), cas),
       writeFile(join(work, "crls.pem"), crls),
     ]);
     try {
-      await run("openssl", [
-        // Without -no-CApath and -no-CAstore, openssl would also trust the system's own
-        // CAs.
-        "verify", "-crl_check", "-purpose", "sslclient", "-no-CApath", "-no-CAstore",
-        "-CAfile", join(work, "cas.pem"), "-untrusted", join(work, "untrusted.pem"),
-        "-CRLfile", join(work, "crls.pem"), join(work, "leaf.pem"),
-      ], { timeout: 10_000 });
+      await run(
+        "openssl",
+        [
+          // Without -no-CApath and -no-CAstore, openssl would also trust the system's own
+          // CAs.
+          "verify",
+          "-crl_check",
+          "-purpose",
+          "sslclient",
+          "-no-CApath",
+          "-no-CAstore",
+          "-CAfile",
+          join(work, "cas.pem"),
+          "-untrusted",
+          join(work, "untrusted.pem"),
+          "-CRLfile",
+          join(work, "crls.pem"),
+          join(work, "leaf.pem"),
+        ],
+        { timeout: 10_000 },
+      );
     } catch (e) {
       const text = `${(e as { stderr?: string }).stderr ?? ""}${(e as { stdout?: string }).stdout ?? ""}`;
       const msg = /error \d+ at \d+ depth lookup: (.+)/.exec(text)?.[1]?.trim();
       return fail(
-        msg === "unable to get local issuer certificate" ? "was not issued by a trusted company CA (unknown issuer)" : (msg ?? "could not be verified"),
+        msg === "unable to get local issuer certificate"
+          ? "was not issued by a trusted company CA (unknown issuer)"
+          : (msg ?? "could not be verified"),
       );
     }
   } finally {

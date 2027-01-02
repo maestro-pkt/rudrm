@@ -25,10 +25,16 @@ export function pageParams(event: H3Event): { limit: number; offset: number } {
   const limit = q.limit === undefined ? DEFAULT_PAGE_SIZE : Number(q.limit);
   const offset = q.offset === undefined ? 0 : Number(q.offset);
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
-    throw createError({ statusCode: 400, statusMessage: `limit must be 1-${MAX_PAGE_SIZE}` });
+    throw createError({
+      statusCode: 400,
+      statusMessage: `limit must be 1-${MAX_PAGE_SIZE}`,
+    });
   }
   if (!Number.isInteger(offset) || offset < 0) {
-    throw createError({ statusCode: 400, statusMessage: "offset must be 0 or more" });
+    throw createError({
+      statusCode: 400,
+      statusMessage: "offset must be 0 or more",
+    });
   }
   return { limit, offset };
 }
@@ -39,6 +45,9 @@ export function pageParams(event: H3Event): { limit: number; offset: number } {
  * @param from - the Drizzle from/join expression.
  * @param where - the filter SQL, or undefined for all rows.
  */
-export async function countRows(from: PgTable, where: SQL | undefined): Promise<number> {
+export async function countRows(
+  from: PgTable,
+  where: SQL | undefined,
+): Promise<number> {
   return (await db.select({ n: count() }).from(from).where(where))[0].n;
 }

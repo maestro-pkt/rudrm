@@ -22,19 +22,31 @@ function get(path) {
   return new Promise((resolve, reject) => {
     request(new URL(path, RUDRM_URL), tls, (response) => {
       let text = "";
-      response.setEncoding("utf8").on("data", (chunk) => (text += chunk)).on("end", () => {
-        const data = JSON.parse(text);
-        if (response.statusCode >= 400) reject(new Error(`${path}: ${response.statusCode} ${data.statusMessage}`));
-        else resolve(data);
-      });
-    }).on("error", reject).end();
+      response
+        .setEncoding("utf8")
+        .on("data", (chunk) => (text += chunk))
+        .on("end", () => {
+          const data = JSON.parse(text);
+          if (response.statusCode >= 400)
+            reject(
+              new Error(
+                `${path}: ${response.statusCode} ${data.statusMessage}`,
+              ),
+            );
+          else resolve(data);
+        });
+    })
+      .on("error", reject)
+      .end();
   });
 }
 
 for (const item of (await get("/api/content?limit=10")).rows) {
   console.log(`${item.title} (${item.status})`);
   for (const r of (await get(`/api/content/${item.id}/readers`)).readers) {
-    const read = r.openCount ? `opened ${r.openCount} time(s), ${r.partsSeen ?? "?"} of ${r.partsTotal} parts on screen` : "not opened";
+    const read = r.openCount
+      ? `opened ${r.openCount} time(s), ${r.partsSeen ?? "?"} of ${r.partsTotal} parts on screen`
+      : "not opened";
     console.log(`  ${r.email}: ${read}`);
   }
 }

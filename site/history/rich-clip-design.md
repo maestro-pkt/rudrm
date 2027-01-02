@@ -95,22 +95,22 @@ for marks. Stitching tiles is left to the add-in (see 4), so the agent needs no 
 **Formatting without HTML.** Both add-ins set formatting through the object model, never by pasting
 markup.
 
-| Block or mark | Word | PowerPoint |
-|---|---|---|
-| `h1`, `h2`, `h3` | built-in Heading 1 to 3 styles | bold, 28/24/20 pt |
-| `bullet`, `ordered` | list format on the paragraph | `ParagraphFormat.Bullet` |
-| `quote` | indent and italic | indent and italic |
-| `code` | Consolas | Consolas |
-| marks `b i u s` | `Font.Bold`, `Italic`, `Underline`, `StrikeThrough` | same on `TextRange2.Font` |
-| mark `c` | Consolas on the span | same |
+| Block or mark       | Word                                                | PowerPoint                |
+| ------------------- | --------------------------------------------------- | ------------------------- |
+| `h1`, `h2`, `h3`    | built-in Heading 1 to 3 styles                      | bold, 28/24/20 pt         |
+| `bullet`, `ordered` | list format on the paragraph                        | `ParagraphFormat.Bullet`  |
+| `quote`             | indent and italic                                   | indent and italic         |
+| `code`              | Consolas                                            | Consolas                  |
+| marks `b i u s`     | `Font.Bold`, `Italic`, `Underline`, `StrikeThrough` | same on `TextRange2.Font` |
+| mark `c`            | Consolas on the span                                | same                      |
 
 **Embedding pictures.**
 
-- *Word*: `Range.InsertXML` with a Flat OPC package that carries the PNG as base64 binary data and an
+- _Word_: `Range.InsertXML` with a Flat OPC package that carries the PNG as base64 binary data and an
   inline drawing that references it by embed id. The picture is embedded in the document, there is
   no file, no clipboard and no link. After insertion, the add-in checks `InlineShape.Type` is
   `wdInlineShapePicture` (not `wdInlineShapeLinkedPicture`).
-- *PowerPoint*: the object model has no in-memory picture insert (`InsertXML` does not exist on
+- _PowerPoint_: the object model has no in-memory picture insert (`InsertXML` does not exist on
   its shapes). The least bad option is `Shapes.AddPicture(file, LinkToFile: false, SaveWithDocument:
   true)` from a temp file in a per-user folder with an owner-only ACL, written, inserted, then
   overwritten and deleted in a `finally`, with a sweep of leftovers at add-in start. The picture is

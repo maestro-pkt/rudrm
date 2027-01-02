@@ -15,11 +15,11 @@ Nothing has been tried on a phone or tablet.
 
 The viewer uses ordinary web features, so the risks are mostly in signing in.
 
-| | Android (Chrome) | iOS and iPadOS |
-| --- | --- | --- |
-| Client certificate | A `.p12` installed in system settings works, by user reports | Safari works. Chrome and Edge [reportedly can't use installed certificates](https://twocanoes.com/knowledge-base/google-chrome-smart-card-support-on-ios) |
-| TLS (`X25519MLKEM768` only) | Current Chrome supports it | Expected to need iOS 26 or later |
-| The PKI's `.p12` (AES-256-CBC, SHA-256) | Older Android versions may refuse it | Expected to work on iOS 18 or later |
+|                                         | Android (Chrome)                                             | iOS and iPadOS                                                                                                                                            |
+| --------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Client certificate                      | A `.p12` installed in system settings works, by user reports | Safari works. Chrome and Edge [reportedly can't use installed certificates](https://twocanoes.com/knowledge-base/google-chrome-smart-card-support-on-ios) |
+| TLS (`X25519MLKEM768` only)             | Current Chrome supports it                                   | Expected to need iOS 26 or later                                                                                                                          |
+| The PKI's `.p12` (AES-256-CBC, SHA-256) | Older Android versions may refuse it                         | Expected to work on iOS 18 or later                                                                                                                       |
 
 Not confirmed: whether Edge on Android can use the certificate. `TLS_ALLOW_CLASSICAL_KEX=1` would
 let older devices connect, but it is for debugging only and isn't the answer here.
@@ -73,10 +73,10 @@ the protection.
 
 ## App only, or mobile browsers too?
 
-| Item allows | Desktop | Mobile |
-| --- | --- | --- |
+| Item allows   | Desktop         | Mobile                           |
+| ------------- | --------------- | -------------------------------- |
 | D, or E and D | Browser, as now | Browser, or the app if installed |
-| E only | Windows agent | App only |
+| E only        | Windows agent   | App only                         |
 
 Requiring an app for Tier D on mobile isn't recommended:
 

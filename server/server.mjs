@@ -26,7 +26,8 @@ const pkiOut = process.env.PKI_OUT ?? join(__dirname, "..", "pki", "out");
 // Browser-facing trust (server/utils/trust.ts) and the server's own certificate, each in a
 // directory of its own.
 const trustDir = process.env.CLASSICAL_PKI_DIR ?? join(pkiOut, "web");
-const serverTlsDir = process.env.SERVER_TLS_DIR ?? join(pkiOut, "web", "server");
+const serverTlsDir =
+  process.env.SERVER_TLS_DIR ?? join(pkiOut, "web", "server");
 
 const tlsFiles = {
   cert: join(serverTlsDir, "server.crt"),
@@ -34,7 +35,10 @@ const tlsFiles = {
   classicalCa: join(trustDir, "ca-bundle.pem"),
   pqCa: join(pkiOut, "pq", "ca-bundle.pem"),
 };
-for (const file of [...Object.values(tlsFiles), join(trustDir, "generations.json")]) {
+for (const file of [
+  ...Object.values(tlsFiles),
+  join(trustDir, "generations.json"),
+]) {
   if (!existsSync(file)) {
     throw new Error(
       `missing ${file} - build the test PKI first (see pki/README.md), ` +
@@ -71,7 +75,10 @@ const readTlsOptions = () => ({
   // capture could later be decrypted from. Chrome, Edge, Node 24.7+ and
   // rudrm-agent (rustls + aws-lc-rs) all offer X25519MLKEM768.
   // TLS_ALLOW_CLASSICAL_KEX=1 re-allows plain X25519, for debugging only.
-  ecdhCurve: process.env.TLS_ALLOW_CLASSICAL_KEX === "1" ? "X25519MLKEM768:X25519" : "X25519MLKEM768",
+  ecdhCurve:
+    process.env.TLS_ALLOW_CLASSICAL_KEX === "1"
+      ? "X25519MLKEM768:X25519"
+      : "X25519MLKEM768",
 });
 
 const port = Number(process.env.PORT ?? 8443);
@@ -81,15 +88,22 @@ const server = createServer(readTlsOptions(), (req, res) => {
   // A response that never finished: the client saw a network error ("Failed to fetch"), and
   // nothing else records it.
   res.once("close", () => {
-    if (!res.writableFinished && !req.url.startsWith("/api/events")) console.warn(`dropped: ${req.method} ${req.url.split("?")[0]} (body read: ${req.complete})`);
+    if (!res.writableFinished && !req.url.startsWith("/api/events"))
+      console.warn(
+        `dropped: ${req.method} ${req.url.split("?")[0]} (body read: ${req.complete})`,
+      );
   });
   handler(req, res);
 });
 // Connections that fail before there is a request to answer.
-server.on("tlsClientError", (err) => console.warn(`tls error: ${err.code ?? err.message}`));
+server.on("tlsClientError", (err) =>
+  console.warn(`tls error: ${err.code ?? err.message}`),
+);
 server.on("clientError", (err, socket) => {
-  if (err.code !== "ECONNRESET") console.warn(`http error: ${err.code ?? err.message}`);
-  if (socket.writable) socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+  if (err.code !== "ECONNRESET")
+    console.warn(`http error: ${err.code ?? err.message}`);
+  if (socket.writable)
+    socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
   else socket.destroy();
 });
 // A renewed server certificate or a changed CA list takes effect without a restart.
@@ -109,7 +123,10 @@ const proxyPort = Number(process.env.PROXY_PROTOCOL_PORT ?? 0);
 if (proxyPort > 0) {
   const net = await import("node:net");
   const { lookup } = await import("node:dns/promises");
-  const trustedNames = (process.env.PROXY_PROTOCOL_TRUSTED ?? "").split(",").map((t) => t.trim()).filter(Boolean);
+  const trustedNames = (process.env.PROXY_PROTOCOL_TRUSTED ?? "")
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
   /**
    * Strips the IPv4-mapped IPv6 prefix so trusted/proxied addresses compare equal.
    * Called by: isTrusted().
@@ -126,10 +143,20 @@ if (proxyPort > 0) {
    */
   async function isTrusted(addr) {
     for (const name of trustedNames) {
-      if (net.isIP(name)) { if (plain(name) === plain(addr)) return true; continue; }
+      if (net.isIP(name)) {
+        if (plain(name) === plain(addr)) return true;
+        continue;
+      }
       try {
-        if ((await lookup(name, { all: true })).some((r) => plain(r.address) === plain(addr))) return true;
-      } catch { /* the proxy isn't running: nothing to trust */ }
+        if (
+          (await lookup(name, { all: true })).some(
+            (r) => plain(r.address) === plain(addr),
+          )
+        )
+          return true;
+      } catch {
+        /* the proxy isn't running: nothing to trust */
+      }
     }
     return false;
   }
@@ -139,51 +166,67 @@ if (proxyPort > 0) {
   const clients = new Map();
   globalThis.__rudrmProxiedClients = clients;
 
-  net.createServer((raw) => {
-    raw.pause();
-    /** Drops the connection without an answer. */
-    const fail = () => raw.destroy();
-    // A connection has 5 seconds to send its header.
-    const timer = setTimeout(fail, 5000);
-    raw.on("error", fail);
-    isTrusted(raw.remoteAddress).then((ok) => {
-      if (!ok) { clearTimeout(timer); console.warn(`proxy listener: refused ${raw.remoteAddress} (not in PROXY_PROTOCOL_TRUSTED)`); return fail(); }
-      let buf = Buffer.alloc(0);
-      /**
-       * Collects bytes up to the end of the header line, then hands the connection to the HTTPS
-       * server.
-       * Called by: the raw socket, until the header line is complete.
-       * @param {Buffer} chunk - the bytes received.
-       */
-      const onData = (chunk) => {
-        buf = Buffer.concat([buf, chunk]);
-        const end = buf.indexOf("\r\n");
-        if (end < 0) { if (buf.length > 107) { clearTimeout(timer); fail(); } return; } // v1 lines are at most 107 bytes
-        raw.off("data", onData);
-        clearTimeout(timer);
-        // PROXY <TCP4|TCP6> <client address> <proxy address> <client port> <proxy port>
-        const parts = buf.subarray(0, end).toString("latin1").split(" ");
-        if (parts[0] !== "PROXY") return fail();
-        let client = raw.remoteAddress; // "PROXY UNKNOWN": keep the proxy's own address
-        if (parts[1] === "TCP4" || parts[1] === "TCP6") {
-          if (parts.length !== 6 || !net.isIP(parts[2])) return fail();
-          client = parts[2];
-        } else if (parts[1] !== "UNKNOWN") return fail();
-        const key = `${raw.remoteAddress}:${raw.remotePort}`;
-        clients.set(key, client);
-        raw.once("close", () => clients.delete(key));
-        raw.pause();
-        // What follows the header is the start of the TLS handshake: put it back for the
-        // TLS layer.
-        raw.unshift(buf.subarray(end + 2));
-        server.emit("connection", raw); // the HTTPS server does the TLS handshake as usual
-      };
-      raw.on("data", onData);
-      raw.resume();
-    }, fail);
-  }).listen(proxyPort, host, () => {
-    console.log(`RUDRM proxy-protocol listener on ${host}:${proxyPort}, trusting ${trustedNames.join(", ") || "nobody"}`);
-  });
+  net
+    .createServer((raw) => {
+      raw.pause();
+      /** Drops the connection without an answer. */
+      const fail = () => raw.destroy();
+      // A connection has 5 seconds to send its header.
+      const timer = setTimeout(fail, 5000);
+      raw.on("error", fail);
+      isTrusted(raw.remoteAddress).then((ok) => {
+        if (!ok) {
+          clearTimeout(timer);
+          console.warn(
+            `proxy listener: refused ${raw.remoteAddress} (not in PROXY_PROTOCOL_TRUSTED)`,
+          );
+          return fail();
+        }
+        let buf = Buffer.alloc(0);
+        /**
+         * Collects bytes up to the end of the header line, then hands the connection to the HTTPS
+         * server.
+         * Called by: the raw socket, until the header line is complete.
+         * @param {Buffer} chunk - the bytes received.
+         */
+        const onData = (chunk) => {
+          buf = Buffer.concat([buf, chunk]);
+          const end = buf.indexOf("\r\n");
+          if (end < 0) {
+            if (buf.length > 107) {
+              clearTimeout(timer);
+              fail();
+            }
+            return;
+          } // v1 lines are at most 107 bytes
+          raw.off("data", onData);
+          clearTimeout(timer);
+          // PROXY <TCP4|TCP6> <client address> <proxy address> <client port> <proxy port>
+          const parts = buf.subarray(0, end).toString("latin1").split(" ");
+          if (parts[0] !== "PROXY") return fail();
+          let client = raw.remoteAddress; // "PROXY UNKNOWN": keep the proxy's own address
+          if (parts[1] === "TCP4" || parts[1] === "TCP6") {
+            if (parts.length !== 6 || !net.isIP(parts[2])) return fail();
+            client = parts[2];
+          } else if (parts[1] !== "UNKNOWN") return fail();
+          const key = `${raw.remoteAddress}:${raw.remotePort}`;
+          clients.set(key, client);
+          raw.once("close", () => clients.delete(key));
+          raw.pause();
+          // What follows the header is the start of the TLS handshake: put it back for the
+          // TLS layer.
+          raw.unshift(buf.subarray(end + 2));
+          server.emit("connection", raw); // the HTTPS server does the TLS handshake as usual
+        };
+        raw.on("data", onData);
+        raw.resume();
+      }, fail);
+    })
+    .listen(proxyPort, host, () => {
+      console.log(
+        `RUDRM proxy-protocol listener on ${host}:${proxyPort}, trusting ${trustedNames.join(", ") || "nobody"}`,
+      );
+    });
 }
 
 // Prometheus metrics (server/utils/metrics.ts) on their own port,
@@ -195,7 +238,9 @@ if (proxyPort > 0) {
 const metricsPort = Number(process.env.METRICS_PORT ?? 9464);
 if (metricsPort > 0) {
   const dir = process.env.METRICS_TLS_DIR;
-  const { createServer: createMetricsServer } = await import(dir ? "node:https" : "node:http");
+  const { createServer: createMetricsServer } = await import(
+    dir ? "node:https" : "node:http"
+  );
   const options = dir
     ? {
         cert: readFileSync(join(dir, "tls.crt")),
@@ -209,10 +254,15 @@ if (metricsPort > 0) {
   createMetricsServer(options, async (req, res) => {
     // Set by the app, which is bundled separately (utils/metrics.ts).
     const m = globalThis.__rudrmMetrics;
-    if (req.method !== "GET" || req.url !== "/metrics") return res.writeHead(404).end();
+    if (req.method !== "GET" || req.url !== "/metrics")
+      return res.writeHead(404).end();
     if (!m) return res.writeHead(503).end("metrics not ready\n");
-    res.writeHead(200, { "content-type": m.registry.contentType }).end(await m.registry.metrics());
+    res
+      .writeHead(200, { "content-type": m.registry.contentType })
+      .end(await m.registry.metrics());
   }).listen(metricsPort, process.env.METRICS_HOST ?? "0.0.0.0", () => {
-    console.log(`RUDRM metrics on ${scheme}://${process.env.METRICS_HOST ?? "0.0.0.0"}:${metricsPort}/metrics`);
+    console.log(
+      `RUDRM metrics on ${scheme}://${process.env.METRICS_HOST ?? "0.0.0.0"}:${metricsPort}/metrics`,
+    );
   });
 }

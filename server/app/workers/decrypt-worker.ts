@@ -38,7 +38,12 @@ type InMessage =
       kemCiphertextB64: string;
       segments: { segmentId: string; wrappedKeyB64: string }[];
     }
-  | { type: "decrypt-segment"; segmentId: string; kind: string; ciphertext: ArrayBuffer }
+  | {
+      type: "decrypt-segment";
+      segmentId: string;
+      kind: string;
+      ciphertext: ArrayBuffer;
+    }
   | { type: "get-cached"; segmentId: string }
   | { type: "wipe" };
 
@@ -75,7 +80,10 @@ export function fromBase64(b64: string): Uint8Array {
  * @param blob - iv || authTag || ciphertext.
  * @returns { iv, data } in SubtleCrypto's shape.
  */
-export function toSubtleGcmInput(blob: Uint8Array): { iv: Uint8Array; data: Uint8Array } {
+export function toSubtleGcmInput(blob: Uint8Array): {
+  iv: Uint8Array;
+  data: Uint8Array;
+} {
   const iv = blob.slice(0, 12);
   const tag = blob.slice(12, 28);
   const ciphertext = blob.slice(28);
@@ -97,7 +105,11 @@ self.onmessage = async (e: MessageEvent<InMessage>) => {
     clientKeys = ml_kem1024.keygen();
     self.postMessage({
       type: "pubkey",
-      jwk: { kty: "AKP", alg: "ML-KEM-1024", pub: toBase64Url(clientKeys.publicKey) },
+      jwk: {
+        kty: "AKP",
+        alg: "ML-KEM-1024",
+        pub: toBase64Url(clientKeys.publicKey),
+      },
     });
     return;
   }
@@ -108,13 +120,20 @@ self.onmessage = async (e: MessageEvent<InMessage>) => {
       return;
     }
     const kemCiphertext = fromBase64(msg.kemCiphertextB64);
-    const sharedSecret = ml_kem1024.decapsulate(kemCiphertext, clientKeys.secretKey);
+    const sharedSecret = ml_kem1024.decapsulate(
+      kemCiphertext,
+      clientKeys.secretKey,
+    );
 
     // Must match the server's wrapping exactly: HKDF-SHA-384, no salt, the
     // lease id as info. That ties the wrapped keys to this one lease.
-    const baseKey = await crypto.subtle.importKey("raw", sharedSecret, "HKDF", false, [
-      "deriveKey",
-    ]);
+    const baseKey = await crypto.subtle.importKey(
+      "raw",
+      sharedSecret,
+      "HKDF",
+      false,
+      ["deriveKey"],
+    );
     const wrapKey = await crypto.subtle.deriveKey(
       {
         name: "HKDF",
@@ -131,7 +150,11 @@ self.onmessage = async (e: MessageEvent<InMessage>) => {
     for (const seg of msg.segments) {
       const wrapped = fromBase64(seg.wrappedKeyB64);
       const { iv, data } = toSubtleGcmInput(wrapped);
-      const dek = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, wrapKey, data);
+      const dek = await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv },
+        wrapKey,
+        data,
+      );
       dekCache.set(seg.segmentId, dek);
     }
     self.postMessage({ type: "lease-ready-ack" });
@@ -141,18 +164,40 @@ self.onmessage = async (e: MessageEvent<InMessage>) => {
   if (msg.type === "decrypt-segment") {
     const dekRaw = dekCache.get(msg.segmentId);
     if (!dekRaw) {
-      self.postMessage({ type: "error", segmentId: msg.segmentId, message: "no key for segment" });
+      self.postMessage({
+        type: "error",
+        segmentId: msg.segmentId,
+        message: "no key for segment",
+      });
       return;
     }
-    const dekKey = await crypto.subtle.importKey("raw", dekRaw, "AES-GCM", false, ["decrypt"]);
+    const dekKey = await crypto.subtle.importKey(
+      "raw",
+      dekRaw,
+      "AES-GCM",
+      false,
+      ["decrypt"],
+    );
     const { iv, data } = toSubtleGcmInput(new Uint8Array(msg.ciphertext));
-    const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, dekKey, data);
+    const plaintext = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv },
+      dekKey,
+      data,
+    );
     // Cache a copy: the original is transferred to the page below, which
     // detaches it here. Caching the original left a dead buffer, so every
     // re-render after blur or a tab switch found nothing and the page stayed blank.
-    plaintextCache.set(msg.segmentId, { kind: msg.kind, data: plaintext.slice(0) });
+    plaintextCache.set(msg.segmentId, {
+      kind: msg.kind,
+      data: plaintext.slice(0),
+    });
     self.postMessage(
-      { type: "segment-plaintext", segmentId: msg.segmentId, kind: msg.kind, plaintext },
+      {
+        type: "segment-plaintext",
+        segmentId: msg.segmentId,
+        kind: msg.kind,
+        plaintext,
+      },
       [plaintext],
     );
     return;
@@ -174,7 +219,12 @@ self.onmessage = async (e: MessageEvent<InMessage>) => {
     if (cached) {
       const copy = cached.data.slice(0);
       self.postMessage(
-        { type: "segment-plaintext", segmentId: msg.segmentId, kind: cached.kind, plaintext: copy },
+        {
+          type: "segment-plaintext",
+          segmentId: msg.segmentId,
+          kind: cached.kind,
+          plaintext: copy,
+        },
         [copy],
       );
     }

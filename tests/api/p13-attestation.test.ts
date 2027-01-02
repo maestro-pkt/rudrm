@@ -7,16 +7,42 @@
  *
  * Runs in the Vitest API suite (`npm test` in tests/), against a running stack.
  */
-import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, X509Certificate } from "node:crypto";
+import {
+  createHash,
+  createPrivateKey,
+  createPublicKey,
+  generateKeyPairSync,
+  randomUUID,
+  X509Certificate,
+} from "node:crypto";
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CONTAINERS, deviceSigned, enrollRequest, http, PKI_OUT, retryRateLimit } from "../lib/drm.mjs";
+import {
+  CONTAINERS,
+  deviceSigned,
+  enrollRequest,
+  http,
+  PKI_OUT,
+  retryRateLimit,
+} from "../lib/drm.mjs";
 import { restartApp, TEST_CONTAINERS } from "../lib/test-stack.mjs";
 import {
-  activateCredential, bootLog, bootQuote, certifyInfo, EK_EXT, goodBoot, issueCert, nameOf, quoteInfo, readCert,
-  secureBootEvent, softwareTpm, testEkCa, tpmSignature,
+  activateCredential,
+  bootLog,
+  bootQuote,
+  certifyInfo,
+  EK_EXT,
+  goodBoot,
+  issueCert,
+  nameOf,
+  quoteInfo,
+  readCert,
+  secureBootEvent,
+  softwareTpm,
+  testEkCa,
+  tpmSignature,
 } from "../lib/tpm.mjs";
 import { expectStatus, machinePki, psql } from "./util";
 
@@ -65,7 +91,12 @@ function ok(res: { status: number; data: unknown }, status = 200): any {
  * Called by: enroll(), P13-02, P13-03 and P13-09.
  */
 const challenge = (m: Machine) =>
-  retryRateLimit(() => http("none", "POST", "/api/enroll/challenge", { ekChain: m.ekChain.map(b64), akPublic: b64(m.tpm.akPublic) }));
+  retryRateLimit(() =>
+    http("none", "POST", "/api/enroll/challenge", {
+      ekChain: m.ekChain.map(b64),
+      akPublic: b64(m.tpm.akPublic),
+    }),
+  );
 
 /**
  * The `attestation` part of an enroll request, answering challenge `c`. Returns the function that
@@ -75,21 +106,34 @@ const challenge = (m: Machine) =>
  * @param options.wrongSecret - answer with a secret that is one bit off.
  * @param options.keyPublic - certify this device key instead of the machine's.
  */
-const answer = (m: Machine, c: any, { wrongSecret = false, keyPublic = m.tpm.keyPublic } = {}) => (signed: Buffer) => {
-  const secret = activateCredential(m.tpm.ek.privateKey, nameOf(m.tpm.akPublic), {
-    credential: Buffer.from(c.credential, "base64"),
-    encryptedSecret: Buffer.from(c.encryptedSecret, "base64"),
-  });
-  if (wrongSecret) secret[0] ^= 1;
-  const attest = certifyInfo(nameOf(keyPublic), createHash("sha256").update(signed).digest());
-  return {
-    challengeId: c.challengeId,
-    secret: b64(secret),
-    keyPublic: b64(keyPublic),
-    certifyInfo: b64(attest),
-    signature: b64(tpmSignature(m.tpm.ak.privateKey, attest)),
+const answer =
+  (
+    m: Machine,
+    c: any,
+    { wrongSecret = false, keyPublic = m.tpm.keyPublic } = {},
+  ) =>
+  (signed: Buffer) => {
+    const secret = activateCredential(
+      m.tpm.ek.privateKey,
+      nameOf(m.tpm.akPublic),
+      {
+        credential: Buffer.from(c.credential, "base64"),
+        encryptedSecret: Buffer.from(c.encryptedSecret, "base64"),
+      },
+    );
+    if (wrongSecret) secret[0] ^= 1;
+    const attest = certifyInfo(
+      nameOf(keyPublic),
+      createHash("sha256").update(signed).digest(),
+    );
+    return {
+      challengeId: c.challengeId,
+      secret: b64(secret),
+      keyPublic: b64(keyPublic),
+      certifyInfo: b64(attest),
+      signature: b64(tpmSignature(m.tpm.ak.privateKey, attest)),
+    };
   };
-};
 
 /**
  * Takes a challenge, answers it and enrolls.
@@ -100,26 +144,42 @@ const answer = (m: Machine, c: any, { wrongSecret = false, keyPublic = m.tpm.key
  * @param opts - for answer().
  * @returns the reply's body.
  */
-async function enroll(m: Machine, name: string, extra: Record<string, unknown> = {}, opts = {}) {
+async function enroll(
+  m: Machine,
+  name: string,
+  extra: Record<string, unknown> = {},
+  opts = {},
+) {
   const c = ok(await challenge(m), 200);
-  return ok(await enrollRequest({ ...m.keys, name: `p13-${name}`, attestation: answer(m, c, opts), ...extra }), 200);
+  return ok(
+    await enrollRequest({
+      ...m.keys,
+      name: `p13-${name}`,
+      attestation: answer(m, c, opts),
+      ...extra,
+    }),
+    200,
+  );
 }
 
 /**
  * What an administrator sees: waiting requests and devices.
  * Called by: pendingRow() and deviceRow().
  */
-const admin = async () => ok(await http("alice", "GET", "/api/admin/devices"), 200);
+const admin = async () =>
+  ok(await http("alice", "GET", "/api/admin/devices"), 200);
 /**
  * The waiting request with this name (without `p13-`), if there is one.
  * Called by: P13-01, P13-02, P13-03, P13-04, P13-11 and other tests here.
  */
-const pendingRow = async (name: string) => (await admin()).pending.find((p: any) => p.name === `p13-${name}`);
+const pendingRow = async (name: string) =>
+  (await admin()).pending.find((p: any) => p.name === `p13-${name}`);
 /**
  * The device, as the console lists it.
  * Called by: P13-01, P13-04, P13-06, P13-07, P13-10 and other tests here.
  */
-const deviceRow = async (id: string) => (await admin()).devices.find((d: any) => d.id === id);
+const deviceRow = async (id: string) =>
+  (await admin()).devices.find((d: any) => d.id === id);
 /**
  * An administrator admits a waiting request.
  * Called by: P13-04, P13-11, P13-12, P13-17 and P13-18.
@@ -127,7 +187,10 @@ const deviceRow = async (id: string) => (await admin()).devices.find((d: any) =>
  * @returns the new device's id.
  */
 const approve = async (id: string) =>
-  ok(await http("alice", "POST", `/api/admin/device-enrollments/${id}/approve`), 200).deviceId as string;
+  ok(
+    await http("alice", "POST", `/api/admin/device-enrollments/${id}/approve`),
+    200,
+  ).deviceId as string;
 
 /**
  * A company machine certificate, in the form enrollRequest() takes.
@@ -137,8 +200,12 @@ function companyCert(label: string) {
   const name = `${label}-${stamp}.corp.test`;
   machinePki("issue", name);
   return {
-    chainPem: [readFileSync(join(PKI_OUT, "enroll-test", `${name}.crt`), "utf8")],
-    key: createPrivateKey(readFileSync(join(PKI_OUT, "enroll-test", `${name}.key`))),
+    chainPem: [
+      readFileSync(join(PKI_OUT, "enroll-test", `${name}.crt`), "utf8"),
+    ],
+    key: createPrivateKey(
+      readFileSync(join(PKI_OUT, "enroll-test", `${name}.key`)),
+    ),
   };
 }
 
@@ -147,7 +214,17 @@ function companyCert(label: string) {
  * Called by: P13-01, P13-05, P13-06, P13-11 and other tests here.
  */
 async function attest(m: Machine, deviceId: string) {
-  return http("none", "POST", "/api/attest", await deviceSigned(deviceId, m.keys.mlDsa.privateKey, "", m.tpm.device.privateKey));
+  return http(
+    "none",
+    "POST",
+    "/api/attest",
+    await deviceSigned(
+      deviceId,
+      m.keys.mlDsa.privateKey,
+      "",
+      m.tpm.device.privateKey,
+    ),
+  );
 }
 
 /** What a boot measured, in order. */
@@ -164,13 +241,33 @@ const unsafeBoot = () => [secureBootEvent(false), ...goodBoot().slice(1)];
  *
  * @param purpose - what the proof is for; empty means attestation.
  */
-async function quoted(m: Machine, deviceId: string, purpose: string, events: Events) {
-  const proof = await deviceSigned(deviceId, m.keys.mlDsa.privateKey, purpose, m.tpm.device.privateKey);
+async function quoted(
+  m: Machine,
+  deviceId: string,
+  purpose: string,
+  events: Events,
+) {
+  const proof = await deviceSigned(
+    deviceId,
+    m.keys.mlDsa.privateKey,
+    purpose,
+    m.tpm.device.privateKey,
+  );
   const signed = purpose ? `${proof.nonce}\n${purpose}` : proof.nonce;
   const { pcrs, pcrDigest } = bootQuote(events);
   // The quote's extraData is the hash of what the device keys sign, which binds it to this request.
-  const info = quoteInfo(pcrs, pcrDigest, createHash("sha256").update(signed).digest());
-  return { ...proof, quote: { attest: b64(info), signature: b64(tpmSignature(m.tpm.ak.privateKey, info)) } };
+  const info = quoteInfo(
+    pcrs,
+    pcrDigest,
+    createHash("sha256").update(signed).digest(),
+  );
+  return {
+    ...proof,
+    quote: {
+      attest: b64(info),
+      signature: b64(tpmSignature(m.tpm.ak.privateKey, info)),
+    },
+  };
 }
 /**
  * An /api/attest call with the quote of a boot that measured `events`.
@@ -184,10 +281,18 @@ const attestQuoted = async (m: Machine, id: string, events: Events) =>
  * forged case.
  * Called by: P13-06, P13-07, P13-10, P13-13, P13-14 and P13-15.
  */
-async function reportBoot(m: Machine, id: string, events: Events, quotedEvents = events) {
+async function reportBoot(
+  m: Machine,
+  id: string,
+  events: Events,
+  quotedEvents = events,
+) {
   const log = bootLog(events);
   const purpose = `boot\n${createHash("sha256").update(log).digest("hex")}`;
-  return http("none", "POST", "/api/attest/boot", { ...(await quoted(m, id, purpose, quotedEvents)), log: b64(log) });
+  return http("none", "POST", "/api/attest/boot", {
+    ...(await quoted(m, id, purpose, quotedEvents)),
+    log: b64(log),
+  });
 }
 
 /**
@@ -205,9 +310,12 @@ beforeAll(() => {
 }, 120_000);
 afterAll(() => {
   psql(`delete from device_enrollments where name like 'p13-%'`);
-  psql(`delete from revocations where target_type = 'device' and target_id in (select id from devices where name like 'p13-%')`);
+  psql(
+    `delete from revocations where target_type = 'device' and target_id in (select id from devices where name like 'p13-%')`,
+  );
   psql(`delete from devices where name like 'p13-%'`);
-  for (const dir of [work, caDir, ...enrollDirs]) rmSync(dir, { recursive: true, force: true });
+  for (const dir of [work, caDir, ...enrollDirs])
+    rmSync(dir, { recursive: true, force: true });
 });
 
 describe("P13 TPM key attestation (report mode)", () => {
@@ -216,8 +324,16 @@ describe("P13 TPM key attestation (report mode)", () => {
     const reply = await enroll(m, "genuine");
     expect(reply).toMatchObject({ status: "enrolled", attested: true });
     expect(await pendingRow("genuine")).toBeUndefined();
-    expect(await deviceRow(reply.deviceId)).toMatchObject({ hardware: "verified", method: "tpm", ekMaker: "Test TPM CA" });
-    expect(psql(`select count(*) from audit_log where event_type = 'device.enrolled' and detail->>'deviceId' = '${reply.deviceId}' and detail->>'method' = 'tpm'`)).toBe("1");
+    expect(await deviceRow(reply.deviceId)).toMatchObject({
+      hardware: "verified",
+      method: "tpm",
+      ekMaker: "Test TPM CA",
+    });
+    expect(
+      psql(
+        `select count(*) from audit_log where event_type = 'device.enrolled' and detail->>'deviceId' = '${reply.deviceId}' and detail->>'method' = 'tpm'`,
+      ),
+    ).toBe("1");
     ok(await attest(m, reply.deviceId), 200);
   });
 
@@ -227,7 +343,11 @@ describe("P13 TPM key attestation (report mode)", () => {
    */
   const rekeyed = (m: Machine): Machine => {
     const tpm = softwareTpm(m.tpm.ek);
-    return { tpm, ekChain: m.ekChain, keys: { mlDsa: generateKeyPairSync("ml-dsa-87"), tpm: tpm.device } };
+    return {
+      tpm,
+      ekChain: m.ekChain,
+      keys: { mlDsa: generateKeyPairSync("ml-dsa-87"), tpm: tpm.device },
+    };
   };
 
   it("P13-16 a re-imaged PC replaces its own old device", async () => {
@@ -246,13 +366,27 @@ describe("P13 TPM key attestation (report mode)", () => {
     // Retired by an administrator.
     const m = newMachine();
     const { deviceId } = await enroll(m, "retired");
-    ok(await http("alice", "POST", `/api/admin/devices/${deviceId}/retire`, {}));
+    ok(
+      await http("alice", "POST", `/api/admin/devices/${deviceId}/retire`, {}),
+    );
     const queued = await enroll(rekeyed(m), "retired");
-    expect(queued).toMatchObject({ status: "pending", reason: expect.stringMatching(/turned this PC away/) });
+    expect(queued).toMatchObject({
+      status: "pending",
+      reason: expect.stringMatching(/turned this PC away/),
+    });
     // Rejected: still remembered after the 30 days a request is kept.
     const row = await pendingRow("retired");
-    ok(await http("alice", "POST", `/api/admin/device-enrollments/${row.id}/reject`, {}));
-    psql(`update device_enrollments set created_at = now() - interval '40 days' where id = '${row.id}'`);
+    ok(
+      await http(
+        "alice",
+        "POST",
+        `/api/admin/device-enrollments/${row.id}/reject`,
+        {},
+      ),
+    );
+    psql(
+      `update device_enrollments set created_at = now() - interval '40 days' where id = '${row.id}'`,
+    );
     const third = rekeyed(m);
     expect((await enroll(third, "retired")).status).toBe("pending");
     // Until an administrator lets it back in.
@@ -266,7 +400,16 @@ describe("P13 TPM key attestation (report mode)", () => {
     const m = newMachine();
     const first = ok(await challenge(m), 200);
     for (let i = 0; i < 6; i++) ok(await challenge(m), 200);
-    expect(ok(await enrollRequest({ ...m.keys, name: "p13-crowded", attestation: answer(m, first) }), 200)).toMatchObject({ status: "enrolled", attested: true });
+    expect(
+      ok(
+        await enrollRequest({
+          ...m.keys,
+          name: "p13-crowded",
+          attestation: answer(m, first),
+        }),
+        200,
+      ),
+    ).toMatchObject({ status: "enrolled", attested: true });
   });
 
   it("P13-02 a maker nobody trusts gets no challenge, and may still enroll unverified", async () => {
@@ -281,11 +424,23 @@ describe("P13 TPM key attestation (report mode)", () => {
 
   it("P13-06 a boot report records what is unsafe, and in report mode blocks nothing", async () => {
     const { m, id } = await verifiedDevice("boot-report");
-    expect(ok(await reportBoot(m, id, goodBoot()))).toEqual({ recorded: true, reasons: [] });
+    expect(ok(await reportBoot(m, id, goodBoot()))).toEqual({
+      recorded: true,
+      reasons: [],
+    });
     expect(await deviceRow(id)).toMatchObject({ bootProblems: null });
-    expect(ok(await reportBoot(m, id, unsafeBoot()))).toEqual({ recorded: true, reasons: ["Secure Boot is off"] });
-    expect(await deviceRow(id)).toMatchObject({ bootProblems: "Secure Boot is off" });
-    expect(psql(`select count(*) from audit_log where event_type = 'device.boot_rejected' and detail->>'deviceId' = '${id}'`)).toBe("1");
+    expect(ok(await reportBoot(m, id, unsafeBoot()))).toEqual({
+      recorded: true,
+      reasons: ["Secure Boot is off"],
+    });
+    expect(await deviceRow(id)).toMatchObject({
+      bootProblems: "Secure Boot is off",
+    });
+    expect(
+      psql(
+        `select count(*) from audit_log where event_type = 'device.boot_rejected' and detail->>'deviceId' = '${id}'`,
+      ),
+    ).toBe("1");
     ok(await attest(m, id), 200);
   });
 
@@ -294,13 +449,27 @@ describe("P13 TPM key attestation (report mode)", () => {
     expectStatus(await reportBoot(m, id, goodBoot(), unsafeBoot()), 400);
     const log = bootLog(goodBoot());
     const stale = await quoted(m, id, "", goodBoot()); // its quote covers another purpose
-    const fresh = await deviceSigned(id, m.keys.mlDsa.privateKey, `boot\n${createHash("sha256").update(log).digest("hex")}`, m.tpm.device.privateKey);
-    expectStatus(await http("none", "POST", "/api/attest/boot", { ...fresh, quote: stale.quote, log: b64(log) }), 401);
+    const fresh = await deviceSigned(
+      id,
+      m.keys.mlDsa.privateKey,
+      `boot\n${createHash("sha256").update(log).digest("hex")}`,
+      m.tpm.device.privateKey,
+    );
+    expectStatus(
+      await http("none", "POST", "/api/attest/boot", {
+        ...fresh,
+        quote: stale.quote,
+        log: b64(log),
+      }),
+      401,
+    );
     expect(await deviceRow(id)).toMatchObject({ bootReportedAt: null });
   });
 
   it("P13-03 a wrong secret, a reused challenge or another key is not attested", async () => {
-    const lateBefore = psql(`select count(*) from audit_log where event_type = 'device.attestation_failed' and detail->>'name' = 'p13-late-fail'`);
+    const lateBefore = psql(
+      `select count(*) from audit_log where event_type = 'device.attestation_failed' and detail->>'name' = 'p13-late-fail'`,
+    );
     const wrong = newMachine();
     await enroll(wrong, "wrong-secret", {}, { wrongSecret: true });
 
@@ -310,32 +479,70 @@ describe("P13 TPM key attestation (report mode)", () => {
 
     const replay = newMachine();
     const c = ok(await challenge(replay), 200);
-    ok(await enrollRequest({ ...replay.keys, name: "p13-first-use", attestation: answer(replay, c) }), 200);
+    ok(
+      await enrollRequest({
+        ...replay.keys,
+        name: "p13-first-use",
+        attestation: answer(replay, c),
+      }),
+      200,
+    );
     const again = { ...replay.keys, mlDsa: generateKeyPairSync("ml-dsa-87") };
-    ok(await enrollRequest({ ...again, name: "p13-replay", attestation: answer(replay, c) }), 200);
+    ok(
+      await enrollRequest({
+        ...again,
+        name: "p13-replay",
+        attestation: answer(replay, c),
+      }),
+      200,
+    );
 
     for (const name of ["wrong-secret", "other-key", "replay"]) {
       const row = await pendingRow(name);
       expect(row, name).toMatchObject({ hardware: "unverified" });
       expect(row.reason).toMatch(/TPM attestation/);
     }
-    expect(psql(`select count(*) from audit_log where event_type = 'device.attestation_failed' and detail->>'name' = 'p13-wrong-secret'`)).not.toBe("0"); // earlier runs' rows stay
+    expect(
+      psql(
+        `select count(*) from audit_log where event_type = 'device.attestation_failed' and detail->>'name' = 'p13-wrong-secret'`,
+      ),
+    ).not.toBe("0"); // earlier runs' rows stay
     // The first failure of a request already waiting is recorded too, once.
     const late = newMachine();
     ok(await enrollRequest({ ...late.keys, name: "p13-late-fail" }), 200);
-    for (let i = 0; i < 2; i++) await enroll(late, "late-fail", {}, { wrongSecret: true });
-    expect(psql(`select count(*) from audit_log where event_type = 'device.attestation_failed' and detail->>'name' = 'p13-late-fail'`)).toBe(String(1 + Number(lateBefore)));
+    for (let i = 0; i < 2; i++)
+      await enroll(late, "late-fail", {}, { wrongSecret: true });
+    expect(
+      psql(
+        `select count(*) from audit_log where event_type = 'device.attestation_failed' and detail->>'name' = 'p13-late-fail'`,
+      ),
+    ).toBe(String(1 + Number(lateBefore)));
 
     // An enrolled device is named as the server knows it, not as the request calls it.
     const known = await verifiedDevice("known-fail");
     await enroll(known.m, "someone-else", {}, { wrongSecret: true });
-    expect(psql(`select detail->>'name' || ' ' || (detail->>'claimedName') from audit_log where event_type = 'device.attestation_failed' and detail->>'deviceId' = '${known.id}'`))
-      .toBe("p13-known-fail p13-someone-else");
+    expect(
+      psql(
+        `select detail->>'name' || ' ' || (detail->>'claimedName') from audit_log where event_type = 'device.attestation_failed' and detail->>'deviceId' = '${known.id}'`,
+      ),
+    ).toBe("p13-known-fail p13-someone-else");
 
     // Asking again while waiting adds nothing: this route is unauthenticated.
-    const rows = () => psql(`select count(*) from audit_log where event_type = 'device.attestation_failed' and detail->>'name' = 'p13-wrong-secret'`);
+    const rows = () =>
+      psql(
+        `select count(*) from audit_log where event_type = 'device.attestation_failed' and detail->>'name' = 'p13-wrong-secret'`,
+      );
     const before = rows();
-    ok(await enrollRequest({ ...wrong.keys, name: "p13-wrong-secret", attestation: answer(wrong, ok(await challenge(wrong), 200), { wrongSecret: true }) }), 200);
+    ok(
+      await enrollRequest({
+        ...wrong.keys,
+        name: "p13-wrong-secret",
+        attestation: answer(wrong, ok(await challenge(wrong), 200), {
+          wrongSecret: true,
+        }),
+      }),
+      200,
+    );
     expect(rows()).toBe(before);
   });
 
@@ -358,104 +565,174 @@ describe("P13 TPM key attestation (report mode)", () => {
 
   it("P13-05 a company certificate admits an unverified machine at once", async () => {
     const m = newMachine();
-    const reply = ok(await enrollRequest({ ...m.keys, name: "p13-cert", machine: companyCert("report") }), 200);
+    const reply = ok(
+      await enrollRequest({
+        ...m.keys,
+        name: "p13-cert",
+        machine: companyCert("report"),
+      }),
+      200,
+    );
     expect(reply.status).toBe("enrolled");
     ok(await attest(m, reply.deviceId), 200);
   });
 
   it("P13-19 a company certificate does not admit a PC without a TPM", async () => {
-    const k = { mlDsa: generateKeyPairSync("ml-dsa-87"), tpm: null, noTpm: "none", name: "p13-cert-notpm" };
-    const reply = ok(await enrollRequest({ ...k, machine: companyCert("notpm") }), 200);
-    expect(reply).toMatchObject({ status: "pending", reason: expect.stringMatching(/no TPM 2\.0/) });
+    const k = {
+      mlDsa: generateKeyPairSync("ml-dsa-87"),
+      tpm: null,
+      noTpm: "none",
+      name: "p13-cert-notpm",
+    };
+    const reply = ok(
+      await enrollRequest({ ...k, machine: companyCert("notpm") }),
+      200,
+    );
+    expect(reply).toMatchObject({
+      status: "pending",
+      reason: expect.stringMatching(/no TPM 2\.0/),
+    });
   });
 });
 
 // Only the suite's own stack may be restarted with another setting.
-describe.skipIf(CONTAINERS.nuxtMtls !== TEST_CONTAINERS.nuxtMtls)("P13 TPM key attestation (require mode)", () => {
-  beforeAll(() => restartApp({ DEVICE_ATTESTATION: "require", DEVICE_REQUIRE_TPM: "1" }), 600_000);
-  afterAll(() => restartApp(), 600_000);
+describe.skipIf(CONTAINERS.nuxtMtls !== TEST_CONTAINERS.nuxtMtls)(
+  "P13 TPM key attestation (require mode)",
+  () => {
+    beforeAll(
+      () =>
+        restartApp({ DEVICE_ATTESTATION: "require", DEVICE_REQUIRE_TPM: "1" }),
+      600_000,
+    );
+    afterAll(() => restartApp(), 600_000);
 
-  it("P13-10 a company certificate alone no longer admits", async () => {
-    const m = newMachine();
-    const cert = companyCert("require");
-    const queued = ok(await enrollRequest({ ...m.keys, name: "p13-req-cert", machine: cert }), 200);
-    expect(queued.status).toBe("pending");
-    expect(queued.reason).toMatch(/TPM/);
-    const admitted = await enroll(m, "req-cert", { machine: cert });
-    expect(admitted).toMatchObject({ status: "enrolled", attested: true });
-    expect(await deviceRow(admitted.deviceId)).toMatchObject({ hardware: "verified", method: "machine_cert" });
-    ok(await reportBoot(m, admitted.deviceId, goodBoot()));
-    ok(await attestQuoted(m, admitted.deviceId, goodBoot()), 200);
-  });
+    it("P13-10 a company certificate alone no longer admits", async () => {
+      const m = newMachine();
+      const cert = companyCert("require");
+      const queued = ok(
+        await enrollRequest({ ...m.keys, name: "p13-req-cert", machine: cert }),
+        200,
+      );
+      expect(queued.status).toBe("pending");
+      expect(queued.reason).toMatch(/TPM/);
+      const admitted = await enroll(m, "req-cert", { machine: cert });
+      expect(admitted).toMatchObject({ status: "enrolled", attested: true });
+      expect(await deviceRow(admitted.deviceId)).toMatchObject({
+        hardware: "verified",
+        method: "machine_cert",
+      });
+      ok(await reportBoot(m, admitted.deviceId, goodBoot()));
+      ok(await attestQuoted(m, admitted.deviceId, goodBoot()), 200);
+    });
 
-  it("P13-11 approving an unverified machine exempts it", async () => {
-    const m = newMachine();
-    ok(await enrollRequest({ ...m.keys, name: "p13-req-exempt" }), 200);
-    const id = await approve((await pendingRow("req-exempt")).id);
-    expect(await deviceRow(id)).toMatchObject({ hardware: "exempt" });
-    ok(await attest(m, id), 200);
-  });
+    it("P13-11 approving an unverified machine exempts it", async () => {
+      const m = newMachine();
+      ok(await enrollRequest({ ...m.keys, name: "p13-req-exempt" }), 200);
+      const id = await approve((await pendingRow("req-exempt")).id);
+      expect(await deviceRow(id)).toMatchObject({ hardware: "exempt" });
+      ok(await attest(m, id), 200);
+    });
 
-  it("P13-18 a PC without a TPM works once an administrator allows it, even with DEVICE_REQUIRE_TPM=1", async () => {
-    const m = newMachine();
-    const k = { mlDsa: m.keys.mlDsa, tpm: null, noTpm: "none", name: "p13-req-notpm" };
-    ok(await enrollRequest(k), 200);
-    const id = await approve((await pendingRow("req-notpm")).id);
-    /** An attestation signed by the ML-DSA key alone. */
-    const attestWithoutTpm = async () => http("none", "POST", "/api/attest", await deviceSigned(id, m.keys.mlDsa.privateKey, ""));
-    ok(await attestWithoutTpm(), 200);
-    psql(`update devices set hardware = 'verified' where id = '${id}'`); // not exempt: the setting refuses it
-    expectStatus(await attestWithoutTpm(), 401, "no TPM key");
-  });
+    it("P13-18 a PC without a TPM works once an administrator allows it, even with DEVICE_REQUIRE_TPM=1", async () => {
+      const m = newMachine();
+      const k = {
+        mlDsa: m.keys.mlDsa,
+        tpm: null,
+        noTpm: "none",
+        name: "p13-req-notpm",
+      };
+      ok(await enrollRequest(k), 200);
+      const id = await approve((await pendingRow("req-notpm")).id);
+      /** An attestation signed by the ML-DSA key alone. */
+      const attestWithoutTpm = async () =>
+        http(
+          "none",
+          "POST",
+          "/api/attest",
+          await deviceSigned(id, m.keys.mlDsa.privateKey, ""),
+        );
+      ok(await attestWithoutTpm(), 200);
+      psql(`update devices set hardware = 'verified' where id = '${id}'`); // not exempt: the setting refuses it
+      expectStatus(await attestWithoutTpm(), 401, "no TPM key");
+    });
 
-  it("P13-12 an unverified device is refused until an administrator allows it", async () => {
-    const m = newMachine();
-    ok(await enrollRequest({ ...m.keys, name: "p13-req-old" }), 200);
-    const id = await approve((await pendingRow("req-old")).id);
-    psql(`update devices set hardware = 'unverified' where id = '${id}'`);
-    expectStatus(await attest(m, id), 401);
-    expectStatus(await http("bob", "POST", `/api/admin/devices/${id}/exempt`), 403);
-    ok(await http("alice", "POST", `/api/admin/devices/${id}/exempt`), 200);
-    ok(await attest(m, id), 200);
-    expect(psql(`select count(*) from audit_log where event_type = 'device.hardware_exempted' and detail->>'deviceId' = '${id}'`)).toBe("2"); // on approval, then by the button
-  });
+    it("P13-12 an unverified device is refused until an administrator allows it", async () => {
+      const m = newMachine();
+      ok(await enrollRequest({ ...m.keys, name: "p13-req-old" }), 200);
+      const id = await approve((await pendingRow("req-old")).id);
+      psql(`update devices set hardware = 'unverified' where id = '${id}'`);
+      expectStatus(await attest(m, id), 401);
+      expectStatus(
+        await http("bob", "POST", `/api/admin/devices/${id}/exempt`),
+        403,
+      );
+      ok(await http("alice", "POST", `/api/admin/devices/${id}/exempt`), 200);
+      ok(await attest(m, id), 200);
+      expect(
+        psql(
+          `select count(*) from audit_log where event_type = 'device.hardware_exempted' and detail->>'deviceId' = '${id}'`,
+        ),
+      ).toBe("2"); // on approval, then by the button
+    });
 
-  it("P13-13 a verified device works only with a quote of a boot that passed", async () => {
-    const { m, id } = await verifiedDevice("req-boot");
-    expectStatus(await attest(m, id), 401); // no quote
-    expectStatus(await attestQuoted(m, id, goodBoot()), 401); // never reported
-    ok(await reportBoot(m, id, goodBoot()));
-    ok(await attestQuoted(m, id, goodBoot()), 200);
-    expectStatus(await attestQuoted(m, id, unsafeBoot()), 401); // rebooted since the report
-    ok(await reportBoot(m, id, unsafeBoot()));
-    const refused = await attestQuoted(m, id, unsafeBoot());
-    expectStatus(refused, 401);
-    expect(JSON.stringify(refused.data)).toContain("Secure Boot is off");
-    expectStatus(await attestQuoted(m, id, goodBoot()), 401); // the last report is the one that counts
-  });
+    it("P13-13 a verified device works only with a quote of a boot that passed", async () => {
+      const { m, id } = await verifiedDevice("req-boot");
+      expectStatus(await attest(m, id), 401); // no quote
+      expectStatus(await attestQuoted(m, id, goodBoot()), 401); // never reported
+      ok(await reportBoot(m, id, goodBoot()));
+      ok(await attestQuoted(m, id, goodBoot()), 200);
+      expectStatus(await attestQuoted(m, id, unsafeBoot()), 401); // rebooted since the report
+      ok(await reportBoot(m, id, unsafeBoot()));
+      const refused = await attestQuoted(m, id, unsafeBoot());
+      expectStatus(refused, 401);
+      expect(JSON.stringify(refused.data)).toContain("Secure Boot is off");
+      expectStatus(await attestQuoted(m, id, goodBoot()), 401); // the last report is the one that counts
+    });
 
-  // PCRs 16 and 23 can be reset and refilled by software, so the digest alone says nothing.
-  it("P13-14 a quote must cover exactly the boot PCRs, on the report and on every request", async () => {
-    const { m, id } = await verifiedDevice("req-selection");
-    ok(await reportBoot(m, id, goodBoot()));
-    const proof = await deviceSigned(id, m.keys.mlDsa.privateKey, "", m.tpm.device.privateKey);
-    const info = quoteInfo([16, 23], bootQuote(goodBoot()).pcrDigest, createHash("sha256").update(proof.nonce).digest());
-    const quote = { attest: b64(info), signature: b64(tpmSignature(m.tpm.ak.privateKey, info)) };
-    const refused = await http("none", "POST", "/api/attest", { ...proof, quote });
-    expectStatus(refused, 401);
-    expect(JSON.stringify(refused.data)).toContain("does not cover the boot PCRs");
-  });
+    // PCRs 16 and 23 can be reset and refilled by software, so the digest alone says nothing.
+    it("P13-14 a quote must cover exactly the boot PCRs, on the report and on every request", async () => {
+      const { m, id } = await verifiedDevice("req-selection");
+      ok(await reportBoot(m, id, goodBoot()));
+      const proof = await deviceSigned(
+        id,
+        m.keys.mlDsa.privateKey,
+        "",
+        m.tpm.device.privateKey,
+      );
+      const info = quoteInfo(
+        [16, 23],
+        bootQuote(goodBoot()).pcrDigest,
+        createHash("sha256").update(proof.nonce).digest(),
+      );
+      const quote = {
+        attest: b64(info),
+        signature: b64(tpmSignature(m.tpm.ak.privateKey, info)),
+      };
+      const refused = await http("none", "POST", "/api/attest", {
+        ...proof,
+        quote,
+      });
+      expectStatus(refused, 401);
+      expect(JSON.stringify(refused.data)).toContain(
+        "does not cover the boot PCRs",
+      );
+    });
 
-  it("P13-15 an administrator can let in a machine whose boot is rejected, and only then", async () => {
-    const { m, id } = await verifiedDevice("req-override");
-    /** The administrator lets this device attest whatever its boot settings are. */
-    const exempt = () => http("alice", "POST", `/api/admin/devices/${id}/exempt`);
-    ok(await reportBoot(m, id, goodBoot()));
-    expectStatus(await exempt(), 409); // nothing to override
-    ok(await reportBoot(m, id, unsafeBoot()));
-    expectStatus(await attestQuoted(m, id, unsafeBoot()), 401);
-    ok(await exempt());
-    ok(await attestQuoted(m, id, unsafeBoot()), 200);
-    expect(await deviceRow(id)).toMatchObject({ hardware: "exempt", bootProblems: "Secure Boot is off" });
-  });
-});
+    it("P13-15 an administrator can let in a machine whose boot is rejected, and only then", async () => {
+      const { m, id } = await verifiedDevice("req-override");
+      /** The administrator lets this device attest whatever its boot settings are. */
+      const exempt = () =>
+        http("alice", "POST", `/api/admin/devices/${id}/exempt`);
+      ok(await reportBoot(m, id, goodBoot()));
+      expectStatus(await exempt(), 409); // nothing to override
+      ok(await reportBoot(m, id, unsafeBoot()));
+      expectStatus(await attestQuoted(m, id, unsafeBoot()), 401);
+      ok(await exempt());
+      ok(await attestQuoted(m, id, unsafeBoot()), 200);
+      expect(await deviceRow(id)).toMatchObject({
+        hardware: "exempt",
+        bootProblems: "Secure Boot is off",
+      });
+    });
+  },
+);

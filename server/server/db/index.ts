@@ -17,16 +17,26 @@
 import { readFileSync } from "node:fs";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Client, Pool, type PoolClient } from "pg";
-import { openbaoConfigured, openbaoDatabasePassword, openbaoRotateDatabasePassword } from "../utils/openbao.ts";
+import {
+  openbaoConfigured,
+  openbaoDatabasePassword,
+  openbaoRotateDatabasePassword,
+} from "../utils/openbao.ts";
 import * as schema from "./schema.ts";
 
-const url = process.env.DATABASE_URL ? new URL(process.env.DATABASE_URL) : undefined;
-const ca = process.env.DATABASE_CA ? readFileSync(process.env.DATABASE_CA, "utf8") : undefined;
+const url = process.env.DATABASE_URL
+  ? new URL(process.env.DATABASE_URL)
+  : undefined;
+const ca = process.env.DATABASE_CA
+  ? readFileSync(process.env.DATABASE_CA, "utf8")
+  : undefined;
 /**
  * Whether passwords come from OpenBao: DATABASE_URL names a user without one, and OpenBao is
  * configured.
  */
-const fromOpenbao = Boolean(url?.username && !url.password && openbaoConfigured());
+const fromOpenbao = Boolean(
+  url?.username && !url.password && openbaoConfigured(),
+);
 
 // Not a connection string: pg lets the empty password in one override `password`.
 const account = fromOpenbao
@@ -35,7 +45,9 @@ const account = fromOpenbao
       port: Number(url!.port || 5432),
       user: decodeURIComponent(url!.username),
       database: decodeURIComponent(url!.pathname.slice(1)),
-      ssl: ca ? { ca } : !["disable", null].includes(url!.searchParams.get("sslmode")),
+      ssl: ca
+        ? { ca }
+        : !["disable", null].includes(url!.searchParams.get("sslmode")),
     }
   : undefined;
 
@@ -54,14 +66,19 @@ let checked: Promise<void> | undefined;
  * @throws any connection error but a refused password, and OpenBao's own errors.
  */
 async function checkPassword(): Promise<void> {
-  const client = new Client({ ...account, password: await openbaoDatabasePassword() });
+  const client = new Client({
+    ...account,
+    password: await openbaoDatabasePassword(),
+  });
   try {
     await client.connect();
   } catch (e) {
     // 28P01: Postgres's invalid_password.
     if ((e as { code?: string }).code !== "28P01") throw e;
     await openbaoRotateDatabasePassword();
-    console.warn("db: Postgres refused OpenBao's database password; OpenBao set a new one");
+    console.warn(
+      "db: Postgres refused OpenBao's database password; OpenBao set a new one",
+    );
   } finally {
     await client.end().catch(() => {});
   }
@@ -110,7 +127,10 @@ class OpenbaoClient extends Client {
 const pool = new Pool(
   account
     ? { ...account, Client: OpenbaoClient as unknown as new () => PoolClient }
-    : { connectionString: process.env.DATABASE_URL, ...(ca && { ssl: { ca } }) },
+    : {
+        connectionString: process.env.DATABASE_URL,
+        ...(ca && { ssl: { ca } }),
+      },
 );
 
 /** The shared Drizzle client (pool created once at startup). */

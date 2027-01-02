@@ -6,24 +6,24 @@
     "mappings": {
       "dynamic": false,
       "properties": {
-        "timestamp":    { "type": "date" },
-        "kind":         { "type": "keyword" },
-        "name":         { "type": "keyword" },
-        "series":       { "type": "keyword" },
-        "label":        { "type": "keyword" },
-        "metric_type":  { "type": "keyword" },
-        "value":        { "type": "double" },
-        "count":        { "type": "double" },
-        "sum":          { "type": "double" },
-        "route":        { "type": "keyword" },
-        "method":       { "type": "keyword" },
-        "status":       { "type": "keyword" },
-        "op":           { "type": "keyword" },
-        "type":         { "type": "keyword" },
-        "reason":       { "type": "keyword" },
-        "group":        { "type": "keyword" },
+        "timestamp": { "type": "date" },
+        "kind": { "type": "keyword" },
+        "name": { "type": "keyword" },
+        "series": { "type": "keyword" },
+        "label": { "type": "keyword" },
+        "metric_type": { "type": "keyword" },
+        "value": { "type": "double" },
+        "count": { "type": "double" },
+        "sum": { "type": "double" },
+        "route": { "type": "keyword" },
+        "method": { "type": "keyword" },
+        "status": { "type": "keyword" },
+        "op": { "type": "keyword" },
+        "type": { "type": "keyword" },
+        "reason": { "type": "keyword" },
+        "group": { "type": "keyword" },
         "component_id": { "type": "keyword" },
-        "labels":       { "type": "flat_object" }
+        "labels": { "type": "flat_object" }
       }
     }
   }

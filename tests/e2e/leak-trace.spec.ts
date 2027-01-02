@@ -13,21 +13,35 @@ const PASSAGE = [
   "Please keep this summary inside the project group until the board has voted, because the jury and the exchange must hear of it together.",
 ];
 
-test("P22-20 to P22-22 a screenshot of the viewer names bob", async ({ as }, testInfo) => {
+test("P22-20 to P22-22 a screenshot of the viewer names bob", async ({
+  as,
+}, testInfo) => {
   test.setTimeout(240_000);
   const alice = await as("alice");
   await alice.goto("/content");
-  await expect(alice.getByRole("heading", { name: "My content" })).toBeVisible();
+  await expect(
+    alice.getByRole("heading", { name: "My content" }),
+  ).toBeVisible();
   // For P22-22. Taken now: later the console shows the leak itself, which would rightly name bob.
   const other = await alice.screenshot();
   const now = Date.now();
   const title = `P22 leak ${now}`;
-  const created = await api(alice, "/api/content", { method: "POST", body: {
-    title, contentType: "text", text: PASSAGE.join("\n\n"),
-    notBefore: new Date(now - 3_600_000).toISOString(), notAfter: new Date(now + 86_400_000).toISOString(),
-    allowedTiers: ["D"], policies: [{ tier: "D", canView: true }],
-    recipients: [{ email: "bob@rudrm.test", allowedTiers: ["D"] }, { email: "carol@rudrm.test", allowedTiers: ["D"] }],
-  } });
+  const created = await api(alice, "/api/content", {
+    method: "POST",
+    body: {
+      title,
+      contentType: "text",
+      text: PASSAGE.join("\n\n"),
+      notBefore: new Date(now - 3_600_000).toISOString(),
+      notAfter: new Date(now + 86_400_000).toISOString(),
+      allowedTiers: ["D"],
+      policies: [{ tier: "D", canView: true }],
+      recipients: [
+        { email: "bob@rudrm.test", allowedTiers: ["D"] },
+        { email: "carol@rudrm.test", allowedTiers: ["D"] },
+      ],
+    },
+  });
   expect(created.status, JSON.stringify(created.data)).toBe(200);
 
   const bob = await as("bob");
@@ -45,7 +59,9 @@ test("P22-20 to P22-22 a screenshot of the viewer names bob", async ({ as }, tes
   };
 
   await test.step("P22-20 the whole screenshot, without saying which item", async () => {
-    await alice.getByLabel("Picture").setInputFiles({ name: "leak.png", mimeType: "image/png", buffer: leak });
+    await alice
+      .getByLabel("Picture")
+      .setInputFiles({ name: "leak.png", mimeType: "image/png", buffer: leak });
     await trace();
     await shot(alice, testInfo, "leak-whole");
     await expect(result).toContainText("Shown to: ");
@@ -58,9 +74,21 @@ test("P22-20 to P22-22 a screenshot of the viewer names bob", async ({ as }, tes
 
   await test.step("P22-21 a part too narrow for the visible marks, with the item", async () => {
     // Half the text column: a Morse number is wider than that.
-    const box = (await bob.locator(".viewer-surface > div").first().boundingBox())!;
-    const part = await bob.screenshot({ clip: { x: box.x + box.width / 2 - 170, y: box.y, width: 340, height: Math.min(box.height, 900 - box.y) } });
-    await alice.getByLabel("Picture").setInputFiles({ name: "part.png", mimeType: "image/png", buffer: part });
+    const box = (await bob
+      .locator(".viewer-surface > div")
+      .first()
+      .boundingBox())!;
+    const part = await bob.screenshot({
+      clip: {
+        x: box.x + box.width / 2 - 170,
+        y: box.y,
+        width: 340,
+        height: Math.min(box.height, 900 - box.y),
+      },
+    });
+    await alice
+      .getByLabel("Picture")
+      .setInputFiles({ name: "part.png", mimeType: "image/png", buffer: part });
     await alice.getByLabel("Item (optional)").fill(title);
     await alice.getByRole("option", { name: title }).click();
     await trace();
@@ -71,7 +99,11 @@ test("P22-20 to P22-22 a screenshot of the viewer names bob", async ({ as }, tes
   });
 
   await test.step("P22-22 a picture of something else names nobody", async () => {
-    await alice.getByLabel("Picture").setInputFiles({ name: "other.png", mimeType: "image/png", buffer: other });
+    await alice.getByLabel("Picture").setInputFiles({
+      name: "other.png",
+      mimeType: "image/png",
+      buffer: other,
+    });
     await trace();
     await expect(result).toContainText("Nobody can be named");
   });

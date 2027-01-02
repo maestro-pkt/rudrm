@@ -33,6 +33,9 @@ test("P23-46 make a group and add it to a new item", async ({ as }) => {
 
   await alice.goto("/groups");
   await alice.getByRole("button", { name: `Delete ${name}` }).click();
-  await alice.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+  await alice
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Delete" })
+    .click();
   await expect(alice.getByRole("heading", { name })).toHaveCount(0);
 });

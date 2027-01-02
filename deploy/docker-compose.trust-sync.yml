@@ -15,11 +15,11 @@ services:
     restart: unless-stopped
     # As little power as possible: an ordinary user, a read-only file system, no Linux capabilities and
     # no way to gain more. It can write only to /out and to /tmp, which is in memory.
-    user: '${PKI_UID:-1000}:${PKI_GID:-1000}'
+    user: "${PKI_UID:-1000}:${PKI_GID:-1000}"
     read_only: true
     cap_drop: [ALL]
-    security_opt: ['no-new-privileges:true']
-    tmpfs: ['/tmp:mode=1777']
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:mode=1777"]
     # ${NAME:?text}: Compose stops with that text when NAME isn't set.
     environment:
       HOME: /tmp

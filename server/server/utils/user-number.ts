@@ -30,7 +30,11 @@ export function isUserNumber(v: unknown): v is string {
  * Called by: insertUserWithNumber().
  */
 function isNumberClash(err: unknown): boolean {
-  const e = err as { code?: string; constraint?: string; cause?: { code?: string; constraint?: string } };
+  const e = err as {
+    code?: string;
+    constraint?: string;
+    cause?: { code?: string; constraint?: string };
+  };
   const c = e.cause ?? e;
   // 23505: Postgres unique_violation
   return c.code === "23505" && c.constraint === "users_user_number_idx";
@@ -51,12 +55,21 @@ export async function insertUserWithNumber(
 ): Promise<typeof users.$inferSelect> {
   for (let attempt = 0; attempt < 10; attempt++) {
     const userNumber = randomUserNumber();
-    const [taken] = await exec.select({ id: users.id }).from(users).where(eq(users.userNumber, userNumber)).limit(1);
+    const [taken] = await exec
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.userNumber, userNumber))
+      .limit(1);
     if (taken) continue;
     try {
       // Its own (sub)transaction: inside a caller's transaction this is a
       // savepoint, so a clash rolls back only this attempt, not the caller's work.
-      const [row] = await exec.transaction((sp) => sp.insert(users).values({ ...values, userNumber }).returning());
+      const [row] = await exec.transaction((sp) =>
+        sp
+          .insert(users)
+          .values({ ...values, userNumber })
+          .returning(),
+      );
       return row;
     } catch (err) {
       if (!isNumberClash(err)) throw err;

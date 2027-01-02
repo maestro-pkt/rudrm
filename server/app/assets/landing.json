@@ -117,12 +117,7 @@
         "Usually the vendor's cloud or keys",
         "Your own machines"
       ],
-      [
-        "Source you can audit",
-        "Yes, Apache-2.0",
-        "No",
-        "Yes"
-      ],
+      ["Source you can audit", "Yes, Apache-2.0", "No", "Yes"],
       [
         "Post-quantum key exchange",
         "Hybrid ML-KEM on every link",
@@ -141,12 +136,7 @@
         "Varies by product",
         "No"
       ],
-      [
-        "Per-person rules",
-        "Devices, dates, share, clip, print",
-        "Yes",
-        "No"
-      ],
+      ["Per-person rules", "Devices, dates, share, clip, print", "Yes", "No"],
       [
         "Readers ask for more access",
         "Built in: extra time, sharing a part, printing. The owner approves each one",
@@ -177,12 +167,7 @@
         "Native in Purview, varies elsewhere",
         "No"
       ],
-      [
-        "Published threat model with open findings",
-        "Yes",
-        "Rarely",
-        "Varies"
-      ],
+      ["Published threat model with open findings", "Yes", "Rarely", "Varies"],
       [
         "Maturity and support",
         "Young. Open findings are published, no outside review yet",

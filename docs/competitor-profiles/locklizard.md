@@ -8,14 +8,14 @@
 
 ## At a Glance
 
-| Item | Observed |
-|---|---|
-| Category | PDF DRM (Safeguard Lite / Safeguard / Safeguard Enterprise) |
-| Scale claims | "Over 30,000,000 documents secured", "Over 10,000,000 end-users" (self-reported) |
-| Hosting | Locklizard-hosted licensing (AWS), or self-hosted ("we allow you to host it yourself") |
-| Pricing | Quote-based; no figures on vendor pages checked |
-| Reviews | G2: 0 reviews (search summary); Capterra: listing exists, blocked (403) |
-| SEO metrics | unavailable (no SEO data source connected) |
+| Item         | Observed                                                                               |
+| ------------ | -------------------------------------------------------------------------------------- |
+| Category     | PDF DRM (Safeguard Lite / Safeguard / Safeguard Enterprise)                            |
+| Scale claims | "Over 30,000,000 documents secured", "Over 10,000,000 end-users" (self-reported)       |
+| Hosting      | Locklizard-hosted licensing (AWS), or self-hosted ("we allow you to host it yourself") |
+| Pricing      | Quote-based; no figures on vendor pages checked                                        |
+| Reviews      | G2: 0 reviews (search summary); Capterra: listing exists, blocked (403)                |
+| SEO metrics  | unavailable (no SEO data source connected)                                             |
 
 ## Positioning & Messaging
 
@@ -25,6 +25,7 @@
 ## Product & Features
 
 **Observed:**
+
 - Formats: PDF only on pages checked. Office files and standalone images: not observed on homepage, FAQ, Lite post (as of 2026-12-18).
 - Crypto: "US Government approved AES encryption" with public-key technology; Lite post says browser encrypts with AES-256-GCM before upload. Key length for full Safeguard in vendor text: AES-256 via blog posts (search snippet).
 - **Post-quantum:** Not observed. Closest text: AES "should therefore be safe for many years, even factoring in quantum computing" (FAQ). That is a symmetric-cipher remark, not a PQC claim.
@@ -38,12 +39,12 @@
 
 ## Pricing
 
-| Plan | Price | Notes |
-|---|---|---|
-| Safeguard Lite (launched 2026-04-20) | Not public | Six packs by documents/customers; contact sales |
-| Safeguard Standard / Enterprise | Not public | Annual, perpetual, or own-server; support 12% of license fee (first 12 months required); 5% card fee |
-| Secure PDF Viewers | Free | |
-| Third-party figures (old, labeled) | G2 2021 "from $500 a month"; SC Magazine just under $5,000 perpetual plus $1,495/yr support; SC World $2,495 one-year | Not vendor-published; may be out of date |
+| Plan                                 | Price                                                                                                                 | Notes                                                                                                |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Safeguard Lite (launched 2026-04-20) | Not public                                                                                                            | Six packs by documents/customers; contact sales                                                      |
+| Safeguard Standard / Enterprise      | Not public                                                                                                            | Annual, perpetual, or own-server; support 12% of license fee (first 12 months required); 5% card fee |
+| Secure PDF Viewers                   | Free                                                                                                                  |                                                                                                      |
+| Third-party figures (old, labeled)   | G2 2021 "from $500 a month"; SC Magazine just under $5,000 perpetual plus $1,495/yr support; SC World $2,495 one-year | Not vendor-published; may be out of date                                                             |
 
 "Not public" means the vendor pages checked list no amounts.
 
@@ -58,12 +59,14 @@ SEO metrics: unavailable (no SEO data source connected). **Observed blog (2026):
 ## Strengths & Weaknesses
 
 **Strengths (with evidence)**
+
 - Self-host option exists today (purchase page "Own server").
 - Perpetual license option and no per-reader fees (free viewers).
 - Mature control set: print limits, device locking, revocation, offline.
 - Long-running content marketing.
 
 **Weaknesses / gaps (as of 2026-12-18)**
+
 - PDF-only on pages checked; no Office or image protection observed.
 - No post-quantum claim observed.
 - Installed viewer is the stronger mode; Web Viewer is described by the vendor as weaker.

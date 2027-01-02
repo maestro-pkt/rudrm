@@ -22,7 +22,13 @@ const html = [
   "<p>Text after the picture. Saved documents must never contain this sentence.</p>",
 ].join("");
 
-const body = { ...fixture("text-clip.json"), title: "Picture clip", contentType: "document", text: undefined, html };
+const body = {
+  ...fixture("text-clip.json"),
+  title: "Picture clip",
+  contentType: "document",
+  text: undefined,
+  html,
+};
 const r = await http("bob", "POST", "/api/content", body);
 if (r.status !== 200) {
   console.error("create failed", r.status, JSON.stringify(r.data));

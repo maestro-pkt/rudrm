@@ -32,9 +32,9 @@ services:
       dockerfile: Dockerfile
       target: prod
       args:
-        CLIENT_SOURCEMAP: '1'
+        CLIENT_SOURCEMAP: "1"
     # The base file's command installs and builds first; this image already has the build.
-    command: ['npm', 'run', 'start']
+    command: ["npm", "run", "start"]
     volumes: !override
       - ${PKI_DIR:?test.env must set PKI_DIR}:/pki:ro
       - ${SERVER_TLS_DIR:?test.env must set SERVER_TLS_DIR}:/tls:ro
@@ -50,7 +50,7 @@ services:
       - ../coverage/integration:/coverage
       - ./ci/coverage-shim.cjs:/coverage-shim.cjs:ro
     ports:
-      - '127.0.0.1:${TEST_APP_PORT:-18443}:8443'
+      - "127.0.0.1:${TEST_APP_PORT:-18443}:8443"
     environment:
       PKI_OUT: /pki
       # Set here because server/.env belongs to the developer: encrypted in git, or rewritten by
@@ -63,7 +63,7 @@ services:
       # The seeded certs' CN domain (seed.ts default stays rudrm.test for the dev stack).
       PKI_USER_DOMAIN: ${PKI_USER_DOMAIN:-rudrm.test}
       KMS_PROVIDER: file
-      LICENSE_SIGNER: ''
+      LICENSE_SIGNER: ""
       DEVICE_ENROLL_CA_DIR: /pki/enroll-ca
       DEVICE_ATTESTATION: ${DEVICE_ATTESTATION:-report}
       DEVICE_EK_CA_DIR: /pki/ek-ca
@@ -75,8 +75,8 @@ services:
       SMTP_URL: smtp://mailsink:2525
       MAIL_FROM: RUDRM <rudrm@rudrm.test>
       RUDRM_PUBLIC_URL: https://rudrm.test
-      INVITE_RATE_BURST: '1000'
-      INVITE_RATE_PER_MIN: '1000'
+      INVITE_RATE_BURST: "1000"
+      INVITE_RATE_PER_MIN: "1000"
       # A test device key must be installable without a TPM (seeded device-01).
       DEVICE_REQUIRE_TPM: ${DEVICE_REQUIRE_TPM:-0}
       # T-31/T-32 guards raised for the suite (see test.env): the production
@@ -92,7 +92,7 @@ services:
   # Test-only front door, so P9-56/P9-57 run against the test stack instead of being skipped.
   proxy:
     ports: !override
-      - '127.0.0.1:${TEST_PROXY_PORT:-14443}:443'
+      - "127.0.0.1:${TEST_PROXY_PORT:-14443}:443"
     environment:
       PROXY_BIND: 127.0.0.1
       PROXY_HOST_PORT: ${TEST_PROXY_PORT:-14443}
@@ -101,7 +101,7 @@ services:
   mailsink:
     networks: [front]
     image: node:24-bookworm-slim
-    command: ['node', '/mail-sink.mjs']
+    command: ["node", "/mail-sink.mjs"]
     volumes:
       - ../tests/lib/mail-sink.mjs:/mail-sink.mjs:ro
 

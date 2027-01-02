@@ -12,9 +12,7 @@
   "inputs": [
     {
       "search": {
-        "indices": [
-          "rudrm-metrics-*"
-        ],
+        "indices": ["rudrm-metrics-*"],
         "query": {
           "size": 0,
           "query": {
@@ -60,10 +58,7 @@
                       }
                     ],
                     "_source": {
-                      "includes": [
-                        "count",
-                        "sum"
-                      ]
+                      "includes": ["count", "sum"]
                     }
                   }
                 },
@@ -78,10 +73,7 @@
                       }
                     ],
                     "_source": {
-                      "includes": [
-                        "count",
-                        "sum"
-                      ]
+                      "includes": ["count", "sum"]
                     }
                   }
                 }

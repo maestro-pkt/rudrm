@@ -7,7 +7,11 @@
 import { render } from "pele";
 
 /** The SVG as a PNG data URL, at its own size. Called by: diagramsToPictures(). */
-async function toPng(svg: string, width: number, height: number): Promise<string> {
+async function toPng(
+  svg: string,
+  width: number,
+  height: number,
+): Promise<string> {
   const image = new Image();
   image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   await image.decode();
@@ -32,7 +36,12 @@ export async function diagramsToPictures(html: string): Promise<string> {
   if (!blocks.length) return html;
   // Replacing a block would take a suggestion on it along, past the server's refusal (T-51).
   const suggested = "[data-change-id], [data-format-change], [data-tracked]";
-  if (blocks.some((code) => code.closest(suggested) || code.parentElement!.querySelector(suggested))) {
+  if (
+    blocks.some(
+      (code) =>
+        code.closest(suggested) || code.parentElement!.querySelector(suggested),
+    )
+  ) {
     throw new Error("accept or reject every suggested change first");
   }
   for (const [i, code] of blocks.entries()) {
@@ -43,7 +52,9 @@ export async function diagramsToPictures(html: string): Promise<string> {
       img.src = await toPng(svg, width, height);
       code.parentElement!.replaceWith(img);
     } catch (e) {
-      throw new Error(`diagram ${i + 1} can't be drawn: ${(e as Error).message}`);
+      throw new Error(
+        `diagram ${i + 1} can't be drawn: ${(e as Error).message}`,
+      );
     }
   }
   return doc.body.innerHTML;

@@ -8,10 +8,20 @@
  *
  * Runs with `npm run test:unit` in tests/; it needs no running stack.
  */
-import { generateKeyPairSync, sign as nodeSign, verify as nodeVerify } from "node:crypto";
+import {
+  generateKeyPairSync,
+  sign as nodeSign,
+  verify as nodeVerify,
+} from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("../../server/server/db/index.ts", () => ({ db: { select: () => ({ from: () => ({ where: () => ({ limit: async () => [] }) }) }) } }));
+vi.mock("../../server/server/db/index.ts", () => ({
+  db: {
+    select: () => ({
+      from: () => ({ where: () => ({ limit: async () => [] }) }),
+    }),
+  },
+}));
 vi.mock("../../server/server/utils/metrics.ts", () => ({
   metrics: () => ({ auditEvents: { inc: () => {} } }),
   timed: (_op: string, fn: () => unknown) => fn(),
@@ -30,19 +40,26 @@ vi.mock("../../server/server/utils/license-signer", () => ({
   licenseVerifyKey: () => testKeys.publicKey,
   signWithLicenseKey: async (data: Buffer) => {
     const sig = nodeSign(null, data, testKeys.privateKey);
-    if (!nodeVerify(null, data, testKeys.publicKey, sig)) throw new Error("signer mismatch");
+    if (!nodeVerify(null, data, testKeys.publicKey, sig))
+      throw new Error("signer mismatch");
     return sig;
   },
   licenseSigningCertPem: () => "----- test -----",
   licenseSignerProvider: () => "file",
 }));
 
-const { windowEndFromExtension } = await import("../../server/server/utils/extensions.ts");
-const { deviceSigningInput, purposeDigest, leaseRequestDigest, tierELeasePurpose } =
-  await import("../../server/server/utils/device-auth.ts");
+const { windowEndFromExtension } =
+  await import("../../server/server/utils/extensions.ts");
+const {
+  deviceSigningInput,
+  purposeDigest,
+  leaseRequestDigest,
+  tierELeasePurpose,
+} = await import("../../server/server/utils/device-auth.ts");
 const { signLicense, verifyLicenseToken, signClipGrant, verifyCompact } =
   await import("../../server/server/utils/license-token.ts");
-type LicensePayload = import("../../server/server/utils/license-token.ts").LicensePayload;
+type LicensePayload =
+  import("../../server/server/utils/license-token.ts").LicensePayload;
 
 describe("extensions windowEndFromExtension (T-22: path-scoped extension)", () => {
   const notAfter = new Date("2026-01-02T00:00:00Z");
@@ -66,7 +83,9 @@ describe("extensions windowEndFromExtension (T-22: path-scoped extension)", () =
 describe("device-auth purpose binding (replay across actions must fail)", () => {
   it("deviceSigningInput: empty purpose signs the bare nonce; else nonce\\npurpose", () => {
     expect(deviceSigningInput("abc", "").toString("utf8")).toBe("abc");
-    expect(deviceSigningInput("abc", "clip-redeem\nX").toString("utf8")).toBe("abc\nclip-redeem\nX");
+    expect(deviceSigningInput("abc", "clip-redeem\nX").toString("utf8")).toBe(
+      "abc\nclip-redeem\nX",
+    );
   });
 
   it("purposeDigest is stable, base64url, and input-sensitive", () => {
@@ -77,20 +96,52 @@ describe("device-auth purpose binding (replay across actions must fail)", () => 
 
   it("leaseRequestDigest binds KEM pub + segments + previous lease", () => {
     const pub = { pub: "AAA" };
-    const a = leaseRequestDigest({ clientKemPub: pub, segmentIds: ["s1", "s2"] });
-    expect(a).toBe(leaseRequestDigest({ clientKemPub: pub, segmentIds: ["s1", "s2"], previousLeaseId: undefined }));
-    expect(a).not.toBe(leaseRequestDigest({ clientKemPub: pub, segmentIds: ["s1"] }));
-    expect(a).not.toBe(leaseRequestDigest({ clientKemPub: pub, segmentIds: ["s1", "s2"], previousLeaseId: "prev" }));
-    expect(a).not.toBe(leaseRequestDigest({ clientKemPub: { pub: "BBB" }, segmentIds: ["s1", "s2"] }));
+    const a = leaseRequestDigest({
+      clientKemPub: pub,
+      segmentIds: ["s1", "s2"],
+    });
+    expect(a).toBe(
+      leaseRequestDigest({
+        clientKemPub: pub,
+        segmentIds: ["s1", "s2"],
+        previousLeaseId: undefined,
+      }),
+    );
+    expect(a).not.toBe(
+      leaseRequestDigest({ clientKemPub: pub, segmentIds: ["s1"] }),
+    );
+    expect(a).not.toBe(
+      leaseRequestDigest({
+        clientKemPub: pub,
+        segmentIds: ["s1", "s2"],
+        previousLeaseId: "prev",
+      }),
+    );
+    expect(a).not.toBe(
+      leaseRequestDigest({
+        clientKemPub: { pub: "BBB" },
+        segmentIds: ["s1", "s2"],
+      }),
+    );
     // Segment order matters: segments are leased as a set, but the digest
     // must not silently collide across orderings the client chose.
-    expect(a).not.toBe(leaseRequestDigest({ clientKemPub: pub, segmentIds: ["s2", "s1"] }));
+    expect(a).not.toBe(
+      leaseRequestDigest({ clientKemPub: pub, segmentIds: ["s2", "s1"] }),
+    );
   });
 
   it("tierELeasePurpose namespaces the digest by license", () => {
-    const body = { clientKemPub: { pub: "AAA" }, segmentIds: ["s1"], licenseId: "lic-1" };
-    expect(tierELeasePurpose(body)).toBe(`tier-e-lease\nlic-1\n${leaseRequestDigest(body)}`);
-    expect(tierELeasePurpose(body)).not.toBe(tierELeasePurpose({ ...body, licenseId: "lic-2" }));
+    const body = {
+      clientKemPub: { pub: "AAA" },
+      segmentIds: ["s1"],
+      licenseId: "lic-1",
+    };
+    expect(tierELeasePurpose(body)).toBe(
+      `tier-e-lease\nlic-1\n${leaseRequestDigest(body)}`,
+    );
+    expect(tierELeasePurpose(body)).not.toBe(
+      tierELeasePurpose({ ...body, licenseId: "lic-2" }),
+    );
   });
 });
 
@@ -100,7 +151,14 @@ const licensePayload: LicensePayload = {
   contentId: "content-1",
   userId: "user-1",
   tier: "D",
-  rights: { canView: true, canClipWord: false, canClipPpt: false, canClipOutlook: false, canShare: true, canShareWhole: false },
+  rights: {
+    canView: true,
+    canClipWord: false,
+    canClipPpt: false,
+    canClipOutlook: false,
+    canShare: true,
+    canShareWhole: false,
+  },
   cnf: { "x5t#S256": "FINGERPRINT" },
   notBefore: "2026-01-01T00:00:00.000Z",
   notAfter: "2026-01-02T00:00:00.000Z",
@@ -113,7 +171,9 @@ describe("license-token compact form (P3-01/P3-02)", () => {
     const token = await signLicense(licensePayload);
     const parts = token.split(".");
     expect(parts).toHaveLength(3);
-    const header = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
+    const header = JSON.parse(
+      Buffer.from(parts[0], "base64url").toString("utf8"),
+    );
     expect(header).toEqual({ alg: "ML-DSA-87", typ: "DRM-LICENSE" });
     const verified = verifyLicenseToken(token);
     expect(verified).toEqual(licensePayload);
@@ -131,7 +191,9 @@ describe("license-token compact form (P3-01/P3-02)", () => {
     expect(() => verifyLicenseToken(`${h}.${flipped}.${s}`)).toThrow();
     const sigBuf = Buffer.from(s, "base64url");
     sigBuf[0] ^= 1;
-    expect(() => verifyLicenseToken(`${h}.${p}.${sigBuf.toString("base64url")}`)).toThrow(/invalid/);
+    expect(() =>
+      verifyLicenseToken(`${h}.${p}.${sigBuf.toString("base64url")}`),
+    ).toThrow(/invalid/);
     expect(() => verifyLicenseToken(`${h}.${p}`)).toThrow(/malformed/);
     expect(() => verifyLicenseToken("not.a.token.at.all")).toThrow();
     expect(() => verifyLicenseToken("")).toThrow(/malformed/);
@@ -139,22 +201,41 @@ describe("license-token compact form (P3-01/P3-02)", () => {
 
   it("verifyCompact enforces typ: a clip grant is not a license and vice versa", async () => {
     const grant = await signClipGrant({
-      grantId: "g1", contentId: "content-1", userId: "user-1", tier: "D", targetApp: "word",
-      range: { kind: "whole" }, cnf: { "x5t#S256": "FINGERPRINT" }, nonce: "n1",
-      issuedAt: "2026-01-01T00:00:00.000Z", expiresAt: "2026-01-01T00:10:00.000Z",
+      grantId: "g1",
+      contentId: "content-1",
+      userId: "user-1",
+      tier: "D",
+      targetApp: "word",
+      range: { kind: "whole" },
+      cnf: { "x5t#S256": "FINGERPRINT" },
+      nonce: "n1",
+      issuedAt: "2026-01-01T00:00:00.000Z",
+      expiresAt: "2026-01-01T00:10:00.000Z",
     });
-    expect(verifyCompact(grant, "DRM-CLIP-GRANT")).toMatchObject({ grantId: "g1" });
-    expect(() => verifyCompact(grant, "DRM-LICENSE")).toThrow(/wrong token type/);
+    expect(verifyCompact(grant, "DRM-CLIP-GRANT")).toMatchObject({
+      grantId: "g1",
+    });
+    expect(() => verifyCompact(grant, "DRM-LICENSE")).toThrow(
+      /wrong token type/,
+    );
     const license = await signLicense(licensePayload);
-    expect(() => verifyCompact(license, "DRM-CLIP-GRANT")).toThrow(/wrong token type/);
-    expect(verifyCompact(license, "DRM-LICENSE")).toMatchObject({ licenseId: "lic-1" });
+    expect(() => verifyCompact(license, "DRM-CLIP-GRANT")).toThrow(
+      /wrong token type/,
+    );
+    expect(verifyCompact(license, "DRM-LICENSE")).toMatchObject({
+      licenseId: "lic-1",
+    });
   });
 
   it("a token signed by a different key does not verify", async () => {
     const token = await signLicense(licensePayload);
     const other = generateKeyPairSync("ml-dsa-87");
     const [h, p] = token.split(".");
-    const foreign = nodeSign(null, Buffer.from(`${h}.${p}`, "ascii"), other.privateKey).toString("base64url");
+    const foreign = nodeSign(
+      null,
+      Buffer.from(`${h}.${p}`, "ascii"),
+      other.privateKey,
+    ).toString("base64url");
     expect(() => verifyLicenseToken(`${h}.${p}.${foreign}`)).toThrow(/invalid/);
   });
 });

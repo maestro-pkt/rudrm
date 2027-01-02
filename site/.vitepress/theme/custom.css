@@ -31,21 +31,42 @@
   --vp-home-hero-name-color: #ffd400;
 }
 /* The site's name in the top bar. */
-.VPNavBar .VPNavBarTitle .title { font-weight: 800; letter-spacing: 0.01em; }
+.VPNavBar .VPNavBarTitle .title {
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
 
 /* Diagrams drawn from mermaid code. Mermaid measures its labels when it draws them, so the
    page must show them in the same font and spacing (config.ts sets the same font), or the
    text no longer fits its box. !important wins over the styles inside the SVG and those of
    the page text (.vp-doc). */
-.mermaid, .mermaid svg, .mermaid .nodeLabel, .mermaid .edgeLabel { font-family: Arial, Helvetica, sans-serif !important; }
-.vp-doc .mermaid p, .vp-doc .mermaid span, .vp-doc .mermaid div { margin: 0 !important; line-height: 1.25 !important; }
+.mermaid,
+.mermaid svg,
+.mermaid .nodeLabel,
+.mermaid .edgeLabel {
+  font-family: Arial, Helvetica, sans-serif !important;
+}
+.vp-doc .mermaid p,
+.vp-doc .mermaid span,
+.vp-doc .mermaid div {
+  margin: 0 !important;
+  line-height: 1.25 !important;
+}
 
 /* Pictures: click to open the zoom modal (DiagramZoom.vue, mounted once by the theme). The scenario
    diagrams are figures; every other picture in a page body (.vp-doc) or the landing sections (.hl)
    zooms too, unless it is a link itself. */
-figure.diagram-zoom img { cursor: zoom-in; }
-.vp-doc img, .hl img { cursor: zoom-in; }
-.vp-doc a img, .hl a img { cursor: pointer; }
+figure.diagram-zoom img {
+  cursor: zoom-in;
+}
+.vp-doc img,
+.hl img {
+  cursor: zoom-in;
+}
+.vp-doc a img,
+.hl a img {
+  cursor: pointer;
+}
 .diagram-zoom-expand {
   display: inline-block;
   margin-top: 6px;
@@ -57,4 +78,7 @@ figure.diagram-zoom img { cursor: zoom-in; }
   color: var(--vp-c-text-2);
   cursor: zoom-in;
 }
-.diagram-zoom-expand:hover { border-color: var(--vp-c-brand-1); color: var(--vp-c-text-1); }
+.diagram-zoom-expand:hover {
+  border-color: var(--vp-c-brand-1);
+  color: var(--vp-c-text-1);
+}

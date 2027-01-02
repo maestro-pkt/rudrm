@@ -17,6 +17,8 @@ export default defineNitroPlugin((nitroApp) => {
     for (const k of Object.keys(headers)) {
       if (k.toLowerCase() === "content-security-policy") delete headers[k];
     }
-    headers["content-security-policy"] = contentSecurityPolicy(inlineScriptHashes(response.body));
+    headers["content-security-policy"] = contentSecurityPolicy(
+      inlineScriptHashes(response.body),
+    );
   });
 });

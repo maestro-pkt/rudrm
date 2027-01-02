@@ -47,11 +47,13 @@
 ### Task 1: `DeviceSigner` abstraction (pure refactor)
 
 **Files:**
+
 - Create: `agent/src/signer.rs`
 - Modify: `agent/src/device_api.rs` (`DeviceApi::new`, `signed_post`), `agent/src/attest.rs` (`attest`), `agent/src/viewer.rs` (bridge `attest`), `agent/src/pipe.rs`, `agent/src/main.rs`, `agent/src/config.rs`
 - Test: `agent/src/signer.rs` (unit)
 
 **Interfaces:**
+
 - Produces:
   - `pub struct DeviceSignature { pub signature: Vec<u8>, pub tpm_signature: Option<Vec<u8>> }`
   - `pub trait DeviceSigner: Send + Sync { fn device_id(&self) -> &str; fn sign(&self, nonce: &str, purpose: &str) -> Result<DeviceSignature, String>; }`. It's synchronous; async callers wrap it in `tokio::task::spawn_blocking`.
@@ -71,11 +73,13 @@
 ### Task 2: Device signing service (console mode)
 
 **Files:**
+
 - Create: `agent/src/device_service.rs`
 - Modify: `agent/src/main.rs` (subcommand `device-service [--console] [--config <json>]`), `agent/Cargo.toml` (`windows` features `Win32_System_Pipes`, `Win32_System_Diagnostics_ToolHelp`)
 - Test: `agent/src/device_service.rs` (unit + in-process pipe test)
 
 **Interfaces:**
+
 - Consumes: `DeviceSigner`, `FileSigner` (Task 1); `pipe.rs`'s remote-client rejection and `client_image_name`. Generalize the latter to `pub fn client_image_path(pipe: &NamedPipeServer) -> Result<PathBuf, String>`.
 - Produces:
   - `pub const DEVICE_PIPE: &str = r"\\.\pipe\rudrm-device";`
@@ -111,6 +115,7 @@
 ### Task 3: Run it as a Windows service; helpers use it
 
 **Files:**
+
 - Create: `agent/src/service_signer.rs`
 - Modify:
   - `agent/src/device_service.rs`: the SCM entry point via the `windows-service` crate, service name `RudrmDevice`. When `device-service` is started by the SCM, it registers with the dispatcher.
@@ -124,6 +129,7 @@
 - Test: `agent/src/service_signer.rs` (unit); `tests/manual/agent-service.ps1` (new, run in the VM)
 
 **Interfaces:**
+
 - Consumes: `DEVICE_PIPE` and the protocol (Task 2).
 - Produces: `pub struct ServiceSigner` and `ServiceSigner::connect() -> Result<Self, String>`. It sends `hello` and caches `deviceId`. The connect timeout is 2 s. A missing pipe gives the error `"rudrm-agent device service isn't running"`.
 
@@ -137,7 +143,7 @@
   - (P9-67) `rudrm-agent attest` run from a user shell is refused, because the caller is `Other`.
   - (P9-68) The protected viewer still opens a Tier E item.
   - (P9-69) After `Stop-Service RudrmDevice`, the viewer reports the service-not-running message within 2 s.
-  Add P9-65 to P9-69 to [manual test plan](/verify/test-plan).
+    Add P9-65 to P9-69 to [manual test plan](/verify/test-plan).
 - [ ] **Step 6:** Commit with the message `agent: RudrmDevice service holds the device key; MSI installs it`.
 
 ## Phase 2: TPM
@@ -145,6 +151,7 @@
 ### Task 4: Server verifies a TPM signature
 
 **Files:**
+
 - Modify:
   - `server/server/db/schema.ts`: `devices.tpmPublicKeySpkiDer: text("tpm_public_key_spki_der")`, nullable.
   - `server/server/utils/device-auth.ts`
@@ -156,6 +163,7 @@
 - Test: `tests/api/p9-device-tpm.test.ts`
 
 **Interfaces:**
+
 - Produces:
   - `DeviceSignedFields.tpmSignature?: string` (base64, 64-byte P1363 ECDSA-P256-SHA256 over `deviceSigningInput(nonce, purpose)`).
   - `AuthenticatedDevice.keyStorage: "tpm" | "software"`.
@@ -180,11 +188,13 @@
 ### Task 5: Agent TPM module
 
 **Files:**
+
 - Create: `agent/src/tpm.rs`
 - Modify: `agent/Cargo.toml` (`windows` feature `Win32_Security_Cryptography`, `zeroize = "1"`), `agent/src/device_key.rs`
 - Test: `agent/src/tpm.rs`, `agent/src/device_key.rs` (unit)
 
 **Interfaces:**
+
 - Produces:
   - `pub enum TpmAlg { EcdsaP256, Rsa2048 }`
   - `pub struct TpmKey` with:
@@ -216,6 +226,7 @@
 ### Task 6: Enrollment on the device, and the service on the TPM
 
 **Files:**
+
 - Create: `pki/device-pki.sh`, `pki/device-pki.ps1` (same shape as `user-pki.*`), `server/server/api/admin/devices.post.ts`, `server/server/utils/device-certs.ts`
 - Modify:
   - `agent/src/main.rs`: subcommand `enroll --out <dir>` and `enroll --set-device-id <uuid>`.
@@ -227,6 +238,7 @@
 - Test: `tests/api/p9-device-enroll.test.ts`, `agent/src/device_service.rs` (unit)
 
 **Interfaces:**
+
 - Consumes: `TpmKey`, `DeviceKey::generate/from_seed/public_spki_der` (Task 5); `checkUserCertificate`'s pattern in `server/utils/user-certs.ts`.
 - Produces:
   - `rudrm-agent enroll --out <dir>` (admin). It:
@@ -236,6 +248,7 @@
     4. Writes `<dir>/enroll.json` = `{"mlDsaSpki": "<b64>", "tpmSpki": "<b64>", "machine": "<hostname>"}`.
 
     On any failure it deletes what it created. `--set-device-id` writes `device.json` `{"deviceId": "<uuid>"}` there.
+
   - `pub struct TpmSigner` (`TpmSigner::load() -> Result<Self, String>`). It unseals the seed once at service start, keeps the `DeviceKey` in memory, and signs with both keys. The service uses it when `device.json` and `seed.sealed` exist, and otherwise falls back to `DeviceKey` from config (`FileSigner`).
   - `pki/device-pki.sh issue <name> <mldsa-spki.der>` → `out/pq/devices/<name>.crt`, via `openssl x509 -new -force_pubkey`, signed by the PQ intermediate with the device-cert extensions `make-pki.sh` uses.
   - `POST /api/admin/devices` (`requireAdmin`), body `{userId, name, certPem, tpmPublicKeySpki?}` → `{deviceId}`.
@@ -263,6 +276,7 @@ Deploy Tasks 7, 8 and 9 together: Task 7 changes what the viewer must send.
 ### Task 7: Tier E browser leases need a device proof over the KEM key
 
 **Files:**
+
 - Modify:
   - `server/server/utils/device-auth.ts`: add `leaseRequestDigest`.
   - `server/server/api/clip/lease.post.ts`: use `leaseRequestDigest` instead of its own copy.
@@ -272,6 +286,7 @@ Deploy Tasks 7, 8 and 9 together: Task 7 changes what the viewer must send.
 - Test: `tests/api/p9-tier-e-lease.test.ts`; update the existing Tier E lease tests in `p9-hardening.test.ts` to send `deviceProof`.
 
 **Interfaces:**
+
 - Produces:
   - `export function leaseRequestDigest(b: {clientKemPub: {pub: string}; segmentIds: string[]; previousLeaseId?: string}): string`, which is `purposeDigest(`${pub}\n${segmentIds.join(",")}\n${previousLeaseId ?? ""}`)`.
   - `export function tierELeasePurpose(b): string`, which is `tier-e-lease\n${licenseId}\n${leaseRequestDigest(b)}`.
@@ -292,6 +307,7 @@ Deploy Tasks 7, 8 and 9 together: Task 7 changes what the viewer must send.
 ### Task 8: The agent holds Tier E lease keys
 
 **Files:**
+
 - Create: `agent/src/lease_crypto.rs`
 - Modify:
   - `agent/src/clip.rs`: use `lease_crypto`; delete its private copies.
@@ -299,6 +315,7 @@ Deploy Tasks 7, 8 and 9 together: Task 7 changes what the viewer must send.
 - Test: `agent/src/lease_crypto.rs`, `agent/src/viewer.rs` (unit, on a `TierESession` value with no window)
 
 **Interfaces:**
+
 - Consumes: `DeviceSigner` and `DeviceApi` (Tasks 1 and 3). The nonce comes from `/api/attest/nonce`, which needs no client cert.
 - Produces:
   - `lease_crypto.rs`:
@@ -326,11 +343,13 @@ Deploy Tasks 7, 8 and 9 together: Task 7 changes what the viewer must send.
 ### Task 9: The viewer page uses the agent for Tier E keys
 
 **Files:**
+
 - Create: `server/app/utils/key-holder.ts`
 - Modify: `server/app/utils/drm-extension.ts`, `server/app/pages/viewer/[id].vue`, `tests/manual/viewer-tier-e.mjs`, [manual test plan](/verify/test-plan)
 - Test: `tests/manual/viewer-tier-e.mjs` (Edge, headed)
 
 **Interfaces:**
+
 - Consumes: the bridge messages from Task 8, and `tierELeasePurpose` semantics from Task 7.
 - Produces:
   - `interface KeyHolder { leaseRequest(licenseId: string, segmentIds: string[], previousLeaseId?: string): Promise<{clientKemPub: MlKemJwk; deviceProof?: DeviceProof}>; acceptLease(lease: LeaseResponse): Promise<void>; decrypt(segmentId: string, blob: Uint8Array): Promise<Uint8Array>; wipe(): Promise<void> }`
@@ -354,11 +373,13 @@ Deploy Tasks 7, 8 and 9 together: Task 7 changes what the viewer must send.
 ### Task 10: Process DACL and WebView2 policy refusal
 
 **Files:**
+
 - Create: `agent/src/harden.rs`
 - Modify: `agent/src/viewer.rs` (call both before navigation), `agent/src/pipe.rs` (`restrict_process` on start)
 - Test: `agent/src/harden.rs` (unit)
 
 **Interfaces:**
+
 - Produces:
   - `pub fn restrict_process(h: HANDLE) -> Result<(), String>`. It sets a protected DACL:
     - SYSTEM: `PROCESS_ALL_ACCESS`.
@@ -383,11 +404,13 @@ Deploy Tasks 7, 8 and 9 together: Task 7 changes what the viewer must send.
 ### Task 11: The agent verifies the Office client by signature
 
 **Files:**
+
 - Create: `agent/src/authenticode.rs`
 - Modify: `agent/src/pipe.rs`, `agent/Cargo.toml` (`windows` feature `Win32_Security_WinTrust`)
 - Test: `agent/src/authenticode.rs`, `agent/src/pipe.rs` (unit)
 
 **Interfaces:**
+
 - Produces:
   - `pub fn signer_subject(path: &Path) -> Result<String, String>`. It uses `WinVerifyTrust` with `WINTRUST_ACTION_GENERIC_VERIFY_V2` on the embedded signature, then returns the signer cert's simple display name.
   - `pub fn office_client_ok(path: &Path, signer: Result<String, String>) -> Result<(), String>`. The file name must be `WINWORD.EXE` or `POWERPNT.EXE` and the signer `"Microsoft Corporation"`. Taking `signer` as a parameter keeps it testable.
@@ -405,6 +428,7 @@ Deploy Tasks 7, 8 and 9 together: Task 7 changes what the viewer must send.
 ### Task 12: The add-in verifies the agent
 
 **Files:**
+
 - Modify:
   - `office-addin/Rudrm.Office.Core/AgentClient.cs`
   - `office-addin/Rudrm.Office.Smoke/Program.cs`: a `--squat-test` mode.
@@ -413,6 +437,7 @@ Deploy Tasks 7, 8 and 9 together: Task 7 changes what the viewer must send.
 - Test: `Rudrm.Office.Smoke --squat-test`
 
 **Interfaces:**
+
 - Produces:
   - `AgentClient` checks the server right after connecting. It calls `GetNamedPipeServerProcessId` and `QueryFullProcessImageName` (P/Invoke) and compares the result, case-insensitively, to `Path.Combine(InstallDir, "rudrm-agent.exe")`.
   - When `HKCU\Software\RUDRM\EnableTestAutomation` = 1, it also accepts `HKCU\Software\RUDRM\TestAgentPath`.
@@ -430,6 +455,7 @@ Deploy Tasks 7, 8 and 9 together: Task 7 changes what the viewer must send.
 ### Task 13: Record what changed and what's still open
 
 **Files:**
+
 - Modify: `agent/README.md` ("What's not here", "Office pipe", "Protected viewer", "Subcommands" diagram), [threat model](/security/threat-model), `docs/message-flows.html`, `CLAUDE.md` (milestone 6, the Tier E section, Commands), [deployment guide](/install/quick-start)
 
 - [ ] **Step 1:** Update [threat model](/security/threat-model):
@@ -452,7 +478,7 @@ Deploy Tasks 7, 8 and 9 together: Task 7 changes what the viewer must send.
 
 ## Not in this plan
 
-- **TPM key attestation and PCR quote** (`NCryptCreateClaim`, AIK, EK certificate chain to the TPM vendor). Phase A proves the key is non-exportable on *some* TPM only by trusting enrollment. This needs its own plan.
+- **TPM key attestation and PCR quote** (`NCryptCreateClaim`, AIK, EK certificate chain to the TPM vendor). Phase A proves the key is non-exportable on _some_ TPM only by trusting enrollment. This needs its own plan.
 - **A device enrollment page in the admin console.** Enrollment is by script plus `POST /api/admin/devices`.
 - **Authenticode-signing rudrm-agent and the MSI.** The add-in checks the install path instead.
 - **Protecting WebView2's renderer processes**, where plaintext lives, and anything against admin or kernel readers.

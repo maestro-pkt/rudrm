@@ -1,11 +1,11 @@
 # How people reach the server
 
-| Who | What they use | Needs |
-|---|---|---|
-| A reader on Tier D | Chrome or Edge | Their certificate in the browser or Windows store, and the RUDRM root CA trusted |
-| A reader on Tier E | The agent's protected viewer, opened from the browser extension | The above, plus [rudrm-agent](/install/agent) and the [extension](/install/extension) on an enrolled device |
-| A person clipping into Word or PowerPoint, or reading a clip in Outlook | The [add-ins](/install/office-addins) | The agent's pipe server, an enrolled device and the person's certificate in `CurrentUser\My` |
-| An administrator | The web console | An administrator account. The seed makes the first one |
+| Who                                                                     | What they use                                                   | Needs                                                                                                       |
+| ----------------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| A reader on Tier D                                                      | Chrome or Edge                                                  | Their certificate in the browser or Windows store, and the RUDRM root CA trusted                            |
+| A reader on Tier E                                                      | The agent's protected viewer, opened from the browser extension | The above, plus [rudrm-agent](/install/agent) and the [extension](/install/extension) on an enrolled device |
+| A person clipping into Word or PowerPoint, or reading a clip in Outlook | The [add-ins](/install/office-addins)                           | The agent's pipe server, an enrolled device and the person's certificate in `CurrentUser\My`                |
+| An administrator                                                        | The web console                                                 | An administrator account. The seed makes the first one                                                      |
 
 The server never serves a file anyone can keep. A reader gets a short lease for each part and renews it while they read. See [How a deployment fits together](/guide/deployment-overview).
 

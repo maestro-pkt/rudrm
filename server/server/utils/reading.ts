@@ -13,7 +13,8 @@ export const MAX_REPORT_SECONDS = 60;
 const RETENTION_DAYS = Number(process.env.READING_RETENTION_DAYS ?? 90);
 
 /** Whether reading time is collected at all. */
-export const readTracking = (): boolean => (process.env.READ_TRACKING ?? "").toLowerCase() !== "off";
+export const readTracking = (): boolean =>
+  (process.env.READ_TRACKING ?? "").toLowerCase() !== "off";
 
 /**
  * The seconds a report may claim: what it says, but no more than the time since `since`.
@@ -23,7 +24,10 @@ export const readTracking = (): boolean => (process.env.READ_TRACKING ?? "").toL
  */
 export function cappedSeconds(claimed: number, since: Date, now: Date): number {
   const elapsed = Math.floor((now.getTime() - since.getTime()) / 1000);
-  return Math.max(0, Math.min(Math.floor(claimed), elapsed, MAX_REPORT_SECONDS));
+  return Math.max(
+    0,
+    Math.min(Math.floor(claimed), elapsed, MAX_REPORT_SECONDS),
+  );
 }
 
 /**
@@ -44,24 +48,55 @@ export async function recordReading(
   version = 1,
 ): Promise<number> {
   return db.transaction(async (tx) => {
-    const mine = and(eq(readingTotals.contentId, contentId), eq(readingTotals.userId, userId), eq(readingTotals.version, version));
-    await tx.insert(readingTotals).values({ contentId, userId, version, lastReportAt: since }).onConflictDoNothing();
-    const [total] = await tx.select().from(readingTotals).where(mine).for("update");
+    const mine = and(
+      eq(readingTotals.contentId, contentId),
+      eq(readingTotals.userId, userId),
+      eq(readingTotals.version, version),
+    );
+    await tx
+      .insert(readingTotals)
+      .values({ contentId, userId, version, lastReportAt: since })
+      .onConflictDoNothing();
+    const [total] = await tx
+      .select()
+      .from(readingTotals)
+      .where(mine)
+      .for("update");
     const allowed = cappedSeconds(MAX_REPORT_SECONDS, total!.lastReportAt, now);
     let longest = 0;
     for (const s of seen) {
       const seconds = Math.min(Math.max(0, Math.floor(s.seconds)), allowed);
       if (seconds === 0) continue;
       longest = Math.max(longest, seconds);
-      await tx.insert(readingActivity)
-        .values({ contentId, userId, version, segmentIndex: s.segmentIndex, seconds, firstSeenAt: now, lastSeenAt: now })
+      await tx
+        .insert(readingActivity)
+        .values({
+          contentId,
+          userId,
+          version,
+          segmentIndex: s.segmentIndex,
+          seconds,
+          firstSeenAt: now,
+          lastSeenAt: now,
+        })
         .onConflictDoUpdate({
-          target: [readingActivity.contentId, readingActivity.userId, readingActivity.version, readingActivity.segmentIndex],
-          set: { seconds: sql`${readingActivity.seconds} + ${seconds}`, lastSeenAt: now },
+          target: [
+            readingActivity.contentId,
+            readingActivity.userId,
+            readingActivity.version,
+            readingActivity.segmentIndex,
+          ],
+          set: {
+            seconds: sql`${readingActivity.seconds} + ${seconds}`,
+            lastSeenAt: now,
+          },
         });
     }
     if (longest > 0) {
-      await tx.update(readingTotals).set({ seconds: total!.seconds + longest, lastReportAt: now }).where(mine);
+      await tx
+        .update(readingTotals)
+        .set({ seconds: total!.seconds + longest, lastReportAt: now })
+        .where(mine);
     }
     return longest;
   });
@@ -75,7 +110,12 @@ export async function recordReading(
 export async function purgeOldReading(now = new Date()): Promise<number> {
   if (!(RETENTION_DAYS > 0)) return 0;
   const before = new Date(now.getTime() - RETENTION_DAYS * 86_400_000);
-  await db.delete(readingActivity).where(lt(readingActivity.lastSeenAt, before));
-  const gone = await db.delete(readingTotals).where(lt(readingTotals.lastReportAt, before)).returning({ u: readingTotals.userId });
+  await db
+    .delete(readingActivity)
+    .where(lt(readingActivity.lastSeenAt, before));
+  const gone = await db
+    .delete(readingTotals)
+    .where(lt(readingTotals.lastReportAt, before))
+    .returning({ u: readingTotals.userId });
   return gone.length;
 }

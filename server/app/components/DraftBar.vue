@@ -16,12 +16,21 @@ const people = ref<Person[]>([]);
 const pick = ref<Person | null>(null);
 const info = shallowRef(props.draft?.info());
 const members = computed(() => info.value?.members ?? []);
-const uninvited = computed(() => people.value.filter((p) => !members.value.some((m) => m.userId === p.id)));
+const uninvited = computed(() =>
+  people.value.filter((p) => !members.value.some((m) => m.userId === p.id)),
+);
 
-watch(() => props.draft, async (draft) => {
-  info.value = draft?.info();
-  if (draft?.info().isOwner) people.value = await api<Person[]>("/api/users/directory").catch(() => []);
-}, { immediate: true });
+watch(
+  () => props.draft,
+  async (draft) => {
+    info.value = draft?.info();
+    if (draft?.info().isOwner)
+      people.value = await api<Person[]>("/api/users/directory").catch(
+        () => [],
+      );
+  },
+  { immediate: true },
+);
 
 /** Runs a member change, then reads the draft again. */
 async function change(path: string, method: string, body?: unknown) {
@@ -30,7 +39,12 @@ async function change(path: string, method: string, body?: unknown) {
     await props.draft!.reload();
     info.value = { ...props.draft!.info() };
   } catch (e) {
-    toast.add({ severity: "error", summary: "Not done", detail: (e as Error).message, life: 6000 });
+    toast.add({
+      severity: "error",
+      summary: "Not done",
+      detail: (e as Error).message,
+      life: 6000,
+    });
   }
 }
 async function invite() {
@@ -58,8 +72,16 @@ function remove() {
   <div class="draft">
     <p v-if="error" class="pq-error">Draft: {{ error }}</p>
     <div v-if="!draft" class="row">
-      <Button label="Co-write as a draft" severity="secondary" outlined @click="emit('start')" />
-      <small class="pq-muted">Invite others to write this with you before you protect it. The server can read a draft until then.</small>
+      <Button
+        label="Co-write as a draft"
+        severity="secondary"
+        outlined
+        @click="emit('start')"
+      />
+      <small class="pq-muted"
+        >Invite others to write this with you before you protect it. The server
+        can read a draft until then.</small
+      >
     </div>
     <template v-else-if="info">
       <p class="pq-muted">
@@ -69,13 +91,31 @@ function remove() {
       <ul v-if="members.length" aria-label="Co-writers" class="row">
         <li v-for="m in members" :key="m.userId">
           {{ m.displayName }}
-          <Button v-if="info.isOwner" :aria-label="`Remove ${m.displayName}`" :title="`Remove ${m.displayName}`" icon="pi pi-times" text size="small" @click="change(`/members/${m.userId}`, 'DELETE')" />
+          <Button
+            v-if="info.isOwner"
+            :aria-label="`Remove ${m.displayName}`"
+            :title="`Remove ${m.displayName}`"
+            icon="pi pi-times"
+            text
+            size="small"
+            @click="change(`/members/${m.userId}`, 'DELETE')"
+          />
         </li>
       </ul>
       <div v-if="info.isOwner" class="row">
-        <Select v-model="pick" :options="uninvited" option-label="displayName" filter :filter-fields="['displayName', 'email']"
-                placeholder="Person to invite" aria-label="Person to invite" class="pick">
-          <template #option="{ option }">{{ option.displayName }} ({{ option.email }})</template>
+        <Select
+          v-model="pick"
+          :options="uninvited"
+          option-label="displayName"
+          filter
+          :filter-fields="['displayName', 'email']"
+          placeholder="Person to invite"
+          aria-label="Person to invite"
+          class="pick"
+        >
+          <template #option="{ option }"
+            >{{ option.displayName }} ({{ option.email }})</template
+          >
         </Select>
         <Button label="Invite" :disabled="!pick" @click="invite" />
         <Button label="Delete draft" severity="danger" text @click="remove" />
@@ -85,8 +125,22 @@ function remove() {
 </template>
 
 <style scoped>
-.draft { margin-bottom: 1rem; }
-.row { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin: 0; padding: 0; list-style: none; }
-ul.row { margin-bottom: 0.6rem; }
-.pick { min-width: 16rem; }
+.draft {
+  margin-bottom: 1rem;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+ul.row {
+  margin-bottom: 0.6rem;
+}
+.pick {
+  min-width: 16rem;
+}
 </style>

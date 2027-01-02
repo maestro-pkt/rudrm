@@ -12,9 +12,20 @@ import { describe, expect, it } from "vitest";
 
 const setup = resolve(__dirname, "../../setup.ps1");
 
-const ps = (script: string) => execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", script],
-  // Windows PowerShell can't load its own modules with PowerShell 7's PSModulePath inherited.
-  { encoding: "utf8", env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toLowerCase() !== "psmodulepath")) });
+const ps = (script: string) =>
+  execFileSync(
+    "powershell",
+    ["-NoProfile", "-NonInteractive", "-Command", script],
+    // Windows PowerShell can't load its own modules with PowerShell 7's PSModulePath inherited.
+    {
+      encoding: "utf8",
+      env: Object.fromEntries(
+        Object.entries(process.env).filter(
+          ([k]) => k.toLowerCase() !== "psmodulepath",
+        ),
+      ),
+    },
+  );
 
 /** PowerShell that defines just the two functions out of setup.ps1. */
 const load = `
@@ -26,14 +37,17 @@ const load = `
         }`;
 
 describe.skipIf(process.platform !== "win32")("Protect-Private", () => {
-  it("leaves a folder, what is in it and a single file to three accounts", { timeout: 60_000 }, () => {
-    const dir = mkdtempSync(join(tmpdir(), "rudrm-acl-"));
-    try {
-      const file = join(mkdtempSync(join(dir, "f-")), ".env");
-      writeFileSync(file, "secret");
-      const folder = mkdtempSync(join(dir, "d-"));
-      writeFileSync(join(folder, "before.key"), "secret");
-      const out = ps(`
+  it(
+    "leaves a folder, what is in it and a single file to three accounts",
+    { timeout: 60_000 },
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), "rudrm-acl-"));
+      try {
+        const file = join(mkdtempSync(join(dir, "f-")), ".env");
+        writeFileSync(file, "secret");
+        const folder = mkdtempSync(join(dir, "d-"));
+        writeFileSync(join(folder, "before.key"), "secret");
+        const out = ps(`
         $ErrorActionPreference = 'Stop'
         $onWindows = $true
         ${load}
@@ -50,33 +64,46 @@ describe.skipIf(process.platform !== "win32")("Protect-Private", () => {
         "me=$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)"
         foreach ($p in '${folder}', '${join(folder, "before.key")}', '${join(folder, "after.key")}', '${file}') {
           (Get-Acl -LiteralPath $p).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]).IdentityReference.Value -join ','
-        }`).trim().split(/\r?\n/);
-      const allowed = [out[0].slice(3), "S-1-5-18", "S-1-5-32-544"].sort();
-      expect(out.slice(1).map((line) => line.split(",").sort())).toEqual([allowed, allowed, allowed, allowed]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+        }`)
+          .trim()
+          .split(/\r?\n/);
+        const allowed = [out[0].slice(3), "S-1-5-18", "S-1-5-32-544"].sort();
+        expect(out.slice(1).map((line) => line.split(",").sort())).toEqual([
+          allowed,
+          allowed,
+          allowed,
+          allowed,
+        ]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 
-  it("refuses a folder holding a link, and changes nothing behind it", { timeout: 60_000 }, () => {
-    const dir = mkdtempSync(join(tmpdir(), "rudrm-acl-"));
-    try {
-      const outside = mkdtempSync(join(dir, "outside-"));
-      writeFileSync(join(outside, "theirs.txt"), "x");
-      const folder = mkdtempSync(join(dir, "d-"));
-      symlinkSync(outside, join(folder, "planted"), "junction");
-      const out = ps(`
+  it(
+    "refuses a folder holding a link, and changes nothing behind it",
+    { timeout: 60_000 },
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), "rudrm-acl-"));
+      try {
+        const outside = mkdtempSync(join(dir, "outside-"));
+        writeFileSync(join(outside, "theirs.txt"), "x");
+        const folder = mkdtempSync(join(dir, "d-"));
+        symlinkSync(outside, join(folder, "planted"), "junction");
+        const out = ps(`
         $ErrorActionPreference = 'Stop'
         $onWindows = $true
         ${load}
         icacls '${outside}' /grant '*S-1-5-32-545:(OI)(CI)R' | Out-Null
         try { Protect-Private '${folder}'; 'allowed' } catch { 'refused' }
         (Get-Acl -LiteralPath '${join(outside, "theirs.txt")}').GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]).IdentityReference.Value -join ','`)
-        .trim().split(/\r?\n/);
-      expect(out[0]).toBe("refused");
-      expect(out[1]).toContain("S-1-5-32-545");
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+          .trim()
+          .split(/\r?\n/);
+        expect(out[0]).toBe("refused");
+        expect(out[1]).toContain("S-1-5-32-545");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });

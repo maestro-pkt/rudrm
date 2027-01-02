@@ -10,7 +10,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { http, PKI_OUT, PKI_USER_DOMAIN} from "../lib/drm.mjs";
+import { http, PKI_OUT, PKI_USER_DOMAIN } from "../lib/drm.mjs";
 import { expectStatus, sleep, userPki } from "./util";
 
 /** The person whose certificate is revoked. */
@@ -19,7 +19,8 @@ const frank = `frank.${Date.now().toString(36)}@${PKI_USER_DOMAIN}`;
  * One of testkit's files for him.
  * Called by: beforeAll.
  */
-const file = (ext: string) => readFileSync(join(PKI_OUT, "web", "users", `${frank}.${ext}`));
+const file = (ext: string) =>
+  readFileSync(join(PKI_OUT, "web", "users", `${frank}.${ext}`));
 /** His user id. */
 let frankId = "";
 /** His certificate and key in memory, so that they outlive the revocation. */
@@ -29,15 +30,27 @@ describe("P9 certificate revocation reaches the server without a restart", () =>
   beforeAll(async () => {
     userPki("add", frank);
     id = { cert: file("crt"), key: file("key") }; // revoking deletes the key file
-    const u = await http("alice", "POST", "/api/admin/users", { email: frank, displayName: "Frank" });
+    const u = await http("alice", "POST", "/api/admin/users", {
+      email: frank,
+      displayName: "Frank",
+    });
     expectStatus(u, 200);
     frankId = (u.data as any).id;
-    expectStatus(await http("alice", "POST", `/api/admin/users/${frankId}/certs`, { certificate: id.cert.toString() }), 200);
+    expectStatus(
+      await http("alice", "POST", `/api/admin/users/${frankId}/certs`, {
+        certificate: id.cert.toString(),
+      }),
+      200,
+    );
   }, 60_000);
 
   afterAll(async () => {
     if (frankId) await http("alice", "DELETE", `/api/admin/users/${frankId}`);
-    try { userPki("revoke", frank); } catch { /* already revoked */ }
+    try {
+      userPki("revoke", frank);
+    } catch {
+      /* already revoked */
+    }
   }, 60_000);
 
   it("P9-40 revoking at the CA (new CRL, database untouched) refuses the certificate within seconds", async () => {
@@ -52,7 +65,8 @@ describe("P9 certificate revocation reaches the server without a restart", () =>
     expectStatus(res, 401, "revoked");
     // Everyone else is unaffected, and the admin list now shows the cert as revoked.
     expectStatus(await http("bob", "GET", "/api/whoami"), 200);
-    const people = (await http("alice", "GET", "/api/admin/users")).data as any[];
+    const people = (await http("alice", "GET", "/api/admin/users"))
+      .data as any[];
     const f = people.find((p) => p.email === frank);
     expect(f.certs.length).toBeGreaterThan(0);
     expect(f.certs.every((c: any) => c.state === "revoked")).toBe(true);

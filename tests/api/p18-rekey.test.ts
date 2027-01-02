@@ -30,16 +30,28 @@ const session = (who: typeof old) => getJson(who, "/api/session");
  * The administrator's count of who has left Users CA A.
  * Called by: P18-02 and P18-03.
  */
-const moving = async () => (await getJson("alice", "/api/admin/rekey")).find((m: any) => m.issuer === "users-a");
+const moving = async () =>
+  (await getJson("alice", "/api/admin/rekey")).find(
+    (m: any) => m.issuer === "users-a",
+  );
 
 beforeAll(async () => {
   extra = await addIssuers();
-  const res = await http("alice", "POST", "/api/admin/users", { email, displayName: "heidi", canReceive: true });
+  const res = await http("alice", "POST", "/api/admin/users", {
+    email,
+    displayName: "heidi",
+    canReceive: true,
+  });
   expectStatus(res, 200);
   id = (res.data as { id: string }).id;
   old = extra.pki.leaf("heidi-old", email, "users-a", 700);
   next = extra.pki.leaf("heidi-new", email, "users-b", 701);
-  expectStatus(await http("alice", "POST", `/api/admin/users/${id}/certs`, { certificate: old.cert }), 200);
+  expectStatus(
+    await http("alice", "POST", `/api/admin/users/${id}/certs`, {
+      certificate: old.cert,
+    }),
+    200,
+  );
 });
 
 afterAll(async () => {
@@ -64,7 +76,10 @@ describe("P18 changing the user CA", () => {
 
   it("P18-03 counts them as moved once the new certificate is added", async () => {
     const before = await moving();
-    expectStatus(await http(old, "POST", "/api/me/certs", { certificate: next.cert }), 200);
+    expectStatus(
+      await http(old, "POST", "/api/me/certs", { certificate: next.cert }),
+      200,
+    );
     const after = await moving();
     expect(after.moved).toBe(before.moved + 1);
     expect(after.waiting).not.toContain(email);

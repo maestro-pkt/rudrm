@@ -49,11 +49,24 @@ function config(): KmipConfig {
   const keyPath = process.env.KMIP_CLIENT_KEY;
   const caPath = process.env.KMIP_CA;
   if (!url || !certPath || !keyPath || !caPath) {
-    throw new Error("KMIP needs KMIP_URL, KMIP_CLIENT_CERT, KMIP_CLIENT_KEY and KMIP_CA");
+    throw new Error(
+      "KMIP needs KMIP_URL, KMIP_CLIENT_CERT, KMIP_CLIENT_KEY and KMIP_CA",
+    );
   }
   if (!url.startsWith("https://")) throw new Error("KMIP_URL must be https://");
-  cfg = { url: url.replace(/\/+$/, ""), cert: readFileSync(certPath), key: readFileSync(keyPath), ca: readFileSync(caPath) };
-  agent = new Agent({ keepAlive: true, maxSockets: 16, cert: cfg.cert, key: cfg.key, ca: cfg.ca });
+  cfg = {
+    url: url.replace(/\/+$/, ""),
+    cert: readFileSync(certPath),
+    key: readFileSync(keyPath),
+    ca: readFileSync(caPath),
+  };
+  agent = new Agent({
+    keepAlive: true,
+    maxSockets: 16,
+    cert: cfg.cert,
+    key: cfg.key,
+    ca: cfg.ca,
+  });
   return cfg;
 }
 
@@ -64,12 +77,20 @@ type Ttlv = { tag: string; type?: string; value: unknown };
  * A TextString node.
  * Called by: the operations below.
  */
-const text = (tag: string, value: string): Ttlv => ({ tag, type: "TextString", value });
+const text = (tag: string, value: string): Ttlv => ({
+  tag,
+  type: "TextString",
+  value,
+});
 /**
  * A ByteString node: hex in the JSON binding.
  * Called by: the operations below.
  */
-const bytes = (tag: string, value: Buffer): Ttlv => ({ tag, type: "ByteString", value: value.toString("hex").toUpperCase() });
+const bytes = (tag: string, value: Buffer): Ttlv => ({
+  tag,
+  type: "ByteString",
+  value: value.toString("hex").toUpperCase(),
+});
 // The CryptographicParameters of every Encrypt and Decrypt here: AES-GCM.
 const aesGcm: Ttlv = {
   tag: "CryptographicParameters",
@@ -94,7 +115,10 @@ function post(body: Ttlv): Promise<Ttlv> {
       {
         method: "POST",
         agent,
-        headers: { "content-type": "application/json", "content-length": payload.length },
+        headers: {
+          "content-type": "application/json",
+          "content-length": payload.length,
+        },
         timeout: 10_000,
       },
       (res) => {
@@ -104,7 +128,11 @@ function post(body: Ttlv): Promise<Ttlv> {
           const raw = Buffer.concat(chunks).toString("utf8");
           if (res.statusCode !== 200) {
             // The KMS answers errors as "Reason: message" text; it names key ids, never key material.
-            reject(new Error(`KMIP ${body.tag} failed (${res.statusCode}): ${raw.slice(0, 200)}`));
+            reject(
+              new Error(
+                `KMIP ${body.tag} failed (${res.statusCode}): ${raw.slice(0, 200)}`,
+              ),
+            );
             return;
           }
           try {
@@ -115,7 +143,9 @@ function post(body: Ttlv): Promise<Ttlv> {
         });
       },
     );
-    req.on("timeout", () => req.destroy(new Error(`KMIP ${body.tag}: timed out`)));
+    req.on("timeout", () =>
+      req.destroy(new Error(`KMIP ${body.tag}: timed out`)),
+    );
     req.on("error", reject);
     req.end(payload);
   });
@@ -131,7 +161,8 @@ function post(body: Ttlv): Promise<Ttlv> {
 function field(resp: Ttlv, tag: string): Buffer {
   const items = Array.isArray(resp.value) ? (resp.value as Ttlv[]) : [];
   const hit = items.find((i) => i.tag === tag);
-  if (!hit || typeof hit.value !== "string") throw new Error(`KMIP ${resp.tag}: no ${tag} in response`);
+  if (!hit || typeof hit.value !== "string")
+    throw new Error(`KMIP ${resp.tag}: no ${tag} in response`);
   return Buffer.from(hit.value, "hex");
 }
 
@@ -142,9 +173,19 @@ function field(resp: Ttlv, tag: string): Buffer {
  * @param data - plaintext to encrypt.
  * @returns the IV and tag the KMS made, and the ciphertext.
  */
-export async function kmipEncrypt(keyId: string, data: Buffer): Promise<{ iv: Buffer; tag: Buffer; ciphertext: Buffer }> {
-  const resp = await post({ tag: "Encrypt", value: [text("UniqueIdentifier", keyId), aesGcm, bytes("Data", data)] });
-  return { iv: field(resp, "IVCounterNonce"), tag: field(resp, "AuthenticatedEncryptionTag"), ciphertext: field(resp, "Data") };
+export async function kmipEncrypt(
+  keyId: string,
+  data: Buffer,
+): Promise<{ iv: Buffer; tag: Buffer; ciphertext: Buffer }> {
+  const resp = await post({
+    tag: "Encrypt",
+    value: [text("UniqueIdentifier", keyId), aesGcm, bytes("Data", data)],
+  });
+  return {
+    iv: field(resp, "IVCounterNonce"),
+    tag: field(resp, "AuthenticatedEncryptionTag"),
+    ciphertext: field(resp, "Data"),
+  };
 }
 
 /**
@@ -156,7 +197,12 @@ export async function kmipEncrypt(keyId: string, data: Buffer): Promise<{ iv: Bu
  * @param ciphertext - the ciphertext.
  * @returns the plaintext.
  */
-export async function kmipDecrypt(keyId: string, iv: Buffer, tag: Buffer, ciphertext: Buffer): Promise<Buffer> {
+export async function kmipDecrypt(
+  keyId: string,
+  iv: Buffer,
+  tag: Buffer,
+  ciphertext: Buffer,
+): Promise<Buffer> {
   const resp = await post({
     tag: "Decrypt",
     value: [
@@ -178,6 +224,9 @@ export async function kmipDecrypt(keyId: string, iv: Buffer, tag: Buffer, cipher
  * @returns the raw signature.
  */
 export async function kmipSign(keyId: string, data: Buffer): Promise<Buffer> {
-  const resp = await post({ tag: "Sign", value: [text("UniqueIdentifier", keyId), bytes("Data", data)] });
+  const resp = await post({
+    tag: "Sign",
+    value: [text("UniqueIdentifier", keyId), bytes("Data", data)],
+  });
   return field(resp, "SignatureData");
 }

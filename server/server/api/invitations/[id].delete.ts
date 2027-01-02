@@ -16,14 +16,36 @@ import { assertUuid } from "../../utils/ids";
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");
-  const [row] = await db.select().from(invitations).where(eq(invitations.id, id)).limit(1);
-  const [me] = await db.select({ isAdmin: users.isAdmin }).from(users).where(eq(users.id, caller.userId)).limit(1);
-  if (!row || (row.invitedBy !== caller.userId && !me?.isAdmin)) throw createError({ statusCode: 404, statusMessage: "not found" });
-  if (row.acceptedAt) throw createError({ statusCode: 409, statusMessage: "they already accepted it" });
+  const [row] = await db
+    .select()
+    .from(invitations)
+    .where(eq(invitations.id, id))
+    .limit(1);
+  const [me] = await db
+    .select({ isAdmin: users.isAdmin })
+    .from(users)
+    .where(eq(users.id, caller.userId))
+    .limit(1);
+  if (!row || (row.invitedBy !== caller.userId && !me?.isAdmin))
+    throw createError({ statusCode: 404, statusMessage: "not found" });
+  if (row.acceptedAt)
+    throw createError({
+      statusCode: 409,
+      statusMessage: "they already accepted it",
+    });
   if (!row.cancelledAt) {
     await db.transaction(async (tx) => {
-      await tx.update(invitations).set({ cancelledAt: new Date() }).where(eq(invitations.id, id));
-      await appendAudit("invitation.cancelled", caller.userId, null, { invitationId: id, email: row.email }, tx);
+      await tx
+        .update(invitations)
+        .set({ cancelledAt: new Date() })
+        .where(eq(invitations.id, id));
+      await appendAudit(
+        "invitation.cancelled",
+        caller.userId,
+        null,
+        { invitationId: id, email: row.email },
+        tx,
+      );
     });
   }
   return { id };

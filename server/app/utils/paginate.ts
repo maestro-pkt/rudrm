@@ -6,7 +6,12 @@
  * it, so nothing has to be measured line by line. The technique is the one of
  * tiptap-pagination-plus (MIT, Romik Makavana); that plugin itself only works inside an editor.
  */
-import { PAGE_GAP, type LineNumbering, type PageGeometry, type PageText } from "../../shared/page";
+import {
+  PAGE_GAP,
+  type LineNumbering,
+  type PageGeometry,
+  type PageText,
+} from "../../shared/page";
 import { footnoteList, FOOTNOTE_STYLE } from "./footnotes";
 
 /** A column layout, in the editor and in the viewer: both must give a column the same width. */
@@ -86,7 +91,12 @@ ${STYLE_VARIANTS}
 ${FOOTNOTE_STYLE}`;
 
 /** One margin strip with its header or footer. Called by: paginate(). */
-function margin(height: number, text: string, cls: string, number = ""): HTMLElement {
+function margin(
+  height: number,
+  text: string,
+  cls: string,
+  number = "",
+): HTMLElement {
   const el = document.createElement("div");
   el.className = `pg-margin ${cls}`;
   el.style.height = `${height}px`;
@@ -104,7 +114,8 @@ function margin(height: number, text: string, cls: string, number = ""): HTMLEle
 /** What paginate() last drew in an element, so an unchanged page count redraws nothing. */
 const drawn = new WeakMap<HTMLElement, string>();
 /** Where text gets no line number. */
-const UNNUMBERED = ".pg-pages, .pg-notes, .table, table, .pg-cols, svg, [data-footnote], .collaboration-carets__caret";
+const UNNUMBERED =
+  ".pg-pages, .pg-notes, .table, table, .pg-cols, svg, [data-footnote], .collaboration-carets__caret";
 
 /**
  * Lays `flow` out in pages.
@@ -115,7 +126,13 @@ const UNNUMBERED = ".pg-pages, .pg-notes, .table, table, .pg-cols, svg, [data-fo
  * @param band - what runs along the strip between two pages (the viewer's user number)
  * @returns how many pages there are
  */
-function layOut(flow: HTMLElement, pages: HTMLElement, g: PageGeometry, text: PageText, band = ""): number {
+function layOut(
+  flow: HTMLElement,
+  pages: HTMLElement,
+  g: PageGeometry,
+  text: PageText,
+  band = "",
+): number {
   pages.classList.add("pg-pages");
   const step = g.contentHeight + 2 * g.margin + PAGE_GAP;
   flow.style.width = `${g.width}px`;
@@ -128,7 +145,11 @@ function layOut(flow: HTMLElement, pages: HTMLElement, g: PageGeometry, text: Pa
   /** Each page's footnotes, and the height they take from its text. */
   let notes: string[][] = [];
   const reserve: number[] = [];
-  const list = (page: number) => footnoteList(notes[page]!, 1 + notes.slice(0, page).reduce((sum, p) => sum + (p?.length ?? 0), 0));
+  const list = (page: number) =>
+    footnoteList(
+      notes[page]!,
+      1 + notes.slice(0, page).reduce((sum, p) => sum + (p?.length ?? 0), 0),
+    );
 
   /** The pages for `n` of them: the floats between, and the first header and last footer. */
   const build = (n: number) => {
@@ -152,7 +173,11 @@ function layOut(flow: HTMLElement, pages: HTMLElement, g: PageGeometry, text: Pa
         box.style.height = `${reserve[i - 1]}px`;
         gap.append(box);
       }
-      gap.append(margin(g.margin, text.footer, "pg-foot", `${i} / ${n}`), strip, margin(g.margin, text.header, "pg-head"));
+      gap.append(
+        margin(g.margin, text.footer, "pg-foot", `${i} / ${n}`),
+        strip,
+        margin(g.margin, text.header, "pg-head"),
+      );
       out.push(spacer, gap);
     }
     out.push(margin(g.margin, text.footer, "pg-last", `${n} / ${n}`));
@@ -174,8 +199,16 @@ function layOut(flow: HTMLElement, pages: HTMLElement, g: PageGeometry, text: Pa
     const next: string[][] = [];
     for (const mark of marks) {
       let top = 0;
-      for (let el: HTMLElement | null = mark; el && el !== flow; el = el.offsetParent as HTMLElement | null) top += el.offsetTop;
-      const page = Math.min(n - 1, Math.max(0, Math.floor((top - g.margin) / step)));
+      for (
+        let el: HTMLElement | null = mark;
+        el && el !== flow;
+        el = el.offsetParent as HTMLElement | null
+      )
+        top += el.offsetTop;
+      const page = Math.min(
+        n - 1,
+        Math.max(0, Math.floor((top - g.margin) / step)),
+      );
       (next[page] ??= []).push(mark.dataset.footnote!);
     }
     let changed = JSON.stringify(next) !== JSON.stringify(notes);
@@ -184,7 +217,10 @@ function layOut(flow: HTMLElement, pages: HTMLElement, g: PageGeometry, text: Pa
       const box = list(page);
       box.style.width = `${g.contentWidth}px`;
       pages.append(box); // measured where it will be drawn, so in the same font
-      const height = Math.min(Math.ceil(box.offsetHeight) + 8, Math.floor(g.contentHeight / 2));
+      const height = Math.min(
+        Math.ceil(box.offsetHeight) + 8,
+        Math.floor(g.contentHeight / 2),
+      );
       box.remove();
       if (height > (reserve[page] ?? 0)) {
         reserve[page] = height;
@@ -198,7 +234,8 @@ function layOut(flow: HTMLElement, pages: HTMLElement, g: PageGeometry, text: Pa
   const reach = () => {
     let bottom = 0;
     for (const el of flow.children as HTMLCollectionOf<HTMLElement>) {
-      if (el !== pages) bottom = Math.max(bottom, el.offsetTop + el.offsetHeight - g.margin);
+      if (el !== pages)
+        bottom = Math.max(bottom, el.offsetTop + el.offsetHeight - g.margin);
     }
     return bottom;
   };
@@ -208,12 +245,21 @@ function layOut(flow: HTMLElement, pages: HTMLElement, g: PageGeometry, text: Pa
   // that keeps asking for more pages.
   for (const b of breaks) b.style.height = "0px";
   build(1);
-  const tooTall = [...flow.children as HTMLCollectionOf<HTMLElement>]
-    .some((el) => el.matches(".table, .tableWrapper, table, .pg-cols, .pic, img") && el.offsetHeight > g.contentHeight);
-  const limit = tooTall ? 1 : 2 * Math.ceil(reach() / g.contentHeight) + breaks.length + 1;
+  const tooTall = [...(flow.children as HTMLCollectionOf<HTMLElement>)].some(
+    (el) =>
+      el.matches(".table, .tableWrapper, table, .pg-cols, .pic, img") &&
+      el.offsetHeight > g.contentHeight,
+  );
+  const limit = tooTall
+    ? 1
+    : 2 * Math.ceil(reach() / g.contentHeight) + breaks.length + 1;
 
   let n = 1;
-  for (let tries = 0; !tooTall && tries < limit + 4 * marks.length + 8; tries++) {
+  for (
+    let tries = 0;
+    !tooTall && tries < limit + 4 * marks.length + 8;
+    tries++
+  ) {
     for (const b of breaks) b.style.height = "0px";
     build(n);
     // A page break pushes what follows to the next page's top.
@@ -224,7 +270,11 @@ function layOut(flow: HTMLElement, pages: HTMLElement, g: PageGeometry, text: Pa
     const moved = placeNotes(n);
     const bottom = reach();
     let needed = Math.max(1, Math.floor((bottom - 1) / step) + 1);
-    if (bottom - (needed - 1) * step > g.contentHeight - (reserve[needed - 1] ?? 0)) needed++;
+    if (
+      bottom - (needed - 1) * step >
+      g.contentHeight - (reserve[needed - 1] ?? 0)
+    )
+      needed++;
     if (needed <= n && moved) continue;
     if (needed <= n) {
       flow.style.minHeight = `${n * g.contentHeight + (n - 1) * (2 * g.margin + PAGE_GAP) + 2 * g.margin}px`;
@@ -246,23 +296,34 @@ function layOut(flow: HTMLElement, pages: HTMLElement, g: PageGeometry, text: Pa
  * Writes Word's line numbers in the left margin: one for each line of text outside tables and
  * column layouts. A blank line has no text, so it is not counted. Called by: paginate().
  */
-function numberLines(flow: HTMLElement, pages: HTMLElement, g: PageGeometry, how: LineNumbering) {
+function numberLines(
+  flow: HTMLElement,
+  pages: HTMLElement,
+  g: PageGeometry,
+  how: LineNumbering,
+) {
   const box = flow.getBoundingClientRect();
   const scale = box.width / flow.offsetWidth || 1; // the viewer's sheet is scaled
   const texts = document.createTreeWalker(flow, NodeFilter.SHOW_TEXT);
   const range = document.createRange();
   const rects: { top: number; bottom: number }[] = [];
   for (let node = texts.nextNode(); node; node = texts.nextNode()) {
-    if (!node.textContent!.trim() || node.parentElement!.closest(UNNUMBERED)) continue;
+    if (!node.textContent!.trim() || node.parentElement!.closest(UNNUMBERED))
+      continue;
     range.selectNodeContents(node);
-    for (const r of range.getClientRects()) rects.push({ top: (r.top - box.top) / scale, bottom: (r.bottom - box.top) / scale });
+    for (const r of range.getClientRects())
+      rects.push({
+        top: (r.top - box.top) / scale,
+        bottom: (r.bottom - box.top) / scale,
+      });
   }
   rects.sort((a, b) => a.top - b.top);
   const lines: { top: number; bottom: number }[] = [];
   for (const r of rects) {
     const last = lines[lines.length - 1];
     // the same line if the middle of one is inside the other: superscripts and larger words
-    if (last && (r.top + r.bottom) / 2 < last.bottom) last.bottom = Math.max(last.bottom, r.bottom);
+    if (last && (r.top + r.bottom) / 2 < last.bottom)
+      last.bottom = Math.max(last.bottom, r.bottom);
     else lines.push({ ...r });
   }
   const step = g.contentHeight + 2 * g.margin + PAGE_GAP;
@@ -289,7 +350,13 @@ function numberLines(flow: HTMLElement, pages: HTMLElement, g: PageGeometry, how
  * Lays `flow` out in pages (layOut) and numbers its lines if the page setup asks for it.
  * @returns the number of pages.
  */
-export function paginate(flow: HTMLElement, pages: HTMLElement, g: PageGeometry, text: PageText, band = ""): number {
+export function paginate(
+  flow: HTMLElement,
+  pages: HTMLElement,
+  g: PageGeometry,
+  text: PageText,
+  band = "",
+): number {
   pages.querySelector(":scope > .pg-numbers")?.remove();
   const n = layOut(flow, pages, g, text, band);
   if (g.lines) numberLines(flow, pages, g, g.lines);

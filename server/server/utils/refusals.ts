@@ -10,7 +10,12 @@
 export type RefusedAction = "open" | "share" | "clip" | "print";
 
 /** Where the request names the item: a body field, or the id in the path. */
-export type ItemSource = "contentId" | "licenseId" | "grantId" | "ref" | "printId";
+export type ItemSource =
+  | "contentId"
+  | "licenseId"
+  | "grantId"
+  | "ref"
+  | "printId";
 
 const ROUTES: [RegExp, RefusedAction, ItemSource][] = [
   [/^\/api\/license$/, "open", "contentId"],
@@ -29,7 +34,10 @@ const ROUTES: [RegExp, RefusedAction, ItemSource][] = [
  * @param method - HTTP method.
  * @param path - URL path, with or without a query.
  */
-export function refusedRoute(method: string, path: string): { action: RefusedAction; source: ItemSource } | undefined {
+export function refusedRoute(
+  method: string,
+  path: string,
+): { action: RefusedAction; source: ItemSource } | undefined {
   if (method !== "POST") return undefined;
   const p = path.split("?")[0]!.replace(/\/+$/, "");
   // An email clip is the one clip route that names the item by reference.
@@ -50,10 +58,18 @@ export const PER_PERSON = 100;
  * Called by: plugins/refusals.ts (one per process) and the unit test.
  */
 export function refusalLimiter() {
-  const people = new Map<string, { since: number; seen: Set<string>; full?: boolean }>();
-  return (userId: string, what: string, now = Date.now()): "record" | "full" | "drop" => {
+  const people = new Map<
+    string,
+    { since: number; seen: Set<string>; full?: boolean }
+  >();
+  return (
+    userId: string,
+    what: string,
+    now = Date.now(),
+  ): "record" | "full" | "drop" => {
     let entry = people.get(userId);
-    if (!entry || now - entry.since >= WINDOW_MS) people.set(userId, (entry = { since: now, seen: new Set() }));
+    if (!entry || now - entry.since >= WINDOW_MS)
+      people.set(userId, (entry = { since: now, seen: new Set() }));
     if (entry.seen.has(what)) return "drop";
     if (entry.seen.size >= PER_PERSON) {
       if (entry.full) return "drop";

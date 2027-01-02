@@ -10,15 +10,15 @@ setup) is back as the independent `monitoring` profile, scraping the same `:9464
 directly. Either profile may run without the other; both together is the full picture. What each
 is for:
 
-| | OpenSearch (Vector) | Prometheus + Grafana |
-|---|---|---|
-| Latency | averages only (Vector keeps a histogram's count and sum) | percentiles (p95 lease time, op timings) from the buckets |
-| Postgres | not collected | `postgres-exporter`: connections, locks, cache hits, vacuum |
-| Logs + audit search | yes (the reason it exists) | no |
-| Dashboards | "RUDRM - Server metrics" (5601) | Overview, Crypto & content pipeline, Security signals, Postgres (3300) |
-| Alerts | 13 Alerting monitors, no actions yet | the same conditions as Prometheus rules, visible under Grafana **Alerting** |
-| Retention | metrics 7 days | 15 days (`--storage.tsdb.retention.time=15d`) |
-| Cost when idle | shared with logs/audit | about 900 MB more when both run |
+|                     | OpenSearch (Vector)                                      | Prometheus + Grafana                                                        |
+| ------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------- |
+| Latency             | averages only (Vector keeps a histogram's count and sum) | percentiles (p95 lease time, op timings) from the buckets                   |
+| Postgres            | not collected                                            | `postgres-exporter`: connections, locks, cache hits, vacuum                 |
+| Logs + audit search | yes (the reason it exists)                               | no                                                                          |
+| Dashboards          | "RUDRM - Server metrics" (5601)                          | Overview, Crypto & content pipeline, Security signals, Postgres (3300)      |
+| Alerts              | 13 Alerting monitors, no actions yet                     | the same conditions as Prometheus rules, visible under Grafana **Alerting** |
+| Retention           | metrics 7 days                                           | 15 days (`--storage.tsdb.retention.time=15d`)                               |
+| Cost when idle      | shared with logs/audit                                   | about 900 MB more when both run                                             |
 
 When both run, the metrics alerts exist twice (a Prometheus rule and an OpenSearch monitor over
 the same condition). That overlap is deliberate while Grafana is evaluated: the OpenSearch
@@ -65,20 +65,20 @@ Postgres internals come from `postgres-exporter` (profile `monitoring`); without
 
 **Alerting monitors** (`logging/opensearch/build-monitors.py` writes them; every 1 to 5 minutes):
 
-| Monitor | Fires when |
-|---|---|
-| server not answering | no sample from the server for 3 minutes |
-| server errors | more than 15 5xx responses in 5 minutes |
-| slow leases | `/api/lease` averages over 1 s for 10 minutes |
-| event loop lag | p99 lag over 200 ms throughout 5 minutes (T-12) |
-| audit lock contention | audit appends wait over 250 ms on average for the chain lock |
-| cross-site attempts | any cross-site refusal in 15 minutes (T-21) |
-| revoked certificate in use | more than 5 revoked-certificate refusals in 15 minutes |
-| rate limiting | more than 20 rate-limited requests in one route group in 10 minutes |
-| audit appends failing | any failed audit append in 10 minutes (T-13) |
-| audit not shipped | more than 10 audited events not delivered to `rudrm-audit` in 15 minutes |
-| log shipping errors | any Vector error writing to OpenSearch or accepting audit events |
-| lease burst, audit chain link break | (audit-based, [Logs and audit events](/monitor/logs-and-audit)) |
+| Monitor                             | Fires when                                                               |
+| ----------------------------------- | ------------------------------------------------------------------------ |
+| server not answering                | no sample from the server for 3 minutes                                  |
+| server errors                       | more than 15 5xx responses in 5 minutes                                  |
+| slow leases                         | `/api/lease` averages over 1 s for 10 minutes                            |
+| event loop lag                      | p99 lag over 200 ms throughout 5 minutes (T-12)                          |
+| audit lock contention               | audit appends wait over 250 ms on average for the chain lock             |
+| cross-site attempts                 | any cross-site refusal in 15 minutes (T-21)                              |
+| revoked certificate in use          | more than 5 revoked-certificate refusals in 15 minutes                   |
+| rate limiting                       | more than 20 rate-limited requests in one route group in 10 minutes      |
+| audit appends failing               | any failed audit append in 10 minutes (T-13)                             |
+| audit not shipped                   | more than 10 audited events not delivered to `rudrm-audit` in 15 minutes |
+| log shipping errors                 | any Vector error writing to OpenSearch or accepting audit events         |
+| lease burst, audit chain link break | (audit-based, [Logs and audit events](/monitor/logs-and-audit))          |
 
 Counters arrive cumulative, so a monitor takes last minus first per series over its window (just
 the last value if the server restarted in between). The monitors have **no actions** yet: add an
@@ -100,14 +100,14 @@ and run it (it writes `monitoring/grafana/dashboards/`); the alert rules are
   Prometheus (profile `monitoring`) scrapes the same target every 15 s.
 - Metric names start with `rudrm_`:
 
-  | Metric | What it is |
-  |---|---|
-  | `http_requests_total` / `http_request_duration_seconds` | Requests by route, method and status |
-  | `op_duration_seconds{op}` | Timings of the expensive steps |
-  | `audit_events_total{type}` | Audit appends by event type |
-  | `mtls_rejections_total{reason}`, `rate_limited_total{group}`, `cross_site_blocked_total` | Refusals |
-  | `sse_connections`, `sse_events_total` | Live streams |
-  | `nodejs_*`, `process_*` | Node runtime |
+  | Metric                                                                                   | What it is                           |
+  | ---------------------------------------------------------------------------------------- | ------------------------------------ |
+  | `http_requests_total` / `http_request_duration_seconds`                                  | Requests by route, method and status |
+  | `op_duration_seconds{op}`                                                                | Timings of the expensive steps       |
+  | `audit_events_total{type}`                                                               | Audit appends by event type          |
+  | `mtls_rejections_total{reason}`, `rate_limited_total{group}`, `cross_site_blocked_total` | Refusals                             |
+  | `sse_connections`, `sse_events_total`                                                    | Live streams                         |
+  | `nodejs_*`, `process_*`                                                                  | Node runtime                         |
 
 **Labels never identify people or content**: no user ids, emails, fingerprints, content ids or
 titles. Route ids are replaced by `:id`. Who did what stays in the audit log (Admin → Audit log),

@@ -16,10 +16,24 @@ export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");
   await db.transaction(async (tx) => {
-    const gone = await tx.delete(recipientGroups)
-      .where(and(eq(recipientGroups.id, id), eq(recipientGroups.ownerId, caller.userId))).returning();
-    if (!gone.length) throw createError({ statusCode: 404, statusMessage: "not found" });
-    await appendAudit("group.deleted", caller.userId, null, { groupId: id }, tx);
+    const gone = await tx
+      .delete(recipientGroups)
+      .where(
+        and(
+          eq(recipientGroups.id, id),
+          eq(recipientGroups.ownerId, caller.userId),
+        ),
+      )
+      .returning();
+    if (!gone.length)
+      throw createError({ statusCode: 404, statusMessage: "not found" });
+    await appendAudit(
+      "group.deleted",
+      caller.userId,
+      null,
+      { groupId: id },
+      tx,
+    );
   });
   return { id };
 });

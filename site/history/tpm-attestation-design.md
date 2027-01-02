@@ -24,6 +24,7 @@ driver, and the recipient's own root certificate or proxy (T-20) is unaffected.
 ## Design
 
 ### Setting
+
 `DEVICE_ATTESTATION=off|report|require` (default `off`; `require` since 2026-12-30), and `DEVICE_EK_CA_DIR` for TPM maker roots and
 intermediates (same file-folder pattern as `DEVICE_ENROLL_CA_DIR`). No EK revocation checking
 (assumption: makers mostly publish none); document it.
@@ -37,6 +38,7 @@ things too. A TPM whose certificate lacks it stays unverified, and an admin can 
 alone no longer auto-admits under `require`; the machine is queued with the reason.
 
 ### Key attestation (at enrollment)
+
 1. Agent makes an attestation key (AK) through the Platform Crypto Provider, reads the EK certificate.
 2. `POST /api/enroll/challenge {mlDsaSpki, ekChain, akPublic}`: server verifies the EK chain and AK
    attributes (restricted signing, fixedTPM, fixedParent, sensitiveDataOrigin), returns a
@@ -51,6 +53,7 @@ nothing re-enrolls. A pending request keeps the result and approval copies it. R
 first; an ECC-only EK shows as unverified with that reason.
 
 ### Boot state (PCR quote)
+
 - The **device service** adds a `TPM2_Quote` (SHA-256 PCRs 0,2,4,7,11,12,13,14; extraData = SHA-256
   of the signing input) to every `sign` reply. Helpers only pass `quote` through in the device proof.
 - When its PCRs differ from what it last reported, the service first posts the TCG log to
@@ -100,12 +103,14 @@ AK algorithm PCP gives, and how Windows encodes the PCR 12 events. If certify fa
 back to the owner. Reference to check: google/go-attestation (`attest/pcp_windows.go`).
 
 **1. Server verifiers** (pure, unit tested):
+
 - `utils/tpm.ts`: TPMT_PUBLIC and TPMS_ATTEST parsing, Name, MakeCredential (RSA-OAEP, KDFa,
   AES-128-CFB, HMAC, all `node:crypto`), signature checks.
 - `utils/boot-log.ts`: bounds-checked TCG log parse, replay, policy; size cap.
 - EK chain check beside `utils/machine-cert.ts`, reusing its `toPem`, `readAll` and `openssl verify`.
 
 **2. Enrollment, storage, admin.**
+
 - `db/schema.ts` and migration 0018: `hardware`, AK public, EK hash and maker, boot PCR digest,
   verdict, reason and time on `devices`; attestation result on `device_enrollments`.
 - `utils/enrollment.ts`, new `api/enroll/challenge.post.ts`; exact-path exemption in
@@ -128,6 +133,7 @@ diagrams (`site/public/message-flows.html`), CLAUDE.md, `agent/README.md`.
 Ship `off` by default; operators run `report` across the fleet, then switch to `require`.
 
 ## Verification
+
 - Unit (`tests/unit`): parsers and policy, including truncated input, wrong extraData, unrestricted
   AK, forged event data, each unsafe setting, and missing PCR 12 events.
 - Interop: `swtpm` + `tpm2-tools` in a container activates the server's MakeCredential output and

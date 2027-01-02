@@ -19,22 +19,47 @@ export default defineEventHandler(async (event) => {
   const id = assertUuid(getRouterParam(event, "id"), "id");
   const segmentIndex = (await readBody(event))?.segmentIndex;
 
-  const [item] = await db.select().from(content).where(eq(content.id, id)).limit(1);
-  if (!item || item.deletedAt) throw createError({ statusCode: 404, statusMessage: "not found" });
+  const [item] = await db
+    .select()
+    .from(content)
+    .where(eq(content.id, id))
+    .limit(1);
+  if (!item || item.deletedAt)
+    throw createError({ statusCode: 404, statusMessage: "not found" });
   const access = await getEffectiveAccess(item, caller.userId);
   if (!access) {
-    throw createError({ statusCode: 403, statusMessage: "not addressed on this content" });
+    throw createError({
+      statusCode: 403,
+      statusMessage: "not addressed on this content",
+    });
   }
   // A snippet holder gets the same answer outside their part as past the end of the item.
-  const shared = access.shareRange?.kind === "range" ? access.shareRange : undefined;
-  const [segment] = Number.isInteger(segmentIndex) && segmentIndex >= (shared?.startIndex ?? 0)
-      && segmentIndex <= (shared?.endIndex ?? 2 ** 31 - 1)
-    ? await db.select({ id: segments.id }).from(segments)
-        .where(and(eq(segments.contentId, id), eq(segments.segmentIndex, segmentIndex))).limit(1)
-    : [];
-  if (!segment) throw createError({ statusCode: 400, statusMessage: "segmentIndex is not one of this item's" });
+  const shared =
+    access.shareRange?.kind === "range" ? access.shareRange : undefined;
+  const [segment] =
+    Number.isInteger(segmentIndex) &&
+    segmentIndex >= (shared?.startIndex ?? 0) &&
+    segmentIndex <= (shared?.endIndex ?? 2 ** 31 - 1)
+      ? await db
+          .select({ id: segments.id })
+          .from(segments)
+          .where(
+            and(
+              eq(segments.contentId, id),
+              eq(segments.segmentIndex, segmentIndex),
+            ),
+          )
+          .limit(1)
+      : [];
+  if (!segment)
+    throw createError({
+      statusCode: 400,
+      statusMessage: "segmentIndex is not one of this item's",
+    });
 
-  await db.insert(readingPositions).values({ contentId: id, userId: caller.userId, segmentIndex })
+  await db
+    .insert(readingPositions)
+    .values({ contentId: id, userId: caller.userId, segmentIndex })
     .onConflictDoUpdate({
       target: [readingPositions.contentId, readingPositions.userId],
       set: { segmentIndex, updatedAt: new Date() },

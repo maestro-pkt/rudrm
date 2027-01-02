@@ -47,14 +47,14 @@ There are three ways in:
    Several can be ticked at once.
    Requests that nobody decides expire after 30 days, and the queue holds 1000.
 
-| Reason shown | What it means |
-| ------------ | ------------- |
-| this PC has no TPM 2.0, or it is turned off | Turn it on in the firmware (BIOS/UEFI) settings if there is one, then follow **Changing the key** below. Otherwise approve or reject the PC. |
-| this PC has only a TPM 1.2, not a TPM 2.0 | Too old to check. Approve or reject the PC. |
-| TPM certificate: was not issued by a trusted TPM maker | The server has no certificate for that maker. Run `pki/tpm-makers.ps1` again. Virtual machines usually end up here. |
-| the TPM could not be verified (the PC says: …) | The PC couldn't take part in the check. The text in brackets comes from the PC, so don't take it as proof of anything. |
-| this server does not check TPMs | `DEVICE_ATTESTATION` is `off`. |
-| an administrator turned this PC away before | Its TPM was rejected or its device retired. Approving it lets the TPM in again. |
+| Reason shown                                           | What it means                                                                                                                                |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| this PC has no TPM 2.0, or it is turned off            | Turn it on in the firmware (BIOS/UEFI) settings if there is one, then follow **Changing the key** below. Otherwise approve or reject the PC. |
+| this PC has only a TPM 1.2, not a TPM 2.0              | Too old to check. Approve or reject the PC.                                                                                                  |
+| TPM certificate: was not issued by a trusted TPM maker | The server has no certificate for that maker. Run `pki/tpm-makers.ps1` again. Virtual machines usually end up here.                          |
+| the TPM could not be verified (the PC says: …)         | The PC couldn't take part in the check. The text in brackets comes from the PC, so don't take it as proof of anything.                       |
+| this server does not check TPMs                        | `DEVICE_ATTESTATION` is `off`.                                                                                                               |
+| an administrator turned this PC away before            | Its TPM was rejected or its device retired. Approving it lets the TPM in again.                                                              |
 
 **A PC without a TPM 2.0** keeps its key in a file that only Windows' SYSTEM account can decrypt.
 An administrator of that PC can still copy the key and use it on another computer. Approve one only if you accept
@@ -79,10 +79,10 @@ On by default, in `require` mode. When on, the server checks two things:
 2. **On every request:** the machine booted with Secure Boot on, code integrity on, and without
    test signing, kernel debugging or boot debugging.
 
-| `DEVICE_ATTESTATION` | What happens |
-| -------------------- | ------------ |
-| `off`                | Nothing is checked. Without a company certificate, every PC waits for approval. |
-| `report`             | A verified TPM admits a PC at once. Boot results are recorded and shown under **Admin → Devices**, and block nothing. |
+| `DEVICE_ATTESTATION` | What happens                                                                                                                                                                                                      |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `off`                | Nothing is checked. Without a company certificate, every PC waits for approval.                                                                                                                                   |
+| `report`             | A verified TPM admits a PC at once. Boot results are recorded and shown under **Admin → Devices**, and block nothing.                                                                                             |
 | `require` (default)  | As `report`, and a device works only if its TPM is verified and the boot it is on passed, or an administrator has allowed it. A company certificate alone no longer admits a PC. Any other value means `require`. |
 
 **Before turning it on**, the TPM makers' certificates should already be in place: building the
@@ -117,7 +117,7 @@ checked again. Reasons you may see:
 
 - a TPM with no maker certificate (common on virtual machines), or with only an ECC one;
 - a certificate without the TCG endorsement-key purpose;
-- *the boot manager was not authorized by Windows*: something other than Windows' boot manager was
+- _the boot manager was not authorized by Windows_: something other than Windows' boot manager was
   allowed to run, including an add-in card whose firmware is signed under Microsoft's third-party
   UEFI certificate;
 - a key in a PEM file (development setups) has no TPM to check.

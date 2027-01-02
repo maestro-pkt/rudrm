@@ -4,7 +4,8 @@
  */
 export const SCOPES = {
   "recipients:check": "Check whether people can be sent items",
-  "content:submit": "Create items for you. They are held until you release them",
+  "content:submit":
+    "Create items for you. They are held until you release them",
   "content:change": "Change your held items, including who they are for",
   "content:revoke": "Revoke any of your items",
   "readers:read": "See who has read your items",

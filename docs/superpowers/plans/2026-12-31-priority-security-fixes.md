@@ -36,11 +36,13 @@ Shares made by a disabled or removed person will **end for good**: re-enabling t
 ### Task 1: Middleware reads the path the router uses (rows 1 and 2)
 
 **Files:**
+
 - Create: `server/server/utils/request-path.ts`
 - Modify: `server/server/middleware/cross-site.ts:72`, `rate-limit.ts:165`, `body-limit.ts:31`
 - Test: `tests/unit/request-path.test.ts`, `tests/api/p9-cross-site.test.ts`
 
 **Interfaces:**
+
 - Produces: `requestPath(event: H3Event): string`, returning `event.path` (already percent-decoded by h3) without its query.
 
 - [ ] **Step 1: Write the failing unit test** with a real h3 app (`createApp`, `toNodeListener` from `server/node_modules/h3`, on an ephemeral port): the three middlewares, then a catch-all handler. Assert:
@@ -56,10 +58,12 @@ Shares made by a disabled or removed person will **end for good**: re-enabling t
 ### Task 2: Re-check access under lock before a lease returns keys (row 3)
 
 **Files:**
+
 - Modify: `server/server/utils/lease-core.ts:116-300`, `server/server/utils/extensions.ts:35-100`
 - Test: `tests/unit/lease.test.ts`
 
 **Interfaces:**
+
 - Produces: `accessWindowEnd(contentRow, userId, access, reader = db)`; `approvedExtensionUntil` and `shareIsExtended` take the same `reader`.
 - Produces, private to `lease-core.ts`: `assertLeaseAllowed(reader, caller, body, opts, now)` returning `{ licenseRow, contentRow, access, windowEnd, segmentRows, leaseTtlSeconds }`. It holds every check now between `lease-core.ts:117` and the segment-range checks, **except** the device proof, which consumes a nonce and runs once.
 
@@ -75,6 +79,7 @@ Shares made by a disabled or removed person will **end for good**: re-enabling t
   3. the `licenses` row
 
   The order matches `revokeForNewVersion` (content, then licenses), so it cannot deadlock with it. KEM encapsulation stays outside. Every query inside must use `tx`, or PGlite hangs.
+
 - [ ] **Step 4: Check the writers.** PATCH, delete and body.put each update or lock the `content` row before changing access, which blocks behind the share lock. "End now" on an extension does not; it is covered because it then revokes the license row. State this in a comment at the lock.
 - [ ] **Step 5: Run** `npm run test:unit` and `npm test -- p3- p5- p6-p7 p9-tier-e-lease p23-replace`. All pass.
 - [ ] **Step 6: Add T-61** (fixed) and commit `fix(server): re-check access under lock before releasing lease keys`.
@@ -82,6 +87,7 @@ Shares made by a disabled or removed person will **end for good**: re-enabling t
 ### Task 3: Keep local env files out of the release image (row 4)
 
 **Files:**
+
 - Modify: `server/.dockerignore`
 - Test: `tests/unit/dockerignore.test.ts`
 
@@ -95,11 +101,13 @@ Shares made by a disabled or removed person will **end for good**: re-enabling t
 ### Task 4: Restrict secrets on Windows in setup (row 5)
 
 **Files:**
+
 - Modify: `setup.ps1` (new function near `Set-EnvFile`; lines 903-916, 944-945, 981-984, 1002-1007, and wherever `deploy/tls` is created, near 838)
 - Test: `tests/unit/setup-acl.test.ts` (skipped unless Windows)
 - Docs: `site/install/windows.md` or the page that describes setup's files
 
 **Interfaces:**
+
 - Produces: `Protect-Private([string]$Path)`: on Windows, `icacls /inheritance:r` granting the current user, SYSTEM (`*S-1-5-18`) and Administrators (`*S-1-5-32-544`), with `(OI)(CI)F` for a folder and `F` for a file; elsewhere `chmod 700` or `600`. Throws through `Assert-Native`.
 
 - [ ] **Step 1: Write the failing test.** Load only this function from `setup.ps1` with PowerShell's parser (`[System.Management.Automation.Language.Parser]::ParseFile`), run it on a temp folder holding a file, and on a single file. Assert with `Get-Acl` that no access rule is inherited from outside and that only the three identities appear.
@@ -113,10 +121,12 @@ Shares made by a disabled or removed person will **end for good**: re-enabling t
 ### Task 5: A disabled person's shares end (row 6)
 
 **Files:**
+
 - Modify: `server/server/utils/access.ts:63-103`, `server/server/utils/revoke.ts`, `server/server/api/admin/users/[id].delete.ts`, `[id].patch.ts:71`, `site/configure/people.md:75-81`
 - Test: `tests/unit/access.test.ts`, `tests/api/p8-users.test.ts`
 
 **Interfaces:**
+
 - Produces: `reconcileSharesBy(userId: string, actorId: string, reason: string): Promise<{ revokedLicenses: string[]; revokedShares: string[] }>` in `revoke.ts`: `reconcileContentAccess` for each distinct item where that person has an unrevoked share.
 
 - [ ] **Step 1: Write failing unit tests:**
@@ -133,6 +143,7 @@ Shares made by a disabled or removed person will **end for good**: re-enabling t
 ### Task 6: The protected viewer ignores the system proxy (row 7, first half)
 
 **Files:**
+
 - Modify: `agent/src/viewer.rs:427-448`
 - Docs: `site/security/threat-model.md` (T-20), `site/install/windows-msi.md`
 
@@ -147,11 +158,13 @@ Shares made by a disabled or removed person will **end for good**: re-enabling t
 A user who controls DNS or their router can still redirect traffic and use their own root certificate. The agent therefore checks the certificate WebView2 accepted before it answers any key request.
 
 **Files:**
+
 - Create: `agent/src/server_cert.rs`
 - Modify: `agent/src/viewer.rs` (message handler, around `:600-670`), `agent/src/main.rs` or `lib.rs` (module line)
 - Test: unit tests in `server_cert.rs`
 
 **Interfaces:**
+
 - Produces: `verify_chain(ca_bundle_pem: &[u8], chain_der: &[Vec<u8>], host: &str) -> Result<(), String>`, using `rustls::client::WebPkiServerVerifier` with a `RootCertStore` built from the bundle only. No system roots.
 
 - [ ] **Step 1: Spike, half a day at most.** In a debug build, call `CallDevToolsProtocolMethod("Network.getCertificate", {"origin": <server origin>})` after `NavigationCompleted` and log the reply. Expected: `tableNames`, a list of base64 DER certificates, leaf first. Note whether `Network.enable` is needed first. **If it returns no chain, stop here**, record the result in T-20 and ask before trying another design.

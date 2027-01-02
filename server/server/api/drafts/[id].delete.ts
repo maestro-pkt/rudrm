@@ -18,6 +18,7 @@ export default defineEventHandler(async (event) => {
     await tx.delete(drafts).where(eq(drafts.id, row.id)); // members go with it
     await appendAudit("draft.deleted", userId, null, { draftId: row.id }, tx);
   });
-  for (const p of people) publish(p, { type: "draft", draftId: row.id, gone: true });
+  for (const p of people)
+    publish(p, { type: "draft", draftId: row.id, gone: true });
   return { deleted: true };
 });

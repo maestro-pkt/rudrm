@@ -13,4 +13,6 @@ import { createChallenge } from "../../utils/attestation";
  *
  * Called by: attestation() in agent/src/enroll_client.rs, before POST /api/enroll.
  */
-export default defineEventHandler(async (event) => createChallenge(await readBody(event)));
+export default defineEventHandler(async (event) =>
+  createChallenge(await readBody(event)),
+);

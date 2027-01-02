@@ -3,7 +3,13 @@
 import { and, count, desc, eq, gt, isNull } from "drizzle-orm";
 import { defineEventHandler, getQuery } from "h3";
 import { db } from "../../db";
-import { content, contentRecipients, licenses, segments, shares } from "../../db/schema";
+import {
+  content,
+  contentRecipients,
+  licenses,
+  segments,
+  shares,
+} from "../../db/schema";
 import { requireUser } from "../../utils/auth";
 import { countRows, pageParams } from "../../utils/paging";
 
@@ -25,10 +31,14 @@ export default defineEventHandler(async (event) => {
   const mine = and(
     eq(content.createdBy, caller.userId),
     isNull(content.deletedAt),
-    externalRef === undefined ? undefined : and(
-      eq(content.externalRef, String(externalRef)),
-      serviceId ? eq(content.serviceId, serviceId) : isNull(content.serviceId),
-    ),
+    externalRef === undefined
+      ? undefined
+      : and(
+          eq(content.externalRef, String(externalRef)),
+          serviceId
+            ? eq(content.serviceId, serviceId)
+            : isNull(content.serviceId),
+        ),
   );
   const items = await db
     .select()
@@ -60,16 +70,34 @@ export default defineEventHandler(async (event) => {
       allowedTiers: c.allowedTiers,
       createdAt: c.createdAt,
       updatedAt: c.updatedAt,
-      segmentCount: await countBy(segments, (id) => eq(segments.contentId, id), c.id),
-      recipientCount: await countBy(contentRecipients, (id) => eq(contentRecipients.contentId, id), c.id),
+      segmentCount: await countBy(
+        segments,
+        (id) => eq(segments.contentId, id),
+        c.id,
+      ),
+      recipientCount: await countBy(
+        contentRecipients,
+        (id) => eq(contentRecipients.contentId, id),
+        c.id,
+      ),
       liveLicenseCount: await countBy(
         licenses,
-        (id) => and(eq(licenses.contentId, id), isNull(licenses.revokedAt), gt(licenses.expiresAt, now)),
+        (id) =>
+          and(
+            eq(licenses.contentId, id),
+            isNull(licenses.revokedAt),
+            gt(licenses.expiresAt, now),
+          ),
         c.id,
       ),
       liveShareCount: await countBy(
         shares,
-        (id) => and(eq(shares.contentId, id), isNull(shares.revokedAt), gt(shares.notAfter, now)),
+        (id) =>
+          and(
+            eq(shares.contentId, id),
+            isNull(shares.revokedAt),
+            gt(shares.notAfter, now),
+          ),
         c.id,
       ),
     })),

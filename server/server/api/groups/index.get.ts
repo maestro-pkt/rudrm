@@ -7,4 +7,6 @@ import { defineEventHandler } from "h3";
 import { requireUser } from "../../utils/auth";
 import { listGroups } from "../../utils/groups";
 
-export default defineEventHandler((event) => listGroups(requireUser(event).userId));
+export default defineEventHandler((event) =>
+  listGroups(requireUser(event).userId),
+);

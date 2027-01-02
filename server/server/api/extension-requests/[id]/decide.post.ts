@@ -13,7 +13,13 @@
 import { and, eq, gt, isNull } from "drizzle-orm";
 import { createError, defineEventHandler, getRouterParam, readBody } from "h3";
 import { db } from "../../../db";
-import { content, contentRecipients, extensionRequests, licenses, shares } from "../../../db/schema";
+import {
+  content,
+  contentRecipients,
+  extensionRequests,
+  licenses,
+  shares,
+} from "../../../db/schema";
 import { getEffectiveAccess } from "../../../utils/access";
 import { appendAudit } from "../../../utils/audit";
 import { requireUser } from "../../../utils/auth";
@@ -60,9 +66,17 @@ export default defineEventHandler(async (event) => {
     fail(400, "decision must be 'approve', 'decline' or 'end'");
   }
 
-  const [req] = await db.select().from(extensionRequests).where(eq(extensionRequests.id, id)).limit(1);
+  const [req] = await db
+    .select()
+    .from(extensionRequests)
+    .where(eq(extensionRequests.id, id))
+    .limit(1);
   if (!req) fail(404, "request not found");
-  const [item] = await db.select().from(content).where(eq(content.id, req.contentId)).limit(1);
+  const [item] = await db
+    .select()
+    .from(content)
+    .where(eq(content.id, req.contentId))
+    .limit(1);
   // Not the owner: 404, so request ids don't confirm anything to anyone else.
   if (!item || item.createdBy !== caller.userId) fail(404, "request not found");
 
@@ -73,25 +87,44 @@ export default defineEventHandler(async (event) => {
   let until: Date | null = null;
   if (decision === "approve") {
     if (item.status !== "active") fail(403, "content is not active");
-    if (typeof body.until !== "string") fail(400, "until is required to approve");
+    if (typeof body.until !== "string")
+      fail(400, "until is required to approve");
     until = new Date(body.until);
     if (Number.isNaN(until.getTime())) fail(400, "until must be a date");
-    if (until.getTime() < now.getTime() + MIN_MS) fail(400, "until must be at least a minute from now");
-    if (until.getTime() > now.getTime() + MAX_MS) fail(400, "until must be within a year");
+    if (until.getTime() < now.getTime() + MIN_MS)
+      fail(400, "until must be at least a minute from now");
+    if (until.getTime() > now.getTime() + MAX_MS)
+      fail(400, "until must be within a year");
     if (req.kind === "share") {
-      const [share] = await db.select().from(shares).where(eq(shares.id, req.shareId!)).limit(1);
-      if (!share || share.revokedAt) fail(409, "the share has been revoked since it was asked for");
+      const [share] = await db
+        .select()
+        .from(shares)
+        .where(eq(shares.id, req.shareId!))
+        .limit(1);
+      if (!share || share.revokedAt)
+        fail(409, "the share has been revoked since it was asked for");
     } else {
       const [addressed] = await db
         .select({ id: contentRecipients.id })
         .from(contentRecipients)
-        .where(and(eq(contentRecipients.contentId, item.id), eq(contentRecipients.userId, req.requestedBy)))
+        .where(
+          and(
+            eq(contentRecipients.contentId, item.id),
+            eq(contentRecipients.userId, req.requestedBy),
+          ),
+        )
         .limit(1);
-      if (!addressed) fail(409, "this person is no longer addressed on the item");
+      if (!addressed)
+        fail(409, "this person is no longer addressed on the item");
     }
   }
 
-  const status = decision === "approve" ? "approved" : decision === "decline" ? "declined" : "ended";
+  const status =
+    decision === "approve"
+      ? "approved"
+      : decision === "decline"
+        ? "declined"
+        : "ended";
   await db.transaction(async (tx) => {
     const [updated] = await tx
       .update(extensionRequests)
@@ -101,45 +134,84 @@ export default defineEventHandler(async (event) => {
         decidedAt: now,
         ...(decision === "approve" ? { extendedUntil: until } : {}),
       })
-      .where(and(eq(extensionRequests.id, id), eq(extensionRequests.status, expected)))
+      .where(
+        and(
+          eq(extensionRequests.id, id),
+          eq(extensionRequests.status, expected),
+        ),
+      )
       .returning({ id: extensionRequests.id });
     if (!updated) fail(409, "this request was answered meanwhile");
 
     if (req.kind === "share" && req.shareId) {
       if (decision === "approve") {
-        await tx.update(shares).set({ notAfter: until! }).where(eq(shares.id, req.shareId));
+        await tx
+          .update(shares)
+          .set({ notAfter: until! })
+          .where(eq(shares.id, req.shareId));
       } else if (decision === "end") {
         // Back to timed out, now. Not the item's end: a share can only be
         // extended after it expired, so its own end was already past -
         // restoring the item's end would have given it more time than it
         // ever had (security review, 2026-12-12).
-        await tx.update(shares).set({ notAfter: now }).where(and(eq(shares.id, req.shareId), gt(shares.notAfter, now)));
+        await tx
+          .update(shares)
+          .set({ notAfter: now })
+          .where(and(eq(shares.id, req.shareId), gt(shares.notAfter, now)));
       }
     }
-    await appendAudit(`extension.${status}`, caller.userId, item.id, {
-      requestId: id,
-      requestedBy: req.requestedBy,
-      kind: req.kind,
-      shareId: req.shareId,
-      ...(until ? { until: until.toISOString() } : {}),
-      // "end" takes back an approval: it answers no request.
-      ...(decision === "end" ? {} : { waitedSeconds: Math.round((now.getTime() - req.createdAt.getTime()) / 1000) }),
-    }, tx);
+    await appendAudit(
+      `extension.${status}`,
+      caller.userId,
+      item.id,
+      {
+        requestId: id,
+        requestedBy: req.requestedBy,
+        kind: req.kind,
+        shareId: req.shareId,
+        ...(until ? { until: until.toISOString() } : {}),
+        // "end" takes back an approval: it answers no request.
+        ...(decision === "end"
+          ? {}
+          : {
+              waitedSeconds: Math.round(
+                (now.getTime() - req.createdAt.getTime()) / 1000,
+              ),
+            }),
+      },
+      tx,
+    );
   });
 
   let revokedLicenses: string[] = [];
   if (decision === "end") {
     const access = await getEffectiveAccess(item, req.requestedBy);
-    const stillOpen = access && new Date() <= (await accessWindowEnd(item, req.requestedBy, access));
+    const stillOpen =
+      access &&
+      new Date() <= (await accessWindowEnd(item, req.requestedBy, access));
     if (!stillOpen) {
       const live = await db
         .select()
         .from(licenses)
-        .where(and(eq(licenses.contentId, item.id), eq(licenses.userId, req.requestedBy), isNull(licenses.revokedAt), gt(licenses.expiresAt, new Date())));
-      for (const l of live) if (await revokeLicense(l, caller.userId, "extension ended")) revokedLicenses.push(l.id);
+        .where(
+          and(
+            eq(licenses.contentId, item.id),
+            eq(licenses.userId, req.requestedBy),
+            isNull(licenses.revokedAt),
+            gt(licenses.expiresAt, new Date()),
+          ),
+        );
+      for (const l of live)
+        if (await revokeLicense(l, caller.userId, "extension ended"))
+          revokedLicenses.push(l.id);
     }
   }
 
-  publish(req.requestedBy, { type: "extension-decided", requestId: id, contentId: item.id, status });
+  publish(req.requestedBy, {
+    type: "extension-decided",
+    requestId: id,
+    contentId: item.id,
+    status,
+  });
   return { requestId: id, status, extendedUntil: until, revokedLicenses };
 });

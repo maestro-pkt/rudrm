@@ -30,10 +30,12 @@
 ### Task 1: The frame and the short-clip rule
 
 **Files:**
+
 - Modify: `office-addin/Rudrm.Office.Core/RegionXml.cs`
 - Test: `office-addin/Rudrm.Office.Tests/CoreTests.cs` (class `RegionXmlTests`)
 
 **Interfaces:**
+
 - Produces: `RegionStyle.Number` (string; null = no frame), `static bool RegionXml.IsShort(IList<ClipBlock> blocks)`; `Build`'s signature is unchanged.
 
 - [ ] **Step 1: Write the failing tests**
@@ -95,6 +97,7 @@ public void OnlyOneShortPlainParagraphIsShort()
 `IsShort`: one block, type `p` (the `ClipBlock` default), no `Place` or `Cell`, no newline, length at most 200.
 
 `Build` with `Number != null`: an outer table with `w:tblBorders` all `nil`, grid 360 / content / 360 twips.
+
 - Top row: one cell spanning 3, `w:tblHeader` (Word repeats it on each page), the number repeated `max(1, (int)(Width / 60))` times with three spaces between, centered.
 - One row per content group: each column run, each table run, and each run of at most 3 flow blocks. `trHeight` 600 `atLeast`. Left cell `textDirection btLr`, right `tbRl`, both `vAlign center`, no cell margins, the number once. The middle cell holds the group.
 - Bottom row: as the top, without `tblHeader`.
@@ -110,12 +113,14 @@ public void OnlyOneShortPlainParagraphIsShort()
 ### Task 2: Word uses the frame
 
 **Files:**
+
 - Modify: `office-addin/Rudrm.Word/ClipManager.cs`, `office-addin/Rudrm.Word/Rudrm.Word.csproj`
 - Delete: `office-addin/Rudrm.Word/PageMarks.cs`
 - Modify: `office-addin/Rudrm.Word.Live/LayoutCheck.cs`, `office-addin/Rudrm.Word.Live/FakeAgent.cs`
 - Modify: `tests/manual/word-phase7.ps1` (P7-53)
 
 **Interfaces:**
+
 - Consumes: `RegionStyle.Number`, `RegionXml.IsShort`, `AgentClient.Open(package, pageMarks: true)`.
 - Produces: `WriteBlocks(Word.Document doc, Word.ContentControl cc, IList<ClipBlock> blocks, string number)`; `AddRegion(Word.Document doc, Word.Range at, ClipPackage pkg, bool ownParagraph)`; `LiveClip.NewInline` (bool).
 

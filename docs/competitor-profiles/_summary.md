@@ -12,18 +12,18 @@ The field splits in three. Enterprise IRM (Seclore, Fasoo, Microsoft Purview) is
 
 ## Comparison
 
-| Vendor | Self-host / on-prem | Customer-held keys | Post-quantum (observed) | Post-open controls | Pricing |
-|---|---|---|---|---|---|
-| Seclore | Cloud, on-prem, air-gapped | BYOK/HSM not observed | Names ML-KEM, ML-DSA, SLH-DSA as a commitment; no dates or shipped component | Watermark, screenshot/print/copy limits, remote revoke | Not public |
-| Fasoo | On-prem listed (snippet) | Not observed | News report: Enterprise DRM v6 phased PQC from early 2027; no algorithms | 230+ formats (snippet) | Not public |
-| Microsoft Purview | Cloud service | BYOK, Double Key Encryption (breaks several Office features) | Microsoft targets PQC by 2029; none observed for RMS/Purview | Revoke-after-share and screenshot controls not verified | M365 E3 $39, E5 $60 per user/month (search summary) |
-| Locklizard | "Own server" license | Keystore on user's machine; vendor hosts licensing unless self-hosted | None (AES remark only) | PDF only on pages checked | Quote-only |
-| Vitrium | Not observed | Not documented | None observed | Office, images, video/audio; browser viewer | Not captured |
-| FileOpen | On-premise | Under licensee control | None observed | Office and PDF; plugin or BrowserUX | Not captured |
-| Adobe DRM | ACS (ebooks) | n/a | None observed | LiveCycle RM end of support 2020 (search summary) | Acrobat from $14.99/month |
-| Digify | SaaS only observed | Vendor-held KMS | None observed | Stated revoke after download; screen capture "discouraged" | Conflicting third-party figures |
-| Virtru | Self-managed, air-gapped, VPC | Private Keystore; HSM via PKCS#11/KMIP (snippet) | Blog 2026-12-10: ML-KEM, hybrid keys, hybrid TLS 1.3; part live, part "Q1 2027" | Not assessed in detail | $119/$219/$499 per month |
-| Tresorit | Not observed | Not observed | Blog 2025-11-26: "gradually integrating" hybrid PQ | Link controls, dynamic watermarks on higher tiers | From EUR 0 (pay as you go) |
+| Vendor            | Self-host / on-prem           | Customer-held keys                                                    | Post-quantum (observed)                                                         | Post-open controls                                         | Pricing                                             |
+| ----------------- | ----------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------- | --------------------------------------------------- |
+| Seclore           | Cloud, on-prem, air-gapped    | BYOK/HSM not observed                                                 | Names ML-KEM, ML-DSA, SLH-DSA as a commitment; no dates or shipped component    | Watermark, screenshot/print/copy limits, remote revoke     | Not public                                          |
+| Fasoo             | On-prem listed (snippet)      | Not observed                                                          | News report: Enterprise DRM v6 phased PQC from early 2027; no algorithms        | 230+ formats (snippet)                                     | Not public                                          |
+| Microsoft Purview | Cloud service                 | BYOK, Double Key Encryption (breaks several Office features)          | Microsoft targets PQC by 2029; none observed for RMS/Purview                    | Revoke-after-share and screenshot controls not verified    | M365 E3 $39, E5 $60 per user/month (search summary) |
+| Locklizard        | "Own server" license          | Keystore on user's machine; vendor hosts licensing unless self-hosted | None (AES remark only)                                                          | PDF only on pages checked                                  | Quote-only                                          |
+| Vitrium           | Not observed                  | Not documented                                                        | None observed                                                                   | Office, images, video/audio; browser viewer                | Not captured                                        |
+| FileOpen          | On-premise                    | Under licensee control                                                | None observed                                                                   | Office and PDF; plugin or BrowserUX                        | Not captured                                        |
+| Adobe DRM         | ACS (ebooks)                  | n/a                                                                   | None observed                                                                   | LiveCycle RM end of support 2020 (search summary)          | Acrobat from $14.99/month                           |
+| Digify            | SaaS only observed            | Vendor-held KMS                                                       | None observed                                                                   | Stated revoke after download; screen capture "discouraged" | Conflicting third-party figures                     |
+| Virtru            | Self-managed, air-gapped, VPC | Private Keystore; HSM via PKCS#11/KMIP (snippet)                      | Blog 2026-12-10: ML-KEM, hybrid keys, hybrid TLS 1.3; part live, part "Q1 2027" | Not assessed in detail                                     | $119/$219/$499 per month                            |
+| Tresorit          | Not observed                  | Not observed                                                          | Blog 2025-11-26: "gradually integrating" hybrid PQ                              | Link controls, dynamic watermarks on higher tiers          | From EUR 0 (pay as you go)                          |
 
 ## Positioning map (inferred)
 

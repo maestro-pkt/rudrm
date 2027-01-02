@@ -14,7 +14,13 @@ import type { TLSSocket, PeerCertificate } from "node:tls";
  * paths (/, /favicon.ico, /api/session, /_nuxt/*) carry no data or keys.
  * Routes and utils import the MtlsContext type from here.
  */
-import { defineEventHandler, createError, getRequestHeader, setResponseHeader, type H3Event } from "h3";
+import {
+  defineEventHandler,
+  createError,
+  getRequestHeader,
+  setResponseHeader,
+  type H3Event,
+} from "h3";
 import { eq } from "drizzle-orm";
 import { db } from "../db";
 import { certs, users } from "../db/schema";
@@ -30,9 +36,25 @@ const PKI_OUT = process.env.PKI_OUT ?? join(process.cwd(), "..", "pki", "out");
 
 /** The identity mtls.ts established for a request: hierarchy + cert fingerprint, with userId (browser) or deviceId (agent). */
 export type MtlsContext =
-  | { hierarchy: "classical" | "pq"; fingerprint: string; ownerType: "user"; userId: string; viaService?: ViaService }
-  | { hierarchy: "classical" | "pq"; fingerprint: string; ownerType: "service"; serviceId: string }
-  | { hierarchy: "classical" | "pq"; fingerprint: string; ownerType: "device"; deviceId: string };
+  | {
+      hierarchy: "classical" | "pq";
+      fingerprint: string;
+      ownerType: "user";
+      userId: string;
+      viaService?: ViaService;
+    }
+  | {
+      hierarchy: "classical" | "pq";
+      fingerprint: string;
+      ownerType: "service";
+      serviceId: string;
+    }
+  | {
+      hierarchy: "classical" | "pq";
+      fingerprint: string;
+      ownerType: "device";
+      deviceId: string;
+    };
 
 // The PQ intermediate is read once, at first use (npm run dev has no PKI); a
 // rebuilt PKI needs a restart. The browser-facing issuers come from the trust
@@ -40,7 +62,9 @@ export type MtlsContext =
 let pqIntermediate: X509Certificate | undefined;
 
 /** Why the client cert can't be accepted on its issuer's say, or what it is. */
-type Issued = { ok: true; hierarchy: "classical" | "pq" } | { ok: false; reason: string };
+type Issued =
+  | { ok: true; hierarchy: "classical" | "pq" }
+  | { ok: false; reason: string };
 
 /**
  * Which issuer signed a client cert (by certificate, not by CN, so CAs can
@@ -55,15 +79,25 @@ function issuedBy(peer: PeerCertificate): Issued {
   const cert = new X509Certificate(peer.raw);
   const issuer = issuerOf(cert);
   if (issuer) {
-    if (issuer.role !== "users") return { ok: false, reason: "client certificate is not from a user CA" };
+    if (issuer.role !== "users")
+      return { ok: false, reason: "client certificate is not from a user CA" };
     const state = revocationOf(issuer, cert.serialNumber);
-    if (state === "revoked") return { ok: false, reason: "client certificate revoked" };
-    if (state === "unavailable") return { ok: false, reason: "the issuer's revocation list is missing or out of date" };
+    if (state === "revoked")
+      return { ok: false, reason: "client certificate revoked" };
+    if (state === "unavailable")
+      return {
+        ok: false,
+        reason: "the issuer's revocation list is missing or out of date",
+      };
     return { ok: true, hierarchy: "classical" };
   }
-  pqIntermediate ??= new X509Certificate(readFileSync(join(PKI_OUT, "pq", "intermediate", "intermediate.crt")));
-  if (!cert.checkIssued(pqIntermediate)) return { ok: false, reason: "client certificate issuer not recognized" };
-  if (isRevoked(cert.serialNumber, pqRevokedSerials())) return { ok: false, reason: "client certificate revoked" };
+  pqIntermediate ??= new X509Certificate(
+    readFileSync(join(PKI_OUT, "pq", "intermediate", "intermediate.crt")),
+  );
+  if (!cert.checkIssued(pqIntermediate))
+    return { ok: false, reason: "client certificate issuer not recognized" };
+  if (isRevoked(cert.serialNumber, pqRevokedSerials()))
+    return { ok: false, reason: "client certificate revoked" };
   return { ok: true, hierarchy: "pq" };
 }
 
@@ -81,7 +115,8 @@ function issuedBy(peer: PeerCertificate): Issued {
 // device signature says which machine.
 const DEVICE_SIGNED_PATHS = new Set([
   "/api/attest",
-  "/api/attest/nonce", "/api/attest/boot",
+  "/api/attest/nonce",
+  "/api/attest/boot",
   // A new machine has no identity yet; utils/enrollment.ts checks its key signatures.
   "/api/enroll",
   "/api/enroll/nonce",
@@ -101,7 +136,12 @@ function isDeviceSignedPath(url: string): boolean {
 // content, keys or user data - so it needs no cert. The landing page itself
 // only shows what /api/session reports. Every other path, page or API,
 // still requires an enrolled, unrevoked client cert.
-const PUBLIC_PATHS = new Set(["/", "/favicon.ico", "/api/session", "/.well-known/oauth-authorization-server"]);
+const PUBLIC_PATHS = new Set([
+  "/",
+  "/favicon.ico",
+  "/api/session",
+  "/.well-known/oauth-authorization-server",
+]);
 const PUBLIC_PREFIXES = ["/_nuxt/"];
 
 /**
@@ -109,11 +149,15 @@ const PUBLIC_PREFIXES = ["/_nuxt/"];
  * Called by: the middleware below.
  */
 function isPublicPath(path: string): boolean {
-  return PUBLIC_PATHS.has(path) || PUBLIC_PREFIXES.some((p) => path.startsWith(p));
+  return (
+    PUBLIC_PATHS.has(path) || PUBLIC_PREFIXES.some((p) => path.startsWith(p))
+  );
 }
 
 /** checkClientCert's outcome: the mapped identity, or why the cert failed (for a 401 / the session page). */
-export type CertCheck = { ok: true; context: MtlsContext } | { ok: false; reason: string };
+export type CertCheck =
+  | { ok: true; context: MtlsContext }
+  | { ok: false; reason: string };
 
 /**
  * Every client-cert check, as a result instead of a thrown 401. (async DB lookup)
@@ -136,7 +180,10 @@ export async function checkClientCert(socket: TLSSocket): Promise<CertCheck> {
   // layer (see ../../server.mjs) precisely so this check runs and returns a
   // normal 401 instead of the connection just dying before any HTTP response.
   if (!socket.authorized) {
-    return { ok: false, reason: `client certificate not trusted: ${socket.authorizationError ?? "unknown error"}` };
+    return {
+      ok: false,
+      reason: `client certificate not trusted: ${socket.authorizationError ?? "unknown error"}`,
+    };
   }
 
   const issued = issuedBy(cert);
@@ -145,24 +192,59 @@ export async function checkClientCert(socket: TLSSocket): Promise<CertCheck> {
 
   const fingerprint = cert.fingerprint256.replace(/:/g, "").toUpperCase();
   /** The certs row for this certificate, if any. Called by: the two lookups below. */
-  const enrolled = () => db.select().from(certs).where(eq(certs.fingerprintSha256, fingerprint)).limit(1);
+  const enrolled = () =>
+    db
+      .select()
+      .from(certs)
+      .where(eq(certs.fingerprintSha256, fingerprint))
+      .limit(1);
   let [certRow] = await enrolled();
   if (!certRow && hierarchy === "classical") {
     await demoEnroll(new X509Certificate(cert.raw));
     await acceptInvitation(new X509Certificate(cert.raw));
     [certRow] = await enrolled();
   }
-  if (!certRow || certRow.revokedAt) return { ok: false, reason: "client certificate not enrolled" };
+  if (!certRow || certRow.revokedAt)
+    return { ok: false, reason: "client certificate not enrolled" };
 
   if (certRow.ownerType === "service") {
-    return { ok: true, context: { hierarchy, fingerprint, ownerType: "service", serviceId: certRow.ownerId } };
+    return {
+      ok: true,
+      context: {
+        hierarchy,
+        fingerprint,
+        ownerType: "service",
+        serviceId: certRow.ownerId,
+      },
+    };
   }
   if (certRow.ownerType === "user") {
-    const [userRow] = await db.select().from(users).where(eq(users.id, certRow.ownerId)).limit(1);
-    if (!userRow || userRow.status !== "active") return { ok: false, reason: "user not active" };
-    return { ok: true, context: { hierarchy, fingerprint, ownerType: "user", userId: userRow.id } };
+    const [userRow] = await db
+      .select()
+      .from(users)
+      .where(eq(users.id, certRow.ownerId))
+      .limit(1);
+    if (!userRow || userRow.status !== "active")
+      return { ok: false, reason: "user not active" };
+    return {
+      ok: true,
+      context: {
+        hierarchy,
+        fingerprint,
+        ownerType: "user",
+        userId: userRow.id,
+      },
+    };
   }
-  return { ok: true, context: { hierarchy, fingerprint, ownerType: "device", deviceId: certRow.ownerId } };
+  return {
+    ok: true,
+    context: {
+      hierarchy,
+      fingerprint,
+      ownerType: "device",
+      deviceId: certRow.ownerId,
+    },
+  };
 }
 
 /** A service's own endpoints, where its certificate is enough (they check the service themselves). */
@@ -174,24 +256,47 @@ const SERVICE_PATHS = new Set(["/oauth/token", "/oauth/revoke"]);
  * is refused, so a route that forgets to check the owner type is still closed.
  * Called by: the middleware below.
  */
-async function admitService(event: H3Event, path: string, context: Extract<MtlsContext, { ownerType: "service" }>) {
+async function admitService(
+  event: H3Event,
+  path: string,
+  context: Extract<MtlsContext, { ownerType: "service" }>,
+) {
   const route = path.replace(/\/+$/, "") || "/";
   if (SERVICE_PATHS.has(route)) {
     event.context.mtls = context;
     return;
   }
   if (isPublicPath(path)) {
-    event.context.mtlsFailure = "this is a service certificate, not a user certificate";
+    event.context.mtlsFailure =
+      "this is a service certificate, not a user certificate";
     return;
   }
-  const access = await tokenAccess(context, event.method, route, getRequestHeader(event, "authorization"));
+  const access = await tokenAccess(
+    context,
+    event.method,
+    route,
+    getRequestHeader(event, "authorization"),
+  );
   if (!access.ok) {
-    setResponseHeader(event, "WWW-Authenticate", `Bearer error="${access.error}"`);
+    setResponseHeader(
+      event,
+      "WWW-Authenticate",
+      `Bearer error="${access.error}"`,
+    );
     event.context.mtlsRejection = access.reason;
-    throw createError({ statusCode: access.status, statusMessage: access.reason });
+    throw createError({
+      statusCode: access.status,
+      statusMessage: access.reason,
+    });
   }
   const { hierarchy, fingerprint } = context;
-  event.context.mtls = { hierarchy, fingerprint, ownerType: "user", userId: access.userId, viaService: access.viaService };
+  event.context.mtls = {
+    hierarchy,
+    fingerprint,
+    ownerType: "user",
+    userId: access.userId,
+    viaService: access.viaService,
+  };
 }
 
 /**
@@ -211,7 +316,10 @@ export default defineEventHandler(async (event) => {
   // (no network, no TLS socket). Rejecting it turned every error - e.g. a
   // 404, or this middleware's own 401 - into a bare 500. A request from the
   // network always has a TLS socket, so it can't take this branch.
-  if (path.startsWith("/__nuxt_error") && typeof socket.getPeerCertificate !== "function") {
+  if (
+    path.startsWith("/__nuxt_error") &&
+    typeof socket.getPeerCertificate !== "function"
+  ) {
     return;
   }
 

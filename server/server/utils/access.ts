@@ -1,6 +1,12 @@
 import { and, desc, eq, gt, isNull, inArray } from "drizzle-orm";
 import { db } from "../db/index.ts";
-import { content, contentRecipients, policies, shares, users } from "../db/schema.ts";
+import {
+  content,
+  contentRecipients,
+  policies,
+  shares,
+  users,
+} from "../db/schema.ts";
 import { extendedShareIds } from "./extensions.ts";
 import type { Tier } from "./policy";
 
@@ -31,7 +37,9 @@ export interface EffectiveAccess {
   // Share-only: the share can never be re-leased wider than what the
   // sharer themselves handed over - a whole-item share grants the whole
   // item, a snippet share caps segmentIds to this index range.
-  shareRange?: { kind: "whole" } | { kind: "range"; startIndex: number; endIndex: number };
+  shareRange?:
+    | { kind: "whole" }
+    | { kind: "range"; startIndex: number; endIndex: number };
   // Share-only: a share's own expiry, which may be earlier than the
   // content's notAfter (plan.md §8: "never broader than the original").
   shareNotAfter?: Date;
@@ -67,19 +75,43 @@ export async function liveShares(
   let fallen = await reader
     .select()
     .from(shares)
-    .where(and(eq(shares.contentId, contentRow.id), isNull(shares.revokedAt), gt(shares.notAfter, new Date())))
+    .where(
+      and(
+        eq(shares.contentId, contentRow.id),
+        isNull(shares.revokedAt),
+        gt(shares.notAfter, new Date()),
+      ),
+    )
     .orderBy(desc(shares.createdAt));
   const standing: ShareRow[] = [];
   if (!fallen.length) return { standing, fallen };
 
   const extended = await extendedShareIds(contentRow.id, reader);
-  const rights = await reader.select().from(policies).where(eq(policies.contentId, contentRow.id));
-  const recipients = await reader.select().from(contentRecipients).where(eq(contentRecipients.contentId, contentRow.id));
+  const rights = await reader
+    .select()
+    .from(policies)
+    .where(eq(policies.contentId, contentRow.id));
+  const recipients = await reader
+    .select()
+    .from(contentRecipients)
+    .where(eq(contentRecipients.contentId, contentRow.id));
 
   // Disabling someone ends what they passed on (threat model T-64).
   const active = new Set(
-    (await reader.select({ id: users.id }).from(users)
-      .where(and(inArray(users.id, fallen.map((s) => s.sharedBy)), eq(users.status, "active")))).map((u) => u.id),
+    (
+      await reader
+        .select({ id: users.id })
+        .from(users)
+        .where(
+          and(
+            inArray(
+              users.id,
+              fallen.map((s) => s.sharedBy),
+            ),
+            eq(users.status, "active"),
+          ),
+        )
+    ).map((u) => u.id),
   );
 
   /**
@@ -92,9 +124,14 @@ export async function liveShares(
     if (!active.has(s.sharedBy)) return false;
     if (s.sharedBy === contentRow.createdBy) return true;
     const right = rights.find((p) => p.tier === s.tier);
-    if (!(s.sourceRangeKind === "whole" ? right?.canShareWhole : right?.canShare)) return false;
+    if (
+      !(s.sourceRangeKind === "whole" ? right?.canShareWhole : right?.canShare)
+    )
+      return false;
     return (
-      recipients.some((r) => r.userId === s.sharedBy && r.allowedTiers.includes(s.tier)) ||
+      recipients.some(
+        (r) => r.userId === s.sharedBy && r.allowedTiers.includes(s.tier),
+      ) ||
       standing.some((held) => held.sharedTo === s.sharedBy && covers(held, s))
     );
   };
@@ -153,18 +190,26 @@ export async function getEffectiveAccess(
   const [recipientRow] = await reader
     .select()
     .from(contentRecipients)
-    .where(and(eq(contentRecipients.contentId, contentRow.id), eq(contentRecipients.userId, userId)))
+    .where(
+      and(
+        eq(contentRecipients.contentId, contentRow.id),
+        eq(contentRecipients.userId, userId),
+      ),
+    )
     .limit(1);
   if (recipientRow) {
     return {
       via: "recipient",
       allowedTiers: recipientRow.allowedTiers,
-      leaseTtlOverrideSeconds: recipientRow.leaseTtlOverrideSeconds ?? undefined,
+      leaseTtlOverrideSeconds:
+        recipientRow.leaseTtlOverrideSeconds ?? undefined,
     };
   }
 
   // With several shares to the same person, the newest that stands wins.
-  const shareRow = (await liveShares(contentRow, reader)).standing.find((s) => s.sharedTo === userId);
+  const shareRow = (await liveShares(contentRow, reader)).standing.find(
+    (s) => s.sharedTo === userId,
+  );
   if (shareRow) {
     return {
       via: "share",
@@ -172,7 +217,11 @@ export async function getEffectiveAccess(
       shareRange:
         shareRow.sourceRangeKind === "whole"
           ? { kind: "whole" }
-          : { kind: "range", startIndex: shareRow.sourceRangeStart!, endIndex: shareRow.sourceRangeEnd! },
+          : {
+              kind: "range",
+              startIndex: shareRow.sourceRangeStart!,
+              endIndex: shareRow.sourceRangeEnd!,
+            },
       shareNotAfter: shareRow.notAfter,
       shareId: shareRow.id,
     };

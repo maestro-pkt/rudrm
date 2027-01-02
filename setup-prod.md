@@ -23,30 +23,30 @@ More: [PKI for production](site/install/production-pki.md) and
 
 ### Files
 
-| # | What | Format | Needed |
-|---|---|---|---|
-| 1 | Root CA certificate, and every intermediate down to the CA that issues people's certificates | PEM | Always |
-| 2 | CRL of each CA that issues people's certificates | URL the server can fetch (DER or PEM) | Always |
-| 3 | TLS certificate and private key for the RUDRM server name, with the chain | PEM, key **without** a passphrase | Always |
-| 4 | TLS certificate and key for the admin tools (`logs.localhost`) | PEM, key without a passphrase | The front door won't start without the files. A copy of #3 works if you don't use this route |
-| 5 | The first administrator's certificate (certificate only, never the key) | PEM `.crt` | Always |
-| 6 | A client certificate for each person | in the person's certificate store | Always |
-| 7 | CA certificate(s) and CRL(s) that issue **machine** certificates | PEM `*.crt` and `*.crl` | Only to admit managed PCs without approval |
-| 8 | ML-DSA CA certificate, its CRL, and a certificate for the license-signing key | PEM | Only if your PKI provides the post-quantum part (see below) |
+| #   | What                                                                                         | Format                                | Needed                                                                                       |
+| --- | -------------------------------------------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------- |
+| 1   | Root CA certificate, and every intermediate down to the CA that issues people's certificates | PEM                                   | Always                                                                                       |
+| 2   | CRL of each CA that issues people's certificates                                             | URL the server can fetch (DER or PEM) | Always                                                                                       |
+| 3   | TLS certificate and private key for the RUDRM server name, with the chain                    | PEM, key **without** a passphrase     | Always                                                                                       |
+| 4   | TLS certificate and key for the admin tools (`logs.localhost`)                               | PEM, key without a passphrase         | The front door won't start without the files. A copy of #3 works if you don't use this route |
+| 5   | The first administrator's certificate (certificate only, never the key)                      | PEM `.crt`                            | Always                                                                                       |
+| 6   | A client certificate for each person                                                         | in the person's certificate store     | Always                                                                                       |
+| 7   | CA certificate(s) and CRL(s) that issue **machine** certificates                             | PEM `*.crt` and `*.crl`               | Only to admit managed PCs without approval                                                   |
+| 8   | ML-DSA CA certificate, its CRL, and a certificate for the license-signing key                | PEM                                   | Only if your PKI provides the post-quantum part (see below)                                  |
 
 RUDRM needs **no CA private key** from your PKI.
 
 ### Information
 
-| What | Example |
-|---|---|
-| Server name people will use | `drm.example.com` |
+| What                                                               | Example                                         |
+| ------------------------------------------------------------------ | ----------------------------------------------- |
+| Server name people will use                                        | `drm.example.com`                               |
 | CRL URL for each issuing CA, and how often a full CRL is published | `http://pki.example.com/crl/issuing.crl`, daily |
-| SHA-256 fingerprint of the root, to check the files you were sent | |
-| How the root reaches PCs and browsers | GPO, Intune, configuration management |
-| Administrator email addresses (must equal the certificate CN) | `admin@example.com` |
-| Who tells RUDRM's administrators about leavers and renewals | |
-| For machine certificates: the issuing CA's common name | `Example Device CA` |
+| SHA-256 fingerprint of the root, to check the files you were sent  |                                                 |
+| How the root reaches PCs and browsers                              | GPO, Intune, configuration management           |
+| Administrator email addresses (must equal the certificate CN)      | `admin@example.com`                             |
+| Who tells RUDRM's administrators about leavers and renewals        |                                                 |
+| For machine certificates: the issuing CA's common name             | `Example Device CA`                             |
 
 ### Certificate requirements
 
@@ -133,8 +133,13 @@ cp admin.crt trust/admins/admin.crt
 ```json
 {
   "generations": [
-    { "id": "corp", "role": "users", "state": "issuing",
-      "certificate": "issuers/corp.crt", "crl": "issuers/corp.crl" }
+    {
+      "id": "corp",
+      "role": "users",
+      "state": "issuing",
+      "certificate": "issuers/corp.crt",
+      "crl": "issuers/corp.crl"
+    }
   ]
 }
 ```
@@ -340,11 +345,11 @@ Then set `COMPOSE_FILE=docker-compose.yml,docker-compose.prod.yml` and
 
 ## Running it
 
-| When | Do |
-|---|---|
-| Someone joins | Issue a certificate in your PKI, then add the person and enroll the `.crt` |
-| Someone leaves | **Admin → People → Remove…** in RUDRM, and revoke at your CA |
-| A certificate renews | The person adds the new `.crt` under **My certificate** while the old one works; otherwise an administrator enrolls it |
-| A CA is replaced | Add it to `ca-bundle.pem`, `generations.json` and the CRL sync before it issues anything |
-| Server certificate renews | Replace `tls/server.crt` and `server.key` |
-| Always | Watch CRL expiry; back up `data/`, and the keys separately |
+| When                      | Do                                                                                                                     |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Someone joins             | Issue a certificate in your PKI, then add the person and enroll the `.crt`                                             |
+| Someone leaves            | **Admin → People → Remove…** in RUDRM, and revoke at your CA                                                           |
+| A certificate renews      | The person adds the new `.crt` under **My certificate** while the old one works; otherwise an administrator enrolls it |
+| A CA is replaced          | Add it to `ca-bundle.pem`, `generations.json` and the CRL sync before it issues anything                               |
+| Server certificate renews | Replace `tls/server.crt` and `server.key`                                                                              |
+| Always                    | Watch CRL expiry; back up `data/`, and the keys separately                                                             |

@@ -75,12 +75,17 @@ function relayToAgent(message) {
  */
 async function handleOpenViewer(message) {
   const contentId = String(message.contentId ?? "");
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(contentId)) {
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      contentId,
+    )
+  ) {
     throw new Error("contentId must be a UUID");
   }
   // No user: the agent opens the viewer as the person registered on this PC.
   const result = await relayToAgent({ type: "open-viewer", contentId });
-  if (!result.ok) throw new Error(result.error ?? "the protected viewer didn't open");
+  if (!result.ok)
+    throw new Error(result.error ?? "the protected viewer didn't open");
   return {};
 }
 
@@ -112,7 +117,9 @@ async function handleDeviceStatus() {
 let devServer;
 const devServerLoaded = fetch(chrome.runtime.getURL("test-server.json"))
   .then((r) => (r.ok ? r.json() : null))
-  .then((j) => { devServer = j?.server; })
+  .then((j) => {
+    devServer = j?.server;
+  })
   .catch(() => {});
 
 /**
@@ -152,16 +159,28 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       try {
         from = new URL(sender.url ?? "").origin;
       } catch {}
-      if (sender.id !== chrome.runtime.id || !configured || from !== configured) {
+      if (
+        sender.id !== chrome.runtime.id ||
+        !configured ||
+        from !== configured
+      ) {
         // Silent to the page, but say why here (edge://extensions > this extension > service worker).
-        console.warn("[rudrm] ignored a request from", from,
-          configured ? `(configured server is ${configured})` : "(no server is configured: browser policy for this extension has no \"server\" value)");
+        console.warn(
+          "[rudrm] ignored a request from",
+          from,
+          configured
+            ? `(configured server is ${configured})`
+            : '(no server is configured: browser policy for this extension has no "server" value)',
+        );
         sendResponse({ ignored: true });
         return;
       }
       switch (message?.type) {
         case "ping":
-          sendResponse({ ok: true, version: chrome.runtime.getManifest().version });
+          sendResponse({
+            ok: true,
+            version: chrome.runtime.getManifest().version,
+          });
           break;
         case "device-status":
           sendResponse({ ok: true, ...(await handleDeviceStatus()) });
@@ -170,7 +189,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           sendResponse({ ok: true, ...(await handleOpenViewer(message)) });
           break;
         default:
-          sendResponse({ ok: false, error: `unknown message type: ${message?.type}` });
+          sendResponse({
+            ok: false,
+            error: `unknown message type: ${message?.type}`,
+          });
       }
     } catch (err) {
       sendResponse({ ok: false, error: String(err?.message ?? err) });

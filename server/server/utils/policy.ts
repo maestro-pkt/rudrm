@@ -25,7 +25,11 @@ export function isTier(value: unknown): value is Tier {
 export type ClipApp = "word" | "ppt" | "outlook";
 
 /** The `policies` column that allows each app. */
-export const CLIP_FLAG = { word: "canClipWord", ppt: "canClipPpt", outlook: "canClipOutlook" } as const;
+export const CLIP_FLAG = {
+  word: "canClipWord",
+  ppt: "canClipPpt",
+  outlook: "canClipOutlook",
+} as const;
 
 /** An item's window and defaults: valid from `notBefore` to `notAfter`, default lease TTL, offline grace, and the tier superset. */
 export interface PolicyWindow {
@@ -44,18 +48,29 @@ export interface PolicyWindow {
  * @throws Error when dates are invalid/out of order, TTL outside 60-3600 s, grace negative, or tiers empty/invalid.
  */
 export function validatePolicyWindow(input: PolicyWindow): void {
-  if (!(input.notBefore instanceof Date) || Number.isNaN(input.notBefore.getTime())) {
+  if (
+    !(input.notBefore instanceof Date) ||
+    Number.isNaN(input.notBefore.getTime())
+  ) {
     throw new Error("notBefore must be a valid date");
   }
-  if (!(input.notAfter instanceof Date) || Number.isNaN(input.notAfter.getTime())) {
+  if (
+    !(input.notAfter instanceof Date) ||
+    Number.isNaN(input.notAfter.getTime())
+  ) {
     throw new Error("notAfter must be a valid date");
   }
   if (input.notAfter <= input.notBefore) {
     throw new Error("notAfter must be after notBefore");
   }
   // plan.md §3: leaseTtl default 10 min, range 1-60 min.
-  if (input.leaseTtlDefaultSeconds < 60 || input.leaseTtlDefaultSeconds > 3600) {
-    throw new Error("leaseTtlDefaultSeconds must be between 60 and 3600 (1-60 minutes)");
+  if (
+    input.leaseTtlDefaultSeconds < 60 ||
+    input.leaseTtlDefaultSeconds > 3600
+  ) {
+    throw new Error(
+      "leaseTtlDefaultSeconds must be between 60 and 3600 (1-60 minutes)",
+    );
   }
   if (input.maxOfflineGraceSeconds < 0) {
     throw new Error("maxOfflineGraceSeconds must be >= 0");
@@ -74,9 +89,15 @@ export function validatePolicyWindow(input: PolicyWindow): void {
  * @param label - names the grant in error messages (e.g. a recipient email).
  * @throws Error when `tiers` is empty, invalid, or outside the superset.
  */
-export function validateSubsetTiers(tiers: Tier[], itemAllowedTiers: Tier[], label: string): void {
+export function validateSubsetTiers(
+  tiers: Tier[],
+  itemAllowedTiers: Tier[],
+  label: string,
+): void {
   if (tiers.length === 0 || !tiers.every(isTier)) {
-    throw new Error(`${label}: allowedTiers must be a non-empty subset of [E, D]`);
+    throw new Error(
+      `${label}: allowedTiers must be a non-empty subset of [E, D]`,
+    );
   }
   for (const t of tiers) {
     if (!itemAllowedTiers.includes(t)) {
@@ -99,7 +120,9 @@ export function validateLeaseTtlOverride(
 ): number {
   if (seconds === undefined) return itemDefault;
   if (seconds < 60 || seconds > 3600) {
-    throw new Error("leaseTtlOverrideSeconds must be between 60 and 3600 (1-60 minutes)");
+    throw new Error(
+      "leaseTtlOverrideSeconds must be between 60 and 3600 (1-60 minutes)",
+    );
   }
   return seconds;
 }

@@ -30,15 +30,29 @@ window.addEventListener("message", (event) => {
   if (event.source !== window || event.origin !== location.origin) return;
   const d = event.data;
   if (!d || d.source !== "rudrm-page" || typeof d.id !== "string") return;
-  if (d.type !== "ping" && d.type !== "device-status" && d.type !== "open-viewer") return;
-  chrome.runtime.sendMessage({ type: d.type, contentId: d.contentId }, (reply) => {
-    if (chrome.runtime.lastError || !reply || reply.ignored) return;
-    window.postMessage(
-      {
-        source: "rudrm-extension", id: d.id, ok: reply.ok === true, error: reply.error, version: reply.version,
-        deviceReady: reply.deviceReady, deviceStatus: reply.deviceStatus, deviceTpm: reply.deviceTpm,
-      },
-      location.origin,
-    );
-  });
+  if (
+    d.type !== "ping" &&
+    d.type !== "device-status" &&
+    d.type !== "open-viewer"
+  )
+    return;
+  chrome.runtime.sendMessage(
+    { type: d.type, contentId: d.contentId },
+    (reply) => {
+      if (chrome.runtime.lastError || !reply || reply.ignored) return;
+      window.postMessage(
+        {
+          source: "rudrm-extension",
+          id: d.id,
+          ok: reply.ok === true,
+          error: reply.error,
+          version: reply.version,
+          deviceReady: reply.deviceReady,
+          deviceStatus: reply.deviceStatus,
+          deviceTpm: reply.deviceTpm,
+        },
+        location.origin,
+      );
+    },
+  );
 });

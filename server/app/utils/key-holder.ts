@@ -41,7 +41,9 @@ export interface LeaseResponse {
  * Called by: acceptLease() of both holders.
  */
 const leaseKeys = ({ segments, annotations: a }: LeaseResponse) =>
-  a ? [...segments, { segmentId: a.layerId, wrappedKey: a.wrappedKey }] : segments;
+  a
+    ? [...segments, { segmentId: a.layerId, wrappedKey: a.wrappedKey }]
+    : segments;
 
 /**
  * What the viewer page needs from whoever holds the keys. The page calls these in requestLease(),
@@ -50,7 +52,11 @@ const leaseKeys = ({ segments, annotations: a }: LeaseResponse) =>
 export interface KeyHolder {
   readonly kind: "worker" | "agent";
   /** A fresh ML-KEM key for the next lease, and, for Tier E, the device's proof over it. */
-  leaseRequest(licenseId: string, segmentIds: string[], previousLeaseId?: string): Promise<{ clientKemPub: MlKemJwk; deviceProof?: DeviceProof }>;
+  leaseRequest(
+    licenseId: string,
+    segmentIds: string[],
+    previousLeaseId?: string,
+  ): Promise<{ clientKemPub: MlKemJwk; deviceProof?: DeviceProof }>;
   /** Unwrap the segment keys of the lease the server granted. */
   acceptLease(lease: LeaseResponse): Promise<void>;
   /** Decrypt one stored blob (iv || tag || ciphertext) with that segment's key. */
@@ -95,11 +101,19 @@ export function workerKeyHolder(worker: Worker): KeyHolder {
    * @param timeoutMs - give up with null after this; null waits for ever
    * @param post - sends the request, once the listener is in place
    */
-  const plaintextOf = (segmentId: string, timeoutMs: number | null, post: () => void) =>
+  const plaintextOf = (
+    segmentId: string,
+    timeoutMs: number | null,
+    post: () => void,
+  ) =>
     new Promise<Uint8Array | null>((resolve) => {
       /** Take this segment's plaintext; other segments may be under way. */
       const handler = (e: MessageEvent) => {
-        if (e.data?.type === "segment-plaintext" && e.data.segmentId === segmentId) done(new Uint8Array(e.data.plaintext));
+        if (
+          e.data?.type === "segment-plaintext" &&
+          e.data.segmentId === segmentId
+        )
+          done(new Uint8Array(e.data.plaintext));
       };
       /** Stop listening and answer. */
       const done = (value: Uint8Array | null) => {
@@ -107,7 +121,10 @@ export function workerKeyHolder(worker: Worker): KeyHolder {
         worker.removeEventListener("message", handler);
         resolve(value);
       };
-      const timer = timeoutMs === null ? undefined : setTimeout(() => done(null), timeoutMs);
+      const timer =
+        timeoutMs === null
+          ? undefined
+          : setTimeout(() => done(null), timeoutMs);
       worker.addEventListener("message", handler);
       post();
     });
@@ -125,7 +142,10 @@ export function workerKeyHolder(worker: Worker): KeyHolder {
         type: "lease-ready",
         leaseId: lease.leaseId,
         kemCiphertextB64: lease.kemCiphertext,
-        segments: leaseKeys(lease).map((s) => ({ segmentId: s.segmentId, wrappedKeyB64: s.wrappedKey })),
+        segments: leaseKeys(lease).map((s) => ({
+          segmentId: s.segmentId,
+          wrappedKeyB64: s.wrappedKey,
+        })),
       });
       await ack;
     },
@@ -134,16 +154,25 @@ export function workerKeyHolder(worker: Worker): KeyHolder {
       // `blob` may be a view on a larger buffer.
       const ciphertext = blob.slice().buffer;
       return (await plaintextOf(segmentId, null, () =>
-        worker.postMessage({ type: "decrypt-segment", segmentId, kind: "", ciphertext }, [ciphertext]),
+        worker.postMessage(
+          { type: "decrypt-segment", segmentId, kind: "", ciphertext },
+          [ciphertext],
+        ),
       ))!;
     },
     // The Worker says nothing when it has no copy, so no answer in 500 ms means none.
-    cached: (segmentId) => plaintextOf(segmentId, 500, () => worker.postMessage({ type: "get-cached", segmentId })),
+    cached: (segmentId) =>
+      plaintextOf(segmentId, 500, () =>
+        worker.postMessage({ type: "get-cached", segmentId }),
+      ),
     async wipe() {
       const ack = waitForMessage(worker, "wipe-ack");
       worker.postMessage({ type: "wipe" });
       // Terminate after the ack, or regardless after a moment.
-      await Promise.race([ack, new Promise((resolve) => setTimeout(resolve, 500))]);
+      await Promise.race([
+        ack,
+        new Promise((resolve) => setTimeout(resolve, 500)),
+      ]);
       worker.terminate();
     },
   };
@@ -157,7 +186,8 @@ export function workerKeyHolder(worker: Worker): KeyHolder {
  */
 function toBase64(bytes: Uint8Array): string {
   let bin = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(bin);
 }
 
@@ -172,16 +202,32 @@ export function agentKeyHolder(): KeyHolder {
   return {
     kind: "agent",
     async leaseRequest(licenseId, segmentIds, previousLeaseId) {
-      const r = await agentBridge("tier-e-lease-key", { licenseId, segmentIds, previousLeaseId });
-      return { clientKemPub: r.clientKemPub as MlKemJwk, deviceProof: r.deviceProof as DeviceProof };
+      const r = await agentBridge("tier-e-lease-key", {
+        licenseId,
+        segmentIds,
+        previousLeaseId,
+      });
+      return {
+        clientKemPub: r.clientKemPub as MlKemJwk,
+        deviceProof: r.deviceProof as DeviceProof,
+      };
     },
     async acceptLease(lease) {
       const { leaseId, kemCiphertext } = lease;
-      await agentBridge("tier-e-unwrap", { leaseId, kemCiphertext, segments: leaseKeys(lease) });
+      await agentBridge("tier-e-unwrap", {
+        leaseId,
+        kemCiphertext,
+        segments: leaseKeys(lease),
+      });
     },
     async decrypt(segmentId, blob) {
-      const r = await agentBridge("decrypt", { segmentId, blob: toBase64(blob) });
-      const bytes = Uint8Array.from(atob(String(r.plaintext)), (c) => c.charCodeAt(0));
+      const r = await agentBridge("decrypt", {
+        segmentId,
+        blob: toBase64(blob),
+      });
+      const bytes = Uint8Array.from(atob(String(r.plaintext)), (c) =>
+        c.charCodeAt(0),
+      );
       // A wipe may have come while the agent was answering.
       if (!wiped) plaintext.set(segmentId, bytes);
       return bytes;

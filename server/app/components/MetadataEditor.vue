@@ -18,33 +18,72 @@ const MAX = 50;
  * Append a blank tag/value row, up to {@link MAX}.
  * Called by: Vue, on click of Add.
  */
-function add() { if (rows.value.length < MAX) rows.value.push({ tag: "", value: "" }); }
+function add() {
+  if (rows.value.length < MAX) rows.value.push({ tag: "", value: "" });
+}
 /**
  * Remove the row at index `i` from the bound array.
  * Called by: Vue, on click of a row's trash button.
  * @param i - the row's index
  */
-function remove(i: number) { rows.value.splice(i, 1); }
+function remove(i: number) {
+  rows.value.splice(i, 1);
+}
 </script>
 
 <template>
   <Accordion>
     <AccordionPanel value="metadata">
-      <AccordionHeader>Metadata{{ rows.length ? ` (${rows.length})` : "" }}</AccordionHeader>
+      <AccordionHeader
+        >Metadata{{ rows.length ? ` (${rows.length})` : "" }}</AccordionHeader
+      >
       <AccordionContent>
-        <p class="pq-muted small">Optional tag and value notes, such as Author or Reference. Everyone who can open the item sees them.</p>
+        <p class="pq-muted small">
+          Optional tag and value notes, such as Author or Reference. Everyone
+          who can open the item sees them.
+        </p>
         <div v-for="(r, i) in rows" :key="i" class="meta-row">
-          <InputText v-model="r.tag" maxlength="100" placeholder="Tag" :aria-label="`Tag ${i + 1}`" />
-          <InputText v-model="r.value" maxlength="1000" placeholder="Value" :aria-label="`Value ${i + 1}`" />
-          <Button icon="pi pi-times" severity="secondary" text :aria-label="`Remove ${i + 1}`" @click="remove(i)" />
+          <InputText
+            v-model="r.tag"
+            maxlength="100"
+            placeholder="Tag"
+            :aria-label="`Tag ${i + 1}`"
+          />
+          <InputText
+            v-model="r.value"
+            maxlength="1000"
+            placeholder="Value"
+            :aria-label="`Value ${i + 1}`"
+          />
+          <Button
+            icon="pi pi-times"
+            severity="secondary"
+            text
+            :aria-label="`Remove ${i + 1}`"
+            @click="remove(i)"
+          />
         </div>
-        <Button label="Add" icon="pi pi-plus" size="small" severity="secondary" :disabled="rows.length >= MAX" @click="add" />
+        <Button
+          label="Add"
+          icon="pi pi-plus"
+          size="small"
+          severity="secondary"
+          :disabled="rows.length >= MAX"
+          @click="add"
+        />
       </AccordionContent>
     </AccordionPanel>
   </Accordion>
 </template>
 
 <style scoped>
-.small { font-size: 0.85rem; }
-.meta-row { display: grid; grid-template-columns: 1fr 2fr auto; gap: 0.5rem; margin-bottom: 0.5rem; }
+.small {
+  font-size: 0.85rem;
+}
+.meta-row {
+  display: grid;
+  grid-template-columns: 1fr 2fr auto;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
 </style>

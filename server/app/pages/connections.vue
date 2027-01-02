@@ -7,8 +7,13 @@
 import { SCOPES, type Scope } from "../../shared/oauth";
 
 type Connection = {
-  id: string; service: string; serviceStatus: string; scopes: Scope[];
-  createdAt: string; expiresAt: string; lastUsedAt: string;
+  id: string;
+  service: string;
+  serviceStatus: string;
+  scopes: Scope[];
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt: string;
 };
 
 const confirm = useConfirm();
@@ -49,21 +54,35 @@ function withdraw(c: Connection) {
 <template>
   <main class="pq-page">
     <h1>Connected services</h1>
-    <p class="pq-lede">Outside services you have let act for you. None of them can open your content or release an item.</p>
+    <p class="pq-lede">
+      Outside services you have let act for you. None of them can open your
+      content or release an item.
+    </p>
     <p v-if="error" class="pq-error" role="alert">{{ error }}</p>
-    <p v-if="loaded && !rows.length" class="pq-muted">No services are connected.</p>
+    <p v-if="loaded && !rows.length" class="pq-muted">
+      No services are connected.
+    </p>
     <ul class="connections" aria-label="Connected services">
       <li v-for="c in rows" :key="c.id">
         <div class="head">
           <h2>{{ c.service }}</h2>
-          <Button label="Withdraw" text severity="danger" :aria-label="`Withdraw ${c.service}`" @click="withdraw(c)" />
+          <Button
+            label="Withdraw"
+            text
+            severity="danger"
+            :aria-label="`Withdraw ${c.service}`"
+            @click="withdraw(c)"
+          />
         </div>
         <p v-if="c.serviceStatus !== 'active'">Disabled by an administrator.</p>
         <ul>
           <li v-for="s in c.scopes" :key="s">{{ SCOPES[s] }}</li>
         </ul>
         <ClientOnly>
-          <p class="pq-muted">Last used {{ fmtDate(c.lastUsedAt) }}. Ends {{ fmtDate(c.expiresAt) }}.</p>
+          <p class="pq-muted">
+            Last used {{ fmtDate(c.lastUsedAt) }}. Ends
+            {{ fmtDate(c.expiresAt) }}.
+          </p>
         </ClientOnly>
       </li>
     </ul>
@@ -71,8 +90,21 @@ function withdraw(c: Connection) {
 </template>
 
 <style scoped>
-.connections { list-style: none; padding: 0; }
-.connections > li { padding: 0.5rem 0; }
-.head { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
-.head h2 { margin: 0; font-size: 1.1rem; }
+.connections {
+  list-style: none;
+  padding: 0;
+}
+.connections > li {
+  padding: 0.5rem 0;
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.head h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
 </style>

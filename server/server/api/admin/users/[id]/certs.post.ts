@@ -29,26 +29,52 @@ export default defineEventHandler(async (event) => {
   const id = assertUuid(getRouterParam(event, "id"), "id");
   const body = (await readBody<{ certificate?: unknown }>(event)) ?? {};
   const unknown = Object.keys(body).filter((k) => k !== "certificate");
-  if (unknown.length) throw createError({ statusCode: 400, statusMessage: `unknown field(s): ${unknown.join(", ")}` });
+  if (unknown.length)
+    throw createError({
+      statusCode: 400,
+      statusMessage: `unknown field(s): ${unknown.join(", ")}`,
+    });
 
-  if (!/^[0-9a-f-]{36}$/i.test(id)) throw createError({ statusCode: 404, statusMessage: "not found" });
+  if (!/^[0-9a-f-]{36}$/i.test(id))
+    throw createError({ statusCode: 404, statusMessage: "not found" });
   const [user] = await db.select().from(users).where(eq(users.id, id)).limit(1);
   if (!user) throw createError({ statusCode: 404, statusMessage: "not found" });
   if (user.status !== "active") {
-    throw createError({ statusCode: 409, statusMessage: `${user.email} is disabled; enable them before enrolling a certificate` });
+    throw createError({
+      statusCode: 409,
+      statusMessage: `${user.email} is disabled; enable them before enrolling a certificate`,
+    });
   }
 
-  const check = await checkUserCertificate(body.certificate as string, user.email);
-  if (!check.ok) throw createError({ statusCode: check.status, statusMessage: check.reason });
+  const check = await checkUserCertificate(
+    body.certificate as string,
+    user.email,
+  );
+  if (!check.ok)
+    throw createError({
+      statusCode: check.status,
+      statusMessage: check.reason,
+    });
 
   await db.transaction(async (tx) => {
-    await tx.insert(certs).values({ ownerType: "user", ownerId: user.id, hierarchy: "classical", ...check.info });
-    await appendAudit("user.cert_enrolled", caller.userId, null, {
-      userId: user.id,
-      fingerprint: check.info.fingerprintSha256,
-      serial: check.info.serialNumber,
-      notAfter: check.info.notAfter.toISOString(),
-    }, tx);
+    await tx.insert(certs).values({
+      ownerType: "user",
+      ownerId: user.id,
+      hierarchy: "classical",
+      ...check.info,
+    });
+    await appendAudit(
+      "user.cert_enrolled",
+      caller.userId,
+      null,
+      {
+        userId: user.id,
+        fingerprint: check.info.fingerprintSha256,
+        serial: check.info.serialNumber,
+        notAfter: check.info.notAfter.toISOString(),
+      },
+      tx,
+    );
   });
   return {
     userId: user.id,

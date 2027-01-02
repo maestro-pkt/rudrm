@@ -19,17 +19,37 @@ export default defineEventHandler(async (event) => {
   const body = (await readBody<Record<string, unknown>>(event)) ?? {};
   const status = body.status;
   if (status !== undefined && status !== "active" && status !== "disabled") {
-    throw createError({ statusCode: 400, statusMessage: "status must be 'active' or 'disabled'" });
+    throw createError({
+      statusCode: 400,
+      statusMessage: "status must be 'active' or 'disabled'",
+    });
   }
-  const changes = { ...serviceInput(body, false), ...(status ? { status: status as "active" | "disabled" } : {}) };
-  if (!Object.keys(changes).length) throw createError({ statusCode: 400, statusMessage: "nothing to change" });
+  const changes = {
+    ...serviceInput(body, false),
+    ...(status ? { status: status as "active" | "disabled" } : {}),
+  };
+  if (!Object.keys(changes).length)
+    throw createError({ statusCode: 400, statusMessage: "nothing to change" });
   return db.transaction(async (tx) => {
-    const [row] = await tx.update(services).set(changes).where(eq(services.id, id)).returning();
-    if (!row) throw createError({ statusCode: 404, statusMessage: "not found" });
-    if (status === "disabled") await endGrants(tx, { serviceId: id }, caller.userId, "service disabled");
-    await appendAudit(status === "disabled" ? "service.disabled" : "service.updated", caller.userId, null, {
-      serviceId: id, changed: Object.keys(changes),
-    }, tx);
+    const [row] = await tx
+      .update(services)
+      .set(changes)
+      .where(eq(services.id, id))
+      .returning();
+    if (!row)
+      throw createError({ statusCode: 404, statusMessage: "not found" });
+    if (status === "disabled")
+      await endGrants(tx, { serviceId: id }, caller.userId, "service disabled");
+    await appendAudit(
+      status === "disabled" ? "service.disabled" : "service.updated",
+      caller.userId,
+      null,
+      {
+        serviceId: id,
+        changed: Object.keys(changes),
+      },
+      tx,
+    );
     return row;
   });
 });

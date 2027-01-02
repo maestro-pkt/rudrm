@@ -11,15 +11,34 @@ import { serviceInput } from "../../../utils/service-input";
 
 export default defineEventHandler(async (event) => {
   const caller = await requireAdmin(event);
-  const input = serviceInput((await readBody<Record<string, unknown>>(event)) ?? {}, true);
+  const input = serviceInput(
+    (await readBody<Record<string, unknown>>(event)) ?? {},
+    true,
+  );
   return db.transaction(async (tx) => {
-    const [row] = await tx.insert(services).values({
-      name: input.name!, description: input.description, contact: input.contact,
-      redirectUris: input.redirectUris!, allowedScopes: input.allowedScopes!, createdBy: caller.userId,
-    }).returning();
-    await appendAudit("service.registered", caller.userId, null, {
-      serviceId: row!.id, name: row!.name, redirectUris: row!.redirectUris, scopes: row!.allowedScopes,
-    }, tx);
+    const [row] = await tx
+      .insert(services)
+      .values({
+        name: input.name!,
+        description: input.description,
+        contact: input.contact,
+        redirectUris: input.redirectUris!,
+        allowedScopes: input.allowedScopes!,
+        createdBy: caller.userId,
+      })
+      .returning();
+    await appendAudit(
+      "service.registered",
+      caller.userId,
+      null,
+      {
+        serviceId: row!.id,
+        name: row!.name,
+        redirectUris: row!.redirectUris,
+        scopes: row!.allowedScopes,
+      },
+      tx,
+    );
     return row!;
   });
 });

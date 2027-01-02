@@ -10,15 +10,15 @@
 
 ## At a Glance
 
-| Item | Observed |
-|---|---|
-| ACS (ebooks) | Exists (page describes ACS 6.5). Support and feature development transferred to Wipro Engineering, July 2025 |
-| Acrobat security | Exists in Acrobat; plans from US$14.99/user/month |
-| LiveCycle Rights Management | End of core support 2018-03-31, extended 2020-03-31 per Adobe lifecycle table (via search summary) |
-| AEM Document Security (Office extension) | Installer page updated 2025-06-23, no status or deprecation notice on the page |
-| Post-quantum claim | Not observed on pages checked |
-| Self-hosting | ACS and LiveCycle/AEM were server products run by the customer or reseller; current ACS is distributed via Wipro's site |
-| Reviews | G2 Acrobat ~4.5 (snippet); nothing for ACS |
+| Item                                     | Observed                                                                                                                |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| ACS (ebooks)                             | Exists (page describes ACS 6.5). Support and feature development transferred to Wipro Engineering, July 2025            |
+| Acrobat security                         | Exists in Acrobat; plans from US$14.99/user/month                                                                       |
+| LiveCycle Rights Management              | End of core support 2018-03-31, extended 2020-03-31 per Adobe lifecycle table (via search summary)                      |
+| AEM Document Security (Office extension) | Installer page updated 2025-06-23, no status or deprecation notice on the page                                          |
+| Post-quantum claim                       | Not observed on pages checked                                                                                           |
+| Self-hosting                             | ACS and LiveCycle/AEM were server products run by the customer or reseller; current ACS is distributed via Wipro's site |
+| Reviews                                  | G2 Acrobat ~4.5 (snippet); nothing for ACS                                                                              |
 
 ## Positioning & Messaging
 
@@ -29,25 +29,28 @@
 ## Product & Features
 
 **1. Adobe Content Server / Adobe Digital Editions / RMSDK (ebook DRM)**
+
 - Observed: PDF, EPUB, EPUB3; time-limited lending; cross-device fulfillment; resource-level DRM (RMSDK 10+). Wipro Engineering - Connected Services (formerly HARMAN Digital) took over platform support and development in July 2025; support via ByteBooks (dtsbytebooks.com). Resellers: Datalogics, Webqem, Bluefire, PDI. An older FAQ (pre-2025) says Adobe had no plans to discontinue ACS 4.x; it predates the transition. Status of ACS4 specifically: the current page does not mention ACS4 (it describes 6.5). Not discontinued as a product; discontinued as an Adobe-run one.
 - Post-open controls: lending expiry; copy/print/screenshot not observed on the page checked. Browser viewing without install: not observed (requires Digital Editions or an RMSDK reader).
 
 **2. Acrobat PDF security**
+
 - Observed: password security (and removal needs the permissions password in Acrobat Pro) and certificate encryption pages exist. Details of cipher and restriction behavior not confirmed this run (403).
 - Inferred, general knowledge not verified here: the file is encrypted once, restrictions are enforced by the reader, and there is no server to revoke or expire access. Do not quote this as an Adobe claim.
 
 **3. LiveCycle Rights Management ES / AEM Document Security**
+
 - Observed: Adobe lifecycle table (via search summary) lists the AEM document security add-on powered by LiveCycle 11.x.x: end of core support 2018-03-31, end of extended support 2020-03-31. An Adobe employee in a community thread says ES2 is end of life and points to AEM Forms Document Security. The Office extension page (updated 2025-06-23) still offers installers for Office 2016/2019/365 on Windows 10/11 and supports LiveCycle Rights Management ES2+ and the AEM 6.0 Forms add-on, with no deprecation notice. A 2014 competitor blog (FileOpen) says Adobe announced in 2011 it would stop selling LiveCycle; secondary source.
 - Not verified: whether any version is currently sold.
 
 ## Pricing
 
-| Item | Observed | Source |
-|---|---|---|
+| Item                                         | Observed                                                                                        | Source                    |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------- |
 | Acrobat Standard / Pro / Studio, individuals | US$14.99 / 19.99 / 24.99 per month, annual billed monthly (monthly plans 24.99 / 29.99 / 34.99) | adobe.com/acrobat/pricing |
-| Acrobat for teams | US$16.99 / 23.99 / 29.99 per license per month | same |
-| Content Server | Not public; buy through a reseller | ACS page |
-| AEM Document Security | Not public | not observed |
+| Acrobat for teams                            | US$16.99 / 23.99 / 29.99 per license per month                                                  | same                      |
+| Content Server                               | Not public; buy through a reseller                                                              | ACS page                  |
+| AEM Document Security                        | Not public                                                                                      | not observed              |
 
 Which Acrobat tier includes security features: not checked.
 
@@ -62,10 +65,12 @@ Traffic, keywords, backlinks: unavailable (no SEO data source connected). Conten
 ## Strengths & Weaknesses
 
 **Strengths**
+
 - Ubiquitous PDF reader and format; password and certificate security available to anyone with Acrobat (pricing page, helpx search results).
 - ACS is a mature ebook DRM with lending models and resellers (ACS page).
 
 **Weaknesses**
+
 - Enterprise rights-management line is past Adobe's support dates (lifecycle table via search summary).
 - ACS ownership moved to a third party; the page directs support elsewhere (ACS page).
 - No post-quantum statement observed.

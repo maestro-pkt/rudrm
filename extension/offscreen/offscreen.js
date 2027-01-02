@@ -48,7 +48,13 @@ function toSubtleGcmInput(blob) {
  * @throws {DOMException} OperationError when the tag doesn't match (wrong key or altered data).
  */
 async function decryptSegment(dekRawBytes, ciphertextBlob) {
-  const key = await crypto.subtle.importKey("raw", dekRawBytes, "AES-GCM", false, ["decrypt"]);
+  const key = await crypto.subtle.importKey(
+    "raw",
+    dekRawBytes,
+    "AES-GCM",
+    false,
+    ["decrypt"],
+  );
   const { iv, data } = toSubtleGcmInput(new Uint8Array(ciphertextBlob));
   return crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, data);
 }
@@ -62,6 +68,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type !== "decrypt-segment") return false;
   decryptSegment(message.dek, message.ciphertext)
     .then((plaintext) => sendResponse({ ok: true, plaintext }))
-    .catch((err) => sendResponse({ ok: false, error: String(err?.message ?? err) }));
+    .catch((err) =>
+      sendResponse({ ok: false, error: String(err?.message ?? err) }),
+    );
   return true;
 });

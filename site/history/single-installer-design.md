@@ -19,11 +19,11 @@ the build: the person installing supplies the address.
 
 The choices nest, matching what each use needs:
 
-| Feature | Choice | What it installs | Use it gives |
-|---|---|---|---|
-| `TierD` | A: view in Chrome/Edge | Settings (`Server`, `CaBundle`), the CA bundle copied to `C:\ProgramData\RUDRM`, optionally the RUDRM root CA trusted machine-wide | View Tier D content in a browser |
-| `Office` | B: + Word/PowerPoint | `rudrm-agent.exe`, the sign-in `pipe-server`, the `RudrmDevice` service (enrolls itself), both VSTO add-ins | Clip into Office |
-| `TierE` | C: + protected viewer | The native-messaging host registration, the browser extension (force-installed by policy), the `rudrm://` link handler | Open Tier E content from the browser in the protected viewer |
+| Feature  | Choice                 | What it installs                                                                                                                   | Use it gives                                                 |
+| -------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `TierD`  | A: view in Chrome/Edge | Settings (`Server`, `CaBundle`), the CA bundle copied to `C:\ProgramData\RUDRM`, optionally the RUDRM root CA trusted machine-wide | View Tier D content in a browser                             |
+| `Office` | B: + Word/PowerPoint   | `rudrm-agent.exe`, the sign-in `pipe-server`, the `RudrmDevice` service (enrolls itself), both VSTO add-ins                        | Clip into Office                                             |
+| `TierE`  | C: + protected viewer  | The native-messaging host registration, the browser extension (force-installed by policy), the `rudrm://` link handler             | Open Tier E content from the browser in the protected viewer |
 
 `Office` requires `TierD`; `TierE` requires `Office` (the protected viewer is the agent, and
 Tier E needs the enrolled device). `ADDLOCAL=TierD`, `ADDLOCAL=TierD,Office` or
@@ -163,7 +163,7 @@ Marked as my calls so they can be checked.
   `server` from the same `SERVER`. The extension's value only decides which web page may talk to
   it; the agent always opens content on **its own** configured server, whatever it is asked.
   If IT sets them differently the viewer simply won't open from that page.
-- **Existing browser policy.** The installer only ever *adds* its own list entry (high slot
+- **Existing browser policy.** The installer only ever _adds_ its own list entry (high slot
   number) and its own values, never edits or deletes another; uninstall removes only those.
   `WRITEBROWSERPOLICY=1` stays the default, and the documentation says that fleets which manage
   Chrome/Edge policy centrally should set it to 0 (the GPO purge above).

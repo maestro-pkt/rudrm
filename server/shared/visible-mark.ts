@@ -7,15 +7,26 @@
 
 /** International Morse: every digit is five symbols. */
 export const MORSE_DIGITS: Record<string, string> = {
-  "0": "-----", "1": ".----", "2": "..---", "3": "...--", "4": "....-",
-  "5": ".....", "6": "-....", "7": "--...", "8": "---..", "9": "----.",
+  "0": "-----",
+  "1": ".----",
+  "2": "..---",
+  "3": "...--",
+  "4": "....-",
+  "5": ".....",
+  "6": "-....",
+  "7": "--...",
+  "8": "---..",
+  "9": "----.",
 };
 
 /** Morse timing in units: dot 1, dash 3, gap inside a digit 1, between digits 3, between repeats 7. */
 export const MORSE_GAP = { symbol: 1, digit: 3, repeat: 7 };
 
 /** Marks of a string of digits as [start, length] in units, and the units until it repeats. */
-export function morseMarks(digits: string): { marks: [number, number][]; units: number } {
+export function morseMarks(digits: string): {
+  marks: [number, number][];
+  units: number;
+} {
   const marks: [number, number][] = [];
   let x = 0;
   const all = [...digits].filter((d) => MORSE_DIGITS[d]);

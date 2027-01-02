@@ -28,7 +28,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { timed } from "./metrics.ts";
 import { kmipConfigured, kmipDecrypt, kmipEncrypt } from "./kmip.ts";
-import { checkKeyName, openbaoConfigured, openbaoDecrypt, openbaoEncrypt } from "./openbao.ts";
+import {
+  checkKeyName,
+  openbaoConfigured,
+  openbaoDecrypt,
+  openbaoEncrypt,
+} from "./openbao.ts";
 
 /** The KMS backends this module can dispatch to. */
 export const KMS_PROVIDERS = ["file", "kmip", "openbao"] as const;
@@ -45,7 +50,9 @@ export type KmsProvider = (typeof KMS_PROVIDERS)[number];
 export function parseProvider(value: string, envName: string): KmsProvider {
   const p = value.trim().toLowerCase();
   if (!(KMS_PROVIDERS as readonly string[]).includes(p)) {
-    throw new Error(`${envName} must be one of ${KMS_PROVIDERS.join(", ")}, not "${p}"`);
+    throw new Error(
+      `${envName} must be one of ${KMS_PROVIDERS.join(", ")}, not "${p}"`,
+    );
   }
   return p as KmsProvider;
 }
@@ -59,7 +66,8 @@ export function kmsProvider(): KmsProvider {
   return parseProvider(process.env.KMS_PROVIDER || "file", "KMS_PROVIDER");
 }
 
-const KEK_PATH = process.env.KMS_KEK_PATH ?? join(process.cwd(), ".kms", "kek.bin");
+const KEK_PATH =
+  process.env.KMS_KEK_PATH ?? join(process.cwd(), ".kms", "kek.bin");
 
 let cachedKek: Buffer | undefined;
 /**
@@ -76,7 +84,10 @@ function fileKek(create: boolean): Buffer {
   } else {
     // Only the file provider may create a KEK. Under kmip, a missing file KEK
     // means legacy content can't be opened here; say so instead of inventing a key.
-    if (!create) throw new Error("this DEK is wrapped under the file KEK, which this server doesn't have (KMS_KEK_PATH)");
+    if (!create)
+      throw new Error(
+        "this DEK is wrapped under the file KEK, which this server doesn't have (KMS_KEK_PATH)",
+      );
     cachedKek = randomBytes(32);
     mkdirSync(dirname(KEK_PATH), { recursive: true });
     writeFileSync(KEK_PATH, cachedKek, { mode: 0o600 });
@@ -91,7 +102,10 @@ function fileKek(create: boolean): Buffer {
  */
 function kmipKekId(): string {
   const id = process.env.KMIP_KEK_ID || "rudrm-kek";
-  if (!/^[A-Za-z0-9._-]+$/.test(id)) throw new Error("KMIP_KEK_ID may hold only letters, digits, '.', '_' and '-'");
+  if (!/^[A-Za-z0-9._-]+$/.test(id))
+    throw new Error(
+      "KMIP_KEK_ID may hold only letters, digits, '.', '_' and '-'",
+    );
   return id;
 }
 
@@ -103,7 +117,9 @@ function wrapFile(dek: Buffer): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", fileKek(true), iv);
   const ciphertext = Buffer.concat([cipher.update(dek), cipher.final()]);
-  return Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString("base64");
+  return Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString(
+    "base64",
+  );
 }
 
 /**
@@ -112,7 +128,12 @@ function wrapFile(dek: Buffer): string {
  */
 function unwrapFile(wrapped: string): Buffer {
   const buf = Buffer.from(wrapped, "base64");
-  const decipher = createDecipheriv("aes-256-gcm", fileKek(kmsProvider() === "file"), buf.subarray(0, 12), { authTagLength: 16 });
+  const decipher = createDecipheriv(
+    "aes-256-gcm",
+    fileKek(kmsProvider() === "file"),
+    buf.subarray(0, 12),
+    { authTagLength: 16 },
+  );
   decipher.setAuthTag(buf.subarray(12, 28));
   return Buffer.concat([decipher.update(buf.subarray(28)), decipher.final()]);
 }
@@ -124,7 +145,8 @@ function unwrapFile(wrapped: string): Buffer {
 async function wrapKmip(dek: Buffer): Promise<string> {
   const keyId = kmipKekId();
   const { iv, tag, ciphertext } = await kmipEncrypt(keyId, dek);
-  if (iv.length !== 12 || tag.length !== 16) throw new Error("KMIP Encrypt returned an unexpected IV or tag size");
+  if (iv.length !== 12 || tag.length !== 16)
+    throw new Error("KMIP Encrypt returned an unexpected IV or tag size");
   return `kmip:${keyId}:${Buffer.concat([iv, tag, ciphertext]).toString("base64")}`;
 }
 
@@ -135,9 +157,17 @@ async function wrapKmip(dek: Buffer): Promise<string> {
 async function unwrapKmip(wrapped: string): Promise<Buffer> {
   const m = /^kmip:([A-Za-z0-9._-]+):([A-Za-z0-9+/=]+)$/.exec(wrapped);
   if (!m) throw new Error("malformed kmip-wrapped DEK");
-  if (!kmipConfigured()) throw new Error("this DEK is wrapped by a KMIP server, and KMIP_URL isn't set");
+  if (!kmipConfigured())
+    throw new Error(
+      "this DEK is wrapped by a KMIP server, and KMIP_URL isn't set",
+    );
   const buf = Buffer.from(m[2], "base64");
-  return kmipDecrypt(m[1], buf.subarray(0, 12), buf.subarray(12, 28), buf.subarray(28));
+  return kmipDecrypt(
+    m[1],
+    buf.subarray(0, 12),
+    buf.subarray(12, 28),
+    buf.subarray(28),
+  );
 }
 
 /**
@@ -145,7 +175,10 @@ async function unwrapKmip(wrapped: string): Promise<Buffer> {
  * Called by: wrapKeyUntimed().
  */
 async function wrapOpenbao(dek: Buffer): Promise<string> {
-  const key = checkKeyName(process.env.OPENBAO_KEK_KEY || "rudrm-kek", "OPENBAO_KEK_KEY");
+  const key = checkKeyName(
+    process.env.OPENBAO_KEK_KEY || "rudrm-kek",
+    "OPENBAO_KEK_KEY",
+  );
   return `openbao:${key}:${await openbaoEncrypt(key, dek)}`;
 }
 
@@ -154,9 +187,14 @@ async function wrapOpenbao(dek: Buffer): Promise<string> {
  * Called by: unwrapKeyUntimed().
  */
 async function unwrapOpenbao(wrapped: string): Promise<Buffer> {
-  const m = /^openbao:([A-Za-z0-9._-]+):(vault:v\d+:[A-Za-z0-9+/=]+)$/.exec(wrapped);
+  const m = /^openbao:([A-Za-z0-9._-]+):(vault:v\d+:[A-Za-z0-9+/=]+)$/.exec(
+    wrapped,
+  );
   if (!m) throw new Error("malformed openbao-wrapped DEK");
-  if (!openbaoConfigured()) throw new Error("this DEK is wrapped by OpenBao, and OPENBAO_ADDR isn't set");
+  if (!openbaoConfigured())
+    throw new Error(
+      "this DEK is wrapped by OpenBao, and OPENBAO_ADDR isn't set",
+    );
   return openbaoDecrypt(m[1], m[2]);
 }
 
@@ -177,7 +215,11 @@ export function wrappedWith(wrapped: string): KmsProvider {
  */
 async function wrapKeyUntimed(dek: Buffer): Promise<string> {
   const p = kmsProvider();
-  return p === "kmip" ? wrapKmip(dek) : p === "openbao" ? wrapOpenbao(dek) : wrapFile(dek);
+  return p === "kmip"
+    ? wrapKmip(dek)
+    : p === "openbao"
+      ? wrapOpenbao(dek)
+      : wrapFile(dek);
 }
 
 /**
@@ -186,7 +228,11 @@ async function wrapKeyUntimed(dek: Buffer): Promise<string> {
  */
 async function unwrapKeyUntimed(wrapped: string): Promise<Buffer> {
   const p = wrappedWith(wrapped);
-  return p === "kmip" ? unwrapKmip(wrapped) : p === "openbao" ? unwrapOpenbao(wrapped) : unwrapFile(wrapped);
+  return p === "kmip"
+    ? unwrapKmip(wrapped)
+    : p === "openbao"
+      ? unwrapOpenbao(wrapped)
+      : unwrapFile(wrapped);
 }
 
 // Timed under rudrm_op_duration_seconds (utils/metrics.ts).
@@ -197,7 +243,8 @@ async function unwrapKeyUntimed(wrapped: string): Promise<Buffer> {
  * @param dek - the 32-byte data key.
  * @returns the value to store in wrapped_dek.
  */
-export const wrapKey = (dek: Buffer): Promise<string> => timed("kms_wrap", () => wrapKeyUntimed(dek));
+export const wrapKey = (dek: Buffer): Promise<string> =>
+  timed("kms_wrap", () => wrapKeyUntimed(dek));
 /**
  * Unwraps a DEK by its stored format (async, timed).
  * Called by: issueLease(), utils/annotations.ts, watermarkClipTile(), api/segment/[id].get.ts and
@@ -207,4 +254,5 @@ export const wrapKey = (dek: Buffer): Promise<string> => timed("kms_wrap", () =>
  * @throws when the stored value is malformed, its backend isn't configured or reachable, or the tag
  *   doesn't verify.
  */
-export const unwrapKey = (wrapped: string): Promise<Buffer> => timed("kms_unwrap", () => unwrapKeyUntimed(wrapped));
+export const unwrapKey = (wrapped: string): Promise<Buffer> =>
+  timed("kms_unwrap", () => unwrapKeyUntimed(wrapped));

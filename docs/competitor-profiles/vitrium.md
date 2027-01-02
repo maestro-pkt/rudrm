@@ -8,14 +8,14 @@
 
 ## At a Glance
 
-| Item | Observed |
-|---|---|
-| Category | DRM (Vitrium Security) plus virtual data room (Vitrium Vault, launched 2026-12-09) |
-| Scale claims | "Trusted by 1,000,000+ users", "10M+ Files protected" |
-| Hosting | SaaS on Microsoft Azure; Security "can be used as SaaS or installed on your environment" |
-| Pricing | Quote-based on vendor site |
-| Reviews | Capterra 4.7 (about 75-77 reviews) per search snippet |
-| SEO metrics | unavailable (no SEO data source connected) |
+| Item         | Observed                                                                                 |
+| ------------ | ---------------------------------------------------------------------------------------- |
+| Category     | DRM (Vitrium Security) plus virtual data room (Vitrium Vault, launched 2026-12-09)       |
+| Scale claims | "Trusted by 1,000,000+ users", "10M+ Files protected"                                    |
+| Hosting      | SaaS on Microsoft Azure; Security "can be used as SaaS or installed on your environment" |
+| Pricing      | Quote-based on vendor site                                                               |
+| Reviews      | Capterra 4.7 (about 75-77 reviews) per search snippet                                    |
+| SEO metrics  | unavailable (no SEO data source connected)                                               |
 
 ## Positioning & Messaging
 
@@ -25,6 +25,7 @@
 ## Product & Features
 
 **Observed:**
+
 - Formats: encrypts "over 25 file formats" incl. video, audio, images. Web viewer: PDF, Word, Excel, PowerPoint, RTF, TXT, OpenOffice; images JPG, PNG, BMP, TIFF, GIF. Video/audio protection costs extra.
 - Crypto: protected PDF "128-bit AES with additional obfuscating layers"; secured web format "256-bit AES" (security policy page). Other Vitrium material conflicts (a datasheet says 128-bit for documents/images). Key management: not described.
 - **Post-quantum:** not observed on security policy page or homepage.
@@ -36,11 +37,11 @@
 
 ## Pricing
 
-| Plan | Price | Notes |
-|---|---|---|
-| Vitrium Security (Pro Lite/Pro/Pro Plus/Enterprise/VitriumOne per search snippet) | Not public on vendor page | Quote; implementation fees on higher tiers (snippet); 1 portal per account on Security |
-| Vitrium Vault | Not public | "varies based on volume of users, content, and portals" |
-| Third-party aggregator figures | about $500/mo (Capterra, Software Advice), $800/mo, $300/mo (SourceForge) | Undated, third party, not vendor-published |
+| Plan                                                                              | Price                                                                     | Notes                                                                                  |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Vitrium Security (Pro Lite/Pro/Pro Plus/Enterprise/VitriumOne per search snippet) | Not public on vendor page                                                 | Quote; implementation fees on higher tiers (snippet); 1 portal per account on Security |
+| Vitrium Vault                                                                     | Not public                                                                | "varies based on volume of users, content, and portals"                                |
+| Third-party aggregator figures                                                    | about $500/mo (Capterra, Software Advice), $800/mo, $300/mo (SourceForge) | Undated, third party, not vendor-published                                             |
 
 ## Customers & Social Proof
 

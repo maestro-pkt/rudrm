@@ -43,22 +43,32 @@ const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 export function crossSiteReason(
   method: string,
   path: string,
-  headers: { secFetchSite?: string; origin?: string; host?: string; contentType?: string; contentLength?: string },
+  headers: {
+    secFetchSite?: string;
+    origin?: string;
+    host?: string;
+    contentType?: string;
+    contentLength?: string;
+  },
 ): string | undefined {
   if (SAFE.has(method) || !path.startsWith("/api/")) return undefined;
   const site = headers.secFetchSite?.toLowerCase();
-  if (site && site !== "same-origin" && site !== "none") return `cross-site request refused (Sec-Fetch-Site: ${site})`;
+  if (site && site !== "same-origin" && site !== "none")
+    return `cross-site request refused (Sec-Fetch-Site: ${site})`;
   if (headers.origin !== undefined) {
     let host: string | undefined;
     try {
-      host = headers.origin === "null" ? undefined : new URL(headers.origin).host;
+      host =
+        headers.origin === "null" ? undefined : new URL(headers.origin).host;
     } catch {}
-    if (!host || host !== headers.host) return "cross-site request refused (Origin doesn't match)";
+    if (!host || host !== headers.host)
+      return "cross-site request refused (Origin doesn't match)";
   }
   const length = Number(headers.contentLength ?? 0);
   if (length > 0) {
     const type = (headers.contentType ?? "").split(";")[0].trim().toLowerCase();
-    if (type !== "application/json") return "request bodies must be application/json";
+    if (type !== "application/json")
+      return "request bodies must be application/json";
   }
   return undefined;
 }
@@ -81,5 +91,8 @@ export default defineEventHandler((event) => {
   if (!reason) return;
   // Counted by plugins/metrics.ts.
   event.context.crossSiteBlocked = true;
-  throw createError({ statusCode: reason.startsWith("request bodies") ? 415 : 403, statusMessage: reason });
+  throw createError({
+    statusCode: reason.startsWith("request bodies") ? 415 : 403,
+    statusMessage: reason,
+  });
 });

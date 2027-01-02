@@ -48,7 +48,8 @@ const malformed = () => new Error("malformed boot log");
  * SHA-256 of the parts, concatenated.
  * Called by: replay(), dbAuthority() and evaluateBootLog().
  */
-const sha256 = (...parts: Buffer[]) => createHash("sha256").update(Buffer.concat(parts)).digest();
+const sha256 = (...parts: Buffer[]) =>
+  createHash("sha256").update(Buffer.concat(parts)).digest();
 
 /**
  * A bounds-checked little-endian cursor over the log:
@@ -63,7 +64,12 @@ function reader(buf: Buffer) {
     if (n < 0 || at + n > buf.length) throw malformed();
     return buf.subarray(at, (at += n));
   };
-  return { take, u16: () => take(2).readUInt16LE(0), u32: () => take(4).readUInt32LE(0), more: () => at < buf.length };
+  return {
+    take,
+    u16: () => take(2).readUInt16LE(0),
+    u32: () => take(4).readUInt32LE(0),
+    more: () => at < buf.length,
+  };
 }
 
 /**
@@ -81,7 +87,8 @@ function parse(log: Buffer): BootEvent[] {
   r.u32();
   r.take(20);
   const spec = reader(r.take(r.u32()));
-  if (spec.take(16).toString("latin1") !== "Spec ID Event03\0") throw malformed();
+  if (spec.take(16).toString("latin1") !== "Spec ID Event03\0")
+    throw malformed();
   // platformClass, spec version (minor, major, errata) and uintnSize
   spec.take(8);
   // Digest size by hash algorithm: the events below list digests without their lengths.
@@ -120,7 +127,10 @@ function replay(events: BootEvent[]): Map<number, Buffer> {
   for (const e of events) {
     if (e.type === EV.noAction) {
       // Firmware records the locality PCR 0 started from without extending it.
-      if (e.pcr === 0 && e.body.subarray(0, 16).toString("latin1") === "StartupLocality\0") {
+      if (
+        e.pcr === 0 &&
+        e.body.subarray(0, 16).toString("latin1") === "StartupLocality\0"
+      ) {
         pcrs.set(0, Buffer.concat([Buffer.alloc(31), e.body.subarray(16, 17)]));
       }
       continue;
@@ -140,7 +150,8 @@ function secureBootValue(body: Buffer): number | undefined {
   if (body.length < 32) return undefined;
   const nameLength = Number(body.readBigUInt64LE(16)) * 2;
   const dataLength = Number(body.readBigUInt64LE(24));
-  if (body.subarray(32, 32 + nameLength).toString("utf16le") !== "SecureBoot") return undefined;
+  if (body.subarray(32, 32 + nameLength).toString("utf16le") !== "SecureBoot")
+    return undefined;
   return dataLength === 1 ? body[32 + nameLength] : 0;
 }
 
@@ -155,7 +166,13 @@ function isSignatureLists(data: Buffer): boolean {
     const size = data.readUInt32LE(at + 16);
     const each = data.readUInt32LE(at + 24);
     const entries = size - 28 - data.readUInt32LE(at + 20);
-    if (each <= 16 || entries < each || entries % each !== 0 || at + size > data.length) return false;
+    if (
+      each <= 16 ||
+      entries < each ||
+      entries % each !== 0 ||
+      at + size > data.length
+    )
+      return false;
     at += size;
   }
   return at > 0 && at === data.length;
@@ -170,14 +187,20 @@ function isSignatureLists(data: Buffer): boolean {
  * @param afterSeparator - whether the firmware's separator has been seen.
  * @returns the hex hash, or undefined when this is no authority.
  */
-function dbAuthority(body: Buffer, afterSeparator: boolean): string | undefined {
+function dbAuthority(
+  body: Buffer,
+  afterSeparator: boolean,
+): string | undefined {
   if (body.length < 32) return undefined;
   const nameLength = Number(body.readBigUInt64LE(16)) * 2;
-  if (body.subarray(32, 32 + nameLength).toString("utf16le") !== "db") return undefined;
+  if (body.subarray(32, 32 + nameLength).toString("utf16le") !== "db")
+    return undefined;
   const data = body.subarray(32 + nameLength);
   // The firmware measures `db` itself before its separator. After it, whatever a
   // db event looks like, it is taken as an authority.
-  return !afterSeparator && isSignatureLists(data) ? undefined : sha256(data.subarray(16)).toString("hex");
+  return !afterSeparator && isSignatureLists(data)
+    ? undefined
+    : sha256(data.subarray(16)).toString("hex");
 }
 
 /**
@@ -213,13 +236,23 @@ function tags(body: Buffer): [number, Buffer][] {
  * @param quote - the PCRs quoted and the digest of their values.
  * @returns the reasons, for the device record and the audit log.
  */
-export function evaluateBootLog(log: Buffer, quote: { pcrs: number[]; pcrDigest: Buffer }): string[] {
-  if (!quote.pcrs.includes(PCR_SECURE_BOOT) || !quote.pcrs.includes(PCR_WINDOWS)) {
+export function evaluateBootLog(
+  log: Buffer,
+  quote: { pcrs: number[]; pcrDigest: Buffer },
+): string[] {
+  if (
+    !quote.pcrs.includes(PCR_SECURE_BOOT) ||
+    !quote.pcrs.includes(PCR_WINDOWS)
+  ) {
     throw new Error("the quote leaves out PCR 7 or 12");
   }
   const events = parse(log);
   const pcrs = replay(events);
-  if (!sha256(...quote.pcrs.map((i) => pcrs.get(i) ?? Buffer.alloc(32))).equals(quote.pcrDigest)) {
+  if (
+    !sha256(...quote.pcrs.map((i) => pcrs.get(i) ?? Buffer.alloc(32))).equals(
+      quote.pcrDigest,
+    )
+  ) {
     throw new Error("the boot log does not match the quoted PCRs");
   }
 
@@ -239,13 +272,15 @@ export function evaluateBootLog(log: Buffer, quote: { pcrs: number[]; pcrDigest:
   for (const e of events) {
     if (e.pcr !== PCR_SECURE_BOOT && e.pcr !== PCR_WINDOWS) continue;
     if (e.type === EV.noAction) continue;
-    if (!sha256(e.body).equals(e.digest)) throw new Error("a boot log event was altered");
+    if (!sha256(e.body).equals(e.digest))
+      throw new Error("a boot log event was altered");
     // Every occurrence must be safe: a later event can't take back an earlier one.
     if (e.pcr === PCR_SECURE_BOOT) {
       if (e.body.length === 4) firmwareDone = true;
       else {
         const authority = dbAuthority(e.body, firmwareDone);
-        const windows = authority !== undefined && WINDOWS_BOOT_CAS.has(authority);
+        const windows =
+          authority !== undefined && WINDOWS_BOOT_CAS.has(authority);
         if (authority !== undefined && !windows) otherAuthority = true;
         if (firmwareDone) bootManagerIsWindows ??= windows;
       }
@@ -266,7 +301,8 @@ export function evaluateBootLog(log: Buffer, quote: { pcrs: number[]; pcrDigest:
     }
   }
   if (windowsDone) for (const name of openWindows) measured.add(name);
-  if (!bootManagerIsWindows || otherAuthority) reasons.add("the boot manager was not authorized by Windows");
+  if (!bootManagerIsWindows || otherAuthority)
+    reasons.add("the boot manager was not authorized by Windows");
   for (const name of ["Secure Boot", ...SETTINGS.map((s) => s.name)]) {
     if (!measured.has(name)) reasons.add(`${name} was not measured`);
   }

@@ -15,7 +15,10 @@ import { aesGcmDecrypt, aesGcmEncrypt } from "./aes-gcm.ts";
  * @param plaintext - the segment bytes.
  * @returns the ciphertext blob and the DEK the caller must wrap before storing.
  */
-export function encryptSegment(plaintext: Buffer): { blob: Buffer; dek: Buffer } {
+export function encryptSegment(plaintext: Buffer): {
+  blob: Buffer;
+  dek: Buffer;
+} {
   const dek = randomBytes(32);
   return { blob: aesGcmEncrypt(dek, plaintext), dek };
 }

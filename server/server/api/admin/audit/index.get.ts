@@ -23,11 +23,17 @@ export default defineEventHandler(async (event) => {
   const q = getQuery(event);
   const limit = q.limit === undefined ? 50 : Number(q.limit);
   if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
-    throw createError({ statusCode: 400, statusMessage: "limit must be 1-200" });
+    throw createError({
+      statusCode: 400,
+      statusMessage: "limit must be 1-200",
+    });
   }
   const before = q.before === undefined ? undefined : Number(q.before);
   if (before !== undefined && !Number.isInteger(before)) {
-    throw createError({ statusCode: 400, statusMessage: "before must be an audit row id" });
+    throw createError({
+      statusCode: 400,
+      statusMessage: "before must be an audit row id",
+    });
   }
   const rows = await db
     .select({
@@ -46,5 +52,8 @@ export default defineEventHandler(async (event) => {
     .where(before === undefined ? undefined : lt(auditLog.id, before))
     .orderBy(desc(auditLog.id))
     .limit(limit);
-  return { rows, nextBefore: rows.length === limit ? rows[rows.length - 1].id : null };
+  return {
+    rows,
+    nextBefore: rows.length === limit ? rows[rows.length - 1].id : null,
+  };
 });

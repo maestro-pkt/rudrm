@@ -14,7 +14,9 @@ const PKI_OUT = process.env.PKI_OUT ?? join(process.cwd(), "..", "pki", "out");
  * Called by: certStanding() here and issuedBy() in middleware/mtls.ts.
  */
 export function pqRevokedSerials() {
-  return currentRevokedSerials(join(PKI_OUT, "pq", "intermediate", "intermediate.crl"));
+  return currentRevokedSerials(
+    join(PKI_OUT, "pq", "intermediate", "intermediate.crl"),
+  );
 }
 
 /**
@@ -23,10 +25,16 @@ export function pqRevokedSerials() {
  * Called by: certState() here and hasUsableCert() in utils/recipients.ts.
  * @param row - hierarchy, issuer and serial of an enrolled certificate.
  */
-export function certStanding(row: { hierarchy: "classical" | "pq"; issuer: string; serialNumber: string }):
-  "good" | "revoked" | "untrusted" | "unavailable" {
-  if (row.hierarchy === "pq") return isRevoked(row.serialNumber, pqRevokedSerials()) ? "revoked" : "good";
-  const issuer = issuers().find((i) => i.id === row.issuer && i.role === "users");
+export function certStanding(row: {
+  hierarchy: "classical" | "pq";
+  issuer: string;
+  serialNumber: string;
+}): "good" | "revoked" | "untrusted" | "unavailable" {
+  if (row.hierarchy === "pq")
+    return isRevoked(row.serialNumber, pqRevokedSerials()) ? "revoked" : "good";
+  const issuer = issuers().find(
+    (i) => i.id === row.issuer && i.role === "users",
+  );
   return issuer ? revocationOf(issuer, row.serialNumber) : "untrusted";
 }
 
@@ -35,7 +43,12 @@ export function certStanding(row: { hierarchy: "classical" | "pq"; issuer: strin
  * Called by: api/admin/users/index.get.ts, api/admin/rekey.get.ts and api/me/certs.get.ts.
  * @param row - the certs row.
  */
-export function certState(row: Parameters<typeof certStanding>[0] & { revokedAt: Date | null; notAfter: Date }) {
+export function certState(
+  row: Parameters<typeof certStanding>[0] & {
+    revokedAt: Date | null;
+    notAfter: Date;
+  },
+) {
   const standing = row.revokedAt ? "revoked" : certStanding(row);
   if (standing !== "good") return standing;
   return new Date() > row.notAfter ? "expired" : "valid";

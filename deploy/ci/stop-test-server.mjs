@@ -57,12 +57,16 @@ function hasServerCoverage() {
 }
 
 try {
-  const pid = execFileSync("docker", ["exec", container, "node", "-e", INNER], { encoding: "utf8" }).trim();
+  const pid = execFileSync("docker", ["exec", container, "node", "-e", INNER], {
+    encoding: "utf8",
+  }).trim();
   if (!pid) throw new Error("no server.mjs process found in container");
   console.log(`SIGTERM -> server.mjs pid ${pid} in ${container}`);
 } catch (e) {
   // Not fatal: an earlier run may have stopped the server and left its coverage.
-  console.log(`could not signal the server (${e.message.split("\n")[0]}); checking for existing coverage`);
+  console.log(
+    `could not signal the server (${e.message.split("\n")[0]}); checking for existing coverage`,
+  );
 }
 
 for (let i = 0; i < 30; i++) {

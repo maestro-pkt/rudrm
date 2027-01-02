@@ -24,7 +24,7 @@ services:
     volumes:
       - ${DRM_DATA_DIR:-./data}/step:/home/step
       - ./ca-setup.sh:/ca-setup.sh:ro
-    command: ['sh', '/ca-setup.sh']
+    command: ["sh", "/ca-setup.sh"]
 
   # The CA. It starts once ca-setup has changed its configuration.
   ca:
@@ -35,12 +35,22 @@ services:
         condition: service_completed_successfully
     ports:
       # Loopback only. 9000 is the CA's API (TLS), 9001 serves only its CRL (plain HTTP).
-      - '127.0.0.1:9000:9000'
-      - '127.0.0.1:9001:9001'
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     volumes:
       - ${DRM_DATA_DIR:-./data}/step:/home/step
     healthcheck:
-      test: ['CMD', 'step', 'ca', 'health', '--ca-url', 'https://localhost:9000', '--root', '/home/step/certs/root_ca.crt']
+      test:
+        [
+          "CMD",
+          "step",
+          "ca",
+          "health",
+          "--ca-url",
+          "https://localhost:9000",
+          "--root",
+          "/home/step/certs/root_ca.crt",
+        ]
       interval: 3s
       retries: 20
 
@@ -49,7 +59,7 @@ services:
   # Run it on demand: `docker compose run --rm export` (nothing starts it).
   export:
     image: smallstep/step-ca:latest
-    profiles: ['tools']
+    profiles: ["tools"]
     depends_on:
       ca:
         condition: service_healthy
@@ -64,4 +74,4 @@ services:
       - ${RUDRM_PKI_DIR:-../../../pki/out-enterprise}:/out
     # The image runs as "step"; the bind mount belongs to the host user.
     user: root
-    command: ['sh', '/export-for-rudrm.sh']
+    command: ["sh", "/export-for-rudrm.sh"]

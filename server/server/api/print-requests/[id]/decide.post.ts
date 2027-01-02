@@ -36,14 +36,24 @@ export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");
   const body = await readBody<{ decision?: string }>(event);
-  if (body?.decision !== "approve" && body?.decision !== "decline") fail(400, "decision must be approve or decline");
+  if (body?.decision !== "approve" && body?.decision !== "decline")
+    fail(400, "decision must be approve or decline");
 
-  const [req] = await db.select().from(printRequests).where(eq(printRequests.id, id)).limit(1);
+  const [req] = await db
+    .select()
+    .from(printRequests)
+    .where(eq(printRequests.id, id))
+    .limit(1);
   if (!req) fail(404, "request not found");
-  const [item] = await db.select().from(content).where(eq(content.id, req.contentId)).limit(1);
+  const [item] = await db
+    .select()
+    .from(content)
+    .where(eq(content.id, req.contentId))
+    .limit(1);
   if (!item || item.createdBy !== caller.userId) fail(404, "request not found");
   if (req.status !== "pending") fail(409, "this request was answered already");
-  if (body.decision === "approve" && item.status !== "active") fail(403, "content is not active");
+  if (body.decision === "approve" && item.status !== "active")
+    fail(403, "content is not active");
 
   const status = body.decision === "approve" ? "approved" : "declined";
   await db.transaction(async (tx) => {
@@ -53,14 +63,28 @@ export default defineEventHandler(async (event) => {
       .where(and(eq(printRequests.id, id), eq(printRequests.status, "pending")))
       .returning({ id: printRequests.id });
     if (!updated) fail(409, "this request was answered meanwhile");
-    await appendAudit(`print.${status}`, caller.userId, item.id, {
-      requestId: id,
-      requestedBy: req.requestedBy,
-      clean: req.clean,
-      waitedSeconds: Math.round((Date.now() - req.createdAt.getTime()) / 1000),
-    }, tx);
+    await appendAudit(
+      `print.${status}`,
+      caller.userId,
+      item.id,
+      {
+        requestId: id,
+        requestedBy: req.requestedBy,
+        clean: req.clean,
+        waitedSeconds: Math.round(
+          (Date.now() - req.createdAt.getTime()) / 1000,
+        ),
+      },
+      tx,
+    );
   });
 
-  publish(req.requestedBy, { type: "print-decided", requestId: id, contentId: item.id, status, clean: req.clean });
+  publish(req.requestedBy, {
+    type: "print-decided",
+    requestId: id,
+    contentId: item.id,
+    status,
+    clean: req.clean,
+  });
   return { requestId: id, status };
 });

@@ -18,7 +18,11 @@ import { decodeCrl, signedBy } from "./crl-parse.ts";
 export type RevokedSet = Set<string>;
 
 /** One parsed CRL: revoked serials plus bookkeeping for freshness/rollback checks. */
-type ParsedCrl = { serials: RevokedSet; crlNumber?: bigint; nextUpdate?: number };
+type ParsedCrl = {
+  serials: RevokedSet;
+  crlNumber?: bigint;
+  nextUpdate?: number;
+};
 
 /**
  * Reads the file once, so what was verified is what gets used.
@@ -39,12 +43,19 @@ function readCrl(crlPath: string, issuerCert?: string): ParsedCrl {
   const crl = decodeCrl(readFileSync(crlPath));
   const { serials, crlNumber, nextUpdate } = crl;
   if (issuerCert) {
-    const signed = signedBy(crl, new X509Certificate(readFileSync(issuerCert))) ?? opensslVerifies(crl.der, issuerCert);
+    const signed =
+      signedBy(crl, new X509Certificate(readFileSync(issuerCert))) ??
+      opensslVerifies(crl.der, issuerCert);
     if (!signed) throw new Error(`${crlPath} is not signed by ${issuerCert}`);
     if (nextUpdate === undefined || nextUpdate < Date.now()) {
-      throw new Error(`${crlPath} is past its nextUpdate (or has none); issue a new CRL`);
+      throw new Error(
+        `${crlPath} is past its nextUpdate (or has none); issue a new CRL`,
+      );
     }
-    if (crlNumber === undefined) throw new Error(`${crlPath} has no CRL number, so an old one can't be told from a new one`);
+    if (crlNumber === undefined)
+      throw new Error(
+        `${crlPath} has no CRL number, so an old one can't be told from a new one`,
+      );
   }
   return { serials, crlNumber, nextUpdate };
 }
@@ -57,7 +68,11 @@ function readCrl(crlPath: string, issuerCert?: string): ParsedCrl {
  */
 function opensslVerifies(der: Buffer, issuerCert: string): boolean {
   // `openssl crl -verify` exits 0 even when the signature is wrong; only its text says.
-  const v = spawnSync("openssl", ["crl", "-inform", "DER", "-CAfile", issuerCert, "-verify", "-noout"], { input: der, encoding: "utf8" });
+  const v = spawnSync(
+    "openssl",
+    ["crl", "-inform", "DER", "-CAfile", issuerCert, "-verify", "-noout"],
+    { input: der, encoding: "utf8" },
+  );
   return v.status === 0 && /^verify OK$/m.test(`${v.stdout}\n${v.stderr}`);
 }
 
@@ -77,7 +92,14 @@ const CRL_RECHECK_MS = Number(process.env.CRL_RECHECK_MS ?? 2000);
 /** The list in use for each CRL file, with the state of the file it was read from. */
 const cache = new Map<
   string,
-  { checkedAt: number; mtimeMs: number; size: number; serials: RevokedSet; crlNumber?: bigint; nextUpdate?: number }
+  {
+    checkedAt: number;
+    mtimeMs: number;
+    size: number;
+    serials: RevokedSet;
+    crlNumber?: bigint;
+    nextUpdate?: number;
+  }
 >();
 
 /**
@@ -97,29 +119,52 @@ const cache = new Map<
  * @returns the current revoked serial set.
  * @throws when there is no good cached set (or it has expired under issuerCert) and a reload fails.
  */
-export function currentRevokedSerials(crlPath: string, issuerCert?: string, now = Date.now(), recheck = false): RevokedSet {
+export function currentRevokedSerials(
+  crlPath: string,
+  issuerCert?: string,
+  now = Date.now(),
+  recheck = false,
+): RevokedSet {
   const hit = cache.get(crlPath);
-  if (hit && !recheck && now - hit.checkedAt < CRL_RECHECK_MS) return hit.serials;
-  const expired = Boolean(issuerCert && hit?.nextUpdate !== undefined && now > hit.nextUpdate);
+  if (hit && !recheck && now - hit.checkedAt < CRL_RECHECK_MS)
+    return hit.serials;
+  const expired = Boolean(
+    issuerCert && hit?.nextUpdate !== undefined && now > hit.nextUpdate,
+  );
   try {
     // Before the read: if the file is replaced in between, the older stamp makes the next check
     // reload it.
     const st = statSync(crlPath);
     if (hit && st.mtimeMs === hit.mtimeMs && st.size === hit.size) {
-      if (expired) throw new Error(`${crlPath} is past its nextUpdate; issue a new CRL`);
+      if (expired)
+        throw new Error(`${crlPath} is past its nextUpdate; issue a new CRL`);
       hit.checkedAt = now;
       return hit.serials;
     }
     const crl = readCrl(crlPath, issuerCert);
-    if (hit?.crlNumber !== undefined && crl.crlNumber !== undefined && crl.crlNumber < hit.crlNumber) {
-      throw new Error(`CRL number ${crl.crlNumber} is older than ${hit.crlNumber} already in use`);
+    if (
+      hit?.crlNumber !== undefined &&
+      crl.crlNumber !== undefined &&
+      crl.crlNumber < hit.crlNumber
+    ) {
+      throw new Error(
+        `CRL number ${crl.crlNumber} is older than ${hit.crlNumber} already in use`,
+      );
     }
-    cache.set(crlPath, { checkedAt: now, mtimeMs: st.mtimeMs, size: st.size, ...crl });
-    if (hit) console.log(`[crl] reloaded ${crlPath}: ${crl.serials.size} revoked`);
+    cache.set(crlPath, {
+      checkedAt: now,
+      mtimeMs: st.mtimeMs,
+      size: st.size,
+      ...crl,
+    });
+    if (hit)
+      console.log(`[crl] reloaded ${crlPath}: ${crl.serials.size} revoked`);
     return crl.serials;
   } catch (err) {
     if (!hit || expired) throw err; // no good copy (or it ran out): fail closed
-    console.warn(`[crl] reload of ${crlPath} failed, keeping the previous list: ${(err as Error).message}`);
+    console.warn(
+      `[crl] reload of ${crlPath} failed, keeping the previous list: ${(err as Error).message}`,
+    );
     hit.checkedAt = now;
     return hit.serials;
   }

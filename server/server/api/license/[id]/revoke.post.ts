@@ -27,17 +27,36 @@ export default defineEventHandler(async (event) => {
 
   const id = assertUuid(getRouterParam(event, "id"), "id");
 
-  const [licenseRow] = await db.select().from(licenses).where(eq(licenses.id, id)).limit(1);
-  if (!licenseRow) throw createError({ statusCode: 404, statusMessage: "not found" });
+  const [licenseRow] = await db
+    .select()
+    .from(licenses)
+    .where(eq(licenses.id, id))
+    .limit(1);
+  if (!licenseRow)
+    throw createError({ statusCode: 404, statusMessage: "not found" });
 
-  const [contentRow] = await db.select().from(content).where(eq(content.id, licenseRow.contentId)).limit(1);
-  if (!contentRow) throw createError({ statusCode: 404, statusMessage: "content not found" });
+  const [contentRow] = await db
+    .select()
+    .from(content)
+    .where(eq(content.id, licenseRow.contentId))
+    .limit(1);
+  if (!contentRow)
+    throw createError({ statusCode: 404, statusMessage: "content not found" });
 
-  const admin = contentRow.createdBy !== caller.userId && (await isAdmin(caller.userId));
+  const admin =
+    contentRow.createdBy !== caller.userId && (await isAdmin(caller.userId));
   if (contentRow.createdBy !== caller.userId && !admin) {
-    throw createError({ statusCode: 403, statusMessage: "only the content creator or an admin can revoke this license" });
+    throw createError({
+      statusCode: 403,
+      statusMessage:
+        "only the content creator or an admin can revoke this license",
+    });
   }
 
-  await revokeLicense(licenseRow, caller.userId, admin ? "revoked by admin" : "revoked by creator");
+  await revokeLicense(
+    licenseRow,
+    caller.userId,
+    admin ? "revoked by admin" : "revoked by creator",
+  );
   return { licenseId: id, revoked: true };
 });

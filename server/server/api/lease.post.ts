@@ -3,7 +3,11 @@
 // POST /api/clip/lease - see there.
 import { createError, defineEventHandler, readBody } from "h3";
 import type { MtlsContext } from "../middleware/mtls";
-import { issueLease, validateLeaseFields, type LeaseRequestFields } from "../utils/lease-core";
+import {
+  issueLease,
+  validateLeaseFields,
+  type LeaseRequestFields,
+} from "../utils/lease-core";
 
 /**
  * @module api/lease.post
@@ -18,10 +22,16 @@ import { issueLease, validateLeaseFields, type LeaseRequestFields } from "../uti
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
   if (!mtls || mtls.ownerType !== "user") {
-    throw createError({ statusCode: 401, statusMessage: "a user client certificate is required" });
+    throw createError({
+      statusCode: 401,
+      statusMessage: "a user client certificate is required",
+    });
   }
 
   const body = await readBody<LeaseRequestFields>(event);
   validateLeaseFields(body);
-  return issueLease({ userId: mtls.userId, fingerprint: mtls.fingerprint, channel: "browser" }, body);
+  return issueLease(
+    { userId: mtls.userId, fingerprint: mtls.fingerprint, channel: "browser" },
+    body,
+  );
 });

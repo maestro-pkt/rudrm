@@ -28,7 +28,12 @@
  *
  * Used by buildFrame() in pages/viewer/[id].vue.
  */
-import { DIGIT, DIGIT_PATHS, morseMarks, SIDE } from "../../shared/visible-mark";
+import {
+  DIGIT,
+  DIGIT_PATHS,
+  morseMarks,
+  SIDE,
+} from "../../shared/visible-mark";
 
 /** One Morse unit is this many px wide. */
 const UNIT = 3;
@@ -43,7 +48,8 @@ export interface ViewerMark {
 }
 
 /** The two together, as written around the text. Called by: watermarkStyle() and sideText(). */
-const pair = (m: ViewerMark) => (m.viewCode ? `${m.userNumber}-${m.viewCode}` : m.userNumber);
+const pair = (m: ViewerMark) =>
+  m.viewCode ? `${m.userNumber}-${m.viewCode}` : m.userNumber;
 
 /**
  * An SVG strip with digits in Morse, as a data: URL, plus its width in px. It is two lines tall
@@ -53,12 +59,19 @@ const pair = (m: ViewerMark) => (m.viewCode ? `${m.userNumber}-${m.viewCode}` : 
  * @param color - a CSS color for the marks
  * @param line - which of the two lines carries the marks
  */
-export function morseStrip(digits: string, color: string, line: 0 | 1): { url: string; width: number } {
+export function morseStrip(
+  digits: string,
+  color: string,
+  line: 0 | 1,
+): { url: string; width: number } {
   const { marks, units } = morseMarks(digits);
   const width = units * UNIT;
   // y and height in a 0-100 viewBox stretched to one line box: the strip
   // sits at the bottom of each line, in the gap above the next one.
-  const rects = marks.map(([x, w]) => `<rect x="${x * UNIT}" y="${line * 100 + 93}" width="${w * UNIT}" height="4"/>`);
+  const rects = marks.map(
+    ([x, w]) =>
+      `<rect x="${x * UNIT}" y="${line * 100 + 93}" width="${w * UNIT}" height="4"/>`,
+  );
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="200" viewBox="0 0 ${width} 200" preserveAspectRatio="none"><g fill="${color}">${rects.join("")}</g></svg>`;
   return { url: `data:image/svg+xml,${encodeURIComponent(svg)}`, width };
 }
@@ -76,10 +89,14 @@ const LINE = 1.9; // unitless line-height of watermarked text; the Morse tile is
  */
 function sideTile(text: string, color: string): string {
   const length = text.length * DIGIT.pitch;
-  const digits = [...text].map((d, i) => `<path transform="translate(${i * DIGIT.pitch} 0)" d="${DIGIT_PATHS[d]}"/>`);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${SIDE.width}" height="${length + SIDE.gap}">`
-    + `<g transform="translate(${(SIDE.width + DIGIT.height) / 2} 0) rotate(90)" fill="none" stroke="${color}" stroke-width="${DIGIT.stroke}">${digits.join("")}</g>`
-    + `<circle cx="${SIDE.width / 2}" cy="${length + SIDE.gap / 2}" r="1.5" fill="${color}"/></svg>`;
+  const digits = [...text].map(
+    (d, i) =>
+      `<path transform="translate(${i * DIGIT.pitch} 0)" d="${DIGIT_PATHS[d]}"/>`,
+  );
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${SIDE.width}" height="${length + SIDE.gap}">` +
+    `<g transform="translate(${(SIDE.width + DIGIT.height) / 2} 0) rotate(90)" fill="none" stroke="${color}" stroke-width="${DIGIT.stroke}">${digits.join("")}</g>` +
+    `<circle cx="${SIDE.width / 2}" cy="${length + SIDE.gap / 2}" r="1.5" fill="${color}"/></svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
@@ -88,8 +105,13 @@ function sideTile(text: string, color: string): string {
  * Called by: buildFrame() in pages/viewer/[id].vue.
  */
 export function watermarkStyle(mark: ViewerMark): string {
-  const morse = (ink: string) => [morseStrip(mark.userNumber, `rgba(${ink}, 0.38)`, 0), morseStrip(mark.viewCode || mark.userNumber, `rgba(${ink}, 0.38)`, 1)] as const;
-  const urls = (strips: ReturnType<typeof morse>) => strips.map((s) => `url("${s.url}")`).join(", ");
+  const morse = (ink: string) =>
+    [
+      morseStrip(mark.userNumber, `rgba(${ink}, 0.38)`, 0),
+      morseStrip(mark.viewCode || mark.userNumber, `rgba(${ink}, 0.38)`, 1),
+    ] as const;
+  const urls = (strips: ReturnType<typeof morse>) =>
+    strips.map((s) => `url("${s.url}")`).join(", ");
   const light = morse(INK.light);
   const side = (ink: string) => sideTile(pair(mark), `rgba(${ink}, 0.32)`);
   return `

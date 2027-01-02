@@ -56,20 +56,48 @@ export default defineEventHandler(async (event) => {
       .innerJoin(owner, eq(owner.id, content.createdBy));
 
   const [incoming, outgoing] = await Promise.all([
-    base().where(and(eq(content.createdBy, caller.userId), isNull(content.deletedAt))).orderBy(desc(extensionRequests.createdAt)).limit(LIMIT),
-    base().where(and(eq(extensionRequests.requestedBy, caller.userId), isNull(content.deletedAt))).orderBy(desc(extensionRequests.createdAt)).limit(LIMIT),
+    base()
+      .where(
+        and(eq(content.createdBy, caller.userId), isNull(content.deletedAt)),
+      )
+      .orderBy(desc(extensionRequests.createdAt))
+      .limit(LIMIT),
+    base()
+      .where(
+        and(
+          eq(extensionRequests.requestedBy, caller.userId),
+          isNull(content.deletedAt),
+        ),
+      )
+      .orderBy(desc(extensionRequests.createdAt))
+      .limit(LIMIT),
   ]);
 
   // For share requests the creator wants to know who passed it on, and how
   // much: the share's own range and its end date.
-  const shareIds = [...new Set(incoming.map((r) => r.shareId).filter((x): x is string => !!x))];
-  const shareInfo = new Map<string, { sharedByEmail: string; notAfter: Date; rangeKind: string; start: number | null; end: number | null }>();
+  const shareIds = [
+    ...new Set(incoming.map((r) => r.shareId).filter((x): x is string => !!x)),
+  ];
+  const shareInfo = new Map<
+    string,
+    {
+      sharedByEmail: string;
+      notAfter: Date;
+      rangeKind: string;
+      start: number | null;
+      end: number | null;
+    }
+  >();
   if (shareIds.length) {
     const sharer = alias(users, "sharer");
     const rows = await db
       .select({
-        id: shares.id, notAfter: shares.notAfter, rangeKind: shares.sourceRangeKind,
-        start: shares.sourceRangeStart, end: shares.sourceRangeEnd, sharedByEmail: sharer.email,
+        id: shares.id,
+        notAfter: shares.notAfter,
+        rangeKind: shares.sourceRangeKind,
+        start: shares.sourceRangeStart,
+        end: shares.sourceRangeEnd,
+        sharedByEmail: sharer.email,
       })
       .from(shares)
       .innerJoin(sharer, eq(sharer.id, shares.sharedBy))
@@ -87,7 +115,14 @@ export default defineEventHandler(async (event) => {
         return {
           ...r,
           share: s
-            ? { sharedByEmail: s.sharedByEmail, notAfter: s.notAfter, range: s.rangeKind === "whole" ? null : { start: s.start, end: s.end } }
+            ? {
+                sharedByEmail: s.sharedByEmail,
+                notAfter: s.notAfter,
+                range:
+                  s.rangeKind === "whole"
+                    ? null
+                    : { start: s.start, end: s.end },
+              }
             : null,
         };
       })

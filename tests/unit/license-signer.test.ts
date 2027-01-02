@@ -21,10 +21,17 @@ describe("license signer", () => {
     expect(() => signer.licenseSignerProvider()).toThrow(/LICENSE_SIGNER/);
   });
 
-  it.each([["kmip", /KMIP_LICENSE_CERT/], ["openbao", /OPENBAO_LICENSE_CERT/]])(
-    "needs a certificate for a key in %s", (provider, message) => {
-      vi.stubEnv("LICENSE_SIGNER", provider);
-      for (const name of ["LICENSE_SIGNING_CERT", "KMIP_LICENSE_CERT", "OPENBAO_LICENSE_CERT"]) vi.stubEnv(name, "");
-      expect(() => signer.licenseSigningCertPem()).toThrow(message);
-    });
+  it.each([
+    ["kmip", /KMIP_LICENSE_CERT/],
+    ["openbao", /OPENBAO_LICENSE_CERT/],
+  ])("needs a certificate for a key in %s", (provider, message) => {
+    vi.stubEnv("LICENSE_SIGNER", provider);
+    for (const name of [
+      "LICENSE_SIGNING_CERT",
+      "KMIP_LICENSE_CERT",
+      "OPENBAO_LICENSE_CERT",
+    ])
+      vi.stubEnv(name, "");
+    expect(() => signer.licenseSigningCertPem()).toThrow(message);
+  });
 });

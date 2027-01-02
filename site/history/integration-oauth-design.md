@@ -15,11 +15,11 @@ person, a narrow list of what it may do, and an end that takes effect at once.
 
 ## Roles
 
-| OAuth role | Here |
-|---|---|
-| Resource owner | A RUDRM user |
-| Client | The outside service: a server with its own certificate |
-| Authorization server and resource server | RUDRM |
+| OAuth role                               | Here                                                   |
+| ---------------------------------------- | ------------------------------------------------------ |
+| Resource owner                           | A RUDRM user                                           |
+| Client                                   | The outside service: a server with its own certificate |
+| Authorization server and resource server | RUDRM                                                  |
 
 Standards used: authorization code with PKCE (RFC 6749, RFC 7636), security best practice
 (RFC 9700), issuer in the reply (RFC 9207), mutual TLS client authentication and certificate-bound
@@ -46,13 +46,13 @@ caller. **Issuing it is the organization's PKI business, not RUDRM's.** Registra
 
 ## Scopes
 
-| Scope | Allows | On which items |
-|---|---|---|
-| `recipients:check` | `POST /api/recipients/check` | none |
-| `content:submit` | `POST /api/content` | a new one, **always held** |
-| `content:change` | `PATCH /api/content/:id` (not `status`), `PUT /api/content/:id/body` | the person's own, **while held** |
-| `content:revoke` | `PATCH` with `{ "status": "revoked" }` only | the person's own |
-| `readers:read` | `GET /api/content/:id/readers` | the person's own |
+| Scope              | Allows                                                               | On which items                   |
+| ------------------ | -------------------------------------------------------------------- | -------------------------------- |
+| `recipients:check` | `POST /api/recipients/check`                                         | none                             |
+| `content:submit`   | `POST /api/content`                                                  | a new one, **always held**       |
+| `content:change`   | `PATCH /api/content/:id` (not `status`), `PUT /api/content/:id/body` | the person's own, **while held** |
+| `content:revoke`   | `PATCH` with `{ "status": "revoked" }` only                          | the person's own                 |
+| `readers:read`     | `GET /api/content/:id/readers`                                       | the person's own                 |
 
 With any `content:*` or `readers:read` scope, the service may also `GET /api/content` and
 `GET /api/content/:id` (metadata, including who an item is for) for the person's own items; the
@@ -174,12 +174,12 @@ doesn't throttle another's. A second limit per service bounds its total.
 
 One migration.
 
-| Table | Columns |
-|---|---|
-| `services` | id, name, description, contact, redirect_uris, allowed_scopes, status, created_by, created_at |
-| `oauth_grants` | id, service_id, user_id, scopes, created_at, expires_at, revoked_at, revoked_by |
-| `oauth_codes` | hash, grant_id, redirect_uri, code_challenge, resource, expires_at, used_at |
-| `oauth_tokens` | hash, grant_id, kind, cert_fingerprint, resource, scopes, expires_at, used_at |
+| Table          | Columns                                                                                       |
+| -------------- | --------------------------------------------------------------------------------------------- |
+| `services`     | id, name, description, contact, redirect_uris, allowed_scopes, status, created_by, created_at |
+| `oauth_grants` | id, service_id, user_id, scopes, created_at, expires_at, revoked_at, revoked_by               |
+| `oauth_codes`  | hash, grant_id, redirect_uri, code_challenge, resource, expires_at, used_at                   |
+| `oauth_tokens` | hash, grant_id, kind, cert_fingerprint, resource, scopes, expires_at, used_at                 |
 
 And `content.service_id` (who submitted it) and `content.changed_by_service_id` (the last service that
 changed it), both empty for everything made any other way. The unique index on `external_ref`
@@ -191,13 +191,13 @@ has no tokens and is purged with the code.
 
 ## Ending
 
-| Who | Where | Effect |
-|---|---|---|
-| The person | **Connected services** (new page) | their grant ends |
-| An administrator | **Admin → Services** | disables the service: every grant stops at once |
-| An administrator | **Admin → People → Remove** | that person's grants end |
-| The service | `POST /oauth/revoke` | that grant ends |
-| The server | code or refresh token used twice | that grant ends |
+| Who              | Where                             | Effect                                          |
+| ---------------- | --------------------------------- | ----------------------------------------------- |
+| The person       | **Connected services** (new page) | their grant ends                                |
+| An administrator | **Admin → Services**              | disables the service: every grant stops at once |
+| An administrator | **Admin → People → Remove**       | that person's grants end                        |
+| The service      | `POST /oauth/revoke`              | that grant ends                                 |
+| The server       | code or refresh token used twice  | that grant ends                                 |
 
 Items already submitted stay, and are the person's. Held ones remain held.
 
@@ -232,16 +232,16 @@ New events: `service.registered`, `service.disabled`, `service.cert_added`, `oau
 
 ## Threats
 
-| Threat | Answer |
-|---|---|
-| Stolen token | Useless without the service's private key; short lived |
-| Stolen service key | Gets only what people granted, on those people's own items; it can open none of them and release none. Disable the service or revoke the certificate |
-| Stolen code | Needs the service certificate and the PKCE verifier; single use, 60 s |
-| Mix-up or open redirect | Exact redirect match, `iss`, no redirect on a bad client or address |
-| Cross-site consent | Same-origin JSON only; no framing |
-| Consent phishing | Only services an administrator registered exist; the page shows the registered name |
-| Service fills a person's quota | Per-grant and per-service rate limits; items carry the service, so they can be found and removed |
-| Misleading content released by habit | Held items are marked with the service's name; releasing is the person's act |
+| Threat                               | Answer                                                                                                                                               |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Stolen token                         | Useless without the service's private key; short lived                                                                                               |
+| Stolen service key                   | Gets only what people granted, on those people's own items; it can open none of them and release none. Disable the service or revoke the certificate |
+| Stolen code                          | Needs the service certificate and the PKCE verifier; single use, 60 s                                                                                |
+| Mix-up or open redirect              | Exact redirect match, `iss`, no redirect on a bad client or address                                                                                  |
+| Cross-site consent                   | Same-origin JSON only; no framing                                                                                                                    |
+| Consent phishing                     | Only services an administrator registered exist; the page shows the registered name                                                                  |
+| Service fills a person's quota       | Per-grant and per-service rate limits; items carry the service, so they can be found and removed                                                     |
+| Misleading content released by habit | Held items are marked with the service's name; releasing is the person's act                                                                         |
 
 The threat model has this as T-58.
 
@@ -264,12 +264,12 @@ consent. All of it runs on the Linux development machine.
 
 Made by the owner, 2026-12-31.
 
-| Question | Decision |
-|---|---|
-| Which items may a service touch? | All of the person's own items, and nobody else's |
-| May a service release an item? | No, always held |
-| May it change an item after release? | No. It may revoke it |
-| Is a certificate required of services? | Yes. This also decides phase 11 |
+| Question                               | Decision                                         |
+| -------------------------------------- | ------------------------------------------------ |
+| Which items may a service touch?       | All of the person's own items, and nobody else's |
+| May a service release an item?         | No, always held                                  |
+| May it change an item after release?   | No. It may revoke it                             |
+| Is a certificate required of services? | Yes. This also decides phase 11                  |
 
 The first widens the earlier proposal (only items the service submitted): a stolen service key can
 read the details of, and revoke, everything a consenting person has made. It can still open none of it.

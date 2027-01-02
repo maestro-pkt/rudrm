@@ -12,7 +12,7 @@ On the item page she revokes Bob's license (creator or admin only), or deletes t
 
 **The viewer wipes.** Bob's page holds an SSE subscription (cap 5 per user, T-32). On `revoke` it ends the view, has the Worker drop its keys (`wipe` message) before terminating it, and blanks the rendering. Tier E in the agent does the same through its key holder.
 
-**The lease backstop.** If the socket was closed (background tab, network drop), nothing is lost: the next `POST /api/lease` (renewal included, there is no separate renew path) re-reads the license and answers 401 *license revoked* (`server/server/utils/lease-core.ts`). Revocation is thus both immediate (push) and eventually enforced (lease gate).
+**The lease backstop.** If the socket was closed (background tab, network drop), nothing is lost: the next `POST /api/lease` (renewal included, there is no separate renew path) re-reads the license and answers 401 _license revoked_ (`server/server/utils/lease-core.ts`). Revocation is thus both immediate (push) and eventually enforced (lease gate).
 
 **Deleting the item** (`DELETE /api/content/:id`, 2026-12-21) runs the wider version. The row stays as a tombstone (`deleted_at`, status revoked) because the audit log and licenses point at it, `utils/access.ts` refuses a tombstone on every path, `reconcileContentAccess` revokes every live license and share with pushes. The segment blobs are deleted from RustFS last and idempotently, so a blob-store failure answers 502 after the tombstone has committed and a repeat DELETE simply retries the cleanup.
 

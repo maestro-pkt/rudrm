@@ -9,19 +9,27 @@
  *
  * Runs with `npm run test:e2e` in tests/. Needs docker on PATH.
  */
-import { fixture, http, emails} from "../lib/drm.mjs";
+import { fixture, http, emails } from "../lib/drm.mjs";
 import { expect, psql, shot, test } from "./fixtures";
 
-test("P5-29 to P5-31 ask for more time, approve it, and the item opens again", async ({ as, problems }, testInfo) => {
+test("P5-29 to P5-31 ask for more time, approve it, and the item opens again", async ({
+  as,
+  problems,
+}, testInfo) => {
   const title = `Extension check ${Date.now()}`;
   const now = Date.now();
-  const made = await http("alice", "POST", "/api/content", fixture("text-basic.json", {
-    title,
-    text: "First paragraph, for the extension check.\n\nSecond paragraph.",
-    notBefore: new Date(now - 3600e3).toISOString(),
-    notAfter: new Date(now + 7 * 864e5).toISOString(),
-    leaseTtlDefaultSeconds: 600,
-  }));
+  const made = await http(
+    "alice",
+    "POST",
+    "/api/content",
+    fixture("text-basic.json", {
+      title,
+      text: "First paragraph, for the extension check.\n\nSecond paragraph.",
+      notBefore: new Date(now - 3600e3).toISOString(),
+      notAfter: new Date(now + 7 * 864e5).toISOString(),
+      leaseTtlDefaultSeconds: 600,
+    }),
+  );
   expect(made.status, JSON.stringify(made.data)).toBe(200);
   const id: string = made.data.id;
 
@@ -30,9 +38,15 @@ test("P5-29 to P5-31 ask for more time, approve it, and the item opens again", a
   // badge counts extension *and* print pendings on alice's items
   // (pending-count.get.ts), so decline both tables - and still assert a
   // delta below rather than an absolute zero, which earlier runs' rows broke.
-  psql(`update content set not_before = now() - interval '2 hours', not_after = now() - interval '1 minute' where id = '${id}'`);
-  psql(`update extension_requests set status = 'declined' where status = 'pending' and content_id in (select id from content where created_by = (select id from users where email = '${emails.alice()}'))`);
-  psql(`update print_requests set status = 'declined' where status = 'pending' and content_id in (select id from content where created_by = (select id from users where email = '${emails.alice()}'))`);
+  psql(
+    `update content set not_before = now() - interval '2 hours', not_after = now() - interval '1 minute' where id = '${id}'`,
+  );
+  psql(
+    `update extension_requests set status = 'declined' where status = 'pending' and content_id in (select id from content where created_by = (select id from users where email = '${emails.alice()}'))`,
+  );
+  psql(
+    `update print_requests set status = 'declined' where status = 'pending' and content_id in (select id from content where created_by = (select id from users where email = '${emails.alice()}'))`,
+  );
 
   // A closed window makes the viewer's license and lease calls answer 403; that's expected here.
   const allow = [/403/];
@@ -41,8 +55,14 @@ test("P5-29 to P5-31 ask for more time, approve it, and the item opens again", a
   await alice.waitForLoadState("networkidle");
   const badge = alice.getByTestId("requests-badge");
   const badgeText = badge.first();
-  const baseline = (await badge.count()) === 0 ? 0 : Number((await badgeText.innerText()).trim() || 0);
-  expect(baseline, "the badge starts empty after clearing earlier pendings").toBe(0);
+  const baseline =
+    (await badge.count()) === 0
+      ? 0
+      : Number((await badgeText.innerText()).trim() || 0);
+  expect(
+    baseline,
+    "the badge starts empty after clearing earlier pendings",
+  ).toBe(0);
 
   const bob = await as("bob", { allow });
   const row = bob.locator("tr", { hasText: title });
@@ -64,27 +84,40 @@ test("P5-29 to P5-31 ask for more time, approve it, and the item opens again", a
 
   await test.step("P5-31 alice approves on Requests; bob's inbox reopens live and the viewer opens", async () => {
     await alice.getByRole("link", { name: /Requests/ }).click();
-    const waiting = alice.getByTestId("waiting").locator("tr", { hasText: title });
+    const waiting = alice
+      .getByTestId("waiting")
+      .locator("tr", { hasText: title });
     await expect(waiting.getByText("Please, one more hour.")).toBeVisible();
     await shot(alice, testInfo, "4-alice-requests");
     await waiting.getByTestId("approve").click();
     await alice.getByTestId("confirm-approve").click();
     await expect(alice.getByTestId("requests-notice")).toBeVisible();
-    await expect(alice.getByTestId("answered").locator("tr", { hasText: title }).getByText("approved")).toBeVisible();
+    await expect(
+      alice
+        .getByTestId("answered")
+        .locator("tr", { hasText: title })
+        .getByText("approved"),
+    ).toBeVisible();
     if (baseline === 0) await expect(badge).toHaveCount(0);
     else await expect(badge).toHaveText(String(baseline), { timeout: 10_000 });
     await shot(alice, testInfo, "5-alice-approved");
 
     // bob's inbox flips to active on the pushed decision (no reload) ...
-    await expect(row.getByRole("button", { name: "Open" })).toBeVisible({ timeout: 10_000 });
+    await expect(row.getByRole("button", { name: "Open" })).toBeVisible({
+      timeout: 10_000,
+    });
     await expect(row.getByText("extended for you")).toBeVisible();
     await shot(bob, testInfo, "6-bob-extended");
 
     // ... and the viewer renders it.
     const viewer = await bob.context().newPage();
     await viewer.goto(`/viewer/${id}`);
-    await expect(viewer.locator(".viewer-toolbar")).toBeVisible({ timeout: 30_000 });
-    await expect(viewer.getByText(/outside its access window|isn't available/i)).toHaveCount(0);
+    await expect(viewer.locator(".viewer-toolbar")).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(
+      viewer.getByText(/outside its access window|isn't available/i),
+    ).toHaveCount(0);
     await shot(viewer, testInfo, "7-bob-viewer");
   });
 

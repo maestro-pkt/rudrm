@@ -9,11 +9,11 @@ One installer, `rudrm-<version>.msi`, for every kind of user. It installs **per 
 needs an administrator, either IT pushing it (Intune, Group Policy, SCCM) or an administrator
 running it by hand. Pick what the person needs:
 
-| Choice | Feature                      | What the person can do                              | What gets installed                                                                                 |
-| ------ | ---------------------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| **A**  | `TierD`                      | View Tier D content in Chrome or Edge               | Settings (server address) and the RUDRM CA. Nothing else                                            |
-| **B**  | `TierD` + `Office`           | A, plus copy clips into Word and PowerPoint, and read them in Outlook | The agent, the device service, the Word, PowerPoint and Outlook add-ins |
-| **C**  | `TierD` + `Office` + `TierE` | B, plus open Tier E content in the protected viewer | The browser host registration, the `rudrm://` link handler, and (when set up) the browser extension |
+| Choice | Feature                      | What the person can do                                                | What gets installed                                                                                 |
+| ------ | ---------------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| **A**  | `TierD`                      | View Tier D content in Chrome or Edge                                 | Settings (server address) and the RUDRM CA. Nothing else                                            |
+| **B**  | `TierD` + `Office`           | A, plus copy clips into Word and PowerPoint, and read them in Outlook | The agent, the device service, the Word, PowerPoint and Outlook add-ins                             |
+| **C**  | `TierD` + `Office` + `TierE` | B, plus open Tier E content in the protected viewer                   | The browser host registration, the `rudrm://` link handler, and (when set up) the browser extension |
 
 **Pictures in PowerPoint.** PowerPoint can only insert a picture from a file, so the `Office`
 feature writes each clipped picture as a plaintext PNG in `%LOCALAPPDATA%\RUDRM\tmp` for a few
@@ -50,19 +50,19 @@ that policy overrides the installer's `-ExecutionPolicy Bypass` and refuses the 
 
 **The last page** says whether this PC can open protected content:
 
-| Line | What it says |
-|---|---|
-| TPM chip | TPM 2.0 found, too old (1.2), or not found. Finding a TPM isn't the same as verifying it: only the server can check that it is genuine |
-| Enrollment | One of the results below |
+| Line       | What it says                                                                                                                           |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| TPM chip   | TPM 2.0 found, too old (1.2), or not found. Finding a TPM isn't the same as verifying it: only the server can check that it is genuine |
+| Enrollment | One of the results below                                                                                                               |
 
-| Enrollment result | Meaning |
-|---|---|
-| Enrolled | The server accepted this PC. |
+| Enrollment result                       | Meaning                                                                                                                                                                                                          |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Enrolled                                | The server accepted this PC.                                                                                                                                                                                     |
 | Waiting for an administrator's approval | Shows the approval code and why the PC wasn't approved automatically, for example no TPM 2.0, or a TPM the server couldn't verify. Approve it under **Admin → Devices** ([Enroll a device](/configure/devices)). |
-| Rejected by an administrator | An administrator turned this PC down. |
-| Not enrolled yet | The server couldn't be asked, and why. The PC tries again every 5 minutes. |
-| No answer yet | Nothing came back within 90 seconds. Look at "Device:" in the tray menu later. |
-| Not needed | You chose A only, which doesn't enroll the PC. |
+| Rejected by an administrator            | An administrator turned this PC down.                                                                                                                                                                            |
+| Not enrolled yet                        | The server couldn't be asked, and why. The PC tries again every 5 minutes.                                                                                                                                       |
+| No answer yet                           | Nothing came back within 90 seconds. Look at "Device:" in the tray menu later.                                                                                                                                   |
+| Not needed                              | You chose A only, which doesn't enroll the PC.                                                                                                                                                                   |
 
 A silent install (`/qn`) shows no pages. Read the same result from
 `C:\ProgramData\RUDRM\enrollment.json`: `status`, `code` and `reason`.
@@ -104,14 +104,14 @@ account can read. A drive letter mapped for your own sign-in is refused. An inst
   final status (1603 and friends); a specific error (for example 11925, insufficient privileges)
   also gets its own event naming it.
 
-| Property                | Default                  | Meaning                                                                                                                                              |
-| ----------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SERVER`                | none (required)          | The server's address, `https://...`. Written to `HKLM\SOFTWARE\RUDRM\Agent\Server`, and to the extension's managed setting                           |
-| `CABUNDLE`              | none (required for B, C) | Path of the PEM CA file. Copied to `C:\ProgramData\RUDRM\ca-bundle.pem`; the agent reads the copy                                                    |
+| Property                | Default                  | Meaning                                                                                                                                                                                                                                                                                                                                                                                     |
+| ----------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SERVER`                | none (required)          | The server's address, `https://...`. Written to `HKLM\SOFTWARE\RUDRM\Agent\Server`, and to the extension's managed setting                                                                                                                                                                                                                                                                  |
+| `CABUNDLE`              | none (required for B, C) | Path of the PEM CA file. Copied to `C:\ProgramData\RUDRM\ca-bundle.pem`; the agent reads the copy                                                                                                                                                                                                                                                                                           |
 | `TRUSTCA`               | off                      | `1` trusts the bundle's root certificates machine-wide (browsers then accept the server). Only roots it added are ever removed again. Off (or unset), setup checks whether the bundle's roots are already in the machine store. If they are not, it warns in the MSI log and `msi-setup.log`, and browsers then show "Your connection isn't private" for the server until the CA is trusted |
-| `WRITEBROWSERPOLICY`    | `1`                      | `0` writes no browser policy: for fleets that manage Chrome/Edge policy centrally (below)                                                            |
-| `MACHINECERTISSUER`     | none                     | Common name of your company CA, so PCs enroll with their machine certificate and nobody approves them ([Enroll a device](/configure/devices)) |
-| `DEVICEID`, `DEVICEKEY` | none                     | **Test machines without a TPM only.** Never shown in setup                                                                                           |
+| `WRITEBROWSERPOLICY`    | `1`                      | `0` writes no browser policy: for fleets that manage Chrome/Edge policy centrally (below)                                                                                                                                                                                                                                                                                                   |
+| `MACHINECERTISSUER`     | none                     | Common name of your company CA, so PCs enroll with their machine certificate and nobody approves them ([Enroll a device](/configure/devices))                                                                                                                                                                                                                                               |
+| `DEVICEID`, `DEVICEKEY` | none                     | **Test machines without a TPM only.** Never shown in setup                                                                                                                                                                                                                                                                                                                                  |
 
 Upgrade the server first: a newer agent shows no clips against an older server.
 

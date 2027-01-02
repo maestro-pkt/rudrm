@@ -1,6 +1,7 @@
-Sources: https://www.vitrium.com ; https://www.vitrium.com/pricing  Fetched: 2026-12-18 (summarized)
+Sources: https://www.vitrium.com ; https://www.vitrium.com/pricing Fetched: 2026-12-18 (summarized)
 
 Home:
+
 - Banner: "Introducing Vitrium Vault: new VDR software!"
 - Protect: encrypts over 25 file formats incl. documents, video, images, audio. Control: expiry, device limits, open limits, IP, country/state; multiple policies per group. Share: branded portal, links, or existing system. Track: who, when, device, browser, IP, location, engagement. Enterprise: REST APIs, SSO, CRM/AMS/CMS/eCommerce integrations.
 - Proof: "Trusted by 1,000,000+ users", "10M+ Files protected"; testimonials WPS Publishing, LivCor, The Learning Lab.

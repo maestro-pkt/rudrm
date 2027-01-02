@@ -4,7 +4,14 @@
 // that serves the ciphertext blobs themselves"); the viewer needs it to
 // actually render anything.
 import { eq } from "drizzle-orm";
-import { createError, defineEventHandler, getQuery, getRouterParam, send, setResponseHeader } from "h3";
+import {
+  createError,
+  defineEventHandler,
+  getQuery,
+  getRouterParam,
+  send,
+  setResponseHeader,
+} from "h3";
 import { db } from "../../db";
 import { segments, users } from "../../db/schema";
 import { aesGcmDecrypt, aesGcmEncrypt } from "../../utils/aes-gcm";
@@ -35,12 +42,22 @@ export default defineEventHandler(async (event) => {
   const segmentId = assertUuid(getRouterParam(event, "id"), "id");
   const leaseId = assertUuid(getQuery(event).leaseId, "leaseId");
 
-  const { license: licenseRow, segmentIds } = await requireLiveLease(mtls, leaseId);
+  const { license: licenseRow, segmentIds } = await requireLiveLease(
+    mtls,
+    leaseId,
+  );
   if (!segmentIds.includes(segmentId)) {
-    throw createError({ statusCode: 403, statusMessage: "segment not covered by this lease" });
+    throw createError({
+      statusCode: 403,
+      statusMessage: "segment not covered by this lease",
+    });
   }
 
-  const [segRow] = await db.select().from(segments).where(eq(segments.id, segmentId)).limit(1);
+  const [segRow] = await db
+    .select()
+    .from(segments)
+    .where(eq(segments.id, segmentId))
+    .limit(1);
   if (!segRow || segRow.contentId !== licenseRow.contentId) {
     throw createError({ statusCode: 404, statusMessage: "segment not found" });
   }
@@ -51,7 +68,10 @@ export default defineEventHandler(async (event) => {
   // person spent an approved clean-print request (utils/print-requests.ts).
   const wantClean = getQuery(event).clean === "1";
   if (wantClean && !(await cleanPrintOpen(licenseRow.contentId, mtls.userId))) {
-    throw createError({ statusCode: 403, statusMessage: "no approved clean print" });
+    throw createError({
+      statusCode: 403,
+      statusMessage: "no approved clean print",
+    });
   }
 
   if (segRow.kind === "image_tile") {
@@ -64,13 +84,22 @@ export default defineEventHandler(async (event) => {
     const mark = await personMarkFor(licenseRow.contentId, mtls.userId);
     let label: string | undefined;
     if (!wantClean) {
-      const [userRow] = await db.select().from(users).where(eq(users.id, mtls.userId)).limit(1);
+      const [userRow] = await db
+        .select()
+        .from(users)
+        .where(eq(users.id, mtls.userId))
+        .limit(1);
       label = `${userRow?.email ?? mtls.userId} · ${new Date().toISOString()}`;
     }
     const dek = await unwrapKey(segRow.wrappedDek);
     const marked = await markTile(
       aesGcmDecrypt(dek, blob),
-      { mark, block: segRow.blockIndex, left: segRow.tileLeft ?? 0, top: segRow.tileTop ?? 0 },
+      {
+        mark,
+        block: segRow.blockIndex,
+        left: segRow.tileLeft ?? 0,
+        top: segRow.tileTop ?? 0,
+      },
       label,
     );
     blob = aesGcmEncrypt(dek, marked);

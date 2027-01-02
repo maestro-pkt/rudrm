@@ -19,16 +19,28 @@ import { kmsProvider, unwrapKey, wrapKey, wrappedWith } from "../utils/kms.ts";
 
 const args = process.argv.slice(2);
 const all = args.includes("--all");
-const only = args.includes("--content") ? args[args.indexOf("--content") + 1] : undefined;
-if (args.includes("--content") && !/^[0-9a-f-]{36}$/i.test(only ?? "")) throw new Error("--content needs a content id");
+const only = args.includes("--content")
+  ? args[args.indexOf("--content") + 1]
+  : undefined;
+if (args.includes("--content") && !/^[0-9a-f-]{36}$/i.test(only ?? ""))
+  throw new Error("--content needs a content id");
 const target = kmsProvider();
 let moved = 0;
 let skipped = 0;
 // Segments and annotation layers keep their wrapped keys in columns of the same name.
 // Drafts belong to no item, so --content leaves them.
-for (const table of [segments, annotationLayers, ...(only ? [] : [drafts])] as const) {
-  const query = db.select({ id: table.id, wrappedDek: table.wrappedDek }).from(table);
-  const rows = only && "contentId" in table ? await query.where(eq(table.contentId, only)) : await query;
+for (const table of [
+  segments,
+  annotationLayers,
+  ...(only ? [] : [drafts]),
+] as const) {
+  const query = db
+    .select({ id: table.id, wrappedDek: table.wrappedDek })
+    .from(table);
+  const rows =
+    only && "contentId" in table
+      ? await query.where(eq(table.contentId, only))
+      : await query;
   for (const row of rows) {
     if (!all && wrappedWith(row.wrappedDek) === target) {
       skipped++;
@@ -38,12 +50,17 @@ for (const table of [segments, annotationLayers, ...(only ? [] : [drafts])] as c
     const rewrapped = await wrapKey(dek);
     // Don't leave the plaintext key in memory for the rest of the run.
     dek.fill(0);
-    await db.update(table).set({ wrappedDek: rewrapped }).where(eq(table.id, row.id));
+    await db
+      .update(table)
+      .set({ wrappedDek: rewrapped })
+      .where(eq(table.id, row.id));
     moved++;
   }
 }
 // The secrets behind the hidden marks (utils/item-mark-key.ts).
-const markKeys = await db.select({ id: content.id, key: content.wrappedMarkKey }).from(content)
+const markKeys = await db
+  .select({ id: content.id, key: content.wrappedMarkKey })
+  .from(content)
   .where(only ? eq(content.id, only) : isNotNull(content.wrappedMarkKey));
 for (const row of markKeys) {
   if (!row.key) continue;
@@ -54,9 +71,14 @@ for (const row of markKeys) {
   const key = await unwrapKey(row.key);
   const rewrapped = await wrapKey(key);
   key.fill(0);
-  await db.update(content).set({ wrappedMarkKey: rewrapped }).where(eq(content.id, row.id));
+  await db
+    .update(content)
+    .set({ wrappedMarkKey: rewrapped })
+    .where(eq(content.id, row.id));
   moved++;
 }
-console.log(`kms:rewrap: ${moved} DEK(s) now wrapped by ${target}, ${skipped} already were`);
+console.log(
+  `kms:rewrap: ${moved} DEK(s) now wrapped by ${target}, ${skipped} already were`,
+);
 // The pool's open connections would otherwise keep the process alive.
 process.exit(0);

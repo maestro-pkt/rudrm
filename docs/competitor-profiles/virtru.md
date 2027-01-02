@@ -8,20 +8,21 @@
 
 ## At a Glance
 
-| Item | Value |
-|---|---|
-| What it is | Data-centric security platform: Data Harbor Platform on OpenTDF, plus apps (email encryption, Share, Collaborate) |
-| Stated scale | "6,100+ customers" (homepage, vendor claim) |
-| Post-quantum | Blog dated 2026-12-10 describes a PQ assessment and ML-KEM hybrid plan; some live, rest "scheduled to be delivered in Q1 2027" |
-| Self-host | Yes for the platform: "self-managed, fully air-gapped, VPC, or the managed Virtru Cloud" (homepage) |
-| Customer-held keys | Private Keystore (customer-held keys, HSM via PKCS#11 and KMIP, per search snippets) |
-| Price entry | $119/month billed annually, 5 licenses (Starter) |
-| Reviews | G2 4.4 (about 418, email product), Capterra 4.6 (about 38) - search snippets |
-| SEO metrics | unavailable (no SEO data source connected) |
+| Item               | Value                                                                                                                          |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| What it is         | Data-centric security platform: Data Harbor Platform on OpenTDF, plus apps (email encryption, Share, Collaborate)              |
+| Stated scale       | "6,100+ customers" (homepage, vendor claim)                                                                                    |
+| Post-quantum       | Blog dated 2026-12-10 describes a PQ assessment and ML-KEM hybrid plan; some live, rest "scheduled to be delivered in Q1 2027" |
+| Self-host          | Yes for the platform: "self-managed, fully air-gapped, VPC, or the managed Virtru Cloud" (homepage)                            |
+| Customer-held keys | Private Keystore (customer-held keys, HSM via PKCS#11 and KMIP, per search snippets)                                           |
+| Price entry        | $119/month billed annually, 5 licenses (Starter)                                                                               |
+| Reviews            | G2 4.4 (about 418, email product), Capterra 4.6 (about 38) - search snippets                                                   |
+| SEO metrics        | unavailable (no SEO data source connected)                                                                                     |
 
 ## Positioning & Messaging
 
 **Observed:**
+
 - Homepage headline: "Control what others do with your data. Including AI agents." Tagline: "Govern the data, not the app or the agent."
 - Compliance-led (CMMC, ITAR, CJIS, HIPAA, FedRAMP) and government/enterprise logos.
 - Developer angle: SDKs, gRPC/HTTP, CLI, MCP, OpenTDF open source.
@@ -34,23 +35,23 @@
 
 ### Required answers
 
-| Question | Finding |
-|---|---|
-| Post-quantum claims | Blog "Post-Quantum Cryptography: Where Virtru Stands as Encryption's Shelf Life Shrinks", John Ackerly, 2026-12-10 (virtru.com/blog/post-quantum-cryptography-virtru). Names ML-KEM (FIPS 203; ML-KEM-1024 per CNSA 2.0), hybrid keys pairing ML-KEM with a classical algorithm, AES-256-GCM, hybrid PQ TLS 1.3. Covers Data Harbor, Cloud, Email (Virtru-managed keys), Share, Collaborate, Private Keystore. "Remaining capabilities are scheduled to be delivered in Q1 2027"; the page does not date which items are live. Customers can rewrap an existing key under a PQ key or re-encrypt. No PQ statement about OpenTDF itself. The homepage and pricing page do not mention it. Which parts are shipping today: unverified (the fetch summary elided detail). |
-| Self-hosting | Yes. Homepage lists self-managed, air-gapped, VPC and managed Cloud. Search snippet: Virtru's own comparison page calls OpenTDF "Self-Hosted / DIY" with community support and no SLA. Virtru Share runs on Virtru Cloud (managed SaaS). |
-| Key ownership | Private Keystore: customers hold private keys in a location of their choice (homepage); HSM via PKCS#11 and KMIP, validated with Atos TrustWay (datasheet snippet). Share page: pair with Keystore "for true end-to-end encryption". Compliance plan and Enterprise offer "private encryption key hosting" and Google Workspace CSE. Default Cloud keys are Virtru-managed ("Virtru-managed keys" in the PQ blog). |
-| Post-open controls | Expiry, revoke any time, watermark after sharing (Share page). Support-article snippet: with watermark on, recipients open only in Secure Reader, email watermarked, no local decrypted copy; webinar snippet says a download option saves a link back to the reader. Copy/print/screenshot controls: not observed on pages checked. |
-| Office / PDF / image | Watermark supported for .docx, .pptx, .xlsx (support snippet). Other formats not stated on the Share page. |
-| Browser without install | Share: recipients need no account ("without requiring an account"); Secure Reader is the viewer. Whether it needs an install: not observed. |
+| Question                | Finding                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Post-quantum claims     | Blog "Post-Quantum Cryptography: Where Virtru Stands as Encryption's Shelf Life Shrinks", John Ackerly, 2026-12-10 (virtru.com/blog/post-quantum-cryptography-virtru). Names ML-KEM (FIPS 203; ML-KEM-1024 per CNSA 2.0), hybrid keys pairing ML-KEM with a classical algorithm, AES-256-GCM, hybrid PQ TLS 1.3. Covers Data Harbor, Cloud, Email (Virtru-managed keys), Share, Collaborate, Private Keystore. "Remaining capabilities are scheduled to be delivered in Q1 2027"; the page does not date which items are live. Customers can rewrap an existing key under a PQ key or re-encrypt. No PQ statement about OpenTDF itself. The homepage and pricing page do not mention it. Which parts are shipping today: unverified (the fetch summary elided detail). |
+| Self-hosting            | Yes. Homepage lists self-managed, air-gapped, VPC and managed Cloud. Search snippet: Virtru's own comparison page calls OpenTDF "Self-Hosted / DIY" with community support and no SLA. Virtru Share runs on Virtru Cloud (managed SaaS).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Key ownership           | Private Keystore: customers hold private keys in a location of their choice (homepage); HSM via PKCS#11 and KMIP, validated with Atos TrustWay (datasheet snippet). Share page: pair with Keystore "for true end-to-end encryption". Compliance plan and Enterprise offer "private encryption key hosting" and Google Workspace CSE. Default Cloud keys are Virtru-managed ("Virtru-managed keys" in the PQ blog).                                                                                                                                                                                                                                                                                                                                                     |
+| Post-open controls      | Expiry, revoke any time, watermark after sharing (Share page). Support-article snippet: with watermark on, recipients open only in Secure Reader, email watermarked, no local decrypted copy; webinar snippet says a download option saves a link back to the reader. Copy/print/screenshot controls: not observed on pages checked.                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Office / PDF / image    | Watermark supported for .docx, .pptx, .xlsx (support snippet). Other formats not stated on the Share page.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Browser without install | Share: recipients need no account ("without requiring an account"); Secure Reader is the viewer. Whether it needs an install: not observed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 ## Pricing
 
-| Plan | Price | Notes |
-|---|---|---|
-| Starter | $119/month billed annually, 5 licenses | encrypted email and attachments, expiry and revoke, BAA |
-| Business | $219/month annually, 5 licenses | adds file send/receive, branding, SIEM audit data |
-| Compliance | $499/month annually, 5 licenses | adds FedRAMP moderate, FIPS 140-3, private key hosting, workspaces |
-| Enterprise | not public (custom) | over 50 employees or advanced needs |
+| Plan       | Price                                  | Notes                                                              |
+| ---------- | -------------------------------------- | ------------------------------------------------------------------ |
+| Starter    | $119/month billed annually, 5 licenses | encrypted email and attachments, expiry and revoke, BAA            |
+| Business   | $219/month annually, 5 licenses        | adds file send/receive, branding, SIEM audit data                  |
+| Compliance | $499/month annually, 5 licenses        | adds FedRAMP moderate, FIPS 140-3, private key hosting, workspaces |
+| Enterprise | not public (custom)                    | over 50 employees or advanced needs                                |
 
 Source: virtru.com/pricing, 2026-12-18. "Per user" basis not stated beyond "5 licenses".
 
@@ -67,12 +68,14 @@ Reviews (search snippets; G2/Capterra pages not fetched directly after sister si
 ## Strengths & Weaknesses
 
 **Strengths**
+
 - Only one of the three with a dated, algorithm-specific PQ statement and a self-managed option (evidence above).
 - Open-source core (OpenTDF) and customer-held keys with HSM support.
 - Government credentials (FedRAMP moderate, FIPS 140-3, CMMC/ITAR support) and large customer logos.
 - Public entry pricing.
 
 **Weaknesses**
+
 - PQ delivery partly future (Q1 2027) and not itemized.
 - Free-standing document viewing controls (copy, print, screenshot blocking) not observed; focus is email and file encryption.
 - Share and Collaborate run on Virtru Cloud; self-hosting is the platform/OpenTDF route and is "DIY" per its own page.

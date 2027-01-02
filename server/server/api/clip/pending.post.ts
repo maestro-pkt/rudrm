@@ -29,9 +29,16 @@ interface PendingRequest extends DeviceSignedFields {
 export default defineEventHandler(async (event) => {
   const body = await readBody<PendingRequest>(event);
   if (body?.targetApp !== "word" && body?.targetApp !== "ppt") {
-    throw createError({ statusCode: 400, statusMessage: "targetApp must be 'word' or 'ppt'" });
+    throw createError({
+      statusCode: 400,
+      statusMessage: "targetApp must be 'word' or 'ppt'",
+    });
   }
-  const { user } = await authenticateClipCaller(event, body, `clip-pending\n${body.targetApp}`);
+  const { user } = await authenticateClipCaller(
+    event,
+    body,
+    `clip-pending\n${body.targetApp}`,
+  );
 
   const rows = await db
     .select({
@@ -47,7 +54,13 @@ export default defineEventHandler(async (event) => {
       expiresAt: clipGrants.expiresAt,
     })
     .from(clipGrants)
-    .innerJoin(content, and(eq(content.id, clipGrants.contentId), eq(content.version, clipGrants.contentVersion)))
+    .innerJoin(
+      content,
+      and(
+        eq(content.id, clipGrants.contentId),
+        eq(content.version, clipGrants.contentVersion),
+      ),
+    )
     .where(
       and(
         eq(clipGrants.userId, user.userId),

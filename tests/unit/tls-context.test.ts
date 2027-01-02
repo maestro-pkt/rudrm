@@ -25,42 +25,66 @@ let ann: { cert: string; key: string };
  * The files the server watches.
  * Called by: beforeAll.
  */
-const files = () => [pki.at("bundle.pem"), pki.at("server.crt"), pki.at("server.key")];
+const files = () => [
+  pki.at("bundle.pem"),
+  pki.at("server.crt"),
+  pki.at("server.key"),
+];
 /**
  * Its TLS options, read afresh.
  * Called by: beforeAll.
  */
 const read = () => ({
-  cert: readFileSync(pki.at("server.crt")), key: readFileSync(pki.at("server.key")), ca: readFileSync(pki.at("bundle.pem")),
+  cert: readFileSync(pki.at("server.crt")),
+  key: readFileSync(pki.at("server.key")),
+  ca: readFileSync(pki.at("bundle.pem")),
   ecdhCurve: "X25519MLKEM768",
 });
 /**
  * Replaces the client CA bundle with these CAs.
  * Called by: beforeAll and the "TLS reload" tests.
  */
-const trust = (...names: string[]) => writeFileSync(pki.at("bundle.pem"), names.map((n) => readFileSync(pki.at(`${n}.crt`), "utf8")).join(""));
+const trust = (...names: string[]) =>
+  writeFileSync(
+    pki.at("bundle.pem"),
+    names.map((n) => readFileSync(pki.at(`${n}.crt`), "utf8")).join(""),
+  );
 /**
  * A fresh connection: whether the server authorized the client certificate, and the server's
  * serial.
  * Called by: the "TLS reload" tests.
  */
-const connect = () => new Promise<{ authorized: boolean; serial: string }>((resolve, reject) => {
-  const req = request({ host: "127.0.0.1", port: (server.address() as AddressInfo).port, agent: false, rejectUnauthorized: false,
-    cert: ann.cert, key: ann.key, ecdhCurve: "X25519MLKEM768" }, (res) => {
-    const socket = res.socket as TLSSocket;
-    const serial = socket.getPeerCertificate().serialNumber;
-    let body = "";
-    res.on("data", (c) => (body += c)).on("end", () => resolve({ authorized: body === "true", serial }));
+const connect = () =>
+  new Promise<{ authorized: boolean; serial: string }>((resolve, reject) => {
+    const req = request(
+      {
+        host: "127.0.0.1",
+        port: (server.address() as AddressInfo).port,
+        agent: false,
+        rejectUnauthorized: false,
+        cert: ann.cert,
+        key: ann.key,
+        ecdhCurve: "X25519MLKEM768",
+      },
+      (res) => {
+        const socket = res.socket as TLSSocket;
+        const serial = socket.getPeerCertificate().serialNumber;
+        let body = "";
+        res
+          .on("data", (c) => (body += c))
+          .on("end", () => resolve({ authorized: body === "true", serial }));
+      },
+    );
+    req.on("error", reject);
+    req.end();
   });
-  req.on("error", reject);
-  req.end();
-});
 /**
  * Waits up to 5 seconds, plus the checks' own time, for `check` to hold.
  * Called by: the "TLS reload" tests.
  */
 const until = async (check: () => Promise<boolean>) => {
-  for (let i = 0; i < 100 && !(await check()); i++) await new Promise((r) => setTimeout(r, 50));
+  for (let i = 0; i < 100 && !(await check()); i++)
+    await new Promise((r) => setTimeout(r, 50));
   expect(await check()).toBe(true);
 };
 
@@ -69,8 +93,10 @@ beforeAll(async () => {
   ann = pki.leaf("ann", "ann@x.test", "users-b", 7);
   pki.leaf("server", "localhost", "services", 1);
   trust("users-a", "root");
-  server = createServer({ ...read(), requestCert: true, rejectUnauthorized: false },
-    (req, res) => res.end(String((req.socket as TLSSocket).authorized)));
+  server = createServer(
+    { ...read(), requestCert: true, rejectUnauthorized: false },
+    (req, res) => res.end(String((req.socket as TLSSocket).authorized)),
+  );
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   stop = watchTls(server, read, files(), { interval: 50 });
 });

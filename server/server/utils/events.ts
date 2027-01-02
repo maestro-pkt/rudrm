@@ -89,7 +89,18 @@ export interface FirstOpenedEvent {
   contentId: string;
 }
 /** Every event api/events.get.ts can push to a user. */
-export type DrmEvent = DeviceQueueEvent | ContentUpdatedEvent | FirstOpenedEvent | DraftInviteEvent | DraftEvent | NewContentEvent | RevokeEvent | ExtensionRequestEvent | ExtensionDecidedEvent | PrintRequestEvent | PrintDecidedEvent;
+export type DrmEvent =
+  | DeviceQueueEvent
+  | ContentUpdatedEvent
+  | FirstOpenedEvent
+  | DraftInviteEvent
+  | DraftEvent
+  | NewContentEvent
+  | RevokeEvent
+  | ExtensionRequestEvent
+  | ExtensionDecidedEvent
+  | PrintRequestEvent
+  | PrintDecidedEvent;
 
 /** A subscriber callback for one user's events. */
 type Listener = (event: DrmEvent) => void;
@@ -119,8 +130,12 @@ export function connectionCount(userId: string): number {
  * @param listener - called with each published event.
  * @returns an unsubscribe function, or null when the per-user cap is reached (caller answers 429).
  */
-export function subscribe(userId: string, listener: Listener): (() => void) | null {
-  if (SSE_MAX_PER_USER > 0 && connectionCount(userId) >= SSE_MAX_PER_USER) return null;
+export function subscribe(
+  userId: string,
+  listener: Listener,
+): (() => void) | null {
+  if (SSE_MAX_PER_USER > 0 && connectionCount(userId) >= SSE_MAX_PER_USER)
+    return null;
   let set = subscribers.get(userId);
   if (!set) {
     set = new Set();
@@ -149,7 +164,8 @@ interface Notice {
 }
 
 /** A short name for a failure. A database error's message carries the query's parameters: don't log it. */
-const why = (e: any): string => e?.cause?.code ?? e?.code ?? e?.name ?? "unknown";
+const why = (e: any): string =>
+  e?.cause?.code ?? e?.code ?? e?.name ?? "unknown";
 
 /**
  * Reads the row a notification names, opens what is sealed and hands the event to this process's
@@ -161,7 +177,11 @@ async function deliver(id: string): Promise<void> {
   if (!row) return;
   const { userId, event, sealed, wrappedDek } = row.notice as Notice;
   if (!subscribers.has(userId)) return;
-  if (sealed) Object.assign(event, JSON.parse(await openText({ wrappedDek: wrappedDek! }, sealed)));
+  if (sealed)
+    Object.assign(
+      event,
+      JSON.parse(await openText({ wrappedDek: wrappedDek! }, sealed)),
+    );
   for (const listener of subscribers.get(userId) ?? []) listener(event);
 }
 
@@ -175,7 +195,9 @@ export function listen(): Promise<void> {
   return (listening ??= (async () => {
     const client = await db.$client.connect();
     client.on("notification", (message) => {
-      deliver(message.payload!).catch((e) => console.error("event not delivered:", why(e)));
+      deliver(message.payload!).catch((e) =>
+        console.error("event not delivered:", why(e)),
+      );
     });
     client.once("error", (e) => {
       console.error("event listener lost its connection:", why(e));
@@ -203,8 +225,15 @@ function reconnect(): void {
 async function notice(userId: string, event: DrmEvent): Promise<Notice> {
   if (event.type !== "draft") return { userId, event };
   const { update, awareness, wrappedDek, ...rest } = event;
-  if (wrappedDek && (update || awareness) && (update?.length ?? 0) <= LARGE_UPDATE) {
-    const sealed = await sealText({ wrappedDek }, JSON.stringify({ update, awareness }));
+  if (
+    wrappedDek &&
+    (update || awareness) &&
+    (update?.length ?? 0) <= LARGE_UPDATE
+  ) {
+    const sealed = await sealText(
+      { wrappedDek },
+      JSON.stringify({ update, awareness }),
+    );
     return { userId, event: rest, sealed, wrappedDek };
   }
   return { userId, event: update ? { ...rest, reload: true } : rest };
@@ -214,8 +243,13 @@ async function notice(userId: string, event: DrmEvent): Promise<Notice> {
 async function send(userId: string, event: DrmEvent): Promise<void> {
   const row = { notice: await notice(userId, event) };
   await db.transaction(async (tx) => {
-    await tx.delete(drmEvents).where(lt(drmEvents.createdAt, new Date(Date.now() - KEEP_MS)));
-    const [{ id }] = await tx.insert(drmEvents).values(row).returning({ id: drmEvents.id });
+    await tx
+      .delete(drmEvents)
+      .where(lt(drmEvents.createdAt, new Date(Date.now() - KEEP_MS)));
+    const [{ id }] = await tx
+      .insert(drmEvents)
+      .values(row)
+      .returning({ id: drmEvents.id });
     await tx.execute(sql`select pg_notify(${CHANNEL}, ${id})`);
   });
 }

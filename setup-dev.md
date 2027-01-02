@@ -3,23 +3,23 @@
 RUDRM (this repository) takes browser, server and people's certificates from the
 [RUDRM PKI](https://git.thegoobs.com/pest/pki). For development there are two ways to get them:
 
-| | Test PKI (`testkit`) | Local full PKI |
-|---|---|---|
-| Use it for | everyday work and tests | work on the portal, trust sync, renewal or revocation |
-| Time | one command | a practice ceremony |
-| People's certificates | ready-made, password `drm-dev` | from the portal |
+|                       | Test PKI (`testkit`)           | Local full PKI                                        |
+| --------------------- | ------------------------------ | ----------------------------------------------------- |
+| Use it for            | everyday work and tests        | work on the portal, trust sync, renewal or revocation |
+| Time                  | one command                    | a practice ceremony                                   |
+| People's certificates | ready-made, password `drm-dev` | from the portal                                       |
 
 Everything here is for your own computer. Test keys are readable by anyone.
 
 ## What you need
 
-| Tool | For |
-|---|---|
-| Git, Docker with Compose v2.20 or later | everything |
-| Node 24.7 or later | RUDRM tests (ML-KEM and ML-DSA) |
-| Node 22 | PKI tests |
-| PowerShell 7.3 or later | `setup.ps1`, `pki.ps1` |
-| `gitleaks`, `shellcheck` | PKI secret scanning and lint |
+| Tool                                                  | For                                         |
+| ----------------------------------------------------- | ------------------------------------------- |
+| Git, Docker with Compose v2.20 or later               | everything                                  |
+| Node 24.7 or later                                    | RUDRM tests (ML-KEM and ML-DSA)             |
+| Node 22                                               | PKI tests                                   |
+| PowerShell 7.3 or later                               | `setup.ps1`, `pki.ps1`                      |
+| `gitleaks`, `shellcheck`                              | PKI secret scanning and lint                |
 | Rust, MSVC linker, Visual Studio with Office workload | the agent and Office add-ins (Windows only) |
 
 In Git Bash on Windows, set `MSYS_NO_PATHCONV=1` before running Linux containers.
@@ -141,11 +141,11 @@ Rebuilding the PKI changes every certificate: restart the stack and seed again.
 
 ### The development loop
 
-| You changed | Do this (from `deploy/`) |
-|---|---|
-| Server or UI code | `docker compose restart nuxt-mtls` (it builds again at start) |
-| `package.json` or the `Dockerfile` | `docker compose up -d --build` |
-| `server/server/db/schema.ts` | `docker compose run --rm --no-deps nuxt npm run db:generate`, then `docker compose run --rm migrate` |
+| You changed                        | Do this (from `deploy/`)                                                                             |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Server or UI code                  | `docker compose restart nuxt-mtls` (it builds again at start)                                        |
+| `package.json` or the `Dockerfile` | `docker compose up -d --build`                                                                       |
+| `server/server/db/schema.ts`       | `docker compose run --rm --no-deps nuxt npm run db:generate`, then `docker compose run --rm migrate` |
 
 The `nuxt` service reloads on edits, but it is plain HTTP with no client certificate, so every
 protected page answers 401. Use `nuxt-mtls` for anything that needs a signed-in person.
@@ -210,6 +210,7 @@ Use this to run both systems together as they run for real, with the portal and 
 
    Set `PKI_UID` and `PKI_GID` to `id -u` and `id -g`. In `PKI_PUBLIC_URL`, use **this computer's
    network address**, not `localhost`: RUDRM's `trust-sync` container must be able to reach it.
+
 3. Build the tools image, run `scripts/pki.sh init-host`, hold a practice
    [ceremony](https://pki-docs.rudrm.org/runbooks/ceremony.html) and `import` both bundles. Give the
    Services CA these names: `drm.rudrm.test,pki.rudrm.test,rudrm.internal,logs.localhost`.
@@ -225,6 +226,7 @@ Use this to run both systems together as they run for real, with the portal and 
    ```
 
    On Windows use `scripts\pki.ps1` with the same arguments.
+
 5. In the `rudrm` folder, run `pwsh ./setup.ps1`, choose **A running RUDRM PKI on this computer**, give
    the `pki` folder, and use `drm.rudrm.test` as the server name. If a RUDRM test instance already
    exists here, use a separate clone and set `COMPOSE_PROJECT_NAME` to a new name.

@@ -22,7 +22,8 @@ writeFileSync(join(dir, "kek.bin"), kek);
 process.env.KMS_KEK_PATH = join(dir, "kek.bin");
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-const { aesGcmDecrypt, aesGcmEncrypt } = await import("../../server/server/utils/aes-gcm.ts");
+const { aesGcmDecrypt, aesGcmEncrypt } =
+  await import("../../server/server/utils/aes-gcm.ts");
 const { unwrapKey } = await import("../../server/server/utils/kms.ts");
 
 /**
@@ -40,7 +41,9 @@ describe("GCM tag length", () => {
   it("aesGcmDecrypt still round-trips, including an empty message", () => {
     const key = randomBytes(32);
     for (const text of ["", "hello"]) {
-      expect(aesGcmDecrypt(key, aesGcmEncrypt(key, Buffer.from(text))).toString()).toBe(text);
+      expect(
+        aesGcmDecrypt(key, aesGcmEncrypt(key, Buffer.from(text))).toString(),
+      ).toBe(text);
     }
   });
 
@@ -50,6 +53,8 @@ describe("GCM tag length", () => {
   });
 
   it("file-KEK unwrap refuses a 4-byte tag", async () => {
-    await expect(unwrapKey(shortTagBlob(kek).toString("base64"))).rejects.toThrow();
+    await expect(
+      unwrapKey(shortTagBlob(kek).toString("base64")),
+    ).rejects.toThrow();
   });
 });

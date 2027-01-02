@@ -32,16 +32,28 @@ let erin: Identity; // from Users CA B, with the same serial
  * GET /api/whoami over a new connection each time, so that the server's current CA list is used.
  * Called by: eventually().
  */
-const whoami = (as: Identity) => new Promise<{ status: number; body: string }>((resolve, reject) => {
-  const url = new URL("/api/whoami", SERVER);
-  const req = https.request(url, { agent: false, cert: as.cert, key: as.key, ecdhCurve: "X25519MLKEM768",
-    ca: readFileSync(join(trust, "root.crt")) }, (res) => {
-    let body = "";
-    res.on("data", (c) => (body += c)).on("end", () => resolve({ status: res.statusCode!, body }));
+const whoami = (as: Identity) =>
+  new Promise<{ status: number; body: string }>((resolve, reject) => {
+    const url = new URL("/api/whoami", SERVER);
+    const req = https.request(
+      url,
+      {
+        agent: false,
+        cert: as.cert,
+        key: as.key,
+        ecdhCurve: "X25519MLKEM768",
+        ca: readFileSync(join(trust, "root.crt")),
+      },
+      (res) => {
+        let body = "";
+        res
+          .on("data", (c) => (body += c))
+          .on("end", () => resolve({ status: res.statusCode!, body }));
+      },
+    );
+    req.on("error", reject);
+    req.end();
   });
-  req.on("error", reject);
-  req.end();
-});
 /**
  * Waits up to 10 seconds for this answer, because the server rereads its files only every few
  * seconds.
@@ -51,7 +63,11 @@ const whoami = (as: Identity) => new Promise<{ status: number; body: string }>((
  */
 const eventually = async (as: Identity, status: number, message = "") => {
   let last = await whoami(as);
-  for (let i = 0; i < 40 && !(last.status === status && last.body.includes(message)); i++) {
+  for (
+    let i = 0;
+    i < 40 && !(last.status === status && last.body.includes(message));
+    i++
+  ) {
     await new Promise((r) => setTimeout(r, 250));
     last = await whoami(as);
   }
@@ -67,7 +83,10 @@ const added: string[] = [];
  * @returns the user id.
  */
 const addPerson = async (name: string) => {
-  const res = await http("alice", "POST", "/api/admin/users", { email: email(name), displayName: name });
+  const res = await http("alice", "POST", "/api/admin/users", {
+    email: email(name),
+    displayName: name,
+  });
   expectStatus(res, 200);
   const { id } = res.data as { id: string };
   added.push(id);
@@ -77,7 +96,8 @@ const addPerson = async (name: string) => {
  * Enrolls a certificate for a person, as the administrator.
  * Called by: P15-01 and P15-02.
  */
-const enroll = (id: string, certificate: string) => http("alice", "POST", `/api/admin/users/${id}/certs`, { certificate });
+const enroll = (id: string, certificate: string) =>
+  http("alice", "POST", `/api/admin/users/${id}/certs`, { certificate });
 
 beforeAll(async () => {
   extra = await addIssuers();
@@ -87,23 +107,34 @@ beforeAll(async () => {
 
 afterAll(async () => {
   extra.restore();
-  for (const id of added) await http("alice", "DELETE", `/api/admin/users/${id}`);
+  for (const id of added)
+    await http("alice", "DELETE", `/api/admin/users/${id}`);
 });
 
 describe("P15 more than one issuer", () => {
   it("P15-01 people from two user CAs enroll, with the same serial, and sign in", async () => {
-    for (const [name, identity] of [["dana", dana], ["erin", erin]] as const) {
+    for (const [name, identity] of [
+      ["dana", dana],
+      ["erin", erin],
+    ] as const) {
       expectStatus(await enroll(await addPerson(name), identity.cert), 200);
       await eventually(identity, 200);
     }
-    expect(psql(`select string_agg(distinct issuer, ',' order by issuer) from certs where subject like '%.${run}@%'`))
-      .toBe("users-a,users-b");
+    expect(
+      psql(
+        `select string_agg(distinct issuer, ',' order by issuer) from certs where subject like '%.${run}@%'`,
+      ),
+    ).toBe("users-a,users-b");
   });
 
   it("P15-02 a services certificate can't be enrolled, nor sign in", async () => {
     const id = await addPerson("svc");
     const svc = extra.pki.leaf("svc", email("svc"), "services", 7);
-    expectStatus(await enroll(id, svc.cert), 400, "not issued by the RUDRM user CA");
+    expectStatus(
+      await enroll(id, svc.cert),
+      400,
+      "not issued by the RUDRM user CA",
+    );
     await eventually(svc, 401, "not from a user CA");
   });
 
@@ -125,11 +156,22 @@ describe("P15 more than one issuer", () => {
   it("P15-05 a removed CA is refused at once, on an open connection too", async () => {
     const agent = new https.Agent({ keepAlive: true, maxSockets: 1 });
     /** A request over the agent's one kept-alive connection. */
-    const open = () => new Promise<number>((resolve, reject) => {
-      https.get(new URL("/api/whoami", SERVER), { agent, cert: erin.cert, key: erin.key, ecdhCurve: "X25519MLKEM768",
-        ca: readFileSync(join(trust, "root.crt")) }, (res) => res.resume().on("end", () => resolve(res.statusCode!)))
-        .on("error", reject);
-    });
+    const open = () =>
+      new Promise<number>((resolve, reject) => {
+        https
+          .get(
+            new URL("/api/whoami", SERVER),
+            {
+              agent,
+              cert: erin.cert,
+              key: erin.key,
+              ecdhCurve: "X25519MLKEM768",
+              ca: readFileSync(join(trust, "root.crt")),
+            },
+            (res) => res.resume().on("end", () => resolve(res.statusCode!)),
+          )
+          .on("error", reject);
+      });
     expect(await open()).toBe(200);
     extra.list("users-a", "services");
     await new Promise((r) => setTimeout(r, 3000));

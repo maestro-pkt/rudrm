@@ -38,43 +38,85 @@ function fail(statusCode: number, statusMessage: string): never {
  */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
-  const body = await readBody<{ contentId?: string; justification?: string; clean?: boolean }>(event);
+  const body = await readBody<{
+    contentId?: string;
+    justification?: string;
+    clean?: boolean;
+  }>(event);
   if (!body?.contentId) fail(400, "contentId is required");
   assertUuid(body.contentId, "contentId");
-  if (typeof body.justification !== "string" || !body.justification.trim()) fail(400, "a justification is required");
+  if (typeof body.justification !== "string" || !body.justification.trim())
+    fail(400, "a justification is required");
   const justification = body.justification.trim();
-  if (justification.length > MAX_JUSTIFICATION) fail(400, `justification must be at most ${MAX_JUSTIFICATION} characters`);
-  if (body.clean !== undefined && typeof body.clean !== "boolean") fail(400, "clean must be true or false");
+  if (justification.length > MAX_JUSTIFICATION)
+    fail(400, `justification must be at most ${MAX_JUSTIFICATION} characters`);
+  if (body.clean !== undefined && typeof body.clean !== "boolean")
+    fail(400, "clean must be true or false");
   const clean = body.clean === true;
 
-  const [item] = await db.select().from(content).where(eq(content.id, body.contentId)).limit(1);
+  const [item] = await db
+    .select()
+    .from(content)
+    .where(eq(content.id, body.contentId))
+    .limit(1);
   if (!item) fail(404, "content not found");
   if (item.status !== "active") fail(403, "content is not active");
-  if (item.createdBy === caller.userId) fail(400, "you made this item; printing it is up to you");
+  if (item.createdBy === caller.userId)
+    fail(400, "you made this item; printing it is up to you");
   const now = new Date();
-  if (now < item.notBefore || now > item.notAfter) fail(403, "content is outside its access window");
+  if (now < item.notBefore || now > item.notAfter)
+    fail(403, "content is outside its access window");
 
   const access = await getEffectiveAccess(item, caller.userId);
   if (!access) fail(403, "no access to this content");
   const rules = await db
     .select({ canRequestPrint: policies.canRequestPrint })
     .from(policies)
-    .where(and(eq(policies.contentId, item.id), inArray(policies.tier, access.allowedTiers)));
-  if (!rules.some((r) => r.canRequestPrint)) fail(403, "printing can't be requested for this item");
+    .where(
+      and(
+        eq(policies.contentId, item.id),
+        inArray(policies.tier, access.allowedTiers),
+      ),
+    );
+  if (!rules.some((r) => r.canRequestPrint))
+    fail(403, "printing can't be requested for this item");
 
-  const row = await db.transaction(async (tx) => {
-    const [inserted] = await tx
-      .insert(printRequests)
-      .values({ contentId: item.id, requestedBy: caller.userId, clean, justification })
-      .returning();
-    await appendAudit("print.requested", caller.userId, item.id, { requestId: inserted.id, clean }, tx);
-    return inserted;
-  }).catch((e: any) => {
-    // The partial unique index (one pending request per person, item and kind) is the check.
-    if (e?.cause?.code === "23505" || e?.code === "23505") fail(409, "you already asked; the owner hasn't answered yet");
-    throw e;
+  const row = await db
+    .transaction(async (tx) => {
+      const [inserted] = await tx
+        .insert(printRequests)
+        .values({
+          contentId: item.id,
+          requestedBy: caller.userId,
+          clean,
+          justification,
+        })
+        .returning();
+      await appendAudit(
+        "print.requested",
+        caller.userId,
+        item.id,
+        { requestId: inserted.id, clean },
+        tx,
+      );
+      return inserted;
+    })
+    .catch((e: any) => {
+      // The partial unique index (one pending request per person, item and kind) is the check.
+      if (e?.cause?.code === "23505" || e?.code === "23505")
+        fail(409, "you already asked; the owner hasn't answered yet");
+      throw e;
+    });
+
+  publish(item.createdBy, {
+    type: "print-request",
+    requestId: row.id,
+    contentId: item.id,
   });
-
-  publish(item.createdBy, { type: "print-request", requestId: row.id, contentId: item.id });
-  return { requestId: row.id, clean, status: row.status, createdAt: row.createdAt };
+  return {
+    requestId: row.id,
+    clean,
+    status: row.status,
+    createdAt: row.createdAt,
+  };
 });

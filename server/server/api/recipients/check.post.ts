@@ -17,18 +17,28 @@ const MAX_QUERIES = 100;
  */
 export default defineEventHandler(async (event) => {
   requireUser(event);
-  const body = (await readBody<{ emails?: unknown; userNumbers?: unknown }>(event)) ?? {};
+  const body =
+    (await readBody<{ emails?: unknown; userNumbers?: unknown }>(event)) ?? {};
   const emails = body.emails ?? [];
   const numbers = body.userNumbers ?? [];
   /** Whether `list` is an array of non-empty strings no longer than an address can be. */
   const strings = (list: unknown): list is string[] =>
-    Array.isArray(list) && list.every((v) => typeof v === "string" && v.trim() !== "" && v.length <= 254);
+    Array.isArray(list) &&
+    list.every(
+      (v) => typeof v === "string" && v.trim() !== "" && v.length <= 254,
+    );
   if (!strings(emails) || !strings(numbers)) {
-    throw createError({ statusCode: 400, statusMessage: "emails and userNumbers must be lists of strings" });
+    throw createError({
+      statusCode: 400,
+      statusMessage: "emails and userNumbers must be lists of strings",
+    });
   }
   const total = emails.length + numbers.length;
   if (total === 0 || total > MAX_QUERIES) {
-    throw createError({ statusCode: 400, statusMessage: `give 1 to ${MAX_QUERIES} emails or userNumbers` });
+    throw createError({
+      statusCode: 400,
+      statusMessage: `give 1 to ${MAX_QUERIES} emails or userNumbers`,
+    });
   }
   return {
     results: await Promise.all([

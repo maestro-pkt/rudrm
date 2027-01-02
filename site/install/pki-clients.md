@@ -13,7 +13,7 @@ Where each OS keeps browser certificates:
   PowerShell (no extra tools).
 - **Linux:** Chrome, Chromium, and Edge all use the per-user **NSS database** at
   `~/.pki/nssdb`. Import with `certutil` / `pk12util` from the NSS tools package. Copying the
-  root into the *system* store (`update-ca-certificates`) does **not** reliably reach the
+  root into the _system_ store (`update-ca-certificates`) does **not** reliably reach the
   browser. That's only for CLI tools (see [Command line](#using-the-certs-from-the-command-line)).
 
 Run the commands below from the `pki/` directory.
@@ -66,6 +66,7 @@ certutil -d sql:$HOME/.pki/nssdb -A -t "C,," -n "TEST ONLY RUDRM Root CA" \
 
 `-t "C,,"` means "trusted CA for TLS server certs" only, not for email or code signing.
 **Snap/Flatpak browsers** use their own sandboxed NSS DB instead of `~/.pki/nssdb`:
+
 - Snap Chromium: `~/snap/chromium/current/.pki/nssdb`
 - Flatpak Chrome: `~/.var/app/com.google.Chrome/.pki/nssdb`
 - Flatpak Edge: `~/.var/app/com.microsoft.Edge/.pki/nssdb`
@@ -162,6 +163,7 @@ Use the PEM `.crt`/`.key` pairs directly. Nothing needs to be installed. Command
 `pki/` (curl, s_client) or the repo root (Node).
 
 **curl** needs an OpenSSL-backed build to use PEM cert/key files:
+
 - **Linux:** the distro curl.
 - **Windows:** WSL's curl. Windows' own `C:\Windows\System32\curl.exe` and, at least in recent
   Git for Windows releases, Git Bash's curl use **Schannel**, which won't take a PEM key. Check
@@ -184,6 +186,7 @@ Check your curl's OpenSSL version with `curl -V`.
 
 If you'd rather not pass `--cacert` every time, add the root to the **system** store. CLI
 tools use this store; the browsers mostly don't:
+
 - **Linux Debian/Ubuntu:**
   `sudo cp out/web/root.crt /usr/local/share/ca-certificates/rudrm-root.crt && sudo update-ca-certificates`
 - **Linux Fedora/RHEL:**

@@ -24,12 +24,14 @@ let serial = 800;
  *
  * @param signer - the CA's id.
  */
-const issue = (cn: string, signer = "users-b") => extra.pki.leaf(`demo-${serial}`, cn, signer, serial++);
+const issue = (cn: string, signer = "users-b") =>
+  extra.pki.leaf(`demo-${serial}`, cn, signer, serial++);
 /**
  * Makes a request that needs a signed-in person; returns the status.
  * Called by: P18-01 and P18-03.
  */
-const session = async (who: { cert: string; key: string }) => (await http(who, "GET", "/api/me/certs")).status;
+const session = async (who: { cert: string; key: string }) =>
+  (await http(who, "GET", "/api/me/certs")).status;
 
 beforeAll(async () => {
   extra = await addIssuers();
@@ -37,7 +39,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   extra.restore();
-  for (const id of psql(`select id from users where email like '%-${run}@%'`).split("\n").filter(Boolean)) {
+  for (const id of psql(`select id from users where email like '%-${run}@%'`)
+    .split("\n")
+    .filter(Boolean)) {
     await http("alice", "DELETE", `/api/admin/users/${id}`);
   }
 });
@@ -46,23 +50,51 @@ describe("P18 demo enrollment", () => {
   it("P18-01 adds a person with a demo address once, however many requests arrive together", async () => {
     const email = `ada-${run}@${DEMO}`;
     const ada = issue(email);
-    const statuses = await Promise.all([1, 2, 3, 4, 5, 6].map(() => session(ada)));
+    const statuses = await Promise.all(
+      [1, 2, 3, 4, 5, 6].map(() => session(ada)),
+    );
     expect(statuses).toEqual([200, 200, 200, 200, 200, 200]);
-    expect(psql(`select is_admin, can_create, can_receive from users where email = '${email}'`).trim()).toBe("f|t|t");
+    expect(
+      psql(
+        `select is_admin, can_create, can_receive from users where email = '${email}'`,
+      ).trim(),
+    ).toBe("f|t|t");
   });
 
   it("P18-02 leaves any other domain to an administrator", async () => {
-    for (const cn of [`eve-${run}@${PKI_USER_DOMAIN}`, `eve-${run}@x.${DEMO}`, `eve-${run}@${DEMO}.example`]) {
-      expectStatus(await http(issue(cn), "GET", "/api/me/certs"), 401, "not enrolled");
-      expect(psql(`select count(*) from users where email = '${cn}'`).trim()).toBe("0");
+    for (const cn of [
+      `eve-${run}@${PKI_USER_DOMAIN}`,
+      `eve-${run}@x.${DEMO}`,
+      `eve-${run}@${DEMO}.example`,
+    ]) {
+      expectStatus(
+        await http(issue(cn), "GET", "/api/me/certs"),
+        401,
+        "not enrolled",
+      );
+      expect(
+        psql(`select count(*) from users where email = '${cn}'`).trim(),
+      ).toBe("0");
     }
   });
 
   it("P18-03 refuses a second certificate for a person who exists, and a server CA's", async () => {
     const email = `bea-${run}@${DEMO}`;
     expect(await session(issue(email))).toBe(200);
-    expectStatus(await http(issue(email), "GET", "/api/me/certs"), 401, "not enrolled");
-    expectStatus(await http(issue(`cy-${run}@${DEMO}`, "services"), "GET", "/api/me/certs"), 401, "not from a user CA");
+    expectStatus(
+      await http(issue(email), "GET", "/api/me/certs"),
+      401,
+      "not enrolled",
+    );
+    expectStatus(
+      await http(
+        issue(`cy-${run}@${DEMO}`, "services"),
+        "GET",
+        "/api/me/certs",
+      ),
+      401,
+      "not from a user CA",
+    );
   });
 
   it("P18-04 gives a newcomer the sample owner's open items, and no one else's", async () => {
@@ -70,11 +102,19 @@ describe("P18 demo enrollment", () => {
     const old = psql(`select id from users where email = '${OWNER}'`).trim();
     const owner = issue(OWNER);
     if (old) {
-      expectStatus(await http("alice", "POST", `/api/admin/users/${old}/certs`, { certificate: owner.cert }), 200);
+      expectStatus(
+        await http("alice", "POST", `/api/admin/users/${old}/certs`, {
+          certificate: owner.cert,
+        }),
+        200,
+      );
     }
     expect(await session(owner)).toBe(200);
 
-    const create = async (who: Parameters<typeof session>[0] | "alice", title: string) => {
+    const create = async (
+      who: Parameters<typeof session>[0] | "alice",
+      title: string,
+    ) => {
       const res = await http(who, "POST", "/api/content", {
         title,
         contentType: "text",
@@ -96,11 +136,16 @@ describe("P18 demo enrollment", () => {
     const dee = issue(`dee-${run}@${DEMO}`);
     const received = await http(dee, "GET", "/api/content/received?limit=100");
     expectStatus(received, 200);
-    const ids = (received.data.rows as { contentId: string }[]).map((r) => r.contentId);
+    const ids = (received.data.rows as { contentId: string }[]).map(
+      (r) => r.contentId,
+    );
     expect(ids).toContain(sample);
     expect(ids).not.toContain(revoked);
     expect(ids).not.toContain(other);
-    expectStatus(await http(dee, "POST", "/api/license", { contentId: sample, tier: "D" }), 200);
+    expectStatus(
+      await http(dee, "POST", "/api/license", { contentId: sample, tier: "D" }),
+      200,
+    );
     await http(owner, "DELETE", `/api/content/${sample}`);
   });
 });

@@ -11,24 +11,43 @@ import Admin from "../../server/app/pages/admin.vue";
 import { app, fakeServer } from "./setup";
 
 const shallow = (component: any, props: object = {}) =>
-  mount(component, { props, shallow: true, global: { renderStubDefaultSlot: true, config: { warnHandler: () => {} } } });
+  mount(component, {
+    props,
+    shallow: true,
+    global: { renderStubDefaultSlot: true, config: { warnHandler: () => {} } },
+  });
 
 /** What changed on the server. */
-const changes = (calls: { method: string; url: string; body: any }[]) => calls.filter((c) => c.method !== "GET");
+const changes = (calls: { method: string; url: string; body: any }[]) =>
+  calls.filter((c) => c.method !== "GET");
 /** A person as the directory lists them. */
-const person = (email: string, displayName = email.split("@")[0]!) => ({ email, displayName });
+const person = (email: string, displayName = email.split("@")[0]!) => ({
+  email,
+  displayName,
+});
 
 describe("Groups", () => {
-  const group = (id: string, name: string, members: object[] = []) => ({ id, name, members });
+  const group = (id: string, name: string, members: object[] = []) => ({
+    id,
+    name,
+    members,
+  });
 
   it("loads the caller's groups and offers directory people plus lapsed members", async () => {
     const calls = fakeServer({
-      "GET /api/groups": [group("g1", "Team", [{ email: "b@x", displayName: "Bob", canReceive: true }])],
+      "GET /api/groups": [
+        group("g1", "Team", [
+          { email: "b@x", displayName: "Bob", canReceive: true },
+        ]),
+      ],
       "GET /api/users/directory": [person("a@x")],
     });
     const vm = shallow(Groups).vm as any;
     await flushPromises();
-    expect(calls.map((c) => c.url)).toEqual(["/api/groups", "/api/users/directory"]);
+    expect(calls.map((c) => c.url)).toEqual([
+      "/api/groups",
+      "/api/users/directory",
+    ]);
     expect(vm.groups).toHaveLength(1);
     expect(vm.loaded).toBe(true);
     expect(vm.options.map((p: any) => p.email).sort()).toEqual(["a@x", "b@x"]);
@@ -55,11 +74,20 @@ describe("Groups", () => {
     vm.open();
     Object.assign(vm.editing, { name: "New", members: ["a@x"] });
     await vm.save();
-    expect(changes(calls)[0]).toMatchObject({ method: "POST", url: "/api/groups", body: { name: "New", members: ["a@x"] } });
+    expect(changes(calls)[0]).toMatchObject({
+      method: "POST",
+      url: "/api/groups",
+      body: { name: "New", members: ["a@x"] },
+    });
     expect(vm.editing).toBeNull();
     expect(vm.busy).toBe(false);
 
-    const failing = fakeServer({ "GET /api/groups": [], "GET /api/users/directory": [], "POST /api/groups": () => new Response('{"statusMessage":"name in use"}', { status: 409 }) });
+    const failing = fakeServer({
+      "GET /api/groups": [],
+      "GET /api/users/directory": [],
+      "POST /api/groups": () =>
+        new Response('{"statusMessage":"name in use"}', { status: 409 }),
+    });
     vm.open();
     Object.assign(vm.editing!, { name: "Taken" });
     await vm.save();
@@ -68,18 +96,27 @@ describe("Groups", () => {
     expect(vm.busy).toBe(false);
     expect(failing.length).toBeGreaterThan(0);
 
-    const ok = fakeServer({ "GET /api/groups": [], "GET /api/users/directory": [], "PATCH /api/groups/g1": {} });
+    const ok = fakeServer({
+      "GET /api/groups": [],
+      "GET /api/users/directory": [],
+      "PATCH /api/groups/g1": {},
+    });
     vm.open(group("g1", "Old"));
     vm.editing!.name = "New";
     await vm.save();
-    expect(changes(ok)[0]).toMatchObject({ method: "PATCH", url: "/api/groups/g1", body: { name: "New", members: [] } });
+    expect(changes(ok)[0]).toMatchObject({
+      method: "PATCH",
+      url: "/api/groups/g1",
+      body: { name: "New", members: [] },
+    });
   });
 
   it("deletes only after a yes, and reports load and delete failures", async () => {
     const calls = fakeServer({
       "GET /api/groups": [group("g1", "Team")],
       "GET /api/users/directory": [],
-      "DELETE /api/groups/g1": () => new Response('{"statusMessage":"gone"}', { status: 404 }),
+      "DELETE /api/groups/g1": () =>
+        new Response('{"statusMessage":"gone"}', { status: 404 }),
     });
     const vm = shallow(Groups).vm as any;
     await flushPromises();
@@ -99,8 +136,14 @@ describe("Groups", () => {
 
 describe("Connected services", () => {
   const row = (more: object = {}) => ({
-    id: "c1", service: "Editor", serviceStatus: "active", scopes: ["content:submit"], createdAt: "2026-01-01",
-    expiresAt: "2026-04-01", lastUsedAt: null, ...more,
+    id: "c1",
+    service: "Editor",
+    serviceStatus: "active",
+    scopes: ["content:submit"],
+    createdAt: "2026-01-01",
+    expiresAt: "2026-04-01",
+    lastUsedAt: null,
+    ...more,
   });
 
   it("loads the grants and withdraws one only after a yes", async () => {
@@ -116,7 +159,10 @@ describe("Connected services", () => {
     expect(changes(calls)).toHaveLength(0);
     expect(app.confirms[0]).toMatchObject({ header: "Withdraw permission" });
     await app.confirms[0].accept();
-    expect(changes(calls)[0]).toMatchObject({ method: "DELETE", url: "/api/oauth/grants/c1" });
+    expect(changes(calls)[0]).toMatchObject({
+      method: "DELETE",
+      url: "/api/oauth/grants/c1",
+    });
     expect(calls.at(-1)!.url).toBe("/api/oauth/grants");
   });
 
@@ -127,7 +173,11 @@ describe("Connected services", () => {
     expect(vm.error).toContain("no route");
     expect(vm.loaded).toBe(false);
 
-    fakeServer({ "GET /api/oauth/grants": [row()], "DELETE /api/oauth/grants/c1": () => new Response('{"statusMessage":"refused"}', { status: 403 }) });
+    fakeServer({
+      "GET /api/oauth/grants": [row()],
+      "DELETE /api/oauth/grants/c1": () =>
+        new Response('{"statusMessage":"refused"}', { status: 403 }),
+    });
     const other = shallow(Connections).vm as any;
     await flushPromises();
     other.withdraw(other.rows[0]);
@@ -138,12 +188,20 @@ describe("Connected services", () => {
 
 describe("OAuth consent", () => {
   const params = {
-    response_type: "code", client_id: "c", redirect_uri: "https://editor.example/cb", scope: "content:submit",
-    state: "s", code_challenge: "A".repeat(43), code_challenge_method: "S256",
+    response_type: "code",
+    client_id: "c",
+    redirect_uri: "https://editor.example/cb",
+    scope: "content:submit",
+    state: "s",
+    code_challenge: "A".repeat(43),
+    code_challenge_method: "S256",
   };
   const found = {
     service: { name: "Editor", description: "Writes things", contact: "ops@x" },
-    redirectHost: "editor.example", scopes: ["content:submit", "readers:read"], defaultDays: 90, maxDays: 365,
+    redirectHost: "editor.example",
+    scopes: ["content:submit", "readers:read"],
+    defaultDays: 90,
+    maxDays: 365,
   };
 
   it("loads what the service asks, and starts with nothing chosen", async () => {
@@ -162,7 +220,9 @@ describe("OAuth consent", () => {
     app.route.query = { ...params };
     const calls = fakeServer({
       "GET /api/oauth/request": found,
-      "POST /api/oauth/consent": () => ({ redirect: "https://editor.example/cb?code=1&state=s" }),
+      "POST /api/oauth/consent": () => ({
+        redirect: "https://editor.example/cb?code=1&state=s",
+      }),
     });
     const vm = shallow(Authorize).vm as any;
     await flushPromises();
@@ -170,10 +230,13 @@ describe("OAuth consent", () => {
     vm.days = 30;
     await vm.answer(true);
     expect(calls.at(-1)).toMatchObject({
-      method: "POST", url: "/api/oauth/consent",
+      method: "POST",
+      url: "/api/oauth/consent",
       body: { params, allow: true, scopes: ["content:submit"], days: 30 },
     });
-    expect(assign).toHaveBeenCalledWith("https://editor.example/cb?code=1&state=s");
+    expect(assign).toHaveBeenCalledWith(
+      "https://editor.example/cb?code=1&state=s",
+    );
     expect(vm.busy).toBe(true); // leaving the page
 
     await vm.answer(false);
@@ -184,10 +247,16 @@ describe("OAuth consent", () => {
     const assign = vi.fn();
     vi.spyOn(window.location, "assign").mockImplementation(assign as never);
     app.route.query = { ...params };
-    fakeServer({ "GET /api/oauth/request": { redirect: "https://editor.example/cb?error=invalid_scope" } });
+    fakeServer({
+      "GET /api/oauth/request": {
+        redirect: "https://editor.example/cb?error=invalid_scope",
+      },
+    });
     const vm = shallow(Authorize).vm as any;
     await flushPromises();
-    expect(assign).toHaveBeenCalledWith("https://editor.example/cb?error=invalid_scope");
+    expect(assign).toHaveBeenCalledWith(
+      "https://editor.example/cb?error=invalid_scope",
+    );
     expect(vm.request).toBeNull();
 
     app.route.query = { ...params };
@@ -197,7 +266,11 @@ describe("OAuth consent", () => {
     expect(failed.error).toContain("no route");
 
     app.route.query = { ...params };
-    fakeServer({ "GET /api/oauth/request": found, "POST /api/oauth/consent": () => new Response('{"statusMessage":"choose a scope"}', { status: 400 }) });
+    fakeServer({
+      "GET /api/oauth/request": found,
+      "POST /api/oauth/consent": () =>
+        new Response('{"statusMessage":"choose a scope"}', { status: 400 }),
+    });
     const refused = shallow(Authorize).vm as any;
     await flushPromises();
     refused.chosen = ["content:submit"];
@@ -209,21 +282,35 @@ describe("OAuth consent", () => {
 
 describe("Invitations", () => {
   const row = (id: string, status = "waiting") => ({
-    id, email: `${id}@invite.rudrm.test`, invitedBy: "alice@rudrm.test", expiresAt: "2999-01-01", status,
+    id,
+    email: `${id}@invite.rudrm.test`,
+    invitedBy: "alice@rudrm.test",
+    expiresAt: "2999-01-01",
+    status,
   });
 
   it("reads the item's invitations and shows the form only when enabled", async () => {
     const calls = fakeServer({
-      "GET /api/invitations": { enabled: true, domains: ["invite.rudrm.test"], invitations: [row("a")] },
+      "GET /api/invitations": {
+        enabled: true,
+        domains: ["invite.rudrm.test"],
+        invitations: [row("a")],
+      },
     });
     const vm = shallow(Invitations, { contentId: "c1" }).vm as any;
     await flushPromises();
     expect(calls[0]!.url).toBe("/api/invitations?contentId=c1");
-    expect([vm.enabled, vm.domains, vm.rows.length]).toEqual([true, ["invite.rudrm.test"], 1]);
+    expect([vm.enabled, vm.domains, vm.rows.length]).toEqual([
+      true,
+      ["invite.rudrm.test"],
+      1,
+    ]);
   });
 
   it("asks the admin list for everyone's, and shows nothing when off and empty", async () => {
-    const calls = fakeServer({ "GET /api/invitations": { enabled: false, domains: [], invitations: [] } });
+    const calls = fakeServer({
+      "GET /api/invitations": { enabled: false, domains: [], invitations: [] },
+    });
     const vm = shallow(Invitations, { all: true }).vm as any;
     await flushPromises();
     expect(calls[0]!.url).toBe("/api/invitations?all=1");
@@ -237,7 +324,11 @@ describe("Invitations", () => {
   it("invites an address, says whether a mail went out, and cancels", async () => {
     let sent = true;
     const calls = fakeServer({
-      "GET /api/invitations": { enabled: true, domains: ["invite.rudrm.test"], invitations: [row("a")] },
+      "GET /api/invitations": {
+        enabled: true,
+        domains: ["invite.rudrm.test"],
+        invitations: [row("a")],
+      },
       "POST /api/invitations": () => ({ mailSent: sent }),
       "DELETE /api/invitations/a": {},
     });
@@ -246,7 +337,9 @@ describe("Invitations", () => {
     vm.email = " new@invite.rudrm.test ";
     await vm.send();
     expect(changes(calls)[0]).toMatchObject({
-      method: "POST", url: "/api/invitations", body: { email: " new@invite.rudrm.test ", contentId: "c1" },
+      method: "POST",
+      url: "/api/invitations",
+      body: { email: " new@invite.rudrm.test ", contentId: "c1" },
     });
     expect(app.toasts.at(-1)).toMatchObject({ summary: "Invitation sent" });
     expect(vm.email).toBe("");
@@ -255,16 +348,24 @@ describe("Invitations", () => {
     sent = false;
     vm.email = "again@invite.rudrm.test";
     await vm.send();
-    expect(app.toasts.at(-1)).toMatchObject({ summary: "Added to their invitation" });
+    expect(app.toasts.at(-1)).toMatchObject({
+      summary: "Added to their invitation",
+    });
 
     await vm.cancel(row("a"));
-    expect(changes(calls).at(-1)).toMatchObject({ method: "DELETE", url: "/api/invitations/a" });
+    expect(changes(calls).at(-1)).toMatchObject({
+      method: "DELETE",
+      url: "/api/invitations/a",
+    });
   });
 
   it("shows a refusal when sending fails", async () => {
     fakeServer({
       "GET /api/invitations": { enabled: true, domains: [], invitations: [] },
-      "POST /api/invitations": () => new Response('{"statusMessage":"not in a listed domain"}', { status: 400 }),
+      "POST /api/invitations": () =>
+        new Response('{"statusMessage":"not in a listed domain"}', {
+          status: 400,
+        }),
     });
     const vm = shallow(Invitations, { contentId: "c1" }).vm as any;
     await flushPromises();
@@ -277,9 +378,22 @@ describe("Invitations", () => {
 
 describe("Admin services", () => {
   const svc = (more: object = {}) => ({
-    id: "s1", name: "Editor", description: "Writes", contact: "ops@x", redirectUris: ["https://editor.example/cb"],
-    allowedScopes: ["content:submit"], status: "active", connections: 2,
-    certs: [{ subject: "cn=editor", fingerprint: "F".repeat(64), notAfter: "2999-01-01" }], ...more,
+    id: "s1",
+    name: "Editor",
+    description: "Writes",
+    contact: "ops@x",
+    redirectUris: ["https://editor.example/cb"],
+    allowedScopes: ["content:submit"],
+    status: "active",
+    connections: 2,
+    certs: [
+      {
+        subject: "cn=editor",
+        fingerprint: "F".repeat(64),
+        notAfter: "2999-01-01",
+      },
+    ],
+    ...more,
   });
 
   it("loads services, opens a new or existing one and saves trimmed redirects", async () => {
@@ -294,28 +408,53 @@ describe("Admin services", () => {
     expect(vm.loaded).toBe(true);
 
     vm.open();
-    expect(vm.editing).toEqual({ name: "", description: "", contact: "", redirects: "", allowedScopes: [] });
-    Object.assign(vm.editing!, { name: "New", redirects: " https://a.test/cb \n\n https://b.test/cb ", allowedScopes: ["readers:read"] });
+    expect(vm.editing).toEqual({
+      name: "",
+      description: "",
+      contact: "",
+      redirects: "",
+      allowedScopes: [],
+    });
+    Object.assign(vm.editing!, {
+      name: "New",
+      redirects: " https://a.test/cb \n\n https://b.test/cb ",
+      allowedScopes: ["readers:read"],
+    });
     vm.save();
     await flushPromises();
     expect(changes(calls)[0]).toMatchObject({
-      method: "POST", url: "/api/admin/services",
-      body: { name: "New", description: "", contact: "", allowedScopes: ["readers:read"], redirectUris: ["https://a.test/cb", "https://b.test/cb"] },
+      method: "POST",
+      url: "/api/admin/services",
+      body: {
+        name: "New",
+        description: "",
+        contact: "",
+        allowedScopes: ["readers:read"],
+        redirectUris: ["https://a.test/cb", "https://b.test/cb"],
+      },
     });
     expect(vm.editing).toBeNull();
 
     vm.open(svc());
-    expect(vm.editing).toMatchObject({ id: "s1", redirects: "https://editor.example/cb" });
+    expect(vm.editing).toMatchObject({
+      id: "s1",
+      redirects: "https://editor.example/cb",
+    });
     vm.editing!.name = "Renamed";
     vm.save();
     await flushPromises();
-    expect(changes(calls)[1]).toMatchObject({ method: "PATCH", url: "/api/admin/services/s1", body: { name: "Renamed" } });
+    expect(changes(calls)[1]).toMatchObject({
+      method: "PATCH",
+      url: "/api/admin/services/s1",
+      body: { name: "Renamed" },
+    });
   });
 
   it("shows a refusal in the dialog and load errors on the page", async () => {
     fakeServer({
       "GET /api/admin/services": [svc()],
-      "PATCH /api/admin/services/s1": () => new Response('{"statusMessage":"bad address"}', { status: 400 }),
+      "PATCH /api/admin/services/s1": () =>
+        new Response('{"statusMessage":"bad address"}', { status: 400 }),
     });
     const vm = shallow(ServiceAdmin).vm as any;
     await flushPromises();
@@ -346,14 +485,23 @@ describe("Admin services", () => {
     expect(vm.pem).toBe("");
     await vm.pickCert({ target: { files: [new File(["CERT PEM"], "s.crt")] } });
     expect(vm.pem).toBe("CERT PEM");
-    await vm.send(`/api/admin/services/${vm.certFor.id}/certs`, "POST", { certificate: vm.pem });
-    expect(changes(calls)[0]).toMatchObject({ method: "POST", url: "/api/admin/services/s1/certs", body: { certificate: "CERT PEM" } });
+    await vm.send(`/api/admin/services/${vm.certFor.id}/certs`, "POST", {
+      certificate: vm.pem,
+    });
+    expect(changes(calls)[0]).toMatchObject({
+      method: "POST",
+      url: "/api/admin/services/s1/certs",
+      body: { certificate: "CERT PEM" },
+    });
     expect(vm.certFor).toBeNull();
   });
 
   it("disables only after a yes, enables directly, and reports a status failure", async () => {
     const calls = fakeServer({
-      "GET /api/admin/services": [svc(), svc({ id: "s2", name: "Off", status: "disabled" })],
+      "GET /api/admin/services": [
+        svc(),
+        svc({ id: "s2", name: "Off", status: "disabled" }),
+      ],
       "PATCH /api/admin/services/s1": svc({ status: "disabled" }),
       "PATCH /api/admin/services/s2": svc({ id: "s2", status: "active" }),
     });
@@ -363,14 +511,23 @@ describe("Admin services", () => {
     expect(changes(calls)).toHaveLength(0);
     expect(app.confirms[0]).toMatchObject({ header: "Disable service" });
     await app.confirms[0].accept();
-    expect(changes(calls)[0]).toMatchObject({ method: "PATCH", url: "/api/admin/services/s1", body: { status: "disabled" } });
+    expect(changes(calls)[0]).toMatchObject({
+      method: "PATCH",
+      url: "/api/admin/services/s1",
+      body: { status: "disabled" },
+    });
 
     await vm.setStatus(vm.services[1], "active");
-    expect(changes(calls)[1]).toMatchObject({ method: "PATCH", url: "/api/admin/services/s2", body: { status: "active" } });
+    expect(changes(calls)[1]).toMatchObject({
+      method: "PATCH",
+      url: "/api/admin/services/s2",
+      body: { status: "active" },
+    });
 
     fakeServer({
       "GET /api/admin/services": [svc()],
-      "PATCH /api/admin/services/s1": () => new Response('{"statusMessage":"nope"}', { status: 409 }),
+      "PATCH /api/admin/services/s1": () =>
+        new Response('{"statusMessage":"nope"}', { status: 409 }),
     });
     const failed = shallow(ServiceAdmin).vm as any;
     await flushPromises();
@@ -388,7 +545,10 @@ describe("About and the admin tabs", () => {
   it("accepts the invitations and services tabs from the address", async () => {
     fakeServer({
       "GET /api/session": { signedIn: true, isAdmin: true },
-      "GET /api/admin/users": [], "GET /api/admin/rekey": [], "GET /api/admin/revocations": [], "GET /api/admin/audit": { rows: [], nextBefore: null },
+      "GET /api/admin/users": [],
+      "GET /api/admin/rekey": [],
+      "GET /api/admin/revocations": [],
+      "GET /api/admin/audit": { rows: [], nextBefore: null },
     });
     app.route.query = { tab: "services" };
     const vm = shallow(Admin).vm as any;

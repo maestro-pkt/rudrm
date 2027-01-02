@@ -5,7 +5,12 @@
  * points, utils/glyphfont.ts). Nothing here is secret.
  * Called by: the @font-face rules in app/components/DocumentEditor.vue.
  */
-import { createError, defineEventHandler, getRouterParam, setResponseHeader } from "h3";
+import {
+  createError,
+  defineEventHandler,
+  getRouterParam,
+  setResponseHeader,
+} from "h3";
 import { readFile } from "node:fs/promises";
 import { fontPath, isFontFamily } from "../../utils/glyphfont";
 

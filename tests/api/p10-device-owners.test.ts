@@ -8,7 +8,16 @@
  */
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { attestDevice, decodeToken, deviceKeyFor, deviceSigned, http, lease, tierEProver, emails} from "../lib/drm.mjs";
+import {
+  attestDevice,
+  decodeToken,
+  deviceKeyFor,
+  deviceSigned,
+  http,
+  lease,
+  tierEProver,
+  emails,
+} from "../lib/drm.mjs";
 import { createContent, deviceId, expectStatus, license, psql } from "./util";
 
 describe("P10 devices have no owner", () => {
@@ -21,10 +30,23 @@ describe("P10 devices have no owner", () => {
       const lic = await license(who, item.id, "E", await attestDevice(dev));
       expectStatus(lic, 200);
       const segs = (res.data as any).segments.map((s: any) => s.id);
-      expect((await lease(who, (lic.data as any).licenseId, segs, undefined, tierEProver(dev))).error).toBeUndefined();
+      expect(
+        (
+          await lease(
+            who,
+            (lic.data as any).licenseId,
+            segs,
+            undefined,
+            tierEProver(dev),
+          )
+        ).error,
+      ).toBeUndefined();
     }
     // the creator too, on the same machine
-    expectStatus(await license("alice", item.id, "E", await attestDevice(dev)), 200);
+    expectStatus(
+      await license("alice", item.id, "E", await attestDevice(dev)),
+      200,
+    );
   });
 
   it("P10-02 a retired device is refused", async () => {
@@ -32,7 +54,12 @@ describe("P10 devices have no owner", () => {
     psql(`update devices set status = 'revoked' where id = '${dev}'`);
     try {
       expectStatus(
-        await http("none", "POST", "/api/attest", await deviceSigned(dev, deviceKeyFor(), "")),
+        await http(
+          "none",
+          "POST",
+          "/api/attest",
+          await deviceSigned(dev, deviceKeyFor(), ""),
+        ),
         401,
         "device is not active",
       );
@@ -45,21 +72,44 @@ describe("P10 devices have no owner", () => {
     const item = await createContent("alice", "text-e-only.json");
     const dev = await deviceId();
     const att = await attestDevice(dev);
-    psql(`update users set status = 'disabled' where email = '${emails.bob()}'`);
+    psql(
+      `update users set status = 'disabled' where email = '${emails.bob()}'`,
+    );
     try {
       expectStatus(await license("bob", item.id, "E", att), 401);
-      const proof = await deviceSigned(dev, deviceKeyFor(), "clip-pending\nword");
-      expectStatus(await http("bob", "POST", "/api/clip/pending", { ...proof, targetApp: "word" }), 401);
+      const proof = await deviceSigned(
+        dev,
+        deviceKeyFor(),
+        "clip-pending\nword",
+      );
+      expectStatus(
+        await http("bob", "POST", "/api/clip/pending", {
+          ...proof,
+          targetApp: "word",
+        }),
+        401,
+      );
     } finally {
-      psql(`update users set status = 'active' where email = '${emails.bob()}'`);
+      psql(
+        `update users set status = 'active' where email = '${emails.bob()}'`,
+      );
     }
   });
 
   it("P10-05 the binding is the device key", async () => {
     const dev = await deviceId();
-    const fingerprint = psql(`select key_fingerprint from devices where id = '${dev}'`);
+    const fingerprint = psql(
+      `select key_fingerprint from devices where id = '${dev}'`,
+    );
     const spki = psql(`select mldsa_spki_der from devices where id = '${dev}'`);
-    expect(fingerprint).toBe(createHash("sha256").update(Buffer.from(spki, "base64")).digest("hex").toUpperCase());
-    expect(decodeToken(await attestDevice(dev)).payload.cnf["x5t#S256"]).toBe(fingerprint);
+    expect(fingerprint).toBe(
+      createHash("sha256")
+        .update(Buffer.from(spki, "base64"))
+        .digest("hex")
+        .toUpperCase(),
+    );
+    expect(decodeToken(await attestDevice(dev)).payload.cnf["x5t#S256"]).toBe(
+      fingerprint,
+    );
   });
 });

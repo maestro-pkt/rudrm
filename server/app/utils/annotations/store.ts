@@ -6,12 +6,19 @@
  *
  * Used by utils/annotations/annotator.ts, which makes one per view.
  */
-import { ANNOTATION_LIMITS, type Annotation } from "../../../shared/annotations";
+import {
+  ANNOTATION_LIMITS,
+  type Annotation,
+} from "../../../shared/annotations";
 
 /** Where saving stands: `retrying` goes on by itself, `failed` waits for another change. */
 export type SaveStatus = "saved" | "saving" | "retrying" | "failed";
 /** One annotation before and after a step. Undefined: it didn't exist then, or doesn't any more. */
-export interface Change { id: string; before?: Annotation; after?: Annotation }
+export interface Change {
+  id: string;
+  before?: Annotation;
+  after?: Annotation;
+}
 
 /** Pause after the last change before saving. */
 const SAVE_AFTER_MS = 1000;
@@ -43,11 +50,13 @@ export class AnnotationStore {
    * @param opts - the lease to save under (it changes at every renewal), and what to call when
    *   there is something to draw or the save status changes
    */
-  constructor(private readonly opts: {
-    leaseId: () => string;
-    onChange: () => void;
-    onStatus: (status: SaveStatus, message?: string) => void;
-  }) {}
+  constructor(
+    private readonly opts: {
+      leaseId: () => string;
+      onChange: () => void;
+      onStatus: (status: SaveStatus, message?: string) => void;
+    },
+  ) {}
 
   /**
    * Take in what the server has, without marking it unsaved.
@@ -62,11 +71,17 @@ export class AnnotationStore {
   }
 
   /** Whether there is a step to undo. Read by layout() in annotator.ts, for the toolbar. */
-  get canUndo() { return this.undoStack.length > 0; }
+  get canUndo() {
+    return this.undoStack.length > 0;
+  }
   /** Whether there is a step to redo. Read by layout() in annotator.ts, for the toolbar. */
-  get canRedo() { return this.redoStack.length > 0; }
+  get canRedo() {
+    return this.redoStack.length > 0;
+  }
   /** Whether the server may lack something. Read by onLeavePage() in annotator.ts. */
-  get unsaved() { return this.dirty.size > 0 || !!this.saving; }
+  get unsaved() {
+    return this.dirty.size > 0 || !!this.saving;
+  }
 
   /**
    * Change annotations (undefined deletes) as one undoable step.
@@ -74,7 +89,11 @@ export class AnnotationStore {
    * @param changes - the new values by id
    */
   change(changes: { id: string; after?: Annotation }[]) {
-    const step = changes.map((c) => ({ id: c.id, before: this.items.get(c.id), after: c.after }));
+    const step = changes.map((c) => ({
+      id: c.id,
+      before: this.items.get(c.id),
+      after: c.after,
+    }));
     this.record(step);
     this.apply(step.map((c) => [c.id, c.after]));
   }
@@ -167,7 +186,11 @@ export class AnnotationStore {
       const data = this.items.get(id);
       // At most 3 bytes in UTF-8 per UTF-16 unit. One too big alone still goes.
       const size = data ? JSON.stringify(data).length * 3 : 0;
-      if (ids.length && (ids.length >= ANNOTATION_LIMITS.batch || bytes + size > BATCH_BYTES)) break;
+      if (
+        ids.length &&
+        (ids.length >= ANNOTATION_LIMITS.batch || bytes + size > BATCH_BYTES)
+      )
+        break;
       bytes += size;
       ids.push(id);
       if (data) put.push({ id, data });
@@ -186,7 +209,11 @@ export class AnnotationStore {
   private async send(b: ReturnType<AnnotationStore["batch"]>) {
     // Assumed until the answer says otherwise: if the answer gets lost, deleting it must still reach the server.
     for (const { id } of b.put) if (!this.revs.has(id)) this.revs.set(id, 1);
-    const body = JSON.stringify({ leaseId: this.opts.leaseId(), put: b.put, remove: b.remove });
+    const body = JSON.stringify({
+      leaseId: this.opts.leaseId(),
+      put: b.put,
+      remove: b.remove,
+    });
     const res = await fetch("/api/annotations", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -195,8 +222,15 @@ export class AnnotationStore {
       keepalive: body.length * 3 < 60_000,
     });
     const answer = await res.json().catch(() => ({}));
-    if (!res.ok) throw Object.assign(new Error(answer.statusMessage ?? `HTTP ${res.status}`), { status: res.status });
-    for (const [id, rev] of Object.entries(answer.revs as Record<string, number>)) this.revs.set(id, rev);
+    if (!res.ok)
+      throw Object.assign(
+        new Error(answer.statusMessage ?? `HTTP ${res.status}`),
+        { status: res.status },
+      );
+    for (const [id, rev] of Object.entries(
+      answer.revs as Record<string, number>,
+    ))
+      this.revs.set(id, rev);
     for (const { id } of b.remove) this.revs.delete(id);
     this.keptUntil = answer.keptUntil;
   }
@@ -208,7 +242,10 @@ export class AnnotationStore {
    */
   save(): Promise<void> {
     clearTimeout(this.timer);
-    if (this.saving) return this.saving.then(() => (this.dirty.size && !this.closed ? this.save() : undefined));
+    if (this.saving)
+      return this.saving.then(() =>
+        this.dirty.size && !this.closed ? this.save() : undefined,
+      );
     if (!this.dirty.size) return Promise.resolve();
     this.opts.onStatus("saving");
     this.saving = (async () => {
@@ -223,7 +260,14 @@ export class AnnotationStore {
         for (const id of b.ids) this.dirty.add(id);
         const { status, message } = err as Error & { status?: number };
         // Refused for good (too many, annotating turned off): say so, and try again only after another change.
-        if (status && status >= 400 && status < 500 && status !== 429 && status !== 401) this.opts.onStatus("failed", message);
+        if (
+          status &&
+          status >= 400 &&
+          status < 500 &&
+          status !== 429 &&
+          status !== 401
+        )
+          this.opts.onStatus("failed", message);
         else {
           this.opts.onStatus("retrying");
           this.schedule(RETRY_MS);

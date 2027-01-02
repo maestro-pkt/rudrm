@@ -6,7 +6,12 @@
  * stores, doesn't do virtual-hosted-style bucket subdomains. Objects are
  * ciphertext only; keys/objects here never carry plaintext. All calls are timed.
  */
-import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import { timed } from "./metrics.ts";
 
 // The SDK does not sign requests without a region.
@@ -27,7 +32,9 @@ const BUCKET = process.env.S3_BUCKET ?? "drm-content";
  * Called by: putObject().
  */
 async function putObjectUntimed(key: string, body: Buffer): Promise<void> {
-  await client.send(new PutObjectCommand({ Bucket: BUCKET, Key: key, Body: body }));
+  await client.send(
+    new PutObjectCommand({ Bucket: BUCKET, Key: key, Body: body }),
+  );
 }
 
 /**
@@ -35,7 +42,9 @@ async function putObjectUntimed(key: string, body: Buffer): Promise<void> {
  * Called by: getObject().
  */
 async function getObjectUntimed(key: string): Promise<Buffer> {
-  const res = await client.send(new GetObjectCommand({ Bucket: BUCKET, Key: key }));
+  const res = await client.send(
+    new GetObjectCommand({ Bucket: BUCKET, Key: key }),
+  );
   const bytes = await res.Body!.transformToByteArray();
   return Buffer.from(bytes);
 }
@@ -45,13 +54,17 @@ async function getObjectUntimed(key: string): Promise<Buffer> {
  * Stores one ciphertext blob (async, timed as s3_put).
  * Called by: api/content.post.ts, for each segment.
  */
-export const putObject = (...args: Parameters<typeof putObjectUntimed>): ReturnType<typeof putObjectUntimed> =>
+export const putObject = (
+  ...args: Parameters<typeof putObjectUntimed>
+): ReturnType<typeof putObjectUntimed> =>
   timed("s3_put", () => putObjectUntimed(...args));
 /**
  * Fetches one ciphertext blob (async, timed as s3_get).
  * Called by: api/segment/[id].get.ts, and issueClip() in utils/clip-issue.ts.
  */
-export const getObject = (...args: Parameters<typeof getObjectUntimed>): ReturnType<typeof getObjectUntimed> =>
+export const getObject = (
+  ...args: Parameters<typeof getObjectUntimed>
+): ReturnType<typeof getObjectUntimed> =>
   timed("s3_get", () => getObjectUntimed(...args));
 
 /**
@@ -67,5 +80,7 @@ async function deleteObjectUntimed(key: string): Promise<void> {
  * Deletes one blob (async, timed as s3_delete).
  * Called by: api/content/[id].delete.ts, for each segment.
  */
-export const deleteObject = (...args: Parameters<typeof deleteObjectUntimed>): ReturnType<typeof deleteObjectUntimed> =>
+export const deleteObject = (
+  ...args: Parameters<typeof deleteObjectUntimed>
+): ReturnType<typeof deleteObjectUntimed> =>
   timed("s3_delete", () => deleteObjectUntimed(...args));

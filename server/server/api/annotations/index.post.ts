@@ -23,6 +23,15 @@ const LATE_SAVE_MS = 2 * 60e3;
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const body = await readBody(event);
-  const { license, segmentIds } = await requireLiveLease(caller, assertUuid(body?.leaseId, "leaseId"), LATE_SAVE_MS);
-  return saveChanges(license.contentId, caller.userId, license.tier, parseChanges(body, segmentIds));
+  const { license, segmentIds } = await requireLiveLease(
+    caller,
+    assertUuid(body?.leaseId, "leaseId"),
+    LATE_SAVE_MS,
+  );
+  return saveChanges(
+    license.contentId,
+    caller.userId,
+    license.tier,
+    parseChanges(body, segmentIds),
+  );
 });

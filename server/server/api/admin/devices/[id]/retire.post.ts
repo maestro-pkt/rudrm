@@ -25,13 +25,38 @@ export default defineEventHandler(async (event) => {
   const id = assertUuid(getRouterParam(event, "id"), "id");
   const reason = "device retired by admin";
   await db.transaction(async (tx) => {
-    const [device] = await tx.select().from(devices).where(eq(devices.id, id)).limit(1);
-    if (!device) throw createError({ statusCode: 404, statusMessage: "no such device" });
-    if (device.status === "revoked") throw createError({ statusCode: 409, statusMessage: "this device is already retired" });
-    await tx.update(devices).set({ status: "revoked" }).where(eq(devices.id, id));
-    await tx.insert(revocations).values({ targetType: "device", targetId: id, revokedBy: caller.userId, reason });
-    await appendAudit("device.retired", caller.userId, null, { deviceId: id, name: device.name }, tx);
+    const [device] = await tx
+      .select()
+      .from(devices)
+      .where(eq(devices.id, id))
+      .limit(1);
+    if (!device)
+      throw createError({ statusCode: 404, statusMessage: "no such device" });
+    if (device.status === "revoked")
+      throw createError({
+        statusCode: 409,
+        statusMessage: "this device is already retired",
+      });
+    await tx
+      .update(devices)
+      .set({ status: "revoked" })
+      .where(eq(devices.id, id));
+    await tx.insert(revocations).values({
+      targetType: "device",
+      targetId: id,
+      revokedBy: caller.userId,
+      reason,
+    });
+    await appendAudit(
+      "device.retired",
+      caller.userId,
+      null,
+      { deviceId: id, name: device.name },
+      tx,
+    );
   });
   // After the commit: the device is already refused, so nothing new can be issued to it meanwhile.
-  return { revokedLicenses: await revokeDeviceLicenses(id, caller.userId, reason) };
+  return {
+    revokedLicenses: await revokeDeviceLicenses(id, caller.userId, reason),
+  };
 });

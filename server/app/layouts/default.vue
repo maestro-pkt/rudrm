@@ -38,7 +38,11 @@ const links = computed(() => {
   const s = session.value;
   if (!s?.signedIn) return [];
   const l = [{ to: "/content", label: "My content" }];
-  if (s.canCreate) l.push({ to: "/content/new", label: "New item" }, { to: "/groups", label: "Groups" });
+  if (s.canCreate)
+    l.push(
+      { to: "/content/new", label: "New item" },
+      { to: "/groups", label: "Groups" },
+    );
   l.push({ to: "/inbox", label: "Shared with me" });
   l.push({ to: "/requests", label: "Requests" });
   l.push({ to: "/connections", label: "Connected services" });
@@ -65,7 +69,9 @@ const unopened = useUnopened();
 const invites = useDraftInvites();
 const devicesWaiting = usePendingDevices();
 // The viewer opens in another tab: recount when this one is looked at again.
-const recount = () => { if (session.value?.signedIn) void refreshUnopened(); };
+const recount = () => {
+  if (session.value?.signedIn) void refreshUnopened();
+};
 onMounted(() => window.addEventListener("focus", recount));
 onUnmounted(() => window.removeEventListener("focus", recount));
 /**
@@ -77,7 +83,9 @@ onUnmounted(() => window.removeEventListener("focus", recount));
  * @returns true when the link should be marked current
  */
 const isCurrent = (to: string) =>
-  to === "/content" ? route.path === "/content" || /^\/content\/(?!new)/.test(route.path) : route.path.startsWith(to);
+  to === "/content"
+    ? route.path === "/content" || /^\/content\/(?!new)/.test(route.path)
+    : route.path.startsWith(to);
 </script>
 
 <template>
@@ -85,30 +93,64 @@ const isCurrent = (to: string) =>
     <header class="bar" :class="{ pinned: protectedViewer }">
       <NuxtLink to="/" class="brand"><BrandLogo />RUDRM</NuxtLink>
       <nav v-if="!protectedViewer" aria-label="Main">
-        <NuxtLink v-for="l in links" :key="l.to" :to="l.to" :aria-current="isCurrent(l.to) ? 'page' : undefined">
+        <NuxtLink
+          v-for="l in links"
+          :key="l.to"
+          :to="l.to"
+          :aria-current="isCurrent(l.to) ? 'page' : undefined"
+        >
           {{ l.label }}
-          <span v-if="l.to === '/requests' && pending > 0" class="pq-count" data-testid="requests-badge"
-                :aria-label="`${pending} waiting`">{{ pending }}</span>
-          <span v-if="l.to === '/content' && invites > 0" class="pq-count" data-testid="drafts-badge"
-                :aria-label="`${invites} draft invitations not opened`">{{ invites }}</span>
-          <span v-if="l.to === '/inbox' && unopened > 0" class="pq-count" data-testid="inbox-badge"
-                :aria-label="`${unopened} not opened`">{{ unopened }}</span>
-          <span v-if="l.to === '/admin' && devicesWaiting > 0" class="pq-count" data-testid="admin-badge"
-                :aria-label="`${devicesWaiting} waiting`">{{ devicesWaiting }}</span>
+          <span
+            v-if="l.to === '/requests' && pending > 0"
+            class="pq-count"
+            data-testid="requests-badge"
+            :aria-label="`${pending} waiting`"
+            >{{ pending }}</span
+          >
+          <span
+            v-if="l.to === '/content' && invites > 0"
+            class="pq-count"
+            data-testid="drafts-badge"
+            :aria-label="`${invites} draft invitations not opened`"
+            >{{ invites }}</span
+          >
+          <span
+            v-if="l.to === '/inbox' && unopened > 0"
+            class="pq-count"
+            data-testid="inbox-badge"
+            :aria-label="`${unopened} not opened`"
+            >{{ unopened }}</span
+          >
+          <span
+            v-if="l.to === '/admin' && devicesWaiting > 0"
+            class="pq-count"
+            data-testid="admin-badge"
+            :aria-label="`${devicesWaiting} waiting`"
+            >{{ devicesWaiting }}</span
+          >
         </NuxtLink>
       </nav>
       <!-- The viewer page teleports its toolbar in here, so this must exist whichever page is
            open. -->
-      <div id="viewer-toolbar-slot" class="viewer-toolbar-slot" :class="{ active: protectedViewer }"></div>
+      <div
+        id="viewer-toolbar-slot"
+        class="viewer-toolbar-slot"
+        :class="{ active: protectedViewer }"
+      ></div>
       <p class="who" aria-live="polite">
         <template v-if="session?.signedIn">{{ session.displayName }}</template>
         <template v-else-if="session">Not signed in</template>
       </p>
       <ThemeToggle />
     </header>
-    <p v-if="session?.signedIn && session.outdated && !protectedViewer" class="outdated" role="status">
-      Your certificate is from a CA that is being replaced, and will stop working. Get a new one from the certificate
-      portal, then add it under <NuxtLink to="/certificate">My certificate</NuxtLink>.
+    <p
+      v-if="session?.signedIn && session.outdated && !protectedViewer"
+      class="outdated"
+      role="status"
+    >
+      Your certificate is from a CA that is being replaced, and will stop
+      working. Get a new one from the certificate portal, then add it under
+      <NuxtLink to="/certificate">My certificate</NuxtLink>.
     </p>
     <slot />
   </div>
@@ -121,7 +163,9 @@ const isCurrent = (to: string) =>
   background: var(--p-message-warn-background);
   color: var(--p-message-warn-color);
 }
-.outdated a { color: inherit; }
+.outdated a {
+  color: inherit;
+}
 .bar {
   display: flex;
   align-items: center;
@@ -131,7 +175,11 @@ const isCurrent = (to: string) =>
   color: var(--pq-bar-ink);
 }
 /* The protected viewer's toolbar is in this bar: it stays at the top while the item scrolls. */
-.bar.pinned { position: sticky; top: 0; z-index: 7; }
+.bar.pinned {
+  position: sticky;
+  top: 0;
+  z-index: 7;
+}
 .brand {
   display: flex;
   align-items: center;
@@ -143,11 +191,25 @@ const isCurrent = (to: string) =>
   color: inherit;
   text-decoration: none;
 }
-nav { display: flex; gap: 1.25rem; flex-wrap: wrap; flex: 1; }
+nav {
+  display: flex;
+  gap: 1.25rem;
+  flex-wrap: wrap;
+  flex: 1;
+}
 /* Empty outside the protected viewer; holds the teleported viewer toolbar
    there, taking the space the nav links would. */
-.viewer-toolbar-slot { display: none; }
-.viewer-toolbar-slot.active { display: flex; align-items: center; gap: 0.5rem 0.75rem; flex: 1; flex-wrap: wrap; min-width: 0; }
+.viewer-toolbar-slot {
+  display: none;
+}
+.viewer-toolbar-slot.active {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  flex: 1;
+  flex-wrap: wrap;
+  min-width: 0;
+}
 nav a {
   color: var(--pq-bar-muted);
   font-weight: 600;
@@ -155,14 +217,37 @@ nav a {
   padding: 0.2rem 0;
   border-bottom: 3px solid transparent;
 }
-nav a:hover { color: var(--pq-bar-ink); }
-nav a[aria-current="page"] { color: var(--pq-bar-ink); border-bottom-color: var(--pq-bar-ink); }
-.who { margin: 0; color: var(--pq-bar-muted); font-size: 0.9rem; }
-.bar :focus-visible { outline-color: var(--pq-bar-ink); }
+nav a:hover {
+  color: var(--pq-bar-ink);
+}
+nav a[aria-current="page"] {
+  color: var(--pq-bar-ink);
+  border-bottom-color: var(--pq-bar-ink);
+}
+.who {
+  margin: 0;
+  color: var(--pq-bar-muted);
+  font-size: 0.9rem;
+}
+.bar :focus-visible {
+  outline-color: var(--pq-bar-ink);
+}
 @media (max-width: 640px) {
-  .bar { flex-wrap: wrap; gap: 0.5rem 1rem; padding: 0.6rem 1rem; }
-  .brand { flex: 1; }
-  nav { order: 1; flex-basis: 100%; }
-  .who { order: 2; width: 100%; }
+  .bar {
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    padding: 0.6rem 1rem;
+  }
+  .brand {
+    flex: 1;
+  }
+  nav {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .who {
+    order: 2;
+    width: 100%;
+  }
 }
 </style>

@@ -20,7 +20,10 @@ import type { Page } from "@playwright/test";
  */
 async function create(body: Record<string, unknown>) {
   const res = await http("alice", "POST", "/api/content", body);
-  expect(res.status, `create: HTTP ${res.status} ${JSON.stringify(res.data)}`).toBe(200);
+  expect(
+    res.status,
+    `create: HTTP ${res.status} ${JSON.stringify(res.data)}`,
+  ).toBe(200);
   return res.data.id as string;
 }
 
@@ -30,7 +33,9 @@ async function create(body: Record<string, unknown>) {
  */
 async function openViewer(page: Page, id: string) {
   await page.goto(`/viewer/${id}`);
-  await expect(page.locator(".viewer-toolbar")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".viewer-toolbar")).toBeVisible({
+    timeout: 30_000,
+  });
   await page.waitForTimeout(500);
 }
 
@@ -43,7 +48,9 @@ async function openViewer(page: Page, id: string) {
 const drawn = (page: Page) =>
   page.evaluate(() => {
     const host = document.querySelector(".viewer-surface > div");
-    const c = document.querySelector<HTMLCanvasElement>(".viewer-surface canvas");
+    const c = document.querySelector<HTMLCanvasElement>(
+      ".viewer-surface canvas",
+    );
     let px = 0;
     if (c && c.width && c.height) {
       const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
@@ -74,7 +81,10 @@ async function checkBlanking(page: Page) {
    */
   const until = async (want: boolean, before: Drawn, ms = 5000) => {
     const end = Date.now() + ms;
-    const done = (r: Drawn) => (want ? r.text >= before.text && r.px >= before.px && isDrawn(r) : !isDrawn(r));
+    const done = (r: Drawn) =>
+      want
+        ? r.text >= before.text && r.px >= before.px && isDrawn(r)
+        : !isDrawn(r);
     let r = await drawn(page);
     while (!done(r) && Date.now() < end) {
       await page.waitForTimeout(100);
@@ -88,11 +98,15 @@ async function checkBlanking(page: Page) {
 
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   const blurred = await until(false, before);
-  expect(isDrawn(blurred), `blur blanks: ${JSON.stringify(blurred)}`).toBe(false);
+  expect(isDrawn(blurred), `blur blanks: ${JSON.stringify(blurred)}`).toBe(
+    false,
+  );
   await expect(page.locator(".hidden-notice")).toBeVisible();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   const refocused = await until(true, before);
-  expect(refocused.text, "focus brings it back").toBeGreaterThanOrEqual(before.text);
+  expect(refocused.text, "focus brings it back").toBeGreaterThanOrEqual(
+    before.text,
+  );
   expect(refocused.px).toBeGreaterThanOrEqual(before.px);
 
   /**
@@ -101,8 +115,14 @@ async function checkBlanking(page: Page) {
    */
   const setHidden = (hide: boolean) =>
     page.evaluate((h) => {
-      Object.defineProperty(document, "hidden", { configurable: true, get: () => h });
-      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (h ? "hidden" : "visible") });
+      Object.defineProperty(document, "hidden", {
+        configurable: true,
+        get: () => h,
+      });
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => (h ? "hidden" : "visible"),
+      });
       document.dispatchEvent(new Event("visibilitychange"));
     }, hide);
   await setHidden(true);
@@ -114,8 +134,12 @@ async function checkBlanking(page: Page) {
     delete (document as any).hidden;
     delete (document as any).visibilityState;
   });
-  expect(isDrawn(away), `tab switch blanks: ${JSON.stringify(away)}`).toBe(false);
-  expect(returned.text, "returning brings it back").toBeGreaterThanOrEqual(before.text);
+  expect(isDrawn(away), `tab switch blanks: ${JSON.stringify(away)}`).toBe(
+    false,
+  );
+  expect(returned.text, "returning brings it back").toBeGreaterThanOrEqual(
+    before.text,
+  );
   expect(returned.px).toBeGreaterThanOrEqual(before.px);
 }
 
@@ -145,13 +169,21 @@ async function clickMenuItem(page: Page, menu: string, item: string) {
  * The item's metadata as the signed-in person's browser gets it.
  * Called by: the image and document tests, to compare the page with the item's policy and tiles.
  */
-const meta = (page: Page, id: string) => page.evaluate(async (i) => (await fetch(`/api/content/${i}`)).json(), id);
+const meta = (page: Page, id: string) =>
+  page.evaluate(async (i) => (await fetch(`/api/content/${i}`)).json(), id);
 
 test.describe("Tier D viewer", () => {
-  test("a text item renders, blanks, can't be copied, and clips to Word", async ({ as, problems }, testInfo) => {
-    const id = await create(fixture("text-clip-d.json", { title: `Viewer text ${Date.now()}` }));
+  test("a text item renders, blanks, can't be copied, and clips to Word", async ({
+    as,
+    problems,
+  }, testInfo) => {
+    const id = await create(
+      fixture("text-clip-d.json", { title: `Viewer text ${Date.now()}` }),
+    );
     const page = await as("alice");
-    page.on("requestfailed", (r) => problems.push(`request failed: ${r.url()} ${r.failure()?.errorText}`));
+    page.on("requestfailed", (r) =>
+      problems.push(`request failed: ${r.url()} ${r.failure()?.errorText}`),
+    );
     await openViewer(page, id);
     await shot(page, testInfo, "viewer");
 
@@ -159,16 +191,28 @@ test.describe("Tier D viewer", () => {
 
     // The DOM must never hold readable plaintext: text sits in a closed shadow
     // root as Private Use Area code points, drawn by the per-lease font.
-    const domText = await page.evaluate(() => document.documentElement.innerText);
-    expect(domText, "P4 no plaintext in page DOM text").not.toContain("Viewer paragraph");
+    const domText = await page.evaluate(
+      () => document.documentElement.innerText,
+    );
+    expect(domText, "P4 no plaintext in page DOM text").not.toContain(
+      "Viewer paragraph",
+    );
 
     // Copy is blocked: a copy event is canceled before it reaches the clipboard.
-    const copyCancelled = await page.evaluate(() => !document.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true })));
+    const copyCancelled = await page.evaluate(
+      () =>
+        !document.dispatchEvent(
+          new ClipboardEvent("copy", { bubbles: true, cancelable: true }),
+        ),
+    );
     expect(copyCancelled, "P4 copy event canceled").toBe(true);
 
     // Clip the first paragraph only: drag-select inside it, then Copy to Word. Its line is 58px down,
     // under the padding and the strip of user numbers (utils/text-watermark.ts).
-    const box = (await page.locator(".viewer-surface > div").first().boundingBox())!;
+    const box = (await page
+      .locator(".viewer-surface > div")
+      .first()
+      .boundingBox())!;
     await page.mouse.move(textLeft(box) + 5, box.y + 58);
     await page.mouse.down();
     await page.mouse.move(textLeft(box) + 200, box.y + 58, { steps: 5 });
@@ -176,21 +220,45 @@ test.describe("Tier D viewer", () => {
     await clickMenuItem(page, "Copy to…", "Word");
     const msg = page.locator(".clip-message");
     await msg.filter({ hasText: /Ready|failed/ }).waitFor({ timeout: 10_000 });
-    expect(await msg.innerText(), "P7 viewer Copy to Word (selection)").toMatch(/^Ready to insert the selected text/);
+    expect(await msg.innerText(), "P7 viewer Copy to Word (selection)").toMatch(
+      /^Ready to insert the selected text/,
+    );
 
     // Without a selection: the whole item.
     await page.evaluate(() => document.getSelection()?.removeAllRanges());
     await page.mouse.click(5, 5);
     await clickMenuItem(page, "Copy to…", "Word");
-    await msg.filter({ hasText: /whole item|failed/ }).waitFor({ timeout: 10_000 });
-    expect(await msg.innerText(), "P7 viewer Copy to Word (whole)").toContain("the whole item");
+    await msg
+      .filter({ hasText: /whole item|failed/ })
+      .waitFor({ timeout: 10_000 });
+    expect(await msg.innerText(), "P7 viewer Copy to Word (whole)").toContain(
+      "the whole item",
+    );
 
-    expect(await menuItemDisabled(page, "Copy to…", "PowerPoint"), "P7 PowerPoint button follows policy (canClipPpt is false for tier D in the fixture)").toBe(true);
+    expect(
+      await menuItemDisabled(page, "Copy to…", "PowerPoint"),
+      "P7 PowerPoint button follows policy (canClipPpt is false for tier D in the fixture)",
+    ).toBe(true);
 
     // P4-05/P4-06: drag-out and the context menu are blocked in the viewer.
-    const dragCancelled = await page.evaluate(() => !document.dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true })));
+    const dragCancelled = await page.evaluate(
+      () =>
+        !document.dispatchEvent(
+          new DragEvent("dragstart", { bubbles: true, cancelable: true }),
+        ),
+    );
     expect(dragCancelled, "P4-05 dragstart canceled").toBe(true);
-    const menuCancelled = await page.evaluate(() => !document.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })));
+    const menuCancelled = await page.evaluate(
+      () =>
+        !document.dispatchEvent(
+          new MouseEvent("contextmenu", {
+            bubbles: true,
+            cancelable: true,
+            clientX: 10,
+            clientY: 10,
+          }),
+        ),
+    );
     expect(menuCancelled, "P4-06 contextmenu canceled").toBe(true);
 
     // P4-07: Ctrl+S / Ctrl+P / Ctrl+X are blocked by the viewer's keydown handler.
@@ -200,10 +268,17 @@ test.describe("Tier D viewer", () => {
     // dispatching the keydown is canceled and no print-media layout appears.
     for (const key of ["s", "p", "x"]) {
       const canceled = await page.evaluate((k) => {
-        const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ctrlKey: true });
+        const e = new KeyboardEvent("keydown", {
+          key: k,
+          bubbles: true,
+          cancelable: true,
+          ctrlKey: true,
+        });
         return !document.dispatchEvent(e);
       }, key);
-      expect(canceled, `P4-07 Ctrl+${key.toUpperCase()} keydown canceled`).toBe(true);
+      expect(canceled, `P4-07 Ctrl+${key.toUpperCase()} keydown canceled`).toBe(
+        true,
+      );
     }
 
     // P12-25 (automated slice): without an approved print, the print-media
@@ -217,34 +292,55 @@ test.describe("Tier D viewer", () => {
       const cs = getComputedStyle(root);
       return cs.display === "none";
     });
-    expect(printHidden, "P12-25 print media hides the viewer without approval").toBe(true);
+    expect(
+      printHidden,
+      "P12-25 print media hides the viewer without approval",
+    ).toBe(true);
     await page.emulateMedia({ media: null });
 
     expect(problems, "no console errors").toEqual([]);
   });
 
-  test("P14-10 Copy to Outlook puts only a placeholder and a reference on the clipboard", async ({ as }) => {
-    const body = fixture("text-clip-d.json", { title: `Viewer email ${Date.now()}` });
+  test("P14-10 Copy to Outlook puts only a placeholder and a reference on the clipboard", async ({
+    as,
+  }) => {
+    const body = fixture("text-clip-d.json", {
+      title: `Viewer email ${Date.now()}`,
+    });
     body.policies.find((p: any) => p.tier === "D").canClipOutlook = true;
     const id = await create(body);
     const page = await as("alice");
     await page.context().grantPermissions(["clipboard-write"]);
     await openViewer(page, id);
     await clickMenuItem(page, "Copy to…", "Outlook email");
-    await page.locator(".clip-message").filter({ hasText: /Copied|failed/ }).waitFor({ timeout: 10_000 });
+    await page
+      .locator(".clip-message")
+      .filter({ hasText: /Copied|failed/ })
+      .waitFor({ timeout: 10_000 });
     // The page may write the clipboard but not read it (Permissions-Policy), so paste it.
-    await page.evaluate(() => document.body.appendChild(document.createElement("textarea")).focus());
+    await page.evaluate(() =>
+      document.body.appendChild(document.createElement("textarea")).focus(),
+    );
     await page.keyboard.press("Control+V");
     const clipboard = await page.locator("body > textarea").inputValue();
     expect(clipboard).toContain(`[RUDRM:${id}:whole]`);
     expect(clipboard).toContain("requires the RUDRM Outlook add-in");
-    expect(clipboard, "no plaintext in the email text").not.toContain("paragraph");
+    expect(clipboard, "no plaintext in the email text").not.toContain(
+      "paragraph",
+    );
   });
 
-  test("P4-11 an image item draws every tile; clips are off for images", async ({ as, problems }, testInfo) => {
-    const id = await create(fixture("image-basic.json", { title: `Viewer image ${Date.now()}` }));
+  test("P4-11 an image item draws every tile; clips are off for images", async ({
+    as,
+    problems,
+  }, testInfo) => {
+    const id = await create(
+      fixture("image-basic.json", { title: `Viewer image ${Date.now()}` }),
+    );
     const page = await as("bob");
-    page.on("requestfailed", (r) => problems.push(`request failed: ${r.url()} ${r.failure()?.errorText}`));
+    page.on("requestfailed", (r) =>
+      problems.push(`request failed: ${r.url()} ${r.failure()?.errorText}`),
+    );
     await openViewer(page, id);
     await shot(page, testInfo, "viewer");
 
@@ -257,19 +353,40 @@ test.describe("Tier D viewer", () => {
       const c = document.querySelector("canvas")!;
       return { w: c.width, h: c.height };
     });
-    expect(size, "P4-11 canvas sized to the image").toEqual({ w: item.imageWidth, h: item.imageHeight });
+    expect(size, "P4-11 canvas sized to the image").toEqual({
+      w: item.imageWidth,
+      h: item.imageHeight,
+    });
     const painted: boolean[] = await page.evaluate((segs) => {
       const ctx = document.querySelector("canvas")!.getContext("2d")!;
-      return segs.map((s: any) => ctx.getImageData(s.tileLeft + s.tileWidth / 2, s.tileTop + s.tileHeight / 2, 1, 1).data[3]! > 0);
+      return segs.map(
+        (s: any) =>
+          ctx.getImageData(
+            s.tileLeft + s.tileWidth / 2,
+            s.tileTop + s.tileHeight / 2,
+            1,
+            1,
+          ).data[3]! > 0,
+      );
     }, item.segments);
-    expect(painted.every(Boolean), `P4-11 every tile drawn (${painted.filter(Boolean).length}/${painted.length} have pixels at their center)`).toBe(true);
+    expect(
+      painted.every(Boolean),
+      `P4-11 every tile drawn (${painted.filter(Boolean).length}/${painted.length} have pixels at their center)`,
+    ).toBe(true);
 
-    const imgPolicy = (item.policies ?? []).find((p: any) => p.tier === "D") ?? {};
-    expect(await menuItemDisabled(page, "Copy to…", "Word"), "P7 clip buttons follow policy for images").toBe(!imgPolicy.canClipWord);
+    const imgPolicy =
+      (item.policies ?? []).find((p: any) => p.tier === "D") ?? {};
+    expect(
+      await menuItemDisabled(page, "Copy to…", "Word"),
+      "P7 clip buttons follow policy for images",
+    ).toBe(!imgPolicy.canClipWord);
     expect(problems, "no console errors").toEqual([]);
   });
 
-  test("P8 a document (text and an image) renders without plaintext, and clips by policy", async ({ as, problems }, testInfo) => {
+  test("P8 a document (text and an image) renders without plaintext, and clips by policy", async ({
+    as,
+    problems,
+  }, testInfo) => {
     const png = `data:image/png;base64,${makePng(600, 400).toString("base64")}`;
     const id = await create({
       ...fixture("text-clip-d.json"),
@@ -279,7 +396,9 @@ test.describe("Tier D viewer", () => {
       html: `<h1>Quarterly report</h1><p>Revenue grew in the second paragraph.</p><p><img src="${png}"></p>`,
     });
     const page = await as("alice");
-    page.on("requestfailed", (r) => problems.push(`request failed: ${r.url()} ${r.failure()?.errorText}`));
+    page.on("requestfailed", (r) =>
+      problems.push(`request failed: ${r.url()} ${r.failure()?.errorText}`),
+    );
     await openViewer(page, id);
     await shot(page, testInfo, "viewer");
 
@@ -287,13 +406,18 @@ test.describe("Tier D viewer", () => {
 
     // Blocks render inside the closed shadow root, so the page can't see them;
     // the screenshot is the check that they drew.
-    const domText = await page.evaluate(() => document.documentElement.innerText);
-    expect(domText, "P8 document: no plaintext in page DOM text").not.toMatch(/Quarterly|Revenue|paragraph/i);
+    const domText = await page.evaluate(
+      () => document.documentElement.innerText,
+    );
+    expect(domText, "P8 document: no plaintext in page DOM text").not.toMatch(
+      /Quarterly|Revenue|paragraph/i,
+    );
 
     // A document's text and pictures can be clipped: the buttons follow the viewing
     // tier's policy, as for plain text.
     const item = await meta(page, id);
-    const policy = (item.policies ?? []).find((p: { tier: string }) => p.tier === "D") ?? {};
+    const policy =
+      (item.policies ?? []).find((p: { tier: string }) => p.tier === "D") ?? {};
     const wordOff = await menuItemDisabled(page, "Copy to…", "Word");
     const pptOff = await menuItemDisabled(page, "Copy to…", "PowerPoint");
     expect(wordOff, "Word button follows policy").toBe(!policy.canClipWord);
@@ -301,27 +425,44 @@ test.describe("Tier D viewer", () => {
 
     if (!wordOff) {
       // A snippet: drag-select inside the first block, then Copy to Word.
-      const b = (await page.locator(".viewer-surface > div").first().boundingBox())!;
+      const b = (await page
+        .locator(".viewer-surface > div")
+        .first()
+        .boundingBox())!;
       await page.mouse.move(textLeft(b) + 5, b.y + 58);
       await page.mouse.down();
       await page.mouse.move(textLeft(b) + 60, b.y + 58, { steps: 5 });
       await page.mouse.up();
       await clickMenuItem(page, "Copy to…", "Word");
       const msg = page.locator(".clip-message");
-      await msg.filter({ hasText: /Ready|failed/ }).waitFor({ timeout: 10_000 });
-      expect(await msg.innerText(), "P8 document: Copy to Word (selection)").toContain("the selected text");
+      await msg
+        .filter({ hasText: /Ready|failed/ })
+        .waitFor({ timeout: 10_000 });
+      expect(
+        await msg.innerText(),
+        "P8 document: Copy to Word (selection)",
+      ).toContain("the selected text");
       await page.evaluate(() => document.getSelection()?.removeAllRanges());
       await clickMenuItem(page, "Copy to…", "Word");
-      await expect(msg, "P8 document: Copy to Word (whole)").toContainText("the whole item");
+      await expect(msg, "P8 document: Copy to Word (whole)").toContainText(
+        "the whole item",
+      );
     }
     expect(problems, "no console errors").toEqual([]);
   });
 
-  test("P9 a Tier E-only item gets the 'needs a managed device' page and no license", async ({ as }, testInfo) => {
-    const id = await create(fixture("text-e-only.json", { title: `Viewer E-only ${Date.now()}` }));
+  test("P9 a Tier E-only item gets the 'needs a managed device' page and no license", async ({
+    as,
+  }, testInfo) => {
+    const id = await create(
+      fixture("text-e-only.json", { title: `Viewer E-only ${Date.now()}` }),
+    );
     const page = await as("bob", { quiet: true });
     const requested: string[] = [];
-    page.on("request", (r) => /\/api\/(license|lease)/.test(r.url()) && requested.push(r.url()));
+    page.on(
+      "request",
+      (r) => /\/api\/(license|lease)/.test(r.url()) && requested.push(r.url()),
+    );
     await page.goto(`/viewer/${id}`);
     // In an ordinary browser the viewer reaches one of two managed-device
     // surfaces (pages/viewer/[id].vue): with the extension answering, an

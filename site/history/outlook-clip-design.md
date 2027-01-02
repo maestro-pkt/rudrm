@@ -17,14 +17,13 @@ Status: **built 2026-12-22** with the revisions below; not yet run in real Outlo
 3. **The stub is a text marker**, `[RUDRM:<contentId>:<range>]`, in the body (open decision 1).
    No named property to be stripped in transit, and not a link a mail gateway might rewrite.
 4. **Read-time API: `POST /api/clip/read`** (open decision 2). Person cert plus device signature. It
-   checks what clip and redeem check, for the *reader*, then issues the reader's clip license and a
+   checks what clip and redeem check, for the _reader_, then issues the reader's clip license and a
    redeemed `clip_grants` row, so `/api/clip/lease` works unchanged. The server picks the tier (E
    first) among the reader's tiers that allow Outlook; the stub names none. Audit: `clip.read`.
 5. **The range in a marker is not a security boundary.** Anyone can edit it. A reader can only widen it
    to what their own access and `canClipOutlook` already allow.
 6. **Pictures** are shown in the add-in's window from memory (open decision 3). No temp file.
 7. **Title** stays in the placeholder (open decision 4, default).
-
 
 ## Original design (superseded — do not implement)
 

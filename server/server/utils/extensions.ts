@@ -57,7 +57,10 @@ export async function approvedExtensionUntil(
  * Called by: accessWindowEnd().
  * @param shareId - the share in question.
  */
-async function shareIsExtended(shareId: string, reader: Pick<typeof db, "select">): Promise<boolean> {
+async function shareIsExtended(
+  shareId: string,
+  reader: Pick<typeof db, "select">,
+): Promise<boolean> {
   const [row] = await reader
     .select({ id: extensionRequests.id })
     .from(extensionRequests)
@@ -107,7 +110,12 @@ export async function accessWindowEnd(
   let ext: Date | null = null;
   if (access?.via === "recipient") {
     ext = await approvedExtensionUntil(contentRow.id, userId, reader);
-  } else if (access?.via === "share" && access.shareId && access.shareNotAfter && (await shareIsExtended(access.shareId, reader))) {
+  } else if (
+    access?.via === "share" &&
+    access.shareId &&
+    access.shareNotAfter &&
+    (await shareIsExtended(access.shareId, reader))
+  ) {
     ext = access.shareNotAfter;
   }
   return windowEndFromExtension(contentRow.notAfter, ext);
@@ -119,11 +127,17 @@ export async function accessWindowEnd(
  * @param userId - the person who asked.
  * @param contentIds - items to look up (empty short-circuits to an empty map).
  */
-export async function approvedExtensionsFor(userId: string, contentIds: string[]): Promise<Map<string, Date>> {
+export async function approvedExtensionsFor(
+  userId: string,
+  contentIds: string[],
+): Promise<Map<string, Date>> {
   const out = new Map<string, Date>();
   if (contentIds.length === 0) return out;
   const rows = await db
-    .select({ contentId: extensionRequests.contentId, until: max(extensionRequests.extendedUntil) })
+    .select({
+      contentId: extensionRequests.contentId,
+      until: max(extensionRequests.extendedUntil),
+    })
     .from(extensionRequests)
     .where(
       and(
@@ -144,7 +158,10 @@ export async function approvedExtensionsFor(userId: string, contentIds: string[]
  * @param contentId - the item whose shares to check.
  * @param reader - `db`, or the caller's transaction.
  */
-export async function extendedShareIds(contentId: string, reader: Pick<typeof db, "select"> = db): Promise<Set<string>> {
+export async function extendedShareIds(
+  contentId: string,
+  reader: Pick<typeof db, "select"> = db,
+): Promise<Set<string>> {
   const rows = await reader
     .select({ shareId: extensionRequests.shareId })
     .from(extensionRequests)

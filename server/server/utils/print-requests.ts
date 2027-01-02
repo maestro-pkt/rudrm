@@ -23,7 +23,10 @@ export const MAX_JUSTIFICATION = 500;
  * @param contentId - the item.
  * @param userId - the person who used the approval.
  */
-export async function cleanPrintOpen(contentId: string, userId: string): Promise<boolean> {
+export async function cleanPrintOpen(
+  contentId: string,
+  userId: string,
+): Promise<boolean> {
   const [row] = await db
     .select({ id: printRequests.id })
     .from(printRequests)

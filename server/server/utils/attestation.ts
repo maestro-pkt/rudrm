@@ -11,7 +11,13 @@
  * A challenge is single-use and lives 60 s; it is not stored but sealed into its
  * own id (see sealKey), so there is nothing to cap.
  */
-import { createHash, randomBytes, timingSafeEqual, createCipheriv, createDecipheriv } from "node:crypto";
+import {
+  createHash,
+  randomBytes,
+  timingSafeEqual,
+  createCipheriv,
+  createDecipheriv,
+} from "node:crypto";
 import { createError } from "h3";
 import { checkEkChain } from "./ek-cert.ts";
 import { makeCredential, parseAk, verifyCertify } from "./tpm.ts";
@@ -38,7 +44,8 @@ export function attestationMode(): AttestationMode {
  * Called by: authenticateDevice() in utils/device-auth.ts.
  * @param hardware - the device's recorded hardware status.
  */
-export const hardwareAllowed = (hardware: Hardware) => attestationMode() !== "require" || hardware !== "unverified";
+export const hardwareAllowed = (hardware: Hardware) =>
+  attestationMode() !== "require" || hardware !== "unverified";
 
 /** The attestation evidence a machine returns with its enrollment request (all base64, except challengeId). */
 export interface Attestation {
@@ -72,7 +79,11 @@ const spent = new Map<string, number>();
  * What a challenge id holds, sealed: the secret (base64) the TPM must recover, the evidence to
  * record if it does, and when it ends (ms).
  */
-interface Challenge { secret: string; evidence: Evidence; expiresAt: number }
+interface Challenge {
+  secret: string;
+  evidence: Evidence;
+  expiresAt: number;
+}
 
 /**
  * Encrypts a challenge under this process's key; the result is the challenge id.
@@ -82,7 +93,10 @@ interface Challenge { secret: string; evidence: Evidence; expiresAt: number }
 function seal(challenge: Challenge): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", sealKey, iv);
-  const body = Buffer.concat([cipher.update(JSON.stringify(challenge), "utf8"), cipher.final()]);
+  const body = Buffer.concat([
+    cipher.update(JSON.stringify(challenge), "utf8"),
+    cipher.final(),
+  ]);
   return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
 }
 
@@ -96,14 +110,26 @@ function redeem(id: string): Challenge | undefined {
   if (raw.length <= 28) return undefined;
   let challenge: Challenge;
   try {
-    const decipher = createDecipheriv("aes-256-gcm", sealKey, raw.subarray(0, 12), { authTagLength: 16 });
+    const decipher = createDecipheriv(
+      "aes-256-gcm",
+      sealKey,
+      raw.subarray(0, 12),
+      { authTagLength: 16 },
+    );
     decipher.setAuthTag(raw.subarray(12, 28));
-    challenge = JSON.parse(Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8"));
+    challenge = JSON.parse(
+      Buffer.concat([
+        decipher.update(raw.subarray(28)),
+        decipher.final(),
+      ]).toString("utf8"),
+    );
   } catch {
     return undefined;
   }
-  for (const [secret, expiresAt] of spent) if (expiresAt < Date.now()) spent.delete(secret);
-  if (challenge.expiresAt < Date.now() || spent.has(challenge.secret)) return undefined;
+  for (const [secret, expiresAt] of spent)
+    if (expiresAt < Date.now()) spent.delete(secret);
+  if (challenge.expiresAt < Date.now() || spent.has(challenge.secret))
+    return undefined;
   spent.set(challenge.secret, challenge.expiresAt);
   return challenge;
 }
@@ -113,7 +139,8 @@ function redeem(id: string): Challenge | undefined {
  * characters, and what it yields is verified later.
  * Called by: createChallenge() and checkAttestation().
  */
-const isBase64 = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= MAX_FIELD;
+const isBase64 = (v: unknown): v is string =>
+  typeof v === "string" && v.length > 0 && v.length <= MAX_FIELD;
 
 /**
  * API step 1 (async): verifies the EK chain, mints a secret, and returns the
@@ -123,11 +150,22 @@ const isBase64 = (v: unknown): v is string => typeof v === "string" && v.length 
  * @returns the challenge to answer, or `{ reason }` when attestation is off or the EK chain/AK is refused (a refusal is an answer, not an error).
  * @throws 400 for a malformed body.
  */
-export async function createChallenge(body: { ekChain?: unknown; akPublic?: unknown } | undefined) {
+export async function createChallenge(
+  body: { ekChain?: unknown; akPublic?: unknown } | undefined,
+) {
   if (attestationMode() === "off") return { reason: "TPM attestation is off" };
   const { ekChain, akPublic } = body ?? {};
-  if (!Array.isArray(ekChain) || ekChain.length < 1 || ekChain.length > MAX_CHAIN || !ekChain.every(isBase64) || !isBase64(akPublic)) {
-    throw createError({ statusCode: 400, statusMessage: "ekChain and akPublic are required" });
+  if (
+    !Array.isArray(ekChain) ||
+    ekChain.length < 1 ||
+    ekChain.length > MAX_CHAIN ||
+    !ekChain.every(isBase64) ||
+    !isBase64(akPublic)
+  ) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: "ekChain and akPublic are required",
+    });
   }
   // A refusal is an answer, not an error: the machine may still enroll unverified.
   const ek = await checkEkChain(ekChain.map((c) => Buffer.from(c, "base64")));
@@ -141,10 +179,20 @@ export async function createChallenge(body: { ekChain?: unknown; akPublic?: unkn
 
   const secret = randomBytes(32);
   const challengeId = seal({
-    secret: secret.toString("base64"), evidence: { akPublic, ekHash: ek.ekHash, ekMaker: ek.maker }, expiresAt: Date.now() + TTL_MS,
+    secret: secret.toString("base64"),
+    evidence: { akPublic, ekHash: ek.ekHash, ekMaker: ek.maker },
+    expiresAt: Date.now() + TTL_MS,
   });
-  const { credential, encryptedSecret } = makeCredential(ek.publicKey, name, secret);
-  return { challengeId, credential: credential.toString("base64"), encryptedSecret: encryptedSecret.toString("base64") };
+  const { credential, encryptedSecret } = makeCredential(
+    ek.publicKey,
+    name,
+    secret,
+  );
+  return {
+    challengeId,
+    credential: credential.toString("base64"),
+    encryptedSecret: encryptedSecret.toString("base64"),
+  };
 }
 
 /**
@@ -157,11 +205,18 @@ export async function createChallenge(body: { ekChain?: unknown; akPublic?: unkn
  * @returns the stored evidence on success, or a reason; never throws for bad evidence.
  */
 export function checkAttestation(
-  attestation: Attestation, signed: Buffer, tpmSpki: string,
+  attestation: Attestation,
+  signed: Buffer,
+  tpmSpki: string,
 ): { ok: true; evidence: Evidence } | { ok: false; reason: string } {
-  const fail = (reason: string) => ({ ok: false as const, reason: `TPM attestation: ${reason}` });
-  const { challengeId, secret, keyPublic, certifyInfo, signature } = attestation ?? {};
-  if (![challengeId, secret, keyPublic, certifyInfo, signature].every(isBase64)) return fail("incomplete");
+  const fail = (reason: string) => ({
+    ok: false as const,
+    reason: `TPM attestation: ${reason}`,
+  });
+  const { challengeId, secret, keyPublic, certifyInfo, signature } =
+    attestation ?? {};
+  if (![challengeId, secret, keyPublic, certifyInfo, signature].every(isBase64))
+    return fail("incomplete");
   const challenge = redeem(challengeId); // single use, right answer or not
   if (!challenge) return fail("invalid, expired or reused challenge");
   const answer = Buffer.from(secret, "base64");
@@ -177,7 +232,9 @@ export function checkAttestation(
       signature: Buffer.from(signature, "base64"),
       extraData: createHash("sha256").update(signed).digest(),
     });
-    if (key.export({ type: "spki", format: "der" }).toString("base64") !== tpmSpki) {
+    if (
+      key.export({ type: "spki", format: "der" }).toString("base64") !== tpmSpki
+    ) {
       return fail("the certified key is not the device's TPM key");
     }
   } catch (e) {

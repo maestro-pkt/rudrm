@@ -37,7 +37,10 @@ export class NonceCapacityError extends Error {}
  * @returns the nonce (base64url, 32 random bytes).
  * @throws NonceCapacityError when the pool is at its global cap.
  */
-export async function issueNonce(deviceId: string, pool: "attest" | "enroll" = "attest"): Promise<string> {
+export async function issueNonce(
+  deviceId: string,
+  pool: "attest" | "enroll" = "attest",
+): Promise<string> {
   const nonce = randomBytes(32).toString("base64url");
   await db.transaction(async (tx) => {
     // One issue at a time per device, or concurrent ones would all get past its cap.
@@ -51,9 +54,17 @@ export async function issueNonce(deviceId: string, pool: "attest" | "enroll" = "
       .offset(MAX_PER_DEVICE - 1);
     await tx.delete(deviceNonces).where(inArray(deviceNonces.nonce, oldest));
     const limit = pool === "enroll" ? MAX_ENROLL_TOTAL : MAX_TOTAL;
-    const [{ n }] = await tx.select({ n: count() }).from(deviceNonces).where(eq(deviceNonces.pool, pool));
+    const [{ n }] = await tx
+      .select({ n: count() })
+      .from(deviceNonces)
+      .where(eq(deviceNonces.pool, pool));
     if (n >= limit) throw new NonceCapacityError("too many outstanding nonces");
-    await tx.insert(deviceNonces).values({ nonce, deviceId, pool, expiresAt: new Date(Date.now() + TTL_MS) });
+    await tx.insert(deviceNonces).values({
+      nonce,
+      deviceId,
+      pool,
+      expiresAt: new Date(Date.now() + TTL_MS),
+    });
   });
   return nonce;
 }
@@ -68,9 +79,15 @@ export async function issueNonce(deviceId: string, pool: "attest" | "enroll" = "
  * @param deviceId - the device presenting it.
  * @returns whether the nonce was valid for this device.
  */
-export async function consumeNonce(nonce: string, deviceId: string): Promise<boolean> {
+export async function consumeNonce(
+  nonce: string,
+  deviceId: string,
+): Promise<boolean> {
   // DELETE ... RETURNING, so two processes can't both accept it.
-  const [entry] = await db.delete(deviceNonces).where(eq(deviceNonces.nonce, nonce)).returning();
+  const [entry] = await db
+    .delete(deviceNonces)
+    .where(eq(deviceNonces.nonce, nonce))
+    .returning();
   if (!entry) return false;
   if (entry.expiresAt.getTime() < Date.now()) return false;
   return entry.deviceId === deviceId;

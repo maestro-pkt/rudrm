@@ -13,7 +13,8 @@ const problem = ref("");
 
 onMounted(async () => {
   try {
-    const { default: SwaggerUIBundle } = await import("swagger-ui-dist/swagger-ui-es-bundle.js");
+    const { default: SwaggerUIBundle } =
+      await import("swagger-ui-dist/swagger-ui-es-bundle.js");
     SwaggerUIBundle({
       domNode: host.value!,
       spec: await api("/api/openapi.json"),
@@ -27,12 +28,18 @@ onMounted(async () => {
 
 <template>
   <main class="pq-page">
-    <p v-if="problem" class="pq-error">Couldn't load the API description: {{ problem }}</p>
+    <p v-if="problem" class="pq-error">
+      Couldn't load the API description: {{ problem }}
+    </p>
     <!-- Swagger UI is made for a light background. -->
     <div ref="host" class="docs" />
   </main>
 </template>
 
 <style scoped>
-.docs { background: #fff; color: #3b4151; border-radius: 6px; }
+.docs {
+  background: #fff;
+  color: #3b4151;
+  border-radius: 6px;
+}
 </style>

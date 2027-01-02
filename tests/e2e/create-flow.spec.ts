@@ -6,7 +6,10 @@
 import { emails } from "../lib/drm.mjs";
 import { expect, test } from "./fixtures";
 
-test("P8-65 to P8-68 step URLs, rights by device, nobody-added warning, new-item notice", async ({ as, problems }) => {
+test("P8-65 to P8-68 step URLs, rights by device, nobody-added warning, new-item notice", async ({
+  as,
+  problems,
+}) => {
   const title = `Flow check ${Date.now()}`;
   const alice = await as("alice");
   const step = () => new URL(alice.url()).searchParams.get("step");
@@ -25,8 +28,14 @@ test("P8-65 to P8-68 step URLs, rights by device, nobody-added warning, new-item
 
   // Devices are columns, rights are rows.
   const head = alice.locator("table.rights thead");
-  await expect(head.getByRole("columnheader")).toContainText(["Action", "Tier E", "Tier D"]);
-  const column = alice.locator('table.rights input[type="checkbox"][aria-label$="(Tier D)"]');
+  await expect(head.getByRole("columnheader")).toContainText([
+    "Action",
+    "Tier E",
+    "Tier D",
+  ]);
+  const column = alice.locator(
+    'table.rights input[type="checkbox"][aria-label$="(Tier D)"]',
+  );
   await alice.getByRole("button", { name: /^Select all, Any browser/ }).click();
   for (const box of await column.all()) await expect(box).toBeChecked();
   await alice.getByRole("button", { name: /^Clear all, Any browser/ }).click();
@@ -42,31 +51,48 @@ test("P8-65 to P8-68 step URLs, rights by device, nobody-added warning, new-item
   await alice.getByRole("button", { name: "Next: people" }).click();
   await expect.poll(step).toBe("people");
   await alice.getByRole("button", { name: "Next: check" }).click();
-  await expect(alice.getByText("Only you will be able to open this. Continue without adding anyone?")).toBeVisible();
+  await expect(
+    alice.getByText(
+      "Only you will be able to open this. Continue without adding anyone?",
+    ),
+  ).toBeVisible();
   await alice.getByRole("button", { name: "Add people" }).click();
   await expect.poll(step).toBe("people");
 
   // Bob has the site open when the item is sent to them.
   const bob = await as("bob");
   await bob.goto("/inbox");
-  await expect(bob.getByRole("heading", { name: "Shared with me" })).toBeVisible();
+  await expect(
+    bob.getByRole("heading", { name: "Shared with me" }),
+  ).toBeVisible();
   await bob.waitForTimeout(1000); // let the event stream connect
   await alice.getByRole("combobox", { name: "Person to send to" }).click();
   await alice.getByRole("option", { name: /Bob/ }).click();
   await alice.getByRole("button", { name: "Add", exact: true }).click();
-  await expect(alice.getByRole("cell", { name: new RegExp(emails.bob().replaceAll(".", "\\.")) })).toBeVisible();
+  await expect(
+    alice.getByRole("cell", {
+      name: new RegExp(emails.bob().replaceAll(".", "\\.")),
+    }),
+  ).toBeVisible();
   await alice.getByRole("button", { name: "Next: check" }).click();
   await alice.getByRole("button", { name: "Encrypt and create" }).click();
   await alice.waitForURL(/\/content\/[0-9a-f-]{36}$/, { timeout: 30_000 });
 
   await expect(bob.getByText("New item shared with you")).toBeVisible();
   await expect(bob.getByTestId("inbox-badge")).toBeVisible();
-  await expect(bob.getByRole("row", { name: new RegExp(title) }).getByTestId("new-tag")).toBeVisible();
+  await expect(
+    bob.getByRole("row", { name: new RegExp(title) }).getByTestId("new-tag"),
+  ).toBeVisible();
   expect(problems).toEqual([]);
 });
 
 test("P8-69 the step circles are numbered", async ({ as }) => {
   const alice = await as("alice");
   await alice.goto("/content/new");
-  await expect(alice.locator(".p-step-number")).toHaveText(["1", "2", "3", "4"]);
+  await expect(alice.locator(".p-step-number")).toHaveText([
+    "1",
+    "2",
+    "3",
+    "4",
+  ]);
 });

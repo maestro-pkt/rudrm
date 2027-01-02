@@ -11,7 +11,7 @@ services:
     image: rudrm-openbao-hsm
     network_mode: !reset null
     networks: [keys] # a network HSM is reached from here too
-    entrypoint: ['sh', '/prepare.sh']
+    entrypoint: ["sh", "/prepare.sh"]
     environment: &hsm
       HSM_MODE: ${HSM_MODE:-softhsm}
       HSM_LIB: ${HSM_LIB:-/usr/lib/softhsm/libsofthsm2.so}
@@ -27,7 +27,7 @@ services:
   openbao:
     image: rudrm-openbao-hsm
     pull_policy: never # openbao-keys builds it
-    entrypoint: ['sh', '/start.sh']
+    entrypoint: ["sh", "/start.sh"]
     environment: *hsm
     volumes:
       - ./openbao/hsm/start.sh:/start.sh:ro

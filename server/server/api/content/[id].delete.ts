@@ -18,7 +18,13 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { createError, defineEventHandler, getRouterParam } from "h3";
 import { db } from "../../db";
-import { content, readingActivity, readingPositions, readingTotals, segments } from "../../db/schema";
+import {
+  content,
+  readingActivity,
+  readingPositions,
+  readingTotals,
+  segments,
+} from "../../db/schema";
 import { deleteItemLayers } from "../../utils/annotations";
 import { appendAudit } from "../../utils/audit";
 import { requireUser } from "../../utils/auth";
@@ -42,14 +48,24 @@ export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");
 
-  const [item] = await db.select().from(content).where(eq(content.id, id)).limit(1);
+  const [item] = await db
+    .select()
+    .from(content)
+    .where(eq(content.id, id))
+    .limit(1);
   if (!item) throw createError({ statusCode: 404, statusMessage: "not found" });
   if (item.createdBy !== caller.userId) {
-    throw createError({ statusCode: 403, statusMessage: "only the content creator can delete it" });
+    throw createError({
+      statusCode: 403,
+      statusMessage: "only the content creator can delete it",
+    });
   }
 
   const keys = (
-    await db.select({ objectKey: segments.objectKey }).from(segments).where(eq(segments.contentId, id))
+    await db
+      .select({ objectKey: segments.objectKey })
+      .from(segments)
+      .where(eq(segments.contentId, id))
   ).map((s) => s.objectKey);
 
   if (!item.deletedAt) {
@@ -65,16 +81,28 @@ export default defineEventHandler(async (event) => {
       if (!updated) return;
       // Everyone's annotations go with the item, for good (utils/annotations.ts).
       const annotationLayers = await deleteItemLayers(id, tx);
-      await tx.delete(readingPositions).where(eq(readingPositions.contentId, id));
+      await tx
+        .delete(readingPositions)
+        .where(eq(readingPositions.contentId, id));
       await tx.delete(readingActivity).where(eq(readingActivity.contentId, id));
       await tx.delete(readingTotals).where(eq(readingTotals.contentId, id));
-      await appendAudit("content.deleted", caller.userId, id, { segmentCount: keys.length, annotationLayers }, tx);
+      await appendAudit(
+        "content.deleted",
+        caller.userId,
+        id,
+        { segmentCount: keys.length, annotationLayers },
+        tx,
+      );
     });
   }
 
   // After the commit (like PATCH): every live license/share goes, with its
   // own audit entry and SSE push, so open copies blank now.
-  const { revokedLicenses, revokedShares } = await reconcileContentAccess(id, caller.userId, "content deleted");
+  const { revokedLicenses, revokedShares } = await reconcileContentAccess(
+    id,
+    caller.userId,
+    "content deleted",
+  );
 
   const results = await Promise.allSettled(keys.map((k) => deleteObject(k)));
   const failures = results.filter((r) => r.status === "rejected").length;
@@ -85,5 +113,11 @@ export default defineEventHandler(async (event) => {
     });
   }
 
-  return { id, deleted: true, revokedLicenses, revokedShares, blobsRemoved: keys.length };
+  return {
+    id,
+    deleted: true,
+    revokedLicenses,
+    revokedShares,
+    blobsRemoved: keys.length,
+  };
 });

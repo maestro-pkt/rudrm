@@ -6,15 +6,15 @@ Post-quantum assurance at the application layer comes from ML-KEM-wrapped lease 
 ML-DSA-signed licenses bound to the caller's certificate. [CNSA 2.0](#cnsa-2-0) says which parts meet NSA's
 recommendations.
 
-| Purpose | Algorithm |
-|---|---|
-| TLS key exchange (all links) | `X25519MLKEM768` hybrid |
-| Browser client certificates | ECDSA P-384 |
-| Device keys (the agent's own, no certificate) | ML-DSA-87, plus an ECDSA P-256 key in the TPM |
-| Content encryption | AES-256-GCM per segment |
-| Lease key delivery | ML-KEM-1024 encapsulation, HKDF-SHA-384, AES-GCM wrap |
-| Licenses, clip grants | ML-DSA-87 signatures (compact JWS form). Shares are database rows, not tokens |
-| Hidden marks | HMAC-SHA-256 of the person's id under a random 256-bit key for each item, itself wrapped by the KMS |
+| Purpose                                       | Algorithm                                                                                           |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| TLS key exchange (all links)                  | `X25519MLKEM768` hybrid                                                                             |
+| Browser client certificates                   | ECDSA P-384                                                                                         |
+| Device keys (the agent's own, no certificate) | ML-DSA-87, plus an ECDSA P-256 key in the TPM                                                       |
+| Content encryption                            | AES-256-GCM per segment                                                                             |
+| Lease key delivery                            | ML-KEM-1024 encapsulation, HKDF-SHA-384, AES-GCM wrap                                               |
+| Licenses, clip grants                         | ML-DSA-87 signatures (compact JWS form). Shares are database rows, not tokens                       |
+| Hidden marks                                  | HMAC-SHA-256 of the person's id under a random 256-bit key for each item, itself wrapped by the KMS |
 
 ## CNSA 2.0
 

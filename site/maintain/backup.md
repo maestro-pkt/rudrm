@@ -9,10 +9,10 @@ Content opens only if **three** things survive together. Back them up on a sched
 In the Compose stack, stop the stack and copy these directories under `DRM_DATA_DIR` (default
 `deploy/data`) to **two separate places**:
 
-| Backup | Directories |
-| --- | --- |
-| Data | `postgres_data`, `rustfs_data`, and with OpenBao `openbao_data` |
-| Keys | OpenBao: the whole `RUDRM_KEYS_DIR` folder (default `deploy/keys`). Eviden KMS: `kms_data`. File key: `server/.kms/kek.bin`. The keys folder and the file key are not in the data directory |
+| Backup | Directories                                                                                                                                                                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Data   | `postgres_data`, `rustfs_data`, and with OpenBao `openbao_data`                                                                                                                             |
+| Keys   | OpenBao: the whole `RUDRM_KEYS_DIR` folder (default `deploy/keys`). Eviden KMS: `kms_data`. File key: `server/.kms/kek.bin`. The keys folder and the file key are not in the data directory |
 
 With OpenBao, a copy of the data directory can't be opened without `openbao/unseal/unseal.key` from the
 keys folder. Lose that file and nothing opens it, the recovery key included. With the Eviden KMS, don't

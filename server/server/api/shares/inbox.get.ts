@@ -28,7 +28,10 @@ import { unopenedContentIds } from "../../utils/unopened";
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
   if (!mtls || mtls.ownerType !== "user") {
-    throw createError({ statusCode: 401, statusMessage: "a user client certificate is required" });
+    throw createError({
+      statusCode: 401,
+      statusMessage: "a user client certificate is required",
+    });
   }
 
   const { limit, offset } = pageParams(event);
@@ -64,17 +67,26 @@ export default defineEventHandler(async (event) => {
   // The latest extension request per share, so the inbox can say "asked".
   const { byShare } = await latestRequestsBy(mtls.userId);
   const unopened = await unopenedContentIds(mtls.userId);
-  const kept = await layersKeptUntil(mtls.userId, rows.map((r) => r.contentId));
+  const kept = await layersKeptUntil(
+    mtls.userId,
+    rows.map((r) => r.contentId),
+  );
   const now = new Date();
   const page = rows.map(({ contentStatus, ...r }) => {
     const req = byShare.get(r.shareId);
     return {
       ...r,
       annotationsKeptUntil: kept.get(r.contentId) ?? null,
-      extensionRequest: req ? { id: req.id, status: req.status, createdAt: req.createdAt } : null,
+      extensionRequest: req
+        ? { id: req.id, status: req.status, createdAt: req.createdAt }
+        : null,
       // Only a share that ran out on an active item can be asked to be extended.
       unopened: unopened.has(r.contentId),
-      canRequestExtension: !r.revokedAt && now > r.notAfter && contentStatus === "active" && req?.status !== "pending",
+      canRequestExtension:
+        !r.revokedAt &&
+        now > r.notAfter &&
+        contentStatus === "active" &&
+        req?.status !== "pending",
       status: r.revokedAt ? "revoked" : now > r.notAfter ? "expired" : "active",
     };
   });

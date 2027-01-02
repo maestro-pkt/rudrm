@@ -20,10 +20,18 @@ import { readTracking } from "../../../utils/reading";
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
   const id = assertUuid(getRouterParam(event, "id"), "id");
-  const [item] = await db.select().from(content).where(eq(content.id, id)).limit(1);
-  if (!item || item.deletedAt) throw createError({ statusCode: 404, statusMessage: "not found" });
+  const [item] = await db
+    .select()
+    .from(content)
+    .where(eq(content.id, id))
+    .limit(1);
+  if (!item || item.deletedAt)
+    throw createError({ statusCode: 404, statusMessage: "not found" });
   if (item.createdBy !== caller.userId) {
-    throw createError({ statusCode: 403, statusMessage: "only the content creator can see who has read it" });
+    throw createError({
+      statusCode: 403,
+      statusMessage: "only the content creator can see who has read it",
+    });
   }
   return { tracking: readTracking(), readers: await readersOf(item) };
 });

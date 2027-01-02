@@ -16,6 +16,9 @@ import { requireAdmin } from "../../../utils/auth";
  */
 export default defineEventHandler(async (event) => {
   await requireAdmin(event);
-  const [row] = await db.select({ n: count() }).from(deviceEnrollments).where(eq(deviceEnrollments.status, "pending"));
+  const [row] = await db
+    .select({ n: count() })
+    .from(deviceEnrollments)
+    .where(eq(deviceEnrollments.status, "pending"));
   return { pending: Number(row?.n ?? 0) };
 });

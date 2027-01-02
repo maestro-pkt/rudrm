@@ -12,11 +12,17 @@ import { inviteSettings, listInvitations } from "../../utils/invitations";
 
 export default defineEventHandler(async (event) => {
   const { contentId, all } = getQuery(event);
-  const by = all === "1" ? (await requireAdmin(event), undefined) : requireUser(event).userId;
+  const by =
+    all === "1"
+      ? (await requireAdmin(event), undefined)
+      : requireUser(event).userId;
   const settings = inviteSettings();
   return {
     enabled: !!settings,
     domains: settings?.domains ?? [],
-    invitations: await listInvitations(by, typeof contentId === "string" ? contentId : undefined),
+    invitations: await listInvitations(
+      by,
+      typeof contentId === "string" ? contentId : undefined,
+    ),
   };
 });

@@ -39,22 +39,39 @@ interface LicenseRequest {
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
   if (!mtls || mtls.ownerType !== "user") {
-    throw createError({ statusCode: 401, statusMessage: "a user client certificate is required" });
+    throw createError({
+      statusCode: 401,
+      statusMessage: "a user client certificate is required",
+    });
   }
 
   const body = await readBody<LicenseRequest>(event);
   if (!body?.contentId) {
-    throw createError({ statusCode: 400, statusMessage: "contentId is required" });
+    throw createError({
+      statusCode: 400,
+      statusMessage: "contentId is required",
+    });
   }
   assertUuid(body.contentId, "contentId");
   if (body.tier !== "E" && body.tier !== "D") {
-    throw createError({ statusCode: 400, statusMessage: "tier must be 'E' or 'D'" });
+    throw createError({
+      statusCode: 400,
+      statusMessage: "tier must be 'E' or 'D'",
+    });
   }
 
-  const [contentRow] = await db.select().from(content).where(eq(content.id, body.contentId)).limit(1);
-  if (!contentRow) throw createError({ statusCode: 404, statusMessage: "content not found" });
+  const [contentRow] = await db
+    .select()
+    .from(content)
+    .where(eq(content.id, body.contentId))
+    .limit(1);
+  if (!contentRow)
+    throw createError({ statusCode: 404, statusMessage: "content not found" });
   if (contentRow.status !== "active") {
-    throw createError({ statusCode: 403, statusMessage: "content is not active" });
+    throw createError({
+      statusCode: 403,
+      statusMessage: "content is not active",
+    });
   }
 
   const now = new Date();
@@ -64,10 +81,16 @@ export default defineEventHandler(async (event) => {
   // The item's window, or an extension approved for this access path (utils/extensions.ts).
   const windowEnd = await accessWindowEnd(contentRow, mtls.userId, access);
   if (now < contentRow.notBefore || now > windowEnd) {
-    throw createError({ statusCode: 403, statusMessage: "content is outside its access window" });
+    throw createError({
+      statusCode: 403,
+      statusMessage: "content is outside its access window",
+    });
   }
   if (!access) {
-    throw createError({ statusCode: 403, statusMessage: "not addressed on this content" });
+    throw createError({
+      statusCode: 403,
+      statusMessage: "not addressed on this content",
+    });
   }
   if (!access.allowedTiers.includes(body.tier)) {
     throw createError({
@@ -77,18 +100,27 @@ export default defineEventHandler(async (event) => {
   }
 
   // Tier E must be proven with a device attestation (threat model T-01).
-  const attested = body.tier === "E" ? await requireDeviceAttestation(body.attestation) : null;
+  const attested =
+    body.tier === "E" ? await requireDeviceAttestation(body.attestation) : null;
   const [policyRow] = await db
     .select()
     .from(policies)
-    .where(and(eq(policies.contentId, body.contentId), eq(policies.tier, body.tier)))
+    .where(
+      and(eq(policies.contentId, body.contentId), eq(policies.tier, body.tier)),
+    )
     .limit(1);
   if (!policyRow) {
-    throw createError({ statusCode: 403, statusMessage: `no policy defined for tier ${body.tier}` });
+    throw createError({
+      statusCode: 403,
+      statusMessage: `no policy defined for tier ${body.tier}`,
+    });
   }
   // Threat model T-02: the View right was stored and shown but never enforced.
   if (!policyRow.canView) {
-    throw createError({ statusCode: 403, statusMessage: `viewing isn't allowed on tier ${body.tier}` });
+    throw createError({
+      statusCode: 403,
+      statusMessage: `viewing isn't allowed on tier ${body.tier}`,
+    });
   }
 
   // A license carries no keys. It records what this person may do, signed and
@@ -140,12 +172,20 @@ export default defineEventHandler(async (event) => {
       attestedDeviceId: attested?.deviceId ?? null,
       viewCode,
     });
-    await appendAudit("license.granted", mtls.userId, body.contentId, {
-      licenseId,
-      tier: body.tier,
-      via: access.via,
-      ...(attested ? { attestedDeviceId: attested.deviceId, attestation: attested.jti } : {}),
-    }, tx);
+    await appendAudit(
+      "license.granted",
+      mtls.userId,
+      body.contentId,
+      {
+        licenseId,
+        tier: body.tier,
+        via: access.via,
+        ...(attested
+          ? { attestedDeviceId: attested.deviceId, attestation: attested.jti }
+          : {}),
+      },
+      tx,
+    );
   });
   firstOpen();
 

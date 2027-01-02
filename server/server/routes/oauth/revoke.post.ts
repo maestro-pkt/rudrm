@@ -10,12 +10,16 @@ import { endGrant, hashSecret } from "../../utils/oauth";
 import { oauthEndpoint } from "../../utils/oauth-endpoint";
 
 export default oauthEndpoint(async ({ service, form }) => {
-  const [row] = await db.select({ token: oauthTokens, grant: oauthGrants }).from(oauthTokens)
+  const [row] = await db
+    .select({ token: oauthTokens, grant: oauthGrants })
+    .from(oauthTokens)
     .innerJoin(oauthGrants, eq(oauthGrants.id, oauthTokens.grantId))
     .where(eq(oauthTokens.hash, hashSecret(String(form.token))));
   if (row && row.grant.serviceId === service.id) {
-    if (row.token.kind === "refresh") await endGrant(row.grant, null, "revoked by the service");
-    else await db.delete(oauthTokens).where(eq(oauthTokens.hash, row.token.hash));
+    if (row.token.kind === "refresh")
+      await endGrant(row.grant, null, "revoked by the service");
+    else
+      await db.delete(oauthTokens).where(eq(oauthTokens.hash, row.token.hash));
   }
   return {};
 });

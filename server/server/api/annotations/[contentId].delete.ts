@@ -15,5 +15,10 @@ import { assertUuid } from "../../utils/ids";
  */
 export default defineEventHandler(async (event) => {
   const caller = requireUser(event);
-  return { deleted: await deleteLayer(assertUuid(getRouterParam(event, "contentId"), "contentId"), caller.userId) };
+  return {
+    deleted: await deleteLayer(
+      assertUuid(getRouterParam(event, "contentId"), "contentId"),
+      caller.userId,
+    ),
+  };
 });

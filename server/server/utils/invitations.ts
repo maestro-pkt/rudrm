@@ -10,7 +10,14 @@
 import type { X509Certificate } from "node:crypto";
 import { and, count, desc, eq, gt, inArray, isNull } from "drizzle-orm";
 import { db } from "../db/index.ts";
-import { certs, content, contentRecipients, invitationItems, invitations, users } from "../db/schema.ts";
+import {
+  certs,
+  content,
+  contentRecipients,
+  invitationItems,
+  invitations,
+  users,
+} from "../db/schema.ts";
 import { appendAudit } from "./audit.ts";
 import { mailSettings } from "./mail.ts";
 import { checkUserCertificate, EMAIL_RE } from "./user-certs.ts";
@@ -23,7 +30,10 @@ export const RESEND_MS = 3600_000;
 
 /** The invitation settings, or undefined when invitations are off. */
 export function inviteSettings(env = process.env) {
-  const domains = (env.INVITE_DOMAINS ?? "").split(",").map((d) => d.trim().toLowerCase()).filter(Boolean);
+  const domains = (env.INVITE_DOMAINS ?? "")
+    .split(",")
+    .map((d) => d.trim().toLowerCase())
+    .filter(Boolean);
   const url = env.RUDRM_PUBLIC_URL?.trim().replace(/\/+$/, "");
   if (!domains.length || !url || !mailSettings(env)) return undefined;
   const days = Number(env.INVITE_DAYS ?? 14);
@@ -32,10 +42,16 @@ export function inviteSettings(env = process.env) {
 
 /** Whether `email` is an address in one of the listed domains. */
 export const allowedAddress = (email: string, domains: string[]) =>
-  EMAIL_RE.test(email) && domains.includes(email.slice(email.lastIndexOf("@") + 1));
+  EMAIL_RE.test(email) &&
+  domains.includes(email.slice(email.lastIndexOf("@") + 1));
 
 /** The mail: who is asking and where to go. Never anything about the content. */
-export function inviteMail(from: { displayName: string; email: string }, to: string, url: string, days: number) {
+export function inviteMail(
+  from: { displayName: string; email: string },
+  to: string,
+  url: string,
+  days: number,
+) {
   const name = from.displayName.replace(/\s+/g, " ");
   return {
     subject: `${name} invited you to RUDRM`,
@@ -55,14 +71,33 @@ If you weren't expecting this, you can ignore it.
  * @param by - only this inviter's; undefined for everyone's (administrators).
  * @param contentId - only those with this item waiting.
  */
-export async function listInvitations(by: string | undefined, contentId?: string, id?: string) {
-  const rows = await db.select({ i: invitations, inviter: users.email }).from(invitations)
+export async function listInvitations(
+  by: string | undefined,
+  contentId?: string,
+  id?: string,
+) {
+  const rows = await db
+    .select({ i: invitations, inviter: users.email })
+    .from(invitations)
     .innerJoin(users, eq(users.id, invitations.invitedBy))
-    .where(and(by ? eq(invitations.invitedBy, by) : undefined, id ? eq(invitations.id, id) : undefined))
+    .where(
+      and(
+        by ? eq(invitations.invitedBy, by) : undefined,
+        id ? eq(invitations.id, id) : undefined,
+      ),
+    )
     .orderBy(desc(invitations.createdAt))
     .limit(500);
   const items = rows.length
-    ? await db.select().from(invitationItems).where(inArray(invitationItems.invitationId, rows.map((r) => r.i.id)))
+    ? await db
+        .select()
+        .from(invitationItems)
+        .where(
+          inArray(
+            invitationItems.invitationId,
+            rows.map((r) => r.i.id),
+          ),
+        )
     : [];
   const now = Date.now();
   return rows
@@ -73,9 +108,16 @@ export async function listInvitations(by: string | undefined, contentId?: string
       createdAt: i.createdAt,
       sentAt: i.sentAt,
       expiresAt: i.expiresAt,
-      status: i.acceptedAt ? "accepted" as const : i.cancelledAt ? "cancelled" as const
-        : i.expiresAt.getTime() <= now ? "expired" as const : "waiting" as const,
-      contentIds: items.filter((x) => x.invitationId === i.id).map((x) => x.contentId),
+      status: i.acceptedAt
+        ? ("accepted" as const)
+        : i.cancelledAt
+          ? ("cancelled" as const)
+          : i.expiresAt.getTime() <= now
+            ? ("expired" as const)
+            : ("waiting" as const),
+      contentIds: items
+        .filter((x) => x.invitationId === i.id)
+        .map((x) => x.contentId),
     }))
     .filter((r) => !contentId || r.contentIds.includes(contentId));
 }
@@ -85,10 +127,17 @@ export async function listInvitations(by: string | undefined, contentId?: string
  * Called by: api/invitations/index.post.ts.
  */
 export async function openCount(userId: string): Promise<number> {
-  const [row] = await db.select({ n: count() }).from(invitations).where(and(
-    eq(invitations.invitedBy, userId), isNull(invitations.acceptedAt), isNull(invitations.cancelledAt),
-    gt(invitations.expiresAt, new Date()),
-  ));
+  const [row] = await db
+    .select({ n: count() })
+    .from(invitations)
+    .where(
+      and(
+        eq(invitations.invitedBy, userId),
+        isNull(invitations.acceptedAt),
+        isNull(invitations.cancelledAt),
+        gt(invitations.expiresAt, new Date()),
+      ),
+    );
   return Number(row!.n);
 }
 
@@ -102,17 +151,33 @@ export async function openCount(userId: string): Promise<number> {
 export async function acceptInvitation(cert: X509Certificate): Promise<void> {
   const settings = inviteSettings();
   if (!settings) return;
-  const email = cert.subject.split("\n").find((l) => l.startsWith("CN="))?.slice(3).toLowerCase();
+  const email = cert.subject
+    .split("\n")
+    .find((l) => l.startsWith("CN="))
+    ?.slice(3)
+    .toLowerCase();
   if (!email || !allowedAddress(email, settings.domains)) return;
-  const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
+  const [existing] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.email, email))
+    .limit(1);
   if (existing) return;
   const now = new Date();
-  const waiting = await db.select({ i: invitations }).from(invitations)
+  const waiting = await db
+    .select({ i: invitations })
+    .from(invitations)
     .innerJoin(users, eq(users.id, invitations.invitedBy))
-    .where(and(
-      eq(invitations.email, email), isNull(invitations.acceptedAt), isNull(invitations.cancelledAt),
-      gt(invitations.expiresAt, now), eq(users.status, "active"), eq(users.canCreate, true),
-    ));
+    .where(
+      and(
+        eq(invitations.email, email),
+        isNull(invitations.acceptedAt),
+        isNull(invitations.cancelledAt),
+        gt(invitations.expiresAt, now),
+        eq(users.status, "active"),
+        eq(users.canCreate, true),
+      ),
+    );
   if (!waiting.length) return;
   const check = await checkUserCertificate(cert.toString(), email);
   if (!check.ok) return;
@@ -121,34 +186,92 @@ export async function acceptInvitation(cert: X509Certificate): Promise<void> {
   try {
     await db.transaction(async (tx) => {
       const user = await insertUserWithNumber(
-        { email, displayName: email.slice(0, email.indexOf("@")), canCreate: false, canReceive: true, isAdmin: false },
+        {
+          email,
+          displayName: email.slice(0, email.indexOf("@")),
+          canCreate: false,
+          canReceive: true,
+          isAdmin: false,
+        },
         tx,
       );
-      await tx.insert(certs).values({ ownerType: "user", ownerId: user.id, hierarchy: "classical", ...check.info });
-      await appendAudit("user.created", null, null, { userId: user.id, email, userNumber: user.userNumber, invited: true }, tx);
-      await appendAudit("user.cert_enrolled", null, null, {
-        userId: user.id,
-        fingerprint: check.info.fingerprintSha256,
-        serial: check.info.serialNumber,
-        notAfter: check.info.notAfter.toISOString(),
-      }, tx);
+      await tx.insert(certs).values({
+        ownerType: "user",
+        ownerId: user.id,
+        hierarchy: "classical",
+        ...check.info,
+      });
+      await appendAudit(
+        "user.created",
+        null,
+        null,
+        { userId: user.id, email, userNumber: user.userNumber, invited: true },
+        tx,
+      );
+      await appendAudit(
+        "user.cert_enrolled",
+        null,
+        null,
+        {
+          userId: user.id,
+          fingerprint: check.info.fingerprintSha256,
+          serial: check.info.serialNumber,
+          notAfter: check.info.notAfter.toISOString(),
+        },
+        tx,
+      );
       const items = await tx
-        .select({ tiers: invitationItems.allowedTiers, item: content, by: invitations.invitedBy })
+        .select({
+          tiers: invitationItems.allowedTiers,
+          item: content,
+          by: invitations.invitedBy,
+        })
         .from(invitationItems)
-        .innerJoin(invitations, eq(invitations.id, invitationItems.invitationId))
+        .innerJoin(
+          invitations,
+          eq(invitations.id, invitationItems.invitationId),
+        )
         .innerJoin(content, eq(content.id, invitationItems.contentId))
         .where(inArray(invitations.id, ids));
       for (const { tiers, item, by } of items) {
         const allowed = tiers.filter((t) => item.allowedTiers.includes(t));
-        if (item.createdBy !== by || item.deletedAt || item.status === "revoked" || item.notAfter <= now || !allowed.length) continue;
-        await tx.insert(contentRecipients)
-          .values({ contentId: item.id, userId: user.id, allowedTiers: allowed, addressedBy: by })
+        if (
+          item.createdBy !== by ||
+          item.deletedAt ||
+          item.status === "revoked" ||
+          item.notAfter <= now ||
+          !allowed.length
+        )
+          continue;
+        await tx
+          .insert(contentRecipients)
+          .values({
+            contentId: item.id,
+            userId: user.id,
+            allowedTiers: allowed,
+            addressedBy: by,
+          })
           .onConflictDoNothing();
-        await appendAudit("content.updated", by, item.id, { changed: ["recipients"], userId: user.id, invited: true }, tx);
+        await appendAudit(
+          "content.updated",
+          by,
+          item.id,
+          { changed: ["recipients"], userId: user.id, invited: true },
+          tx,
+        );
       }
-      await tx.update(invitations).set({ acceptedAt: now }).where(inArray(invitations.id, ids));
+      await tx
+        .update(invitations)
+        .set({ acceptedAt: now })
+        .where(inArray(invitations.id, ids));
       for (const w of waiting) {
-        await appendAudit("invitation.accepted", user.id, null, { invitationId: w.i.id, invitedBy: w.i.invitedBy }, tx);
+        await appendAudit(
+          "invitation.accepted",
+          user.id,
+          null,
+          { invitationId: w.i.id, invitedBy: w.i.invitedBy },
+          tx,
+        );
       }
     });
   } catch (err) {

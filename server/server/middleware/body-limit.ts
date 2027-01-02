@@ -19,7 +19,10 @@ const DEFAULT_LIMIT = 1 * MB;
 // POST /api/content carries documents with embedded images (document.ts
 // allows 40 MB of HTML; base64 JSON adds a little).
 // A leak trace carries one picture of up to 20 MB, as base64 (utils/leak-trace.ts).
-const LIMITS: Record<string, number> = { "POST /api/content": 48 * MB, "POST /api/admin/leaks/trace": 28 * MB };
+const LIMITS: Record<string, number> = {
+  "POST /api/content": 48 * MB,
+  "POST /api/admin/leaks/trace": 28 * MB,
+};
 
 /**
  * Middleware: refuses a body with no Content-Length (411) or over its route limit (413). No-op for
@@ -31,11 +34,17 @@ export default defineEventHandler((event) => {
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") return;
   const path = requestPath(event).replace(/\/+$/, "");
   // A draft update can carry a picture.
-  const draft = method === "POST" && /^\/api\/drafts\/[^/]+\/updates$/.test(path);
-  const limit = draft ? 48 * MB : LIMITS[`${method} ${path}`] ?? DEFAULT_LIMIT;
+  const draft =
+    method === "POST" && /^\/api\/drafts\/[^/]+\/updates$/.test(path);
+  const limit = draft
+    ? 48 * MB
+    : (LIMITS[`${method} ${path}`] ?? DEFAULT_LIMIT);
   const headers = event.node.req.headers;
   if (headers["transfer-encoding"]) {
-    throw createError({ statusCode: 411, statusMessage: "send the body with a Content-Length" });
+    throw createError({
+      statusCode: 411,
+      statusMessage: "send the body with a Content-Length",
+    });
   }
   const length = Number(headers["content-length"] ?? 0);
   if (!Number.isFinite(length) || length < 0) {
@@ -44,6 +53,9 @@ export default defineEventHandler((event) => {
   if (length > limit) {
     // The body is refused unread, so the connection can't be used for another request.
     setResponseHeader(event, "Connection", "close");
-    throw createError({ statusCode: 413, statusMessage: `request body over ${Math.round(limit / MB)} MB` });
+    throw createError({
+      statusCode: 413,
+      statusMessage: `request body over ${Math.round(limit / MB)} MB`,
+    });
   }
 });

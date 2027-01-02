@@ -14,7 +14,7 @@ An admin removes Bob from **Admin → People**. His account row stays (content, 
 
 **Enrollment is checked hard, which is why removal is clean.** `checkUserCertificate` (`server/server/utils/user-certs.ts`) accepts only: exactly one PEM certificate, no private key in the upload (refused, never stored), issued and verifiable by a user CA in the trust directory (CA and CRL reread per enrollment), not a CA certificate, clientAuth purpose, in date, CN = the person's email, not on the CRL, and not already enrolled (409 on duplicates). The server holds no CA key.
 
-**Devices are separate.** Since 2026-12-14 a device belongs to no one, so removing a person does **not** retire their devices, any enrolled person may use any enrolled device, and the content must be addressed to them. Retiring a *device* is its own operation ([next scenario](/scenarios/device)).
+**Devices are separate.** Since 2026-12-14 a device belongs to no one, so removing a person does **not** retire their devices, any enrolled person may use any enrolled device, and the content must be addressed to them. Retiring a _device_ is its own operation ([next scenario](/scenarios/device)).
 
 ## What Bob gets back
 

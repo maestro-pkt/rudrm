@@ -11,9 +11,27 @@ import { canSee, draftUser } from "../../utils/drafts";
 
 export default defineEventHandler(async (event) => {
   const userId = draftUser(event);
-  const rows = await db.select({ id: drafts.id, title: drafts.title, updatedAt: drafts.updatedAt, ownerId: drafts.ownerId, owner: users.displayName, member: draftMembers.userId, openedAt: draftMembers.openedAt })
-    .from(drafts).innerJoin(users, eq(users.id, drafts.ownerId))
-    .leftJoin(draftMembers, and(eq(draftMembers.draftId, drafts.id), eq(draftMembers.userId, userId)))
-    .where(canSee(userId)).orderBy(desc(drafts.updatedAt));
-  return rows.map(({ ownerId, member, openedAt, ...r }) => ({ ...r, isOwner: ownerId === userId, unopened: !!member && !openedAt }));
+  const rows = await db
+    .select({
+      id: drafts.id,
+      title: drafts.title,
+      updatedAt: drafts.updatedAt,
+      ownerId: drafts.ownerId,
+      owner: users.displayName,
+      member: draftMembers.userId,
+      openedAt: draftMembers.openedAt,
+    })
+    .from(drafts)
+    .innerJoin(users, eq(users.id, drafts.ownerId))
+    .leftJoin(
+      draftMembers,
+      and(eq(draftMembers.draftId, drafts.id), eq(draftMembers.userId, userId)),
+    )
+    .where(canSee(userId))
+    .orderBy(desc(drafts.updatedAt));
+  return rows.map(({ ownerId, member, openedAt, ...r }) => ({
+    ...r,
+    isOwner: ownerId === userId,
+    unopened: !!member && !openedAt,
+  }));
 });
