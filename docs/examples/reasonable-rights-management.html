@@ -1,0 +1,119 @@
+<p data-style="title">Reasonable Rights Management</p>
+<p data-style="subtitle">
+  Protecting a document without claiming more than the computer can do
+</p>
+<p><em>A sample paper for the RUDRM demo.</em></p>
+<h2>Abstract</h2>
+<p>
+  Digital rights management often promises control that no software can deliver.
+  We describe a more modest aim: make the honest path easy, make copying
+  deliberate, let the owner take access back, and state plainly what remains
+  possible. RUDRM, a system for protected text and images, is built this way.
+</p>
+<h2>1. The problem</h2>
+<p>
+  Once someone can read a document, they can remember it, photograph it or
+  retype it. No design removes that. What a design can do is stop the easy leaks
+  (forwarding a file, pasting into a message, keeping access after a deadline)
+  and leave a visible trace on what the reader sees.
+</p>
+<h2>2. Principles</h2>
+<ol>
+  <li>
+    <p>
+      <strong>Know who is asking.</strong> Each person signs in with a
+      certificate, not a password, and every license is tied to it.
+    </p>
+  </li>
+  <li>
+    <p>
+      <strong>Keep the content on the server's terms.</strong> Content is
+      encrypted in pieces. Keys are handed out for minutes at a time, and only
+      for the pieces the reader may see.
+    </p>
+  </li>
+  <li>
+    <p>
+      <strong>Let the owner change their mind.</strong> Revoking a person or an
+      item stops the next key, and an open page is blanked.
+    </p>
+  </li>
+  <li>
+    <p>
+      <strong>Sharing never grows.</strong> A reader who passes something on
+      cannot grant more than they hold.
+    </p>
+  </li>
+  <li>
+    <p>
+      <strong>Say what it cannot do.</strong> A limit the owner knows about can
+      be planned for.
+    </p>
+  </li>
+</ol>
+<h2>3. Two levels of protection</h2>
+<table>
+  <tbody>
+    <tr>
+      <th><p></p></th>
+      <th><p>Deterrence (Tier D)</p></th>
+      <th><p>Enforced (Tier E)</p></th>
+    </tr>
+    <tr>
+      <td><p>Needs</p></td>
+      <td><p>A current browser</p></td>
+      <td><p>A managed Windows PC with the RUDRM agent</p></td>
+    </tr>
+    <tr>
+      <td><p>Copy and paste</p></td>
+      <td><p>Blocked in the page; copied text is scrambled</p></td>
+      <td><p>Blocked</p></td>
+    </tr>
+    <tr>
+      <td><p>Screenshots</p></td>
+      <td><p>Not blocked</p></td>
+      <td><p>Operating system capture is blocked</p></td>
+    </tr>
+    <tr>
+      <td><p>A camera pointed at the screen</p></td>
+      <td><p>Not blocked</p></td>
+      <td><p>Not blocked</p></td>
+    </tr>
+  </tbody>
+</table>
+<h2>4. Cryptography for the long term</h2>
+<p>
+  A document recorded today may be attacked years from now by a quantum
+  computer. RUDRM therefore accepts only a hybrid key exchange (X25519MLKEM768),
+  delivers content keys with ML-KEM-1024 (NIST FIPS 203) and signs licenses with
+  ML-DSA-87 (NIST FIPS 204). Content itself is encrypted with AES-256-GCM.
+  Browser certificates remain ECDSA, because browsers cannot yet present ML-DSA
+  ones.
+</p>
+<h2>5. What remains possible</h2>
+<ul>
+  <li><p>A phone camera records anything on a screen.</p></li>
+  <li>
+    <p>
+      In Tier D, a reader who scripts their own browser can recover clean text.
+    </p>
+  </li>
+  <li>
+    <p>
+      A determined reader who controls their computer can tamper with a
+      protected viewer.
+    </p>
+  </li>
+  <li>
+    <p>
+      There is no invisible forensic watermark. Only the visible one can tie a
+      picture to a reader.
+    </p>
+  </li>
+</ul>
+<h2>6. Conclusion</h2>
+<p>
+  Reasonable rights management is a locked filing cabinet, not a vault. It keeps
+  honest people honest, makes dishonesty a deliberate act with a name attached,
+  and tells the owner which secrets need more than software.
+</p>
