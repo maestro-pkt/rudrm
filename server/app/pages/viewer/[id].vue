@@ -52,6 +52,7 @@
 // its top bar. Left commented for reference: the bare-layout version.
 // definePageMeta({ layout: false });
 
+import { onDrmEvent } from "~/composables/useDrmEvents";
 import {
   attestDevice,
   deviceStatusViaExtension,
@@ -767,7 +768,8 @@ let licenseId = "";
 let leaseExpiresAt = 0;
 let renewTimer: ReturnType<typeof setTimeout> | undefined;
 let expiryTimer: ReturnType<typeof setTimeout> | undefined;
-let events: EventSource | null = null;
+/** Stops this view listening on the tab's event stream. */
+let unlisten: (() => void)[] = [];
 let charMap: Record<string, number> = {};
 const segmentById = new Map<string, SegmentMeta>();
 
@@ -2014,13 +2016,12 @@ async function renewLease() {
  * Called by: onMounted.
  */
 function subscribeToRevocations() {
-  events = new EventSource("/api/events");
-  events.addEventListener("revoke", (e) => {
+  const revoked = onDrmEvent("revoke", (e) => {
     const data = JSON.parse((e as MessageEvent).data);
     if (data.licenseId === licenseId)
       endView("The sender revoked your access to this item.");
   });
-  events.addEventListener("print-decided", (e) => {
+  const decided = onDrmEvent("print-decided", (e) => {
     const data = JSON.parse((e as MessageEvent).data);
     if (data.contentId !== contentId) return;
     const what = data.clean ? "Print without visible watermark" : "Print";
@@ -2036,6 +2037,13 @@ function subscribeToRevocations() {
     });
     loadPrintReqs();
   });
+  unlisten = [revoked, decided];
+}
+
+/** Called by: endView() and onUnmounted. */
+function stopListening() {
+  for (const stop of unlisten) stop();
+  unlisten = [];
 }
 
 /** Reopen the item from the ended page: a fresh load requests a new license and lease. Called by: Vue, the ended page's button. */
@@ -2071,8 +2079,7 @@ function endView(reason: string, leaseExpired = false) {
   clearRendering();
   clearTimeout(renewTimer);
   clearTimeout(expiryTimer);
-  events?.close();
-  events = null;
+  stopListening();
   removeListeners();
   // First out of reach, so that a render still under way can't use it again.
   const holder = keys;
@@ -2303,7 +2310,7 @@ onUnmounted(() => {
   annotator.value?.finish().catch(() => {});
   toolbarSize?.disconnect();
   keys?.wipe();
-  events?.close();
+  stopListening();
   clearTimeout(renewTimer);
   clearTimeout(expiryTimer);
   removeListeners();
