@@ -302,6 +302,10 @@ describe("P9 hardening", () => {
     for (const path of ["/", "/api/whoami"]) {
       const r = await http("alice", "GET", path, undefined, { raw: true });
       expect(r.headers["strict-transport-security"]).toMatch(/max-age=\d+/);
+      expect(r.headers["strict-transport-security"]).toContain(
+        "includeSubDomains",
+      );
+      expect(r.headers["x-frame-options"]).toBe("DENY");
       expect(r.headers["x-content-type-options"]).toBe("nosniff");
       expect(r.headers["referrer-policy"]).toBe("no-referrer");
       expect(r.headers["permissions-policy"]).toContain("display-capture=()");
@@ -310,5 +314,13 @@ describe("P9 hardening", () => {
         "frame-ancestors 'none'",
       );
     }
+    // Refusals from earlier middleware carry them too.
+    const refused = await http("alice", "POST", "/api/share", "x", {
+      raw: true,
+      headers: { "content-type": "text/plain" },
+    });
+    expect(refused.status).toBe(415);
+    expect(refused.headers["x-frame-options"]).toBe("DENY");
+    expect(refused.headers["x-content-type-options"]).toBe("nosniff");
   });
 });

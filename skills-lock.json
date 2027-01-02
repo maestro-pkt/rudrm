@@ -14,6 +14,55 @@
       "source": "coreyhaines31/marketingskills",
       "sourceType": "github"
     },
+    "rea-analysis-optimization": {
+      "commit": "ec47190da03da0f7022cb23c2f8bcf3c95c120a9",
+      "computedHash": "70ed2fb0f1ff2fbf752bf12e561d29fd8eae6bc41c7d767ed2e248c45d44cf29",
+      "skillPath": ".agents/skills/rea-analysis-optimization/SKILL.md",
+      "source": "morluto/rea",
+      "sourceType": "github"
+    },
+    "rea-artifact-format": {
+      "commit": "ec47190da03da0f7022cb23c2f8bcf3c95c120a9",
+      "computedHash": "7f7546a8c4757c98d0ec8e090f61b34693a690fa071e0dab1196f782e3cc0cbb",
+      "skillPath": ".agents/skills/rea-artifact-format/SKILL.md",
+      "source": "morluto/rea",
+      "sourceType": "github"
+    },
+    "rea-bug-fix": {
+      "commit": "ec47190da03da0f7022cb23c2f8bcf3c95c120a9",
+      "computedHash": "dcf9101cb8eaa2d84861c79eb5422e0ac1d4aad728e6dfe5d45adc121bf16912",
+      "skillPath": ".agents/skills/rea-bug-fix/SKILL.md",
+      "source": "morluto/rea",
+      "sourceType": "github"
+    },
+    "rea-changelog-update": {
+      "commit": "ec47190da03da0f7022cb23c2f8bcf3c95c120a9",
+      "computedHash": "c8496ca25f5b60f491a312713df56b93ca5aa9034b6b7f29ec8f37f735e8c6e3",
+      "skillPath": ".agents/skills/rea-changelog-update/SKILL.md",
+      "source": "morluto/rea",
+      "sourceType": "github"
+    },
+    "rea-ci-tests-audit": {
+      "commit": "ec47190da03da0f7022cb23c2f8bcf3c95c120a9",
+      "computedHash": "88361e6c846df838edda3ad101a8c84dc76b8ef0e4125bbf8852f8863357c7f3",
+      "skillPath": ".agents/skills/rea-ci-tests-audit/SKILL.md",
+      "source": "morluto/rea",
+      "sourceType": "github"
+    },
+    "rea-tool-design": {
+      "commit": "ec47190da03da0f7022cb23c2f8bcf3c95c120a9",
+      "computedHash": "4211d09eb0f2e8c51b541ff1e91f03b45e13ffee22540b41f4c5665415234ded",
+      "skillPath": ".agents/skills/rea-tool-design/SKILL.md",
+      "source": "morluto/rea",
+      "sourceType": "github"
+    },
+    "reverse-engineer-anything": {
+      "commit": "ec47190da03da0f7022cb23c2f8bcf3c95c120a9",
+      "computedHash": "3cdb40f33cec1d4cac16686f231a0da189149d4536f73714e6cfeee0ed0bcb1d",
+      "skillPath": ".agents/skills/reverse-engineer-anything/SKILL.md",
+      "source": "morluto/rea",
+      "sourceType": "github"
+    },
     "site-architecture": {
       "commit": "64d38bd2457a813a7c8db1f2f7d0a0cd87bdecb1",
       "computedHash": "b705d5e242192822cdb1aa2efb48f3efc1fe10cdb97f444066c37a5fd629db88",

@@ -698,9 +698,7 @@ export async function segmentDocument(html: string): Promise<DocBlock[]> {
         .toBuffer();
     } catch (e) {
       if (e instanceof DocumentError) throw e;
-      throw new DocumentError(
-        `an image couldn't be read: ${(e as Error).message}`,
-      );
+      throw new DocumentError("an image couldn't be read");
     }
     const tiles = await segmentImage(png);
     out.push({

@@ -58,7 +58,13 @@ export async function segmentImage(
   tileSize = 512,
   limits = IMAGE_LIMITS,
 ): Promise<ImageTile[]> {
-  const { width, height } = await sharp(image).metadata();
+  let width: number | undefined;
+  let height: number | undefined;
+  try {
+    ({ width, height } = await sharp(image).metadata());
+  } catch {
+    throw new Error("the image couldn't be read");
+  }
   if (!width || !height) {
     throw new Error("could not read image dimensions");
   }
@@ -78,9 +84,14 @@ export async function segmentImage(
     for (let left = 0; left < width; left += tileSize) {
       const w = Math.min(tileSize, width - left);
       const h = Math.min(tileSize, height - top);
-      const buffer = await sharp(image)
-        .extract({ left, top, width: w, height: h })
-        .toBuffer();
+      let buffer: Buffer;
+      try {
+        buffer = await sharp(image)
+          .extract({ left, top, width: w, height: h })
+          .toBuffer();
+      } catch {
+        throw new Error("the image couldn't be read");
+      }
       tiles.push({ index: index++, left, top, width: w, height: h, buffer });
     }
   }
