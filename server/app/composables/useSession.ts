@@ -8,7 +8,15 @@
  */
 /** GET /api/session's answer: signed-in identity, or why not. */
 export type Session =
-  | { signedIn: true; email: string; displayName: string; isAdmin: boolean; canCreate: boolean; outdated: boolean }
+  | {
+      signedIn: true;
+      email: string;
+      displayName: string;
+      isAdmin: boolean;
+      canCreate: boolean;
+      outdated: boolean;
+      samples: boolean;
+    }
   | { signedIn: false; reason: string };
 
 /**
@@ -22,7 +30,13 @@ export function useSession() {
     fetch("/api/session")
       .then((r) => r.json())
       .then((s) => (session.value = s))
-      .catch(() => (session.value = { signedIn: false, reason: "could not reach the server" }));
+      .catch(
+        () =>
+          (session.value = {
+            signedIn: false,
+            reason: "could not reach the server",
+          }),
+      );
   }
   return session;
 }
@@ -35,10 +49,16 @@ export function useSession() {
  * @param init - method (default GET) and JSON body, if any.
  * @throws Error with the server's message and .status on a non-2xx answer.
  */
-export async function api<T = any>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T = any>(
+  path: string,
+  init: { method?: string; body?: unknown } = {},
+): Promise<T> {
   const res = await fetch(path, {
     method: init.method ?? "GET",
-    headers: init.body === undefined ? undefined : { "content-type": "application/json" },
+    headers:
+      init.body === undefined
+        ? undefined
+        : { "content-type": "application/json" },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
   });
   const text = await res.text();
@@ -47,7 +67,8 @@ export async function api<T = any>(path: string, init: { method?: string; body?:
     data = JSON.parse(text);
   } catch {} // not JSON (a proxy's error page, say): keep the text
   if (!res.ok) {
-    const msg = (data && (data.message || data.statusMessage)) || `HTTP ${res.status}`;
+    const msg =
+      (data && (data.message || data.statusMessage)) || `HTTP ${res.status}`;
     throw Object.assign(new Error(msg), { status: res.status });
   }
   return data as T;
@@ -59,4 +80,9 @@ export async function api<T = any>(path: string, init: { method?: string; body?:
  * @param d - the date, usually an ISO string from the API
  */
 export const fmtDate = (d: string | Date | null | undefined) =>
-  d ? new Date(d).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "-";
+  d
+    ? new Date(d).toLocaleString(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      })
+    : "-";

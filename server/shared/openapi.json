@@ -75,9 +75,7 @@
             "clientCertificate": []
           },
           {
-            "serviceToken": [
-              "recipients:check"
-            ]
+            "serviceToken": ["recipients:check"]
           }
         ]
       }
@@ -152,9 +150,7 @@
             "clientCertificate": []
           },
           {
-            "serviceToken": [
-              "content:submit"
-            ]
+            "serviceToken": ["content:submit"]
           }
         ]
       },
@@ -210,24 +206,16 @@
             "clientCertificate": []
           },
           {
-            "serviceToken": [
-              "content:submit"
-            ]
+            "serviceToken": ["content:submit"]
           },
           {
-            "serviceToken": [
-              "content:change"
-            ]
+            "serviceToken": ["content:change"]
           },
           {
-            "serviceToken": [
-              "content:revoke"
-            ]
+            "serviceToken": ["content:revoke"]
           },
           {
-            "serviceToken": [
-              "readers:read"
-            ]
+            "serviceToken": ["readers:read"]
           }
         ]
       }
@@ -273,24 +261,16 @@
             "clientCertificate": []
           },
           {
-            "serviceToken": [
-              "content:submit"
-            ]
+            "serviceToken": ["content:submit"]
           },
           {
-            "serviceToken": [
-              "content:change"
-            ]
+            "serviceToken": ["content:change"]
           },
           {
-            "serviceToken": [
-              "content:revoke"
-            ]
+            "serviceToken": ["content:revoke"]
           },
           {
-            "serviceToken": [
-              "readers:read"
-            ]
+            "serviceToken": ["readers:read"]
           }
         ]
       },
@@ -339,14 +319,10 @@
             "clientCertificate": []
           },
           {
-            "serviceToken": [
-              "content:change"
-            ]
+            "serviceToken": ["content:change"]
           },
           {
-            "serviceToken": [
-              "content:revoke"
-            ]
+            "serviceToken": ["content:revoke"]
           }
         ]
       },
@@ -458,9 +434,7 @@
             "clientCertificate": []
           },
           {
-            "serviceToken": [
-              "readers:read"
-            ]
+            "serviceToken": ["readers:read"]
           }
         ]
       }
@@ -673,9 +647,7 @@
             "clientCertificate": []
           },
           {
-            "serviceToken": [
-              "content:change"
-            ]
+            "serviceToken": ["content:change"]
           }
         ]
       }
@@ -698,9 +670,7 @@
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": [
-                "1"
-              ]
+              "enum": ["1"]
             }
           }
         ],
@@ -819,10 +789,7 @@
                 "type": "object",
                 "properties": {
                   "grant_type": {
-                    "enum": [
-                      "authorization_code",
-                      "refresh_token"
-                    ]
+                    "enum": ["authorization_code", "refresh_token"]
                   },
                   "client_id": {
                     "type": "string"
@@ -843,10 +810,7 @@
                     "type": "string"
                   }
                 },
-                "required": [
-                  "grant_type",
-                  "client_id"
-                ]
+                "required": ["grant_type", "client_id"]
               }
             }
           }
@@ -901,9 +865,7 @@
                       "type": "string"
                     }
                   },
-                  "required": [
-                    "error"
-                  ]
+                  "required": ["error"]
                 }
               }
             }
@@ -922,9 +884,7 @@
                       "type": "string"
                     }
                   },
-                  "required": [
-                    "error"
-                  ]
+                  "required": ["error"]
                 }
               }
             }
@@ -950,10 +910,7 @@
                     "type": "string"
                   }
                 },
-                "required": [
-                  "token",
-                  "client_id"
-                ]
+                "required": ["token", "client_id"]
               }
             }
           }
@@ -983,9 +940,7 @@
                       "type": "string"
                     }
                   },
-                  "required": [
-                    "error"
-                  ]
+                  "required": ["error"]
                 }
               }
             }
@@ -1004,9 +959,7 @@
                       "type": "string"
                     }
                   },
-                  "required": [
-                    "error"
-                  ]
+                  "required": ["error"]
                 }
               }
             }
@@ -1062,10 +1015,7 @@
     "schemas": {
       "Tier": {
         "type": "string",
-        "enum": [
-          "E",
-          "D"
-        ],
+        "enum": ["E", "D"],
         "description": "E: enforced, on a managed Windows PC. D: deterrence, any browser."
       },
       "Error": {
@@ -1078,9 +1028,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "statusCode"
-        ]
+        "required": ["statusCode"]
       },
       "Session": {
         "oneOf": [
@@ -1107,7 +1055,8 @@
               },
               "canCreate": {
                 "type": "boolean"
-              }
+              },
+              "samples": { "type": "boolean" }
             },
             "required": [
               "signedIn",
@@ -1116,7 +1065,8 @@
               "userNumber",
               "displayName",
               "isAdmin",
-              "canCreate"
+              "canCreate",
+              "samples"
             ],
             "additionalProperties": false
           },
@@ -1130,9 +1080,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "signedIn"
-            ]
+            "required": ["signedIn"]
           }
         ]
       },
@@ -1145,11 +1093,7 @@
           },
           "contentType": {
             "type": "string",
-            "enum": [
-              "text",
-              "image",
-              "document"
-            ]
+            "enum": ["text", "image", "document"]
           },
           "text": {
             "type": "string",
@@ -1180,10 +1124,7 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "tag",
-                "value"
-              ],
+              "required": ["tag", "value"],
               "additionalProperties": false
             }
           },
@@ -1244,9 +1185,7 @@
                   "type": "boolean"
                 }
               },
-              "required": [
-                "tier"
-              ],
+              "required": ["tier"],
               "additionalProperties": false
             }
           },
@@ -1268,18 +1207,12 @@
                       "minItems": 1
                     },
                     "leaseTtlOverrideSeconds": {
-                      "type": [
-                        "integer",
-                        "null"
-                      ],
+                      "type": ["integer", "null"],
                       "minimum": 60,
                       "maximum": 3600
                     }
                   },
-                  "required": [
-                    "email",
-                    "allowedTiers"
-                  ],
+                  "required": ["email", "allowedTiers"],
                   "additionalProperties": false
                 },
                 {
@@ -1298,18 +1231,12 @@
                       "minItems": 1
                     },
                     "leaseTtlOverrideSeconds": {
-                      "type": [
-                        "integer",
-                        "null"
-                      ],
+                      "type": ["integer", "null"],
                       "minimum": 60,
                       "maximum": 3600
                     }
                   },
-                  "required": [
-                    "groupId",
-                    "allowedTiers"
-                  ],
+                  "required": ["groupId", "allowedTiers"],
                   "additionalProperties": false
                 }
               ]
@@ -1349,11 +1276,7 @@
           },
           "status": {
             "type": "string",
-            "enum": [
-              "active",
-              "draft",
-              "revoked"
-            ]
+            "enum": ["active", "draft", "revoked"]
           },
           "segments": {
             "type": "array",
@@ -1374,12 +1297,7 @@
                   "type": "integer"
                 }
               },
-              "required": [
-                "id",
-                "segmentIndex",
-                "kind",
-                "sizeBytes"
-              ],
+              "required": ["id", "segmentIndex", "kind", "sizeBytes"],
               "additionalProperties": false
             }
           },
@@ -1404,10 +1322,7 @@
                   "format": "uuid"
                 }
               },
-              "required": [
-                "email",
-                "groupId"
-              ],
+              "required": ["email", "groupId"],
               "additionalProperties": false
             }
           }
@@ -1439,10 +1354,7 @@
             "type": "string"
           },
           "externalRef": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": ["string", "null"]
           },
           "notBefore": {
             "type": "string",
@@ -1510,10 +1422,7 @@
             "type": "integer"
           }
         },
-        "required": [
-          "rows",
-          "total"
-        ],
+        "required": ["rows", "total"],
         "additionalProperties": false
       },
       "Content": {
@@ -1603,10 +1512,7 @@
                   }
                 },
                 "leaseTtlOverrideSeconds": {
-                  "type": [
-                    "integer",
-                    "null"
-                  ]
+                  "type": ["integer", "null"]
                 }
               },
               "required": [
@@ -1624,24 +1530,15 @@
             "minimum": 1
           },
           "replacedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "format": "date-time"
           },
           "sentBy": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "description": "The outside service that submitted it (shown to the creator only)"
           },
           "changedBy": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "description": "The last outside service that changed it (shown to the creator only)"
           }
         },
@@ -1729,9 +1626,7 @@
                   "type": "boolean"
                 }
               },
-              "required": [
-                "tier"
-              ],
+              "required": ["tier"],
               "additionalProperties": false
             }
           },
@@ -1753,18 +1648,12 @@
                       "minItems": 1
                     },
                     "leaseTtlOverrideSeconds": {
-                      "type": [
-                        "integer",
-                        "null"
-                      ],
+                      "type": ["integer", "null"],
                       "minimum": 60,
                       "maximum": 3600
                     }
                   },
-                  "required": [
-                    "email",
-                    "allowedTiers"
-                  ],
+                  "required": ["email", "allowedTiers"],
                   "additionalProperties": false
                 },
                 {
@@ -1783,18 +1672,12 @@
                       "minItems": 1
                     },
                     "leaseTtlOverrideSeconds": {
-                      "type": [
-                        "integer",
-                        "null"
-                      ],
+                      "type": ["integer", "null"],
                       "minimum": 60,
                       "maximum": 3600
                     }
                   },
-                  "required": [
-                    "groupId",
-                    "allowedTiers"
-                  ],
+                  "required": ["groupId", "allowedTiers"],
                   "additionalProperties": false
                 }
               ]
@@ -1802,10 +1685,7 @@
           },
           "status": {
             "type": "string",
-            "enum": [
-              "active",
-              "revoked"
-            ],
+            "enum": ["active", "revoked"],
             "description": "active releases a held item; revoked can't be undone."
           }
         },
@@ -1856,10 +1736,7 @@
                   "format": "uuid"
                 }
               },
-              "required": [
-                "email",
-                "groupId"
-              ],
+              "required": ["email", "groupId"],
               "additionalProperties": false
             }
           }
@@ -1926,10 +1803,7 @@
             }
           }
         },
-        "required": [
-          "licenses",
-          "shares"
-        ],
+        "required": ["licenses", "shares"],
         "additionalProperties": false
       },
       "Reader": {
@@ -1949,24 +1823,15 @@
             "type": "array",
             "items": {
               "type": "string",
-              "enum": [
-                "addressed",
-                "shared"
-              ]
+              "enum": ["addressed", "shared"]
             }
           },
           "firstOpened": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "format": "date-time"
           },
           "lastOpened": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": ["string", "null"],
             "format": "date-time"
           },
           "openCount": {
@@ -1976,29 +1841,18 @@
             "type": "array",
             "items": {
               "type": "string",
-              "enum": [
-                "viewer",
-                "word",
-                "ppt",
-                "outlook"
-              ]
+              "enum": ["viewer", "word", "ppt", "outlook"]
             }
           },
           "printed": {
             "type": "integer"
           },
           "secondsViewed": {
-            "type": [
-              "integer",
-              "null"
-            ],
+            "type": ["integer", "null"],
             "description": "Reported by the reader's viewer; null when tracking is off."
           },
           "partsSeen": {
-            "type": [
-              "integer",
-              "null"
-            ]
+            "type": ["integer", "null"]
           },
           "partsTotal": {
             "type": "integer"
@@ -2038,10 +1892,7 @@
             }
           }
         },
-        "required": [
-          "tracking",
-          "readers"
-        ],
+        "required": ["tracking", "readers"],
         "additionalProperties": false
       },
       "RecipientQuery": {
@@ -2076,11 +1927,7 @@
                 },
                 "status": {
                   "type": "string",
-                  "enum": [
-                    "ok",
-                    "unknown",
-                    "cannot_receive"
-                  ]
+                  "enum": ["ok", "unknown", "cannot_receive"]
                 },
                 "email": {
                   "type": "string"
@@ -2092,17 +1939,12 @@
                   "type": "string"
                 }
               },
-              "required": [
-                "query",
-                "status"
-              ],
+              "required": ["query", "status"],
               "additionalProperties": false
             }
           }
         },
-        "required": [
-          "results"
-        ],
+        "required": ["results"],
         "additionalProperties": false
       },
       "Person": {
@@ -2122,12 +1964,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "id",
-          "email",
-          "displayName",
-          "userNumber"
-        ],
+        "required": ["id", "email", "displayName", "userNumber"],
         "additionalProperties": false
       },
       "Group": {
@@ -2159,21 +1996,12 @@
                   "description": "Whether content could be sent to them now."
                 }
               },
-              "required": [
-                "email",
-                "displayName",
-                "userNumber",
-                "canReceive"
-              ],
+              "required": ["email", "displayName", "userNumber", "canReceive"],
               "additionalProperties": false
             }
           }
         },
-        "required": [
-          "id",
-          "name",
-          "members"
-        ],
+        "required": ["id", "name", "members"],
         "additionalProperties": false
       },
       "GroupChange": {
@@ -2213,20 +2041,14 @@
           }
         },
         "additionalProperties": false,
-        "required": [
-          "name"
-        ]
+        "required": ["name"]
       },
       "NewBody": {
         "type": "object",
         "properties": {
           "contentType": {
             "type": "string",
-            "enum": [
-              "text",
-              "image",
-              "document"
-            ]
+            "enum": ["text", "image", "document"]
           },
           "text": {
             "type": "string",
@@ -2246,9 +2068,7 @@
             "description": "For document: page size, margins, header and footer."
           }
         },
-        "required": [
-          "contentType"
-        ],
+        "required": ["contentType"],
         "additionalProperties": false
       },
       "Replaced": {
@@ -2263,10 +2083,7 @@
           },
           "status": {
             "type": "string",
-            "enum": [
-              "active",
-              "draft"
-            ]
+            "enum": ["active", "draft"]
           },
           "unchanged": {
             "type": "boolean",
@@ -2323,9 +2140,7 @@
             "minItems": 1
           }
         },
-        "required": [
-          "email"
-        ],
+        "required": ["email"],
         "additionalProperties": false
       },
       "InvitationSent": {
@@ -2344,12 +2159,7 @@
           },
           "status": {
             "type": "string",
-            "enum": [
-              "waiting",
-              "accepted",
-              "cancelled",
-              "expired"
-            ]
+            "enum": ["waiting", "accepted", "cancelled", "expired"]
           },
           "contentIds": {
             "type": "array",
@@ -2400,12 +2210,7 @@
           },
           "status": {
             "type": "string",
-            "enum": [
-              "waiting",
-              "accepted",
-              "cancelled",
-              "expired"
-            ]
+            "enum": ["waiting", "accepted", "cancelled", "expired"]
           },
           "contentIds": {
             "type": "array",
@@ -2446,11 +2251,7 @@
             }
           }
         },
-        "required": [
-          "enabled",
-          "domains",
-          "invitations"
-        ],
+        "required": ["enabled", "domains", "invitations"],
         "additionalProperties": false
       },
       "Id": {
@@ -2461,9 +2262,7 @@
             "format": "uuid"
           }
         },
-        "required": [
-          "id"
-        ],
+        "required": ["id"],
         "additionalProperties": false
       }
     },

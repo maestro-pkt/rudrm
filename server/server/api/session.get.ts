@@ -7,6 +7,7 @@ import { db } from "../db";
 import { certs, users } from "../db/schema";
 import type { MtlsContext } from "../middleware/mtls";
 import { outgoing } from "../utils/rekey";
+import { sampleButton } from "../utils/samples";
 import { issuers } from "../utils/trust";
 
 /**
@@ -20,23 +21,50 @@ import { issuers } from "../utils/trust";
  * DeviceApi::signed_in() in agent/src/device_api.rs.
  * @returns `{ signedIn: false, reason }`, or `{ signedIn: true, outdated, email, userNumber,
  *   displayName,
- *   isAdmin, canCreate }`. Never throws for a missing or refused certificate.
+ *   isAdmin, canCreate, samples }`. Never throws for a missing or refused certificate.
  */
 export default defineEventHandler(async (event) => {
   const mtls = event.context.mtls as MtlsContext | undefined;
   if (!mtls) {
-    return { signedIn: false, reason: (event.context.mtlsFailure as string | undefined) ?? "client certificate required" };
+    return {
+      signedIn: false,
+      reason:
+        (event.context.mtlsFailure as string | undefined) ??
+        "client certificate required",
+    };
   }
   if (mtls.ownerType !== "user") {
-    return { signedIn: false, reason: "this is a device certificate, not a user certificate" };
+    return {
+      signedIn: false,
+      reason: "this is a device certificate, not a user certificate",
+    };
   }
   const [user] = await db
-    .select({ email: users.email, userNumber: users.userNumber, displayName: users.displayName, isAdmin: users.isAdmin, canCreate: users.canCreate })
+    .select({
+      email: users.email,
+      userNumber: users.userNumber,
+      displayName: users.displayName,
+      isAdmin: users.isAdmin,
+      canCreate: users.canCreate,
+    })
     .from(users)
     .where(eq(users.id, mtls.userId))
     .limit(1);
-  const [cert] = await db.select({ issuer: certs.issuer }).from(certs)
-    .where(eq(certs.fingerprintSha256, mtls.fingerprint)).limit(1);
-  const outdated = mtls.hierarchy === "classical" && outgoing(cert?.issuer ?? "", issuers());
-  return { signedIn: true, outdated, email: user?.email, userNumber: user?.userNumber, displayName: user?.displayName, isAdmin: user?.isAdmin === true, canCreate: user?.canCreate === true };
+  const [cert] = await db
+    .select({ issuer: certs.issuer })
+    .from(certs)
+    .where(eq(certs.fingerprintSha256, mtls.fingerprint))
+    .limit(1);
+  const outdated =
+    mtls.hierarchy === "classical" && outgoing(cert?.issuer ?? "", issuers());
+  return {
+    signedIn: true,
+    outdated,
+    email: user?.email,
+    userNumber: user?.userNumber,
+    displayName: user?.displayName,
+    isAdmin: user?.isAdmin === true,
+    canCreate: user?.canCreate === true,
+    samples: sampleButton(),
+  };
 });

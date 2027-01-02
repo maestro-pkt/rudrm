@@ -1,7 +1,9 @@
 # Sample files for a public demo
 
 Each person who signs in to a demo for the first time is given the sample owner's files under
-**Shared with me**. People who signed in earlier don't get them.
+**Shared with me**. People who signed in earlier don't get them, unless
+`SAMPLE_CONTENT_BUTTON=1` gives them an **Add sample content** button there. (`setup.ps1` asks about it and sets both.) The files themselves
+are in `docs/examples/`.
 
 1. Get a demo certificate from the PKI portal, named `Acme Safety HR`, and save its `.p12` and
    password. Note the address it shows.

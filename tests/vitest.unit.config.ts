@@ -27,7 +27,8 @@ export default defineConfig({
   // test discovery stays scoped to tests/unit via include below.
   root: REPO,
   test: {
-    include: ["tests/unit/**/*.test.ts"],
+    dir: resolve(HERE, "unit"),
+    include: ["**/*.test.ts"],
     environment: "node",
     testTimeout: 30_000,
     hookTimeout: 30_000,

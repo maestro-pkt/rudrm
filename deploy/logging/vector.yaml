@@ -69,6 +69,8 @@ sources:
 
   docker:
     type: docker_logs
+    # Not the socket: docker-proxy.conf lets through only what this source asks for.
+    docker_host: http://docker-proxy:2375
     include_labels: ["com.docker.compose.project=drm"]
     # Only the RUDRM parts and the shipper's status messages, not the monitoring and logging
     # stack itself.

@@ -65,11 +65,16 @@ networks:
   metrics: # server's metrics port and its scrapers
   search: # OpenSearch
   monitoring: # Prometheus, Grafana, postgres-exporter
+  docker: # Vector -> the Docker API, filtered
+    internal: true
 
 services:
   # The development server, for everyday work on pages and routes: plain HTTP, live reload, no client
   # certificates. nuxt-mtls below is the real one.
   nuxt:
+    # The dev server: only with `--profile dev`. It runs as the database owner and can write all of
+    # ../server, which nuxt-mtls builds from, so it must not run beside a real installation.
+    profiles: ["dev"]
     networks: [db, store]
     build:
       context: ../server
@@ -92,7 +97,12 @@ services:
       NODE_EXTRA_CA_CERTS: /internal-tls/store/ca.crt
       S3_ACCESS_KEY: rudrm-app
       S3_SECRET_KEY: ${S3_SECRET_KEY}
-    command: ['sh', '-c', 'sha256sum package-lock.json | cmp -s - node_modules/.rudrm-lock || { npm ci && sha256sum package-lock.json > node_modules/.rudrm-lock; } && npm run dev']
+    command:
+      [
+        "sh",
+        "-c",
+        "sha256sum package-lock.json | cmp -s - node_modules/.rudrm-lock || { npm ci && sha256sum package-lock.json > node_modules/.rudrm-lock; } && npm run dev",
+      ]
     volumes:
       - ../server:/app
       - ${DRM_DATA_DIR:-./data}/nuxt_node_modules:/app/node_modules
@@ -109,11 +119,11 @@ services:
   internal-certs:
     image: alpine/openssl:latest
     network_mode: none
-    entrypoint: ['sh', '/make-internal-certs.sh']
+    entrypoint: ["sh", "/make-internal-certs.sh"]
     volumes:
       - ./tls/make-internal-certs.sh:/make-internal-certs.sh:ro
       - ${DRM_DATA_DIR:-./data}/internal_certs:/certs
-    restart: 'no'
+    restart: "no"
 
   # The database: people, items' metadata, rights and the audit log. Never the content itself.
   postgres:
@@ -144,7 +154,7 @@ services:
       - ${DRM_DATA_DIR:-./data}/internal_certs/postgres:/tls:ro
     healthcheck:
       # Over TCP: on first start a temporary server answers on the socket only, then goes away.
-      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U drm -d drm']
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U drm -d drm"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -167,7 +177,7 @@ services:
       OPENBAO_DB_PASSWORD: ${OPENBAO_DB_PASSWORD:-}
     volumes:
       - ./postgres/init-roles.sh:/init-roles.sh:ro
-    entrypoint: ['sh', '/init-roles.sh']
+    entrypoint: ["sh", "/init-roles.sh"]
 
   # S3-compatible object store for encrypted content blobs (plan.md §10).
   # RustFS in place of MinIO - same S3 API, so `mc` and the app's S3 client
@@ -182,8 +192,8 @@ services:
       RUSTFS_VOLUMES: /data
       RUSTFS_ADDRESS: 0.0.0.0:9000
       RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
-      RUSTFS_CONSOLE_ENABLE: 'true'
-      RUSTFS_CONSOLE_CORS_ALLOWED_ORIGINS: '*'
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_CONSOLE_CORS_ALLOWED_ORIGINS: "*"
       RUSTFS_TLS_PATH: /tls
       RUSTFS_ACCESS_KEY: rudrm-root
       RUSTFS_SECRET_KEY: ${RUSTFS_ROOT_PASSWORD:?not set in deploy/.env - run setup.ps1, or copy the line from deploy/local.env}
@@ -194,7 +204,15 @@ services:
       - ${DRM_DATA_DIR:-./data}/rustfs_logs:/logs
       - ${DRM_DATA_DIR:-./data}/internal_certs/rustfs:/tls:ro
     healthcheck:
-      test: ['CMD', 'curl', '-fsS', '--cacert', '/tls/ca.crt', 'https://rustfs:9000/health/ready']
+      test:
+        [
+          "CMD",
+          "curl",
+          "-fsS",
+          "--cacert",
+          "/tls/ca.crt",
+          "https://rustfs:9000/health/ready",
+        ]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -214,7 +232,7 @@ services:
     volumes:
       - ${DRM_DATA_DIR:-./data}/internal_certs/store-client:/store-ca:ro
       - ./rustfs/init.sh:/init.sh:ro
-    entrypoint: ['sh', '/init.sh']
+    entrypoint: ["sh", "/init.sh"]
 
   # The mTLS skeleton (plan.md §10): a built (not dev-mode) Nuxt served
   # through server.mjs's custom https.createServer, with requestCert +
@@ -227,7 +245,12 @@ services:
     build:
       context: ../server
       dockerfile: Dockerfile
-    command: ['sh', '-c', 'sha256sum package-lock.json | cmp -s - node_modules/.rudrm-lock || { npm ci && sha256sum package-lock.json > node_modules/.rudrm-lock; } && npm run build && npm run start']
+    command:
+      [
+        "sh",
+        "-c",
+        "sha256sum package-lock.json | cmp -s - node_modules/.rudrm-lock || { npm ci && sha256sum package-lock.json > node_modules/.rudrm-lock; } && npm run build && npm run start",
+      ]
     env_file:
       - ../server/.env.keys
     environment:
@@ -254,13 +277,15 @@ services:
       DEMO_ENROLL_DOMAIN: ${DEMO_ENROLL_DOMAIN:-}
       # With it: the address of the person whose items each newcomer receives (deploy/demo/).
       DEMO_SAMPLE_OWNER: ${DEMO_SAMPLE_OWNER:-}
+      # 1 puts an "Add sample content" button on "Shared with me"; it needs DEMO_SAMPLE_OWNER.
+      SAMPLE_CONTENT_BUTTON: ${SAMPLE_CONTENT_BUTTON:-}
       # Optional analytics on the pages of a public site (server/plugins/analytics.ts). Leave unset otherwise.
       ANALYTICS_SCRIPT: ${ANALYTICS_SCRIPT:-}
       ANALYTICS_ORIGINS: ${ANALYTICS_ORIGINS:-}
-      PORT: '8443'
+      PORT: "8443"
       # For the front-door proxy: a second TLS listener that expects a
       # PROXY protocol line from the proxy container and from nothing else. Not published.
-      PROXY_PROTOCOL_PORT: '8445'
+      PROXY_PROTOCOL_PORT: "8445"
       PROXY_PROTOCOL_TRUSTED: proxy
       # Key backend (site/install/key-backends.md): `file` (default) keeps the KEK in
       # server/.kms/kek.bin and signs licenses with pki/out/pq/license; `kmip` uses the
@@ -294,11 +319,11 @@ services:
       - ${DRM_DATA_DIR:-./data}/internal_certs/db-client:/internal-tls/db:ro
       - ${DRM_DATA_DIR:-./data}/internal_certs/store-client:/internal-tls/store:ro
       - ${DRM_DATA_DIR:-./data}/internal_certs/metrics:/internal-tls/metrics:ro
-      - ../server:/app
-      # Read-only: the server can't change its own source, nor the migrations that `migrate` runs
-      # as the database owner.
+      # The code is the image's, with the sources mounted read-only over it: nothing this container
+      # writes reaches the checkout, except .kms (the file KEK).
       - ../server/app:/app/app:ro
       - ../server/server:/app/server:ro
+      - ../server/shared:/app/shared:ro
       - ../server/drizzle:/app/drizzle:ro
       - ../server/drizzle.config.ts:/app/drizzle.config.ts:ro
       - ../server/nuxt.config.ts:/app/nuxt.config.ts:ro
@@ -308,8 +333,7 @@ services:
       - ../server/package-lock.json:/app/package-lock.json:ro
       - ../server/tsconfig.json:/app/tsconfig.json:ro
       - ../server/.env:/app/.env:ro
-      - ../server/.dockerignore:/app/.dockerignore:ro
-      - ../server/Dockerfile:/app/Dockerfile:ro
+      - ../server/.kms:/app/.kms
       - ${PKI_DIR:?no PKI chosen - copy local.env or enterprise.env to deploy/.env}:/pki:ro
       - ${SERVER_TLS_DIR:?set SERVER_TLS_DIR to the directory with server.crt and server.key}:/tls:ro
       - ${CLASSICAL_TRUST_DIR:?set CLASSICAL_TRUST_DIR to the directory with generations.json}:/trust:ro
@@ -348,9 +372,16 @@ services:
         WORKDIR /app
         COPY package.json package-lock.json ./
         RUN npm ci --ignore-scripts
-    profiles: ['tools']
+    profiles: ["tools"]
     # The image's own drizzle-kit, not the node_modules the server can write to.
-    command: ['node', 'node_modules/drizzle-kit/bin.cjs', 'migrate', '--config', 'drizzle.config.ts']
+    command:
+      [
+        "node",
+        "node_modules/drizzle-kit/bin.cjs",
+        "migrate",
+        "--config",
+        "drizzle.config.ts",
+      ]
     environment:
       DATABASE_URL: postgresql://drm:${POSTGRES_PASSWORD}@postgres:5432/drm?sslmode=verify-full&sslrootcert=/internal-tls/db/ca.crt
     volumes:
@@ -377,8 +408,8 @@ services:
     build:
       context: ./logging
       dockerfile: shipper.Dockerfile
-    profiles: ['opensearch']
-    entrypoint: ['sh', '/ship.sh']
+    profiles: ["opensearch"]
+    entrypoint: ["sh", "/ship.sh"]
     environment:
       PGHOST: postgres
       PGUSER: rudrm_audit
@@ -400,11 +431,23 @@ services:
     restart: unless-stopped
 
   # The collector: takes in logs, metrics and audit events and passes them to OpenSearch.
+  # The only holder of the Docker socket: lets Vector list containers and read their logs, and
+  # refuses everything else (logging/docker-proxy.conf).
+  docker-proxy:
+    networks: [docker]
+    image: nginx:1.29.8-alpine
+    profiles: ["opensearch"]
+    volumes:
+      - ./logging/docker-proxy.conf:/etc/nginx/nginx.conf:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    mem_limit: 64m
+    restart: unless-stopped
+
   vector:
-    networks: [audit, metrics, search]
+    networks: [audit, metrics, search, docker]
     image: timberio/vector:0.63.0-alpine
-    profiles: ['opensearch']
-    entrypoint: ['sh', '/etc/vector/entrypoint.sh']
+    profiles: ["opensearch"]
+    entrypoint: ["sh", "/etc/vector/entrypoint.sh"]
     environment:
       # Vector's own write-only OpenSearch user (created by opensearch-init), not admin.
       VECTOR_OPENSEARCH_PASSWORD: ${VECTOR_OPENSEARCH_PASSWORD:-Rudrm-Ship-2026}
@@ -414,8 +457,6 @@ services:
       - ./logging/vector-entrypoint.sh:/etc/vector/entrypoint.sh:ro
       - ${DRM_DATA_DIR:-./data}/internal_certs/vector:/tls/audit:ro
       - ${DRM_DATA_DIR:-./data}/internal_certs/scrape-vector:/tls/metrics:ro
-      # Reads container logs through the Docker API; dev only (see vector.yaml).
-      - /var/run/docker.sock:/var/run/docker.sock:ro
     mem_limit: 256m
     depends_on:
       internal-certs:
@@ -430,22 +471,22 @@ services:
   opensearch:
     networks: [search]
     image: opensearchproject/opensearch:3.10.1
-    profiles: ['opensearch']
+    profiles: ["opensearch"]
     environment:
       discovery.type: single-node
-      bootstrap.memory_lock: 'false'
+      bootstrap.memory_lock: "false"
       OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
       # Security plugin with the demo certificates; the admin password must have upper and
       # lower case, a digit and a symbol. Dev default - set your own for anything shared.
       OPENSEARCH_INITIAL_ADMIN_PASSWORD: ${OPENSEARCH_ADMIN_PASSWORD:-Rudrm-Dev-2026}
-      DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI: 'true'
+      DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI: "true"
     volumes:
       - ${DRM_DATA_DIR:-./data}/opensearch_data:/usr/share/opensearch/data
     mem_limit: 1200m
     healthcheck:
       test:
         [
-          'CMD-SHELL',
+          "CMD-SHELL",
           "curl -sk -u admin:$$OPENSEARCH_INITIAL_ADMIN_PASSWORD https://localhost:9200/_cluster/health | grep -q '\"status\":\"\\(green\\|yellow\\)\"'",
         ]
       interval: 10s
@@ -457,7 +498,7 @@ services:
   opensearch-dashboards:
     networks: [front, search]
     image: opensearchproject/opensearch-dashboards:3.10.0
-    profiles: ['opensearch']
+    profiles: ["opensearch"]
     environment:
       NODE_OPTIONS: --max-old-space-size=512
     volumes:
@@ -465,7 +506,7 @@ services:
     mem_limit: 900m
     ports:
       # OPENSEARCH_DASHBOARDS_HOST_PORT if 5601 is taken.
-      - '127.0.0.1:${OPENSEARCH_DASHBOARDS_HOST_PORT:-5601}:5601'
+      - "127.0.0.1:${OPENSEARCH_DASHBOARDS_HOST_PORT:-5601}:5601"
     depends_on:
       opensearch:
         condition: service_healthy
@@ -474,8 +515,8 @@ services:
   opensearch-init:
     networks: [search]
     image: curlimages/curl:latest
-    profiles: ['opensearch']
-    entrypoint: ['sh', '/init/init.sh']
+    profiles: ["opensearch"]
+    entrypoint: ["sh", "/init/init.sh"]
     environment:
       OPENSEARCH_ADMIN_PASSWORD: ${OPENSEARCH_ADMIN_PASSWORD:-Rudrm-Dev-2026}
       VECTOR_OPENSEARCH_PASSWORD: ${VECTOR_OPENSEARCH_PASSWORD:-Rudrm-Ship-2026}
@@ -484,7 +525,7 @@ services:
     depends_on:
       opensearch:
         condition: service_healthy
-    restart: 'no'
+    restart: "no"
 
   # Metrics and alerts (site/monitor/metrics.md): `docker compose --profile monitoring up -d`
   # (add `--profile opensearch` too if Vector's own metrics should be scraped). Prometheus
@@ -496,7 +537,7 @@ services:
   prometheus:
     networks: [metrics, monitoring]
     image: prom/prometheus:latest
-    profiles: ['monitoring']
+    profiles: ["monitoring"]
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.retention.time=15d
@@ -519,7 +560,7 @@ services:
     volumes:
       - ${DRM_DATA_DIR:-./data}/internal_certs/db-client:/db-ca:ro
     image: prometheuscommunity/postgres-exporter:latest
-    profiles: ['monitoring']
+    profiles: ["monitoring"]
     environment:
       DATA_SOURCE_NAME: postgresql://rudrm_metrics:${METRICS_DB_PASSWORD}@postgres:5432/drm?sslmode=verify-full&sslrootcert=/db-ca/ca.crt
     depends_on:
@@ -531,14 +572,14 @@ services:
   grafana:
     networks: [monitoring]
     image: grafana/grafana:latest
-    profiles: ['monitoring']
+    profiles: ["monitoring"]
     environment:
       GF_SECURITY_ADMIN_USER: admin
       # Dev default; set GRAFANA_ADMIN_PASSWORD for anything shared (setup.ps1 generates one).
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-rudrm-dev}
-      GF_USERS_ALLOW_SIGN_UP: 'false'
-      GF_ANALYTICS_REPORTING_ENABLED: 'false'
-      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/rudrm-overview.json
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
@@ -546,7 +587,7 @@ services:
       - ${DRM_DATA_DIR:-./data}/grafana_data:/var/lib/grafana
     ports:
       # GRAFANA_HOST_PORT if 3300 is taken (Windows sometimes reserves ports).
-      - '127.0.0.1:${GRAFANA_HOST_PORT:-3300}:3000'
+      - "127.0.0.1:${GRAFANA_HOST_PORT:-3300}:3000"
     depends_on:
       - prometheus
     restart: unless-stopped
@@ -572,7 +613,7 @@ services:
       NGINX_ENVSUBST_OUTPUT_DIR: /etc/nginx
       NGINX_ENVSUBST_FILTER: ^PROXY_BIND$$
     ports:
-      - '${PROXY_BIND:-127.0.0.1}:${PROXY_HOST_PORT:-443}:443'
+      - "${PROXY_BIND:-127.0.0.1}:${PROXY_HOST_PORT:-443}:443"
     mem_limit: 64m
     restart: unless-stopped
 
@@ -586,18 +627,18 @@ services:
   kms-certs:
     network_mode: none
     image: alpine/openssl:latest
-    profiles: ['kms']
-    entrypoint: ['sh', '/make-kms-certs.sh', 'tls']
+    profiles: ["kms"]
+    entrypoint: ["sh", "/make-kms-certs.sh", "tls"]
     volumes:
       - ./kms/make-kms-certs.sh:/make-kms-certs.sh:ro
       - ${DRM_DATA_DIR:-./data}/kms_certs:/kms-certs
-    restart: 'no'
+    restart: "no"
 
   # The KMS itself.
   kms:
     networks: [keys]
     image: ghcr.io/cosmian/kms:5.30.0
-    profiles: ['kms']
+    profiles: ["kms"]
     environment:
       KMS_TLS_CERT_FILE: /kms-certs/kms.crt
       KMS_TLS_KEY_FILE: /kms-certs/kms.key
@@ -611,18 +652,18 @@ services:
     healthcheck:
       test:
         [
-          'CMD',
-          'curl',
-          '-sf',
-          '--cacert',
-          '/kms-certs/ca-bundle.pem',
-          '--cert',
-          '/kms-certs/rudrm-server.crt',
-          '--key',
-          '/kms-certs/rudrm-server.key',
-          '-o',
-          '/dev/null',
-          'https://kms:9998/version',
+          "CMD",
+          "curl",
+          "-sf",
+          "--cacert",
+          "/kms-certs/ca-bundle.pem",
+          "--cert",
+          "/kms-certs/rudrm-server.crt",
+          "--key",
+          "/kms-certs/rudrm-server.key",
+          "-o",
+          "/dev/null",
+          "https://kms:9998/version",
         ]
       interval: 5s
       timeout: 5s
@@ -637,8 +678,8 @@ services:
   kms-init:
     networks: [keys]
     image: ghcr.io/cosmian/kms:5.30.0
-    profiles: ['kms']
-    entrypoint: ['bash', '/kms-init.sh']
+    profiles: ["kms"]
+    entrypoint: ["bash", "/kms-init.sh"]
     volumes:
       - ./kms/kms-init.sh:/kms-init.sh:ro
       - ${DRM_DATA_DIR:-./data}/kms_certs:/kms-certs:ro
@@ -646,14 +687,14 @@ services:
     depends_on:
       kms:
         condition: service_healthy
-    restart: 'no'
+    restart: "no"
 
   # One-shot: has the PQ CA certify the license-signing key.
   kms-license-cert:
     network_mode: none
     image: alpine/openssl:latest
-    profiles: ['kms']
-    entrypoint: ['sh', '/make-kms-certs.sh', 'license']
+    profiles: ["kms"]
+    entrypoint: ["sh", "/make-kms-certs.sh", "license"]
     volumes:
       - ./kms/make-kms-certs.sh:/make-kms-certs.sh:ro
       - ${PKI_DIR:?no PKI chosen - copy local.env or enterprise.env to deploy/.env}:/pki:ro
@@ -661,7 +702,7 @@ services:
     depends_on:
       kms-init:
         condition: service_completed_successfully
-    restart: 'no'
+    restart: "no"
 
   # --- Key backend: OpenBao Transit, profile `openbao` -----------------------------------------
   # MPL-2.0, no usage limits. Transit holds the KEK (aes256-gcm96) and the license-signing key
@@ -672,36 +713,36 @@ services:
   openbao-certs:
     network_mode: none
     image: alpine/openssl:latest
-    profiles: ['openbao']
-    entrypoint: ['sh', '/make-kms-certs.sh', 'tls']
+    profiles: ["openbao"]
+    entrypoint: ["sh", "/make-kms-certs.sh", "tls"]
     environment:
       SERVER_NAME: openbao
     volumes:
       - ./kms/make-kms-certs.sh:/make-kms-certs.sh:ro
       - ${DRM_DATA_DIR:-./data}/openbao_certs:/kms-certs
-    restart: 'no'
+    restart: "no"
 
   # One-shot: makes the key OpenBao unseals itself with.
   openbao-keys:
     network_mode: none
     image: alpine/openssl:latest
-    profiles: ['openbao']
-    entrypoint: ['sh', '/make-unseal-key.sh']
+    profiles: ["openbao"]
+    entrypoint: ["sh", "/make-unseal-key.sh"]
     volumes:
       - ./openbao/make-unseal-key.sh:/make-unseal-key.sh:ro
       - ${RUDRM_KEYS_DIR:-./keys}/openbao/unseal:/unseal
       - ${DRM_DATA_DIR:-./data}/openbao_data:/data:ro
       - ${DRM_DATA_DIR:-./data}/openbao_init:/init:ro
-    restart: 'no'
+    restart: "no"
 
   # OpenBao itself. "Sealed" means its data is still locked; it opens it at start with that key.
   openbao:
     networks: [keys, db]
     image: ghcr.io/openbao/openbao:2.7.3
-    profiles: ['openbao']
-    command: ['bao', 'server', '-config=/openbao/config/openbao.hcl']
+    profiles: ["openbao"]
+    command: ["bao", "server", "-config=/openbao/config/openbao.hcl"]
     # The entrypoint chowns the root-owned data directory, then runs bao as the openbao user.
-    user: '0'
+    user: "0"
     volumes:
       - ./openbao/openbao.hcl:/openbao/config/openbao.hcl:ro
       - ${DRM_DATA_DIR:-./data}/openbao_certs:/certs:ro
@@ -712,8 +753,8 @@ services:
       # 0 unsealed, 2 sealed: both mean it's up (openbao-init initializes or moves a sealed one).
       test:
         [
-          'CMD-SHELL',
-          'BAO_ADDR=https://openbao:8200 BAO_CACERT=/certs/ca-bundle.pem BAO_CLIENT_CERT=/certs/rudrm-server.crt BAO_CLIENT_KEY=/certs/rudrm-server.key bao status >/dev/null 2>&1; [ $$? -ne 1 ]',
+          "CMD-SHELL",
+          "BAO_ADDR=https://openbao:8200 BAO_CACERT=/certs/ca-bundle.pem BAO_CLIENT_CERT=/certs/rudrm-server.crt BAO_CLIENT_KEY=/certs/rudrm-server.key bao status >/dev/null 2>&1; [ $$? -ne 1 ]",
         ]
       interval: 5s
       timeout: 5s
@@ -729,10 +770,10 @@ services:
   # One-shot: initializes and configures OpenBao. It shares OpenBao's network, so 127.0.0.1 is OpenBao.
   openbao-init:
     image: ghcr.io/openbao/openbao:2.7.3
-    profiles: ['openbao']
-    entrypoint: ['sh', '/openbao-init.sh']
+    profiles: ["openbao"]
+    entrypoint: ["sh", "/openbao-init.sh"]
     network_mode: service:openbao
-    user: '0' # writes to fresh data directories, which are root-owned
+    user: "0" # writes to fresh data directories, which are root-owned
     environment:
       OPENBAO_DB_PASSWORD: ${OPENBAO_DB_PASSWORD:-}
     volumes:
@@ -746,14 +787,14 @@ services:
         condition: service_healthy
       postgres-init:
         condition: service_completed_successfully
-    restart: 'no'
+    restart: "no"
 
   # One-shot: has the PQ CA certify the license-signing key.
   openbao-license-cert:
     network_mode: none
     image: alpine/openssl:latest
-    profiles: ['openbao']
-    entrypoint: ['sh', '/make-kms-certs.sh', 'license']
+    profiles: ["openbao"]
+    entrypoint: ["sh", "/make-kms-certs.sh", "license"]
     environment:
       SIGNER_LABEL: OpenBao
     volumes:
@@ -763,4 +804,4 @@ services:
     depends_on:
       openbao-init:
         condition: service_completed_successfully
-    restart: 'no'
+    restart: "no"

@@ -34,7 +34,11 @@ export type PlainSegment = {
 };
 
 /** A segment encrypted and in the object store, ready for its row. */
-export type StoredSegment = PlainSegment & { blob: Buffer; wrappedDek: string; objectKey: string };
+export type StoredSegment = PlainSegment & {
+  blob: Buffer;
+  wrappedDek: string;
+  objectKey: string;
+};
 
 /**
  * Refuses the request with a 400.
@@ -51,7 +55,11 @@ function badRequest(message: string): never {
  * @throws 400 for a missing field, bad markup or a picture over the caps (T-31).
  */
 export async function plainContent(body: ContentBody) {
-  if (body.contentType !== "text" && body.contentType !== "image" && body.contentType !== "document") {
+  if (
+    body.contentType !== "text" &&
+    body.contentType !== "image" &&
+    body.contentType !== "document"
+  ) {
     badRequest("contentType must be 'text', 'image' or 'document'");
   }
   if (body.contentType === "document" && typeof body.html !== "string") {
@@ -91,18 +99,45 @@ export async function plainContent(body: ContentBody) {
     }
     plainSegments = blocks.flatMap((b, blockIndex) =>
       b.kind === "text"
-        ? [{ kind: "rich_text" as const, buffer: Buffer.from(JSON.stringify(b.text), "utf8"), blockIndex, place: b.place }]
+        ? [
+            {
+              kind: "rich_text" as const,
+              buffer: Buffer.from(JSON.stringify(b.text), "utf8"),
+              blockIndex,
+              place: b.place,
+            },
+          ]
         : b.tiles.map((t) => ({
             kind: "image_tile" as const,
             buffer: t.buffer,
             blockIndex,
             place: b.place,
-            tile: { left: t.left, top: t.top, width: t.width, height: t.height },
+            tile: {
+              left: t.left,
+              top: t.top,
+              width: t.width,
+              height: t.height,
+            },
           })),
     );
     // Last, so that it is outside every selection's segment range.
-    if (page && (page.text.header || page.text.footer)) {
-      plainSegments.push({ kind: "page_text", buffer: Buffer.from(JSON.stringify(page.text), "utf8") });
+    // It holds the words that belong to no block: the header and footer, and who sings in each
+    // picture of music (shared/sung.ts), by block.
+    const sung = Object.fromEntries(
+      blocks.flatMap((b, i) =>
+        b.kind === "image" && b.sung ? [[i, b.sung]] : [],
+      ),
+    );
+    const singers = Object.keys(sung).length > 0;
+    if (singers || page?.text.header || page?.text.footer) {
+      const text = {
+        ...(page?.text ?? { header: "", footer: "" }),
+        ...(singers ? { sung } : {}),
+      };
+      plainSegments.push({
+        kind: "page_text",
+        buffer: Buffer.from(JSON.stringify(text), "utf8"),
+      });
     }
   } else {
     const image = Buffer.from(body.imageBase64!, "base64");
@@ -131,20 +166,26 @@ export async function plainContent(body: ContentBody) {
  * Called by: api/content.post.ts and api/content/[id]/body.put.ts.
  * @throws the first failure, after every upload has finished.
  */
-export async function storeSegments(prefix: string, plain: PlainSegment[], uploaded: string[]): Promise<StoredSegment[]> {
+export async function storeSegments(
+  prefix: string,
+  plain: PlainSegment[],
+  uploaded: string[],
+): Promise<StoredSegment[]> {
   // A long script is thousands of segments: a batch at a time, so neither the key server nor the
   // object store gets them all at once.
   const stored: StoredSegment[] = [];
   for (let from = 0; from < plain.length; from += 32) {
     // allSettled, so that no upload is still running when a failure is cleaned up
-    const batch = await Promise.allSettled(plain.slice(from, from + 32).map(async (seg, i) => {
-      const { blob, dek } = encryptSegment(seg.buffer);
-      const objectKey = `${prefix}/${from + i}`;
-      const wrappedDek = await wrapKey(dek);
-      uploaded.push(objectKey);
-      await putObject(objectKey, blob);
-      return { ...seg, blob, wrappedDek, objectKey };
-    }));
+    const batch = await Promise.allSettled(
+      plain.slice(from, from + 32).map(async (seg, i) => {
+        const { blob, dek } = encryptSegment(seg.buffer);
+        const objectKey = `${prefix}/${from + i}`;
+        const wrappedDek = await wrapKey(dek);
+        uploaded.push(objectKey);
+        await putObject(objectKey, blob);
+        return { ...seg, blob, wrappedDek, objectKey };
+      }),
+    );
     for (const result of batch) {
       if (result.status === "rejected") throw result.reason;
       stored.push(result.value);

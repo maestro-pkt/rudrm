@@ -8,13 +8,14 @@
  * that isn't enrolled, after the issuer and CRL checks.
  *
  * DEMO_SAMPLE_OWNER (optional) names a person whose items are the demo's sample
- * files: each newcomer is made a recipient of all of them (deploy/demo/).
+ * files: each newcomer is made a recipient of all of them (deploy/demo/, utils/samples.ts).
  */
 import type { X509Certificate } from "node:crypto";
-import { and, eq, gt, isNull, lte } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "../db/index.ts";
-import { certs, content, contentRecipients, users } from "../db/schema.ts";
+import { certs, users } from "../db/schema.ts";
 import { appendAudit } from "./audit.ts";
+import { addressSamples } from "./samples.ts";
 import { checkUserCertificate, EMAIL_RE } from "./user-certs.ts";
 import { insertUserWithNumber } from "./user-number.ts";
 
@@ -25,35 +26,12 @@ import { insertUserWithNumber } from "./user-number.ts";
 function demoEmail(cert: X509Certificate): string | undefined {
   const domain = process.env.DEMO_ENROLL_DOMAIN?.trim().toLowerCase();
   if (!domain) return undefined;
-  const cn = cert.subject.split("\n").find((l) => l.startsWith("CN="))?.slice(3).toLowerCase();
+  const cn = cert.subject
+    .split("\n")
+    .find((l) => l.startsWith("CN="))
+    ?.slice(3)
+    .toLowerCase();
   return cn && EMAIL_RE.test(cn) && cn.endsWith(`@${domain}`) ? cn : undefined;
-}
-
-/**
- * Addresses every open item of DEMO_SAMPLE_OWNER's to a newcomer: on all the
- * item's tiers, with its own lease time. Unset or unknown, nothing happens.
- * Called by: demoEnroll(), in its transaction.
- */
-async function addressSamples(userId: string, tx: Parameters<Parameters<typeof db.transaction>[0]>[0]): Promise<void> {
-  const email = process.env.DEMO_SAMPLE_OWNER?.trim().toLowerCase();
-  if (!email) return;
-  const [owner] = await tx.select({ id: users.id }).from(users).where(and(eq(users.email, email), eq(users.status, "active"))).limit(1);
-  if (!owner) return;
-  const now = new Date();
-  const items = await tx
-    .select({ id: content.id, tiers: content.allowedTiers, ttl: content.leaseTtlDefaultSeconds })
-    .from(content)
-    .where(and(eq(content.createdBy, owner.id), eq(content.status, "active"), isNull(content.deletedAt), lte(content.notBefore, now), gt(content.notAfter, now)));
-  for (const item of items) {
-    await tx.insert(contentRecipients).values({
-      contentId: item.id,
-      userId,
-      allowedTiers: item.tiers,
-      leaseTtlOverrideSeconds: item.ttl,
-      addressedBy: owner.id,
-    });
-    await appendAudit("content.updated", null, item.id, { changed: ["recipients"], userId, demo: true }, tx);
-  }
 }
 
 /**
@@ -77,7 +55,11 @@ function isDuplicate(err: unknown): boolean {
 export async function demoEnroll(cert: X509Certificate): Promise<void> {
   const email = demoEmail(cert);
   if (!email) return;
-  const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
+  const [existing] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.email, email))
+    .limit(1);
   if (existing) return;
   const check = await checkUserCertificate(cert.toString(), email);
   if (!check.ok) return;
@@ -85,17 +67,40 @@ export async function demoEnroll(cert: X509Certificate): Promise<void> {
   try {
     await db.transaction(async (tx) => {
       const user = await insertUserWithNumber(
-        { email, displayName: email.slice(0, email.indexOf("@")), canCreate: true, canReceive: true, isAdmin: false },
+        {
+          email,
+          displayName: email.slice(0, email.indexOf("@")),
+          canCreate: true,
+          canReceive: true,
+          isAdmin: false,
+        },
         tx,
       );
-      await tx.insert(certs).values({ ownerType: "user", ownerId: user.id, hierarchy: "classical", ...check.info });
-      await appendAudit("user.created", null, null, { userId: user.id, email, userNumber: user.userNumber, demo: true }, tx);
-      await appendAudit("user.cert_enrolled", null, null, {
-        userId: user.id,
-        fingerprint: check.info.fingerprintSha256,
-        serial: check.info.serialNumber,
-        notAfter: check.info.notAfter.toISOString(),
-      }, tx);
+      await tx.insert(certs).values({
+        ownerType: "user",
+        ownerId: user.id,
+        hierarchy: "classical",
+        ...check.info,
+      });
+      await appendAudit(
+        "user.created",
+        null,
+        null,
+        { userId: user.id, email, userNumber: user.userNumber, demo: true },
+        tx,
+      );
+      await appendAudit(
+        "user.cert_enrolled",
+        null,
+        null,
+        {
+          userId: user.id,
+          fingerprint: check.info.fingerprintSha256,
+          serial: check.info.serialNumber,
+          notAfter: check.info.notAfter.toISOString(),
+        },
+        tx,
+      );
       await addressSamples(user.id, tx);
     });
   } catch (err) {

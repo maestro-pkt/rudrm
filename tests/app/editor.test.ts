@@ -5,17 +5,28 @@ import DocumentEditor from "../../server/app/components/DocumentEditor.vue";
 import EditorRibbon from "../../server/app/components/EditorRibbon.vue";
 
 // Nuxt registers components by itself.
-const quiet = { global: { components: { EditorRibbon }, config: { warnHandler: () => {} } } };
+const quiet = {
+  global: { components: { EditorRibbon }, config: { warnHandler: () => {} } },
+};
 let mounted: { unmount(): void }[] = [];
 afterEach(() => {
   mounted.splice(0).forEach((w) => w.unmount());
 });
 
 async function open(html: string, page: object | null = null) {
-  Object.defineProperty(document, "fonts", { configurable: true, value: { ready: Promise.resolve() } });
+  Object.defineProperty(document, "fonts", {
+    configurable: true,
+    value: { ready: Promise.resolve() },
+  });
   const wrapper = mount(DocumentEditor, {
-    ...quiet, attachTo: document.body,
-    props: { modelValue: html, page: page as never, labelledby: "l", "onUpdate:modelValue": (v: string) => wrapper.setProps({ modelValue: v }) },
+    ...quiet,
+    attachTo: document.body,
+    props: {
+      modelValue: html,
+      page: page as never,
+      labelledby: "l",
+      "onUpdate:modelValue": (v: string) => wrapper.setProps({ modelValue: v }),
+    },
   });
   mounted.push(wrapper);
   await flushPromises();
@@ -24,16 +35,29 @@ async function open(html: string, page: object | null = null) {
   await flushPromises(); // the ribbon gets the editor on the next render
   const editor = vm.editor;
   const ribbon = wrapper.findComponent(EditorRibbon);
-  return { wrapper, editor, ribbon: ribbon.vm as any, html: () => editor.getHTML() as string };
+  return {
+    wrapper,
+    editor,
+    ribbon: ribbon.vm as any,
+    html: () => editor.getHTML() as string,
+  };
 }
 /** Tiptap tells Vue about a change two animation frames later. */
 const settle = async () => {
   await new Promise((r) => setTimeout(r, 50));
   await flushPromises();
 };
-const PAGE = { size: "a4", landscape: false, margin: "normal", header: "", footer: "" };
+const PAGE = {
+  size: "a4",
+  landscape: false,
+  margin: "normal",
+  header: "",
+  footer: "",
+};
 const press = (editor: any, key: string) =>
-  editor.view.someProp("handleKeyDown", (f: any) => f(editor.view, new KeyboardEvent("keydown", { key })));
+  editor.view.someProp("handleKeyDown", (f: any) =>
+    f(editor.view, new KeyboardEvent("keydown", { key })),
+  );
 
 describe("the editor", () => {
   it("reports what is written, and nothing for an empty document", async () => {
@@ -121,18 +145,34 @@ describe("the editor", () => {
   it("puts in pictures: files that were dropped, and lines of music", async () => {
     const { wrapper, editor, html } = await open("<p></p>");
     const vm = wrapper.vm as any;
-    await vm.addImages(editor, [new File(["x"], "a.png", { type: "image/png" })]);
+    await vm.addImages(editor, [
+      new File(["x"], "a.png", { type: "image/png" }),
+    ]);
     expect(html()).toContain("data:image/png;base64,eA==");
     editor.commands.focus("end");
-    vm.addMusic(["data:image/png;base64,AA==", "data:image/png;base64,AQ=="]);
+    vm.addMusic([
+      { src: "data:image/png;base64,AA==", sung: [[0, 1, "ELSA"]] },
+      { src: "data:image/png;base64,AQ==", sung: [] },
+    ]);
     expect(html()).toContain('alt="Line 2 of the music"');
+    expect(html()).toContain('data-sung="[[0,1,&quot;ELSA&quot;]]"');
   });
 });
 
 describe("the ribbon", () => {
   it("applies each style and shows which one is on", async () => {
     const { editor, ribbon, html } = await open("<p>a</p>");
-    for (const id of ["h1", "h6", "title", "subtitle", "quote", "intense", "scene", "lyric", "p"]) {
+    for (const id of [
+      "h1",
+      "h6",
+      "title",
+      "subtitle",
+      "quote",
+      "intense",
+      "scene",
+      "lyric",
+      "p",
+    ]) {
       ribbon.setStyle(id);
       await settle();
       expect(ribbon.current, id).toBe(id);
@@ -157,7 +197,10 @@ describe("the ribbon", () => {
     const bar = wrapper.findComponent(EditorRibbon);
     const click = async (tab: string) => {
       await settle();
-      await bar.findAll('[role="tab"]').find((t) => t.text() === tab)!.trigger("click");
+      await bar
+        .findAll('[role="tab"]')
+        .find((t) => t.text() === tab)!
+        .trigger("click");
       for (const button of bar.findAll('[role="tabpanel"] button')) {
         editor.commands.focus("end");
         await button.trigger("mousedown");
@@ -193,17 +236,28 @@ describe("the ribbon", () => {
   it("sets the page size and line numbering", async () => {
     const { wrapper, ribbon } = await open("<p>a</p>");
     const page = () => (wrapper.props() as any).page;
-    await wrapper.setProps({ "onUpdate:page": (v: unknown) => wrapper.setProps({ page: v as never }) } as never);
+    await wrapper.setProps({
+      "onUpdate:page": (v: unknown) => wrapper.setProps({ page: v as never }),
+    } as never);
     ribbon.setPageSize("a4");
     await flushPromises();
     expect(page()).toMatchObject({ size: "a4", margin: "normal" });
     ribbon.setLines("page");
     await flushPromises();
-    expect(page().lines).toEqual({ start: 1, countBy: 1, distance: 0, restart: "page" });
+    expect(page().lines).toEqual({
+      start: 1,
+      countBy: 1,
+      distance: 0,
+      restart: "page",
+    });
     ribbon.setLine("start", "20000", 1, 9999);
     ribbon.setLine("countBy", "", 1, 100);
     ribbon.setLine("distance", "1.25", 0, 2);
-    expect(page().lines).toMatchObject({ start: 9999, countBy: 1, distance: 1.25 });
+    expect(page().lines).toMatchObject({
+      start: 9999,
+      countBy: 1,
+      distance: 1.25,
+    });
     ribbon.setLines("");
     ribbon.setPageSize("");
     await flushPromises();
@@ -212,9 +266,15 @@ describe("the ribbon", () => {
 
   // 577262d: a redraw between typing and leaving the field used to put the old number back.
   it("keeps a line number that is typed while the ribbon redraws", async () => {
-    const { wrapper, editor, ribbon } = await open("<p>a</p>", { ...PAGE, lines: { start: 1, countBy: 1, distance: 0, restart: "page" } });
+    const { wrapper, editor, ribbon } = await open("<p>a</p>", {
+      ...PAGE,
+      lines: { start: 1, countBy: 1, distance: 0, restart: "page" },
+    });
     const bar = wrapper.findComponent(EditorRibbon);
-    await bar.findAll('[role="tab"]').find((t) => t.text() === "Layout")!.trigger("click");
+    await bar
+      .findAll('[role="tab"]')
+      .find((t) => t.text() === "Layout")!
+      .trigger("click");
     const field = bar.find<HTMLInputElement>('.number input[type="number"]');
     const type = async (value: string) => {
       field.element.value = value;
@@ -242,7 +302,9 @@ describe("the ribbon", () => {
     expect(input.value).toBe("");
     ribbon.stylesOpen = true;
     await flushPromises();
-    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    document.body.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true }),
+    );
     expect(ribbon.stylesOpen).toBe(false);
   });
 });

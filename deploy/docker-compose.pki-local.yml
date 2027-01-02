@@ -38,3 +38,16 @@ services:
       - pq/intermediate/ocsp.key
       - -rsigner
       - pq/intermediate/ocsp.crt
+
+  # make-pki.sh writes the CA's private keys into the same folder as the certificates the server
+  # reads, so they are covered up here: the server signs nothing with them. An empty file in place of
+  # each key, and an empty folder over testkit's CA state. A PKI without one of these paths stops the
+  # server from starting; if you move a key offline, leave an empty file where it was.
+  nuxt-mtls:
+    volumes:
+      - /dev/null:/pki/pq/ca/root.key:ro
+      - /dev/null:/pki/pq/intermediate/intermediate.key:ro
+      - /dev/null:/pki/pq/intermediate/ocsp.key:ro
+      - /dev/null:/pki/pq/server/server.key:ro # not used by server.mjs
+      - type: tmpfs
+        target: /pki/web/state

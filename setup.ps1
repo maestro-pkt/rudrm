@@ -545,7 +545,8 @@ foreach ($name in 'PKI_DIR', 'COMPOSE_FILE', 'COMPOSE_PATH_SEPARATOR', 'COMPOSE_
   'OPENSEARCH_ADMIN_PASSWORD', 'VECTOR_OPENSEARCH_PASSWORD', 'AUDIT_SHIP_TOKEN',
   'POSTGRES_PASSWORD', 'AUDIT_DB_PASSWORD', 'METRICS_DB_PASSWORD', 'RUSTFS_ROOT_PASSWORD', 'S3_SECRET_KEY', 'APP_DB_PASSWORD',
   'OPENBAO_DB_PASSWORD', 'SERVER_DATABASE_URL', 'CLASSICAL_TRUST_DIR', 'SERVER_TLS_DIR', 'PROXY_TLS_DIR', 'PKI_URL',
-  'PKI_ROOT_SHA256', 'PKI_PORTAL_URL', 'PKI_REPO', 'DEMO_ENROLL_DOMAIN', 'TESTKIT_DIR', 'TESTKIT_SERVER_NAME') {
+  'PKI_ROOT_SHA256', 'PKI_PORTAL_URL', 'PKI_REPO', 'DEMO_ENROLL_DOMAIN', 'DEMO_SAMPLE_OWNER', 'SAMPLE_CONTENT_BUTTON',
+  'TESTKIT_DIR', 'TESTKIT_SERVER_NAME') {
   if (Test-Path "Env:$name") {
     Write-Problem "$name is set in this shell and would override deploy/.env; ignoring it. Remove it from your profile if it comes back."
     Remove-Item "Env:$name"
@@ -934,6 +935,11 @@ if ($monitoring) { $grafanaPort = Get-AllowedPort $grafanaPort 'Grafana' }
 $dashboardsPort = if ($current['OPENSEARCH_DASHBOARDS_HOST_PORT']) { [int]$current['OPENSEARCH_DASHBOARDS_HOST_PORT'] } else { 5601 }
 if ($logs) { $dashboardsPort = Get-AllowedPort $dashboardsPort 'OpenSearch Dashboards' }
 
+$sampleOwner = ''
+if (Read-YesNo 'Offer an "Add sample content" button on "Shared with me"?' ($current['SAMPLE_CONTENT_BUTTON'] -eq '1')) {
+  $sampleOwner = Read-Answer 'Account whose items it sends (post the samples as this person, see deploy/demo/README.md)' $current['DEMO_SAMPLE_OWNER'] "^$email$" 'Enter an email address.'
+}
+
 $attestation = Read-Choice 'Which PCs may use the Office add-ins and the protected viewer (Tier E)?' @(
   @('require', 'Only a PC with a verified TPM that booted safely, or one an administrator exempts (recommended)'),
   @('report', 'A verified TPM gets in by itself; boot problems are recorded but not refused'),
@@ -1018,6 +1024,7 @@ $providerText = @{ openbao = 'OpenBao'; kmip = 'Eviden KMS'; file = 'key file (t
 Write-Host "   Address         $url ($(if ($public) { 'reachable from other computers' } else { 'this computer only' }))"
 Write-Host "   Certificates    $(if ($source -eq 'test') { "a test PKI in pki/$pkiName/web" } else { "$pkiUrl, root $pkiRoot" })"
 if ($demoDomain) { Write-Host "   Open to         anyone with a certificate for an address in $demoDomain" }
+if ($sampleOwner) { Write-Host "   Sample button   sends the items of $sampleOwner" }
 Write-Host "   Post-quantum    $(if ($buildPki) { "build pki/$pkiName for $org" } else { "keep pki/$pkiName ($org)" })"
 Write-Host "   Company         $company"
 Write-Host "   Data            $dataDirSetting$(if (-not [IO.Path]::IsPathRooted($dataDirSetting)) { " ($dataDir)" })"
@@ -1127,6 +1134,9 @@ if ($usesOpenbao) {
   }
 }
 if ($pkiHere) { $settings['DEMO_ENROLL_DOMAIN'] = $demoDomain }
+$settings['SAMPLE_CONTENT_BUTTON'] = if ($sampleOwner) { '1' } else { '' }
+# Kept when the button is off: demo enrollment uses it too.
+if ($sampleOwner) { $settings['DEMO_SAMPLE_OWNER'] = $sampleOwner }
 if ($env:COMPOSE_PROJECT_NAME) { $settings['COMPOSE_PROJECT_NAME'] = $env:COMPOSE_PROJECT_NAME }
 # Database and object store passwords. $current is deploy/.env as it was before this run, so an
 # instance from before they were generated gets new ones too: the init jobs apply them at start.
@@ -1297,6 +1307,10 @@ try {
       if ($adminCerts[$who] -ne $kept) { Copy-Item -LiteralPath $adminCerts[$who] -Destination $kept -Force }
     }
   }
+
+  # docker-compose.pki-local.yml hides this folder from the server, so it has to exist (testkit makes
+  # it; a PKI without testkit has none).
+  New-Item -ItemType Directory -Force -Path (Join-Path $pki 'web/state') | Out-Null
 
   Write-Step 'Start the server'
   docker compose up -d

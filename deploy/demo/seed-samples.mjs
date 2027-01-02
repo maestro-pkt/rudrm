@@ -14,10 +14,18 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const { values: args } = parseArgs({
-  options: { server: { type: "string" }, pfx: { type: "string" }, cert: { type: "string" }, key: { type: "string" }, ca: { type: "string" } },
+  options: {
+    server: { type: "string" },
+    pfx: { type: "string" },
+    cert: { type: "string" },
+    key: { type: "string" },
+    ca: { type: "string" },
+  },
 });
 if (!args.server || !(args.pfx || (args.cert && args.key))) {
-  console.error("usage: node seed-samples.mjs --server <url> (--pfx <file> | --cert <pem> --key <pem>) [--ca <pem>]");
+  console.error(
+    "usage: node seed-samples.mjs --server <url> (--pfx <file> | --cert <pem> --key <pem>) [--ca <pem>]",
+  );
   process.exit(2);
 }
 const file = (path) => (path ? readFileSync(path) : undefined);
@@ -36,14 +44,22 @@ function call(method, path, body) {
         ...identity,
         ca: file(args.ca),
         ecdhCurve: "X25519MLKEM768",
-        headers: payload && { "content-type": "application/json", "content-length": payload.length },
+        headers: payload && {
+          "content-type": "application/json",
+          "content-length": payload.length,
+        },
       },
       (res) => {
         const chunks = [];
         res.on("data", (c) => chunks.push(c));
         res.on("end", () => {
           const text = Buffer.concat(chunks).toString("utf8");
-          if (res.statusCode >= 300) return reject(new Error(`${method} ${path}: ${res.statusCode} ${text.slice(0, 300)}`));
+          if (res.statusCode >= 300)
+            return reject(
+              new Error(
+                `${method} ${path}: ${res.statusCode} ${text.slice(0, 300)}`,
+              ),
+            );
           resolve(JSON.parse(text));
         });
       },
@@ -54,39 +70,57 @@ function call(method, path, body) {
 }
 
 const here = dirname(fileURLToPath(import.meta.url));
-const sample = (name) => readFileSync(join(here, "samples", name), "utf8");
+const examples = join(here, "../../docs/examples");
+const sample = (name) => readFileSync(join(examples, name), "utf8");
 
 /** The script itself, out of the page that docs/examples/unicorn-musical/source/build.mjs writes. */
 function musical() {
-  const page = readFileSync(join(here, "../../docs/examples/unicorn-musical/paste-into-rudrm.html"), "utf8");
-  const pieces = [...page.matchAll(/<\/h1><div>([\s\S]*?)<\/div><\/section>/g)].map((m) => m[1]);
-  if (!pieces.length) throw new Error("no script found in paste-into-rudrm.html");
+  const page = readFileSync(
+    join(examples, "unicorn-musical/paste-into-rudrm.html"),
+    "utf8",
+  );
+  const pieces = [
+    ...page.matchAll(/<\/h1><div>([\s\S]*?)<\/div><\/section>/g),
+  ].map((m) => m[1]);
+  if (!pieces.length)
+    throw new Error("no script found in paste-into-rudrm.html");
   return pieces.join("\n");
 }
 
-const page = (footer) => ({ size: "a4", landscape: false, margin: "normal", header: "", footer });
+const page = (footer) => ({
+  size: "a4",
+  landscape: false,
+  margin: "normal",
+  header: "",
+  footer,
+});
 const SAMPLES = [
   {
     title: "Everybody Wants to Be a Unicorn (a musical)",
     html: musical(),
     page: page("Everybody Wants to Be a Unicorn • Actor's Script"),
-    rights: { canShare: true, canShareWhole: true, canClipWord: true, canClipPpt: true },
+    rights: {
+      canShare: true,
+      canShareWhole: true,
+      canClipWord: true,
+      canClipPpt: true,
+    },
   },
   {
     title: "Acme Safety Inc.: your promotion and compensation",
-    html: sample("promotion.html"),
+    html: sample("acme-safety-promotion.html"),
     page: page("Personal and confidential. Sample document, not a real offer."),
     rights: { canAnnotate: false },
   },
   {
     title: "Reasonable Rights Management (research paper)",
-    html: sample("paper.html"),
+    html: sample("reasonable-rights-management.html"),
     page: page("Reasonable Rights Management"),
     rights: { canShare: true, canShareWhole: true, canClipWord: true },
   },
   {
     title: "DRAFT: Mutual Confidentiality Agreement",
-    html: sample("agreement.html"),
+    html: sample("draft-mutual-confidentiality-agreement.html"),
     page: page("DRAFT 3. Not for signature."),
     rights: { canShare: true, canShareWhole: true },
   },
